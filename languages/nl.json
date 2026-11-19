@@ -23,6 +23,8 @@
   "lang_supplier_invoices_and_payments": "Leveranciersfacturen en betalingen",
   "lang_switch_to_this_branch_to_edit_its_settings": "Schakel over naar deze vestiging om de instellingen te wijzigen.",
   "lang_recovery_still_need_help": "Nog hulp nodig? Bekijk de herstelopties",
+  "lang_parcel_charge": "Verpakkingskosten",
+  "lang_takeaway_parcel_charge_per_unit": "Verpakkingskosten per stuk bij afhalen",
   "lang_after_payment": "Na betaling",
   "lang_sale_redirect_seconds": "Terug naar Nieuwe verkoop na (seconden)",
   "lang_sale_redirect_help": "0 = direct. Geldt na een geslaagde verkoop. Het afdrukken van de bon gaat door. Klik op het voltooiingspaneel om het aftellen te pauzeren.",
