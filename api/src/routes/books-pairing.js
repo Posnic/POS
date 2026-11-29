@@ -7,7 +7,10 @@ function createRouter({protect}){
   res.set('Cache-Control','no-store');
   try{
    let input;
-   if(action==='readSource'){
+   if(action==='exportSourceEvidence'){
+    const body=req.body;if(!body||Object.keys(body).sort().join(',')!=='confirmed,passphrase'||body.confirmed!==true||typeof body.passphrase!=='string'||body.passphrase.length<12||Buffer.byteLength(body.passphrase)>1024)return res.status(400).json({type:'error',code:'confirmation_required'});
+    input={passphrase:body.passphrase};
+   }else if(action==='readSource'){
     if(Object.keys(req.query).length)return res.status(400).json({type:'error',code:'invalid_query'});
     input={sourceId:{kind:req.params.kind,value:req.params.sourceId}};
    }else if(action==='queueSource'){
@@ -28,14 +31,22 @@ function createRouter({protect}){
     if(!req.body||Object.keys(req.body).sort().join(',')!=='commandId,confirmed'||req.body.confirmed!==true||typeof req.body.commandId!=='string'||! /^[a-f0-9-]{36}$/.test(req.body.commandId))return res.status(400).json({type:'error',code:'confirmation_required'});
     input=req.body.commandId;
    }else if(!['inspect','sourceQueue','sourceCapacity','sourceConsent','captureConsent'].includes(action)&&(!req.body||Object.keys(req.body).join(',')!=='confirmed'||req.body.confirmed!==true))return res.status(400).json({type:'error',code:'confirmation_required'});
-   const result=await runtime.invoke(req,action,input);res.json({type:'success',data:result});
-  }catch(error){const status=[400,403,404,409].includes(error.status)?error.status:503;res.status(status).json({type:'error',code:status===403?'access_denied':status===409?'source_review_changed':status===404?'source_not_found':status===400?'invalid_source':'pairing_unavailable'});}
+   const refresh=()=>new Promise((resolve,reject)=>{
+    if(res.destroyed||res.headersSent)return reject(Object.assign(new Error('Request ended'),{status:403}));
+    const denied=()=>done(Object.assign(new Error('Authentication ended'),{status:403}));
+    const done=error=>{res.off('finish',denied);res.off('close',denied);error?reject(error):resolve();};
+    res.once('finish',denied);res.once('close',denied);
+    Promise.resolve().then(()=>protect(req,res,done)).catch(done);
+   });
+   const result=await runtime.invoke(req,action,input,refresh);res.json({type:'success',data:result});
+  }catch(error){if(res.headersSent)return;const status=[400,403,404,409].includes(error.status)?error.status:503;res.status(status).json({type:'error',code:status===403?'access_denied':status===409?'source_review_changed':status===404?'source_not_found':status===400?'invalid_source':'pairing_unavailable'});}
  }
  router.get('/sources/:kind/:sourceId',(req,res)=>run(req,res,'readSource'));
  router.get('/capture-consent',(req,res)=>run(req,res,'captureConsent'));
  router.post('/capture-consent',(req,res)=>run(req,res,'changeCaptureConsent'));
  router.get('/source-consent',(req,res)=>run(req,res,'sourceConsent'));
  router.post('/source-consent',(req,res)=>run(req,res,'changeSourceConsent'));
+ router.post('/source-evidence/export',(req,res)=>run(req,res,'exportSourceEvidence'));
  router.get('/source-capacity',(req,res)=>run(req,res,'sourceCapacity'));
  router.get('/source-queue',(req,res)=>run(req,res,'sourceQueue'));
  router.post('/sources/queue',(req,res)=>run(req,res,'queueSource'));

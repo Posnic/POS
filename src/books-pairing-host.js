@@ -1,6 +1,6 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path'),{createHash}=require('node:crypto');
-function create({directory,safeStorage,origin,fetch,readSourcePage}){
+function create({directory,safeStorage,origin,fetch,readSourcePage,chooseEvidenceFile}){
  const url=new URL(origin);if(url.protocol!=='https:'||url.origin!==origin)throw Error('Exact pairing origin required');
  const identity=require('./books-pairing-identity').create({directory:path.join(directory,'books-pairing'),safeStorage});
  function shopDirectory(scope){
@@ -15,6 +15,7 @@ function create({directory,safeStorage,origin,fetch,readSourcePage}){
  function consent(scope){return require('./books-source-consent').create({directory:shopDirectory(scope),safeStorage,scope});}
  const supervisor=require('./books-source-supervisor').create({readConsent:scope=>consent(scope).current(),createWorker:scope=>host.createSourceDispatcher(scope)});
  const captures=require('./books-source-supervisor').create({readConsent:scope=>captureConsent(scope).current(),createWorker:scope=>host.createSourceCapture(scope)});
+ let exporting=false;
  const host=Object.freeze({
   inspect(scope){const device=identity.inspect();return {origin,shop:{licenseId:scope.licenseId,branchId:scope.branchId},identity:device,request:device.state==='unprepared'?{status:'empty'}:sender(scope).inspect()};},
   prepare(scope,invitation){
@@ -79,6 +80,15 @@ function create({directory,safeStorage,origin,fetch,readSourcePage}){
      return {enabled:true,connectionId:consent.connectionId,revision:consent.revision};
     }
    });
+  },
+  async exportSourceEvidence(scope,input,authorize){
+   if(typeof chooseEvidenceFile!=='function'||typeof authorize!=='function')throw Error('Evidence export unavailable');
+   if(exporting)throw Error('Evidence export already open');exporting=true;
+   try{
+    const file=await chooseEvidenceFile();if(!file)return {state:'cancelled'};
+    await authorize();
+    return {state:'verified',...require('./books-queue-evidence').save(queue(scope),file,input.passphrase)};
+   }finally{exporting=false;}
   },
   sourceCapacity:scope=>queue(scope).capacity(),
   sourceQueue:scope=>queue(scope).list(),deliverSource:(scope,id)=>queue(scope).deliver(id),

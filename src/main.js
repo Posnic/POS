@@ -5514,6 +5514,10 @@ function startServer() {
   const startServerFn = require(serverPath);
   const booksIdentity=require('./books-installation-identity').create({directory:app.getPath('userData'),safeStorage});
   booksPairingHost = !app.isPackaged && process.env.BOOKS_PAIRING_ORIGIN ? require('./books-pairing-host').create({directory:app.getPath('userData'),safeStorage,origin:process.env.BOOKS_PAIRING_ORIGIN,
+    chooseEvidenceFile:async()=>{
+      const result=await dialog.showSaveDialog(mainWindow,{title:'Save Books transfer evidence',defaultPath:'books-transfer-evidence.posbooks',filters:[{name:'Encrypted Books evidence',extensions:['posbooks']}]});
+      return result.canceled?null:result.filePath;
+    },
     readSourcePage:require('./books-capture-reader').create({getUri:()=>cloudLocalMongoUri(app),getPort:()=>process.env.POSNIC_MONGO_PORT||47017,
       MongoClient:require('mongodb').MongoClient,ObjectId:require('mongodb').ObjectId,readPage:require('../api/src/v1/accounting-export').readPage})}) : undefined;
   startServerFn({
