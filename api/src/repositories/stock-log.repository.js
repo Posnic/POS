@@ -160,7 +160,7 @@ class StockLogsRepository extends BaseModel {
    * Create a new stock log entry (mirrors StockLogModel.createStockLog)
    * @param {Object} logData
    */
-  async createStockLog(logData) {
+  async createStockLog(logData, { verifyOriginal = false } = {}) {
     try {
       const collection = await this.getCollection(this.collectionName);
 
@@ -224,12 +224,21 @@ class StockLogsRepository extends BaseModel {
       if (logData.operationId && ObjectId.isValid(logData.operationId)) {
         const stableId = new ObjectId(logData.operationId);
         await collection.updateOne({ _id: stableId }, { $setOnInsert: newLog }, { upsert: true });
+        if (verifyOriginal) {
+          const saved=await collection.findOne({_id:stableId});
+          const clean={...saved};delete clean._syncMeta;
+          const {BSON}=require('mongodb'),{isDeepStrictEqual}=require('node:util');
+          const normalize=value=>BSON.EJSON.serialize(BSON.deserialize(BSON.serialize(value)),{relaxed:false});
+          if(!saved||!isDeepStrictEqual(normalize(clean),normalize({_id:stableId,...newLog})))
+            throw new Error('Original stock log differs; keep both records for review.');
+        }
         return {
           status: true,
           data: { _id: stableId, ...newLog },
           message: SUCCESS_MESSAGES.STOCK_LOG_CREATED,
         };
       }
+      if (verifyOriginal) throw new Error('Original stock log identity is required.');
       const result = await collection.insertOne(newLog);
 
       console.log('[STOCK LOG] Stock log created successfully:', result.insertedId.toString());

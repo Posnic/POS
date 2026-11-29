@@ -1763,7 +1763,7 @@ class SalesRepository {
             new Error('Deleting a paid restaurant sale requires a retained Recycle Bin backup.'),
             { statusCode: 409 }
           );
-        const deletion = await require('../services/restaurant-sale-delete').begin(db, sale, {customerAdmissions, selectedSaleIds:objectIds});
+        const deletion = await require('../services/restaurant-sale-delete').begin(db, sale, {customerAdmissions, selectedSaleIds:objectIds, actor:{id:BaseModel.loggedUser||null,name:BaseModel.loggedUserName||'System'}});
         captainEdits.push(deletion);
       }
 
@@ -2015,6 +2015,11 @@ class SalesRepository {
             if(customerAdmission){
               const effect=await require('../services/sale-deletion-stock').apply(db,customerAdmission,saleId,lineIndex,item);
               openingBalance=effect.before;availableQuantity=effect.after;
+              if(!Object.hasOwn(effect,'log')) throw new Error('Original stock log plan is unavailable.');
+              if(effect.log){
+                const savedLog=await stockLogsRepository.createStockLog(effect.log,{verifyOriginal:true});
+                if(savedLog?.status!==true) throw new Error('Original stock log could not be verified.');
+              }
             }else{
               // Ordinary non-wallet deletion keeps its existing stock path.
               await itemsCollection.updateOne(itemFilter, {
@@ -2022,7 +2027,7 @@ class SalesRepository {
                 $set: { updated_date: now },
               });
             }
-            if (stockLogStatus) {
+            if (stockLogStatus && !customerAdmission) {
               const countStr = String(itemQty);
 
               const stockLog = await stockLogsRepository.createStockLog({

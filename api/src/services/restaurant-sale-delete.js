@@ -5,7 +5,7 @@ const conflict = (message) => Object.assign(new Error(message), { statusCode: 40
 // Hard deletion is authorized by the controller and requires a retained backup.
 // Keep the payment journal: deleting it would allow a payment retry to run again.
 const customerKey = sale => [sale.license, sale.branch_id, sale.customer_id || sale.customer].map(String).join('/');
-async function begin(db, sale, {customerAdmissions = new Map(), selectedSaleIds = [sale._id]} = {}) {
+async function begin(db, sale, {customerAdmissions = new Map(), selectedSaleIds = [sale._id], actor = null} = {}) {
   let customerAdmission, created = false;
   const customerId = sale.customer_id || sale.customer;
   if ([true, 'true'].includes(sale.partial_check) && customerId) {
@@ -26,8 +26,9 @@ async function begin(db, sale, {customerAdmissions = new Map(), selectedSaleIds 
       const salesBefore = originals.filter(row=>String(row.customer_id||row.customer)===String(customerId));
       if(originals.length>1000||!salesBefore.some(row=>String(row._id)===String(sale._id)))
         throw conflict('Original sales are unavailable for deletion recovery.');
+      const branch=await db.collection('branches').findOne({_id:sale.branch_id,license:sale.license});
       const lock = {kind:'sale-deletion', version:2, token:new ObjectId().toHexString(),
-        saleIds:selectedSaleIds, startedAt:new Date(), customerBefore:customer, ledgerBefore:ledger, salesBefore};
+        saleIds:selectedSaleIds, startedAt:new Date(), customerBefore:customer, ledgerBefore:ledger, salesBefore, actor, stockLogEnabled:[true,'true'].includes(branch?.stock_management_log)};
       if (ledger.length > 10000 || BSON.calculateObjectSize(lock) > 512 * 1024)
         throw conflict('The original customer history exceeds the recovery limit. Review before deleting this sale.');
       const result = await customers.updateOne({...scope,$expr:{$eq:['$$ROOT',{$literal:customer}]}},{$set:{wallet_entry_lock:lock}});
