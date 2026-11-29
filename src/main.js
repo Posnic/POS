@@ -563,6 +563,7 @@ let hardwareWindow;
 let backupWindow;
 let mongoDBManager;
 let syncAgentManager = null;
+let booksPairingHost = null;
 const supportDiagnostics = require('./diagnostics').setup({ ipcMain,
   hardware: () => hardwareManager, sync: () => syncAgentManager,
   audio: () => ({ enabled: require('./kitchen-audio').enabled() }) });
@@ -839,7 +840,7 @@ function shutdownSteps() {
       label: 'Connectors',
       says:  'Stopping connectors...',
       ms:    SHUTDOWN_TIMEOUTS.backupScheduler,
-      run:   () => connectorSupervisor?.stopAll(),
+      run:   () => Promise.all([connectorSupervisor?.stopAll(),booksPairingHost?.stopSourceDispatchers()]),
     },
     {
       label: 'API server',
@@ -5511,8 +5512,9 @@ function startServer() {
   // Server startup is now async due to MongoDB setup
   const startServerFn = require(serverPath);
   const booksIdentity=require('./books-installation-identity').create({directory:app.getPath('userData'),safeStorage});
+  booksPairingHost = !app.isPackaged && process.env.BOOKS_PAIRING_ORIGIN ? require('./books-pairing-host').create({directory:app.getPath('userData'),safeStorage,origin:process.env.BOOKS_PAIRING_ORIGIN}) : undefined;
   startServerFn({
-    booksPairingHost: !app.isPackaged && process.env.BOOKS_PAIRING_ORIGIN ? require('./books-pairing-host').create({directory:app.getPath('userData'),safeStorage,origin:process.env.BOOKS_PAIRING_ORIGIN}) : undefined,
+    booksPairingHost,
     booksAuthorityReader:()=>booksMaintenance.read(booksIdentity.read),
     booksAuthorityMaintenance:booksMaintenance,
     booksAuthoritySetup:{inspect:()=>booksMaintenance.read(booksIdentity.inspect),prepare:booksIdentity.prepare},
@@ -5550,6 +5552,10 @@ function startServer() {
   }).then(async (result) => {
     if (result && result.success) {
       if (!shutdownInProgress) {
+        if (booksPairingHost) {
+          try { const resumed=await booksPairingHost.startSourceDispatchers();if(resumed?.held?.length)console.warn('[Books] Some saved transfer settings need review'); }
+          catch { console.warn('[Books] Automatic transfers could not resume'); }
+        }
         if (billManager) billManager.start();
   try {
     const feed = require('./kitchen-screen-feed');

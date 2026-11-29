@@ -32,4 +32,13 @@ function create({directory,safeStorage,scope}){
  }
  return Object.freeze({current,apply});
 }
-module.exports={create};
+// Recover only an existing protected scope; normal current() validation is repeated.
+function discover({directory,safeStorage}){
+ if(!safeStorage?.isEncryptionAvailable()||safeStorage.getSelectedStorageBackend?.()==='basic_text')fail();
+ const file=path.join(directory,'books-source-consent.json'),stat=fs.lstatSync(file);
+ if(!stat.isFile()||stat.isSymbolicLink()||stat.size>1024*1024)fail();
+ const text=fs.readFileSync(file,'utf8'),bytes=Buffer.from(text,'base64');if(bytes.toString('base64')!==text)fail();
+ const scope=JSON.parse(safeStorage.decryptString(bytes)).scope;
+ const saved=create({directory,safeStorage,scope}).current();return {scope,saved};
+}
+module.exports={create,discover};
