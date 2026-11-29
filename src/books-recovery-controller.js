@@ -11,6 +11,14 @@ function create({directory,safeStorage,origin,chooseFile}){
   protect();directoryOnly(directory);const root=folder(bundleHash);directoryOnly(root);const file=path.join(root,'original.posbooks'),details=backup.reviewFile(file,passphrase),bytes=backup.readEncryptedFile(file);if(details.summary.sha256!==bundleHash||hash(bytes)!==bundleHash)fail();
   const options={directory:path.join(root,'evidence'),safeStorage,origin,scopes:details.scopes};return {root,bytes,details,options,readReview:()=>backup.inspectStaged(bytes,passphrase,options)};
  }
+ function choiceStore(saved,authorize){return choices.create({directory:path.join(saved.root,'choices'),safeStorage,readReview:saved.readReview,authorize:()=>authorize(saved.details.scopes)});}
+ function workingOptions(saved,passphrase,readChoice,authorize){return {bytes:saved.bytes,passphrase,sourceDirectory:saved.options.directory,directory:path.join(saved.root,'working'),safeStorage,origin,scopes:saved.details.scopes,readChoice,authorize:()=>authorize(saved.details.scopes)};}
+ async function savedResult(saved,passphrase,authorize){
+  const choice=await choiceStore(saved,authorize).saved();let exists=true;try{fs.lstatSync(path.join(saved.root,'working'));}catch(e){if(e.code!=='ENOENT')throw e;exists=false;}
+  if(!choice){if(exists)fail();return null;}
+  if(!exists)return {state:'choice_saved',commandId:choice.commandId};
+  return require('./books-recovery-working').check(workingOptions(saved,passphrase,()=>choice,authorize));
+ }
  async function review(passphrase,authorize){
   if(busy||typeof authorize!=='function')fail();busy=true;
   try{protect();const file=await chooseFile();if(!file)return {state:'cancelled'};
@@ -21,15 +29,15 @@ function create({directory,safeStorage,origin,chooseFile}){
     backup.stage(bytes,passphrase,{directory:path.join(root,'evidence'),safeStorage});
    }
    const saved=context(details.summary.sha256,passphrase),current=saved.readReview();await authorize(saved.details.scopes);const plan=choices.reviewPlan(saved.readReview());if(plan.reviewHash!==choices.reviewPlan(current).reviewHash)fail();
-   return {state:'reviewed',bundleHash:details.summary.sha256,reviewHash:plan.reviewHash,shops:plan.shops};
+   return {state:'reviewed',bundleHash:details.summary.sha256,reviewHash:plan.reviewHash,shops:plan.shops,recovery:await savedResult(saved,passphrase,authorize)};
   }finally{busy=false;}
  }
  async function prepare(input,authorize){
   if(busy||typeof authorize!=='function'||!input||Object.keys(input).sort().join(',')!=='bundleHash,commandId,confirmed,passphrase,reviewHash'||input.confirmed!==true)fail();busy=true;
   try{const saved=context(input.bundleHash,input.passphrase);await authorize(saved.details.scopes);
-   const store=choices.create({directory:path.join(saved.root,'choices'),safeStorage,readReview:saved.readReview,authorize:()=>authorize(saved.details.scopes)});
+   const store=choiceStore(saved,authorize),existing=await store.saved();if(existing&&existing.commandId!==input.commandId)fail();
    const request={commandId:input.commandId,confirmed:true,reviewHash:input.reviewHash};
-   return await require('./books-recovery-working').prepare({bytes:saved.bytes,passphrase:input.passphrase,sourceDirectory:saved.options.directory,directory:path.join(saved.root,'working'),safeStorage,origin,scopes:saved.details.scopes,readChoice:()=>store.save(request),authorize:()=>authorize(saved.details.scopes)});
+   return await require('./books-recovery-working').prepare(workingOptions(saved,input.passphrase,()=>store.save(request),authorize));
   }finally{busy=false;}
  }
  return Object.freeze({review,prepare});

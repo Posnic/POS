@@ -25,7 +25,13 @@ function create({directory,safeStorage,readReview,authorize}){
   fs.mkdirSync(directory,{recursive:true});let fd;try{fd=fs.openSync(path.join(directory,input.commandId+'.json'),'wx',0o600);fs.writeFileSync(fd,safeStorage.encryptString(JSON.stringify(expected)).toString('base64'));fs.fsyncSync(fd);}catch(e){if(e.code!=='EEXIST')throw e;}finally{if(fd!==undefined)fs.closeSync(fd);}
   const saved=read(input.commandId);if(JSON.stringify(saved)!==JSON.stringify(expected))fail();return saved;
  }
+ async function saved(){
+  const plan=await review();let stat;try{stat=fs.lstatSync(directory);}catch(e){if(e.code==='ENOENT')return null;throw e;}
+  if(!stat.isDirectory()||stat.isSymbolicLink())fail();const names=fs.readdirSync(directory);
+  if(!names.length)return null;if(names.length!==1||!names[0].endsWith('.json'))fail();
+  const value=read(names[0].slice(0,-5));if(!value||JSON.stringify(value.plan)!==JSON.stringify(plan))fail();return value;
+ }
  // Returning a saved choice is not authorization to activate a restored connector.
- return Object.freeze({review,save});
+ return Object.freeze({review,save,saved});
 }
 module.exports={create,reviewPlan:proposal};
