@@ -25,11 +25,16 @@ async function invoke(req,action,input,refresh){
  if(['exportConnectorBackup','checkConnectorBackup','reviewConnectorRecovery','prepareConnectorRecovery','compareConnectorRecovery','checkPendingConnectorRecovery','reconcileConnectorRecovery','replacementConnectorRecovery','approvalConnectorRecovery'].includes(action)){
   require('./books-backup-owners').authorize([req],[scope]);
   if(typeof refresh!=='function'||typeof host.backupScopes!=='function')unavailable();
-  return host[action](input,{readScopes:()=>host.backupScopes(),authorize:async scopes=>{
+  let reviewedScopes;const authorizeScopes=async scopes=>{
    await refresh();const fresh=await authorized(req,action);
    if(fresh.host!==host||JSON.stringify(fresh.scope)!==JSON.stringify(scope))throw Object.assign(new Error('Shop changed'),{status:403});
-   require('./books-backup-owners').authorize([req],scopes);
-  }});
+   require('./books-backup-owners').authorize([req],scopes);reviewedScopes=scopes;
+  };
+  const result=await host[action](input,{readScopes:()=>host.backupScopes(),authorize:authorizeScopes});
+  if(action==='reviewConnectorRecovery'&&result?.state==='reviewed'&&Array.isArray(result.shops)){
+   await authorizeScopes(reviewedScopes);const names=await require('./books-backup-owners').describe([req],reviewedScopes);await authorizeScopes(reviewedScopes);
+   return {...result,shops:result.shops.map(row=>({...row,branchName:names.find(name=>name.shop===row.shop)?.branchName||null}))};
+  }return result;
  }
  if(['exportSourceEvidence','checkSourceEvidence','reviewSourceRetention','applySourceRetention','resumeSourceRetention'].includes(action)){
   if(typeof refresh!=='function')unavailable();

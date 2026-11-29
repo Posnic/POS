@@ -22,4 +22,12 @@ function authorize(requests,scopes){
  }
  return Object.freeze(grants);
 }
-module.exports={authorize};
+async function describe(requests,scopes){
+ authorize(requests,scopes);const {ObjectId}=require('mongodb'),{createHash}=require('node:crypto');const result=[];
+ for(const scope of scopes){const req=requests.find(value=>value.db.databaseName===scope.databaseName&&value.tenantContext.licenseId.toHexString()===scope.licenseId);
+  const row=await req.db.collection('branches').findOne({_id:new ObjectId(scope.branchId),license:{$in:[new ObjectId(scope.licenseId),scope.licenseId]}},{projection:{branch_name:1}});
+  const name=typeof row?.branch_name==='string'&&row.branch_name.trim()&&row.branch_name.length<=256?row.branch_name.trim():null;
+  result.push({shop:createHash('sha256').update(JSON.stringify([scope.databaseName,scope.licenseId,scope.branchId])).digest('hex'),branchName:name});
+ }return result;
+}
+module.exports={authorize,describe};
