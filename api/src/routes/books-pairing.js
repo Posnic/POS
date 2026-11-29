@@ -9,6 +9,11 @@ function createRouter({protect}){
    let input;
    if(action==='openRecoveryOwner'){
     const body=req.body;if(!body||Object.keys(body).sort().join(',')!=='confirmed,language'||body.confirmed!==true||!['en','ar'].includes(body.language))return res.status(400).json({type:'error',code:'confirmation_required'});input={language:body.language};
+   }else if(action==='coverageConnectorRecovery'){
+    const body=req.body,hex=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v),uuid=v=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(v);
+    const fields=body?.operation==='save'?'branchesReviewed,bundleHash,businessDataReviewed,commandId,confirmed,offlineWorkReviewed,operation,passphrase,reviewHash':'bundleHash,confirmed,operation,passphrase';
+    if(!body||Object.keys(body).sort().join(',')!==fields||body.confirmed!==true||!['review','save','check'].includes(body.operation)||!hex(body.bundleHash)||typeof body.passphrase!=='string'||body.passphrase.length<12||Buffer.byteLength(body.passphrase)>1024||body.operation==='save'&&(!uuid(body.commandId)||!hex(body.reviewHash)||body.businessDataReviewed!==true||body.offlineWorkReviewed!==true||body.branchesReviewed!==true))return res.status(400).json({type:'error',code:'confirmation_required'});
+    const {confirmed,...value}=body;input=value;
    }else if(['replacementConnectorRecovery','approvalConnectorRecovery'].includes(action)){
     const body=req.body,hex=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v),uuid=v=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(v);
     const replacement=action==='replacementConnectorRecovery',operations=replacement?['prepare','inspect','submit']:['review','save','submit','check'];
@@ -86,6 +91,7 @@ function createRouter({protect}){
  router.post('/connector-recovery/check-pending',(req,res)=>run(req,res,'checkPendingConnectorRecovery'));
  router.post('/connector-recovery/reconcile',(req,res)=>run(req,res,'reconcileConnectorRecovery'));
  router.post('/connector-recovery/replacement',(req,res)=>run(req,res,'replacementConnectorRecovery'));
+ router.post('/connector-recovery/coverage',(req,res)=>run(req,res,'coverageConnectorRecovery'));
  router.post('/connector-recovery/approval',(req,res)=>run(req,res,'approvalConnectorRecovery'));
  router.post('/connector-recovery/review',(req,res)=>run(req,res,'reviewConnectorRecovery'));
  router.post('/connector-recovery/prepare',(req,res)=>run(req,res,'prepareConnectorRecovery'));
