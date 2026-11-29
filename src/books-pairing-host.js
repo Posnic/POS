@@ -22,6 +22,20 @@ function create({directory,safeStorage,origin,fetch}){
    if(connection.status!=='approved')throw Error('Books connection is not active');
    return queue(scope).enqueue({connectionId:connection.connectionId,workspaceId:connection.workspaceId,record});
   },
+  createSourceDispatcher(scope,{readConsent}){
+   if(typeof readConsent!=='function')throw Error('Trusted consent reader required');
+   const selected=Object.freeze({...scope}),sources=queue(selected);
+   return require('./books-source-dispatcher').create({
+    list:()=>sources.list(),deliver:id=>sources.deliver(id),
+    authorize:async()=>{
+     const consent=await readConsent(selected);if(consent?.enabled!==true)return null;
+     const approval=await sender(selected).check();
+     const current=await readConsent(selected);
+     if(approval.status!=='approved'||approval.connectionId!==consent.connectionId||current?.enabled!==true||current.connectionId!==consent.connectionId||current.revision!==consent.revision)return null;
+     return {enabled:true,connectionId:consent.connectionId,revision:consent.revision};
+    }
+   });
+  },
   sourceQueue:scope=>queue(scope).list(),deliverSource:(scope,id)=>queue(scope).deliver(id),
   submit:scope=>sender(scope).submit(),check:scope=>sender(scope).check(),retire:(scope,commandId)=>sender(scope).retire(commandId)
  });
