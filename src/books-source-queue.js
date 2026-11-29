@@ -31,7 +31,7 @@ function create({directory,safeStorage,identity,origin,licenseId,branchId,fetch:
    !['commandId','connectionId','workspaceId'].every(k=>result[k]===p[k])||result.revision!==r.revision||result.sourceKey!==sourceKey||!['received','already_received'].includes(result.state)||typeof result.receivedAt!=='string'||!Number.isFinite(Date.parse(result.receivedAt))||new Date(result.receivedAt).toISOString()!==result.receivedAt)fail();
   return result;
  }
- function inspect(id){const envelope=original(id),saved=read(location(id)+'.receipt');return {id,commandId:envelope.payload.commandId,connectionId:envelope.payload.connectionId,sourceId:envelope.payload.record.sourceId,revision:envelope.payload.record.revision,state:saved?'received':'pending',receipt:saved?receipt(envelope,saved):null};}
+ function inspect(id){const envelope=original(id),saved=read(location(id)+'.receipt');const number=JSON.parse(envelope.payload.record.sourceJson).values?.sales_id;return {id,saleNumber:typeof number==='string'||typeof number==='number'?String(number):null,commandId:envelope.payload.commandId,connectionId:envelope.payload.connectionId,sourceId:envelope.payload.record.sourceId,revision:envelope.payload.record.revision,state:saved?'received':'pending',receipt:saved?receipt(envelope,saved):null};}
  function enqueue({connectionId,workspaceId,record}){
   const envelope=identity.signSource({issuer:origin,connectionId,workspaceId,record,licenseId,branchId,commandId:crypto.randomUUID()}),id=key(envelope.payload),file=location(id);
   const prior=read(file);

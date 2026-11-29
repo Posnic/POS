@@ -11,8 +11,8 @@ test('protected source queue retains original bytes through loss, restart, dupli
   const p=JSON.parse(options.body).payload,r=p.record;
   return new Response(JSON.stringify({commandId:mode==='wrong'?crypto.randomUUID():p.commandId,connectionId,workspaceId,revision:r.revision,sourceKey:hash(JSON.stringify([workspaceId,licenseId,r.sourceId.kind,r.sourceId.value,r.revision])),state:'received',receivedAt:'2026-11-29T10:00:00.000Z'}));
  }});
- const sourceId={kind:'string',value:'private-sale'},sourceJson=JSON.stringify({schema:'posnic.sale-source.v1',sourceId,values:{_id:sourceId.value,license:licenseId,branch_id:branchId}}),record={sourceId,sourceJson,revision:hash(sourceJson)};
- let queue=create();assert.deepEqual(queue.list(),[]);const saved=queue.enqueue({connectionId,workspaceId,record});assert.equal(saved.state,'pending');assert.equal(calls.length,0);
+ const sourceId={kind:'string',value:'private-sale'},sourceJson=JSON.stringify({schema:'posnic.sale-source.v1',sourceId,values:{_id:sourceId.value,license:licenseId,branch_id:branchId,sales_id:'SALE-105'}}),record={sourceId,sourceJson,revision:hash(sourceJson)};
+ let queue=create();assert.deepEqual(queue.list(),[]);const saved=queue.enqueue({connectionId,workspaceId,record});assert.equal(saved.state,'pending');assert.equal(saved.saleNumber,'SALE-105');assert.equal(calls.length,0);
  assert.deepEqual(queue.enqueue({connectionId,workspaceId,record}),saved);
  await assert.rejects(queue.deliver(saved.id));queue=create();assert.deepEqual(queue.list(),[saved]);assert.equal(calls.length,1);
  mode='wrong';await assert.rejects(queue.deliver(saved.id));assert.equal(queue.inspect(saved.id).state,'pending');
