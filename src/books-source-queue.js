@@ -36,15 +36,22 @@ function create({directory,safeStorage,identity,origin,licenseId,branchId,fetch:
    !['commandId','connectionId','workspaceId'].every(k=>result[k]===p[k])||result.revision!==r.revision||result.sourceKey!==sourceKey||!['received','already_received'].includes(result.state)||typeof result.receivedAt!=='string'||!Number.isFinite(Date.parse(result.receivedAt))||new Date(result.receivedAt).toISOString()!==result.receivedAt)fail();
   return result;
  }
- function inspect(id){const envelope=original(id),saved=read(location(id)+'.receipt');const number=JSON.parse(envelope.payload.record.sourceJson).values?.sales_id;return {id,saleNumber:typeof number==='string'||typeof number==='number'?String(number):null,commandId:envelope.payload.commandId,connectionId:envelope.payload.connectionId,sourceId:envelope.payload.record.sourceId,revision:envelope.payload.record.revision,state:saved?'received':'pending',receipt:saved?receipt(envelope,saved):null};}
+ function completed(id){
+  const saved=history.read(id);if(!saved)return null;
+  const retained=read(location(id)),savedReceipt=read(location(id)+'.receipt');
+  if(retained&&(hash(JSON.stringify(checked(id,retained)))!==saved.envelopeHash))fail();
+  if(savedReceipt&&JSON.stringify(savedReceipt)!==JSON.stringify(saved.summary.receipt))fail();
+  return saved;
+ }
+ function inspect(id){const done=completed(id);if(done)return done.summary;const envelope=original(id),saved=read(location(id)+'.receipt');const number=JSON.parse(envelope.payload.record.sourceJson).values?.sales_id;return {id,saleNumber:typeof number==='string'||typeof number==='number'?String(number):null,commandId:envelope.payload.commandId,connectionId:envelope.payload.connectionId,sourceId:envelope.payload.record.sourceId,revision:envelope.payload.record.revision,state:saved?'received':'pending',receipt:saved?receipt(envelope,saved):null};}
  function enqueue({connectionId,workspaceId,record}){
   const envelope=identity.signSource({issuer:origin,connectionId,workspaceId,record,licenseId,branchId,commandId:crypto.randomUUID()}),id=key(envelope.payload),file=location(id);
-  const completed=history.read(id);
-  if(completed){
-   const originalEnvelope=identity.signSource({issuer:origin,connectionId,workspaceId,record,licenseId,branchId,commandId:completed.summary.commandId});
-   if(completed.workspaceId!==workspaceId||hash(JSON.stringify(originalEnvelope))!==completed.envelopeHash)fail();
-   receipt(originalEnvelope,completed.summary.receipt);
-   return completed.summary;
+  const historical=completed(id);
+  if(historical){
+   const originalEnvelope=identity.signSource({issuer:origin,connectionId,workspaceId,record,licenseId,branchId,commandId:historical.summary.commandId});
+   if(historical.workspaceId!==workspaceId||hash(JSON.stringify(originalEnvelope))!==historical.envelopeHash)fail();
+   receipt(originalEnvelope,historical.summary.receipt);
+   return historical.summary;
   }
   const prior=read(file);
   if(prior){const p=checked(id,prior).payload;if(p.workspaceId!==workspaceId||JSON.stringify(p.record)!==JSON.stringify(envelope.payload.record))fail();return inspect(id);}
@@ -57,6 +64,7 @@ function create({directory,safeStorage,identity,origin,licenseId,branchId,fetch:
   return inspect(id);
  }
  async function deliver(id){
+  const done=completed(id);if(done)return done.summary.receipt;
   const envelope=original(id),saved=read(location(id)+'.receipt');if(saved)return receipt(envelope,saved);
   const response=await send(origin+'/v1/pos-pairing/sources',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(envelope),redirect:'error',credentials:'omit',signal:AbortSignal.timeout(10000)});
   if(!response.ok){await response.body?.cancel();fail();}
@@ -99,6 +107,30 @@ function create({directory,safeStorage,identity,origin,licenseId,branchId,fetch:
   const canonical=value=>({...value,records:[...value.records].sort((a,b)=>a.id.localeCompare(b.id))});
   return {...result,reviewHash:hash(JSON.stringify({version:'posnic.books-retention-review/1',live:canonical(live),archive:canonical(evidence)}))};
  }
- return Object.freeze({enqueue,inspect,deliver,list,exportEvidence,verifyEvidence,reviewRetention,capacity(){list();const current=capacity.snapshot(directory);return {...current,reservedReceiptBytes:current.pending*capacity.limits.receiptBytes,limits:capacity.limits};}});
+ function finishRetirement(id){
+  const saved=completed(id);if(!saved)fail();
+  const root=path.resolve(directory),files=[location(id)+'.receipt',location(id)];
+  // Names derive only from a validated digest. Verify containment before removal.
+  for(const file of files){if(path.dirname(path.resolve(file))!==root)fail();}
+  for(const file of files){
+   // Re-read both remaining pieces before each unlink. Corruption is a hold.
+   completed(id);const value=read(file);if(value!==null)fs.unlinkSync(file);
+  }
+  return {id,state:'retained_in_archive',receipt:saved.summary.receipt};
+ }
+ function retireReviewed({evidence,reviewHash,archiveHash}){
+  if(typeof archiveHash!=='string'||!/^[a-f0-9]{64}$/.test(archiveHash))fail();
+  const review=reviewRetention(evidence);if(review.reviewHash!==reviewHash)fail();
+  const records=new Map(evidence.records.map(row=>[row.id,row]));
+  const results=[];for(const candidate of review.eligible){
+   const row=records.get(candidate.id),summary=inspect(candidate.id);
+   if(summary.state!=='received')fail();
+   history.remember({version:1,scope:{origin,licenseId,branchId},id:row.id,workspaceId:row.envelope.payload.workspaceId,
+    envelopeHash:hash(JSON.stringify(row.envelope)),archiveHash,summary});
+   results.push(finishRetirement(row.id));
+  }
+  return results;
+ }
+ return Object.freeze({enqueue,inspect,deliver,list,exportEvidence,verifyEvidence,reviewRetention,retireReviewed,finishRetirement,capacity(){list();const current=capacity.snapshot(directory);return {...current,reservedReceiptBytes:current.pending*capacity.limits.receiptBytes,limits:capacity.limits};}});
 }
 module.exports={create};

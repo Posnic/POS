@@ -68,6 +68,27 @@ test('protected source queue retains original bytes through loss, restart, dupli
  fs.writeFileSync(historyFile,'invalid');assert.throws(()=>create().enqueue({connectionId,workspaceId,record}));assert.equal(fs.existsSync(sourceFile),false);fs.writeFileSync(historyFile,historyBytes);
  assert.throws(()=>require('../src/books-received-history').create({directory:historyDirectory,safeStorage,scope:{origin,licenseId,branchId:'d'.repeat(24)}}).read(saved.id));
  fs.writeFileSync(sourceFile,originalBytes);fs.writeFileSync(receiptFile,receiptBytes);
+ const retentionReview=queue.reviewRetention(opened.evidence);
+ assert.throws(()=>queue.retireReviewed({evidence:opened.evidence,reviewHash:'0'.repeat(64),archiveHash:hash(completeArchive)}));
+ const unlink=fs.unlinkSync;try{
+  fs.unlinkSync=file=>{if(file===receiptFile)throw Error('interruption before first removal');return unlink(file);};
+  assert.throws(()=>queue.retireReviewed({evidence:opened.evidence,reviewHash:retentionReview.reviewHash,archiveHash:hash(completeArchive)}));
+ }finally{fs.unlinkSync=unlink;}
+ assert.equal(fs.existsSync(sourceFile),true);assert.equal(fs.existsSync(receiptFile),true);assert.equal(create().inspect(saved.id).state,'received');
+ try{fs.unlinkSync=file=>{if(file===sourceFile)throw Error('interruption after receipt removal');return unlink(file);};assert.throws(()=>create().finishRetirement(saved.id));}finally{fs.unlinkSync=unlink;}
+ assert.equal(fs.existsSync(sourceFile),true);assert.equal(fs.existsSync(receiptFile),false);assert.deepEqual(await create().deliver(saved.id),results[0]);assert.equal(calls.length,count);
+ assert.equal(create().finishRetirement(saved.id).state,'retained_in_archive');assert.deepEqual(create().list(),[]);assert.equal(create().capacity().originals,0);
+ assert.equal(create().finishRetirement(saved.id).state,'retained_in_archive');assert.deepEqual(create().enqueue({connectionId,workspaceId,record}),historyRecord.summary);assert.equal(fs.existsSync(sourceFile),false);
+ assert.throws(()=>create().finishRetirement('f'.repeat(64)));assert.equal(calls.length,count);
+ const makeRecord=id=>{const sourceId={kind:'string',value:id},sourceJson=JSON.stringify({schema:'posnic.sale-source.v1',sourceId,values:{_id:id,license:licenseId,branch_id:branchId,sales_id:id}});return {sourceId,sourceJson,revision:hash(sourceJson)};};
+ const nextRecord=makeRecord('next-sale'),pendingRecord=makeRecord('pending-sale');const nextSaved=queue.enqueue({connectionId,workspaceId,record:nextRecord}),pendingSaved=queue.enqueue({connectionId,workspaceId,record:pendingRecord});
+ await queue.deliver(nextSaved.id);count=calls.length;
+ const nextEvidence=queue.exportEvidence(),nextArchive=archive.seal(queue,passphrase),nextReview=queue.reviewRetention(nextEvidence);
+ assert.equal(nextReview.eligible.length,1);assert.equal(nextReview.pendingKept,1);assert.equal(history.read(nextSaved.id),null);
+ const removed=queue.retireReviewed({evidence:nextEvidence,reviewHash:nextReview.reviewHash,archiveHash:hash(nextArchive)});assert.equal(removed.length,1);assert.ok(history.read(nextSaved.id));
+ assert.equal(fs.existsSync(path.join(directory,nextSaved.id+'.json')),false);assert.equal(fs.existsSync(path.join(directory,pendingSaved.id+'.json')),true);assert.equal(queue.inspect(pendingSaved.id).state,'pending');
+ assert.equal(queue.enqueue({connectionId,workspaceId,record:nextRecord}).commandId,nextSaved.commandId);assert.equal(calls.length,count);
+ fs.writeFileSync(sourceFile,originalBytes);fs.writeFileSync(receiptFile,receiptBytes);
  const receipt=path.join(directory,saved.id+'.json.receipt'),bytes=fs.readFileSync(receipt);fs.writeFileSync(receipt,'invalid');await assert.rejects(queue.deliver(saved.id));assert.equal(calls.length,count);fs.writeFileSync(receipt,bytes);
  fs.writeFileSync(path.join(directory,saved.id+'.json'),'invalid');assert.throws(()=>create().list());await assert.rejects(queue.deliver(saved.id));assert.equal(calls.length,count);
 });
