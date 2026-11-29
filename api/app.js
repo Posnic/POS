@@ -1121,6 +1121,7 @@ app.use(changeEvents);
  * forms like every infra endpoint.
  */
 require('./src/v1').registerV1({ app, protect: sseProtect });
+app.use(['/books-pairing', '/api/books-pairing'], require('./src/routes/books-pairing').createRouter({ protect: sseProtect }));
 app.use(['/books-installation', '/api/books-installation'], require('./src/routes/books-installation').createRouter({ protect: sseProtect }));
 app.use(['/sale-deletions', '/api/sale-deletions'], require('./src/routes/sale-deletion-review').createRouter({ protect: sseProtect }));
 app.use(['/wallet-settlements', '/api/wallet-settlements'], require('./src/routes/legacy-wallet-review').createRouter({ protect: sseProtect }));

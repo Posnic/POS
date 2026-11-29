@@ -3,6 +3,7 @@ const { app: electronApp } = require('electron');
 const fs = require('fs');
 const Module = require('module');
 const booksAuthorityApps = new WeakSet();
+const booksPairingApps = new WeakSet();
 
 process.env.POSNIC_UPLOADS_DIR = path.join(electronApp.getPath('userData'), 'uploads');
 require('./uploads-migration').migrateUploads(
@@ -293,6 +294,10 @@ module.exports = async function startServer(options = {}) {
     // Load mongoose and app from api's node_modules
     const mongoose = require(path.join(apiNodeModules, 'mongoose'));
     const app = require(path.join(apiPath, 'app.js'));
+    if (options.booksPairingHost && !booksPairingApps.has(app)) {
+      require(path.join(apiPath, 'src/services/books-pairing-runtime')).attach(app, options.booksPairingHost);
+      booksPairingApps.add(app);
+    }
     if (typeof options.booksAuthorityReader === 'function' && !booksAuthorityApps.has(app)) {
       const setup = options.booksAuthoritySetup && require(path.join(apiPath, 'src/services/books-authority-preparation')).guardedSetup({
         client: () => mongoose.connection.getClient(), setup: options.booksAuthoritySetup,
