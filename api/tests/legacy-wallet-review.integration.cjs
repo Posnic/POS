@@ -53,3 +53,42 @@ for(const mode of ['permission','api token','api role','license','branch','typed
 test('authorized other branch gets no original request details',async()=>{
  tenant.branchId=new ObjectId();user.branch_access=[];const response=await fetch(base+admission.lock.id);assert.equal(response.status,404);assert.deepEqual(await response.json(),{type:'error',code:'review_unavailable'});
 });
+
+test('customer history filters before pagination and excludes other customer and branch',async()=>{
+ const original=await db.collection('legacy_wallet_settlement_journals').findOne({_id:admission.lock.id});
+ const rows=Array.from({length:24},(_,i)=>{const id=require('node:crypto').randomUUID(),at=new Date('2026-11-28T20:00:00Z');return {...original,_id:id,createdAt:at,original:{...original.original,id,startedAt:at,salesBefore:original.original.salesBefore.map(s=>({...s,sales_id:i===23?'Target [shop]':'Other'}))}};});
+ await db.collection('legacy_wallet_settlement_journals').insertMany(rows);
+ const endpoint=base+'?customer='+customer._id;
+ let result=await (await fetch(endpoint+'&page=2')).json();assert.equal(result.data.total,25);assert.equal(result.data.rows.length,5);
+ result=await (await fetch(endpoint+'&q='+encodeURIComponent('[shop]'))).json();assert.equal(result.data.total,1);assert.equal(result.data.rows[0].sales[0].reference,'Target [shop]');
+ result=await (await fetch(endpoint+'&date=2026-11-28')).json();assert.equal(result.data.total,0);
+ result=await (await fetch(endpoint+'&date=2026-11-29')).json();assert.ok(result.data.total>=24);
+ result=await (await fetch(base+'?customer='+new ObjectId())).json();assert.equal(result.data.total,0);
+ tenant.branchId=new ObjectId();user.branch_access=[];result=await (await fetch(endpoint)).json();assert.equal(result.data.total,0);
+});
+for(const query of ['','customer=bad','customer='+new ObjectId()+'&date=2026-02-30','customer='+new ObjectId()+'&page=0','customer='+new ObjectId()+'&sort=unsafe'])test('history rejects invalid filters '+query,async()=>{
+ assert.equal((await fetch(base+'?'+query)).status,400);
+});
+
+for(const lang of ['en','ar'])test('real HTTP list to original result in '+lang,async()=>{
+ const {JSDOM}=require('jsdom');const dom=new JSDOM('<main></main>'),container=dom.window.document.querySelector('main');
+ const history=require('../../frontend/static/script/js/modules/js/legacy-wallet-history'),detail=require('../../frontend/static/script/js/modules/js/legacy-wallet-review');
+ const calls=[],request=async(method,url)=>{calls.push(method);return (await fetch(base.replace('wallet-settlements/','')+url,{method})).json();};
+ const currentScope=()=>({customer:String(customer._id),branch:String(customer.branch_id)});
+ const view=history({container,request,currentScope,customerId:String(customer._id),language:()=>lang,detail});
+ try{
+  await view.load();assert.match(container.textContent,/S-42/);assert.equal(container.querySelector('section').dir,lang==='ar'?'rtl':'ltr');
+  [...container.querySelectorAll('button')].find(b=>b.textContent.includes('S-42')).click();
+  for(let i=0;i<100&&!container.textContent.includes(lang==='ar'?'رصيد المحفظة الأصلي':'Original wallet balance');i++)await new Promise(r=>setTimeout(r,5));
+  assert.match(container.textContent,lang==='ar'?/رصيد المحفظة الأصلي/:/Original wallet balance/);assert.equal(calls.every(m=>m==='GET'),true);
+  assert.equal(await db.collection('legacy_wallet_settlement_journals').countDocuments(),1);assert.ok((await db.collection('customers').findOne({})).wallet_entry_lock);
+ }finally{view.close();dom.window.close();}
+});
+test('detail ignores response after customer scope changes and clears failed refresh',async()=>{
+ const {JSDOM}=require('jsdom'),create=require('../../frontend/static/script/js/modules/js/legacy-wallet-review');
+ const dom=new JSDOM('<main></main>'),container=dom.window.document.querySelector('main');let selected='one',resolve;
+ const view=create({container,currentScope:()=>selected,requestId:admission.lock.id,request:()=>new Promise(r=>resolve=r)});
+ try{const pending=view.load();selected='two';resolve({type:'success',data:await read()});await pending;assert.equal(container.textContent,'');}finally{view.close();dom.window.close();}
+ const second=new JSDOM('<main></main>');let fails=false;const result=await read();const another=create({container:second.window.document.querySelector('main'),currentScope:()=>1,requestId:admission.lock.id,request:async()=>{if(fails)throw Error('Offline');return {type:'success',data:result};}});
+ try{await another.load();assert.match(second.window.document.body.textContent,/Original customer/);fails=true;await another.load();assert.doesNotMatch(second.window.document.body.textContent,/Original customer/);assert.match(second.window.document.body.textContent,/Cannot verify/);}finally{another.close();second.window.close();}
+});

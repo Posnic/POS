@@ -224,6 +224,7 @@ PosnicPro.customers = {
         });
     },
     closeDoc: function () {
+        PosnicPro.closesalesdetails._walletHistory?.close();
         PosnicPro.customers._openDocId = null;
         $('#customers_detail_card').hide();
         $('#customers_list_rows tr.customers-row').removeClass('is-active');
@@ -233,6 +234,7 @@ PosnicPro.customers = {
         }
     },
     renderCustomerDoc: function (d) {
+        PosnicPro.closesalesdetails._walletHistory?.close();
         var esc = function (t) { return $('<span>').text(t == null ? '' : t).html(); };
         var real = function (v) { return v && v !== 'null' && v !== 'undefined' ? v : ''; };
         var taxLabel = PosnicPro.local.get('gst_action') === 'enable' ? PosnicPro.i18n.t('lang_gstin', 'GSTIN') : PosnicPro.i18n.t('lang_tax_id', 'Tax ID');
@@ -276,6 +278,7 @@ PosnicPro.customers = {
             + '<div class="q-muted" id="c_doc_loyalty"></div>'
             + '</div>';
         var body = '<div class="s-doc-body"><div class="q-sheet s-sheet">'
+            + (PosnicPro.userACL?.customer?.write === true ? '<button type="button" class="btn btn-outline-secondary mb-3" id="customer_wallet_history" onclick="return PosnicPro.closesalesdetails.openWalletHistory();"><lang class="lang_saved_wallet_settlements">Saved wallet settlements</lang></button><div id="customer_wallet_doc_history" hidden></div>' : '')
             + '<div class="s-doc-stats" id="c_doc_stats"></div>'
             + '<div class="s-doc-grid">' + contact + tax + record + '</div>'
             + '<div class="q-label" style="margin-top:18px;"><lang class="lang_recent_sales">Recent sales</lang></div>'
@@ -511,6 +514,11 @@ PosnicPro.customers = {
         });
     },
     viewCustomerData: function (response) {
+        PosnicPro.closesalesdetails._walletHistory?.close();
+        PosnicPro.closesalesdetails._walletHistory = null;
+        var walletHistoryPanel = document.getElementById('customer_wallet_history_panel');
+        if (walletHistoryPanel) walletHistoryPanel.hidden = true;
+        $('#customer_wallet_history_legacy').toggle(PosnicPro.userACL?.customer?.write === true);
         $('#v-pills-customer').addClass('show active');
         $(".infobar-settings-sidebar-overlay").css({"background": "rgba(0,0,0,0.4)", "position": "fixed"});
         $("#infobar-settings-sidebar-customer-details").addClass("sidebarview");
@@ -535,6 +543,7 @@ PosnicPro.customers = {
             $("#customer-transaction-tab,#customer-closed-tab").hide();
         }
 
+        $('#customer-closed-tab').toggle(response.data.partial_balance === true || PosnicPro.userACL?.customer?.write === true);
         var data = response.data;
         let customer_view_partialBalance = data.partial_balance === true ? '<span class="text-success">true</span>' : '<span class="text-danger">false</span>';
         let customer_viewBalance = (data.balance !== null && data.balance !== undefined) ? PosnicPro.local.get('currencySign') + parseFloat(data.balance).toFixed(2) : 0;
@@ -1231,6 +1240,23 @@ PosnicPro.transactiondetails = {
 };
 
 PosnicPro.closesalesdetails = {
+    openWalletHistory: function (panelId) {
+        var panel = document.getElementById(panelId || 'customer_wallet_doc_history');
+        if (!panel || PosnicPro.userACL?.customer?.write !== true || !window.createLegacyWalletHistory) return;
+        PosnicPro.closesalesdetails._walletHistory?.close();
+        var customerId = currentHash.split('/')[1];
+        if (!/^[a-f0-9]{24}$/.test(customerId || '')) return;
+        panel.hidden = false;
+        PosnicPro.closesalesdetails._walletHistory = window.createLegacyWalletHistory({
+            container: panel, customerId: customerId,
+            language: function () { return document.documentElement.lang; },
+            currentScope: function () { return [API_URL, currentHash, PosnicPro.local.get('userid'), PosnicPro.local.get('branch_id_set'), PosnicPro.local.get('branch_id')]; },
+            request: function (method, url) { return new Promise(function (resolve, reject) {
+                PosnicPro.get({url: url, data: {}}, resolve, reject);
+            }); }
+        });
+        return PosnicPro.closesalesdetails._walletHistory.load();
+    },
     partialy_checkbox: [],
     walletbalance: 0,
     fixedwalletbalance: 0,
