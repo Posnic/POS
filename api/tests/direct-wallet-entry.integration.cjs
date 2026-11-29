@@ -60,3 +60,10 @@ test('read-only result HTTP distinguishes missing, review, saved and actor/branc
   assert.equal((await fetch(url,{method:'POST'})).status,404);assert.equal(await db.collection('transaction').countDocuments(),1);
  }finally{await new Promise(resolve=>http.close(resolve));}
 });
+
+test('process incarnation rejects missing originals after restart and never trusts caller identity',async()=>{
+ const instance=require('../src/services/direct-wallet-instance'),first={},second={};const one=instance.current(first);assert.equal(instance.current(first),one);assert.notEqual(instance.current(second),one);
+ assert.doesNotThrow(()=>instance.requireOriginal({app:first,body:{requestVersion:2,requestId:require('node:crypto').randomUUID(),serverInstance:one}}));
+ assert.throws(()=>instance.requireOriginal({app:second,body:{requestVersion:2,requestId:require('node:crypto').randomUUID(),serverInstance:one}}),{status:409});
+ assert.throws(()=>instance.requireOriginal({app:first,body:{requestVersion:2,serverInstance:one}}),{status:409});
+});

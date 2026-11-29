@@ -1131,9 +1131,10 @@ class CustomerController extends BaseController {
       }
 
       const walletEntry = require('../services/direct-wallet-entry');
-      const original = walletEntry.command(req.body.requestId,req.user?._id,{kind:'add',customerId:String(id),amount:parsedAmount,type:transactionType,date:date||null,description:description||'Add transaction',image:transaction_image||'',saleId:sale_id||''});
+      const original = walletEntry.command(req.body.requestId,req.user?._id,{kind:'add',customerId:String(id),amount:parsedAmount,type:transactionType,date:date||null,description:description||'Add transaction',image:transaction_image||'',saleId:sale_id||'',serverInstance:req.body.serverInstance||null});
       const previous = walletEntry.outcome(customer,original);
       if(previous?.state==='saved')return res.status(200).json({type:'success',message:'Original transaction result',data:previous.balance});
+      require('../services/direct-wallet-instance').requireOriginal(req);
 
       if (customer.is_deleted === true || ['wallet_entry_lock','books_receipt_lock','legacy_invoice_payment_lock'].some(key=>Object.hasOwn(customer,key))) {
         return res.status(409).json({type:'error',message:'Customer has an unfinished payment or is unavailable. Recover the original request first.',data:null});
@@ -1250,9 +1251,10 @@ class CustomerController extends BaseController {
       const customerCollection = await new BaseModel('customers').getCollection('customers');
       const customer = await customerCollection.findOne({_id:new ObjectId(customer_id),license,branch_id:branch});
       const walletEntry = require('../services/direct-wallet-entry');
-      const original = walletEntry.command(req.body.requestId,req.user?._id,{kind:'delete',customerId:String(customer_id),entryId:String(id)});
+      const original = walletEntry.command(req.body.requestId,req.user?._id,{kind:'delete',customerId:String(customer_id),entryId:String(id),serverInstance:req.body.serverInstance||null});
       const previous = walletEntry.outcome(customer,original);
       if(previous?.state==='saved')return res.status(200).json({type:'success',message:'Original transaction result',data:previous.balance});
+      require('../services/direct-wallet-instance').requireOriginal(req);
       const existing = await transactionCollection.findOne(scope);
       if (!existing) {
         return res.status(404).json({

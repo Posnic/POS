@@ -7,9 +7,18 @@
  const node=(tag,text)=>{const el=document.createElement(tag);el.textContent=text;return el;};
  function valid(value){return value&&value.version===1&&JSON.stringify(value.scope)===identity&&['add','delete'].includes(value.kind)&&value.body&&value.body.requestId===value.id&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(value.id)&&(value.kind==='add'?value.body.id:value.body.customer_id)===scope.customerId&&(!value.result||(value.result.state==='saved'&&Number.isFinite(value.result.balance)));}
  function load(){const text=storage.getItem(key);if(text===null)return null;const value=JSON.parse(text);if(!valid(value))throw Error('Invalid original');return value;}
+ function otherServerOriginal(){
+  const prefix='posnic:direct-wallet:v1:';
+  for(let i=0;i<storage.length;i++){
+   const candidate=storage.key(i);if(!candidate?.startsWith(prefix)||candidate===key)continue;
+   const other=JSON.parse(candidate.slice(prefix.length));
+   if(other.actorId===scope.actorId&&other.customerId===scope.customerId&&other.branchId===scope.branchId&&other.server!==scope.server)return true;
+  }
+  return false;
+ }
  function save(value){storage.setItem(key,JSON.stringify(value));if(JSON.stringify(load())!==JSON.stringify(value))throw Error('Original was not saved');}
  function same(){if(JSON.stringify(load())!==JSON.stringify(record))throw Error('Original changed');}
- async function exclusive(action){if(!locks?.request)throw Error('Safe browser locking unavailable');return locks.request(key,{mode:'exclusive'},action);}
+ async function exclusive(action){if(!locks?.request)throw Error('Safe browser locking unavailable');return locks.request('posnic:direct-wallet-lock:'+JSON.stringify([scope.actorId,scope.branchId,scope.customerId]),{mode:'exclusive'},action);}
  function render(){
   if(!current()){root.remove();return;}root.replaceChildren();root.dir=language()==='ar'?'rtl':'ltr';root.className='border rounded p-3 my-3';
   const title=node('h3',t('Original wallet entry','قيد المحفظة الأصلي'));title.style.cssText='font-size:20px;line-height:1.4';root.append(title);
@@ -33,12 +42,15 @@
    if(action==='send'){await finish(reply.data);return;}
    const value=reply.data;if(value?.id!==record.id||value.customerId!==scope.customerId||!['missing','review','saved'].includes(value.state))throw Error('Wrong original');
    if(value.state!=='missing'&&value.operation!==record.kind)throw Error('Wrong operation');
-   if(value.state==='saved')await finish(value.savedBalance);else state=value.state;
+   if(value.state==='saved')await finish(value.savedBalance);else state=value.state==='missing'&&(!record.body.serverInstance||value.serverInstance!==record.body.serverInstance)?'review':value.state;
   });}catch{if(current())state='unknown';}finally{busy=false;render();}
  }
  async function acknowledge(){if(!current()||busy||state!=='saved')return;busy=true;try{await exclusive(async()=>{if(!current())return;same();if(!record.result)throw Error('Not complete');storage.removeItem(key);if(storage.getItem(key)!==null)throw Error('Not removed');record=null;state='empty';});}catch{state='storage';}finally{busy=false;render();}}
  return {reopen(){if(!current())return;try{record=load();state=record?.result?'saved':record?'unknown':'empty';}catch{state='storage';}render();},
-  async submit(kind,body){if(!current()||busy)return;busy=true;let created=false;try{await exclusive(async()=>{if(!current())return;record=load();if(!record){if(!['add','delete'].includes(kind)||!scope.customerId||!scope.actorId||!scope.branchId||!scope.server)throw Error('Scope missing');const id=uuid();record={version:1,scope,kind,id,body:JSON.parse(JSON.stringify({...body,requestId:id}))};if(!valid(record))throw Error('Invalid request');save(record);created=true;}state=record.result?'saved':'unknown';});}catch{state='storage';}finally{busy=false;render();}if(created&&current())await perform('send');},
+  async submit(kind,body){if(!current()||busy)return;busy=true;let created=false;try{await exclusive(async()=>{if(!current())return;record=load();if(!record){if(otherServerOriginal())throw Error('Original request belongs to another server');if(!['add','delete'].includes(kind)||!scope.customerId||!scope.actorId||!scope.branchId||!scope.server)throw Error('Scope missing');const context=await request('GET','wallet-entries/'+scope.customerId+'/context');if(!current())return;
+   const serverInstance=context?.type==='success'&&context.data?.customerId===scope.customerId&&context.data.serverInstance;
+   if(typeof serverInstance!=='string'||!/^wallet-[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(serverInstance))throw Error('Server context unavailable');
+   const id=uuid();record={version:1,scope,kind,id,body:JSON.parse(JSON.stringify({...body,requestId:id,requestVersion:2,serverInstance}))};if(!valid(record))throw Error('Invalid request');save(record);created=true;}state=record.result?'saved':'unknown';});}catch{state='storage';}finally{busy=false;render();}if(created&&current())await perform('send');},
   check:()=>perform('check'),close(){closed=true;root.remove();}
  };
 });
