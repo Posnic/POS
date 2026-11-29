@@ -31,16 +31,21 @@ async function begin(db, sale, {customerAdmissions = new Map(), selectedSaleIds 
         saleIds:selectedSaleIds, startedAt:new Date(), customerBefore:customer, ledgerBefore:ledger, salesBefore, actor, stockLogEnabled:[true,'true'].includes(branch?.stock_management_log)};
       if (ledger.length > 10000 || BSON.calculateObjectSize(lock) > 512 * 1024)
         throw conflict('The original customer history exceeds the recovery limit. Review before deleting this sale.');
+      const journal=await require('./sale-deletion-journal').prepare(db,scope,lock);
       const result = await customers.updateOne({...scope,$expr:{$eq:['$$ROOT',{$literal:customer}]}},{$set:{wallet_entry_lock:lock}});
-      if (!result.matchedCount) throw conflict('The customer changed. Refresh before deleting this sale.');
-      customerAdmission = {scope,lock,release:()=>customers.updateOne({...scope,wallet_entry_lock:lock},{$unset:{wallet_entry_lock:''}})};
+      if (!result.matchedCount) {await journal.finish();throw conflict('The customer changed. Refresh before deleting this sale.');}
+      await journal.reserved();
+      customerAdmission = {scope,lock,async finish(outcome={}){
+        const state=await journal.finish(outcome);
+        if(state==='completed'||state==='stopped')await customers.updateOne({...scope,wallet_entry_lock:lock},{$unset:{wallet_entry_lock:''}});
+      }};
       customerAdmissions.set(key,customerAdmission); created = true;
     }
   }
   let admission;
   try { admission = await beginSale(db,sale); }
   catch (error) {
-    if (created) { await customerAdmission.release(); customerAdmissions.delete(customerKey(sale)); }
+    if (created) { await customerAdmission.finish(); customerAdmissions.delete(customerKey(sale)); }
     throw error;
   }
   return {...admission, customerAdmission,
@@ -48,7 +53,7 @@ async function begin(db, sale, {customerAdmissions = new Map(), selectedSaleIds 
       await admission.finish(outcome);
       // Never expire a reservation after cleanup began: a partial ledger change
       // must be reviewed before a new payment can use the customer's balance.
-      if (customerAdmission && (outcome.completed || !outcome.started)) await customerAdmission.release();
+      if (customerAdmission) await customerAdmission.finish(outcome);
     }
   };
 }

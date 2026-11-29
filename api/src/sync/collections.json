@@ -42,6 +42,7 @@
     "modifier_groups": "branch"
   },
   "local_only": {
+    "sale_deletion_journals": "Original local deletion requests, snapshots and completion results must remain on the executing installation. Recovery requires its authenticated original evidence; never replay or replicate this journal to another till.",
     "wallet_settlement_journal": "Original cashier requests, admission phases, exact financial snapshots, stop tombstones and replay results belong to the executing installation. Never replicate or execute this journal on another device; cross-device status requires an authenticated read-only request to its owner. Activation remains gated on reservation-field transport and authority verification.",
     "books_receipt_journals": "Per-sale receipt admission and accepted command history belong to the executing authority. Never replicate execution commands; shared receipt evidence needs a separate read-only transport.",
     "books_receipt_commands": "Immutable request bindings and receipt execution states belong to the accepting installation. Do not replicate or replay money commands; a separate authorized read view is required before cross-installation receipt use.",
