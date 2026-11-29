@@ -199,3 +199,15 @@ test('legacy scope search expands the backup panel before opening confirmation',
  const matches=()=>{d.getElementById('posnic-header-search').click();const input=d.getElementById('cmdk-input');input.value='Confirm Books backup shop';input.dispatchEvent(new w.Event('input'));return [...d.querySelectorAll('#cmdk-list [role=option]')];};
  try{assert.equal(matches().length,1);matches()[0].click();await new Promise(r=>setTimeout(r,120));assert.equal(opened,1);assert.equal(d.getElementById('outer-backup').open,true);assert.equal(w.location.hash,'#/settings/integrations');role='cashier';assert.equal(matches().length,0);role='admin';delete w.electronAPI;assert.equal(matches().length,0);}finally{w.close();}
 });
+
+test('recovery search opens review without submitting and respects owner and desktop gates',async()=>{
+ const read=file=>fs.readFileSync(path.resolve(__dirname,'../frontend',file),'utf8');
+ const dom=new JSDOM(read('layouts/header.html')+'<details id="outer-backup"><details><summary id="books_connector_recovery">Confirm shop</summary></details></details>',{runScripts:'outside-only',url:'http://localhost/dashboard.html'}),w=dom.window,d=w.document;let opened=0,role='admin';
+ w.HTMLDialogElement.prototype.showModal=function(){this.setAttribute('open','');};w.HTMLDialogElement.prototype.close=function(){this.removeAttribute('open');};
+ const button=d.getElementById('books_connector_recovery');button.onclick=()=>opened++;button.getClientRects=()=>[{}];button.scrollIntoView=()=>{};
+ w.hasher={setHash:hash=>{w.location.hash='#/'+hash;}};w.electronAPI={};
+ w.PosnicPro={local:{get:key=>key==='usertype'?role:null},userACL:{sales:{read:true},branch:{write:true}},i18n:{t:(_,fallback)=>fallback},get:()=>{},post:request=>{assert.equal(request.url,'search/history');}};
+ w.eval(read('static/script/js/core/command-palette.js'));
+ const matches=()=>{d.getElementById('posnic-header-search').click();const input=d.getElementById('cmdk-input');input.value='Recover Books connection';input.dispatchEvent(new w.Event('input'));return [...d.querySelectorAll('#cmdk-list [role=option]')].filter(row=>row.textContent.includes('Recover Books connection'));};
+ try{assert.equal(matches().length,1);matches()[0].click();await new Promise(r=>setTimeout(r,120));assert.equal(opened,1);assert.equal(d.getElementById('outer-backup').open,true);assert.equal(w.location.hash,'#/settings/integrations');role='cashier';assert.equal(matches().length,0);role='admin';delete w.electronAPI;assert.equal(matches().length,0);}finally{w.close();}
+});

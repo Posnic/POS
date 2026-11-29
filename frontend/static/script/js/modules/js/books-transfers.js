@@ -1,6 +1,7 @@
 'use strict';
 (function(root,factory){if(typeof module==='object'&&module.exports)module.exports=factory;else root.createBooksTransfers=factory;})(globalThis,function({container,request,currentScope,language=()=> 'en',canBackup=()=>false}){
  const doc=container.ownerDocument,scope=JSON.stringify(currentScope()),t=(en,ar)=>language()==='ar'?ar:en;
+ let recovery=null,recoveryOpen=false;
  let backupOpen=false,backupMode='export';
  let evidenceMode='export',retention=null,retentionOpen=false;
  let closed=false,busy=false,rows=null,message='',offset=0,capacity=null,capacityUnavailable=false;
@@ -23,6 +24,33 @@
   rows=result.data;offset=Math.min(offset,Math.max(0,rows.filter(r=>r.state==='pending').length-1));
  }
  async function work(action){if(!current()||busy)return;busy=true;message='';render();try{await action();}catch{if(current()){rows=null;message=t('The result is not confirmed. Read the saved queue before trying again.','لم تُؤكد النتيجة. اقرأ قائمة الطلبات المحفوظة قبل المحاولة مجددًا.');}}finally{busy=false;render();}}
+ function recoveryCommand(){const bytes=new Uint8Array(16);crypto.getRandomValues(bytes);bytes[6]=(bytes[6]&15)|64;bytes[8]=(bytes[8]&63)|128;const h=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');return h.slice(0,8)+'-'+h.slice(8,12)+'-'+h.slice(12,16)+'-'+h.slice(16,20)+'-'+h.slice(20);}
+ function recoveryPanel(){
+  const panel=node('details','');panel.dataset.role='connector-recovery';panel.open=recoveryOpen;panel.ontoggle=()=>{recoveryOpen=panel.open;};
+  const heading=node('summary',t('Recover Books connection','استعادة اتصال بوكس'));heading.id='books_connector_recovery';panel.append(heading);
+  panel.append(node('p',t('Review your connector backup or check a saved recovery. The separate copy stays paused; your current POS profile is unchanged.','راجع نسخة الموصل أو تحقق من استعادة محفوظة. تبقى النسخة المنفصلة متوقفة ولا يتغير ملف نقطة البيع الحالي.')));
+  const completed=recovery?.recovery?.state==='prepared_held';
+  if(recovery)panel.append(node('p',t('Branches reviewed: ','الفروع التي تمت مراجعتها: ')+recovery.shops.length));
+  if(completed)panel.append(node('p',t('Recovery copy verified and paused. Owner and server checks are still required before activation.','تم التحقق من نسخة الاستعادة وهي متوقفة. لا تزال فحوص المالك والخادم مطلوبة قبل التفعيل.')));
+  const form=node('form',''),label=node('label',t('Backup password','كلمة مرور النسخة')),password=node('input','');label.className='d-block';password.type='password';password.name='password';password.required=true;password.minLength=12;password.maxLength=256;password.autocomplete='off';password.className='form-control';password.disabled=busy;label.append(password);form.append(label);
+  const confirmLabel=node('label',''),confirmed=node('input','');confirmed.type='checkbox';confirmed.name='confirmed';confirmed.required=true;confirmed.disabled=busy;confirmLabel.className='d-flex my-3';confirmLabel.style.gap='8px';confirmLabel.style.alignItems='baseline';confirmLabel.append(confirmed,doc.createTextNode(recovery&&!completed?t('Keep collection and sending off for every restored branch. Preserve original requests as evidence.','إبقاء الجمع والإرسال متوقفين لكل الفروع المستعادة. الاحتفاظ بالطلبات الأصلية كدليل.'):t('Review this backup using my owner access.','مراجعة هذه النسخة باستخدام صلاحياتي كمالك.')));form.append(confirmLabel);
+  const action=node('button',recovery&&!completed?t('Prepare paused copy','تجهيز نسخة متوقفة'):t('Choose backup and review','اختيار النسخة ومراجعتها'));action.type='submit';action.className='btn btn-outline-primary mt-2';action.disabled=true;confirmed.onchange=()=>{action.disabled=busy||!confirmed.checked;};form.append(action);
+  form.onsubmit=event=>{event.preventDefault();if(!current()||busy||!canBackup()||!confirmed.checked||password.value.length<12)return;
+   const original=completed?null:recovery,passphrase=password.value;password.value='';confirmed.checked=false;recoveryOpen=true;
+   void work(async()=>{try{
+    const body=original?{confirmed:true,passphrase,bundleHash:original.bundleHash,reviewHash:original.reviewHash,commandId:original.commandId}:{confirmed:true,passphrase};
+    const result=await request('POST','books-pairing/connector-recovery/'+(original?'prepare':'review'),body);if(!current())return;if(result?.type!=='success')throw Error();const value=result.data;
+    if(value?.state==='cancelled'){recovery=null;message=t('Cancelled. No recovery prepared by this request.','تم الإلغاء. لم يجهز هذا الطلب استعادة.');return;}
+    const hex=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v),uuid=v=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(v);
+    const prepared=(v,bundle)=>v?.state==='prepared_held'&&v.sourceBundleHash===bundle&&hex(v.manifestHash)&&uuid(v.choiceCommandId)&&Number.isSafeInteger(v.shops)&&v.shops>0&&Number.isSafeInteger(v.files)&&v.files>0;
+    if(original){if(!prepared(value,original.bundleHash)||value.choiceCommandId!==original.commandId||value.shops!==original.shops.length)throw Error();recovery={...original,recovery:value};}
+    else{if(value?.state!=='reviewed'||!hex(value.bundleHash)||!hex(value.reviewHash)||!Array.isArray(value.shops)||!value.shops.length||value.shops.length>1000||!value.shops.every(row=>hex(row?.shop))||new Set(value.shops.map(row=>row.shop)).size!==value.shops.length)throw Error();
+     const saved=value.recovery;if(saved!==null&&!(saved?.state==='choice_saved'&&uuid(saved.commandId))&&!(prepared(saved,value.bundleHash)&&saved.shops===value.shops.length))throw Error();
+     recovery={...value,commandId:saved?.commandId||saved?.choiceCommandId||recoveryCommand()};
+    }
+   }catch{if(current()){recovery=null;message=t('Recovery is not confirmed. Choose the same backup again to check its saved result. Keep the original installation and files.','لم يتم تأكيد الاستعادة. اختر النسخة نفسها مجددًا للتحقق من النتيجة المحفوظة. احتفظ بالتثبيت والملفات الأصلية.');}}});
+  };panel.append(form);if(recovery&&!completed)panel.append(button(t('Review a backup again','مراجعة نسخة مجددًا'),()=>{recovery=null;render();},'recovery-review-again'));return panel;
+ }
  function backupPanel(){
   const panel=node('details','');panel.dataset.role='connector-backup';panel.open=backupOpen;panel.ontoggle=()=>{backupOpen=panel.open;};
   const heading=node('summary',t('Save connector backup','حفظ نسخة احتياطية للموصل'));heading.id='books_connector_backup';panel.append(heading);
@@ -119,7 +147,7 @@
   repeat.oninput=()=>repeat.setCustomValidity('');password.oninput=()=>repeat.setCustomValidity('');
   exportPanel.append(form);container.append(exportPanel);
   container.append(retentionPanel());
-  if(canBackup())container.append(backupPanel());
+  if(canBackup())container.append(backupPanel(),recoveryPanel());
   const status=node('p',message|| (busy?t('Checking…','جارٍ التحقق…'):''));status.setAttribute('role','status');container.append(status);
  }
  render();return {load:()=>work(read),close(){closed=true;container.replaceChildren();}};
