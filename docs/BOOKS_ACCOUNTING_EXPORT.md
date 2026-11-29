@@ -1060,3 +1060,20 @@ refuse deletion. Fifteen real-Mongo correction/deletion checks and 146 existing
 sale-repository regressions pass. This is a pre-existing reservation check only;
 a reservation racing later deletion still requires shared customer admission and
 durable deletion recovery. Do not use this result to activate wallet routes.
+
+### Desktop protected identity provider — 29 November 2026
+
+Desktop startup now passes a lazy, read-only identity provider to the API runtime.
+The provider persists an explicitly prepared random authority using Electron OS
+safeStorage encryption, exclusive creation and file flush. Missing identity is not
+created during startup. Corrupt/unreadable evidence is never regenerated. A changed
+identity after first use requires restart. Plaintext-only storage backends are
+refused. API restart in the same process retains the original attached provider.
+The provider is included beside main.js through the package allowlist.
+
+A native Electron test using actual Windows encryption passes explicit preparation,
+reopening, changed-file hold, corruption retention and unavailable-backend refusal.
+Twelve startup-auth/resource-layout regressions pass. No installer was built and no
+user identity file was created. Explicit first-time setup UX, copied-profile/backup
+adoption policy, server edition key storage and installed startup acceptance remain
+open. This provider alone does not enable payment routes or shared spending.

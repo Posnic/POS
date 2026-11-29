@@ -5509,7 +5509,9 @@ function startServer() {
 
   // Server startup is now async due to MongoDB setup
   const startServerFn = require(serverPath);
+  const booksIdentity=require('./books-installation-identity').create({directory:app.getPath('userData'),safeStorage});
   startServerFn({
+    booksAuthorityReader:booksIdentity.read,
     onProgress: ({ stage, text, details, progress }) => {
       if (stage === 'timing' && details) {
         if (details.name === 'apiModulesLoaded') {
