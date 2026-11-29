@@ -7369,7 +7369,7 @@ class SalesRepository {
       });
 
       if (!customerSaved.matchedCount) throw new Error('Customer changed during settlement. Review the original settlement before continuing.');
-      if(walletAdmission)await walletAdmission.complete();
+      if(walletAdmission)await walletAdmission.complete(totalWalletAmount);
 
       return {
         status: true,

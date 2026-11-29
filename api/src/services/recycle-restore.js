@@ -2,7 +2,7 @@
 const {BSON}=require('mongodb');
 const {isDeepStrictEqual}=require('node:util');
 const protectedFields=[...require('./local-accounting-fields').fields,'books_receipt_owner'];
-const protectedCollections=new Set(['recycle_bin','books_receipt_journals','books_receipt_commands','books_connector_local','wallet_settlement_journal','sale_deletion_journals']);
+const protectedCollections=new Set(['recycle_bin','books_receipt_journals','books_receipt_commands','books_connector_local','wallet_settlement_journal','sale_deletion_journals','legacy_wallet_settlement_journals']);
 const same=(a,b)=>isDeepStrictEqual(BSON.EJSON.serialize(a,{relaxed:false}),BSON.EJSON.serialize(b,{relaxed:false}));
 const exact=doc=>({_id:doc._id,$expr:{$eq:['$$ROOT',{$literal:doc}]}});
 function held(message){throw Object.assign(new Error(message),{code:'restore_requires_review'});}

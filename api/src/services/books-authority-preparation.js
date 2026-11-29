@@ -1,6 +1,6 @@
 'use strict';
 // First preparation may not adopt another installation's execution evidence.
-const journals=Object.freeze(['books_receipt_journals','books_receipt_commands','books_connector_local','wallet_settlement_journal','sale_deletion_journals']);
+const journals=Object.freeze(['books_receipt_journals','books_receipt_commands','books_connector_local','wallet_settlement_journal','sale_deletion_journals','legacy_wallet_settlement_journals']);
 const fields=Object.freeze([...require('./local-accounting-fields').fields,'books_receipt_owner']);
 function fail(code){throw Object.assign(new Error(code),{code,status:503});}
 async function assertUnused(client){

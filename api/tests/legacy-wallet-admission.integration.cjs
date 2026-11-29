@@ -18,7 +18,7 @@ test('competing attempts admit one original batch',async()=>{
  const original=results.find(r=>r.status==='fulfilled').value;
  for(const row of await db.collection('sales').find().toArray())assert.equal(row.wallet_entry_lock.id,original.lock.id);
  assert.deepEqual((await db.collection('customers').findOne({_id:customer._id})).wallet_entry_lock.ledgerBefore,ledger);
- await original.complete();assert.equal(await db.collection('sales').countDocuments({wallet_entry_lock:{$exists:true}}),0);assert.deepEqual(await db.collection('customers').findOne({_id:customer._id}),customer);
+ await original.complete(100);const journal=await db.collection('legacy_wallet_settlement_journals').findOne({_id:original.lock.id});assert.equal(journal.state,'completed');assert.equal(journal.result.balance,100);assert.deepEqual(journal.result.saleIds,sales.map(row=>row._id));assert.deepEqual(journal.original.customerBefore,customer);assert.equal(await db.collection('sales').countDocuments({wallet_entry_lock:{$exists:true}}),0);assert.deepEqual(await db.collection('customers').findOne({_id:customer._id}),customer);
 });
 test('known pre-write contention releases unchanged owned holds',async()=>{
  await db.collection('sales').updateOne({_id:sales[1]._id},{$set:{name:'Changed'}});await assert.rejects(start(),/selected sale changed/);
@@ -42,8 +42,23 @@ for(const target of ['customers','sales'])test('lost committed '+target+' admiss
 });
 test('lost sale release reply leaves customer evidence',async()=>{
  let loseRelease=false;const store=intercept(async(name,col,args)=>{const saved=await col.updateOne(...args);if(name==='sales'&&loseRelease&&args[1].$unset){loseRelease=false;throw Error('Lost release');}return saved;});
- const admission=await start(store);loseRelease=true;await assert.rejects(admission.complete(),/Lost release/);assert.ok((await db.collection('customers').findOne({_id:customer._id})).wallet_entry_lock);
+ const admission=await start(store);loseRelease=true;await assert.rejects(admission.complete(100),/Lost release/);assert.ok((await db.collection('customers').findOne({_id:customer._id})).wallet_entry_lock);
 });
 test('oversized evidence is refused before customer admission',async()=>{
  await assert.rejects(reserve(db,customer,sales,[{note:'x'.repeat(524288)}],{}),/review limit/);assert.deepEqual(await db.collection('customers').findOne({_id:customer._id}),customer);
+});
+
+test('lost committed journal completion keeps reservations and original result',async()=>{
+ const store=intercept(async(name,col,args)=>{const saved=await col.updateOne(...args);if(name==='legacy_wallet_settlement_journals'&&args[1].$set?.state==='completed')throw Error('Lost completion');return saved;});
+ const admission=await start(store);await assert.rejects(admission.complete(100),/Lost completion/);
+ const journal=await db.collection('legacy_wallet_settlement_journals').findOne({_id:admission.lock.id});assert.equal(journal.state,'completed');assert.equal(journal.result.balance,100);
+ assert.equal(await db.collection('sales').countDocuments({wallet_entry_lock:{$exists:true}}),2);assert.ok((await db.collection('customers').findOne({_id:customer._id})).wallet_entry_lock);
+});
+test('journal unavailable prevents customer or sale admission',async()=>{
+ const store={collection(name){if(name==='legacy_wallet_settlement_journals')return {insertOne:async()=>{throw Error('Journal unavailable');}};return db.collection(name);}};
+ await assert.rejects(start(store),/Journal unavailable/);assert.deepEqual(await db.collection('customers').findOne({_id:customer._id}),customer);assert.equal(await db.collection('sales').countDocuments({wallet_entry_lock:{$exists:true}}),0);
+});
+test('known pre-write contention retains stopped original request',async()=>{
+ await db.collection('sales').updateOne({_id:sales[1]._id},{$set:{name:'Changed'}});await assert.rejects(start());
+ const journal=await db.collection('legacy_wallet_settlement_journals').findOne();assert.equal(journal.state,'stopped');assert.deepEqual(journal.original.salesBefore,sales);assert.equal(journal.result,undefined);
 });
