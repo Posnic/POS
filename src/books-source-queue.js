@@ -5,6 +5,7 @@ const hash=value=>crypto.createHash('sha256').update(value).digest('hex');
 const fail=()=>{throw Object.assign(new Error('Books source queue needs review'),{code:'books_source_queue_unavailable'});};
 function create({directory,safeStorage,identity,origin,licenseId,branchId,fetch:send=globalThis.fetch}){
  const issuer=new URL(origin);if(issuer.protocol!=='https:'||issuer.origin!==origin||![licenseId,branchId].every(v=>typeof v==='string'&&/^[a-f0-9]{24}$/.test(v)))fail();
+ const history=require('./books-received-history').create({directory:directory+'-history',safeStorage,scope:{origin,licenseId,branchId}});
  function protect(){if(!safeStorage?.isEncryptionAvailable()||safeStorage.getSelectedStorageBackend?.()==='basic_text')fail();}
  function location(id){if(typeof id!=='string'||!/^[a-f0-9]{64}$/.test(id))fail();return path.join(directory,id+'.json');}
  function read(file){
@@ -38,6 +39,13 @@ function create({directory,safeStorage,identity,origin,licenseId,branchId,fetch:
  function inspect(id){const envelope=original(id),saved=read(location(id)+'.receipt');const number=JSON.parse(envelope.payload.record.sourceJson).values?.sales_id;return {id,saleNumber:typeof number==='string'||typeof number==='number'?String(number):null,commandId:envelope.payload.commandId,connectionId:envelope.payload.connectionId,sourceId:envelope.payload.record.sourceId,revision:envelope.payload.record.revision,state:saved?'received':'pending',receipt:saved?receipt(envelope,saved):null};}
  function enqueue({connectionId,workspaceId,record}){
   const envelope=identity.signSource({issuer:origin,connectionId,workspaceId,record,licenseId,branchId,commandId:crypto.randomUUID()}),id=key(envelope.payload),file=location(id);
+  const completed=history.read(id);
+  if(completed){
+   const originalEnvelope=identity.signSource({issuer:origin,connectionId,workspaceId,record,licenseId,branchId,commandId:completed.summary.commandId});
+   if(completed.workspaceId!==workspaceId||hash(JSON.stringify(originalEnvelope))!==completed.envelopeHash)fail();
+   receipt(originalEnvelope,completed.summary.receipt);
+   return completed.summary;
+  }
   const prior=read(file);
   if(prior){const p=checked(id,prior).payload;if(p.workspaceId!==workspaceId||JSON.stringify(p.record)!==JSON.stringify(envelope.payload.record))fail();return inspect(id);}
   // Never replace an interrupted original; a partial write is held for review.

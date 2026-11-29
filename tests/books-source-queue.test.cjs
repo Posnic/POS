@@ -55,6 +55,19 @@ test('protected source queue retains original bytes through loss, restart, dupli
  const wrongReceipt=structuredClone(opened.evidence);wrongReceipt.records[0].receipt.commandId=crypto.randomUUID();assert.throws(()=>queue.verifyEvidence(wrongReceipt));
  for(const name of fs.readdirSync(directory))assert.ok(!fs.readFileSync(path.join(directory,name),'utf8').includes('private-sale'));
  assert.throws(()=>queue.enqueue({connectionId,workspaceId:'other',record}));
+ const historyDirectory=directory+'-history',scope={origin,licenseId,branchId},history=require('../src/books-received-history').create({directory:historyDirectory,safeStorage,scope});
+ const historyRecord={version:1,scope,id:saved.id,workspaceId,envelopeHash:hash(JSON.stringify(opened.evidence.records[0].envelope)),archiveHash:hash(completeArchive),summary:queue.inspect(saved.id)};
+ assert.deepEqual(history.remember(historyRecord),historyRecord);assert.deepEqual(history.remember(historyRecord),historyRecord);
+ assert.throws(()=>history.remember({...historyRecord,archiveHash:'f'.repeat(64)}));
+ const sourceFile=path.join(directory,saved.id+'.json'),receiptFile=sourceFile+'.receipt',originalBytes=fs.readFileSync(sourceFile),receiptBytes=fs.readFileSync(receiptFile);
+ // Simulate completed retention only inside this disposable fixture.
+ fs.unlinkSync(receiptFile);fs.unlinkSync(sourceFile);
+ const recollected=create().enqueue({connectionId,workspaceId,record});assert.deepEqual(recollected,historyRecord.summary);assert.equal(fs.existsSync(sourceFile),false);assert.equal(calls.length,count);
+ assert.throws(()=>create().enqueue({connectionId,workspaceId:'foreign',record}));
+ const historyFile=path.join(historyDirectory,saved.id+'.json'),historyBytes=fs.readFileSync(historyFile);assert.ok(!historyBytes.includes(Buffer.from('private-sale')));
+ fs.writeFileSync(historyFile,'invalid');assert.throws(()=>create().enqueue({connectionId,workspaceId,record}));assert.equal(fs.existsSync(sourceFile),false);fs.writeFileSync(historyFile,historyBytes);
+ assert.throws(()=>require('../src/books-received-history').create({directory:historyDirectory,safeStorage,scope:{origin,licenseId,branchId:'d'.repeat(24)}}).read(saved.id));
+ fs.writeFileSync(sourceFile,originalBytes);fs.writeFileSync(receiptFile,receiptBytes);
  const receipt=path.join(directory,saved.id+'.json.receipt'),bytes=fs.readFileSync(receipt);fs.writeFileSync(receipt,'invalid');await assert.rejects(queue.deliver(saved.id));assert.equal(calls.length,count);fs.writeFileSync(receipt,bytes);
  fs.writeFileSync(path.join(directory,saved.id+'.json'),'invalid');assert.throws(()=>create().list());await assert.rejects(queue.deliver(saved.id));assert.equal(calls.length,count);
 });
