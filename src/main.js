@@ -5514,6 +5514,10 @@ function startServer() {
   const startServerFn = require(serverPath);
   const booksIdentity=require('./books-installation-identity').create({directory:app.getPath('userData'),safeStorage});
   booksPairingHost = !app.isPackaged && process.env.BOOKS_PAIRING_ORIGIN ? require('./books-pairing-host').create({directory:app.getPath('userData'),safeStorage,origin:process.env.BOOKS_PAIRING_ORIGIN,
+    chooseSavedEvidenceFile:async()=>{
+      const result=await dialog.showOpenDialog(mainWindow,{title:'Check Books transfer evidence',properties:['openFile'],filters:[{name:'Encrypted Books evidence',extensions:['posbooks']}]});
+      return result.canceled?null:result.filePaths[0];
+    },
     chooseEvidenceFile:async()=>{
       const result=await dialog.showSaveDialog(mainWindow,{title:'Save Books transfer evidence',defaultPath:'books-transfer-evidence.posbooks',filters:[{name:'Encrypted Books evidence',extensions:['posbooks']}]});
       return result.canceled?null:result.filePath;

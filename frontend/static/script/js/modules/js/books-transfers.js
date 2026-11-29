@@ -1,6 +1,7 @@
 'use strict';
 (function(root,factory){if(typeof module==='object'&&module.exports)module.exports=factory;else root.createBooksTransfers=factory;})(globalThis,function({container,request,currentScope,language=()=> 'en'}){
  const doc=container.ownerDocument,scope=JSON.stringify(currentScope()),t=(en,ar)=>language()==='ar'?ar:en;
+ let evidenceMode='export';
  let closed=false,busy=false,rows=null,message='',offset=0,capacity=null,capacityUnavailable=false;
  const current=()=>!closed&&container.isConnected&&JSON.stringify(currentScope())===scope;
  const node=(tag,text)=>{const n=doc.createElement(tag);n.textContent=text;return n;};
@@ -42,22 +43,25 @@
   const exportPanel=node('details','');exportPanel.dataset.role='export';
   const exportHeading=node('summary',t('Save transfer evidence','حفظ أدلة التحويلات'));exportHeading.id='books_transfer_export';exportPanel.append(exportHeading);
   exportPanel.append(node('p',t('Save an encrypted copy of originals and receipts. This does not free queue space or replace a full backup. Keep the password and this installation identity safely.','احفظ نسخة مشفرة من الأصول والإيصالات. لا يحرر ذلك مساحة القائمة ولا يحل محل النسخة الاحتياطية الكاملة. احتفظ بكلمة المرور وهوية هذا التثبيت بأمان.')));
-  const form=node('form','');const passwordField=(name,title)=>{const label=node('label',title),input=node('input','');input.type='password';input.name=name;input.minLength=12;input.maxLength=256;input.required=true;input.autocomplete='new-password';input.className='form-control';input.disabled=busy;label.className='d-block';label.append(input);form.append(label);return input;};
+  const form=node('form','');const modeLabel=node('label',t('Evidence action','إجراء الأدلة')),mode=node('select','');mode.name='operation';mode.className='form-control';mode.disabled=busy;
+  for(const [value,title] of [['export',t('Save new evidence','حفظ أدلة جديدة')],['check',t('Check saved evidence','التحقق من الأدلة المحفوظة')]]){const option=node('option',title);option.value=value;mode.append(option);}mode.value=evidenceMode;modeLabel.className='d-block';modeLabel.append(mode);form.append(modeLabel);
+  const passwordField=(name,title)=>{const label=node('label',title),input=node('input','');input.type='password';input.name=name;input.minLength=12;input.maxLength=256;input.required=true;input.autocomplete='new-password';input.className='form-control';input.disabled=busy;label.className='d-block';label.append(input);form.append(label);return input;};
   const password=passwordField('password',t('Archive password (at least 12 characters)','كلمة مرور الأرشيف (12 حرفًا على الأقل)'));
   const repeat=passwordField('repeat',t('Repeat password','تأكيد كلمة المرور'));
-  const save=node('button',t('Choose file and save','اختيار الملف وحفظه'));save.type='submit';save.className='btn btn-outline-primary mt-2';save.disabled=busy;form.append(save);
+  const save=node('button',evidenceMode==='check'?t('Choose saved file and check','اختيار الملف المحفوظ والتحقق منه'):t('Choose file and save','اختيار الملف وحفظه'));save.type='submit';save.className='btn btn-outline-primary mt-2';save.disabled=busy;form.append(save);
   form.onsubmit=event=>{event.preventDefault();if(!current()||busy)return;
    if(password.value.length<12||password.value!==repeat.value){repeat.setCustomValidity(t('Passwords must match and contain at least 12 characters.','يجب أن تتطابق كلمتا المرور وأن تتكونا من 12 حرفًا على الأقل.'));repeat.reportValidity();return;}
-   const passphrase=password.value;password.value='';repeat.value='';
+   const passphrase=password.value,checking=mode.value==='check';password.value='';repeat.value='';
    void work(async()=>{
-    try{const result=await request('POST','books-pairing/source-evidence/export',{confirmed:true,passphrase});if(!current())return;
+    try{const result=await request('POST','books-pairing/source-evidence/'+(checking?'check':'export'),{confirmed:true,passphrase});if(!current())return;
      if(result?.type!=='success')throw Error();const value=result.data;
      if(value?.state==='cancelled'){message=t('Cancelled. No file saved.','تم الإلغاء. لم يتم حفظ ملف.');return;}
      if(value?.state!=='verified'||!Number.isSafeInteger(value.originals)||value.originals<0||!Number.isSafeInteger(value.pending)||value.pending<0||value.pending>value.originals||!Number.isSafeInteger(value.bytes)||value.bytes<1||typeof value.sha256!=='string'||!/^[a-f0-9]{64}$/.test(value.sha256))throw Error();
-     message=t('Saved file reopened and verified. Originals: ','تمت إعادة فتح الملف المحفوظ والتحقق منه. الأصول: ')+value.originals+t('. Queue unchanged.','. القائمة دون تغيير.');
-    }catch{if(current())message=t('The export could not be confirmed. Keep the queue unchanged and do not rely on the selected file. A saved file may exist; it will not be overwritten.','تعذر تأكيد التصدير. احتفظ بالقائمة دون تغيير ولا تعتمد على الملف المحدد. قد يوجد ملف محفوظ ولن تتم الكتابة فوقه.');}
+     message=checking?t('Selected evidence verified. Historical originals: ','تم التحقق من الأدلة المحددة. الأصول التاريخية: ')+value.originals+t('. Queue unchanged.','. القائمة دون تغيير.'):t('Saved file reopened and verified. Originals: ','تمت إعادة فتح الملف المحفوظ والتحقق منه. الأصول: ')+value.originals+t('. Queue unchanged.','. القائمة دون تغيير.');
+    }catch{if(current())message=checking?t('This file could not be verified. Check the password, file and original installation. Queue unchanged.','تعذر التحقق من هذا الملف. تحقق من كلمة المرور والملف والتثبيت الأصلي. القائمة دون تغيير.'):t('The export could not be confirmed. Keep the queue unchanged and do not rely on the selected file. A saved file may exist; it will not be overwritten.','تعذر تأكيد التصدير. احتفظ بالقائمة دون تغيير ولا تعتمد على الملف المحدد. قد يوجد ملف محفوظ ولن تتم الكتابة فوقه.');}
    });
   };
+  mode.onchange=()=>{evidenceMode=mode.value;save.textContent=mode.value==='check'?t('Choose saved file and check','اختيار الملف المحفوظ والتحقق منه'):t('Choose file and save','اختيار الملف وحفظه');};
   repeat.oninput=()=>repeat.setCustomValidity('');password.oninput=()=>repeat.setCustomValidity('');
   exportPanel.append(form);container.append(exportPanel);
   const status=node('p',message|| (busy?t('Checking…','جارٍ التحقق…'):''));status.setAttribute('role','status');container.append(status);

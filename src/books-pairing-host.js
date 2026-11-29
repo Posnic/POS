@@ -1,6 +1,6 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path'),{createHash}=require('node:crypto');
-function create({directory,safeStorage,origin,fetch,readSourcePage,chooseEvidenceFile}){
+function create({directory,safeStorage,origin,fetch,readSourcePage,chooseEvidenceFile,chooseSavedEvidenceFile}){
  const url=new URL(origin);if(url.protocol!=='https:'||url.origin!==origin)throw Error('Exact pairing origin required');
  const identity=require('./books-pairing-identity').create({directory:path.join(directory,'books-pairing'),safeStorage});
  function shopDirectory(scope){
@@ -88,6 +88,14 @@ function create({directory,safeStorage,origin,fetch,readSourcePage,chooseEvidenc
     const file=await chooseEvidenceFile();if(!file)return {state:'cancelled'};
     await authorize();
     return {state:'verified',...require('./books-queue-evidence').save(queue(scope),file,input.passphrase)};
+   }finally{exporting=false;}
+  },
+  async checkSourceEvidence(scope,input,authorize){
+   if(typeof chooseSavedEvidenceFile!=='function'||typeof authorize!=='function')throw Error('Evidence check unavailable');
+   if(exporting)throw Error('Evidence selection already open');exporting=true;
+   try{
+    const file=await chooseSavedEvidenceFile();if(!file)return {state:'cancelled'};
+    await authorize();return {state:'verified',...require('./books-queue-evidence').checkFile(queue(scope),file,input.passphrase)};
    }finally{exporting=false;}
   },
   sourceCapacity:scope=>queue(scope).capacity(),

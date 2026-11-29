@@ -39,4 +39,17 @@ function save(queue,file,passphrase){
  const {summary}=open(queue,saved,passphrase);
  return {...summary,sha256:crypto.createHash('sha256').update(saved).digest('hex'),bytes:saved.length};
 }
-module.exports={seal,open,save};
+function checkFile(queue,file,passphrase){
+ password(passphrase);if(typeof file!=='string'||!path.isAbsolute(file))fail();
+ const before=fs.lstatSync(file);if(!before.isFile()||before.isSymbolicLink()||before.size>maxBytes+magic.length+44)fail();
+ let descriptor;try{
+  descriptor=fs.openSync(file,'r');const stat=fs.fstatSync(descriptor);
+  if(!stat.isFile()||stat.size!==before.size||stat.ino!==before.ino||stat.dev!==before.dev)fail();
+  const bytes=Buffer.alloc(stat.size);let offset=0;
+  while(offset<bytes.length){const count=fs.readSync(descriptor,bytes,offset,bytes.length-offset,offset);if(!count)fail();offset+=count;}
+  const after=fs.fstatSync(descriptor);if(after.size!==stat.size||after.mtimeMs!==stat.mtimeMs)fail();
+  const {summary}=open(queue,bytes,passphrase);
+  return {...summary,sha256:crypto.createHash('sha256').update(bytes).digest('hex'),bytes:bytes.length};
+ }finally{if(descriptor!==undefined)fs.closeSync(descriptor);}
+}
+module.exports={seal,open,save,checkFile};

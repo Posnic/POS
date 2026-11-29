@@ -19,6 +19,7 @@ test('protected source queue retains original bytes through loss, restart, dupli
  assert.ok(!pendingArchive.includes(Buffer.from('private-sale')));
  const exportedFile=path.join(root,'transfer-evidence.posbooks');
  const savedExport=archive.save(queue,exportedFile,passphrase),exportedBytes=fs.readFileSync(exportedFile);
+ assert.deepEqual(archive.checkFile(create(),exportedFile,passphrase),savedExport);assert.throws(()=>archive.checkFile(create(),exportedFile,"wrong-password-only"));
  assert.deepEqual(savedExport,{originals:1,pending:1,sha256:hash(exportedBytes),bytes:exportedBytes.length});
  assert.deepEqual(archive.open(create(),exportedBytes,passphrase).evidence,pendingEvidence);
  assert.throws(()=>archive.save(queue,exportedFile,passphrase),{code:'EEXIST'});
