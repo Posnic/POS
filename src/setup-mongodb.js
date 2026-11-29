@@ -379,25 +379,18 @@ async function getWorkingMongoUri() {
 async function isFirstTimeSetup() {
   console.log('🔍 Checking installation state...');
   
-  // Priority 1: Credentials file is the strongest signal of completed installation
-  const credentialsFiles = credentialLocations();
-  
-  for (const credFile of credentialsFiles) {
-    if (fs.existsSync(credFile)) {
-      try {
-        const creds = JSON.parse(fs.readFileSync(credFile, 'utf8'));
-        if (creds.uri && creds.username) {
-          console.log(`✅ Credentials file found at: ${credFile}`);
-          console.log('✅ Installation already completed - showing LOGIN page');
-          process.env.MONGODB_URI = creds.uri;
-          return false;
-        }
-      } catch (e) {
-        console.warn(`⚠️ Invalid credentials file: ${credFile}`);
-      }
-    }
+  // Read through the credential store: the persisted URI intentionally has
+  // no password. Using that raw URI breaks authenticated isolated-shop restarts.
+  const savedUri = loadCredentials();
+  if (savedUri) {
+    process.env.MONGODB_URI = savedUri;
+    console.log('Installation credentials loaded - showing LOGIN page');
+    return false;
   }
-  
+  if (credentialLocations().some(file => fs.existsSync(file))) {
+    throw new Error('Stored MongoDB credentials could not be loaded; restore access before continuing setup');
+  }
+
   // Priority 2: Try database connection check
   console.log('� No credentials file found - checking database...');
   const workingUri = await getWorkingMongoUri();

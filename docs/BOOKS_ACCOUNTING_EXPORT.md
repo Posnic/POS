@@ -1244,3 +1244,10 @@ The full-main verifier now supports `--configure`: it fills the actual quick-set
 The recovered checkout needed `npm ci --prefix frontend --ignore-scripts --no-audit --no-fund` and the normal `npm run prepare:frontend` before login could load. Build output is local only; existing Sass deprecation warnings remain. Release workflows, package targets and Windows handoff/signature gates were inspected; no release workflow, signing or publication was invoked.
 
 The setup audit also prevents isolated installation from editing a machine-wide MongoDB config or borrowing repository credentials after failed authentication, and closes the first failed authentication client. Two refusal/resource-cleanup tests pass. Ordinary standalone setup retains its prior fallback behavior.
+
+
+### Authenticated process restart — 30 November
+
+The paired full-main test now launches two separate POS processes using the same isolated profile. The second requires a new Books owner login and reads the original saved replacement approval without preparing, saving or submitting again. Exact source evidence remains unchanged, with one recovery approval audit and zero journals; replacement dispatchers remain restore-held. Installed acceptance and activation are still pending.
+
+This exposed an isolated setup bug: installation detection read the password-free persisted MongoDB URI directly, overwriting the authenticated connection. Detection now uses credentials-store and refuses unreadable saved credentials instead of treating them as a fresh installation. Startup no longer logs the database URI. Four focused restart tests and nineteen existing credential/isolation tests pass; the full two-process run passes. All owned scratch was removed and independently checked. Credentials remain installation-local, excluded from business synchronization; no shared collection or schema changes.
