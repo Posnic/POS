@@ -7,3 +7,10 @@ test('owner client pins service routes, session transport and bounded JSON resul
  assert.deepEqual(await client.readInventory(binding),response);await assert.rejects(client.readInventory({...binding,workspaceId:'other'}));assert.equal(calls,1);
  for(const next of ['denied','large','html']){mode=next;await assert.rejects(client.readInventory(binding));}mode='ok';response={...response,connection:{id:'f'.repeat(64),workspaceId}};await assert.rejects(client.readInventory(binding));assert.throws(()=>create({origin:'http://books.example.invalid',fetch:()=>{}}));
 });
+
+test('atomic owner review keeps workspace and input bound to the native session',async()=>{
+ const connections=[{commandId,receiptCount:1,receiptDigest:'a'.repeat(64),branchReviewHash:'b'.repeat(64)}];let mode='ok';
+ const review={version:'posnic.books-recovery-review/1',state:'reviewed_held',workspaceId,connections:[{...connections[0],connectionId}]},result={...review,reviewHash:crypto.createHash('sha256').update(JSON.stringify(review)).digest('hex')};
+ const client=create({origin,fetch:async(url,options)=>{assert.equal(url,origin+'/v1/workspaces/workspace/pos-pairing/recovery-review');assert.equal(options.method,'POST');assert.equal(options.credentials,'include');assert.deepEqual(JSON.parse(options.body),{connections});if(mode==='denied')return new Response('{}',{status:403});return Response.json(mode==='corrupt'?{...result,reviewHash:'0'.repeat(64)}:result);}});
+ assert.deepEqual(await client.readReview(workspaceId,connections),result);mode='corrupt';await assert.rejects(client.readReview(workspaceId,connections));mode='denied';await assert.rejects(client.readReview(workspaceId,connections));await assert.rejects(client.readReview(workspaceId,[{...connections[0],receiptCount:-1}]));
+});

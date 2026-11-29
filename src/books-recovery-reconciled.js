@@ -3,7 +3,7 @@
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),backup=require('./books-connector-backup');
 const hash=value=>crypto.createHash('sha256').update(value).digest('hex');
 function fail(){throw Object.assign(new Error('Reconciled recovery copy needs review'),{code:'books_recovery_reconciled_invalid'});}
-async function execute({bytes,passphrase,sourceDirectory,workingDirectory,directory,recordDirectory,safeStorage,origin,scopes,readChoice,authorize,readSource,readInventory},createAllowed,compareRequested=false){
+async function execute({bytes,passphrase,sourceDirectory,workingDirectory,directory,recordDirectory,safeStorage,origin,scopes,readChoice,authorize,readSource,readInventory,readReview},createAllowed,compareRequested=false){
  if(![sourceDirectory,workingDirectory,directory,recordDirectory].every(value=>typeof value==='string'&&path.isAbsolute(value))||typeof authorize!=='function'||typeof readSource!=='function'||typeof readChoice!=='function')fail();
  const canonical=value=>path.join(fs.realpathSync(path.dirname(value)),path.basename(value)),key=value=>process.platform==='win32'?value.toLowerCase():value;
  const destinations=[sourceDirectory,workingDirectory,directory,recordDirectory].map(value=>key(canonical(value)));
@@ -36,8 +36,8 @@ async function execute({bytes,passphrase,sourceDirectory,workingDirectory,direct
  const checked=backup.inspectManifest(manifest,manifestHash,{directory:derived,safeStorage,origin,scopes});
  if(checked.shops.some(shop=>Object.values(shop.consent).some(value=>value.pending!==null||value.current.enabled!==false)))fail();
  if(compareRequested){
-  const comparison=await require('./books-recovery-comparison').compareManifest({manifest,manifestHash,directory:derived,safeStorage,origin,scopes},{authorize:()=>authorize(initial),readInventory});
-  return {state:'reconciled_comparison_held',sourceBundleHash:record.sourceBundleHash,manifestHash,choiceCommandId:choice.commandId,matched:comparison.matched,connections:comparison.connections};
+  const comparison=await require('./books-recovery-comparison').compareManifest({manifest,manifestHash,directory:derived,safeStorage,origin,scopes},{authorize:()=>authorize(initial),readInventory,readReview});
+  return {state:'reconciled_comparison_held',sourceBundleHash:record.sourceBundleHash,manifestHash,choiceCommandId:choice.commandId,matched:comparison.matched,connections:comparison.connections,serverReviews:comparison.serverReviews};
  }
  return {state:'reconciled_held',sourceBundleHash:record.sourceBundleHash,manifestHash,choiceCommandId:choice.commandId,receiptsAdded:lookups.filter(row=>row.state==='receipt_found').length,pending:checked.shops.reduce((sum,shop)=>sum+shop.queue.pending,0),files:manifest.files.length,shops:checked.shops.length};
 }

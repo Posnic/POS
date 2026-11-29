@@ -21,6 +21,11 @@ function create({origin,fetch:send}){
   if(!['receipt_found','request_not_received'].includes(result?.state)||result.connectionId!==value.connectionId||result.commandId!==p.commandId||result.requestHash!==hash(p))fail();
   if(result.state==='receipt_found'&&(result.receipt?.connectionId!==value.connectionId||result.receipt?.workspaceId!==value.workspaceId||result.receipt?.commandId!==p.commandId||result.receipt?.revision!==p.record?.revision))fail();return result;
  }
- return Object.freeze({readInventory,readSource});
+ async function readReview(workspaceId,connections){
+  if(!Array.isArray(connections)||!connections.length||connections.length>1000)fail();let route;
+  for(const row of connections){route=binding({workspaceId,commandId:row.commandId,connectionId:hash([workspaceId,row.commandId])});if(Object.keys(row).sort().join(',')!=='branchReviewHash,commandId,receiptCount,receiptDigest'||!Number.isSafeInteger(row.receiptCount)||row.receiptCount<0||row.receiptCount>100000||![row.branchReviewHash,row.receiptDigest].every(v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v)))fail();}
+  const result=await request(route+'/recovery-review',{connections});if(!result||result.version!=='posnic.books-recovery-review/1'||result.state!=='reviewed_held'||result.workspaceId!==workspaceId||!Array.isArray(result.connections)||result.connections.length!==connections.length)fail();const {reviewHash,...review}=result;if(reviewHash!==hash(review))fail();return result;
+ }
+ return Object.freeze({readInventory,readSource,readReview});
 }
 module.exports={create};

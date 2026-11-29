@@ -116,7 +116,7 @@ function create({directory,safeStorage,origin,fetch,readSourcePage,chooseEvidenc
   },
   async reconcileConnectorRecovery(input,{authorize}){
    if(exporting||!recovery||!recoveryOwner||recoveryOwner.closed)throw Error('Books owner sign-in required');exporting=true;
-   try{return await recovery.reconcile(input,{authorize,readSource:(binding,envelope)=>recoveryOwner.readSource(binding,envelope),readInventory:binding=>recoveryOwner.readInventory(binding)});}finally{exporting=false;}
+   try{return await recovery.reconcile(input,{authorize,readSource:(binding,envelope)=>recoveryOwner.readSource(binding,envelope),readInventory:binding=>recoveryOwner.readInventory(binding),readReview:(workspaceId,connections)=>recoveryOwner.readReview(workspaceId,connections)});}finally{exporting=false;}
   },
   async reviewConnectorRecovery(input,{authorize}){
    if(exporting||!recovery)throw Error('Connector recovery unavailable');exporting=true;
