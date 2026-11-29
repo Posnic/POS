@@ -17,6 +17,15 @@ test('pairing identity keeps its key protected and pins it through signing',()=>
  assert.throws(()=>store.signClaim({...input,installationId:crypto.randomUUID()}));
  assert.throws(()=>create({directory,safeStorage:{...safeStorage,isEncryptionAvailable:()=>false}}).prepare());
  assert.throws(()=>create({directory,safeStorage:{...safeStorage,getSelectedStorageBackend:()=> 'basic_text'}}).prepare());
+ const passphrase='identity-recovery-test-only',bundle=store.exportRecovery(passphrase);assert.ok(!bundle.includes(Buffer.from(identity.publicKey)));assert.throws(()=>store.exportRecovery('short'));
+ const restoreDirectory=path.join(directory,'restored'),otherKey=crypto.randomBytes(32);
+ const otherStorage={...safeStorage,encryptString(value){const iv=crypto.randomBytes(12),c=crypto.createCipheriv('aes-256-gcm',otherKey,iv);return Buffer.concat([iv,c.update(value),c.final(),c.getAuthTag()]);},decryptString(value){const c=crypto.createDecipheriv('aes-256-gcm',otherKey,value.subarray(0,12));c.setAuthTag(value.subarray(-16));return Buffer.concat([c.update(value.subarray(12,-16)),c.final()]).toString();}};
+ const target=create({directory:restoreDirectory,safeStorage:otherStorage});assert.throws(()=>target.restoreRecovery(bundle,'wrong-password-only'));assert.equal(fs.existsSync(restoreDirectory),false);
+ const changed=Buffer.from(bundle);changed[changed.length-1]^=1;assert.throws(()=>target.restoreRecovery(changed,passphrase));assert.equal(fs.existsSync(restoreDirectory),false);
+ assert.deepEqual(target.restoreRecovery(bundle,passphrase),identity);assert.deepEqual(target.signClaim(input),proof);assert.deepEqual(create({directory:restoreDirectory,safeStorage:otherStorage}).inspect(),{state:'prepared',...identity});
+ assert.throws(()=>target.restoreRecovery(bundle,passphrase));assert.throws(()=>create({directory:restoreDirectory,safeStorage:otherStorage}).restoreRecovery(bundle,passphrase));
+ const rewrapped=fs.readFileSync(path.join(restoreDirectory,'books-pairing-identity.json'));assert.notDeepEqual(rewrapped,saved);assert.ok(!rewrapped.includes(Buffer.from(identity.publicKey)));assert.throws(()=>create({directory:restoreDirectory,safeStorage}).inspect());
+ const occupied=path.join(directory,'occupied');fs.mkdirSync(occupied);fs.writeFileSync(path.join(occupied,'keep.txt'),'keep');assert.throws(()=>create({directory:occupied,safeStorage:otherStorage}).restoreRecovery(bundle,passphrase));assert.equal(fs.readFileSync(path.join(occupied,'keep.txt'),'utf8'),'keep');
  fs.writeFileSync(file,'invalid');assert.throws(()=>store.prepare());assert.equal(fs.readFileSync(file,'utf8'),'invalid');
  fs.writeFileSync(file,saved);
  const otherDirectory=fs.mkdtempSync(path.join(os.tmpdir(),'other-'));create({directory:otherDirectory,safeStorage}).prepare();

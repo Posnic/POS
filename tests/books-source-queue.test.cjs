@@ -43,6 +43,9 @@ test('protected source queue retains original bytes through loss, restart, dupli
  mode='valid';const results=await Promise.all([queue.deliver(saved.id),create().deliver(saved.id)]);assert.deepEqual(results[0],results[1]);assert.equal(new Set(calls).size,1);
  let count=calls.length;assert.deepEqual(await create().deliver(saved.id),results[0]);assert.equal(calls.length,count);assert.equal(create().list()[0].state,'received');
  const completeArchive=archive.seal(queue,passphrase),opened=archive.open(create(),completeArchive,passphrase);
+ const restoredIdentity=require('../src/books-pairing-identity').create({directory:path.join(root,'restored-identity'),safeStorage});restoredIdentity.restoreRecovery(identity.exportRecovery(passphrase),passphrase);
+ const restoredQueue=require('../src/books-source-queue').create({directory:path.join(root,'restored-queue'),safeStorage,identity:restoredIdentity,origin,licenseId,branchId,fetch:async()=>{throw Error('Recovery must not send');}});
+ assert.deepEqual(archive.open(restoredQueue,completeArchive,passphrase).evidence,opened.evidence);assert.equal(fs.existsSync(path.join(root,'restored-queue')),false);
  assert.deepEqual(opened.summary,{originals:1,pending:0});assert.deepEqual(opened.evidence.records[0].receipt,results[0]);
  assert.deepEqual(archive.open(create(),pendingArchive,passphrase).summary,{originals:1,pending:1}); // historical snapshot, never rewinds live queue
  assert.equal(queue.list()[0].state,'received');assert.equal(calls.length,count);

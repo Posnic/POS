@@ -60,6 +60,29 @@ function create({directory,safeStorage}){
   const payload={version:'posnic.books-source/1',issuer:input.issuer,connectionId:input.connectionId,commandId:input.commandId,workspaceId:input.workspaceId,licenseId:input.licenseId,branchId:input.branchId,installationId:identity.installationId,record:{sourceId:{kind:r.sourceId.kind,value:r.sourceId.value},revision:r.revision,sourceJson:r.sourceJson}};
   return {payload,signature:crypto.sign(null,Buffer.from(JSON.stringify(payload)),privateKey).toString('base64url')};
  }
- return Object.freeze({inspect,prepare,signClaim,signSource});
+ const recoveryMagic=Buffer.from('POSNIC-BOOKS-IDENTITY-1\n');
+ function recoveryKey(passphrase,salt){if(typeof passphrase!=='string'||passphrase.length<12||Buffer.byteLength(passphrase)>1024)fail();return crypto.scryptSync(passphrase,salt,32,{N:32768,r:8,p:1,maxmem:64*1024*1024});}
+ function exportRecovery(passphrase){
+  const current=read(),salt=crypto.randomBytes(16),iv=crypto.randomBytes(12),key=recoveryKey(passphrase,salt);
+  const plain=Buffer.from(JSON.stringify({version:1,identity:current.identity,privateKey:current.privateKey.export({type:'pkcs8',format:'der'}).toString('base64url')}));
+  try{const cipher=crypto.createCipheriv('aes-256-gcm',key,iv);cipher.setAAD(recoveryMagic);const body=Buffer.concat([cipher.update(plain),cipher.final()]);return Buffer.concat([recoveryMagic,salt,iv,cipher.getAuthTag(),body]);}finally{plain.fill(0);key.fill(0);}
+ }
+ function restoreRecovery(bytes,passphrase){
+  protection();if(pinned!==undefined||!Buffer.isBuffer(bytes)||bytes.length<recoveryMagic.length+45||bytes.length>16384||!bytes.subarray(0,recoveryMagic.length).equals(recoveryMagic))fail();
+  // Restoration targets a fresh identity directory, never a live connector.
+  try{const stat=fs.lstatSync(directory);if(!stat.isDirectory()||stat.isSymbolicLink()||fs.readdirSync(directory).length)fail();}catch(e){if(e.code!=='ENOENT')throw e;}
+  const start=recoveryMagic.length,key=recoveryKey(passphrase,bytes.subarray(start,start+16));let plain,row,privateKey;
+  try{
+   const cipher=crypto.createDecipheriv('aes-256-gcm',key,bytes.subarray(start+16,start+28));cipher.setAAD(recoveryMagic);cipher.setAuthTag(bytes.subarray(start+28,start+44));plain=Buffer.concat([cipher.update(bytes.subarray(start+44)),cipher.final()]);row=JSON.parse(plain.toString('utf8'));
+   if(Object.keys(row).sort().join(',')!=='identity,privateKey,version'||row.version!==1||!row.identity||Object.keys(row.identity).sort().join(',')!=='installationId,publicKey,publicKeyHash'||!uuid(row.identity.installationId)||typeof row.privateKey!=='string')fail();
+   const der=Buffer.from(row.privateKey,'base64url');if(der.toString('base64url')!==row.privateKey)fail();privateKey=crypto.createPrivateKey({key:der,type:'pkcs8',format:'der'});if(privateKey.asymmetricKeyType!=='ed25519')fail();
+   const publicKey=crypto.createPublicKey(privateKey).export({type:'spki',format:'der'});if(publicKey.toString('base64url')!==row.identity.publicKey||digest(publicKey)!==row.identity.publicKeyHash)fail();
+  }catch{fail();}finally{plain?.fill(0);key.fill(0);}
+  const record={version:1,installationId:row.identity.installationId,privateKey:row.privateKey};
+  const encoded=JSON.stringify({version:1,ciphertext:safeStorage.encryptString(JSON.stringify(record)).toString('base64')});
+  fs.mkdirSync(directory,{recursive:true});let fd;try{fd=fs.openSync(file,'wx',0o600);fs.writeFileSync(fd,encoded);fs.fsyncSync(fd);}finally{if(fd!==undefined)fs.closeSync(fd);}
+  const restored=read().identity;if(JSON.stringify(restored)!==JSON.stringify(row.identity))fail();return restored;
+ }
+ return Object.freeze({inspect,prepare,signClaim,signSource,exportRecovery,restoreRecovery});
 }
 module.exports={create};
