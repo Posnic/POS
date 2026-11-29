@@ -33,3 +33,18 @@ test('branch change and stale customer response cannot send or replace a selecti
  await f.P.closesalesdetails.paymentClose();assert.equal(f.sends.length,0);assert.equal(f.$('#walletsubmitbutton').prop('disabled'),true);
  }finally{f.installed.uninstall();f.dom.window.close();}
 });
+
+
+test('retained recovery stays accessible when the current sale list cannot load',async()=>{
+ const f=fixture();try{
+ await f.P.closesalesdetails.closesalesdetailsTable();const checkbox=f.w.document.querySelector('#listpayment input');checkbox.checked=true;checkbox.dispatchEvent(new f.w.Event('change'));
+ await f.P.closesalesdetails.paymentClose();const body=JSON.parse(f.sends[0].data),commandId=f.sends[0].url.split('/').at(-1);
+ f.$('.customer-payment-details').hide();f.setDelay(ok=>ok({type:'error',message:'List unavailable'}));await f.P.closesalesdetails.closesalesdetailsTable();
+ assert.notEqual(f.$('.customer-payment-details').css('display'),'none');assert.equal(f.$('#listpayment input').length,0);assert.equal(f.$('.closedsale_details_wallet').text(),'—');
+ assert.ok(f.w.document.querySelector('[data-action=check]'));assert.equal(f.sends.length,1);
+ f.setResponse({type:'success',data:{state:'saved',commandId,request:body.request,sales:[f.sale._id],balance:0}});
+ f.w.document.querySelector('[data-action=check]').click();await tick();await tick();
+ assert.ok(f.w.document.querySelector('[data-action=refresh]'));assert.equal(f.sends.length,1);
+ assert.equal(f.$('#walletsubmitbutton').prop('disabled'),true);
+ }finally{f.installed.uninstall();f.dom.window.close();}
+});

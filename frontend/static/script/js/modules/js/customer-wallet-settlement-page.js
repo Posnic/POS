@@ -19,10 +19,16 @@
    if(closed||ticket!==sequence||customerId!==id(getCustomerId())||actor!==user()||selectedBranch!==branch())return;
    if(customer?.type!=='success'||id(customer.data?._id)!==customerId||id(customer.data?.branch_id)!==selectedBranch)throw Error('Customer unavailable');
    active={licenseId:id(customer.data.license),branchId:selectedBranch,userId:actor,customerId};const scope={...active};
+   const labels={};
+   // Recovery depends on the authenticated customer and retained original,
+   // not on successfully reloading today's open-sale list.
+   view=createRecovery({container:container(),scope,store,request,currentScope:current,language:()=>document.documentElement.lang,saleLabels:labels,onComplete:()=>freeze(),onRefresh:()=>{if(current())load();}});
+   view.reopen();$('.customer-payment-details').show();$('.customer-payment-details-hide').hide();
+   document.getElementById('listpayment').replaceChildren();$('.closedsale_details_wallet').text('—');
    const details=await get('customers/customerPaymentDetails',{customer_id:customerId});
    if(ticket!==sequence||JSON.stringify(current())!==JSON.stringify(scope))return;
    if(details?.type!=='success'||!Array.isArray(details.data?.sales)||typeof details.data.wallet!=='number'||!Number.isFinite(details.data.wallet))throw Error('Ledger unavailable');
-   const list=document.getElementById('listpayment');list.replaceChildren();const labels={},allowed=new Map();
+   const list=document.getElementById('listpayment');list.replaceChildren();const allowed=new Map();
    $('.closedsale_details_wallet').text(String(P.local.get('currencySign')||'')+' '+details.data.wallet.toFixed(2));
    for(const sale of details.data.sales){
     const saleId=id(sale._id);if(!/^[a-f0-9]{24}$/.test(saleId)||allowed.has(saleId)||typeof sale.payment_pending!=='number'||!Number.isFinite(sale.payment_pending)||sale.payment_pending<=0||typeof sale.partial_balance!=='number'||!Number.isFinite(sale.partial_balance)||sale.partial_balance<0)throw Error('Sale selection differs');
@@ -33,7 +39,6 @@
    }
    $('.customer-payment-details').show();$('.customer-payment-details-hide').toggle(!allowed.size);$('#walletamount').toggle(details.data.wallet<=0);
    page.walletbalance=page.fixedwalletbalance=details.data.wallet;
-   view=createRecovery({container:container(),scope,store,request,currentScope:current,language:()=>document.documentElement.lang,saleLabels:labels,onComplete:()=>freeze(),onRefresh:()=>{if(current())load();}});
    view.reopen();if(store.load(scope))freeze();else{$('#listpayment input').prop('disabled',details.data.wallet<=0);$('#walletsubmitbutton').prop('disabled',true);}
   }catch{if(ticket===sequence&&!closed){freeze();message();}}
  }

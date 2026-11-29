@@ -984,3 +984,7 @@ The paired Books verifier now passes actual Chromium two-window Web Locks/localS
 ### Customer settlement page adapter
 
 An explicit installer now connects scoped customer/sale reads, literal sale labels, manual selection and the reviewed recovery component to the actual customer settlement hooks. Uncertain originals freeze selection; reopening sends nothing; saved/stopped outcomes require explicit current-ledger refresh. Late account/branch/customer replies are ignored. Two tests use actual customers.js/modal markup with fixture transport/plugins; 11 combined settlement browser tests pass. The adapter is not registered in pages_css_js_map. Production authentication, remaining direct writer coordination and installed acceptance remain open.
+
+### Recovery when the sale list is unavailable
+
+The customer-page adapter now opens retained recovery immediately after the authenticated customer lookup, before fetching the current sale list. It reveals the recovery panel and clears stale selections/balance display, so a failed sale-list request cannot hide original-result checking or show an old balance as current. A third actual-modal jsdom test covers a previously hidden panel, failed list fetch and successful explicit saved-result check without another submission. All three page tests pass. Customer lookup, transport and login remain subject to the existing acceptance limits.
