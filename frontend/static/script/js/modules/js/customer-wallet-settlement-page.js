@@ -18,7 +18,12 @@
    const customer=await get('customers/'+encodeURIComponent(customerId));
    if(closed||ticket!==sequence||customerId!==id(getCustomerId())||actor!==user()||selectedBranch!==branch())return;
    if(customer?.type!=='success'||id(customer.data?._id)!==customerId||id(customer.data?.branch_id)!==selectedBranch)throw Error('Customer unavailable');
-   active={licenseId:id(customer.data.license),branchId:selectedBranch,userId:actor,customerId};const scope={...active};
+   const identity=await get('customers/'+encodeURIComponent(customerId)+'/wallet-settlement-context');
+   if(closed||ticket!==sequence||customerId!==id(getCustomerId())||actor!==user()||selectedBranch!==branch())return;
+   const expected={licenseId:id(customer.data.license),branchId:selectedBranch,userId:actor,customerId};
+   if(identity?.type!=='success'||Object.entries(expected).some(([key,value])=>identity.data?.[key]!==value)||
+      !/^books-[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(identity.data?.authority||''))throw Error('Installation unavailable');
+   active={...expected,authority:identity.data.authority};const scope={...active};
    const labels={};
    // Recovery depends on the authenticated customer and retained original,
    // not on successfully reloading today's open-sale list.

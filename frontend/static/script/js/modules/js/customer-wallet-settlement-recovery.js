@@ -25,7 +25,7 @@
  }
  async function receive(response){
   if(!current())return;sameRequest();const result=response?.type==='success'&&response.data;
-  if(!result||result.commandId!==record.commandId){state='held';return;}
+  if(!result||result.authority!==scope.authority||result.commandId!==record.commandId){state='held';return;}
   if(['saved','stopped'].includes(result.state)){
    await store.complete(scope,record.commandId,result);if(!current())return;state=result.state;balance=result.balance;onComplete(result);return;
   }
@@ -42,7 +42,7 @@
   if(action==='submit'&&!['new','absent'].includes(state))return;
   try{sameRequest();}catch{state='storage';confirming=false;render();return;}
   busy=true;render();const base='customers/'+encodeURIComponent(scope.customerId)+'/wallet-settlements/'+record.commandId;
-  try{const response=await request(action==='status'?'GET':'POST',base+(['recover','stop'].includes(action)?'/'+action:''),action==='status'?undefined:action==='submit'?{confirmed:true,request:record.request}:{confirmed:true});await receive(response);}
+  try{const response=await request(action==='status'?'GET':'POST',base+(['recover','stop'].includes(action)?'/'+action:'')+'?authority='+encodeURIComponent(scope.authority),action==='status'?undefined:action==='submit'?{confirmed:true,request:record.request}:{confirmed:true});await receive(response);}
   catch{if(current())state='held';}finally{busy=false;confirming=false;render();}
  }
  return {

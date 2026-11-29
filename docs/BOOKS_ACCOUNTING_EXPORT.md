@@ -1018,3 +1018,18 @@ This does not establish distributed financial authority: browser request scope,
 authenticated owner discovery, copied-history adoption, every legacy writer and
 installed pairing remain activation requirements. Pre-binding unmounted fixture
 journals are not automatically trusted or assigned to a new host.
+
+### Browser settlement authority — 29 November 2026
+
+The unmounted settlement page now reads an authenticated installation context and
+binds its original browser request to that authority. The storage slot remains the
+same per business/branch/cashier/customer so a changed authority or legacy unbound
+record holds the original rather than creating a second request in another slot.
+Every HTTP action supplies the expected authority; mismatch is refused before
+journal lookup or writes. Every result includes the actual authority, and the view
+rejects a foreign or unbound result, including absent results and terminal replies.
+
+Fourteen store/component/page tests pass, plus the real-Mongo interruption/HTTP
+suite and native Electron HTTP recovery. Native identity/authentication remain
+fixtures. Shared payment authority, authenticated owner discovery, cross-origin
+request recovery, copied-history adoption and installed acceptance are still open.
