@@ -1,0 +1,66 @@
+'use strict';
+// Immutable local claim/outcome files. The trusted host supplies shop scope and HTTPS origin.
+const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
+const digest=value=>crypto.createHash('sha256').update(value).digest('hex');
+function fail(code='books_pairing_request_unavailable'){throw Object.assign(new Error(code),{code});}
+function create({directory,safeStorage,identity,origin,licenseId,branchId,fetch:send=globalThis.fetch}){
+ const url=new URL(origin);
+ if(url.protocol!=='https:'||url.origin!==origin||![licenseId,branchId].every(v=>typeof v==='string'&&/^[a-f0-9]{24}$/.test(v)))throw Error('Trusted pairing origin and shop scope required');
+ const file=path.join(directory,'books-pairing-request-'+digest(JSON.stringify([licenseId,branchId]))+'.json'),resultFile=file+'.result';
+ function protection(){if(!safeStorage?.isEncryptionAvailable()||safeStorage.getSelectedStorageBackend?.()==='basic_text')fail();}
+ function readFile(target){
+  protection();let stat;try{stat=fs.lstatSync(target);}catch(e){if(e.code==='ENOENT')return null;fail();}
+  try{if(!stat.isFile()||stat.isSymbolicLink()||stat.size>16384)fail();
+   const text=fs.readFileSync(target,'utf8'),bytes=Buffer.from(text,'base64');if(bytes.toString('base64')!==text)fail();
+   return JSON.parse(safeStorage.decryptString(bytes));
+  }catch{fail();}
+ }
+ function writeOnce(target,value){
+  protection();const encoded=safeStorage.encryptString(JSON.stringify(value)).toString('base64');
+  fs.mkdirSync(directory,{recursive:true});let descriptor;
+  try{descriptor=fs.openSync(target,'wx',0o600);fs.writeFileSync(descriptor,encoded,'utf8');fs.fsyncSync(descriptor);}
+  catch(e){if(e.code!=='EEXIST')throw e;}finally{if(descriptor!==undefined)fs.closeSync(descriptor);}
+  if(JSON.stringify(readFile(target))!==JSON.stringify(value))fail('books_pairing_request_conflict');
+ }
+ function original(){
+  const row=readFile(file);if(!row)return null;
+  if(row.version!==1||Object.keys(row).sort().join(',')!=='input,proof,version'||row.input?.issuer!==origin||row.input.licenseId!==licenseId||row.input.branchId!==branchId)fail();
+  let proof;try{proof=identity.signClaim(row.input);}catch{fail();}
+  if(JSON.stringify(proof)!==JSON.stringify(row.proof))fail();
+  return row;
+ }
+ function checkedResult(row,result){
+  const c=row.proof.claim,p=result?.proposal;
+  if(!result||Object.keys(result).sort().join(',')!=='commandId,createdAt,expiresAt,proposal,status,workspaceId'||result.status!=='claimed'||result.commandId!==c.commandId||result.workspaceId!==c.workspaceId||
+    !p||Object.keys(p).sort().join(',')!=='branchId,claimHash,claimId,installationId,licenseId,publicKeyHash'||
+    !['claimId','installationId','licenseId','branchId'].every(k=>p[k]===c[k])||p.claimHash!==digest(JSON.stringify(c))||p.publicKeyHash!==digest(Buffer.from(c.publicKey,'base64url'))||
+    ![result.createdAt,result.expiresAt].every(v=>typeof v==='string'&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString()===v)||Date.parse(result.expiresAt)-Date.parse(result.createdAt)!==600000)fail('books_pairing_reply_invalid');
+  return {status:'awaiting_owner',commandId:c.commandId,workspaceId:c.workspaceId,proposal:p,expiresAt:result.expiresAt};
+ }
+ function inspect(){
+  const row=original(),result=readFile(resultFile);
+  if(!row){if(result)fail();return {status:'empty'};}
+  return result?checkedResult(row,result):{status:'pending',commandId:row.input.commandId,workspaceId:row.input.workspaceId};
+ }
+ function prepare(invitation){
+  if(!invitation||Object.keys(invitation).sort().join(',')!=='commandId,secret,workspaceId')fail('books_pairing_invitation_invalid');
+  const existing=original();
+  if(existing){if(!['commandId','secret','workspaceId'].every(k=>existing.input[k]===invitation[k]))fail('books_pairing_request_conflict');return inspect();}
+  if(readFile(resultFile))fail();
+  const input={issuer:origin,workspaceId:invitation.workspaceId,commandId:invitation.commandId,claimId:crypto.randomUUID(),secret:invitation.secret,licenseId,branchId};
+  const proof=identity.signClaim(input);writeOnce(file,{version:1,input,proof});return inspect();
+ }
+ async function submit(){
+  const row=original();if(!row)fail();const saved=readFile(resultFile);if(saved)return checkedResult(row,saved);
+  const response=await send(origin+'/v1/pos-pairing/claim',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({secret:row.input.secret,proof:row.proof}),redirect:'error',credentials:'omit',signal:AbortSignal.timeout(10000)});
+  if(!response.ok){await response.body?.cancel();fail('books_pairing_reply_unconfirmed');}
+  const chunks=[];let size=0;
+  for await(const chunk of response.body){size+=chunk.length;if(size>8192)fail('books_pairing_reply_invalid');chunks.push(chunk);}
+  let result;try{result=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{fail('books_pairing_reply_invalid');}
+  const accepted=checkedResult(row,result);
+  if(JSON.stringify(original())!==JSON.stringify(row))fail('books_pairing_request_conflict');
+  writeOnce(resultFile,result);return accepted;
+ }
+ return Object.freeze({prepare,inspect,submit});
+}
+module.exports={create};

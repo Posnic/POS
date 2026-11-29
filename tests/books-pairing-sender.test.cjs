@@ -1,0 +1,30 @@
+'use strict';
+const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),crypto=require('node:crypto');
+test('sender retains one protected original through lost and invalid replies',async()=>{
+ assert.match(path.basename(os.tmpdir()),/^books-owned-check-/);
+ const directory=fs.mkdtempSync(path.join(os.tmpdir(),'sender-')),key=crypto.randomBytes(32);
+ const safeStorage={isEncryptionAvailable:()=>true,encryptString(value){const iv=crypto.randomBytes(12),cipher=crypto.createCipheriv('aes-256-gcm',key,iv),body=Buffer.concat([cipher.update(value,'utf8'),cipher.final()]);return Buffer.concat([iv,cipher.getAuthTag(),body]);},decryptString(value){const d=crypto.createDecipheriv('aes-256-gcm',key,value.subarray(0,12));d.setAuthTag(value.subarray(12,28));return Buffer.concat([d.update(value.subarray(28)),d.final()]).toString('utf8');}};
+ const identity=require('../src/books-pairing-identity').create({directory,safeStorage});identity.prepare();
+ const origin='https://books.example.invalid',licenseId='a'.repeat(24),branchId='b'.repeat(24),calls=[];
+ const digest=v=>crypto.createHash('sha256').update(v).digest('hex');let mode='lost';
+ const transport=async(url,options)=>{
+  assert.equal(url,origin+'/v1/pos-pairing/claim');assert.equal(options.redirect,'error');assert.equal(options.credentials,'omit');calls.push(options.body);
+  if(mode==='lost')throw Error('Connection interrupted');
+  const c=JSON.parse(options.body).proof.claim,createdAt=new Date('2026-11-29T10:00:00Z');
+  const result={commandId:c.commandId,workspaceId:c.workspaceId,status:'claimed',createdAt:createdAt.toISOString(),expiresAt:new Date(+createdAt+600000).toISOString(),proposal:{claimId:c.claimId,installationId:c.installationId,licenseId:c.licenseId,branchId:mode==='wrong'?'c'.repeat(24):c.branchId,claimHash:digest(JSON.stringify(c)),publicKeyHash:digest(Buffer.from(c.publicKey,'base64url'))}};
+  return new Response(JSON.stringify(result),{status:200});
+ };
+ const create=()=>require('../src/books-pairing-sender').create({directory,safeStorage,identity,origin,licenseId,branchId,fetch:transport});
+ let sender=create();assert.equal(sender.inspect().status,'empty');
+ const invitation={commandId:crypto.randomUUID(),workspaceId:'workspace',secret:'pospair_'+crypto.randomBytes(32).toString('hex')};
+ assert.equal(sender.prepare(invitation).status,'pending');await assert.rejects(sender.submit());
+ assert.equal(calls.length,1);sender=create();assert.equal(sender.inspect().status,'pending');assert.equal(calls.length,1);
+ assert.throws(()=>sender.prepare({...invitation,secret:'pospair_'+crypto.randomBytes(32).toString('hex')}),e=>e.code==='books_pairing_request_conflict');
+ mode='wrong';await assert.rejects(sender.submit(),e=>e.code==='books_pairing_reply_invalid');assert.equal(sender.inspect().status,'pending');
+ mode='valid';const result=await sender.submit();assert.equal(result.status,'awaiting_owner');assert.equal(new Set(calls).size,1);
+ const sent=calls.length;assert.deepEqual(await create().submit(),result);assert.equal(calls.length,sent);
+ for(const file of fs.readdirSync(directory))assert.ok(!fs.readFileSync(path.join(directory,file),'utf8').includes(invitation.secret));
+ const requestFile=fs.readdirSync(directory).find(f=>f.startsWith('books-pairing-request-')&&f.endsWith('.json'));
+ fs.writeFileSync(path.join(directory,requestFile),'invalid');await assert.rejects(sender.submit());assert.equal(calls.length,sent);
+ assert.throws(()=>sender.prepare(invitation));assert.equal(fs.readFileSync(path.join(directory,requestFile),'utf8'),'invalid');
+});
