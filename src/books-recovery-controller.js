@@ -55,12 +55,14 @@ function create({directory,safeStorage,origin,chooseFile}){
  async function reconcile(input,{authorize,readSource,readInventory,readReview}){
   if(busy||typeof authorize!=='function'||typeof readSource!=='function'||!input||Object.keys(input).sort().join(',')!=='bundleHash,operation,passphrase'||!['prepare','check','compare'].includes(input.operation)||input.operation==='compare'&&typeof readInventory!=='function')fail();busy=true;
   try{const saved=context(input.bundleHash,input.passphrase);await authorize(saved.details.scopes);if((await savedResult(saved,input.passphrase,authorize))?.state!=='prepared_held')fail();
-   const store=choiceStore(saved,authorize);return await require('./books-recovery-reconciled')[input.operation]({bytes:saved.bytes,passphrase:input.passphrase,sourceDirectory:saved.options.directory,workingDirectory:path.join(saved.root,'working'),directory:path.join(saved.root,'reconciled'),recordDirectory:path.join(saved.root,'pending-checks'),safeStorage,origin,scopes:saved.details.scopes,readChoice:()=>store.saved(),authorize:()=>authorize(saved.details.scopes),readSource,readInventory,readReview});
+   const store=choiceStore(saved,authorize);const result=await require('./books-recovery-reconciled')[input.operation]({bytes:saved.bytes,passphrase:input.passphrase,sourceDirectory:saved.options.directory,workingDirectory:path.join(saved.root,'working'),directory:path.join(saved.root,'reconciled'),recordDirectory:path.join(saved.root,'pending-checks'),safeStorage,origin,scopes:saved.details.scopes,readChoice:()=>store.saved(),authorize:()=>authorize(saved.details.scopes),readSource,readInventory,readReview});
+   if(input.operation==='compare'&&result.matched){await authorize(saved.details.scopes);require('./books-recovery-review-record').create({directory:path.join(saved.root,'approval-reviews'),safeStorage}).save(result);}
+   return result;
   }finally{busy=false;}
  }
  // All adapters are native-host dependencies, never renderer-supplied values.
- async function approval(input,{authorize,readSource,readClaim,readInitialReview,owner}){
-  const operation=input?.operation,keys={review:'bundleHash,operation,passphrase',save:'bundleHash,confirmed,intentHash,operation,passphrase',submit:'bundleHash,confirmed,intentHash,operation,passphrase',check:'bundleHash,intentHash,operation,passphrase'};
+ async function approval(input,{authorize,readSource,readClaim,owner}){
+  const operation=input?.operation,keys={review:'bundleHash,operation,passphrase,reviewHash',save:'bundleHash,confirmed,intentHash,operation,passphrase,reviewHash',submit:'bundleHash,confirmed,intentHash,operation,passphrase,reviewHash',check:'bundleHash,intentHash,operation,passphrase,reviewHash'};
   if(busy||!input||!keys[operation]||Object.keys(input).sort().join(',')!==keys[operation]||typeof authorize!=='function'||typeof readSource!=='function'||typeof readClaim!=='function'||owner?.origin!==origin)fail();busy=true;
   try{
    const saved=context(input.bundleHash,input.passphrase);await authorize(saved.details.scopes);
@@ -69,7 +71,8 @@ function create({directory,safeStorage,origin,chooseFile}){
     const checked=await require('./books-recovery-reconciled').check({bytes:saved.bytes,passphrase:input.passphrase,sourceDirectory:saved.options.directory,workingDirectory:path.join(saved.root,'working'),directory:path.join(saved.root,'reconciled'),recordDirectory:path.join(saved.root,'pending-checks'),safeStorage,origin,scopes:saved.details.scopes,readChoice:()=>choice.saved(),authorize:()=>authorize(saved.details.scopes),readSource});
     const claim=await readClaim({bundleHash:input.bundleHash,scopes:saved.details.scopes});
     if(!claim||!saved.details.scopes.some(scope=>scope.licenseId===claim.device?.licenseId&&scope.branchId===claim.device?.branchId))fail();
-    const review=retained?retained.request.recovery.review:await readInitialReview?.({bundleHash:input.bundleHash,manifestHash:checked.manifestHash,workspaceId:claim.binding.workspaceId});
+    const review=require('./books-recovery-review-record').create({directory:path.join(saved.root,'approval-reviews'),safeStorage}).read({sourceBundleHash:input.bundleHash,manifestHash:checked.manifestHash,workspaceId:claim.binding.workspaceId,reviewHash:input.reviewHash});
+    if(retained&&JSON.stringify(retained.request.recovery.review)!==JSON.stringify(review))fail();
     return {origin,binding:claim.binding,device:claim.device,request:{commandId:claim.binding.commandId,claimHash:claim.claimHash,confirmed:true,recovery:{sourceBundleHash:checked.sourceBundleHash,manifestHash:checked.manifestHash,review}}};
    }});
    if(operation==='review')return await store.review();
