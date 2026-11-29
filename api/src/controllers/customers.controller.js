@@ -1082,6 +1082,8 @@ class CustomerController extends BaseController {
    * POST /customers/transaction
    */
   transaction = asyncHandler(async (req, res) => {
+    if (!this.checkPermission('customer','write',req.user))return res.status(403).json({type:'error',message:'Customer write permission required.',data:null});
+    if(req.body?.requestVersion===2&&(req.user?.api_token===true||req.isScopedApiToken===true||String(req.user?.usertype||req.user?.role||'').toLowerCase()==='api'))return res.status(403).json({type:'error',message:'An original cashier session is required.',data:null});
     this.setRequestContext(req);
 
     try {
@@ -1224,6 +1226,8 @@ class CustomerController extends BaseController {
    * the customer's ledger says otherwise, and nothing would flag the gap.
    */
   deleteTransaction = asyncHandler(async (req, res) => {
+    if (!this.checkPermission('customer','write',req.user))return res.status(403).json({type:'error',message:'Customer write permission required.',data:null});
+    if(req.body?.requestVersion===2&&(req.user?.api_token===true||req.isScopedApiToken===true||String(req.user?.usertype||req.user?.role||'').toLowerCase()==='api'))return res.status(403).json({type:'error',message:'An original cashier session is required.',data:null});
     try {
       const { id, customer_id } = req.body || {};
       if (!id || !customer_id) {

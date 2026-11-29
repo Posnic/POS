@@ -2021,3 +2021,14 @@ describe('Customer update cannot overwrite local payment evidence', () => {
     expect(service.updateCustomer).not.toHaveBeenCalled();
   });
 });
+
+describe('Wallet writes enforce permissions before DB access',()=>{
+ for(const method of ['transaction','deleteTransaction'])it(method+' refuses a read-only cashier',async()=>{
+  const res=mockResponse();await ctrl[method](mockRequest({user:{...adminUser,role:'staff',access:{customer:{read:true,write:false}}},body:{id:VALID_ID,customer_id:VALID_ID,amount:10}}),res);
+  expect(res.status).toHaveBeenCalledWith(403);expect(mockGetCollection).not.toHaveBeenCalled();
+ });
+ for(const method of ['transaction','deleteTransaction'])it(method+' refuses v2 writes through an API token',async()=>{
+  const res=mockResponse();await ctrl[method](mockRequest({user:{...adminUser,api_token:true},body:{requestVersion:2,id:VALID_ID,customer_id:VALID_ID,amount:10}}),res);
+  expect(res.status).toHaveBeenCalledWith(403);expect(mockGetCollection).not.toHaveBeenCalled();
+ });
+});
