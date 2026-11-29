@@ -21,6 +21,6 @@ function create({origin,BrowserWindow,session,parent}){
  }
  const client=require('./books-recovery-owner-client').create({origin,fetch:async(url,options)=>{if(ended||!win||win.isDestroyed()||!ownerSession||!allowed(url))fail();const response=await ownerSession.fetch(url,options);if(ended){await response.body?.cancel();fail();}return response;}});
  async function close(){if(win&&!win.isDestroyed())win.destroy();await cleanup();}
- return Object.freeze({get closed(){return ended;},open,close,readInventory:client.readInventory,readSource:client.readSource,readReview:client.readReview});
+ return Object.freeze({get closed(){return ended;},open,close,readInventory:client.readInventory,readSource:client.readSource,readReview:client.readReview,approveRecovery:client.approveRecovery,checkRecoveryApproval:client.checkRecoveryApproval});
 }
 module.exports={create};
