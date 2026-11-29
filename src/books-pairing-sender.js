@@ -50,17 +50,32 @@ function create({directory,safeStorage,identity,origin,licenseId,branchId,fetch:
   const input={issuer:origin,workspaceId:invitation.workspaceId,commandId:invitation.commandId,claimId:crypto.randomUUID(),secret:invitation.secret,licenseId,branchId};
   const proof=identity.signClaim(input);writeOnce(file,{version:1,input,proof});return inspect();
  }
- async function submit(){
-  const row=original();if(!row)fail();const saved=readFile(resultFile);if(saved)return checkedResult(row,saved);
-  const response=await send(origin+'/v1/pos-pairing/claim',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({secret:row.input.secret,proof:row.proof}),redirect:'error',credentials:'omit',signal:AbortSignal.timeout(10000)});
+ async function exchange(row,action){
+  const response=await send(origin+'/v1/pos-pairing/'+action,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({secret:row.input.secret,proof:row.proof}),redirect:'error',credentials:'omit',signal:AbortSignal.timeout(10000)});
   if(!response.ok){await response.body?.cancel();fail('books_pairing_reply_unconfirmed');}
   const chunks=[];let size=0;
   for await(const chunk of response.body){size+=chunk.length;if(size>8192)fail('books_pairing_reply_invalid');chunks.push(chunk);}
   let result;try{result=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{fail('books_pairing_reply_invalid');}
+  return result;
+ }
+ async function submit(){
+  const row=original();if(!row)fail();const saved=readFile(resultFile);if(saved)return checkedResult(row,saved);
+  const result=await exchange(row,'claim');
   const accepted=checkedResult(row,result);
   if(JSON.stringify(original())!==JSON.stringify(row))fail('books_pairing_request_conflict');
   writeOnce(resultFile,result);return accepted;
  }
- return Object.freeze({prepare,inspect,submit});
+ async function check(){
+  const row=original();if(!row)fail();const result=await exchange(row,'status'),c=row.proof.claim;
+  if(!result||Object.keys(result).sort().join(',')!=='checkedAt,claimHash,commandId,connectionId,status,workspaceId'||
+    result.workspaceId!==c.workspaceId||result.commandId!==c.commandId||result.claimHash!==digest(JSON.stringify(c))||
+    !['awaiting_submission','awaiting_owner','approved','cancelled','expired','revoked'].includes(result.status)||
+    result.connectionId!==(['approved','revoked'].includes(result.status)?digest(JSON.stringify([c.workspaceId,c.commandId])):null)||
+    typeof result.checkedAt!=='string'||!Number.isFinite(Date.parse(result.checkedAt))||new Date(result.checkedAt).toISOString()!==result.checkedAt)fail('books_pairing_reply_invalid');
+  if(JSON.stringify(original())!==JSON.stringify(row))fail('books_pairing_request_conflict');
+  // A current check is not a durable grant to send data; every transfer needs server authorization.
+  return result;
+ }
+ return Object.freeze({prepare,inspect,submit,check});
 }
 module.exports={create};

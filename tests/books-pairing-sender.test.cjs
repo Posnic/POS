@@ -8,9 +8,10 @@ test('sender retains one protected original through lost and invalid replies',as
  const origin='https://books.example.invalid',licenseId='a'.repeat(24),branchId='b'.repeat(24),calls=[];
  const digest=v=>crypto.createHash('sha256').update(v).digest('hex');let mode='lost';
  const transport=async(url,options)=>{
-  assert.equal(url,origin+'/v1/pos-pairing/claim');assert.equal(options.redirect,'error');assert.equal(options.credentials,'omit');calls.push(options.body);
+  assert.ok([origin+'/v1/pos-pairing/claim',origin+'/v1/pos-pairing/status'].includes(url));assert.equal(options.redirect,'error');assert.equal(options.credentials,'omit');calls.push(options.body);
   if(mode==='lost')throw Error('Connection interrupted');
   const c=JSON.parse(options.body).proof.claim,createdAt=new Date('2026-11-29T10:00:00Z');
+  if(url.endsWith('/status'))return new Response(JSON.stringify({commandId:c.commandId,workspaceId:mode==='wrong-status'?'other':c.workspaceId,claimHash:digest(JSON.stringify(c)),status:'revoked',connectionId:digest(JSON.stringify([c.workspaceId,c.commandId])),checkedAt:createdAt.toISOString()}));
   const result={commandId:c.commandId,workspaceId:c.workspaceId,status:'claimed',createdAt:createdAt.toISOString(),expiresAt:new Date(+createdAt+600000).toISOString(),proposal:{claimId:c.claimId,installationId:c.installationId,licenseId:c.licenseId,branchId:mode==='wrong'?'c'.repeat(24):c.branchId,claimHash:digest(JSON.stringify(c)),publicKeyHash:digest(Buffer.from(c.publicKey,'base64url'))}};
   return new Response(JSON.stringify(result),{status:200});
  };
@@ -22,8 +23,10 @@ test('sender retains one protected original through lost and invalid replies',as
  assert.throws(()=>sender.prepare({...invitation,secret:'pospair_'+crypto.randomBytes(32).toString('hex')}),e=>e.code==='books_pairing_request_conflict');
  mode='wrong';await assert.rejects(sender.submit(),e=>e.code==='books_pairing_reply_invalid');assert.equal(sender.inspect().status,'pending');
  mode='valid';const result=await sender.submit();assert.equal(result.status,'awaiting_owner');assert.equal(new Set(calls).size,1);
- const sent=calls.length;assert.deepEqual(await create().submit(),result);assert.equal(calls.length,sent);
+ let sent=calls.length;assert.deepEqual(await create().submit(),result);assert.equal(calls.length,sent);
  for(const file of fs.readdirSync(directory))assert.ok(!fs.readFileSync(path.join(directory,file),'utf8').includes(invitation.secret));
+ mode='wrong-status';await assert.rejects(sender.check(),e=>e.code==='books_pairing_reply_invalid');
+ mode='valid';assert.equal((await sender.check()).status,'revoked');assert.equal(sender.inspect().status,'awaiting_owner');sent=calls.length;
  const requestFile=fs.readdirSync(directory).find(f=>f.startsWith('books-pairing-request-')&&f.endsWith('.json'));
  fs.writeFileSync(path.join(directory,requestFile),'invalid');await assert.rejects(sender.submit());assert.equal(calls.length,sent);
  assert.throws(()=>sender.prepare(invitation));assert.equal(fs.readFileSync(path.join(directory,requestFile),'utf8'),'invalid');
