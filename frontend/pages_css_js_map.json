@@ -167,6 +167,7 @@
             "static/script/js/modules/js/books-installation-setup.js",
             "static/script/js/modules/js/books-cloud-pairing.js",
             "static/script/js/modules/js/books-transfers.js",
+            "static/script/js/modules/js/books-automatic-transfers.js",
             "static/script/js/modules/js/books-sale-review.js",
             "static/script/js/modules/js/settings.js",
             "static/script/js/modules/js/wording-editor.js",

@@ -48,6 +48,7 @@
 
   var ACTIONS = [
     {name:'Books transfers',nameKey:'lang_books_transfers',hash:'settings/integrations',control:'books_transfers',phrases:['send saved Books request','التحويلات إلى بوكس'],keywords:'books transfer queue receipt pending بوكس تحويلات إيصال',visible:function(){return !!window.electronAPI && aclCan('branch','write') && aclCan('sales','read');}},
+    {name:'Automatic transfers',nameKey:'lang_books_automatic_transfers',hash:'settings/integrations',control:'books_automatic_transfers',phrases:['automatic Books sending','التحويلات التلقائية'],keywords:'automatic Books sending disable enable بوكس تلقائي',visible:function(){return !!window.electronAPI && aclCan('branch','write') && aclCan('sales','read');}},
     {name:'Books cloud pairing',nameKey:'lang_books_cloud_pairing',hash:'settings/integrations',control:'books_cloud_pairing',phrases:['pair Books cloud','دعوة بوكس السحابي'],keywords:'books cloud pairing invitation approval بوكس سحابي دعوة موافقة',visible:function(){return !!window.electronAPI && aclCan('branch','write');}},
     {name: 'Saved deletion requests', nameKey: 'lang_saved_deletion_requests', hash: 'sales', control: 'sales_deletion_history', openReadOnly: true,
       phrases: ['deletion review', 'interrupted deletion', 'طلبات الحذف المحفوظة'], keywords: 'sales delete recovery saved requests حذف مراجعة',
