@@ -1,0 +1,26 @@
+ 'use strict';
+// Only the desktop host supplies this fetch implementation, bound to an owner session.
+// Never accept an origin, cookie, token or fetch implementation from a renderer request.
+const crypto=require('node:crypto');
+const hash=value=>crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
+function fail(code='books_recovery_service_unavailable'){throw Object.assign(new Error('Books owner recovery check unavailable'),{code});}
+function create({origin,fetch:send}){
+ const url=new URL(origin);if(url.protocol!=='https:'||url.origin!==origin||typeof send!=='function')fail();
+ function binding(value){if(!value||Object.keys(value).sort().join(',')!=='commandId,connectionId,workspaceId'||typeof value.workspaceId!=='string'||!value.workspaceId||value.workspaceId.length>256||typeof value.commandId!=='string'||!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(value.commandId)||value.connectionId!==hash([value.workspaceId,value.commandId]))fail();return '/v1/workspaces/'+encodeURIComponent(value.workspaceId)+'/pos-pairing';}
+ async function request(route,body){
+  const target=origin+route,encoded=body===undefined?undefined:JSON.stringify(body);if(encoded!==undefined&&Buffer.byteLength(encoded)>300*1024)fail();
+  const response=await send(target,{method:encoded===undefined?'GET':'POST',headers:{accept:'application/json',...(encoded===undefined?{}:{'content-type':'application/json',origin})},body:encoded,credentials:'include',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(15000)});
+  if(response.status===401||response.status===403)fail('books_recovery_owner_access_required');
+  if(!response.ok||response.redirected||response.url&&response.url!==target||!/^application\/json(?:;|$)/i.test(response.headers.get('content-type')||''))fail();
+  const reader=response.body?.getReader();if(!reader)fail();let total=0;const chunks=[];
+  try{while(true){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;if(total>2*1024*1024){await reader.cancel();fail();}chunks.push(Buffer.from(value));}}finally{reader.releaseLock();}
+  try{return JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{fail();}
+ }
+ async function readInventory(value){const route=binding(value),result=await request(route+'/recovery-inventory/'+value.commandId);if(result?.version!=='posnic.books-recovery-inventory/1'||result.state!=='retired_inventory'||result.connection?.id!==value.connectionId||result.connection?.workspaceId!==value.workspaceId)fail();return result;}
+ async function readSource(value,envelope){const route=binding(value),p=envelope?.payload;if(!p||p.issuer!==origin||p.workspaceId!==value.workspaceId||p.connectionId!==value.connectionId||typeof p.commandId!=='string')fail();const result=await request(route+'/recovery-source',envelope);
+  if(!['receipt_found','request_not_received'].includes(result?.state)||result.connectionId!==value.connectionId||result.commandId!==p.commandId||result.requestHash!==hash(p))fail();
+  if(result.state==='receipt_found'&&(result.receipt?.connectionId!==value.connectionId||result.receipt?.workspaceId!==value.workspaceId||result.receipt?.commandId!==p.commandId||result.receipt?.revision!==p.record?.revision))fail();return result;
+ }
+ return Object.freeze({readInventory,readSource});
+}
+module.exports={create};
