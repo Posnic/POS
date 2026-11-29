@@ -60,16 +60,32 @@ function create({directory,safeStorage,origin,chooseFile}){
    return result;
   }finally{busy=false;}
  }
+ async function replacement(input,{authorize,readSource,fetch}){
+  const operation=input?.operation,base='bundleHash,operation,passphrase,reviewHash,shop,workspaceId',keys=operation==='prepare'?'bundleHash,confirmed,invitation,operation,passphrase,reviewHash,shop,workspaceId':operation==='submit'?'bundleHash,confirmed,operation,passphrase,reviewHash,shop,workspaceId':base;
+  if(busy||!input||!['prepare','inspect','submit'].includes(operation)||Object.keys(input).sort().join(',')!==keys||typeof authorize!=='function'||typeof readSource!=='function'||operation!=='inspect'&&input.confirmed!==true)fail();busy=true;
+  try{
+   const saved=context(input.bundleHash,input.passphrase);await authorize(saved.details.scopes);
+   const scope=saved.details.scopes.find(row=>hash(JSON.stringify([row.databaseName,row.licenseId,row.branchId]))===input.shop);if(!scope)fail();
+   const choice=choiceStore(saved,authorize),checked=await require('./books-recovery-reconciled').check({bytes:saved.bytes,passphrase:input.passphrase,sourceDirectory:saved.options.directory,workingDirectory:path.join(saved.root,'working'),directory:path.join(saved.root,'reconciled'),recordDirectory:path.join(saved.root,'pending-checks'),safeStorage,origin,scopes:saved.details.scopes,readChoice:()=>choice.saved(),authorize:()=>authorize(saved.details.scopes),readSource});
+   const review=require('./books-recovery-review-record').create({directory:path.join(saved.root,'approval-reviews'),safeStorage}).read({sourceBundleHash:input.bundleHash,manifestHash:checked.manifestHash,workspaceId:input.workspaceId,reviewHash:input.reviewHash});
+   if(!review.connections.some(row=>row.licenseId===scope.licenseId&&row.branchId===scope.branchId))fail();
+   const device=require('./books-recovery-device').create({directory:path.join(saved.root,'replacement'),safeStorage,origin,sourceBundleHash:input.bundleHash,manifestHash:checked.manifestHash,reviewHash:input.reviewHash,scopes:[scope],fetch});
+   await authorize(saved.details.scopes);let result;
+   if(operation==='prepare'){if(input.invitation?.workspaceId!==input.workspaceId)fail();result=device.prepare({scope,invitation:input.invitation,confirmed:true});}
+   else {const prior=device.inspect();if(prior.claim.binding.workspaceId!==input.workspaceId||review.connections.some(row=>row.installationId===prior.claim.device.installationId||row.publicKeyHash===prior.claim.device.publicKeyHash))fail();result=operation==='submit'?await device.submit():prior;}
+   await authorize(saved.details.scopes);if(result.claim.binding.workspaceId!==input.workspaceId||review.connections.some(row=>row.installationId===result.claim.device.installationId||row.publicKeyHash===result.claim.device.publicKeyHash))fail();return result;
+  }finally{busy=false;}
+ }
  // All adapters are native-host dependencies, never renderer-supplied values.
- async function approval(input,{authorize,readSource,readClaim,owner}){
+ async function approval(input,{authorize,readSource,owner}){
   const operation=input?.operation,keys={review:'bundleHash,operation,passphrase,reviewHash',save:'bundleHash,confirmed,intentHash,operation,passphrase,reviewHash',submit:'bundleHash,confirmed,intentHash,operation,passphrase,reviewHash',check:'bundleHash,intentHash,operation,passphrase,reviewHash'};
-  if(busy||!input||!keys[operation]||Object.keys(input).sort().join(',')!==keys[operation]||typeof authorize!=='function'||typeof readSource!=='function'||typeof readClaim!=='function'||owner?.origin!==origin)fail();busy=true;
+  if(busy||!input||!keys[operation]||Object.keys(input).sort().join(',')!==keys[operation]||typeof authorize!=='function'||typeof readSource!=='function'||owner?.origin!==origin)fail();busy=true;
   try{
    const saved=context(input.bundleHash,input.passphrase);await authorize(saved.details.scopes);
    const choice=choiceStore(saved,authorize);
    const store=require('./books-recovery-approval-intent').create({directory:path.join(saved.root,'approval-intent'),safeStorage,authorize:()=>authorize(saved.details.scopes),readProposal:async retained=>{
     const checked=await require('./books-recovery-reconciled').check({bytes:saved.bytes,passphrase:input.passphrase,sourceDirectory:saved.options.directory,workingDirectory:path.join(saved.root,'working'),directory:path.join(saved.root,'reconciled'),recordDirectory:path.join(saved.root,'pending-checks'),safeStorage,origin,scopes:saved.details.scopes,readChoice:()=>choice.saved(),authorize:()=>authorize(saved.details.scopes),readSource});
-    const claim=await readClaim({bundleHash:input.bundleHash,scopes:saved.details.scopes});
+    const {claim}=require('./books-recovery-device').create({directory:path.join(saved.root,'replacement'),safeStorage,origin,sourceBundleHash:input.bundleHash,manifestHash:checked.manifestHash,reviewHash:input.reviewHash,scopes:saved.details.scopes}).inspect();
     if(!claim||!saved.details.scopes.some(scope=>scope.licenseId===claim.device?.licenseId&&scope.branchId===claim.device?.branchId))fail();
     const review=require('./books-recovery-review-record').create({directory:path.join(saved.root,'approval-reviews'),safeStorage}).read({sourceBundleHash:input.bundleHash,manifestHash:checked.manifestHash,workspaceId:claim.binding.workspaceId,reviewHash:input.reviewHash});
     if(retained&&JSON.stringify(retained.request.recovery.review)!==JSON.stringify(review))fail();
@@ -81,6 +97,6 @@ function create({directory,safeStorage,origin,chooseFile}){
    return await store.check({intentHash:input.intentHash},owner);
   }finally{busy=false;}
  }
- return Object.freeze({review,prepare,compare,checkPending,reconcile,approval});
+ return Object.freeze({review,prepare,compare,checkPending,reconcile,replacement,approval});
 }
 module.exports={create};
