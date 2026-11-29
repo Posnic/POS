@@ -1730,6 +1730,19 @@ class SalesRepository {
       const itemsCollection = db.collection('items');
       const stockLogsRepository = new StockLogsRepository();
 
+      // The sale may already be gone after a lost final-delete reply. Its
+      // customer reservation remains the original evidence; do not turn an
+      // empty candidate list into a false successful retry.
+      const pendingDeletion = await customersCollection.findOne({
+        ...(BaseModel.license ? {license:BaseModel.license} : {}),
+        ...(BaseModel.currentBranch ? {branch_id:BaseModel.currentBranch} : {}),
+        'wallet_entry_lock.kind':'sale-deletion',
+        'wallet_entry_lock.saleIds':{$in:objectIds},
+      }, {projection:{_id:1}});
+      if (pendingDeletion) throw Object.assign(new Error(
+        'A previous sale deletion needs review. Keep the original customer reservation before retrying.'
+      ), {statusCode:409});
+
       const paymentCandidates = await salesCollection
         .find({
           _id: { $in: objectIds },
