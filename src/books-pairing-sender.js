@@ -56,6 +56,29 @@ function create({directory,safeStorage,identity,origin,licenseId,branchId,fetch:
   if(!row){if(result)fail();return {status:'empty'};}
   return result?checkedResult(row,result):{status:'pending',commandId:row.input.commandId,workspaceId:row.input.workspaceId};
  }
+ function inspectRecovery(){
+  protection();let names;
+  try{const stat=fs.lstatSync(directory);if(!stat.isDirectory()||stat.isSymbolicLink())fail();names=fs.readdirSync(directory).filter(name=>name.startsWith('books-pairing-request-'));}catch(e){if(e.code==='ENOENT')return {current:{status:'empty'},retired:0};throw e;}
+  const seen=new Set(),commands=new Set();let file=base,retiredCount=0;
+  for(let n=0;n<1000;n++){
+   const row=originalAt(file),result=readFile(file+'.result'),retired=readFile(file+'.retired');
+   if(!row){if(result||retired)fail();}
+   else{
+    if(commands.has(row.input.commandId))fail();commands.add(row.input.commandId);seen.add(path.basename(file));
+    if(result){checkedResult(row,result);seen.add(path.basename(file)+'.result');}
+   }
+   if(!retired){
+    if(names.length!==seen.size||names.some(name=>!seen.has(name)))fail();
+    return {current:row?(result?checkedResult(row,result):{status:'pending',commandId:row.input.commandId,workspaceId:row.input.workspaceId}):{status:'empty'},retired:retiredCount};
+   }
+   if(retired.version!==1||Object.keys(retired).sort().join(',')!=='terminal,version')fail();
+   checkedStatus(row,retired.terminal);
+   if(!['cancelled','expired','revoked'].includes(retired.terminal.status))fail();
+   seen.add(path.basename(file)+'.retired');retiredCount++;
+   file=base+'.'+digest(JSON.stringify(row.proof.claim));
+  }
+  fail();
+ }
  function prepare(invitation){
   if(!invitation||Object.keys(invitation).sort().join(',')!=='commandId,secret,workspaceId')fail('books_pairing_invitation_invalid');
   const {row:existing,file,previous}=active();
@@ -108,6 +131,6 @@ function create({directory,safeStorage,identity,origin,licenseId,branchId,fetch:
   writeOnce(file+'.retired',{version:1,terminal});
   return inspect();
  }
- return Object.freeze({prepare,inspect,submit,check,retire});
+ return Object.freeze({prepare,inspect,inspectRecovery,submit,check,retire});
 }
 module.exports={create};

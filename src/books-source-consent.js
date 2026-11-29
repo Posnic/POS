@@ -17,6 +17,14 @@ function create({directory,safeStorage,scope,purpose='transfer'}){
  function read(target){protect();let stat;try{stat=fs.lstatSync(target);}catch(e){if(e.code==='ENOENT')return null;throw e;}try{if(!stat.isFile()||stat.isSymbolicLink()||stat.size>1024*1024)fail();const text=fs.readFileSync(target,'utf8'),bytes=Buffer.from(text,'base64');if(bytes.toString('base64')!==text)fail();return validate(JSON.parse(safeStorage.decryptString(bytes)));}catch{fail();}}
  const state=row=>{const last=row?.history.at(-1);return last?{enabled:last.enabled,connectionId:last.connectionId,revision:last.commandId}:{enabled:false,connectionId:null,revision:null};};
  function current(){if(read(pending))fail();return state(read(file));}
+ function inspectRecovery(){
+  const saved=read(file),staged=read(pending);
+  if(staged){
+   const prior=saved?.history||[];
+   if(!staged.history.length||JSON.stringify(prior)!==JSON.stringify(staged.history)&&JSON.stringify(prior)!==JSON.stringify(staged.history.slice(0,-1)))fail();
+  }
+  return {current:state(saved),pending:staged?state(staged):null};
+ }
  function apply(value){
   const change=structuredClone(input(value));let saved=read(file)||{version,...extra,scope:bound,history:[]},staged=read(pending);
   if(staged){
@@ -32,7 +40,7 @@ function create({directory,safeStorage,scope,purpose='transfer'}){
   if(JSON.stringify(read(pending))!==JSON.stringify(next))fail();fs.renameSync(pending,file);
   const result=state(read(file));return {original:result,current:result};
  }
- return Object.freeze({current,apply});
+ return Object.freeze({current,apply,inspectRecovery});
 }
 // Recover only an existing protected scope; normal current() validation is repeated.
 function discover({directory,safeStorage,purpose='transfer'}){

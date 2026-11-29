@@ -43,6 +43,17 @@ test('sender retains one protected original through lost and invalid replies',as
   sender.prepare({...invitation,commandId:crypto.randomUUID()});
  }
  sent=calls.length;
+ const before=fs.readdirSync(directory).sort().map(name=>[name,fs.readFileSync(path.join(directory,name),'hex')]);
+ const recovery=sender.inspectRecovery();assert.equal(recovery.retired,3);assert.deepEqual(recovery.current,sender.inspect());assert.equal(calls.length,sent);
+ assert.deepEqual(fs.readdirSync(directory).sort().map(name=>[name,fs.readFileSync(path.join(directory,name),'hex')]),before);
+ const oldResult=path.join(directory,fs.readdirSync(directory).find(name=>name.endsWith('.result'))),resultBytes=fs.readFileSync(oldResult);
+ const corrupted=JSON.parse(safeStorage.decryptString(Buffer.from(resultBytes.toString(),'base64')));corrupted.proposal.branchId='f'.repeat(24);
+ fs.writeFileSync(oldResult,safeStorage.encryptString(JSON.stringify(corrupted)).toString('base64'));assert.throws(()=>sender.inspectRecovery());fs.writeFileSync(oldResult,resultBytes);
+ const orphan=path.join(directory,'books-pairing-request-'+'f'.repeat(64)+'.json.result');fs.writeFileSync(orphan,resultBytes);assert.throws(()=>sender.inspectRecovery());fs.unlinkSync(orphan);
+ const firstRequest=path.join(directory,fs.readdirSync(directory).find(name=>/^books-pairing-request-[a-f0-9]{64}\.json$/.test(name))),firstBytes=fs.readFileSync(firstRequest);
+ const wrongProof=JSON.parse(safeStorage.decryptString(Buffer.from(firstBytes.toString(),'base64')));wrongProof.proof.signature='invalid';
+ fs.writeFileSync(firstRequest,safeStorage.encryptString(JSON.stringify(wrongProof)).toString('base64'));assert.throws(()=>sender.inspectRecovery());fs.writeFileSync(firstRequest,firstBytes);
+ assert.deepEqual(sender.inspectRecovery(),recovery);assert.equal(calls.length,sent);
  const marker=path.join(directory,retained[0]),originalMarker=fs.readFileSync(marker);
  fs.writeFileSync(marker,'invalid');assert.throws(()=>create().inspect());fs.writeFileSync(marker,originalMarker);
  const requestFile=fs.readdirSync(directory).find(f=>f.startsWith('books-pairing-request-')&&f.endsWith('.json'));

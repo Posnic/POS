@@ -138,6 +138,15 @@ test('protected source queue retains original bytes through loss, restart, dupli
  fs.writeFileSync(restoredHistory,targetProtection.encryptString(JSON.stringify(invalidHistory)).toString('base64'));assert.throws(()=>recoveredQueue.inspectRecovery());fs.writeFileSync(restoredHistory,historyProtected);
  assert.deepEqual(recoveredQueue.inspectRecovery(),audited);assert.equal(auditNetwork,0);assert.equal(fs.existsSync(path.join(stagedRoot,'restore-hold.json')),true);
 
+ const stagedOptions={directory:stagedRoot,safeStorage:targetProtection,origin,scopes:[shopScope]};
+ const stagedAudit=backupModule.inspectStaged(bundleBytes,passphrase,stagedOptions);
+ assert.equal(stagedAudit.state,'validation_required');assert.deepEqual(stagedAudit.shops[0].queue,audited);assert.equal(stagedAudit.shops[0].pairing.current.status,'pending');assert.ok(stagedAudit.shops[0].consent.capture.pending);assert.equal(stagedAudit.shops[0].consent.transfer.current.enabled,false);
+ assert.throws(()=>backupModule.inspectStaged(bundleBytes,passphrase,{...stagedOptions,scopes:[]}));
+ assert.throws(()=>backupModule.inspectStaged(bundleBytes,passphrase,{...stagedOptions,scopes:[{...shopScope,databaseName:'other-shop'}]}));
+ assert.throws(()=>backupModule.inspectStaged(bundleBytes,passphrase,{...stagedOptions,origin:'https://other.example.invalid'}));
+ const unexpected=path.join(stagedRoot,'shops',shopHash,'unexpected.json');fs.writeFileSync(unexpected,'{}');assert.throws(()=>backupModule.inspectStaged(bundleBytes,passphrase,stagedOptions));fs.unlinkSync(unexpected);
+ const holdFile=path.join(stagedRoot,'restore-hold.json'),holdBytes=fs.readFileSync(holdFile);fs.writeFileSync(holdFile,JSON.stringify({version:1,state:'validation_required',bundleHash:'0'.repeat(64)}));assert.throws(()=>backupModule.inspectStaged(bundleBytes,passphrase,stagedOptions));fs.writeFileSync(holdFile,holdBytes);
+ assert.deepEqual(backupModule.inspectStaged(bundleBytes,passphrase,stagedOptions),stagedAudit);
  let restoreNetwork=0;const heldHost=require('../src/books-pairing-host').create({directory:restoredProfile,safeStorage:targetProtection,origin,fetch:async()=>{restoreNetwork++;throw Error('Must stay held');}});
  assert.deepEqual((await heldHost.startSourceDispatchers()).held,['restore_validation_required']);assert.throws(()=>heldHost.inspect(shopScope),{code:'books_connector_restore_held'});assert.throws(()=>heldHost.sourceQueue(shopScope));await assert.rejects(heldHost.queueSource(shopScope,record));assert.equal(restoreNetwork,0);await heldHost.stopSourceDispatchers();
  const interruptedProfile=path.join(root,'interrupted-profile');fs.mkdirSync(interruptedProfile);const interruptedRoot=path.join(interruptedProfile,'books-pairing');let encryptedFiles=0;

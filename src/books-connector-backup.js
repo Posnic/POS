@@ -61,4 +61,42 @@ function stage(bytes,passphrase,{directory,safeStorage}){
  const identity=require('./books-pairing-identity').create({directory:root,safeStorage}).inspect();if(identity.state!=='prepared')fail();
  return {state:'validation_required',files:bundle.files.length,bundleHash:hash(bytes),identity};
 }
-module.exports={snapshot,seal,open,validate,stage};
+// Trusted caller supplies the original shop scopes. Never infer database ownership
+// from a restored claim, and never remove the hold based on these local checks.
+function inspectStaged(bytes,passphrase,{directory,safeStorage,origin,scopes}){
+ const bundle=open(bytes,passphrase);
+ if(typeof directory!=='string'||!path.isAbsolute(directory)||!safeStorage?.isEncryptionAvailable()||safeStorage.getSelectedStorageBackend?.()==='basic_text'||!Array.isArray(scopes))fail();
+ const root=path.resolve(directory),expected=new Map(bundle.files.map(row=>[row.path,row]));let hold;
+ function walk(relative){
+  const target=path.join(root,relative),stat=fs.lstatSync(target);if(stat.isSymbolicLink())fail();
+  if(stat.isDirectory()){
+   if(relative&&!/^(?:shops|shops\/[a-f0-9]{64}(?:\/(?:sources|sources-history))?)$/.test(relative))fail();
+   for(const name of fs.readdirSync(target))walk(relative?relative+'/'+name:name);return;
+  }
+  if(!stat.isFile()||stat.size>4*1024*1024)fail();
+  const disk=fs.readFileSync(target,'utf8');
+  if(relative==='restore-hold.json'){hold=JSON.parse(disk);return;}
+  const row=expected.get(relative);if(!row)fail();
+  const encoded=row.kind==='identity'?JSON.parse(disk).ciphertext:disk;if(typeof encoded!=='string')fail();
+  const encrypted=Buffer.from(encoded,'base64');if(encrypted.toString('base64')!==encoded||safeStorage.decryptString(encrypted)!==row.text)fail();expected.delete(relative);
+ }
+ walk('');
+ if(expected.size||!hold||Object.keys(hold).sort().join(',')!=='bundleHash,state,version'||hold.version!==1||hold.state!=='validation_required'||hold.bundleHash!==hash(bytes))fail();
+ const identity=require('./books-pairing-identity').create({directory:root,safeStorage});if(identity.inspect().state!=='prepared')fail();
+ const shops=new Set(bundle.files.filter(row=>row.path.startsWith('shops/')).map(row=>row.path.split('/')[1])),mapped=new Map();
+ for(const scope of scopes){
+  if(!scope||Object.keys(scope).sort().join(',')!=='branchId,databaseName,licenseId'||typeof scope.databaseName!=='string'||!scope.databaseName||!['licenseId','branchId'].every(k=>typeof scope[k]==='string'&&/^[a-f0-9]{24}$/.test(scope[k])))fail();
+  const id=hash(JSON.stringify([scope.databaseName,scope.licenseId,scope.branchId]));if(mapped.has(id)||!shops.has(id))fail();mapped.set(id,scope);
+ }
+ if(mapped.size!==shops.size)fail();
+ const results=[];
+ for(const [id,scope] of mapped){
+  const shopDirectory=path.join(root,'shops',id),options={directory:shopDirectory,safeStorage,identity,origin,licenseId:scope.licenseId,branchId:scope.branchId};
+  const pairing=require('./books-pairing-sender').create(options).inspectRecovery();
+  const queue=require('./books-source-queue').create({...options,directory:path.join(shopDirectory,'sources')}).inspectRecovery();
+  const consent={};for(const purpose of ['transfer','capture'])consent[purpose]=require('./books-source-consent').create({directory:shopDirectory,safeStorage,scope,purpose}).inspectRecovery();
+  results.push({shop:id,pairing,queue,consent});
+ }
+ return {state:'validation_required',bundleHash:hash(bytes),shops:results};
+}
+module.exports={snapshot,seal,open,validate,stage,inspectStaged};
