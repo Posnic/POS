@@ -1,0 +1,25 @@
+'use strict';
+const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),crypto=require('node:crypto');
+const {create}=require('../src/books-pairing-identity');
+test('pairing identity keeps its key protected and pins it through signing',()=>{
+ assert.match(path.basename(os.tmpdir()),/^books-owned-check-/);
+ const directory=fs.mkdtempSync(path.join(os.tmpdir(),'identity-')),key=crypto.randomBytes(32);
+ const safeStorage={isEncryptionAvailable:()=>true,getSelectedStorageBackend:()=> 'test-protection',encryptString(value){const iv=crypto.randomBytes(12),cipher=crypto.createCipheriv('aes-256-gcm',key,iv);const body=Buffer.concat([cipher.update(value,'utf8'),cipher.final()]);return Buffer.concat([iv,cipher.getAuthTag(),body]);},decryptString(value){const decipher=crypto.createDecipheriv('aes-256-gcm',key,value.subarray(0,12));decipher.setAuthTag(value.subarray(12,28));return Buffer.concat([decipher.update(value.subarray(28)),decipher.final()]).toString('utf8');}};
+ const store=create({directory,safeStorage}),file=path.join(directory,'books-pairing-identity.json');
+ assert.deepEqual(store.inspect(),{state:'unprepared'});
+ const identity=store.prepare(),saved=fs.readFileSync(file);
+ assert.deepEqual(store.prepare(),identity);assert.deepEqual(create({directory,safeStorage}).prepare(),identity);
+ const input={issuer:'https://books.example.invalid',workspaceId:'workspace',commandId:crypto.randomUUID(),claimId:crypto.randomUUID(),secret:'pospair_'+crypto.randomBytes(32).toString('hex'),licenseId:'a'.repeat(24),branchId:'b'.repeat(24)};
+ const proof=store.signClaim(input);assert.deepEqual(store.signClaim(input),proof);
+ assert.equal(crypto.verify(null,Buffer.from(JSON.stringify(proof.claim)),crypto.createPublicKey({key:Buffer.from(identity.publicKey,'base64url'),type:'spki',format:'der'}),Buffer.from(proof.signature,'base64url')),true);
+ assert.ok(!JSON.stringify(proof).includes(input.secret));assert.ok(!saved.includes(Buffer.from(identity.publicKey)));
+ assert.throws(()=>store.signClaim({...input,issuer:'http://books.example.invalid'}));
+ assert.throws(()=>store.signClaim({...input,installationId:crypto.randomUUID()}));
+ assert.throws(()=>create({directory,safeStorage:{...safeStorage,isEncryptionAvailable:()=>false}}).prepare());
+ assert.throws(()=>create({directory,safeStorage:{...safeStorage,getSelectedStorageBackend:()=> 'basic_text'}}).prepare());
+ fs.writeFileSync(file,'invalid');assert.throws(()=>store.prepare());assert.equal(fs.readFileSync(file,'utf8'),'invalid');
+ fs.writeFileSync(file,saved);
+ const otherDirectory=fs.mkdtempSync(path.join(os.tmpdir(),'other-'));create({directory:otherDirectory,safeStorage}).prepare();
+ fs.copyFileSync(path.join(otherDirectory,'books-pairing-identity.json'),file);assert.throws(()=>store.signClaim(input));
+ fs.unlinkSync(file);assert.throws(()=>store.inspect());assert.throws(()=>store.prepare());assert.equal(fs.existsSync(file),false);
+});

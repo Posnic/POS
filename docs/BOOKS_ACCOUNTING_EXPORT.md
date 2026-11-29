@@ -1138,3 +1138,11 @@ a recovered acceptance requirement missed by the initial identity-provider wirin
 The inventory is read-only, not an atomic exclusion against concurrent restore or
 legacy writes; installed database privileges and concurrent adoption remain open.
 No public application was deployed, and no customer inventory was scanned.
+
+## Outbound Books pairing credential (internal)
+
+src/books-pairing-identity.js creates a separate Ed25519 key and installation UUID only through explicit prepare. Electron safeStorage must be available and must not use basic_text. The encrypted file is local to the supplied profile directory, never a business collection, and is not part of collection-based backup-manager exports or database sync. Keep it outside cloud-shop transfer bundles when wiring the sender. No private Gateway code is included.
+
+Only the public identity and a purpose-bound pairing signature leave the helper. A claim signs the exact HTTPS issuer, workspace, invitation digest, command, claim ID, installation, licence and branch. Raw private key and invitation secret are not returned. This is proposed-key possession, not proof of shop ownership or accounting authority; the normal authenticated POS settings route must supply the authorized shop/branch and require owner confirmation before sender wiring.
+
+Unreadable, corrupt, replaced or removed prepared keys are not silently recreated in the same process. A fresh installation/key must go through a new owner-approved pairing. The helper is not wired into main/settings or network delivery yet. Unit tests cover protection refusal, stable reopen, deterministic original signatures and tampering; a separate Books native Electron check verifies Windows safeStorage and compatibility with its claim verifier. No installer changed.
