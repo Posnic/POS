@@ -6,6 +6,12 @@ The `posnic.sale-source.v1` snapshot carries a typed source identity, explicit c
 
 Books verifies this envelope before it archives a source. A source revision proves selected values match that snapshot; it does not prove that a receipt was accepted or that the sale may be posted. Ordinary payment arrays lack durable event evidence and remain held for review. Immutable sale/return/payment capture and subsequent accounting-posting support remain separate unfinished requirements.
 
+## Saved recovery approval intent
+
+The native-only recovery approval store protects the exact service origin, fresh device identity, claim and reviewed backup hashes before submission. It uses an exclusive encrypted file, flushes that file before every submission, and refuses changed, partial or corrupt evidence. Read-only lookup uses the original request after a lost response; it cannot create another approval. A revoked server result remains revoked. Local authorization and unchanged held evidence are checked before and after the request.
+
+This is installation-local recovery evidence, excluded from business synchronization because replaying another installation's approval would transfer authority incorrectly. The Books service remains authoritative for approval status. The store does not clear a restore hold, enable transfer, post accounting or install a replacement profile. Production controller/UI composition and installed acceptance remain pending. Four focused local tests cover lost replies, changed origins/evidence, revoked authority and disk write/flush failures.
+
 ## Data and synchronization
 
 This component reads the authorized installation's existing sale document. It writes no business collection, field, command journal, sync checkpoint or file. Existing sales replication is unchanged; no new Gateway/agent lane is introduced by the serializer. The origin till, another till and web installation can each expose only their locally available synchronized sale state. Different revisions after offline edits/reconnect must trigger Books review rather than replaying payments. End-to-end sync convergence and the future endpoint's tenant/branch isolation have not yet been verified. No deployment or live-client readiness is claimed.

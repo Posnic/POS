@@ -39,6 +39,6 @@ function create({origin,fetch:send}){
  }
  async function approveRecovery(value,input){const expected=approvalInput(value,input);return approvalResult(value,input,expected,await request(expected.route+'/recovery-confirm',input,1024*1024),false);}
  async function checkRecoveryApproval(value,input){const expected=approvalInput(value,input);return approvalResult(value,input,expected,await request(expected.route+'/recovery-result',{commandId:value.commandId,requestHash:expected.requestHash}),true);}
- return Object.freeze({readInventory,readSource,readReview,approveRecovery,checkRecoveryApproval});
+ return Object.freeze({origin,readInventory,readSource,readReview,approveRecovery,checkRecoveryApproval});
 }
 module.exports={create};
