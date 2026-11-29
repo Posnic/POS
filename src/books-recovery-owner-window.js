@@ -17,7 +17,7 @@ function create({origin,BrowserWindow,session,parent}){
   win.webContents.setWindowOpenHandler(()=>({action:'deny'}));
   for(const event of ['will-navigate','will-redirect'])win.webContents.on(event,(e,url)=>{if(!allowed(url))e.preventDefault();});
   win.on('closed',()=>{void cleanup().catch(()=>{});});
-  try{await win.loadURL(origin+(language==='ar'?'/account/ar/':'/account/'));if(ended||win.isDestroyed())fail();win.show();return {state:'owner_window_open'};}catch(error){if(!win.isDestroyed())win.destroy();await cleanup();throw error;}
+  try{await win.loadURL(origin+(language==='ar'?'/account/ar/?signin=1':'/account/?signin=1'));if(ended||win.isDestroyed())fail();win.show();return {state:'owner_window_open'};}catch(error){if(!win.isDestroyed())win.destroy();await cleanup();throw error;}
  }
  const client=require('./books-recovery-owner-client').create({origin,fetch:async(url,options)=>{if(ended||!win||win.isDestroyed()||!ownerSession||!allowed(url))fail();const response=await ownerSession.fetch(url,options);if(ended){await response.body?.cancel();fail();}return response;}});
  async function close(){if(win&&!win.isDestroyed())win.destroy();await cleanup();}
