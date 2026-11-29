@@ -155,6 +155,7 @@ test('protected source queue retains original bytes through loss, restart, dupli
 
  const stagedOptions={directory:stagedRoot,safeStorage:targetProtection,origin,scopes:[shopScope]};
  const connectionBindings=[{connectionId,workspaceId,commandId:pairingCommandId}];
+ const inventory=recoveredQueue.recoveryInventory(connectionBindings);assert.equal(inventory.reduce((sum,row)=>sum+row.receiptCount,0),audited.received+audited.retained);assert.ok(inventory.every(row=>/^[a-f0-9]{64}$/.test(row.receiptDigest)));assert.deepEqual(recoveredQueue.recoveryInventory(connectionBindings),inventory);assert.throws(()=>recoveredQueue.recoveryInventory([]));assert.equal(auditNetwork,0);
  assert.deepEqual(recoveredQueue.inspectRecovery(connectionBindings),audited);assert.throws(()=>recoveredQueue.inspectRecovery([]));
  assert.throws(()=>recoveredQueue.inspectRecovery([{...connectionBindings[0],workspaceId:'different'}]));
  assert.throws(()=>recoveredQueue.inspectRecovery([...connectionBindings,...connectionBindings]));

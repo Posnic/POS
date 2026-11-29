@@ -80,6 +80,16 @@ function create({directory,safeStorage,identity,origin,licenseId,branchId,fetch:
   return entries.filter(name=>name.endsWith('.json')).sort().map(name=>inspect(name.slice(0,-5)));
  }
  // Read-only recovery audit. It never clears a restore hold or starts a transfer.
+ function recoveryInventory(connections){
+  if(!Array.isArray(connections))fail();inspectRecovery(connections);
+  const groups=new Map(connections.map(row=>[row.connectionId,{workspaceId:row.workspaceId,receipts:new Map()}]));
+  const ids=new Set(history.ids());try{for(const name of fs.readdirSync(directory))ids.add(name.slice(0,64));}catch(e){if(e.code!=='ENOENT')throw e;}
+  for(const id of ids){const saved=completed(id),row=saved?saved.summary:inspect(id),r=row.receipt;if(!r)continue;
+   const group=groups.get(r.connectionId);if(!group||group.workspaceId!==r.workspaceId||group.receipts.has(r.commandId))fail();
+   group.receipts.set(r.commandId,[r.commandId,r.sourceKey,r.revision,r.state,r.receivedAt]);
+  }
+  return [...groups].sort(([a],[b])=>a.localeCompare(b)).map(([connectionId,group])=>{const rows=[...group.receipts.values()].sort((a,b)=>a[0].localeCompare(b[0]));return {connectionId,workspaceId:group.workspaceId,receiptCount:rows.length,receiptDigest:hash(JSON.stringify(rows))};});
+ }
  function inspectRecovery(connections){
   let bindings;
   if(connections!==undefined){
@@ -174,6 +184,6 @@ function create({directory,safeStorage,identity,origin,licenseId,branchId,fetch:
   }
   return results;
  }
- return Object.freeze({enqueue,inspect,inspectRecovery,deliver,list,exportEvidence,verifyEvidence,reviewRetention,retireReviewed,finishRetirement,retentionRecovery,resumeRetention,capacity(){list();const current=capacity.snapshot(directory);return {...current,reservedReceiptBytes:current.pending*capacity.limits.receiptBytes,limits:capacity.limits};}});
+ return Object.freeze({enqueue,inspect,inspectRecovery,recoveryInventory,deliver,list,exportEvidence,verifyEvidence,reviewRetention,retireReviewed,finishRetirement,retentionRecovery,resumeRetention,capacity(){list();const current=capacity.snapshot(directory);return {...current,reservedReceiptBytes:current.pending*capacity.limits.receiptBytes,limits:capacity.limits};}});
 }
 module.exports={create};
