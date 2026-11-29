@@ -1123,6 +1123,7 @@ app.use(changeEvents);
 require('./src/v1').registerV1({ app, protect: sseProtect });
 app.use(['/books-installation', '/api/books-installation'], require('./src/routes/books-installation').createRouter({ protect: sseProtect }));
 app.use(['/sale-deletions', '/api/sale-deletions'], require('./src/routes/sale-deletion-review').createRouter({ protect: sseProtect }));
+app.use(['/wallet-settlements', '/api/wallet-settlements'], require('./src/routes/legacy-wallet-review').createRouter({ protect: sseProtect }));
 app.use(['/api/extensions/v1', '/extensions/v1'], require('./src/routes/extensions.routes'));
 app.use(
   ['/api/branch-payments', '/branch-payments'],
