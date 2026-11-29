@@ -14,11 +14,28 @@ test('protected source queue retains original bytes through loss, restart, dupli
  const sourceId={kind:'string',value:'private-sale'},sourceJson=JSON.stringify({schema:'posnic.sale-source.v1',sourceId,values:{_id:sourceId.value,license:licenseId,branch_id:branchId,sales_id:'SALE-105'}}),record={sourceId,sourceJson,revision:hash(sourceJson)};
  let queue=create();assert.deepEqual(queue.list(),[]);const saved=queue.enqueue({connectionId,workspaceId,record});assert.equal(saved.state,'pending');assert.equal(saved.saleNumber,'SALE-105');assert.equal(calls.length,0);
  assert.deepEqual(queue.enqueue({connectionId,workspaceId,record}),saved);
+ const archive=require('../src/books-queue-evidence'),passphrase='test-only-long-passphrase';
+ const pendingArchive=archive.seal(queue,passphrase),pendingEvidence=queue.exportEvidence();
+ assert.ok(!pendingArchive.includes(Buffer.from('private-sale')));
+ assert.deepEqual(archive.open(create(),pendingArchive,passphrase),{evidence:pendingEvidence,summary:{originals:1,pending:1}});
+ assert.throws(()=>archive.seal(queue,'short'));assert.throws(()=>archive.open(queue,pendingArchive,'wrong-long-passphrase'));
+ for(const index of [0,30,pendingArchive.length-1]){const changed=Buffer.from(pendingArchive);changed[index]^=1;assert.throws(()=>archive.open(queue,changed,passphrase));}
+ assert.throws(()=>archive.open(queue,pendingArchive.subarray(0,-1),passphrase));
+ assert.throws(()=>queue.verifyEvidence({...pendingEvidence,branchId:'f'.repeat(24)}));
+ assert.throws(()=>queue.verifyEvidence({...pendingEvidence,records:[...pendingEvidence.records,...pendingEvidence.records]}));
+ const changedEvidence=structuredClone(pendingEvidence);changedEvidence.records[0].envelope.payload.record.sourceJson+=' ';assert.throws(()=>queue.verifyEvidence(changedEvidence));
+ assert.deepEqual(queue.list(),[saved]);assert.equal(calls.length,0);
+
  await assert.rejects(queue.deliver(saved.id));queue=create();assert.deepEqual(queue.list(),[saved]);assert.equal(calls.length,1);
  mode='wrong';await assert.rejects(queue.deliver(saved.id));assert.equal(queue.inspect(saved.id).state,'pending');
  mode='revoked';await assert.rejects(queue.deliver(saved.id));assert.equal(queue.inspect(saved.id).state,'pending');
  mode='valid';const results=await Promise.all([queue.deliver(saved.id),create().deliver(saved.id)]);assert.deepEqual(results[0],results[1]);assert.equal(new Set(calls).size,1);
  let count=calls.length;assert.deepEqual(await create().deliver(saved.id),results[0]);assert.equal(calls.length,count);assert.equal(create().list()[0].state,'received');
+ const completeArchive=archive.seal(queue,passphrase),opened=archive.open(create(),completeArchive,passphrase);
+ assert.deepEqual(opened.summary,{originals:1,pending:0});assert.deepEqual(opened.evidence.records[0].receipt,results[0]);
+ assert.deepEqual(archive.open(create(),pendingArchive,passphrase).summary,{originals:1,pending:1}); // historical snapshot, never rewinds live queue
+ assert.equal(queue.list()[0].state,'received');assert.equal(calls.length,count);
+ const wrongReceipt=structuredClone(opened.evidence);wrongReceipt.records[0].receipt.commandId=crypto.randomUUID();assert.throws(()=>queue.verifyEvidence(wrongReceipt));
  for(const name of fs.readdirSync(directory))assert.ok(!fs.readFileSync(path.join(directory,name),'utf8').includes('private-sale'));
  assert.throws(()=>queue.enqueue({connectionId,workspaceId:'other',record}));
  const receipt=path.join(directory,saved.id+'.json.receipt'),bytes=fs.readFileSync(receipt);fs.writeFileSync(receipt,'invalid');await assert.rejects(queue.deliver(saved.id));assert.equal(calls.length,count);fs.writeFileSync(receipt,bytes);

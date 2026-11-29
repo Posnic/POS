@@ -63,6 +63,20 @@ function create({directory,safeStorage,identity,origin,licenseId,branchId,fetch:
   for(const name of entries.filter(name=>name.endsWith('.receipt')))if(!entries.includes(name.slice(0,-8)))fail();
   return entries.filter(name=>name.endsWith('.json')).sort().map(name=>inspect(name.slice(0,-5)));
  }
- return Object.freeze({enqueue,inspect,deliver,list,capacity(){list();const current=capacity.snapshot(directory);return {...current,reservedReceiptBytes:current.pending*capacity.limits.receiptBytes,limits:capacity.limits};}});
+ function exportEvidence(){
+  // Synchronous capture: no transfer callback can interleave these reads.
+  capacity.snapshot(directory);const rows=list();
+  return {version:'posnic.books-queue-evidence/1',origin,licenseId,branchId,
+   records:rows.map(row=>({id:row.id,envelope:original(row.id),receipt:row.receipt}))};
+ }
+ function verifyEvidence(value){
+  if(!value||Object.keys(value).sort().join(',')!=='branchId,licenseId,origin,records,version'||value.version!=='posnic.books-queue-evidence/1'||value.origin!==origin||value.licenseId!==licenseId||value.branchId!==branchId||!Array.isArray(value.records)||value.records.length>capacity.limits.originals)fail();
+  const ids=new Set();for(const row of value.records){
+   if(!row||Object.keys(row).sort().join(',')!=='envelope,id,receipt'||ids.has(row.id))fail();ids.add(row.id);
+   const envelope=checked(row.id,row.envelope);if(row.receipt!==null)receipt(envelope,row.receipt);
+  }
+  return {originals:value.records.length,pending:value.records.filter(row=>row.receipt===null).length};
+ }
+ return Object.freeze({enqueue,inspect,deliver,list,exportEvidence,verifyEvidence,capacity(){list();const current=capacity.snapshot(directory);return {...current,reservedReceiptBytes:current.pending*capacity.limits.receiptBytes,limits:capacity.limits};}});
 }
 module.exports={create};
