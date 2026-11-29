@@ -11,7 +11,7 @@ async function compare({bytes,passphrase,...options},{authorize,readInventory}){
  for(const shop of initial.shops){
   const scope=options.scopes.find(value=>hash([value.databaseName,value.licenseId,value.branchId])===shop.shop);if(!scope)fail();
   const queue=require('./books-source-queue').create({directory:path.join(options.directory,'shops',shop.shop,'sources'),safeStorage:options.safeStorage,identity,origin:options.origin,licenseId:scope.licenseId,branchId:scope.branchId});
-  const local=queue.recoveryInventory(shop.pairing.connections),known=new Set(local.map(row=>row.connectionId));
+  const pending=queue.pendingRecovery(shop.pairing.connections),local=queue.recoveryInventory(shop.pairing.connections),known=new Set(local.map(row=>row.connectionId));
   for(const binding of shop.pairing.connections){
    const server=await readInventory(Object.freeze({...binding})),original=server?.connection,row=local.find(item=>item.connectionId===binding.connectionId);
    if(server?.version!=='posnic.books-recovery-inventory/1'||server.state!=='retired_inventory'||original?.id!==binding.connectionId||original.workspaceId!==binding.workspaceId||original.licenseId!==scope.licenseId||original.branchId!==scope.branchId||original.installationId!==device.installationId||original.publicKeyHash!==device.publicKeyHash||original.status!=='revoked'||!hex(server.receiptDigest)||!Number.isSafeInteger(server.receiptCount)||server.receiptCount<0||server.receiptCount>100000||!Array.isArray(server.relatedConnections)||!server.relatedConnections.length||server.relatedConnections.length>1000||!Array.isArray(server.pendingClaims)||server.pendingClaims.length>1000||server.branchReviewHash!==hash({relatedConnections:server.relatedConnections,pendingClaims:server.pendingClaims}))fail();
@@ -23,7 +23,7 @@ async function compare({bytes,passphrase,...options},{authorize,readInventory}){
    if(server.pendingClaims.length)reasons.push('pending_pairing_approval');
    if(row.receiptCount!==server.receiptCount||row.receiptDigest!==server.receiptDigest)reasons.push('receipt_history_mismatch');
    if(shop.queue.pending)reasons.push('pending_originals');
-   results.push({shop:shop.shop,connectionId:binding.connectionId,workspaceId:binding.workspaceId,receiptCount:row.receiptCount,serverReceiptCount:server.receiptCount,branchReviewHash:server.branchReviewHash,reasons});
+   results.push({shop:shop.shop,connectionId:binding.connectionId,workspaceId:binding.workspaceId,receiptCount:row.receiptCount,serverReceiptCount:server.receiptCount,branchReviewHash:server.branchReviewHash,reasons,pending:pending.filter(item=>item.envelope.payload.connectionId===binding.connectionId).map(item=>({id:item.id,sourceId:item.envelope.payload.record.sourceId,revision:item.envelope.payload.record.revision}))});
   }
   if(!shop.pairing.connections.length)fail();
  }
