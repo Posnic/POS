@@ -29,15 +29,15 @@ async function assertUnused(client){
   fail('books_preparation_inventory_unavailable');
  }
 }
-function guardedSetup({client,setup}){
+function guardedSetup({client,setup,runExclusive=operation=>operation()}){
  return {
   inspect:()=>setup.inspect(),
-  async prepare(){
+  prepare(){return runExclusive(async()=>{
    const status=await setup.inspect();
    if(!status||!['prepared','unprepared'].includes(status.state))fail('books_preparation_inventory_unavailable');
    if(status.state==='unprepared')await assertUnused(await client());
    return setup.prepare();
-  }
+  });}
  };
 }
 module.exports={assertUnused,guardedSetup};

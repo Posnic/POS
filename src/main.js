@@ -39,6 +39,7 @@ const {
   showWaitingForPrevious,
 } = require('./splash');
 const shutdownState = require('./shutdown-state');
+const booksMaintenance = require('./books-maintenance').create();
 const path = require('path');
 const http = require('http');
 const fs = require('fs');
@@ -4118,7 +4119,7 @@ ipcMain.handle('backup:restore', async (event, folderPath, options) => {
     if (fs.existsSync(CLOUD_CONFIG_FILE)) {
       return { success: false, error: 'Disconnect this device from Cloud before restoring a local backup. Restoring while connected could overwrite newer cloud data.' };
     }
-    const result = await getBackupManager().restoreBackup(folderPath, options || {});
+    const result = await booksMaintenance.restore(() => getBackupManager().restoreBackup(folderPath, options || {}));
 
     // After successful restore: full app restart for a clean state.
     // Why a full restart? Because the live app has cached state at multiple layers:
@@ -5511,8 +5512,9 @@ function startServer() {
   const startServerFn = require(serverPath);
   const booksIdentity=require('./books-installation-identity').create({directory:app.getPath('userData'),safeStorage});
   startServerFn({
-    booksAuthorityReader:booksIdentity.read,
-    booksAuthoritySetup:{inspect:booksIdentity.inspect,prepare:booksIdentity.prepare},
+    booksAuthorityReader:()=>booksMaintenance.read(booksIdentity.read),
+    booksAuthorityMaintenance:booksMaintenance,
+    booksAuthoritySetup:{inspect:()=>booksMaintenance.read(booksIdentity.inspect),prepare:booksIdentity.prepare},
     onProgress: ({ stage, text, details, progress }) => {
       if (stage === 'timing' && details) {
         if (details.name === 'apiModulesLoaded') {
