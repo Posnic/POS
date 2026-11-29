@@ -36,6 +36,25 @@ async function readSale(db,selected,kind,id){
  if(!row)fail(404,'not_found');
  return exportSale(row,selected.license);
 }
+async function readPage(db,selected,{limit=25,cursor:cursorValue=null}={}){
+ if(!Number.isInteger(limit)||limit<1||limit>25)fail(400,'invalid_limit');
+  const cursor=cursorValue===null?null:decode(cursorValue,selected.key);
+  const unsupported=await db.collection('sales').findOne({$and:[selected.query,{$nor:[{_id:{$type:'objectId'}},{_id:{$type:'string'}}]}]},{projection:{_id:1}});
+  if(unsupported)fail(422,'accounting_source_unsupported');
+  const docs=[];
+  // Explicit type partitions avoid Mongo comparison type-bracketing skipping
+  // legacy string IDs after ObjectIds. Ordering never depends on mutable dates.
+  for(const kind of cursor?.kind==='string'?['string']:['objectId','string']){
+   const id={_id:{$type:kind==='objectId'?'objectId':'string'}};
+   if(cursor?.kind===kind)id._id.$gt=idValue(kind,cursor.value);
+   const rows=await db.collection('sales').find({$and:[selected.query,id]},{projection}).collation({locale:'simple'}).sort({_id:1}).limit(limit+1-docs.length).toArray();
+   docs.push(...rows);if(docs.length>limit)break;
+  }
+  const more=docs.length>limit,page=docs.slice(0,limit),data=page.map(row=>exportSale(row,selected.license));
+  const last=data.at(-1)?.sourceId;
+  const next=more?Buffer.from((last.kind==='objectId'?'oid:':'str:')+JSON.stringify({version:1,scope:selected.key,...last})).toString('base64url'):null;
+  return {schema:'posnic.sale-source-page.v1',data,meta:{count:data.length,next_cursor:next}};
+}
 function mount(router,{branchFilter}){
  const handle=work=>async(req,res)=>{
   res.set('Cache-Control','no-store');
@@ -51,22 +70,7 @@ function mount(router,{branchFilter}){
   if(Object.keys(req.query).some(k=>!['limit','cursor'].includes(k)))fail(400,'invalid_query');
   const limit=req.query.limit===undefined?25:Number(req.query.limit);
   if(!Number.isInteger(limit)||limit<1||limit>25||req.query.limit!==undefined&&!/^[1-9][0-9]*$/.test(req.query.limit))fail(400,'invalid_limit');
-  const cursor=req.query.cursor===undefined?null:decode(req.query.cursor,selected.key);
-  const unsupported=await req.db.collection('sales').findOne({$and:[selected.query,{$nor:[{_id:{$type:'objectId'}},{_id:{$type:'string'}}]}]},{projection:{_id:1}});
-  if(unsupported)fail(422,'accounting_source_unsupported');
-  const docs=[];
-  // Explicit type partitions avoid Mongo comparison type-bracketing skipping
-  // legacy string IDs after ObjectIds. Ordering never depends on mutable dates.
-  for(const kind of cursor?.kind==='string'?['string']:['objectId','string']){
-   const id={_id:{$type:kind==='objectId'?'objectId':'string'}};
-   if(cursor?.kind===kind)id._id.$gt=idValue(kind,cursor.value);
-   const rows=await req.db.collection('sales').find({$and:[selected.query,id]},{projection}).collation({locale:'simple'}).sort({_id:1}).limit(limit+1-docs.length).toArray();
-   docs.push(...rows);if(docs.length>limit)break;
-  }
-  const more=docs.length>limit,page=docs.slice(0,limit),data=page.map(row=>exportSale(row,selected.license));
-  const last=data.at(-1)?.sourceId;
-  const next=more?Buffer.from((last.kind==='objectId'?'oid:':'str:')+JSON.stringify({version:1,scope:selected.key,...last})).toString('base64url'):null;
-  return {schema:'posnic.sale-source-page.v1',data,meta:{count:data.length,next_cursor:next}};
+  return readPage(req.db,selected,{limit,cursor:req.query.cursor??null});
  }));
  router.get('/accounting/sales/:kind/:id',handle(async(req,selected)=>{
   if(Object.keys(req.query).length)fail(400,'invalid_query');
@@ -81,4 +85,4 @@ function spec(){
   '/accounting/sales/{kind}/{id}':{get:{summary:'Read the current revision of a typed sale identity',parameters:[{name:'kind',in:'path',required:true,schema:{type:'string',enum:['objectId','string']}},{name:'id',in:'path',required:true,schema:{type:'string',maxLength:256}}],responses:{...errors,404:{description:'No such sale in the permitted scope'},200:{description:'Selected source and revision',content:{'application/json':{schema:{type:'object',properties:{schema:{type:'string',enum:['posnic.sale-source-item.v1']},data:record}}}}}}}}
  };
 }
-module.exports={mount,spec,readSale};
+module.exports={mount,spec,readSale,readPage};
