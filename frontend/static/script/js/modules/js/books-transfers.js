@@ -1,7 +1,7 @@
 'use strict';
 (function(root,factory){if(typeof module==='object'&&module.exports)module.exports=factory;else root.createBooksTransfers=factory;})(globalThis,function({container,request,currentScope,language=()=> 'en'}){
  const doc=container.ownerDocument,scope=JSON.stringify(currentScope()),t=(en,ar)=>language()==='ar'?ar:en;
- let evidenceMode='export';
+ let evidenceMode='export',retention=null,retentionOpen=false;
  let closed=false,busy=false,rows=null,message='',offset=0,capacity=null,capacityUnavailable=false;
  const current=()=>!closed&&container.isConnected&&JSON.stringify(currentScope())===scope;
  const node=(tag,text)=>{const n=doc.createElement(tag);n.textContent=text;return n;};
@@ -14,6 +14,7 @@
   }catch{if(current())capacityUnavailable=true;}
  }
  async function read(){
+  retention=null;
   capacity=null;capacityUnavailable=false;
   const result=await request('GET','books-pairing/source-queue');if(!current())return;
   if(result?.type!=='success'||!Array.isArray(result.data)||result.data.length>1000)throw Error();
@@ -21,6 +22,31 @@
   rows=result.data;offset=Math.min(offset,Math.max(0,rows.filter(r=>r.state==='pending').length-1));
  }
  async function work(action){if(!current()||busy)return;busy=true;message='';render();try{await action();}catch{if(current()){rows=null;message=t('The result is not confirmed. Read the saved queue before trying again.','لم تُؤكد النتيجة. اقرأ قائمة الطلبات المحفوظة قبل المحاولة مجددًا.');}}finally{busy=false;render();}}
+ function retentionPanel(){
+  const panel=node('details','');panel.dataset.role='retention';panel.open=retentionOpen;panel.ontoggle=()=>{retentionOpen=panel.open;};
+  const heading=node('summary',t('Review queue retention','مراجعة الاحتفاظ بالقائمة'));heading.id='books_transfer_retention';panel.append(heading);
+  panel.append(node('p',t('Turn off automatic collection and sending first. Choose a verified archive. Pending originals stay here. Keep the archive, password and installation identity safely.','أوقف الجمع والإرسال التلقائيين أولًا. اختر أرشيفًا تم التحقق منه. تبقى الأصول المعلقة هنا. احتفظ بالأرشيف وكلمة المرور وهوية التثبيت بأمان.')));
+  const form=node('form',''),label=node('label',t('Archive password','كلمة مرور الأرشيف')),password=node('input','');password.type='password';password.name='password';password.required=true;password.minLength=12;password.maxLength=256;password.autocomplete='off';password.className='form-control';password.disabled=busy;label.className='d-block';label.append(password);form.append(label);
+  const pending=retention?.recovery.filter(row=>row.state==='cleanup_pending')||[],ids=pending.length?pending.slice(0,20).map(row=>row.id):retention?.eligible.map(row=>row.id)||[];
+  if(retention){panel.append(node('p',t('Ready for cleanup: ','جاهزة للتنظيف: ')+retention.eligible.length+' · '+t('Pending originals kept: ','الأصول المعلقة المحفوظة: ')+retention.pendingKept),node('p',t('Not covered by received archive evidence: ','غير مشمولة بأدلة أرشيف مستلمة: ')+(retention.missingFromArchive+retention.archivePending)),node('p',t('Unfinished cleanup: ','تنظيف غير مكتمل: ')+pending.length+' · '+t('Already retained in archive: ','محفوظة في الأرشيف بالفعل: ')+retention.recovery.filter(row=>row.state==='retained_in_archive').length));}
+  const consentLabel=node('label',''),consent=node('input','');consent.type='checkbox';consent.name='confirmed';consent.disabled=busy;consentLabel.className='d-flex my-3';consentLabel.style.gap='8px';consentLabel.style.alignItems='baseline';consentLabel.append(consent,doc.createTextNode(t('I have checked the archive and can keep it safely. Remove only the reviewed received copies from this queue.','تحققت من الأرشيف ويمكنني الاحتفاظ به بأمان. أزل فقط النسخ المستلمة التي تمت مراجعتها من هذه القائمة.')));
+  if(retention&&ids.length)form.append(consentLabel);
+  const action=node('button',retention?(pending.length?t('Finish reviewed cleanup','إكمال التنظيف المُراجع'):t('Confirm reviewed cleanup','تأكيد التنظيف المُراجع')):t('Choose archive and review','اختيار الأرشيف ومراجعته'));action.type='submit';action.className='btn btn-outline-primary mt-2';action.disabled=busy||!!retention;form.append(action);consent.onchange=()=>{action.disabled=busy||!ids.length||!consent.checked;};
+  form.onsubmit=event=>{event.preventDefault();if(!current()||busy||password.value.length<12||retention&&(!ids.length||!consent.checked))return;
+   const original=retention,passphrase=password.value;password.value='';retentionOpen=true;
+   void work(async()=>{try{
+    const operation=original?(pending.length?'resume':'apply'):'review',body=original?{confirmed:true,passphrase,archiveHash:original.archiveHash,...(pending.length?{ids}:{reviewHash:original.reviewHash})}:{confirmed:true,passphrase};
+    const result=await request('POST','books-pairing/source-retention/'+operation,body);if(!current())return;
+    if(result?.type!=='success')throw Error();const value=result.data;if(value?.state==='cancelled'){message=t('Cancelled. No cleanup performed by this request.','تم الإلغاء. لم ينفذ هذا الطلب أي تنظيف.');return;}
+    const hex=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v),unique=list=>Array.isArray(list)&&list.length<=1000&&list.every(r=>hex(r?.id))&&new Set(list.map(r=>r.id)).size===list.length;
+    if(!original){if(value?.state!=='reviewed'||!hex(value.archiveHash)||!hex(value.reviewHash)||!unique(value.eligible)||!unique(value.recovery)||value.recovery.some(r=>!['cleanup_pending','retained_in_archive'].includes(r.state))||!['pendingKept','missingFromArchive','archivePending'].every(k=>Number.isSafeInteger(value[k])&&value[k]>=0&&value[k]<=1000))throw Error();retention=value;return;}
+    if(value?.state!=='retained'||value.archiveHash!==original.archiveHash||operation==='apply'&&value.reviewHash!==original.reviewHash||!Array.isArray(value.ids)||JSON.stringify([...value.ids].sort())!==JSON.stringify([...ids].sort()))throw Error();
+    retention=null;await read();message=t('Reviewed cleanup confirmed. Pending originals remain. Reopen the archive to check its saved retention status.','تم تأكيد التنظيف المُراجع. تبقى الأصول المعلقة. أعد فتح الأرشيف للتحقق من حالة الاحتفاظ المحفوظة.');
+   }catch{if(current()){retention=null;message=t('Cleanup is not confirmed. Reopen the same archive to review saved results and unfinished cleanup. Do not delete files manually.','لم يتم تأكيد التنظيف. أعد فتح الأرشيف نفسه لمراجعة النتائج المحفوظة والتنظيف غير المكتمل. لا تحذف الملفات يدويًا.');}}});
+  };
+  panel.append(form);if(retention)panel.append(button(t('Review archive again','مراجعة الأرشيف مجددًا'),()=>{retention=null;render();},'retention-review-again'));
+  return panel;
+ }
  function render(){
   if(!current())return;container.replaceChildren();container.dir=language()==='ar'?'rtl':'ltr';container.style.textAlign=language()==='ar'?'right':'left';container.style.overflowWrap='anywhere';container.className='border rounded p-3 mb-3';container.append(node('h4',t('Books transfers','التحويلات إلى بوكس')),node('p',t('Sending originals to Books creates no accounting entries.','إرسال الأصول إلى بوكس لا يُنشئ قيودًا محاسبية.')));
   container.append(button(t('Read saved queue','قراءة قائمة الطلبات المحفوظة'),()=>work(read),'refresh'));
@@ -64,6 +90,7 @@
   mode.onchange=()=>{evidenceMode=mode.value;save.textContent=mode.value==='check'?t('Choose saved file and check','اختيار الملف المحفوظ والتحقق منه'):t('Choose file and save','اختيار الملف وحفظه');};
   repeat.oninput=()=>repeat.setCustomValidity('');password.oninput=()=>repeat.setCustomValidity('');
   exportPanel.append(form);container.append(exportPanel);
+  container.append(retentionPanel());
   const status=node('p',message|| (busy?t('Checking…','جارٍ التحقق…'):''));status.setAttribute('role','status');container.append(status);
  }
  render();return {load:()=>work(read),close(){closed=true;container.replaceChildren();}};

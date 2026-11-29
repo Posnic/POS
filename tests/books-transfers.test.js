@@ -49,3 +49,16 @@ test('evidence export validates passwords, clears them before request and preser
  mode='pending';await submit();assert.equal(container.querySelector('input[type=password]').value,'');view.close();release({type:'success',data:{state:'cancelled'}});await tick();assert.equal(container.textContent,'');
  }finally{view.close();dom.window.close();}
 });
+test('retention requires fresh review and consent, then recovers a lost result from the same archive',async()=>{
+ const dom=new JSDOM('<section></section>'),container=dom.window.document.querySelector('section'),calls=[];let failed=false,complete=false;
+ const id='a'.repeat(64),archiveHash='b'.repeat(64),reviewHash='c'.repeat(64),review=()=>({state:'reviewed',archiveHash,reviewHash,eligible:complete?[]:[{id}],pendingKept:1,missingFromArchive:0,archivePending:0,recovery:failed?[{id,state:complete?'retained_in_archive':'cleanup_pending'}]:[]});
+ const view=create({container,currentScope:()=>1,request:async(method,url,body)=>{calls.push({method,url,body});if(method==='GET')return {type:'success',data:[]};if(url.endsWith('/review'))return {type:'success',data:review()};if(url.endsWith('/apply')){failed=true;throw Error('lost reply');}if(url.endsWith('/resume')){complete=true;return {type:'success',data:{state:'retained',archiveHash,ids:[id]}};}throw Error('unexpected');}});
+ const form=()=>container.querySelector('[data-role=retention] form');const submit=async()=>{form().elements.password.value='test-password-only';form().dispatchEvent(new dom.window.Event('submit',{cancelable:true}));await tick();};
+ try{await view.load();await submit();assert.match(container.textContent,/Ready for cleanup: 1/);assert.equal(form().querySelector('button').disabled,true);assert.equal(form().elements.password.value,'');
+  await submit();assert.equal(calls.filter(c=>c.url.endsWith('/apply')).length,0);
+  form().elements.confirmed.click();await submit();assert.match(container.textContent,/Cleanup is not confirmed/);assert.equal(calls.filter(c=>c.url.endsWith('/apply')).length,1);
+  await submit();assert.match(container.textContent,/Unfinished cleanup: 1/);form().elements.confirmed.click();await submit();assert.match(container.textContent,/cleanup confirmed/);
+  assert.deepEqual(calls.find(c=>c.url.endsWith('/resume')).body,{confirmed:true,passphrase:'test-password-only',archiveHash,ids:[id]});
+  await submit();assert.match(container.textContent,/Already retained in archive: 1/);assert.equal(form().querySelector('button').disabled,true);
+ }finally{view.close();dom.window.close();}
+});
