@@ -1,5 +1,6 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
+const capacity=require('./books-queue-capacity');
 const hash=value=>crypto.createHash('sha256').update(value).digest('hex');
 const fail=()=>{throw Object.assign(new Error('Books source queue needs review'),{code:'books_source_queue_unavailable'});};
 function create({directory,safeStorage,identity,origin,licenseId,branchId,fetch:send=globalThis.fetch}){
@@ -10,9 +11,12 @@ function create({directory,safeStorage,identity,origin,licenseId,branchId,fetch:
   protect();let stat;try{stat=fs.lstatSync(file);}catch(e){if(e.code==='ENOENT')return null;throw e;}
   try{if(!stat.isFile()||stat.isSymbolicLink()||stat.size>4*1024*1024)fail();const text=fs.readFileSync(file,'utf8'),bytes=Buffer.from(text,'base64');if(bytes.toString('base64')!==text)fail();return JSON.parse(safeStorage.decryptString(bytes));}catch{fail();}
  }
- function write(file,value){
-  protect();fs.mkdirSync(directory,{recursive:true});let fd;
-  try{fd=fs.openSync(file,'wx',0o600);fs.writeFileSync(fd,safeStorage.encryptString(JSON.stringify(value)).toString('base64'));fs.fsyncSync(fd);}catch(e){if(e.code!=='EEXIST')throw e;}finally{if(fd!==undefined)fs.closeSync(fd);}
+ function write(file,value,encoded){
+  protect();const prior=read(file);if(prior)return prior;
+  const text=encoded??safeStorage.encryptString(JSON.stringify(value)).toString('base64');
+  capacity.admit(capacity.snapshot(directory),Buffer.byteLength(text),file.endsWith('.receipt'));
+  fs.mkdirSync(directory,{recursive:true});let fd;
+  try{fd=fs.openSync(file,'wx',0o600);fs.writeFileSync(fd,text);fs.fsyncSync(fd);}catch(e){if(e.code!=='EEXIST')throw e;}finally{if(fd!==undefined)fs.closeSync(fd);}
   return read(file);
  }
  const key=p=>hash(JSON.stringify([p.connectionId,p.record.sourceId.kind,p.record.sourceId.value,p.record.revision]));
@@ -38,12 +42,9 @@ function create({directory,safeStorage,identity,origin,licenseId,branchId,fetch:
   if(prior){const p=checked(id,prior).payload;if(p.workspaceId!==workspaceId||JSON.stringify(p.record)!==JSON.stringify(envelope.payload.record))fail();return inspect(id);}
   // Never replace an interrupted original; a partial write is held for review.
   if(read(file+'.receipt'))fail();
-  // Retain evidence, but stop accepting more originals before consuming unbounded disk.
-  let entries=[];try{entries=fs.readdirSync(directory);}catch(e){if(e.code!=='ENOENT')throw e;}
-  if(entries.filter(name=>name.endsWith('.json')).length>=1000)fail();
-  let bytes=0;for(const name of entries){const stat=fs.lstatSync(path.join(directory,name));if(!stat.isFile()||stat.isSymbolicLink())fail();bytes+=stat.size;}
-  if(bytes+Buffer.byteLength(JSON.stringify(envelope))*2>64*1024*1024)fail();
-  const saved=checked(id,write(file,envelope));
+  // Measure the actual encrypted file, including base64 and keystore overhead.
+  protect();const encoded=safeStorage.encryptString(JSON.stringify(envelope)).toString('base64');
+  const saved=checked(id,write(file,envelope,encoded));
   if(saved.payload.workspaceId!==workspaceId||JSON.stringify(saved.payload.record)!==JSON.stringify(envelope.payload.record))fail();
   return inspect(id);
  }
@@ -62,6 +63,6 @@ function create({directory,safeStorage,identity,origin,licenseId,branchId,fetch:
   for(const name of entries.filter(name=>name.endsWith('.receipt')))if(!entries.includes(name.slice(0,-8)))fail();
   return entries.filter(name=>name.endsWith('.json')).sort().map(name=>inspect(name.slice(0,-5)));
  }
- return Object.freeze({enqueue,inspect,deliver,list});
+ return Object.freeze({enqueue,inspect,deliver,list,capacity(){list();const current=capacity.snapshot(directory);return {...current,reservedReceiptBytes:current.pending*capacity.limits.receiptBytes,limits:capacity.limits};}});
 }
 module.exports={create};
