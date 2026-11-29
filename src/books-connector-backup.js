@@ -99,4 +99,31 @@ function inspectStaged(bytes,passphrase,{directory,safeStorage,origin,scopes}){
  }
  return {state:'validation_required',bundleHash:hash(bytes),shops:results};
 }
-module.exports={snapshot,seal,open,validate,stage,inspectStaged};
+function readFile(file){
+ if(typeof file!=='string'||!path.isAbsolute(file))fail();
+ const before=fs.lstatSync(file);if(!before.isFile()||before.isSymbolicLink()||before.size<magic.length+45||before.size>limit+magic.length+44)fail();
+ let fd;try{
+  fd=fs.openSync(file,'r');const stat=fs.fstatSync(fd);
+  if(!stat.isFile()||stat.size!==before.size||stat.ino!==before.ino||stat.dev!==before.dev)fail();
+  const bytes=Buffer.alloc(stat.size);let offset=0;
+  while(offset<bytes.length){const count=fs.readSync(fd,bytes,offset,bytes.length-offset,offset);if(!count)fail();offset+=count;}
+  const after=fs.fstatSync(fd),current=fs.lstatSync(file);
+  if(after.size!==stat.size||after.mtimeMs!==stat.mtimeMs||!current.isFile()||current.isSymbolicLink()||current.ino!==stat.ino||current.dev!==stat.dev||current.size!==stat.size||current.mtimeMs!==stat.mtimeMs)fail();
+  return bytes;
+ }finally{if(fd!==undefined)fs.closeSync(fd);}
+}
+function summary(bytes,bundle){return {files:bundle.files.length,shops:new Set(bundle.files.filter(row=>row.path.startsWith('shops/')).map(row=>row.path.split('/')[1])).size,sha256:hash(bytes),bytes:bytes.length};}
+function checkFile(file,passphrase){const bytes=readFile(file);return summary(bytes,open(bytes,passphrase));}
+function save(options,file,passphrase){
+ if(typeof file!=='string'||!path.isAbsolute(file))fail();
+ const bytes=seal(options,passphrase);let fd;
+ try{fd=fs.openSync(file,'wx',0o600);fs.writeFileSync(fd,bytes);fs.fsyncSync(fd);}finally{if(fd!==undefined)fs.closeSync(fd);}
+ const saved=readFile(file);if(!saved.equals(bytes))fail();
+ return summary(saved,open(saved,passphrase));
+}
+function stageFile(file,passphrase,{expectedHash,...options}){
+ if(typeof expectedHash!=='string'||!/^[a-f0-9]{64}$/.test(expectedHash))fail();
+ const bytes=readFile(file);if(hash(bytes)!==expectedHash)fail();
+ return stage(bytes,passphrase,options);
+}
+module.exports={snapshot,seal,open,validate,stage,inspectStaged,save,checkFile,stageFile};
