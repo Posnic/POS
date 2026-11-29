@@ -1971,7 +1971,7 @@ class SalesRepository {
         const items = Array.isArray(doc.items) ? doc.items : [];
         const salesIdentifier = doc.sales_id || doc.invoice_number || (saleId && saleId.toString());
 
-        for (const item of items) {
+        for (const [lineIndex, item] of items.entries()) {
           try {
             const rawItemId = item.item_id || item.item || item.id;
             if (!rawItemId) continue;
@@ -2009,14 +2009,19 @@ class SalesRepository {
             const itemDoc = await itemsCollection.findOne(itemFilter);
             if (!itemDoc || ![true, 'true'].includes(itemDoc.track_inventory)) continue;
 
-            const openingBalance = Number(itemDoc.available_quantity || 0);
-            const availableQuantity = openingBalance + itemQty;
-
-            // Restore tracked stock even when the optional stock log is disabled.
-            await itemsCollection.updateOne(itemFilter, {
-              $inc: { available_quantity: itemQty },
-              $set: { updated_date: now },
-            });
+            let openingBalance = Number(itemDoc.available_quantity || 0);
+            let availableQuantity = openingBalance + itemQty;
+            const customerAdmission=customerAdmissions.get(require('../services/restaurant-sale-delete').customerKey(doc));
+            if(customerAdmission){
+              const effect=await require('../services/sale-deletion-stock').apply(db,customerAdmission,saleId,lineIndex,item);
+              openingBalance=effect.before;availableQuantity=effect.after;
+            }else{
+              // Ordinary non-wallet deletion keeps its existing stock path.
+              await itemsCollection.updateOne(itemFilter, {
+                $inc: { available_quantity: itemQty },
+                $set: { updated_date: now },
+              });
+            }
             if (stockLogStatus) {
               const countStr = String(itemQty);
 

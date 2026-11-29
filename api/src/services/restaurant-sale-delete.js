@@ -21,8 +21,13 @@ async function begin(db, sale, {customerAdmissions = new Map(), selectedSaleIds 
         throw conflict('Complete the original customer payment before deleting this sale.');
       const ledger = await db.collection('transaction').find({customer_id:customerId,
         license:sale.license,branch_id:sale.branch_id}).limit(10001).toArray();
-      const lock = {kind:'sale-deletion', version:1, token:new ObjectId().toHexString(),
-        saleIds:selectedSaleIds, startedAt:new Date(), customerBefore:customer, ledgerBefore:ledger};
+      const originals = await db.collection('sales').find({_id:{$in:selectedSaleIds},license:sale.license,
+        branch_id:sale.branch_id}).limit(1001).toArray();
+      const salesBefore = originals.filter(row=>String(row.customer_id||row.customer)===String(customerId));
+      if(originals.length>1000||!salesBefore.some(row=>String(row._id)===String(sale._id)))
+        throw conflict('Original sales are unavailable for deletion recovery.');
+      const lock = {kind:'sale-deletion', version:2, token:new ObjectId().toHexString(),
+        saleIds:selectedSaleIds, startedAt:new Date(), customerBefore:customer, ledgerBefore:ledger, salesBefore};
       if (ledger.length > 10000 || BSON.calculateObjectSize(lock) > 512 * 1024)
         throw conflict('The original customer history exceeds the recovery limit. Review before deleting this sale.');
       const result = await customers.updateOne({...scope,$expr:{$eq:['$$ROOT',{$literal:customer}]}},{$set:{wallet_entry_lock:lock}});

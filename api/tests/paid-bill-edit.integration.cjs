@@ -184,3 +184,21 @@ test('deletion retains scoped original wallet evidence and refuses oversized rec
  assert.deepEqual(await db.collection('customers').findOne({_id:customer}),original);
  assert.equal(Object.hasOwn(await db.collection('sales').findOne({_id:sale._id}),'captain_edit_token'),false);
 });
+
+
+test('sale deletion stock receipt survives a lost write reply and later unrelated stock movement',async()=>{
+ const deletion=require('../src/services/restaurant-sale-delete'),stock=require('../src/services/sale-deletion-stock');
+ const line={item_id:itemA,item_quantity:0.123456789},sale={_id:new ObjectId(),license,branch_id:branchId,customer_id:customer,partial_check:true,items:[line]};
+ await db.collection('sales').insertOne(sale);await db.collection('customers').insertOne({_id:customer,license,branch_id:branchId,balance:0});
+ const admission=await deletion.begin(db,sale),items=db.collection('items');let lost=true;
+ const wrapped={collection:name=>name!=='items'?db.collection(name):{findOne:q=>items.findOne(q),updateOne:async(...args)=>{const result=await items.updateOne(...args);if(lost){lost=false;throw Error('stock reply lost');}return result;}}};
+ await assert.rejects(stock.apply(wrapped,admission.customerAdmission,sale._id,0,line),/stock reply lost/);
+ const first=await items.findOne({_id:itemA});assert.equal(first.available_quantity,4+0.123456789);assert.equal(Object.keys(first.extension_stock_effects).length,1);
+ await items.updateOne({_id:itemA},{$inc:{available_quantity:2}});
+ const result=await stock.apply(db,admission.customerAdmission,sale._id,0,line);
+ assert.equal(result.before,4);assert.equal(result.after,4+0.123456789);
+ assert.equal((await items.findOne({_id:itemA})).available_quantity,first.available_quantity+2);
+ await assert.rejects(stock.apply(db,admission.customerAdmission,sale._id,0,{...line,item_quantity:8}),{statusCode:409});
+ await admission.finish({started:true,completed:true});
+ await assert.rejects(stock.apply(db,admission.customerAdmission,sale._id,0,line),{statusCode:409});
+});
