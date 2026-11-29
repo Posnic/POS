@@ -64,7 +64,8 @@ PosnicPro.settings = {
         if (openWording) key = 'general';
         var openReceiptDesign = key === 'print';
         if (openReceiptDesign) key = 'general';
-        if (!$('#settings').is(':visible')) {
+        var sectionWasVisible = $('#settings').is(':visible');
+        if (!sectionWasVisible) {
             PosnicPro.settings.showDataTablePage();
         }
         // Pill ids are v-pills-<key>-tab, with a few legacy ones missing the
@@ -98,7 +99,10 @@ PosnicPro.settings = {
         // Manage sidebar replaced it), which made every pill "invisible"
         // and silently refused every section switch. Module gating sets
         // INLINE display:none on individual pills; that is the real gate.
-        if ($pill.length && $pill.css('display') !== 'none') { $pill[0].click(); }
+        if ($pill.length && $pill.css('display') !== 'none' &&
+            (!sectionWasVisible || !$pill.hasClass('active') || !$('#v-pills-' + key).hasClass('active'))) {
+            $pill[0].click();
+        }
         /*
          * The click ASKS Bootstrap to switch panes; this ENFORCES it.
          *
@@ -110,6 +114,12 @@ PosnicPro.settings = {
          * page grew the whole day-to-day settings form underneath its
          * cards. One pane per section, whatever Bootstrap thought.
          */
+        // Keep the hidden pill rail consistent with the enforced pane. Some
+        // legacy Bootstrap layouts activate the pane without marking its pill.
+        if ($pill.length && $pill.css('display') !== 'none') {
+            $pill.siblings('a[data-toggle="pill"]').removeClass('active').attr('aria-selected', 'false');
+            $pill.addClass('active').attr('aria-selected', 'true');
+        }
         var $pane = $('#v-pills-' + key);
         if ($pane.hasClass('tab-pane')) {
             $pane.siblings('.tab-pane').removeClass('show active');
