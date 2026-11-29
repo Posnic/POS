@@ -5530,6 +5530,7 @@ PosnicPro.integrations = {
         if (transfersNode && window.electronAPI && window.createBooksTransfers && PosnicPro.userACL?.sales?.read === true && PosnicPro.userACL?.branch?.write === true) {
             transfersNode.hidden = false;
             PosnicPro.integrations.booksTransfers = window.createBooksTransfers({
+                canBackup: function () { return ['admin','super_admin'].includes(String(PosnicPro.local.get('usertype') || PosnicPro.local.get('role') || '').toLowerCase()); },
                 container: transfersNode,
                 language: function () { return document.documentElement.lang; },
                 currentScope: function () { return [PosnicPro.local.get('userid'), PosnicPro.local.get('branch_id')]; },
