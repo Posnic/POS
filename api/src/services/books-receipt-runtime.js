@@ -5,12 +5,13 @@ const capabilities=new WeakMap();
 function fail(code='books_authority_unavailable'){
  throw Object.assign(new Error(code),{code,status:503});
 }
-function attach(app,read){
+function attach(app,read,setup){
  if(!app||!['function','object'].includes(typeof app)||typeof read!=='function'||capabilities.has(app))fail();
- capabilities.set(app,read);
+ if(setup&&(typeof setup.prepare!=='function'||typeof setup.inspect!=='function'))fail();
+ capabilities.set(app,{read,setup});
 }
 async function authority(app){
- const read=app&&capabilities.get(app);if(!read)fail();
+ const read=app&&capabilities.get(app)?.read;if(!read)fail();
  let identity;
  try{identity=await read();}catch{fail();}
  if(!identity||identity.version!==1||typeof identity.requiresRestart!=='boolean'||
@@ -18,4 +19,16 @@ async function authority(app){
  if(identity.requiresRestart)fail('books_authority_restart_required');
  return identity.authority;
 }
-module.exports={attach,authority};
+async function setupStatus(app){
+ const setup=capabilities.get(app)?.setup;if(!setup)fail();
+ let result;try{result=await setup.inspect();}catch{fail();}
+ if(result?.state==='unprepared')return {state:'unprepared'};
+ if(result?.state!=='prepared')fail();
+ return {state:'prepared',authority:await authority(app)};
+}
+async function prepare(app){
+ const setup=capabilities.get(app)?.setup;if(!setup)fail();
+ try{await setup.prepare();}catch{fail();}
+ return setupStatus(app);
+}
+module.exports={attach,authority,setupStatus,prepare};

@@ -1077,3 +1077,21 @@ Twelve startup-auth/resource-layout regressions pass. No installer was built and
 user identity file was created. Explicit first-time setup UX, copied-profile/backup
 adoption policy, server edition key storage and installed startup acceptance remain
 open. This provider alone does not enable payment routes or shared spending.
+
+### Explicit installation preparation API — 29 November 2026
+
+GET/POST /books-installation (and /api/books-installation) is mounted through
+existing protect middleware and global CSRF handling. Branch-write context and
+matching tenant/branch are required; integration tokens are refused. GET inspects
+without creating files. POST accepts only confirmed:true and prepares the protected
+identity idempotently. Replies are no-store and sanitized; replaced/corrupt files
+stay held. The host capability supplies preparation and inspection directly,
+without accepting identity/path/encryption options from HTTP.
+
+Native actual-OS-encryption HTTP checks pass permission/confirmation refusals,
+no-write status, saved-state retry, restart and corruption. Seven existing receipt
+runtime/context checks and four resource-layout checks pass. HTTP authentication
+in the native test is injected; full protect/CSRF and installed setup are not yet
+accepted. A bilingual consent/recovery mockup has passed native mobile checks;
+production screen wiring remains open. No payment routes or Books business are
+enabled by installation preparation.

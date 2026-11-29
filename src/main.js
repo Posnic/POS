@@ -5512,6 +5512,7 @@ function startServer() {
   const booksIdentity=require('./books-installation-identity').create({directory:app.getPath('userData'),safeStorage});
   startServerFn({
     booksAuthorityReader:booksIdentity.read,
+    booksAuthoritySetup:{inspect:booksIdentity.inspect,prepare:booksIdentity.prepare},
     onProgress: ({ stage, text, details, progress }) => {
       if (stage === 'timing' && details) {
         if (details.name === 'apiModulesLoaded') {

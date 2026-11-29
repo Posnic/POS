@@ -36,6 +36,11 @@ function create({directory,safeStorage}){
   finally{if(descriptor!==undefined)fs.closeSync(descriptor);}
   return read();
  }
- return Object.freeze({read,prepare});
+ function inspect(){
+  protection();
+  try{fs.lstatSync(file);}catch(error){if(error.code==='ENOENT')return {state:'unprepared'};unavailable();}
+  return {state:'prepared',...read()};
+ }
+ return Object.freeze({read,prepare,inspect});
 }
 module.exports={create};
