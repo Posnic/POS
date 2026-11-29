@@ -17,7 +17,9 @@ function normalize(value){
  for(const key of ['description','image'])if(value[key]!=null&&(typeof value[key]!=='string'||value[key].length>2048))fail('Invalid wallet entry details');
  return {kind:'add',amount:value.amount,type:value.type,date:date.toISOString(),description:value.description||'',image:value.image||''};
 }
+const authority=value=>typeof value==='string'&&/^books-[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(value);
 function scope(context){
+ if(!authority(context.authority))fail('Protected installation authority is required');
  for(const key of ['license','branchId','customerId'])if(!ObjectId.isValid(String(context[key])))fail('Invalid wallet scope');
  if(typeof context.actorId!=='string'||!context.actorId)fail('Original cashier is required');
  return {_id:new ObjectId(String(context.customerId)),license:new ObjectId(String(context.license)),branch_id:new ObjectId(String(context.branchId)),is_deleted:{$ne:true}};
@@ -33,7 +35,7 @@ function create({db}){
    if(!Array.isArray(history)||history.length>100)fail('Wallet request history needs review');
    const ids=new Set();for(const item of history){
     if(!item||typeof item!=='object')fail('Wallet request history needs review');identity(item.id);
-    if(ids.has(item.id)||typeof item.actorId!=='string'||!item.actorId||item.result?.state!=='saved'||item.result.commandId!==item.id||
+    if(ids.has(item.id)||!authority(item.authority)||typeof item.actorId!=='string'||!item.actorId||item.result?.state!=='saved'||item.result.commandId!==item.id||
        hash(normalize(item.request))!==hash(item.request)||hash(item.result.request)!==hash(item.request)||item.result.kind!==item.request.kind||
        !Number.isFinite(item.result.balance)||!ObjectId.isValid(item.result.entryId))fail('Wallet request history needs review');
     ids.add(item.id);
@@ -41,7 +43,7 @@ function create({db}){
   }
   if(Object.hasOwn(customer,'wallet_entry_lock')){
    const lock=customer.wallet_entry_lock;
-   if(!lock||typeof lock!=='object'||typeof lock.actorId!=='string'||!lock.actorId||!Array.isArray(lock.baseline)||!lock.entry||
+   if(!lock||typeof lock!=='object'||!authority(lock.authority)||typeof lock.actorId!=='string'||!lock.actorId||!Array.isArray(lock.baseline)||!lock.entry||
       typeof lock.sourceHash!=='string'||!/^[a-f0-9]{64}$/.test(lock.sourceHash))fail('Wallet reservation needs review');
    identity(lock.id);if(hash(normalize(lock.request))!==hash(lock.request))fail('Wallet reservation needs review');
    if((customer.wallet_entry_requests||[]).some(item=>item.id===lock.id))fail('Wallet request has conflicting saved states');
@@ -50,14 +52,14 @@ function create({db}){
 
  async function rows(context){const key=query(context);const result=await ledger.find({customer_id:key._id,license:key.license}).limit(10001).toArray();if(result.length>10000||BSON.calculateObjectSize({rows:result})>512*1024)fail('Ledger exceeds recovery limit');if(result.some(row=>String(row.branch_id)!==String(key.branch_id)))fail('Cross-branch wallet recovery requires review');balance(result);return result;}
  const ordered=value=>[...value].sort((a,b)=>canonical(a._id).localeCompare(canonical(b._id)));
- function saved(customer,context,id,request){validateEvidence(customer);const found=(customer.wallet_entry_requests||[]).find(item=>item.id===id);if(!found)return null;if(found.actorId!==context.actorId||(request&&hash(found.request)!==hash(request)))fail('Original wallet request differs');return found.result;}
- async function status(context,id){identity(id);const customer=await customers.findOne(query(context));if(!customer)fail('Customer not found');validateEvidence(customer);const result=saved(customer,context,id);if(result)return result;const lock=customer.wallet_entry_lock;if(lock?.id===id){if(lock.actorId!==context.actorId)fail('Only the original cashier can recover this request');return {state:'pending',commandId:id,request:lock.request};}return {state:['wallet_entry_lock','books_receipt_lock','legacy_invoice_payment_lock'].some(key=>Object.hasOwn(customer,key))?'other_pending':'absent',commandId:id};}
+ function saved(customer,context,id,request){validateEvidence(customer);const found=(customer.wallet_entry_requests||[]).find(item=>item.id===id);if(!found)return null;if(found.authority!==context.authority||found.actorId!==context.actorId||(request&&hash(found.request)!==hash(request)))fail('Original wallet request differs');return found.result;}
+ async function status(context,id){identity(id);const customer=await customers.findOne(query(context));if(!customer)fail('Customer not found');validateEvidence(customer);const result=saved(customer,context,id);if(result)return result;const lock=customer.wallet_entry_lock;if(lock?.id===id){if(lock.authority!==context.authority||lock.actorId!==context.actorId)fail('Only the original cashier can recover this request');return {state:'pending',commandId:id,request:lock.request};}return {state:['wallet_entry_lock','books_receipt_lock','legacy_invoice_payment_lock'].some(key=>Object.hasOwn(customer,key))?'other_pending':'absent',commandId:id};}
  async function submit(context,id,input){
   identity(id);const request=normalize(input),key=query(context);
   for(let attempt=0;attempt<8;attempt++){
    const customer=await customers.findOne(key);if(!customer)fail('Customer not found');validateEvidence(customer);
    const result=saved(customer,context,id,request);if(result)return result;
-   if(customer.wallet_entry_lock){const lock=customer.wallet_entry_lock;if(lock.id!==id||lock.actorId!==context.actorId||hash(lock.request)!==hash(request))fail('Another wallet request is unfinished');return resume(context,id);}
+   if(customer.wallet_entry_lock){const lock=customer.wallet_entry_lock;if(lock.id!==id||lock.authority!==context.authority||lock.actorId!==context.actorId||hash(lock.request)!==hash(request))fail('Another wallet request is unfinished');return resume(context,id);}
    if(Object.hasOwn(customer,'books_receipt_lock')||Object.hasOwn(customer,'legacy_invoice_payment_lock'))fail('Customer has an unfinished receipt');
    if((customer.wallet_entry_requests||[]).length>=100)fail('Wallet request history requires archival before another entry');
    const baseline=await rows(context);if(balance(baseline)!==customer.balance)fail('Customer balance differs from its ledger');
@@ -67,7 +69,7 @@ function create({db}){
     if(entry.sale_id||['invoice_id','legacy_invoice_payment_id','books_receipt_id'].some(field=>Object.hasOwn(entry,field)))fail('A sale or invoice receipt cannot be removed');
    }else entry={_id:new ObjectId(),license:key.license,branch_id:key.branch_id,customer_id:key._id,customer_name:customer.name||'',sale_id:'',amount:request.amount,type:request.type,pending:0,description:request.description,transaction_image:request.image,date:new Date(request.date),created_date:new Date(),updated_date:new Date()};
    balance(request.kind==='add'?[...baseline,entry]:baseline.filter(row=>String(row._id)!==String(entry._id)));
-   const lock={id,actorId:context.actorId,request,baseline,entry,sourceHash:sourceHash(customer)};
+   const lock={id,authority:context.authority,actorId:context.actorId,request,baseline,entry,sourceHash:sourceHash(customer)};
    if(!(await customers.updateOne(exact(customer),{$set:{wallet_entry_lock:lock}})).matchedCount)continue;
    return resume(context,id);
   }
@@ -75,7 +77,7 @@ function create({db}){
  }
  async function resume(context,id){
   identity(id);const key=query(context),customer=await customers.findOne(key);if(!customer)fail('Customer not found');validateEvidence(customer);const completed=saved(customer,context,id);if(completed)return completed;
-  const lock=customer.wallet_entry_lock;if(!lock||lock.id!==id||lock.actorId!==context.actorId)fail('Original wallet admission unavailable');
+  const lock=customer.wallet_entry_lock;if(!lock||lock.id!==id||lock.authority!==context.authority||lock.actorId!==context.actorId)fail('Original wallet admission unavailable');
   if(sourceHash(customer)!==lock.sourceHash)fail('Customer changed; keep the original request for review');
   const expected=lock.request.kind==='add'?[...lock.baseline,lock.entry]:lock.baseline.filter(row=>String(row._id)!==String(lock.entry._id));
   const resultBalance=balance(expected);
@@ -88,7 +90,7 @@ function create({db}){
   }
   current=await rows(context);if(!same(current,expected))fail('Ledger changed while applying the original request');
   const result={state:'saved',commandId:id,kind:lock.request.kind,request:lock.request,balance:resultBalance,entryId:String(lock.entry._id)};
-  const changed=await customers.updateOne(exact(customer),{$set:{balance:result.balance,updated_date:new Date()},$unset:{wallet_entry_lock:''},$push:{wallet_entry_requests:{id,actorId:lock.actorId,request:lock.request,result}}});
+  const changed=await customers.updateOne(exact(customer),{$set:{balance:result.balance,updated_date:new Date()},$unset:{wallet_entry_lock:''},$push:{wallet_entry_requests:{id,authority:lock.authority,actorId:lock.actorId,request:lock.request,result}}});
   if(!changed.matchedCount){const latest=await customers.findOne(key);const done=latest&&saved(latest,context,id);if(done)return done;fail('Customer changed before wallet completion; keep the original request');}
   return result;
  }

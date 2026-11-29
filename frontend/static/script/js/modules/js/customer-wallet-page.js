@@ -22,7 +22,12 @@
    const response=await get('customers/'+encodeURIComponent(target));
    if(ticket!==sequence||user()!==actor||branch()!==selectedBranch)return;
    if(response?.type!=='success'||id(response.data?._id)!==target||id(response.data?.branch_id)!==selectedBranch)throw Error('Customer unavailable');
-   active={licenseId:id(response.data.license),branchId:id(response.data.branch_id),userId:actor,customerId:target};
+   const identity=await get('customers/'+encodeURIComponent(target)+'/wallet-request-context');
+   if(ticket!==sequence||target!==id(P.record_id)||actor!==user()||selectedBranch!==branch())return;
+   const expected={licenseId:id(response.data.license),branchId:id(response.data.branch_id),userId:actor,customerId:target};
+   if(identity?.type!=='success'||Object.entries(expected).some(([key,value])=>identity.data?.[key]!==value)||
+      !/^books-[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(identity.data?.authority||''))throw Error('Installation unavailable');
+   active={...expected,authority:identity.data.authority};
    const scope={...active},held=store.load(scope);
    let container=document.getElementById('customer_wallet_recovery');
    if(!container){container=document.createElement('section');container.id='customer_wallet_recovery';container.className='border rounded p-3 mt-2';document.getElementById('transaction_add_list_form').append(container);}

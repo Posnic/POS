@@ -8,7 +8,7 @@ function fixture(){
  // Actual page methods and actual modal markup; transport and unrelated plugins are fixtures.
  w.eval(fs.readFileSync('frontend/static/script/js/modules/js/customers.js','utf8'));const P=w.PosnicPro;P.record_id='abcdef0123456789abcdef01';
  const customer={_id:P.record_id,license:'shop',branch_id:'branch',balance:7};let requests=[],reads=[],alerts=[],refreshes=0,network;
- P.get=(options,ok)=>{const url=typeof options==='string'?options:options.url;reads.push(url);if(url.includes('wallet-requests'))return ok(network);ok({type:'success',data:customer});};
+ P.get=(options,ok)=>{const url=typeof options==='string'?options:options.url;reads.push(url);if(url.endsWith('/wallet-request-context'))return ok({type:'success',data:{authority:'books-11111111-1111-4111-8111-111111111111',licenseId:'shop',branchId:'branch',userId:'cashier',customerId:P.record_id}});if(url.includes('wallet-requests'))return ok(network);ok({type:'success',data:customer});};
  P.request=(options,ok,fail)=>{requests.push(options);if(network)ok(network);else fail({});};P.alert=(...args)=>alerts.push(args);
  P.getFormData=form=>Object.fromEntries(form.serializeArray().map(row=>[row.name,row.value]));P.transactiondetails.transactiondetailsTable=()=>refreshes++;
  $.fn.modal=()=>{};let tail=Promise.resolve();const store=createStore({storage:{getItem:key=>data.get(key)??null,setItem:(key,value)=>data.set(key,value),removeItem:key=>data.delete(key)},locks:{request(_key,_options,fn){const next=tail.then(fn);tail=next.catch(()=>{});return next;}},randomUUID});
@@ -22,7 +22,7 @@ test('normal customer form retains original after failed response and refreshes 
  await f.P.customers.transaction();assert.equal(f.requests.length,1);const sent=JSON.parse(f.requests[0].data);assert.equal(sent.request.amount,12.3456);
  assert.equal(f.$('#transaction_amount').prop('disabled'),true);
  await f.P.customers.showTransaction(f.customer._id);assert.equal(f.requests.length,1);assert.equal(f.$('#transaction_amount').val(),'12.3456');
- const command=f.requests[0].url.split('/').at(-1);f.setNetwork({type:'success',data:{state:'saved',commandId:command,kind:'add',request:sent.request,entryId:'abcdef0123456789abcdef02',balance:999}});
+ const command=f.requests[0].url.split('?')[0].split('/').at(-1);f.setNetwork({type:'success',data:{authority:'books-11111111-1111-4111-8111-111111111111',state:'saved',commandId:command,kind:'add',request:sent.request,entryId:'abcdef0123456789abcdef02',balance:999}});
  f.w.document.querySelector('[data-action=check]').click();await tick();await tick();
  assert.equal(f.$('#transaction_amount').prop('disabled'),false);assert.equal(f.refreshes(),1);
  assert.equal(f.reads.at(-1),'customers/'+f.customer._id);

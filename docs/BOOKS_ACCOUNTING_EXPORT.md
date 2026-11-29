@@ -1033,3 +1033,20 @@ Fourteen store/component/page tests pass, plus the real-Mongo interruption/HTTP
 suite and native Electron HTTP recovery. Native identity/authentication remain
 fixtures. Shared payment authority, authenticated owner discovery, cross-origin
 request recovery, copied-history adoption and installed acceptance are still open.
+
+### Manual wallet installation binding — 29 November 2026
+
+Manual add/remove recovery now requires protected host authority in its engine,
+active reservation and completed history. Another installation cannot read or
+resume the same original, whether pending or completed. HTTP context comes from
+the host runtime; scoped tokens, unavailable authority and mismatched expected
+identity are refused. Browser storage holds foreign/legacy originals in the same
+slot; every response, including absent, must match authority before recovery or
+cleanup. The existing customer form loads authenticated identity before enabling
+entry. Routes and page installer remain unregistered.
+
+Sixteen store/component/page tests pass, plus real-Mongo interrupted add/remove
+and HTTP ownership checks and native Electron HTTP recovery. Native authentication
+and host identity use fixtures. This is recovery ownership, not a cross-device
+spending authority: shared writer admission, owner discovery, cross-origin recovery,
+backup adoption and installed POS/Books acceptance remain open.

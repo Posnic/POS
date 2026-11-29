@@ -19,7 +19,7 @@
  }
  async function receive(response){
   if(!current())return;const result=response?.type==='success'&&response.data;
-  if(!result||result.commandId!==record.commandId){state='held';return;}
+  if(!result||result.authority!==scope.authority||result.commandId!==record.commandId){state='held';return;}
   if(result.state==='saved'){
    await store.complete(scope,record.commandId,result);if(!current())return;state='saved';onSaved(result);return;
   }
@@ -31,7 +31,7 @@
   try{sameRequest();}catch{state='storage';render();return;}
   busy=true;render();
   const base='customers/'+encodeURIComponent(scope.customerId)+'/wallet-requests/'+record.commandId;
-  try{const response=await request(action==='status'?'GET':'POST',base+(action==='recover'?'/recover':''),action==='status'?undefined:action==='recover'?{confirmed:true}:{confirmed:true,request:record.request});await receive(response);}
+  try{const response=await request(action==='status'?'GET':'POST',base+(action==='recover'?'/recover':'')+'?authority='+encodeURIComponent(scope.authority),action==='status'?undefined:action==='recover'?{confirmed:true}:{confirmed:true,request:record.request});await receive(response);}
   catch{if(current())state='held';}finally{busy=false;render();}
  }
  const check=()=>perform('status');

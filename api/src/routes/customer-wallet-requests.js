@@ -17,6 +17,7 @@ function createRouter({protect}){
  function allowed(req,kind){return can(req.user,kind==='remove'?'delete':'write');}
  async function handle(req,res,action){
   if(!req.user?._id)return deny(res,'Sign in to continue',401);
+  if(req.user.api_token===true||req.isScopedApiToken===true)return deny(res,'Sign in as a cashier to manage wallet recovery');
   if(!can(req.user,'read'))return deny(res,'Customer read permission is required');
   const license=String(req.tenantContext?.licenseId||req.user.license||'');
   const branch=String(req.tenantContext?.branchId||req.user.branch_id||'');
@@ -28,6 +29,9 @@ function createRouter({protect}){
   const context={license,branchId:branch,customerId:req.params.customerId,actorId:String(req.user._id)};
   const service=engine.create({db:req.db}),id=req.params.commandId;
   try{
+   context.authority=await require('../services/books-receipt-runtime').authority(req.app);
+   if(action==='context')return res.json({type:'success',data:{authority:context.authority,licenseId:license,branchId:branch,userId:context.actorId,customerId:context.customerId}});
+   if(req.query.authority!==context.authority)return deny(res,'Return to the original installation to check this request',409);
    let result;
    if(action==='status')result=await service.status(context,id);
    else{
@@ -45,12 +49,13 @@ function createRouter({protect}){
      result=await service.resume(context,id);
     }
    }
-   return res.json({type:'success',message:'Wallet request checked',data:result});
+   return res.json({type:'success',message:'Wallet request checked',data:{...result,authority:context.authority}});
   }catch(error){
    if(error.code==='wallet_request_conflict')return deny(res,error.message,409);
    return deny(res,'The wallet result could not be confirmed. Keep the original request and check again.',503);
   }
  }
+ router.get('/:customerId/wallet-request-context',(req,res)=>handle(req,res,'context'));
  router.get('/:customerId/wallet-requests/:commandId',(req,res)=>handle(req,res,'status'));
  router.post('/:customerId/wallet-requests/:commandId',(req,res)=>handle(req,res,'submit'));
  router.post('/:customerId/wallet-requests/:commandId/recover',(req,res)=>handle(req,res,'recover'));
