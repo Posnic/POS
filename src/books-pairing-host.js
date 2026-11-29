@@ -11,6 +11,7 @@ function create({directory,safeStorage,origin,fetch}){
   return require('./books-pairing-sender').create({directory:shopDirectory(scope),safeStorage,identity,origin,licenseId:scope.licenseId,branchId:scope.branchId,fetch});
  }
  function queue(scope){return require('./books-source-queue').create({directory:path.join(shopDirectory(scope),'sources'),safeStorage,identity,origin,licenseId:scope.licenseId,branchId:scope.branchId,fetch});}
+ function consent(scope){return require('./books-source-consent').create({directory:shopDirectory(scope),safeStorage,scope});}
  return Object.freeze({
   inspect(scope){const device=identity.inspect();return {origin,shop:{licenseId:scope.licenseId,branchId:scope.branchId},identity:device,request:device.state==='unprepared'?{status:'empty'}:sender(scope).inspect()};},
   prepare(scope,invitation){
@@ -22,7 +23,12 @@ function create({directory,safeStorage,origin,fetch}){
    if(connection.status!=='approved')throw Error('Books connection is not active');
    return queue(scope).enqueue({connectionId:connection.connectionId,workspaceId:connection.workspaceId,record});
   },
-  createSourceDispatcher(scope,{readConsent}){
+  sourceConsent:scope=>consent(scope).current(),
+  async changeSourceConsent(scope,input){
+   if(input?.enabled===true){const approval=await sender(scope).check();if(approval.status!=='approved'||approval.connectionId!==input.connectionId)throw Error('Approved Books connection required');}
+   return consent(scope).apply(input);
+  },
+  createSourceDispatcher(scope,{readConsent=selected=>consent(selected).current()}={}){
    if(typeof readConsent!=='function')throw Error('Trusted consent reader required');
    const selected=Object.freeze({...scope}),sources=queue(selected);
    return require('./books-source-dispatcher').create({
