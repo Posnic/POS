@@ -9,6 +9,16 @@ function createRouter({protect}){
    let input;
    if(action==='openRecoveryOwner'){
     const body=req.body;if(!body||Object.keys(body).sort().join(',')!=='confirmed,language'||body.confirmed!==true||!['en','ar'].includes(body.language))return res.status(400).json({type:'error',code:'confirmation_required'});input={language:body.language};
+   }else if(['replacementConnectorRecovery','approvalConnectorRecovery'].includes(action)){
+    const body=req.body,hex=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v),uuid=v=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(v);
+    const replacement=action==='replacementConnectorRecovery',operations=replacement?['prepare','inspect','submit']:['review','save','submit','check'];
+    let fields=['bundleHash','confirmed','operation','passphrase','reviewHash'];
+    if(replacement)fields.push('shop','workspaceId');
+    if(replacement&&body?.operation==='prepare')fields.push('invitation');
+    if(!replacement&&body?.operation!=='review')fields.push('intentHash');
+    if(!body||Object.keys(body).sort().join(',')!==fields.sort().join(',')||body.confirmed!==true||!operations.includes(body.operation)||!hex(body.bundleHash)||!hex(body.reviewHash)||typeof body.passphrase!=='string'||body.passphrase.length<12||Buffer.byteLength(body.passphrase)>1024||replacement&&(!hex(body.shop)||typeof body.workspaceId!=='string'||!body.workspaceId||body.workspaceId.length>256)||!replacement&&body.operation!=='review'&&!hex(body.intentHash))return res.status(400).json({type:'error',code:'confirmation_required'});
+    if(replacement&&body.operation==='prepare'){const invitation=body.invitation;if(!invitation||Object.keys(invitation).sort().join(',')!=='commandId,secret,workspaceId'||!uuid(invitation.commandId)||invitation.workspaceId!==body.workspaceId||typeof invitation.secret!=='string'||!/^pospair_[a-f0-9]{64}$/.test(invitation.secret))return res.status(400).json({type:'error',code:'confirmation_required'});}
+    input={...body};if(replacement&&body.operation==='inspect'||!replacement&&['review','check'].includes(body.operation))delete input.confirmed;
    }else if(action==='reconcileConnectorRecovery'){
     const body=req.body;if(!body||Object.keys(body).sort().join(',')!=='bundleHash,confirmed,operation,passphrase'||body.confirmed!==true||!['prepare','check','compare'].includes(body.operation)||typeof body.bundleHash!=='string'||!/^[a-f0-9]{64}$/.test(body.bundleHash)||typeof body.passphrase!=='string'||body.passphrase.length<12||Buffer.byteLength(body.passphrase)>1024)return res.status(400).json({type:'error',code:'confirmation_required'});input={bundleHash:body.bundleHash,passphrase:body.passphrase,operation:body.operation};
    }else if(action==='checkPendingConnectorRecovery'){
@@ -75,6 +85,8 @@ function createRouter({protect}){
  router.post('/connector-recovery/compare',(req,res)=>run(req,res,'compareConnectorRecovery'));
  router.post('/connector-recovery/check-pending',(req,res)=>run(req,res,'checkPendingConnectorRecovery'));
  router.post('/connector-recovery/reconcile',(req,res)=>run(req,res,'reconcileConnectorRecovery'));
+ router.post('/connector-recovery/replacement',(req,res)=>run(req,res,'replacementConnectorRecovery'));
+ router.post('/connector-recovery/approval',(req,res)=>run(req,res,'approvalConnectorRecovery'));
  router.post('/connector-recovery/review',(req,res)=>run(req,res,'reviewConnectorRecovery'));
  router.post('/connector-recovery/prepare',(req,res)=>run(req,res,'prepareConnectorRecovery'));
  router.post('/connector-backup/confirm-scope',(req,res)=>run(req,res,'confirmBackupScope'));

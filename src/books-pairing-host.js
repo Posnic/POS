@@ -118,6 +118,14 @@ function create({directory,safeStorage,origin,fetch,readSourcePage,chooseEvidenc
    if(exporting||!recovery||!recoveryOwner||recoveryOwner.closed)throw Error('Books owner sign-in required');exporting=true;
    try{return await recovery.reconcile(input,{authorize,readSource:(binding,envelope)=>recoveryOwner.readSource(binding,envelope),readInventory:binding=>recoveryOwner.readInventory(binding),readReview:(workspaceId,connections)=>recoveryOwner.readReview(workspaceId,connections)});}finally{exporting=false;}
   },
+  async replacementConnectorRecovery(input,{authorize}){
+   if(exporting||!recovery||!recoveryOwner||recoveryOwner.closed)throw Error('Books owner sign-in required');exporting=true;
+   try{return await recovery.replacement(input,{authorize,readSource:(binding,envelope)=>recoveryOwner.readSource(binding,envelope),fetch});}finally{exporting=false;}
+  },
+  async approvalConnectorRecovery(input,{authorize}){
+   if(exporting||!recovery||!recoveryOwner||recoveryOwner.closed)throw Error('Books owner sign-in required');exporting=true;
+   try{return await recovery.approval(input,{authorize,readSource:(binding,envelope)=>recoveryOwner.readSource(binding,envelope),owner:recoveryOwner});}finally{exporting=false;}
+  },
   async reviewConnectorRecovery(input,{authorize}){
    if(exporting||!recovery)throw Error('Connector recovery unavailable');exporting=true;
    try{return await recovery.review(input.passphrase,authorize);}finally{exporting=false;}
