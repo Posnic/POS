@@ -1370,8 +1370,8 @@ describe('CustomerController — transaction (direct DB method)', () => {
     expect(res.status).toHaveBeenCalledWith(400);expect(mockGetCollection).not.toHaveBeenCalled();
   });
   it.each(['12.345','12.3456','0.25','.5','12.00000'])('preserves valid decimal input %s without imposing AED precision', async amount => {
-    const customers={findOne:jest.fn().mockResolvedValue({name:'Test'}),updateOne:jest.fn().mockResolvedValue({matchedCount:1})};
-    const ledger={insertOne:jest.fn().mockResolvedValue({}),aggregate:jest.fn().mockReturnValue({toArray:jest.fn().mockResolvedValue([{balance:Number(amount)}])})};
+    const customers={findOne:jest.fn().mockResolvedValue({_id:new (require('mongodb').ObjectId)(VALID_ID),license:LICENSE_ID,branch_id:new (require('mongodb').ObjectId)(BRANCH_ID),balance:0,name:'Test'}),updateOne:jest.fn().mockResolvedValue({matchedCount:1})};
+    const ledger={find:jest.fn().mockReturnValue({limit:()=>({toArray:async()=>[]})}),insertOne:jest.fn().mockResolvedValue({}),aggregate:jest.fn().mockReturnValue({toArray:jest.fn().mockResolvedValue([{balance:Number(amount)}])})};
     mockGetCollection.mockResolvedValueOnce(customers).mockResolvedValueOnce(ledger);
     const res=mockResponse();await ctrl.transaction(mockRequest({body:{id:VALID_ID,amount,type:'in',date:'2026-11-28'}}),res);
     expect(res.status).toHaveBeenCalledWith(200);expect(ledger.insertOne.mock.calls[0][0].amount).toBe(Number(amount));
@@ -1645,10 +1645,11 @@ describe('CustomerController — importCustomers branch fetch error', () => {
 describe('CustomerController — transaction success path', () => {
   it('inserts transaction and returns updated balance', async () => {
     const mockCustomerCol = {
-      findOne: jest.fn().mockResolvedValue({ _id: VALID_ID, name: 'Alice', phone: '123' }),
+      findOne: jest.fn().mockResolvedValue({_id:new (require('mongodb').ObjectId)(VALID_ID),license:LICENSE_ID,branch_id:new (require('mongodb').ObjectId)(BRANCH_ID),balance:400,name:'Alice'}),
       updateOne: jest.fn().mockResolvedValue({matchedCount:1}),
     };
     const mockTransactionCol = {
+      find:jest.fn().mockReturnValue({limit:()=>({toArray:async()=>[{type:'in',amount:400}]})}),
       insertOne: jest.fn().mockResolvedValue({ insertedId: 'newId' }),
       aggregate: jest.fn().mockReturnValue({
         toArray: jest.fn().mockResolvedValue([{ balance: 500, totalIn: 500, totalOut: 0 }]),
@@ -1672,12 +1673,13 @@ describe('CustomerController — transaction success path', () => {
     );
   });
 
-  it('defaults balance to 0 when aggregate returns empty array', async () => {
+  it('adds first deposit to an empty ledger', async () => {
     const mockCustomerCol = {
-      findOne: jest.fn().mockResolvedValue({ name: 'Alice' }),
+      findOne: jest.fn().mockResolvedValue({_id:new (require('mongodb').ObjectId)(VALID_ID),license:LICENSE_ID,branch_id:new (require('mongodb').ObjectId)(BRANCH_ID),balance:0,name:'Alice'}),
       updateOne: jest.fn().mockResolvedValue({matchedCount:1}),
     };
     const mockTransactionCol = {
+      find:jest.fn().mockReturnValue({limit:()=>({toArray:async()=>[]})}),
       insertOne: jest.fn().mockResolvedValue({}),
       aggregate: jest.fn().mockReturnValue({ toArray: jest.fn().mockResolvedValue([]) }),
     };
@@ -1687,15 +1689,16 @@ describe('CustomerController — transaction success path', () => {
     const req = mockRequest({ body: { id: VALID_ID, amount: 50 } });
     const res = mockResponse();
     await ctrl.transaction(req, res);
-    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ data: 0 }));
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ data: 50 }));
   });
 
   it('fetches branch_name from Branch model when user has branch_id but no branch_name', async () => {
     const mockCustomerCol = {
-      findOne: jest.fn().mockResolvedValue({ name: 'Alice' }),
+      findOne: jest.fn().mockResolvedValue({_id:new (require('mongodb').ObjectId)(VALID_ID),license:LICENSE_ID,branch_id:new (require('mongodb').ObjectId)(BRANCH_ID),balance:0,name:'Alice'}),
       updateOne: jest.fn().mockResolvedValue({matchedCount:1}),
     };
     const mockTransactionCol = {
+      find:jest.fn().mockReturnValue({limit:()=>({toArray:async()=>[]})}),
       insertOne: jest.fn().mockResolvedValue({}),
       aggregate: jest
         .fn()
@@ -1713,16 +1716,17 @@ describe('CustomerController — transaction success path', () => {
     req.user = { ...adminUser, branch_name: '', branch_id: BRANCH_ID };
     const res = mockResponse();
     await ctrl.transaction(req, res);
-    expect(Branch.findById).toHaveBeenCalledWith(BRANCH_ID);
+    expect(Branch.findById).toHaveBeenCalledWith(new (require('mongodb').ObjectId)(BRANCH_ID));
     expect(res.status).toHaveBeenCalledWith(200);
   });
 
   it('swallows Branch.findById error and continues (line 1114 catch)', async () => {
     const mockCustomerCol = {
-      findOne: jest.fn().mockResolvedValue({ name: 'Alice' }),
+      findOne: jest.fn().mockResolvedValue({_id:new (require('mongodb').ObjectId)(VALID_ID),license:LICENSE_ID,branch_id:new (require('mongodb').ObjectId)(BRANCH_ID),balance:0,name:'Alice'}),
       updateOne: jest.fn().mockResolvedValue({matchedCount:1}),
     };
     const mockTransactionCol = {
+      find:jest.fn().mockReturnValue({limit:()=>({toArray:async()=>[]})}),
       insertOne: jest.fn().mockResolvedValue({}),
       aggregate: jest
         .fn()
@@ -1873,14 +1877,18 @@ describe('CustomerController — deleteTransaction', () => {
   /* Two collections come back from getCollection in call order: transaction,
      then customers. */
   const wire = (txnDoc, balance = 0) => {
+    const O=require('mongodb').ObjectId,branch=new O(BRANCH_ID),customerId=new O(CUST);
+    if(txnDoc)txnDoc={...txnDoc,_id:new O(OID),customer_id:customerId,license:LICENSE_ID,branch_id:branch,date:new Date('2026-11-29')};
+    const rows=txnDoc?[txnDoc,...(balance?[{type:'in',amount:balance}]:[])]:[];
     const txn = {
+      find:jest.fn().mockReturnValue({limit:()=>({toArray:async()=>rows})}),
       findOne: jest.fn().mockResolvedValue(txnDoc),
       deleteOne: jest.fn().mockResolvedValue({ deletedCount: txnDoc ? 1 : 0 }),
       aggregate: jest.fn().mockReturnValue({
         toArray: jest.fn().mockResolvedValue(balance === null ? [] : [{ balance }]),
       }),
     };
-    const customers = { findOne: jest.fn().mockResolvedValue({_id:CUST}), updateOne: jest.fn().mockResolvedValue({matchedCount:1}) };
+    const customers = { findOne: jest.fn().mockResolvedValue({_id:customerId,license:LICENSE_ID,branch_id:branch,balance:(balance||0)+(txnDoc?.amount||0)}), updateOne: jest.fn().mockResolvedValue({matchedCount:1}) };
     mockGetCollection.mockReset();
     mockGetCollection.mockResolvedValueOnce(txn).mockResolvedValueOnce(customers);
     return { txn, customers };
@@ -1892,20 +1900,20 @@ describe('CustomerController — deleteTransaction', () => {
 
   test('both ids are required, so an id alone cannot delete anything', async () => {
     const res = mkRes();
-    await ctrl.deleteTransaction({ body: { id: OID } }, res);
+    await ctrl.deleteTransaction({user:adminUser, body: { id: OID } }, res);
     expect(res.status).toHaveBeenCalledWith(400);
   });
 
   test('the lookup is scoped by customer AND license, never by id alone', async () => {
     const { txn } = wire({ _id: OID, amount: 50, type: 'in' }, 120);
-    await ctrl.deleteTransaction({ body: { id: OID, customer_id: CUST } }, mkRes());
+    await ctrl.deleteTransaction({user:adminUser, body: { id: OID, customer_id: CUST } }, mkRes());
 
     const scope = txn.findOne.mock.calls[0][0];
     expect(scope).toHaveProperty('customer_id');
     expect(scope).toHaveProperty('license');
     // and the delete uses the same scope, not a looser one
-    expect(txn.deleteOne.mock.calls[0][0]).toMatchObject(scope);
-    expect(txn.deleteOne.mock.calls[0][0].$expr.$eq[1].$literal).toEqual({ _id: OID, amount: 50, type: 'in' });
+    expect(txn.deleteOne.mock.calls[0][0].$expr.$eq[1].$literal).toMatchObject(scope);
+    expect(txn.deleteOne.mock.calls[0][0].$expr.$eq[1].$literal).toMatchObject({amount:50,type:'in'});
   });
 
   test('a transaction belonging to a sale is refused, not deleted', async () => {
@@ -1914,7 +1922,7 @@ describe('CustomerController — deleteTransaction', () => {
        paid while the ledger disagrees, with nothing flagging the gap. */
     const { txn } = wire({ _id: OID, sale_id: 'S-1', amount: 50, type: 'out' });
     const res = mkRes();
-    await ctrl.deleteTransaction({ body: { id: OID, customer_id: CUST } }, res);
+    await ctrl.deleteTransaction({user:adminUser, body: { id: OID, customer_id: CUST } }, res);
 
     expect(txn.deleteOne).not.toHaveBeenCalled();
     expect(res.status).toHaveBeenCalledWith(400);
@@ -1924,7 +1932,7 @@ describe('CustomerController — deleteTransaction', () => {
   test.each(['invoice_id', 'legacy_invoice_payment_id', 'books_receipt_id'])('preserves a receipt identified by %s even with an empty sale id', async (field) => {
     const {txn,customers}=wire({_id:OID,sale_id:'',amount:50,type:'in',[field]:'original'});
     const res=mkRes();
-    await ctrl.deleteTransaction({body:{id:OID,customer_id:CUST}},res);
+    await ctrl.deleteTransaction({user:adminUser,body:{id:OID,customer_id:CUST}},res);
     expect(res.status).toHaveBeenCalledWith(409);
     expect(txn.deleteOne).not.toHaveBeenCalled();
     expect(txn.aggregate).not.toHaveBeenCalled();
@@ -1935,16 +1943,17 @@ describe('CustomerController — deleteTransaction', () => {
     const {txn,customers}=wire({_id:OID,amount:50,type:'in'});
     txn.deleteOne.mockResolvedValue({deletedCount:0});
     const res=mkRes();
-    await ctrl.deleteTransaction({body:{id:OID,customer_id:CUST}},res);
+    await ctrl.deleteTransaction({user:adminUser,body:{id:OID,customer_id:CUST}},res);
     expect(res.status).toHaveBeenCalledWith(409);
     expect(txn.aggregate).not.toHaveBeenCalled();
-    expect(customers.updateOne).not.toHaveBeenCalled();
+    expect(customers.updateOne).toHaveBeenCalledTimes(1);
+    expect(customers.updateOne.mock.calls[0][1].$set.wallet_entry_lock).toBeDefined();
   });
 
   test('a missing transaction is a 404, not a silent recalculation', async () => {
     const { txn, customers } = wire(null);
     const res = mkRes();
-    await ctrl.deleteTransaction({ body: { id: OID, customer_id: CUST } }, res);
+    await ctrl.deleteTransaction({user:adminUser, body: { id: OID, customer_id: CUST } }, res);
 
     expect(res.status).toHaveBeenCalledWith(404);
     expect(txn.deleteOne).not.toHaveBeenCalled();
@@ -1954,22 +1963,17 @@ describe('CustomerController — deleteTransaction', () => {
   test('the balance is re-derived after the delete, not adjusted by hand', async () => {
     const { txn, customers } = wire({ _id: OID, amount: 50, type: 'in' }, 70);
     const res = mkRes();
-    await ctrl.deleteTransaction({ body: { id: OID, customer_id: CUST } }, res);
+    await ctrl.deleteTransaction({user:adminUser, body: { id: OID, customer_id: CUST } }, res);
 
-    // it re-runs the same sum(in) - sum(out) aggregate the add path uses
-    const pipeline = txn.aggregate.mock.calls[0][0];
-    const group = pipeline.find((s) => s.$group);
-    expect(group.$group.totalIn).toBeDefined();
-    expect(group.$group.totalOut).toBeDefined();
-
-    expect(customers.updateOne.mock.calls[0][1].$set.balance).toBe(70);
+    expect(txn.find).toHaveBeenCalled();
+    expect(customers.updateOne.mock.calls[1][1].$set.balance).toBe(70);
     expect(res.json.mock.calls[0][0].data).toBe(70);
   });
 
   test('deleting the last transaction leaves a balance of zero, not undefined', async () => {
     const { customers } = wire({ _id: OID, amount: 50, type: 'in' }, null);
-    await ctrl.deleteTransaction({ body: { id: OID, customer_id: CUST } }, mkRes());
-    expect(customers.updateOne.mock.calls[0][1].$set.balance).toBe(0);
+    await ctrl.deleteTransaction({user:adminUser, body: { id: OID, customer_id: CUST } }, mkRes());
+    expect(customers.updateOne.mock.calls[1][1].$set.balance).toBe(0);
   });
 });
 

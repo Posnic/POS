@@ -1107,18 +1107,19 @@ class CustomerController extends BaseController {
         return res.status(400).json({type:'error', message:'Enter a valid customer, positive amount, transaction type and date.', data:null});
       }
 
-      // Set BaseModel context
       const BaseModel = require('../models/base.model');
-      if (req.user && req.user.license) {
-        BaseModel.license = req.user.license;
-      }
+      const license = req.tenantContext?.licenseId || req.user?.license;
+      const branchValue = req.tenantContext?.branchId || req.user?.branch_id;
+      if (!license || !ObjectId.isValid(String(branchValue))) return res.status(403).json({type:'error',message:'Business and branch context required.',data:null});
+      const branch = new ObjectId(String(branchValue));
 
       // Get customer details
       const customerCollection = await new BaseModel('customers').getCollection('customers');
 
       const customer = await customerCollection.findOne({
         _id: new ObjectId(id),
-        license: BaseModel.license,
+        license,
+        branch_id: branch,
       });
 
       if (!customer) {
@@ -1139,7 +1140,7 @@ class CustomerController extends BaseController {
       // Create transaction document
       // Fetch branch_name from DB if empty
       let branch_name = req.user?.branch_name || '';
-      const userBranchId = req.user?.branch_id;
+      const userBranchId = branch;
       if (userBranchId && !branch_name) {
         try {
           const branch = await (
@@ -1162,7 +1163,7 @@ class CustomerController extends BaseController {
         customer_id: new ObjectId(id),
         customer_name: customer.name || '',
         customer_phone: customer.phone || '',
-        branch_id: req.user?.branch_id ? new ObjectId(req.user.branch_id) : null,
+        branch_id: branch,
         branch_name: branch_name,
         amount: parsedAmount,
         type: transactionType,
@@ -1172,49 +1173,12 @@ class CustomerController extends BaseController {
         date: transactionDate,
         created_date: new Date(),
         updated_date: new Date(),
-        license: BaseModel.license,
+        license,
       };
 
-      // Insert transaction
-      await transactionCollection.insertOne(transactionDoc);
-
-      // Recalculate customer balance from all transactions
-      const aggregateResult = await transactionCollection
-        .aggregate([
-          {
-            $match: {
-              customer_id: new ObjectId(id),
-              license: BaseModel.license,
-            },
-          },
-          {
-            $group: {
-              _id: null,
-              totalIn: {
-                $sum: { $cond: [{ $eq: ['$type', 'in'] }, '$amount', 0] },
-              },
-              totalOut: {
-                $sum: { $cond: [{ $eq: ['$type', 'out'] }, '$amount', 0] },
-              },
-            },
-          },
-          {
-            $addFields: {
-              balance: { $subtract: ['$totalIn', '$totalOut'] },
-            },
-          },
-        ])
-        .toArray();
-
-      const newBalance = aggregateResult.length > 0 ? aggregateResult[0].balance : 0;
-
-      // Update customer balance
-      const customerSaved = await customerCollection.updateOne(
-        { _id: new ObjectId(id), license: BaseModel.license, $expr: { $eq: ['$$ROOT', { $literal: customer }] } },
-        { $set: { balance: newBalance, updated_date: new Date() } }
-      );
-
-      if (!customerSaved.matchedCount) return res.status(409).json({type:'error',message:'Customer changed after the entry was saved. Review the original entry before trying again.',data:null});
+      const newBalance = await require('../services/direct-wallet-entry').change({
+        customers:customerCollection,transactions:transactionCollection,customer,record:transactionDoc,actor:req.user?.name||''
+      });
 
       return res.status(200).json({
         type: 'success',
@@ -1223,7 +1187,7 @@ class CustomerController extends BaseController {
       });
     } catch (error) {
       console.error('Error in transaction:', error);
-      return res.status(500).json({
+      return res.status(error.status === 409 ? 409 : 500).json({
         type: 'error',
         message: error.message,
         data: null,
@@ -1264,6 +1228,10 @@ class CustomerController extends BaseController {
         });
       }
 
+      const license = req.tenantContext?.licenseId || req.user?.license;
+      const branchValue = req.tenantContext?.branchId || req.user?.branch_id;
+      if (!license || !ObjectId.isValid(String(branchValue))) return res.status(403).json({type:'error',message:'Business and branch context required.',data:null});
+      const branch = new ObjectId(String(branchValue));
       const transactionCollection = await new BaseModel('transaction').getCollection('transaction');
 
       /* Scoped by customer AND license, never by id alone: an id on its own
@@ -1271,7 +1239,7 @@ class CustomerController extends BaseController {
       const scope = {
         _id: new ObjectId(id),
         customer_id: new ObjectId(customer_id),
-        license: BaseModel.license,
+        license,branch_id:branch,
       };
 
       const existing = await transactionCollection.findOne(scope);
@@ -1299,61 +1267,13 @@ class CustomerController extends BaseController {
         });
       }
       const customerCollection = await new BaseModel('customers').getCollection('customers');
-      const customer = await customerCollection.findOne({_id:new ObjectId(customer_id),license:BaseModel.license});
+      const customer = await customerCollection.findOne({_id:new ObjectId(customer_id),license,branch_id:branch});
       if (!customer || customer.is_deleted === true || ['wallet_entry_lock','books_receipt_lock','legacy_invoice_payment_lock'].some(key=>Object.hasOwn(customer,key))) {
         return res.status(409).json({type:'error',message:'Customer has an unfinished payment or is unavailable. Recover the original request first.',data:null});
       }
-      // A payment reference or amount may change after the read. Delete only
-      // the exact original row, never a newly linked receipt at the same ID.
-      const removed = await transactionCollection.deleteOne({
-        ...scope,
-        $expr: { $eq: ['$$ROOT', { $literal: existing }] },
+      const newBalance = await require('../services/direct-wallet-entry').change({
+        customers:customerCollection,transactions:transactionCollection,customer,existing,actor:req.user?.name||''
       });
-      if (!removed.deletedCount) {
-        return res.status(409).json({
-          type: 'error',
-          message: 'This transaction changed. Reopen the customer ledger before trying again.',
-          data: null,
-        });
-      }
-
-      // Recalculate customer balance from all transactions - the same
-      // derivation the add path uses, so the two can never disagree.
-      const aggregateResult = await transactionCollection
-        .aggregate([
-          {
-            $match: {
-              customer_id: new ObjectId(customer_id),
-              license: BaseModel.license,
-            },
-          },
-          {
-            $group: {
-              _id: null,
-              totalIn: {
-                $sum: { $cond: [{ $eq: ['$type', 'in'] }, '$amount', 0] },
-              },
-              totalOut: {
-                $sum: { $cond: [{ $eq: ['$type', 'out'] }, '$amount', 0] },
-              },
-            },
-          },
-          {
-            $addFields: {
-              balance: { $subtract: ['$totalIn', '$totalOut'] },
-            },
-          },
-        ])
-        .toArray();
-
-      const newBalance = aggregateResult.length > 0 ? aggregateResult[0].balance : 0;
-
-      const customerSaved = await customerCollection.updateOne(
-        { _id: new ObjectId(customer_id), license: BaseModel.license, $expr: { $eq: ['$$ROOT', { $literal: customer }] } },
-        { $set: { balance: newBalance, updated_date: new Date() } }
-      );
-
-      if (!customerSaved.matchedCount) return res.status(409).json({type:'error',message:'Customer changed after the entry was removed. Review the original entry before trying again.',data:null});
 
       return res.status(200).json({
         type: 'success',
@@ -1362,7 +1282,7 @@ class CustomerController extends BaseController {
       });
     } catch (error) {
       console.error('Error in deleteTransaction:', error);
-      return res.status(500).json({
+      return res.status(error.status === 409 ? 409 : 500).json({
         type: 'error',
         message: error.message,
         data: null,
