@@ -22,7 +22,8 @@ function create({directory,safeStorage,origin,fetch,readSourcePage,chooseEvidenc
   inspect(scope){requireActive();const device=identity.inspect();return {origin,shop:{licenseId:scope.licenseId,branchId:scope.branchId},identity:device,request:device.state==='unprepared'?{status:'empty'}:sender(scope).inspect()};},
   prepare(scope,invitation){requireActive();
    if(!invitation||Object.keys(invitation).sort().join(',')!=='commandId,issuer,secret,workspaceId'||invitation.issuer!==origin)throw Error('Pairing invitation origin mismatch');
-   identity.prepare();return sender(scope).prepare({commandId:invitation.commandId,workspaceId:invitation.workspaceId,secret:invitation.secret});
+   identity.prepare();const result=sender(scope).prepare({commandId:invitation.commandId,workspaceId:invitation.workspaceId,secret:invitation.secret});
+   require('./books-shop-scope').create({directory:shopDirectory(scope),safeStorage}).remember(scope);return result;
   },
   async queueSource(scope,record){
    const connection=await sender(scope).check();
@@ -82,6 +83,14 @@ function create({directory,safeStorage,origin,fetch,readSourcePage,chooseEvidenc
      if(approval.status!=='approved'||approval.connectionId!==consent.connectionId||current?.enabled!==true||current.connectionId!==consent.connectionId||current.revision!==consent.revision)return null;
      return {enabled:true,connectionId:consent.connectionId,revision:consent.revision};
     }
+   });
+  },
+  backupScopes(){
+   requireActive();const root=path.join(directory,'books-pairing','shops'),stat=fs.lstatSync(root);if(!stat.isDirectory()||stat.isSymbolicLink())throw Error('Invalid connector shops');
+   const names=fs.readdirSync(root,{withFileTypes:true});if(!names.length||names.length>1000)throw Error('Installation scopes required');
+   return names.map(entry=>{if(!entry.isDirectory()||entry.isSymbolicLink()||!/^[a-f0-9]{64}$/.test(entry.name))throw Error('Invalid connector shop');
+    const scope=require('./books-shop-scope').create({directory:path.join(root,entry.name),safeStorage}).read();if(!scope)throw Error('Reconfirm this shop before backing up');
+    sender(scope).inspectRecovery();return Object.freeze(scope);
    });
   },
   async exportConnectorBackup(input,{readScopes,authorize}){

@@ -5,6 +5,7 @@ const hash=value=>crypto.createHash('sha256').update(value).digest('hex');
 const fail=()=>{throw Object.assign(new Error('Connector recovery bundle could not be verified'),{code:'books_connector_backup_invalid'});};
 function kind(name){
  if(name==='books-pairing-identity.json')return 'identity';
+ if(/^shops\/[a-f0-9]{64}\/books-shop-scope\.json$/.test(name))return 'record';
  if(/^shops\/[a-f0-9]{64}\/(?:books-(?:source|capture)-consent\.json(?:\.pending)?|books-pairing-request-[a-f0-9]{64}\.json(?:\.[a-f0-9]{64})?(?:\.result|\.retired)?)$/.test(name))return 'record';
  if(/^shops\/[a-f0-9]{64}\/sources\/[a-f0-9]{64}\.json(?:\.receipt)?$/.test(name))return 'record';
  if(/^shops\/[a-f0-9]{64}\/sources-history\/[a-f0-9]{64}\.json$/.test(name))return 'record';
@@ -92,6 +93,7 @@ function inspectStaged(bytes,passphrase,{directory,safeStorage,origin,scopes}){
  const results=[];
  for(const [id,scope] of mapped){
   const shopDirectory=path.join(root,'shops',id),options={directory:shopDirectory,safeStorage,identity,origin,licenseId:scope.licenseId,branchId:scope.branchId};
+  const registered=require('./books-shop-scope').create({directory:shopDirectory,safeStorage}).read();if(registered&&JSON.stringify(registered)!==JSON.stringify({databaseName:scope.databaseName,licenseId:scope.licenseId,branchId:scope.branchId}))fail();
   const pairing=require('./books-pairing-sender').create(options).inspectRecovery();
   const queue=require('./books-source-queue').create({...options,directory:path.join(shopDirectory,'sources')}).inspectRecovery(pairing.connections);
   const consent={};for(const purpose of ['transfer','capture'])consent[purpose]=require('./books-source-consent').create({directory:shopDirectory,safeStorage,scope,purpose}).inspectRecovery(pairing.connections.map(row=>row.connectionId));
