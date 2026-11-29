@@ -40,6 +40,12 @@ function create({directory,safeStorage,origin,chooseFile}){
    return await require('./books-recovery-working').prepare(workingOptions(saved,input.passphrase,()=>store.save(request),authorize));
   }finally{busy=false;}
  }
- return Object.freeze({review,prepare});
+ async function compare(input,{authorize,readInventory}){
+  if(busy||typeof authorize!=='function'||typeof readInventory!=='function'||!input||Object.keys(input).sort().join(',')!=='bundleHash,passphrase')fail();busy=true;
+  try{const saved=context(input.bundleHash,input.passphrase);await authorize(saved.details.scopes);const prepared=await savedResult(saved,input.passphrase,authorize);if(prepared?.state!=='prepared_held')fail();
+   return await require('./books-recovery-comparison').compare({bytes:saved.bytes,passphrase:input.passphrase,...saved.options},{authorize,readInventory});
+  }finally{busy=false;}
+ }
+ return Object.freeze({review,prepare,compare});
 }
 module.exports={create};

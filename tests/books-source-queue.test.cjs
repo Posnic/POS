@@ -156,6 +156,18 @@ test('protected source queue retains original bytes through loss, restart, dupli
  const stagedOptions={directory:stagedRoot,safeStorage:targetProtection,origin,scopes:[shopScope]};
  const connectionBindings=[{connectionId,workspaceId,commandId:pairingCommandId}];
  const inventory=recoveredQueue.recoveryInventory(connectionBindings);assert.equal(inventory.reduce((sum,row)=>sum+row.receiptCount,0),audited.received+audited.retained);assert.ok(inventory.every(row=>/^[a-f0-9]{64}$/.test(row.receiptDigest)));assert.deepEqual(recoveredQueue.recoveryInventory(connectionBindings),inventory);assert.throws(()=>recoveredQueue.recoveryInventory([]));assert.equal(auditNetwork,0);
+ const recoveredDevice=require('../src/books-pairing-identity').create({directory:stagedRoot,safeStorage:targetProtection}).inspect();
+ const serverConnection={id:connectionId,workspaceId,licenseId:shopScope.licenseId,branchId:shopScope.branchId,installationId:recoveredDevice.installationId,publicKeyHash:recoveredDevice.publicKeyHash,status:'revoked'};
+ const serverInventory={version:'posnic.books-recovery-inventory/1',state:'retired_inventory',connection:serverConnection,receiptCount:inventory[0].receiptCount,receiptDigest:inventory[0].receiptDigest,relatedConnections:[serverConnection],pendingClaims:[]};
+ const stamp=value=>({...value,branchReviewHash:hash(JSON.stringify({relatedConnections:value.relatedConnections,pendingClaims:value.pendingClaims}))});
+ let comparisonResponse=stamp(serverInventory),comparisonAllowed=true;
+ const comparisonOptions={bytes:bundleBytes,passphrase,...stagedOptions},adapters={authorize:async()=>{if(!comparisonAllowed)throw Error('Owner revoked');},readInventory:async binding=>{assert.deepEqual(binding,connectionBindings[0]);return comparisonResponse;}};
+ const compare=()=>require('../src/books-recovery-comparison').compare(comparisonOptions,adapters),compared=await compare();assert.equal(compared.state,'comparison_held');assert.equal(compared.matched,false);assert.deepEqual(compared.connections[0].reasons,['pending_originals']);
+ comparisonResponse=stamp({...serverInventory,receiptCount:serverInventory.receiptCount+1});assert.ok((await compare()).connections[0].reasons.includes('receipt_history_mismatch'));
+ comparisonResponse=stamp({...serverInventory,relatedConnections:[serverConnection,{...serverConnection,id:'f'.repeat(64),status:'active'}]});const replacementReasons=(await compare()).connections[0].reasons;assert.ok(replacementReasons.includes('connections_missing_from_backup'));assert.ok(replacementReasons.includes('active_replacement'));
+ comparisonResponse=stamp({...serverInventory,pendingClaims:[{commandId:crypto.randomUUID()}]});assert.ok((await compare()).connections[0].reasons.includes('pending_pairing_approval'));
+ comparisonResponse={...stamp(serverInventory),branchReviewHash:'0'.repeat(64)};await assert.rejects(compare);comparisonResponse=stamp({...serverInventory,connection:{...serverConnection,installationId:crypto.randomUUID()}});await assert.rejects(compare);
+ comparisonResponse=stamp(serverInventory);comparisonAllowed=false;await assert.rejects(compare,/Owner revoked/);comparisonAllowed=true;assert.deepEqual(await compare(),compared);assert.equal(auditNetwork,0);
  assert.deepEqual(recoveredQueue.inspectRecovery(connectionBindings),audited);assert.throws(()=>recoveredQueue.inspectRecovery([]));
  assert.throws(()=>recoveredQueue.inspectRecovery([{...connectionBindings[0],workspaceId:'different'}]));
  assert.throws(()=>recoveredQueue.inspectRecovery([...connectionBindings,...connectionBindings]));
