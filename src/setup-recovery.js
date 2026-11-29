@@ -57,7 +57,7 @@ const businessFiles = [
   'uploads',
   'mongodb', '.mongodb-credentials.json', '.mongodb-setup-done', '.credential-key.json', '.local-secrets.json',
   'posnic-cloud.json', 'cloud-shop-identity.json', '.startup-ready',
-  'connector-runtime', '.install-credentials.json',
+  'connector-runtime', '.install-credentials.json', 'books-pairing',
   'kot-state.json', 'kot-logs', 'windows-print-queue', 'print-ledger.json',
 ];
 function resetSavedData({ userData, recoveryRoot, keepHardware = true, verifyRestore }) {

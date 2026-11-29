@@ -16,6 +16,8 @@ function fixture(t) {
   fs.writeFileSync(path.join(userData, '.credential-key.json'), 'key');
   fs.mkdirSync(path.join(userData, 'uploads'));
   fs.writeFileSync(path.join(userData, 'uploads', 'product.jpg'), 'product image');
+  fs.mkdirSync(path.join(userData, 'books-pairing', 'shops'), {recursive:true});
+  fs.writeFileSync(path.join(userData, 'books-pairing', 'shops', 'original'), 'protected original and consent');
   return { userData, recoveryRoot };
 }
 test('fresh setup archives every selected byte before removing the old shop; hardware stays by default', t => {
@@ -29,6 +31,8 @@ test('fresh setup archives every selected byte before removing the old shop; har
   assert.equal(fs.readFileSync(path.join(archive, '.credential-key.json'), 'utf8'), 'key');
   const manifest = JSON.parse(fs.readFileSync(path.join(archive, 'recovery-manifest.json')));
   assert.equal(manifest.autoRestore, false);
+  assert.equal(fs.readFileSync(path.join(archive,'books-pairing','shops','original'),'utf8'),'protected original and consent');
+  assert.equal(fs.existsSync(path.join(options.userData,'books-pairing')),false);
   for (const file of manifest.files) assert.equal(hash(path.join(archive, file.name)), file.sha256);
 });
 test('hardware deletion requires explicit false and its previous settings are still recoverable', t => {
@@ -53,4 +57,5 @@ test('failed restore check retains the original database and cloud binding', asy
   await assert.rejects(resetSavedData({ ...options, verifyRestore: async () => { throw Error('unreadable database'); } }), /unreadable/);
   assert.equal(fs.readFileSync(path.join(options.userData, 'mongodb/data/collection.wt'), 'utf8'), 'unsynced sale');
   assert.ok(fs.existsSync(path.join(options.userData, 'posnic-cloud.json')));
+  assert.equal(fs.readFileSync(path.join(options.userData,'books-pairing','shops','original'),'utf8'),'protected original and consent');
 });

@@ -38,13 +38,19 @@ async function isAdmin() {
 function getWritableBasePath() {
   try {
     const { app } = require('electron');
-    if (app && app.isPackaged) {
+    if (app && (app.isPackaged || process.env.POSNIC_USER_DATA || process.env.POSNIC_ISOLATED_SHOP === '1')) {
       return app.getPath('userData');
     }
   } catch (e) {
     // Electron not available
   }
   return __dirname;
+}
+
+function credentialLocations() {
+  const selected = path.join(getWritableBasePath(), '.mongodb-credentials.json');
+  if (process.env.POSNIC_USER_DATA || process.env.POSNIC_ISOLATED_SHOP === '1') return [selected];
+  return [selected, path.join(__dirname, '.mongodb-credentials.json'), path.join(__dirname, '..', 'api', '.mongodb-credentials.json')];
 }
 
 /*
@@ -59,11 +65,7 @@ function getWritableBasePath() {
  */
 function loadCredentials() {
   const writableBase = getWritableBasePath();
-  const credentialsPaths = [
-    path.join(writableBase, '.mongodb-credentials.json'),
-    path.join(__dirname, '.mongodb-credentials.json'),
-    path.join(__dirname, '..', 'api', '.mongodb-credentials.json'),
-  ];
+  const credentialsPaths = credentialLocations();
 
   let store;
   try {
@@ -363,11 +365,7 @@ async function isFirstTimeSetup() {
   console.log('🔍 Checking installation state...');
   
   // Priority 1: Credentials file is the strongest signal of completed installation
-  const credentialsFiles = [
-    path.join(getWritableBasePath(), '.mongodb-credentials.json'),
-    path.join(__dirname, '.mongodb-credentials.json'),
-    path.join(__dirname, '..', 'api', '.mongodb-credentials.json'),
-  ];
+  const credentialsFiles = credentialLocations();
   
   for (const credFile of credentialsFiles) {
     if (fs.existsSync(credFile)) {

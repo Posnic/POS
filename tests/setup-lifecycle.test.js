@@ -13,6 +13,7 @@ test('fresh setup waits for every writer and owned database before snapshot and 
       mongoDBManager: { usingExternal: false, dataPath: 'data', mongoProcess: { exitCode: running ? null : 0, signalCode: null }, stop: async () => calls.push('database') },
       backupManager: { stopScheduler: () => calls.push('backups') },
       syncAgentManager: {}, connectorSupervisor: { stopAll: async () => calls.push('connectors') },
+      booksPairingHost: { stopSourceDispatchers: async () => calls.push('books') },
       closeApiServer: async () => calls.push('api'), global: {},
       clearRendererStorage: async () => calls.push('sessions'), process: { env: { MONGODB_URI: 'local' } },
       app: { getPath: x => x, getName: () => 'Posnic' }, path,
@@ -31,7 +32,7 @@ test('fresh setup waits for every writer and owned database before snapshot and 
       assert.ok(!calls.includes('snapshot-reset'));
     } else {
       await context.saveAndResetLocalSetup(true);
-      assert.deepEqual(calls, ['verify', 'backups', 'sync', 'connectors', 'api', 'database', 'snapshot-reset', 'sessions', 'marker']);
+      assert.deepEqual(calls, ['verify', 'backups', 'sync', 'connectors', 'books', 'api', 'database', 'snapshot-reset', 'sessions', 'marker']);
     }
   }
 });

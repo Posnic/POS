@@ -61,7 +61,7 @@ const profiles = new (require('./shop-profiles').ShopProfiles)(app.getPath('user
 const runningProfile = profiles.state.active;
 let nextProfile = null;
 process.env.POSNIC_MULTIPLE_SHOPS = profiles.state.shops.length > 1 ? '1' : '0';
-process.env.POSNIC_ISOLATED_SHOP = runningProfile === 'original' ? '0' : '1';
+process.env.POSNIC_ISOLATED_SHOP = customUserData || runningProfile !== 'original' ? '1' : '0';
 if (runningProfile !== 'original') {
   const directory = profiles.directory(runningProfile);
   require('./user-data-path').configure(app, { POSNIC_USER_DATA: directory });
@@ -3866,6 +3866,7 @@ async function saveAndResetLocalSetup(keepHardware, resetUri) {
     if (backupManager) backupManager.stopScheduler();
     await require('./cloud-local-reset').stopSync(syncAgentManager);
     if (connectorSupervisor) await connectorSupervisor.stopAll();
+    if (booksPairingHost) await booksPairingHost.stopSourceDispatchers();
     await closeApiServer();
     if (global.mongooseConnection) await global.mongooseConnection.close(false);
     const databaseProcess = mongoDBManager.mongoProcess;

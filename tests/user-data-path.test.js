@@ -65,3 +65,15 @@ test("installer does not request fresh setup and existing-shop marker clears bef
   const sync = main.indexOf("if (!fs.existsSync(path.join(app.getPath('userData'), '.setup-review'))) Promise.resolve(syncAgentManager.start())");
   assert.ok(clear > 0 && sync > clear);
 });
+
+test('isolated desktop profile cannot search repository credentials during database setup',()=>{
+ const vm=require('node:vm'),source=fs.readFileSync(path.join(__dirname,'../src/setup-mongodb.js'),'utf8'),main=fs.readFileSync(path.join(__dirname,'../src/main.js'),'utf8');
+ const code=source.slice(source.indexOf('function getWritableBasePath()'),source.indexOf('function loadCredentials()'));
+ for(const mode of ['default','custom','secondary','packaged']){
+  const env=mode==='custom'?{POSNIC_USER_DATA:path.resolve('isolated')}:mode==='secondary'?{POSNIC_ISOLATED_SHOP:'1'}:{};
+  const context={path,__dirname:path.resolve('src'),process:{env},require:()=>({app:{isPackaged:mode==='packaged',getPath:()=>path.resolve('isolated')}})};vm.createContext(context);vm.runInContext(code,context);
+  const locations=Array.from(context.credentialLocations());assert.equal(locations.length,['custom','secondary'].includes(mode)?1:3);assert.equal(locations[0],path.join(path.resolve(mode==='default'?'src':'isolated'),'.mongodb-credentials.json'));
+ }
+ const expression=main.match(/process.env.POSNIC_ISOLATED_SHOP = ([^;]+);/)[1];
+ for(const customUserData of [false,true])for(const runningProfile of ['original','other'])assert.equal(vm.runInNewContext(expression,{customUserData,runningProfile}),customUserData||runningProfile!=='original'?'1':'0');
+});
