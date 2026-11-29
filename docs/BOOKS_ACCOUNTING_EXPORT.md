@@ -980,3 +980,7 @@ Added the EN/AR DOM component around the retained browser request and HTTP adapt
 ### Native settlement browser verification — 29 November
 
 The paired Books verifier now passes actual Chromium two-window Web Locks/localStorage and reload against this store/component/HTTP adapter and isolated standalone Mongo. Lost browser and committed-allocation replies recover without duplicate charges, Arabic continuation uses the retained request, and prepared stopping requires confirmation without moving money. Exact allocation/balance and released reservations are checked. Authentication remains a fixture; production login, customer-page registration and installed acceptance remain open.
+
+### Customer settlement page adapter
+
+An explicit installer now connects scoped customer/sale reads, literal sale labels, manual selection and the reviewed recovery component to the actual customer settlement hooks. Uncertain originals freeze selection; reopening sends nothing; saved/stopped outcomes require explicit current-ledger refresh. Late account/branch/customer replies are ignored. Two tests use actual customers.js/modal markup with fixture transport/plugins; 11 combined settlement browser tests pass. The adapter is not registered in pages_css_js_map. Production authentication, remaining direct writer coordination and installed acceptance remain open.
