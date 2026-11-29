@@ -13,7 +13,7 @@ function create({directory,safeStorage,origin,fetch}){
    if(!invitation||Object.keys(invitation).sort().join(',')!=='commandId,issuer,secret,workspaceId'||invitation.issuer!==origin)throw Error('Pairing invitation origin mismatch');
    identity.prepare();return sender(scope).prepare({commandId:invitation.commandId,workspaceId:invitation.workspaceId,secret:invitation.secret});
   },
-  submit:scope=>sender(scope).submit(),check:scope=>sender(scope).check()
+  submit:scope=>sender(scope).submit(),check:scope=>sender(scope).check(),retire:(scope,commandId)=>sender(scope).retire(commandId)
  });
 }
 module.exports={create};

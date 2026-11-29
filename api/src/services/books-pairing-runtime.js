@@ -10,7 +10,7 @@ async function invoke(req,action,input){
  if(req.tenantContext.validated!==true||req.user.usertype==='api'||req.user.role==='api'||
   context.license?._bsontype!=='ObjectId'||req.tenantContext.branchId?._bsontype!=='ObjectId'||
   typeof req.db.databaseName!=='string'||!req.db.databaseName)throw Object.assign(new Error('Validated shop required'),{code:'books_pairing_access_denied',status:403});
- const host=capabilities.get(req.app);if(!host||!['inspect','prepare','submit','check'].includes(action))unavailable();
+ const host=capabilities.get(req.app);if(!host||!['inspect','prepare','submit','check','retire'].includes(action)||typeof host[action]!=='function')unavailable();
  const scope=Object.freeze({databaseName:req.db.databaseName,licenseId:context.license.toHexString(),branchId:context.branchId});
  return host[action](scope,input);
 }

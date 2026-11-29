@@ -6,7 +6,7 @@ function fail(code='books_pairing_request_unavailable'){throw Object.assign(new 
 function create({directory,safeStorage,identity,origin,licenseId,branchId,fetch:send=globalThis.fetch}){
  const url=new URL(origin);
  if(url.protocol!=='https:'||url.origin!==origin||![licenseId,branchId].every(v=>typeof v==='string'&&/^[a-f0-9]{24}$/.test(v)))throw Error('Trusted pairing origin and shop scope required');
- const file=path.join(directory,'books-pairing-request-'+digest(JSON.stringify([licenseId,branchId]))+'.json'),resultFile=file+'.result';
+ const base=path.join(directory,'books-pairing-request-'+digest(JSON.stringify([licenseId,branchId]))+'.json');
  function protection(){if(!safeStorage?.isEncryptionAvailable()||safeStorage.getSelectedStorageBackend?.()==='basic_text')fail();}
  function readFile(target){
   protection();let stat;try{stat=fs.lstatSync(target);}catch(e){if(e.code==='ENOENT')return null;fail();}
@@ -22,13 +22,27 @@ function create({directory,safeStorage,identity,origin,licenseId,branchId,fetch:
   catch(e){if(e.code!=='EEXIST')throw e;}finally{if(descriptor!==undefined)fs.closeSync(descriptor);}
   if(JSON.stringify(readFile(target))!==JSON.stringify(value))fail('books_pairing_request_conflict');
  }
- function original(){
+ function originalAt(file){
   const row=readFile(file);if(!row)return null;
   if(row.version!==1||Object.keys(row).sort().join(',')!=='input,proof,version'||row.input?.issuer!==origin||row.input.licenseId!==licenseId||row.input.branchId!==branchId)fail();
   let proof;try{proof=identity.signClaim(row.input);}catch{fail();}
   if(JSON.stringify(proof)!==JSON.stringify(row.proof))fail();
   return row;
  }
+ function active(){
+  let file=base;const previous=[];
+  for(let n=0;n<1000;n++){
+   const row=originalAt(file),retired=readFile(file+'.retired');
+   if(!retired)return {file,row,previous};
+   if(!row||retired.version!==1||Object.keys(retired).sort().join(',')!=='terminal,version')fail();
+   checkedStatus(row,retired.terminal);
+   if(!['cancelled','expired','revoked'].includes(retired.terminal.status))fail();
+   previous.push(row.input.commandId);
+   file=base+'.'+digest(JSON.stringify(row.proof.claim));
+  }
+  fail();
+ }
+ function original(){return active().row;}
  function checkedResult(row,result){
   const c=row.proof.claim,p=result?.proposal;
   if(!result||Object.keys(result).sort().join(',')!=='commandId,createdAt,expiresAt,proposal,status,workspaceId'||result.status!=='claimed'||result.commandId!==c.commandId||result.workspaceId!==c.workspaceId||
@@ -38,15 +52,16 @@ function create({directory,safeStorage,identity,origin,licenseId,branchId,fetch:
   return {status:'awaiting_owner',commandId:c.commandId,workspaceId:c.workspaceId,proposal:p,expiresAt:result.expiresAt};
  }
  function inspect(){
-  const row=original(),result=readFile(resultFile);
+  const {row,file}=active(),result=readFile(file+'.result');
   if(!row){if(result)fail();return {status:'empty'};}
   return result?checkedResult(row,result):{status:'pending',commandId:row.input.commandId,workspaceId:row.input.workspaceId};
  }
  function prepare(invitation){
   if(!invitation||Object.keys(invitation).sort().join(',')!=='commandId,secret,workspaceId')fail('books_pairing_invitation_invalid');
-  const existing=original();
+  const {row:existing,file,previous}=active();
+  if(previous.includes(invitation.commandId))fail('books_pairing_request_conflict');
   if(existing){if(!['commandId','secret','workspaceId'].every(k=>existing.input[k]===invitation[k]))fail('books_pairing_request_conflict');return inspect();}
-  if(readFile(resultFile))fail();
+  if(readFile(file+'.result'))fail();
   const input={issuer:origin,workspaceId:invitation.workspaceId,commandId:invitation.commandId,claimId:crypto.randomUUID(),secret:invitation.secret,licenseId,branchId};
   const proof=identity.signClaim(input);writeOnce(file,{version:1,input,proof});return inspect();
  }
@@ -59,23 +74,40 @@ function create({directory,safeStorage,identity,origin,licenseId,branchId,fetch:
   return result;
  }
  async function submit(){
-  const row=original();if(!row)fail();const saved=readFile(resultFile);if(saved)return checkedResult(row,saved);
+  const {row,file}=active();if(!row)fail();const saved=readFile(file+'.result');if(saved)return checkedResult(row,saved);
   const result=await exchange(row,'claim');
   const accepted=checkedResult(row,result);
   if(JSON.stringify(original())!==JSON.stringify(row))fail('books_pairing_request_conflict');
-  writeOnce(resultFile,result);return accepted;
+  writeOnce(file+'.result',result);return accepted;
  }
- async function check(){
-  const row=original();if(!row)fail();const result=await exchange(row,'status'),c=row.proof.claim;
+ function checkedStatus(row,result){
+  const c=row.proof.claim;
   if(!result||Object.keys(result).sort().join(',')!=='checkedAt,claimHash,commandId,connectionId,status,workspaceId'||
     result.workspaceId!==c.workspaceId||result.commandId!==c.commandId||result.claimHash!==digest(JSON.stringify(c))||
     !['awaiting_submission','awaiting_owner','approved','cancelled','expired','revoked'].includes(result.status)||
     result.connectionId!==(['approved','revoked'].includes(result.status)?digest(JSON.stringify([c.workspaceId,c.commandId])):null)||
     typeof result.checkedAt!=='string'||!Number.isFinite(Date.parse(result.checkedAt))||new Date(result.checkedAt).toISOString()!==result.checkedAt)fail('books_pairing_reply_invalid');
+  return result;
+ }
+ async function check(){
+  const row=original();if(!row)fail();const result=checkedStatus(row,await exchange(row,'status'));
   if(JSON.stringify(original())!==JSON.stringify(row))fail('books_pairing_request_conflict');
   // A current check is not a durable grant to send data; every transfer needs server authorization.
   return result;
  }
- return Object.freeze({prepare,inspect,submit,check});
+ async function retire(commandId){
+  const {row,file,previous}=active();
+  // A lost local reply can be recovered without retiring the next invitation.
+  if(previous.includes(commandId))return inspect();
+  if(!row||row.input.commandId!==commandId)fail('books_pairing_request_conflict');
+  const terminal=checkedStatus(row,await exchange(row,'status'));
+  if(!['cancelled','expired','revoked'].includes(terminal.status))fail('books_pairing_still_active');
+  const current=active();
+  if(current.previous.includes(commandId))return inspect();
+  if(current.file!==file||JSON.stringify(current.row)!==JSON.stringify(row))fail('books_pairing_request_conflict');
+  writeOnce(file+'.retired',{version:1,terminal});
+  return inspect();
+ }
+ return Object.freeze({prepare,inspect,submit,check,retire});
 }
 module.exports={create};

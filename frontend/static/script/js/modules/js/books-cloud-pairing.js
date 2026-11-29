@@ -17,6 +17,12 @@
   }
   if(['pending','awaiting_submission'].includes(state))container.append(button(t('Send original request','إرسال الطلب الأصلي'),()=>run('submit',{confirmed:true}),'submit'));
   if(!['empty','unavailable','checking'].includes(state))container.append(button(t('Check with Books','التحقق مع بوكس'),()=>run('check',{confirmed:true}),'remote'));
+  if(['cancelled','expired','revoked'].includes(state)&&details?.request?.commandId){
+   const label=node('label',''),consent=node('input','');consent.type='checkbox';
+   label.append(consent,doc.createTextNode(t('Keep the original and start another invitation.','الاحتفاظ بالأصل وبدء دعوة أخرى.')));container.append(label);
+   const replace=button(t('Check and start another','التحقق وبدء دعوة أخرى'),()=>{if(consent.checked)void run('retire',{confirmed:true,commandId:details.request.commandId});},'retire');
+   replace.disabled=true;consent.onchange=()=>{replace.disabled=busy||!consent.checked;};container.append(replace);
+  }
   container.append(button(t('Read saved local request','قراءة الطلب المحلي المحفوظ'),()=>run(),'local'));
  }
  async function run(action,body){
@@ -24,7 +30,7 @@
   try{
    const result=await request(action?'POST':'GET','books-pairing'+(action?'/'+action:''),body);if(!current())return;
    if(result?.type!=='success'){state=action?'unknown':'unavailable';return;}
-   if(!action||action==='prepare'){
+   if(!action||action==='prepare'||action==='retire'){
     const saved=action?await request('GET','books-pairing'):result;if(!current())return;
     if(saved?.type!=='success'||!saved.data?.request||!['empty','pending','awaiting_owner'].includes(saved.data.request.status))throw Error();
     details=saved.data;state=details.request.status;

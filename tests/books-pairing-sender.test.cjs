@@ -11,7 +11,7 @@ test('sender retains one protected original through lost and invalid replies',as
   assert.ok([origin+'/v1/pos-pairing/claim',origin+'/v1/pos-pairing/status'].includes(url));assert.equal(options.redirect,'error');assert.equal(options.credentials,'omit');calls.push(options.body);
   if(mode==='lost')throw Error('Connection interrupted');
   const c=JSON.parse(options.body).proof.claim,createdAt=new Date('2026-11-29T10:00:00Z');
-  if(url.endsWith('/status'))return new Response(JSON.stringify({commandId:c.commandId,workspaceId:mode==='wrong-status'?'other':c.workspaceId,claimHash:digest(JSON.stringify(c)),status:'revoked',connectionId:digest(JSON.stringify([c.workspaceId,c.commandId])),checkedAt:createdAt.toISOString()}));
+  if(url.endsWith('/status'))return new Response(JSON.stringify({commandId:c.commandId,workspaceId:mode==='wrong-status'?'other':c.workspaceId,claimHash:digest(JSON.stringify(c)),status:mode==='active'?'approved':['expired','cancelled'].includes(mode)?mode:'revoked',connectionId:['expired','cancelled'].includes(mode)?null:digest(JSON.stringify([c.workspaceId,c.commandId])),checkedAt:createdAt.toISOString()}));
   const result={commandId:c.commandId,workspaceId:c.workspaceId,status:'claimed',createdAt:createdAt.toISOString(),expiresAt:new Date(+createdAt+600000).toISOString(),proposal:{claimId:c.claimId,installationId:c.installationId,licenseId:c.licenseId,branchId:mode==='wrong'?'c'.repeat(24):c.branchId,claimHash:digest(JSON.stringify(c)),publicKeyHash:digest(Buffer.from(c.publicKey,'base64url'))}};
   return new Response(JSON.stringify(result),{status:200});
  };
@@ -27,6 +27,24 @@ test('sender retains one protected original through lost and invalid replies',as
  for(const file of fs.readdirSync(directory))assert.ok(!fs.readFileSync(path.join(directory,file),'utf8').includes(invitation.secret));
  mode='wrong-status';await assert.rejects(sender.check(),e=>e.code==='books_pairing_reply_invalid');
  mode='valid';assert.equal((await sender.check()).status,'revoked');assert.equal(sender.inspect().status,'awaiting_owner');sent=calls.length;
+ mode='active';await assert.rejects(sender.retire(invitation.commandId),e=>e.code==='books_pairing_still_active');
+ assert.equal(sender.inspect().status,'awaiting_owner');
+ mode='lost';await assert.rejects(sender.retire(invitation.commandId));assert.equal(sender.inspect().status,'awaiting_owner');
+ mode='valid';assert.deepEqual(await Promise.all([sender.retire(invitation.commandId),create().retire(invitation.commandId)]),[{status:'empty'},{status:'empty'}]);
+ const retained=fs.readdirSync(directory).filter(f=>f.endsWith('.retired'));assert.equal(retained.length,1);
+ assert.equal(create().inspect().status,'empty');assert.throws(()=>create().prepare(invitation),e=>e.code==='books_pairing_request_conflict');
+ const replacement={...invitation,commandId:crypto.randomUUID(),secret:'pospair_'+crypto.randomBytes(32).toString('hex')};
+ sender=create();assert.equal(sender.prepare(replacement).status,'pending');
+ sent=calls.length;assert.equal((await sender.retire(invitation.commandId)).commandId,replacement.commandId);assert.equal(calls.length,sent);
+ assert.equal(sender.inspect().commandId,replacement.commandId);
+ await assert.rejects(sender.retire(crypto.randomUUID()),e=>e.code==='books_pairing_request_conflict');assert.equal(calls.length,sent);
+ for(const terminal of ['expired','cancelled']){
+  mode=terminal;const commandId=sender.inspect().commandId;assert.equal((await sender.retire(commandId)).status,'empty');
+  sender.prepare({...invitation,commandId:crypto.randomUUID()});
+ }
+ sent=calls.length;
+ const marker=path.join(directory,retained[0]),originalMarker=fs.readFileSync(marker);
+ fs.writeFileSync(marker,'invalid');assert.throws(()=>create().inspect());fs.writeFileSync(marker,originalMarker);
  const requestFile=fs.readdirSync(directory).find(f=>f.startsWith('books-pairing-request-')&&f.endsWith('.json'));
  fs.writeFileSync(path.join(directory,requestFile),'invalid');await assert.rejects(sender.submit());assert.equal(calls.length,sent);
  assert.throws(()=>sender.prepare(invitation));assert.equal(fs.readFileSync(path.join(directory,requestFile),'utf8'),'invalid');

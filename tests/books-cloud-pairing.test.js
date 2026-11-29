@@ -27,3 +27,20 @@ test('Arabic view rejects malformed invitations and ignores detached results',as
  const pending=view.load();view.close();resolve({type:'success',data:{request:{status:'pending'}}});await pending;assert.equal(container.textContent,'');
  }finally{dom.window.close();}
 });
+test('closed invitation replacement requires consent and preserves original command on retry',async()=>{
+ const dom=new JSDOM('<section></section>'),container=dom.window.document.querySelector('section'),calls=[];let retired=false,lost=true;
+ const view=create({container,currentScope:()=>1,request:async(method,url,body)=>{
+  calls.push({method,url,body});
+  if(method==='GET')return {type:'success',data:{request:retired?{status:'empty'}:{status:'pending',commandId:'original'}}};
+  if(url.endsWith('/check'))return {type:'success',data:{status:'revoked'}};
+  if(url.endsWith('/retire')){assert.deepEqual(body,{confirmed:true,commandId:'original'});if(lost){lost=false;return {type:'error'};}retired=true;return {type:'success',data:{status:'empty'}};}
+ }});
+ try{
+  await view.load();container.querySelector('[data-action=remote]').click();await tick();
+  assert.equal(container.querySelector('[data-action=retire]').disabled,true);
+  container.querySelector('input').click();container.querySelector('[data-action=retire]').click();await tick();
+  assert.match(container.textContent,/reply is not confirmed/);assert.equal(retired,false);
+  container.querySelector('[data-action=remote]').click();await tick();container.querySelector('input').click();container.querySelector('[data-action=retire]').click();await tick();
+  assert.equal(retired,true);assert.ok(container.querySelector('textarea'));assert.equal(container.querySelector('[data-action=prepare]').disabled,true);
+ }finally{view.close();dom.window.close();}
+});
