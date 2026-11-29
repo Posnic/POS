@@ -2,23 +2,25 @@
 const fs=require('node:fs'),path=require('node:path'),{createHash}=require('node:crypto');
 function create({directory,safeStorage,origin,fetch,readSourcePage,chooseEvidenceFile,chooseSavedEvidenceFile}){
  const url=new URL(origin);if(url.protocol!=='https:'||url.origin!==origin)throw Error('Exact pairing origin required');
+ function recoveryHeld(){try{fs.lstatSync(path.join(directory,'books-pairing','restore-hold.json'));return true;}catch(e){if(e.code==='ENOENT')return false;throw e;}}
+ function requireActive(){if(recoveryHeld())throw Object.assign(new Error('Connector recovery needs validation'),{code:'books_connector_restore_held'});}
  const identity=require('./books-pairing-identity').create({directory:path.join(directory,'books-pairing'),safeStorage});
  function shopDirectory(scope){
   const shop=createHash('sha256').update(JSON.stringify([scope.databaseName,scope.licenseId,scope.branchId])).digest('hex');
   return path.join(directory,'books-pairing','shops',shop);
  }
- function sender(scope){
+ function sender(scope){requireActive();
   return require('./books-pairing-sender').create({directory:shopDirectory(scope),safeStorage,identity,origin,licenseId:scope.licenseId,branchId:scope.branchId,fetch});
  }
- function queue(scope){return require('./books-source-queue').create({directory:path.join(shopDirectory(scope),'sources'),safeStorage,identity,origin,licenseId:scope.licenseId,branchId:scope.branchId,fetch});}
- function captureConsent(scope){return require('./books-source-consent').create({directory:shopDirectory(scope),safeStorage,scope,purpose:'capture'});}
- function consent(scope){return require('./books-source-consent').create({directory:shopDirectory(scope),safeStorage,scope});}
+ function queue(scope){requireActive();return require('./books-source-queue').create({directory:path.join(shopDirectory(scope),'sources'),safeStorage,identity,origin,licenseId:scope.licenseId,branchId:scope.branchId,fetch});}
+ function captureConsent(scope){requireActive();return require('./books-source-consent').create({directory:shopDirectory(scope),safeStorage,scope,purpose:'capture'});}
+ function consent(scope){requireActive();return require('./books-source-consent').create({directory:shopDirectory(scope),safeStorage,scope});}
  const supervisor=require('./books-source-supervisor').create({readConsent:scope=>consent(scope).current(),createWorker:scope=>host.createSourceDispatcher(scope)});
  const captures=require('./books-source-supervisor').create({readConsent:scope=>captureConsent(scope).current(),createWorker:scope=>host.createSourceCapture(scope)});
  let exporting=false;
  const host=Object.freeze({
-  inspect(scope){const device=identity.inspect();return {origin,shop:{licenseId:scope.licenseId,branchId:scope.branchId},identity:device,request:device.state==='unprepared'?{status:'empty'}:sender(scope).inspect()};},
-  prepare(scope,invitation){
+  inspect(scope){requireActive();const device=identity.inspect();return {origin,shop:{licenseId:scope.licenseId,branchId:scope.branchId},identity:device,request:device.state==='unprepared'?{status:'empty'}:sender(scope).inspect()};},
+  prepare(scope,invitation){requireActive();
    if(!invitation||Object.keys(invitation).sort().join(',')!=='commandId,issuer,secret,workspaceId'||invitation.issuer!==origin)throw Error('Pairing invitation origin mismatch');
    identity.prepare();return sender(scope).prepare({commandId:invitation.commandId,workspaceId:invitation.workspaceId,secret:invitation.secret});
   },
@@ -29,6 +31,7 @@ function create({directory,safeStorage,origin,fetch,readSourcePage,chooseEvidenc
   },
   async startSourceDispatchers(){const sending=await host.startSavedWorkers('transfer',supervisor);const collection=typeof readSourcePage==='function'?await host.startSavedWorkers('capture',captures):null;return {...sending,collection};},
   async startSavedWorkers(purpose,selectedSupervisor){
+   if(recoveryHeld())return {held:["restore_validation_required"],results:[]};
    const root=path.join(directory,'books-pairing','shops');let entries;
    try{const stat=fs.lstatSync(root);if(stat.isSymbolicLink()||!stat.isDirectory())throw Error('Invalid shops directory');entries=fs.readdirSync(root,{withFileTypes:true});}catch(error){if(error.code==='ENOENT')return {held:[],results:await selectedSupervisor.start([])};throw error;}
    if(entries.length>1000)throw Error('Too many pairing shops');

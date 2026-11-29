@@ -43,4 +43,22 @@ function open(bytes,passphrase){
  if(!Buffer.isBuffer(bytes)||bytes.length<magic.length+45||bytes.length>limit+magic.length+44||!bytes.subarray(0,magic.length).equals(magic))fail();const start=magic.length,key=derive(passphrase,bytes.subarray(start,start+16));let plain;
  try{const cipher=crypto.createDecipheriv('aes-256-gcm',key,bytes.subarray(start+16,start+28));cipher.setAAD(magic);cipher.setAuthTag(bytes.subarray(start+28,start+44));plain=Buffer.concat([cipher.update(bytes.subarray(start+44)),cipher.final()]);return validate(JSON.parse(plain.toString('utf8')));}catch{fail();}finally{key.fill(0);plain?.fill(0);}
 }
-module.exports={snapshot,seal,open,validate};
+function stage(bytes,passphrase,{directory,safeStorage}){
+ if(typeof directory!=='string'||!path.isAbsolute(directory)||!safeStorage?.isEncryptionAvailable()||safeStorage.getSelectedStorageBackend?.()==='basic_text')fail();
+ const bundle=open(bytes,passphrase),root=path.resolve(directory);
+ // Exclusively create a new directory. Never merge with an existing installation.
+ fs.mkdirSync(root,{mode:0o700});
+ function write(file,text){let fd;try{fd=fs.openSync(file,'wx',0o600);fs.writeFileSync(fd,text);fs.fsyncSync(fd);}finally{if(fd!==undefined)fs.closeSync(fd);}}
+ write(path.join(root,'restore-hold.json'),JSON.stringify({version:1,state:'validation_required',bundleHash:hash(bytes)}));
+ for(const row of bundle.files){
+  const target=path.resolve(root,...row.path.split('/'));if(!target.startsWith(root+path.sep))fail();
+  fs.mkdirSync(path.dirname(target),{recursive:true});
+  const encrypted=safeStorage.encryptString(row.text).toString('base64');
+  write(target,row.kind==='identity'?JSON.stringify({version:1,ciphertext:encrypted}):encrypted);
+  const disk=fs.readFileSync(target,'utf8'),encoded=row.kind==='identity'?JSON.parse(disk).ciphertext:disk;
+  if(safeStorage.decryptString(Buffer.from(encoded,'base64'))!==row.text)fail();
+ }
+ const identity=require('./books-pairing-identity').create({directory:root,safeStorage}).inspect();if(identity.state!=='prepared')fail();
+ return {state:'validation_required',files:bundle.files.length,bundleHash:hash(bytes),identity};
+}
+module.exports={snapshot,seal,open,validate,stage};
