@@ -5513,7 +5513,9 @@ function startServer() {
   // Server startup is now async due to MongoDB setup
   const startServerFn = require(serverPath);
   const booksIdentity=require('./books-installation-identity').create({directory:app.getPath('userData'),safeStorage});
-  booksPairingHost = !app.isPackaged && process.env.BOOKS_PAIRING_ORIGIN ? require('./books-pairing-host').create({directory:app.getPath('userData'),safeStorage,origin:process.env.BOOKS_PAIRING_ORIGIN}) : undefined;
+  booksPairingHost = !app.isPackaged && process.env.BOOKS_PAIRING_ORIGIN ? require('./books-pairing-host').create({directory:app.getPath('userData'),safeStorage,origin:process.env.BOOKS_PAIRING_ORIGIN,
+    readSourcePage:require('./books-capture-reader').create({getUri:()=>cloudLocalMongoUri(app),getPort:()=>process.env.POSNIC_MONGO_PORT||47017,
+      MongoClient:require('mongodb').MongoClient,ObjectId:require('mongodb').ObjectId,readPage:require('../api/src/v1/accounting-export').readPage})}) : undefined;
   startServerFn({
     booksPairingHost,
     booksAuthorityReader:()=>booksMaintenance.read(booksIdentity.read),

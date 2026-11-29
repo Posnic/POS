@@ -1,6 +1,6 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path'),{createHash}=require('node:crypto');
-function create({directory,safeStorage,origin,fetch}){
+function create({directory,safeStorage,origin,fetch,readSourcePage}){
  const url=new URL(origin);if(url.protocol!=='https:'||url.origin!==origin)throw Error('Exact pairing origin required');
  const identity=require('./books-pairing-identity').create({directory:path.join(directory,'books-pairing'),safeStorage});
  function shopDirectory(scope){
@@ -11,8 +11,10 @@ function create({directory,safeStorage,origin,fetch}){
   return require('./books-pairing-sender').create({directory:shopDirectory(scope),safeStorage,identity,origin,licenseId:scope.licenseId,branchId:scope.branchId,fetch});
  }
  function queue(scope){return require('./books-source-queue').create({directory:path.join(shopDirectory(scope),'sources'),safeStorage,identity,origin,licenseId:scope.licenseId,branchId:scope.branchId,fetch});}
+ function captureConsent(scope){return require('./books-source-consent').create({directory:shopDirectory(scope),safeStorage,scope,purpose:'capture'});}
  function consent(scope){return require('./books-source-consent').create({directory:shopDirectory(scope),safeStorage,scope});}
  const supervisor=require('./books-source-supervisor').create({readConsent:scope=>consent(scope).current(),createWorker:scope=>host.createSourceDispatcher(scope)});
+ const captures=require('./books-source-supervisor').create({readConsent:scope=>captureConsent(scope).current(),createWorker:scope=>host.createSourceCapture(scope)});
  const host=Object.freeze({
   inspect(scope){const device=identity.inspect();return {origin,shop:{licenseId:scope.licenseId,branchId:scope.branchId},identity:device,request:device.state==='unprepared'?{status:'empty'}:sender(scope).inspect()};},
   prepare(scope,invitation){
@@ -24,19 +26,40 @@ function create({directory,safeStorage,origin,fetch}){
    if(connection.status!=='approved')throw Error('Books connection is not active');
    return queue(scope).enqueue({connectionId:connection.connectionId,workspaceId:connection.workspaceId,record});
   },
-  async startSourceDispatchers(){
+  async startSourceDispatchers(){const sending=await host.startSavedWorkers('transfer',supervisor);const collection=typeof readSourcePage==='function'?await host.startSavedWorkers('capture',captures):null;return {...sending,collection};},
+  async startSavedWorkers(purpose,selectedSupervisor){
    const root=path.join(directory,'books-pairing','shops');let entries;
-   try{const stat=fs.lstatSync(root);if(stat.isSymbolicLink()||!stat.isDirectory())throw Error('Invalid shops directory');entries=fs.readdirSync(root,{withFileTypes:true});}catch(error){if(error.code==='ENOENT')return supervisor.start([]);throw error;}
+   try{const stat=fs.lstatSync(root);if(stat.isSymbolicLink()||!stat.isDirectory())throw Error('Invalid shops directory');entries=fs.readdirSync(root,{withFileTypes:true});}catch(error){if(error.code==='ENOENT')return {held:[],results:await selectedSupervisor.start([])};throw error;}
    if(entries.length>1000)throw Error('Too many pairing shops');
    const scopes=[],held=[];
    for(const entry of entries){try{
     if(!entry.isDirectory()||entry.isSymbolicLink()||! /^[a-f0-9]{64}$/.test(entry.name))throw Error('Invalid shop directory');
-    const selected=path.join(root,entry.name),{scope,saved}=require('./books-source-consent').discover({directory:selected,safeStorage});
+    const selected=path.join(root,entry.name),{scope,saved}=require('./books-source-consent').discover({directory:selected,safeStorage,purpose});
     if(shopDirectory(scope)!==selected)throw Error('Scope directory mismatch');if(saved.enabled)scopes.push(scope);
    }catch(error){if(error.code!=='ENOENT')held.push(entry.name);}}
-   return {held,results:await supervisor.start(scopes)};
+   return {held,results:await selectedSupervisor.start(scopes)};
   },
-  stopSourceDispatchers:()=>supervisor.stop(),
+  stopSourceDispatchers:()=>Promise.all([supervisor.stop(),captures.stop()]),
+  sourceCaptureStatus:()=>captures.status(),
+  captureConsent:scope=>captureConsent(scope).current(),
+  async changeCaptureConsent(scope,input){
+   if(input?.enabled===true){if(typeof readSourcePage!=='function')throw Error('Collection reader unavailable');const approval=await sender(scope).check();if(approval.status!=='approved'||approval.connectionId!==input.connectionId)throw Error('Approved Books connection required');}
+   const result=captureConsent(scope).apply(input);await captures.reconcile(scope);return result;
+  },
+  createSourceCapture(scope){
+   if(typeof readSourcePage!=='function')throw Error('Collection reader unavailable');
+   const selected=Object.freeze({...scope}),sources=queue(selected);
+   return require('./books-capture-worker').create({createCapture:()=>require('./books-source-capture').create({
+    readPage:query=>readSourcePage(selected,query),
+    authorize:async()=>{
+     const saved=captureConsent(selected).current();if(!saved.enabled)return null;
+     const approval=await sender(selected).check(),current=captureConsent(selected).current();
+     if(approval.status!=='approved'||approval.connectionId!==saved.connectionId||!current.enabled||current.revision!==saved.revision)return null;
+     return {capture:true,connectionId:saved.connectionId,revision:saved.revision,workspaceId:approval.workspaceId};
+    },
+    enqueue:(record,grant)=>sources.enqueue({record,connectionId:grant.connectionId,workspaceId:grant.workspaceId})
+   })});
+  },
   sourceDispatcherStatus:()=>supervisor.status(),
   sourceConsent:scope=>consent(scope).current(),
   async changeSourceConsent(scope,input){
