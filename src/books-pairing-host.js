@@ -80,6 +80,7 @@ function create({directory,safeStorage,origin,fetch,readSourcePage}){
     }
    });
   },
+  sourceCapacity:scope=>queue(scope).capacity(),
   sourceQueue:scope=>queue(scope).list(),deliverSource:(scope,id)=>queue(scope).deliver(id),
   submit:scope=>sender(scope).submit(),check:scope=>sender(scope).check(),retire:(scope,commandId)=>sender(scope).retire(commandId)
  });

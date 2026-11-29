@@ -24,3 +24,16 @@ test('malformed or duplicate queue rows remove send controls',async()=>{
  const view=create({container,currentScope:()=>1,request:async()=>({type:'success',data:[row,row]})});
  try{await view.load();assert.match(container.textContent,/not confirmed/);assert.equal(container.querySelector('[data-action=send]'),null);}finally{view.close();dom.window.close();}
 });
+
+
+test('capacity display is read-only, preserves pending send controls on failure and clears stale usage after reread',async()=>{
+ const dom=new JSDOM('<section></section>'),container=dom.window.document.querySelector('section'),calls=[];let bad=false;
+ const row={id:'a'.repeat(64),connectionId:'b'.repeat(64),revision:'c'.repeat(64),sourceId:{kind:'string',value:'sale'},state:'pending'};
+ const usage={originals:1000,pending:1,storedBytes:4000,reservedReceiptBytes:32768,limits:{originals:1000,bytes:67108864,originalBytes:4194304,receiptBytes:32768}};
+ const view=create({container,currentScope:()=>1,request:async(method,url)=>{calls.push({method,url});return {type:'success',data:url.endsWith('source-capacity')?(bad?{...usage,reservedReceiptBytes:-1}:usage):[row]};}});
+ const capacity=async()=>{container.querySelector('[data-action=capacity]').click();await tick();};
+ try{await view.load();assert.equal(calls.length,1);await capacity();assert.match(container.textContent,/at its limit/);assert.equal(container.querySelector('[data-action=send]').disabled,true);assert.ok(container.querySelector('[data-role=capacity]'));
+  bad=true;await capacity();assert.match(container.textContent,/Storage could not be confirmed/);assert.ok(container.querySelector('[data-action=send]'));assert.equal(calls.every(r=>r.method==='GET'),true);
+  bad=false;await capacity();await view.load();assert.equal(container.querySelector('[data-role=capacity]'),null);
+ }finally{view.close();dom.window.close();}
+});

@@ -27,7 +27,7 @@ function createRouter({protect}){
    }else if(action==='retire'){
     if(!req.body||Object.keys(req.body).sort().join(',')!=='commandId,confirmed'||req.body.confirmed!==true||typeof req.body.commandId!=='string'||! /^[a-f0-9-]{36}$/.test(req.body.commandId))return res.status(400).json({type:'error',code:'confirmation_required'});
     input=req.body.commandId;
-   }else if(!['inspect','sourceQueue','sourceConsent','captureConsent'].includes(action)&&(!req.body||Object.keys(req.body).join(',')!=='confirmed'||req.body.confirmed!==true))return res.status(400).json({type:'error',code:'confirmation_required'});
+   }else if(!['inspect','sourceQueue','sourceCapacity','sourceConsent','captureConsent'].includes(action)&&(!req.body||Object.keys(req.body).join(',')!=='confirmed'||req.body.confirmed!==true))return res.status(400).json({type:'error',code:'confirmation_required'});
    const result=await runtime.invoke(req,action,input);res.json({type:'success',data:result});
   }catch(error){const status=[400,403,404,409].includes(error.status)?error.status:503;res.status(status).json({type:'error',code:status===403?'access_denied':status===409?'source_review_changed':status===404?'source_not_found':status===400?'invalid_source':'pairing_unavailable'});}
  }
@@ -36,6 +36,7 @@ function createRouter({protect}){
  router.post('/capture-consent',(req,res)=>run(req,res,'changeCaptureConsent'));
  router.get('/source-consent',(req,res)=>run(req,res,'sourceConsent'));
  router.post('/source-consent',(req,res)=>run(req,res,'changeSourceConsent'));
+ router.get('/source-capacity',(req,res)=>run(req,res,'sourceCapacity'));
  router.get('/source-queue',(req,res)=>run(req,res,'sourceQueue'));
  router.post('/sources/queue',(req,res)=>run(req,res,'queueSource'));
  router.post('/source-queue/deliver',(req,res)=>run(req,res,'deliverSource'));

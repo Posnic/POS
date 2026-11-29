@@ -1,11 +1,19 @@
 'use strict';
 (function(root,factory){if(typeof module==='object'&&module.exports)module.exports=factory;else root.createBooksTransfers=factory;})(globalThis,function({container,request,currentScope,language=()=> 'en'}){
  const doc=container.ownerDocument,scope=JSON.stringify(currentScope()),t=(en,ar)=>language()==='ar'?ar:en;
- let closed=false,busy=false,rows=null,message='',offset=0;
+ let closed=false,busy=false,rows=null,message='',offset=0,capacity=null,capacityUnavailable=false;
  const current=()=>!closed&&container.isConnected&&JSON.stringify(currentScope())===scope;
  const node=(tag,text)=>{const n=doc.createElement(tag);n.textContent=text;return n;};
  function button(label,action,id){const b=node('button',label);b.type='button';b.className='btn btn-outline-primary mr-2 mt-2';b.disabled=busy;b.dataset.action=id;b.onclick=action;return b;}
+ async function readCapacity(){
+  capacity=null;capacityUnavailable=false;
+  try{const result=await request('GET','books-pairing/source-capacity');if(!current())return;
+   const c=result?.data,integer=n=>Number.isSafeInteger(n)&&n>=0;
+   if(result?.type!=='success'||!c||!['originals','pending','storedBytes','reservedReceiptBytes'].every(k=>integer(c[k]))||c.pending>c.originals||!c.limits||!['originals','bytes','originalBytes','receiptBytes'].every(k=>integer(c.limits[k])&&c.limits[k]>0)||c.reservedReceiptBytes!==c.pending*c.limits.receiptBytes)throw Error();capacity=c;
+  }catch{if(current())capacityUnavailable=true;}
+ }
  async function read(){
+  capacity=null;capacityUnavailable=false;
   const result=await request('GET','books-pairing/source-queue');if(!current())return;
   if(result?.type!=='success'||!Array.isArray(result.data)||result.data.length>1000)throw Error();
   const ids=new Set();for(const r of result.data){if(!r||typeof r.id!=='string'||! /^[a-f0-9]{64}$/.test(r.id)||ids.has(r.id)||!['pending','received'].includes(r.state)||!['objectId','string'].includes(r.sourceId?.kind)||typeof r.sourceId.value!=='string'||typeof r.connectionId!=='string'||typeof r.revision!=='string'||(r.state==='received'&&!r.receipt))throw Error();ids.add(r.id);}
@@ -15,6 +23,12 @@
  function render(){
   if(!current())return;container.replaceChildren();container.dir=language()==='ar'?'rtl':'ltr';container.style.textAlign=language()==='ar'?'right':'left';container.style.overflowWrap='anywhere';container.className='border rounded p-3 mb-3';container.append(node('h4',t('Books transfers','التحويلات إلى بوكس')),node('p',t('Sending originals to Books creates no accounting entries.','إرسال الأصول إلى بوكس لا يُنشئ قيودًا محاسبية.')));
   container.append(button(t('Read saved queue','قراءة قائمة الطلبات المحفوظة'),()=>work(read),'refresh'));
+  const storageButton=button(t('Check transfer storage','التحقق من تخزين التحويلات'),()=>work(readCapacity),'capacity');storageButton.id='books_transfer_capacity';container.append(storageButton);
+  if(capacity){const format=new Intl.NumberFormat(language()==='ar'?'ar-AE':'en-AE',{maximumFractionDigits:1}),size=n=>n>0&&n<1048576?format.format(n/1024)+' KiB':format.format(n/1048576)+' MiB';
+   const info=node('section','');info.dataset.role='capacity';info.append(node('h5',t('Transfer storage','تخزين التحويلات')),node('p',t('Retained originals: ','الأصول المحتفظ بها: ')+format.format(capacity.originals)+' / '+format.format(capacity.limits.originals)),node('p',t('Stored size: ','الحجم المخزّن: ')+size(capacity.storedBytes)+' / '+size(capacity.limits.bytes)),node('p',t('Reserved for receipts: ','مساحة محجوزة للإيصالات: ')+size(capacity.reservedReceiptBytes)));
+   const full=capacity.originals>=capacity.limits.originals||capacity.storedBytes+capacity.reservedReceiptBytes+capacity.limits.receiptBytes>=capacity.limits.bytes;
+   info.append(node('p',full?t('New collection is at its limit. Originals are kept. Pending transfers can still be attempted.','بلغ جمع الأصول الجديدة الحد الأقصى. يتم الاحتفاظ بالأصول. لا يزال بإمكانك محاولة إرسال الطلبات المعلقة.'):t('Space is available within the queue allowance. This does not measure free disk space; a large original may still need more room.','تتوفر مساحة ضمن الحد المخصص للقائمة. هذا لا يقيس المساحة الحرة على القرص؛ وقد يحتاج أصل كبير إلى مساحة إضافية.')));container.append(info);
+  }else if(capacityUnavailable)container.append(node('p',t('Storage could not be confirmed. Check again; saved originals are kept.','تعذر تأكيد التخزين. تحقق مجددًا؛ يتم الاحتفاظ بالأصول المحفوظة.')));
   if(rows){const pending=rows.filter(r=>r.state==='pending');container.append(node('p',t('Pending: ','المعلقة: ')+pending.length+' · '+t('Receipts confirmed: ','إيصالات مؤكدة: ')+(rows.length-pending.length)));
    const row=pending[offset];if(row){
     const reference=node('bdi',row.saleNumber||row.sourceId.value);reference.style.overflowWrap='anywhere';container.append(node('h5',t('Next saved original','الأصل المحفوظ التالي')),reference);

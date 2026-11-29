@@ -10,9 +10,9 @@ async function invoke(req,action,input){
  if(req.tenantContext.validated!==true||req.user.usertype==='api'||req.user.role==='api'||
   context.license?._bsontype!=='ObjectId'||req.tenantContext.branchId?._bsontype!=='ObjectId'||
   typeof req.db.databaseName!=='string'||!req.db.databaseName)throw Object.assign(new Error('Validated shop required'),{code:'books_pairing_access_denied',status:403});
- const host=capabilities.get(req.app);if(!host||!['inspect','prepare','submit','check','retire','readSource','queueSource','sourceQueue','deliverSource','sourceConsent','changeSourceConsent','captureConsent','changeCaptureConsent'].includes(action)||(action!=='readSource'&&typeof host[action]!=='function'))unavailable();
+ const host=capabilities.get(req.app);if(!host||!['inspect','prepare','submit','check','retire','readSource','queueSource','sourceQueue','sourceCapacity','deliverSource','sourceConsent','changeSourceConsent','captureConsent','changeCaptureConsent'].includes(action)||(action!=='readSource'&&typeof host[action]!=='function'))unavailable();
  const scope=Object.freeze({databaseName:req.db.databaseName,licenseId:context.license.toHexString(),branchId:context.branchId});
- if(['readSource','queueSource','sourceQueue','deliverSource','sourceConsent','changeSourceConsent','captureConsent','changeCaptureConsent'].includes(action)&&req.user.access?.sales?.read!==true)throw Object.assign(new Error('Sales read permission required'),{status:403});
+ if(['readSource','queueSource','sourceQueue','sourceCapacity','deliverSource','sourceConsent','changeSourceConsent','captureConsent','changeCaptureConsent'].includes(action)&&req.user.access?.sales?.read!==true)throw Object.assign(new Error('Sales read permission required'),{status:403});
  if(['readSource','queueSource'].includes(action)){
   const {ObjectId}=require('mongodb');
   const selected={license:scope.licenseId,query:{license:{$in:[context.license,scope.licenseId]},branch_id:{$in:[new ObjectId(scope.branchId),scope.branchId]}}};

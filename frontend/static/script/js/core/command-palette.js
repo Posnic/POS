@@ -47,6 +47,7 @@
   ];
 
   var ACTIONS = [
+    {name:'Books transfer storage',nameKey:'lang_books_transfer_storage',hash:'settings/integrations',control:'books_transfer_capacity',phrases:['Books queue capacity','تخزين تحويلات بوكس'],keywords:'Books transfer storage capacity retained full بوكس تخزين سعة',visible:function(){return !!window.electronAPI && aclCan('branch','write') && aclCan('sales','read');}},
     {name:'Books transfers',nameKey:'lang_books_transfers',hash:'settings/integrations',control:'books_transfers',phrases:['send saved Books request','التحويلات إلى بوكس'],keywords:'books transfer queue receipt pending بوكس تحويلات إيصال',visible:function(){return !!window.electronAPI && aclCan('branch','write') && aclCan('sales','read');}},
     {name:'Collect sales for Books',nameKey:'lang_books_automatic_capture',hash:'settings/integrations',control:'books_automatic_capture',phrases:['automatic Books collection','جمع المبيعات لبوكس'],keywords:'capture collect sales existing changed Books بوكس جمع مبيعات',visible:function(){return !!window.electronAPI && aclCan('branch','write') && aclCan('sales','read');}},
     {name:'Automatic transfers',nameKey:'lang_books_automatic_transfers',hash:'settings/integrations',control:'books_automatic_transfers',phrases:['automatic Books sending','التحويلات التلقائية'],keywords:'automatic Books sending disable enable بوكس تلقائي',visible:function(){return !!window.electronAPI && aclCan('branch','write') && aclCan('sales','read');}},
