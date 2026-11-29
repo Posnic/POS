@@ -992,3 +992,11 @@ The customer-page adapter now opens retained recovery immediately after the auth
 ### Quotation response privacy
 
 Ordinary quotation success responses now use the existing local-accounting-field filter, matching invoices. Actual HTTP/Mongo single/list checks verify local reservation/effect metadata is omitted while literal terms, customer custom fields and stored BSON originals remain unchanged. This does not alter recovery API responses or establish replication authority.
+
+### Settlement sync ownership audit — 29 November
+
+Classified wallet_settlement_journal as local-only: original cashier requests, financial snapshots, admission phases, stopped tombstones and replay results remain with the accepting installation. Other devices must query an authenticated read-only owner endpoint; they must not execute copied commands. All six classification tests pass after the previously missing journal entry was added.
+
+Read-only inspection of Gateway checkout cloud-owner-gateway-20261126 at 7cec05e found sales/customers in sync scope and apps/sync-agent/src/local-item-receipts.js publicDocument exclusions only for users/items. Its replaceSyncedDocument falls through to whole-document replacement for other collections; Gateway routes/sync.js also delegates incoming writes to that replacement boundary. No wallet/Books/invoice payment-field handling was found in those inspected files. This is source evidence for that checkout, not installed-agent or deployed-Gateway verification. No changes were made there.
+
+Before activation: coordinated Gateway/agent filtering must prevent exporting local execution evidence; inbound updates must not erase or overwrite an owned financial original; competing cloud/till commands need a verified owner protocol; journal backup/restore must retain identity without enabling replay under a second authority. Verify outbound/inbound/reconnect/duplicate/branch cases plus stopped/completed and partially applied requests. Collection classification alone does not satisfy those requirements.

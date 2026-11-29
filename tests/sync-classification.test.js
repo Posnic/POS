@@ -97,3 +97,10 @@ test('what is still undecided is visible, not buried', () => {
   console.log(`  ${pending.length} collection(s) still undecided: ${pending.join(', ')}`);
   assert.ok(Array.isArray(pending));
 });
+
+
+test('wallet settlement execution journals remain installation-local', () => {
+  assert.ok(decisions.local_only.wallet_settlement_journal);
+  assert.ok(!Object.hasOwn(decisions.synced, 'wallet_settlement_journal'));
+  assert.ok(!Object.hasOwn(decisions.undecided || {}, 'wallet_settlement_journal'));
+});
