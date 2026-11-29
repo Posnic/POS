@@ -1111,3 +1111,13 @@ handling. The actual component also passes native Electron + real HTTP + Windows
 encryption: lost committed POST reply, Arabic read-only recovery, exactly one POST.
 Transport identity/authentication are fixtures. Full logged-in shell, CSRF and
 installed-app acceptance remain required; no build/deployment was made.
+
+### Settings handler integration verification — 29 November 2026
+
+Two additional DOM checks load the actual Settings HTML, complete settings.js,
+actual jQuery validation library and the setup component, then invoke the normal
+Integrations tab handler. Desktop consent/error/reopen and branch-switch refusal
+pass; token and webhook reads continue. Web mode retains the existing integration
+controls without offering desktop preparation. Non-setup reference transports and
+unrelated timezone/phone/date helpers are fixtures. This is real handler wiring,
+not an installed full-shell or visual acceptance claim.
