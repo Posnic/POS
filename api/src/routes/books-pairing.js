@@ -14,6 +14,10 @@ function createRouter({protect}){
     const body=req.body;
     if(!body||Object.keys(body).sort().join(',')!=='confirmed,expectedRevision,sourceId'||body.confirmed!==true||!body.sourceId||Object.keys(body.sourceId).sort().join(',')!=='kind,value'||typeof body.expectedRevision!=='string'||! /^[a-f0-9]{64}$/.test(body.expectedRevision))return res.status(400).json({type:'error',code:'confirmation_required'});
     input={sourceId:body.sourceId,expectedRevision:body.expectedRevision};
+   }else if(action==='changeSourceConsent'){
+    const body=req.body,uuid=v=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(v);
+    if(!body||Object.keys(body).sort().join(',')!=='commandId,confirmed,connectionId,enabled,expectedRevision'||body.confirmed!==true||typeof body.enabled!=='boolean'||!uuid(body.commandId)||(body.expectedRevision!==null&&!uuid(body.expectedRevision))||typeof body.connectionId!=='string'||! /^[a-f0-9]{64}$/.test(body.connectionId))return res.status(400).json({type:'error',code:'confirmation_required'});
+    input={commandId:body.commandId,connectionId:body.connectionId,enabled:body.enabled,expectedRevision:body.expectedRevision};
    }else if(action==='deliverSource'){
     if(!req.body||Object.keys(req.body).sort().join(',')!=='confirmed,id'||req.body.confirmed!==true||typeof req.body.id!=='string'||! /^[a-f0-9]{64}$/.test(req.body.id))return res.status(400).json({type:'error',code:'confirmation_required'});
     input=req.body.id;
@@ -23,11 +27,13 @@ function createRouter({protect}){
    }else if(action==='retire'){
     if(!req.body||Object.keys(req.body).sort().join(',')!=='commandId,confirmed'||req.body.confirmed!==true||typeof req.body.commandId!=='string'||! /^[a-f0-9-]{36}$/.test(req.body.commandId))return res.status(400).json({type:'error',code:'confirmation_required'});
     input=req.body.commandId;
-   }else if(!['inspect','sourceQueue'].includes(action)&&(!req.body||Object.keys(req.body).join(',')!=='confirmed'||req.body.confirmed!==true))return res.status(400).json({type:'error',code:'confirmation_required'});
+   }else if(!['inspect','sourceQueue','sourceConsent'].includes(action)&&(!req.body||Object.keys(req.body).join(',')!=='confirmed'||req.body.confirmed!==true))return res.status(400).json({type:'error',code:'confirmation_required'});
    const result=await runtime.invoke(req,action,input);res.json({type:'success',data:result});
   }catch(error){const status=[400,403,404,409].includes(error.status)?error.status:503;res.status(status).json({type:'error',code:status===403?'access_denied':status===409?'source_review_changed':status===404?'source_not_found':status===400?'invalid_source':'pairing_unavailable'});}
  }
  router.get('/sources/:kind/:sourceId',(req,res)=>run(req,res,'readSource'));
+ router.get('/source-consent',(req,res)=>run(req,res,'sourceConsent'));
+ router.post('/source-consent',(req,res)=>run(req,res,'changeSourceConsent'));
  router.get('/source-queue',(req,res)=>run(req,res,'sourceQueue'));
  router.post('/sources/queue',(req,res)=>run(req,res,'queueSource'));
  router.post('/source-queue/deliver',(req,res)=>run(req,res,'deliverSource'));
