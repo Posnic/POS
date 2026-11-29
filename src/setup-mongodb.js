@@ -216,6 +216,8 @@ async function startMongoDBService() {
 }
 
 async function checkMongoDBInstalled() {
+  // Isolated profiles must never probe/start the machine-wide MongoDB service.
+  if (process.env.POSNIC_USER_DATA || process.env.POSNIC_ISOLATED_SHOP === '1') return (await getWorkingMongoUri()) !== null;
   // Try with credentials first (if MongoDB has auth enabled)
   const credUri = loadCredentials();
   
@@ -306,6 +308,19 @@ async function checkMongoDBInstalled() {
  * Returns the working URI or null if all fail
  */
 async function getWorkingMongoUri() {
+  if (process.env.POSNIC_USER_DATA || process.env.POSNIC_ISOLATED_SHOP === '1') {
+    const port=Number(process.env.POSNIC_MONGO_PORT || 47017);
+    if(!Number.isInteger(port)||port<1||port>65535)return null;
+    const selected=loadCredentials() || `mongodb://127.0.0.1:${port}/PosnicPro`;
+    let parsed;try{parsed=new URL(selected);}catch{return null;}
+    if(parsed.protocol!=='mongodb:'||!['127.0.0.1','localhost','[::1]'].includes(parsed.hostname)||Number(parsed.port||27017)!==port)return null;
+    let client;
+    try {
+      client=new MongoClient(selected,{serverSelectionTimeoutMS:3000,connectTimeoutMS:3000});
+      await client.connect();await client.db(DB_NAME).listCollections().toArray();return selected;
+    } catch { return null; }
+    finally { if(client)await client.close(); }
+  }
   // Strategy 1: Try with credentials from file (if MongoDB is running with auth)
   const credUri = loadCredentials();
   if (credUri) {
@@ -450,7 +465,7 @@ async function setupMongoDB() {
   // Normal-launch fast path. This file only exists after setup completes;
   // server.js performs the authoritative connection when the API boots.
   const savedMongoUri = loadCredentials();
-  if (savedMongoUri) {
+  if (savedMongoUri && !process.env.POSNIC_USER_DATA && process.env.POSNIC_ISOLATED_SHOP !== '1') {
     process.env.MONGODB_URI = savedMongoUri;
     console.log('Existing installation found - using startup fast path');
     return {
