@@ -69,9 +69,9 @@ function create({db}){
     if(sale.customer_id==null)return {required:false};
     const customer=await customers.findOne(customerQuery(sale));if(!customer)fail('Original customer unavailable');
     if(Object.hasOwn(customer,'wallet_entry_lock'))fail('Customer has an unfinished wallet request');
-    if(customer.legacy_invoice_payment_lock)fail('Customer has an unfinished invoice payment');
+    if(Object.hasOwn(customer,'legacy_invoice_payment_lock'))fail('Customer has an unfinished invoice payment');
     const rows=await ledger(sale),baseline=sorted(rows),baselineHash=hash(baseline);
-    if(customer.books_receipt_lock){const lock=original(customer,state);if(lock.baselineHash!==baselineHash||minor(customer.balance)!==BigInt(lock.balanceMinor))fail('Customer ledger changed');return lock;}
+    if(Object.hasOwn(customer,'books_receipt_lock')){const lock=original(customer,state);if(lock.baselineHash!==baselineHash||minor(customer.balance)!==BigInt(lock.balanceMinor))fail('Customer ledger changed');return lock;}
     const own=rows.filter(row=>hash(row.sale_id)===hash(sale._id));
     if(own.length>1||(own.length&&(own[0].type!=='out'||minor(own[0].amount)!==BigInt(state.review.values.basis.paidMinor)||minor(own[0].pending)!==BigInt(state.review.values.basis.pendingMinor)))||(!own.length&&state.review.values.basis.paidMinor!=='0'))fail('Original customer allocation differs');
     if(balance(rows)!==minor(customer.balance))fail('Customer balance differs from original ledger');

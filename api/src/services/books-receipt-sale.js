@@ -7,7 +7,7 @@ const source=require('../v1/accounting-source');
 const journalModule=require('./books-receipt-journal');
 const fail=message=>{throw Object.assign(new Error(message),{code:'books_receipt_sale_conflict',status:409});};
 const unreserved=()=>({books_receipt_lock:{$exists:false},wallet_entry_lock:{$exists:false}});
-function competing(sale){if(Object.hasOwn(sale,'wallet_entry_lock')||sale.captain_payment_plan||sale.legacy_invoice_payment_lock||sale.payment_correction_pending||sale.return_refund_lock||new Date(sale.captain_edit_until||0).getTime()>=Date.now())fail('Sale has another payment or edit in progress');}
+function competing(sale){if(Object.hasOwn(sale,'wallet_entry_lock')||sale.captain_payment_plan||Object.hasOwn(sale,'legacy_invoice_payment_lock')||sale.payment_correction_pending||sale.return_refund_lock||new Date(sale.captain_edit_until||0).getTime()>=Date.now())fail('Sale has another payment or edit in progress');}
 function mutable(sale){if(Object.hasOwn(sale,'books_receipt_lock')||Object.hasOwn(sale,'wallet_entry_lock'))fail('Sale has an unfinished receipt');}
 function minor(value){
  if(!['string','number'].includes(typeof value)||! /^(0|[1-9][0-9]*)(\.[0-9]{1,2})?$/.test(String(value)))fail('Invalid original payment amount');
@@ -57,7 +57,7 @@ function create({db,now}){
     if(state.state!=='prepared')fail('Receipt is no longer prepared');
     competing(sale);
     if(exported(sale).revision!==state.review.values.basis.revision)fail('Original source changed');
-    if(sale.books_receipt_lock){if(!sameLock(sale.books_receipt_lock,state))fail('Sale reserved by another receipt');return sale.books_receipt_lock;}
+    if(Object.hasOwn(sale,'books_receipt_lock')){if(!sameLock(sale.books_receipt_lock,state))fail('Sale reserved by another receipt');return sale.books_receipt_lock;}
     const lock={journalId:id,commandId,reviewHash:state.review.reviewHash,sourceRevision:state.review.values.basis.revision};
     lock.originalDigest=digest(sale);
     lock.originalInvoice=source.identity(sale.source_invoice_id);
