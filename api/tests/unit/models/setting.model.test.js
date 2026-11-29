@@ -22,6 +22,7 @@ class MockObjectId {
 
 jest.mock('mongodb', () => ({
   ObjectId: MockObjectId,
+  BSON: jest.requireActual('mongodb').BSON,
   MongoClient: jest.fn(),
 }));
 
@@ -2135,32 +2136,30 @@ describe('restoreBackup', () => {
     expect(r.message).toMatch(/no documents found/i);
   });
 
-  test('restores docs and returns status:true', async () => {
-    col.find.mockReturnValue({
-      toArray: jest
-        .fn()
-        .mockResolvedValue([
-          { _id: new MockObjectId(BRANCH_ID), document_name: 'sales', branch_id: BRANCH_ID },
-        ]),
-    });
-    col.findOne.mockResolvedValue(null);
-    const r = await m.restoreBackup([BRANCH_ID]);
+  test('restores original identity and removes only its exact backup', async () => {
+    const original={_id:new MockObjectId(BRANCH_ID),license:new MockObjectId(LICENSE_ID),branch_id:new MockObjectId(BRANCH_ID)};
+    const backup={...original,document_name:'sales'};
+    col.find.mockReturnValue({toArray:jest.fn().mockResolvedValue([backup])});
+    col.findOne.mockResolvedValueOnce(backup).mockResolvedValueOnce(null).mockResolvedValueOnce(original);
+    const r=await m.restoreBackup([BRANCH_ID]);
     expect(r.status).toBe(true);
-    expect(r.message).toBe('Document Restored successfully');
+    expect(col.insertOne).toHaveBeenCalledWith(original);
+    expect(col.deleteOne).toHaveBeenCalledWith(expect.objectContaining({_id:original._id,$expr:expect.any(Object)}));
+    expect(col.deleteMany).not.toHaveBeenCalled();
   });
 
-  test('replaces existing doc when already present in target', async () => {
-    col.find.mockReturnValue({
-      toArray: jest
-        .fn()
-        .mockResolvedValue([
-          { _id: new MockObjectId(BRANCH_ID), document_name: 'sales', branch_id: BRANCH_ID },
-        ]),
-    });
-    col.findOne.mockResolvedValue({ _id: new MockObjectId(BRANCH_ID) }); // exists in target
-    const r = await m.restoreBackup([BRANCH_ID]);
-    expect(r.status).toBe(true);
-    expect(col.replaceOne).toHaveBeenCalled();
+  test('keeps a different current record and its original backup', async () => {
+    const original={_id:new MockObjectId(BRANCH_ID),license:new MockObjectId(LICENSE_ID),branch_id:new MockObjectId(BRANCH_ID)};
+    const backup={...original,document_name:'sales'};
+    col.find.mockReturnValue({toArray:jest.fn().mockResolvedValue([backup])});
+    col.findOne.mockResolvedValueOnce(backup).mockResolvedValueOnce({...original,paid_amount:75});
+    const r=await m.restoreBackup([BRANCH_ID]);
+    expect(r.status).toBe(false);
+    expect(r.data.errors).toHaveLength(1);
+    expect(col.replaceOne).not.toHaveBeenCalled();
+    expect(col.insertOne).not.toHaveBeenCalled();
+    expect(col.deleteOne).not.toHaveBeenCalled();
+    expect(col.deleteMany).not.toHaveBeenCalled();
   });
 });
 
