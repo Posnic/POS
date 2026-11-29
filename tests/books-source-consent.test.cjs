@@ -15,6 +15,8 @@ test('protected opt-in binds scope and preserves disable across historical enabl
  const next={commandId:crypto.randomUUID(),connectionId:'e'.repeat(64),enabled:true,expectedRevision:disabled.commandId};const saved=JSON.parse(safeStorage.decryptString(Buffer.from(fs.readFileSync(file,'utf8'),'base64')));
  saved.history.push(next);fs.writeFileSync(file+'.pending',safeStorage.encryptString(JSON.stringify(saved)).toString('base64'));
  const pendingBytes=fs.readFileSync(file+'.pending');
+ assert.throws(()=>create().inspectRecovery([]));assert.throws(()=>create().inspectRecovery([next.connectionId]));
+ assert.deepEqual(create().inspectRecovery([enabled.connectionId,next.connectionId]),create().inspectRecovery());
  const recovery=create().inspectRecovery();assert.equal(recovery.current.enabled,false);assert.equal(recovery.pending.enabled,true);assert.equal(recovery.pending.revision,next.commandId);assert.deepEqual(fs.readFileSync(file+'.pending'),pendingBytes);
  const conflicting=structuredClone(saved);conflicting.history[0].enabled=false;fs.writeFileSync(file+'.pending',safeStorage.encryptString(JSON.stringify(conflicting)).toString('base64'));assert.throws(()=>create().inspectRecovery());fs.writeFileSync(file+'.pending',pendingBytes);
  assert.throws(()=>create().current());assert.throws(()=>create().apply(disabled));assert.equal(create().apply(next).current.connectionId,next.connectionId);assert.equal(fs.existsSync(file+'.pending'),false);

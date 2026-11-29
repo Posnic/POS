@@ -58,18 +58,19 @@ function create({directory,safeStorage,identity,origin,licenseId,branchId,fetch:
  }
  function inspectRecovery(){
   protection();let names;
-  try{const stat=fs.lstatSync(directory);if(!stat.isDirectory()||stat.isSymbolicLink())fail();names=fs.readdirSync(directory).filter(name=>name.startsWith('books-pairing-request-'));}catch(e){if(e.code==='ENOENT')return {current:{status:'empty'},retired:0};throw e;}
-  const seen=new Set(),commands=new Set();let file=base,retiredCount=0;
+  try{const stat=fs.lstatSync(directory);if(!stat.isDirectory()||stat.isSymbolicLink())fail();names=fs.readdirSync(directory).filter(name=>name.startsWith('books-pairing-request-'));}catch(e){if(e.code==='ENOENT')return {current:{status:'empty'},retired:0,connections:[]};throw e;}
+  const seen=new Set(),commands=new Set(),connections=[];let file=base,retiredCount=0;
   for(let n=0;n<1000;n++){
    const row=originalAt(file),result=readFile(file+'.result'),retired=readFile(file+'.retired');
    if(!row){if(result||retired)fail();}
    else{
     if(commands.has(row.input.commandId))fail();commands.add(row.input.commandId);seen.add(path.basename(file));
+    connections.push({connectionId:digest(JSON.stringify([row.input.workspaceId,row.input.commandId])),workspaceId:row.input.workspaceId,commandId:row.input.commandId});
     if(result){checkedResult(row,result);seen.add(path.basename(file)+'.result');}
    }
    if(!retired){
     if(names.length!==seen.size||names.some(name=>!seen.has(name)))fail();
-    return {current:row?(result?checkedResult(row,result):{status:'pending',commandId:row.input.commandId,workspaceId:row.input.workspaceId}):{status:'empty'},retired:retiredCount};
+    return {current:row?(result?checkedResult(row,result):{status:'pending',commandId:row.input.commandId,workspaceId:row.input.workspaceId}):{status:'empty'},retired:retiredCount,connections};
    }
    if(retired.version!==1||Object.keys(retired).sort().join(',')!=='terminal,version')fail();
    checkedStatus(row,retired.terminal);

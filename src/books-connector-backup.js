@@ -93,8 +93,8 @@ function inspectStaged(bytes,passphrase,{directory,safeStorage,origin,scopes}){
  for(const [id,scope] of mapped){
   const shopDirectory=path.join(root,'shops',id),options={directory:shopDirectory,safeStorage,identity,origin,licenseId:scope.licenseId,branchId:scope.branchId};
   const pairing=require('./books-pairing-sender').create(options).inspectRecovery();
-  const queue=require('./books-source-queue').create({...options,directory:path.join(shopDirectory,'sources')}).inspectRecovery();
-  const consent={};for(const purpose of ['transfer','capture'])consent[purpose]=require('./books-source-consent').create({directory:shopDirectory,safeStorage,scope,purpose}).inspectRecovery();
+  const queue=require('./books-source-queue').create({...options,directory:path.join(shopDirectory,'sources')}).inspectRecovery(pairing.connections);
+  const consent={};for(const purpose of ['transfer','capture'])consent[purpose]=require('./books-source-consent').create({directory:shopDirectory,safeStorage,scope,purpose}).inspectRecovery(pairing.connections.map(row=>row.connectionId));
   results.push({shop:id,pairing,queue,consent});
  }
  return {state:'validation_required',bundleHash:hash(bytes),shops:results};

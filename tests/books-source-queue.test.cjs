@@ -4,7 +4,7 @@ test('protected source queue retains original bytes through loss, restart, dupli
  assert.match(path.basename(os.tmpdir()),/^books-owned-check-/);const root=fs.mkdtempSync(path.join(os.tmpdir(),'source-queue-')),directory=path.join(root,'queue'),key=crypto.randomBytes(32),hash=v=>crypto.createHash('sha256').update(v).digest('hex');
  const safeStorage={isEncryptionAvailable:()=>true,encryptString(value){const iv=crypto.randomBytes(12),cipher=crypto.createCipheriv('aes-256-gcm',key,iv);return Buffer.concat([iv,Buffer.concat([cipher.update(value),cipher.final()]),cipher.getAuthTag()]);},decryptString(value){const cipher=crypto.createDecipheriv('aes-256-gcm',key,value.subarray(0,12));cipher.setAuthTag(value.subarray(-16));return Buffer.concat([cipher.update(value.subarray(12,-16)),cipher.final()]).toString();}};
  const identity=require('../src/books-pairing-identity').create({directory:root,safeStorage});identity.prepare();
- const origin='https://books.example.invalid',licenseId='a'.repeat(24),branchId='b'.repeat(24),connectionId='c'.repeat(64),workspaceId='workspace';let mode='lost';const calls=[];
+ const origin='https://books.example.invalid',licenseId='a'.repeat(24),branchId='b'.repeat(24),workspaceId='workspace',pairingCommandId=crypto.randomUUID(),connectionId=hash(JSON.stringify([workspaceId,pairingCommandId]));let mode='lost';const calls=[];
  const create=()=>require('../src/books-source-queue').create({directory,safeStorage,identity,origin,licenseId,branchId,fetch:async(url,options)=>{
   assert.equal(url,origin+'/v1/pos-pairing/sources');assert.equal(options.redirect,'error');assert.equal(options.credentials,'omit');calls.push(options.body);
   if(mode==='lost')throw Error('Lost reply');if(mode==='revoked')return new Response('',{status:403});
@@ -104,7 +104,7 @@ test('protected source queue retains original bytes through loss, restart, dupli
  fs.copyFileSync(path.join(root,'books-pairing-identity.json'),path.join(connectorRoot,'books-pairing-identity.json'));
  for(const name of fs.readdirSync(directory))fs.copyFileSync(path.join(directory,name),path.join(shopRoot,'sources',name));
  for(const name of fs.readdirSync(historyDirectory))fs.copyFileSync(path.join(historyDirectory,name),path.join(shopRoot,'sources-history',name));
- require('../src/books-pairing-sender').create({directory:shopRoot,safeStorage,identity,origin,licenseId,branchId}).prepare({commandId:crypto.randomUUID(),workspaceId,secret:'pospair_'+crypto.randomBytes(32).toString('hex')});
+ require('../src/books-pairing-sender').create({directory:shopRoot,safeStorage,identity,origin,licenseId,branchId}).prepare({commandId:pairingCommandId,workspaceId,secret:'pospair_'+crypto.randomBytes(32).toString('hex')});
  for(const purpose of ['transfer','capture'])require('../src/books-source-consent').create({directory:shopRoot,safeStorage,scope:shopScope,purpose}).apply({commandId:crypto.randomUUID(),connectionId,enabled:false,expectedRevision:null});
  fs.copyFileSync(path.join(shopRoot,'books-capture-consent.json'),path.join(shopRoot,'books-capture-consent.json.pending'));
  const backupOptions={directory:connectorRoot,safeStorage,isQuiescent:()=>true},snapshot=backupModule.snapshot(backupOptions),bundleBytes=backupModule.seal(backupOptions,passphrase);
@@ -139,6 +139,19 @@ test('protected source queue retains original bytes through loss, restart, dupli
  assert.deepEqual(recoveredQueue.inspectRecovery(),audited);assert.equal(auditNetwork,0);assert.equal(fs.existsSync(path.join(stagedRoot,'restore-hold.json')),true);
 
  const stagedOptions={directory:stagedRoot,safeStorage:targetProtection,origin,scopes:[shopScope]};
+ const connectionBindings=[{connectionId,workspaceId,commandId:pairingCommandId}];
+ assert.deepEqual(recoveredQueue.inspectRecovery(connectionBindings),audited);assert.throws(()=>recoveredQueue.inspectRecovery([]));
+ assert.throws(()=>recoveredQueue.inspectRecovery([{...connectionBindings[0],workspaceId:'different'}]));
+ assert.throws(()=>recoveredQueue.inspectRecovery([...connectionBindings,...connectionBindings]));
+ // Even a correctly signed replacement pairing cannot own the earlier queue/history.
+ const claimFile=fs.readdirSync(path.join(shopRoot)).find(name=>/^books-pairing-request-[a-f0-9]{64}\.json$/.test(name));
+ const originalClaimBytes=fs.readFileSync(path.join(shopRoot,claimFile));
+ const unrelatedClaim=JSON.parse(safeStorage.decryptString(Buffer.from(originalClaimBytes.toString(),'base64')));unrelatedClaim.input.commandId=crypto.randomUUID();unrelatedClaim.proof=identity.signClaim(unrelatedClaim.input);
+ fs.writeFileSync(path.join(shopRoot,claimFile),safeStorage.encryptString(JSON.stringify(unrelatedClaim)).toString('base64'));
+ const unrelatedBundle=backupModule.seal(backupOptions,passphrase),unrelatedRoot=path.join(restoredProfile,'unrelated');
+ backupModule.stage(unrelatedBundle,passphrase,{directory:unrelatedRoot,safeStorage:targetProtection});
+ assert.throws(()=>backupModule.inspectStaged(unrelatedBundle,passphrase,{...stagedOptions,directory:unrelatedRoot}));assert.equal(fs.existsSync(path.join(unrelatedRoot,'restore-hold.json')),true);
+ fs.writeFileSync(path.join(shopRoot,claimFile),originalClaimBytes);
  const stagedAudit=backupModule.inspectStaged(bundleBytes,passphrase,stagedOptions);
  assert.equal(stagedAudit.state,'validation_required');assert.deepEqual(stagedAudit.shops[0].queue,audited);assert.equal(stagedAudit.shops[0].pairing.current.status,'pending');assert.ok(stagedAudit.shops[0].consent.capture.pending);assert.equal(stagedAudit.shops[0].consent.transfer.current.enabled,false);
  assert.throws(()=>backupModule.inspectStaged(bundleBytes,passphrase,{...stagedOptions,scopes:[]}));

@@ -17,12 +17,13 @@ function create({directory,safeStorage,scope,purpose='transfer'}){
  function read(target){protect();let stat;try{stat=fs.lstatSync(target);}catch(e){if(e.code==='ENOENT')return null;throw e;}try{if(!stat.isFile()||stat.isSymbolicLink()||stat.size>1024*1024)fail();const text=fs.readFileSync(target,'utf8'),bytes=Buffer.from(text,'base64');if(bytes.toString('base64')!==text)fail();return validate(JSON.parse(safeStorage.decryptString(bytes)));}catch{fail();}}
  const state=row=>{const last=row?.history.at(-1);return last?{enabled:last.enabled,connectionId:last.connectionId,revision:last.commandId}:{enabled:false,connectionId:null,revision:null};};
  function current(){if(read(pending))fail();return state(read(file));}
- function inspectRecovery(){
+ function inspectRecovery(connectionIds){
   const saved=read(file),staged=read(pending);
   if(staged){
    const prior=saved?.history||[];
    if(!staged.history.length||JSON.stringify(prior)!==JSON.stringify(staged.history)&&JSON.stringify(prior)!==JSON.stringify(staged.history.slice(0,-1)))fail();
   }
+  if(connectionIds!==undefined){if(!Array.isArray(connectionIds)||connectionIds.some(id=>typeof id!=='string'||!/^[a-f0-9]{64}$/.test(id)))fail();const allowed=new Set(connectionIds);for(const row of [saved,staged])if(row?.history.some(change=>!allowed.has(change.connectionId)))fail();}
   return {current:state(saved),pending:staged?state(staged):null};
  }
  function apply(value){

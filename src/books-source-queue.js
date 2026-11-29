@@ -80,7 +80,16 @@ function create({directory,safeStorage,identity,origin,licenseId,branchId,fetch:
   return entries.filter(name=>name.endsWith('.json')).sort().map(name=>inspect(name.slice(0,-5)));
  }
  // Read-only recovery audit. It never clears a restore hold or starts a transfer.
- function inspectRecovery(){
+ function inspectRecovery(connections){
+  let bindings;
+  if(connections!==undefined){
+   if(!Array.isArray(connections))fail();bindings=new Map();
+   for(const row of connections){
+    if(!row||Object.keys(row).sort().join(',')!=='commandId,connectionId,workspaceId'||typeof row.commandId!=='string'||typeof row.workspaceId!=='string'||!row.workspaceId||row.connectionId!==hash(JSON.stringify([row.workspaceId,row.commandId]))||bindings.has(row.connectionId))fail();
+    bindings.set(row.connectionId,row.workspaceId);
+   }
+  }
+  const linked=(connectionId,workspaceId)=>{if(bindings&&bindings.get(connectionId)!==workspaceId)fail();};
   protect();const historical=history.ids(),ids=new Set(historical);let names=[];
   try{const stat=fs.lstatSync(directory);if(!stat.isDirectory()||stat.isSymbolicLink())fail();names=fs.readdirSync(directory);}catch(e){if(e.code!=='ENOENT')throw e;}
   if(names.length>20000||names.some(name=>! /^[a-f0-9]{64}\.json(?:\.receipt)?$/.test(name)))fail();
@@ -89,10 +98,11 @@ function create({directory,safeStorage,identity,origin,licenseId,branchId,fetch:
   for(const id of ids){
    const saved=completed(id);
    if(saved){
+    linked(saved.summary.connectionId,saved.workspaceId);
     result.retained++;
     if(present.has(id+'.json')||present.has(id+'.json.receipt'))result.cleanupPending++;
    }else{
-    const row=inspect(id);result[row.state]++;
+    const row=inspect(id);linked(row.connectionId,original(id).payload.workspaceId);result[row.state]++;
    }
   }
   return result;
