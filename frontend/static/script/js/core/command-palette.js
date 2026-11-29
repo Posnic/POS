@@ -364,6 +364,11 @@
     for (const hash of blocked) if (!permitted.has(hash)) list.delete(hash);
     const walletCustomerHash = location.hash.replace(/^#\/?/, '');
     if (/^customers\/[a-f0-9]{24}$/.test(walletCustomerHash) && aclCan('customer', 'read') && aclCan('customer', 'write')) {
+      list.set(walletCustomerHash + '@customer_wallet_entry_recovery', {
+        name:'Original wallet entry',nameKey:'lang_original_wallet_entry',hash:walletCustomerHash,
+        control:'customer_wallet_entry_recovery',openReadOnly:true,group:'Customers',
+        phrases:['wallet entry recovery','lost wallet response','قيد المحفظة الأصلي'],keywords:'original wallet deposit removal recovery'
+      });
       list.set(walletCustomerHash + '@customer_wallet_history', {
         name: 'Saved wallet settlements', nameKey: 'lang_saved_wallet_settlements', hash: walletCustomerHash,
         control: 'customer_wallet_history', openReadOnly: true, group: 'Customers',

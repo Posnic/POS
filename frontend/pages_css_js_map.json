@@ -101,6 +101,7 @@
             "static/script/js/modules/js/customer_categories.js",
             "static/script/js/modules/js/variants.js",
             "static/script/js/modules/js/units.js",
+            "static/script/js/modules/js/direct-wallet-recovery.js",
             "static/script/js/modules/js/legacy-wallet-review.js",
             "static/script/js/modules/js/legacy-wallet-history.js",
             "static/script/js/modules/js/customers.js",

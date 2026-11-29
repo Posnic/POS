@@ -224,6 +224,7 @@ PosnicPro.customers = {
         });
     },
     closeDoc: function () {
+        PosnicPro.customers._directWalletRecovery?.close();
         PosnicPro.closesalesdetails._walletHistory?.close();
         PosnicPro.customers._openDocId = null;
         $('#customers_detail_card').hide();
@@ -234,6 +235,7 @@ PosnicPro.customers = {
         }
     },
     renderCustomerDoc: function (d) {
+        PosnicPro.customers._directWalletRecovery?.close();
         PosnicPro.closesalesdetails._walletHistory?.close();
         var esc = function (t) { return $('<span>').text(t == null ? '' : t).html(); };
         var real = function (v) { return v && v !== 'null' && v !== 'undefined' ? v : ''; };
@@ -279,6 +281,7 @@ PosnicPro.customers = {
             + '</div>';
         var body = '<div class="s-doc-body"><div class="q-sheet s-sheet">'
             + (PosnicPro.userACL?.customer?.write === true ? '<button type="button" class="btn btn-outline-secondary mb-3" id="customer_wallet_history" onclick="return PosnicPro.closesalesdetails.openWalletHistory();"><lang class="lang_saved_wallet_settlements">Saved wallet settlements</lang></button><div id="customer_wallet_doc_history" hidden></div>' : '')
+            + (PosnicPro.userACL?.customer?.write === true ? '<button type="button" class="btn btn-outline-secondary mb-3" id="customer_wallet_entry_recovery" onclick="PosnicPro.customers.openDirectWalletRecovery();"><lang class="lang_original_wallet_entry">Original wallet entry</lang></button><div id="customer_wallet_entry_panel"></div>' : '')
             + '<div class="s-doc-stats" id="c_doc_stats"></div>'
             + '<div class="s-doc-grid">' + contact + tax + record + '</div>'
             + '<div class="q-label" style="margin-top:18px;"><lang class="lang_recent_sales">Recent sales</lang></div>'
@@ -643,33 +646,48 @@ PosnicPro.customers = {
             PosnicPro.alert(response.type, response.message);
         });
     },
+    openDirectWalletRecovery: function (customerId, placement) {
+        if (PosnicPro.userACL?.customer?.write !== true || !window.createDirectWalletRecovery) return null;
+        customerId = String(customerId || currentHash.split('/')[1] || '');
+        if (!/^[a-f0-9]{24}$/.test(customerId)) return null;
+        placement = placement || 'dossier';
+        var host = placement === 'form' ? document.getElementById('transaction_add_list_form')?.parentElement : document.getElementById('customer_wallet_entry_panel');
+        if (!host) host = document.getElementById('customer_transaction');
+        if (!host) return null;
+        PosnicPro.customers._directWalletRecovery?.close();
+        var currentScope = function () {
+            return {server:API_URL,actorId:String(PosnicPro.local.get('userid') || ''),branchId:String(PosnicPro.local.get('branch_id') || ''),selectedBranch:PosnicPro.local.get('branch_id_set'),
+                customerId:placement === 'form' ? String($('#customerTransaction_id').val() || '') : String(currentHash.split('/')[1] || '')};
+        };
+        var scope = currentScope();
+        if (scope.customerId !== customerId) return null;
+        var view = window.createDirectWalletRecovery({container:host,scope:scope,currentScope:currentScope,
+            language:function(){return document.documentElement.lang;},
+            request:function(method,url,body){return new Promise(function(resolve,reject){
+                if(method === 'GET')return PosnicPro.get({url:url,data:{}},resolve,reject);
+                var options={method:method,url:url,data:JSON.stringify(body)};
+                if(method === 'DELETE')return PosnicPro.delete(options,resolve,reject);
+                PosnicPro.request(options,resolve,reject);
+            });},
+            onSaved:function(result){
+                if(result.kind === 'add')$('#customer_current_balance').val(result.balance);
+                if(result.kind === 'delete' && document.getElementById('view_transactiondetails'))PosnicPro.transactiondetails.transactiondetailsTable();
+                $('#transactionSubmitForm').removeAttr('disabled');
+            }
+        });
+        PosnicPro.customers._directWalletRecovery=view;view.reopen();return view;
+    },
     showTransaction: function (id) {
         $("#customerTransaction_id").val(id);
         $("#infobar-transection-sidebar-transaction").addClass("sidebarshow");
         $("#transactionSubmitForm").removeAttr("disabled");
+        PosnicPro.customers.openDirectWalletRecovery(id,'form');
     },
     transaction: function () {
-        var params = {
-            method: 'POST',
-            url: 'customers/transaction',
-            data: JSON.stringify(PosnicPro.getFormData($('#transaction_add_list_form')))
-        };
-        PosnicPro.request(params, function (response) {
-            if (response.type === 'success') {
-                $('#customer_current_balance').val(response.data);
-                $("#transactionSubmitForm").removeAttr("disabled");
-                $("#transaction_add_list_form").trigger('reset');
-                PosnicPro.commonDate();
-                $('#transaction_image_upload').attr('src', 'static/images/default/category.svg');
-                $('#transaction_value_check').val('');
-                PosnicPro.alert(response.type, response.message);
-            } else {
-                PosnicPro.alert(response.type, response.message);
-            }
-        }, function (xhr) {
-            var response = jQuery.parseJSON(xhr.responseText);
-            PosnicPro.alert(response.type, response.message);
-        });
+        var body=PosnicPro.getFormData($('#transaction_add_list_form'));
+        var view=PosnicPro.customers.openDirectWalletRecovery(body.id,'form');
+        if(view)view.submit('add',body);
+        else PosnicPro.alert('error',PosnicPro.i18n.t('lang_wallet_recovery_unavailable','Open the customer again to check the original wallet request.'));
         return false;
     },
 
@@ -1209,21 +1227,10 @@ PosnicPro.transactiondetails = {
     removeTransactionDetails: function (id) {
         if (PosnicPro.transactiondetails.deleteConfirmation) {
             let customer_id = currentHash.split('/');
-            var params = {
-                url: 'customers/deleteTransaction',
-                data: JSON.stringify({
-                    id: id,
-                    customer_id: customer_id[1]
-                })
-            };
-            PosnicPro.delete(params, function (response) {
-                if (response.type === 'success') {
-                    PosnicPro.transactiondetails.transactiondetailsTable();
-                } else {
-                    PosnicPro.alert(response.type, response.message);
-                }
-                PosnicPro.transactiondetails.deleteConfirmation = false;
-            });
+            var view=PosnicPro.customers.openDirectWalletRecovery(customer_id[1]);
+            if(view)view.submit('delete',{id:id,customer_id:customer_id[1]});
+            else PosnicPro.alert('error',PosnicPro.i18n.t('lang_wallet_recovery_unavailable','Open the customer again to check the original wallet request.'));
+            PosnicPro.transactiondetails.deleteConfirmation=false;
         } else {
             PosnicPro.transactiondetails.callbackRegistry = {
                 name: 'removeTransactionDetails',

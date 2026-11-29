@@ -137,3 +137,19 @@ test('saved wallet search opens read-only sales control and respects access',asy
   w.PosnicPro.userACL.customer.write=false;assert.equal(matches().length,0);
  }finally{w.close();}
 });
+
+test('original wallet recovery opens read-only customer control and respects access',async()=>{
+ const read=file=>fs.readFileSync(path.resolve(__dirname,'../frontend',file),'utf8');
+ const dom=new JSDOM(read('layouts/header.html')+'<button id="customer_wallet_entry_recovery">Review</button>',{runScripts:'outside-only',url:'http://localhost/dashboard.html'});
+ const w=dom.window,d=w.document;let opened=0;
+ w.HTMLDialogElement.prototype.showModal=function(){this.setAttribute('open','');};w.HTMLDialogElement.prototype.close=function(){this.removeAttribute('open');};
+ const button=d.getElementById('customer_wallet_entry_recovery');button.onclick=()=>opened++;button.getClientRects=()=>[{}];button.scrollIntoView=()=>{};
+ w.hasher={setHash:hash=>{w.location.hash='#/'+hash;}};
+ w.PosnicPro={local:{get:()=>null},userACL:{customer:{read:true,write:true}},i18n:{t:(_,fallback)=>fallback},get:()=>{},post:()=>{}};
+ w.location.hash='#/customers/aaaaaaaaaaaaaaaaaaaaaaaa';
+ w.eval(read('static/script/js/core/command-palette.js'));
+ const matches=()=>{d.getElementById('posnic-header-search').click();const input=d.getElementById('cmdk-input');input.value='Original wallet entry';input.dispatchEvent(new w.Event('input'));return [...d.querySelectorAll('#cmdk-list [role=option]')];};
+ try{assert.equal(matches().length,1);matches()[0].click();await new Promise(r=>setTimeout(r,120));assert.equal(opened,1);assert.equal(w.location.hash,'#/customers/aaaaaaaaaaaaaaaaaaaaaaaa');
+  w.PosnicPro.userACL.customer.write=false;assert.equal(matches().length,0);
+ }finally{w.close();}
+});

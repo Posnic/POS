@@ -5569,5 +5569,7 @@
   "lang_finish_invoice_preparation": "إكمال إعداد الفاتورة",
   "lang_original_invoice_booked": "تم تسجيل البيع. أكمل تحديث الفاتورة قبل مراجعة الدفعة الأصلية.",
   "lang_original_invoice_review": "إصدار الفاتورة يحتاج إلى مراجعة. احتفظ بطلب الدفعة الأصلي.",
-  "lang_saved_wallet_settlements": "تسويات المحفظة المحفوظة"
+  "lang_saved_wallet_settlements": "تسويات المحفظة المحفوظة",
+  "lang_original_wallet_entry": "قيد المحفظة الأصلي",
+  "lang_wallet_recovery_unavailable": "أعد فتح العميل للتحقق من طلب المحفظة الأصلي."
 }
