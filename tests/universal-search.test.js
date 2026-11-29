@@ -14,7 +14,7 @@ test('header search resolves action wording, settings and role changes through t
   );
   const w = dom.window,
     d = w.document;
-  const routes = [];
+  const routes = [], posts = [];
   w.HTMLDialogElement.prototype.showModal = function () {
     this.setAttribute('open', '');
   };
@@ -40,7 +40,7 @@ test('header search resolves action wording, settings and role changes through t
         ],
       }]});
     },
-    post: () => {},
+    post: (request) => posts.push(request),
   };
   w.eval(read('static/script/js/core/command-palette.js'));
   function matches(q) {
@@ -78,6 +78,24 @@ test('header search resolves action wording, settings and role changes through t
     assert.ok(rows[0].textContent.includes(label),phrase);
     w.PosnicPro.palette.close();
   }
+  assert.equal(matches('Books connection setup').length,0,'web must not offer local preparation');
+  w.PosnicPro.palette.close();
+  w.electronAPI={};
+  for(const phrase of ['Books connection setup','prepare Books connection','ربط بوكس']) {
+    const rows=matches(phrase);
+    assert.equal(rows.length,1,phrase);
+    d.getElementById('cmdk-input').dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter'}));
+    assert.equal(routes.at(-1),'settings/integrations');
+    assert.equal(d.getElementById('books_installation_setup').tabIndex,-1);
+  }
+  assert.ok(posts.every(request=>request.url==='search/history'),'search navigation must not prepare the installation');
+  w.PosnicPro.i18n.t=(key,fallback)=>key==='lang_books_connection_setup'?'إعداد الاتصال ببوكس':fallback;
+  assert.ok(matches('إعداد بوكس')[0].textContent.includes('إعداد الاتصال ببوكس'));
+  w.PosnicPro.palette.close();
+  w.PosnicPro.userACL.branch.write=false;
+  assert.equal(matches('Books connection setup').length,0,'revoked permission must hide setup');
+  w.PosnicPro.palette.close();
+  w.PosnicPro.userACL.branch.write=true;
   assert.ok(matches('measurement id').some((r) => /Measurement id/i.test(r.textContent)));
   w.PosnicPro.palette.close();
   w.PosnicPro.userACL.sales.write = false;

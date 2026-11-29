@@ -48,6 +48,17 @@
 
   var ACTIONS = [
     {
+      name: 'Books connection setup',
+      nameKey: 'lang_books_connection_setup',
+      hash: 'settings/integrations',
+      control: 'books_installation_setup',
+      phrases: ['Books setup', 'prepare Books connection', 'ربط بوكس', 'إعداد بوكس'],
+      keywords: 'books accounting connection installation prepare setup بوكس ربط إعداد تجهيز',
+      visible: function () {
+        return !!window.electronAPI && aclCan('branch', 'write');
+      },
+    },
+    {
       name: 'Help & feedback',
       nameKey: 'lang_help_feedback',
       keywords: 'help feedback complaint suggestion customization customisation custom work request support contact email problem',
