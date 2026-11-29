@@ -2137,8 +2137,8 @@ describe('restoreBackup', () => {
   });
 
   test('restores original identity and removes only its exact backup', async () => {
-    const original={_id:new MockObjectId(BRANCH_ID),license:new MockObjectId(LICENSE_ID),branch_id:new MockObjectId(BRANCH_ID)};
-    const backup={...original,document_name:'sales'};
+    const original={_id:new MockObjectId(BRANCH_ID),license:new MockObjectId(LICENSE_ID),branch_id:new MockObjectId(BRANCH_ID),updated_date:new Date(100)};
+    const backup={...original,updated_date:new Date(0),recycle_restore_at:new Date(100),document_name:'sales'};
     col.find.mockReturnValue({toArray:jest.fn().mockResolvedValue([backup])});
     col.findOne.mockResolvedValueOnce(backup).mockResolvedValueOnce(null).mockResolvedValueOnce(original);
     const r=await m.restoreBackup([BRANCH_ID]);
@@ -2149,8 +2149,8 @@ describe('restoreBackup', () => {
   });
 
   test('keeps a different current record and its original backup', async () => {
-    const original={_id:new MockObjectId(BRANCH_ID),license:new MockObjectId(LICENSE_ID),branch_id:new MockObjectId(BRANCH_ID)};
-    const backup={...original,document_name:'sales'};
+    const original={_id:new MockObjectId(BRANCH_ID),license:new MockObjectId(LICENSE_ID),branch_id:new MockObjectId(BRANCH_ID),updated_date:new Date(100)};
+    const backup={...original,updated_date:new Date(0),recycle_restore_at:new Date(100),document_name:'sales'};
     col.find.mockReturnValue({toArray:jest.fn().mockResolvedValue([backup])});
     col.findOne.mockResolvedValueOnce(backup).mockResolvedValueOnce({...original,paid_amount:75});
     const r=await m.restoreBackup([BRANCH_ID]);

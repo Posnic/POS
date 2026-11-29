@@ -15,11 +15,26 @@ async function restore({backups,collection,backup,license,branch}){
   held('Keep the original payment recovery record for review.');
  if(require('../sync/collections.json').synced[name]==='branch'&&(!branch||!same(backup.branch_id,branch)))
   held('This backup belongs to another branch.');
- const desired={...backup};delete desired.document_name;delete desired.document_backup_date;
- // A deleted row must retain its identity so related records still refer to it.
- // An existing different row is newer or unrelated; restore must not replace it.
+ // Persist one restore revision before touching the target. Retry must reuse it,
+ // and it must outrank the deletion even if that tombstone is delivered later.
  const saved=await backups.findOne({_id:backup._id});
  if(!saved||!same(saved,backup))held('The backup changed during restore. Check the saved result.');
+ const deletion=backup.updated_date;
+ if(deletion!==undefined&&(!(deletion instanceof Date)||!Number.isFinite(+deletion)))
+  held('The backup revision needs review.');
+ if(!Object.hasOwn(backup,'recycle_restore_at')){
+  const at=new Date(Math.max(Date.now(),deletion ? +deletion+1 : 0));
+  if(!Number.isFinite(+at))held('The backup revision needs review.');
+  const prepared=await backups.updateOne(exact(backup),{$set:{recycle_restore_at:at}});
+  if(!prepared.matchedCount)held('The backup changed during restore. Check the saved result.');
+  backup={...backup,recycle_restore_at:at};
+ }
+ if(!(backup.recycle_restore_at instanceof Date)||!Number.isFinite(+backup.recycle_restore_at)||
+    (deletion && backup.recycle_restore_at<=deletion))held('The saved restore revision needs review.');
+ const desired={...backup,updated_date:backup.recycle_restore_at};
+ for(const key of ['document_name','document_backup_date','recycle_restore_at','_syncMeta'])delete desired[key];
+ // A deleted row must retain its identity so related records still refer to it.
+ // An existing different row is newer or unrelated; restore must not replace it.
  const target=await collection(name);
  let current=await target.findOne({_id:desired._id});
  if(current&&!same(current,desired))held('A different current record exists. Keep both records for review.');
