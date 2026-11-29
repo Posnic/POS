@@ -1957,6 +1957,7 @@ class InstallService {
         connected = true;
       } catch (authError) {
         console.log('⚠️ Strategy 1 failed:', authError.message);
+        if (client) { try { await client.close(); } catch (_) {} client = null; }
       }
 
       // Strategy 2: If not connected, try unauthenticated (MongoDB without auth)
@@ -1980,8 +1981,9 @@ class InstallService {
         }
       }
 
-      // Strategy 3: If still not connected, try existing credentials from file
-      if (!connected) {
+      // Isolated shops must not borrow credentials from another checkout.
+      // Strategy 3 remains available for legacy standalone installations.
+      if (!connected && !process.env.POSNIC_USER_DATA && process.env.POSNIC_ISOLATED_SHOP !== '1') {
         const fs = require('fs');
         const path = require('path');
         const possibleCredFiles = [];
@@ -2287,6 +2289,8 @@ class InstallService {
    * @returns {Promise<boolean>}
    */
   async _enableMongoDBAuth() {
+    // The isolated bundled manager controls --auth; never edit a system service.
+    if (process.env.POSNIC_USER_DATA || process.env.POSNIC_ISOLATED_SHOP === '1') return true;
     try {
       const fs = require('fs');
       const path = require('path');

@@ -1229,3 +1229,12 @@ An explicit POSNIC_USER_DATA path now retains isolated mode even for the origina
 
 
 Isolated startup connection checks now refuse system-service fallback and the unrelated default MongoDB port. Only the configured loopback port is eligible, stored credentials must match it, and the normal setup fast path cannot bypass verification. Failed connect/read clients are closed. Three focused setup tests and existing path/loopback regressions pass using injected Mongo clients; no real database launch is implied. Ordinary non-isolated service behavior is unchanged.
+
+
+### Configured source-main session
+
+The full-main verifier now supports `--configure`: it fills the actual quick-setup form for a disposable UAE shop (AED, Asia/Dubai), saves the issued recovery codes inside owned scratch, submits the normal login form, opens Settings > Integrations and verifies the authenticated automatic-transfer preference is off. The actual Books supervisor starts and stops with the application. Recovery codes, passwords, database files and logs are removed with scratch. This is real local setup/login/authorization, not mocked authentication; live Books pairing and installed-package acceptance remain open.
+
+The recovered checkout needed `npm ci --prefix frontend --ignore-scripts --no-audit --no-fund` and the normal `npm run prepare:frontend` before login could load. Build output is local only; existing Sass deprecation warnings remain. Release workflows, package targets and Windows handoff/signature gates were inspected; no release workflow, signing or publication was invoked.
+
+The setup audit also prevents isolated installation from editing a machine-wide MongoDB config or borrowing repository credentials after failed authentication, and closes the first failed authentication client. Two refusal/resource-cleanup tests pass. Ordinary standalone setup retains its prior fallback behavior.
