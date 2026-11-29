@@ -35,7 +35,7 @@ test('backup HTTP action refreshes owner authority and refuses renderer paths an
   for(const invalid of [{...pending,confirmed:false},{...pending,id:'../outside'},{...pending,shop:'invalid'},{...pending,envelope:{}},{...pending,token:'untrusted'}]){assert.equal((await post(invalid,'recovery/check-pending')).status,400);}
   assert.equal(recoveryCalls,pendingCalls);
   for(const denied of ['foreign','token','revoke']){mode=denied;assert.equal((await post(pending,'recovery/check-pending')).status,403);user.usertype='admin';}mode='owner';
-  const reconcile={...input,bundleHash:'d'.repeat(64),operation:'prepare'};assert.equal((await post(reconcile,'recovery/reconcile')).status,200);assert.equal((await post({...reconcile,operation:'check'},'recovery/reconcile')).status,200);
+  const reconcile={...input,bundleHash:'d'.repeat(64),operation:'prepare'};assert.equal((await post(reconcile,'recovery/reconcile')).status,200);assert.equal((await post({...reconcile,operation:'check'},'recovery/reconcile')).status,200);assert.equal((await post({...reconcile,operation:'compare'},'recovery/reconcile')).status,200);
   for(const invalid of [{...reconcile,operation:'activate'},{...reconcile,confirmed:false},{...reconcile,path:'C:/active'},{...reconcile,token:'untrusted'}])assert.equal((await post(invalid,'recovery/reconcile')).status,400);
   for(const denied of ['foreign','token','revoke']){mode=denied;assert.equal((await post(reconcile,'recovery/reconcile')).status,403);user.usertype='admin';}mode='owner';
   const called=recoveryCalls;

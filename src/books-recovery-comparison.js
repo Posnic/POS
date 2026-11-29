@@ -4,9 +4,9 @@
 const path=require('node:path'),crypto=require('node:crypto'),backup=require('./books-connector-backup');
 const hash=value=>crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex'),hex=value=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value);
 function fail(){throw Object.assign(new Error('Recovery comparison needs review'),{code:'books_recovery_comparison_unavailable'});}
-async function compare({bytes,passphrase,...options},{authorize,readInventory}){
+async function compareValidated(options,{authorize,readInventory},inspect){
  if(typeof authorize!=='function'||typeof readInventory!=='function')fail();
- const inspect=()=>backup.inspectStaged(bytes,passphrase,options),initial=inspect();await authorize(options.scopes);
+ const initial=inspect();await authorize(options.scopes);
  const identity=require('./books-pairing-identity').create({directory:options.directory,safeStorage:options.safeStorage}),device=identity.inspect(),results=[];
  for(const shop of initial.shops){
   const scope=options.scopes.find(value=>hash([value.databaseName,value.licenseId,value.branchId])===shop.shop);if(!scope)fail();
@@ -30,4 +30,10 @@ async function compare({bytes,passphrase,...options},{authorize,readInventory}){
  await authorize(options.scopes);if(JSON.stringify(inspect())!==JSON.stringify(initial))fail();
  return {state:'comparison_held',bundleHash:initial.bundleHash,matched:results.every(row=>row.reasons.length===0),connections:results};
 }
-module.exports={compare};
+module.exports={
+ compare:({bytes,passphrase,...options},adapters)=>compareValidated(options,adapters,()=>backup.inspectStaged(bytes,passphrase,options)),
+ compareManifest:({manifest,manifestHash,...options},adapters)=>{
+  if(manifestHash!==hash(manifest))fail();
+  return compareValidated(options,adapters,()=>backup.inspectManifest(manifest,manifestHash,options));
+ }
+};

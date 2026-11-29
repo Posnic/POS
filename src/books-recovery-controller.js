@@ -52,10 +52,10 @@ function create({directory,safeStorage,origin,chooseFile}){
    return await require('./books-recovery-pending').check({bytes:saved.bytes,passphrase:input.passphrase,...saved.options,recordDirectory:path.join(saved.root,'pending-checks'),shop:input.shop,id:input.id},{authorize,readSource});
   }finally{busy=false;}
  }
- async function reconcile(input,{authorize,readSource}){
-  if(busy||typeof authorize!=='function'||typeof readSource!=='function'||!input||Object.keys(input).sort().join(',')!=='bundleHash,operation,passphrase'||!['prepare','check'].includes(input.operation))fail();busy=true;
+ async function reconcile(input,{authorize,readSource,readInventory}){
+  if(busy||typeof authorize!=='function'||typeof readSource!=='function'||!input||Object.keys(input).sort().join(',')!=='bundleHash,operation,passphrase'||!['prepare','check','compare'].includes(input.operation)||input.operation==='compare'&&typeof readInventory!=='function')fail();busy=true;
   try{const saved=context(input.bundleHash,input.passphrase);await authorize(saved.details.scopes);if((await savedResult(saved,input.passphrase,authorize))?.state!=='prepared_held')fail();
-   const store=choiceStore(saved,authorize);return await require('./books-recovery-reconciled')[input.operation]({bytes:saved.bytes,passphrase:input.passphrase,sourceDirectory:saved.options.directory,workingDirectory:path.join(saved.root,'working'),directory:path.join(saved.root,'reconciled'),recordDirectory:path.join(saved.root,'pending-checks'),safeStorage,origin,scopes:saved.details.scopes,readChoice:()=>store.saved(),authorize:()=>authorize(saved.details.scopes),readSource});
+   const store=choiceStore(saved,authorize);return await require('./books-recovery-reconciled')[input.operation]({bytes:saved.bytes,passphrase:input.passphrase,sourceDirectory:saved.options.directory,workingDirectory:path.join(saved.root,'working'),directory:path.join(saved.root,'reconciled'),recordDirectory:path.join(saved.root,'pending-checks'),safeStorage,origin,scopes:saved.details.scopes,readChoice:()=>store.saved(),authorize:()=>authorize(saved.details.scopes),readSource,readInventory});
   }finally{busy=false;}
  }
  return Object.freeze({review,prepare,compare,checkPending,reconcile});
