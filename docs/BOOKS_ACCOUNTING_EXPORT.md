@@ -1095,3 +1095,19 @@ in the native test is injected; full protect/CSRF and installed setup are not ye
 accepted. A bilingual consent/recovery mockup has passed native mobile checks;
 production screen wiring remains open. No payment routes or Books business are
 enabled by installation preparation.
+
+### Desktop installation setup panel — 29 November 2026
+
+Desktop Settings > Integrations now loads the reviewed English/Arabic setup panel
+through the normal asset map. It checks status on opening, requires explicit
+consent before preparation, and offers read-only checking after uncertain replies.
+It does not reset identity, enable payments or claim a business is connected.
+Account/branch changes ignore stale results; reopening replaces the old component.
+The existing token/webhook/connector controls remain in place. The web POS panel
+is hidden because its protected server identity provider is not yet implemented.
+
+Three DOM checks pass consent/lost response, Arabic refusal states and stale-view
+handling. The actual component also passes native Electron + real HTTP + Windows
+encryption: lost committed POST reply, Arabic read-only recovery, exactly one POST.
+Transport identity/authentication are fixtures. Full logged-in shell, CSRF and
+installed-app acceptance remain required; no build/deployment was made.

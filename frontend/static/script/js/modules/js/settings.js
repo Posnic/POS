@@ -5474,6 +5474,28 @@ PosnicPro.integrations = {
     ENTITIES: ['sales', 'items', 'receivings', 'customers', 'suppliers',
         'categories', 'registers', 'expenses', 'shifts', 'easytables'],
     load: function () {
+        var setupNode = document.getElementById('books_installation_setup');
+        if (setupNode && window.electronAPI && window.createBooksInstallationSetup) {
+            if (PosnicPro.integrations.booksSetup) PosnicPro.integrations.booksSetup.close();
+            setupNode.hidden = false;
+            PosnicPro.integrations.booksSetup = window.createBooksInstallationSetup({
+                container: setupNode,
+                language: function () { return document.documentElement.lang; },
+                currentScope: function () { return [PosnicPro.local.get('userid'), PosnicPro.local.get('branch_id')]; },
+                request: function (method, url, body) {
+                    return new Promise(function (resolve, reject) {
+                        var failed = function (error) {
+                            if (error && error.responseJSON) resolve(error.responseJSON);
+                            else if (error && error.type === 'error') resolve(error);
+                            else reject(error);
+                        };
+                        if (method === 'GET') PosnicPro.get({ url: url, data: {} }, resolve, failed);
+                        else PosnicPro.request({ method: method, url: url, data: JSON.stringify(body) }, resolve, failed);
+                    });
+                }
+            });
+            PosnicPro.integrations.booksSetup.load();
+        }
         PosnicPro.integrations.loadTokens();
         PosnicPro.integrations.loadHooks();
         // Connectors are a TILL surface: the desktop supervises them, so the
