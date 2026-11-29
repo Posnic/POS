@@ -26,6 +26,6 @@ function create({directory,safeStorage,scope}){
   fs.mkdirSync(directory,{recursive:true});let fd;try{fd=fs.openSync(location(value.id),'wx',0o600);fs.writeFileSync(fd,encoded);fs.fsyncSync(fd);}catch(e){if(e.code!=='EEXIST')throw e;}finally{if(fd!==undefined)fs.closeSync(fd);}
   const saved=read(value.id);if(JSON.stringify(saved)!==JSON.stringify(value))fail();return saved;
  }
- return Object.freeze({read,remember});
+ return Object.freeze({read,remember,ids(){protect();return inspectDirectory().sort().map(name=>name.slice(0,-5));}});
 }
 module.exports={create};

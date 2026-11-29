@@ -79,6 +79,24 @@ function create({directory,safeStorage,identity,origin,licenseId,branchId,fetch:
   for(const name of entries.filter(name=>name.endsWith('.receipt')))if(!entries.includes(name.slice(0,-8)))fail();
   return entries.filter(name=>name.endsWith('.json')).sort().map(name=>inspect(name.slice(0,-5)));
  }
+ // Read-only recovery audit. It never clears a restore hold or starts a transfer.
+ function inspectRecovery(){
+  protect();const historical=history.ids(),ids=new Set(historical);let names=[];
+  try{const stat=fs.lstatSync(directory);if(!stat.isDirectory()||stat.isSymbolicLink())fail();names=fs.readdirSync(directory);}catch(e){if(e.code!=='ENOENT')throw e;}
+  if(names.length>20000||names.some(name=>! /^[a-f0-9]{64}\.json(?:\.receipt)?$/.test(name)))fail();
+  const present=new Set(names);for(const name of names)ids.add(name.slice(0,64));
+  const result={pending:0,received:0,retained:0,cleanupPending:0};
+  for(const id of ids){
+   const saved=completed(id);
+   if(saved){
+    result.retained++;
+    if(present.has(id+'.json')||present.has(id+'.json.receipt'))result.cleanupPending++;
+   }else{
+    const row=inspect(id);result[row.state]++;
+   }
+  }
+  return result;
+ }
  function exportEvidence(){
   // Synchronous capture: no transfer callback can interleave these reads.
   capacity.snapshot(directory);const rows=list();
@@ -146,6 +164,6 @@ function create({directory,safeStorage,identity,origin,licenseId,branchId,fetch:
   }
   return results;
  }
- return Object.freeze({enqueue,inspect,deliver,list,exportEvidence,verifyEvidence,reviewRetention,retireReviewed,finishRetirement,retentionRecovery,resumeRetention,capacity(){list();const current=capacity.snapshot(directory);return {...current,reservedReceiptBytes:current.pending*capacity.limits.receiptBytes,limits:capacity.limits};}});
+ return Object.freeze({enqueue,inspect,inspectRecovery,deliver,list,exportEvidence,verifyEvidence,reviewRetention,retireReviewed,finishRetirement,retentionRecovery,resumeRetention,capacity(){list();const current=capacity.snapshot(directory);return {...current,reservedReceiptBytes:current.pending*capacity.limits.receiptBytes,limits:capacity.limits};}});
 }
 module.exports={create};

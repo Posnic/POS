@@ -117,6 +117,27 @@ test('protected source queue retains original bytes through loss, restart, dupli
  const staged=backupModule.stage(bundleBytes,passphrase,{directory:stagedRoot,safeStorage:targetProtection});assert.equal(staged.state,'validation_required');assert.equal(staged.files,snapshot.files.length);assert.equal(staged.identity.installationId,identity.inspect().installationId);
  for(const row of snapshot.files){const text=fs.readFileSync(path.join(stagedRoot,...row.path.split('/')),'utf8'),ciphertext=row.kind==='identity'?JSON.parse(text).ciphertext:text;assert.equal(targetProtection.decryptString(Buffer.from(ciphertext,'base64')),row.text);}
  assert.throws(()=>backupModule.stage(bundleBytes,passphrase,{directory:stagedRoot,safeStorage:targetProtection}),{code:'EEXIST'});
+ const recoveredQueueRoot=path.join(stagedRoot,'shops',shopHash,'sources');
+ let auditNetwork=0;
+ const recoveredQueue=require('../src/books-source-queue').create({directory:recoveredQueueRoot,safeStorage:targetProtection,identity:require('../src/books-pairing-identity').create({directory:stagedRoot,safeStorage:targetProtection}),origin,licenseId,branchId,fetch:async()=>{auditNetwork++;throw Error('Audit must be offline');}});
+ const beforeAudit=fs.readdirSync(recoveredQueueRoot).map(name=>[name,fs.readFileSync(path.join(recoveredQueueRoot,name),'utf8')]);
+ const audited=recoveredQueue.inspectRecovery();assert.equal(audited.pending,1);assert.ok(audited.retained>=2);assert.equal(audited.cleanupPending,1);assert.equal(auditNetwork,0);
+ assert.deepEqual(fs.readdirSync(recoveredQueueRoot).map(name=>[name,fs.readFileSync(path.join(recoveredQueueRoot,name),'utf8')]),beforeAudit);
+ const restoredOriginal=path.join(recoveredQueueRoot,pendingSaved.id+'.json'),originalProtected=fs.readFileSync(restoredOriginal);
+ const invalidOriginal=JSON.parse(targetProtection.decryptString(Buffer.from(originalProtected.toString(),'base64')));invalidOriginal.signature='invalid';
+ fs.writeFileSync(restoredOriginal,targetProtection.encryptString(JSON.stringify(invalidOriginal)).toString('base64'));assert.throws(()=>recoveredQueue.inspectRecovery());fs.writeFileSync(restoredOriginal,originalProtected);
+ const restoredReceipt=path.join(recoveredQueueRoot,saved.id+'.json.receipt'),receiptProtected=fs.readFileSync(restoredReceipt);
+ const invalidReceipt=JSON.parse(targetProtection.decryptString(Buffer.from(receiptProtected.toString(),'base64')));invalidReceipt.workspaceId='other-workspace';
+ fs.writeFileSync(restoredReceipt,targetProtection.encryptString(JSON.stringify(invalidReceipt)).toString('base64'));assert.throws(()=>recoveredQueue.inspectRecovery());fs.writeFileSync(restoredReceipt,receiptProtected);
+ // A receipt-only interrupted cleanup is valid only with matching protected history.
+ const restoredHistoricalOriginal=path.join(recoveredQueueRoot,saved.id+'.json'),historicalOriginalBytes=fs.readFileSync(restoredHistoricalOriginal);fs.unlinkSync(restoredHistoricalOriginal);
+ assert.equal(recoveredQueue.inspectRecovery().cleanupPending,1);fs.writeFileSync(restoredHistoricalOriginal,historicalOriginalBytes);
+ const dangling=path.join(recoveredQueueRoot,'f'.repeat(64)+'.json.receipt');fs.writeFileSync(dangling,receiptProtected);assert.throws(()=>recoveredQueue.inspectRecovery());fs.unlinkSync(dangling);
+ const restoredHistory=path.join(recoveredQueueRoot+'-history',nextSaved.id+'.json'),historyProtected=fs.readFileSync(restoredHistory);
+ const invalidHistory=JSON.parse(targetProtection.decryptString(Buffer.from(historyProtected.toString(),'base64')));invalidHistory.scope.branchId='f'.repeat(24);
+ fs.writeFileSync(restoredHistory,targetProtection.encryptString(JSON.stringify(invalidHistory)).toString('base64'));assert.throws(()=>recoveredQueue.inspectRecovery());fs.writeFileSync(restoredHistory,historyProtected);
+ assert.deepEqual(recoveredQueue.inspectRecovery(),audited);assert.equal(auditNetwork,0);assert.equal(fs.existsSync(path.join(stagedRoot,'restore-hold.json')),true);
+
  let restoreNetwork=0;const heldHost=require('../src/books-pairing-host').create({directory:restoredProfile,safeStorage:targetProtection,origin,fetch:async()=>{restoreNetwork++;throw Error('Must stay held');}});
  assert.deepEqual((await heldHost.startSourceDispatchers()).held,['restore_validation_required']);assert.throws(()=>heldHost.inspect(shopScope),{code:'books_connector_restore_held'});assert.throws(()=>heldHost.sourceQueue(shopScope));await assert.rejects(heldHost.queueSource(shopScope,record));assert.equal(restoreNetwork,0);await heldHost.stopSourceDispatchers();
  const interruptedProfile=path.join(root,'interrupted-profile');fs.mkdirSync(interruptedProfile);const interruptedRoot=path.join(interruptedProfile,'books-pairing');let encryptedFiles=0;
