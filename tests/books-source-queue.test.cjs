@@ -85,7 +85,10 @@ test('protected source queue retains original bytes through loss, restart, dupli
  await queue.deliver(nextSaved.id);count=calls.length;
  const nextEvidence=queue.exportEvidence(),nextArchive=archive.seal(queue,passphrase),nextReview=queue.reviewRetention(nextEvidence);
  assert.equal(nextReview.eligible.length,1);assert.equal(nextReview.pendingKept,1);assert.equal(history.read(nextSaved.id),null);
- const removed=queue.retireReviewed({evidence:nextEvidence,reviewHash:nextReview.reviewHash,archiveHash:hash(nextArchive)});assert.equal(removed.length,1);assert.ok(history.read(nextSaved.id));
+ const nextFile=path.join(root,'next-evidence.posbooks');fs.writeFileSync(nextFile,nextArchive);
+ const fileReview=archive.reviewFile(queue,nextFile,passphrase);assert.equal(fileReview.reviewHash,nextReview.reviewHash);assert.equal(fileReview.archiveHash,hash(nextArchive));
+ assert.throws(()=>archive.retireFile(queue,nextFile,{passphrase,reviewHash:fileReview.reviewHash,archiveHash:'0'.repeat(64)}));assert.ok(fs.existsSync(path.join(directory,nextSaved.id+'.json')));
+ const removed=archive.retireFile(queue,nextFile,{passphrase,reviewHash:fileReview.reviewHash,archiveHash:fileReview.archiveHash});assert.equal(removed.length,1);assert.ok(history.read(nextSaved.id));
  assert.equal(fs.existsSync(path.join(directory,nextSaved.id+'.json')),false);assert.equal(fs.existsSync(path.join(directory,pendingSaved.id+'.json')),true);assert.equal(queue.inspect(pendingSaved.id).state,'pending');
  assert.equal(queue.enqueue({connectionId,workspaceId,record:nextRecord}).commandId,nextSaved.commandId);assert.equal(calls.length,count);
  fs.writeFileSync(sourceFile,originalBytes);fs.writeFileSync(receiptFile,receiptBytes);

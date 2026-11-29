@@ -39,7 +39,7 @@ function save(queue,file,passphrase){
  const {summary}=open(queue,saved,passphrase);
  return {...summary,sha256:crypto.createHash('sha256').update(saved).digest('hex'),bytes:saved.length};
 }
-function checkFile(queue,file,passphrase){
+function readArchiveFile(queue,file,passphrase){
  password(passphrase);if(typeof file!=='string'||!path.isAbsolute(file))fail();
  const before=fs.lstatSync(file);if(!before.isFile()||before.isSymbolicLink()||before.size>maxBytes+magic.length+44)fail();
  let descriptor;try{
@@ -48,8 +48,15 @@ function checkFile(queue,file,passphrase){
   const bytes=Buffer.alloc(stat.size);let offset=0;
   while(offset<bytes.length){const count=fs.readSync(descriptor,bytes,offset,bytes.length-offset,offset);if(!count)fail();offset+=count;}
   const after=fs.fstatSync(descriptor);if(after.size!==stat.size||after.mtimeMs!==stat.mtimeMs)fail();
-  const {summary}=open(queue,bytes,passphrase);
-  return {...summary,sha256:crypto.createHash('sha256').update(bytes).digest('hex'),bytes:bytes.length};
+  const {summary,evidence}=open(queue,bytes,passphrase);
+  return {evidence,summary:{...summary,sha256:crypto.createHash('sha256').update(bytes).digest('hex'),bytes:bytes.length}};
  }finally{if(descriptor!==undefined)fs.closeSync(descriptor);}
 }
-module.exports={seal,open,save,checkFile};
+function checkFile(queue,file,passphrase){return readArchiveFile(queue,file,passphrase).summary;}
+function reviewFile(queue,file,passphrase){const {evidence,summary}=readArchiveFile(queue,file,passphrase);return {...queue.reviewRetention(evidence),archiveHash:summary.sha256};}
+function retireFile(queue,file,input){
+ const {evidence,summary}=readArchiveFile(queue,file,input.passphrase);
+ if(summary.sha256!==input.archiveHash)fail();
+ return queue.retireReviewed({evidence,reviewHash:input.reviewHash,archiveHash:summary.sha256});
+}
+module.exports={seal,open,save,checkFile,reviewFile,retireFile};

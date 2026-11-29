@@ -10,14 +10,14 @@ async function authorized(req,action){
  if(req.tenantContext.validated!==true||req.user.usertype==='api'||req.user.role==='api'||
   context.license?._bsontype!=='ObjectId'||req.tenantContext.branchId?._bsontype!=='ObjectId'||
   typeof req.db.databaseName!=='string'||!req.db.databaseName)throw Object.assign(new Error('Validated shop required'),{code:'books_pairing_access_denied',status:403});
- const host=capabilities.get(req.app);if(!host||!['inspect','prepare','submit','check','retire','readSource','queueSource','sourceQueue','sourceCapacity','exportSourceEvidence','checkSourceEvidence','deliverSource','sourceConsent','changeSourceConsent','captureConsent','changeCaptureConsent'].includes(action)||(action!=='readSource'&&typeof host[action]!=='function'))unavailable();
+ const host=capabilities.get(req.app);if(!host||!['inspect','prepare','submit','check','retire','readSource','queueSource','sourceQueue','sourceCapacity','exportSourceEvidence','checkSourceEvidence','reviewSourceRetention','applySourceRetention','deliverSource','sourceConsent','changeSourceConsent','captureConsent','changeCaptureConsent'].includes(action)||(action!=='readSource'&&typeof host[action]!=='function'))unavailable();
  const scope=Object.freeze({databaseName:req.db.databaseName,licenseId:context.license.toHexString(),branchId:context.branchId});
- if(['readSource','queueSource','sourceQueue','sourceCapacity','exportSourceEvidence','checkSourceEvidence','deliverSource','sourceConsent','changeSourceConsent','captureConsent','changeCaptureConsent'].includes(action)&&req.user.access?.sales?.read!==true)throw Object.assign(new Error('Sales read permission required'),{status:403});
+ if(['readSource','queueSource','sourceQueue','sourceCapacity','exportSourceEvidence','checkSourceEvidence','reviewSourceRetention','applySourceRetention','deliverSource','sourceConsent','changeSourceConsent','captureConsent','changeCaptureConsent'].includes(action)&&req.user.access?.sales?.read!==true)throw Object.assign(new Error('Sales read permission required'),{status:403});
  return {host,scope,context};
 }
 async function invoke(req,action,input,refresh){
  const {host,scope,context}=await authorized(req,action);
- if(['exportSourceEvidence','checkSourceEvidence'].includes(action)){
+ if(['exportSourceEvidence','checkSourceEvidence','reviewSourceRetention','applySourceRetention'].includes(action)){
   if(typeof refresh!=='function')unavailable();
   return host[action](scope,input,async()=>{
    await refresh();const fresh=await authorized(req,action);

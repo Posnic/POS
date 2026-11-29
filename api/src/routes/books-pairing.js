@@ -7,7 +7,11 @@ function createRouter({protect}){
   res.set('Cache-Control','no-store');
   try{
    let input;
-   if(['exportSourceEvidence','checkSourceEvidence'].includes(action)){
+   if(action==='applySourceRetention'){
+    const body=req.body,hex=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
+    if(!body||Object.keys(body).sort().join(',')!=='archiveHash,confirmed,passphrase,reviewHash'||body.confirmed!==true||!hex(body.archiveHash)||!hex(body.reviewHash)||typeof body.passphrase!=='string'||body.passphrase.length<12||Buffer.byteLength(body.passphrase)>1024)return res.status(400).json({type:'error',code:'confirmation_required'});
+    input={passphrase:body.passphrase,archiveHash:body.archiveHash,reviewHash:body.reviewHash};
+   }else if(['exportSourceEvidence','checkSourceEvidence','reviewSourceRetention'].includes(action)){
     const body=req.body;if(!body||Object.keys(body).sort().join(',')!=='confirmed,passphrase'||body.confirmed!==true||typeof body.passphrase!=='string'||body.passphrase.length<12||Buffer.byteLength(body.passphrase)>1024)return res.status(400).json({type:'error',code:'confirmation_required'});
     input={passphrase:body.passphrase};
    }else if(action==='readSource'){
@@ -46,6 +50,8 @@ function createRouter({protect}){
  router.post('/capture-consent',(req,res)=>run(req,res,'changeCaptureConsent'));
  router.get('/source-consent',(req,res)=>run(req,res,'sourceConsent'));
  router.post('/source-consent',(req,res)=>run(req,res,'changeSourceConsent'));
+ router.post('/source-retention/review',(req,res)=>run(req,res,'reviewSourceRetention'));
+ router.post('/source-retention/apply',(req,res)=>run(req,res,'applySourceRetention'));
  router.post('/source-evidence/check',(req,res)=>run(req,res,'checkSourceEvidence'));
  router.post('/source-evidence/export',(req,res)=>run(req,res,'exportSourceEvidence'));
  router.get('/source-capacity',(req,res)=>run(req,res,'sourceCapacity'));
