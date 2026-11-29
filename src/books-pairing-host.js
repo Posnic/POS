@@ -1,6 +1,6 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path'),{createHash}=require('node:crypto');
-function create({directory,safeStorage,origin,fetch,readSourcePage,chooseEvidenceFile,chooseSavedEvidenceFile}){
+function create({directory,safeStorage,origin,fetch,readSourcePage,chooseEvidenceFile,chooseSavedEvidenceFile,chooseConnectorBackupFile}){
  const url=new URL(origin);if(url.protocol!=='https:'||url.origin!==origin)throw Error('Exact pairing origin required');
  function recoveryHeld(){try{fs.lstatSync(path.join(directory,'books-pairing','restore-hold.json'));return true;}catch(e){if(e.code==='ENOENT')return false;throw e;}}
  function requireActive(){if(recoveryHeld())throw Object.assign(new Error('Connector recovery needs validation'),{code:'books_connector_restore_held'});}
@@ -17,7 +17,7 @@ function create({directory,safeStorage,origin,fetch,readSourcePage,chooseEvidenc
  function consent(scope){requireActive();return require('./books-source-consent').create({directory:shopDirectory(scope),safeStorage,scope});}
  const supervisor=require('./books-source-supervisor').create({readConsent:scope=>consent(scope).current(),createWorker:scope=>host.createSourceDispatcher(scope)});
  const captures=require('./books-source-supervisor').create({readConsent:scope=>captureConsent(scope).current(),createWorker:scope=>host.createSourceCapture(scope)});
- let exporting=false;
+ let exporting=false,backupLocked=false;const mutations=new Set();
  const host=Object.freeze({
   inspect(scope){requireActive();const device=identity.inspect();return {origin,shop:{licenseId:scope.licenseId,branchId:scope.branchId},identity:device,request:device.state==='unprepared'?{status:'empty'}:sender(scope).inspect()};},
   prepare(scope,invitation){requireActive();
@@ -84,6 +84,30 @@ function create({directory,safeStorage,origin,fetch,readSourcePage,chooseEvidenc
     }
    });
   },
+  async exportConnectorBackup(input,{readScopes,authorize}){
+   requireActive();if(exporting||typeof chooseConnectorBackupFile!=='function'||typeof readScopes!=='function'||typeof authorize!=='function')throw Error('Connector backup unavailable');
+   exporting=true;backupLocked=true;
+   const scopesNow=async()=>{
+    const values=await readScopes();if(!Array.isArray(values)||!values.length||values.length>1000)throw Error('Installation scopes required');
+    const normalized=values.map(scope=>{if(!scope||Object.keys(scope).sort().join(',')!=='branchId,databaseName,licenseId'||typeof scope.databaseName!=='string'||!scope.databaseName||!['licenseId','branchId'].every(k=>typeof scope[k]==='string'&&/^[a-f0-9]{24}$/.test(scope[k])))throw Error('Invalid backup scope');return Object.freeze({databaseName:scope.databaseName,licenseId:scope.licenseId,branchId:scope.branchId});}).sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b)));
+    if(new Set(normalized.map(scope=>shopDirectory(scope))).size!==normalized.length)throw Error('Duplicate scope');return Object.freeze(normalized);
+   };
+   const stopped=scopes=>{requireActive();for(const scope of scopes)if(consent(scope).current().enabled||captureConsent(scope).current().enabled)throw Error('Stop collection and sending before backup');};
+   const quiet=()=>mutations.size===0&&![...supervisor.status().workers,...captures.status().workers].some(worker=>worker.running||worker.inFlight);
+   try{
+    const scopes=await scopesNow();await authorize(scopes);
+    await Promise.allSettled([...mutations]);stopped(scopes);
+    await Promise.all(scopes.flatMap(scope=>[supervisor.reconcile(scope),captures.reconcile(scope)]));
+    if(!quiet())throw Error('Wait for connector activity to stop');
+    const file=await chooseConnectorBackupFile();if(!file)return {state:'cancelled'};
+    const current=await scopesNow();if(JSON.stringify(scopes)!==JSON.stringify(current))throw Error('Installation shops changed');
+    await authorize(current);stopped(current);if(!quiet())throw Error('Connector activity changed');
+    // Every on-disk shop must be covered; do not silently skip an unknown scope.
+    const root=path.join(directory,'books-pairing'),shops=fs.readdirSync(path.join(root,'shops')).sort();
+    const expected=current.map(scope=>path.basename(shopDirectory(scope))).sort();if(JSON.stringify(shops)!==JSON.stringify(expected))throw Error('Backup scope coverage changed');
+    return {state:'verified',...require('./books-connector-backup').save({directory:root,safeStorage,isQuiescent:quiet},file,input.passphrase)};
+   }finally{backupLocked=false;exporting=false;}
+  },
   async exportSourceEvidence(scope,input,authorize){
    if(typeof chooseEvidenceFile!=='function'||typeof authorize!=='function')throw Error('Evidence export unavailable');
    if(exporting)throw Error('Evidence export already open');exporting=true;
@@ -128,6 +152,12 @@ function create({directory,safeStorage,origin,fetch,readSourcePage,chooseEvidenc
   sourceQueue:scope=>queue(scope).list(),deliverSource:(scope,id)=>queue(scope).deliver(id),
   submit:scope=>sender(scope).submit(),check:scope=>sender(scope).check(),retire:(scope,commandId)=>sender(scope).retire(commandId)
  });
- return host;
+ const exposed={...host};
+ for(const name of ['prepare','queueSource','changeCaptureConsent','changeSourceConsent','deliverSource','submit','retire'])exposed[name]=(...args)=>{
+  if(backupLocked)throw Error('Connector backup is in progress');
+  const result=host[name](...args);if(!result||typeof result.then!=='function')return result;
+  let pending;pending=Promise.resolve(result).finally(()=>mutations.delete(pending));mutations.add(pending);return pending;
+ };
+ return Object.freeze(exposed);
 }
 module.exports={create};
