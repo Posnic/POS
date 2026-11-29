@@ -18,7 +18,7 @@ function fixture(desktop=true){
 }
 test('actual Settings Integrations handler loads setup and preserves token/webhook reads',async()=>{
  const f=fixture();try{
- f.open();await tick();const panel=f.w.document.getElementById('books_installation_setup');assert.equal(panel.hidden,false);assert.equal(f.w.document.getElementById('books_transfers').hidden,false);assert.equal(f.w.document.getElementById('books_automatic_transfers').hidden,false);assert.ok(f.calls.some(call=>call[1]==='books-pairing/source-consent'));assert.ok(f.calls.some(call=>call[1]==='books-pairing/source-queue'));assert.equal(f.w.document.getElementById('books_cloud_pairing').hidden,false);assert.ok(f.calls.some(call=>call[1]==='books-pairing'));
+ f.open();await tick();const panel=f.w.document.getElementById('books_installation_setup');assert.equal(panel.hidden,false);assert.equal(f.w.document.getElementById('books_transfers').hidden,false);assert.equal(f.w.document.getElementById('books_automatic_transfers').hidden,false);assert.equal(f.w.document.getElementById('books_automatic_capture').hidden,false);assert.ok(f.calls.some(call=>call[1]==='books-pairing/capture-consent'));assert.ok(f.calls.some(call=>call[1]==='books-pairing/source-consent'));assert.ok(f.calls.some(call=>call[1]==='books-pairing/source-queue'));assert.equal(f.w.document.getElementById('books_cloud_pairing').hidden,false);assert.ok(f.calls.some(call=>call[1]==='books-pairing'));
  assert.ok(f.calls.some(call=>call[1]==='books-installation'));
  assert.ok(f.calls.some(call=>call[1].includes('api-tokens')));assert.ok(f.calls.some(call=>call[1].includes('webhooks')));
  assert.equal(panel.querySelector('[data-action=prepare]').disabled,true);
@@ -29,11 +29,11 @@ test('actual Settings Integrations handler loads setup and preserves token/webho
  }finally{f.dom.window.close();}
 });
 test('web settings retain integration controls without offering desktop preparation',async()=>{
- const f=fixture(false);try{f.open();assert.equal(f.w.document.getElementById('books_transfers').hidden,true);assert.equal(f.w.document.getElementById('books_automatic_transfers').hidden,true);await tick();assert.equal(f.w.document.getElementById('books_installation_setup').hidden,true);assert.equal(f.calls.some(call=>call[1]==='books-installation'),false);assert.equal(f.w.document.getElementById('books_cloud_pairing').hidden,true);assert.equal(f.calls.some(call=>call[1]==='books-pairing'),false);assert.ok(f.calls.length>=2);}finally{f.dom.window.close();}
+ const f=fixture(false);try{f.open();assert.equal(f.w.document.getElementById('books_transfers').hidden,true);assert.equal(f.w.document.getElementById('books_automatic_transfers').hidden,true);assert.equal(f.w.document.getElementById('books_automatic_capture').hidden,true);await tick();assert.equal(f.w.document.getElementById('books_installation_setup').hidden,true);assert.equal(f.calls.some(call=>call[1]==='books-installation'),false);assert.equal(f.w.document.getElementById('books_cloud_pairing').hidden,true);assert.equal(f.calls.some(call=>call[1]==='books-pairing'),false);assert.ok(f.calls.length>=2);}finally{f.dom.window.close();}
 });
 
 test('revoked sales access closes the transfer control on settings reload',async()=>{
  const f=fixture();try{f.open();await tick();const before=f.calls.filter(c=>c[1]==='books-pairing/source-queue').length;
- f.w.PosnicPro.userACL.sales.read=false;f.open();await tick();assert.equal(f.w.document.getElementById('books_transfers').hidden,true);assert.equal(f.w.document.getElementById('books_automatic_transfers').hidden,true);assert.equal(f.calls.filter(c=>c[1]==='books-pairing/source-queue').length,before);
+ f.w.PosnicPro.userACL.sales.read=false;f.open();await tick();assert.equal(f.w.document.getElementById('books_transfers').hidden,true);assert.equal(f.w.document.getElementById('books_automatic_transfers').hidden,true);assert.equal(f.w.document.getElementById('books_automatic_capture').hidden,true);assert.equal(f.calls.filter(c=>c[1]==='books-pairing/source-queue').length,before);
  }finally{f.dom.window.close();}
 });

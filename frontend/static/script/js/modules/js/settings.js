@@ -5552,6 +5552,25 @@ PosnicPro.integrations = {
             });
             PosnicPro.integrations.booksAutomaticTransfers.load();
         }
+        var captureNode = document.getElementById('books_automatic_capture');
+        if (PosnicPro.integrations.booksAutomaticCapture) PosnicPro.integrations.booksAutomaticCapture.close();
+        if (captureNode) captureNode.hidden = true;
+        if (captureNode && window.electronAPI && window.createBooksAutomaticTransfers && PosnicPro.userACL?.sales?.read === true && PosnicPro.userACL?.branch?.write === true) {
+            captureNode.hidden = false;
+            PosnicPro.integrations.booksAutomaticCapture = window.createBooksAutomaticTransfers({
+                container: captureNode, mode: 'capture',
+                language: function () { return document.documentElement.lang; },
+                currentScope: function () { return [PosnicPro.local.get('userid'), PosnicPro.local.get('branch_id')]; },
+                request: function (method, url, body) {
+                    return new Promise(function (resolve, reject) {
+                        var failed = function (error) { if (error && error.responseJSON) resolve(error.responseJSON); else reject(error); };
+                        if (method === 'GET') PosnicPro.get({url:url,data:{}},resolve,failed);
+                        else PosnicPro.request({method:method,url:url,data:JSON.stringify(body)},resolve,failed);
+                    });
+                }
+            });
+            PosnicPro.integrations.booksAutomaticCapture.load();
+        }
         PosnicPro.integrations.loadTokens();
         PosnicPro.integrations.loadHooks();
         // Connectors are a TILL surface: the desktop supervises them, so the
