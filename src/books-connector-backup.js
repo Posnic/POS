@@ -140,4 +140,4 @@ function stageFile(file,passphrase,{expectedHash,...options}){
  const bytes=readFile(file);if(hash(bytes)!==expectedHash)fail();
  return stage(bytes,passphrase,options);
 }
-module.exports={snapshot,seal,open,validate,stage,inspectStaged,save,checkFile,stageFile,reviewFile,stageManifest,inspectManifest};
+module.exports={snapshot,seal,open,validate,stage,inspectStaged,save,checkFile,stageFile,reviewFile,stageManifest,inspectManifest,readEncryptedFile:readFile};

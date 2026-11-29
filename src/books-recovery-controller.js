@@ -1,0 +1,37 @@
+ 'use strict';
+const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),backup=require('./books-connector-backup'),choices=require('./books-recovery-choice');
+const hash=value=>crypto.createHash('sha256').update(value).digest('hex');
+function fail(){throw Object.assign(new Error('Connector recovery needs review'),{code:'books_recovery_unavailable'});}
+function create({directory,safeStorage,origin,chooseFile}){
+ if(typeof directory!=='string'||!path.isAbsolute(directory)||typeof chooseFile!=='function')fail();let busy=false;
+ function protect(){if(!safeStorage?.isEncryptionAvailable()||safeStorage.getSelectedStorageBackend?.()==='basic_text')fail();}
+ function folder(bundleHash){if(typeof bundleHash!=='string'||!/^[a-f0-9]{64}$/.test(bundleHash))fail();return path.join(directory,bundleHash);}
+ function directoryOnly(file){const stat=fs.lstatSync(file);if(!stat.isDirectory()||stat.isSymbolicLink())fail();}
+ function context(bundleHash,passphrase){
+  protect();directoryOnly(directory);const root=folder(bundleHash);directoryOnly(root);const file=path.join(root,'original.posbooks'),details=backup.reviewFile(file,passphrase),bytes=backup.readEncryptedFile(file);if(details.summary.sha256!==bundleHash||hash(bytes)!==bundleHash)fail();
+  const options={directory:path.join(root,'evidence'),safeStorage,origin,scopes:details.scopes};return {root,bytes,details,options,readReview:()=>backup.inspectStaged(bytes,passphrase,options)};
+ }
+ async function review(passphrase,authorize){
+  if(busy||typeof authorize!=='function')fail();busy=true;
+  try{protect();const file=await chooseFile();if(!file)return {state:'cancelled'};
+   const details=backup.reviewFile(file,passphrase);await authorize(details.scopes);const bytes=backup.readEncryptedFile(file);if(hash(bytes)!==details.summary.sha256)fail();
+   fs.mkdirSync(directory,{recursive:true});directoryOnly(directory);const root=folder(details.summary.sha256);let created=false;
+   try{fs.mkdirSync(root,{mode:0o700});created=true;}catch(e){if(e.code!=='EEXIST')throw e;directoryOnly(root);}
+   if(created){let fd;try{fd=fs.openSync(path.join(root,'original.posbooks'),'wx',0o600);fs.writeFileSync(fd,bytes);fs.fsyncSync(fd);}finally{if(fd!==undefined)fs.closeSync(fd);}
+    backup.stage(bytes,passphrase,{directory:path.join(root,'evidence'),safeStorage});
+   }
+   const saved=context(details.summary.sha256,passphrase),current=saved.readReview();await authorize(saved.details.scopes);const plan=choices.reviewPlan(saved.readReview());if(plan.reviewHash!==choices.reviewPlan(current).reviewHash)fail();
+   return {state:'reviewed',bundleHash:details.summary.sha256,reviewHash:plan.reviewHash,shops:plan.shops};
+  }finally{busy=false;}
+ }
+ async function prepare(input,authorize){
+  if(busy||typeof authorize!=='function'||!input||Object.keys(input).sort().join(',')!=='bundleHash,commandId,confirmed,passphrase,reviewHash'||input.confirmed!==true)fail();busy=true;
+  try{const saved=context(input.bundleHash,input.passphrase);await authorize(saved.details.scopes);
+   const store=choices.create({directory:path.join(saved.root,'choices'),safeStorage,readReview:saved.readReview,authorize:()=>authorize(saved.details.scopes)});
+   const request={commandId:input.commandId,confirmed:true,reviewHash:input.reviewHash};
+   return await require('./books-recovery-working').prepare({bytes:saved.bytes,passphrase:input.passphrase,sourceDirectory:saved.options.directory,directory:path.join(saved.root,'working'),safeStorage,origin,scopes:saved.details.scopes,readChoice:()=>store.save(request),authorize:()=>authorize(saved.details.scopes)});
+  }finally{busy=false;}
+ }
+ return Object.freeze({review,prepare});
+}
+module.exports={create};

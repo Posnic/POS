@@ -5,10 +5,15 @@ test('backup HTTP action refreshes owner authority and refuses renderer paths an
  let mode='owner',authCalls=0,selections=0,saves=0;
  const app=express();const user={_id:new ObjectId(),license:new ObjectId(scope.licenseId),usertype:'admin',branch_access:[],access:{sales:{read:true},branch:{write:true}}};
  const host={confirmBackupScope(){return {state:'confirmed'};},inspect(){},prepare(){},submit(){},check(){},backupScopes(){return mode==='foreign'?[scope,{...scope,databaseName:'other-shop'}]:[scope];},async exportConnectorBackup(input,adapters){const scopes=await adapters.readScopes();await adapters.authorize(scopes);selections++;if(mode==='cancel')return {state:'cancelled'};if(mode==='revoke')user.usertype='cashier';await adapters.authorize(scopes);saves++;return {state:'verified',files:3,shops:1,bytes:200,sha256:'c'.repeat(64)};}};
+ let recoveryCalls=0;
+ for(const action of ['reviewConnectorRecovery','prepareConnectorRecovery'])host[action]=async(input,adapters)=>{
+  recoveryCalls++;if(mode==='revoke')user.usertype='cashier';await adapters.authorize(host.backupScopes());
+  return {state:action==='reviewConnectorRecovery'?'reviewed':'prepared_held'};
+ };
  require('../api/src/services/books-pairing-runtime').attach(app,host);
  const protect=(req,res,next)=>{authCalls++;req.db={databaseName:scope.databaseName};req.user=user;req.tenantContext={validated:true,licenseId:new ObjectId(scope.licenseId),branchId:new ObjectId(scope.branchId)};if(mode==='token')req.isScopedApiToken=true;next();};
  app.use('/books',require('../api/src/routes/books-pairing').createRouter({protect}));const server=app.listen(0,'127.0.0.1');await new Promise(resolve=>server.once('listening',resolve));
- const post=async (body,action='export')=>{const response=await fetch('http://127.0.0.1:'+server.address().port+'/books/connector-backup/'+action,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});return {status:response.status,cache:response.headers.get('cache-control'),body:await response.json()};};
+ const post=async (body,action='export')=>{const response=await fetch('http://127.0.0.1:'+server.address().port+'/books/'+(action.startsWith('recovery/')?'connector-recovery/'+action.slice(9):'connector-backup/'+action),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});return {status:response.status,cache:response.headers.get('cache-control'),body:await response.json()};};
  const input={confirmed:true,passphrase:'long-test-password-only'};
  try{
   let response=await post({...input,path:'C:/unauthorized.posbooks'});assert.equal(response.status,400);assert.equal(selections,0);
@@ -19,6 +24,13 @@ test('backup HTTP action refreshes owner authority and refuses renderer paths an
   mode='owner';response=await post({confirmed:true},'confirm-scope');assert.equal(response.status,200);assert.equal(response.body.data.state,'confirmed');
   user.usertype='cashier';response=await post({confirmed:true},'confirm-scope');assert.equal(response.status,403);user.usertype='admin';
   response=await post({confirmed:true,scope:{databaseName:'other'}},'confirm-scope');assert.equal(response.status,400);
+  mode='owner';response=await post(input,'recovery/review');assert.equal(response.status,200);assert.equal(response.body.data.state,'reviewed');assert.equal(response.cache,'no-store');
+  const prepare={...input,bundleHash:'d'.repeat(64),reviewHash:'e'.repeat(64),commandId:require('node:crypto').randomUUID()};
+  response=await post(prepare,'recovery/prepare');assert.equal(response.status,200);assert.equal(response.body.data.state,'prepared_held');
+  const called=recoveryCalls;
+  for(const invalid of [{...prepare,confirmed:false},{...prepare,path:'C:/active-profile'},{...prepare,commandId:'bad'},{...prepare,bundleHash:'../outside'}]){response=await post(invalid,'recovery/prepare');assert.equal(response.status,400);}
+  assert.equal(recoveryCalls,called);
+  for(const denied of ['foreign','token','revoke']){mode=denied;response=await post(prepare,'recovery/prepare');assert.equal(response.status,403);user.usertype='admin';}
   mode='cancel';response=await post(input);assert.equal(response.body.data.state,'cancelled');assert.equal(saves,1);
  }finally{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
 });

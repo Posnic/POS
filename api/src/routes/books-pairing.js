@@ -7,7 +7,11 @@ function createRouter({protect}){
   res.set('Cache-Control','no-store');
   try{
    let input;
-   if(action==='resumeSourceRetention'){
+   if(action==='prepareConnectorRecovery'){
+    const body=req.body,hex=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v),uuid=v=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(v);
+    if(!body||Object.keys(body).sort().join(',')!=='bundleHash,commandId,confirmed,passphrase,reviewHash'||body.confirmed!==true||!hex(body.bundleHash)||!hex(body.reviewHash)||!uuid(body.commandId)||typeof body.passphrase!=='string'||body.passphrase.length<12||Buffer.byteLength(body.passphrase)>1024)return res.status(400).json({type:'error',code:'confirmation_required'});
+    input={bundleHash:body.bundleHash,commandId:body.commandId,confirmed:true,passphrase:body.passphrase,reviewHash:body.reviewHash};
+   }else if(action==='resumeSourceRetention'){
     const body=req.body,hex=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
     if(!body||Object.keys(body).sort().join(',')!=='archiveHash,confirmed,ids,passphrase'||body.confirmed!==true||!hex(body.archiveHash)||!Array.isArray(body.ids)||!body.ids.length||body.ids.length>20||!body.ids.every(hex)||new Set(body.ids).size!==body.ids.length||typeof body.passphrase!=='string'||body.passphrase.length<12||Buffer.byteLength(body.passphrase)>1024)return res.status(400).json({type:'error',code:'confirmation_required'});
     input={passphrase:body.passphrase,archiveHash:body.archiveHash,ids:body.ids};
@@ -15,7 +19,7 @@ function createRouter({protect}){
     const body=req.body,hex=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
     if(!body||Object.keys(body).sort().join(',')!=='archiveHash,confirmed,passphrase,reviewHash'||body.confirmed!==true||!hex(body.archiveHash)||!hex(body.reviewHash)||typeof body.passphrase!=='string'||body.passphrase.length<12||Buffer.byteLength(body.passphrase)>1024)return res.status(400).json({type:'error',code:'confirmation_required'});
     input={passphrase:body.passphrase,archiveHash:body.archiveHash,reviewHash:body.reviewHash};
-   }else if(['exportConnectorBackup','checkConnectorBackup','exportSourceEvidence','checkSourceEvidence','reviewSourceRetention'].includes(action)){
+   }else if(['exportConnectorBackup','checkConnectorBackup','reviewConnectorRecovery','exportSourceEvidence','checkSourceEvidence','reviewSourceRetention'].includes(action)){
     const body=req.body;if(!body||Object.keys(body).sort().join(',')!=='confirmed,passphrase'||body.confirmed!==true||typeof body.passphrase!=='string'||body.passphrase.length<12||Buffer.byteLength(body.passphrase)>1024)return res.status(400).json({type:'error',code:'confirmation_required'});
     input={passphrase:body.passphrase};
    }else if(action==='readSource'){
@@ -57,6 +61,8 @@ function createRouter({protect}){
  router.post('/source-retention/resume',(req,res)=>run(req,res,'resumeSourceRetention'));
  router.post('/source-retention/review',(req,res)=>run(req,res,'reviewSourceRetention'));
  router.post('/source-retention/apply',(req,res)=>run(req,res,'applySourceRetention'));
+ router.post('/connector-recovery/review',(req,res)=>run(req,res,'reviewConnectorRecovery'));
+ router.post('/connector-recovery/prepare',(req,res)=>run(req,res,'prepareConnectorRecovery'));
  router.post('/connector-backup/confirm-scope',(req,res)=>run(req,res,'confirmBackupScope'));
  router.post('/connector-backup/check',(req,res)=>run(req,res,'checkConnectorBackup'));
  router.post('/connector-backup/export',(req,res)=>run(req,res,'exportConnectorBackup'));

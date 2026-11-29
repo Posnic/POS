@@ -18,6 +18,7 @@ function create({directory,safeStorage,origin,fetch,readSourcePage,chooseEvidenc
  const supervisor=require('./books-source-supervisor').create({readConsent:scope=>consent(scope).current(),createWorker:scope=>host.createSourceDispatcher(scope)});
  const captures=require('./books-source-supervisor').create({readConsent:scope=>captureConsent(scope).current(),createWorker:scope=>host.createSourceCapture(scope)});
  let exporting=false,backupLocked=false;const mutations=new Set();
+ const recovery=typeof chooseSavedConnectorBackupFile==='function'?require('./books-recovery-controller').create({directory:path.join(directory,'books-recoveries'),safeStorage,origin,chooseFile:chooseSavedConnectorBackupFile}):null;
  const host=Object.freeze({
   inspect(scope){requireActive();const device=identity.inspect();return {origin,shop:{licenseId:scope.licenseId,branchId:scope.branchId},identity:device,request:device.state==='unprepared'?{status:'empty'}:sender(scope).inspect()};},
   prepare(scope,invitation){requireActive();
@@ -97,6 +98,14 @@ function create({directory,safeStorage,origin,fetch,readSourcePage,chooseEvidenc
     const scope=require('./books-shop-scope').create({directory:path.join(root,entry.name),safeStorage}).read();if(!scope)throw Error('Reconfirm this shop before backing up');
     sender(scope).inspectRecovery();return Object.freeze(scope);
    });
+  },
+  async reviewConnectorRecovery(input,{authorize}){
+   if(exporting||!recovery)throw Error('Connector recovery unavailable');exporting=true;
+   try{return await recovery.review(input.passphrase,authorize);}finally{exporting=false;}
+  },
+  async prepareConnectorRecovery(input,{authorize}){
+   if(exporting||!recovery)throw Error('Connector recovery unavailable');exporting=true;
+   try{return await recovery.prepare(input,authorize);}finally{exporting=false;}
   },
   async checkConnectorBackup(input,{authorize}){
    if(exporting||typeof chooseSavedConnectorBackupFile!=='function'||typeof authorize!=='function')throw Error('Connector backup check unavailable');exporting=true;
