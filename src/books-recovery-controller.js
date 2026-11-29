@@ -29,7 +29,10 @@ function create({directory,safeStorage,origin,chooseFile}){
     backup.stage(bytes,passphrase,{directory:path.join(root,'evidence'),safeStorage});
    }
    const saved=context(details.summary.sha256,passphrase),current=saved.readReview();await authorize(saved.details.scopes);const plan=choices.reviewPlan(saved.readReview());if(plan.reviewHash!==choices.reviewPlan(current).reviewHash)fail();
-   return {state:'reviewed',bundleHash:details.summary.sha256,reviewHash:plan.reviewHash,shops:plan.shops,recovery:await savedResult(saved,passphrase,authorize)};
+   const selection=require('./books-recovery-device').readSelection({directory:path.join(saved.root,'replacement'),safeStorage,origin,sourceBundleHash:details.summary.sha256,scopes:saved.details.scopes});
+   let replacement=null;if(selection){const review=require('./books-recovery-review-record').create({directory:path.join(saved.root,'approval-reviews'),safeStorage}).read({sourceBundleHash:details.summary.sha256,manifestHash:selection.manifestHash,workspaceId:selection.workspaceId,reviewHash:selection.reviewHash});replacement={...selection,review};}
+   await authorize(saved.details.scopes);
+   return {state:'reviewed',bundleHash:details.summary.sha256,reviewHash:plan.reviewHash,shops:plan.shops,recovery:await savedResult(saved,passphrase,authorize),replacement};
   }finally{busy=false;}
  }
  async function prepare(input,authorize){

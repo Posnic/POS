@@ -30,4 +30,13 @@ function create({directory,safeStorage,origin,sourceBundleHash,manifestHash,revi
  async function submit(){const before=inspect();await sender(read()).submit();const after=inspect();if(JSON.stringify(before.claim)!==JSON.stringify(after.claim))fail();return after;}
  return Object.freeze({prepare,inspect,submit});
 }
-module.exports={create};
+function readSelection({directory,safeStorage,origin,sourceBundleHash,scopes}){
+ if(!path.isAbsolute(directory)||!safeStorage?.isEncryptionAvailable()||safeStorage.getSelectedStorageBackend?.()==='basic_text')fail();
+ let stat;try{stat=fs.lstatSync(directory);}catch(e){if(e.code==='ENOENT')return null;throw e;}if(!stat.isDirectory()||stat.isSymbolicLink())fail();
+ const file=path.join(directory,'replacement.json');stat=fs.lstatSync(file);if(!stat.isFile()||stat.isSymbolicLink()||stat.size>16384)fail();
+ const text=fs.readFileSync(file,'utf8'),bytes=Buffer.from(text,'base64');if(bytes.toString('base64')!==text)fail();const record=JSON.parse(safeStorage.decryptString(bytes));
+ const device=create({directory,safeStorage,origin,sourceBundleHash,manifestHash:record.manifestHash,reviewHash:record.reviewHash,scopes});const result=device.inspect();
+ if(result.claim.binding.workspaceId!==record.workspaceId)fail();
+ return {state:'replacement_selection_saved',shop:hash([record.scope.databaseName,record.scope.licenseId,record.scope.branchId]),workspaceId:record.workspaceId,reviewHash:record.reviewHash,manifestHash:record.manifestHash};
+}
+module.exports={create,readSelection};
