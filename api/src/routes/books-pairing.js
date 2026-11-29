@@ -9,6 +9,10 @@ function createRouter({protect}){
    let input;
    if(action==='openRecoveryOwner'){
     const body=req.body;if(!body||Object.keys(body).sort().join(',')!=='confirmed,language'||body.confirmed!==true||!['en','ar'].includes(body.language))return res.status(400).json({type:'error',code:'confirmation_required'});input={language:body.language};
+   }else if(action==='checkPendingConnectorRecovery'){
+    const body=req.body,hex=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
+    if(!body||Object.keys(body).sort().join(',')!=='bundleHash,confirmed,id,passphrase,shop'||body.confirmed!==true||!hex(body.bundleHash)||!hex(body.shop)||!hex(body.id)||typeof body.passphrase!=='string'||body.passphrase.length<12||Buffer.byteLength(body.passphrase)>1024)return res.status(400).json({type:'error',code:'confirmation_required'});
+    input={bundleHash:body.bundleHash,shop:body.shop,id:body.id,passphrase:body.passphrase};
    }else if(action==='compareConnectorRecovery'){
     const body=req.body;if(!body||Object.keys(body).sort().join(',')!=='bundleHash,confirmed,passphrase'||body.confirmed!==true||typeof body.bundleHash!=='string'||!/^[a-f0-9]{64}$/.test(body.bundleHash)||typeof body.passphrase!=='string'||body.passphrase.length<12||Buffer.byteLength(body.passphrase)>1024)return res.status(400).json({type:'error',code:'confirmation_required'});input={bundleHash:body.bundleHash,passphrase:body.passphrase};
    }else if(action==='prepareConnectorRecovery'){
@@ -67,6 +71,7 @@ function createRouter({protect}){
  router.post('/source-retention/apply',(req,res)=>run(req,res,'applySourceRetention'));
  router.post('/connector-recovery/owner',(req,res)=>run(req,res,'openRecoveryOwner'));
  router.post('/connector-recovery/compare',(req,res)=>run(req,res,'compareConnectorRecovery'));
+ router.post('/connector-recovery/check-pending',(req,res)=>run(req,res,'checkPendingConnectorRecovery'));
  router.post('/connector-recovery/review',(req,res)=>run(req,res,'reviewConnectorRecovery'));
  router.post('/connector-recovery/prepare',(req,res)=>run(req,res,'prepareConnectorRecovery'));
  router.post('/connector-backup/confirm-scope',(req,res)=>run(req,res,'confirmBackupScope'));

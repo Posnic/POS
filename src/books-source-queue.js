@@ -80,6 +80,10 @@ function create({directory,safeStorage,identity,origin,licenseId,branchId,fetch:
   return entries.filter(name=>name.endsWith('.json')).sort().map(name=>inspect(name.slice(0,-5)));
  }
  // Read-only recovery audit. It never clears a restore hold or starts a transfer.
+ function pendingRecovery(connections){
+  inspectRecovery(connections);let names=[];try{names=fs.readdirSync(directory);}catch(e){if(e.code!=='ENOENT')throw e;}
+  return names.filter(name=>name.endsWith('.json')).map(name=>name.slice(0,-5)).filter(id=>!completed(id)&&inspect(id).state==='pending').sort().map(id=>({id,envelope:original(id)}));
+ }
  function recoveryInventory(connections){
   if(!Array.isArray(connections))fail();inspectRecovery(connections);
   const groups=new Map(connections.map(row=>[row.connectionId,{workspaceId:row.workspaceId,receipts:new Map()}]));
@@ -184,6 +188,6 @@ function create({directory,safeStorage,identity,origin,licenseId,branchId,fetch:
   }
   return results;
  }
- return Object.freeze({enqueue,inspect,inspectRecovery,recoveryInventory,deliver,list,exportEvidence,verifyEvidence,reviewRetention,retireReviewed,finishRetirement,retentionRecovery,resumeRetention,capacity(){list();const current=capacity.snapshot(directory);return {...current,reservedReceiptBytes:current.pending*capacity.limits.receiptBytes,limits:capacity.limits};}});
+ return Object.freeze({enqueue,inspect,inspectRecovery,recoveryInventory,pendingRecovery,deliver,list,exportEvidence,verifyEvidence,reviewRetention,retireReviewed,finishRetirement,retentionRecovery,resumeRetention,capacity(){list();const current=capacity.snapshot(directory);return {...current,reservedReceiptBytes:current.pending*capacity.limits.receiptBytes,limits:capacity.limits};}});
 }
 module.exports={create};

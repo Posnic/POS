@@ -108,6 +108,12 @@ function create({directory,safeStorage,origin,fetch,readSourcePage,chooseEvidenc
    if(exporting||!recovery||!recoveryOwner||recoveryOwner.closed)throw Error('Open Books owner sign-in');exporting=true;
    try{return await recovery.compare(input,{authorize,readInventory:binding=>recoveryOwner.readInventory(binding)});}finally{exporting=false;}
   },
+  async checkPendingConnectorRecovery(input,{authorize}){
+   if(exporting||!recovery||!recoveryOwner||recoveryOwner.closed)throw Error('Books owner sign-in required');exporting=true;
+   try{const saved=await recovery.checkPending(input,{authorize,readSource:(binding,envelope)=>recoveryOwner.readSource(binding,envelope)});
+    return {state:'pending_checked_held',bundleHash:saved.bundleHash,shop:saved.shop,id:saved.id,result:saved.result};
+   }finally{exporting=false;}
+  },
   async reviewConnectorRecovery(input,{authorize}){
    if(exporting||!recovery)throw Error('Connector recovery unavailable');exporting=true;
    try{return await recovery.review(input.passphrase,authorize);}finally{exporting=false;}

@@ -6,7 +6,7 @@ test('backup HTTP action refreshes owner authority and refuses renderer paths an
  const app=express();const user={_id:new ObjectId(),license:new ObjectId(scope.licenseId),usertype:'admin',branch_access:[],access:{sales:{read:true},branch:{write:true}}};
  const host={confirmBackupScope(){return {state:'confirmed'};},inspect(){},prepare(){},submit(){},check(){},backupScopes(){return mode==='foreign'?[scope,{...scope,databaseName:'other-shop'}]:[scope];},async exportConnectorBackup(input,adapters){const scopes=await adapters.readScopes();await adapters.authorize(scopes);selections++;if(mode==='cancel')return {state:'cancelled'};if(mode==='revoke')user.usertype='cashier';await adapters.authorize(scopes);saves++;return {state:'verified',files:3,shops:1,bytes:200,sha256:'c'.repeat(64)};}};
  let recoveryCalls=0,ownerOpens=0;host.openRecoveryOwner=async input=>{ownerOpens++;assert.equal(input.language,'ar');return {state:'owner_window_open'};};
- for(const action of ['reviewConnectorRecovery','prepareConnectorRecovery','compareConnectorRecovery'])host[action]=async(input,adapters)=>{
+ for(const action of ['reviewConnectorRecovery','prepareConnectorRecovery','compareConnectorRecovery','checkPendingConnectorRecovery'])host[action]=async(input,adapters)=>{
   recoveryCalls++;if(mode==='revoke')user.usertype='cashier';await adapters.authorize(host.backupScopes());
   return {state:action==='reviewConnectorRecovery'?'reviewed':'prepared_held'};
  };
@@ -29,6 +29,12 @@ test('backup HTTP action refreshes owner authority and refuses renderer paths an
   response=await post(prepare,'recovery/prepare');assert.equal(response.status,200);assert.equal(response.body.data.state,'prepared_held');
   response=await post({confirmed:true,language:'ar'},'recovery/owner');assert.equal(response.status,200);assert.equal(ownerOpens,1);response=await post({confirmed:true,language:'ar',origin:'https://other.invalid'},'recovery/owner');assert.equal(response.status,400);user.usertype='cashier';response=await post({confirmed:true,language:'ar'},'recovery/owner');assert.equal(response.status,403);assert.equal(ownerOpens,1);user.usertype='admin';
   response=await post({...input,bundleHash:'d'.repeat(64)},'recovery/compare');assert.equal(response.status,200);response=await post({...input,bundleHash:'d'.repeat(64),token:'untrusted'},'recovery/compare');assert.equal(response.status,400);
+  const pending={...input,bundleHash:'d'.repeat(64),shop:'e'.repeat(64),id:'f'.repeat(64)};
+  response=await post(pending,'recovery/check-pending');assert.equal(response.status,200);assert.equal(response.cache,'no-store');
+  const pendingCalls=recoveryCalls;
+  for(const invalid of [{...pending,confirmed:false},{...pending,id:'../outside'},{...pending,shop:'invalid'},{...pending,envelope:{}},{...pending,token:'untrusted'}]){assert.equal((await post(invalid,'recovery/check-pending')).status,400);}
+  assert.equal(recoveryCalls,pendingCalls);
+  for(const denied of ['foreign','token','revoke']){mode=denied;assert.equal((await post(pending,'recovery/check-pending')).status,403);user.usertype='admin';}mode='owner';
   const called=recoveryCalls;
   for(const invalid of [{...prepare,confirmed:false},{...prepare,path:'C:/active-profile'},{...prepare,commandId:'bad'},{...prepare,bundleHash:'../outside'}]){response=await post(invalid,'recovery/prepare');assert.equal(response.status,400);}
   assert.equal(recoveryCalls,called);

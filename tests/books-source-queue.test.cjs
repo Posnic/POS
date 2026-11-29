@@ -107,6 +107,7 @@ test('protected source queue retains original bytes through loss, restart, dupli
  require('../src/books-pairing-sender').create({directory:shopRoot,safeStorage,identity,origin,licenseId,branchId}).prepare({commandId:pairingCommandId,workspaceId,secret:'pospair_'+crypto.randomBytes(32).toString('hex')});
  for(const purpose of ['transfer','capture'])require('../src/books-source-consent').create({directory:shopRoot,safeStorage,scope:shopScope,purpose}).apply({commandId:crypto.randomUUID(),connectionId,enabled:false,expectedRevision:null});
  fs.copyFileSync(path.join(shopRoot,'books-capture-consent.json'),path.join(shopRoot,'books-capture-consent.json.pending'));
+ require('../src/books-shop-scope').create({directory:shopRoot,safeStorage}).remember(shopScope);
  const backupOptions={directory:connectorRoot,safeStorage,isQuiescent:()=>true},snapshot=backupModule.snapshot(backupOptions),bundleBytes=backupModule.seal(backupOptions,passphrase);
  const connectorFile=path.join(root,'connector-backup.posbooks'),savedConnector=backupModule.save(backupOptions,connectorFile,passphrase),connectorBytes=fs.readFileSync(connectorFile);
  assert.deepEqual(backupModule.checkFile(connectorFile,passphrase),savedConnector);assert.equal(savedConnector.files,snapshot.files.length);assert.equal(savedConnector.shops,1);assert.equal(savedConnector.sha256,hash(connectorBytes));
@@ -156,6 +157,30 @@ test('protected source queue retains original bytes through loss, restart, dupli
  const stagedOptions={directory:stagedRoot,safeStorage:targetProtection,origin,scopes:[shopScope]};
  const connectionBindings=[{connectionId,workspaceId,commandId:pairingCommandId}];
  const inventory=recoveredQueue.recoveryInventory(connectionBindings);assert.equal(inventory.reduce((sum,row)=>sum+row.receiptCount,0),audited.received+audited.retained);assert.ok(inventory.every(row=>/^[a-f0-9]{64}$/.test(row.receiptDigest)));assert.deepEqual(recoveredQueue.recoveryInventory(connectionBindings),inventory);assert.throws(()=>recoveredQueue.recoveryInventory([]));assert.equal(auditNetwork,0);
+ const pendingOriginals=recoveredQueue.pendingRecovery(connectionBindings);assert.equal(pendingOriginals.length,audited.pending);const pendingOriginal=pendingOriginals[0],pendingPayload=pendingOriginal.envelope.payload,pendingDirectory=path.join(restoredProfile,'pending-lookups');let lookupAllowed=true,lookupWrong=false;
+ const lookupOptions={bytes:bundleBytes,passphrase,...stagedOptions,recordDirectory:pendingDirectory,shop:path.basename(path.dirname(recoveredQueueRoot)),id:pendingOriginal.id};
+ const lookupResult={state:'receipt_found',connectionId,commandId:pendingPayload.commandId,requestHash:hash(JSON.stringify(pendingPayload)),receipt:{commandId:pendingPayload.commandId,connectionId,workspaceId,sourceKey:hash(JSON.stringify([workspaceId,shopScope.licenseId,pendingPayload.record.sourceId.kind,pendingPayload.record.sourceId.value,pendingPayload.record.revision])),revision:pendingPayload.record.revision,state:'received',receivedAt:'2026-11-29T00:00:00.000Z'}};
+ const lookupAdapters={authorize:async()=>{if(!lookupAllowed)throw Error('Owner revoked');},readSource:async(binding,envelope)=>{assert.deepEqual(binding,connectionBindings[0]);assert.deepEqual(envelope,pendingOriginal.envelope);return lookupWrong?{...lookupResult,requestHash:'0'.repeat(64)}:lookupResult;}};
+ const saveLookup=()=>require('../src/books-recovery-pending').check(lookupOptions,lookupAdapters),savedLookup=await saveLookup();assert.deepEqual(await saveLookup(),savedLookup);assert.equal(recoveredQueue.pendingRecovery(connectionBindings).length,audited.pending);
+ const lookupFile=path.join(pendingDirectory,lookupOptions.shop+'-'+pendingOriginal.id+'.json'),lookupBytes=fs.readFileSync(lookupFile);assert.ok(!lookupBytes.includes(Buffer.from(pendingPayload.commandId)));
+ lookupAllowed=false;await assert.rejects(saveLookup,/Owner revoked/);lookupAllowed=true;lookupWrong=true;await assert.rejects(saveLookup);lookupWrong=false;
+ fs.writeFileSync(lookupFile,'partial');await assert.rejects(saveLookup);assert.equal(fs.readFileSync(lookupFile,'utf8'),'partial');fs.writeFileSync(lookupFile,lookupBytes);
+ const absent={state:'request_not_received',connectionId,commandId:pendingPayload.commandId,requestHash:lookupResult.requestHash};await assert.rejects(require('../src/books-recovery-pending').check(lookupOptions,{...lookupAdapters,readSource:async()=>absent}));
+ assert.equal((await require('../src/books-recovery-pending').check({...lookupOptions,recordDirectory:path.join(restoredProfile,'absent-lookups')},{...lookupAdapters,readSource:async()=>absent})).result.state,'request_not_received');assert.deepEqual(recoveredQueue.inspectRecovery(connectionBindings),audited);
+ // Compose native host/controller around the real archived pending original.
+ const pendingHostRoot=path.join(restoredProfile,'pending-host'),pendingHostFile=path.join(restoredProfile,'pending-host.posbooks');fs.writeFileSync(pendingHostFile,bundleBytes);
+ let pendingOwnerClosed=false;
+ const pendingHost=require('../src/books-pairing-host').create({directory:pendingHostRoot,safeStorage:targetProtection,origin,chooseSavedConnectorBackupFile:async()=>pendingHostFile,
+  createRecoveryOwner:()=>({get closed(){return pendingOwnerClosed;},open:async()=>({state:'owner_window_open'}),close:async()=>{pendingOwnerClosed=true;},readSource:lookupAdapters.readSource})});
+ const pendingAuth={authorize:async scopes=>{assert.deepEqual(scopes,[shopScope]);if(!lookupAllowed)throw Error('Owner revoked');}};
+ const pendingReview=await pendingHost.reviewConnectorRecovery({passphrase},pendingAuth),pendingRequest={passphrase,bundleHash:pendingReview.bundleHash,shop:lookupOptions.shop,id:pendingOriginal.id};
+ await assert.rejects(pendingHost.checkPendingConnectorRecovery(pendingRequest,pendingAuth));await pendingHost.openRecoveryOwner({language:'en'});
+ await assert.rejects(pendingHost.checkPendingConnectorRecovery(pendingRequest,pendingAuth));
+ await pendingHost.prepareConnectorRecovery({passphrase,bundleHash:pendingReview.bundleHash,reviewHash:pendingReview.reviewHash,commandId:crypto.randomUUID(),confirmed:true},pendingAuth);
+ const checkedPending=await pendingHost.checkPendingConnectorRecovery(pendingRequest,pendingAuth);assert.equal(checkedPending.state,'pending_checked_held');assert.deepEqual(checkedPending.result,lookupResult);
+ assert.deepEqual(await pendingHost.checkPendingConnectorRecovery(pendingRequest,pendingAuth),checkedPending);
+ lookupAllowed=false;await assert.rejects(pendingHost.checkPendingConnectorRecovery(pendingRequest,pendingAuth),/Owner revoked/);lookupAllowed=true;
+ assert.deepEqual(fs.readFileSync(pendingHostFile),bundleBytes);await pendingHost.stopSourceDispatchers();assert.equal(pendingOwnerClosed,true);await assert.rejects(pendingHost.checkPendingConnectorRecovery(pendingRequest,pendingAuth));
  const recoveredDevice=require('../src/books-pairing-identity').create({directory:stagedRoot,safeStorage:targetProtection}).inspect();
  const serverConnection={id:connectionId,workspaceId,licenseId:shopScope.licenseId,branchId:shopScope.branchId,installationId:recoveredDevice.installationId,publicKeyHash:recoveredDevice.publicKeyHash,status:'revoked'};
  const serverInventory={version:'posnic.books-recovery-inventory/1',state:'retired_inventory',connection:serverConnection,receiptCount:inventory[0].receiptCount,receiptDigest:inventory[0].receiptDigest,relatedConnections:[serverConnection],pendingClaims:[]};
