@@ -7179,7 +7179,8 @@ class SalesRepository {
 
       // Validate the entire customer batch before the first financial write.
       // This is preflight, not durable admission across legacy writers.
-      let customerOriginal;
+      let customerOriginal, walletAdmission;
+      const settlementSales = [];
       if (data.id) {
         if (!ObjectId.isValid(String(data.id)) || !ObjectId.isValid(String(branch_id)))
           throw new Error('A valid customer and branch are required.');
@@ -7212,9 +7213,12 @@ class SalesRepository {
           const allocations = ledger.filter(row=>String(row.sale_id)===String(original._id));
           if (allocations.length!==1 || allocations[0].type!=='out' || allocations[0].amount!==Number(original.wallet_amount||0))
             throw new Error('The original customer allocation differs. Review it before settling this sale.');
+          settlementSales.push(original);
           amounts.push({type:'in',amount:item.amount});
         }
         if (decimal.balance(amounts)>available) throw new Error('Not enough wallet balance.');
+        walletAdmission=await require('../services/legacy-wallet-admission').reserve(db,customerOriginal,settlementSales,ledger,{id:loggedUserId||null,name:loggedUserName||''});
+        customerOriginal=walletAdmission.customer;
       }
 
       // Process each sale
@@ -7233,7 +7237,12 @@ class SalesRepository {
         // Get sale details first
         const saleDetails = await saleCollection.findOne(saleQuery);
         if (!saleDetails) continue;
-        await require('../services/captain-payment-guard').mutable(db, saleDetails);
+        if(walletAdmission){
+          const owned=saleDetails.wallet_entry_lock;
+          if(owned?.id!==walletAdmission.saleLock.id||owned.kind!==walletAdmission.saleLock.kind)throw new Error('Original wallet reservation changed.');
+          const {wallet_entry_lock,...original}=saleDetails;
+          await require('../services/captain-payment-guard').mutable(db,original);
+        }else await require('../services/captain-payment-guard').mutable(db, saleDetails);
 
         const decimal = require('../utils/wallet-decimal');
         const amount = Number(saleData.amount);
@@ -7275,7 +7284,7 @@ class SalesRepository {
         updateFilter.captain_payment_plan = { $exists: false };
         updateFilter.books_receipt_lock = { $exists: false };
         updateFilter.legacy_invoice_payment_lock = { $exists: false };
-        updateFilter.wallet_entry_lock = { $exists: false };
+        updateFilter.wallet_entry_lock = walletAdmission ? walletAdmission.saleLock : { $exists: false };
         const settled = await saleCollection.updateMany({...updateFilter, $expr:{$eq:['$$ROOT',{$literal:saleDetails}]}}, {
           $set: {
             partial_balance: paidAfter,
@@ -7308,7 +7317,8 @@ class SalesRepository {
            paid (INVOICING_MODULE_DESIGN) - fire-safe, after the sale's own
            writes have landed. */
         if (saleDetails.source_invoice_id) {
-          await require('../services/invoice-sync').afterSaleSettled(saleDetails._id);
+          const mirrored=await require('../services/invoice-sync').afterSaleSettled(saleDetails._id);
+          if(walletAdmission&&!mirrored?.synced)throw new Error('Wallet invoice mirror requires review.');
         }
       }
 
@@ -7354,6 +7364,7 @@ class SalesRepository {
       });
 
       if (!customerSaved.matchedCount) throw new Error('Customer changed during settlement. Review the original settlement before continuing.');
+      if(walletAdmission)await walletAdmission.complete();
 
       return {
         status: true,

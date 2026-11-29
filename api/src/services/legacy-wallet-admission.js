@@ -1,0 +1,29 @@
+'use strict';
+const {randomUUID}=require('node:crypto'),{BSON}=require('mongodb');
+const exact=row=>({_id:row._id,license:row.license,branch_id:row.branch_id,$expr:{$eq:['$$ROOT',{$literal:row}]}});
+async function reserve(db,customer,sales,ledger,actor){
+ const lock={kind:'legacy-wallet-settlement',version:1,id:randomUUID(),startedAt:new Date(),customerBefore:customer,salesBefore:sales,ledgerBefore:ledger,actor};
+ if(BSON.calculateObjectSize(lock)>512*1024)throw Error('Settlement recovery evidence exceeds the review limit.');
+ const customers=db.collection('customers'),saleRows=db.collection('sales');
+ if(!(await customers.updateOne(exact(customer),{$set:{wallet_entry_lock:lock}})).matchedCount)throw Error('Customer changed before settlement.');
+ const held=[],saleLock={kind:lock.kind,id:lock.id,customerId:customer._id};
+ for(const sale of sales){
+  const saved=await saleRows.updateOne(exact(sale),{$set:{wallet_entry_lock:saleLock}});
+  if(!saved.matchedCount){
+   // No financial write has begun. Release only this request's confirmed holds.
+   for(const original of held)await saleRows.updateOne({...exact({...original,wallet_entry_lock:saleLock})},{$unset:{wallet_entry_lock:''}});
+   await customers.updateOne(exact({...customer,wallet_entry_lock:lock}),{$unset:{wallet_entry_lock:''}});
+   throw Error('A selected sale changed before settlement.');
+  }
+  held.push(sale);
+ }
+ return {lock,saleLock,customer:{...customer,wallet_entry_lock:lock},
+  async complete(){
+   for(const original of held){
+    const key={_id:original._id,license:original.license,branch_id:original.branch_id,wallet_entry_lock:saleLock};
+    if(!(await saleRows.updateOne(key,{$unset:{wallet_entry_lock:''}})).matchedCount)throw Error('Settlement sale release requires review.');
+   }
+   if(!(await customers.updateOne({_id:customer._id,license:customer.license,branch_id:customer.branch_id,wallet_entry_lock:lock},{$unset:{wallet_entry_lock:''}})).matchedCount)throw Error('Settlement customer release requires review.');
+  }};
+}
+module.exports={reserve};
