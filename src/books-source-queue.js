@@ -107,6 +107,21 @@ function create({directory,safeStorage,identity,origin,licenseId,branchId,fetch:
   const canonical=value=>({...value,records:[...value.records].sort((a,b)=>a.id.localeCompare(b.id))});
   return {...result,reviewHash:hash(JSON.stringify({version:'posnic.books-retention-review/1',live:canonical(live),archive:canonical(evidence)}))};
  }
+ function retentionRecovery(evidence,archiveHash){
+  verifyEvidence(evidence);if(typeof archiveHash!=='string'||!/^[a-f0-9]{64}$/.test(archiveHash))fail();
+  const records=[];for(const row of evidence.records){
+   const saved=completed(row.id);if(!saved)continue;
+   if(saved.archiveHash!==archiveHash||saved.envelopeHash!==hash(JSON.stringify(row.envelope))||JSON.stringify(saved.summary.receipt)!==JSON.stringify(row.receipt))fail();
+   records.push({id:row.id,state:read(location(row.id))!==null||read(location(row.id)+'.receipt')!==null?'cleanup_pending':'retained_in_archive'});
+  }
+  return records;
+ }
+ function resumeRetention(evidence,archiveHash,ids){
+  if(!Array.isArray(ids)||!ids.length||ids.length>1000||new Set(ids).size!==ids.length)fail();
+  const known=new Set(retentionRecovery(evidence,archiveHash).map(row=>row.id));
+  if(ids.some(id=>!known.has(id)))fail();
+  return ids.map(finishRetirement);
+ }
  function finishRetirement(id){
   const saved=completed(id);if(!saved)fail();
   const root=path.resolve(directory),files=[location(id)+'.receipt',location(id)];
@@ -131,6 +146,6 @@ function create({directory,safeStorage,identity,origin,licenseId,branchId,fetch:
   }
   return results;
  }
- return Object.freeze({enqueue,inspect,deliver,list,exportEvidence,verifyEvidence,reviewRetention,retireReviewed,finishRetirement,capacity(){list();const current=capacity.snapshot(directory);return {...current,reservedReceiptBytes:current.pending*capacity.limits.receiptBytes,limits:capacity.limits};}});
+ return Object.freeze({enqueue,inspect,deliver,list,exportEvidence,verifyEvidence,reviewRetention,retireReviewed,finishRetirement,retentionRecovery,resumeRetention,capacity(){list();const current=capacity.snapshot(directory);return {...current,reservedReceiptBytes:current.pending*capacity.limits.receiptBytes,limits:capacity.limits};}});
 }
 module.exports={create};

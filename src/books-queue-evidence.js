@@ -53,10 +53,15 @@ function readArchiveFile(queue,file,passphrase){
  }finally{if(descriptor!==undefined)fs.closeSync(descriptor);}
 }
 function checkFile(queue,file,passphrase){return readArchiveFile(queue,file,passphrase).summary;}
-function reviewFile(queue,file,passphrase){const {evidence,summary}=readArchiveFile(queue,file,passphrase);return {...queue.reviewRetention(evidence),archiveHash:summary.sha256};}
+function reviewFile(queue,file,passphrase){const {evidence,summary}=readArchiveFile(queue,file,passphrase);return {...queue.reviewRetention(evidence),archiveHash:summary.sha256,recovery:queue.retentionRecovery(evidence,summary.sha256)};}
 function retireFile(queue,file,input){
  const {evidence,summary}=readArchiveFile(queue,file,input.passphrase);
  if(summary.sha256!==input.archiveHash)fail();
  return queue.retireReviewed({evidence,reviewHash:input.reviewHash,archiveHash:summary.sha256});
 }
-module.exports={seal,open,save,checkFile,reviewFile,retireFile};
+function resumeFile(queue,file,input){
+ const {evidence,summary}=readArchiveFile(queue,file,input.passphrase);
+ if(summary.sha256!==input.archiveHash)fail();
+ return queue.resumeRetention(evidence,summary.sha256,input.ids);
+}
+module.exports={seal,open,save,checkFile,reviewFile,retireFile,resumeFile};

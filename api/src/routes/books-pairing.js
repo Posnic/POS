@@ -7,7 +7,11 @@ function createRouter({protect}){
   res.set('Cache-Control','no-store');
   try{
    let input;
-   if(action==='applySourceRetention'){
+   if(action==='resumeSourceRetention'){
+    const body=req.body,hex=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
+    if(!body||Object.keys(body).sort().join(',')!=='archiveHash,confirmed,ids,passphrase'||body.confirmed!==true||!hex(body.archiveHash)||!Array.isArray(body.ids)||!body.ids.length||body.ids.length>20||!body.ids.every(hex)||new Set(body.ids).size!==body.ids.length||typeof body.passphrase!=='string'||body.passphrase.length<12||Buffer.byteLength(body.passphrase)>1024)return res.status(400).json({type:'error',code:'confirmation_required'});
+    input={passphrase:body.passphrase,archiveHash:body.archiveHash,ids:body.ids};
+   }else if(action==='applySourceRetention'){
     const body=req.body,hex=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
     if(!body||Object.keys(body).sort().join(',')!=='archiveHash,confirmed,passphrase,reviewHash'||body.confirmed!==true||!hex(body.archiveHash)||!hex(body.reviewHash)||typeof body.passphrase!=='string'||body.passphrase.length<12||Buffer.byteLength(body.passphrase)>1024)return res.status(400).json({type:'error',code:'confirmation_required'});
     input={passphrase:body.passphrase,archiveHash:body.archiveHash,reviewHash:body.reviewHash};
@@ -50,6 +54,7 @@ function createRouter({protect}){
  router.post('/capture-consent',(req,res)=>run(req,res,'changeCaptureConsent'));
  router.get('/source-consent',(req,res)=>run(req,res,'sourceConsent'));
  router.post('/source-consent',(req,res)=>run(req,res,'changeSourceConsent'));
+ router.post('/source-retention/resume',(req,res)=>run(req,res,'resumeSourceRetention'));
  router.post('/source-retention/review',(req,res)=>run(req,res,'reviewSourceRetention'));
  router.post('/source-retention/apply',(req,res)=>run(req,res,'applySourceRetention'));
  router.post('/source-evidence/check',(req,res)=>run(req,res,'checkSourceEvidence'));

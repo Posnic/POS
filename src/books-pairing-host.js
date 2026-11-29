@@ -104,7 +104,8 @@ function create({directory,safeStorage,origin,fetch,readSourcePage,chooseEvidenc
     return {state:'reviewed',...require('./books-queue-evidence').reviewFile(queue(scope),file,input.passphrase)};
    }finally{exporting=false;}
   },
-  async applySourceRetention(scope,input,authorize){
+  async resumeSourceRetention(scope,input,authorize){return host.applySourceRetention(scope,input,authorize,true);},
+  async applySourceRetention(scope,input,authorize,recover=false){
    if(typeof chooseSavedEvidenceFile!=='function'||typeof authorize!=='function'||exporting)throw Error('Evidence selection unavailable');exporting=true;
    const stopped=()=>{if(consent(scope).current().enabled===true||captureConsent(scope).current().enabled===true)throw Error('Stop collection and sending before retention');};
    try{
@@ -116,7 +117,7 @@ function create({directory,safeStorage,origin,fetch,readSourcePage,chooseEvidenc
     const active=[...supervisor.status().workers,...captures.status().workers].some(worker=>
      worker.scope.databaseName===scope.databaseName&&worker.scope.licenseId===scope.licenseId&&worker.scope.branchId===scope.branchId&&(worker.running||worker.inFlight));
     if(active)throw Error('Wait for collection and sending to stop');
-    const results=require('./books-queue-evidence').retireFile(queue(scope),file,input);
+    const results=require('./books-queue-evidence')[recover?'resumeFile':'retireFile'](queue(scope),file,input);
     return {state:'retained',ids:results.map(row=>row.id),reviewHash:input.reviewHash,archiveHash:input.archiveHash};
    }finally{exporting=false;}
   },

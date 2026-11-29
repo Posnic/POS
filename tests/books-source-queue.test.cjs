@@ -76,8 +76,12 @@ test('protected source queue retains original bytes through loss, restart, dupli
  }finally{fs.unlinkSync=unlink;}
  assert.equal(fs.existsSync(sourceFile),true);assert.equal(fs.existsSync(receiptFile),true);assert.equal(create().inspect(saved.id).state,'received');
  try{fs.unlinkSync=file=>{if(file===sourceFile)throw Error('interruption after receipt removal');return unlink(file);};assert.throws(()=>create().finishRetirement(saved.id));}finally{fs.unlinkSync=unlink;}
+ const recoveryFile=path.join(root,'recovery.posbooks');fs.writeFileSync(recoveryFile,completeArchive);
+ assert.deepEqual(archive.reviewFile(create(),recoveryFile,passphrase).recovery,[{id:saved.id,state:'cleanup_pending'}]);
+ assert.throws(()=>archive.resumeFile(create(),recoveryFile,{passphrase,archiveHash:'0'.repeat(64),ids:[saved.id]}));
+ assert.throws(()=>archive.resumeFile(create(),recoveryFile,{passphrase,archiveHash:hash(completeArchive),ids:[saved.id,'f'.repeat(64)]}));
  assert.equal(fs.existsSync(sourceFile),true);assert.equal(fs.existsSync(receiptFile),false);assert.deepEqual(await create().deliver(saved.id),results[0]);assert.equal(calls.length,count);
- assert.equal(create().finishRetirement(saved.id).state,'retained_in_archive');assert.deepEqual(create().list(),[]);assert.equal(create().capacity().originals,0);
+ assert.equal(archive.resumeFile(create(),recoveryFile,{passphrase,archiveHash:hash(completeArchive),ids:[saved.id]})[0].state,'retained_in_archive');assert.deepEqual(archive.reviewFile(create(),recoveryFile,passphrase).recovery,[{id:saved.id,state:'retained_in_archive'}]);assert.deepEqual(create().list(),[]);assert.equal(create().capacity().originals,0);
  assert.equal(create().finishRetirement(saved.id).state,'retained_in_archive');assert.deepEqual(create().enqueue({connectionId,workspaceId,record}),historyRecord.summary);assert.equal(fs.existsSync(sourceFile),false);
  assert.throws(()=>create().finishRetirement('f'.repeat(64)));assert.equal(calls.length,count);
  const makeRecord=id=>{const sourceId={kind:'string',value:id},sourceJson=JSON.stringify({schema:'posnic.sale-source.v1',sourceId,values:{_id:id,license:licenseId,branch_id:branchId,sales_id:id}});return {sourceId,sourceJson,revision:hash(sourceJson)};};
