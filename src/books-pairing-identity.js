@@ -48,6 +48,18 @@ function create({directory,safeStorage}){
   const claim={version:'posnic.books-pairing-claim/1',issuer:input.issuer,workspaceId:input.workspaceId,commandId:input.commandId,invitationHash:digest(input.secret),claimId:input.claimId,installationId:identity.installationId,licenseId:input.licenseId,branchId:input.branchId,publicKey:identity.publicKey};
   return {claim,signature:crypto.sign(null,Buffer.from(JSON.stringify(claim)),privateKey).toString('base64url')};
  }
- return Object.freeze({inspect,prepare,signClaim});
+ function signSource(input){
+  if(!input||Object.keys(input).sort().join(',')!=='branchId,commandId,connectionId,issuer,licenseId,record,workspaceId')fail();
+  let issuer;try{issuer=new URL(input.issuer);}catch{fail();}
+  if(issuer.protocol!=='https:'||issuer.origin!==input.issuer||!uuid(input.commandId)||! /^[a-f0-9]{64}$/.test(input.connectionId)||typeof input.workspaceId!=='string'||!input.workspaceId||input.workspaceId.length>256||!['licenseId','branchId'].every(k=>typeof input[k]==='string'&&/^[a-f0-9]{24}$/.test(input[k])))fail();
+  const r=input.record;
+  if(!r||Object.keys(r).sort().join(',')!=='revision,sourceId,sourceJson'||typeof r.sourceJson!=='string'||Buffer.byteLength(r.sourceJson)>262144||digest(r.sourceJson)!==r.revision||!r.sourceId||Object.keys(r.sourceId).sort().join(',')!=='kind,value'||!['string','objectId'].includes(r.sourceId.kind)||typeof r.sourceId.value!=='string'||!r.sourceId.value||r.sourceId.value.length>256||(r.sourceId.kind==='objectId'&&!/^[a-f0-9]{24}$/.test(r.sourceId.value)))fail();
+  let parsed;try{parsed=JSON.parse(r.sourceJson);}catch{fail();}
+  if(parsed.schema!=='posnic.sale-source.v1'||parsed.values?.license!==input.licenseId||parsed.values?.branch_id!==input.branchId||parsed.values?._id!==r.sourceId.value||parsed.sourceId?.kind!==r.sourceId.kind||parsed.sourceId?.value!==r.sourceId.value)fail();
+  const {identity,privateKey}=read();
+  const payload={version:'posnic.books-source/1',issuer:input.issuer,connectionId:input.connectionId,commandId:input.commandId,workspaceId:input.workspaceId,licenseId:input.licenseId,branchId:input.branchId,installationId:identity.installationId,record:{sourceId:{kind:r.sourceId.kind,value:r.sourceId.value},revision:r.revision,sourceJson:r.sourceJson}};
+  return {payload,signature:crypto.sign(null,Buffer.from(JSON.stringify(payload)),privateKey).toString('base64url')};
+ }
+ return Object.freeze({inspect,prepare,signClaim,signSource});
 }
 module.exports={create};
