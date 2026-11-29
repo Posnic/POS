@@ -44,13 +44,15 @@ function open(bytes,passphrase){
  if(!Buffer.isBuffer(bytes)||bytes.length<magic.length+45||bytes.length>limit+magic.length+44||!bytes.subarray(0,magic.length).equals(magic))fail();const start=magic.length,key=derive(passphrase,bytes.subarray(start,start+16));let plain;
  try{const cipher=crypto.createDecipheriv('aes-256-gcm',key,bytes.subarray(start+16,start+28));cipher.setAAD(magic);cipher.setAuthTag(bytes.subarray(start+28,start+44));plain=Buffer.concat([cipher.update(bytes.subarray(start+44)),cipher.final()]);return validate(JSON.parse(plain.toString('utf8')));}catch{fail();}finally{key.fill(0);plain?.fill(0);}
 }
-function stage(bytes,passphrase,{directory,safeStorage}){
+function stage(bytes,passphrase,options){return stageManifest(open(bytes,passphrase),hash(bytes),options);}
+function stageManifest(bundle,bundleHash,{directory,safeStorage}){
+ validate(bundle);if(typeof bundleHash!=='string'||!/^[a-f0-9]{64}$/.test(bundleHash))fail();
  if(typeof directory!=='string'||!path.isAbsolute(directory)||!safeStorage?.isEncryptionAvailable()||safeStorage.getSelectedStorageBackend?.()==='basic_text')fail();
- const bundle=open(bytes,passphrase),root=path.resolve(directory);
+ const root=path.resolve(directory);
  // Exclusively create a new directory. Never merge with an existing installation.
  fs.mkdirSync(root,{mode:0o700});
  function write(file,text){let fd;try{fd=fs.openSync(file,'wx',0o600);fs.writeFileSync(fd,text);fs.fsyncSync(fd);}finally{if(fd!==undefined)fs.closeSync(fd);}}
- write(path.join(root,'restore-hold.json'),JSON.stringify({version:1,state:'validation_required',bundleHash:hash(bytes)}));
+ write(path.join(root,'restore-hold.json'),JSON.stringify({version:1,state:'validation_required',bundleHash:bundleHash}));
  for(const row of bundle.files){
   const target=path.resolve(root,...row.path.split('/'));if(!target.startsWith(root+path.sep))fail();
   fs.mkdirSync(path.dirname(target),{recursive:true});
@@ -60,12 +62,13 @@ function stage(bytes,passphrase,{directory,safeStorage}){
   if(safeStorage.decryptString(Buffer.from(encoded,'base64'))!==row.text)fail();
  }
  const identity=require('./books-pairing-identity').create({directory:root,safeStorage}).inspect();if(identity.state!=='prepared')fail();
- return {state:'validation_required',files:bundle.files.length,bundleHash:hash(bytes),identity};
+ return {state:'validation_required',files:bundle.files.length,bundleHash:bundleHash,identity};
 }
 // Trusted caller supplies the original shop scopes. Never infer database ownership
 // from a restored claim, and never remove the hold based on these local checks.
-function inspectStaged(bytes,passphrase,{directory,safeStorage,origin,scopes}){
- const bundle=open(bytes,passphrase);
+function inspectStaged(bytes,passphrase,options){return inspectManifest(open(bytes,passphrase),hash(bytes),options);}
+function inspectManifest(bundle,bundleHash,{directory,safeStorage,origin,scopes}){
+ validate(bundle);if(typeof bundleHash!=='string'||!/^[a-f0-9]{64}$/.test(bundleHash))fail();
  if(typeof directory!=='string'||!path.isAbsolute(directory)||!safeStorage?.isEncryptionAvailable()||safeStorage.getSelectedStorageBackend?.()==='basic_text'||!Array.isArray(scopes))fail();
  const root=path.resolve(directory),expected=new Map(bundle.files.map(row=>[row.path,row]));let hold;
  function walk(relative){
@@ -82,7 +85,7 @@ function inspectStaged(bytes,passphrase,{directory,safeStorage,origin,scopes}){
   const encrypted=Buffer.from(encoded,'base64');if(encrypted.toString('base64')!==encoded||safeStorage.decryptString(encrypted)!==row.text)fail();expected.delete(relative);
  }
  walk('');
- if(expected.size||!hold||Object.keys(hold).sort().join(',')!=='bundleHash,state,version'||hold.version!==1||hold.state!=='validation_required'||hold.bundleHash!==hash(bytes))fail();
+ if(expected.size||!hold||Object.keys(hold).sort().join(',')!=='bundleHash,state,version'||hold.version!==1||hold.state!=='validation_required'||hold.bundleHash!==bundleHash)fail();
  const identity=require('./books-pairing-identity').create({directory:root,safeStorage});if(identity.inspect().state!=='prepared')fail();
  const shops=new Set(bundle.files.filter(row=>row.path.startsWith('shops/')).map(row=>row.path.split('/')[1])),mapped=new Map();
  for(const scope of scopes){
@@ -99,7 +102,7 @@ function inspectStaged(bytes,passphrase,{directory,safeStorage,origin,scopes}){
   const consent={};for(const purpose of ['transfer','capture'])consent[purpose]=require('./books-source-consent').create({directory:shopDirectory,safeStorage,scope,purpose}).inspectRecovery(pairing.connections.map(row=>row.connectionId));
   results.push({shop:id,pairing,queue,consent});
  }
- return {state:'validation_required',bundleHash:hash(bytes),shops:results};
+ return {state:'validation_required',bundleHash:bundleHash,shops:results};
 }
 function readFile(file){
  if(typeof file!=='string'||!path.isAbsolute(file))fail();
@@ -137,4 +140,4 @@ function stageFile(file,passphrase,{expectedHash,...options}){
  const bytes=readFile(file);if(hash(bytes)!==expectedHash)fail();
  return stage(bytes,passphrase,options);
 }
-module.exports={snapshot,seal,open,validate,stage,inspectStaged,save,checkFile,stageFile,reviewFile};
+module.exports={snapshot,seal,open,validate,stage,inspectStaged,save,checkFile,stageFile,reviewFile,stageManifest,inspectManifest};
