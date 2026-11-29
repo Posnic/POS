@@ -25,7 +25,11 @@
    const format=new Intl.DateTimeFormat(language()==='ar'?'ar-AE':'en-AE',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Dubai'});
    for(const item of data.rows){
     if(!/^[a-f0-9]{24}$/.test(item.id)||!Array.isArray(item.sales)||!Number.isFinite(Date.parse(item.requestedAt)))throw Error('Unavailable');
-    const button=node('button',item.sales.map(s=>s.reference).join(', ')+' · '+item.customer+' · '+format.format(new Date(item.requestedAt)));button.type='button';button.className='btn btn-outline-secondary d-block mb-2';button.style.cssText='width:100%;text-align:start;white-space:normal;overflow-wrap:anywhere';
+    const button=node('button','');
+    const references=node('bdi',item.sales.map(s=>s.reference).join(', '));references.style.display='block';references.style.fontWeight='600';
+    const customer=node('bdi',item.customer);customer.style.display='block';
+    const requested=node('small',format.format(new Date(item.requestedAt)));requested.style.display='block';
+    button.append(references,customer,requested);button.type='button';button.className='btn btn-outline-secondary d-block mb-2';button.style.cssText='width:100%;text-align:start;white-space:normal;overflow-wrap:anywhere';
     button.onclick=()=>{if(!current()){root.remove();return;}closeDetail();viewer=detail({container:selected,request,currentScope,language,requestId:item.id});viewer.load();};rows.append(button);
    }
    const nav=(label,ar,target,disabled)=>{const b=node('button',t(label,ar));b.type='button';b.className='btn btn-outline-secondary mr-2';b.disabled=disabled;b.onclick=()=>load(target);pager.append(b);};
