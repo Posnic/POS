@@ -5512,6 +5512,7 @@ function startServer() {
   const startServerFn = require(serverPath);
   const booksIdentity=require('./books-installation-identity').create({directory:app.getPath('userData'),safeStorage});
   startServerFn({
+    booksPairingHost: !app.isPackaged && process.env.BOOKS_PAIRING_ORIGIN ? require('./books-pairing-host').create({directory:app.getPath('userData'),safeStorage,origin:process.env.BOOKS_PAIRING_ORIGIN}) : undefined,
     booksAuthorityReader:()=>booksMaintenance.read(booksIdentity.read),
     booksAuthorityMaintenance:booksMaintenance,
     booksAuthoritySetup:{inspect:()=>booksMaintenance.read(booksIdentity.inspect),prepare:booksIdentity.prepare},

@@ -80,7 +80,12 @@ test('header search resolves action wording, settings and role changes through t
   }
   assert.equal(matches('Books connection setup').length,0,'web must not offer local preparation');
   w.PosnicPro.palette.close();
+  assert.equal(matches('Books cloud pairing').length,0);w.PosnicPro.palette.close();
   w.electronAPI={};
+  for(const phrase of ['Books cloud pairing','pair Books cloud','دعوة بوكس السحابي']){
+    const rows=matches(phrase);assert.equal(rows.length,1,phrase);rows[0].click();
+    assert.equal(routes.at(-1),'settings/integrations');assert.equal(d.getElementById('books_cloud_pairing').tabIndex,-1);
+  }
   for(const phrase of ['Books connection setup','prepare Books connection','ربط بوكس']) {
     const rows=matches(phrase);
     assert.equal(rows.length,1,phrase);
@@ -93,6 +98,7 @@ test('header search resolves action wording, settings and role changes through t
   assert.ok(matches('إعداد بوكس')[0].textContent.includes('إعداد الاتصال ببوكس'));
   w.PosnicPro.palette.close();
   w.PosnicPro.userACL.branch.write=false;
+  assert.equal(matches('Books cloud pairing').length,0);w.PosnicPro.palette.close();
   assert.equal(matches('Books connection setup').length,0,'revoked permission must hide setup');
   w.PosnicPro.palette.close();
   w.PosnicPro.userACL.branch.write=true;

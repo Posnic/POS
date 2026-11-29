@@ -8,7 +8,7 @@ function create({directory,safeStorage,origin,fetch}){
   return require('./books-pairing-sender').create({directory:path.join(directory,'books-pairing','shops',shop),safeStorage,identity,origin,licenseId:scope.licenseId,branchId:scope.branchId,fetch});
  }
  return Object.freeze({
-  inspect(scope){const device=identity.inspect();return {identity:device,request:device.state==='unprepared'?{status:'empty'}:sender(scope).inspect()};},
+  inspect(scope){const device=identity.inspect();return {origin,shop:{licenseId:scope.licenseId,branchId:scope.branchId},identity:device,request:device.state==='unprepared'?{status:'empty'}:sender(scope).inspect()};},
   prepare(scope,invitation){
    if(!invitation||Object.keys(invitation).sort().join(',')!=='commandId,issuer,secret,workspaceId'||invitation.issuer!==origin)throw Error('Pairing invitation origin mismatch');
    identity.prepare();return sender(scope).prepare({commandId:invitation.commandId,workspaceId:invitation.workspaceId,secret:invitation.secret});

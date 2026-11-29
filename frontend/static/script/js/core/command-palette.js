@@ -47,6 +47,7 @@
   ];
 
   var ACTIONS = [
+    {name:'Books cloud pairing',nameKey:'lang_books_cloud_pairing',hash:'settings/integrations',control:'books_cloud_pairing',phrases:['pair Books cloud','دعوة بوكس السحابي'],keywords:'books cloud pairing invitation approval بوكس سحابي دعوة موافقة',visible:function(){return !!window.electronAPI && aclCan('branch','write');}},
     {name: 'Saved deletion requests', nameKey: 'lang_saved_deletion_requests', hash: 'sales', control: 'sales_deletion_history', openReadOnly: true,
       phrases: ['deletion review', 'interrupted deletion', 'طلبات الحذف المحفوظة'], keywords: 'sales delete recovery saved requests حذف مراجعة',
       visible: function () { return aclCan('sales', 'read') && aclCan('sales', 'delete'); }},
