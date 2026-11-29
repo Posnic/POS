@@ -1,6 +1,6 @@
 'use strict';
 // Portable encrypted evidence only. Opening never imports, sends or deletes records.
-const crypto=require('node:crypto');
+const crypto=require('node:crypto'),fs=require('node:fs'),path=require('node:path');
 const maxBytes=96*1024*1024,magic=Buffer.from('POSNIC-BOOKS-EVIDENCE-1\n');
 const fail=()=>{throw Object.assign(new Error('Transfer evidence could not be verified'),{code:'books_evidence_invalid'});};
 function password(value){if(typeof value!=='string'||value.length<12||Buffer.byteLength(value)>1024)fail();}
@@ -22,4 +22,21 @@ function open(queue,bytes,passphrase){
   const evidence=JSON.parse(plain.toString('utf8'));const summary=queue.verifyEvidence(evidence);return {evidence,summary};
  }catch{fail();}finally{key.fill(0);plain?.fill(0);}
 }
-module.exports={seal,open};
+function save(queue,file,passphrase){
+ if(typeof file!=='string'||!path.isAbsolute(file))fail();
+ const bytes=seal(queue,passphrase);let descriptor;
+ try{
+  // Never overwrite a backup or follow a pre-existing final-path link.
+  descriptor=fs.openSync(file,'wx+',0o600);fs.writeFileSync(descriptor,bytes);fs.fsyncSync(descriptor);
+  const stat=fs.fstatSync(descriptor);if(!stat.isFile()||stat.size!==bytes.length)fail();
+  const readback=Buffer.alloc(bytes.length);let offset=0;
+  while(offset<readback.length){const count=fs.readSync(descriptor,readback,offset,readback.length-offset,offset);if(!count)fail();offset+=count;}
+  if(!readback.equals(bytes))fail();
+ }finally{if(descriptor!==undefined)fs.closeSync(descriptor);}
+ // Reopen the selected path, not just the descriptor used to write it.
+ const stat=fs.lstatSync(file);if(!stat.isFile()||stat.isSymbolicLink()||stat.size!==bytes.length)fail();
+ const saved=fs.readFileSync(file);if(!saved.equals(bytes))fail();
+ const {summary}=open(queue,saved,passphrase);
+ return {...summary,sha256:crypto.createHash('sha256').update(saved).digest('hex'),bytes:saved.length};
+}
+module.exports={seal,open,save};

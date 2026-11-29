@@ -17,6 +17,15 @@ test('protected source queue retains original bytes through loss, restart, dupli
  const archive=require('../src/books-queue-evidence'),passphrase='test-only-long-passphrase';
  const pendingArchive=archive.seal(queue,passphrase),pendingEvidence=queue.exportEvidence();
  assert.ok(!pendingArchive.includes(Buffer.from('private-sale')));
+ const exportedFile=path.join(root,'transfer-evidence.posbooks');
+ const savedExport=archive.save(queue,exportedFile,passphrase),exportedBytes=fs.readFileSync(exportedFile);
+ assert.deepEqual(savedExport,{originals:1,pending:1,sha256:hash(exportedBytes),bytes:exportedBytes.length});
+ assert.deepEqual(archive.open(create(),exportedBytes,passphrase).evidence,pendingEvidence);
+ assert.throws(()=>archive.save(queue,exportedFile,passphrase),{code:'EEXIST'});
+ assert.deepEqual(fs.readFileSync(exportedFile),exportedBytes);
+ assert.throws(()=>archive.save(queue,'relative.posbooks',passphrase));
+ const invalidFile=path.join(root,'invalid-password.posbooks');assert.throws(()=>archive.save(queue,invalidFile,'short'));assert.equal(fs.existsSync(invalidFile),false);
+
  assert.deepEqual(archive.open(create(),pendingArchive,passphrase),{evidence:pendingEvidence,summary:{originals:1,pending:1}});
  assert.throws(()=>archive.seal(queue,'short'));assert.throws(()=>archive.open(queue,pendingArchive,'wrong-long-passphrase'));
  for(const index of [0,30,pendingArchive.length-1]){const changed=Buffer.from(pendingArchive);changed[index]^=1;assert.throws(()=>archive.open(queue,changed,passphrase));}
