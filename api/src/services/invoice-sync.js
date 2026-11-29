@@ -265,6 +265,14 @@ async function recordPayment(invoice, payment = {}, context = {}) {
   const admitted = await sales.updateOne({ _id: sale._id, ...unlocked,
     $expr: { $eq: ['$$ROOT', { $literal: sale }] } }, { $set: { legacy_invoice_payment_lock: admission } });
   if (!admitted.matchedCount) return { status: false, data: null, message: 'Sale changed or has an unfinished payment; check the original request' };
+  // Re-read after sale admission: a completed Books projection may have arrived
+  // after the caller read its invoice. Never accept money that the legacy note
+  // writer is not allowed to attach to the original receipt history.
+  const originalInvoice = await db.collection('invoices').findOne({_id:sale.source_invoice_id,license:sale.license,branch_id:sale.branch_id});
+  if (originalInvoice && Object.hasOwn(originalInvoice,'books_receipt_effects')) {
+    await sales.updateOne({_id:sale._id,'legacy_invoice_payment_lock.id':admission.id},{$unset:{legacy_invoice_payment_lock:''}});
+    return {status:false,data:null,message:'Use the original Books receipt workflow for this invoice'};
+  }
   const customerKey = sale.customer_id && ObjectId.isValid(String(sale.customer_id))
     ? { _id: new ObjectId(String(sale.customer_id)), license: sale.license, branch_id: sale.branch_id } : null;
   if (customerKey) {

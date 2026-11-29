@@ -603,7 +603,7 @@ class InvoiceRepository extends BaseModel {
       if (status === 'paid' && !doc.paid_date) set.paid_date = now;
       if (status !== 'paid' && doc.paid_date) set.paid_date = null;
       const written = await collection.updateOne(
-        { _id: doc._id, ...wall, ...receiptUnreserved(true), $expr: { $eq: ['$$ROOT', { $literal: doc }] } },
+        { _id: doc._id, ...wall, ...receiptUnreserved(true), books_receipt_effects: { $exists: false }, $expr: { $eq: ['$$ROOT', { $literal: doc }] } },
         { $set: set }
       );
       if (!written.matchedCount) return { status: false, data: null, message: 'Invoice changed or has an unfinished payment; refresh before retrying' };
@@ -705,7 +705,7 @@ class InvoiceRepository extends BaseModel {
         by: String(entry.by || context.userName || '').slice(0, 80),
         ...(commandId ? { legacy_invoice_payment_id: commandId } : {}),
       };
-      const query = { _id: new ObjectId(String(id)), ...wall, ...receiptUnreserved(),
+      const query = { _id: new ObjectId(String(id)), ...wall, ...receiptUnreserved(), books_receipt_effects: { $exists: false },
         ...(commandId ? { 'payments.legacy_invoice_payment_id': { $ne: commandId } } : {}) };
       const result = await collection.updateOne(query, {
         $push: { payments: paymentNote }, $set: { updated_date: new Date() },
