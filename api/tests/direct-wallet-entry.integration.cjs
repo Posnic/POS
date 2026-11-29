@@ -52,6 +52,8 @@ test('read-only result HTTP distinguishes missing, review, saved and actor/branc
  app.use('/wallet-entries',require('../src/routes/direct-wallet-review').createRouter({protect(req,res,next){req.db=db;req.user=user;req.tenantContext={licenseId:customer.license,branchId:branch};next();}}));
  const http=await new Promise(resolve=>{const server=app.listen(0,'127.0.0.1',()=>resolve(server));}),url='http://127.0.0.1:'+http.address().port+'/wallet-entries/'+customer._id+'/'+original.id;
  try{
+  user={...user,role:'owner',access:{}};let context=await fetch(url.replace(original.id,'context'));assert.equal(context.status,200);assert.match((await context.json()).data.serverInstance,/^wallet-/);
+  user={...user,role:'staff',access:{customer:{write:false}}};assert.equal((await fetch(url.replace(original.id,'context'))).status,403);user={...user,access:{customer:{write:true}}};
   let response=await fetch(url);assert.equal(response.headers.get('cache-control'),'no-store');assert.equal((await response.json()).data.state,'missing');
   await run({original});response=await fetch(url);const result=(await response.json()).data;assert.equal(result.state,'saved');assert.equal(result.savedBalance,50);assert.equal(result.operation,'add');assert.equal(JSON.stringify(result).includes('requestHash'),false);
   user={...user,_id:'other'};assert.equal((await fetch(url)).status,403);user={...user,_id:'cashier'};branch=new ObjectId();assert.equal((await fetch(url)).status,404);branch=customer.branch_id;

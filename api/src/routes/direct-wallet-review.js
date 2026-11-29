@@ -1,4 +1,5 @@
 'use strict';
+const {checkPermission}=require('../utils/check-permission');
 const express=require('express'),{ObjectId}=require('mongodb');
 const {scoped}=require('../services/books-receipt-context');
 function createRouter({protect}){
@@ -8,7 +9,7 @@ function createRouter({protect}){
   res.set('Cache-Control','no-store');
   try{
    const {user,tenant}=scoped(req);
-   if(user.access?.customer?.write!==true||!user._id||user.api_token===true||req.isScopedApiToken===true||String(user.usertype||user.role||'').toLowerCase()==='api')return res.status(403).json({type:'error',code:'access_denied'});
+   if(!checkPermission('customer','write',user)||!user._id||user.api_token===true||req.isScopedApiToken===true||String(user.usertype||user.role||'').toLowerCase()==='api')return res.status(403).json({type:'error',code:'access_denied'});
    if(!/^[a-f0-9]{24}$/.test(req.params.customer)||(req.params.id!=='context'&&!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(req.params.id)))return res.status(400).json({type:'error',code:'invalid_request'});
    const customer=await req.db.collection('customers').findOne({_id:new ObjectId(req.params.customer),license:tenant.licenseId,branch_id:tenant.branchId});
    if(!customer)return res.status(404).json({type:'error',code:'review_unavailable'});

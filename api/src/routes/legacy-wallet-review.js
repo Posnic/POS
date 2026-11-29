@@ -1,4 +1,5 @@
 'use strict';
+const {checkPermission}=require('../utils/check-permission');
 const express=require('express');
 const {scoped}=require('../services/books-receipt-context');
 const review=require('../services/legacy-wallet-review');
@@ -9,7 +10,7 @@ function createRouter({protect}){
   res.set('Cache-Control','no-store');
   try{
    const {user,tenant}=scoped(req);
-   if(String(user.usertype||user.role||'').toLowerCase()==='api'||user.api_token===true||req.isScopedApiToken===true||user.access?.customer?.write!==true)
+   if(String(user.usertype||user.role||'').toLowerCase()==='api'||user.api_token===true||req.isScopedApiToken===true||!checkPermission('customer','write',user))
     return res.status(403).json({type:'error',code:'access_denied'});
    const scope={license:tenant.licenseId,branchId:tenant.branchId};
    const data=req.params.id?await review.read(req.db,scope,req.params.id):await review.list(req.db,scope,req.query);
