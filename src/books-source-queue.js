@@ -77,6 +77,20 @@ function create({directory,safeStorage,identity,origin,licenseId,branchId,fetch:
   }
   return {originals:value.records.length,pending:value.records.filter(row=>row.receipt===null).length};
  }
- return Object.freeze({enqueue,inspect,deliver,list,exportEvidence,verifyEvidence,capacity(){list();const current=capacity.snapshot(directory);return {...current,reservedReceiptBytes:current.pending*capacity.limits.receiptBytes,limits:capacity.limits};}});
+ function reviewRetention(evidence){
+  verifyEvidence(evidence);const live=exportEvidence(),archived=new Map(evidence.records.map(row=>[row.id,row]));
+  const result={eligible:[],pendingKept:0,missingFromArchive:0,archivePending:0};
+  for(const row of live.records){
+   if(row.receipt===null){result.pendingKept++;continue;}
+   const saved=archived.get(row.id);if(!saved){result.missingFromArchive++;continue;}
+   if(saved.receipt===null){result.archivePending++;continue;}
+   // A valid but different receipt/original is not authority to remove live evidence.
+   if(JSON.stringify(saved)!==JSON.stringify(row))fail();
+   result.eligible.push({id:row.id,commandId:row.envelope.payload.commandId,revision:row.envelope.payload.record.revision});
+  }
+  const canonical=value=>({...value,records:[...value.records].sort((a,b)=>a.id.localeCompare(b.id))});
+  return {...result,reviewHash:hash(JSON.stringify({version:'posnic.books-retention-review/1',live:canonical(live),archive:canonical(evidence)}))};
+ }
+ return Object.freeze({enqueue,inspect,deliver,list,exportEvidence,verifyEvidence,reviewRetention,capacity(){list();const current=capacity.snapshot(directory);return {...current,reservedReceiptBytes:current.pending*capacity.limits.receiptBytes,limits:capacity.limits};}});
 }
 module.exports={create};

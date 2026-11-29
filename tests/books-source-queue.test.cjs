@@ -35,6 +35,7 @@ test('protected source queue retains original bytes through loss, restart, dupli
  assert.throws(()=>queue.verifyEvidence({...pendingEvidence,records:[...pendingEvidence.records,...pendingEvidence.records]}));
  const changedEvidence=structuredClone(pendingEvidence);changedEvidence.records[0].envelope.payload.record.sourceJson+=' ';assert.throws(()=>queue.verifyEvidence(changedEvidence));
  assert.deepEqual(queue.list(),[saved]);assert.equal(calls.length,0);
+ assert.equal(queue.reviewRetention(pendingEvidence).pendingKept,1);assert.equal(queue.reviewRetention(pendingEvidence).eligible.length,0);
 
  await assert.rejects(queue.deliver(saved.id));queue=create();assert.deepEqual(queue.list(),[saved]);assert.equal(calls.length,1);
  mode='wrong';await assert.rejects(queue.deliver(saved.id));assert.equal(queue.inspect(saved.id).state,'pending');
@@ -45,6 +46,12 @@ test('protected source queue retains original bytes through loss, restart, dupli
  assert.deepEqual(opened.summary,{originals:1,pending:0});assert.deepEqual(opened.evidence.records[0].receipt,results[0]);
  assert.deepEqual(archive.open(create(),pendingArchive,passphrase).summary,{originals:1,pending:1}); // historical snapshot, never rewinds live queue
  assert.equal(queue.list()[0].state,'received');assert.equal(calls.length,count);
+ const beforeReview=queue.exportEvidence(),beforeCalls=calls.length;
+ const eligible=queue.reviewRetention(opened.evidence);assert.equal(eligible.eligible.length,1);assert.equal(eligible.pendingKept,0);assert.match(eligible.reviewHash,/^[a-f0-9]{64}$/);assert.deepEqual(queue.reviewRetention(opened.evidence),eligible);
+ const historical=queue.reviewRetention(pendingEvidence);assert.equal(historical.eligible.length,0);assert.equal(historical.archivePending,1);assert.notEqual(historical.reviewHash,eligible.reviewHash);
+ const missing=queue.reviewRetention({...opened.evidence,records:[]});assert.equal(missing.missingFromArchive,1);assert.equal(missing.eligible.length,0);
+ const otherReceipt=structuredClone(opened.evidence);otherReceipt.records[0].receipt.receivedAt='2026-11-29T11:00:00.000Z';assert.throws(()=>queue.reviewRetention(otherReceipt));
+ assert.deepEqual(queue.exportEvidence(),beforeReview);assert.equal(calls.length,beforeCalls);
  const wrongReceipt=structuredClone(opened.evidence);wrongReceipt.records[0].receipt.commandId=crypto.randomUUID();assert.throws(()=>queue.verifyEvidence(wrongReceipt));
  for(const name of fs.readdirSync(directory))assert.ok(!fs.readFileSync(path.join(directory,name),'utf8').includes('private-sale'));
  assert.throws(()=>queue.enqueue({connectionId,workspaceId:'other',record}));
