@@ -166,3 +166,21 @@ test('a payment arriving at customer admission wins before any sale deletion adm
  assert.deepEqual(await db.collection('sales').findOne({_id:sale._id}),sale);
  assert.deepEqual((await customers.findOne({_id:customer})).wallet_entry_lock,{payment:true});
 });
+
+
+test('deletion retains scoped original wallet evidence and refuses oversized recovery before admission',async()=>{
+ const deletion=require('../src/services/restaurant-sale-delete');
+ const sale={_id:new ObjectId(),license,branch_id:branchId,customer_id:customer,partial_check:true};
+ const original={_id:customer,license,branch_id:branchId,balance:50,name:'Original'};
+ await db.collection('sales').insertOne(sale);await db.collection('customers').insertOne(original);
+ const row={_id:new ObjectId(),customer_id:customer,license,branch_id:branchId,amount:50,type:'in'};
+ await db.collection('transaction').insertMany([row,{...row,_id:new ObjectId(),branch_id:new ObjectId(),amount:900}]);
+ const admitted=await deletion.begin(db,sale);
+ const held=await db.collection('customers').findOne({_id:customer});
+ assert.deepEqual(held.wallet_entry_lock.customerBefore,original);assert.deepEqual(held.wallet_entry_lock.ledgerBefore,[row]);
+ await admitted.finish({started:false,completed:false});
+ await db.collection('transaction').updateOne({_id:row._id},{$set:{description:'x'.repeat(512*1024)}});
+ await assert.rejects(deletion.begin(db,sale),{statusCode:409});
+ assert.deepEqual(await db.collection('customers').findOne({_id:customer}),original);
+ assert.equal(Object.hasOwn(await db.collection('sales').findOne({_id:sale._id}),'captain_edit_token'),false);
+});

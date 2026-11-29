@@ -1,5 +1,5 @@
 'use strict';
-const { ObjectId } = require('mongodb');
+const { ObjectId, BSON } = require('mongodb');
 const conflict = (message) => Object.assign(new Error(message), { statusCode: 409 });
 
 // Hard deletion is authorized by the controller and requires a retained backup.
@@ -19,7 +19,12 @@ async function begin(db, sale, {customerAdmissions = new Map(), selectedSaleIds 
         throw conflict('Original wallet customer is unavailable; review before deleting this sale.');
       if (['wallet_entry_lock','books_receipt_lock','legacy_invoice_payment_lock'].some(field=>Object.hasOwn(customer,field)))
         throw conflict('Complete the original customer payment before deleting this sale.');
-      const lock = {kind:'sale-deletion', token:new ObjectId().toHexString(), saleIds:selectedSaleIds, startedAt:new Date()};
+      const ledger = await db.collection('transaction').find({customer_id:customerId,
+        license:sale.license,branch_id:sale.branch_id}).limit(10001).toArray();
+      const lock = {kind:'sale-deletion', version:1, token:new ObjectId().toHexString(),
+        saleIds:selectedSaleIds, startedAt:new Date(), customerBefore:customer, ledgerBefore:ledger};
+      if (ledger.length > 10000 || BSON.calculateObjectSize(lock) > 512 * 1024)
+        throw conflict('The original customer history exceeds the recovery limit. Review before deleting this sale.');
       const result = await customers.updateOne({...scope,$expr:{$eq:['$$ROOT',{$literal:customer}]}},{$set:{wallet_entry_lock:lock}});
       if (!result.matchedCount) throw conflict('The customer changed. Refresh before deleting this sale.');
       customerAdmission = {scope,lock,release:()=>customers.updateOne({...scope,wallet_entry_lock:lock},{$unset:{wallet_entry_lock:''}})};
