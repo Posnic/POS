@@ -3,7 +3,7 @@
  const doc=host.ownerDocument,scope=JSON.stringify(currentScope()),container=doc.createElement('section');host.append(container);let closed=false,busy=false,data=null;
  const current=()=>!closed&&container.isConnected&&JSON.stringify(currentScope())===scope;
  const t=(en,ar)=>language()==='ar'?ar:en;
- const node=(tag,value)=>{const el=doc.createElement(tag);el.textContent=value;return el;};
+ const node=(tag,value)=>{const el=doc.createElement(tag);el.textContent=value;if(tag==='h3')el.style.cssText='font-size:20px;line-height:1.4;margin-bottom:16px';if(tag==='h4')el.style.cssText='font-size:18px;line-height:1.4';return el;};
  function render(){
   if(!current()){container.remove();return;}container.replaceChildren();container.dir=language()==='ar'?'rtl':'ltr';container.className='border rounded p-3';
   container.append(node('h3',t('Check a saved wallet settlement','التحقق من تسوية محفظة محفوظة')));
@@ -15,7 +15,7 @@
   container.append(status);
   if(data&&!busy){
    const details=node('dl','');details.style.overflowWrap='anywhere';
-   const field=(en,ar,value)=>{details.append(node('dt',t(en,ar)),node('dd',value));};
+   const field=(en,ar,value)=>{const term=node('dt',t(en,ar)),description=node('dd',''),isolated=node('bdi',value);description.append(isolated);description.style.marginBottom='16px';details.append(term,description);};
    const amount=n=>new Intl.NumberFormat(language()==='ar'?'ar-AE':'en-AE',{maximumFractionDigits:20}).format(n);
    field('Customer','العميل',data.customer);
    field('Original wallet balance','رصيد المحفظة الأصلي',amount(data.balanceBefore));

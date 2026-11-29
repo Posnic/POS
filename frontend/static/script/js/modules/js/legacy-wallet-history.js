@@ -2,7 +2,7 @@
 (function(root,factory){if(typeof module==='object'&&module.exports)module.exports=factory;else root.createLegacyWalletHistory=factory;})(globalThis,function({container:host,request,currentScope,customerId,language=()=> 'en',detail=globalThis.createLegacyWalletReview}){
  const doc=host.ownerDocument,scope=JSON.stringify(currentScope()),root=doc.createElement('section');host.append(root);
  let closed=false,serial=0,viewer=null,filters={q:'',date:''},page=1;
- const t=(en,ar)=>language()==='ar'?ar:en,node=(tag,text)=>{const el=doc.createElement(tag);el.textContent=text;return el;};
+ const t=(en,ar)=>language()==='ar'?ar:en,node=(tag,text)=>{const el=doc.createElement(tag);el.textContent=text;if(tag==='h3')el.style.cssText='font-size:20px;line-height:1.4;margin-bottom:16px';return el;};
  const current=()=>!closed&&root.isConnected&&scope===JSON.stringify(currentScope());
  root.dir=language()==='ar'?'rtl':'ltr';root.className='border rounded p-3 mb-3';root.append(node('h3',t('Saved wallet settlements','تسويات المحفظة المحفوظة')));
  const form=node('form','');form.style.cssText='display:flex;flex-wrap:wrap;gap:12px;align-items:end';
