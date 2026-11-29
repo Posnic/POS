@@ -294,7 +294,10 @@ module.exports = async function startServer(options = {}) {
     const mongoose = require(path.join(apiNodeModules, 'mongoose'));
     const app = require(path.join(apiPath, 'app.js'));
     if (typeof options.booksAuthorityReader === 'function' && !booksAuthorityApps.has(app)) {
-      require(path.join(apiPath, 'src/services/books-receipt-runtime')).attach(app, options.booksAuthorityReader, options.booksAuthoritySetup);
+      const setup = options.booksAuthoritySetup && require(path.join(apiPath, 'src/services/books-authority-preparation')).guardedSetup({
+        client: () => mongoose.connection.getClient(), setup: options.booksAuthoritySetup,
+      });
+      require(path.join(apiPath, 'src/services/books-receipt-runtime')).attach(app, options.booksAuthorityReader, setup);
       booksAuthorityApps.add(app);
     }
     reportProgress({

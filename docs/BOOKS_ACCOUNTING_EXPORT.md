@@ -1121,3 +1121,20 @@ pass; token and webhook reads continue. Web mode retains the existing integratio
 controls without offering desktop preparation. Non-setup reference transports and
 unrelated timezone/phone/date helpers are fixtures. This is real handler wiring,
 not an installed full-shell or visual acceptance claim.
+
+### First-preparation original-record inventory — 29 November 2026
+
+Desktop first preparation now audits the complete accessible local Mongo instance
+before creating a protected identity. It requires full database enumeration (not
+an authorized-databases subset), then checks execution journals, connector settings,
+local accounting evidence and recycled originals across business databases. Existing
+records, malformed inventory, denied reads or timeouts hold preparation without
+replacing the identity. An already prepared identity is re-read without attempting
+adoption or re-running first-time inventory.
+
+Actual standalone-Mongo checks pass ordinary records, twelve original-evidence
+cases in another shop, no-write refusal and unavailable inventory. This restores
+a recovered acceptance requirement missed by the initial identity-provider wiring.
+The inventory is read-only, not an atomic exclusion against concurrent restore or
+legacy writes; installed database privileges and concurrent adoption remain open.
+No public application was deployed, and no customer inventory was scanned.
