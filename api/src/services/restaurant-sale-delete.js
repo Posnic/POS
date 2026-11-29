@@ -4,24 +4,44 @@ const conflict = (message) => Object.assign(new Error(message), { statusCode: 40
 
 // Hard deletion is authorized by the controller and requires a retained backup.
 // Keep the payment journal: deleting it would allow a payment retry to run again.
-async function begin(db, sale) {
-  // A partial sale deletion removes wallet allocations and recomputes credit.
-  // Check the customer before acquiring sale admission or touching any money.
-  // This preflight does not replace shared admission against later writers.
-  if (sale.partial_check === true || sale.partial_check === 'true') {
-    const customerId = sale.customer_id || sale.customer;
-    if (customerId) {
-      const customer = await db.collection('customers').findOne({
-        _id: customerId, license: sale.license, branch_id: sale.branch_id,
-      });
+const customerKey = sale => [sale.license, sale.branch_id, sale.customer_id || sale.customer].map(String).join('/');
+async function begin(db, sale, {customerAdmissions = new Map(), selectedSaleIds = [sale._id]} = {}) {
+  let customerAdmission, created = false;
+  const customerId = sale.customer_id || sale.customer;
+  if ([true, 'true'].includes(sale.partial_check) && customerId) {
+    const key = customerKey(sale);
+    customerAdmission = customerAdmissions.get(key);
+    if (!customerAdmission) {
+      const customers = db.collection('customers');
+      const scope = {_id:customerId, license:sale.license, branch_id:sale.branch_id};
+      const customer = await customers.findOne(scope);
       if (!customer || customer.is_deleted === true)
         throw conflict('Original wallet customer is unavailable; review before deleting this sale.');
-      if (['wallet_entry_lock', 'books_receipt_lock', 'legacy_invoice_payment_lock']
-        .some(field => Object.hasOwn(customer, field)))
+      if (['wallet_entry_lock','books_receipt_lock','legacy_invoice_payment_lock'].some(field=>Object.hasOwn(customer,field)))
         throw conflict('Complete the original customer payment before deleting this sale.');
+      const lock = {kind:'sale-deletion', token:new ObjectId().toHexString(), saleIds:selectedSaleIds, startedAt:new Date()};
+      const result = await customers.updateOne({...scope,$expr:{$eq:['$$ROOT',{$literal:customer}]}},{$set:{wallet_entry_lock:lock}});
+      if (!result.matchedCount) throw conflict('The customer changed. Refresh before deleting this sale.');
+      customerAdmission = {scope,lock,release:()=>customers.updateOne({...scope,wallet_entry_lock:lock},{$unset:{wallet_entry_lock:''}})};
+      customerAdmissions.set(key,customerAdmission); created = true;
     }
   }
-
+  let admission;
+  try { admission = await beginSale(db,sale); }
+  catch (error) {
+    if (created) { await customerAdmission.release(); customerAdmissions.delete(customerKey(sale)); }
+    throw error;
+  }
+  return {...admission, customerAdmission,
+    async finish(outcome = {}) {
+      await admission.finish(outcome);
+      // Never expire a reservation after cleanup began: a partial ledger change
+      // must be reviewed before a new payment can use the customer's balance.
+      if (customerAdmission && (outcome.completed || !outcome.started)) await customerAdmission.release();
+    }
+  };
+}
+async function beginSale(db, sale) {
   if (!sale.captain_payment_plan) {
     const release = await require('./captain-payment-guard').beginEdit(db, sale);
     return {
@@ -147,4 +167,4 @@ async function begin(db, sale) {
     },
   };
 }
-module.exports = { begin };
+module.exports = { begin, customerKey };

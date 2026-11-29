@@ -121,3 +121,48 @@ test('partial-sale deletion refuses customer payment ownership before sale admis
  await db.collection('customers').updateOne({_id:customer},{$set:{is_deleted:true}});
  await assert.rejects(deletion.begin(db,sale),{statusCode:409});
 });
+
+
+test('partial-sale deletion reserves shared customer across a batch and retains interrupted ownership',async()=>{
+ const deletion=require('../src/services/restaurant-sale-delete');
+ const first={_id:new ObjectId(),license,branch_id:branchId,customer_id:customer,partial_check:true};
+ const second={...first,_id:new ObjectId()};await db.collection('sales').insertMany([first,second]);
+ await db.collection('customers').insertOne({_id:customer,license,branch_id:branchId,balance:50});
+ const customerAdmissions=new Map(),options={customerAdmissions,selectedSaleIds:[first._id,second._id]};
+ const one=await deletion.begin(db,first,options),two=await deletion.begin(db,second,options);
+ const held=await db.collection('customers').findOne({_id:customer});
+ assert.equal(held.wallet_entry_lock.kind,'sale-deletion');assert.equal(customerAdmissions.size,1);
+ assert.deepEqual(held.wallet_entry_lock.saleIds,[first._id,second._id]);
+ const wallet=require('../src/services/customer-wallet-request').create({db});
+ await assert.rejects(wallet.submit({authority:'books-11111111-1111-4111-8111-111111111111',license:String(license),branchId:String(branchId),customerId:String(customer),actorId:'fixture'},
+  '22222222-2222-4222-8222-222222222222',{kind:'add',type:'in',amount:10,date:new Date().toISOString()}),{code:'wallet_request_conflict'});
+ assert.equal(await db.collection('transaction').countDocuments({customer_id:customer}),0);
+
+ await assert.rejects(deletion.begin(db,first),{statusCode:409});
+ // Every payment using the shared absence predicate is refused while deleting.
+ assert.equal((await db.collection('customers').updateOne({_id:customer,wallet_entry_lock:{$exists:false}},{$set:{books_receipt_lock:{other:true}}})).matchedCount,0);
+ await one.finish({started:true,completed:false});await two.finish({started:true,completed:false});
+ assert.ok((await db.collection('customers').findOne({_id:customer})).wallet_entry_lock);
+});
+test('unstarted and completed deletion release only their own customer reservation',async()=>{
+ const deletion=require('../src/services/restaurant-sale-delete');
+ const sale={_id:new ObjectId(),license,branch_id:branchId,customer_id:customer,partial_check:true};
+ await db.collection('sales').insertOne(sale);await db.collection('customers').insertOne({_id:customer,license,branch_id:branchId,balance:50});
+ const one=await deletion.begin(db,sale);await one.finish({started:false,completed:false});
+ assert.equal(Object.hasOwn(await db.collection('customers').findOne({_id:customer}),'wallet_entry_lock'),false);
+ const two=await deletion.begin(db,sale);await two.finish({started:true,completed:true});
+ assert.equal(Object.hasOwn(await db.collection('customers').findOne({_id:customer}),'wallet_entry_lock'),false);
+ const three=await deletion.begin(db,sale);await db.collection('customers').updateOne({_id:customer},{$set:{wallet_entry_lock:{other:true}}});
+ await three.finish({started:false,completed:false});assert.deepEqual((await db.collection('customers').findOne({_id:customer})).wallet_entry_lock,{other:true});
+});
+test('a payment arriving at customer admission wins before any sale deletion admission',async()=>{
+ const deletion=require('../src/services/restaurant-sale-delete');
+ const sale={_id:new ObjectId(),license,branch_id:branchId,customer_id:customer,partial_check:true};
+ await db.collection('sales').insertOne(sale);const customers=db.collection('customers');await customers.insertOne({_id:customer,license,branch_id:branchId,balance:50});
+ const racing={collection:name=>name!=='customers'?db.collection(name):{
+  findOne:q=>customers.findOne(q),updateOne:async(...args)=>{await customers.updateOne({_id:customer},{$set:{wallet_entry_lock:{payment:true}}});return customers.updateOne(...args);}
+ }};
+ await assert.rejects(deletion.begin(racing,sale),{statusCode:409});
+ assert.deepEqual(await db.collection('sales').findOne({_id:sale._id}),sale);
+ assert.deepEqual((await customers.findOne({_id:customer})).wallet_entry_lock,{payment:true});
+});

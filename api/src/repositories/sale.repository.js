@@ -1696,6 +1696,7 @@ class SalesRepository {
 
   async deleteSales(ids, { SaleModel, requireRecycleBackup = false } = {}) {
     const captainEdits = [];
+    const customerAdmissions = new Map();
     let deletionStarted = false;
     let deletionCompleted = false;
     try {
@@ -1749,7 +1750,7 @@ class SalesRepository {
             new Error('Deleting a paid restaurant sale requires a retained Recycle Bin backup.'),
             { statusCode: 409 }
           );
-        const deletion = await require('../services/restaurant-sale-delete').begin(db, sale);
+        const deletion = await require('../services/restaurant-sale-delete').begin(db, sale, {customerAdmissions, selectedSaleIds:objectIds});
         captainEdits.push(deletion);
       }
 
@@ -1811,7 +1812,7 @@ class SalesRepository {
           }
         );
       } catch (e) {
-        if (captainEdits.some((entry) => entry.filter)) throw e;
+        if (captainEdits.some((entry) => entry.filter || entry.customerAdmission)) throw e;
         // Do not block delete flow on register cleanup issues
         console.error('Error cleaning cashregister for deleted sales:', e);
       }
@@ -1906,11 +1907,15 @@ class SalesRepository {
               customerFilter.license = licenseId;
             }
 
-            await customersCollection.updateOne(customerFilter, {
+            const admission = customerAdmissions.get(require('../services/restaurant-sale-delete').customerKey(doc));
+            if (!admission) throw new Error('Original customer deletion admission is unavailable.');
+            customerFilter.wallet_entry_lock = admission.lock;
+            const updated = await customersCollection.updateOne(customerFilter, {
               $set: { balance: totalWalletAmount },
             });
+            if (!updated.matchedCount) throw new Error('Customer deletion admission changed; keep the original request for review.');
           } catch (e) {
-            if (captainEdits.some((entry) => entry.filter)) throw e;
+            if (captainEdits.some((entry) => entry.filter || entry.customerAdmission)) throw e;
             console.error('Error updating customer wallet during sale delete:', e);
           }
         }
@@ -1943,7 +1948,7 @@ class SalesRepository {
               _id: normalizedBranchId,
             });
           } catch (e) {
-            if (captainEdits.some((entry) => entry.filter)) throw e;
+            if (captainEdits.some((entry) => entry.filter || entry.customerAdmission)) throw e;
             console.error('Error loading branch settings for sale delete stock log:', e);
           }
         }
@@ -2019,11 +2024,11 @@ class SalesRepository {
                 changed_by_userid: BaseModel.loggedUser,
                 changed_by: BaseModel.loggedUserName || 'System',
               });
-              if (captainEdits.some((entry) => entry.filter) && stockLog?.status === false)
+              if (captainEdits.some((entry) => entry.filter || entry.customerAdmission) && stockLog?.status === false)
                 throw new Error('Stock log could not be saved during deletion.');
             }
           } catch (e) {
-            if (captainEdits.some((entry) => entry.filter)) throw e;
+            if (captainEdits.some((entry) => entry.filter || entry.customerAdmission)) throw e;
             console.error('Error restoring stock for deleted sale item:', e);
           }
         }
@@ -2041,7 +2046,7 @@ class SalesRepository {
       };
     } catch (error) {
       console.error('Error in deleteSaleCollectionData:', error);
-      const needsReview = deletionStarted && captainEdits.some((entry) => entry.filter);
+      const needsReview = deletionStarted && captainEdits.some((entry) => entry.filter || entry.customerAdmission);
       return {
         status: false,
         statusCode: needsReview ? 409 : error.statusCode || error.status || 500,
