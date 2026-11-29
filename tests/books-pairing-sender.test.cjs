@@ -16,9 +16,10 @@ test('sender retains one protected original through lost and invalid replies',as
   return new Response(JSON.stringify(result),{status:200});
  };
  const create=()=>require('../src/books-pairing-sender').create({directory,safeStorage,identity,origin,licenseId,branchId,fetch:transport});
- let sender=create();assert.equal(sender.inspect().status,'empty');
+ let sender=create();assert.equal(sender.inspect().status,'empty');assert.throws(()=>sender.approvalClaim());
  const invitation={commandId:crypto.randomUUID(),workspaceId:'workspace',secret:'pospair_'+crypto.randomBytes(32).toString('hex')};
  assert.equal(sender.prepare(invitation).status,'pending');await assert.rejects(sender.submit());
+ const approvalClaim=sender.approvalClaim();assert.equal(approvalClaim.binding.commandId,invitation.commandId);assert.equal(approvalClaim.device.publicKeyHash,identity.inspect().publicKeyHash);assert.ok(!JSON.stringify(approvalClaim).includes(invitation.secret));assert.deepEqual(create().approvalClaim(),approvalClaim);
  assert.equal(calls.length,1);sender=create();assert.equal(sender.inspect().status,'pending');assert.equal(calls.length,1);
  assert.throws(()=>sender.prepare({...invitation,secret:'pospair_'+crypto.randomBytes(32).toString('hex')}),e=>e.code==='books_pairing_request_conflict');
  mode='wrong';await assert.rejects(sender.submit(),e=>e.code==='books_pairing_reply_invalid');assert.equal(sender.inspect().status,'pending');
@@ -52,7 +53,7 @@ test('sender retains one protected original through lost and invalid replies',as
  const orphan=path.join(directory,'books-pairing-request-'+'f'.repeat(64)+'.json.result');fs.writeFileSync(orphan,resultBytes);assert.throws(()=>sender.inspectRecovery());fs.unlinkSync(orphan);
  const firstRequest=path.join(directory,fs.readdirSync(directory).find(name=>/^books-pairing-request-[a-f0-9]{64}\.json$/.test(name))),firstBytes=fs.readFileSync(firstRequest);
  const wrongProof=JSON.parse(safeStorage.decryptString(Buffer.from(firstBytes.toString(),'base64')));wrongProof.proof.signature='invalid';
- fs.writeFileSync(firstRequest,safeStorage.encryptString(JSON.stringify(wrongProof)).toString('base64'));assert.throws(()=>sender.inspectRecovery());fs.writeFileSync(firstRequest,firstBytes);
+ fs.writeFileSync(firstRequest,safeStorage.encryptString(JSON.stringify(wrongProof)).toString('base64'));assert.throws(()=>sender.inspectRecovery());assert.throws(()=>sender.approvalClaim());fs.writeFileSync(firstRequest,firstBytes);
  assert.deepEqual(sender.inspectRecovery(),recovery);assert.equal(calls.length,sent);
  const marker=path.join(directory,retained[0]),originalMarker=fs.readFileSync(marker);
  fs.writeFileSync(marker,'invalid');assert.throws(()=>create().inspect());fs.writeFileSync(marker,originalMarker);

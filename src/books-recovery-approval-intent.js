@@ -22,7 +22,10 @@ function create({directory,safeStorage,readProposal,authorize}){
   stat=fs.lstatSync(file);if(!stat.isFile()||stat.isSymbolicLink()||stat.size>2*1024*1024)fail();const text=fs.readFileSync(file,'utf8'),bytes=Buffer.from(text,'base64');if(bytes.toString('base64')!==text)fail();const saved=JSON.parse(safeStorage.decryptString(bytes));
   if(!saved||Object.keys(saved).sort().join(',')!=='intentHash,proposal,state,version'||saved.version!==1||saved.state!=='approval_intent_saved'||saved.intentHash!==hash(proposal(saved.proposal)))fail();return saved;
  }
- async function context(){protect();const initial=proposal(await readProposal());await authorize(initial);if(JSON.stringify(proposal(await readProposal()))!==JSON.stringify(initial))fail();return initial;}
+ // Pass saved review metadata only to the trusted host. The host must independently
+ // revalidate local held evidence and the signed fresh claim; never simply echo it.
+ async function reconstruct(){const prior=read();const candidate=prior?JSON.parse(JSON.stringify(prior.proposal)):null;const value=proposal(await readProposal(candidate));if(prior&&JSON.stringify(value)!==JSON.stringify(prior.proposal))fail();return value;}
+ async function context(){protect();const initial=await reconstruct();await authorize(initial);if(JSON.stringify(await reconstruct())!==JSON.stringify(initial))fail();return initial;}
  async function guarded(work){if(busy)fail();busy=true;try{return await work();}finally{busy=false;}}
  const review=()=>guarded(async()=>{const value=await context();return {state:'approval_reviewed',intentHash:hash(value),workspaceId:value.binding.workspaceId,device:value.device,sourceBundleHash:value.request.recovery.sourceBundleHash,manifestHash:value.request.recovery.manifestHash};});
  const saved=()=>guarded(async()=>{const value=await context(),prior=read();if(prior&&JSON.stringify(prior.proposal)!==JSON.stringify(value))fail();return prior;});
@@ -39,7 +42,7 @@ function create({directory,safeStorage,readProposal,authorize}){
   if(owner.origin!==value.origin)fail();
   if(submit){let fd;try{fd=fs.openSync(file,'r+');fs.fsyncSync(fd);}finally{if(fd!==undefined)fs.closeSync(fd);}if(JSON.stringify(read())!==JSON.stringify(prior))fail();}
   const result=await owner[submit?'approveRecovery':'checkRecoveryApproval'](value.binding,value.request);await authorize(value);
-  if(JSON.stringify(read())!==JSON.stringify(prior)||JSON.stringify(proposal(await readProposal()))!==JSON.stringify(value))fail();
+  if(JSON.stringify(read())!==JSON.stringify(prior)||JSON.stringify(await reconstruct())!==JSON.stringify(value))fail();
   const r=value.request,expectedHash=hash({commandId:r.commandId,claimHash:r.claimHash,sourceBundleHash:r.recovery.sourceBundleHash,manifestHash:r.recovery.manifestHash,reviewHash:r.recovery.review.reviewHash});
   if(result?.commandId!==r.commandId||result.requestHash!==expectedHash)fail();
   if(result.state==='missing'&&!submit&&Object.keys(result).sort().join(',')==='commandId,requestHash,state')return result;

@@ -80,6 +80,13 @@ function create({directory,safeStorage,identity,origin,licenseId,branchId,fetch:
   }
   fail();
  }
+ // Host-only, read-only reconstruction from the protected signed original.
+ // Never exposes the invitation secret or signs/submits a replacement request.
+ function approvalClaim(){
+  inspectRecovery();const row=original();if(!row)fail();const c=row.proof.claim;
+  return {binding:{workspaceId:c.workspaceId,commandId:c.commandId,connectionId:digest(JSON.stringify([c.workspaceId,c.commandId]))},
+   device:{installationId:c.installationId,publicKeyHash:digest(Buffer.from(c.publicKey,'base64url')),licenseId:c.licenseId,branchId:c.branchId},claimHash:digest(JSON.stringify(c))};
+ }
  function prepare(invitation){
   if(!invitation||Object.keys(invitation).sort().join(',')!=='commandId,secret,workspaceId')fail('books_pairing_invitation_invalid');
   const {row:existing,file,previous}=active();
@@ -132,6 +139,6 @@ function create({directory,safeStorage,identity,origin,licenseId,branchId,fetch:
   writeOnce(file+'.retired',{version:1,terminal});
   return inspect();
  }
- return Object.freeze({prepare,inspect,inspectRecovery,submit,check,retire});
+ return Object.freeze({prepare,inspect,inspectRecovery,approvalClaim,submit,check,retire});
 }
 module.exports={create};
