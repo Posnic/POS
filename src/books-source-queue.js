@@ -1,0 +1,67 @@
+'use strict';
+const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
+const hash=value=>crypto.createHash('sha256').update(value).digest('hex');
+const fail=()=>{throw Object.assign(new Error('Books source queue needs review'),{code:'books_source_queue_unavailable'});};
+function create({directory,safeStorage,identity,origin,licenseId,branchId,fetch:send=globalThis.fetch}){
+ const issuer=new URL(origin);if(issuer.protocol!=='https:'||issuer.origin!==origin||![licenseId,branchId].every(v=>typeof v==='string'&&/^[a-f0-9]{24}$/.test(v)))fail();
+ function protect(){if(!safeStorage?.isEncryptionAvailable()||safeStorage.getSelectedStorageBackend?.()==='basic_text')fail();}
+ function location(id){if(typeof id!=='string'||!/^[a-f0-9]{64}$/.test(id))fail();return path.join(directory,id+'.json');}
+ function read(file){
+  protect();let stat;try{stat=fs.lstatSync(file);}catch(e){if(e.code==='ENOENT')return null;throw e;}
+  try{if(!stat.isFile()||stat.isSymbolicLink()||stat.size>4*1024*1024)fail();const text=fs.readFileSync(file,'utf8'),bytes=Buffer.from(text,'base64');if(bytes.toString('base64')!==text)fail();return JSON.parse(safeStorage.decryptString(bytes));}catch{fail();}
+ }
+ function write(file,value){
+  protect();fs.mkdirSync(directory,{recursive:true});let fd;
+  try{fd=fs.openSync(file,'wx',0o600);fs.writeFileSync(fd,safeStorage.encryptString(JSON.stringify(value)).toString('base64'));fs.fsyncSync(fd);}catch(e){if(e.code!=='EEXIST')throw e;}finally{if(fd!==undefined)fs.closeSync(fd);}
+  return read(file);
+ }
+ const key=p=>hash(JSON.stringify([p.connectionId,p.record.sourceId.kind,p.record.sourceId.value,p.record.revision]));
+ function checked(id,envelope){
+  try{
+   const p=envelope.payload;if(p.issuer!==origin||p.licenseId!==licenseId||p.branchId!==branchId||key(p)!==id)fail();
+   const input={issuer:p.issuer,connectionId:p.connectionId,commandId:p.commandId,workspaceId:p.workspaceId,licenseId:p.licenseId,branchId:p.branchId,record:p.record};
+   if(JSON.stringify(identity.signSource(input))!==JSON.stringify(envelope))fail();
+   return envelope;
+  }catch{fail();}
+ }
+ function original(id){const envelope=read(location(id));if(!envelope)fail();return checked(id,envelope);}
+ function receipt(envelope,result){
+  const p=envelope.payload,r=p.record,sourceKey=hash(JSON.stringify([p.workspaceId,p.licenseId,r.sourceId.kind,r.sourceId.value,r.revision]));
+  if(!result||Object.keys(result).sort().join(',')!=='commandId,connectionId,receivedAt,revision,sourceKey,state,workspaceId'||
+   !['commandId','connectionId','workspaceId'].every(k=>result[k]===p[k])||result.revision!==r.revision||result.sourceKey!==sourceKey||!['received','already_received'].includes(result.state)||typeof result.receivedAt!=='string'||!Number.isFinite(Date.parse(result.receivedAt))||new Date(result.receivedAt).toISOString()!==result.receivedAt)fail();
+  return result;
+ }
+ function inspect(id){const envelope=original(id),saved=read(location(id)+'.receipt');return {id,commandId:envelope.payload.commandId,connectionId:envelope.payload.connectionId,sourceId:envelope.payload.record.sourceId,revision:envelope.payload.record.revision,state:saved?'received':'pending',receipt:saved?receipt(envelope,saved):null};}
+ function enqueue({connectionId,workspaceId,record}){
+  const envelope=identity.signSource({issuer:origin,connectionId,workspaceId,record,licenseId,branchId,commandId:crypto.randomUUID()}),id=key(envelope.payload),file=location(id);
+  const prior=read(file);
+  if(prior){const p=checked(id,prior).payload;if(p.workspaceId!==workspaceId||JSON.stringify(p.record)!==JSON.stringify(envelope.payload.record))fail();return inspect(id);}
+  // Never replace an interrupted original; a partial write is held for review.
+  if(read(file+'.receipt'))fail();
+  // Retain evidence, but stop accepting more originals before consuming unbounded disk.
+  let entries=[];try{entries=fs.readdirSync(directory);}catch(e){if(e.code!=='ENOENT')throw e;}
+  if(entries.filter(name=>name.endsWith('.json')).length>=1000)fail();
+  let bytes=0;for(const name of entries){const stat=fs.lstatSync(path.join(directory,name));if(!stat.isFile()||stat.isSymbolicLink())fail();bytes+=stat.size;}
+  if(bytes+Buffer.byteLength(JSON.stringify(envelope))*2>64*1024*1024)fail();
+  const saved=checked(id,write(file,envelope));
+  if(saved.payload.workspaceId!==workspaceId||JSON.stringify(saved.payload.record)!==JSON.stringify(envelope.payload.record))fail();
+  return inspect(id);
+ }
+ async function deliver(id){
+  const envelope=original(id),saved=read(location(id)+'.receipt');if(saved)return receipt(envelope,saved);
+  const response=await send(origin+'/v1/pos-pairing/sources',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(envelope),redirect:'error',credentials:'omit',signal:AbortSignal.timeout(10000)});
+  if(!response.ok){await response.body?.cancel();fail();}
+  const chunks=[];let size=0;for await(const chunk of response.body){size+=chunk.length;if(size>8192)fail();chunks.push(chunk);}
+  let result;try{result=receipt(envelope,JSON.parse(Buffer.concat(chunks).toString('utf8')));}catch{fail();}
+  if(JSON.stringify(original(id))!==JSON.stringify(envelope))fail();
+  const stored=receipt(envelope,write(location(id)+'.receipt',result));if(JSON.stringify(stored)!==JSON.stringify(result))fail();return stored;
+ }
+ function list(){
+  protect();let entries;try{entries=fs.readdirSync(directory);}catch(e){if(e.code==='ENOENT')return [];throw e;}
+  if(entries.length>20000||entries.some(name=>! /^[a-f0-9]{64}\.json(?:\.receipt)?$/.test(name)))fail();
+  for(const name of entries.filter(name=>name.endsWith('.receipt')))if(!entries.includes(name.slice(0,-8)))fail();
+  return entries.filter(name=>name.endsWith('.json')).sort().map(name=>inspect(name.slice(0,-5)));
+ }
+ return Object.freeze({enqueue,inspect,deliver,list});
+}
+module.exports={create};
