@@ -364,6 +364,10 @@
       });
     }
     for (const hash of blocked) if (!permitted.has(hash)) list.delete(hash);
+    const booksSaleHash=location.hash.replace(/^#\/?/, '');
+    if(window.electronAPI && /^sales\/[a-f0-9]{24}$/.test(booksSaleHash) && booksSaleHash==='sales/'+PosnicPro.sales?._openDocId && aclCan('branch','write') && aclCan('sales','read')) {
+      list.set(booksSaleHash+'@books_sale_review',{name:PosnicPro.i18n.t('lang_books_sale_review','Books sale review'),hash:booksSaleHash,control:'books_sale_review',group:'Sales',phrases:['review sale for Books','مراجعة المبيعة لبوكس'],keywords:'books sale review queue'});
+    }
     const walletCustomerHash = location.hash.replace(/^#\/?/, '');
     if (/^customers\/[a-f0-9]{24}$/.test(walletCustomerHash) && aclCan('customer', 'read') && aclCan('customer', 'write')) {
       list.set(walletCustomerHash + '@customer_wallet_entry_recovery', {

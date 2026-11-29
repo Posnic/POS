@@ -1019,6 +1019,7 @@ PosnicPro.sales = {
         }
         $('#sales_doc').html('<div class="text-center text-muted" style="padding:60px;"><lang class="lang_loading_4">Loading ...</lang></div>');
         PosnicPro.get('sales/' + id, function (response) {
+            if (self._openDocId !== String(id)) return;
             if (response.type !== 'success' || !response.data) {
                 $('#sales_doc').html('<div class="text-danger p-4"><lang class="lang_could_not_open_this_sale">Could not open this sale.</lang></div>');
                 return;
@@ -1026,10 +1027,12 @@ PosnicPro.sales = {
             PosnicPro.sales.renderSaleDoc(response.data);
             PosnicPro.ACLForModule('sales');
         }, function () {
+            if (self._openDocId !== String(id)) return;
             $('#sales_doc').html('<div class="text-danger p-4"><lang class="lang_could_not_open_this_sale">Could not open this sale.</lang></div>');
         });
     },
     closeDoc: function () {
+        if (PosnicPro.sales._booksReview) PosnicPro.sales._booksReview.close();
         PosnicPro.sales._openDocId = null;
         $('#sales_detail_card').hide();
         $('#sales_list_rows tr.sales-row').removeClass('is-active');
@@ -1206,6 +1209,20 @@ PosnicPro.sales = {
             + '</div>';
         PosnicPro.sales._correctionSaleId = id;
         $('#sales_doc').html(toolbar + '<div class="doc-scroll">' + PosnicPro.restaurantSaleDetails.render(d) + PosnicPro.sales.buildSaleSheet(d) + '</div>');
+        if (PosnicPro.sales._booksReview) PosnicPro.sales._booksReview.close();
+        if (window.electronAPI && window.createBooksSaleReview && /^[a-f0-9]{24}$/.test(id) && PosnicPro.userACL?.branch?.write === true && PosnicPro.userACL?.sales?.read === true) {
+            var booksNode = document.createElement('section');booksNode.id='books_sale_review';booksNode.tabIndex=-1;
+            document.getElementById('sales_doc').append(booksNode);
+            PosnicPro.sales._booksReview=window.createBooksSaleReview({container:booksNode,saleId:id,
+                language:function(){return document.documentElement.lang;},
+                currentScope:function(){return [PosnicPro.local.get('userid'),PosnicPro.local.get('branch_id'),PosnicPro.sales._openDocId];},
+                openTransfers:function(){hasher.setHash('settings/integrations');},
+                request:function(method,url,body){return new Promise(function(resolve,reject){
+                    if(method==='GET')PosnicPro.get({url:url,data:{}},resolve,reject);
+                    else PosnicPro.request({method:method,url:url,data:JSON.stringify(body)},resolve,reject);
+                });}
+            });
+        }
         if (window.PosnicPaymentCorrection) PosnicPaymentCorrection.attach(id, d);
     },
     searchItem: function (id) {

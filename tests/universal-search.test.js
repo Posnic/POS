@@ -83,6 +83,11 @@ test('header search resolves action wording, settings and role changes through t
   assert.equal(matches('Books cloud pairing').length,0);w.PosnicPro.palette.close();
   assert.equal(matches('Books transfers').length,0);w.PosnicPro.palette.close();
   w.electronAPI={};
+  w.PosnicPro.sales={_openDocId:'a'.repeat(24)};w.location.hash='#/sales/'+w.PosnicPro.sales._openDocId;
+  assert.equal(matches('review sale for Books').length,1);matches('review sale for Books')[0].click();assert.equal(routes.at(-1),'sales/'+w.PosnicPro.sales._openDocId);
+  w.PosnicPro.userACL.sales.read=false;assert.equal(matches('review sale for Books').length,0);w.PosnicPro.palette.close();w.PosnicPro.userACL.sales.read=true;
+  w.location.hash='#/dashboard';assert.equal(matches('review sale for Books').length,0);w.PosnicPro.palette.close();
+
   assert.equal(matches('Books transfers').length,1);matches('Books transfers')[0].click();assert.equal(routes.at(-1),'settings/integrations');assert.equal(d.getElementById('books_transfers').tabIndex,-1);
   w.PosnicPro.userACL.sales.read=false;assert.equal(matches('Books transfers').length,0);w.PosnicPro.palette.close();w.PosnicPro.userACL.sales.read=true;
   for(const phrase of ['Books cloud pairing','pair Books cloud','دعوة بوكس السحابي']){
