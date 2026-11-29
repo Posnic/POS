@@ -1130,6 +1130,11 @@ class CustomerController extends BaseController {
         });
       }
 
+      const walletEntry = require('../services/direct-wallet-entry');
+      const original = walletEntry.command(req.body.requestId,req.user?._id,{kind:'add',customerId:String(id),amount:parsedAmount,type:transactionType,date:date||null,description:description||'Add transaction',image:transaction_image||'',saleId:sale_id||''});
+      const previous = walletEntry.outcome(customer,original);
+      if(previous?.state==='saved')return res.status(200).json({type:'success',message:'Original transaction result',data:previous.balance});
+
       if (customer.is_deleted === true || ['wallet_entry_lock','books_receipt_lock','legacy_invoice_payment_lock'].some(key=>Object.hasOwn(customer,key))) {
         return res.status(409).json({type:'error',message:'Customer has an unfinished payment or is unavailable. Recover the original request first.',data:null});
       }
@@ -1177,7 +1182,7 @@ class CustomerController extends BaseController {
       };
 
       const newBalance = await require('../services/direct-wallet-entry').change({
-        customers:customerCollection,transactions:transactionCollection,customer,record:transactionDoc,actor:req.user?.name||''
+        customers:customerCollection,transactions:transactionCollection,customer,record:transactionDoc,actor:req.user?.name||'',original
       });
 
       return res.status(200).json({
@@ -1242,6 +1247,12 @@ class CustomerController extends BaseController {
         license,branch_id:branch,
       };
 
+      const customerCollection = await new BaseModel('customers').getCollection('customers');
+      const customer = await customerCollection.findOne({_id:new ObjectId(customer_id),license,branch_id:branch});
+      const walletEntry = require('../services/direct-wallet-entry');
+      const original = walletEntry.command(req.body.requestId,req.user?._id,{kind:'delete',customerId:String(customer_id),entryId:String(id)});
+      const previous = walletEntry.outcome(customer,original);
+      if(previous?.state==='saved')return res.status(200).json({type:'success',message:'Original transaction result',data:previous.balance});
       const existing = await transactionCollection.findOne(scope);
       if (!existing) {
         return res.status(404).json({
@@ -1266,13 +1277,12 @@ class CustomerController extends BaseController {
           data: null,
         });
       }
-      const customerCollection = await new BaseModel('customers').getCollection('customers');
-      const customer = await customerCollection.findOne({_id:new ObjectId(customer_id),license,branch_id:branch});
+
       if (!customer || customer.is_deleted === true || ['wallet_entry_lock','books_receipt_lock','legacy_invoice_payment_lock'].some(key=>Object.hasOwn(customer,key))) {
         return res.status(409).json({type:'error',message:'Customer has an unfinished payment or is unavailable. Recover the original request first.',data:null});
       }
       const newBalance = await require('../services/direct-wallet-entry').change({
-        customers:customerCollection,transactions:transactionCollection,customer,existing,actor:req.user?.name||''
+        customers:customerCollection,transactions:transactionCollection,customer,existing,actor:req.user?.name||'',original
       });
 
       return res.status(200).json({
