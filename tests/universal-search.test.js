@@ -85,7 +85,7 @@ test('header search resolves action wording, settings and role changes through t
   assert.equal(matches('Collect sales for Books').length,0);w.PosnicPro.palette.close();
   w.electronAPI={};
   w.eval(read('static/script/js/modules/js/books-transfers.js'));const capacityRequests=[];const capacityView=w.createBooksTransfers({container:d.getElementById('books_transfers'),currentScope:()=>1,request:async(...args)=>{capacityRequests.push(args);return {type:'success',data:[]};}});
-  for(const phrase of ['Books transfer storage','Books queue capacity','تخزين تحويلات بوكس']){const rows=matches(phrase);assert.equal(rows.length,1);rows[0].click();assert.equal(routes.at(-1),'settings/integrations');assert.ok(d.getElementById('books_transfer_capacity'));w.PosnicPro.palette.close();}assert.equal(capacityRequests.length,0);
+  for(const phrase of ['Books transfer storage','Books queue capacity','تخزين تحويلات بوكس']){const rows=matches(phrase);assert.equal(rows.length,1);rows[0].click();assert.equal(routes.at(-1),'settings/integrations');assert.ok(d.getElementById('books_transfer_capacity'));w.PosnicPro.palette.close();}for(const phrase of ['Save Books transfer evidence','Export Books transfer evidence','حفظ أدلة التحويلات']){const rows=matches(phrase);assert.equal(rows.length,1);rows[0].click();assert.equal(routes.at(-1),'settings/integrations');assert.ok(d.getElementById('books_transfer_export'));w.PosnicPro.palette.close();}assert.equal(capacityRequests.length,0);
 
   w.PosnicPro.sales={_openDocId:'a'.repeat(24)};w.location.hash='#/sales/'+w.PosnicPro.sales._openDocId;
   assert.equal(matches('review sale for Books').length,1);matches('review sale for Books')[0].click();assert.equal(routes.at(-1),'sales/'+w.PosnicPro.sales._openDocId);
@@ -112,7 +112,7 @@ test('header search resolves action wording, settings and role changes through t
   assert.ok(matches('إعداد بوكس')[0].textContent.includes('إعداد الاتصال ببوكس'));
   w.PosnicPro.palette.close();
   w.PosnicPro.userACL.branch.write=false;
-  assert.equal(matches('Books transfer storage').length,0);w.PosnicPro.palette.close();
+  assert.equal(matches('Save Books transfer evidence').length,0);w.PosnicPro.palette.close();assert.equal(matches('Books transfer storage').length,0);w.PosnicPro.palette.close();
   assert.equal(matches('Collect sales for Books').length,0);w.PosnicPro.palette.close();
   assert.equal(matches('Books cloud pairing').length,0);w.PosnicPro.palette.close();
   assert.equal(matches('Books connection setup').length,0,'revoked permission must hide setup');

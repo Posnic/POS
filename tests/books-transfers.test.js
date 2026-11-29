@@ -37,3 +37,15 @@ test('capacity display is read-only, preserves pending send controls on failure 
   bad=false;await capacity();await view.load();assert.equal(container.querySelector('[data-role=capacity]'),null);
  }finally{view.close();dom.window.close();}
 });
+test('evidence export validates passwords, clears them before request and preserves queue on lost replies',async()=>{
+ const dom=new JSDOM('<section></section>'),container=dom.window.document.querySelector('section'),calls=[];let mode='success',release;
+ const row={id:'a'.repeat(64),connectionId:'b'.repeat(64),revision:'c'.repeat(64),sourceId:{kind:'string',value:'sale'},state:'pending'};
+ const view=create({container,currentScope:()=>1,request:async(method,url,body)=>{if(method==='GET')return {type:'success',data:[row]};calls.push({method,url,body});if(mode==='lost')throw Error('lost');if(mode==='pending')return new Promise(r=>release=r);return {type:'success',data:mode==='cancel'?{state:'cancelled'}:{state:'verified',originals:1,pending:1,bytes:100,sha256:'a'.repeat(64)}};}});
+ const submit=async(repeat='test-password-only')=>{const form=container.querySelector('[data-role=export] form');form.elements.password.value='test-password-only';form.elements.repeat.value=repeat;form.dispatchEvent(new dom.window.Event('submit',{cancelable:true}));await tick();};
+ try{await view.load();await submit('different-password');assert.equal(calls.length,0);
+ await submit();assert.match(container.textContent,/reopened and verified/);assert.equal(calls.length,1);assert.equal(calls[0].url,'books-pairing/source-evidence/export');assert.deepEqual(calls[0].body,{confirmed:true,passphrase:'test-password-only'});assert.equal(container.querySelector('input[type=password]').value,'');
+ mode='cancel';await submit();assert.match(container.textContent,/Cancelled/);
+ mode='lost';await submit();assert.match(container.textContent,/export could not be confirmed/);assert.ok(container.querySelector('[data-action=send]'));assert.equal(calls.length,3);
+ mode='pending';await submit();assert.equal(container.querySelector('input[type=password]').value,'');view.close();release({type:'success',data:{state:'cancelled'}});await tick();assert.equal(container.textContent,'');
+ }finally{view.close();dom.window.close();}
+});
