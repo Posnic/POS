@@ -85,6 +85,11 @@ function create({directory,safeStorage,origin,fetch,readSourcePage,chooseEvidenc
     }
    });
   },
+  confirmBackupScope(scope){
+   requireActive();const verified=sender(scope).inspectRecovery();if(!verified.connections.length)throw Error('Original pairing required');
+   require('./books-shop-scope').create({directory:shopDirectory(scope),safeStorage}).remember(scope);
+   return {state:'confirmed'};
+  },
   backupScopes(){
    requireActive();const root=path.join(directory,'books-pairing','shops'),stat=fs.lstatSync(root);if(!stat.isDirectory()||stat.isSymbolicLink())throw Error('Invalid connector shops');
    const names=fs.readdirSync(root,{withFileTypes:true});if(!names.length||names.length>1000)throw Error('Installation scopes required');
@@ -172,7 +177,7 @@ function create({directory,safeStorage,origin,fetch,readSourcePage,chooseEvidenc
   submit:scope=>sender(scope).submit(),check:scope=>sender(scope).check(),retire:(scope,commandId)=>sender(scope).retire(commandId)
  });
  const exposed={...host};
- for(const name of ['prepare','queueSource','changeCaptureConsent','changeSourceConsent','deliverSource','submit','retire'])exposed[name]=(...args)=>{
+ for(const name of ['confirmBackupScope','prepare','queueSource','changeCaptureConsent','changeSourceConsent','deliverSource','submit','retire'])exposed[name]=(...args)=>{
   if(backupLocked)throw Error('Connector backup is in progress');
   const result=host[name](...args);if(!result||typeof result.then!=='function')return result;
   let pending;pending=Promise.resolve(result).finally(()=>mutations.delete(pending));mutations.add(pending);return pending;

@@ -50,6 +50,7 @@
     {name:'Books transfer storage',nameKey:'lang_books_transfer_storage',hash:'settings/integrations',control:'books_transfer_capacity',phrases:['Books queue capacity','تخزين تحويلات بوكس'],keywords:'Books transfer storage capacity retained full بوكس تخزين سعة',visible:function(){return !!window.electronAPI && aclCan('branch','write') && aclCan('sales','read');}},
     {name:'Review Books queue retention',nameKey:'lang_books_retention',hash:'settings/integrations',control:'books_transfer_retention',phrases:['Clean up archived Books transfers','Recover Books cleanup','مراجعة الاحتفاظ بالقائمة'],keywords:'Books retention cleanup archive recovery بوكس أرشيف تنظيف',visible:function(){return !!window.electronAPI && aclCan('branch','write') && aclCan('sales','read');}},
     {name:'Save Books connector backup',nameKey:'lang_books_connector_backup',hash:'settings/integrations',control:'books_connector_backup',openReadOnly:true,phrases:['Back up Books connection','Check saved Books backup','حفظ نسخة احتياطية للموصل','التحقق من النسخة المحفوظة'],keywords:'Books connector backup installation recovery owner بوكس نسخة احتياطية استعادة',visible:function(){return !!window.electronAPI && aclCan('branch','write') && aclCan('sales','read') && ['admin','super_admin'].includes(String(PosnicPro.local.get('usertype') || PosnicPro.local.get('role') || '').toLowerCase());}},
+    {name:'Confirm Books backup shop',nameKey:'lang_books_backup_scope',hash:'settings/integrations',control:'books_backup_scope',openReadOnly:true,phrases:['Confirm older Books connection','تأكيد اتصال قديم للنسخ الاحتياطي'],keywords:'Books connector backup installation recovery owner بوكس نسخة احتياطية استعادة',visible:function(){return !!window.electronAPI && aclCan('branch','write') && aclCan('sales','read') && ['admin','super_admin'].includes(String(PosnicPro.local.get('usertype') || PosnicPro.local.get('role') || '').toLowerCase());}},
     {name:'Save Books transfer evidence',nameKey:'lang_books_transfer_export',hash:'settings/integrations',control:'books_transfer_export',phrases:['Export Books transfer evidence','Check saved Books evidence','حفظ أدلة التحويلات','التحقق من الأدلة المحفوظة'],keywords:'Save Books transfer evidence capacity retained full بوكس تخزين سعة',visible:function(){return !!window.electronAPI && aclCan('branch','write') && aclCan('sales','read');}},
     {name:'Books transfers',nameKey:'lang_books_transfers',hash:'settings/integrations',control:'books_transfers',phrases:['send saved Books request','التحويلات إلى بوكس'],keywords:'books transfer queue receipt pending بوكس تحويلات إيصال',visible:function(){return !!window.electronAPI && aclCan('branch','write') && aclCan('sales','read');}},
     {name:'Collect sales for Books',nameKey:'lang_books_automatic_capture',hash:'settings/integrations',control:'books_automatic_capture',phrases:['automatic Books collection','جمع المبيعات لبوكس'],keywords:'capture collect sales existing changed Books بوكس جمع مبيعات',visible:function(){return !!window.electronAPI && aclCan('branch','write') && aclCan('sales','read');}},
@@ -610,6 +611,11 @@
       if (pane && !pane.classList.contains('active')) {
         const trigger = document.querySelector('a[href="#' + CSS.escape(pane.id) + '"]');
         if (trigger) $(trigger).tab('show');
+      }
+      if (entry.openReadOnly) {
+        for (let ancestor = field.parentElement; ancestor; ancestor = ancestor.parentElement) {
+          if (ancestor.tagName === 'DETAILS' && !(field.tagName === 'SUMMARY' && ancestor === field.parentElement)) ancestor.open = true;
+        }
       }
       if (!field.getClientRects().length) return;
       clearInterval(handle);

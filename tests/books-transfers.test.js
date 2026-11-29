@@ -77,3 +77,9 @@ test('connector backup is owner-only, requires matching password and clears secr
   owner=false;form().dispatchEvent(new dom.window.Event('submit',{cancelable:true}));await tick();assert.equal(calls,4);
  }finally{view.close();dom.window.close();}
 });
+
+test('older backup shop confirmation needs fresh owner consent and does not send invitation data',async()=>{
+ const dom=new JSDOM('<section></section>'),container=dom.window.document.querySelector('section');let calls=0;
+ const view=create({container,canBackup:()=>true,currentScope:()=>1,request:async(method,url,body)=>{calls++;assert.equal(url,'books-pairing/connector-backup/confirm-scope');assert.deepEqual(body,{confirmed:true});return {type:'success',data:{state:'confirmed'}};}});
+ try{const button=container.querySelector('[data-action=backup-confirm-scope]');assert.equal(button.disabled,true);button.click();assert.equal(calls,0);button.parentElement.querySelector('input[type=checkbox]').click();button.click();await tick();assert.equal(calls,1);assert.match(container.textContent,/Original pairing unchanged/);assert.equal(container.querySelector('[data-action=backup-confirm-scope]').disabled,true);}finally{view.close();dom.window.close();}
+});

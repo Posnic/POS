@@ -57,6 +57,7 @@ function createRouter({protect}){
  router.post('/source-retention/resume',(req,res)=>run(req,res,'resumeSourceRetention'));
  router.post('/source-retention/review',(req,res)=>run(req,res,'reviewSourceRetention'));
  router.post('/source-retention/apply',(req,res)=>run(req,res,'applySourceRetention'));
+ router.post('/connector-backup/confirm-scope',(req,res)=>run(req,res,'confirmBackupScope'));
  router.post('/connector-backup/check',(req,res)=>run(req,res,'checkConnectorBackup'));
  router.post('/connector-backup/export',(req,res)=>run(req,res,'exportConnectorBackup'));
  router.post('/source-evidence/check',(req,res)=>run(req,res,'checkSourceEvidence'));
