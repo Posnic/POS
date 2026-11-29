@@ -102,3 +102,22 @@ test('wallet settlement prevents correction and restaurant deletion without chan
  await db.collection('sales').updateOne({_id:id},{$unset:{wallet_entry_lock:''}});
  const admitted=await deletion.begin(db,await db.collection('sales').findOne({_id:id}));assert.equal(typeof admitted.finish,'function');
 });
+
+test('partial-sale deletion refuses customer payment ownership before sale admission',async()=>{
+ const deletion=require('../src/services/restaurant-sale-delete');
+ const sale={_id:new ObjectId(),license,branch_id:branchId,customer_id:customer,partial_check:true,sale_process:'Add',payment_status:'Partialy Paid'};
+ await db.collection('sales').insertOne(sale);
+ await db.collection('customers').insertOne({_id:customer,license,branch_id:branchId,balance:50});
+ for(const field of ['wallet_entry_lock','books_receipt_lock','legacy_invoice_payment_lock'])for(const value of [null,{original:true}]){
+  await db.collection('customers').updateOne({_id:customer},{$set:{[field]:value}});
+  const before=await db.collection('sales').findOne({_id:sale._id}),beforeCustomer=await db.collection('customers').findOne({_id:customer});
+  await assert.rejects(deletion.begin(db,sale),{statusCode:409});
+  assert.deepEqual(await db.collection('sales').findOne({_id:sale._id}),before);
+  assert.deepEqual(await db.collection('customers').findOne({_id:customer}),beforeCustomer);
+  await db.collection('customers').updateOne({_id:customer},{$unset:{[field]:''}});
+ }
+ const admitted=await deletion.begin(db,sale);await admitted.finish();
+ await assert.rejects(deletion.begin(db,{...sale,branch_id:new ObjectId()}),{statusCode:409});
+ await db.collection('customers').updateOne({_id:customer},{$set:{is_deleted:true}});
+ await assert.rejects(deletion.begin(db,sale),{statusCode:409});
+});

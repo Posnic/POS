@@ -5,6 +5,23 @@ const conflict = (message) => Object.assign(new Error(message), { statusCode: 40
 // Hard deletion is authorized by the controller and requires a retained backup.
 // Keep the payment journal: deleting it would allow a payment retry to run again.
 async function begin(db, sale) {
+  // A partial sale deletion removes wallet allocations and recomputes credit.
+  // Check the customer before acquiring sale admission or touching any money.
+  // This preflight does not replace shared admission against later writers.
+  if (sale.partial_check === true || sale.partial_check === 'true') {
+    const customerId = sale.customer_id || sale.customer;
+    if (customerId) {
+      const customer = await db.collection('customers').findOne({
+        _id: customerId, license: sale.license, branch_id: sale.branch_id,
+      });
+      if (!customer || customer.is_deleted === true)
+        throw conflict('Original wallet customer is unavailable; review before deleting this sale.');
+      if (['wallet_entry_lock', 'books_receipt_lock', 'legacy_invoice_payment_lock']
+        .some(field => Object.hasOwn(customer, field)))
+        throw conflict('Complete the original customer payment before deleting this sale.');
+    }
+  }
+
   if (!sale.captain_payment_plan) {
     const release = await require('./captain-payment-guard').beginEdit(db, sale);
     return {

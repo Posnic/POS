@@ -1050,3 +1050,13 @@ and HTTP ownership checks and native Electron HTTP recovery. Native authenticati
 and host identity use fixtures. This is recovery ownership, not a cross-device
 spending authority: shared writer admission, owner discovery, cross-origin recovery,
 backup adoption and installed POS/Books acceptance remain open.
+
+### Partial-sale deletion wallet preflight — 29 November 2026
+
+Sale deletion admission now checks the original scoped customer for partial sales
+before acquiring sale admission or changing wallet allocations. Missing/deleted
+customers and present wallet/Books/invoice payment reservations, including null,
+refuse deletion. Fifteen real-Mongo correction/deletion checks and 146 existing
+sale-repository regressions pass. This is a pre-existing reservation check only;
+a reservation racing later deletion still requires shared customer admission and
+durable deletion recovery. Do not use this result to activate wallet routes.
