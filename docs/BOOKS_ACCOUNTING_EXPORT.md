@@ -976,3 +976,7 @@ The bilingual recovery mockup is verified in the paired Books checkout (native C
 ### Settlement recovery component
 
 Added the EN/AR DOM component around the retained browser request and HTTP adapter contract. Reopening is read-only; pending phases gate continuation, only prepared permits a second explicit stop confirmation, and reservation races keep the original. Matching saved/stopped results release storage; ledger refresh is a separate action and displays historical balance as such. Late account/branch replies and changed originals are ignored/held. Five jsdom tests pass with fixture transport/locks: lost reply/reopen, Arabic original-only continuation, stop/race, stopped refresh/absent retry and changed evidence/scope/storage. Native browser/HTTP acceptance and customer-page registration remain open.
+
+### Native settlement browser verification — 29 November
+
+The paired Books verifier now passes actual Chromium two-window Web Locks/localStorage and reload against this store/component/HTTP adapter and isolated standalone Mongo. Lost browser and committed-allocation replies recover without duplicate charges, Arabic continuation uses the retained request, and prepared stopping requires confirmation without moving money. Exact allocation/balance and released reservations are checked. Authentication remains a fixture; production login, customer-page registration and installed acceptance remain open.
