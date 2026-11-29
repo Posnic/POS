@@ -34,7 +34,7 @@ const fail = (res, message, code = 400) =>
 // `meta` rides alongside data (paging totals); omitted when there is none,
 // so every existing caller sees exactly the payload it saw before.
 const ok = (res, data, message, meta) =>
-  res.json({ type: 'success', message, data, ...(meta ? { meta } : {}) });
+  res.json({ type: 'success', message, data: require('../services/local-accounting-fields').publicResponse(data), ...(meta ? { meta } : {}) });
 
 module.exports = {
   async defaults(req, res) {

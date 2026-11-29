@@ -988,3 +988,7 @@ An explicit installer now connects scoped customer/sale reads, literal sale labe
 ### Recovery when the sale list is unavailable
 
 The customer-page adapter now opens retained recovery immediately after the authenticated customer lookup, before fetching the current sale list. It reveals the recovery panel and clears stale selections/balance display, so a failed sale-list request cannot hide original-result checking or show an old balance as current. A third actual-modal jsdom test covers a previously hidden panel, failed list fetch and successful explicit saved-result check without another submission. All three page tests pass. Customer lookup, transport and login remain subject to the existing acceptance limits.
+
+### Quotation response privacy
+
+Ordinary quotation success responses now use the existing local-accounting-field filter, matching invoices. Actual HTTP/Mongo single/list checks verify local reservation/effect metadata is omitted while literal terms, customer custom fields and stored BSON originals remain unchanged. This does not alter recovery API responses or establish replication authority.
