@@ -1,6 +1,6 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path'),{createHash}=require('node:crypto');
-function create({directory,safeStorage,origin,fetch,readSourcePage,chooseEvidenceFile,chooseSavedEvidenceFile,chooseConnectorBackupFile,chooseSavedConnectorBackupFile}){
+function create({directory,safeStorage,origin,fetch,readSourcePage,chooseEvidenceFile,chooseSavedEvidenceFile,chooseConnectorBackupFile,chooseSavedConnectorBackupFile,createRecoveryOwner}){
  const url=new URL(origin);if(url.protocol!=='https:'||url.origin!==origin)throw Error('Exact pairing origin required');
  function recoveryHeld(){try{fs.lstatSync(path.join(directory,'books-pairing','restore-hold.json'));return true;}catch(e){if(e.code==='ENOENT')return false;throw e;}}
  function requireActive(){if(recoveryHeld())throw Object.assign(new Error('Connector recovery needs validation'),{code:'books_connector_restore_held'});}
@@ -17,6 +17,7 @@ function create({directory,safeStorage,origin,fetch,readSourcePage,chooseEvidenc
  function consent(scope){requireActive();return require('./books-source-consent').create({directory:shopDirectory(scope),safeStorage,scope});}
  const supervisor=require('./books-source-supervisor').create({readConsent:scope=>consent(scope).current(),createWorker:scope=>host.createSourceDispatcher(scope)});
  const captures=require('./books-source-supervisor').create({readConsent:scope=>captureConsent(scope).current(),createWorker:scope=>host.createSourceCapture(scope)});
+ let recoveryOwner=null;
  let exporting=false,backupLocked=false;const mutations=new Set();
  const recovery=typeof chooseSavedConnectorBackupFile==='function'?require('./books-recovery-controller').create({directory:path.join(directory,'books-recoveries'),safeStorage,origin,chooseFile:chooseSavedConnectorBackupFile}):null;
  const host=Object.freeze({
@@ -45,7 +46,7 @@ function create({directory,safeStorage,origin,fetch,readSourcePage,chooseEvidenc
    }catch(error){if(error.code!=='ENOENT')held.push(entry.name);}}
    return {held,results:await selectedSupervisor.start(scopes)};
   },
-  stopSourceDispatchers:()=>Promise.all([supervisor.stop(),captures.stop()]),
+  stopSourceDispatchers:()=>Promise.all([supervisor.stop(),captures.stop(),recoveryOwner?.close()]),
   sourceCaptureStatus:()=>captures.status(),
   captureConsent:scope=>captureConsent(scope).current(),
   async changeCaptureConsent(scope,input){
@@ -98,6 +99,14 @@ function create({directory,safeStorage,origin,fetch,readSourcePage,chooseEvidenc
     const scope=require('./books-shop-scope').create({directory:path.join(root,entry.name),safeStorage}).read();if(!scope)throw Error('Reconfirm this shop before backing up');
     sender(scope).inspectRecovery();return Object.freeze(scope);
    });
+  },
+  async openRecoveryOwner(input){
+   if(exporting||typeof createRecoveryOwner!=='function')throw Error('Books owner sign-in unavailable');exporting=true;
+   try{if(!recoveryOwner||recoveryOwner.closed){await recoveryOwner?.close();recoveryOwner=createRecoveryOwner();}return await recoveryOwner.open(input);}finally{exporting=false;}
+  },
+  async compareConnectorRecovery(input,{authorize}){
+   if(exporting||!recovery||!recoveryOwner||recoveryOwner.closed)throw Error('Open Books owner sign-in');exporting=true;
+   try{return await recovery.compare(input,{authorize,readInventory:binding=>recoveryOwner.readInventory(binding)});}finally{exporting=false;}
   },
   async reviewConnectorRecovery(input,{authorize}){
    if(exporting||!recovery)throw Error('Connector recovery unavailable');exporting=true;

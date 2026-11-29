@@ -1,7 +1,7 @@
 'use strict';
 (function(root,factory){if(typeof module==='object'&&module.exports)module.exports=factory;else root.createBooksTransfers=factory;})(globalThis,function({container,request,currentScope,language=()=> 'en',canBackup=()=>false}){
  const doc=container.ownerDocument,scope=JSON.stringify(currentScope()),t=(en,ar)=>language()==='ar'?ar:en;
- let recovery=null,recoveryOpen=false;
+ let recovery=null,recoveryOpen=false,recoveryComparison=null;
  let backupOpen=false,backupMode='export';
  let evidenceMode='export',retention=null,retentionOpen=false;
  let closed=false,busy=false,rows=null,message='',offset=0,capacity=null,capacityUnavailable=false;
@@ -32,14 +32,22 @@
   const completed=recovery?.recovery?.state==='prepared_held';
   if(recovery)panel.append(node('p',t('Branches reviewed: ','الفروع التي تمت مراجعتها: ')+recovery.shops.length));
   if(completed)panel.append(node('p',t('Recovery copy verified and paused. Owner and server checks are still required before activation.','تم التحقق من نسخة الاستعادة وهي متوقفة. لا تزال فحوص المالك والخادم مطلوبة قبل التفعيل.')));
+  if(completed){
+   panel.append(button(t('Sign in as Books owner','تسجيل الدخول كمالك بوكس'),()=>{if(!canBackup())return;recoveryComparison=null;void work(async()=>{try{const response=await request('POST','books-pairing/connector-recovery/owner',{confirmed:true,language:language()==='ar'?'ar':'en'});if(!current())return;if(response?.type!=='success'||response.data?.state!=='owner_window_open')throw Error();message=t('Sign in in the Books window, then return here. Keep that window open while checking.','سجّل الدخول في نافذة بوكس ثم عد إلى هنا. أبقِ النافذة مفتوحة أثناء الفحص.');}catch{if(current())message=t('Owner sign-in could not be opened. Check your access and try again.','تعذر فتح تسجيل دخول المالك. تحقق من صلاحيتك وحاول مجددًا.');}});},'recovery-owner'));
+   panel.append(node('p',t('Closing the Books window clears this recovery session.','إغلاق نافذة بوكس يمسح جلسة الاستعادة.')));
+  }
+  if(recoveryComparison){const reasons={connections_missing_from_backup:t('Connections are missing from this backup.','توجد اتصالات غير موجودة في هذه النسخة.'),active_replacement:t('A replacement connection is still active.','لا يزال اتصال بديل نشطًا.'),pending_pairing_approval:t('A replacement is awaiting owner approval.','ينتظر اتصال بديل موافقة المالك.'),receipt_history_mismatch:t('Saved receipts do not match Books records.','لا تتطابق الإيصالات المحفوظة مع سجلات بوكس.'),pending_originals:t('Pending transfers need their saved results checked.','تحتاج التحويلات المعلقة إلى التحقق من نتائجها المحفوظة.')};
+   const result=node('section','');result.dataset.role='recovery-comparison';result.append(node('p',recoveryComparison.matched?t('Records match this check. Recovery remains paused; activation checks are still required.','تتطابق السجلات في هذا الفحص. تبقى الاستعادة متوقفة وتظل فحوص التفعيل مطلوبة.'):t('Recovery remains paused. Review these differences:','تبقى الاستعادة متوقفة. راجع هذه الاختلافات:')));for(const reason of new Set(recoveryComparison.connections.flatMap(row=>row.reasons)))result.append(node('p',reasons[reason]));panel.append(result);
+  }
   const form=node('form',''),label=node('label',t('Backup password','كلمة مرور النسخة')),password=node('input','');label.className='d-block';password.type='password';password.name='password';password.required=true;password.minLength=12;password.maxLength=256;password.autocomplete='off';password.className='form-control';password.disabled=busy;label.append(password);form.append(label);
   const confirmLabel=node('label',''),confirmed=node('input','');confirmed.type='checkbox';confirmed.name='confirmed';confirmed.required=true;confirmed.disabled=busy;confirmLabel.className='d-flex my-3';confirmLabel.style.gap='8px';confirmLabel.style.alignItems='baseline';confirmLabel.append(confirmed,doc.createTextNode(recovery&&!completed?t('Keep collection and sending off for every restored branch. Preserve original requests as evidence.','إبقاء الجمع والإرسال متوقفين لكل الفروع المستعادة. الاحتفاظ بالطلبات الأصلية كدليل.'):t('Review this backup using my owner access.','مراجعة هذه النسخة باستخدام صلاحياتي كمالك.')));form.append(confirmLabel);
-  const action=node('button',recovery&&!completed?t('Prepare paused copy','تجهيز نسخة متوقفة'):t('Choose backup and review','اختيار النسخة ومراجعتها'));action.type='submit';action.className='btn btn-outline-primary mt-2';action.disabled=true;confirmed.onchange=()=>{action.disabled=busy||!confirmed.checked;};form.append(action);
+  const action=node('button',completed?t('Compare with Books records','المقارنة مع سجلات بوكس'):recovery?t('Prepare paused copy','تجهيز نسخة متوقفة'):t('Choose backup and review','اختيار النسخة ومراجعتها'));action.type='submit';action.className='btn btn-outline-primary mt-2';action.disabled=true;confirmed.onchange=()=>{action.disabled=busy||!confirmed.checked;};form.append(action);
   form.onsubmit=event=>{event.preventDefault();if(!current()||busy||!canBackup()||!confirmed.checked||password.value.length<12)return;
-   const original=completed?null:recovery,passphrase=password.value;password.value='';confirmed.checked=false;recoveryOpen=true;
+   const original=recovery,comparing=completed,passphrase=password.value;recoveryComparison=null;password.value='';confirmed.checked=false;recoveryOpen=true;
    void work(async()=>{try{
-    const body=original?{confirmed:true,passphrase,bundleHash:original.bundleHash,reviewHash:original.reviewHash,commandId:original.commandId}:{confirmed:true,passphrase};
-    const result=await request('POST','books-pairing/connector-recovery/'+(original?'prepare':'review'),body);if(!current())return;if(result?.type!=='success')throw Error();const value=result.data;
+    const body=comparing?{confirmed:true,passphrase,bundleHash:original.bundleHash}:original?{confirmed:true,passphrase,bundleHash:original.bundleHash,reviewHash:original.reviewHash,commandId:original.commandId}:{confirmed:true,passphrase};
+    const result=await request('POST','books-pairing/connector-recovery/'+(comparing?'compare':original?'prepare':'review'),body);if(!current())return;if(result?.type!=='success')throw Error();const value=result.data;
+    if(comparing){const reasons=['connections_missing_from_backup','active_replacement','pending_pairing_approval','receipt_history_mismatch','pending_originals'];if(value?.state!=='comparison_held'||value.bundleHash!==original.bundleHash||typeof value.matched!=='boolean'||!Array.isArray(value.connections)||!value.connections.length||!value.connections.every(row=>Array.isArray(row.reasons)&&row.reasons.every(reason=>reasons.includes(reason)))||value.matched!==value.connections.every(row=>row.reasons.length===0))throw Error();recoveryComparison=value;return;}
     if(value?.state==='cancelled'){recovery=null;message=t('Cancelled. No recovery prepared by this request.','تم الإلغاء. لم يجهز هذا الطلب استعادة.');return;}
     const hex=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v),uuid=v=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(v);
     const prepared=(v,bundle)=>v?.state==='prepared_held'&&v.sourceBundleHash===bundle&&hex(v.manifestHash)&&uuid(v.choiceCommandId)&&Number.isSafeInteger(v.shops)&&v.shops>0&&Number.isSafeInteger(v.files)&&v.files>0;
@@ -49,7 +57,7 @@
      recovery={...value,commandId:saved?.commandId||saved?.choiceCommandId||recoveryCommand()};
     }
    }catch{if(current()){recovery=null;message=t('Recovery is not confirmed. Choose the same backup again to check its saved result. Keep the original installation and files.','لم يتم تأكيد الاستعادة. اختر النسخة نفسها مجددًا للتحقق من النتيجة المحفوظة. احتفظ بالتثبيت والملفات الأصلية.');}}});
-  };panel.append(form);if(recovery&&!completed)panel.append(button(t('Review a backup again','مراجعة نسخة مجددًا'),()=>{recovery=null;render();},'recovery-review-again'));return panel;
+  };panel.append(form);if(recovery)panel.append(button(t('Review a backup again','مراجعة نسخة مجددًا'),()=>{recovery=null;recoveryComparison=null;render();},'recovery-review-again'));return panel;
  }
  function backupPanel(){
   const panel=node('details','');panel.dataset.role='connector-backup';panel.open=backupOpen;panel.ontoggle=()=>{backupOpen=panel.open;};

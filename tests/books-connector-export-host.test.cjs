@@ -5,8 +5,8 @@ test('installation backup drains requests and rechecks complete owner scope afte
  const safeStorage={isEncryptionAvailable:()=>true,encryptString(text){const iv=crypto.randomBytes(12),c=crypto.createCipheriv('aes-256-gcm',key,iv);return Buffer.concat([iv,c.update(text),c.final(),c.getAuthTag()]);},decryptString(bytes){const d=crypto.createDecipheriv('aes-256-gcm',key,bytes.subarray(0,12));d.setAuthTag(bytes.subarray(-16));return Buffer.concat([d.update(bytes.subarray(12,-16)),d.final()]).toString();}};
  const scopes=[{databaseName:'shop-a',licenseId:'a'.repeat(24),branchId:'b'.repeat(24)},{databaseName:'shop-b',licenseId:'c'.repeat(24),branchId:'d'.repeat(24)}];
  const requests=scopes.map(s=>({db:{databaseName:s.databaseName},tenantContext:{validated:true,licenseId:new ObjectId(s.licenseId),branchId:new ObjectId(s.branchId)},user:{_id:new ObjectId(),license:new ObjectId(s.licenseId),usertype:'admin',branch_access:[],access:{sales:{read:true},branch:{write:true}}}}));
- let select=null,networkRelease,scopeRead=scopes,checks=0;
- const host=require('../src/books-pairing-host').create({directory,safeStorage,origin:'https://books.example.invalid',chooseConnectorBackupFile:()=>new Promise(resolve=>{select=resolve;}),chooseSavedConnectorBackupFile:()=>new Promise(resolve=>{select=resolve;}),fetch:()=>new Promise(resolve=>{networkRelease=resolve;})});
+ let select=null,networkRelease,scopeRead=scopes,checks=0,ownerClosed=false;
+ const host=require('../src/books-pairing-host').create({directory,safeStorage,origin:'https://books.example.invalid',createRecoveryOwner:()=>({get closed(){return ownerClosed;},open:async()=>({state:'owner_window_open'}),close:async()=>{ownerClosed=true;},readInventory:binding=>comparisonAdapters.readInventory(binding)}),chooseConnectorBackupFile:()=>new Promise(resolve=>{select=resolve;}),chooseSavedConnectorBackupFile:()=>new Promise(resolve=>{select=resolve;}),fetch:()=>new Promise(resolve=>{networkRelease=resolve;})});
  const invitations=scopes.map((s,i)=>({commandId:crypto.randomUUID(),workspaceId:'workspace-'+i,secret:'pospair_'+crypto.randomBytes(32).toString('hex'),issuer:'https://books.example.invalid'}));scopes.forEach((s,i)=>host.prepare(s,invitations[i]));
  assert.deepEqual(host.backupScopes().sort((a,b)=>a.databaseName.localeCompare(b.databaseName)),scopes);
  const adapters={readScopes:async()=>scopeRead===scopes?host.backupScopes():scopeRead,authorize:async values=>{checks++;require('../api/src/services/books-backup-owners').authorize(requests,values);}},input={passphrase:'long-backup-password-only'},file=path.join(directory,'connector.posbooks');
@@ -55,6 +55,7 @@ test('installation backup drains requests and rechecks complete owner scope afte
  const nativeReviewPromise=host.reviewConnectorRecovery(input,adapters);await waitSelection();await assert.rejects(host.checkConnectorBackup(input,adapters));select(file);select=null;const nativeReview=await nativeReviewPromise;
  const nativeInput={...recoveryInput,bundleHash:nativeReview.bundleHash,reviewHash:nativeReview.reviewHash};
  const nativeResult=await host.prepareConnectorRecovery(nativeInput,adapters);assert.equal(nativeResult.state,'prepared_held');assert.deepEqual(await host.prepareConnectorRecovery(nativeInput,adapters),nativeResult);
+ await assert.rejects(host.compareConnectorRecovery(comparisonInput,adapters));assert.equal((await host.openRecoveryOwner({language:'en'})).state,'owner_window_open');assert.equal((await host.compareConnectorRecovery(comparisonInput,adapters)).matched,true);
  assert.deepEqual(host.inspect(scopes[0]),originalPairing);assert.deepEqual(fs.readFileSync(file),before);
- await host.stopSourceDispatchers();
+ await host.stopSourceDispatchers();assert.equal(ownerClosed,true);await assert.rejects(host.compareConnectorRecovery(comparisonInput,adapters));
 });

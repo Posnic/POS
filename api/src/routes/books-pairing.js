@@ -7,7 +7,11 @@ function createRouter({protect}){
   res.set('Cache-Control','no-store');
   try{
    let input;
-   if(action==='prepareConnectorRecovery'){
+   if(action==='openRecoveryOwner'){
+    const body=req.body;if(!body||Object.keys(body).sort().join(',')!=='confirmed,language'||body.confirmed!==true||!['en','ar'].includes(body.language))return res.status(400).json({type:'error',code:'confirmation_required'});input={language:body.language};
+   }else if(action==='compareConnectorRecovery'){
+    const body=req.body;if(!body||Object.keys(body).sort().join(',')!=='bundleHash,confirmed,passphrase'||body.confirmed!==true||typeof body.bundleHash!=='string'||!/^[a-f0-9]{64}$/.test(body.bundleHash)||typeof body.passphrase!=='string'||body.passphrase.length<12||Buffer.byteLength(body.passphrase)>1024)return res.status(400).json({type:'error',code:'confirmation_required'});input={bundleHash:body.bundleHash,passphrase:body.passphrase};
+   }else if(action==='prepareConnectorRecovery'){
     const body=req.body,hex=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v),uuid=v=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(v);
     if(!body||Object.keys(body).sort().join(',')!=='bundleHash,commandId,confirmed,passphrase,reviewHash'||body.confirmed!==true||!hex(body.bundleHash)||!hex(body.reviewHash)||!uuid(body.commandId)||typeof body.passphrase!=='string'||body.passphrase.length<12||Buffer.byteLength(body.passphrase)>1024)return res.status(400).json({type:'error',code:'confirmation_required'});
     input={bundleHash:body.bundleHash,commandId:body.commandId,confirmed:true,passphrase:body.passphrase,reviewHash:body.reviewHash};
@@ -61,6 +65,8 @@ function createRouter({protect}){
  router.post('/source-retention/resume',(req,res)=>run(req,res,'resumeSourceRetention'));
  router.post('/source-retention/review',(req,res)=>run(req,res,'reviewSourceRetention'));
  router.post('/source-retention/apply',(req,res)=>run(req,res,'applySourceRetention'));
+ router.post('/connector-recovery/owner',(req,res)=>run(req,res,'openRecoveryOwner'));
+ router.post('/connector-recovery/compare',(req,res)=>run(req,res,'compareConnectorRecovery'));
  router.post('/connector-recovery/review',(req,res)=>run(req,res,'reviewConnectorRecovery'));
  router.post('/connector-recovery/prepare',(req,res)=>run(req,res,'prepareConnectorRecovery'));
  router.post('/connector-backup/confirm-scope',(req,res)=>run(req,res,'confirmBackupScope'));
