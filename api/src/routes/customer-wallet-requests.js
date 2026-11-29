@@ -3,6 +3,7 @@
 // tenant-aware authentication after legacy writer/UI acceptance is complete.
 const express=require('express');
 const {ObjectId}=require('mongodb');
+const {scoped}=require('../services/books-receipt-context');
 const {resolveAccess}=require('../utils/access-resolver');
 function can(user,permission){
  if(!user)return false;
@@ -17,15 +18,12 @@ function createRouter({protect}){
  function allowed(req,kind){return can(req.user,kind==='remove'?'delete':'write');}
  async function handle(req,res,action){
   if(!req.user?._id)return deny(res,'Sign in to continue',401);
-  if(req.user.api_token===true||req.isScopedApiToken===true)return deny(res,'Sign in as a cashier to manage wallet recovery');
+  if(String(req.user.usertype||req.user.role||'').toLowerCase()==='api'||req.user.api_token===true||req.isScopedApiToken===true)return deny(res,'Sign in as a cashier to manage wallet recovery');
   if(!can(req.user,'read'))return deny(res,'Customer read permission is required');
-  const license=String(req.tenantContext?.licenseId||req.user.license||'');
-  const branch=String(req.tenantContext?.branchId||req.user.branch_id||'');
-  if(![license,branch,req.params.customerId].every(value=>typeof value==='string'&&ObjectId.isValid(value)))return deny(res,'A valid business, branch and customer are required',400);
-  if(req.user.license&&String(req.user.license)!==String(license))return deny(res,'Business access differs');
-  const branches=[req.user.branch_id,...(Array.isArray(req.user.branch_access)?req.user.branch_access.map(value=>value.branch_id):[])].filter(Boolean).map(String);
-  if(!branches.includes(String(branch)))return deny(res,'Branch access is required');
   if(!req.db||typeof req.db.collection!=='function')return deny(res,'The authenticated business database is unavailable',503);
+  let tenant;try{tenant=scoped(req).tenant;}catch{return deny(res,'Authenticated business and branch access are required');}
+  const license=String(tenant.licenseId),branch=String(tenant.branchId);
+  if(![license,branch,req.params.customerId].every(value=>typeof value==='string'&&ObjectId.isValid(value)))return deny(res,'Valid business, branch and customer identities are required',400);
   const context={license,branchId:branch,customerId:req.params.customerId,actorId:String(req.user._id)};
   const service=engine.create({db:req.db}),id=req.params.commandId;
   try{

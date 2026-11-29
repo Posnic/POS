@@ -81,3 +81,11 @@ test('list-to-detail renderer uses real HTTP routes without repeating deletion',
   assert.match(container.textContent,/Cleanup was interrupted/);assert.deepEqual(calls,['GET','GET']);assert.equal((await db.collection('customers').findOne({_id:customer})).wallet_entry_lock.token,id);
  }finally{screen.close();dom.window.close();}
 });
+
+test('UAE request day includes local midnight and excludes next midnight',async()=>{
+ await db.collection('sale_deletion_journals').deleteMany({});
+ const times=['2026-11-28T19:59:59.999Z','2026-11-28T20:00:00.000Z','2026-11-29T19:59:59.999Z','2026-11-29T20:00:00.000Z'];
+ const records=times.map(time=>{const key=new ObjectId().toHexString();return {...row,_id:key,createdAt:new Date(time),original:{...row.original,token:key}};});
+ await db.collection('sale_deletion_journals').insertMany(records);
+ const response=await fetch(base+'?date=2026-11-29');const {data}=await response.json();assert.equal(data.total,2);assert.deepEqual(data.rows.map(r=>r.requestedAt),[times[2],times[1]]);
+});
