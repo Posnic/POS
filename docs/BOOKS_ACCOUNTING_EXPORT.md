@@ -1000,3 +1000,21 @@ Classified wallet_settlement_journal as local-only: original cashier requests, f
 Read-only inspection of Gateway checkout cloud-owner-gateway-20261126 at 7cec05e found sales/customers in sync scope and apps/sync-agent/src/local-item-receipts.js publicDocument exclusions only for users/items. Its replaceSyncedDocument falls through to whole-document replacement for other collections; Gateway routes/sync.js also delegates incoming writes to that replacement boundary. No wallet/Books/invoice payment-field handling was found in those inspected files. This is source evidence for that checkout, not installed-agent or deployed-Gateway verification. No changes were made there.
 
 Before activation: coordinated Gateway/agent filtering must prevent exporting local execution evidence; inbound updates must not erase or overwrite an owned financial original; competing cloud/till commands need a verified owner protocol; journal backup/restore must retain identity without enabling replay under a second authority. Verify outbound/inbound/reconnect/duplicate/branch cases plus stopped/completed and partially applied requests. Collection classification alone does not satisfy those requirements.
+
+### Settlement installation binding — 29 November 2026
+
+The unmounted batch-settlement engine now requires a protected installation
+identifier, stores it in each original journal and reservation, and checks it for
+status, retry and stop. A copied journal cannot be resumed by a different host
+identity. The HTTP adapter obtains identity only from the existing host-injected
+Books runtime and refuses integration tokens; request data cannot select it.
+Unavailable/restart-required runtime refuses access without financial writes.
+
+Real standalone-Mongo interruption tests pass with foreign-host status/retry/stop
+refusal and HTTP restart/token checks. Native Electron recovery still passes with
+actual HTTP/Mongo, two windows, lost responses, Arabic continuation and explicit
+stop. Identity and user authentication are fixture-injected in those tests.
+This does not establish distributed financial authority: browser request scope,
+authenticated owner discovery, copied-history adoption, every legacy writer and
+installed pairing remain activation requirements. Pre-binding unmounted fixture
+journals are not automatically trusted or assigned to a new host.

@@ -17,6 +17,7 @@ function createRouter({protect}){
  async function handle(req,res,action){
   if(!req.user?._id)return deny(res,'Sign in to continue',401);
   if(!can(req.user,'read'))return deny(res,'Customer read permission is required');
+  if(req.user.api_token===true||req.isScopedApiToken===true)return deny(res,'Sign in as a cashier to manage settlement recovery');
   if(action!=='status'&&!can(req.user,'write'))return deny(res,'Customer write permission is required');
   const license=String(req.tenantContext?.licenseId||req.user.license||''),branch=String(req.tenantContext?.branchId||req.user.branch_id||'');
   if(![license,branch,req.params.customerId,String(req.user._id)].every(value=>typeof value==='string'&&ObjectId.isValid(value)))return deny(res,'A valid business, branch, cashier and customer are required',400);
@@ -26,6 +27,7 @@ function createRouter({protect}){
   if(!req.db||typeof req.db.collection!=='function')return deny(res,'The authenticated business database is unavailable',503);
   const context={license,branchId:branch,customerId:req.params.customerId,actorId:String(req.user._id)},id=req.params.commandId;
   try{
+   context.authority=await require('../services/books-receipt-runtime').authority(req.app);
    const service=engine.create({db:req.db});let result;
    if(action==='status')result=await service.status(context,id);
    else{

@@ -13,7 +13,8 @@ const sorted=rows=>[...rows].sort((a,b)=>String(a._id).localeCompare(String(b._i
 function scope(context,id){
  if(typeof id!=='string'||!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(id))fail('Original settlement ID is required');
  for(const key of ['license','branchId','customerId','actorId'])if(!ObjectId.isValid(String(context[key])))fail('Invalid settlement scope');
- return {_id:id,license:new ObjectId(String(context.license)),branch_id:new ObjectId(String(context.branchId)),customer_id:new ObjectId(String(context.customerId)),actor_id:new ObjectId(String(context.actorId))};
+ if(typeof context.authority!=='string'||!/^books-[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(context.authority))fail('Protected installation authority is required');
+ return {_id:id,authority:context.authority,license:new ObjectId(String(context.license)),branch_id:new ObjectId(String(context.branchId)),customer_id:new ObjectId(String(context.customerId)),actor_id:new ObjectId(String(context.actorId))};
 }
 function normalize(input){
  if(!input||Object.keys(input).some(k=>k!=='sales')||!Array.isArray(input.sales)||!input.sales.length||input.sales.length>100)fail('Select between one and 100 sales');
@@ -34,11 +35,11 @@ function create({db}){
  const customerQuery=key=>({_id:key.customer_id,license:key.license,branch_id:key.branch_id});
  async function rows(key){const rows=await ledger.find({customer_id:key.customer_id,license:key.license}).limit(10001).toArray();
   if(rows.length>10000||rows.some(row=>!same(row.branch_id,key.branch_id)))fail('Customer ledger scope requires review');decimal.balance(rows);return sorted(rows);}
- const lock=journal=>({kind:'sale-settlement',commandId:journal._id,actorId:journal.actor_id,planHash:journal.planHash});
+ const lock=journal=>({kind:'sale-settlement',authority:journal.authority,commandId:journal._id,actorId:journal.actor_id,planHash:journal.planHash});
  const held=(row,journal)=>({...row,wallet_entry_lock:lock(journal)});
  const savedResult=journal=>({state:'saved',commandId:journal._id,request:journal.request,balance:journal.plan.balance,sales:journal.request.sales.map(item=>item.id)});
  function validate(journal,key){
-  if(!journal||!['_id','license','branch_id','customer_id','actor_id'].every(k=>same(journal[k],key[k])))fail('Original settlement belongs to another scope or cashier');
+  if(!journal||!['_id','authority','license','branch_id','customer_id','actor_id'].every(k=>same(journal[k],key[k])))fail('Original settlement belongs to another scope or cashier');
   if(!['prepared','reserving','applying','completed','stopped'].includes(journal.state)||digest(journal.plan)!==journal.planHash||!same(normalize(journal.request),journal.request))fail('Original settlement evidence requires review');
   if(!same(journal.plan.customer._id,key.customer_id)||!same(journal.plan.customer.license,key.license)||!same(journal.plan.customer.branch_id,key.branch_id))fail('Original customer differs');
   if(journal.state==='completed'&&!same(journal.result,savedResult(journal)))fail('Saved settlement result differs from its original plan');
