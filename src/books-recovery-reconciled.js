@@ -11,18 +11,14 @@ async function execute({bytes,passphrase,sourceDirectory,workingDirectory,direct
  if(!createAllowed){const stat=fs.lstatSync(directory);if(!stat.isDirectory()||stat.isSymbolicLink())fail();}
  const choice=await readChoice(),options={directory:sourceDirectory,safeStorage,origin,scopes};
  const prior=await require('./books-recovery-working').check({bytes,passphrase,sourceDirectory,directory:workingDirectory,safeStorage,origin,scopes,readChoice:()=>choice,authorize});
- const initial=backup.inspectStaged(bytes,passphrase,options),identity=require('./books-pairing-identity').create({directory:sourceDirectory,safeStorage}),lookups=[];
+ const initial=backup.inspectStaged(bytes,passphrase,options),lookups=[];
  const bundle=require('./books-recovery-transform').derive(bytes,passphrase,choice),files=new Map(bundle.files.map(row=>[row.path,row]));
- for(const shop of initial.shops){
-  const scope=scopes.find(row=>hash(JSON.stringify([row.databaseName,row.licenseId,row.branchId]))===shop.shop);if(!scope)fail();
-  const queue=require('./books-source-queue').create({directory:path.join(sourceDirectory,'shops',shop.shop,'sources'),safeStorage,identity,origin,...scope});
-  for(const source of queue.pendingRecovery(shop.pairing.connections)){
-   const saved=await require('./books-recovery-pending').check({bytes,passphrase,...options,recordDirectory,shop:shop.shop,id:source.id,existingOnly:!createAllowed},{authorize:()=>authorize(initial),readSource});
-   lookups.push({shop:shop.shop,id:source.id,evidenceHash:hash(JSON.stringify(saved)),state:saved.result.state});
-   if(saved.result.state==='receipt_found'){
-    const file='shops/'+shop.shop+'/sources/'+source.id+'.json.receipt';if(files.has(file))fail();
-    const text=JSON.stringify(saved.result.receipt);files.set(file,{path:file,kind:'record',text,sha256:hash(text)});
-   }
+ const checkedPending=await require('./books-recovery-pending').checkAll({bytes,passphrase,...options,recordDirectory,existingOnly:!createAllowed},{authorize:()=>authorize(initial),readSource});
+ for(const saved of checkedPending){
+  lookups.push({shop:saved.shop,id:saved.id,evidenceHash:hash(JSON.stringify(saved)),state:saved.result.state});
+  if(saved.result.state==='receipt_found'){
+   const file='shops/'+saved.shop+'/sources/'+saved.id+'.json.receipt';if(files.has(file))fail();
+   const text=JSON.stringify(saved.result.receipt);files.set(file,{path:file,kind:'record',text,sha256:hash(text)});
   }
  }
  await authorize(initial);if(JSON.stringify(backup.inspectStaged(bytes,passphrase,options))!==JSON.stringify(initial))fail();

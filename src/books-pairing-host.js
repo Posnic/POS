@@ -114,6 +114,10 @@ function create({directory,safeStorage,origin,fetch,readSourcePage,chooseEvidenc
     return {state:'pending_checked_held',bundleHash:saved.bundleHash,shop:saved.shop,id:saved.id,result:saved.result};
    }finally{exporting=false;}
   },
+  async reconcileConnectorRecovery(input,{authorize}){
+   if(exporting||!recovery||!recoveryOwner||recoveryOwner.closed)throw Error('Books owner sign-in required');exporting=true;
+   try{return await recovery.reconcile(input,{authorize,readSource:(binding,envelope)=>recoveryOwner.readSource(binding,envelope)});}finally{exporting=false;}
+  },
   async reviewConnectorRecovery(input,{authorize}){
    if(exporting||!recovery)throw Error('Connector recovery unavailable');exporting=true;
    try{return await recovery.review(input.passphrase,authorize);}finally{exporting=false;}
