@@ -10,16 +10,17 @@ async function authorized(req,action){
  if(req.tenantContext.validated!==true||req.user.usertype==='api'||req.user.role==='api'||
   context.license?._bsontype!=='ObjectId'||req.tenantContext.branchId?._bsontype!=='ObjectId'||
   typeof req.db.databaseName!=='string'||!req.db.databaseName)throw Object.assign(new Error('Validated shop required'),{code:'books_pairing_access_denied',status:403});
- const host=capabilities.get(req.app);if(!host||!['inspect','prepare','submit','check','retire','readSource','queueSource','sourceQueue','sourceCapacity','exportConnectorBackup','exportSourceEvidence','checkSourceEvidence','reviewSourceRetention','applySourceRetention','resumeSourceRetention','deliverSource','sourceConsent','changeSourceConsent','captureConsent','changeCaptureConsent'].includes(action)||(action!=='readSource'&&typeof host[action]!=='function'))unavailable();
+ const host=capabilities.get(req.app);if(!host||!['inspect','prepare','submit','check','retire','readSource','queueSource','sourceQueue','sourceCapacity','exportConnectorBackup','checkConnectorBackup','exportSourceEvidence','checkSourceEvidence','reviewSourceRetention','applySourceRetention','resumeSourceRetention','deliverSource','sourceConsent','changeSourceConsent','captureConsent','changeCaptureConsent'].includes(action)||(action!=='readSource'&&typeof host[action]!=='function'))unavailable();
  const scope=Object.freeze({databaseName:req.db.databaseName,licenseId:context.license.toHexString(),branchId:context.branchId});
- if(['readSource','queueSource','sourceQueue','sourceCapacity','exportConnectorBackup','exportSourceEvidence','checkSourceEvidence','reviewSourceRetention','applySourceRetention','resumeSourceRetention','deliverSource','sourceConsent','changeSourceConsent','captureConsent','changeCaptureConsent'].includes(action)&&req.user.access?.sales?.read!==true)throw Object.assign(new Error('Sales read permission required'),{status:403});
+ if(['readSource','queueSource','sourceQueue','sourceCapacity','exportConnectorBackup','checkConnectorBackup','exportSourceEvidence','checkSourceEvidence','reviewSourceRetention','applySourceRetention','resumeSourceRetention','deliverSource','sourceConsent','changeSourceConsent','captureConsent','changeCaptureConsent'].includes(action)&&req.user.access?.sales?.read!==true)throw Object.assign(new Error('Sales read permission required'),{status:403});
  return {host,scope,context};
 }
 async function invoke(req,action,input,refresh){
  const {host,scope,context}=await authorized(req,action);
- if(action==='exportConnectorBackup'){
+ if(['exportConnectorBackup','checkConnectorBackup'].includes(action)){
+  require('./books-backup-owners').authorize([req],[scope]);
   if(typeof refresh!=='function'||typeof host.backupScopes!=='function')unavailable();
-  return host.exportConnectorBackup(input,{readScopes:()=>host.backupScopes(),authorize:async scopes=>{
+  return host[action](input,{readScopes:()=>host.backupScopes(),authorize:async scopes=>{
    await refresh();const fresh=await authorized(req,action);
    if(fresh.host!==host||JSON.stringify(fresh.scope)!==JSON.stringify(scope))throw Object.assign(new Error('Shop changed'),{status:403});
    require('./books-backup-owners').authorize([req],scopes);

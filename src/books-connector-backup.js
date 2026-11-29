@@ -116,6 +116,15 @@ function readFile(file){
 }
 function summary(bytes,bundle){return {files:bundle.files.length,shops:new Set(bundle.files.filter(row=>row.path.startsWith('shops/')).map(row=>row.path.split('/')[1])).size,sha256:hash(bytes),bytes:bytes.length};}
 function checkFile(file,passphrase){const bytes=readFile(file);return summary(bytes,open(bytes,passphrase));}
+function reviewFile(file,passphrase){
+ const bytes=readFile(file),bundle=open(bytes,passphrase),shops=new Set(bundle.files.filter(row=>row.path.startsWith('shops/')).map(row=>row.path.split('/')[1])),scopes=[];
+ for(const row of bundle.files.filter(row=>row.path.endsWith('/books-shop-scope.json'))){
+  const value=JSON.parse(row.text),scope=value?.scope;
+  if(!value||Object.keys(value).sort().join(',')!=='scope,version'||value.version!==1||!scope||Object.keys(scope).sort().join(',')!=='branchId,databaseName,licenseId'||typeof scope.databaseName!=='string'||!scope.databaseName||!['licenseId','branchId'].every(k=>typeof scope[k]==='string'&&/^[a-f0-9]{24}$/.test(scope[k])))fail();
+  if(hash(JSON.stringify([scope.databaseName,scope.licenseId,scope.branchId]))!==row.path.split('/')[1])fail();scopes.push(scope);
+ }
+ if(!scopes.length||scopes.length!==shops.size)fail();return {summary:summary(bytes,bundle),scopes};
+}
 function save(options,file,passphrase){
  if(typeof file!=='string'||!path.isAbsolute(file))fail();
  const bytes=seal(options,passphrase);let fd;
@@ -128,4 +137,4 @@ function stageFile(file,passphrase,{expectedHash,...options}){
  const bytes=readFile(file);if(hash(bytes)!==expectedHash)fail();
  return stage(bytes,passphrase,options);
 }
-module.exports={snapshot,seal,open,validate,stage,inspectStaged,save,checkFile,stageFile};
+module.exports={snapshot,seal,open,validate,stage,inspectStaged,save,checkFile,stageFile,reviewFile};

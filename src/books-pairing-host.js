@@ -1,6 +1,6 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path'),{createHash}=require('node:crypto');
-function create({directory,safeStorage,origin,fetch,readSourcePage,chooseEvidenceFile,chooseSavedEvidenceFile,chooseConnectorBackupFile}){
+function create({directory,safeStorage,origin,fetch,readSourcePage,chooseEvidenceFile,chooseSavedEvidenceFile,chooseConnectorBackupFile,chooseSavedConnectorBackupFile}){
  const url=new URL(origin);if(url.protocol!=='https:'||url.origin!==origin)throw Error('Exact pairing origin required');
  function recoveryHeld(){try{fs.lstatSync(path.join(directory,'books-pairing','restore-hold.json'));return true;}catch(e){if(e.code==='ENOENT')return false;throw e;}}
  function requireActive(){if(recoveryHeld())throw Object.assign(new Error('Connector recovery needs validation'),{code:'books_connector_restore_held'});}
@@ -92,6 +92,16 @@ function create({directory,safeStorage,origin,fetch,readSourcePage,chooseEvidenc
     const scope=require('./books-shop-scope').create({directory:path.join(root,entry.name),safeStorage}).read();if(!scope)throw Error('Reconfirm this shop before backing up');
     sender(scope).inspectRecovery();return Object.freeze(scope);
    });
+  },
+  async checkConnectorBackup(input,{authorize}){
+   if(exporting||typeof chooseSavedConnectorBackupFile!=='function'||typeof authorize!=='function')throw Error('Connector backup check unavailable');exporting=true;
+   try{
+    const file=await chooseSavedConnectorBackupFile();if(!file)return {state:'cancelled'};
+    const backup=require('./books-connector-backup'),review=backup.reviewFile(file,input.passphrase);
+    await authorize(review.scopes);
+    const checked=backup.checkFile(file,input.passphrase);if(checked.sha256!==review.summary.sha256)throw Error('Selected backup changed');
+    return {state:'verified',...checked};
+   }finally{exporting=false;}
   },
   async exportConnectorBackup(input,{readScopes,authorize}){
    requireActive();if(exporting||typeof chooseConnectorBackupFile!=='function'||typeof readScopes!=='function'||typeof authorize!=='function')throw Error('Connector backup unavailable');

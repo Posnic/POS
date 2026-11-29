@@ -65,7 +65,7 @@ test('retention requires fresh review and consent, then recovers a lost result f
 
 test('connector backup is owner-only, requires matching password and clears secrets on every result',async()=>{
  const dom=new JSDOM('<section></section>'),container=dom.window.document.querySelector('section');let owner=false,mode='success',calls=0;
- const view=create({container,canBackup:()=>owner,currentScope:()=>1,request:async(method,url,body)=>{if(method==='GET')return {type:'success',data:[]};calls++;assert.equal(url,'books-pairing/connector-backup/export');assert.deepEqual(body,{confirmed:true,passphrase:'long-test-password-only'});assert.equal(container.querySelector('[data-role=connector-backup] input[type=password]').value,'');if(mode==='lost')throw Error('lost');return {type:'success',data:mode==='cancel'?{state:'cancelled'}:{state:'verified',files:4,shops:2,bytes:200,sha256:'a'.repeat(64)}};}});
+ const view=create({container,canBackup:()=>owner,currentScope:()=>1,request:async(method,url,body)=>{if(method==='GET')return {type:'success',data:[]};calls++;assert.ok(['books-pairing/connector-backup/export','books-pairing/connector-backup/check'].includes(url));assert.deepEqual(body,{confirmed:true,passphrase:'long-test-password-only'});assert.equal(container.querySelector('[data-role=connector-backup] input[type=password]').value,'');if(mode==='lost')throw Error('lost');return {type:'success',data:mode==='cancel'?{state:'cancelled'}:{state:'verified',files:4,shops:2,bytes:200,sha256:'a'.repeat(64)}};}});
  const form=()=>container.querySelector('[data-role=connector-backup] form');
  const submit=async(repeat='long-test-password-only',confirmed=true)=>{form().elements.password.value='long-test-password-only';form().elements.repeat.value=repeat;form().elements.confirmed.checked=confirmed;form().dispatchEvent(new dom.window.Event('submit',{cancelable:true}));await tick();};
  try{
@@ -73,6 +73,7 @@ test('connector backup is owner-only, requires matching password and clears secr
   await submit();assert.match(container.textContent,/Backup saved, reopened and verified. Shops: 2/);assert.equal(form().elements.password.value,'');assert.equal(form().elements.confirmed.checked,false);
   mode='cancel';await submit();assert.match(container.textContent,/Cancelled. No backup saved/);
   mode='lost';await submit();assert.match(container.textContent,/Backup is not confirmed/);assert.equal(calls,3);
-  owner=false;await submit();assert.equal(calls,3);
+  mode='success';const selector=form().elements.operation;selector.value='check';selector.dispatchEvent(new dom.window.Event('change'));assert.equal(form().elements.repeat,undefined);form().elements.password.value='long-test-password-only';form().elements.confirmed.checked=true;form().dispatchEvent(new dom.window.Event('submit',{cancelable:true}));await tick();assert.match(container.textContent,/Saved backup verified/);assert.equal(calls,4);
+  owner=false;form().dispatchEvent(new dom.window.Event('submit',{cancelable:true}));await tick();assert.equal(calls,4);
  }finally{view.close();dom.window.close();}
 });

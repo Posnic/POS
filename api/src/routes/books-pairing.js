@@ -15,7 +15,7 @@ function createRouter({protect}){
     const body=req.body,hex=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
     if(!body||Object.keys(body).sort().join(',')!=='archiveHash,confirmed,passphrase,reviewHash'||body.confirmed!==true||!hex(body.archiveHash)||!hex(body.reviewHash)||typeof body.passphrase!=='string'||body.passphrase.length<12||Buffer.byteLength(body.passphrase)>1024)return res.status(400).json({type:'error',code:'confirmation_required'});
     input={passphrase:body.passphrase,archiveHash:body.archiveHash,reviewHash:body.reviewHash};
-   }else if(['exportConnectorBackup','exportSourceEvidence','checkSourceEvidence','reviewSourceRetention'].includes(action)){
+   }else if(['exportConnectorBackup','checkConnectorBackup','exportSourceEvidence','checkSourceEvidence','reviewSourceRetention'].includes(action)){
     const body=req.body;if(!body||Object.keys(body).sort().join(',')!=='confirmed,passphrase'||body.confirmed!==true||typeof body.passphrase!=='string'||body.passphrase.length<12||Buffer.byteLength(body.passphrase)>1024)return res.status(400).json({type:'error',code:'confirmation_required'});
     input={passphrase:body.passphrase};
    }else if(action==='readSource'){
@@ -57,6 +57,7 @@ function createRouter({protect}){
  router.post('/source-retention/resume',(req,res)=>run(req,res,'resumeSourceRetention'));
  router.post('/source-retention/review',(req,res)=>run(req,res,'reviewSourceRetention'));
  router.post('/source-retention/apply',(req,res)=>run(req,res,'applySourceRetention'));
+ router.post('/connector-backup/check',(req,res)=>run(req,res,'checkConnectorBackup'));
  router.post('/connector-backup/export',(req,res)=>run(req,res,'exportConnectorBackup'));
  router.post('/source-evidence/check',(req,res)=>run(req,res,'checkSourceEvidence'));
  router.post('/source-evidence/export',(req,res)=>run(req,res,'exportSourceEvidence'));

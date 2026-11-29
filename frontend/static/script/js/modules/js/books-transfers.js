@@ -1,7 +1,7 @@
 'use strict';
 (function(root,factory){if(typeof module==='object'&&module.exports)module.exports=factory;else root.createBooksTransfers=factory;})(globalThis,function({container,request,currentScope,language=()=> 'en',canBackup=()=>false}){
  const doc=container.ownerDocument,scope=JSON.stringify(currentScope()),t=(en,ar)=>language()==='ar'?ar:en;
- let backupOpen=false;
+ let backupOpen=false,backupMode='export';
  let evidenceMode='export',retention=null,retentionOpen=false;
  let closed=false,busy=false,rows=null,message='',offset=0,capacity=null,capacityUnavailable=false;
  const current=()=>!closed&&container.isConnected&&JSON.stringify(currentScope())===scope;
@@ -26,22 +26,25 @@
  function backupPanel(){
   const panel=node('details','');panel.dataset.role='connector-backup';panel.open=backupOpen;panel.ontoggle=()=>{backupOpen=panel.open;};
   const heading=node('summary',t('Save connector backup','حفظ نسخة احتياطية للموصل'));heading.id='books_connector_backup';panel.append(heading);
-  panel.append(node('p',t('Includes the connector identity and records for all connected shops on this computer. Owner access must cover every shop. Stop automatic collection and sending first. Your POS database needs its own backup.','يشمل هوية الموصل وسجلات جميع المتاجر المتصلة على هذا الكمبيوتر. يجب أن تغطي صلاحية المالك كل متجر. أوقف الجمع والإرسال التلقائيين أولًا. تحتاج قاعدة بيانات نقطة البيع إلى نسخة منفصلة.')));
-  const form=node('form','');
+  panel.append(node('p',t('Includes the connector identity and records for all connected shops on this computer. Owner access must cover every shop. Before saving, stop automatic collection and sending. Your POS database needs its own backup.','يشمل هوية الموصل وسجلات جميع المتاجر المتصلة على هذا الكمبيوتر. يجب أن تغطي صلاحية المالك كل متجر. قبل الحفظ، أوقف الجمع والإرسال التلقائيين. تحتاج قاعدة بيانات نقطة البيع إلى نسخة منفصلة.')));
+  const form=node('form',''),modeLabel=node('label',t('Backup action','إجراء النسخة')),mode=node('select','');mode.name='operation';mode.disabled=busy;mode.className='form-control';modeLabel.className='d-block';
+  for(const [value,en,ar] of [['export','Save new backup','حفظ نسخة جديدة'],['check','Check saved backup','التحقق من النسخة المحفوظة']]){const option=node('option',t(en,ar));option.value=value;mode.append(option);}mode.value=backupMode;modeLabel.append(mode);form.append(modeLabel);
+  mode.onchange=()=>{backupMode=mode.value;backupOpen=true;render();};
   const field=(name,title)=>{const label=node('label',title),input=node('input','');label.className='d-block';input.name=name;input.type='password';input.autocomplete='new-password';input.required=true;input.minLength=12;input.maxLength=256;input.className='form-control';input.disabled=busy;label.append(input);form.append(label);return input;};
   const password=field('password',t('Backup password · at least 12 characters','كلمة مرور النسخة · 12 حرفًا على الأقل')),repeat=field('repeat',t('Repeat password','تأكيد كلمة المرور'));
+  if(backupMode==='check'){repeat.required=false;repeat.parentElement.remove();}
   const label=node('label',''),confirmed=node('input','');confirmed.type='checkbox';confirmed.name='confirmed';confirmed.required=true;confirmed.disabled=busy;label.className='d-flex my-3';label.style.gap='8px';label.style.alignItems='baseline';label.append(confirmed,doc.createTextNode(t('I will keep this file and its password safely.','سأحتفظ بهذا الملف وكلمة مروره بأمان.')));form.append(label);
-  const action=node('button',t('Choose file and save backup','اختيار الملف وحفظ النسخة'));action.type='submit';action.className='btn btn-outline-primary mt-2';action.disabled=busy;form.append(action);
+  const action=node('button',backupMode==='check'?t('Choose saved backup and check','اختيار النسخة المحفوظة والتحقق منها'):t('Choose file and save backup','اختيار الملف وحفظ النسخة'));action.type='submit';action.className='btn btn-outline-primary mt-2';action.disabled=busy;form.append(action);
   password.oninput=repeat.oninput=()=>repeat.setCustomValidity('');
   form.onsubmit=event=>{event.preventDefault();if(!current()||busy||!canBackup()||!confirmed.checked)return;
-   if(password.value.length<12||password.value!==repeat.value){repeat.setCustomValidity(t('Passwords must match and contain at least 12 characters.','يجب أن تتطابق كلمتا المرور وأن تتكونا من 12 حرفًا على الأقل.'));repeat.reportValidity();return;}
-   const passphrase=password.value;password.value='';repeat.value='';confirmed.checked=false;backupOpen=true;
+   if(password.value.length<12||backupMode==='export'&&password.value!==repeat.value){repeat.setCustomValidity(t('Passwords must match and contain at least 12 characters.','يجب أن تتطابق كلمتا المرور وأن تتكونا من 12 حرفًا على الأقل.'));repeat.reportValidity();return;}
+   const passphrase=password.value,checking=backupMode==='check';password.value='';repeat.value='';confirmed.checked=false;backupOpen=true;
    void work(async()=>{try{
-    const result=await request('POST','books-pairing/connector-backup/export',{confirmed:true,passphrase});if(!current())return;
+    const result=await request('POST','books-pairing/connector-backup/'+(checking?'check':'export'),{confirmed:true,passphrase});if(!current())return;
     if(result?.type!=='success')throw Error();const value=result.data;if(value?.state==='cancelled'){message=t('Cancelled. No backup saved.','تم الإلغاء. لم يتم حفظ نسخة.');return;}
     if(value?.state!=='verified'||!['files','shops','bytes'].every(k=>Number.isSafeInteger(value[k])&&value[k]>0)||typeof value.sha256!=='string'||!/^[a-f0-9]{64}$/.test(value.sha256))throw Error();
-    message=t('Backup saved, reopened and verified. Shops: ','تم حفظ النسخة وإعادة فتحها والتحقق منها. المتاجر: ')+value.shops+t('. Keep this file and password safely.','. احتفظ بالملف وكلمة المرور بأمان.');
-   }catch{if(current())message=t('Backup is not confirmed. Check owner access for every shop and stop collection and sending. A file may exist; it will not be overwritten. Keep the original installation.','لم يتم تأكيد النسخة. تحقق من صلاحية المالك لكل متجر وأوقف الجمع والإرسال. قد يوجد ملف ولن تتم الكتابة فوقه. احتفظ بالتثبيت الأصلي.');}});
+    message=(checking?t('Saved backup verified. Shops: ','تم التحقق من النسخة المحفوظة. المتاجر: '):t('Backup saved, reopened and verified. Shops: ','تم حفظ النسخة وإعادة فتحها والتحقق منها. المتاجر: '))+value.shops+t('. Keep this file and password safely.','. احتفظ بالملف وكلمة المرور بأمان.');
+   }catch{if(current())message=checking?t('The saved backup could not be verified. Check the file, password and owner access for every included shop. Nothing was restored.','تعذر التحقق من النسخة المحفوظة. تحقق من الملف وكلمة المرور وصلاحية المالك لكل متجر مشمول. لم تتم استعادة شيء.'):t('Backup is not confirmed. Check owner access for every shop and stop collection and sending. A file may exist; it will not be overwritten. Keep the original installation.','لم يتم تأكيد النسخة. تحقق من صلاحية المالك لكل متجر وأوقف الجمع والإرسال. قد يوجد ملف ولن تتم الكتابة فوقه. احتفظ بالتثبيت الأصلي.');}});
   };panel.append(form);return panel;
  }
  function retentionPanel(){
