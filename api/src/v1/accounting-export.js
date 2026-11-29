@@ -30,6 +30,12 @@ function validateId(kind,value){
  if(!['objectId','string'].includes(kind)||typeof value!=='string'||!value||value.length>256||/[\x00-\x1f\x7f]/.test(value)||kind==='objectId'&&!/^[a-f0-9]{24}$/.test(value))fail(400,'bad_id');
 }
 function idValue(kind,value){return kind==='objectId'?new (require('mongodb').ObjectId)(value):value;}
+async function readSale(db,selected,kind,id){
+ validateId(kind,id);
+ const row=await db.collection('sales').findOne({$and:[selected.query,{_id:idValue(kind,id)}]},{projection,collation:{locale:'simple'}});
+ if(!row)fail(404,'not_found');
+ return exportSale(row,selected.license);
+}
 function mount(router,{branchFilter}){
  const handle=work=>async(req,res)=>{
   res.set('Cache-Control','no-store');
@@ -64,10 +70,7 @@ function mount(router,{branchFilter}){
  }));
  router.get('/accounting/sales/:kind/:id',handle(async(req,selected)=>{
   if(Object.keys(req.query).length)fail(400,'invalid_query');
-  validateId(req.params.kind,req.params.id);
-  const row=await req.db.collection('sales').findOne({$and:[selected.query,{_id:idValue(req.params.kind,req.params.id)}]},{projection,collation:{locale:'simple'}});
-  if(!row)fail(404,'not_found');
-  return {schema:'posnic.sale-source-item.v1',data:exportSale(row,selected.license)};
+  return {schema:'posnic.sale-source-item.v1',data:await readSale(req.db,selected,req.params.kind,req.params.id)};
  }));
 }
 function spec(){
@@ -78,4 +81,4 @@ function spec(){
   '/accounting/sales/{kind}/{id}':{get:{summary:'Read the current revision of a typed sale identity',parameters:[{name:'kind',in:'path',required:true,schema:{type:'string',enum:['objectId','string']}},{name:'id',in:'path',required:true,schema:{type:'string',maxLength:256}}],responses:{...errors,404:{description:'No such sale in the permitted scope'},200:{description:'Selected source and revision',content:{'application/json':{schema:{type:'object',properties:{schema:{type:'string',enum:['posnic.sale-source-item.v1']},data:record}}}}}}}}
  };
 }
-module.exports={mount,spec};
+module.exports={mount,spec,readSale};

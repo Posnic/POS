@@ -10,8 +10,17 @@ async function invoke(req,action,input){
  if(req.tenantContext.validated!==true||req.user.usertype==='api'||req.user.role==='api'||
   context.license?._bsontype!=='ObjectId'||req.tenantContext.branchId?._bsontype!=='ObjectId'||
   typeof req.db.databaseName!=='string'||!req.db.databaseName)throw Object.assign(new Error('Validated shop required'),{code:'books_pairing_access_denied',status:403});
- const host=capabilities.get(req.app);if(!host||!['inspect','prepare','submit','check','retire'].includes(action)||typeof host[action]!=='function')unavailable();
+ const host=capabilities.get(req.app);if(!host||!['inspect','prepare','submit','check','retire','readSource','queueSource','sourceQueue','deliverSource'].includes(action)||(action!=='readSource'&&typeof host[action]!=='function'))unavailable();
  const scope=Object.freeze({databaseName:req.db.databaseName,licenseId:context.license.toHexString(),branchId:context.branchId});
+ if(['readSource','queueSource','sourceQueue','deliverSource'].includes(action)&&req.user.access?.sales?.read!==true)throw Object.assign(new Error('Sales read permission required'),{status:403});
+ if(['readSource','queueSource'].includes(action)){
+  const {ObjectId}=require('mongodb');
+  const selected={license:scope.licenseId,query:{license:{$in:[context.license,scope.licenseId]},branch_id:{$in:[new ObjectId(scope.branchId),scope.branchId]}}};
+  const record=await require('../v1/accounting-export').readSale(req.db,selected,input.sourceId.kind,input.sourceId.value);
+  if(action==='readSource')return record;
+  if(record.revision!==input.expectedRevision)throw Object.assign(new Error('Source changed since review'),{status:409,code:'source_review_changed'});
+  return host.queueSource(scope,record);
+ }
  return host[action](scope,input);
 }
 module.exports={attach,invoke};

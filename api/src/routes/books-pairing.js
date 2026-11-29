@@ -7,16 +7,30 @@ function createRouter({protect}){
   res.set('Cache-Control','no-store');
   try{
    let input;
-   if(action==='prepare'){
+   if(action==='readSource'){
+    if(Object.keys(req.query).length)return res.status(400).json({type:'error',code:'invalid_query'});
+    input={sourceId:{kind:req.params.kind,value:req.params.sourceId}};
+   }else if(action==='queueSource'){
+    const body=req.body;
+    if(!body||Object.keys(body).sort().join(',')!=='confirmed,expectedRevision,sourceId'||body.confirmed!==true||!body.sourceId||Object.keys(body.sourceId).sort().join(',')!=='kind,value'||typeof body.expectedRevision!=='string'||! /^[a-f0-9]{64}$/.test(body.expectedRevision))return res.status(400).json({type:'error',code:'confirmation_required'});
+    input={sourceId:body.sourceId,expectedRevision:body.expectedRevision};
+   }else if(action==='deliverSource'){
+    if(!req.body||Object.keys(req.body).sort().join(',')!=='confirmed,id'||req.body.confirmed!==true||typeof req.body.id!=='string'||! /^[a-f0-9]{64}$/.test(req.body.id))return res.status(400).json({type:'error',code:'confirmation_required'});
+    input=req.body.id;
+   }else if(action==='prepare'){
     if(!req.body||Object.keys(req.body).sort().join(',')!=='confirmed,invitation'||req.body.confirmed!==true) return res.status(400).json({type:'error',code:'confirmation_required'});
     input=req.body.invitation;
    }else if(action==='retire'){
     if(!req.body||Object.keys(req.body).sort().join(',')!=='commandId,confirmed'||req.body.confirmed!==true||typeof req.body.commandId!=='string'||! /^[a-f0-9-]{36}$/.test(req.body.commandId))return res.status(400).json({type:'error',code:'confirmation_required'});
     input=req.body.commandId;
-   }else if(action!=='inspect'&&(!req.body||Object.keys(req.body).join(',')!=='confirmed'||req.body.confirmed!==true))return res.status(400).json({type:'error',code:'confirmation_required'});
+   }else if(!['inspect','sourceQueue'].includes(action)&&(!req.body||Object.keys(req.body).join(',')!=='confirmed'||req.body.confirmed!==true))return res.status(400).json({type:'error',code:'confirmation_required'});
    const result=await runtime.invoke(req,action,input);res.json({type:'success',data:result});
-  }catch(error){res.status(error.status===403?403:503).json({type:'error',code:error.status===403?'access_denied':'pairing_unavailable'});}
+  }catch(error){const status=[400,403,404,409].includes(error.status)?error.status:503;res.status(status).json({type:'error',code:status===403?'access_denied':status===409?'source_review_changed':status===404?'source_not_found':status===400?'invalid_source':'pairing_unavailable'});}
  }
+ router.get('/sources/:kind/:sourceId',(req,res)=>run(req,res,'readSource'));
+ router.get('/source-queue',(req,res)=>run(req,res,'sourceQueue'));
+ router.post('/sources/queue',(req,res)=>run(req,res,'queueSource'));
+ router.post('/source-queue/deliver',(req,res)=>run(req,res,'deliverSource'));
  router.get('/',(req,res)=>run(req,res,'inspect'));
  for(const action of ['prepare','submit','check','retire'])router.post('/'+action,(req,res)=>run(req,res,action));
  return router;
