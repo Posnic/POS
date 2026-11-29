@@ -25,7 +25,7 @@ test('header search resolves action wording, settings and role changes through t
   w.PosnicPro = {
     local: { get: () => null },
     userACL: {
-      sales: { write: true },
+      sales: { write: true, read: true },
       customer: { write: true },
       receiving: { write: true },
       branch: { write: true },
@@ -81,7 +81,10 @@ test('header search resolves action wording, settings and role changes through t
   assert.equal(matches('Books connection setup').length,0,'web must not offer local preparation');
   w.PosnicPro.palette.close();
   assert.equal(matches('Books cloud pairing').length,0);w.PosnicPro.palette.close();
+  assert.equal(matches('Books transfers').length,0);w.PosnicPro.palette.close();
   w.electronAPI={};
+  assert.equal(matches('Books transfers').length,1);matches('Books transfers')[0].click();assert.equal(routes.at(-1),'settings/integrations');assert.equal(d.getElementById('books_transfers').tabIndex,-1);
+  w.PosnicPro.userACL.sales.read=false;assert.equal(matches('Books transfers').length,0);w.PosnicPro.palette.close();w.PosnicPro.userACL.sales.read=true;
   for(const phrase of ['Books cloud pairing','pair Books cloud','دعوة بوكس السحابي']){
     const rows=matches(phrase);assert.equal(rows.length,1,phrase);rows[0].click();
     assert.equal(routes.at(-1),'settings/integrations');assert.equal(d.getElementById('books_cloud_pairing').tabIndex,-1);
