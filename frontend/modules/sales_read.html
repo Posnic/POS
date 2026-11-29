@@ -14,6 +14,7 @@
                 <div class="col-auto text-right">
                     <div class="widgetbar">
                         <span id="sales_sort_host"></span>
+                        <button type="button" id="sales_deletion_history" data-module="sales" data-access="delete" class="btn btn-primary-rgba" onclick="PosnicPro.sales.openDeletionHistory()"><lang class="lang_saved_deletion_requests">Saved deletion requests</lang></button>
                         <button type="button" id="sales_export_filtered" class="btn btn-primary-rgba" aria-label="Export filtered sales to CSV" data-t-aria-label="lang_export_filtered_sales_to_csv" title="Export filtered sales to CSV" data-t-title="lang_export_filtered_sales_to_csv"><i class="feather icon-download mr-1"></i><span class="list-file-action-label" data-t="lang_export"><lang class="lang_export">Export</lang></span></button>
                         <button type="button" id="sales_filter_btn"
                             class="btn btn-primary-rgba lf-btn"
@@ -28,6 +29,7 @@
                     </div>
                 </div>
             </div>
+            <div id="sales_deletion_history_panel" hidden></div>
             <div id="sales_filter_scope">
             <div class="sales-history-topline">
                 <div id="sales_quick_controls" data-lf="sales"></div>

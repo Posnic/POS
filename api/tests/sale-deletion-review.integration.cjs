@@ -56,3 +56,28 @@ for(const mode of ['result','customer','date'])test('holds malformed '+mode+' ev
  const change=mode==='result'?{state:'completed',result:{saleIds:[new ObjectId()],completedAt:new Date()}}:mode==='customer'?{'original.salesBefore.0.customer_id':new ObjectId()}:{createdAt:'yesterday'};
  await db.collection('sale_deletion_journals').updateOne({_id:id},{$set:change});assert.equal((await get()).status,503);
 });
+
+test('list filters before pagination, escapes search text and isolates scope',async()=>{
+ const extra=Array.from({length:24},(_,i)=>{const key=new ObjectId().toHexString();return {...row,_id:key,createdAt:new Date('2026-11-28T00:00:00Z'),original:{...row.original,token:key,customerBefore:{...row.original.customerBefore,name:i===23?'Target [shop]':'Another'}}};});
+ await db.collection('sale_deletion_journals').insertMany(extra);
+ let result=await (await fetch(base+'?page=2')).json();assert.equal(result.data.total,25);assert.equal(result.data.rows.length,5);
+ result=await (await fetch(base+'?q='+encodeURIComponent('[shop]'))).json();assert.equal(result.data.total,1);assert.equal(result.data.rows[0].customer,'Target [shop]');
+ result=await (await fetch(base+'?date=2026-11-28')).json();assert.equal(result.data.total,24);
+ tenant.branchId=new ObjectId();user.branch_access=[];result=await (await fetch(base)).json();assert.equal(result.data.total,0);
+});
+for(const query of ['date=2026-02-30','page=0','q[x]=1','sort=unsafe'])test('rejects invalid list filters '+query,async()=>{
+ assert.equal((await fetch(base+'?'+query)).status,400);
+});
+test('list-to-detail renderer uses real HTTP routes without repeating deletion',async()=>{
+ const {JSDOM}=require('jsdom');const dom=new JSDOM('<main></main>');
+ const history=require('../../frontend/static/script/js/modules/js/sale-deletion-history');
+ const detail=require('../../frontend/static/script/js/modules/js/sale-deletion-review');
+ const calls=[],container=dom.window.document.querySelector('main');
+ const screen=history({container,currentScope:()=>[String(license),String(branch)],detail,request:async(method,url)=>{
+  calls.push(method);return (await fetch(base.replace(/sale-deletions\/$/,'')+url,{method})).json();
+ }});
+ try{await screen.load();const rowButton=Array.from(container.querySelectorAll('button')).find(b=>b.textContent.includes('SALE-1'));assert.ok(rowButton);rowButton.click();
+  for(let i=0;i<100&&!container.textContent.includes('Cleanup was interrupted');i++)await new Promise(r=>setTimeout(r,10));
+  assert.match(container.textContent,/Cleanup was interrupted/);assert.deepEqual(calls,['GET','GET']);assert.equal((await db.collection('customers').findOne({_id:customer})).wallet_entry_lock.token,id);
+ }finally{screen.close();dom.window.close();}
+});

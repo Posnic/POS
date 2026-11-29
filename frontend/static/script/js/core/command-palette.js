@@ -47,6 +47,9 @@
   ];
 
   var ACTIONS = [
+    {name: 'Saved deletion requests', nameKey: 'lang_saved_deletion_requests', hash: 'sales', control: 'sales_deletion_history', openReadOnly: true,
+      phrases: ['deletion review', 'interrupted deletion', 'طلبات الحذف المحفوظة'], keywords: 'sales delete recovery saved requests حذف مراجعة',
+      visible: function () { return aclCan('sales', 'read') && aclCan('sales', 'delete'); }},
     {
       name: 'Books connection setup',
       nameKey: 'lang_books_connection_setup',
@@ -577,7 +580,7 @@
         return;
       }
       const field = node(entry.control);
-      if (!field || !field.closest('.tab-pane.active')) return;
+      if (!field || (!entry.openReadOnly && !field.closest('.tab-pane.active'))) return;
       const pane = field.closest('.tab-pane');
       if (pane && !pane.classList.contains('active')) {
         const trigger = document.querySelector('a[href="#' + CSS.escape(pane.id) + '"]');
@@ -587,6 +590,7 @@
       clearInterval(handle);
       field.scrollIntoView({ block: 'center' });
       field.focus({ preventScroll: true });
+      if (entry.openReadOnly) field.click();
     }, 80);
   }
   let itemMenu = false;

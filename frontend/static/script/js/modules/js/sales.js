@@ -820,7 +820,28 @@ PosnicPro.sales = {
         if (!summary.currencies.length) chip(t('lang_total', 'Total'), (PosnicPro.local.get('currencySign') || '') + ' 0.00');
         if (summary.cancelled) chip(t('lang_cancelled', 'Cancelled'), summary.cancelled);
     },
+    openDeletionHistory: function () {
+        var panel = document.getElementById('sales_deletion_history_panel');
+        if (!panel || !PosnicPro.userACL?.sales?.delete || !window.createSaleDeletionHistory) return;
+        if (PosnicPro.sales._deletionHistory) PosnicPro.sales._deletionHistory.close();
+        panel.hidden = false;
+        PosnicPro.sales._deletionHistory = window.createSaleDeletionHistory({
+            container: panel,
+            language: function () { return document.documentElement.lang; },
+            currentScope: function () { return [API_URL, PosnicPro.local.get('userid'), PosnicPro.local.get('branch_id_set'), PosnicPro.local.get('branch_id')]; },
+            request: function (method, url) { return new Promise(function (resolve, reject) {
+                PosnicPro.get({url: url, data: {}}, resolve, reject);
+            }); }
+        });
+        PosnicPro.sales._deletionHistory.load();
+    },
     loadHistory: function (page) {
+        if (PosnicPro.sales._deletionHistory) {
+            PosnicPro.sales._deletionHistory.close();
+            PosnicPro.sales._deletionHistory = null;
+            var deletionPanel = document.getElementById('sales_deletion_history_panel');
+            if (deletionPanel) deletionPanel.hidden = true;
+        }
         clearTimeout(PosnicPro.sales._orderFilterTimer);
         PosnicPro.sales.mountHistoryFilters();
         PosnicPro.sales.mountProvenanceHistory();

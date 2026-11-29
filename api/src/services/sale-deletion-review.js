@@ -29,4 +29,23 @@ async function read(db,scope,id){
  if(!row)throw Object.assign(new Error('Not found'),{status:404});
  return describe(db,row);
 }
-module.exports={read,describe};
+async function list(db,scope,query={}){
+ const bad=()=>{throw Object.assign(new Error('Invalid filters'),{status:400});};
+ if(Object.keys(query).some(k=>!['q','page','date'].includes(k)))bad();
+ const q=query.q??'',page=query.page??'1',day=query.date??'';
+ if(typeof q!=='string'||q.length>128||typeof page!=='string'||!/^[1-9][0-9]{0,3}$/.test(page)||typeof day!=='string')bad();
+ const match={license:scope.license,branch_id:scope.branchId};
+ if(q.trim()){
+  const escaped=q.trim().replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+  match.$or=['_id','original.customerBefore.name','original.salesBefore.sales_id','original.salesBefore.invoice_number'].map(key=>({[key]:{$regex:escaped,$options:'i'}}));
+ }
+ if(day){
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(day))bad();
+  const utc=new Date(day+'T00:00:00.000Z');if(!Number.isFinite(+utc)||utc.toISOString().slice(0,10)!==day)bad();
+  const start=new Date(+utc-4*3600000);match.createdAt={$gte:start,$lt:new Date(+start+86400000)};
+ }
+ const [result]=await db.collection('sale_deletion_journals').aggregate([{$match:match},{$sort:{createdAt:-1,_id:-1}},
+  {$facet:{rows:[{$skip:(Number(page)-1)*20},{$limit:20}],count:[{$count:'total'}]}}],{maxTimeMS:5000}).toArray();
+ return {rows:await Promise.all(result.rows.map(row=>describe(db,row))),total:result.count[0]?.total||0,page:Number(page),pageSize:20};
+}
+module.exports={read,describe,list};
