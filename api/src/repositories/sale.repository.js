@@ -7210,6 +7210,11 @@ class SalesRepository {
               (item.paidamount!==undefined && Number(item.paidamount)!==Number(original.partial_balance||0)))
             throw new Error('A selected sale changed. Reopen the customer ledger.');
           await require('../services/captain-payment-guard').mutable(db,original);
+          if(original.source_invoice_id){
+            const invoice=await db.collection('invoices').findOne({_id:original.source_invoice_id,license:original.license,branch_id:original.branch_id});
+            if(invoice&&['books_receipt_effects','books_receipt_lock','wallet_entry_lock','invoice_issue_lock'].some(key=>Object.hasOwn(invoice,key)))
+              throw new Error('Original invoice has receipt history or an unfinished operation. Review it before wallet settlement.');
+          }
           const allocations = ledger.filter(row=>String(row.sale_id)===String(original._id));
           if (allocations.length!==1 || allocations[0].type!=='out' || allocations[0].amount!==Number(original.wallet_amount||0))
             throw new Error('The original customer allocation differs. Review it before settling this sale.');

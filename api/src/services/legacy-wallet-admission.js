@@ -11,8 +11,12 @@ async function reserve(db,customer,sales,ledger,actor){
   const saved=await saleRows.updateOne(exact(sale),{$set:{wallet_entry_lock:saleLock}});
   if(!saved.matchedCount){
    // No financial write has begun. Release only this request's confirmed holds.
-   for(const original of held)await saleRows.updateOne({...exact({...original,wallet_entry_lock:saleLock})},{$unset:{wallet_entry_lock:''}});
-   await customers.updateOne(exact({...customer,wallet_entry_lock:lock}),{$unset:{wallet_entry_lock:''}});
+   for(const original of held){
+    const released=await saleRows.updateOne(exact({...original,wallet_entry_lock:saleLock}),{$unset:{wallet_entry_lock:''}});
+    if(!released.matchedCount)throw Error('Settlement admission rollback requires review; original evidence retained.');
+   }
+   const releasedCustomer=await customers.updateOne(exact({...customer,wallet_entry_lock:lock}),{$unset:{wallet_entry_lock:''}});
+   if(!releasedCustomer.matchedCount)throw Error('Settlement customer rollback requires review.');
    throw Error('A selected sale changed before settlement.');
   }
   held.push(sale);
