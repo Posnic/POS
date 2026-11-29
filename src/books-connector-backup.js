@@ -1,0 +1,46 @@
+'use strict';
+const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
+const magic=Buffer.from('POSNIC-BOOKS-CONNECTOR-1\n'),limit=256*1024*1024;
+const hash=value=>crypto.createHash('sha256').update(value).digest('hex');
+const fail=()=>{throw Object.assign(new Error('Connector recovery bundle could not be verified'),{code:'books_connector_backup_invalid'});};
+function kind(name){
+ if(name==='books-pairing-identity.json')return 'identity';
+ if(/^shops\/[a-f0-9]{64}\/(?:books-(?:source|capture)-consent\.json(?:\.pending)?|books-pairing-request-[a-f0-9]{64}\.json(?:\.[a-f0-9]{64})?(?:\.result|\.retired)?)$/.test(name))return 'record';
+ if(/^shops\/[a-f0-9]{64}\/sources\/[a-f0-9]{64}\.json(?:\.receipt)?$/.test(name))return 'record';
+ if(/^shops\/[a-f0-9]{64}\/sources-history\/[a-f0-9]{64}\.json$/.test(name))return 'record';
+ fail();
+}
+function validate(bundle){
+ if(!bundle||Object.keys(bundle).sort().join(',')!=='files,version'||bundle.version!==1||!Array.isArray(bundle.files)||!bundle.files.length||bundle.files.length>200000)fail();
+ let total=0;const seen=new Set();for(const row of bundle.files){
+  if(!row||Object.keys(row).sort().join(',')!=='kind,path,sha256,text'||typeof row.path!=='string'||seen.has(row.path)||row.kind!==kind(row.path)||typeof row.text!=='string'||row.sha256!==hash(row.text))fail();seen.add(row.path);
+  total+=Buffer.byteLength(row.text);if(total>limit||Buffer.byteLength(row.text)>4*1024*1024)fail();JSON.parse(row.text);
+ }
+ if(!seen.has('books-pairing-identity.json'))fail();return bundle;
+}
+function snapshot({directory,safeStorage,isQuiescent}){
+ if(typeof isQuiescent!=='function'||isQuiescent()!==true||!safeStorage?.isEncryptionAvailable()||safeStorage.getSelectedStorageBackend?.()==='basic_text')fail();
+ require('./books-pairing-identity').create({directory,safeStorage}).inspect();
+ const files=[];let total=0;
+ function walk(relative){const absolute=path.join(directory,relative),stat=fs.lstatSync(absolute);if(stat.isSymbolicLink())fail();
+  if(stat.isDirectory()){
+   if(relative&&!/^(?:shops|shops\/[a-f0-9]{64}(?:\/(?:sources|sources-history))?)$/.test(relative))fail();
+   for(const entry of fs.readdirSync(absolute).sort())walk(relative?relative+'/'+entry:entry);return;
+  }
+  const type=kind(relative);if(!stat.isFile()||stat.size>4*1024*1024||files.length>=200000)fail();total+=stat.size;if(total>limit)fail();
+  const disk=fs.readFileSync(absolute,'utf8'),encoded=type==='identity'?JSON.parse(disk).ciphertext:disk;if(typeof encoded!=='string')fail();
+  const bytes=Buffer.from(encoded,'base64');if(bytes.toString('base64')!==encoded)fail();const text=safeStorage.decryptString(bytes);JSON.parse(text);
+  files.push({path:relative,kind:type,text,sha256:hash(text)});
+ }
+ walk('');if(isQuiescent()!==true)fail();return validate({version:1,files});
+}
+function derive(passphrase,salt){if(typeof passphrase!=='string'||passphrase.length<12||Buffer.byteLength(passphrase)>1024)fail();return crypto.scryptSync(passphrase,salt,32,{N:32768,r:8,p:1,maxmem:64*1024*1024});}
+function seal(options,passphrase){
+ const salt=crypto.randomBytes(16),iv=crypto.randomBytes(12),key=derive(passphrase,salt);let plain;
+ try{plain=Buffer.from(JSON.stringify(snapshot(options)));if(plain.length>limit)fail();const cipher=crypto.createCipheriv('aes-256-gcm',key,iv);cipher.setAAD(magic);const body=Buffer.concat([cipher.update(plain),cipher.final()]);return Buffer.concat([magic,salt,iv,cipher.getAuthTag(),body]);}finally{key.fill(0);plain?.fill(0);}
+}
+function open(bytes,passphrase){
+ if(!Buffer.isBuffer(bytes)||bytes.length<magic.length+45||bytes.length>limit+magic.length+44||!bytes.subarray(0,magic.length).equals(magic))fail();const start=magic.length,key=derive(passphrase,bytes.subarray(start,start+16));let plain;
+ try{const cipher=crypto.createDecipheriv('aes-256-gcm',key,bytes.subarray(start+16,start+28));cipher.setAAD(magic);cipher.setAuthTag(bytes.subarray(start+28,start+44));plain=Buffer.concat([cipher.update(bytes.subarray(start+44)),cipher.final()]);return validate(JSON.parse(plain.toString('utf8')));}catch{fail();}finally{key.fill(0);plain?.fill(0);}
+}
+module.exports={snapshot,seal,open,validate};
