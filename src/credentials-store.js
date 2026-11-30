@@ -100,6 +100,12 @@ function read(candidatePaths, baseDir, safeStorage) {
       return { ...raw, path: file, wasPlaintext: true };
     }
 
+    // Reading an existing encrypted installation must never invent a key.
+    // Preserve the missing-key evidence for recovery instead of writing a
+    // replacement which cannot possibly decrypt this credential.
+    if (!hasKey(baseDir)) {
+      throw new lc.DecryptionFailed('the database encryption key is missing');
+    }
     const key = getOrCreateKey(baseDir, safeStorage);
     const out = { ...raw, path: file, wasPlaintext: false };
     for (const field of ENCRYPTED_FIELDS) {

@@ -108,9 +108,18 @@ function loadCredentials() {
       }
       if (creds) return null;
     } catch (e) {
-      /* Distinguishable on purpose: the caller can rotate rather than guess. */
+      // An unreadable existing credential is not a new installation. Do not
+      // fall back to an anonymous URI, a setup wizard, or an unrelated env URI.
       console.warn('⚠️ Stored MongoDB credentials could not be decrypted:', e.message);
-      return null;
+      const error = new Error(
+        'Posnic cannot unlock this computer\'s database credentials. ' +
+        'Use the original Windows or operating-system account. Do not delete ' +
+        'the Posnic data folder or run setup again. Contact support for ' +
+        'database-access recovery; resetting your shop password will not fix this.',
+        { cause: e }
+      );
+      error.code = 'LOCAL_DATABASE_CREDENTIALS_UNREADABLE';
+      throw error;
     }
   }
 
