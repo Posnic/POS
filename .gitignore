@@ -37,6 +37,8 @@ api/.env
 # is one `git add -A` away from committing the key that unlocks the database.
 # Ignoring them costs nothing and removes the possibility.
 .credential-key.json
+.database-key.windows.json
+.database-key.windows.json.*.tmp
 update-credentials.json
 
 # Update packages (large zip files - distribute separately)

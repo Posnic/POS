@@ -92,7 +92,7 @@ const RULES = [
 /* Files that are supposed to hold secrets. Their presence in history is the
    finding, whatever is inside them. */
 const FORBIDDEN_PATHS =
-  /(^|\/)(\.env(\.local|\.production|\.development)?|\.mongodb-credentials\.json|\.credential-key\.json|update-credentials\.json|id_rsa|id_ed25519|.*\.pfx|.*\.p12|.*\.pem|.*\.key)$/i;
+  /(^|\/)(\.env(\.local|\.production|\.development)?|\.mongodb-credentials\.json|\.credential-key\.json|\.database-key\.windows\.json(\..*\.tmp)?|update-credentials\.json|id_rsa|id_ed25519|.*\.pfx|.*\.p12|.*\.pem|.*\.key)$/i;
 
 /* Never flag inside these: minified bundles and lockfiles produce long
    high-entropy strings by construction, and a hash is not a secret. */

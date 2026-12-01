@@ -330,6 +330,14 @@
         "to": "credentials-store.js"
       },
       {
+        "from": "src/windows-database-key.js",
+        "to": "windows-database-key.js"
+      },
+      {
+        "from": "src/windows-database-key.ps1",
+        "to": "windows-database-key.ps1"
+      },
+      {
         "from": "src/print-document-store.js",
         "to": "print-document-store.js"
       },
