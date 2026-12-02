@@ -36,6 +36,10 @@
             ? new Date(v).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
             : '';
     const id = () => crypto.randomUUID();
+    /* What the guest pays per unit. `charged` differs from the submitted
+       `price` only for dishes priced on the day, where the server adds the
+       validated modifier delta on top of the entered price. */
+    const lineCharge = (l) => (l.charged != null ? Number(l.charged) : Number(l.price));
     const root = () => document.getElementById('kot_v2');
     function requestError(response) {
         const error = new Error(response?.message || response?.error?.message || 'Connection failed. Your draft is retained.');
@@ -517,20 +521,145 @@
         } catch (e) { P.alert('error', e.message); }
         finally { state.loadingMenu = false; if (scope === scopeKey() && category !== state.category) loadCatalogue(); }
     }
-    function chooseProduct(data, quantity = 1) {
+    /*
+     * Option sets (V2 modifiers) on the KOT round editor.
+     *
+     * The sale screen resolves an item's modifier_group_ids against
+     * setting/modifierGroups and opens a picker before the line lands. This
+     * workspace skipped that step entirely: the dish reached the kitchen with
+     * no extras and no surcharge, which is issue #1602. The ids now travel on
+     * the item search payload, the defs are cached the same 60s the sale
+     * screen uses, and the picked names ride item_description so the KOT
+     * ticket shows them the way it already does for the till.
+     */
+    let modifierDefs = null, modifierDefsAt = 0;
+    async function loadModifierDefs() {
+        if (modifierDefs && Date.now() - modifierDefsAt < 60000) return modifierDefs;
+        try {
+            const r = await api('get', 'setting/modifierGroups', {});
+            modifierDefs = Array.isArray(r) ? r : [];
+        } catch (e) {
+            modifierDefs = modifierDefs || [];
+        }
+        modifierDefsAt = Date.now();
+        return modifierDefs;
+    }
+    function modifierGroupsFor(data, defs) {
+        const wanted = ((data && data.modifier_group_ids) || []).map(String);
+        if (!wanted.length || !defs) return [];
+        return defs.filter(
+            (g) => wanted.indexOf(String(g.id)) >= 0 && (g.options || []).length,
+        );
+    }
+    function modifierPickerHTML(groups) {
+        if (!groups.length) return '';
+        return groups
+            .map((g, gi) => {
+                const min = Number(g.min) || 0,
+                    max = Number(g.max) || 0;
+                /* Same wording the sale screen's picker uses. */
+                const rules =
+                    (min > 0 ? 'pick at least ' + min : 'optional') +
+                    (max > 0 ? ', at most ' + max : '');
+                const options = (g.options || [])
+                    .map((o, oi) => {
+                        const d = Number(o.price_delta) || 0;
+                        const dLabel = d
+                            ? ' <small>(' + (d > 0 ? '+' : '−') + money(Math.abs(d)) + ')</small>'
+                            : '';
+                        return (
+                            '<label class="kv2-mod-option"><input type="checkbox" name="mod" value="' +
+                            gi +
+                            ':' +
+                            oi +
+                            '"> ' +
+                            esc(o.name) +
+                            dLabel +
+                            '</label>'
+                        );
+                    })
+                    .join('');
+                return (
+                    '<fieldset class="kv2-mod-group" data-min="' +
+                    min +
+                    '" data-max="' +
+                    max +
+                    '" data-gname="' +
+                    esc(g.name) +
+                    '"><legend>' +
+                    esc(g.name) +
+                    ' <small>(' +
+                    esc(rules) +
+                    ')</small></legend>' +
+                    options +
+                    '</fieldset>'
+                );
+            })
+            .join('');
+    }
+    function pickedModifiers(modal, groups) {
+        const picked = [];
+        modal.querySelectorAll('.kv2-mod-group').forEach((group) => {
+            const min = Number(group.dataset.min) || 0,
+                max = Number(group.dataset.max) || 0,
+                gname = group.dataset.gname;
+            const checked = Array.from(group.querySelectorAll('input[name="mod"]')).filter(
+                (input) => input.checked,
+            );
+            if (checked.length < min)
+                throw new Error(gname + ': pick at least ' + min + '.');
+            if (max > 0 && checked.length > max)
+                throw new Error(gname + ': at most ' + max + '.');
+            checked.forEach((input) => {
+                const [gi, oi] = input.value.split(':').map(Number),
+                    option = groups[gi].options[oi],
+                    delta = Number(option.price_delta) || 0;
+                picked.push({ group: groups[gi].name, name: option.name, price_delta: delta });
+            });
+        });
+        return picked;
+    }
+    async function chooseProduct(data, quantity = 1) {
         if (pendingSendReview()) return;
         const price = Number(data.items_selling_price ?? data.selling_price ?? data.item_price ?? data.price ?? 0);
         const openPrice = !price || data.open_price === true;
+        const hasGroups = Array.isArray(data.modifier_group_ids) && data.modifier_group_ids.length;
+        const groups = hasGroups ? modifierGroupsFor(data, await loadModifierDefs()) : [];
         const modal = dialog(data.item_name || data.name || data.items_name || '',
-            `${openPrice ? '<label>Price<input name="price" type="number" min="0.01" step="0.01" required></label>' : '<p>' + esc(money(price)) + '</p>'}<label><lang class="lang_quantity">Quantity</lang><input name="qty" type="number" min="0.001" max="100000" step="any" value="${quantity}" required></label><label><lang class="lang_kot_workspace_note">Kitchen note</lang><textarea name="note" maxlength="500"></textarea></label>` + templates(['No onion', 'Less spicy', 'Less ice'], 'note'),
-            form => { addLine({product_id:data.item_id || data.id || data._id?.$oid || data._id,name:data.item_name || data.name || data.items_name,price:openPrice ? Number(form.get('price')) : price,quantity:Number(form.get('qty')),item_description:String(form.get('note') || '')}); }, 'Add to round');
+            `${openPrice ? '<label>Price<input name="price" type="number" min="0.01" step="0.01" required></label>' : '<p>' + esc(money(price)) + '</p>'}<label><lang class="lang_quantity">Quantity</lang><input name="qty" type="number" min="0.001" max="100000" step="any" value="${quantity}" required></label><label><lang class="lang_kot_workspace_note">Kitchen note</lang><textarea name="note" maxlength="500"></textarea></label>` + templates(['No onion', 'Less spicy', 'Less ice'], 'note') + modifierPickerHTML(groups),
+            (form) => {
+                const picked = pickedModifiers(modal, groups),
+                    delta = picked.reduce((sum, m) => sum + (Number(m.price_delta) || 0), 0),
+                    note = String(form.get('note') || ''),
+                    /* Picked names join the kitchen note, the same path the
+                       till uses, so the ticket says what was chosen. */
+                    description = [note]
+                        .concat(picked.map((m) => m.name))
+                        .filter(Boolean)
+                        .join(', '),
+                    /* Fixed-price dishes submit catalogue + delta, the contract
+                       the server asserts. A dish priced on the day submits the
+                       entered price alone - the server adds the validated
+                       delta itself, so adding it here would charge it twice. */
+                    base = openPrice ? Number(form.get('price')) : price,
+                    unit = openPrice ? base : base + delta;
+                addLine({
+                    product_id: data.item_id || data.id || data._id?.$oid || data._id,
+                    name: data.item_name || data.name || data.items_name,
+                    price: unit,
+                    charged: base + delta,
+                    quantity: Number(form.get('qty')),
+                    item_description: description,
+                    ...(picked.length ? { modifiers: picked } : {}),
+                });
+            }, 'Add to round');
         modal.classList.add('kv2-product-dialog');
         modal.querySelector(openPrice ? '[name=price]' : '[name=qty]').focus();
         modal.addEventListener('close', () => root()?.querySelector('#kv2-search')?.focus());
     }
     function draftHTML() {
         const d = state.draft;
-        return `<section class="kv2-order kv2-editor"><div class="kv2-customer"><strong>${esc(d.customer?.name || 'Walk-in customer')}</strong>${button('Choose customer', 'customer')}</div><header><div><h2>${PosnicPro.i18n.t('lang_add_items', 'Add items')} <span class="kv2-editor-table">/ ${esc(d.table || 'Takeaway')}</span></h2><small><lang class="lang_search_all_dishes_by_name_barcode_or_quick">Search all dishes by name, barcode or quick code. F2 to focus.</lang></small></div>${d.intent ? button('Review latest order', 'rebase') : button('Discard draft', 'discard')}</header>${d.tableConflict ? `<div class="kv2-table-conflict" role="status"><span>${esc(d.tableConflict)} Your items are kept.</span>${button('Change table', 'changeDraftTable')}</div>` : ''}<div class="kv2-draft-body"><section class="kv2-catalogue"><div class="kv2-search-row"><div class="kv2-searchbar"><input id="kv2-search" type="search" autocomplete="off" placeholder="Search name, SKU, barcode or quick code" data-t-placeholder="lang_search_name_sku_barcode_or_quick_code"><div id="kv2-results"></div></div>${button('Item not on menu', 'offmenu')}</div><div class="kv2-category-chips">${categoriesHTML()}</div><div class="kv2-menu">${catalogueHTML()}</div></section><aside class="kv2-review"><div class="kv2-review-heading"><h3><lang class="lang_review_this_round">Review this round</lang></h3></div><p class="kv2-review-hint"><lang class="lang_nothing_is_sent_until_you_choose_send_to_k">Nothing is sent until you choose Send to kitchen.</lang></p><div class="kv2-basket">${d.items.length ? d.items.map((l, i) => `<div class="kv2-draft-line"><div class="kv2-draft-name"><strong>${esc(l.name)}</strong><span>${esc(money(l.price * l.quantity))}</span></div>${l.item_description ? `<small>${esc(l.item_description)}</small>` : ''}<div class="kv2-stepper">${button('−', 'qty', `data-index="${i}" data-delta="-1" aria-label="${esc(PosnicPro.i18n.t('lang_quantity','Quantity'))} −"`)}<b>${l.quantity}</b>${button('+', 'qty', `data-index="${i}" data-delta="1" aria-label="${esc(PosnicPro.i18n.t('lang_quantity','Quantity'))} +"`)}${button('Note', 'draftNote', `data-index="${i}"`)}${button(PosnicPro.i18n.t('lang_remove','Remove'), 'removeDraft', `data-index="${i}" class="kv2-remove"`)}</div></div>`).join('') : `<div class="kv2-basket-empty">${icon('takeaway')}<p><lang class="lang_add_item">Add item</lang></p></div>`}</div><div class="kv2-round-total">${d.roomChargeAccepted && d.roomCharge?.enabled ? `<p>${esc(roomText("{0}: {1}% of food after discounts, before tax.").replace("{0}",d.roomCharge.name).replace("{1}",Number(d.roomCharge.percent)))} ${esc(roomText("Included on the final bill."))}</p>` : ""}<span><lang class="lang_amount">Amount</lang></span><strong>${esc(money(d.items.reduce((sum, l) => sum + Number(l.price) * Number(l.quantity), 0)))}</strong></div></aside></div><footer>${button(PosnicPro.i18n.t('lang_cancel', 'Cancel'), 'discard')}<small>${d.items.reduce((n, l) => n + Number(l.quantity), 0)} <lang class="lang_items">Items</lang></small>${button(d.intent ? PosnicPro.i18n.t('lang_retry_saved_send', 'Retry saved send') : PosnicPro.i18n.t('lang_kot_workspace_send', 'Send to kitchen'), 'send', `class="primary" ${d.items.length ? '' : 'disabled'}`)}</footer></section>`;
+        return `<section class="kv2-order kv2-editor"><div class="kv2-customer"><strong>${esc(d.customer?.name || 'Walk-in customer')}</strong>${button('Choose customer', 'customer')}</div><header><div><h2>${PosnicPro.i18n.t('lang_add_items', 'Add items')} <span class="kv2-editor-table">/ ${esc(d.table || 'Takeaway')}</span></h2><small><lang class="lang_search_all_dishes_by_name_barcode_or_quick">Search all dishes by name, barcode or quick code. F2 to focus.</lang></small></div>${d.intent ? button('Review latest order', 'rebase') : button('Discard draft', 'discard')}</header>${d.tableConflict ? `<div class="kv2-table-conflict" role="status"><span>${esc(d.tableConflict)} Your items are kept.</span>${button('Change table', 'changeDraftTable')}</div>` : ''}<div class="kv2-draft-body"><section class="kv2-catalogue"><div class="kv2-search-row"><div class="kv2-searchbar"><input id="kv2-search" type="search" autocomplete="off" placeholder="Search name, SKU, barcode or quick code" data-t-placeholder="lang_search_name_sku_barcode_or_quick_code"><div id="kv2-results"></div></div>${button('Item not on menu', 'offmenu')}</div><div class="kv2-category-chips">${categoriesHTML()}</div><div class="kv2-menu">${catalogueHTML()}</div></section><aside class="kv2-review"><div class="kv2-review-heading"><h3><lang class="lang_review_this_round">Review this round</lang></h3></div><p class="kv2-review-hint"><lang class="lang_nothing_is_sent_until_you_choose_send_to_k">Nothing is sent until you choose Send to kitchen.</lang></p><div class="kv2-basket">${d.items.length ? d.items.map((l, i) => `<div class="kv2-draft-line"><div class="kv2-draft-name"><strong>${esc(l.name)}</strong><span>${esc(money(lineCharge(l) * Number(l.quantity)))}</span></div>${l.item_description ? `<small>${esc(l.item_description)}</small>` : ''}<div class="kv2-stepper">${button('−', 'qty', `data-index="${i}" data-delta="-1" aria-label="${esc(PosnicPro.i18n.t('lang_quantity','Quantity'))} −"`)}<b>${l.quantity}</b>${button('+', 'qty', `data-index="${i}" data-delta="1" aria-label="${esc(PosnicPro.i18n.t('lang_quantity','Quantity'))} +"`)}${button('Note', 'draftNote', `data-index="${i}"`)}${button(PosnicPro.i18n.t('lang_remove','Remove'), 'removeDraft', `data-index="${i}" class="kv2-remove"`)}</div></div>`).join('') : `<div class="kv2-basket-empty">${icon('takeaway')}<p><lang class="lang_add_item">Add item</lang></p></div>`}</div><div class="kv2-round-total">${d.roomChargeAccepted && d.roomCharge?.enabled ? `<p>${esc(roomText("{0}: {1}% of food after discounts, before tax.").replace("{0}",d.roomCharge.name).replace("{1}",Number(d.roomCharge.percent)))} ${esc(roomText("Included on the final bill."))}</p>` : ""}<span><lang class="lang_amount">Amount</lang></span><strong>${esc(money(d.items.reduce((sum, l) => sum + lineCharge(l) * Number(l.quantity), 0)))}</strong></div></aside></div><footer>${button(PosnicPro.i18n.t('lang_cancel', 'Cancel'), 'discard')}<small>${d.items.reduce((n, l) => n + Number(l.quantity), 0)} <lang class="lang_items">Items</lang></small>${button(d.intent ? PosnicPro.i18n.t('lang_retry_saved_send', 'Retry saved send') : PosnicPro.i18n.t('lang_kot_workspace_send', 'Send to kitchen'), 'send', `class="primary" ${d.items.length ? '' : 'disabled'}`)}</footer></section>`;
     }
     function render() {
         const desktopTools = document.getElementById('posnic-desktop-fab');
@@ -592,6 +721,13 @@
                 const price = Number(
                     data.items_selling_price ?? data.selling_price ?? data.item_price ?? data.price ?? 0,
                 );
+                /* A dish with option sets always gets the picker - scanning a
+                   barcode must not skip the extras the guest asked for. */
+                if (Array.isArray(data.modifier_group_ids) && data.modifier_group_ids.length) {
+                    chooseProduct(data, quantity);
+                    done(true);
+                    return;
+                }
                 if (!price || data.open_price === true) {
                     quantityDialog(data, quantity);
                     done(true);
@@ -778,7 +914,15 @@
                     body: {
                         ...P.kotWorkspace.editPayload(sale, [
                             ...sale.items.map((l) => P.kot.editLine(l)),
-                            ...d.items.map(({ name, ...l }) => l),
+                            /* Same shape editLine emits for a saved line, so a
+                               new round line is priced and stored identically:
+                               picked option sets ride `modifiers`, the price
+                               already carries their delta for fixed-price
+                               dishes. `name`/`charged` are display-only. */
+                            ...d.items.map((l) => {
+                                const { name, charged, ...line } = l;
+                                return line;
+                            }),
                         ]),
                         request_id: d.key,
                     },
@@ -808,6 +952,7 @@
                             item_quantity: l.quantity,
                             item_price: l.price,
                             item_description: l.item_description || '',
+                            ...(l.modifiers && l.modifiers.length ? { modifiers: l.modifiers } : {}),
                         })),
                     },
                 };
