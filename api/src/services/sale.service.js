@@ -1,3 +1,4 @@
+const { saleFinancialStages, lineFinancialExpressions } = require('../helpers/report-profit');
 const pricingAuthority = require('./pricing-authority');
 const mongoose = require('mongoose');
 const { ObjectId } = require('mongodb');
@@ -3525,14 +3526,8 @@ module.exports = {
   ) => {
     const Model = getModel(SaleModel);
 
-    const normalizedItemTotalExpr = toNumberExpression({
-      $ifNull: [
-        '$items.total',
-        {
-          $ifNull: ['$items.total_amount', { $ifNull: ['$items.items_total', 0] }],
-        },
-      ],
-    });
+    const financial = lineFinancialExpressions();
+    const normalizedItemTotalExpr = financial.gross;
 
     const normalizedQuantityExpr = toNumberExpression({
       $ifNull: [
@@ -3548,46 +3543,7 @@ module.exports = {
       ],
     });
 
-    const normalizedUnitCompanyPriceExpr = toNumberExpression({
-      $ifNull: [
-        // For Node-style sales, the frontend sends per-unit company price in
-        // `company_price_total`. Treat it as a unit cost and multiply by
-        // quantity. When that is missing, fall back to line/company master
-        // fields.
-        '$items.company_price_total',
-        {
-          $ifNull: ['$items.company_price', { $ifNull: ['$item_info.company_price', 0] }],
-        },
-      ],
-    });
-
-    // Company cost needs to support both legacy PHP sales documents and
-    // new Node-based sales:
-    //
-    // - Legacy PHP sales typically stored `items.company_price_total` as an
-    //   already-total cost and did not use the Mongoose `quantity` field.
-    // - New Node sales use the Mongoose `quantity` field and receive
-    //   per-unit company price from the frontend (or fall back to the item
-    //   master company_price).
-    //
-    // We treat rows without `items.quantity` as legacy PHP and trust the
-    // stored total. For all other rows we compute
-    //   total_company_price = quantity * unit_company_price.
-    const normalizedCompanyPriceExpr = {
-      $cond: [
-        {
-          $and: [
-            { $ne: ['$items.company_price_total', null] },
-            { $ne: ['$items.company_price_total', ''] },
-            { $eq: ['$items.quantity', null] },
-          ],
-        },
-        toNumberExpression('$items.company_price_total'),
-        {
-          $multiply: [normalizedQuantityExpr, normalizedUnitCompanyPriceExpr],
-        },
-      ],
-    };
+    const normalizedCompanyPriceExpr = financial.cost;
 
     const normalizedNameExpr = {
       $ifNull: [
@@ -3618,12 +3574,11 @@ module.exports = {
     // This works for both inclusive and exclusive tax types because the
     // underlying sale calculation always stores `total_amount` including
     // tax and `tax_amount` as the corresponding tax component.
-    const normalizedTaxAmountExpr = toNumberExpression({
-      $ifNull: ['$items.tax_amount', 0],
-    });
+    const normalizedTaxAmountExpr = financial.tax;
 
     const pipeline = [
       { $match: match },
+      ...saleFinancialStages(),
       { $unwind: '$items' },
       ...(itemId
         ? [

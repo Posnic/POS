@@ -3567,15 +3567,8 @@ PosnicPro = {
                 throw new Error('No receipt printer is set, and the Windows default is your kitchen printer. '
                     + 'Choose one in Hardware Manager, Receipt Printer.');
             }
-            // Auto-open the cash drawer on a sale if the shop enabled it in
-            // Hardware Manager ("Auto-open on every sale"). The main process
-            // already emits the ESC/POS drawer pulse when openDrawer is passed
-            // (escpos-receipt). Fail-safe: any error reading the drawer config
-            // simply prints without opening, so a sale never fails on this.
-            var drawerCfg = (window.electronAPI.cashDrawer && window.electronAPI.cashDrawer.loadConfig)
-                ? Promise.resolve(window.electronAPI.cashDrawer.loadConfig()).catch(function () { return null; })
-                : Promise.resolve(null);
-            return drawerCfg.then(function (cfg) {
+            // Printing/reprinting must never open a drawer. Sale completion owns it.
+            return Promise.resolve().then(function () {
                 var opts = {
                     printerName: printerName,
                     paperWidth: width,
@@ -3617,11 +3610,16 @@ PosnicPro = {
                  */
                 opts.symbolGlyphs = PosnicPro.local.get('receipt_symbol_glyphs') !== 'false';
 
-                if (cfg && cfg.autoOpenOnSale) {
-                    opts.openDrawer = true;
-                    opts.drawerPin = (cfg.pin != null) ? cfg.pin : 0;
-                }
                 printedTo = opts.printerName || '';
+                var bridge = window.electronAPI.cashDrawer;
+                // Cloud-served frontend can reach an older desktop bridge.
+                // Preserve its existing print-linked behavior until it upgrades.
+                if (bridge && !bridge.afterSale && bridge.loadConfig) {
+                    return Promise.resolve(bridge.loadConfig()).catch(function () { return null; }).then(function (cfg) {
+                        if (cfg && cfg.autoOpenOnSale) { opts.openDrawer = true; opts.drawerPin = cfg.pin || 0; }
+                        return window.electronAPI.printer.printReceipt(sale, opts);
+                    });
+                }
                 return window.electronAPI.printer.printReceipt(sale, opts);
             });
         })

@@ -1,4 +1,6 @@
 {
+  "lang_net_sales_excluding_tax": "Net sales (excluding tax)",
+  "lang_open_cash_drawer": "Open cash drawer",
   "schemaVersion": 1,
   "locales": [
     "ar",

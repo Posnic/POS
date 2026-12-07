@@ -48,6 +48,11 @@
 
   var ACTIONS = [
     {
+      name: 'Open cash drawer', nameKey: 'lang_open_cash_drawer', keywords: 'till cash drawer manual open',
+      visible: function () { return aclCan('sales', 'write') && PosnicPro.sales && PosnicPro.sales.canOpenDrawer(); },
+      run: function () { PosnicPro.sales.openDrawer(); },
+    },
+    {
       name: 'Help & feedback',
       nameKey: 'lang_help_feedback',
       keywords: 'help feedback complaint suggestion customization customisation custom work request support contact email problem',

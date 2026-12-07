@@ -3801,12 +3801,12 @@ class SalesController extends BaseController {
         return this.error(res, branchError, 400);
       }
 
-      // PHP uses ONLY branch_id and updated_date - sales_model.php:3867-3874
+      // Use the business sale date, matching dashboard profit periods.
       const matchConditions = [{ branch_id: { $in: branchIds } }, reportableSales()];
 
-      // PHP uses ONLY updated_date field (line 3871)
+      // Editing a historic sale must not move it into today's report.
       if (Object.keys(dateFilter).length) {
-        matchConditions.push({ updated_date: dateFilter });
+        matchConditions.push({ date: dateFilter });
       }
 
       const match = { $and: matchConditions };

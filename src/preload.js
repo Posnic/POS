@@ -247,6 +247,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     disable: (name) => ipcRenderer.invoke('connectors:disable', { name })
   },
   cashDrawer: {
+    afterSale: (id) => ipcRenderer.invoke('cashDrawer:after-sale', id),
+    manual: () => ipcRenderer.invoke('cashDrawer:manual'),
     loadConfig:     () => ipcRenderer.invoke('cashDrawer:load-config'),
     saveConfig:     (config) => ipcRenderer.invoke('cashDrawer:save-config', config),
     openViaPrinter: (printerName, pin) => ipcRenderer.invoke('cashDrawer:open-via-printer', printerName, pin)
