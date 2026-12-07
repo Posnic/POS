@@ -5,6 +5,47 @@ const http = require("node:http");
 const path = require("node:path");
 const playwright = require(process.env.PLAYWRIGHT_MODULE || "playwright");
 
+test('desktop labels require an explicit device and paper and remember them separately', async () => {
+  const server=http.createServer((_req,res)=>res.end('<!doctype html><main></main>'));
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const browser=await playwright.chromium.launch({headless:true});
+  try {
+    const page=await browser.newPage();
+    await page.goto(`http://127.0.0.1:${server.address().port}`);
+    await page.addScriptTag({path:path.resolve(__dirname,'../frontend/static/script/js/core/extension-frame.js')});
+    await page.evaluate(()=>{
+      window.jobs=[];
+      window.electronAPI={printer:{list:async()=>[{name:'EPSON A4',isDefault:true},{name:'Label printer'}],print:async(html,options)=>{jobs.push({html,options});return {success:true};}}};
+      window.preview=()=>PosnicExtensionFrame.showDocument({printPurpose:'shipping-label',html:'<style>@page{margin:10mm}</style><div>1234567890</div>'});
+      preview();
+    });
+    const print=page.getByRole('button',{name:'Print',exact:true});
+    await print.click();
+    assert.equal(await page.evaluate(()=>jobs.length),0);
+    assert.match(await page.getByRole('status').innerText(),/Choose/);
+    await page.getByLabel('Shipping label printer').selectOption('Label printer');
+    await page.getByLabel('Shipping label paper size').selectOption('100x150');
+    await print.click();
+    await page.getByRole('status').filter({hasText:'Labels sent'}).waitFor();
+    const job=await page.evaluate(()=>jobs[0]);
+    assert.equal(job.options.printerName,'Label printer');
+    assert.deepEqual(job.options.pageSize,{width:100000,height:150000});
+    assert.equal(job.options.exactPageSize,true);
+    assert.equal(job.options.silent,true);
+    assert.match(job.html,/1234567890/);
+    assert.match(job.html,/@page\{size:100mm 150mm;margin:0\}/);
+    await page.getByRole('button',{name:'Close preview'}).click();
+    await page.evaluate(()=>preview());
+    await page.getByLabel('Shipping label printer').locator('option').filter({hasText:/^Label printer$/}).waitFor({state:'attached'});
+    assert.equal(await page.getByLabel('Shipping label printer').evaluate(el=>el.value),'Label printer');
+    await page.getByRole('button',{name:'Close preview'}).click();
+    await page.evaluate(()=>{electronAPI.printer.list=async()=>[{name:'EPSON A4',isDefault:true}];preview();});
+    await page.getByLabel('Shipping label printer').locator('option').filter({hasText:'EPSON A4'}).waitFor({state:'attached'});
+    await print.click();
+    assert.equal(await page.evaluate(()=>jobs.length),1,'missing saved printer must not fall back to A4');
+  } finally {await browser.close();await new Promise(resolve=>server.close(resolve));}
+});
+
 test("signed presentation is isolated from host DOM, network and arbitrary gateway methods", async () => {
   const server = http.createServer((req, res) =>
     res.end('<!doctype html><div id="secret">Host session</div><main></main>'),
@@ -86,3 +127,4 @@ test("signed presentation is isolated from host DOM, network and arbitrary gatew
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
