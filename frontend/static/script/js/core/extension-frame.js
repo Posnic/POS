@@ -192,7 +192,7 @@
         try{
           var policy="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'";
           var html='<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="'+policy+'"></head><body>'+safe+'<style>@page{size:'+size[0]/1000+'mm '+size[1]/1000+'mm;margin:0}html,body{margin:0;padding:0}</style></body></html>';
-          var result=await printer.print(html,{printerName:name,pageSize:{width:size[0],height:size[1]},exactPageSize:true,silent:true,copies:1,landscape:false,printBackground:true});
+          var result=await printer.print(html,{printerName:name,pageSize:{width:size[0],height:size[1]},fitLabelWidth:true,exactPageSize:true,silent:true,copies:1,landscape:false,printBackground:true});
           if(!result||!result.success)throw Error(result&&result.error||'Printer did not confirm submission. Check its queue before retrying.');
           try{host.localStorage.setItem(key,JSON.stringify({printer:name,paper:paper.value}));}catch(_){}
           status.textContent='Labels sent to '+name+'. Check the printed output.';

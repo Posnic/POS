@@ -8,7 +8,7 @@ const path = require('path');
 const { execSync } = require('child_process');
 const { printPdfFile } = require('./print-pdf');
 const { hardenPrintWindow } = require('./print-window-guard');
-const { fitDocument, prepareDocument } = require('./receipt-page-layout');
+const { fitDocument, prepareDocument, fitLabelDocument } = require('./receipt-page-layout');
 const spooler = require('./windows-spooler');
 const printTempFiles = require('./print-temp-files');
 
@@ -594,6 +594,11 @@ class HardwareManager {
         if (fitted) Object.assign(pageSize, fitted);
       }
 
+      if (options.fitLabelWidth === true) {
+        await printWindow.webContents.executeJavaScript(
+          `(${fitLabelDocument.toString()})(document, ${pageSize.width})`
+        );
+      }
       const printOpts = {
         silent: options.silent !== false,
         printBackground: true,

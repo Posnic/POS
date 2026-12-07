@@ -31,6 +31,7 @@ test('desktop labels require an explicit device and paper and remember them sepa
     assert.equal(job.options.printerName,'Label printer');
     assert.deepEqual(job.options.pageSize,{width:100000,height:150000});
     assert.equal(job.options.exactPageSize,true);
+    assert.equal(job.options.fitLabelWidth,true);
     assert.equal(job.options.silent,true);
     assert.match(job.html,/1234567890/);
     assert.match(job.html,/@page\{size:100mm 150mm;margin:0\}/);

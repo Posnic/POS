@@ -98,5 +98,23 @@
       cleanups.forEach(function (cleanup) { cleanup(); });
     }
   }
-  return { fitDocument: fitDocument, prepareDocument: prepareDocument };
+  // Provider labels can use a fixed pixel width wider than the selected media.
+  // Chromium's website print preview shrinks these; Electron's 100% driver
+  // path otherwise clips the final digits. Shrink only, preserving all content.
+  function fitLabelDocument(doc, widthMicrons) {
+    var width = widthMicrons / 25400 * 96;
+    if (!Number.isFinite(width) || width <= 0 || !doc.body) throw new Error('Invalid label width.');
+    var previous = doc.getElementById('posnic-label-fit');
+    if (previous) previous.remove();
+    doc.body.style.zoom = '1';
+    var contentWidth = Math.max(width, doc.body.scrollWidth, doc.documentElement.scrollWidth);
+    // scrollWidth is integral; do not shrink for sub-pixel page rounding.
+    var scale = contentWidth <= Math.ceil(width) ? 1 : width / contentWidth;
+    var style = doc.createElement('style');
+    style.id = 'posnic-label-fit';
+    style.textContent = 'html,body{margin:0!important;padding:0!important}body{zoom:' + scale + '!important}';
+    doc.body.appendChild(style);
+    return { scale: scale, contentWidth: contentWidth, paperWidth: width };
+  }
+  return { fitDocument: fitDocument, prepareDocument: prepareDocument, fitLabelDocument: fitLabelDocument };
 }));
