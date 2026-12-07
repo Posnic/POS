@@ -651,9 +651,20 @@ class DashboardModel extends BaseModel {
 
       const salesCol = await this.getCollection('sales');
       const [financials, returns, purchases, expenses] = await Promise.all([
-        salesCol.aggregate([{ $match: salesMatch }, ...saleFinancialStages(), { $group: {
-          _id: null, revenue: { $sum: '$_profitNet' }, cogs: { $sum: '$_profitCost' }, gross: { $sum: '$_profitGross' }
-        } }]).toArray(),
+        salesCol
+          .aggregate([
+            { $match: salesMatch },
+            ...saleFinancialStages(),
+            {
+              $group: {
+                _id: null,
+                revenue: { $sum: '$_profitNet' },
+                cogs: { $sum: '$_profitCost' },
+                gross: { $sum: '$_profitGross' },
+              },
+            },
+          ])
+          .toArray(),
         this.sumCollectionField('sales', salesMatch, 'items_return_total'),
         this.sumCollectionField('receivings', purchaseMatch, 'items_total'),
         this.sumCollectionField('expenses', expenseMatch, 'amount'),

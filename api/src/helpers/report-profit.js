@@ -5,17 +5,11 @@ const number = (input) => ({
 });
 const quantity = (p) =>
   number({
-    $ifNull: [
-      p + '.quantity',
-      { $ifNull: [p + '.item_quantity', { $ifNull: [p + '.qty', 0] }] },
-    ],
+    $ifNull: [p + '.quantity', { $ifNull: [p + '.item_quantity', { $ifNull: [p + '.qty', 0] }] }],
   });
 const gross = (p) =>
   number({
-    $ifNull: [
-      p + '.total',
-      { $ifNull: [p + '.total_amount', p + '.items_total'] },
-    ],
+    $ifNull: [p + '.total', { $ifNull: [p + '.total_amount', p + '.items_total'] }],
   });
 // company_price_total is a saved LINE cost in the sale writer and return writer.
 // Never substitute today's catalogue cost for a historical sale.
@@ -62,10 +56,7 @@ function saleFinancialStages() {
         _profitUnitCosts: {
           $and: [
             {
-              $gt: [
-                { $abs: { $subtract: ['$_profitLineCost', '$_profitCost'] } },
-                0.005,
-              ],
+              $gt: [{ $abs: { $subtract: ['$_profitLineCost', '$_profitCost'] } }, 0.005],
             },
             {
               $lte: [
@@ -88,11 +79,7 @@ function lineShare(value, total, fallback = 0) {
   };
 }
 function lineFinancialExpressions() {
-  const share = lineShare(
-    gross('$items'),
-    '$_profitLineGross',
-    lineShare(1, '$_profitLineCount'),
-  );
+  const share = lineShare(gross('$items'), '$_profitLineGross', lineShare(1, '$_profitLineCount'));
   const weight = {
     $cond: [
       '$_profitUnitCosts',
