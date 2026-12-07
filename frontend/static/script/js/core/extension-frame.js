@@ -232,5 +232,7 @@
     setTimeout(function() { URL.revokeObjectURL(url); }, 1000);
     return { downloaded: true };
   }
+  // Core printing uses the host preview independently of installed extensions.
+  host.PosnicDocumentPreview = { show: showDocument, sanitize: sanitizeDocument };
   host.PosnicExtensionFrame = { mount: mount, sanitizeDocument: sanitizeDocument, showDocument: showDocument, downloadDocument: downloadDocument };
 })(window);

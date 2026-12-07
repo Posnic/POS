@@ -84,7 +84,7 @@
             (desktop() ? select(choices, name, 'data-setting="printer" aria-label="' + esc(title + ' — ' + PosnicPro.i18n.t('lang_printer', 'Printer')) + '"') : '<span>' + esc(PosnicPro.i18n.t('lang_print_browser_dialog', 'Browser print dialog')) + '</span>') +
             '</td><td>' + select(sizes, format, 'data-setting="paper" aria-label="' + esc(title + ' — ' + PosnicPro.i18n.t('lang_print_paper_size', 'Paper size')) + '"') +
             '</td><td>' + output + '</td><td><input class="form-control form-control-sm" type="number" min="1" max="20" data-setting="copies" value="' + value.copies + '" aria-label="' + esc(title + ' — ' + PosnicPro.i18n.t('lang_print_copies', 'Copies')) + '"' + (desktop() ? '' : ' disabled') + '></td><td>' +
-            (sale && desktop() ? '<button type="button" class="btn btn-outline-primary" data-print-test>' + esc(PosnicPro.i18n.t('lang_print_preview_test', 'Preview & test')) + '</button>' : '') + (sale && index ? '<button type="button" class="btn btn-light btn-sm" data-print-remove aria-label="' + esc(PosnicPro.i18n.t('lang_print_remove_printer', 'Remove printer')) + '">×</button>' : '') + '</td></tr>';
+            (desktop() ? '<button type="button" class="btn btn-outline-primary" data-print-test>' + esc(PosnicPro.i18n.t('lang_print_preview_test', 'Preview & test')) + '</button>' : '') + (sale && index ? '<button type="button" class="btn btn-light btn-sm" data-print-remove aria-label="' + esc(PosnicPro.i18n.t('lang_print_remove_printer', 'Remove printer')) + '">×</button>' : '') + '</td></tr>';
     }
     function modeDetails() {
         if (!desktop()) return '';
@@ -201,20 +201,30 @@
                 var id = $(this).attr('data-document-test');
                 try {
                     state = collect();
-                    if (!window.PosnicExtensionFrame) throw Error('Document preview is unavailable.');
-                    window.PosnicExtensionFrame.showDocument({ title: 'Print test · ' + id, printProfileId: id, html: '<h2>POSNIC PRINT TEST</h2><p>Sample document — not a sale.</p><p>Full product name · Quantity 1</p><p>Reference ending <b>7890</b></p>' });
+                    if (!window.PosnicDocumentPreview) throw Error('Document preview is unavailable.');
+                    window.PosnicDocumentPreview.show({ title: 'Print test · ' + id, printProfileId: id, html: '<h2>POSNIC PRINT TEST</h2><p>Sample document — not a sale.</p><p>Full product name · Quantity 1</p><p>Reference ending <b>7890</b></p>' });
                 } catch (error) { host.find('[data-print-status]').text(error.message); }
             })
             .on('click.documentPrint', '[data-print-test]', async function () {
                 var button = $(this), row = button.closest('[data-profile]');
                 button.prop('disabled', true);
                 try {
+                    if (row.attr('data-profile') !== 'sales') {
+                        var kind = row.attr('data-profile'), profile = { printerName: row.find('[data-setting="printer"]').val() || '', paperSize: row.find('[data-setting="paper"]').val(), copies: Number(row.find('[data-setting="copies"]').val()), method: row.find('[data-setting="output"]').val() || 'pdf' };
+                        if (!Number.isInteger(profile.copies) || profile.copies < 1 || profile.copies > 20) throw Error('Choose between 1 and 20 copies.');
+                        var sheetHtml = '<h2>POSNIC · ' + esc(kind === 'invoice' ? 'Invoice' : 'Quotation') + ' print test</h2><p>Sample document — not a sale.</p><table style="width:100%;border-collapse:collapse"><tr><th>Product</th><th>Qty</th><th>Amount</th></tr><tr><td>Sample product · full variant name</td><td>1</td><td>100.00</td></tr></table><hr><p>Total: 100.00</p><p>Reference ending 7890</p>';
+                        window.PosnicDocumentPreview.show({title:kind === 'invoice' ? 'Invoice print test' : 'Quotation print test',html:sheetHtml,onPrint:function(savePdf){
+                            return window.electronAPI.printer.print(sheetHtml,{printerName:profile.printerName,pageSize:profile.paperSize,copies:profile.copies,outputMethod:savePdf?'save-pdf':profile.method,strictPrinter:true,printBackground:true});
+                        }});
+                        return;
+                    }
                     var target = { name: row.find('[data-setting="printer"]').val(), pageSize: row.find('[data-setting="paper"]').val(), copies: 1, printMode: row.find('[data-setting="mode"]').val() };
                     var format = target.pageSize.replace('mm', '');
                     var sample = Object.assign({}, featureState, { sales_id: 'PRINT-TEST', branch_name: 'Print test', items: [{ item_name: 'Sample item', item_quantity: 2, item_price: 249.75, total_amount: 499.5 }], items_subtotal: 499.5, items_total: 500, round_off: 0.5, payment_mode: 'Cash' });
+                    if (!sample.receipt_designs) sample.receipt_designs = PosnicPro.receiptDesigner.defaults(featureState);
                     var sampleHtml = PosnicPro.receiptDesigner.render(sample, format, false);
-                    if (!window.PosnicExtensionFrame) throw Error('Document preview is unavailable.');
-                    window.PosnicExtensionFrame.showDocument({title:'Receipt print test',html:sampleHtml,onPrint:function(savePdf){
+                    if (!window.PosnicDocumentPreview) throw Error('Document preview is unavailable.');
+                    window.PosnicDocumentPreview.show({title:'Receipt print test',html:sampleHtml,onPrint:function(savePdf){
                         return PosnicPro.receiptDesigner.print(sampleHtml,format,{target:Object.assign({},target,savePdf?{printMode:'save-pdf'}:{}),sample:true});
                     }});
                 } catch (error) { host.find('[data-print-status]').text(error.message); }
