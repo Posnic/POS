@@ -304,12 +304,10 @@ describe('DashboardModel — getProfitSummaryModel()', () => {
 
   test('margin is 0 with no revenue, and never divides by zero', async () => {
     jest.spyOn(dm, 'sumCollectionField').mockResolvedValue(0);
-    jest
-      .spyOn(dm, 'getCollection')
-      .mockResolvedValue({
-        aggregate: jest.fn(() => ({ toArray: async () => [] })),
-        countDocuments: jest.fn().mockResolvedValue(0),
-      });
+    jest.spyOn(dm, 'getCollection').mockResolvedValue({
+      aggregate: jest.fn(() => ({ toArray: async () => [] })),
+      countDocuments: jest.fn().mockResolvedValue(0),
+    });
     const r = await dm.getProfitSummaryModel(range);
     expect(r.data.margin_percent).toBe(0);
     expect(r.data.net_profit).toBe(0);
