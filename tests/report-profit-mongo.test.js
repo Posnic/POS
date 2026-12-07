@@ -70,6 +70,7 @@ test(
       ['return', 100, 60, [line(100, 60)], 40],
       ['zero-revenue', 0, 20, [line(0, 20)], -20],
       ['rounding', 99, 60, [line(99.2, 60)], 39],
+      ['charge-on-free-line', 10, 0, [line(0, 0)], 10],
     ];
     // Execute the real service/model methods against this isolated collection,
     // not only their shared financial expressions.

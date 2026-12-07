@@ -11,7 +11,7 @@ Dashboard profit and Reports > Inventory now share saved bill totals, recorded t
 ## Verification
 
 - 7 drawer regression tests: auto-print-independent dispatch, duplicate/restart claims, disabled automatic behavior, manual action, missing setup and uncertain submission.
-- Disposable local MongoDB: 10 financial scenarios including tax, mixed tax, discounts, quantity, old unit costs, zero cost/revenue, rounding and partial return. No customer database was accessed.
+- Disposable local MongoDB: 11 financial scenarios including tax, mixed tax, discounts, quantity, old unit costs, zero cost/revenue, rounding, a charge on a free item and partial return. The actual revised dashboard and inventory methods execute against these fixtures. No customer database was accessed.
 - 56 existing dashboard tests; 190 sales controller/item family tests; 100 receipt tests passed.
 - Real Windows spool capture: automatic drawer-only command = one pulse, two receipt copies = zero pulses, duplicate/restart = no new command, manual command = one pulse.
 - Lint completed with existing-file warnings and no errors. Attribution check passed.

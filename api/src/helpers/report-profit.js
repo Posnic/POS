@@ -36,6 +36,7 @@ function saleFinancialStages() {
     {
       $set: {
         _profitGross: reportSaleTotal(),
+        _profitLineCount: { $size: { $ifNull: ['$items', []] } },
         _profitLineGross: sumLines(gross('$$line')),
         _profitLineCost: sumLines(cost('$$line')),
         _profitWeightedCost: sumLines({
@@ -87,7 +88,11 @@ function lineShare(value, total, fallback = 0) {
   };
 }
 function lineFinancialExpressions() {
-  const share = lineShare(gross('$items'), '$_profitLineGross');
+  const share = lineShare(
+    gross('$items'),
+    '$_profitLineGross',
+    lineShare(1, '$_profitLineCount'),
+  );
   const weight = {
     $cond: [
       '$_profitUnitCosts',
