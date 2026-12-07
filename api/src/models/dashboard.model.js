@@ -1,3 +1,4 @@
+const { saleFinancialStages } = require('../helpers/report-profit');
 const { reportableSales, reportSaleTotal, reportSaleTax } = require('../helpers/reportable-sales');
 const BaseModel = require('./base.model');
 const { ObjectId } = require('mongodb');
@@ -649,13 +650,26 @@ class DashboardModel extends BaseModel {
       const expenseMatch = this.getContextMatch({ ...inRange });
 
       const salesCol = await this.getCollection('sales');
-      const [revenue, cogs, returns, purchases, expenses] = await Promise.all([
-        this.sumCollectionField('sales', salesMatch, 'items_total'),
-        this.sumCollectionField('sales', salesMatch, 'total_companyprice'),
+      const [financials, returns, purchases, expenses] = await Promise.all([
+        salesCol
+          .aggregate([
+            { $match: salesMatch },
+            ...saleFinancialStages(),
+            {
+              $group: {
+                _id: null,
+                revenue: { $sum: '$_profitNet' },
+                cogs: { $sum: '$_profitCost' },
+                gross: { $sum: '$_profitGross' },
+              },
+            },
+          ])
+          .toArray(),
         this.sumCollectionField('sales', salesMatch, 'items_return_total'),
         this.sumCollectionField('receivings', purchaseMatch, 'items_total'),
         this.sumCollectionField('expenses', expenseMatch, 'amount'),
       ]);
+      const { revenue = 0, cogs = 0, gross = 0 } = financials[0] || {};
       const salesCount = await salesCol.countDocuments(salesMatch);
 
       const round = (v) => Math.round((Number(v) || 0) * 100) / 100;
@@ -724,7 +738,7 @@ class DashboardModel extends BaseModel {
           expenses: round(expenses),
           net_profit: round(netProfit),
           purchases: round(purchases),
-          cash_flow: round(revenue - purchases - expenses),
+          cash_flow: round(gross - purchases - expenses),
           margin_percent: revenue ? round((netProfit / revenue) * 100) : 0,
           sales_count: salesCount || 0,
           pl_includes_cashbook: includeCashbook,

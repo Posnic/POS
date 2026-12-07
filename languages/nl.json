@@ -5558,5 +5558,7 @@
   "lang_text_7": "&",
   "lang_today": "Vandaag",
   "lang_total_2": "· Totaal",
-  "lang_units_sold": "Verkochte eenheden"
+  "lang_units_sold": "Verkochte eenheden",
+  "lang_open_cash_drawer": "Kassalade openen",
+  "lang_net_sales_excluding_tax": "Netto-omzet (exclusief btw)"
 }

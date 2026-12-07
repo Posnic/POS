@@ -172,6 +172,7 @@
       "src/hardware-manager.html",
       "src/hardware-manager.js",
       "src/hardware-ipc.js",
+      "src/cash-drawer-actions.js",
       "src/kot-manager.js",
       "src/bill-manager.js",
       "src/print-window-guard.js",

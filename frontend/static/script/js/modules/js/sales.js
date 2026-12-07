@@ -1,4 +1,18 @@
 PosnicPro.sales = {
+    canOpenDrawer: function () {
+        return !!(window.electronAPI && window.electronAPI.cashDrawer && window.electronAPI.cashDrawer.manual && PosnicPro.userACL && PosnicPro.userACL.sales && PosnicPro.userACL.sales.write === true);
+    },
+    openDrawer: function (saleId) {
+        var drawer = window.electronAPI && window.electronAPI.cashDrawer;
+        if (!drawer || (!saleId && !PosnicPro.sales.canOpenDrawer())) return Promise.resolve();
+        var action = saleId ? drawer.afterSale : drawer.manual;
+        if (!action) return Promise.resolve();
+        return Promise.resolve().then(function () { return action(saleId); }).then(function (result) {
+            if (result && !result.success) throw new Error(result.error || 'Drawer command failed.');
+        }).catch(function (error) {
+            PosnicPro.alert('warning', (saleId ? 'Sale saved. ' : '') + 'Check the cash drawer. ' + error.message);
+        });
+    },
     /* Array Declaration */
     extraDiscount: [],
     addLineTable: [],
@@ -67,6 +81,7 @@ PosnicPro.sales = {
     },
     showAdd: function () {
         PosnicPro.sales.resetOrderRequest();
+        $('#sale_open_drawer').toggle(PosnicPro.sales.canOpenDrawer());
         if (PosnicPro.askposnic) PosnicPro.askposnic.checkout = null;
         $('#ask_checkout_payment').remove();
         // ✅ Reset submission flag when opening new sale
@@ -4534,6 +4549,7 @@ PosnicPro.sales.addSale = {
                         // reconciliation if storage or the signed-in account changed.
                         console.warn('Order journal confirmation remains pending:', error.message);
                     }
+                    if (String(PosnicPro.sales.saleProcess).toLowerCase() === 'add' && response.data.sales_id) PosnicPro.sales.openDrawer(String(response.data.sales_id));
                     PosnicPro.sales.resetOrderRequest();
                     if (PosnicPro.businessApproval) PosnicPro.businessApproval.saved();
                     // Stock just changed on the server; cached items are stale.
@@ -5197,6 +5213,7 @@ PosnicPro.sales.editSale = {
                     if (!saleId) {
                         saleId = String(SalesDocumentId || '');
                     }
+                    if ((isKotPaymentOnlyFlow || completingParkedSale) && saleId) PosnicPro.sales.openDrawer(String(saleId));
 
                     $('#extraDisc').text(0);
                     $('#extraDisc').editable('setValue', 0);
@@ -14096,3 +14113,5 @@ $(document).on('focusin click', '#sales_new input[name="addSalesLineItemQty"], #
     setInterval(checkAvailability, 15000);
     window.addEventListener('focus', checkAvailability);
 })();
+
+$(document).on('click', '#sale_open_drawer', function () { PosnicPro.sales.openDrawer(); });

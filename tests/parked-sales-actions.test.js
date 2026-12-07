@@ -91,7 +91,7 @@ test('parked completion invokes the receipt printer only when the saved print op
   const { PosnicPro } = boot(false);
   const calls = [];
   PosnicPro.sales.view = { printSale: (...args) => calls.push(args) };
-  const begin = source.indexOf('                    if ((isKotPaymentOnlyFlow || completingParkedSale)');
+  const begin = source.search(/                    if \(\(isKotPaymentOnlyFlow \|\| completingParkedSale\) &&\r?\n/);
   const finish = source.indexOf('                    if (PosnicPro.sales.recentSaleAction', begin);
   assert.ok(begin > 0 && finish > begin);
   for (const print of [true, 'true', false, 'false', undefined]) {
