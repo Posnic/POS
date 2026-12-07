@@ -71,6 +71,52 @@ test(
       ['zero-revenue', 0, 20, [line(0, 20)], -20],
       ['rounding', 99, 60, [line(99.2, 60)], 39],
     ];
+    // Execute the real service/model methods against this isolated collection,
+    // not only their shared financial expressions.
+    const vm = require('node:vm');
+    const service = fs.readFileSync(
+      path.join(__dirname, '../api/src/services/sale.service.js'),
+      'utf8',
+    );
+    const model = fs.readFileSync(
+      path.join(__dirname, '../api/src/models/dashboard.model.js'),
+      'utf8',
+    );
+    const context = {
+      console,
+      saleFinancialStages,
+      lineFinancialExpressions,
+      reportableSales,
+      getModel: () => ({}),
+      toNumberExpression: (input, fallback = 0) => ({
+        $convert: { input, to: 'double', onError: fallback, onNull: fallback },
+      }),
+      salesRepository: {
+        aggregate: (pipeline) => col.aggregate(pipeline).toArray(),
+      },
+      BaseModel: {
+        startingDate: () => new Date('2026-12-07'),
+        endingDate: () => new Date('2026-12-08'),
+      },
+    };
+    vm.createContext(context);
+    const start = service.indexOf('  getItemSalesReportTableData: async (');
+    vm.runInContext(
+      'this.inventory = ({' +
+        service.slice(
+          start,
+          service.indexOf('  getCategorySalesReportTableData:', start),
+        ) +
+        '}).getItemSalesReportTableData;',
+      context,
+    );
+    const modelStart = model.indexOf('  async getProfitSummaryModel(data)');
+    vm.runInContext(
+      'this.dashboard = ({' +
+        model.slice(modelStart, model.indexOf('\n  /*', modelStart)) +
+        '}).getProfitSummaryModel;',
+      context,
+    );
     const expressions = lineFinancialExpressions();
     for (const [id, total, cost, items, expected] of cases) {
       const doc = {
@@ -119,6 +165,36 @@ test(
           },
         ])
         .toArray();
+      const actualInventory = await context.inventory({
+        match: { _id: id, ...reportableSales() },
+        skip: 0,
+        limit: 100,
+      });
+      assert(
+        Math.abs(
+          actualInventory.list.reduce((sum, row) => sum + row.sales_profit, 0) -
+            expected,
+        ) < 1e-8,
+        id + ' real inventory method',
+      );
+      const actualDashboard = await context.dashboard.call(
+        {
+          getContextMatch: (match) => ({
+            ...match,
+            _id: id,
+            branch_id: 'test',
+          }),
+          getCollection: async () => col,
+          sumCollectionField: async () => 0,
+        },
+        {},
+      );
+      assert.equal(actualDashboard.status, true, actualDashboard.message);
+      assert.equal(
+        actualDashboard.data.gross_profit,
+        expected,
+        id + ' real dashboard method',
+      );
       assert.equal(dashboard.profit, expected, id);
       assert(
         Math.abs(rows.reduce((sum, r) => sum + r.profit, 0) - expected) < 1e-8,
