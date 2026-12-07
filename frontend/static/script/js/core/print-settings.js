@@ -2,7 +2,26 @@
    the shop. Keep the existing receipt preferences shared with Hardware Manager. */
 (function () {
     'use strict';
-    var state, featureState = {}, queues = [], loading;
+    var state, featureState = {}, queues = [], loading, extensionProfiles = [], activeProfile = 'sales';
+    var documentPapers = { a4: 'A4', a5: 'A5', letter: 'US Letter', '100x150': '100 × 150 mm', '102x152': '102 × 152 mm (4 × 6 in)', '80mm': '80 mm roll', '58mm': '58 mm roll', custom: 'Custom size' };
+    var methods = { html: 'HTML · printer driver', pdf: 'PDF · printer driver', 'save-pdf': 'PDF · save to file', exact: 'Exact layout · thermal image (ESC/POS)' };
+    function definitions() { return [{ id: 'report', label: 'Reports', paperSize: 'a4', methods: ['pdf','save-pdf'] }, {id:'product-label',label:'Product labels',paperSize:'custom',methods:['html','pdf','save-pdf']}].concat(extensionProfiles); }
+    function documentValue(id) {
+        var def = definitions().find(function (v) { return v.id === id; });
+        var legacy = {};
+        if (/:shipping-label$/.test(id)) {
+            try { var savedLabel = JSON.parse(window.localStorage.getItem('posnic.shipping-label-print') || '{}');
+                var labelPaper = savedLabel.paper === 'A5' ? 'a5' : savedLabel.paper;
+                if (savedLabel.printer && documentPapers[labelPaper]) legacy = {printerName:savedLabel.printer,paperSize:labelPaper,method:'html'};
+            } catch (_) {}
+        }
+        if (id === 'product-label') {
+            try { var layout = JSON.parse(window.localStorage.getItem('posnic.shelf-label-layout') || '{}');
+                legacy = {paperSize:layout.paper === 'a4' ? 'a4' : 'custom',widthMm:layout.width || 50,heightMm:layout.height || 30,printerName:window.localStorage.getItem('posnic.shelf-label-printer.' + (layout.paper || 'roll')) || ''};
+            } catch (_) {}
+        }
+        return Object.assign({ printerName: '', paperSize: def ? def.paperSize : 'a4', method: def ? def.methods[0] : 'html', copies: 1, landscape: false, scaling: 'shrink', ...(id === 'product-label' ? {widthMm:50,heightMm:30} : {}) }, legacy, (state || fromLocal()).documents && (state || fromLocal()).documents[id]);
+    }
     var sheets = { a4: 'A4', a5: 'A5', letter: 'US Letter' };
     var papers = Object.assign({ '58mm': '58 mm thermal', '80mm': '80 mm thermal', '112mm': '112 mm thermal' }, sheets);
 
@@ -11,19 +30,19 @@
     function parse(value, fallback) { try { return (typeof value === 'string' ? JSON.parse(value) : value) || fallback; } catch (_) { return fallback; } }
     function sheet(value) {
         value = value || {};
-        return { printerName: String(value.printerName || ''), paperSize: sheets[value.paperSize] ? value.paperSize : 'a4', copies: Math.min(20, Math.max(1, parseInt(value.copies, 10) || 1)) };
+        return { printerName: String(value.printerName || ''), paperSize: sheets[value.paperSize] ? value.paperSize : 'a4', copies: Math.min(20, Math.max(1, parseInt(value.copies, 10) || 1)), ...(value.method === 'save-pdf' ? {method:'save-pdf'} : {}) };
     }
     function fromLocal() {
         var documents = parse(PosnicPro.local.get('document_print_profiles'), {});
         var sales = parse(PosnicPro.local.get('receipt_printers'), []);
         if (!Array.isArray(sales) || !sales.length) sales = [{ name: PosnicPro.local.get('receipt_printer') || 'default', pageSize: PosnicPro.local.get('print_width') || '80mm', copies: 1 }];
         sales = sales.map(function (v) { return { name: String(v.name || 'default'), pageSize: String(v.pageSize || '80mm'), printMode: v.printMode || 'exact', copies: Math.min(20, Math.max(1, parseInt(v.copies, 10) || 1)) }; });
-        return { sales: sales, invoice: sheet(documents.invoice), quotation: sheet(documents.quotation), itemLanguages: parse(PosnicPro.local.get('item_print_languages'), {}) };
+        return { sales: sales, invoice: sheet(documents.invoice), quotation: sheet(documents.quotation), documents: documents.documents || {}, itemLanguages: parse(PosnicPro.local.get('item_print_languages'), {}) };
     }
     function mirror(value) {
         state = value;
         PosnicPro.local.set('item_print_languages', JSON.stringify(state.itemLanguages || {}));
-        PosnicPro.local.set('document_print_profiles', JSON.stringify({ invoice: state.invoice, quotation: state.quotation }));
+        PosnicPro.local.set('document_print_profiles', JSON.stringify({ invoice: state.invoice, quotation: state.quotation, documents: state.documents || {} }));
         PosnicPro.local.set('receipt_printers', JSON.stringify(state.sales));
         PosnicPro.local.set('receipt_printer', state.sales[0].name || 'default');
         PosnicPro.local.set('print_width', state.sales[0].pageSize);
@@ -41,6 +60,8 @@
         featureState = data || featureState;
         $('#document-print-settings [data-profile="invoice"]').prop('hidden', !enabled(featureState.invoices_enable));
         $('#document-print-settings [data-profile="quotation"]').prop('hidden', !enabled(featureState.quotes_enable));
+        $('#document-print-settings [data-print-tab="invoice"]').prop('hidden', !enabled(featureState.invoices_enable));
+        $('#document-print-settings [data-print-tab="quotation"]').prop('hidden', !enabled(featureState.quotes_enable));
     }
     function select(options, selected, attr) {
         return '<select class="form-control form-control-sm" ' + attr + '>' + Object.keys(options).map(function (key) {
@@ -58,11 +79,12 @@
         if (['58', '80', '112'].indexOf(format) !== -1) format += 'mm';
         var sizes = Object.assign({}, sale ? papers : sheets);
         if (sale && !sizes[format]) sizes[format] = format;
+        var output = !desktop() ? 'Browser print dialog' : sale ? select({exact:'Exact layout · thermal image (ESC/POS)',fast:'ESC/POS · fast text',driver:'HTML · printer driver',pdf:'PDF · printer driver','save-pdf':'PDF · save to file'},value.printMode || 'exact','data-setting="mode" aria-label="Print method"') : select({pdf:'PDF · printer driver','save-pdf':'PDF · save to file'}, value.method || 'pdf','data-setting="output" aria-label="Print method"');
         return '<tr data-profile="' + kind + '"><th scope="row">' + esc(title) + (sale && index ? ' ' + (index + 1) : '') + '</th><td>' +
             (desktop() ? select(choices, name, 'data-setting="printer" aria-label="' + esc(title + ' — ' + PosnicPro.i18n.t('lang_printer', 'Printer')) + '"') : '<span>' + esc(PosnicPro.i18n.t('lang_print_browser_dialog', 'Browser print dialog')) + '</span>') +
             '</td><td>' + select(sizes, format, 'data-setting="paper" aria-label="' + esc(title + ' — ' + PosnicPro.i18n.t('lang_print_paper_size', 'Paper size')) + '"') +
-            '</td><td>' + (sale && desktop() ? select({ exact: PosnicPro.i18n.t('lang_print_mode_exact', 'Exact design'), fast: PosnicPro.i18n.t('lang_print_mode_fast', 'Fast receipt'), driver: PosnicPro.i18n.t('lang_print_mode_driver', 'Windows driver (advanced)') }, value.printMode || 'exact', 'data-setting="mode" aria-label="Print mode" data-t-aria-label="lang_print_mode"') + '<small>' + esc(PosnicPro.i18n.t('lang_print_mode_help', 'Fast uses standard text layout. Graphics or unsupported text use Exact design.')) + '</small>' : '—') + '</td><td><input class="form-control form-control-sm" type="number" min="1" max="20" data-setting="copies" value="' + value.copies + '" aria-label="' + esc(title + ' — ' + PosnicPro.i18n.t('lang_print_copies', 'Copies')) + '"' + (desktop() ? '' : ' disabled') + '></td><td>' +
-            (sale && desktop() ? '<button type="button" class="btn btn-outline-primary" data-print-test>' + esc(PosnicPro.i18n.t('lang_print_sample', 'Print sample')) + '</button>' : '') + (sale && index ? '<button type="button" class="btn btn-light btn-sm" data-print-remove aria-label="' + esc(PosnicPro.i18n.t('lang_print_remove_printer', 'Remove printer')) + '">×</button>' : '') + '</td></tr>';
+            '</td><td>' + output + '</td><td><input class="form-control form-control-sm" type="number" min="1" max="20" data-setting="copies" value="' + value.copies + '" aria-label="' + esc(title + ' — ' + PosnicPro.i18n.t('lang_print_copies', 'Copies')) + '"' + (desktop() ? '' : ' disabled') + '></td><td>' +
+            (sale && desktop() ? '<button type="button" class="btn btn-outline-primary" data-print-test>' + esc(PosnicPro.i18n.t('lang_print_preview_test', 'Preview & test')) + '</button>' : '') + (sale && index ? '<button type="button" class="btn btn-light btn-sm" data-print-remove aria-label="' + esc(PosnicPro.i18n.t('lang_print_remove_printer', 'Remove printer')) + '">×</button>' : '') + '</td></tr>';
     }
     function modeDetails() {
         if (!desktop()) return '';
@@ -80,18 +102,54 @@
         var policy = state.itemLanguages || {};
         return '<div class="form-row mb-2"><div class="col-sm-6"><label for="print-item-receipt">' + esc(PosnicPro.i18n.t('lang_item_receipt_language', 'Receipt item language')) + '</label>' + select(words, policy.receipt || '', 'id="print-item-receipt"') + '</div><div class="col-sm-6"><label for="print-item-kot">' + esc(PosnicPro.i18n.t('lang_item_kitchen_language', 'Kitchen item language')) + '</label>' + select(words, policy.kot || '', 'id="print-item-kot"') + '</div></div><label class="small"><input type="checkbox" id="print-item-bilingual"' + (policy.bilingual ? ' checked' : '') + '> ' + esc(PosnicPro.i18n.t('lang_item_bilingual_receipt', 'Also show original item names on receipts')) + '</label><p class="small text-muted">' + esc(PosnicPro.i18n.t('lang_item_print_language_help', 'Missing translations use the original name. Customer menu descriptions are never printed.')) + '</p>';
     }
+    function documentForm(def) {
+        var v = documentValue(def.id), choices = { '': 'Choose a printer' }, choicesMethods = {};
+        queues.forEach(function (p) { choices[p.name] = p.displayName || p.name; });
+        if (v.printerName && !choices[v.printerName]) choices[v.printerName] = v.printerName + ' (Unavailable)';
+        def.methods.forEach(function (m) { choicesMethods[m] = methods[m]; });
+        var id = 'print-document-' + def.id.replace(/[^a-z0-9-]/g, '-');
+        function field(label, html, key) { return '<div><label for="' + id + '-' + key + '">' + esc(label) + '</label>' + html + '</div>'; }
+        function attrs(key) { return 'id="' + id + '-' + key + '" data-doc-setting="' + key + '" data-search-aliases="' + esc(def.label + '|' + methods[v.method] + '|printer|paper|printing') + '"'; }
+        return '<section class="print-document-card" data-print-panel="' + esc(def.id) + '" data-doc-profile="' + esc(def.id) + '"><h5>' + esc(def.label) + '</h5><p class="text-muted small">' + esc(def.extensionName || 'POSNIC') + '</p><div class="print-fields">' +
+            field('Print method', select(choicesMethods, v.method, attrs('method')), 'method') +
+            field('Printer', select(choices, v.printerName, attrs('printerName')), 'printerName') +
+            field('Paper size', select(def.id === 'report' ? sheets : def.id === 'product-label' ? {custom:'Custom label size',a4:'A4 label sheet'} : documentPapers, v.paperSize, attrs('paperSize')), 'paperSize') +
+            field('Copies', '<input class="form-control" type="number" min="1" max="20" value="' + v.copies + '" ' + attrs('copies') + '>', 'copies') + '</div>' +
+            '<div class="print-fields mt-3" data-custom-paper' + (v.paperSize === 'custom' ? '' : ' hidden') + '>' + field('Width · mm','<input class="form-control" type="number" min="15" max="300" step="0.1" value="' + Number(v.widthMm || 100) + '" ' + attrs('widthMm') + '>','widthMm') + field('Height · mm','<input class="form-control" type="number" min="15" max="1000" step="0.1" value="' + Number(v.heightMm || 150) + '" ' + attrs('heightMm') + '>','heightMm') + '</div>' +
+            '<details class="mt-3"><summary>Advanced settings</summary><div class="print-fields mt-3">' +
+            field('Orientation', select({ portrait: 'Portrait', landscape: 'Landscape' }, v.landscape ? 'landscape' : 'portrait', attrs('orientation')), 'orientation') +
+            field('Scaling', select({ shrink: 'Shrink to fit · never enlarge', actual: 'Actual size (100%)' }, v.scaling, attrs('scaling')), 'scaling') +
+            '</div><p class="small text-muted mt-3">An unavailable printer stops the job. It will never switch to another printer automatically. PDF output keeps the document layout.</p></details>' +
+            '<button type="button" class="btn btn-outline-primary mt-3" data-document-test="' + esc(def.id) + '">Preview & test</button></section>';
+    }
+    function selectPanel(id) {
+        activeProfile = id;
+        var host = $('#document-print-settings');
+        host.find('[data-print-panel]').each(function () { $(this).toggleClass('print-panel-inactive', $(this).attr('data-print-panel') !== id); });
+        host.find('[data-print-tab]').each(function () { var yes = $(this).attr('data-print-tab') === id; $(this).attr('aria-pressed', String(yes)).toggleClass('active', yes); });
+    }
     function render() {
         var host = $('#document-print-settings');
-        host.html('<section class="print-settings-panel"><h5>' + esc(PosnicPro.i18n.t('lang_print_printers_paper', 'Printers & paper')) + '</h5><p class="small text-muted">' + esc(PosnicPro.i18n.t('lang_print_this_device', 'Saved on this computer')) + '</p><p class="small text-muted mt-2">' +
-            esc(desktop() ? PosnicPro.i18n.t('lang_print_device_help', 'Choose a printer and paper for each document. Other computers keep their own choices.') : PosnicPro.i18n.t('lang_print_browser_help', 'Paper choices are saved in this browser. Choose the printer and copies in the browser print dialog.')) + '</p><div class="table-responsive"><table class="table table-sm mb-2"><thead><tr><th>' + esc(PosnicPro.i18n.t('lang_print_document', 'Document')) + '</th><th>' + esc(PosnicPro.i18n.t('lang_printer', 'Printer')) + '</th><th>' + esc(PosnicPro.i18n.t('lang_print_paper_size', 'Paper size')) + '</th><th>' + esc(PosnicPro.i18n.t('lang_print_mode', 'Print mode')) + '</th><th>' + esc(PosnicPro.i18n.t('lang_print_copies', 'Copies')) + '</th><th></th></tr></thead><tbody>' +
-            state.sales.map(function (v, i) { return row('sales', v, i); }).join('') + row('invoice', state.invoice) + row('quotation', state.quotation) +
-            '</tbody></table></div>' + modeDetails() + languageSettings() + '<div class="d-flex align-items-center flex-wrap mb-2"><button type="button" class="btn btn-outline-primary btn-sm mr-2" data-print-refresh>' + esc(PosnicPro.i18n.t('lang_print_refresh_printers', 'Refresh printers')) + '</button>' +
-            (desktop() ? '<button type="button" class="btn btn-outline-primary btn-sm mr-2" data-print-add>' + esc(PosnicPro.i18n.t('lang_print_add_sales_printer', 'Add sales printer')) + '</button>' : '') +
-            '<span class="small ml-2" role="status" data-print-status></span></div></section>');
+        // Keep existing receipt and invoice contracts; organize their controls by document.
+        var rows = $('<tbody>').html(state.sales.map(function (v, i) { return row('sales',v,i); }).join('') + row('invoice',state.invoice) + row('quotation',state.quotation)).children();
+        var groups = ['sales','invoice','quotation'], labels = { sales: 'Sales receipts', invoice: 'Invoices', quotation: 'Quotations' };
+        var pages = groups.map(function (kind) {
+            var content = $('<tbody>').append(rows.filter('[data-profile="' + kind + '"]')).html();
+            return '<section class="print-document-card" data-print-panel="' + kind + '"><h5>' + labels[kind] + '</h5><div class="table-responsive"><table class="table"><thead><tr><th>Document</th><th>Printer</th><th>Paper</th><th>Method</th><th>Copies</th><th></th></tr></thead><tbody>' + content + '</tbody></table></div>' +
+                (kind === 'sales' ? '<button type="button" class="btn btn-outline-primary mb-3" data-print-add>Add sales printer</button><details><summary>Print methods & item languages</summary>' + modeDetails() + languageSettings() + '</details>' : '<p class="small text-muted">Uses the document’s PDF layout. The printer and paper are independent of sales receipts.</p>') + '</section>';
+        }).join('');
+        var docs = desktop() ? definitions() : [];
+        host.html('<style>#document-print-settings .print-settings-layout{display:grid;grid-template-columns:190px minmax(0,1fr);gap:20px}#document-print-settings .print-settings-nav{display:flex;flex-direction:column;gap:6px}#document-print-settings .print-settings-nav button{text-align:left}#document-print-settings .print-settings-nav button.active{background:#e8f1ff;color:#075cbb;border-color:#c4d9f7}#document-print-settings .print-document-card{padding:20px;border:1px solid #dce3ed;border-radius:8px}#document-print-settings .print-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}#document-print-settings .print-panel-inactive{display:none}#document-print-settings .print-document-card table,#document-print-settings .print-document-card tbody{display:block;width:100%}#document-print-settings .print-document-card thead{display:none}#document-print-settings .print-document-card tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-bottom:18px}#document-print-settings .print-document-card th{display:none}#document-print-settings .print-document-card td{display:block;border:0;padding:0;min-width:0}#document-print-settings .print-document-card td::before{display:block;margin-bottom:7px}#document-print-settings td:nth-child(2)::before{content:"Printer"}#document-print-settings td:nth-child(3)::before{content:"Paper size"}#document-print-settings td:nth-child(4)::before{content:"Print method"}#document-print-settings td:nth-child(5)::before{content:"Copies"}#document-print-settings .print-settings-footer{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-top:20px}@media(max-width:700px){#document-print-settings .print-settings-layout{grid-template-columns:1fr}#document-print-settings .print-settings-nav{flex-direction:row;flex-wrap:wrap}#document-print-settings .print-fields,#document-print-settings .print-document-card tr{grid-template-columns:1fr}}</style>' +
+            '<h4>Printing</h4><p class="text-muted">' + (desktop() ? 'Printer and paper choices are saved for this shop on this computer.' : 'Choose printers in your browser print dialog.') + '</p><div class="print-settings-layout"><nav class="print-settings-nav" aria-label="Document print settings">' +
+            groups.map(function (id) { return '<button class="btn btn-light" type="button" id="print-tab-' + id + '" data-print-tab="' + id + '">' + labels[id] + '</button>'; }).join('') +
+            docs.map(function (d) { return '<button class="btn btn-light" type="button" id="print-tab-' + esc(d.id.replace(/[^a-z0-9-]/g, '-')) + '" data-print-tab="' + esc(d.id) + '">' + esc(d.label) + '</button>'; }).join('') +
+            '</nav><div>' + pages + docs.map(documentForm).join('') + '<div class="print-settings-footer"><button type="button" class="btn btn-primary" data-print-save>Save print settings</button><button type="button" class="btn btn-outline-primary" data-print-refresh>Refresh printers</button><span role="status" data-print-status></span></div></div></div>');
         features(featureState);
+        if (!host.find('[data-print-tab]').filter(function () { return $(this).attr('data-print-tab') === activeProfile && !$(this).prop('hidden'); }).length) activeProfile = 'sales';
+        selectPanel(activeProfile);
     }
     function collect() {
-        var next = { sales: [], invoice: state.invoice, quotation: state.quotation, itemLanguages: { receipt: $('#print-item-receipt').val() || '', kot: $('#print-item-kot').val() || '', bilingual: $('#print-item-bilingual').prop('checked') === true } };
+        var next = { sales: [], invoice: state.invoice, quotation: state.quotation, documents: Object.assign({}, state.documents || {}), itemLanguages: { receipt: $('#print-item-receipt').val() || '', kot: $('#print-item-kot').val() || '', bilingual: $('#print-item-bilingual').prop('checked') === true } };
         $('#document-print-settings [data-profile]').each(function () {
             var el = $(this), kind = el.attr('data-profile');
             if (el.prop('hidden')) return;
@@ -100,7 +158,12 @@
             var name = el.find('[data-setting="printer"]').val() || (kind === 'sales' ? 'default' : '');
             var paper = el.find('[data-setting="paper"]').val();
             if (kind === 'sales') next.sales.push({ name: name, pageSize: paper, copies: copies, ...(el.find('[data-setting="mode"]').val() && el.find('[data-setting="mode"]').val() !== 'exact' ? { printMode: el.find('[data-setting="mode"]').val() } : {}) });
-            else next[kind] = { printerName: name, paperSize: paper, copies: copies };
+            else next[kind] = { printerName: name, paperSize: paper, copies: copies, ...(el.find('[data-setting="output"]').val() === 'save-pdf' ? {method:'save-pdf'} : {}) };
+        });
+        $('#document-print-settings [data-doc-profile]').each(function () {
+            var el = $(this); if (!(state.documents && state.documents[el.attr('data-doc-profile')]) && el.attr('data-doc-profile') !== activeProfile && !el.data('edited')) return; var val = function (key) { return el.find('[data-doc-setting="' + key + '"]').val(); };
+            next.documents[el.attr('data-doc-profile')] = { printerName: val('printerName') || '', paperSize: val('paperSize'), method: val('method'), copies: Number(val('copies')), landscape: val('orientation') === 'landscape', scaling: val('scaling') };
+            if (val('paperSize') === 'custom') Object.assign(next.documents[el.attr('data-doc-profile')], {widthMm:Number(val('widthMm')),heightMm:Number(val('heightMm'))});
         });
         return next;
     }
@@ -133,6 +196,15 @@
             render();
         } catch (_) { state = fromLocal(); queues = []; render(); host.find('[data-print-status]').text(PosnicPro.i18n.t('lang_print_load_failed', 'Could not read printers. Refresh to try again.')); }
         host.off('.documentPrint').on('click.documentPrint', '[data-print-save]', save)
+            .on('click.documentPrint', '[data-print-tab]', function () { selectPanel($(this).attr('data-print-tab')); })
+            .on('click.documentPrint', '[data-document-test]', async function () {
+                var id = $(this).attr('data-document-test');
+                try {
+                    state = collect();
+                    if (!window.PosnicExtensionFrame) throw Error('Document preview is unavailable.');
+                    window.PosnicExtensionFrame.showDocument({ title: 'Print test · ' + id, printProfileId: id, html: '<h2>POSNIC PRINT TEST</h2><p>Sample document — not a sale.</p><p>Full product name · Quantity 1</p><p>Reference ending <b>7890</b></p>' });
+                } catch (error) { host.find('[data-print-status]').text(error.message); }
+            })
             .on('click.documentPrint', '[data-print-test]', async function () {
                 var button = $(this), row = button.closest('[data-profile]');
                 button.prop('disabled', true);
@@ -140,12 +212,16 @@
                     var target = { name: row.find('[data-setting="printer"]').val(), pageSize: row.find('[data-setting="paper"]').val(), copies: 1, printMode: row.find('[data-setting="mode"]').val() };
                     var format = target.pageSize.replace('mm', '');
                     var sample = Object.assign({}, featureState, { sales_id: 'PRINT-TEST', branch_name: 'Print test', items: [{ item_name: 'Sample item', item_quantity: 2, item_price: 249.75, total_amount: 499.5 }], items_subtotal: 499.5, items_total: 500, round_off: 0.5, payment_mode: 'Cash' });
-                    await PosnicPro.receiptDesigner.print(PosnicPro.receiptDesigner.render(sample, format, false), format, { target: target, sample: true });
-                    host.find('[data-print-status]').text(PosnicPro.i18n.t('lang_print_test_submitted', 'Test submitted. Check the paper at the printer.'));
+                    var sampleHtml = PosnicPro.receiptDesigner.render(sample, format, false);
+                    if (!window.PosnicExtensionFrame) throw Error('Document preview is unavailable.');
+                    window.PosnicExtensionFrame.showDocument({title:'Receipt print test',html:sampleHtml,onPrint:function(savePdf){
+                        return PosnicPro.receiptDesigner.print(sampleHtml,format,{target:Object.assign({},target,savePdf?{printMode:'save-pdf'}:{}),sample:true});
+                    }});
                 } catch (error) { host.find('[data-print-status]').text(error.message); }
                 finally { button.prop('disabled', false); }
             })
-            .on('change.documentPrint', 'select,input', function () { host.find('[data-print-status]').text(PosnicPro.i18n.t('lang_rd_unsaved_changes', 'Unsaved changes')); })
+            .on('change.documentPrint', 'select,input', function () { $(this).closest('[data-doc-profile]').data('edited',true); host.find('[data-print-status]').text(PosnicPro.i18n.t('lang_rd_unsaved_changes', 'Unsaved changes')); })
+            .on('change.documentPrint', '[data-doc-setting="paperSize"]', function () { $(this).closest('[data-doc-profile]').find('[data-custom-paper]').prop('hidden',this.value !== 'custom'); })
             .on('click.documentPrint', '[data-print-refresh]', async function () {
                 try { state = collect(); var api = window.electronAPI && window.electronAPI.printer; queues = api && api.list ? await api.list() : []; render(); }
                 catch (error) { host.find('[data-print-status]').text(error.message); }
@@ -156,6 +232,38 @@
             })
             .on('click.documentPrint', '[data-print-remove]', function () { $(this).closest('tr').remove(); });
     }
+    function configureExtensions(list) {
+        extensionProfiles = [];
+        (list || []).filter(function (v) { return v.enabled !== false && v.installed !== false; }).forEach(function (extension) {
+            (extension.printProfiles || []).forEach(function (p) { extensionProfiles.push(Object.assign({}, p, { id: extension.id + ':' + p.id, extensionName: extension.displayName })); });
+        });
+        if (state && $('#document-print-settings [data-profile]').length) { state = collect(); render(); }
+    }
+    function resolveDocument(value) {
+        var id = value.printProfileId || (value.printExtensionId && value.printPurpose ? value.printExtensionId + ':' + value.printPurpose : '');
+        return desktop() && definitions().some(function (d) { return d.id === id; }) ? id : null;
+    }
+    async function printDocument(id, html, savePdf) {
+        var def = definitions().find(function (d) { return d.id === id; });
+        if (!def) throw Error('This document is no longer available. Reopen Print settings.');
+        var value = documentValue(id), api = window.electronAPI && window.electronAPI.printer;
+        var method = savePdf ? 'save-pdf' : value.method;
+        if (!def.methods.includes(method)) throw Error('This print method is not supported for this document.');
+        if (!Number.isInteger(value.copies) || value.copies < 1 || value.copies > 20) throw Error('Choose between 1 and 20 copies.');
+        if (method !== 'save-pdf') {
+            var printers = await api.list();
+            if (!value.printerName || !printers.some(function (p) { return p.name === value.printerName; })) throw Error('Choose an available printer in Settings → Print. No job was sent.');
+        }
+        var sizes = { a4:[210000,297000],a5:[148000,210000],letter:[215900,279400],'100x150':[100000,150000],'102x152':[102000,152000],'80mm':[80000,1000000],'58mm':[58000,1000000] }, size = sizes[value.paperSize];
+        if (value.paperSize === 'custom' && Number.isFinite(value.widthMm) && value.widthMm >= 15 && value.widthMm <= 300 && Number.isFinite(value.heightMm) && value.heightMm >= 15 && value.heightMm <= 1000) size = [Math.round(value.widthMm*1000),Math.round(value.heightMm*1000)];
+        if (!size) throw Error('Choose a paper size in Print settings.');
+        if (method === 'exact' && !['58mm','80mm'].includes(value.paperSize)) throw Error('Thermal image printing requires receipt roll paper.');
+        var policy = "default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'";
+        var document = '<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="' + policy + '"></head><body>' + html + '<style>@page{size:' + size[0]/1000 + 'mm ' + size[1]/1000 + 'mm;margin:0}html,body{margin:0;padding:0}</style></body></html>';
+        return api.print(document, { printerName: value.printerName, copies: value.copies, pageSize: /mm$/.test(value.paperSize) ? value.paperSize : {width:size[0],height:size[1]}, outputMethod:method, thermalRaster:method==='exact', fitReceipt:/mm$/.test(value.paperSize), fitLabelWidth:value.scaling==='shrink', landscape:value.landscape, strictPrinter:true, exactPageSize:true, silent:true, printBackground:true });
+    }
     PosnicPro.printSettings = { ready: ready, get: get, mount: mount, features: features, save: save,
+        configureExtensions: configureExtensions, resolveDocument: resolveDocument, printDocument: printDocument,
+        documentProfile: function (id) { var data = state || fromLocal(); return data.documents && data.documents[id] ? documentValue(id) : null; },
         saleFormat: function () { var value = get('sales')[0].pageSize; return ['58mm', '80mm', '112mm'].indexOf(value) !== -1 ? value.replace('mm', '') : value; } };
 }());

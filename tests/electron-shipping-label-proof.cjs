@@ -19,7 +19,7 @@ app.whenReady().then(async()=>{
     const bounds=await win.webContents.executeJavaScript(`(()=>{const last=document.querySelector('#last-digits').getBoundingClientRect();return {right:last.right,width:document.documentElement.clientWidth,zoom:getComputedStyle(document.body).zoom,text:document.body.innerText}})()`);
     assert.ok(bounds.right<=options.pageSize.width/25400*96+1,JSON.stringify(bounds));
     assert.match(bounds.text,/7890/);
-    const pdf=await win.webContents.printToPDF({pageSize:{width:100000,height:150000},preferCSSPageSize:true,printBackground:true,margins:{top:0,bottom:0,left:0,right:0}});
+    const pdf=await win.webContents.printToPDF({pageSize:{width:100000/25400,height:150000/25400},preferCSSPageSize:true,printBackground:true,margins:{top:0,bottom:0,left:0,right:0}});
     fs.writeFileSync(path.join(output,'label-'+results.length+'.pdf'),pdf);
     fs.writeFileSync(path.join(output,'label-'+results.length+'.png'),(await win.webContents.capturePage()).toPNG());
     results.push({options,bounds,pdfBytes:pdf.length});

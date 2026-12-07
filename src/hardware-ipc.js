@@ -505,8 +505,9 @@ function setupHardwareIPC(hardwareManager, kotManager, billManager) {
   ipcMain.handle('printer:print-pdf', async (event, bytes, kind, paperSize) => {
     const saved = require('./device-preferences').documentPrintSettings();
     const profile = kind === 'invoice' || kind === 'quotation' ? saved[kind] :
+      kind === 'report' ? saved.documents?.report || {} :
       kind === 'menu' ? { paperSize: ['a4', 'a5', 'letter'].includes(paperSize) ? paperSize : 'a4' } : {};
-    if (profile.printerName && profile.printerName !== 'default') {
+    if (profile.method !== 'save-pdf' && profile.printerName && profile.printerName !== 'default') {
       const printers = await hardwareManager.listPrinters();
       if (!printers.some((printer) => printer.name === profile.printerName)) {
         return { success: false, error: 'The selected ' + kind + ' printer is unavailable. Check Print settings.' };
@@ -548,7 +549,8 @@ function setupHardwareIPC(hardwareManager, kotManager, billManager) {
       const current = _loadPrefs(true);
       const next = { item_print_languages: settings.itemLanguages || current.item_print_languages, receipt_printers: JSON.stringify(settings.sales),
         receipt_printer: settings.sales[0].name, print_width: settings.sales[0].pageSize,
-        document_print_profiles: { invoice: settings.invoice, quotation: settings.quotation } };
+        document_print_profiles: { invoice: settings.invoice, quotation: settings.quotation,
+          ...(settings.documents || current.document_print_profiles?.documents ? { documents: settings.documents || current.document_print_profiles.documents } : {}) } };
       _savePrefs(next);
       return { success: true, settings };
     } catch (error) { return { success: false, error: error.message }; }

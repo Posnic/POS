@@ -411,7 +411,10 @@
         cancelBulk(); state.entries.forEach(function (e) { e.selected = false; }); state.page = 0; state.furthestStep = 0; state.loadError = null;
         setStep(0); renderRows();
     }
-    function open(id) {
+    async function open(id) {
+        if (root.PosnicPro.printSettings) {
+            try { await root.PosnicPro.printSettings.ready(); } catch (_) { /* Keep the existing local label choices offline. */ }
+        }
         state.token++; state.entries = []; state.byId = new Map(); state.viewIds = []; state.step = 0; state.furthestStep = 0; state.page = 0; state.loading = false; state.bulkLoading = false; state.loadError = null; state.completeKey = null;
         state.total = 0; state.totalPages = 1; state.productPage = 1;
         // The wizard owns its visible search/category filters. Tenant scope remains enforced by the Items API.
@@ -443,6 +446,11 @@
                 }
             }
         } catch (_) { /* Use current controls if storage is unavailable. */ }
+        var configured = root.PosnicPro.printSettings && root.PosnicPro.printSettings.documentProfile('product-label');
+        if (configured) {
+            $('#sl-paper').val(configured.paperSize === 'a4' ? 'a4' : 'roll');
+            if (configured.paperSize === 'custom') { $('#sl-width').val(configured.widthMm); $('#sl-height').val(configured.heightMm); }
+        }
         $('#document_width').val(Number($('#sl-width').val()) / 25.4); $('#document_height').val(Number($('#sl-height').val()) / 25.4);
         $('#view_print_lable').modal('show'); setStep(0); renderRows(); loadPrinters();
         var scopeToken = state.token;
@@ -494,7 +502,9 @@
             var printer = root.electronAPI && root.electronAPI.printer;
             if (printer && printer.print) {
                 var name = $('#sl-printer').val();
-                if (!name) throw Error('Choose a shelf-label printer.');
+                var outputMethod = $('#sl-print-method').val();
+                var configured = root.PosnicPro.printSettings && root.PosnicPro.printSettings.documentProfile('product-label');
+                if (!name && outputMethod !== 'save-pdf') throw Error('Choose a shelf-label printer.');
                 var thermal = $('#sl-print-method').val() === 'thermal';
                 var cutMode = $('#sl-cut-mode').val() || 'each';
                 if (thermal && (s.paper !== 'roll' || s.width > 72)) throw Error('For the 80 mm receipt printer, choose Label roll and a label width of 72 mm or less.');
@@ -508,14 +518,17 @@
                 for (var job = 0; job < documents.length; job++) {
                     var result = await printer.print('<!doctype html><html><head><meta charset="utf-8"><style>' + css(s, g) + '</style></head><body>' + documents[job] + '</body></html>', {
                         printerName: name, pageSize: thermal ? '80mm' : { width: Math.round(g.width * 1000), height: Math.round(g.height * 1000) },
-                        thermalRaster: thermal, cut: cutMode === 'each' || (cutMode === 'batch' && job === documents.length - 1), exactPageSize: true, silent: true, copies: 1, landscape: false,
+                        outputMethod: outputMethod === 'driver' ? 'html' : outputMethod,
+                        thermalRaster: thermal, cut: cutMode === 'each' || (cutMode === 'batch' && job === documents.length - 1), exactPageSize: true, silent: true, copies: configured ? configured.copies : 1, landscape: configured ? configured.landscape : false,
+                        fitLabelWidth: !!configured && configured.scaling === 'shrink',
                         printBackground: true, margins: { marginType: 'none' }
                     });
+                    if (result && result.cancelled) { $('#sl-status').text('Cancelled. Nothing was submitted.'); return false; }
                     if (!result || !result.success) throw Error((result && result.error || 'Labels could not be sent to the printer.') +
                         (thermal ? ' ' + job + ' earlier label(s) were sent; check the printer before retrying.' : ''));
                 }
-                try { root.localStorage.setItem('posnic.shelf-label-printer.' + s.paper, name); root.localStorage.setItem('posnic.shelf-label-method.' + s.paper, thermal ? 'thermal' : 'driver'); } catch (_) {}
-                $('#sl-status').text('Sent ' + first.amount + ' label(s) to ' + name + '. Check the printed output.');
+                try { root.localStorage.setItem('posnic.shelf-label-printer.' + s.paper, name); root.localStorage.setItem('posnic.shelf-label-method.' + s.paper, outputMethod); } catch (_) {}
+                $('#sl-status').text(outputMethod === 'save-pdf' ? 'PDF saved.' : 'Sent ' + first.amount + ' label(s) to ' + name + '. Check the printed output.');
             } else {
                 if (typeof root.printJS !== 'function') throw Error(t('lang_sl_browser_unavailable', 'The browser print component is unavailable. Reload this page and try again.'));
                 root.printJS({ printable: html, type: 'raw-html', style: css(s, g, true), scanStyles: false, documentTitle: t('lang_shelf_label_products', 'Shelf / product labels') });
@@ -535,6 +548,7 @@
         $('#sl-desktop-printer').prop('hidden', !desktop);
         $('#sl-browser-print-help').prop('hidden', desktop);
         var explicitMethod = ['thermal', 'driver'].includes(requestedMethod);
+        if (!$('#sl-print-method option[value="pdf"]').length) $('#sl-print-method').append($('<option>').val('pdf').text('PDF · printer driver'), $('<option>').val('save-pdf').text('PDF · save to file'));
         $('#sl-print-method').val(explicitMethod ? requestedMethod : 'driver'); $('#sl-thermal-help').prop('hidden', requestedMethod !== 'thermal');
         if (!desktop) return;
         var paper = $('#sl-paper').val(), saved = '';
@@ -546,6 +560,12 @@
             printers.forEach(function (p) { $('#sl-printer').append($('<option>').val(p.name).text(p.displayName || p.name)); });
             if (printers.some(function (p) { return p.name === saved; })) $('#sl-printer').val(saved);
             try { if (!explicitMethod && paper === 'roll' && root.localStorage.getItem('posnic.shelf-label-method.' + paper) === 'thermal') { $('#sl-print-method').val('thermal'); $('#sl-thermal-help').prop('hidden', false); } } catch (_) {}
+            var configured = root.PosnicPro.printSettings && root.PosnicPro.printSettings.documentProfile('product-label');
+            if (configured && !explicitMethod) {
+                $('#sl-printer').val(printers.some(function (p) { return p.name === configured.printerName; }) ? configured.printerName : '');
+                $('#sl-print-method').val(configured.method === 'html' ? 'driver' : configured.method);
+                $('#sl-thermal-help').prop('hidden',true);
+            }
             refresh();
         } catch (_) { $('#sl-status').text(PosnicPro.i18n.t('lang_could_not_load_printers_check_the_connecti', 'Could not load printers. Check the connection and refresh printers.')); }
     }

@@ -249,12 +249,13 @@
       var menuRun = ++menuGeneration;
       var branch = String(PosnicPro.local.get('branch_id_set') || '');
       document.querySelectorAll('[data-extension-menu]').forEach(function (node) { node.remove(); });
-      if (!branch) return;
+      if (!branch) { if (PosnicPro.printSettings) PosnicPro.printSettings.configureExtensions([]); return; }
       try {
         var data = await request('');
         if (menuRun !== menuGeneration || branch !== String(PosnicPro.local.get('branch_id_set') || '')) return;
         document.querySelectorAll('[data-extension-menu]').forEach(function (node) { node.remove(); });
         if (PosnicPro.saleExtensions) PosnicPro.saleExtensions.configure(data.extensions);
+        if (PosnicPro.printSettings) PosnicPro.printSettings.configureExtensions(data.extensions);
         var anchors = {
           sales: document.getElementById('view_sales_page') || document.getElementById('view_touchsales_page'),
           inventory: document.getElementById('view_items_page'),
@@ -274,7 +275,7 @@
             $('.vertical-menu-icon [href="#' + pane.attr('id') + '"]').tab('show');
           }
         });
-      } catch (_) { /* No extension navigation when the authorised list is unavailable. */ }
+      } catch (_) { if (PosnicPro.printSettings) PosnicPro.printSettings.configureExtensions([]); /* No extension navigation when the authorised list is unavailable. */ }
     },
     showDataTablePage: async function (selectedTab) {
       var run = show("Extensions");
@@ -586,7 +587,7 @@
                 throw Error('Workspace changed. Reopen the extension.');
               return value;
             });
-            if (method === "document") return PosnicExtensionFrame.showDocument(input);
+            if (method === "document") return PosnicExtensionFrame.showDocument(Object.assign({}, input, { printExtensionId: id, printProfileId: undefined }));
             if (method === "download") return PosnicExtensionFrame.downloadDocument(input);
             if (method === "sales")
               return request(

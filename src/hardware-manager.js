@@ -474,7 +474,7 @@ class HardwareManager {
     const started = Date.now();
     diagnostics?.record('print.request', { trace, format: options.pageSize, printer: options.printerName, copies: options.copies, bytes: Buffer.byteLength(String(htmlContent || '')) });
     try {
-      if (options.exactPageSize && !options.printerName) throw new Error('Choose a printer before printing labels.');
+      if (options.exactPageSize && !options.printerName && options.outputMethod !== 'save-pdf') throw new Error('Choose a printer in Print settings.');
       // Designed rolls use the same raw queue as Hardware Manager's test.
       // A text-only thermal driver may accept HTML/GDI and still feed blank paper.
       // Render the complete design before submitting; never fall back after RAW acceptance.
@@ -555,7 +555,7 @@ class HardwareManager {
 
       hardenPrintWindow(printWindow);
 
-      const deviceName = await this._resolvePrinterName(options.printerName);
+      const deviceName = options.outputMethod === 'save-pdf' ? '' : await this._resolvePrinterName(options.printerName);
       receiptPrinter = deviceName;
 
       const expectedReceipt = /data-receipt-design\s*=/.test(htmlContent);
@@ -619,15 +619,27 @@ class HardwareManager {
         diagnostics.record('print.result', { trace, diagnosticOnly: true, submitted: false, stage: 'captured' });
         return { success: false, diagnosticOnly: true, error: 'Receipt captured for diagnostics. Nothing was sent to the printer.' };
       }
+      if (['pdf', 'save-pdf'].includes(options.outputMethod)) {
+        const pdf = await printWindow.webContents.printToPDF({
+          // print() uses microns; printToPDF() uses inches.
+          pageSize: { width: pageSize.width / 25400, height: pageSize.height / 25400 },
+          landscape: options.landscape === true, preferCSSPageSize: false,
+          printBackground: true, margins: { top: 0, bottom: 0, left: 0, right: 0 }
+        });
+        return await require('./print-pdf').printPdfDocument(pdf, {
+          printerName: deviceName, copies: printOpts.copies, method: options.outputMethod,
+          paperSize: 'document', landscape: options.landscape === true
+        });
+      }
       // Shelf sheets retain their physical layout through PDF at actual size.
       // This is the primary A4 path, never a retry after an ambiguous submission.
-      if (options.exactPageSize && pageSize.width === 210000 && pageSize.height === 297000) {
+      if (options.exactPageSize && !options.outputMethod && pageSize.width === 210000 && pageSize.height === 297000) {
         const pdf = await printWindow.webContents.printToPDF({
           pageSize: 'A4', preferCSSPageSize: true, printBackground: true,
           margins: { top: 0, bottom: 0, left: 0, right: 0 }
         });
         return await require('./print-pdf').printPdfDocument(pdf, {
-          printerName: deviceName, paperSize: 'a4', copies: 1
+          printerName: deviceName, paperSize: 'a4', copies: printOpts.copies
         });
       }
       diagnostics?.record('print.submit', { trace, printer: deviceName, format: sizeKey });

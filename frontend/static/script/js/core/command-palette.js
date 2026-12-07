@@ -353,6 +353,14 @@
       });
     }
     for (const hash of blocked) if (!permitted.has(hash)) list.delete(hash);
+    if (aclCan('branch', 'write')) {
+      list.set('settings/print', { hash: 'settings/print', name: 'Printing settings', group: 'Settings', keywords: 'printer paper receipt ESC/POS HTML PDF copies' });
+      for (const button of document.querySelectorAll('#document-print-settings [data-print-tab]')) {
+        if (button.hidden || !button.id) continue;
+        list.set('settings/print@' + button.id, { hash: 'settings/print', control: button.id,
+          name: button.textContent.trim() + ' print settings', group: 'Settings', keywords: 'printer paper copies PDF HTML ESC/POS' });
+      }
+    }
     for (const action of ACTIONS)
       if (action.visible()) list.set(action.name, { ...action,
         name: action.nameKey ? PosnicPro.i18n.t(action.nameKey, action.name) : action.name,
@@ -571,6 +579,12 @@
         return;
       }
       const field = node(entry.control);
+      if (field && field.hasAttribute('data-print-tab')) field.click();
+      const printPanel = field && field.closest('[data-print-panel]');
+      if (printPanel) {
+        const trigger = Array.from(document.querySelectorAll('#document-print-settings [data-print-tab]')).find(button => button.dataset.printTab === printPanel.dataset.printPanel);
+        if (trigger) trigger.click();
+      }
       if (!field || !field.closest('.tab-pane.active')) return;
       const pane = field.closest('.tab-pane');
       if (pane && !pane.classList.contains('active')) {

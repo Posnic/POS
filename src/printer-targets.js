@@ -181,7 +181,7 @@ function normalizeTargets(config = {}, fallbackSize) {
       continue;
     }
     seen.add(key);
-    const printMode = entry && ['fast', 'exact', 'driver'].includes(entry.printMode) ? entry.printMode : undefined;
+    const printMode = entry && ['fast', 'exact', 'driver', 'pdf', 'save-pdf'].includes(entry.printMode) ? entry.printMode : undefined;
     targets.push({ name, copies, pageSize, ...(printMode ? { printMode } : {}) });
   }
 

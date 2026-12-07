@@ -464,6 +464,7 @@
             return Promise.resolve(PosnicPro.syncPrinterPreferences ? PosnicPro.syncPrinterPreferences() : null)
                 .catch(function () {})
                 .then(function () {
+                    if (options.target && options.target.printMode === 'save-pdf') return '';
                     var chosen = options.target ? options.target.name : PosnicPro.resolveReceiptPrinter();
                     if (chosen === 'default') chosen = '';
                     if (chosen) return chosen;
@@ -479,10 +480,12 @@
                 copies: options.target ? options.target.copies : 1,
                 receiptLog: options.receiptLog || null,
                 fitReceipt: ['58', '80', '112'].indexOf(format) !== -1,
-                thermalRaster: ['58', '80', '112'].indexOf(format) !== -1 && (!options.target || options.target.printMode !== 'driver'),
+                thermalRaster: ['58', '80', '112'].indexOf(format) !== -1 && (!options.target || ['exact','fast'].indexOf(options.target.printMode || 'exact') !== -1),
+                outputMethod: options.target && options.target.printMode,
                 fastReceiptLines: options.target && options.target.printMode === 'fast' ? fastLines(html) : null,
                 silent: true, strictPrinter: true, forceHtml: true, printBackground: true, margins: { marginType: 'none' } }); })
                 .then(function (result) {
+                    if (result && result.cancelled) return result;
                     if (!result || !result.success) throw new Error(result && result.error || label('Print failed'));
                     if (!options.sample && !options.batch) PosnicPro.afterPrint();
                     return result;

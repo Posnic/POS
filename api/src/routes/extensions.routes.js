@@ -129,6 +129,7 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
           version: item.version,
           ...(['sales', 'inventory', 'manage'].includes(item.menu) ? { menu: item.menu } : {}),
           salesWorkspace: item.salesWorkspace || null,
+          printProfiles: !disabled.has(item.id) && !removed.has(item.id) ? item.printProfiles || [] : [],
           ...(item.search?.length &&
             !disabled.has(item.id) && { searchPages: item.search.filter((page) => !page.records) }),
           enabled: !disabled.has(item.id),

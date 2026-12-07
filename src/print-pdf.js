@@ -71,7 +71,7 @@ async function printPdfFile(file, { printer, copies = 1 } = {}) {
 /* PDFs made by the invoice, quotation and report screens already have a page
    layout. Print those bytes with a printer chooser instead of turning them
    into a receipt or asking Electron to open a blocked browser popup. */
-async function printPdfDocument(bytes, { parent, printerName = '', paperSize = 'a4', copies = 1 } = {}) {
+async function printPdfDocument(bytes, { parent, printerName = '', paperSize = 'a4', copies = 1, method, landscape = false, scaling = 'actual' } = {}) {
   const fs = require('fs');
   const path = require('path');
   const { randomUUID } = require('crypto');
@@ -85,12 +85,20 @@ async function printPdfDocument(bytes, { parent, printerName = '', paperSize = '
     if (pdf.subarray(0, 5).toString('ascii') !== '%PDF-') {
       throw new Error('Invalid PDF document');
     }
+    if (method === 'save-pdf') {
+      const { dialog } = require('electron');
+      const result = await dialog.showSaveDialog({ title: 'Save PDF', defaultPath: 'Posnic-document.pdf',
+        filters: [{ name: 'PDF document', extensions: ['pdf'] }] });
+      if (result.canceled || !result.filePath) return { cancelled: true };
+      fs.writeFileSync(result.filePath, pdf);
+      return { success: true, saved: true };
+    }
     file = path.join(app.getPath('temp'), `posnic-document-${randomUUID()}.pdf`);
     fs.writeFileSync(file, pdf, { flag: 'wx', mode: 0o600 });
     if (process.platform === 'win32') {
       const { print } = require('pdf-to-printer');
       await print(file, { printDialog: !printerName, printer: printerName === 'default' ? undefined : printerName || undefined,
-        paperSize: paperSize === 'letter' ? 'letter' : paperSize.toUpperCase(), copies, scale: 'noscale' });
+        ...(paperSize !== 'document' ? { paperSize: paperSize === 'letter' ? 'letter' : paperSize.toUpperCase() } : {}), copies, scale: scaling === 'shrink' ? 'shrink' : 'noscale', orientation: landscape ? 'landscape' : 'portrait' });
       // The native chooser can be cancelled; returning means it closed, not
       // that paper was confirmed. The frontend must not announce "printed".
       return { success: true };
@@ -115,7 +123,7 @@ async function printPdfDocument(bytes, { parent, printerName = '', paperSize = '
         if (win.isDestroyed()) return;
         win.show();
         win.webContents.print({ silent: !!printerName, deviceName: printerName === 'default' ? '' : printerName,
-          pageSize: paperSize === 'letter' ? 'Letter' : paperSize.toUpperCase(), copies, printBackground: true }, (success, reason) => {
+          ...(paperSize !== 'document' ? { pageSize: paperSize === 'letter' ? 'Letter' : paperSize.toUpperCase() } : {}), landscape, copies, printBackground: true }, (success, reason) => {
           finish(success ? { success: true } : /cancel/i.test(reason || '')
             ? { cancelled: true } : { success: false, error: reason || 'Printing failed' });
         });

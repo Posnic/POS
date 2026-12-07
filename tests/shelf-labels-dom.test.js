@@ -458,3 +458,20 @@ test('product image layout supports both sides and absent or unsafe photos retai
     }
     dom.window.close();
 });
+
+test('central product-label settings apply custom media and PDF output without requiring a printer', async () => {
+    const { dom, w, $, next } = setup(); const sent = [];
+    w.PosnicPro.printSettings = {ready:async()=>{},documentProfile:()=>({paperSize:'custom',widthMm:60,heightMm:40,printerName:'',method:'save-pdf',copies:2,landscape:false,scaling:'actual'})};
+    w.electronAPI = {printer:{list:async()=>[],print:async(html,options)=>{sent.push({html,options});return{success:true,saved:true};}}};
+    await w.PosnicShelfLabels.open('0'); await tick(); next(); next(); next();
+    assert.equal($('#sl-width').val(),'60');
+    assert.equal($('#sl-height').val(),'40');
+    assert.equal($('#sl-print-method').val(),'save-pdf');
+    await w.PosnicShelfLabels.print(false);
+    assert.equal(sent.length,1);
+    assert.equal(sent[0].options.outputMethod,'save-pdf');
+    assert.equal(sent[0].options.pageSize.width,60000);
+    assert.equal(sent[0].options.copies,2);
+    assert.equal($('#sl-status').text(),'PDF saved.');
+    dom.window.close();
+});

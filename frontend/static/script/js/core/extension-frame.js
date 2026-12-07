@@ -166,7 +166,23 @@
     // Shipping labels must never inherit the receipt or Windows A4 printer.
     // Keep this device preference on this computer, separate from shop sync.
     var printer=host.electronAPI && host.electronAPI.printer;
-    if(value.printPurpose==='shipping-label' && printer && typeof printer.print==='function') {
+    var settings=host.PosnicPro && host.PosnicPro.printSettings;
+    var profile=settings && settings.resolveDocument(value);
+    if((profile || typeof value.onPrint === 'function') && printer) {
+      var feedback=document.createElement('span'), pdf=document.createElement('button'), setup=document.createElement('button');
+      feedback.setAttribute('role','status');pdf.textContent='Save PDF';setup.textContent='Print settings';
+      setup.onclick=function(){overlay.remove();host.location.hash='/settings/print';};
+      async function submit(savePdf){
+        print.disabled=true;pdf.disabled=true;feedback.textContent=savePdf?'Preparing PDF…':'Preparing document…';
+        try {var result=typeof value.onPrint === 'function' ? await value.onPrint(savePdf) : await settings.printDocument(profile,safe,savePdf);
+          if(result && result.cancelled){feedback.textContent='Cancelled. Nothing was submitted.';return;}
+          if(!result || !result.success)throw Error(result && result.error || 'Printing did not confirm submission. Check the queue before retrying.');
+          feedback.textContent=result.saved?'PDF saved.':'Submitted to the printer. Check the printed output.';
+        }catch(error){feedback.textContent=error.message;}finally{print.disabled=false;pdf.disabled=false;}
+      }
+      print.onclick=function(){return submit(false);};pdf.onclick=function(){return submit(true);};
+      bar.append(pdf,setup,feedback);
+    } else if(value.printPurpose==='shipping-label' && printer && typeof printer.print==='function') {
       var controls=document.createElement('div'), devices=document.createElement('select'), paper=document.createElement('select'), status=document.createElement('span');
       devices.setAttribute('aria-label','Shipping label printer');
       paper.setAttribute('aria-label','Shipping label paper size');

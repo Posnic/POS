@@ -13,6 +13,23 @@ const initial = () => ({ sales: [{ name: 'Counter', pageSize: '80mm', copies: 1 
   invoice: { printerName: 'Office', paperSize: 'a4', copies: 2 },
   quotation: { printerName: '', paperSize: 'letter', copies: 1 } });
 
+test('document output validation keeps extension destinations independent and rejects unsafe combinations', () => {
+  const v = initial();
+  v.documents = { 'sample.shipping:label': { printerName: 'Label', paperSize: '100x150', copies: 2, method: 'pdf', landscape: false, scaling: 'shrink' } };
+  assert.deepEqual(validateDocumentPrintSettings(v).documents, v.documents);
+  v.documents['sample.shipping:label'].method = 'exact';
+  assert.throws(() => validateDocumentPrintSettings(v), /thermal/);
+  v.documents['sample.shipping:label'].method = 'shell-command';
+  assert.throws(() => validateDocumentPrintSettings(v));
+  const source = require('../api/src/services/extension-ui-contributions');
+  assert.throws(() => source.uiContributions({printProfiles:[{id:'label',label:'Label',paperSize:'100x150',methods:['raw-command']}]},true));
+});
+
+test('receipt PDF modes and invoice file output survive normalization', () => {
+  const v = initial(); v.sales[0].printMode = 'save-pdf'; v.invoice.method = 'save-pdf';
+  assert.deepEqual(validateDocumentPrintSettings(v),v);
+});
+
 test('printer profiles migrate current and legacy receipts without borrowing their printer for invoices', () => {
   const current = documentPrintSettings({ receipt_printers: JSON.stringify(initial().sales) });
   assert.deepEqual(current.sales, initial().sales);
@@ -322,4 +339,61 @@ test('an unreadable preferences file is not replaced with defaults on printer sa
   fs.writeFileSync(file, '{interrupted');
   assert.equal(h['printer:save-document-settings']({}, initial()).success, false);
   assert.equal(fs.readFileSync(file, 'utf8'), '{interrupted');
+});
+
+test('extension settings disappear on disable and use independent document routing', async t => {
+  const p = page(t), jobs = [];
+  p.w.electronAPI.printer.print = async (html, options) => { jobs.push({ html, ...clone(options) }); return {success:true}; };
+  const extension = {id:'sample.shipping',displayName:'Shipping',enabled:true,installed:true,printProfiles:[{id:'label',label:'Shipping labels',paperSize:'100x150',methods:['html','pdf','save-pdf']}]};
+  p.settings.configureExtensions([extension]);
+  await p.settings.mount({invoices_enable:true});
+  assert.equal(p.$('[data-print-tab="sample.shipping:label"]').length,1);
+  p.$('[data-print-tab="sample.shipping:label"]').trigger('click');
+  const form = p.$('[data-doc-profile="sample.shipping:label"]');
+  form.find('[data-doc-setting="printerName"]').val('Office');
+  form.find('[data-doc-setting="method"]').val('pdf');
+  form.find('[data-doc-setting="copies"]').val('2');
+  assert.equal(await p.settings.save(),true);
+  await p.settings.mount({invoices_enable:true});
+  await p.settings.printDocument('sample.shipping:label','<p>Last digits 7890</p>');
+  assert.equal(jobs[0].printerName,'Office');
+  assert.equal(jobs[0].copies,2);
+  assert.deepEqual(jobs[0].pageSize,{width:100000,height:150000});
+  assert.equal(jobs[0].outputMethod,'pdf');
+  assert.equal(jobs[0].strictPrinter,true);
+  assert.match(jobs[0].html,/7890/);
+  p.w.electronAPI.printer.list = async () => [];
+  await assert.rejects(p.settings.printDocument('sample.shipping:label','<p>Test</p>'),/available printer/);
+  assert.equal(jobs.length,1);
+  await p.settings.printDocument('sample.shipping:label','<p>Test</p>',true);
+  assert.equal(jobs[1].outputMethod,'save-pdf');
+  p.settings.configureExtensions([{...extension,enabled:false}]);
+  assert.equal(p.$('[data-print-tab="sample.shipping:label"]').length,0);
+  await assert.rejects(p.settings.printDocument('sample.shipping:label','<p>Test</p>'),/no longer available/);
+  assert.deepEqual(p.saved().sales,initial().sales);
+});
+
+test('saved document profiles survive old settings clients without losing device data', t => {
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'extended-print-')),file=path.join(dir,'preferences.json');
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const documents={report:{printerName:'Office',paperSize:'a4',copies:1,method:'save-pdf',landscape:false,scaling:'actual'}};
+  const handlers=ipc({},file);
+  assert.equal(handlers['printer:save-document-settings']({}, {...initial(),documents}).success,true);
+  assert.deepEqual(handlers['printer:get-document-settings']().documents,documents);
+  assert.equal(handlers['printer:save-document-settings']({},initial()).success,true);
+  assert.deepEqual(handlers['printer:get-document-settings']().documents,documents);
+});
+
+test('legacy desktop shipping printer migrates without borrowing the Windows default', async t => {
+  const p=page(t),jobs=[];
+  p.w.localStorage.setItem('posnic.shipping-label-print',JSON.stringify({printer:'Office',paper:'A5'}));
+  p.settings.configureExtensions([{id:'sample.shipping',enabled:true,printProfiles:[{id:'shipping-label',label:'Labels',paperSize:'100x150',methods:['html','pdf','save-pdf']}]}]);
+  await p.settings.mount({});
+  const form=p.$('[data-doc-profile="sample.shipping:shipping-label"]');
+  assert.equal(form.find('[data-doc-setting="printerName"]').val(),'Office');
+  assert.equal(form.find('[data-doc-setting="paperSize"]').val(),'a5');
+  p.w.electronAPI.printer.print=async(_html,options)=>{jobs.push(options);return{success:true};};
+  await p.settings.printDocument('sample.shipping:shipping-label','<p>7890</p>');
+  assert.equal(jobs[0].printerName,'Office');
+  assert.equal(jobs[0].pageSize.width,148000);
 });

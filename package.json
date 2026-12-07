@@ -211,6 +211,7 @@
       "src/escpos-kot.js",
       "src/printer-targets.js",
       "src/device-preferences.js",
+      "src/document-print-profile.js",
       "src/raw-print-service.js",
       "src/windows-print-queue.js",
       "src/windows-printer-transport.js",
