@@ -97,7 +97,7 @@
  }
  function replacementPanel(){
   const panel=node('section','');panel.dataset.role='recovery-replacement';
-  const candidates=replacementReview.connections.map(row=>({...row,review:replacementReview.serverReviews.find(review=>review.workspaceId===row.workspaceId)})).filter(row=>row.review);
+  const candidates=replacementReview.connections.map(row=>({...row,review:replacementReview.serverReviews.find(review=>review.workspaceId===row.workspaceId&&(!row.connectionId||review.connections.some(connection=>connection.connectionId===row.connectionId)))})).filter((row,index,all)=>row.review&&all.findIndex(other=>other.shop===row.shop&&other.workspaceId===row.workspaceId)===index);
   const unique=[...new Map(candidates.map(row=>[row.shop+row.workspaceId,row])).values()],selected=unique[replacementSelection];if(!selected)return panel;
   panel.append(node('h3',t('Prepare a new connection','تجهيز اتصال جديد')),node('p',t('Your existing connection stays stopped. Paste a private invitation from the matching Books workspace.','يبقى اتصالك الحالي متوقفًا. الصق دعوة خاصة من مساحة العمل المطابقة في بوكس.')));
   const form=node('form',''),branch=node('select',''),branchLabel=node('label',t('Recovered branch','الفرع المستعاد'));branch.name='branch';branch.className='form-control';branch.disabled=busy||replacementLocked;

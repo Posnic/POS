@@ -21,7 +21,11 @@ function create({directory,safeStorage}){
  function save(comparison){
   protect();if(comparison?.state!=='reconciled_comparison_held'||comparison.matched!==true||!Array.isArray(comparison.serverReviews)||!comparison.serverReviews.length)fail();
   const records=comparison.serverReviews.map(review=>validate({version:1,sourceBundleHash:comparison.sourceBundleHash,manifestHash:comparison.manifestHash,review}));
-  if(new Set(records.map(row=>row.review.workspaceId)).size!==records.length)fail();
+  if(new Set(records.map(row=>row.review.reviewHash)).size!==records.length)fail();
+  const included=new Set();for(const record of records)for(const connection of record.review.connections){
+   if(typeof connection?.commandId!=='string'||!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(connection.commandId))fail();
+   const key=JSON.stringify([record.review.workspaceId,connection.commandId]);if(included.has(key))fail();included.add(key);
+  }
   try{fs.mkdirSync(root,{mode:0o700});}catch(e){if(e.code!=='EEXIST')throw e;}folder();
   for(const record of records){const encoded=safeStorage.encryptString(JSON.stringify(record)).toString('base64');if(Buffer.byteLength(encoded)>2*1024*1024)fail();let fd;
    try{fd=fs.openSync(path.join(root,record.review.reviewHash+'.json'),'wx',0o600);fs.writeFileSync(fd,encoded);fs.fsyncSync(fd);}catch(e){if(e.code!=='EEXIST')throw e;}finally{if(fd!==undefined)fs.closeSync(fd);}
