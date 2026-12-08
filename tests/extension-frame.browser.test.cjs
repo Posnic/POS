@@ -128,4 +128,3 @@ test("signed presentation is isolated from host DOM, network and arbitrary gatew
     await new Promise((resolve) => server.close(resolve));
   }
 });
-
