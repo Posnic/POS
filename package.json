@@ -165,6 +165,9 @@
       "src/update-integration.js",
       "src/update-service.js",
       "src/extension-update-policy.js",
+      "src/extension-file.js",
+      "src/extension-update-feed.js",
+      "src/extension-update-channel.json",
       "src/update-manager.html",
       "src/log-viewer.html",
       "src/support-request.html",
@@ -310,6 +313,14 @@
       {
         "from": "src/extension-package.js",
         "to": "src/extension-package.js"
+      },
+      {
+        "from": "src/extension-update-feed.js",
+        "to": "src/extension-update-feed.js"
+      },
+      {
+        "from": "src/extension-update-channel.json",
+        "to": "src/extension-update-channel.json"
       },
       {
         "from": "src/extension-worker.js",
@@ -708,6 +719,7 @@
     "electron-updater": "^6.8.9",
     "mongodb": "7.7.0",
     "pdf-to-printer": "^5.8.1",
+    "semver": "7.8.5",
     "serialport": "^13.0.0",
     "unzipper": "0.12.5"
   },

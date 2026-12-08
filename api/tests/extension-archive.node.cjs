@@ -85,6 +85,43 @@ test('a signed compressed ZIP verifies completely without extracting or executin
   assert.equal(result.contents.size, 3);
   assert.match(result.packageDigest, /^[a-f0-9]{64}$/);
 });
+
+test('published update downloads, verifies and queues an installed extension without changing its current pointer', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'posnic-feed-install-'));
+  const originalFetch = global.fetch;
+  const names = ['POSNIC_EXTENSIONS_ROOT','POSNIC_EXTENSIONS_PUBLIC_KEY','POSNIC_EXTENSION_UPDATE_FEED'];
+  const before = names.map(name => process.env[name]);
+  t.after(() => {
+    global.fetch = originalFetch;
+    names.forEach((name,index) => { if (before[index] === undefined) delete process.env[name]; else process.env[name] = before[index]; });
+    fs.rmSync(root,{recursive:true,force:true});
+  });
+  process.env.POSNIC_EXTENSIONS_ROOT = root;
+  process.env.POSNIC_EXTENSIONS_PUBLIC_KEY = keys.publicKey.export({type:'spki',format:'pem'});
+  process.env.POSNIC_EXTENSION_UPDATE_FEED = 'https://updates.example.test/feed';
+  const bytes = zip(signedEntries());
+  const data = {schemaVersion:1,expiresAt:new Date(Date.now()+86400000).toISOString(),extensions:[{id:'posnic.example',version:'1.0.0',url:'https://updates.example.test/package.zip',sha256:AssetUpdater.hash(bytes),posnicVersions:'>=1.0.0'}],appReleases:[]};
+  function envelope() { const payload=JSON.stringify(data); return JSON.stringify({payload,signature:crypto.sign(null,Buffer.from(payload),keys.privateKey).toString('base64')}); }
+  let downloads=0;
+  global.fetch=async url=>{if(url.endsWith('package.zip')){downloads++;return new Response(bytes);}return new Response(envelope());};
+  fs.mkdirSync(path.join(root,'posnic.example'));
+  fs.writeFileSync(path.join(root,'posnic.example','current'),'0.9.0');
+  const installed={id:'posnic.example',version:'0.9.0'};
+  const registry={list:()=>[installed],get:id=>id===installed.id?installed:null};
+  const updates=require('../src/services/extension-updates');
+  assert.equal((await updates.check(registry))[0].compatible,true);
+  data.extensions[0].sha256='0'.repeat(64);
+  await assert.rejects(updates.install(installed.id,{license:'a'.repeat(24),branchId:'b'.repeat(24)},registry),/verification failed/);
+  assert.equal(fs.existsSync(path.join(root,'.activation-request.json')),false);
+  data.extensions[0].sha256=AssetUpdater.hash(bytes);
+  const result=await updates.install(installed.id,{license:'a'.repeat(24),branchId:'b'.repeat(24)},registry);
+  assert.equal(result.restartRequired,true);
+  assert.equal(fs.readFileSync(path.join(root,'posnic.example','current'),'utf8'),'0.9.0');
+  const pending=JSON.parse(fs.readFileSync(path.join(root,'.activation-request.json')));
+  assert.equal(pending.version,'1.0.0');assert.equal(pending.branchId,'b'.repeat(24));
+  await assert.rejects(updates.install(installed.id,{license:'a'.repeat(24),branchId:'b'.repeat(24)},registry),/queued/);
+  assert.equal(downloads,2);
+});
 for (const name of [
   '../outside.cjs',
   'C:/outside.cjs',
