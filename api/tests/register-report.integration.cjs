@@ -1,0 +1,95 @@
+'use strict';
+const assert = require('node:assert/strict');
+const { MongoMemoryServer } = require('mongodb-memory-server');
+const { MongoClient, ObjectId } = require('mongodb');
+
+(async () => {
+  const server = await MongoMemoryServer.create();
+  const client = new MongoClient(server.getUri());
+  try {
+    await client.connect();
+    const db = client.db('register_report_regression');
+    process.env.MONGODB_URI = server.getUri('register_report_regression');
+    const BaseModel = require('../src/models/base.model');
+    BaseModel.database = db;
+    BaseModel.mongoClient = client;
+    BaseModel._connectedUri = process.env.MONGODB_URI;
+    const RegisterRepository = require('../src/repositories/register.repository');
+    const RegisterModel = require('../src/models/register.model');
+    const collection = db.collection('cashregister');
+    const branchId = new ObjectId(),
+      licenseId = new ObjectId(),
+      registerId = new ObjectId();
+    const model = new RegisterModel();
+    model.branchId = branchId;
+    model.licenseId = licenseId;
+    model.getCollection = async () => collection;
+    const repo = new RegisterRepository(model);
+    const active = {
+      _id: new ObjectId(),
+      branch_id: branchId,
+      license: licenseId,
+      register_id: registerId,
+      register_status: 'Opened',
+      date: new Date('2026-01-01'),
+      opening_float: 25,
+      register_sales: [],
+      countedAmount: [],
+    };
+    const closed = {
+      ...active,
+      _id: new ObjectId(),
+      register_status: 'Closed',
+      date: new Date('2027-01-01'),
+    };
+    await collection.insertMany([active, closed]);
+    const before = await collection.find({}).toArray();
+    let result = await repo.cashRegisterOpenManualModel(String(registerId));
+    assert.equal(
+      result.status,
+      true,
+      'an older-dated open shift must remain readable despite a later-dated closed shift'
+    );
+    assert.equal(result.data._id, String(active._id));
+    assert.equal(result.data.paymentTally.Cash, 25);
+    await collection.insertMany([
+      {
+        ...active,
+        _id: new ObjectId(),
+        branch_id: new ObjectId(),
+        date: new Date('2028-01-01'),
+        opening_float: 900,
+      },
+      {
+        ...active,
+        _id: new ObjectId(),
+        license: new ObjectId(),
+        date: new Date('2029-01-01'),
+        opening_float: 800,
+      },
+    ]);
+    result = await repo.cashRegisterOpenManualModel(String(registerId));
+    assert.equal(
+      result.data._id,
+      String(active._id),
+      'other branches and licenses must not replace the current report'
+    );
+    assert.deepEqual(
+      await collection.find({ _id: { $in: before.map((d) => d._id) } }).toArray(),
+      before,
+      'report is read-only'
+    );
+    await collection.updateOne({ _id: active._id }, { $set: { register_status: 'Closed' } });
+    result = await repo.cashRegisterOpenManualModel(String(registerId));
+    assert.equal(result.status, false, 'closed history must not be shown as an active shift');
+    console.log(
+      'PASS: open shift selection, branch/license isolation, no report writes, closed-only rejection'
+    );
+  } finally {
+    await client.close();
+    await server.stop();
+  }
+})().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

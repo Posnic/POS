@@ -161,13 +161,14 @@ PosnicPro.registers = {
         $('#register_cloeButton').prop('disabled', true);
         let loader = $(".loader-table-cashRegister");
         loader.find('.loadingSpinner,.register-load-error').remove();
-        function failLoad() {
+        function failLoad(detail) {
             $('.register_details_data,.register_details_visibledata').hide();
             PosnicPro.registers.reportReady = false;
             $('#register_cloeButton').prop('disabled', true);
             var notice = $('<div class="alert alert-danger register-load-error" role="alert"></div>');
             notice.append($('<span>').text(PosnicPro.i18n.t('lang_register_load_failed',
                 'Unable to load this register. No changes were made. Retry, or select an open register from the list. ')));
+            if (detail) notice.append($('<span class="d-block register-load-detail"></span>').text(detail));
             notice.append($('<button type="button" class="btn btn-outline-danger btn-sm"></button>')
                 .text(PosnicPro.i18n.t('lang_retry', 'Retry')).on('click', function () {
                     PosnicPro.registers.cashReportRegister(id);
@@ -194,7 +195,10 @@ PosnicPro.registers = {
         PosnicPro.get(params, function (response) {
             if (requestId !== PosnicPro.registers.reportRequestId) return;
             try {
-                if (!response || response.type !== 'success' || !response.data) throw new Error('Register unavailable');
+                if (!response || response.type !== 'success' || !response.data) {
+                    failLoad(response && typeof response.message === 'string' ? response.message : 'The register response was incomplete.');
+                    return;
+                }
                 $('#open_date').html($('#registeropen_date').html());
                 // Normalize a copy before rendering any editable financial details.
                 var data = JSON.parse(JSON.stringify(response.data));
@@ -206,7 +210,11 @@ PosnicPro.registers = {
                 (data.countedAmount || []).forEach(function (entry) { entry.value = money(entry.value); });
                 (data.register_sales || []).forEach(function (entry) {
                     entry.registerItems_return_total = money(entry.registerItems_return_total == null ? 0 : entry.registerItems_return_total);
-                    entry.register_amount = money(entry.register_amount);
+                    // Paid totals come from paymentTally. Legacy multi-payment
+                    // rows need not contain the unused single-payment amount.
+                    if (entry.register_paymentmode === 'Pending') {
+                        entry.register_amount = money(entry.register_amount);
+                    }
                 });
                 Object.keys(data.paymentTally || {}).forEach(function (method) {
                     data.paymentTally[method] = money(data.paymentTally[method]);
@@ -458,14 +466,20 @@ PosnicPro.registers = {
                 $('.register_details_data,.register_details_visibledata').show();
                 $('#register_cloeButton').prop('disabled', false);
             } catch (error) {
-                failLoad();
+                console.error('Cash Register report rendering failed:', error);
+                failLoad('The register data could not be displayed. Please share this error with support: ' + error.message);
             } finally {
                 loader.find('.loadingSpinner').remove();
             }
-        }, function () {
+        }, function (xhr) {
             if (requestId !== PosnicPro.registers.reportRequestId) return;
             loader.find('.loadingSpinner').remove();
-            failLoad();
+            var detail = xhr && xhr.responseJSON && xhr.responseJSON.message;
+            if (typeof detail !== 'string') {
+                detail = xhr && xhr.statusText === 'timeout' ? 'The register request timed out.' :
+                    'The register request failed' + (xhr && xhr.status ? ' (HTTP ' + xhr.status + ').' : '. Check the connection and retry.');
+            }
+            failLoad(detail);
         });
 
         var register_Name = PosnicPro.local.get('RegisterName');

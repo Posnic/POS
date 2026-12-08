@@ -7,7 +7,7 @@ const { JSDOM } = require('jsdom');
 const root = path.join(__dirname, '..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 const source = read('frontend/static/script/js/modules/js/registers.js');
-function screen() {
+function screen(realHelpers = false) {
   const dom = new JSDOM(read('frontend/modules/settings_write.html'), { runScripts: 'outside-only' });
   const w = dom.window;
   w.eval(read('frontend/static/script/js/jquery.min.js'));
@@ -17,6 +17,7 @@ function screen() {
   $.fn.number = function (value) { return this.text(Number(value).toFixed(2)); };
   const requests = [], writes = [], storage = new Map();
   w.console.log = () => {};
+  w.console.error = () => {};
   w.PosnicPro = { local: { get: k => storage.get(k), set: (k,v) => storage.set(k,v) },
     get: (params, success, failure) => requests.push({ params, success, failure }),
     request: (...args) => writes.push(args), i18n: { t: (k, fallback) => fallback } };
@@ -25,6 +26,15 @@ function screen() {
   const close = source.slice(source.indexOf('    registercloseFormSubmit: function'), source.indexOf('    branchChangeCloseRegisterFormSubmit: function'));
   w.eval('Object.assign(PosnicPro.registers, {' + close + '});');
   Object.assign(w.PosnicPro.registers, { initRegisterDenominationButtons() {}, viewDenomination() {}, checkDenominationAccess() {} });
+  if (realHelpers) {
+    for (const file of ['bootstrap.min.js', 'jquery.number.min.js', 'plugins/bootstrap-xeditable/js/bootstrap-editable.min.js']) {
+      w.eval(read('frontend/static/script/js/' + file));
+    }
+    w.PosnicPro.sales = {};
+    const sales = read('frontend/static/script/js/modules/js/sales.js');
+    w.eval(sales.slice(sales.indexOf('var POSNIC_DENOMINATION_SETS ='), sales.indexOf('/* A sale carries a register session')));
+    w.eval(source);
+  }
   return { $, requests, writes, storage, registers: w.PosnicPro.registers, dom };
 }
 function data(overrides = {}) {
@@ -128,5 +138,36 @@ test('refresh disables closing until the new report succeeds, then uses its sess
   s.registers.registercloseFormSubmit();
   assert.equal(s.writes.length, 1);
   assert.equal(JSON.parse(s.writes[0][0].data).cash_register_id, 'new-session');
+  s.dom.window.close();
+});
+
+test('real denomination and editable plugins load a normal report', () => {
+  const s = screen(true);
+  s.registers.cashReportRegister('till');
+  respond(s, data());
+  loaded(s);
+  s.dom.window.close();
+});
+
+test('valid multi-payment reports do not require an unused single-payment amount', () => {
+  const s = screen(true);
+  s.registers.cashReportRegister('till');
+  respond(s, data({register_sales:[{multi_payment:{cash:10,card:5}, registerItems_return_total:0}], paymentTally:{Cash:15,Card:5}}));
+  loaded(s);
+  assert.equal(s.$('#register_total_sales').text(), '15.00');
+  s.dom.window.close();
+});
+
+test('HTTP errors expose escaped server detail and retry submits a new request', () => {
+  const s = screen();
+  s.registers.cashReportRegister('till');
+  s.requests[0].failure({status:404,responseJSON:{message:'Register is not opened <script>bad()</script>'}});
+  failed(s);
+  assert.equal(s.$('.register-load-detail script').length, 0);
+  assert.match(s.$('.register-load-detail').text(), /Register is not opened/);
+  s.$('.register-load-error button').trigger('click');
+  assert.equal(s.requests.length, 2);
+  respond(s, data());
+  loaded(s);
   s.dom.window.close();
 });
