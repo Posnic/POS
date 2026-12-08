@@ -189,7 +189,7 @@
       status.setAttribute('role','status');
       controls.style.cssText='display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:8px';
       var sizes={'100x150':[100000,150000],'102x152':[102000,152000],'A5':[148000,210000]};
-      [['','Choose label paper size'],['100x150','100 × 150 mm'],['102x152','102 × 152 mm (4 × 6 in)'],['A5','A5 — 148 × 210 mm']].forEach(function(entry){var option=document.createElement('option');option.value=entry[0];option.textContent=entry[1];paper.appendChild(option);});
+      [['','Choose label paper size'],['100x150','100 × 150 mm'],['102x152','102 × 152 mm (4 × 6 in)'],['A5','A5 - 148 × 210 mm']].forEach(function(entry){var option=document.createElement('option');option.value=entry[0];option.textContent=entry[1];paper.appendChild(option);});
       var key='posnic.shipping-label-print', saved={};
       try{saved=JSON.parse(host.localStorage.getItem(key)||'{}')||{};}catch(_){}
       paper.value=value.paperSize==='A5'?'A5':(sizes[saved.paper]?saved.paper:'');

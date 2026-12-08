@@ -523,12 +523,12 @@
                         fitLabelWidth: !!configured && configured.scaling === 'shrink',
                         printBackground: true, margins: { marginType: 'none' }
                     });
-                    if (result && result.cancelled) { $('#sl-status').text('Cancelled. Nothing was submitted.'); return false; }
+                    if (result && result.cancelled) { $('#sl-status').text(PosnicPro.i18n.t('lang_cancelled_nothing_was_submitted', 'Cancelled. Nothing was submitted.')); return false; }
                     if (!result || !result.success) throw Error((result && result.error || 'Labels could not be sent to the printer.') +
                         (thermal ? ' ' + job + ' earlier label(s) were sent; check the printer before retrying.' : ''));
                 }
                 try { root.localStorage.setItem('posnic.shelf-label-printer.' + s.paper, name); root.localStorage.setItem('posnic.shelf-label-method.' + s.paper, outputMethod); } catch (_) {}
-                $('#sl-status').text(outputMethod === 'save-pdf' ? 'PDF saved.' : 'Sent ' + first.amount + ' label(s) to ' + name + '. Check the printed output.');
+                $('#sl-status').text(outputMethod === 'save-pdf' ? PosnicPro.i18n.t('lang_pdf_saved', 'PDF saved.') : PosnicPro.i18n.t('lang_sent_2', 'Sent ') + first.amount + ' label(s) to ' + name + '. Check the printed output.');
             } else {
                 if (typeof root.printJS !== 'function') throw Error(t('lang_sl_browser_unavailable', 'The browser print component is unavailable. Reload this page and try again.'));
                 root.printJS({ printable: html, type: 'raw-html', style: css(s, g, true), scanStyles: false, documentTitle: t('lang_shelf_label_products', 'Shelf / product labels') });

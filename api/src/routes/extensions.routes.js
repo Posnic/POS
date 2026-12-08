@@ -52,11 +52,9 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
               (row) => row.extensionId === item.id && row.packageDigest === item.packageDigest
             )
         );
-      res
-        .set('Cache-Control', 'no-store')
-        .json({
-          updates: await require('../services/extension-updates').check({ list: () => local }),
-        });
+      res.set('Cache-Control', 'no-store').json({
+        updates: await require('../services/extension-updates').check({ list: () => local }),
+      });
     } catch (error) {
       updateError(res, error);
     }
@@ -68,24 +66,20 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
       const item = registry.get(req.body.id);
       const row =
         item &&
-        (await req.db
-          .collection('extension_installations')
-          .findOne({
-            license: req.installScope.license,
-            branch_id: req.installScope.branchId,
-            extensionId: item.id,
-            packageDigest: item.packageDigest,
-            enabled: true,
-          }));
-      if (!row) access.fail('This extension is not installed for this shop.', 403);
-      const disabled = await req.db
-        .collection('extension_namespaces')
-        .findOne({
+        (await req.db.collection('extension_installations').findOne({
           license: req.installScope.license,
           branch_id: req.installScope.branchId,
           extensionId: item.id,
-          'lifecycle.enabled': false,
-        });
+          packageDigest: item.packageDigest,
+          enabled: true,
+        }));
+      if (!row) access.fail('This extension is not installed for this shop.', 403);
+      const disabled = await req.db.collection('extension_namespaces').findOne({
+        license: req.installScope.license,
+        branch_id: req.installScope.branchId,
+        extensionId: item.id,
+        'lifecycle.enabled': false,
+      });
       if (disabled) access.fail('Enable this extension before updating it.', 409);
       res.json(
         await require('../services/extension-updates').install(
@@ -501,16 +495,14 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
   return router;
 }
 function updateError(res, error) {
-  res
-    .status(error.status || 503)
-    .json({
-      error: {
-        code: 'extension_update_failed',
-        message: error.status
-          ? error.message
-          : 'Unable to complete the update. Your installed extension is unchanged. Please try again.',
-      },
-    });
+  res.status(error.status || 503).json({
+    error: {
+      code: 'extension_update_failed',
+      message: error.status
+        ? error.message
+        : 'Unable to complete the update. Your installed extension is unchanged. Please try again.',
+    },
+  });
 }
 function respondError(res, error) {
   const status = error.status || error.statusCode;
