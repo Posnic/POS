@@ -27,22 +27,76 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
   });
   installer.get('/updates', async (req, res) => {
     try {
-      const rows = await req.db.collection('extension_installations').find({license:req.installScope.license, branch_id:req.installScope.branchId, enabled:true}).toArray();
-      const disabled = await req.db.collection('extension_namespaces').find({license:req.installScope.license,branch_id:req.installScope.branchId,'lifecycle.enabled':false}).toArray();
-      const local = registry.list().filter(item => !disabled.some(row=>row.extensionId===item.id) && rows.some(row => row.extensionId === item.id && row.packageDigest === item.packageDigest));
-      res.set('Cache-Control', 'no-store').json({updates:await require('../services/extension-updates').check({list:()=>local})});
-    } catch (error) { updateError(res, error); }
+      const rows = await req.db
+        .collection('extension_installations')
+        .find({
+          license: req.installScope.license,
+          branch_id: req.installScope.branchId,
+          enabled: true,
+        })
+        .toArray();
+      const disabled = await req.db
+        .collection('extension_namespaces')
+        .find({
+          license: req.installScope.license,
+          branch_id: req.installScope.branchId,
+          'lifecycle.enabled': false,
+        })
+        .toArray();
+      const local = registry
+        .list()
+        .filter(
+          (item) =>
+            !disabled.some((row) => row.extensionId === item.id) &&
+            rows.some(
+              (row) => row.extensionId === item.id && row.packageDigest === item.packageDigest
+            )
+        );
+      res
+        .set('Cache-Control', 'no-store')
+        .json({
+          updates: await require('../services/extension-updates').check({ list: () => local }),
+        });
+    } catch (error) {
+      updateError(res, error);
+    }
   });
   installer.post('/updates', async (req, res) => {
     try {
-      if (typeof req.body?.id !== 'string' || !/^[a-z][a-z0-9.-]{2,99}$/.test(req.body.id)) access.fail('Invalid extension.', 422);
+      if (typeof req.body?.id !== 'string' || !/^[a-z][a-z0-9.-]{2,99}$/.test(req.body.id))
+        access.fail('Invalid extension.', 422);
       const item = registry.get(req.body.id);
-      const row = item && await req.db.collection('extension_installations').findOne({license:req.installScope.license, branch_id:req.installScope.branchId, extensionId:item.id, packageDigest:item.packageDigest, enabled:true});
+      const row =
+        item &&
+        (await req.db
+          .collection('extension_installations')
+          .findOne({
+            license: req.installScope.license,
+            branch_id: req.installScope.branchId,
+            extensionId: item.id,
+            packageDigest: item.packageDigest,
+            enabled: true,
+          }));
       if (!row) access.fail('This extension is not installed for this shop.', 403);
-      const disabled = await req.db.collection('extension_namespaces').findOne({license:req.installScope.license,branch_id:req.installScope.branchId,extensionId:item.id,'lifecycle.enabled':false});
+      const disabled = await req.db
+        .collection('extension_namespaces')
+        .findOne({
+          license: req.installScope.license,
+          branch_id: req.installScope.branchId,
+          extensionId: item.id,
+          'lifecycle.enabled': false,
+        });
       if (disabled) access.fail('Enable this extension before updating it.', 409);
-      res.json(await require('../services/extension-updates').install(req.body?.id, req.installScope, registry));
-    } catch (error) { updateError(res, error); }
+      res.json(
+        await require('../services/extension-updates').install(
+          req.body?.id,
+          req.installScope,
+          registry
+        )
+      );
+    } catch (error) {
+      updateError(res, error);
+    }
   });
   installer.get('/status', (req, res) => {
     try {
@@ -148,7 +202,8 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
           version: item.version,
           ...(['sales', 'inventory', 'manage'].includes(item.menu) ? { menu: item.menu } : {}),
           salesWorkspace: item.salesWorkspace || null,
-          printProfiles: !disabled.has(item.id) && !removed.has(item.id) ? item.printProfiles || [] : [],
+          printProfiles:
+            !disabled.has(item.id) && !removed.has(item.id) ? item.printProfiles || [] : [],
           ...(item.search?.length &&
             !disabled.has(item.id) && { searchPages: item.search.filter((page) => !page.records) }),
           enabled: !disabled.has(item.id),
@@ -446,7 +501,16 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
   return router;
 }
 function updateError(res, error) {
-  res.status(error.status || 503).json({error:{code:'extension_update_failed', message:error.status ? error.message : 'Unable to complete the update. Your installed extension is unchanged. Please try again.'}});
+  res
+    .status(error.status || 503)
+    .json({
+      error: {
+        code: 'extension_update_failed',
+        message: error.status
+          ? error.message
+          : 'Unable to complete the update. Your installed extension is unchanged. Please try again.',
+      },
+    });
 }
 function respondError(res, error) {
   const status = error.status || error.statusCode;
