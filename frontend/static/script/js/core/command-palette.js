@@ -816,6 +816,9 @@
       { url: 'extensions/v1', quietStatuses: [403, 404] },
       (r) => {
         if (!opened || token !== session || scope() !== searchScope) return;
+        if (r.canManage) catalog.push({hash:'extensions/installation', name:'Extension updates',
+          group:'Extensions', keywords:'check update installed extensions download signed package',
+          phrases:['update extension','extension updates'], extension:true});
         for (const ext of r.extensions || []) {
           if (ext.enabled === false || ext.installed === false) continue;
           const hash = 'extensions/' + encodeURIComponent(ext.id);

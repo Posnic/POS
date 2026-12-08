@@ -130,8 +130,58 @@
       }
       return;
     }
+    var checkUpdates = document.createElement('button');
+    checkUpdates.className = 'btn btn-primary mb-3';
+    checkUpdates.textContent = 'Check for updates';
+    checkUpdates.setAttribute('data-search-aliases', 'extension updates|update installed extensions');
+    var updateResults = document.createElement('div');
+    updateResults.setAttribute('aria-live', 'polite');
+    body.append(checkUpdates, updateResults);
+    checkUpdates.onclick = async function () {
+      checkUpdates.disabled = true;
+      updateResults.textContent = 'Checking published updates…';
+      try {
+        var result = await request('/installation/updates');
+        if (run !== generation || openingBranch !== String(PosnicPro.local.get('branch_id_set') || '')) return;
+        updateResults.textContent = '';
+        (result.updates || []).forEach(function (item) {
+          var row = document.createElement('div');
+          row.className = 'border rounded p-3 mb-2';
+          var title = document.createElement('p');
+          title.textContent = (item.displayName || item.id) + ' · Installed ' + item.currentVersion + (item.version ? ' · Available ' + item.version : item.published === false ? ' · No published update' : ' · Up to date');
+          row.append(title);
+          if (item.version && item.compatible) {
+            var update = document.createElement('button');
+            update.className = 'btn btn-primary';
+            update.textContent = 'Update';
+            update.onclick = async function () {
+              if (run !== generation || openingBranch !== String(PosnicPro.local.get('branch_id_set') || '')) return;
+              update.disabled = true;
+              title.textContent = 'Downloading and verifying ' + item.id + '… Keep POSNIC open.';
+              try {
+                await request('/installation/updates', {id:item.id});
+                if (run === generation) await PosnicPro.extensions.showDataTablePage('installation');
+              } catch (error) { title.textContent = error.message; update.disabled = false; }
+            };
+            row.append(update);
+          } else if (item.version) {
+            var hint = document.createElement('p');
+            hint.textContent = 'Update POSNIC first from the desktop Updates screen.';
+            row.append(hint);
+          }
+          updateResults.append(row);
+        });
+        if (!(result.updates || []).length) updateResults.textContent = 'No installed extensions to update.';
+      } catch (error) { updateResults.textContent = error.message; }
+      finally { checkUpdates.disabled = false; }
+    };
     note.textContent =
-      "Choose a signed ZIP package. We’ll verify its signature and compatibility before you apply it.";
+      "Check for published updates. POSNIC downloads and verifies them for you, then applies them on your next restart.";
+    var manual = document.createElement('details');
+    var manualTitle = document.createElement('summary');
+    manualTitle.textContent = 'Advanced: install a package from a file';
+    manual.append(manualTitle);
+    body.append(manual);
     var upload = document.createElement("div");
     upload.style.cssText = "padding:16px;border:1px dashed #c5ceda;border-radius:8px;background:#f7f9fc;margin:16px 0;";
     var label = document.createElement("label");
@@ -152,16 +202,16 @@
     hint.id = "extension-package-hint";
     file.setAttribute("aria-describedby", hint.id);
     upload.append(hint);
-    body.append(upload);
+    manual.append(upload);
     var review = document.createElement("button");
     review.className = "btn btn-primary";
     review.textContent = "Verify package";
     review.disabled = true;
-    body.append(review);
+    manual.append(review);
     var help = document.createElement("small");
     help.textContent = "Verification does not enable the extension. You’ll review the package before applying it.";
     help.style.cssText = "display:block;color:#66758a;margin-top:12px;line-height:1.5";
-    body.append(help);
+    manual.append(help);
     function validSelection() {
       var selected = file.files[0];
       return Boolean(selected && /\.zip$/i.test(selected.name) && selected.size > 0 && selected.size <= 24 * 1024 * 1024);
@@ -307,7 +357,7 @@
         if (data.canManage) tab("Install or update", "installation", installing);
         content.append(tabs);
         if (installing) {
-          status("Install a signed package supplied by Posnic.");
+          status("Check for updates to your installed extensions.");
           await installationControls(run);
           return;
         }

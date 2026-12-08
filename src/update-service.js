@@ -24,6 +24,9 @@ class UpdateService {
     this._beforeInstall = typeof options.beforeInstall === 'function'
       ? options.beforeInstall
       : null;
+    this._extensionRoots = typeof options.extensionRoots === 'function' ? options.extensionRoots : () => [
+      process.env.POSNIC_EXTENSIONS_ROOT || path.join(app.getPath('userData'), 'extensions')
+    ];
 
     // Internal state
     this._status     = 'idle'; // idle | checking | available | not-available | downloading | downloaded | error
@@ -107,7 +110,7 @@ class UpdateService {
       this._set('checking');
     });
 
-    autoUpdater.on('update-available', (info) => {
+    autoUpdater.on('update-available', async (info) => {
       /* A check that found something is still a check. Recording it only when
          nothing was found left the screen reading "Last checked: Never" while
          it was downloading the update that check had just discovered - so the
@@ -116,6 +119,8 @@ class UpdateService {
       this._saveLastCheck();
       this._updateInfo = this._strip(info);
       this._updateInfo.kind = this._classify(info && info.version);
+      await this.refreshExtensionCompatibility();
+      if (!this._updateInfo || this._updateInfo.version !== info.version) return;
       this._set('available');
 
       /*
@@ -513,6 +518,7 @@ class UpdateService {
   }
 
   async downloadUpdate() {
+    await this.refreshExtensionCompatibility();
     const hold = this.extensionUpdateHold();
     if (hold) return { success: false, error: hold };
     if (!this._autoUpdater) return { success: false, error: 'electron-updater not available' };
@@ -750,8 +756,23 @@ class UpdateService {
   }
 
   extensionUpdateHold() {
-    const root = process.env.POSNIC_EXTENSIONS_ROOT || path.join(app.getPath('userData'), 'extensions');
-    return require('./extension-update-policy').getExtensionUpdateHold(root);
+    let key;
+    try { key = require('./extension-update-feed').configuration().publicKey; } catch (_) { /* fail closed */ }
+    for (const root of this._extensionRoots()) {
+      const hold = require('./extension-update-policy').getExtensionUpdateHold(root, this._updateInfo?.version, key);
+      if (hold) return hold;
+    }
+    return null;
+  }
+
+  async refreshExtensionCompatibility() {
+    const roots = this._extensionRoots().filter(root => fs.existsSync(root));
+    if (!roots.length) return;
+    try {
+      const feed = require('./extension-update-feed');
+      const result = await feed.read();
+      for (const root of roots) feed.cache(root, result.envelope);
+    } catch (_) { /* An unexpired verified cache remains usable while offline. */ }
   }
 
   // ── Auto-check scheduling (called once on startup) ────────────────────────

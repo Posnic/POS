@@ -2293,6 +2293,10 @@ function createWindow(showStartupLoader = !isWarmStartup()) {
   const { setupUpdateIPC } = require('./update-integration');
   /* Kept so the quit handler can ask whether an update is waiting. */
   updateService = setupUpdateIPC({
+    extensionRoots: () => [...new Set([
+      ...profiles.state.shops.map(shop => path.join(profiles.directory(shop.id), 'extensions')),
+      ...(process.env.POSNIC_EXTENSIONS_ROOT ? [process.env.POSNIC_EXTENSIONS_ROOT] : [])
+    ])],
     beforeInstall: async () => {
       const result = await getBackupManager().runBackup({
         force: true,

@@ -17,7 +17,7 @@ function fixture(t) {
   return { root, extensions, install: () => fs.mkdirSync(path.join(extensions, 'posnic.example'), { recursive: true }) };
 }
 
-function service(root) {
+function service(root, options = {}) {
   const updater = new EventEmitter();
   const calls = { download: 0, install: 0, check: 0 };
   updater.downloadUpdate = async () => { calls.download++; };
@@ -39,7 +39,7 @@ function service(root) {
     process: { env: {} }, global: {}, console: { log() {}, warn() {}, error() {} },
     setTimeout, setInterval,
   }, { filename: file });
-  return { value: new output.exports(), updater, calls };
+  return { value: new output.exports(options), updater, calls };
 }
 
 test('missing or empty extension root allows normal updates; staged and queued installs hold them', (t) => {
@@ -58,6 +58,13 @@ test('an unreadable extension-root shape fails closed', (t) => {
   const f = fixture(t);
   fs.writeFileSync(f.extensions, 'not a directory');
   assert.match(getExtensionUpdateHold(f.extensions), /compatible/);
+});
+
+test('desktop update checks extensions in inactive local shops too', (t) => {
+  const first = fixture(t), second = fixture(t);
+  second.install();
+  const s = service(first.root, {extensionRoots:()=>[first.extensions,second.extensions]});
+  assert.match(s.value.extensionUpdateHold(), /compatible/);
 });
 
 test('extension installation holds automatic/manual download and every full-installer entry point', async (t) => {
@@ -82,6 +89,7 @@ test('a package installed after download prevents the already downloaded update 
   const f = fixture(t);
   const s = service(f.root);
   s.updater.emit('update-available', { version: '1.9.1' });
+  await new Promise(resolve => setImmediate(resolve));
   assert.equal(s.calls.download, 1);
   s.updater.emit('update-downloaded', { version: '1.9.1' });
   assert.equal(s.value.shouldInstallOnQuit(), true);

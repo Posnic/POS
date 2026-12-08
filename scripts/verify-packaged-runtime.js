@@ -4,6 +4,9 @@ const path = require('node:path');
 
 const runtimeCopies = [
   { from: 'src/asset-updater.js', to: 'src/asset-updater.js' },
+  { from: 'src/extension-update-feed.js', to: 'src/extension-update-feed.js' },
+  { from: 'src/extension-update-channel.json', to: 'src/extension-update-channel.json' },
+  { from: 'src/extension-file.js', to: 'src/extension-file.js' },
   { from: 'src/handset-slots.js', to: 'handset-slots.js' },
 ];
 

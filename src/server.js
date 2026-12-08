@@ -355,6 +355,7 @@ module.exports = async function startServer(options = {}) {
     // Keep installed extensions under user data so replacing the app preserves
     // their packages and offline rollback pointers.
     process.env.POSNIC_EXTENSIONS_ROOT ||= path.join(electronApp.getPath('userData'), 'extensions');
+    process.env.POSNIC_DESKTOP_VERSION = electronApp.getVersion();
     process.env.POSNIC_EXTENSIONS_PUBLIC_KEY_FILE ||= electronApp.isPackaged
       ? path.join(process.resourcesPath, 'extension-signing-key.pub')
       : path.join(__dirname, 'extension-signing-key.pub');
