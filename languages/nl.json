@@ -5560,5 +5560,22 @@
   "lang_total_2": "· Totaal",
   "lang_units_sold": "Verkochte eenheden",
   "lang_open_cash_drawer": "Kassalade openen",
-  "lang_net_sales_excluding_tax": "Netto-omzet (exclusief btw)"
+  "lang_net_sales_excluding_tax": "Netto-omzet (exclusief btw)",
+  "lang_add_sales_printer": "Bonprinter toevoegen",
+  "lang_cancelled_nothing_was_submitted": "Geannuleerd. Er is niets verzonden.",
+  "lang_choose_printers_in_your_browser_print_dial": "Kies een printer in het afdrukvenster van uw browser.",
+  "lang_document": "Document",
+  "lang_document_print_settings": "Afdrukinstellingen voor documenten",
+  "lang_invoice_print_test": "Proefafdruk van factuur",
+  "lang_pdf_saved": "PDF opgeslagen.",
+  "lang_posnic_print_test": "POSNIC PROEFAFDRUK",
+  "lang_print_preview_test": "Voorbeeld en test",
+  "lang_printer_and_paper_choices_are_saved_for_th": "Printer- en papierkeuzes worden voor deze winkel op deze computer opgeslagen.",
+  "lang_product_labels": "Productetiketten",
+  "lang_quotation_print_test": "Proefafdruk van offerte",
+  "lang_receipt_print_test": "Proefafdruk van kassabon",
+  "lang_reference_ending_7890": "Referentie eindigend op 7890",
+  "lang_sample_document_not_a_sale": "Voorbeelddocument - geen verkoop.",
+  "lang_save_print_settings": "Afdrukinstellingen opslaan",
+  "lang_total_100_00": "Totaal: 100.00"
 }
