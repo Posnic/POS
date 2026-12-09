@@ -510,10 +510,21 @@ async function read(req, model, period, question, intent, sharedRange) {
     throw Object.assign(new Error('Choose between 1 and 20 receipts to rank.'), {
       statusCode: 400,
     });
-  if (intent === 'recorded_total' || collections) {
+  const average = ['sales_averages', 'daily_sales_average', 'receipt_average'].includes(intent);
+  if (intent === 'recorded_total' || collections || average) {
     const [summary] = await sales
       .aggregate(
-        [...pipeline, { $group: { _id: null, amount: { $sum: '$amount' }, count: { $sum: 1 } } }],
+        [
+          ...pipeline,
+          {
+            $group: {
+              _id: null,
+              amount: { $sum: '$amount' },
+              count: { $sum: 1 },
+              ...(average ? { firstDate: { $min: '$date' } } : {}),
+            },
+          },
+        ],
         { maxTimeMS: 10000 }
       )
       .toArray();
@@ -524,6 +535,48 @@ async function read(req, model, period, question, intent, sharedRange) {
       .filter(Boolean)
       .join(' ');
     const count = summary?.count || 0;
+    if (average) {
+      const money = (value) =>
+        [currencySymbol(branch.currency), value.toFixed(2)].filter(Boolean).join(' ');
+      const first = start || summary?.firstDate;
+      const days = first
+        ? moment(end)
+            .tz(timezone)
+            .startOf('day')
+            .diff(moment(first).tz(timezone).startOf('day'), 'days') + 1
+        : 0;
+      const metrics = [];
+      if (intent !== 'daily_sales_average' && count)
+        metrics.push({ label: 'Average per sale', value: money(summary.amount / count) });
+      if (intent !== 'receipt_average' && days > 0)
+        metrics.push({ label: 'Average per day', value: money((summary?.amount || 0) / days) });
+      const periodName = ['week', 'month', 'year'].includes(when) ? 'this ' + when : when;
+      const basis = amount + ' across ' + count + (count === 1 ? ' sale' : ' sales');
+      const dailyBasis =
+        intent !== 'receipt_average' && days > 0
+          ? ' and ' +
+            days +
+            (days === 1 ? ' calendar day' : ' calendar days') +
+            (!start ? ' since the first recorded sale' : '')
+          : '';
+      return {
+        answer:
+          (count ? '' : 'No sales were recorded. ') +
+          metrics.map((row) => row.label + ' ' + periodName + ': ' + row.value + '.').join(' ') +
+          ' Based on ' +
+          basis +
+          dailyBasis +
+          '.',
+        metrics,
+        period: range.period,
+        scope: {
+          branch_id: String(branchId),
+          from: start?.toISOString() ?? null,
+          to: end.toISOString(),
+          timezone,
+        },
+      };
+    }
     const label = collections
       ? 'Gross ' + (tender === 'upi' ? 'UPI' : tender) + ' payments'
       : 'Total recorded sales';
