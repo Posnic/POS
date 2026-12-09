@@ -88,10 +88,23 @@ try {
         $printer | Set-CimInstance -Property @{ WorkOffline = $false } | Out-Null
         $printer = Get-CimInstance Win32_Printer | Where-Object { $_.Name -eq $request.printer } | Select-Object -First 1
     }
-    $jobs = @(Get-PrintJob -PrinterName $printer.Name | ForEach-Object {
-        @{ id = [int]$_.ID; document = [string]$_.DocumentName; status = [string]$_.JobStatus;
-           error = ([string]$_.JobStatus -match 'Error|Offline|PaperOut|Blocked|UserIntervention|Deleting|Deleted|Paused') }
-    })
+    try {
+        $jobs = @(Get-PrintJob -PrinterName $printer.Name -ErrorAction Stop | ForEach-Object {
+            @{ id = [int]$_.ID; document = [string]$_.DocumentName; status = [string]$_.JobStatus;
+               error = ([string]$_.JobStatus -match 'Error|Offline|PaperOut|Blocked|UserIntervention|Deleting|Deleted|Paused') }
+        })
+    } catch {
+        # Some tills cannot use PrintManagement. Query the same queue through
+        # CIM; never treat a failed query as an empty queue or resubmit a job.
+        $jobs = @(Get-CimInstance Win32_PrintJob -ErrorAction Stop | Where-Object {
+            $separator = $_.Name.LastIndexOf(',')
+            $separator -ge 0 -and $_.Name.Substring(0, $separator) -ceq $printer.Name
+        } | ForEach-Object {
+            $status = [string]$_.JobStatus + ' ' + [string]$_.Status
+            @{ id = [int]$_.JobId; document = [string]$_.Document; status = $status;
+               error = ($status -match 'Error|Offline|PaperOut|Blocked|UserIntervention|Deleting|Deleted|Paused') }
+        })
+    }
     @{ printer = [string]$printer.Name; port = $port; usb = $usb; pnpId = $deviceId; present = $present;
        workOffline = [bool]$printer.WorkOffline; printerStatus = [int]$printer.PrinterStatus;
        extendedStatus = [int]$printer.ExtendedPrinterStatus; detectedError = [int]$printer.DetectedErrorState;

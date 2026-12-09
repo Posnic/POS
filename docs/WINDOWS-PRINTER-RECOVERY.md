@@ -182,3 +182,23 @@ Printer preferences and KOT configuration are now saved by writing and flushing
 a temporary file before replacing the existing file. Failed saves report an
 error instead of silently claiming success. This protects against interrupted
 writes; it cannot recover settings that were already deleted by an old uninstall.
+
+### Queue inspection and JSON errors
+
+Queue inspection reports helper timeouts, missing PowerShell and Windows errors
+before interpreting incomplete output as JSON. A malformed or incomplete queue
+snapshot is a failure, never an empty queue. If PrintManagement cannot read jobs,
+the read-only probe tries Win32_PrintJob through CIM for the exact same printer.
+Failure of both queries remains a failure; it does not authorize another copy.
+No jobs, ports, drivers or Windows services are changed by this fallback.
+
+The regression suite is `node --test tests/windows-printer-json.test.js`.
+Windows tests execute the PowerShell helper with controlled failing providers;
+transport tests cover empty/truncated output, process failure and queue identity.
+Keep the queue and its execution state local to this installation. These checks
+do not replicate jobs or change cloud synchronization.
+
+For issue #1578, timeout-to-JSON masking and the missing fallback were reproduced
+locally. The reporter has not supplied enough diagnostic evidence to establish
+which Windows failure affected their till. A passing queue probe or spooler
+submission does not establish physical receipt output or customer resolution.
