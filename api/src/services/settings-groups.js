@@ -45,6 +45,7 @@ const FEATURES = [
      adding Zomato is a row rather than a release. */
   'module_online_ordering_enable',
   'module_kiosk_enable',
+  'module_ai_assist_enable',
   'module_captain_enable',
   'module_mobile_pos_enable',
   'module_billing_outlets_enable',

@@ -676,6 +676,7 @@ PosnicPro.settings = {
                         module_channels_enable: response.data['module_channels_enable'] !== false,
                         module_online_ordering_enable: response.data['module_online_ordering_enable'] !== false,
                         module_kiosk_enable: response.data['module_kiosk_enable'] !== false,
+                        module_ai_assist_enable: ![false,'false',0,'0'].includes(response.data.module_ai_assist_enable),
                         module_captain_enable: response.data['module_captain_enable'] !== false,
                         module_mobile_pos_enable: response.data['module_mobile_pos_enable'] === true,
                         module_billing_outlets_enable: response.data['module_billing_outlets_enable'] === true,
@@ -1007,6 +1008,7 @@ PosnicPro.settings = {
                 $('#module_messaging_enable').prop('checked', data.module_messaging_enable !== false);
                 $('#module_online_ordering_enable').prop('checked', data.module_online_ordering_enable !== false);
                 $('#module_kiosk_enable').prop('checked', data.module_kiosk_enable !== false);
+                $('#module_ai_assist_enable').prop('checked', ![false,'false',0,'0'].includes(data.module_ai_assist_enable));
                 $('#module_captain_enable').prop('checked', data.module_captain_enable !== false);
                 $('#module_mobile_pos_enable').prop('checked', data.module_mobile_pos_enable === undefined ? data.mobile_pos?.enabled === true : data.module_mobile_pos_enable === true);
                 $('#module_billing_outlets_enable').prop('checked', data.module_billing_outlets_enable === true);
@@ -1050,6 +1052,7 @@ PosnicPro.settings = {
                     module_channels_enable: data.module_channels_enable !== false,
                     module_online_ordering_enable: data.module_online_ordering_enable !== false,
                     module_kiosk_enable: data.module_kiosk_enable !== false,
+                    module_ai_assist_enable: ![false,'false',0,'0'].includes(data.module_ai_assist_enable),
                     module_captain_enable: data.module_captain_enable !== false,
                     module_mobile_pos_enable: data.module_mobile_pos_enable === true,
                     module_billing_outlets_enable: data.module_billing_outlets_enable === true,
@@ -2104,7 +2107,7 @@ if ($wrapper.length) {
         'cash_register_enable', 'till_lock_enable',
         'module_tax_enable', 'module_credit_enable', 'module_marketing_enable',
         'module_messaging_enable',
-        'module_online_ordering_enable', 'module_kiosk_enable', 'module_captain_enable', 'module_mobile_pos_enable',
+        'module_online_ordering_enable', 'module_kiosk_enable', 'module_ai_assist_enable', 'module_captain_enable', 'module_mobile_pos_enable',
         'module_billing_outlets_enable',
         'module_delivery_partners_enable', 'module_webshop_enable',
         /* Derived from the five above, but still saved: the reports that span
@@ -2354,6 +2357,7 @@ if ($wrapper.length) {
                 module_channels_enable: ($('#module_online_ordering_enable').is(':checked') || $('#module_kiosk_enable').is(':checked') || $('#module_captain_enable').is(':checked') || $('#module_delivery_partners_enable').is(':checked') || $('#module_webshop_enable').is(':checked')) ? 'true' : 'false',
                 module_online_ordering_enable: $('#module_online_ordering_enable').is(':checked') ? 'true' : 'false',
                 module_kiosk_enable: $('#module_kiosk_enable').is(':checked') ? 'true' : 'false',
+                module_ai_assist_enable: $('#module_ai_assist_enable').is(':checked') ? 'true' : 'false',
                 module_captain_enable: $('#module_captain_enable').is(':checked') ? 'true' : 'false',
                 module_mobile_pos_enable: $('#module_mobile_pos_enable').is(':checked') ? 'true' : 'false',
                 module_billing_outlets_enable: $('#module_billing_outlets_enable').is(':checked') ? 'true' : 'false',
@@ -2491,6 +2495,7 @@ if ($("#sale_quick_edit").is(":checked")) {
                     module_channels_enable: $('#module_online_ordering_enable').is(':checked') || $('#module_kiosk_enable').is(':checked') || $('#module_captain_enable').is(':checked') || $('#module_delivery_partners_enable').is(':checked') || $('#module_webshop_enable').is(':checked'),
                     module_online_ordering_enable: $('#module_online_ordering_enable').is(':checked'),
                     module_kiosk_enable: $('#module_kiosk_enable').is(':checked'),
+                    module_ai_assist_enable: $('#module_ai_assist_enable').is(':checked'),
                     module_captain_enable: $('#module_captain_enable').is(':checked'),
                     module_mobile_pos_enable: $('#module_mobile_pos_enable').is(':checked'),
                     module_billing_outlets_enable: $('#module_billing_outlets_enable').is(':checked'),
@@ -6050,6 +6055,7 @@ PosnicPro.features = {
         ['module_messaging_enable', 'Messaging', 'Receipts and notices by WhatsApp or SMS.'],
         ['module_online_ordering_enable', 'Online ordering', 'A QR code or a link customers open on their phone.'],
         ['module_kiosk_enable', 'Kiosk machine', 'A self-service terminal standing in your shop.'],
+        ['module_ai_assist_enable', 'AI Assist', 'Get step-by-step help in Community. With Cloud, check live sales, add items and update prices from a spreadsheet.'],
         ['module_captain_enable', 'Captain app', 'Staff taking orders at the table on a phone.'],
         ['module_delivery_partners_enable', 'Delivery partners', 'Swiggy, Zomato and the rest, with what each keeps.'],
         ['module_webshop_enable', 'Webshop', 'An online shop of your own sending orders here.'],
