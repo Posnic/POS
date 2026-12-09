@@ -3,19 +3,11 @@ const dashboard = require('../controllers/dashboard.controller');
 const drafts = require('./ask-posnic-sale-draft.service');
 const { activeCatalog } = require('./ask-posnic-catalog');
 
-const words = {
-  one: 1,
-  two: 2,
-  three: 3,
-  four: 4,
-  five: 5,
-  six: 6,
-  seven: 7,
-  eight: 8,
-  nine: 9,
-  ten: 10,
-};
-const quantity = '(?:\\d+(?:\\.\\d{1,3})?|an?|' + Object.keys(words).join('|') + ')';
+const units = 'one two three four five six seven eight nine'.split(' ');
+const small = [...units, ...'ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split(' ')];
+const tens = 'twenty thirty forty fifty sixty seventy eighty ninety'.split(' ');
+const spokenQuantity = small.join('|') + '|(?:' + tens.join('|') + ')(?:[ -](?:' + units.join('|') + '))?';
+const quantity = '(?:\\d+(?:\\.\\d{1,3})?|an?|' + spokenQuantity + ')';
 const counted = new RegExp('^(' + quantity + ')(?:\\s*([x×]))?\\s+(.+)$', 'i');
 const separator = new RegExp(
   '(?:,\\s*(?:and\\s+)?|\\s+and\\s+)(?=' + quantity + '(?:\\s*[x×])?\\s+)',
@@ -34,7 +26,14 @@ function literal(value) {
 }
 function spokenNumber(value) {
   const key = value.toLowerCase();
-  return Object.hasOwn(words, key) ? words[key] : undefined;
+  const index = small.indexOf(key);
+  if (index >= 0) return index + 1;
+  const parts = key.split(/[ -]/);
+  const decade = tens.indexOf(parts[0]);
+  if (decade < 0 || parts.length > 2) return undefined;
+  const unit = parts.length === 1 ? 0 : units.indexOf(parts[1]) + 1;
+  if (parts.length === 2 && !unit) return undefined;
+  return (decade + 2) * 10 + unit;
 }
 
 async function chatLines(req, text) {

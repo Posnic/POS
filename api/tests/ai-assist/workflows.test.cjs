@@ -1524,6 +1524,12 @@ test('staff handset sends one unpaid KOT to the reviewed outlet table',async t=>
   const reviewed=await ask(heard);
   assert.match(reviewed.answer,/table 4\?\n2 × Masala Dosas/);
   assert.ok(reviewed.kitchen_review);
+  await db.collection('tableorder').insertOne({...scope,tableorder_value:21});
+  for(const table of ['twenty one','twenty-one']){
+    const larger=await ask('Send twelve masala dosas and twenty-two TEA to table '+table);
+    assert.match(larger.answer,/table 21\?\n12 × Masala Dosas\n22 × Drink TEA/);
+    assert.ok(larger.kitchen_review);
+  }
   const beforeMisheard=await db.collection('assist_kitchen_reviews').countDocuments();
   await post('ask',{question:heard.replace('masala dosas','missalidoses')},{status:400});
   assert.equal(await db.collection('assist_kitchen_reviews').countDocuments(),beforeMisheard);
