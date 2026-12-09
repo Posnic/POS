@@ -8,19 +8,22 @@ test('extension update UI checks published versions and queues one update withou
     await page.setContent(fs.readFileSync('frontend/modules/extensions.html','utf8'));
     await page.addStyleTag({path:path.resolve('frontend/static/style/css/bootstrap.min.css')});
     await page.evaluate(()=>{
-      window.branch='shop-one';window.pending=null;window.updates=0;
+      window.branch='shop-one';window.pending=null;window.updates=0;window.checks=0;window.failUpdates=false;window.manage=true;
       window.$=selector=>({hide(){document.querySelectorAll(selector).forEach(n=>n.style.display='none');},show(){document.querySelectorAll(selector).forEach(n=>n.style.display='block');}});
-      window.PosnicPro={HideSideBarModal(){},local:{get:()=>branch},request(p,done){
+      window.PosnicPro={i18n:{t:(key,fallback)=>fallback},HideSideBarModal(){},local:{get:()=>branch},request(p,done,fail){
         if(p.url.endsWith('/installation/status'))done({available:true,busy:!!pending,pending});
         else if(p.url.endsWith('/installation/updates')){
           if(p.method==='POST'){updates++;pending={id:'example.deliveries',version:'1.1.0'};done({restartRequired:true});}
-          else done({updates:[{id:'example.deliveries',currentVersion:'1.0.0',version:'1.1.0',compatible:true},{id:'example.accounts',currentVersion:'1.0.0',version:'2.0.0',compatible:false}]});
-        }else done({canManage:true,extensions:[]});
+          else {checks++;if(failUpdates)fail({responseJSON:{error:{message:'Offline'}}});else done({updates:[{id:'example.deliveries',currentVersion:'1.0.0',version:'1.1.0',compatible:true},{id:'example.accounts',currentVersion:'1.0.0',version:'2.0.0',compatible:false}]});}
+        }else done({canManage:manage,extensions:[{id:'example.deliveries',displayName:'Deliveries',version:'1.0.0',enabled:true},{id:'example.accounts',displayName:'Accounts',version:'1.0.0',enabled:true}]});
       }};
     });
     await page.addScriptTag({path:path.resolve('frontend/static/script/js/modules/js/extensions.js')});
-    await page.evaluate(()=>PosnicPro.extensions.showDataTablePage('installation'));
-    await page.getByRole('button',{name:'Check for updates',exact:true}).click();
+    await page.evaluate(()=>PosnicPro.extensions.showDataTablePage());
+    await page.getByText('Updates available: 2', {exact:false}).waitFor();
+    if(process.env.PRINT_EVIDENCE_DIR)await page.screenshot({path:path.join(process.env.PRINT_EVIDENCE_DIR,'extension-updates-available.png'),fullPage:true,animations:'disabled'});
+    await page.getByRole('button',{name:'View updates',exact:true}).click();
+    await page.getByRole('button',{name:'Update',exact:true}).waitFor();
     assert.equal(await page.getByRole('button',{name:'Update',exact:true}).count(),1);
     assert.ok(await page.getByText('Update POSNIC first from the desktop Updates screen.').isVisible());
     if(process.env.PRINT_EVIDENCE_DIR)await page.screenshot({path:path.join(process.env.PRINT_EVIDENCE_DIR,'extension-updates.png'),fullPage:true,animations:'disabled'});
@@ -32,5 +35,12 @@ test('extension update UI checks published versions and queues one update withou
     await page.getByText(/is queued. Finish pending transactions/).waitFor();
     assert.equal(await page.evaluate(()=>updates),1);
     assert.equal(await page.getByRole('button',{name:'Update',exact:true}).count(),0);
+    await page.evaluate(()=>{pending=null;failUpdates=true;return PosnicPro.extensions.showDataTablePage();});
+    await page.getByText(/Unable to check updates/).waitFor();
+    assert.equal(await page.getByRole('link',{name:'Deliveries · 1.0.0'}).count(),1);
+    const checks=await page.evaluate(()=>window.checks);
+    await page.evaluate(()=>{manage=false;return PosnicPro.extensions.showDataTablePage();});
+    assert.equal(await page.evaluate(()=>window.checks),checks,'restricted staff must not query management updates');
+    assert.equal(await page.getByRole('button',{name:'View updates',exact:true}).count(),0);
   }finally{await browser.close();}
 });

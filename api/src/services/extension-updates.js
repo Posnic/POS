@@ -33,13 +33,14 @@ async function install(id, scope, registry = runtime) {
     if (queue.read(config.root)) throw new Error('Apply the queued extension update first.');
     const installed = registry.get(id);
     if (!installed) throw new Error('Only installed extensions can be updated here.');
-    const result = await feed.read();
+    const source = feed.configuration();
+    const result = await feed.read(source);
     const entry = result.data.extensions.find((item) => item.id === id);
     if (!entry || !semver.gt(entry.version, installed.version))
       throw new Error('This extension is already up to date.');
     if (!semver.satisfies(version(), entry.posnicVersions))
       throw new Error('Update POSNIC before installing this extension version.');
-    const bytes = await feed.download(entry.url, 24 * 1024 * 1024);
+    const bytes = await feed.download(entry.url, 24 * 1024 * 1024, undefined, source.authorization);
     if (crypto.createHash('sha256').update(bytes).digest('hex') !== entry.sha256)
       throw new Error('Extension download verification failed. Please try again.');
     const verified = await readExtensionArchive(bytes, {

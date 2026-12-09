@@ -10,8 +10,17 @@ function httpsUrl(value) {
   if (url.protocol !== 'https:' || url.username || url.password || url.hash) fail('Invalid update URL.');
   return url.href;
 }
-async function download(url, limit, fetcher = fetch) {
-  const response = await fetcher(httpsUrl(url), {redirect:'error', signal:AbortSignal.timeout(60000)});
+async function download(url, limit, fetcher = fetch, authorization) {
+  const target = httpsUrl(url);
+  const headers = {};
+  if (authorization) {
+    const base = new URL(authorization.url);
+    const destination = new URL(target);
+    if (destination.origin !== base.origin || !destination.pathname.startsWith('/v1/extension-releases/'))
+      fail('Private extension download must use the authorized cloud connection.');
+    headers.authorization = 'Bearer ' + authorization.token;
+  }
+  const response = await fetcher(target, {headers, redirect:'error', signal:AbortSignal.timeout(60000)});
   if (!response.ok) fail('The update server is unavailable. Please try again later.');
   if (Number(response.headers.get('content-length')) > limit) fail('Update exceeds the download limit.');
   const chunks = []; let size = 0;
@@ -23,6 +32,31 @@ async function download(url, limit, fetcher = fetch) {
   return Buffer.concat(chunks);
 }
 function verify(envelope, publicKey, now = Date.now()) {
+  // Each private release is independently signed. The gateway may filter the
+  // shelf by entitlement without holding the publisher's signing key.
+  if (envelope && Array.isArray(envelope.catalogues)) {
+    if (envelope.catalogues.length > 500) fail('Too many extension catalogues.');
+    const combined = {schemaVersion:1, extensions:[], appReleases:[]};
+    const ids = new Set();
+    for (const signed of envelope.catalogues) {
+      if (signed.catalogues) fail('Nested extension catalogues are invalid.');
+      const data = verify(signed, publicKey, now);
+      for (const entry of data.extensions) {
+        if (ids.has(entry.id)) fail('Duplicate extension update.');
+        ids.add(entry.id); combined.extensions.push(entry);
+      }
+      for (const release of data.appReleases) {
+        let merged = combined.appReleases.find(item => item.version === release.version);
+        if (!merged) { merged = {version:release.version, extensions:[]}; combined.appReleases.push(merged); }
+        for (const entry of release.extensions) {
+          if (!data.extensions.some(item => item.id === entry.id) || merged.extensions.some(item => item.id === entry.id))
+            fail('Invalid private compatibility declaration.');
+          merged.extensions.push(entry);
+        }
+      }
+    }
+    return combined;
+  }
   if (!envelope || typeof envelope.payload !== 'string' || envelope.payload.length > 512000 ||
       typeof envelope.signature !== 'string' || !publicKey ||
       !crypto.verify(null, Buffer.from(envelope.payload), publicKey, Buffer.from(envelope.signature, 'base64')))
@@ -45,16 +79,25 @@ function verify(envelope, publicKey, now = Date.now()) {
   }
   return data;
 }
-function configuration() {
+function configuration(cloudFile = process.env.POSNIC_EXTENSION_CLOUD_CONFIG) {
   const keyFile = process.env.POSNIC_EXTENSIONS_PUBLIC_KEY_FILE;
   const publicKey = process.env.POSNIC_EXTENSIONS_PUBLIC_KEY || (keyFile && fs.readFileSync(keyFile, 'utf8'));
   // Provisioned by the publisher/installer, never by an extension iframe.
-  const url = process.env.POSNIC_EXTENSION_UPDATE_FEED || require('./extension-update-channel.json').url;
+  let authorization;
+  let url = process.env.POSNIC_EXTENSION_UPDATE_FEED || require('./extension-update-channel.json').url;
+  if (cloudFile && fs.existsSync(cloudFile)) {
+    const cloud = JSON.parse(fs.readFileSync(cloudFile, 'utf8'));
+    if (!cloud.deviceToken || !cloud.deviceId) fail('Reconnect this shop to check private extension updates.');
+    const gateway = new URL(httpsUrl(cloud.gatewayUrl));
+    if (gateway.pathname !== '/' || gateway.search) fail('Invalid cloud gateway URL.');
+    url = new URL('/v1/extension-releases/catalogue', gateway).href;
+    authorization = {url, token:cloud.deviceToken};
+  }
   if (!url || !publicKey) fail('Published extension updates are not configured for this installation.');
-  return {url:httpsUrl(url), publicKey};
+  return {url:httpsUrl(url), publicKey, authorization};
 }
 async function read(options = configuration()) {
-  const bytes = await download(options.url, 600000, options.fetcher);
+  const bytes = await download(options.url, 600000, options.fetcher, options.authorization);
   const envelope = JSON.parse(bytes.toString('utf8'));
   return {envelope, data:verify(envelope, options.publicKey)};
 }

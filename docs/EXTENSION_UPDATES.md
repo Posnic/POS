@@ -1,13 +1,17 @@
 # Updates from POSNIC
 
-Shop administrators open **Extensions → Install or update → Check for updates**.
+Shop administrators open **Extensions** to see available updates automatically,
+then choose **View updates**. **Install or update** also checks when opened and
+provides **Check for updates** for an explicit retry.
 Installed versions and available versions appear together. **Update** downloads
 the signed ZIP, verifies its catalogue hash, package signature, identity and host
 capabilities, then queues activation on the next normal restart. No ZIP selection
 or separate installer is needed. Finish open transactions before closing POSNIC.
 Interrupted/invalid downloads leave the current version and shop data unchanged.
 
-POSNIC's existing Updates screen downloads and installs application releases.
+POSNIC's existing Updates screen downloads application releases only after the
+owner chooses Download. New/unset install-on-close preferences default off;
+explicitly saved install-on-close settings remain honored after a manual download.
 An installed extension no longer blocks every release: a fresh signed catalogue
 must explicitly support its current version on the exact target POSNIC version.
 All local shop profiles are checked, including inactive shops. The decision is
@@ -18,7 +22,29 @@ does not silently opt users into extension installation.
 
 ## Publishing
 
-The default HTTPS catalogue is `https://raw.githubusercontent.com/Posnic/POS/main/updates/extensions-stable.json`.
+Cloud-connected desktop profiles use their existing `posnic-cloud.json` device
+identity to request `/v1/extension-releases/catalogue` from the authorized HTTPS
+gateway. The server returns independently signed catalogues for entitled
+extensions. Packages are stored under an extension-specific private S3 prefix
+and streamed through the authenticated gateway. Device credentials are sent only
+to that gateway's extension-release routes, never to S3, arbitrary signed URLs,
+extension frames or the browser. Redirects are refused. An authentication or
+network failure does not fall back to public delivery.
+
+Gateway supplies the private **Publish private extension to S3** action and
+publisher command. Its rollout requires private-prefix protection, publisher
+configuration, customer entitlements and an approved signed package. These are
+cloud control records, not business-data sync lanes. Each shop profile reads
+its own credentials and caches its own verified catalogue. No other profile's
+entitlements or credentials are reused. Installed extensions work offline;
+failed checks leave the tools visible and show a retry message.
+
+The separate unmounted private owner-library service is unchanged. This device
+update channel does not grant owner/source-library access or download rights to
+another customer's products.
+
+For installations without a cloud connection, the default public HTTPS catalogue
+is `https://raw.githubusercontent.com/Posnic/POS/main/updates/extensions-stable.json`.
 Custom distributions can change `src/extension-update-channel.json` before
 building the desktop distribution, or provision `POSNIC_EXTENSION_UPDATE_FEED`
 on a managed host. Customers do not enter URLs or signing keys. The checked-in

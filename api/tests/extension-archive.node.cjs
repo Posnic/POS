@@ -86,10 +86,10 @@ test('a signed compressed ZIP verifies completely without extracting or executin
   assert.match(result.packageDigest, /^[a-f0-9]{64}$/);
 });
 
-test('published update downloads, verifies and queues an installed extension without changing its current pointer', async (t) => {
+for (const privateRelease of [false, true]) test((privateRelease ? 'private' : 'public') + ' published update downloads, verifies and queues an installed extension without changing its current pointer', async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'posnic-feed-install-'));
   const originalFetch = global.fetch;
-  const names = ['POSNIC_EXTENSIONS_ROOT','POSNIC_EXTENSIONS_PUBLIC_KEY','POSNIC_EXTENSION_UPDATE_FEED'];
+  const names = ['POSNIC_EXTENSIONS_ROOT','POSNIC_EXTENSIONS_PUBLIC_KEY','POSNIC_EXTENSION_UPDATE_FEED','POSNIC_EXTENSION_CLOUD_CONFIG'];
   const before = names.map(name => process.env[name]);
   t.after(() => {
     global.fetch = originalFetch;
@@ -101,9 +101,15 @@ test('published update downloads, verifies and queues an installed extension wit
   process.env.POSNIC_EXTENSION_UPDATE_FEED = 'https://updates.example.test/feed';
   const bytes = zip(signedEntries());
   const data = {schemaVersion:1,expiresAt:new Date(Date.now()+86400000).toISOString(),extensions:[{id:'posnic.example',version:'1.0.0',url:'https://updates.example.test/package.zip',sha256:AssetUpdater.hash(bytes),posnicVersions:'>=1.0.0'}],appReleases:[]};
-  function envelope() { const payload=JSON.stringify(data); return JSON.stringify({payload,signature:crypto.sign(null,Buffer.from(payload),keys.privateKey).toString('base64')}); }
+  delete process.env.POSNIC_EXTENSION_CLOUD_CONFIG;
+  if (privateRelease) {
+    process.env.POSNIC_EXTENSION_CLOUD_CONFIG=path.join(root,'posnic-cloud.json');
+    fs.writeFileSync(process.env.POSNIC_EXTENSION_CLOUD_CONFIG,JSON.stringify({gatewayUrl:'https://updates.example.test',deviceId:'test-till',deviceToken:'private-test-token'}));
+    data.extensions[0].url='https://updates.example.test/v1/extension-releases/posnic.example/'+AssetUpdater.hash(bytes)+'/bundle';
+  }
+  function envelope() { const payload=JSON.stringify(data); const signed={payload,signature:crypto.sign(null,Buffer.from(payload),keys.privateKey).toString('base64')};return JSON.stringify(privateRelease ? {catalogues:[signed]} : signed); }
   let downloads=0;
-  global.fetch=async url=>{if(url.endsWith('package.zip')){downloads++;return new Response(bytes);}return new Response(envelope());};
+  global.fetch=async (url,settings)=>{if(privateRelease)assert.equal(settings.headers.authorization,'Bearer private-test-token');if(url===data.extensions[0].url){downloads++;return new Response(bytes);}return new Response(envelope());};
   fs.mkdirSync(path.join(root,'posnic.example'));
   fs.writeFileSync(path.join(root,'posnic.example','current'),'0.9.0');
   const installed={id:'posnic.example',version:'0.9.0'};

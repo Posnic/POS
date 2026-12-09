@@ -36,3 +36,34 @@ test('verified exact desktop version permits updates, changed extensions and que
   fs.writeFileSync(path.join(root,'.activation-request.json'),'{}');
   assert.match(getExtensionUpdateHold(root,'1.9.5',publicKey),/queued/);
 });
+
+test('private catalogues merge signed releases but reject substitution and duplicate identities',()=>{
+  const first=data(), second=data(); second.extensions[0].id='example.second';second.appReleases[0].extensions[0].id='example.second';
+  const combined=feed.verify({catalogues:[sign(first),sign(second)]},publicKey);
+  assert.equal(combined.extensions.length,2);assert.equal(combined.appReleases[0].extensions.length,2);
+  assert.throws(()=>feed.verify({catalogues:[sign(first),sign(first)]},publicKey),/Duplicate/);
+  assert.throws(()=>feed.verify({catalogues:[{catalogues:[]}]},publicKey),/Nested/);
+  second.appReleases[0].extensions[0].id='example.test';
+  assert.throws(()=>feed.verify({catalogues:[sign(second)]},publicKey),/compatibility/);
+});
+test('device token is sent only to the authenticated gateway release route; redirects cannot leak it',async()=>{
+  const authorization={url:'https://cloud.example.test/v1/extension-releases/catalogue',token:'test-device-token'};
+  let called=0;
+  const fetcher=async(url,options)=>{called++;assert.equal(options.headers.authorization,'Bearer test-device-token');assert.equal(options.redirect,'error');return new Response('test');};
+  await feed.download(authorization.url,20,fetcher,authorization);
+  await assert.rejects(feed.download('https://evil.example.test/v1/extension-releases/a',20,fetcher,authorization),/authorized/);
+  await assert.rejects(feed.download('https://cloud.example.test/other',20,fetcher,authorization),/authorized/);
+  assert.equal(called,1);
+});
+test('private source follows the selected shop profile and does not fall back on bad credentials',t=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'posnic-private-feed-'));
+  const original=process.env.POSNIC_EXTENSIONS_PUBLIC_KEY;
+  process.env.POSNIC_EXTENSIONS_PUBLIC_KEY=publicKey;
+  t.after(()=>{fs.rmSync(root,{recursive:true,force:true});if(original===undefined)delete process.env.POSNIC_EXTENSIONS_PUBLIC_KEY;else process.env.POSNIC_EXTENSIONS_PUBLIC_KEY=original;});
+  const file=path.join(root,'posnic-cloud.json');
+  fs.writeFileSync(file,JSON.stringify({gatewayUrl:'https://cloud.example.test',deviceId:'one',deviceToken:'one-token'}));
+  assert.equal(feed.configuration(file).authorization.token,'one-token');
+  fs.writeFileSync(file,JSON.stringify({gatewayUrl:'https://cloud.example.test',deviceId:'two',deviceToken:'two-token'}));
+  assert.equal(feed.configuration(file).authorization.token,'two-token');
+  fs.writeFileSync(file,'{}');assert.throws(()=>feed.configuration(file),/Reconnect/);
+});

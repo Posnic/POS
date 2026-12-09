@@ -5577,5 +5577,9 @@
   "lang_reference_ending_7890": "Referentie eindigend op 7890",
   "lang_sample_document_not_a_sale": "Voorbeelddocument - geen verkoop.",
   "lang_save_print_settings": "Afdrukinstellingen opslaan",
-  "lang_total_100_00": "Totaal: 100.00"
+  "lang_total_100_00": "Totaal: 100.00",
+  "lang_extension_updates_available": "Updates beschikbaar",
+  "lang_no_extension_updates_available": "Geen extensie-updates beschikbaar.",
+  "lang_view_extension_updates": "Updates bekijken",
+  "lang_extension_updates_retry": "Kan niet op updates controleren. Blijf uw geïnstalleerde extensies gebruiken en probeer het opnieuw via Installeren of bijwerken."
 }

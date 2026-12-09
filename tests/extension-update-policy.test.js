@@ -90,8 +90,12 @@ test('a package installed after download prevents the already downloaded update 
   const s = service(f.root);
   s.updater.emit('update-available', { version: '1.9.1' });
   await new Promise(resolve => setImmediate(resolve));
+  assert.equal(s.calls.download, 0, 'availability alone must not download POSNIC');
+  await s.value.downloadUpdate();
   assert.equal(s.calls.download, 1);
   s.updater.emit('update-downloaded', { version: '1.9.1' });
+  assert.equal(s.value.shouldInstallOnQuit(), false, 'manual installation is the default');
+  s.value.saveConfig({installOnQuit:true});
   assert.equal(s.value.shouldInstallOnQuit(), true);
   f.install();
   assert.equal(s.value.shouldInstallOnQuit(), false);
