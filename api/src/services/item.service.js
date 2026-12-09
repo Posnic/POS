@@ -230,12 +230,9 @@ class ItemService {
         'BMP',
       ];
 
-      const rootDir = path.join(__dirname, '..', '..');
-      // Store item images under the API's /uploads directory so that
-      // URLs like /uploads/item_images/<file> are served correctly by
-      // the existing express static mount and remain compatible with
-      // legacy PHP paths.
-      const uploadBaseDir = require('../utils/uploads-path');
+      const testMediaDir = process.env.NODE_ENV === 'test' && process.env.ASSIST_BETA_MEDIA_DIR;
+      const rootDir = testMediaDir || path.join(__dirname, '..', '..');
+      const uploadBaseDir = testMediaDir ? path.join(rootDir, 'uploads') : require('../utils/uploads-path');
       const itemImagesDir = path.join(uploadBaseDir, 'item_images');
       const publicDir = path.join(rootDir, 'public');
 
@@ -316,6 +313,7 @@ class ItemService {
           fs.copyFileSync(fullPath, rootUploadPath);
         }
 
+        fs.mkdirSync(publicDir, { recursive: true });
         const publicPath = path.join(publicDir, filename);
         if (!fs.existsSync(publicPath)) {
           fs.copyFileSync(fullPath, publicPath);
@@ -884,9 +882,9 @@ class ItemService {
     }
   }
 
-  async quickPatch(id, fields, context) {
+  async quickPatch(id, fields, context, conditions) {
     try {
-      return await this.repository.quickPatch(id, fields || {}, context);
+      return await this.repository.quickPatch(id, fields || {}, context, conditions);
     } catch (error) {
       console.error('Error in ItemService.quickPatch:', error);
       return { status: false, data: null, message: error.message };

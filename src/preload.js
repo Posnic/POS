@@ -9,6 +9,8 @@ window.addEventListener('unhandledrejection', event => {
 
 // Expose hardware and printer APIs to renderer
 contextBridge.exposeInMainWorld('electronAPI', {
+  dictate: () => navigator.userActivation.isActive ? ipcRenderer.invoke('assist:dictate') : Promise.resolve(''),
+  cancelDictation: () => ipcRenderer.invoke('assist:cancel-dictation'),
   diagnostics: {
     state: () => ipcRenderer.invoke('diagnostics:state'),
     start: () => ipcRenderer.invoke('diagnostics:start'),

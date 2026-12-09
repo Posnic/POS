@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'none'">
+<title>AI Assist dictation</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 16px system-ui; margin: 24px; }
+  h1 { font-size: 20px; }
+  button { font: inherit; padding: 7px 14px; margin-right: 6px; }
+</style>
+<h1>AI Assist dictation</h1>
+<p id="status" role="status">Waiting for microphone…</p>
+<button id="begin" disabled>Finish</button><button id="cancel">Cancel</button>
+<script src="../frontend/static/script/js/core/ai-assist-capture.js"></script>
+<script src="ai-assist-dictation.js"></script>
+</html>

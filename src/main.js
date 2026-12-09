@@ -1549,6 +1549,7 @@ async function refreshLimits() {
  * Called on every theme change and once on load, so the bar follows a theme
  * switched in Config without a restart.
  */
+require('./assist-dictation-ipc').registerAssistDictation(ipcMain, () => mainWindow);
 ipcMain.handle('theme:chrome', async (_event, theme) => applyWindowChrome(theme));
 
 /*

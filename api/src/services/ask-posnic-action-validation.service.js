@@ -6,6 +6,8 @@ const { incoming } = require('./ask-posnic-inventory-drafts.service');
 
 async function validateInventory(type, payload, model) {
   if (!['purchase_order', 'stock_count'].includes(type)) return;
+  if (type === 'purchase_order' && ['pdf', 'document'].includes(payload.source))
+    return require('./ai-assist-pdf-purchase').validate(model, payload);
   if (type === 'purchase_order' && payload.source === 'demand')
     return require('./ask-posnic-reorder.service').validate(model, payload);
   const lines =

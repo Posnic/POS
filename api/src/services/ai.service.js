@@ -42,6 +42,7 @@
 const SettingsRepository = require('../repositories/settings.repository');
 const budget = require('./ai-budget');
 const managedCredits = require('./managed-ai-credits.service');
+const { usesIncludedInference } = require('./ai-assist-usage');
 const bedrock = require('./bedrock-provider');
 
 /*
@@ -279,9 +280,9 @@ function modeFor(settings) {
  * a provider name alone - a shop that chose one and never pasted a key has not
  * switched this on, whatever the setting says.
  */
-async function available(context) {
+async function available(context, settings) {
   try {
-    const { provider, key, enabled } = await settingsFor(context);
+    const { provider, key, enabled } = settings || (await settingsFor(context));
     return !!(
       enabled &&
       provider &&
@@ -640,7 +641,12 @@ async function ask(request, context) {
 
   // Managed text packs have a bounded text-token reservation. Image usage needs
   // its own metering contract; existing shop-owned providers still support it.
-  if (mode === 'managed' && images.length)
+  const includedPage =
+    provider === 'bedrock' &&
+    feature === 'assist_pdf_lines' &&
+    usesIncludedInference(context, feature) &&
+    images.length === 1;
+  if (mode === 'managed' && images.length && !includedPage)
     return {
       status: false,
       message:
@@ -651,7 +657,7 @@ async function ask(request, context) {
   let reservation = null;
   let providerReturned = false;
   try {
-    if (mode === 'managed') {
+    if (mode === 'managed' && !usesIncludedInference(context, feature)) {
       reservation = await managedCredits.reserve(context, {
         feature,
         model,

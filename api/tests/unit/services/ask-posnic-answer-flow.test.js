@@ -15,9 +15,14 @@ jest.mock('../../../src/services/ask-posnic-platform.service', () => ({
   audit: jest.fn(),
   scope: () => ({ license: 'shop', branch_id: 'outlet', user_id: 'user' }),
 }));
-jest.mock('../../../src/services/ai.service', () => ({ available: jest.fn() }));
+jest.mock('../../../src/services/ai.service', () => ({
+  available: jest.fn(),
+  settingsFor: jest.fn().mockResolvedValue({ provider: 'bedrock', model: 'fixture' }),
+}));
 jest.mock('../../../src/services/ask-posnic-knowledge-sync.service', () => ({ sync: jest.fn() }));
-jest.mock('../../../src/services/ask-posnic-grounding.service', () => ({ answer: jest.fn() }));
+jest.mock('../../../src/services/ask-posnic-grounding.service', () => ({
+  answerWithCache: jest.fn(),
+}));
 jest.mock('../../../src/repositories/purchase-order.repository', () => ({}));
 jest.mock('../../../src/repositories/inventory-count.repository', () => ({}));
 jest.mock('../../../src/repositories/invoice.repository', () => ({}));
@@ -38,6 +43,7 @@ const controller = require('../../../src/controllers/ask-posnic.controller');
 const request = (question) => ({
   body: { question, conversation_id: '012345678901234567890123' },
   user: { role: 'cashier' },
+  assistAccess: { cloud: true, restaurant: false },
 });
 const response = () => ({ status: jest.fn().mockReturnThis(), json: jest.fn() });
 
@@ -78,7 +84,7 @@ test('an irrelevant source rejected by grounding becomes an unverified clarifica
     },
   ]);
   ai.available.mockResolvedValue(true);
-  grounding.answer.mockResolvedValue({
+  grounding.answerWithCache.mockResolvedValue({
     text: 'Repeated generic refusal',
     mode: 'refusal',
     reason: 'unsupported',

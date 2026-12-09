@@ -4,6 +4,7 @@
   "description": "Posnic API v2 - Express.js Backend (1:1 PHP Replica)",
   "main": "server.js",
   "scripts": {
+    "test:ai-assist": "node --test tests/ai-assist/*.test.cjs",
     "postinstall": "node scripts/patch-whatsapp-media.cjs",
     "start": "node server.js",
     "dev": "nodemon server.js",

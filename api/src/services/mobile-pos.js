@@ -178,8 +178,10 @@ async function bootstrap(req) {
         .sort({ _id: 1 })
         .toArray();
   const items = rows.map(itemMapper);
+  const aiAssist = await require('./ai-assist-beta').enabled(c.branchId, c.license);
   const version = hash(
     canonical({
+      aiAssist,
       items: manifest ? manifest.digest : items,
       config: c.config,
       currency: currency(c.branch),
@@ -226,6 +228,7 @@ async function bootstrap(req) {
     upiAccounts: c.config.upiAccounts,
     defaultUpiAccountId: c.config.defaultUpiAccountId || undefined,
     capabilities: {
+      aiAssist,
       inventory: inventoryEnabled(c.branch) && allowed(req.user, 'item', 'read'),
       saleSync: true,
       devicePairing: true,
