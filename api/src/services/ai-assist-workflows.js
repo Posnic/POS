@@ -337,7 +337,110 @@ async function restaurantAnswer(req, question, prefs, saleRequest) {
   await platform.saveMessage(req, data.conversation_id, 'assistant', data);
   return data;
 }
+const discountScopes = {
+  'this sale only': 'bill',
+  'reusable coupon': 'coupon',
+  'item defaults': 'items',
+};
+async function discountRequest(req, question, prefs) {
+  const text = question
+    .trim()
+    .toLowerCase()
+    .replace(/[?.!]$/, '');
+  const command =
+    /^(?:(?:please|can you|could you)\s+)*(?:add|apply|give|set|take)\b/.test(text) &&
+    /\b(?:discount|off)\b/.test(text);
+  let rate, scope;
+  if (command) {
+    const rates = [...text.matchAll(/(-?\d+(?:\.\d+)?)\s*(?:%|percent\b)/g)];
+    if (rates.length !== 1)
+      return {
+        intent: 'help',
+        answer: 'What percentage should I use? For example, “Apply a 10% discount to this sale”.',
+      };
+    rate = Number(rates[0][1]);
+    if (rate <= 0 || rate > 100)
+      return { intent: 'help', answer: 'Enter a discount greater than 0% and at most 100%.' };
+    if (/\b(?:this|current|whole|entire) (?:sale|cart|bill|basket)\b/.test(text)) scope = 'bill';
+    if (/\bcoupon\b/.test(text)) scope = 'coupon';
+    if (
+      /^(?:please )?(?:apply|add|set) (?:a )?\d+(?:\.\d+)?\s*(?:%|percent) discount (?:to|on) all catalog(?:ue)? items$/.test(
+        text
+      )
+    )
+      scope = 'items';
+    if (/\b(?:except|excluding|only if|category|until|starting|tomorrow|weekend)\b/.test(text))
+      return {
+        intent: 'help',
+        answer:
+          'This request includes a restriction. The bulk item discount supports all eligible items at this outlet. For a limited offer, configure the eligible items or validity before saving.',
+      };
+    if (!scope && !/\b(?:all|every|each)\b/.test(text)) return null;
+  } else {
+    if (!Object.hasOwn(discountScopes, text)) return null;
+    const previous = await platform.previousAnswer(req, req.body.conversation_id);
+    if (!previous?.discount_choices) return null;
+    rate = previous.discount_rate;
+    scope = discountScopes[text];
+  }
+  if (!platform.capabilityAllowed(prefs, 'help', req.user))
+    catalog.fail('Help is disabled for this operator.', 403);
+  const data = { intent: 'guided_help' };
+  if (!req.assistAccess.cloud) {
+    Object.assign(data, cloudPrompt(req.assistAccess.state, 'open discount workflows from chat'));
+    data.answer =
+      'For one bill, choose Add discount on New Sale, select %, and enter ' +
+      rate +
+      '. ' +
+      data.answer;
+  } else if (!scope) {
+    Object.assign(data, {
+      discount_choices: true,
+      discount_rate: rate,
+      answer:
+        'Where should the ' +
+        rate +
+        '% discount apply? Choose this sale for a one-time bill discount, a coupon for repeat use, or item defaults for future sales.',
+    });
+  } else if (scope === 'items') {
+    const conversation = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+      question,
+    });
+    const review = await catalog.reviewDiscount(req, rate, conversation);
+    await platform.saveMessage(req, conversation, 'assistant', review);
+    return review;
+  } else {
+    const options = {
+      bill: [
+        'sales',
+        'write',
+        'sales/new',
+        'On New Sale, choose Add discount, select %, and enter ' +
+          rate +
+          '. Review the bill total before payment.',
+      ],
+      coupon: [
+        'branch',
+        'write',
+        'settings/marketingmodule',
+        'In Marketing, open Coupons and choose New coupon. Set the type to percentage and enter ' +
+          rate +
+          '. Choose a code and validity before saving. Cashiers apply the code at checkout.',
+      ],
+    };
+    const [module, verb, page, answer] = options[scope];
+    catalog.right(req, module, verb);
+    Object.assign(data, { page, answer });
+  }
+  data.conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+    question,
+  });
+  await platform.saveMessage(req, data.conversation_id, 'assistant', data);
+  return data;
+}
 async function answer(req, question, prefs) {
+  const discount = await discountRequest(req, question, prefs);
+  if (discount) return discount;
   const q = question.toLowerCase();
   const mobile = req.body?.client?.surface === 'mobile';
   const detected = languages.salesLanguage(q);

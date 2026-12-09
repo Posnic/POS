@@ -1228,7 +1228,16 @@ $(function () {
             if(r.receipt_print)await receiptPrint(feed,r.receipt_print,revision);
             cloudOffer(r.cloud_offer,question);
             refreshKitchenStatus(r.kot_lookup);
-            const pages={kot:'KOT',items:'Items',onlineorders:'Online orders',customers:'Customers',quotes:'Quotations','sales/new':'New sale',sales:'Sales history',purchaseorders:'Purchase orders',suppliers:'Suppliers',inventorycounts:'Inventory counts','settings/taxmodule':'Tax settings'};
+            if(r.discount_choices){
+                const choices=$('<div class="assist-record-actions">').appendTo(feed);
+                for(const label of ['This sale only','Reusable coupon','Item defaults']){
+                    $('<button type="button">').text(label).appendTo(choices).on('click',()=>{
+                        if(revision!==turn||conversation!==r.conversation_id)return;
+                        choices.remove();const scope={'This sale only':'this sale','Reusable coupon':'a coupon','Item defaults':'all catalog items'}[label];input.val('Apply '+r.discount_rate+'% discount to '+scope);panel.find('form').trigger('submit');
+                    });
+                }
+            }
+            const pages={'settings/marketingmodule':'Marketing',kot:'KOT',items:'Items',onlineorders:'Online orders',customers:'Customers',quotes:'Quotations','sales/new':'New sale',sales:'Sales history',purchaseorders:'Purchase orders',suppliers:'Suppliers',inventorycounts:'Inventory counts','settings/taxmodule':'Tax settings'};
             if(r.page && Object.hasOwn(pages,r.page)){
                 const label=pages[r.page];
                 const table=r.page==='kot' && typeof r.kot_table==='string' && /^[\p{L}\p{M}\p{N}_ -]{1,120}$/u.test(r.kot_table) ? r.kot_table : '';

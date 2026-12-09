@@ -280,6 +280,30 @@ test('customer commands review the name and phone and save once through customer
   cloud=false;
   assert.equal((await ask('add customer Maya 2025550146')).cloud_offer,'signup');
 });
+test('discount command asks for scope and carries its percentage into the selected workflow',async()=>{
+  for(const [choice,page] of [['This sale only','sales/new'],['Reusable coupon','settings/marketingmodule']]){
+    const review=await ask('add 10% discount to all items');
+    assert.equal(review.discount_choices,true);assert.equal(review.discount_rate,10);assert.equal(review.page,undefined);
+    const next=await post('ask',{question:choice,conversation_id:review.conversation_id});
+    assert.match(next.answer,/10/);assert.equal(next.page,page);
+  }
+  const included=await item('discount-normal'),changed=await item('discount-changed');
+  const fixed=await item('discount-fixed',{discount_amount:8}),other=await item('discount-other',{branch_id:otherBranch});
+  const scopeReply=await ask('add 10% discount to all items');
+  const review=await post('ask',{question:'Item defaults',conversation_id:scopeReply.conversation_id});
+  assert.match(review.answer,/10% default discount on 2 active items/);
+  const records=db.collection('items');
+  assert.equal((await records.findOne({_id:included})).discount_percentage,undefined);
+  await records.updateOne({_id:changed},{$set:{discount_amount:3}});
+  const route='reviews/'+review.proposal+'/confirm';
+  const saved=await post(route);assert.match(saved.answer,/Applied 10% to 1 items.*Skipped 1/);
+  assert.equal((await post(route)).answer,saved.answer);
+  assert.equal((await records.findOne({_id:included})).discount_percentage,10);
+  assert.equal((await records.findOne({_id:fixed})).discount_amount,8);
+  assert.equal((await records.findOne({_id:other})).discount_percentage,undefined);
+  assert.match((await ask('apply 101% discount to all items')).answer,/at most 100/);
+  cloud=false;assert.equal((await ask('add 10% discount to all items')).cloud_offer,'signup');
+});
 test('create item and confirm twice, then read the saved SKU and price',async()=>{
   const review=await ask('Add Diet Coke Rs70');
   const saved=await post('reviews/'+review.proposal+'/confirm');
