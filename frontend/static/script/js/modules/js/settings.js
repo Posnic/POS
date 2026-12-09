@@ -7331,6 +7331,12 @@ $(document).on('click', '#quote_settings_save', function () {
  * has never broken in this codebase.
  */
 PosnicPro.settings.featureInfo = {
+    module_ai_assist_enable: {
+        tagline: 'Get help while working at the counter.',
+        about: 'Open AI Assist from the corner of the till to ask how to use a feature. Cloud operators can also review a sale, confirm cash and print the receipt in the same chat.',
+        benefits: ['Get instructions for the current outlet.', 'Review a transaction before recording payment.'],
+        how: ['Open AI Assist.', 'Ask a question or describe a sale.', 'Review the answer and any requested confirmation.'],
+    },
     /*
      * Copy written 2026-08-21 for the nine features whose dialog opened with
      * nothing but the one-line card description.

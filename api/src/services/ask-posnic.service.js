@@ -321,7 +321,7 @@ function answerOverview(intent, overview, period) {
     return {
       answer: rows.length
         ? `Best-selling items by quantity for ${period}:\n` +
-          rows.map(({ label, value }) => `${label} — ${value} sold`).join('\n')
+          rows.map(({ label, value }) => `${label}: ${value} sold`).join('\n')
         : `No item sales were recorded for ${period}.`,
       metrics: rows,
       link: '#/itemReport',

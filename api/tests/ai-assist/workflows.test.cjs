@@ -53,7 +53,9 @@ beforeEach(async()=>{
   for(const name of ['items','assist_access','sales','assist_file_reviews'])await db.collection(name).deleteMany({});
 });
 async function call(route,{method='GET',body,bearer=token,status=200}={}){
-  const response=await nativeFetch(url+route,{method,headers:{authorization:'Bearer '+bearer,'x-branch-id':String(branch),'content-type':'application/json'},body:body&&JSON.stringify(body)});
+  const endpoint=new URL(route,url);
+  assert.equal(endpoint.origin,url,'Test requests must stay on the isolated loopback server');
+  const response=await nativeFetch(endpoint,{method,redirect:'error',headers:{authorization:'Bearer '+bearer,'x-branch-id':String(branch),'content-type':'application/json'},body:body&&JSON.stringify(body)});
   const json=await response.json();assert.equal(response.status,status,JSON.stringify(json));return json.data;
 }
 const post=(route,body={},opts={})=>call(assistant+route,{method:'POST',body,...opts});

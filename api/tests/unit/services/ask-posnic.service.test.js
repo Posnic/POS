@@ -109,7 +109,7 @@ describe('Ask Posnic service', () => {
     ])
       expect(service.intentFrom(question)).toBe('top_items');
     expect(service.intentFrom('Today what is maximum amount sales?')).toBe('largest_bill');
-    expect(service.answerOverview('top_items', overview, 'today').answer).toContain('Tea — 9 sold');
+    expect(service.answerOverview('top_items', overview, 'today').answer).toContain('Tea: 9 sold');
     expect(service.answerOverview('top_items', overview, 'today').metrics[0]).toEqual({
       label: 'Tea',
       value: 9,
