@@ -676,7 +676,7 @@ class AskPosnicController {
           hostedKnowledge = await require('../services/ai-assist-beta').publishedKnowledge(
             question,
             preferences,
-            { fallback: !help }
+            { fallback: true }
           );
           if (hostedKnowledge) {
             answer = hostedKnowledge.answer;

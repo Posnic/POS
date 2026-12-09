@@ -58,7 +58,7 @@ async function publishedKnowledge(question, preferences, { fallback = false } = 
     return null;
   if (require('./ask-posnic-retrieval').privateCredentialQuestion(question)) return null;
   try {
-    const { faq, documents } = await website('ai-assist/knowledge', {
+    const { faq, guide, documents } = await website('ai-assist/knowledge', {
       question, exact: true, ...(fallback ? { fallback: true } : {}),
     });
     if (typeof faq?.answer === 'string' && faq.answer.trim() && typeof faq.title === 'string')
@@ -68,6 +68,9 @@ async function publishedKnowledge(question, preferences, { fallback = false } = 
         source: faq.title,
         citations: [{ title: faq.title, revision: faq.revision, central: true }],
       };
+    if (fallback && typeof guide?.answer === 'string' && guide.answer.trim() && typeof guide.title === 'string')
+      return {answer:guide.answer,mode:'retrieval',source:guide.title,
+        citations:[{title:guide.title,revision:guide.revision,central:true}]};
     if (fallback && Array.isArray(documents)) {
       const retrieval = require('./ask-posnic-retrieval');
       const matches = retrieval.rank(documents, question);
