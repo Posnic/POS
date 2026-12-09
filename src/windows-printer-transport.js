@@ -6,14 +6,26 @@ const path = require('node:path');
 const raw = require('./raw-print-service');
 const script = fs.readFileSync(path.join(__dirname, 'windows-printer-health.ps1'), 'utf8');
 
-function inspect(printer, binding = {}, recover = false, action) {
+function inspect(printer, binding = {}, recover = false, action, run = execFile) {
   return new Promise((resolve, reject) => {
-    const child = execFile(raw.powershellPath(), ['-NoProfile', '-NonInteractive', '-Command', script],
-      { windowsHide: true, timeout: 12000, maxBuffer: 2 * 1024 * 1024, encoding: 'utf8' }, (error, stdout) => {
+    const child = run(raw.powershellPath(), ['-NoProfile', '-NonInteractive', '-Command', script],
+      { windowsHide: true, timeout: 12000, maxBuffer: 2 * 1024 * 1024, encoding: 'utf8' }, (error, stdout, stderr) => {
         try {
-          const result = JSON.parse(stdout.replace(/^\uFEFF/, '').trim());
+          let result;
+          try { result = JSON.parse(String(stdout || '').replace(/^\uFEFF/, '').trim()); } catch (_) { /* Report process failures before invalid output. */ }
+          if (error) {
+            const reason = error.killed ? 'Windows queue inspection timed out' :
+              error.code === 'ENOENT' ? 'Windows PowerShell was not found' :
+              String(result?.error || stderr || error.message).trim().split(/\r?\n/)[0].slice(0, 240);
+            throw new Error('Could not inspect the Windows printer queue: ' + reason);
+          }
+          if (!result || typeof result !== 'object' || Array.isArray(result)) {
+            throw new Error('Invalid Windows printer queue response');
+          }
           if (result.error) throw new Error(result.error);
-          if (error) throw error;
+          if (action !== 'power' && (result.printer !== printer || !Array.isArray(result.jobs))) {
+            throw new Error('Incomplete Windows printer queue response');
+          }
           resolve(result);
         } catch (failure) { reject(failure); }
       });
