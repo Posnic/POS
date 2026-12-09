@@ -131,17 +131,15 @@ async function lookup(db, req, op) {
       fail('This outlet uses ' + currency + '. Request a new price in ' + currency + '.');
   }
   const selector = op.sku ? { itemid: op.sku } : { name: op.name };
-  const cursor = db
-    .collection('items')
-    .find(
-      {
-        ...scope,
-        ...(op.kind === 'price' ? activeCatalog() : {}),
-        ...selector,
-        is_deleted: { $ne: true },
-      },
-      { projection: { name: 1, itemid: 1, selling_price: 1, company_price: 1, mrp_price: 1 } }
-    );
+  const cursor = db.collection('items').find(
+    {
+      ...scope,
+      ...(op.kind === 'price' ? activeCatalog() : {}),
+      ...selector,
+      is_deleted: { $ne: true },
+    },
+    { projection: { name: 1, itemid: 1, selling_price: 1, company_price: 1, mrp_price: 1 } }
+  );
   const matches = await cursor
     .collation(op.sku ? { locale: 'simple' } : { locale: 'en', strength: 2 })
     .limit(2)
@@ -454,10 +452,17 @@ async function taxDetails(req, res) {
   right(req, 'setting', 'read');
   if (!ObjectId.isValid(req.params.id)) fail('Invalid tax rate.');
   const db = await Base.getDb();
-  const tax = await db.collection('grouptax').findOne(
-    { ...outlet(req), _id: new ObjectId(req.params.id), tax_group: 'no', is_deleted: { $ne: true } },
-    { projection: { name: 1, rate: 1, branch_name: 1 } }
-  );
+  const tax = await db
+    .collection('grouptax')
+    .findOne(
+      {
+        ...outlet(req),
+        _id: new ObjectId(req.params.id),
+        tax_group: 'no',
+        is_deleted: { $ne: true },
+      },
+      { projection: { name: 1, rate: 1, branch_name: 1 } }
+    );
   if (!tax) fail('Tax rate unavailable in this outlet.', 404);
   return res.json({ type: 'success', data: tax });
 }

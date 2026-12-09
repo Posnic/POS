@@ -32,18 +32,16 @@ function recordedAmounts() {
 
 async function receiptSessionDates(req, db) {
   const { licenseId, branchId } = req.tenantContext;
-  const active = await db
-    .collection('user_sessions')
-    .findOne(
-      {
-        license: licenseId,
-        branch_id: branchId,
-        user_id: req.user._id,
-        is_active: true,
-        logout_time: null,
-      },
-      { projection: { login_time: 1 }, sort: { login_time: -1 } }
-    );
+  const active = await db.collection('user_sessions').findOne(
+    {
+      license: licenseId,
+      branch_id: branchId,
+      user_id: req.user._id,
+      is_active: true,
+      logout_time: null,
+    },
+    { projection: { login_time: 1 }, sort: { login_time: -1 } }
+  );
   const from = active?.login_time && new Date(active.login_time),
     now = new Date();
   return from && Number.isFinite(+from) && from <= now ? { $gte: from, $lte: now } : null;

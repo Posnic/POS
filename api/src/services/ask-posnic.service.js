@@ -71,7 +71,9 @@ function intentFrom(question) {
   )
     return 'peak_sales_day';
   const unitsLeader =
-    /\b(?:items?|products?|skus?)\s+(?:(?:has|have|had)\s+)?sold (?:the )?most(?: units| pieces)?\b|\b(?:items?|products?|skus?)\s+(?:had|has|have) (?:the )?(?:highest|largest|greatest) (?:quantity sold|unit sales)\b/.test(text);
+    /\b(?:items?|products?|skus?)\s+(?:(?:has|have|had)\s+)?sold (?:the )?most(?: units| pieces)?\b|\b(?:items?|products?|skus?)\s+(?:had|has|have) (?:the )?(?:highest|largest|greatest) (?:quantity sold|unit sales)\b/.test(
+      text
+    );
   if (unitsLeader && !/\b(?:revenue|profit|value|amount)\b/.test(text)) return 'top_items';
   if (rankedBillCount(text)) return 'top_bills';
   if (
@@ -118,7 +120,9 @@ function intentFrom(question) {
   // wording mentions a report metric or a supported write action.
   if (
     /\bhow (?:do|can|to|should)|\bhelp (?:me|with)|\bwhere (?:do|can|is)|\bexplain\b/.test(text) ||
-    /\b(?:why|what|when) (?:should|must|do) (?:i|we) (?:record|enter|check|count|save|reconcile)\b/.test(text)
+    /\b(?:why|what|when) (?:should|must|do) (?:i|we) (?:record|enter|check|count|save|reconcile)\b/.test(
+      text
+    )
   ) {
     if (/receipt|printer/.test(text)) return 'receipt_help';
     if (/offline|internet/.test(text)) return 'offline_help';

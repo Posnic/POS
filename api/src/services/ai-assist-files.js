@@ -294,16 +294,14 @@ async function confirm(req, res) {
       },
     ]);
     if (!result.status) catalog.fail(result.message);
-    const update = await db
-      .collection('items')
-      .updateOne(match, {
-        $push: { multi_image: result.data[0] },
-        $set: {
-          updated_date: new Date(),
-          updated_by: req.user.username,
-          updated_by_id: req.user._id,
-        },
-      });
+    const update = await db.collection('items').updateOne(match, {
+      $push: { multi_image: result.data[0] },
+      $set: {
+        updated_date: new Date(),
+        updated_by: req.user.username,
+        updated_by_id: req.user._id,
+      },
+    });
     if (!update.matchedCount) catalog.fail('The item changed during upload. Check its gallery.');
     answer = 'Photo added to ' + row.name + '.';
   }

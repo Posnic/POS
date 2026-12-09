@@ -64,7 +64,11 @@ const checkoutWords = {
 };
 // Desktop POS paths from the published Day-End Summary and Void a Saved Sale guides.
 function salesRecordHelp(question, preference) {
-  const text = question.normalize('NFC').trim().replace(/[?？।.!]+$/, '').trim();
+  const text = question
+    .normalize('NFC')
+    .trim()
+    .replace(/[?？।.!]+$/, '')
+    .trim();
   if (!preference || preference === 'auto' || preference === 'hi') {
     if (/^(?:बिक्री|सेल)(?: की)? रिपोर्ट कैसे (?:बनाएं|बनाएँ|देखें|देखूँ|निकालें)$/.test(text))
       return 'बिक्री का सारांश देखने के लिए POS में Reports → Sales → Day-End खोलें। शाखा और तारीखें चुनें। रिपोर्ट में कुल बिक्री, छूट, टैक्स और भुगतान के तरीकों का हिसाब देखें। किसी एक बिल की जानकारी के लिए Sales History खोलें।';
@@ -72,9 +76,15 @@ function salesRecordHelp(question, preference) {
       return 'अगर बिल अभी सेव नहीं हुआ है, तो New Sale में कार्ट खाली करें। पूरा सेव किया हुआ बिल रद्द करने के लिए POS में Sales History खोलें, बिल नंबर और रकम जाँचें, फिर Delete चुनें। Proceed से पहले पूरा बिल जाँचें। इसके लिए Sales Delete की अनुमति चाहिए और मैनेजर की मंज़ूरी लग सकती है। चालू रेस्टोरेंट ऑर्डर को KOT से रद्द करें।';
   }
   if (!preference || preference === 'auto' || preference === 'ta') {
-    if (/^விற்பனை அறிக்கை(?:யை)? (?:எப்படி|எவ்வாறு) (?:உருவாக்குவது|பார்ப்பது|எடுப்பது)$/.test(text))
+    if (
+      /^விற்பனை அறிக்கை(?:யை)? (?:எப்படி|எவ்வாறு) (?:உருவாக்குவது|பார்ப்பது|எடுப்பது)$/.test(text)
+    )
       return 'விற்பனைச் சுருக்கத்தைப் பார்க்க POS-ல் Reports → Sales → Day-End திறக்கவும். கிளையையும் தேதி வரம்பையும் தேர்ந்தெடுக்கவும். மொத்த விற்பனை, தள்ளுபடி, வரி மற்றும் பணம் செலுத்திய முறைகளை அங்கே பார்க்கலாம். ஒரு குறிப்பிட்ட பில்லைப் பார்க்க Sales History திறக்கவும்.';
-    if (/^(?:பில்லை|பில்|விற்பனையை) (?:(?:எப்படி|எவ்வாறு) ரத்து செய்வது|ரத்து (?:எப்படி|எவ்வாறு) செய்வது)$/.test(text))
+    if (
+      /^(?:பில்லை|பில்|விற்பனையை) (?:(?:எப்படி|எவ்வாறு) ரத்து செய்வது|ரத்து (?:எப்படி|எவ்வாறு) செய்வது)$/.test(
+        text
+      )
+    )
       return 'பில்லை இன்னும் சேமிக்கவில்லை என்றால் New Sale திரையில் கூடையை காலி செய்யுங்கள். சேமித்த பில்லை முழுமையாக ரத்து செய்ய POS-ல் Sales History திறந்து பில் எண்ணையும் தொகையையும் சரிபாருங்கள். Delete தேர்ந்தெடுத்து விவரங்களைச் சரிபார்த்த பிறகு Proceed அழுத்துங்கள். இதற்கு Sales Delete அனுமதி தேவை. மேலாளரின் ஒப்புதலும் தேவைப்படலாம். உணவகத்தில் திறந்துள்ள ஆர்டரை KOT திரையில் ரத்து செய்யுங்கள்.';
   }
 }
@@ -91,7 +101,8 @@ function salesLanguage(question) {
       text
     );
   // These words also occur between the sale noun and the verb in how-to questions.
-  const otherTamilTask = /அறிக்கை|வரலாற்|வரலாறு|ரத்து|திருத்த|தள்ளுபடி|திரும்பப் பெற|திரும்ப பெற|பணத்தை திருப்ப|பணத்தைத் திருப்ப/;
+  const otherTamilTask =
+    /அறிக்கை|வரலாற்|வரலாறு|ரத்து|திருத்த|தள்ளுபடி|திரும்பப் பெற|திரும்ப பெற|பணத்தை திருப்ப|பணத்தைத் திருப்ப/;
   const otherHindiTask = /रिपोर्ट|इतिहास|रद्द|वापस|वापसी|रिफंड|छूट|संशोधन|बदल|मिटा|हटा/;
   if (otherTask || otherTamilTask.test(text) || otherHindiTask.test(text)) return undefined;
   return Object.keys(sales).find((code) => {

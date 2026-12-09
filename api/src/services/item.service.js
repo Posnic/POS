@@ -232,7 +232,9 @@ class ItemService {
 
       const testMediaDir = process.env.NODE_ENV === 'test' && process.env.ASSIST_BETA_MEDIA_DIR;
       const rootDir = testMediaDir || path.join(__dirname, '..', '..');
-      const uploadBaseDir = testMediaDir ? path.join(rootDir, 'uploads') : require('../utils/uploads-path');
+      const uploadBaseDir = testMediaDir
+        ? path.join(rootDir, 'uploads')
+        : require('../utils/uploads-path');
       const itemImagesDir = path.join(uploadBaseDir, 'item_images');
       const publicDir = path.join(rootDir, 'public');
 

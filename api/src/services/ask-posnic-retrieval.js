@@ -76,8 +76,13 @@ function privateCredentialQuestion(question) {
 }
 const manual = require('./ai-assist-manual-topic');
 function manualAnswer(doc) {
-  if (doc.kind !== 'markdown' || doc.origin !== 'posnic-intranet' ||
-      !/^guide-[a-f0-9]{32}$/.test(doc.central_id || '') || typeof doc.content !== 'string') return '';
+  if (
+    doc.kind !== 'markdown' ||
+    doc.origin !== 'posnic-intranet' ||
+    !/^guide-[a-f0-9]{32}$/.test(doc.central_id || '') ||
+    typeof doc.content !== 'string'
+  )
+    return '';
   return manual.procedure(doc);
 }
 function rank(documents, question, limit = 3) {
@@ -91,11 +96,27 @@ function rank(documents, question, limit = 3) {
   const normalized = ` ${normalizeQuestion(question)} `;
   if (!query.length) return [];
   const name = normalizeQuestion(subject);
-  const named = documents.find(doc => doc.kind === 'markdown' && normalizeQuestion(doc.title) === name);
+  const named = documents.find(
+    (doc) => doc.kind === 'markdown' && normalizeQuestion(doc.title) === name
+  );
   const procedure = named && manualAnswer(named);
-  if (procedure && !documents.some(doc => doc.kind === 'faq' && normalizeQuestion(doc.title) === normalized.trim())) {
-    return [{document_id:String(named._id), title:named.title, revision:String(named.revision || 1),
-      manual:true, chunk:0, text:procedure, score:1000}];
+  if (
+    procedure &&
+    !documents.some(
+      (doc) => doc.kind === 'faq' && normalizeQuestion(doc.title) === normalized.trim()
+    )
+  ) {
+    return [
+      {
+        document_id: String(named._id),
+        title: named.title,
+        revision: String(named.revision || 1),
+        manual: true,
+        chunk: 0,
+        text: procedure,
+        score: 1000,
+      },
+    ];
   }
   const entries = documents.flatMap((doc) =>
     (doc.chunks || chunks(doc.content)).flatMap((sourceText, chunk) => {

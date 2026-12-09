@@ -21,15 +21,13 @@ async function prepare(model, input) {
     seen.add(String(item._id));
     if (!orders.has(supplier))
       orders.set(supplier, { supplier_id: supplier, supplier_name: item.supplier_name, items: [] });
-    orders
-      .get(supplier)
-      .items.push({
-        item_id: String(item._id),
-        item_name: item.name,
-        barcode_id: String(item.itemid || ''),
-        qty_ordered: row.qty,
-        unit_cost: Number(price[2]),
-      });
+    orders.get(supplier).items.push({
+      item_id: String(item._id),
+      item_name: item.name,
+      barcode_id: String(item.itemid || ''),
+      qty_ordered: row.qty,
+      unit_cost: Number(price[2]),
+    });
   }
   return { source: input.source === 'document' ? 'document' : 'pdf', orders: [...orders.values()] };
 }

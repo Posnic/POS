@@ -4,9 +4,13 @@ const drafts = require('./ask-posnic-sale-draft.service');
 const { activeCatalog } = require('./ask-posnic-catalog');
 
 const units = 'one two three four five six seven eight nine'.split(' ');
-const small = [...units, ...'ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split(' ')];
+const small = [
+  ...units,
+  ...'ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split(' '),
+];
 const tens = 'twenty thirty forty fifty sixty seventy eighty ninety'.split(' ');
-const spokenQuantity = small.join('|') + '|(?:' + tens.join('|') + ')(?:[ -](?:' + units.join('|') + '))?';
+const spokenQuantity =
+  small.join('|') + '|(?:' + tens.join('|') + ')(?:[ -](?:' + units.join('|') + '))?';
 const quantity = '(?:\\d+(?:\\.\\d{1,3})?|an?|' + spokenQuantity + ')';
 const counted = new RegExp('^(' + quantity + ')(?:\\s*([x×]))?\\s+(.+)$', 'i');
 const separator = new RegExp(

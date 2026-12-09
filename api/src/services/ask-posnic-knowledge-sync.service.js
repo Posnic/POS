@@ -10,19 +10,26 @@ async function sync(req, { force = false, fetcher = fetch } = {}) {
   if (!address || !token) return { configured: false };
   const url = new URL(address);
   if (url.protocol !== 'https:') throw new Error('Knowledge distribution requires HTTPS.');
-  const key = JSON.stringify([url.href,currentTenant()?.tenantDb || '',String(platform.scope(req).license)]);
+  const key = JSON.stringify([
+    url.href,
+    currentTenant()?.tenantDb || '',
+    String(platform.scope(req).license),
+  ]);
   const existing = checks.get(key);
   if (existing?.pending) return existing.pending;
   if (!force && existing && Date.now() < existing.nextCheck) return { cached: true };
   let validator = force ? undefined : existing?.validator;
   const pending = (async () => {
     const response = await fetcher(url, {
-      headers: { authorization: `Bearer ${token}`, ...(validator ? {'If-None-Match':validator} : {}) },
+      headers: {
+        authorization: `Bearer ${token}`,
+        ...(validator ? { 'If-None-Match': validator } : {}),
+      },
       redirect: 'error',
       signal: AbortSignal.timeout(8000),
     });
     if (response.status === 304 && validator && response.headers.get('etag') === validator)
-      return {unchanged:true};
+      return { unchanged: true };
     if (!response.ok) throw new Error('Published knowledge could not be fetched.');
     const maxBytes = 12 * 1024 * 1024;
     if (Number(response.headers.get('content-length')) > maxBytes)

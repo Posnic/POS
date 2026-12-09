@@ -2209,7 +2209,7 @@ const getTablesWithActiveOrders = async (branchId, { licenseId, unpaidOnly = fal
     }
 
     if (unpaidOnly && !ObjectId.isValid(licenseId))
-      return {status:false, message:'An authenticated shop is required.', data:[]};
+      return { status: false, message: 'An authenticated shop is required.', data: [] };
     if (!unpaidOnly) {
       await require('./takeaway-completion').recover(await BaseModel.getDb(), {
         branchId: branchObjectId,
@@ -2221,8 +2221,8 @@ const getTablesWithActiveOrders = async (branchId, { licenseId, unpaidOnly = fal
       {
         $match: {
           branch_id: branchObjectId,
-          ...(licenseId ? {license: new ObjectId(String(licenseId))} : {}),
-          ...(unpaidOnly ? {sale_process:'KOT',payment_status:'Unpaid'} : {}),
+          ...(licenseId ? { license: new ObjectId(String(licenseId)) } : {}),
+          ...(unpaidOnly ? { sale_process: 'KOT', payment_status: 'Unpaid' } : {}),
           ...require('../helpers/floor-eligibility').tableOccupancy(),
         },
       },

@@ -106,7 +106,8 @@ describe('Ask Posnic service', () => {
       'Which product sold the most units today?',
       'Which SKU had the highest unit sales today?',
       'Which items had the highest quantity sold yesterday?',
-    ]) expect(service.intentFrom(question)).toBe('top_items');
+    ])
+      expect(service.intentFrom(question)).toBe('top_items');
     expect(service.intentFrom('Today what is maximum amount sales?')).toBe('largest_bill');
     expect(service.answerOverview('top_items', overview, 'today').answer).toContain('Tea — 9 sold');
     expect(service.answerOverview('top_items', overview, 'today').metrics[0]).toEqual({

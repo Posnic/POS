@@ -615,12 +615,10 @@ async function read(req, model, period, question, intent, sharedRange) {
   const tied = rows.filter((row) => row.amount === rows[0].amount);
   const where = branch.branch_name || 'this outlet';
   if (ranked) {
-    const metrics = rows
-      .slice(0, count)
-      .map((row) => ({
-        label: String(row.sales_id || row._id),
-        value: [currency, row.amount.toFixed(2)].filter(Boolean).join(' '),
-      }));
+    const metrics = rows.slice(0, count).map((row) => ({
+      label: String(row.sales_id || row._id),
+      value: [currency, row.amount.toFixed(2)].filter(Boolean).join(' '),
+    }));
     const lines = metrics.map(
       ({ label, value }, index) => index + 1 + '. ' + label + ' · ' + value
     );

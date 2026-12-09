@@ -22,27 +22,31 @@ afterAll(() => {
   delete process.env.ASK_POSNIC_KNOWLEDGE_TOKEN;
 });
 
-test('skips unchanged imports and recovers from a partially applied revision',async()=>{
-  const tag='W/"'+'a'.repeat(64)+'"';
-  const snapshot=()=>new Response(JSON.stringify(bundle),{headers:{etag:tag}});
-  const fetcher=jest.fn().mockImplementationOnce(snapshot)
-    .mockImplementationOnce(async()=>new Response(null,{status:304,headers:{etag:tag}}))
+test('skips unchanged imports and recovers from a partially applied revision', async () => {
+  const tag = 'W/"' + 'a'.repeat(64) + '"';
+  const snapshot = () => new Response(JSON.stringify(bundle), { headers: { etag: tag } });
+  const fetcher = jest
+    .fn()
+    .mockImplementationOnce(snapshot)
+    .mockImplementationOnce(async () => new Response(null, { status: 304, headers: { etag: tag } }))
     .mockImplementation(snapshot);
-  const clock=jest.spyOn(Date,'now');
+  const clock = jest.spyOn(Date, 'now');
   try {
     clock.mockReturnValue(0);
-    await sync({}, {force:true,fetcher});
+    await sync({}, { force: true, fetcher });
     clock.mockReturnValue(86400001);
-    expect(await sync({}, {fetcher})).toEqual({unchanged:true});
+    expect(await sync({}, { fetcher })).toEqual({ unchanged: true });
     expect(fetcher.mock.calls[1][1].headers['If-None-Match']).toBe(tag);
     expect(platform.importBundle).toHaveBeenCalledTimes(1);
-    clock.mockReturnValue(2*86400001);
+    clock.mockReturnValue(2 * 86400001);
     platform.importBundle.mockRejectedValueOnce(new Error('interrupted'));
-    await expect(sync({}, {fetcher})).rejects.toThrow('interrupted');
-    clock.mockReturnValue(2*86400001+30000);
-    await sync({}, {fetcher});
+    await expect(sync({}, { fetcher })).rejects.toThrow('interrupted');
+    clock.mockReturnValue(2 * 86400001 + 30000);
+    await sync({}, { fetcher });
     expect(fetcher.mock.calls[3][1].headers['If-None-Match']).toBeUndefined();
-  }finally{clock.mockRestore();}
+  } finally {
+    clock.mockRestore();
+  }
 });
 
 test('downloads only the configured snapshot and coalesces concurrent requests', async () => {
@@ -68,20 +72,22 @@ test('failed or unauthoritative responses cannot change existing knowledge', asy
 
 test('a failed refresh retries in thirty seconds and a success uses the configured interval', async () => {
   const clock = jest.spyOn(Date, 'now').mockReturnValue(1000);
-  const fetcher = jest.fn().mockResolvedValueOnce(new Response('{}', {status:503}))
+  const fetcher = jest
+    .fn()
+    .mockResolvedValueOnce(new Response('{}', { status: 503 }))
     .mockImplementation(async () => new Response(JSON.stringify(bundle)));
   const previous = process.env.ASK_POSNIC_KNOWLEDGE_REFRESH_SECONDS;
   process.env.ASK_POSNIC_KNOWLEDGE_REFRESH_SECONDS = '120';
   try {
-    await expect(sync({}, {force:true,fetcher})).rejects.toThrow('could not be fetched');
+    await expect(sync({}, { force: true, fetcher })).rejects.toThrow('could not be fetched');
     clock.mockReturnValue(30999);
-    expect(await sync({}, {fetcher})).toEqual({cached:true});
+    expect(await sync({}, { fetcher })).toEqual({ cached: true });
     clock.mockReturnValue(31000);
-    await sync({}, {fetcher});
+    await sync({}, { fetcher });
     clock.mockReturnValue(150999);
-    expect(await sync({}, {fetcher})).toEqual({cached:true});
+    expect(await sync({}, { fetcher })).toEqual({ cached: true });
     clock.mockReturnValue(151000);
-    await sync({}, {fetcher});
+    await sync({}, { fetcher });
     expect(fetcher).toHaveBeenCalledTimes(3);
   } finally {
     clock.mockRestore();
