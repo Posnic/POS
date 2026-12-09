@@ -577,6 +577,54 @@
         }
       }
     },
+    "/ask-posnic/restaurant/review-lines": {
+      "post": {
+        "summary": "reviewRestaurantLines",
+        "operationId": "post_ask_posnic_restaurant_review_lines",
+        "tags": [
+          "Ask posnic"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+      }
+    },
+    "/ask-posnic/restaurant/cart-line": {
+      "post": {
+        "summary": "reviewRestaurantLines",
+        "operationId": "post_ask_posnic_restaurant_cart_line",
+        "tags": [
+          "Ask posnic"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+      }
+    },
     "/ask-posnic/cash-sales/{id}/confirm": {
       "post": {
         "summary": "sales",
@@ -861,10 +909,34 @@
         }
       }
     },
-    "/ask-posnic": {
+    "/ask-posnic/receipt-footer": {
+      "patch": {
+        "summary": "footer",
+        "operationId": "patch_ask_posnic_receipt_footer",
+        "tags": [
+          "Ask posnic"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+      }
+    },
+    "/ask-posnic/response-language": {
       "patch": {
         "summary": "language",
-        "operationId": "patch_ask_posnic",
+        "operationId": "patch_ask_posnic_response_language",
         "tags": [
           "Ask posnic"
         ],

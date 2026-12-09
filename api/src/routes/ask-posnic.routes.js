@@ -33,38 +33,37 @@ router.get(
   '/receipts/:id/print/:requestId',
   endpoint(require('../services/ai-assist-receipts').printStatus)
 );
-router.post(
-  ['/restaurant/review-lines', '/restaurant/cart-line'],
-  endpoint(async (req, res) => {
-    const forCart = req.path === '/restaurant/cart-line';
-    await kitchen.authorize(req, forCart);
-    if (forCart) {
-      if (
-        typeof req.body?.item_id !== 'string' ||
-        !/^[a-f\d]{24}$/i.test(req.body.item_id) ||
-        typeof req.body.qty !== 'number' ||
-        !Number.isFinite(req.body.qty)
-      )
-        catalog.fail('Review the item and quantity again.');
-    }
-    const model = await require('../controllers/dashboard.controller').ensureContext(req);
-    let lines;
-    const linesText = forCart ? req.body.qty + ' x ' + req.body.item_id : req.body?.lines_text;
-    try {
-      ({ lines } = await require('../services/ask-posnic-sale-draft.service').prepare(model, {
-        lines_text: linesText,
-      }));
-    } catch (error) {
-      catalog.fail(error.message);
-    }
-    if (forCart && lines[0]?.item_id !== req.body.item_id)
-      catalog.fail('This item changed. Review the document again.');
-    res.json({
-      type: 'success',
-      data: { lines: lines.map(({ item_id, item_name, qty }) => ({ item_id, item_name, qty })) },
-    });
-  })
-);
+const reviewRestaurantLines = endpoint(async (req, res) => {
+  const forCart = req.path === '/restaurant/cart-line';
+  await kitchen.authorize(req, forCart);
+  if (forCart) {
+    if (
+      typeof req.body?.item_id !== 'string' ||
+      !/^[a-f\d]{24}$/i.test(req.body.item_id) ||
+      typeof req.body.qty !== 'number' ||
+      !Number.isFinite(req.body.qty)
+    )
+      catalog.fail('Review the item and quantity again.');
+  }
+  const model = await require('../controllers/dashboard.controller').ensureContext(req);
+  let lines;
+  const linesText = forCart ? req.body.qty + ' x ' + req.body.item_id : req.body?.lines_text;
+  try {
+    ({ lines } = await require('../services/ask-posnic-sale-draft.service').prepare(model, {
+      lines_text: linesText,
+    }));
+  } catch (error) {
+    catalog.fail(error.message);
+  }
+  if (forCart && lines[0]?.item_id !== req.body.item_id)
+    catalog.fail('This item changed. Review the document again.');
+  res.json({
+    type: 'success',
+    data: { lines: lines.map(({ item_id, item_name, qty }) => ({ item_id, item_name, qty })) },
+  });
+});
+router.post('/restaurant/review-lines', reviewRestaurantLines);
+router.post('/restaurant/cart-line', reviewRestaurantLines);
 router.post('/cash-sales/:id/confirm', (req, res, next) =>
   require('../services/ai-assist-cash-sales').confirm(req, res, next).catch(next)
 );
@@ -105,37 +104,36 @@ router.use((req, res, next) => {
   return next();
 });
 const assistSettings = require('../services/ai-assist-settings');
-for (const route of ['receipt-footer', 'response-language']) {
-  router.patch(
-    '/' + route,
-    endpoint(async (req, res) => {
-      const platform = require('../services/ask-posnic-platform.service');
-      await assistSettings.authorize(req, route, await platform.getPreferences(req));
-      assistSettings.validate(route, req.body);
-      if (route === 'receipt-footer') {
-        req.params.group = 'preferences';
-        req.body = { level: 'branch', footer_print: req.body.footer.trim() };
-        return require('../controllers/settings-groups.controller').write(req, res);
-      }
-      const { language } = req.body,
-        scope = platform.scope(req);
-      const db = await require('../models/base.model').getDb();
-      await db.collection('ask_posnic_preferences').updateOne(
-        { license: scope.license },
-        {
-          $set: {
-            response_language: language,
-            updated_at: new Date(),
-            updated_by: scope.user_id,
-          },
+function changeSetting(route) {
+  return endpoint(async (req, res) => {
+    const platform = require('../services/ask-posnic-platform.service');
+    await assistSettings.authorize(req, route, await platform.getPreferences(req));
+    assistSettings.validate(route, req.body);
+    if (route === 'receipt-footer') {
+      req.params.group = 'preferences';
+      req.body = { level: 'branch', footer_print: req.body.footer.trim() };
+      return require('../controllers/settings-groups.controller').write(req, res);
+    }
+    const { language } = req.body,
+      scope = platform.scope(req);
+    const db = await require('../models/base.model').getDb();
+    await db.collection('ask_posnic_preferences').updateOne(
+      { license: scope.license },
+      {
+        $set: {
+          response_language: language,
+          updated_at: new Date(),
+          updated_by: scope.user_id,
         },
-        { upsert: true }
-      );
-      await platform.audit(req, 'response_language_changed', { language });
-      res.json({ type: 'success', data: { language } });
-    })
-  );
+      },
+      { upsert: true }
+    );
+    await platform.audit(req, 'response_language_changed', { language });
+    res.json({ type: 'success', data: { language } });
+  });
 }
+router.patch('/receipt-footer', changeSetting('receipt-footer'));
+router.patch('/response-language', changeSetting('response-language'));
 router.get(
   '/access',
   endpoint(async (req, res) =>
