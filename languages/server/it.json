@@ -979,5 +979,9 @@
   "WhatsApp did not return a message reference. Delivery is unconfirmed; check the chat before retrying.": "WhatsAppnon ha restituito un riferimento al messaggio. La consegna non è confermata; controlla la chat prima di riprovare.",
   "WhatsApp is still reconnecting or needs a fresh phone link. No message was sent.": "WhatsAppsi sta ancora riconnettendo o necessita di un nuovo collegamento telefonico. Non è stato inviato alcun messaggio.",
   "Messaging permission required.": "È richiesta l'autorizzazione alla messaggistica.",
-  "Schedule owner no longer has messaging access.": "Il proprietario della pianificazione non ha più accesso alla messaggistica."
+  "Schedule owner no longer has messaging access.": "Il proprietario della pianificazione non ha più accesso alla messaggistica.",
+  "Could not reach support. Check your internet connection and retry. Your comment is kept.": "Impossibile raggiungere l'assistenza. Controlla la tua connessione Internet e riprova. Il tuo commento viene conservato.",
+  "Could not send your message. Your comment is kept; please retry.": "Impossibile inviare il tuo messaggio. Il tuo commento è stato conservato; riprova.",
+  "Invalid item": "Articolo non valido",
+  "Please wait a minute before sending another message.": "Attendi un minuto prima di inviare un altro messaggio."
 }

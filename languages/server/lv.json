@@ -979,5 +979,9 @@
   "WhatsApp did not return a message reference. Delivery is unconfirmed; check the chat before retrying.": "WhatsAppneatdeva ziņojuma atsauci. Piegāde nav apstiprināta; pirms atkārtotas mēģināšanas pārbaudiet tērzēšanu.",
   "WhatsApp is still reconnecting or needs a fresh phone link. No message was sent.": "WhatsAppjoprojām atjauno savienojumu vai nepieciešama jauna tālruņa saite. Ziņojums netika nosūtīts.",
   "Messaging permission required.": "Ir nepieciešama ziņojumapmaiņas atļauja.",
-  "Schedule owner no longer has messaging access.": "Grafika īpašniekam vairs nav piekļuves ziņojumapmaiņai."
+  "Schedule owner no longer has messaging access.": "Grafika īpašniekam vairs nav piekļuves ziņojumapmaiņai.",
+  "Could not reach support. Check your internet connection and retry. Your comment is kept.": "Nevarēja sasniegt atbalstu. Pārbaudiet interneta savienojumu un mēģiniet vēlreiz. Jūsu komentārs tiek saglabāts.",
+  "Could not send your message. Your comment is kept; please retry.": "Nevarēja nosūtīt savu ziņojumu. Jūsu komentārs tiek saglabāts; lūdzu, mēģiniet vēlreiz.",
+  "Invalid item": "Nederīgs vienums",
+  "Please wait a minute before sending another message.": "Lūdzu, pagaidiet minūti, pirms nosūtiet citu ziņojumu."
 }

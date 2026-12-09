@@ -979,5 +979,9 @@
   "WhatsApp did not return a message reference. Delivery is unconfirmed; check the chat before retrying.": "WhatsAppਕੋਈ ਸੁਨੇਹਾ ਹਵਾਲਾ ਵਾਪਸ ਨਹੀਂ ਕੀਤਾ. ਡਿਲਿਵਰੀ ਦੀ ਪੁਸ਼ਟੀ ਨਹੀਂ ਕੀਤੀ ਗਈ ਹੈ; ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰਨ ਤੋਂ ਪਹਿਲਾਂ ਚੈਟ ਦੀ ਜਾਂਚ ਕਰੋ.",
   "WhatsApp is still reconnecting or needs a fresh phone link. No message was sent.": "WhatsAppਅਜੇ ਵੀ ਦੁਬਾਰਾ ਜੁੜ ਰਿਹਾ ਹੈ ਜਾਂ ਤਾਜ਼ੇ ਫੋਨ ਲਿੰਕ ਦੀ ਜ਼ਰੂਰਤ ਹੈ. ਕੋਈ ਸੁਨੇਹਾ ਨਹੀਂ ਭੇਜਿਆ ਗਿਆ।",
   "Messaging permission required.": "ਮੈਸੇਜਿੰਗ ਆਗਿਆ ਦੀ ਲੋੜ ਹੈ।",
-  "Schedule owner no longer has messaging access.": "ਅਨੁਸੂਚੀ ਮਾਲਕ ਕੋਲ ਹੁਣ ਮੈਸੇਜਿੰਗ ਪਹੁੰਚ ਨਹੀਂ ਹੈ।"
+  "Schedule owner no longer has messaging access.": "ਅਨੁਸੂਚੀ ਮਾਲਕ ਕੋਲ ਹੁਣ ਮੈਸੇਜਿੰਗ ਪਹੁੰਚ ਨਹੀਂ ਹੈ।",
+  "Could not reach support. Check your internet connection and retry. Your comment is kept.": "ਸਮਰਥਨ ਤੱਕ ਨਹੀਂ ਪਹੁੰਚ ਸਕਿਆ. ਆਪਣੇ ਇੰਟਰਨੈਟ ਕਨੈਕਸ਼ਨ ਦੀ ਜਾਂਚ ਕਰੋ ਅਤੇ ਮੁੜ ਕੋਸ਼ਿਸ਼ ਕਰੋ. ਤੁਹਾਡੀ ਟਿੱਪਣੀ ਰੱਖੀ ਗਈ ਹੈ.",
+  "Could not send your message. Your comment is kept; please retry.": "ਤੁਹਾਡਾ ਸੁਨੇਹਾ ਨਹੀਂ ਭੇਜ ਸਕਿਆ। ਤੁਹਾਡੀ ਟਿੱਪਣੀ ਰੱਖੀ ਗਈ ਹੈ; ਕਿਰਪਾ ਕਰਕੇ ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ.",
+  "Invalid item": "ਅਵੈਧ ਆਈਟਮ",
+  "Please wait a minute before sending another message.": "ਕਿਰਪਾ ਕਰਕੇ ਕੋਈ ਹੋਰ ਸੁਨੇਹਾ ਭੇਜਣ ਤੋਂ ਪਹਿਲਾਂ ਇੱਕ ਮਿੰਟ ਉਡੀਕ"
 }
