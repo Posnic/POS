@@ -721,6 +721,14 @@ test('mixed-language mobile checkout questions use outlet-specific instructions 
   assert.equal(salesLanguage('sales report எப்படி உருவாக்குவது?'),undefined);
   assert.equal(salesLanguage('sale return कैसे करें?'),undefined);
   assert.equal(salesLanguage('sale बनाओ'),undefined);
+  for(const question of ['बिक्री रद्द कैसे करें?', 'बिक्री की रिपोर्ट कैसे बनाएं?', 'விற்பனை அறிக்கையை எப்படி உருவாக்குவது?', 'பில்லை எப்படி ரத்து செய்வது?']){
+    assert.equal(salesLanguage(question),undefined,question);
+    const response=await mobile(question);
+    assert.match(response.answer,/Sales History/);
+    assert.match(response.answer,/रिपोर्ट|அறிக்கை/.test(question)?/Reports → Sales → Day-End/:/Sales Delete/);
+    assert.doesNotMatch(response.answer,/பார்கோடை|बारकोड/);
+    assert.equal(response.cash_review,undefined);
+  }
   assert.equal(await db.collection('sales').countDocuments(scope),0);
 });
 test('local sell and add sale commands prepare priced quotations with inference off',async()=>{

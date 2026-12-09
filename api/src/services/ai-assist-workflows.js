@@ -354,10 +354,12 @@ async function answer(req, question, prefs) {
     /\b(stuck|not helpful|didn.t help|not satisfied|contact support|talk to support|still.*work)\b/.test(
       q
     );
-  if (!stuck && !file && !lookup && !navigation && !saleHelp) return null;
+  const recordHelp = languages.salesRecordHelp(question, prefs.response_language);
+  if (!stuck && !file && !lookup && !navigation && !saleHelp && !recordHelp) return null;
   if (!platform.capabilityAllowed(prefs, 'help', req.user))
     catalog.fail('Help is disabled for this operator.', 403);
   const data = { intent: 'guided_help', guides: guides(question) };
+  if (recordHelp) return { intent: 'help', guides: [], answer: recordHelp };
   const language = saleHelp ? checkoutLanguage(req, prefs, detected) : prefs.response_language;
   if (saleHelp) {
     data.intent = 'help';
