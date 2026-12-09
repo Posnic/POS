@@ -42,7 +42,7 @@ const controller = fs.readFileSync(
   path.join(__dirname, "../api/src/controllers/shadow-login.controller.js"),
   "utf8",
 );
-const script = controller.match(/<script>\s*([\s\S]*?)<\/script>/)[1];
+const script = controller.match(/<script>\s*([\s\S]*?)<\/script>/i)[1];
 
 function runPage(language, blocked = false) {
   const stored = new Map([
