@@ -4,6 +4,7 @@ const assistant = require('./ask-posnic.service');
 // Only read-only reports can inherit context. Never repeat a write/action.
 const REPORTS = new Set([
   'sales',
+  'customer_revenue',
   'sales_averages',
   'daily_sales_average',
   'receipt_average',
@@ -40,7 +41,11 @@ function needsContext(question) {
 
 function resolve(question, previous) {
   if (allTimeOnly.test(question.trim())) {
-    if (['sales_averages', 'daily_sales_average', 'receipt_average'].includes(previous?.intent))
+    if (
+      ['customer_revenue', 'sales_averages', 'daily_sales_average', 'receipt_average'].includes(
+        previous?.intent
+      )
+    )
       return { intent: previous.intent };
     if (previous?.intent === 'sales' || previous?.sales_summary)
       return { intent: 'recorded_total' };

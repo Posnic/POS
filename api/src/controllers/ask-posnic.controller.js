@@ -139,7 +139,10 @@ class AskPosnicController {
 
   async status(req, res) {
     const [configuration, usage, preferences, enabled] = await Promise.all([
-      ai.settingsFor(aiContext(req)),
+      ai.settingsFor({
+        ...aiContext(req),
+        [includedCloudAssist]: req.assistAccess?.cloud === true,
+      }),
       platform.usage(req),
       platform.getPreferences(req),
       require('../services/ai-assist-beta').enabled(
@@ -169,6 +172,12 @@ class AskPosnicController {
       data: {
         enabled,
         mode: aiMode === 'managed' ? 'managed' : aiMode === 'own_key' ? 'own_key' : 'direct',
+        ...(isOwner(req)
+          ? {
+              inference_provider: configuration.provider || null,
+              inference_model: configuration.model || null,
+            }
+          : {}),
         capabilities: [
           'sales',
           'profit',
@@ -428,16 +437,60 @@ class AskPosnicController {
       const saleLines = question.match(
         /^(?:sell|(?:add|create|make|prepare) (?:a |one )?sale (?:for|of))\s+(?:(\d+(?:\.\d{1,3})?)\s*[x×]\s+)?(.{1,200})$/i
       );
+      const previous = conversation.needsContext(question)
+        ? await platform.previousAnswer(req, req.body?.conversation_id)
+        : null;
       const followup = conversation.needsContext(question)
-        ? conversation.resolve(
-            question,
-            await platform.previousAnswer(req, req.body?.conversation_id)
-          )
+        ? conversation.resolve(question, previous)
         : {};
-      const intent = saleLines ? 'sale_draft_action' : followup.intent || questionIntent;
-      const period =
+      const routing = require('../services/ask-posnic-routing');
+      let customerName =
+        routing.namedRevenue(question) ||
+        (followup.intent === 'customer_revenue' ? previous?.customer_name : null);
+      let intent = saleLines
+        ? 'sale_draft_action'
+        : customerName
+          ? 'customer_revenue'
+          : followup.intent || questionIntent;
+      let period =
         followup.period ||
         assistant.periodFrom(question, req.body?.period, preferences.default_period);
+      let clarification,
+        modelTool = false;
+      const gap = !followup.clarification && routing.classifyGap(question, intent);
+      if (
+        gap &&
+        req.assistAccess.cloud &&
+        platform.capabilityAllowed(preferences, gap === 'action' ? 'actions' : 'insights', req.user)
+      ) {
+        const last = previous || (await platform.previousAnswer(req, req.body?.conversation_id));
+        clarification = await routing.clarify(question, gap, {
+          lastReport:
+            last &&
+            [
+              'top_items',
+              'sales',
+              'sales_averages',
+              'receipt_average',
+              'daily_sales_average',
+              'largest_bill',
+              'recorded_total',
+              'peak_sales_day',
+            ].includes(last.intent)
+              ? { intent: last.intent, period: last.period }
+              : null,
+          ...aiContext(req),
+          [includedCloudAssist]: true,
+        });
+        if (clarification.useKnowledge) clarification = null;
+        if (clarification?.tool) {
+          intent = clarification.tool.intent;
+          customerName = clarification.tool.customerName;
+          if (clarification.tool.period) period = assistant.periodFrom(clarification.tool.period);
+          modelTool = true;
+          clarification = null;
+        }
+      }
       const capability = intent.endsWith('_action')
         ? 'actions'
         : ['receipt_help', 'offline_help', 'refund_help', 'features_help', 'unknown'].includes(
@@ -635,17 +688,8 @@ class AskPosnicController {
         await platform.saveMessage(req, conversationId, 'assistant', data);
         return res.json({ type: 'success', message: 'Action available', data });
       }
-      const routing = require('../services/ask-posnic-routing');
-      const gap = routing.classifyGap(question, intent);
-      if (gap && req.assistAccess.cloud) {
-        const data = {
-          ...(await routing.clarify(question, gap, {
-            ...aiContext(req),
-            [includedCloudAssist]: true,
-          })),
-          intent: 'clarification',
-          conversation_id: conversationId,
-        };
+      if (clarification) {
+        const data = { ...clarification, intent: 'clarification', conversation_id: conversationId };
         await platform.saveMessage(req, conversationId, 'assistant', data);
         return res.json({ type: 'success', data });
       }
@@ -818,6 +862,7 @@ class AskPosnicController {
           'sales_averages',
           'daily_sales_average',
           'receipt_average',
+          'customer_revenue',
           'recorded_total',
           'tender_collections',
         ].includes(intent)
@@ -831,10 +876,13 @@ class AskPosnicController {
           model,
           period,
           question,
-          intent
+          intent,
+          undefined,
+          customerName
         );
         const data = {
           ...report,
+          ...(modelTool ? { interpreted_by: 'model' } : {}),
           intent,
           conversation_id: conversationId,
           mode: 'direct',
@@ -1012,6 +1060,7 @@ class AskPosnicController {
         intent,
         period,
         ...answer,
+        ...(modelTool ? { interpreted_by: 'model' } : {}),
         mode: 'direct',
         conversation_id: conversationId,
         scope: {
@@ -1181,6 +1230,8 @@ class AskPosnicController {
           platform.capabilityAllowed(preferences, capability, req.user) &&
           (!['kitchen_preview_action', 'kitchen_action', 'cash_sale_action'].includes(intent) ||
             preferences.allowed_actions.includes('sale_draft')) &&
+          (intent !== 'customer_revenue' ||
+            require('../utils/mobile-pos-access').allowed(req.user, 'customer', 'read')) &&
           (intent !== 'outlet_comparison' ||
             outletInsights.canReadSaved(message.payload, allowedOutlets)) &&
           (![
@@ -1191,6 +1242,7 @@ class AskPosnicController {
             'sales_averages',
             'daily_sales_average',
             'receipt_average',
+            'customer_revenue',
             'recorded_total',
             'tender_collections',
             'reorder_suggestions',
