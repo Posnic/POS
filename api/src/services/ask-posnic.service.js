@@ -72,11 +72,15 @@ function intentFrom(question) {
     /\b(sales|revenue|takings)\b/.test(text)
   )
     return 'peak_sales_day';
-  const unitsLeader =
-    /\b(?:items?|products?|skus?)\s+(?:(?:has|have|had)\s+)?sold (?:the )?most(?: units| pieces)?\b|\b(?:items?|products?|skus?)\s+(?:had|has|have) (?:the )?(?:highest|largest|greatest) (?:quantity sold|unit sales)\b/.test(
+  const product = /\b(?:items?|products?|skus?)\b/.test(text);
+  const salesRanking =
+    /\b(?:most|highest|greatest|largest|maximum|top)\s+(?:unit\s+)?sales\b|\b(?:sell|sells|selling|sold)\s+(?:the\s+)?(?:most|best)\b|\bmost\s+(?:units|pieces)(?:\s+sold)?\b|\bhighest\s+quantity\s+sold\b|\bbest[- ]selling\b/.test(
       text
     );
-  if (unitsLeader && !/\b(?:revenue|profit|value|amount)\b/.test(text)) return 'top_items';
+  if (product && salesRanking && !/\b(?:how to|how do i|how can i)\b/.test(text)) {
+    if (/\b(?:revenue|profit|value|amount|margin|price)\b/.test(text)) return 'unknown';
+    return 'top_items';
+  }
   if (rankedBillCount(text)) return 'top_bills';
   if (
     /\b(?:which|what) hour\b|\b(?:peak|best|highest|maximum|max)(?:[ -]grossing)? sales hour\b/.test(
@@ -210,6 +214,8 @@ function intentFrom(question) {
   if (/low stock|low inventory|running low|reorder|restock|stock alert/.test(text))
     return 'low_stock';
   if (/profit|margin|cost|expense/.test(text)) return 'profit';
+  // A shop-wide total cannot answer a question about a particular product.
+  if (product && /\b(?:sales?|sold|revenue|takings)\b/.test(text)) return 'unknown';
   if (/sales?|revenue|takings|sold|what did we sell|best sell|top item/.test(text))
     return allTime.test(text) ? 'recorded_total' : 'sales';
   if (/receipt|printer/.test(text)) return 'receipt_help';
