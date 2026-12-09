@@ -98,7 +98,7 @@ $(function () {
     let branch = PosnicPro.local.get('branch_id_set'), conversation = null, access = {}, turn = 0, capture = null, sending = false;
     let orderWatch=null;
     const fileUrls=new Set();
-    let receiptContext=null;
+    let receiptContext=null, pendingCash=null;
     function stopWatch(){clearInterval(orderWatch);orderWatch=null;feed.find('[data-watch]').text('Watch orders');}
     let changingAccess=null,scopeRevision=0;
     async function request(url, data, method) {
@@ -120,6 +120,7 @@ $(function () {
         feed.scrollTop(feed[0].scrollHeight);
     }
     function reset() {
+        pendingCash=null;
         receiptContext=null;
         stopWatch();fileUrls.forEach(url=>URL.revokeObjectURL(url));fileUrls.clear();
         start.prop('hidden',false);title.empty().prop('hidden',true);
@@ -705,16 +706,34 @@ $(function () {
         });
     }
     function cashConfirmation(host,id,revision,onStart,onFinish){
-        approvalButton(host,'Confirm cash received',revision,async()=>{
+        pendingCash?.dismiss();
+        const choices=$('<div class="assist-cash-choices" role="group" aria-label="Have you received the cash?">').appendTo(host);
+        let busy=false;
+        const dismiss=()=>{choices.remove();if(pendingCash?.id===id)pendingCash=null;};
+        const reply=async answer=>{
+            if(busy||revision!==turn||!choices[0].isConnected)return;
+            if(answer==='cancel'){dismiss();line('Checkout cancelled.');onFinish?.(false);return;}
+            if(answer==='no'){line('Waiting for cash. Choose Yes when you receive it, or Cancel.');return;}
+            if(changingAccess||!access.cloud||access.mode==='read'){line('Choose write access to record this sale.');return;}
+            busy=true;
+            choices.find('button').prop('disabled',true);
             onStart?.();
             try{
                 const saved=await request('cash-sales/'+encodeURIComponent(id)+'/confirm',{});
                 if(revision!==turn)return;
                 receiptContext=String(saved.sales_id||saved._id);
+                dismiss();
                 line('Cash sale recorded. Receipt '+(saved.sale_number||receiptContext)+'.');
                 onFinish?.(true);
-            }catch(error){if(revision===turn)onFinish?.(false);throw error;}
-        });
+            }catch(error){if(revision===turn){busy=false;choices.find('button').prop('disabled',false);refreshApprovalButtons();onFinish?.(false);line(error.message);}}
+        };
+        pendingCash={id,reply,dismiss};
+        for(const [answer,label] of [['yes','Yes, cash received'],['no','Not yet'],['cancel','Cancel']]){
+            const button=$('<button type="button">').text(label).appendTo(choices);
+            if(answer==='yes')button.attr({'data-pending-change':'','aria-label':'Confirm cash received'});
+            button.on('click',()=>reply(answer));
+        }
+        refreshApprovalButtons();
     }
     function kitchenDish(result,row){
         const dish=$('<div>').appendTo(result);
@@ -982,7 +1001,7 @@ $(function () {
     }
     function drain(){
         if(sending||editing||queuePaused||!queue.length)return;
-        const next=queue.shift();renderQueue();send(next.text,next.attachment,next.cards);
+        const next=queue.shift();renderQueue();send(next.text,next.attachment,next.cards,next.cashReview);
     }
     function refreshKitchenStatus(lookup){
         if(!access.cloud||!lookup)return;
@@ -998,9 +1017,9 @@ $(function () {
         e.preventDefault();const text=input.val().trim();if(!text||capture||input.val().length>1000)return;
         voiceMessage('');
         const cards=feed.children('.assist-local-file').toArray();
-        input.val('').trigger('input');queue.push({text,attachment:cards.at(-1),cards});renderQueue();drain();
+        input.val('').trigger('input');queue.push({text,attachment:cards.at(-1),cards,cashReview:pendingCash?.id});renderQueue();drain();
     });
-    async function send(question,attachment,cards=[]){
+    async function send(question,attachment,cards=[],cashReview){
         const named=namedDocument(question,cards);
         if(named?.card)attachment=named.card;
         const local=named||fileQuestion(question)&&(attachment||/\b(above|attached|uploaded|this|that)\b|\bpage\s+\d+\b|\b(?:the|my) (?:pdf|file|document|spreadsheet)\b/i.test(question));
@@ -1011,6 +1030,12 @@ $(function () {
         try{
             await openingAccess;
             if(revision!==turn)return;
+            const shortReply=question.trim().toLowerCase().replace(/[.!?]+$/,'');
+            if(!local && pendingCash && /^(yes|yes,? cash received|no|not yet|cancel)$/.test(shortReply)){
+                if(pendingCash.id!==cashReview){line('Review the cash total above and reply again.');return;}
+                await pendingCash.reply(shortReply==='cancel'?'cancel':shortReply.startsWith('yes')?'yes':'no');return;
+            }
+            if(!local && pendingCash)pendingCash.dismiss();
             if(local){
                 if(!access.cloud){
                     const offer=access.state==='expired'?'renew':access.state==='community'?'signup':null;

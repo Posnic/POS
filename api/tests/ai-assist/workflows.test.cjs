@@ -1320,8 +1320,13 @@ test('retail cash receipt is paid once and a cash review cannot override the acc
   const opened=await sessions.insertOne({...session,login_time:new Date(+sales[0].date-1000)});
   const restored=await savedAnswer();
   assert.equal(restored.receipt_context,String(sales[0]._id));
-  const print=await submit('ask',{question:'Print',conversation_id:second.conversation_id,receipt_context:restored.receipt_context});
+  await submit('ask',{question:'How do I import items?',conversation_id:second.conversation_id});
+  const otherReceipt=await db.collection('sales').insertOne({...sales[0],_id:new ObjectId(),sales_id:'OTHER-TILL',billing_transaction_id:'other-sale'});
+  const print=await submit('ask',{question:'Print',conversation_id:second.conversation_id});
   assert.equal(print.receipt_print.id,String(sales[0]._id));
+  assert.equal((await submit('ask',{question:'Print my last sale',conversation_id:second.conversation_id})).receipt_print.id,String(sales[0]._id));
+  assert.equal((await submit('ask',{question:'Print my last sale'})).receipt_print,undefined);
+  await db.collection('sales').deleteOne({_id:otherReceipt.insertedId});
   assert.equal((await savedAnswer()).receipt_context,String(sales[0]._id));
   await sessions.updateOne({_id:opened.insertedId},{$set:{login_time:new Date(+sales[0].date+1)}});
   const history=await call(assistant+'history/'+second.conversation_id,{bearer});

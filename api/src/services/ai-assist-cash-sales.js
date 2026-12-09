@@ -184,7 +184,7 @@ async function prepareReview(req, linesText, quotedRupees) {
   return {
     cash_review: String(_id),
     answer:
-      'Record cash received from ' +
+      'Have you received the cash from ' +
       bill.customerName +
       '?\n' +
       items +

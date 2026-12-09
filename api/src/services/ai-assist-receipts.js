@@ -22,6 +22,8 @@ function reference(question) {
   }
   if (/^(?:please\s+)?(?:reprint|print)(?:\s+(?:that|this|it))?$/i.test(command))
     return { number: '' };
+  if (/^(?:please\s+)?(?:reprint|print)\s+(?:(?:my|the|that)\s+)?last\s+(?:sale|bill|receipt)(?:\s+receipt)?$/i.test(command))
+    return { lastSale: true };
   const match = command.match(
     /^(?:please\s+)?(?:reprint|print)\s+(?:(?:that|this|the)\s+)?(?:receipt|bill|invoice)(?:\s+(?:no\.?|number))?(?:\s+#?([\w./-]{1,100}))?$/i
   );
@@ -178,9 +180,18 @@ async function propose(req, question, ref, prefs) {
       if (/^[a-f\d]{24}$/i.test(ref.number))
         filter.$or = [exact, { _id: new ObjectId(ref.number), sales_id: { $in: [null, ''] } }];
       else Object.assign(filter, exact);
-    } else if (/^[a-f\d]{24}$/i.test(req.body.receipt_context || ''))
+    } else if (!ref.lastSale && /^[a-f\d]{24}$/i.test(req.body.receipt_context || ''))
       filter._id = new ObjectId(req.body.receipt_context);
-    if (!filter.sales_id && !filter._id && !filter.$or)
+    else if (prefs.store_conversations !== false && /^[a-f\d]{24}$/i.test(req.body.conversation_id || '')) {
+      const chat = await db.collection('ask_posnic_conversations').findOne(
+        { ...platform.scope(req), _id: new ObjectId(req.body.conversation_id) },
+        { projection: { 'messages.payload.checkoutKey': 1, 'messages.payload.intent': 1, 'messages.role': 1 } }
+      );
+      const lastSale = chat?.messages?.findLast(message => message.role === 'assistant' && message.payload?.intent === 'cash_sale_action');
+      if (/^assist-cash-[a-f\d]{24}$/.test(lastSale?.payload.checkoutKey || ''))
+        filter.billing_transaction_id = lastSale.payload.checkoutKey;
+    }
+    if (!filter.sales_id && !filter._id && !filter.$or && !filter.billing_transaction_id)
       result.answer =
         'Which receipt should I print? Enter its number, for example “Print receipt BETA-1042”.';
     else {

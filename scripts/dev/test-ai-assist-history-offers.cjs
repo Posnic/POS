@@ -112,9 +112,16 @@ async function main() {
     const salePrompt='Sell one Lime Soda for cash';
     await input.fill(salePrompt);
     await input.press('Enter');
+    await page.getByRole('button',{name:'Confirm cash received'}).waitFor();
+    await input.fill('cancel');await input.press('Enter');
+    await page.getByText('Checkout cancelled.',{exact:true}).waitFor();
+    await input.fill(salePrompt);await input.press('Enter');
+    await page.getByRole('button',{name:'Not yet'}).click();
+    await page.getByText(/Waiting for cash/).waitFor();
+    await input.fill('yes');
     const [confirmed]=await Promise.all([
       page.waitForResponse(r=>/\/cash-sales\/[a-f\d]{24}\/confirm$/.test(r.url())),
-      page.getByRole('button',{name:'Confirm cash received'}).click()
+      input.press('Enter')
     ]);
     const saved=(await confirmed.json()).data;
     await page.getByText(/Cash sale recorded\. Receipt/).waitFor();
