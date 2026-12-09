@@ -792,6 +792,33 @@ test('restaurant outlet sends sales help and orders to KOT and settles the exist
     assert.equal(await db.collection('sales').countDocuments(scope),0);
   }finally{await db.collection('branch_features').deleteOne({_id:feature.insertedId});}
 });
+test('French and Spanish Community checkout help follows the outlet workflow',async(t)=>{
+  cloud=false;
+  const preferences=db.collection('ask_posnic_preferences'),key={license:String(license)};
+  const previous=await preferences.findOneAndUpdate(key,{$set:{response_language:'auto'}},{upsert:true});
+  t.after(()=>preferences.updateOne(key,previous?.response_language?
+    {$set:{response_language:previous.response_language}}:{$unset:{response_language:''}}));
+  for(const [question,step,tip] of [
+    ['Comment est-ce que je crée une vente en espèces ?',/Ouvrez Sales/,/Cloud AI Assist/],
+    ['¿Cómo registro una venta en efectivo?',/Abra Sales/,/Cloud AI Assist/],
+  ]){
+    const result=await ask(question);
+    assert.match(result.answer,step);assert.match(result.answer,tip);assert.equal(result.cash_review,undefined);
+  }
+  const feature=await db.collection('branch_features').insertOne({...scope,table_options:'enable'});
+  t.after(()=>db.collection('branch_features').deleteOne({_id:feature.insertedId}));
+  for(const [question,step] of [
+    ['Comment envoyer une commande en cuisine ?',/Ouvrez KOT/],
+    ['Comment encaisser une table ?',/Ouvrez KOT/],
+    ['¿Cómo envío una comanda a cocina?',/Abra KOT/],
+    ['¿Cómo cobro una mesa?',/Abra KOT/],
+  ]){
+    const result=await ask(question);
+    assert.match(result.answer,step);assert.match(result.answer,/Take Payment/);
+    assert.match(result.answer,/Cloud/);assert.equal(result.kitchen_review,undefined);
+  }
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
 test('restaurant floor and settlement handoff only expose authorized unpaid KOTs',async()=>{
   const feature=await db.collection('branch_features').insertOne({...scope,table_options:'enable'});
   try{

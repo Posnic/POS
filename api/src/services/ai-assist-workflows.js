@@ -161,7 +161,12 @@ function checkoutLanguage(req, prefs, detected) {
 }
 async function restaurantAnswer(req, question, prefs, saleRequest) {
   if (!req.assistAccess?.restaurant) return null;
-  const detected = languages.salesLanguage(question);
+  const text = question.normalize('NFC').trim();
+  let detected = languages.salesLanguage(text);
+  if (/^comment (?:envoyer une commande en cuisine|encaisser une table)\s*[?.!]?$/i.test(text))
+    detected = 'fr';
+  if (/^¿?c[oó]mo (?:env[ií]o una comanda a (?:la )?cocina|cobro una mesa)\s*[?.!]?$/i.test(text))
+    detected = 'es';
   const how = /\b(how|steps|explain)\b/i.test(question);
   const saleHelp =
     asksForCheckoutSteps(question) ||

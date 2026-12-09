@@ -46,12 +46,12 @@ const sales = {
   ],
   fr: [
     /comment/i,
-    /(?:faire|enregistrer|créer) une vente/i,
+    /(?:faire|enregistrer|créer) une vente|^\s*comment\s+(?:est-ce que\s+)?(?:je (?:fais|crée)|j['’]enregistre) une vente\b/i,
     'Ouvrez Sales → New Sale. Scannez le code-barres ou cherchez l’article par son nom, puis ajoutez-le au panier. Vérifiez la quantité et le total. Choisissez le mode de paiement. Pour un règlement en espèces, sélectionnez Cash et saisissez le montant reçu. Validez la vente et imprimez le reçu si nécessaire.',
   ],
   es: [
     /c[oó]mo/i,
-    /(?:hacer|registrar|crear) una venta/i,
+    /(?:hacer|registrar|crear) una venta|^\s*¿?c[oó]mo\s+(?:hago|registro|creo) una venta\b/i,
     'Abra Sales → New Sale. Escanee el código de barras o busque el artículo por nombre y añádalo al carrito. Revise la cantidad y el total. Elija el método de pago. Para efectivo, seleccione Cash e introduzca el importe recibido. Complete la venta e imprima el recibo si hace falta.',
   ],
 };
