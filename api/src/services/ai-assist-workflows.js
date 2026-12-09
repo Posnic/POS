@@ -351,8 +351,14 @@ async function answer(req, question, prefs) {
   const chooseFile = /\b(open|choose|select|upload|attach) (?:a |an |my |the )?file\b/.test(q);
   const bulkPrices =
     /\b(bulk|batch|csv|xlsx|spreadsheet|excel)\b/.test(q) && /\b(prices?|pricing)\b/.test(q);
+  const scannedOrderHelp =
+    /^(?:how\b|can (?:i|we)\b|steps to\b)/.test(q.trim()) &&
+    /\b(?:scanned|scan|photos?|images?|pdfs?)\b/.test(q) &&
+    /\b(?:orders?|sales?|purchases?|invoices?|quotations?)\b/.test(q) &&
+    !/\b(?:barcodes?|reports?|history)\b/.test(q);
   const file =
     chooseFile ||
+    scannedOrderHelp ||
     bulkPrices ||
     /\b(import|spreadsheet|excel|xlsx|csv|photos?|pictures?|pdf|upload)\b/.test(q);
   const stuck =
@@ -398,7 +404,7 @@ async function answer(req, question, prefs) {
     data.guides = [];
     data.answer =
       'Open Manage → Tax → Tax Rates and check whether the rate already exists. Select New, enter the tax name and its approved percentage in Value, then select Save. Check the new row to verify the percentage.';
-  } else if (saleHelp) {
+  } else if (saleHelp && !scannedOrderHelp) {
     data.intent = 'help';
     data.answer =
       languages.saleAnswer(language) ||
@@ -448,6 +454,7 @@ async function answer(req, question, prefs) {
     }
   } else if (
     file &&
+    !scannedOrderHelp &&
     !/\bpdf\b/.test(q) &&
     /\b(customers?|suppliers?|purchase orders?)\b/.test(q) &&
     !/\b(items?|catalog)\b/.test(q)
@@ -455,7 +462,18 @@ async function answer(req, question, prefs) {
     data.answer =
       'The chat importer supports items and item prices. Which records do you need to import, and which columns does your file contain?';
   } else if (file) {
-    if (/\bpdf\b/.test(q) && /\b(sales?|purchases?|orders?|quotations?)\b/.test(q)) {
+    if (scannedOrderHelp) {
+      const action = req.assistAccess.restaurant ? 'Kitchen order' : 'Cash sale';
+      data.answer =
+        'In AI Assist select +, attach the photo or PDF, then choose ' +
+        action +
+        ' for a customer order or Purchase order for a supplier invoice. Choose Scan locally and check the text against the original. ' +
+        'Use quantity x item name or SKU for each row. Include @ unit cost for a purchase. Choose Use text without AI, correct any missing rows, then Review item lines in POS. ' +
+        (req.assistAccess.restaurant
+          ? 'Send the reviewed dishes to KOT before taking payment.'
+          : 'Confirm a retail sale only after receiving payment.');
+      data.tool = 'pdf';
+    } else if (/\bpdf\b/.test(q) && /\b(sales?|purchases?|orders?|quotations?)\b/.test(q)) {
       data.answer =
         'Choose your PDF, then select Sales quotation or Purchase order. Review the quantities and prices before saving the draft.';
       data.tool = 'pdf';
@@ -511,8 +529,13 @@ async function answer(req, question, prefs) {
       delete data.tool;
     }
     if (!req.assistAccess.cloud) {
-      data.answer =
-        data.tool === 'sheet'
+      data.answer = scannedOrderHelp
+        ? 'Read the quantities from the order and enter the items in ' +
+          (req.assistAccess.restaurant
+            ? 'KOT for a restaurant order'
+            : 'New Sale for a retail sale') +
+          ' or Purchase Orders for a supplier invoice. Check each quantity and price before saving.'
+        : data.tool === 'sheet'
           ? 'Open Inventory → Items → Import. Download CSV Sample, fill in the template, then select the reviewed CSV to start importing. Matching names and SKUs can replace stock and prices.'
           : 'To work with a file in chat, choose it from your device using + in Cloud.';
       delete data.tool;
@@ -543,7 +566,8 @@ async function answer(req, question, prefs) {
     });
     if (faq) {
       Object.assign(data, faq, { guides: [] });
-      if (saleHelp && !req.assistAccess.cloud) data.answer += '\n\n' + languages.saleTip('en');
+      if (saleHelp && !scannedOrderHelp && !req.assistAccess.cloud)
+        data.answer += '\n\n' + languages.saleTip('en');
     }
   }
   const conversation = await platform.saveMessage(req, req.body.conversation_id, 'user', {

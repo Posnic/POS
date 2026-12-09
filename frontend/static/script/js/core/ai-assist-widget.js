@@ -852,11 +852,11 @@ $(function () {
                     field.val('').trigger('input');
                     if(rows.lines.length>10000){report.text(i18n.t('lang_keep_only_the_item_rows_before_continuing', 'Keep only the item rows before continuing.'));return;}
                     if(!rows.lines){
-                        report.text('No item rows recognized. Enter a quantity and item on each line, for example 2 x Tea.');
+                        report.text(i18n.t('lang_no_item_rows_recognized_enter_a_quantity_a', 'No item rows recognized. Enter a quantity and item on each line, for example 2 x Tea.'));
                         return;
                     }
                     useText(rows.lines);
-                    if(rows.skipped)status.text('Only item rows were copied. Compare them with the scan and add any missing items before review.');
+                    if(rows.skipped)status.text(i18n.t('lang_compare_scanned_item_rows', 'Only item rows were copied. Compare them with the scan and add any missing items before review.'));
                 });
                 const format=$('<button type="button"><lang class="lang_send_edited_text_to_ai">Send edited text to AI</lang></button>').appendTo(extra);
                 format.on('click',async()=>{
