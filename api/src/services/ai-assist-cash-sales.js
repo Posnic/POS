@@ -20,7 +20,7 @@ function parse(question) {
   const match = question
     .trim()
     .match(
-      /^(?:(?:please|can you|could you|would you)\s+)*(?:(?:add|create|record|make|do|ring up)\s+(?:(?:a|one|new)\s+)?sales?(?:\s+(?:of|for))?|sell|ring up)\s+([\s\S]+?)(?:,\s*|\s+)(?:(?:and\s+)?(?:pay|paid|payment)\s+(?:in\s+|by\s+)?cash|(?:for|in|by|with)\s+cash|(?:and\s+)?cash\s+payment)(?:\s+(?:done|over))?[.!?]?$/i
+      /^(?:(?:please|can you|could you|would you)\s+)*(?:(?:add|create|record|make|do|ring up)\s+(?:(?:a|one|new)\s+)?sales?(?:\s+(?:of|for))?|sell|ring up)\s+([\s\S]+?)(?:,\s*|\s+)(?:(?:and\s+)?(?:pay|paid|payment)\s+(?:in\s+|by\s+)?cash|(?:for|in|by|with)\s+cash|(?:and\s+)?cash\s+payment|cash)(?:\s+(?:done|over))?[.!?]?$/i
     );
   return match?.[1].trim() || null;
 }
@@ -136,9 +136,18 @@ async function preview(req, linesText) {
   await authorize(req);
   return prepareReview(req, linesText);
 }
-async function prepareReview(req, linesText) {
-  const bill = await snapshot(req, linesText),
-    db = await Base.getDb(),
+async function prepareReview(req, linesText, quotedRupees) {
+  const bill = await snapshot(req, linesText);
+  if (quotedRupees !== undefined) {
+    if (!/^(?:INR|Rs\.?|₹)$/iu.test(bill.currency.trim()))
+      fail('The stated price is in rupees. Check the currency of this outlet.');
+    if (linesText.includes('\n') || bill.lines.length !== 1)
+      fail('Give the unit price for one item at a time.');
+    const line = bill.lines[0];
+    if (line.unit_price !== quotedRupees || line.discount_amount || line.discount_percentage)
+      fail('The stated unit price differs from the outlet price or a discount applies. Review the price in New Sale.');
+  }
+  const db = await Base.getDb(),
     reviews = db.collection('assist_cash_reviews');
   await reviews.createIndex({ expires: 1 }, { expireAfterSeconds: 0 });
   const _id = new ObjectId();
@@ -182,7 +191,9 @@ async function prepareReview(req, linesText) {
 }
 async function propose(req, question, orderText) {
   await authorize(req);
-  const { cash_review, answer } = await prepareReview(req, await chatLines(req, orderText));
+  const quoted = orderText.match(/(?:,\s*|\s+)(?:at\s+)?(?:₹|INR|Rs\.?)\s*(\d+(?:\.\d{1,2})?)\s+each$/iu);
+  const linesText = await chatLines(req, quoted ? orderText.slice(0, quoted.index) : orderText);
+  const { cash_review, answer } = await prepareReview(req, linesText, quoted ? Number(quoted[1]) : undefined);
   const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
     question,
   });

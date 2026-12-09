@@ -1346,6 +1346,7 @@ test('cash sale chat recognizes spoken quantities and preserves exact numbered i
   for(const [question,expected] of [
     ['create sales Coke 300 ml and cash payment over','1 × Coke 300 ml @ 70.00'],
     ['Sell Coke 300ml for cash','1 × Coke 300 ml @ 70.00'],
+    ['Sell two Coke 300 ml, ₹70 each, cash.','2 × Coke 300 ml @ 70.00'],
     ['Ring up two Coke 300ml for cash','2 × Coke 300 ml @ 70.00'],
     ['Can you do one sale for Coke 300ml, paid in cash?','1 × Coke 300 ml @ 70.00'],
     ['Sell two Coke 300 millilitres for cash','2 × Coke 300 ml @ 70.00'],
@@ -1368,6 +1369,10 @@ test('cash sale chat recognizes spoken quantities and preserves exact numbered i
     assert.ok(review.answer.includes(expected),review.answer);
   }
   assert.equal(await db.collection('sales').countDocuments(scope),0);
+  const beforeQuoteMismatch=await db.collection('assist_cash_reviews').countDocuments();
+  await post('ask',{question:'Sell two Coke 300 ml at INR 17 each for cash'},{status:400});
+  await post('ask',{question:'Sell Water and Coke 300 ml at INR 70 each for cash'},{status:400});
+  assert.equal(await db.collection('assist_cash_reviews').countDocuments(),beforeQuoteMismatch);
   await item('HAM',{name:'Ham',selling_price:20});
   await item('CHEESE',{name:'Cheese',selling_price:30});
   await post('ask',{question:'Sell Ham and Cheese and Water for cash'},{status:400});
