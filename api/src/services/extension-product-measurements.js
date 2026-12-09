@@ -59,22 +59,20 @@ async function request(req) {
   const updated_date = new Date(
     Math.max(Date.now(), Number.isFinite(priorDate) ? priorDate + 1 : 0)
   );
-  await req.db
-    .collection('audit_log')
-    .insertOne({
-      at: new Date(),
-      event: 'item.measurements.update-attempt',
-      license: filter.license,
-      branch_id: new ObjectId(String(scope.branchId)),
-      actor_user_id: req.user._id,
-      entity: 'items',
-      entity_id: input.id,
-      details: {
-        extensionId: req.extension.descriptor.id,
-        before: result(before),
-        parcel_details: measurements,
-      },
-    });
+  await req.db.collection('audit_log').insertOne({
+    at: new Date(),
+    event: 'item.measurements.update-attempt',
+    license: filter.license,
+    branch_id: new ObjectId(String(scope.branchId)),
+    actor_user_id: req.user._id,
+    entity: 'items',
+    entity_id: input.id,
+    details: {
+      extensionId: req.extension.descriptor.id,
+      before: result(before),
+      parcel_details: measurements,
+    },
+  });
   const changed = await collection.updateOne(filter, {
     $set: { parcel_details: measurements, updated_date },
   });

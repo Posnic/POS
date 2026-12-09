@@ -196,15 +196,13 @@ async function activateStagedVersion({
         );
     }
     for (const { row, grant } of consentRows) {
-      const written = await db
-        .collection('extension_installations')
-        .updateOne(
-          { _id: row._id, accessRevision: row.accessRevision },
-          {
-            $set: { packageDigest: verified.packageDigest, version, accessConsent: grant },
-            $unset: { pendingAccessConsent: '' },
-          }
-        );
+      const written = await db.collection('extension_installations').updateOne(
+        { _id: row._id, accessRevision: row.accessRevision },
+        {
+          $set: { packageDigest: verified.packageDigest, version, accessConsent: grant },
+          $unset: { pendingAccessConsent: '' },
+        }
+      );
       if (written.matchedCount !== 1) fail('extension_access_revision_conflict');
     }
     for (const scope of journal.enableScopes) {

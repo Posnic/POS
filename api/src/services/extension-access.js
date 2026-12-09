@@ -169,28 +169,26 @@ async function cancelPending(db, scope, request, actorId) {
     return;
   if ((row.accessHistory?.length || 0) >= 256)
     policy.fail('extension_access_audit_archive_required', 409);
-  const result = await db
-    .collection('extension_installations')
-    .updateOne(
-      {
-        ...filter,
-        accessRevision: row.accessRevision,
-        'pendingAccessConsent.packageDigest': request.packageDigest,
-      },
-      {
-        $unset: { pendingAccessConsent: '' },
-        $inc: { accessRevision: 1 },
-        $push: {
-          accessHistory: {
-            event: 'installation-cancelled',
-            packageDigest: request.packageDigest,
-            approvedBy: actorId,
-            approvedAt: new Date(),
-            revision: row.accessRevision + 1,
-          },
+  const result = await db.collection('extension_installations').updateOne(
+    {
+      ...filter,
+      accessRevision: row.accessRevision,
+      'pendingAccessConsent.packageDigest': request.packageDigest,
+    },
+    {
+      $unset: { pendingAccessConsent: '' },
+      $inc: { accessRevision: 1 },
+      $push: {
+        accessHistory: {
+          event: 'installation-cancelled',
+          packageDigest: request.packageDigest,
+          approvedBy: actorId,
+          approvedAt: new Date(),
+          revision: row.accessRevision + 1,
         },
-      }
-    );
+      },
+    }
+  );
   if (result.matchedCount !== 1) policy.fail('extension_access_revision_conflict', 409);
 }
 function routeRequirements(descriptor, req) {

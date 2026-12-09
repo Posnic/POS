@@ -229,16 +229,14 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
         .findOne(extensionAccess.key(scope, descriptor));
       if (!row || row.packageDigest !== descriptor.packageDigest)
         access.fail('Extension is not installed for this shop.', 403);
-      res
-        .set('Cache-Control', 'no-store')
-        .json({
-          packageDigest: descriptor.packageDigest,
-          review: accessPolicy.review(descriptor.accessPolicy),
-          revision: row.accessRevision || 0,
-          consent: row.accessConsent || null,
-          history: row.accessHistory || [],
-          legacy: !descriptor.accessPolicy,
-        });
+      res.set('Cache-Control', 'no-store').json({
+        packageDigest: descriptor.packageDigest,
+        review: accessPolicy.review(descriptor.accessPolicy),
+        revision: row.accessRevision || 0,
+        consent: row.accessConsent || null,
+        history: row.accessHistory || [],
+        legacy: !descriptor.accessPolicy,
+      });
     } catch (error) {
       respondError(res, error);
     }
