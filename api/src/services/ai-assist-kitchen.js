@@ -141,7 +141,7 @@ async function fromChat(req, question) {
   const order = question
     .trim()
     .match(
-      /^(?:(?:please|can you|could you|would you)\s+)*(?:send|order|add)\s+([\s\S]+?)\s+(?:to|for)\s+(?:table\s+([\p{L}\p{M}\p{N}_-]+(?: [\p{L}\p{M}\p{N}_-]+)*)|take[ -]?away)[.!?]?$/iu
+      /^(?:(?:please|can you|could you|would you)\s+)*(?:send|order|add)\s+([\s\S]+?)(?:\s+to\s+(?:the\s+)?kitchen)?\s+(?:to|for)\s+(?:table\s+([\p{L}\p{M}\p{N}_-]+(?: [\p{L}\p{M}\p{N}_-]+)*)|take[ -]?away)[.!?]?$/iu
     );
   if (!order || !startsWithQuantity(order[1])) return null;
   let answer, offer, review;

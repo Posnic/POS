@@ -1498,6 +1498,16 @@ test('staff handset sends one unpaid KOT to the reviewed outlet table',async t=>
   assert.equal(await db.collection('assist_kitchen_reviews').countDocuments(),pendingReviews);
   assert.equal(await db.collection('sales').countDocuments(scope),2);
   await setMode('ask');
+  await item('DOSA',{name:'Masala Dosas',selling_price:50});
+  await db.collection('tableorder').insertOne({...scope,tableorder_value:4});
+  const heard='Send 2 masala dosas to the kitchen for table 4.';
+  const reviewed=await ask(heard);
+  assert.match(reviewed.answer,/table 4\?\n2 × Masala Dosas/);
+  assert.ok(reviewed.kitchen_review);
+  const beforeMisheard=await db.collection('assist_kitchen_reviews').countDocuments();
+  await post('ask',{question:heard.replace('masala dosas','missalidoses')},{status:400});
+  assert.equal(await db.collection('assist_kitchen_reviews').countDocuments(),beforeMisheard);
+  assert.equal(await db.collection('sales').countDocuments(scope),2);
   const proposed=await ask(spoken);
   assert.match(proposed.answer,/table B3\?\n2 × Salt and Vinegar\n1 × Drink TEA/);
   assert.equal((await ask(prompt)).answer,proposed.answer);
