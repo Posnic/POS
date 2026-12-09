@@ -3,6 +3,12 @@
 const service = require('../../../src/services/ask-posnic.service');
 
 describe('Ask Posnic service', () => {
+  test.each([
+    'What should I record before the first live sale if my shop uses a cash drawer?',
+    'Why should I record a cash expense paid from the drawer?',
+  ])('routes the process question to published help: %s', (question) => {
+    expect(service.intentFrom(question)).toBe('unknown');
+  });
   test('last month uses the complete previous calendar month in the shop timezone', () => {
     expect(service.periodFrom('What were sales last month?')).toBe('last_month');
     expect(service.periodFrom('Compare sales this month versus last month')).toBe('month');

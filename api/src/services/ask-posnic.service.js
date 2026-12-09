@@ -114,7 +114,8 @@ function intentFrom(question) {
   // Workflow questions belong to approved product guidance even when their
   // wording mentions a report metric or a supported write action.
   if (
-    /\bhow (?:do|can|to|should)|\bhelp (?:me|with)|\bwhere (?:do|can|is)|\bexplain\b/.test(text)
+    /\bhow (?:do|can|to|should)|\bhelp (?:me|with)|\bwhere (?:do|can|is)|\bexplain\b/.test(text) ||
+    /\b(?:why|what|when) (?:should|must|do) (?:i|we) (?:record|enter|check|count|save|reconcile)\b/.test(text)
   ) {
     if (/receipt|printer/.test(text)) return 'receipt_help';
     if (/offline|internet/.test(text)) return 'offline_help';
