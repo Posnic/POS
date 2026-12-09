@@ -979,5 +979,9 @@
   "WhatsApp did not return a message reference. Delivery is unconfirmed; check the chat before retrying.": "WhatsAppδεν επέστρεψε αναφορά μηνύματος. Η παράδοση δεν έχει επιβεβαιωθεί. Ελέγξτε τη συνομιλία πριν προσπαθήσετε ξανά.",
   "WhatsApp is still reconnecting or needs a fresh phone link. No message was sent.": "WhatsAppεξακολουθεί να επανασυνδέεται ή χρειάζεται έναν νέο σύνδεσμο τηλεφώνου. Κανένα μήνυμα δεν στάλθηκε.",
   "Messaging permission required.": "Απαιτείται άδεια ανταλλαγής μηνυμάτων.",
-  "Schedule owner no longer has messaging access.": "Ο κάτοχος προγράμματος δεν έχει πλέον πρόσβαση σε μηνύματα."
+  "Schedule owner no longer has messaging access.": "Ο κάτοχος προγράμματος δεν έχει πλέον πρόσβαση σε μηνύματα.",
+  "Could not reach support. Check your internet connection and retry. Your comment is kept.": "Δεν ήταν δυνατή η επίτευξη υποστήριξης. Ελέγξτε τη σύνδεσή σας στο Διαδίκτυο και δοκιμάστε ξανά. Το σχόλιό σας διατηρείται.",
+  "Could not send your message. Your comment is kept; please retry.": "Δεν ήταν δυνατή η αποστολή του μηνύματός σας. Το σχόλιό σας διατηρείται. Δοκιμάστε ξανά.",
+  "Invalid item": "Μη έγκυρο στοιχείο",
+  "Please wait a minute before sending another message.": "Περιμένετε ένα λεπτό πριν στείλετε άλλο μήνυμα."
 }

@@ -979,5 +979,9 @@
   "WhatsApp did not return a message reference. Delivery is unconfirmed; check the chat before retrying.": "WhatsApphakurudi kumbukumbu ya ujumbe. Uwasilishaji haujathibitishwa; angalia mazungumzo kabla ya kujaribu tena.",
   "WhatsApp is still reconnecting or needs a fresh phone link. No message was sent.": "WhatsAppbado inaunganisha tena au inahitaji kiungo kipya cha simu. Hakuna ujumbe uliotumwa.",
   "Messaging permission required.": "Ruhusa ya ujumbe unahitajika",
-  "Schedule owner no longer has messaging access.": "Mmiliki wa ratiba hana tena ufikiaji wa ujumbe."
+  "Schedule owner no longer has messaging access.": "Mmiliki wa ratiba hana tena ufikiaji wa ujumbe.",
+  "Could not reach support. Check your internet connection and retry. Your comment is kept.": "Haikuweza kufikia msaada. Angalia muunganisho wako wa mtandao na jaribu tena. Maoni yako yamehifadhiwa.",
+  "Could not send your message. Your comment is kept; please retry.": "Haikuweza kutuma ujumbe wako. Maoni yako yamehifadhiwa; tafadhali jaribu tena.",
+  "Invalid item": "Bidhaa isiyo sahihi",
+  "Please wait a minute before sending another message.": "Tafadhali subiri dakika moja kabla ya kutuma ujumbe mwingine."
 }

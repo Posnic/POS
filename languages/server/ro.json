@@ -979,5 +979,9 @@
   "WhatsApp did not return a message reference. Delivery is unconfirmed; check the chat before retrying.": "WhatsAppnu a returnat o referință de mesaj. Livrarea nu este confirmată; verificați chat-ul înainte de a încerca din nou.",
   "WhatsApp is still reconnecting or needs a fresh phone link. No message was sent.": "WhatsAppîncă se reconectează sau are nevoie de o legătură telefonică nouă. Nu a fost trimis niciun mesaj.",
   "Messaging permission required.": "Este necesară permisiunea de mesagerie.",
-  "Schedule owner no longer has messaging access.": "Proprietarul programului nu mai are acces la mesagerie."
+  "Schedule owner no longer has messaging access.": "Proprietarul programului nu mai are acces la mesagerie.",
+  "Could not reach support. Check your internet connection and retry. Your comment is kept.": "Nu am putut ajunge la sprijin. Verificați conexiunea la internet și încercați din nou. Comentariul dvs. este păstrat.",
+  "Could not send your message. Your comment is kept; please retry.": "Nu am putut trimite mesajul. Comentariul dvs. este păstrat; încercați din nou.",
+  "Invalid item": "Element nevalid",
+  "Please wait a minute before sending another message.": "Vă rugăm să așteptați un minut înainte de a trimite un alt mesaj."
 }

@@ -979,5 +979,9 @@
   "WhatsApp did not return a message reference. Delivery is unconfirmed; check the chat before retrying.": "WhatsAppне повернула посилання на повідомлення. Доставка не підтверджена; перевірте чат перед повторною спробою.",
   "WhatsApp is still reconnecting or needs a fresh phone link. No message was sent.": "WhatsAppвсе ще підключається або потребує свіжого телефонного зв'язку. Повідомлення не надіслано.",
   "Messaging permission required.": "Потрібен дозвіл на обмін повідомленнями.",
-  "Schedule owner no longer has messaging access.": "Власник розкладу більше не має доступу до обміну повідомленнями."
+  "Schedule owner no longer has messaging access.": "Власник розкладу більше не має доступу до обміну повідомленнями.",
+  "Could not reach support. Check your internet connection and retry. Your comment is kept.": "Не вдалося долучитися до підтримки. Перевірте підключення до Інтернету та повторіть спробу. Ваш коментар зберігається.",
+  "Could not send your message. Your comment is kept; please retry.": "Не вдалося надіслати повідомлення. Ваш коментар зберігається; будь ласка, повторіть спробу.",
+  "Invalid item": "Невірний елемент",
+  "Please wait a minute before sending another message.": "Будь ласка, зачекайте хвилину, перш ніж надіслати інше повідомлення."
 }

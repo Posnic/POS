@@ -979,5 +979,9 @@
   "WhatsApp did not return a message reference. Delivery is unconfirmed; check the chat before retrying.": "WhatsAppnevrátil odkaz na zprávu. Dodání není potvrzeno; před opětovným pokusem zkontrolujte chat.",
   "WhatsApp is still reconnecting or needs a fresh phone link. No message was sent.": "WhatsAppstále se znovu připojuje nebo potřebuje nové telefonní spojení. Nebyla odeslána žádná zpráva.",
   "Messaging permission required.": "Vyžaduje se oprávnění pro zasílání zpráv.",
-  "Schedule owner no longer has messaging access.": "Vlastník plánu již nemá přístup ke zprávám."
+  "Schedule owner no longer has messaging access.": "Vlastník plánu již nemá přístup ke zprávám.",
+  "Could not reach support. Check your internet connection and retry. Your comment is kept.": "Nepodařilo se dosáhnout podpory. Zkontrolujte připojení k internetu a zkuste to znovu. Váš komentář je zachován.",
+  "Could not send your message. Your comment is kept; please retry.": "Nelze odeslat vaši zprávu. Váš komentář je zachován; zkuste to prosím znovu.",
+  "Invalid item": "Neplatná položka",
+  "Please wait a minute before sending another message.": "Počkejte prosím minutu před odesláním další zprávy."
 }

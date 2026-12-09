@@ -8924,10 +8924,10 @@ PosnicPro.salesChannels = {
             /* The rows below are now on screen and hold what the shop stored.
                Until this is true, collect() must not claim to speak for them -
                see the guard there. */
-            $('#demo_pack_choice').prop('disabled', false);
             self.renderPartners(values.sales_channel_partners);
             self.renderVenues(values.partner_venues);
             self.renderCharges(values.channel_charges);
+            self._loaded = true;
             $("#online_ordering_default_store").val(values.online_ordering_default_store || "");
             /* Anything that is not exactly "manual" is auto, which is what the
                server makes of it too - see utils/order-approval for why that is

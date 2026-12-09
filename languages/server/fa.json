@@ -979,5 +979,9 @@
   "WhatsApp did not return a message reference. Delivery is unconfirmed; check the chat before retrying.": "WhatsAppمرجع پیام را برنگردانده است. تحویل تایید نشده است. قبل از امتحان مجدد، چت را بررسی کنید.",
   "WhatsApp is still reconnecting or needs a fresh phone link. No message was sent.": "WhatsAppهنوز در حال اتصال مجدد است یا نیاز به یک لینک تلفن تازه دارد. هیچ پیامی فرستاده نشده است.",
   "Messaging permission required.": "مجوز پیام رسانی مورد نیاز است.",
-  "Schedule owner no longer has messaging access.": "صاحب برنامه دیگر دسترسی به پیام رسانی ندارد."
+  "Schedule owner no longer has messaging access.": "صاحب برنامه دیگر دسترسی به پیام رسانی ندارد.",
+  "Could not reach support. Check your internet connection and retry. Your comment is kept.": "نمی توانست به حمایت برسد. اتصال اینترنت خود را بررسی کنید و دوباره امتحان کنید. نظر شما نگهداری می شود.",
+  "Could not send your message. Your comment is kept; please retry.": "نتوانست پیام شما را ارسال کند. نظر شما حفظ شده است لطفا دوباره امتحان کنید.",
+  "Invalid item": "آیتم نامعتبر",
+  "Please wait a minute before sending another message.": "لطفاً قبل از ارسال پیام دیگر یک دقیقه صبر کنید."
 }
