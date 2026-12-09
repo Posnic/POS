@@ -54,6 +54,16 @@ jobs:
           npm --prefix frontend install --no-audit --no-fund
           cd frontend && npx gulp build
 
+      - name: Verify AI Assist in the built dashboard
+        working-directory: frontend/public
+        run: |
+          set -eu
+          dashboard=$(grep -oE 'src="script/dashboard\.[[:xdigit:]]+\.js"' dashboard.html | cut -d '"' -f 2)
+          test -s "$dashboard"
+          grep -Fq 'ai-assist-launch' "$dashboard"
+          grep -Fq "${dashboard#script/}" sw.js
+          test -s script/lazy/assist-pdf-worker.mjs
+
       - name: Check discovery files
         run: |
           set -e
