@@ -89,6 +89,7 @@ test("signed presentation is isolated from host DOM, network and arbitrary gatew
               port.postMessage({ id: 'bootstrap', method: 'bootstrap' });
               port.postMessage({ id: 'forbidden', method: 'fetch', input: { url: '/api/users' } });
               port.postMessage({ id: 'command', method: 'command', input: { command: { type: 'basket.create' } } });
+              port.postMessage({ id: 'invoice', method: 'invoiceDocument', input: { printPurpose:'order-invoice', html:'<p>' + 'x'.repeat(70000) + '</p>' } });
               try { await fetch('http://127.0.0.1:1/private'); checks.networkBlocked = false; }
               catch { checks.networkBlocked = true; }
               document.querySelector('#result').textContent = JSON.stringify(checks);
@@ -112,10 +113,11 @@ test("signed presentation is isolated from host DOM, network and arbitrary gatew
     assert.equal(result.networkBlocked, true);
     assert.equal(result.bootstrap.ok, true);
     assert.equal(result.command.ok, true);
+    assert.equal(result.invoice.ok, true);
     assert.equal(result.forbidden.ok, false);
     assert.deepEqual(
       (await page.evaluate(() => window.calls)).map((call) => call.method),
-      ["bootstrap", "command"],
+      ["bootstrap", "command", "invoiceDocument"],
     );
     assert.equal(
       await page.locator("iframe").getAttribute("sandbox"),
@@ -123,6 +125,21 @@ test("signed presentation is isolated from host DOM, network and arbitrary gatew
     );
     await page.evaluate(() => window.mounted.destroy());
     assert.equal(await page.locator("iframe").count(), 0);
+    const download = await Promise.all([
+      page.waitForEvent('download'),
+      page.evaluate(() => PosnicExtensionFrame.downloadDocument({format:'docx',filename:'GOGOX-delivery-2026-12-03.docx',base64:btoa('test document')})),
+    ]);
+    assert.equal(download[0].suggestedFilename(), 'GOGOX-delivery-2026-12-03.docx');
+    for (const value of [
+      {format:'docx',filename:'bad.xlsx'},
+      {format:'exe',filename:'bad.exe'},
+      {format:'docx',filename:'../bad.docx'},
+    ]) {
+      assert.equal(await page.evaluate(value => {
+        try { PosnicExtensionFrame.downloadDocument({...value,base64:'dGVzdA=='}); return false; }
+        catch { return true; }
+      }, value), true);
+    }
   } finally {
     await browser?.close();
     await new Promise((resolve) => server.close(resolve));

@@ -75,6 +75,7 @@ async function activateStagedVersion({
     const verified = loadVerifiedDirectory(target, publicKey, capabilities);
     if (verified.descriptor.id !== id || verified.descriptor.version !== version)
       fail('extension_identity_mismatch');
+    const targetDescriptor = { ...verified.descriptor, packageDigest: verified.packageDigest };
     const normalized = enableScopes
       .map((scope) => {
         if (
@@ -92,6 +93,40 @@ async function activateStagedVersion({
           .findOne({ _id: new ObjectId(scope.branchId), license: new ObjectId(scope.license) }))
       )
         fail('extension_activation_scope_invalid');
+    const installations = await db
+      .collection('extension_installations')
+      .find({ extensionId: id })
+      .toArray();
+    const consentService = require('./extension-access');
+    const consentRows = [];
+    // A host-wide pointer affects every enabled shop. Never upgrade another shop
+    // into broader access just because one administrator approved the package.
+    for (const row of installations) {
+      const requested = normalized.some(
+        (s) => s.license === String(row.license) && s.branchId === String(row.branch_id)
+      );
+      if (!row.enabled && !requested) continue;
+      if (!targetDescriptor.accessPolicy) {
+        if (row.accessConsent) fail('extension_access_downgrade_denied');
+        continue;
+      }
+      const grant = consentService.valid(targetDescriptor, row.pendingAccessConsent)
+        ? row.pendingAccessConsent
+        : row.accessConsent;
+      if (!consentService.valid(targetDescriptor, grant))
+        fail('extension_access_approval_required');
+      consentRows.push({ row, grant });
+    }
+    if (
+      targetDescriptor.accessPolicy &&
+      normalized.some(
+        (s) =>
+          !consentRows.some(
+            ({ row }) => String(row.license) === s.license && String(row.branch_id) === s.branchId
+          )
+      )
+    )
+      fail('extension_access_approval_required');
     const namespaces = await db
       .collection('extension_namespaces')
       .find({ extensionId: id })
@@ -148,13 +183,29 @@ async function activateStagedVersion({
       atomicWrite(path.join(directory, 'previous'), journal.previous + '\n');
     atomicWrite(path.join(directory, 'current'), version + '\n');
     if (afterPointer) await afterPointer();
-    if (journal.previousDigest && journal.previousDigest !== verified.packageDigest) {
+    if (
+      !targetDescriptor.accessPolicy &&
+      journal.previousDigest &&
+      journal.previousDigest !== verified.packageDigest
+    ) {
       await db
         .collection('extension_installations')
         .updateMany(
           { extensionId: id, packageDigest: journal.previousDigest },
           { $set: { packageDigest: verified.packageDigest, version } }
         );
+    }
+    for (const { row, grant } of consentRows) {
+      const written = await db
+        .collection('extension_installations')
+        .updateOne(
+          { _id: row._id, accessRevision: row.accessRevision },
+          {
+            $set: { packageDigest: verified.packageDigest, version, accessConsent: grant },
+            $unset: { pendingAccessConsent: '' },
+          }
+        );
+      if (written.matchedCount !== 1) fail('extension_access_revision_conflict');
     }
     for (const scope of journal.enableScopes) {
       const filter = {

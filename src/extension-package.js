@@ -48,6 +48,15 @@ function verifyExtensionPackage(manifest, contents, { publicKey, capabilities = 
     fail('extension_incompatible');
   if (extension.installScripts || extension.postInstall || extension.nativeModules)
     fail('extension_install_hooks_forbidden');
+  if (extension.desktopConnector !== undefined) {
+    if (!extension.requiredCapabilities.includes('desktop.connectors.v1')) fail('extension_desktop_capability_required');
+    const dependency = require('./extension-desktop-connector').declaration(extension.desktopConnector);
+    if (!contents.has(dependency.archive) || !contents.has(dependency.manifest)) fail('extension_desktop_bundle_missing');
+  }
+  if (extension.accessPolicy !== undefined && !extension.requiredCapabilities.includes('access.consent.v1'))
+    fail('extension_access_capability_required');
+  require('./extension-access-policy').normalize(extension.accessPolicy, extension);
+  if(extension.contributes?.entities!==undefined && !extension.requiredCapabilities.includes('ui.entity-contributions.v1'))fail('extension_entity_capability_required');
   return extension;
 }
 module.exports = { verifyExtensionPackage, safePath, MAX_BYTES, MAX_FILES };
