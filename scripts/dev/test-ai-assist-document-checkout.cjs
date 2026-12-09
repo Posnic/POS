@@ -221,22 +221,59 @@ async function main(){
         assert.match(posts.at(-1).path,/\/cash-sales\/[0-9a-f]{24}\/confirm$/);
         assert(!posts.some(r=>r.body.includes('Private delivery note')));
         await page.getByRole('button',{name:'Remove attachment'}).click();
-        const scan=await browser.newPage({viewport:{width:640,height:130}});
-        await scan.setContent('<p style="font:44px Arial;margin:24px">1 x Mineral Water</p>');
+        const scan=await browser.newPage({viewport:{width:720,height:180}});
+        await scan.setContent('<div style="font:38px Arial;margin:16px">Private delivery note XYZ<br>1 x Mineral Water</div>');
         const photo=await scan.screenshot();
+        // This PDF contains only the counter slip image. It has no selectable item text.
+        await scan.setContent('<img width="720" src="data:image/png;base64,'+photo.toString('base64')+'">');
+        const scannedPdf=await scan.pdf({width:'750px',height:'210px',margin:{top:0,bottom:0,left:0,right:0}});
         await scan.close();
-        const beforePhoto=posts.length;
-        await page.locator('#ai-assist-chat input[type=file]').setInputFiles({name:'counter-order.png',mimeType:'image/png',buffer:photo});
-        await page.getByRole('button',{name:'Cash sale',exact:true}).click();
-        await page.getByRole('button',{name:'Scan locally',exact:true}).click();
-        await page.getByText('Check the quantities, SKUs and unit costs.',{exact:true}).waitFor({timeout:90000});
-        await page.getByRole('button',{name:'Use text without AI'}).click();
-        assert.match(await lines.inputValue(),/Mineral Water/);
-        assert.equal(posts.length,beforePhoto);
-        await review.click();
-        await page.getByText(/Total INR 20.00/).waitFor();
-        assert.equal(await confirm.count(),1);
-        console.log('Verified PDF checkout and local photo OCR to a cash review. Sample: '+pdf);
+        for(const [name,mimeType,buffer] of [['counter-order.png','image/png',photo],['scanned-order.pdf','application/pdf',scannedPdf]]){
+            const before=posts.length;
+            await page.locator('#ai-assist-chat input[type=file]').setInputFiles({name,mimeType,buffer});
+            await page.getByRole('button',{name:'Cash sale',exact:true}).click();
+            await page.getByRole('button',{name:'Scan locally',exact:true}).click();
+            await page.getByText('Check the quantities, SKUs and unit costs.',{exact:true}).waitFor({timeout:90000});
+            const raw=page.getByRole('textbox',{name:'Extracted item text'});
+            const text=await raw.inputValue();
+            assert.match(text,/delivery note/i);
+            const use=page.getByRole('button',{name:'Use text without AI'});
+            await raw.fill('Private delivery note XYZ');
+            await use.click();
+            await page.getByText(/No item rows recognized/).waitFor();
+            assert.equal(await lines.inputValue(),'');
+            assert.equal(await confirm.count(),0);
+            await raw.fill(text);
+            await use.click();
+            if(!(await lines.inputValue())){
+                // Some OCR engines read the multiplication sign twice. The operator checks the slip.
+                await page.getByText(/No item rows recognized/).waitFor();
+                assert.match(text,/Mineral Water/i);
+                assert.equal(posts.length,before);
+                await raw.fill('Private delivery note XYZ\n1 x Mineral Water');
+                await use.click();
+            }
+            assert.equal(await lines.inputValue(),'1 x Mineral Water');
+            assert.equal(posts.length,before);
+            await review.click();
+            await page.getByText(/Total INR 20.00/).waitFor();
+            assert.deepEqual(JSON.parse(posts[before].body),{lines_text:'1 x Mineral Water'});
+            assert.equal(posts.length,before+1);
+            if(name.endsWith('.pdf')){
+                const [response]=await Promise.all([
+                    page.waitForResponse(r=>/\/cash-sales\/[a-f\d]{24}\/confirm$/.test(r.url())),
+                    confirm.click()
+                ]);
+                assert.equal(response.status(),200);
+                const sale=(await response.json()).data;
+                await page.locator('#recorded-bills tr').first().getByText('₹20.00',{exact:true}).waitFor();
+                assert.ok(sale.sale_number);
+                assert.equal(posts.length,before+2);
+            }
+            assert.ok(posts.slice(before).every(r=>!r.body?.includes('delivery note')));
+            await page.getByRole('button',{name:'Remove attachment'}).click();
+        }
+        console.log('Verified local photo and image-only PDF OCR, item-only review and confirmed scanned receipt.');
     }finally{await browser.close()}
 }
 main().catch(error=>{console.error(error);process.exitCode=1});

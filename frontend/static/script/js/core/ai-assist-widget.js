@@ -791,6 +791,12 @@ $(function () {
             finally{add.removeAttr('aria-busy');refreshApprovalButtons();}
         });
     }
+    function localOrderRows(text,purchase){
+        const source=text.split(/\r\n|\r|\n/).map(row=>row.trim()).filter(Boolean);
+        const rows=source.filter(row=>/^\d+(?:\.\d{1,3})?\s*[x×]\s+\S/i.test(row));
+        const lines=rows.map(row=>purchase?row:row.replace(/\s+@\s*\d+(?:\.\d+)?$/,'')).join('\n');
+        return {lines,skipped:source.length-rows.length};
+    }
     function documentDrafts(attachment,file,revision,localText){
         const isPdf=/\.pdf$/i.test(file.name);
         const hasText=typeof localText==='string';
@@ -809,8 +815,7 @@ $(function () {
                         const reader=await import(new URL('script/lazy/assist-pdf-lines.mjs',document.baseURI).href);
                         extracted=await reader.extractLines(file,purchase);
                     }else if(hasText){
-                        const rows=localText.split(/\r\n|\r|\n/).map(s=>s.trim()).filter(s=>/^\d+(?:\.\d{1,3})?\s*[x×]\s+\S/i.test(s));
-                        extracted={source:localText,lines:rows.map(s=>purchase?s:s.replace(/\s+@\s*\d+(?:\.\d+)?$/,'')).join('\n')};
+                        extracted={source:localText,lines:localOrderRows(localText,purchase).lines};
                     }
                 }catch(error){if(current())status.text(i18n.t('lang_automatic_extraction_unavailable_enter_the', 'Automatic extraction unavailable. Enter the item lines below.'));}
                 if(!current())return;
@@ -843,9 +848,15 @@ $(function () {
                 });
                 const useText=text=>{field.val(text).trigger('input');extra.prop('open',false);field.trigger('focus');};
                 $('<button type="button"><lang class="lang_use_text_without_ai">Use text without AI</lang></button>').appendTo(extra).on('click',()=>{
-                    const text=raw.val().trim();if(!text)return;
-                    if(text.length>10000){report.text(i18n.t('lang_keep_only_the_item_rows_before_continuing', 'Keep only the item rows before continuing.'));return;}
-                    useText(text);
+                    const rows=localOrderRows(raw.val(),purchase);
+                    field.val('').trigger('input');
+                    if(rows.lines.length>10000){report.text(i18n.t('lang_keep_only_the_item_rows_before_continuing', 'Keep only the item rows before continuing.'));return;}
+                    if(!rows.lines){
+                        report.text(i18n.t('lang_no_item_rows_recognized_enter_a_quantity_a', 'No item rows recognized. Enter a quantity and item on each line, for example 2 x Tea.'));
+                        return;
+                    }
+                    useText(rows.lines);
+                    if(rows.skipped)status.text(i18n.t('lang_compare_scanned_item_rows', 'Only item rows were copied. Compare them with the scan and add any missing items before review.'));
                 });
                 const format=$('<button type="button"><lang class="lang_send_edited_text_to_ai">Send edited text to AI</lang></button>').appendTo(extra);
                 format.on('click',async()=>{

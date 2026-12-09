@@ -5627,5 +5627,7 @@
   "lang_what_went_wrong": "¿Qué salió mal",
   "lang_when_ai_assist_is_enabled_posnic_stores_su": "Cuando AI Assist está activado, Posnic almacena las conversaciones enviadas para obtener asistencia y mejorar los productos hasta que el personal de la Intranet borre el archivo. Las entradas archivadas pueden incluir el nombre del operador, el correo electrónico, el rol, el medio, el dispositivo y el navegador, el idioma, la zona horaria y las direcciones de red. Las preguntas y los extractos de los documentos locales permanecen en tu dispositivo. Al borrar el historial local, se elimina la copia.",
   "lang_wrong_answer": "Respuesta incorrecta",
-  "lang_your_chats_in_this_outlet_deleting_local_h": "Sus charlas en este medio. Al eliminar el historial local, se conserva el archivo de Posnic soporte."
+  "lang_your_chats_in_this_outlet_deleting_local_h": "Sus charlas en este medio. Al eliminar el historial local, se conserva el archivo de Posnic soporte.",
+  "lang_compare_scanned_item_rows": "Solo se copiaron las líneas de artículos. Compárelas con el documento escaneado y añada los artículos que falten antes de la revisión.",
+  "lang_no_item_rows_recognized_enter_a_quantity_a": "No se reconocieron líneas de artículos. Escriba la cantidad y el artículo en cada línea, por ejemplo 2 x Té."
 }

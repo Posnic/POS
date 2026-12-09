@@ -477,6 +477,18 @@ test('Community gets import instructions and guide links, and cannot upload file
   assert.match(reply.answer,/Items/);assert.ok(reply.guides.some(g=>g.url.includes('/items/import-export/')));
   assert.equal(reply.tool,undefined);await upload('itemid,selling_price\nA,20',{status:403});
 });
+test('scanned order questions explain document review and preserve edition limits',async()=>{
+  const question='How do I turn a scanned order into a sale or purchase?';
+  const salesBefore=await db.collection('sales').countDocuments(scope);
+  const reply=await ask(question);
+  assert.match(reply.answer,/Cash sale.*Purchase order.*Scan locally.*unit cost.*Use text without AI/s);
+  cloud=false;
+  const manual=await ask(question);
+  assert.equal(manual.cloud_offer,'signup');
+  assert.equal(manual.tool,undefined);
+  assert.match(manual.answer,/New Sale.*Purchase Orders.*Cloud/s);
+  assert.equal(await db.collection('sales').countDocuments(scope),salesBefore);
+});
 test('mobile guidance matches CSV review controls, support and edition offers',async()=>{
   const mobile=question=>post('ask',{question,client:{surface:'mobile'}});
   assert.match((await mobile('How do I import items from Excel?')).answer,/UTF-8 CSV.*Review item import/);
