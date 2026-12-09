@@ -13,6 +13,12 @@ async function main() {
         const page = await context.newPage();
         await page.goto(invitation.href);
         const requests = [];
+        let allowAccess;
+        const accessGate = new Promise(resolve => { allowAccess = resolve; });
+        await page.route('**/ask-posnic/access', async route => {
+            await accessGate;
+            await route.continue();
+        });
         await page.route('**/ask-posnic/ask', async route => {
             requests.push(route.request().postDataJSON().question);
             await held;
@@ -26,6 +32,9 @@ async function main() {
             await composer.press('Enter');
         }
         const row = text => queue.locator('.assist-queued-row').filter({hasText:text});
+        await row('Check stock').waitFor();
+        assert.deepEqual(requests, [], 'The first question waits for the outlet access response.');
+        allowAccess();
         await row('Review price').getByLabel('Edit queued message').click();
         const field = queue.getByRole('textbox',{name:'Edit queued message'});
         await field.fill('Review current prices');

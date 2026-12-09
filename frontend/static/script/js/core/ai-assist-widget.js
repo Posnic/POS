@@ -126,7 +126,7 @@ $(function () {
         turn++; cancelVoice(); conversation=null; sending=false; input.val('').trigger('input'); feed.empty();
         queue.length=0;queuePaused=false;editing=null;renderQueue();drawer(false);panel.find('.assist-file-popover').prop('hidden',true);panel.find('form').removeAttr('aria-busy');
     }
-    let accessRevision=0;
+    let accessRevision=0, openingAccess=null;
     function setOpen(open) {
         const revision=++accessRevision;
         panel.prop('hidden',!open); launcher.attr('aria-expanded',String(open));
@@ -138,7 +138,7 @@ $(function () {
         lockFiles(waiting);lockMic(waiting);lockMode(waiting);
         panel.find('[data-access]').val('read');
         refreshApprovalButtons();
-        Promise.resolve(changingAccess).catch(()=>{}).then(()=>request('access')).then(data=>{
+        openingAccess=Promise.resolve(changingAccess).catch(()=>{}).then(()=>request('access')).then(data=>{
             if(revision!==accessRevision)return;
             access=data;
             feed.children('.assist-local-file').prop('hidden',!data.cloud);
@@ -1009,6 +1009,8 @@ $(function () {
         feed.scrollTop(feed[0].scrollHeight);
         panel.find('form').attr('aria-busy','true');
         try{
+            await openingAccess;
+            if(revision!==turn)return;
             if(local){
                 if(!access.cloud){
                     const offer=access.state==='expired'?'renew':access.state==='community'?'signup':null;
