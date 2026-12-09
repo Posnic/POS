@@ -635,6 +635,20 @@ class AskPosnicController {
         await platform.saveMessage(req, conversationId, 'assistant', data);
         return res.json({ type: 'success', message: 'Action available', data });
       }
+      const routing = require('../services/ask-posnic-routing');
+      const gap = routing.classifyGap(question, intent);
+      if (gap && req.assistAccess.cloud) {
+        const data = {
+          ...(await routing.clarify(question, gap, {
+            ...aiContext(req),
+            [includedCloudAssist]: true,
+          })),
+          intent: 'clarification',
+          conversation_id: conversationId,
+        };
+        await platform.saveMessage(req, conversationId, 'assistant', data);
+        return res.json({ type: 'success', data });
+      }
       if (intent === 'unknown' || help) {
         await require('../services/ask-posnic-knowledge-sync.service')
           .sync(req)

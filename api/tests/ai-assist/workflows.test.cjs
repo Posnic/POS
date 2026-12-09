@@ -304,6 +304,13 @@ test('discount command asks for scope and carries its percentage into the select
   assert.match((await ask('apply 101% discount to all items')).answer,/at most 100/);
   cloud=false;assert.equal((await ask('add 10% discount to all items')).cloud_offer,'signup');
 });
+test('unmatched operational questions do not become a shop total or a manual excerpt',async()=>{
+  for(const question of ['How much revenue did Maya bring in this week?', 'remove 15 percent from the supplier balance']){
+    const reply=await ask(question);assert.equal(reply.intent,'clarification');
+    assert.doesNotMatch(reply.answer,/Sales for today|Relevant passages/);
+  }
+  const summary=await ask('Show total sales today');assert.equal(summary.intent,'sales');
+});
 test('create item and confirm twice, then read the saved SKU and price',async()=>{
   const review=await ask('Add Diet Coke Rs70');
   const saved=await post('reviews/'+review.proposal+'/confirm');
