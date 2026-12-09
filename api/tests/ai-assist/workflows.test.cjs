@@ -1057,6 +1057,20 @@ test('the highest sales hour ranks amounts within an individual local hour, incl
   cloud=false;
   assert.equal((await ask(question)).cloud_offer,'signup');
 });
+test('weekly averages use sale and calendar-day denominators and retain the metric on follow-up',async()=>{
+  const sale={...scope,date:new Date(Date.now()-2000),sale_process:'Add',payment_status:'Paid'};
+  await db.collection('sales').insertMany([{...sale,items_total:100},{...sale,items_total:300},{...sale,branch_id:otherBranch,items_total:800}]);
+  const weekly=await ask('average sales for this week');
+  assert.equal(weekly.intent,'sales_averages');assert.equal(weekly.period,'week');
+  assert.match(weekly.metrics[0].value,/200\.00$/);assert.equal(weekly.metrics[1].label,'Average per day');
+  assert.match(weekly.answer,/2 sales and \d+ calendar day/);
+  const lifetime=await post('ask',{question:'what about all time?',conversation_id:weekly.conversation_id});
+  assert.equal(lifetime.metrics.length,2);assert.match(lifetime.answer,/since the first recorded sale/);
+  const daily=await ask('average daily sales from 2020-01-01 to 2020-01-07');
+  assert.equal(daily.intent,'daily_sales_average');assert.match(daily.answer,/0 sales and 7 calendar days/);
+  const prior=await post('ask',{question:'what about last month?',conversation_id:weekly.conversation_id});
+  assert.equal(prior.intent,'sales_averages');assert.match(prior.answer,/No sales were recorded/);
+});
 test('all-time sales include older receipts and keep outlet and session boundaries',async()=>{
   const sale={...scope,sale_process:'Add',payment_mode:'Cash',payment_status:'Paid'};
   await db.collection('sales').insertMany([

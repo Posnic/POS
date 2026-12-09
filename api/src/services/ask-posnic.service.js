@@ -67,6 +67,18 @@ function rankedBillCount(question) {
 function intentFrom(question) {
   const text = String(question || '').toLowerCase();
   if (
+    /\b(?:average|avg|mean)\b/.test(text) &&
+    /\b(?:sales?|receipts?|bills?|transactions?|order value|takings|revenue)\b/.test(text) &&
+    !/\b(?:how (?:to|do i|can i)|items?|products?|customers?|profit|tax|discount|price|units?|hourly|per hour)\b/.test(
+      text
+    )
+  ) {
+    if (/\b(?:daily|per day|each day|a day)\b/.test(text)) return 'daily_sales_average';
+    if (/\b(?:receipts?|bills?|transactions?|order value|per sale)\b/.test(text))
+      return 'receipt_average';
+    return 'sales_averages';
+  }
+  if (
     /\b(which|what) day\b|\b(best|top|highest)[ -](selling |grossing |sales )?day\b/.test(text) &&
     /\b(largest|biggest|maximum|highest|best|top|most)\b/.test(text) &&
     /\b(sales|revenue|takings)\b/.test(text)
