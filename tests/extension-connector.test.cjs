@@ -45,6 +45,34 @@ test('connector receives only signed scope and a bounded operation, without host
   assert.equal(f.calls(), 1);
 });
 
+test('desktop startup connects the real API configuration reader to the active shop profile', async (t) => {
+  const f = await fixture(t);
+  const profile = path.dirname(f.grant.secretFile);
+  const previous = process.env.POSNIC_EXTENSION_CONNECTORS_FILE;
+  t.after(() => {
+    if (previous === undefined) delete process.env.POSNIC_EXTENSION_CONNECTORS_FILE;
+    else process.env.POSNIC_EXTENSION_CONNECTORS_FILE = previous;
+  });
+  // Execute the actual desktop bootstrap assignment, then use the production
+  // file reader (the older transport tests injected `load`, hiding this bug).
+  const source = await fs.readFile(path.join(__dirname, '../src/server.js'), 'utf8');
+  const bootstrap = source.match(/^\s*process\.env\.POSNIC_EXTENSION_CONNECTORS_FILE\s*=.*;$/m);
+  assert.ok(bootstrap, 'Desktop startup must bind its connector grants file');
+  process.env.POSNIC_EXTENSION_CONNECTORS_FILE = path.join(profile, 'wrong-shop.json');
+  require('node:vm').runInNewContext(bootstrap[0], {
+    process, path, electronApp: { getPath: name => {
+      assert.equal(name, 'userData'); return profile;
+    } },
+  });
+  await fs.writeFile(path.join(profile, 'extension-connectors.json'), JSON.stringify([f.grant]));
+  const { load, ...args } = f.args;
+  assert.deepEqual(await requestConnector(args), { orders: [] });
+  assert.equal(f.calls(), 1);
+  await fs.writeFile(path.join(profile, 'extension-connectors.json'), JSON.stringify([{ ...f.grant, branchId: 'f'.repeat(24) }]));
+  await assert.rejects(requestConnector(args), /not_provisioned/);
+  assert.equal(f.calls(), 1);
+});
+
 test('unknown operations and insufficient staff permissions make no connector call', async (t) => {
   const f = await fixture(t);
   for (const input of [{ operation: 'orders.save' }, { operation: 'constructor' }, { operation: 'orders.list', url: 'http://evil.test' }])
