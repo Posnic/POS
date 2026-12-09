@@ -186,9 +186,15 @@ async function prepareReview(req, linesText, quotedRupees) {
       currency: bill.currency,
       total: bill.total,
       tax: bill.tax,
-      lines: bill.lines.map(({ item_name, qty, unit_price, discount_amount, discount_percentage }) => ({
-        item_name, qty, unit_price, discount_amount, discount_percentage,
-      })),
+      lines: bill.lines.map(
+        ({ item_name, qty, unit_price, discount_amount, discount_percentage }) => ({
+          item_name,
+          qty,
+          unit_price,
+          discount_amount,
+          discount_percentage,
+        })
+      ),
     },
     answer:
       'Have you received the cash from ' +
