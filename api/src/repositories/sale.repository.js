@@ -2619,7 +2619,7 @@ class SalesRepository {
         {
           $facet: {
             rows: [
-              { $sort: { sales_total: -1, '_id.user_id': 1 } },
+              { $sort: { total_amount: -1, '_id.item_id': 1 } },
               { $skip: skip },
               { $limit: limit },
             ],
@@ -2627,9 +2627,9 @@ class SalesRepository {
               {
                 $group: {
                   _id: null,
-                  employees: { $sum: 1 },
-                  sales: { $sum: '$sales_count' },
-                  amount: { $sum: '$sales_total' },
+                  products: { $sum: 1 },
+                  quantity: { $sum: '$item_quantity' },
+                  amount: { $sum: '$total_amount' },
                 },
               },
             ],
@@ -2637,9 +2637,11 @@ class SalesRepository {
         },
       ];
 
-      const [report] = await salesCollection.aggregate(pipeline, { allowDiskUse: true }).toArray();
-      const summary = report.totals[0] || { employees: 0, sales: 0, amount: 0 };
-      const salesList = report.rows;
+      const [report = {}] = await salesCollection
+        .aggregate(pipeline, { allowDiskUse: true })
+        .toArray();
+      const summary = report.totals?.[0] || { products: 0, quantity: 0, amount: 0 };
+      const salesList = report.rows || [];
       const list = [];
       const customDetails = {
         sales_id: null,
@@ -2671,11 +2673,11 @@ class SalesRepository {
         }
       }
 
-      const total = summary.employees;
+      const total = summary.products;
       return {
         status: true,
         list,
-        summary: { sales: summary.sales, amount: round(summary.amount, 2) },
+        summary: { quantity: summary.quantity, amount: round(summary.amount, 2) },
         pagination: {
           page,
           limit,

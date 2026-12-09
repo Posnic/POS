@@ -34,6 +34,7 @@ const { authCookieOptions } = require('../utils/auth-cookie');
 const authVersion = require('../utils/auth-version');
 const { currentDb, currentSecret } = require('../db/tenant-context');
 const BaseModel = require('../models/base.model');
+const { shadowLanguage } = require('../utils/shadow-language');
 
 /* The shop is the one that decides how long is acceptable, not the caller. A
    token arriving with a year-long expiry is refused however well it is signed:
@@ -252,6 +253,7 @@ async function shadowLogin(req, res) {
   const payload = JSON.stringify({
     next: nextRoute,
     token: authToken,
+    language: shadowLanguage(claims, shadowActor),
     user: user.email,
     username: user.username || user.name || user.email,
     usertype: user.usertype || '',
@@ -277,6 +279,13 @@ async function shadowLogin(req, res) {
 (function () {
   var d = ${payload};
   try { localStorage.setItem('posnic_jwt_token', d.token); } catch (e) {}
+  // Browser-local display preference; support sessions and older links leave it alone.
+  try {
+    if (d.language) {
+      localStorage.setItem('language_code', d.language);
+      localStorage.setItem('language_herf', d.language === 'en' ? 'dashboard.html' : d.language + '_dashboard.html');
+    }
+  } catch (e) {}
   try {
     if (d.username) localStorage.setItem('username', d.username);
     if (d.usertype) localStorage.setItem('usertype', d.usertype);

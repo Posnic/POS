@@ -133,6 +133,60 @@ const FAKE_LICENSE = '64f9a1c2e3b4d5e6f7000003';
 const FAKE_CUSTOMER = '64f9a1c2e3b4d5e6f7000004';
 const FAKE_ITEM = '64f9a1c2e3b4d5e6f7000005';
 
+describe('returnProductReportPage', () => {
+  test('reads returned products from the page and totals all matching rows', async () => {
+    const collection = (await BaseModel.getDb()).collection('sales');
+    collection.aggregate.mockReturnValue({
+      toArray: jest.fn().mockResolvedValue([
+        {
+          rows: [
+            {
+              _id: { item_id: FAKE_ITEM, item_name: 'Returned product' },
+              item_quantity: 2,
+              total_amount: 30,
+            },
+          ],
+          totals: [{ products: 6, quantity: 10, amount: 120 }],
+        },
+      ]),
+    });
+    const result = await salesRepository.returnProductReportPage(
+      { branchid: FAKE_BRANCH },
+      { limit: 1, page: 2 }
+    );
+    expect(result.status).toBe(true);
+    expect(result.list).toEqual([
+      { _id: FAKE_ITEM, name: 'Returned product', item_quantity: 2, total_amount: 30 },
+    ]);
+    expect(result.summary).toEqual({ quantity: 10, amount: 120 });
+    expect(result.pagination).toEqual({ page: 2, limit: 1, total: 6, pages: 6 });
+    const pipeline = collection.aggregate.mock.calls.at(-1)[0];
+    const facet = pipeline.at(-1).$facet;
+    expect(facet.rows).toEqual([
+      { $sort: { total_amount: -1, '_id.item_id': 1 } },
+      { $skip: 1 },
+      { $limit: 1 },
+    ]);
+    expect(facet.totals[0].$group.amount).toEqual({ $sum: '$total_amount' });
+    expect(facet.totals[0].$group.quantity).toEqual({ $sum: '$item_quantity' });
+    expect(pipeline.find((stage) => stage.$match).$match.$and[0]).toHaveProperty('branch_id.$in');
+  });
+
+  test.each([[], [{ rows: [], totals: [] }]])(
+    'handles empty aggregate results: %j',
+    async (...args) => {
+      const report = args.length === 0 ? [] : args;
+      const collection = (await BaseModel.getDb()).collection('sales');
+      collection.aggregate.mockReturnValue({ toArray: jest.fn().mockResolvedValue(report) });
+      const result = await salesRepository.returnProductReportPage({ branchid: FAKE_BRANCH });
+      expect(result.status).toBe(true);
+      expect(result.list).toEqual([]);
+      expect(result.pagination.total).toBe(0);
+      expect(result.summary).toEqual({ quantity: 0, amount: 0 });
+    }
+  );
+});
+
 describe('SalesRepository', () => {
   test('history preserves edit version and combined seating identity for Captain', async () => {
     const created = new Date('2026-09-30T10:00:00Z'),
