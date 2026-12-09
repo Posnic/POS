@@ -68,19 +68,29 @@ async function main(){
             const add=page.getByRole('button',{name:'Add to current KOT'});
             await add.click();
             await page.getByText(/then reopen AI Assist\.$/).waitFor();
+            page.on('pageerror', error => console.error(error.stack || error.message));
+            await page.evaluate(()=>{
+                window.billingWindowId = '';
+                PosnicPro.delayKeyUp = callback => callback;
+                PosnicPro.commonDate = ()=>{};
+                PosnicPro.lazyPhoneInput = ()=>{};
+                PosnicPro.get=(url,ok,fail)=>PosnicPro.request({url,method:'GET'},ok,fail);
+                window.db={customerDisplay:{add(){},where(){return {equals:()=>({delete(){}})};}}};
+            });
+            await page.addScriptTag({path:path.resolve(__dirname,'../../frontend/static/style/plugins/jquery-ui/jquery-ui.min.js')});
+            await page.addScriptTag({path:path.resolve(__dirname,'../../frontend/static/script/js/jquery.validate.min.js')});
+            await page.addScriptTag({path:path.resolve(__dirname,'../../frontend/static/script/js/jquery.scannerdetection.js')});
             await page.addScriptTag({path:path.resolve(__dirname,'../../frontend/static/script/js/modules/js/sales.js')});
             await page.evaluate(()=>{
                 location.hash='/sales/new';
                 PosnicPro.kotorder={kotTableNumber:'TA'};
                 PosnicPro.sales.saleProcess='KOT';
                 // The reviewer shell has no second display, electronic scale or receipt printer.
-                window.db={customerDisplay:{add(){}}};
                 PosnicPro.i18n={t:(_key,fallback)=>fallback};
                 PosnicPro.escapeHtml=s=>$('<span>').text(s).html();
                 PosnicPro.sales._recentPush=null;
                 PosnicPro.sales.checkAutoWeightTrigger=()=>{};
                 PosnicPro.sales.calculation.salesTableRowCart=()=>{};
-                PosnicPro.get=(url,ok,fail)=>PosnicPro.request({url,method:'GET'},ok,fail);
                 $('<table id="sales_new_items_table"><tbody></tbody></table>').appendTo('main');
             });
             await add.click();
