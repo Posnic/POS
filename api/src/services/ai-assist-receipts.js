@@ -9,6 +9,17 @@ const { allowed } = require('../utils/mobile-pos-access');
 
 function reference(question) {
   const command = question.trim().replace(/[.!?]$/, '');
+  const taxQuestion = command.replace(/[’‘]/g, "'").trim();
+  const namedTax = taxQuestion.match(
+    /^(?:(?:what (?:is|was)|how much (?:is|was)) (?:the )?)?(?:tax|gst)(?: amount)? (?:on|for|of) (?:receipt|bill|invoice) #?([\w./-]{1,100})$/i
+  );
+  if (namedTax) return { field: 'tax', number: namedTax[1] };
+  if (
+    /^(?:(?:what(?:'s| is| was)|how much (?:is|was)) (?:the )?)?(?:(?:my |the )?(?:last|latest|previous|this|that) (?:sale|receipt|bill|invoice)(?:'s)? (?:tax|gst)(?: amount)?|(?:sales )?(?:tax|gst)(?: amount)? (?:on|for|of|in) (?:(?:my|the) )?(?:last|previous|this|that) (?:sale|receipt|bill|invoice))$/i.test(
+      taxQuestion
+    )
+  )
+    return { field: 'tax', lastSale: /\b(last|latest|previous)\b/i.test(taxQuestion) };
   const ordinal = command.match(
     /^(?:please\s+)?(?:reprint|print)\s+(?:the\s+)?(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|\d{1,2}(?:st|nd|rd|th))\s+(?:one|receipt|bill)(?:\s+(?:on|in)\s+(?:the|that)\s+list)?$/i
   );
@@ -52,16 +63,21 @@ function checkReceiptPermission(req, prefs) {
       statusCode: 403,
     });
 }
-async function visibleSavedPrints(req, prefs, rows) {
+async function visibleSavedReceipts(req, rows) {
   const ids = new Set(
     rows.flatMap((row) =>
       (row.messages || [])
-        .filter((m) => m.role === 'assistant' && m.payload?.intent === 'receipt_print_action')
+        .filter(
+          (m) =>
+            m.role === 'assistant' &&
+            ['receipt_print_action', 'receipt_tax'].includes(m.payload?.intent)
+        )
         .map((m) => m.payload.receipt_context)
         .filter((id) => typeof id === 'string' && /^[a-f\d]{24}$/i.test(id))
     )
   );
-  if (!ids.size || !req.assistAccess?.cloud || !canPrintReceipt(req, prefs)) return new Set();
+  if (!ids.size || !req.assistAccess?.cloud || !allowed(req.user, 'sales', 'read'))
+    return new Set();
   if (req.user.access?.sales?.session_filter !== true) return ids;
   const db = await Base.getDb(),
     dates = await receiptSessionDates(req, db);
@@ -126,7 +142,7 @@ async function saleFilter(req, db) {
   if (req.user.access?.sales?.session_filter === true) {
     filter.date = await receiptSessionDates(req, db);
     if (!filter.date)
-      throw Object.assign(new Error('Open a current outlet session to print a receipt.'), {
+      throw Object.assign(new Error('Open a current outlet session to access a receipt.'), {
         statusCode: 403,
       });
   }
@@ -162,11 +178,21 @@ async function propose(req, question, ref, prefs) {
   const result = { intent: 'receipt_help', conversation_id };
   if (!req.assistAccess.cloud) {
     result.answer =
-      'Printing from AI Assist requires active Posnic Cloud. You can open the receipt in Sales History and choose Print.';
+      ref.field === 'tax'
+        ? 'With active Posnic Cloud, I can look up the tax on a saved receipt. You can also open it in Sales History.'
+        : 'Printing from AI Assist requires active Posnic Cloud. You can open the receipt in Sales History and choose Print.';
     if (req.assistAccess.state === 'community') result.cloud_offer = 'signup';
     if (req.assistAccess.state === 'expired') result.cloud_offer = 'renew';
   } else {
-    await authorize(req, prefs);
+    if (ref.field === 'tax') {
+      if (
+        !allowed(req.user, 'sales', 'read') ||
+        !platform.capabilityAllowed(prefs, 'insights', req.user)
+      )
+        throw Object.assign(new Error('Your role cannot read receipt details.'), {
+          statusCode: 403,
+        });
+    } else await authorize(req, prefs);
     const db = await Base.getDb(),
       filter = await saleFilter(req, db);
     if (ref.position !== undefined) {
@@ -223,20 +249,54 @@ async function propose(req, question, ref, prefs) {
         if (last) filter.billing_transaction_id = last;
       }
     }
+    if (
+      ref.field === 'tax' &&
+      !filter._id &&
+      !filter.billing_transaction_id &&
+      !filter.sales_id &&
+      !filter.$or &&
+      /^[a-f\d]{24}$/i.test(req.body.receipt_context || '')
+    )
+      filter._id = new ObjectId(req.body.receipt_context);
     if (!filter.sales_id && !filter._id && !filter.$or && !filter.billing_transaction_id)
       result.answer =
-        'Which receipt should I print? Enter its number, for example “Print receipt BETA-1042”.';
+        ref.field === 'tax'
+          ? 'Which receipt should I check? Ask “Tax on receipt” followed by its number.'
+          : 'Which receipt should I print? Enter its number, for example “Print receipt BETA-1042”.';
     else {
       const hits = await db
         .collection('sales')
-        .find(filter, { projection: { sales_id: 1 } })
+        .find(filter, { projection: { sales_id: 1, ...(ref.field === 'tax' ? { tax: 1 } : {}) } })
         .limit(2)
         .toArray();
       if (hits.length !== 1)
         result.answer = hits.length
           ? 'More than one bill matches. Open the intended bill in Sales History.'
           : 'I couldn’t find that recorded receipt in this outlet. Check its receipt number.';
-      else {
+      else if (ref.field === 'tax') {
+        const sale = hits[0],
+          number = String(sale.sales_id ?? sale._id);
+        const outlet = await db
+          .collection('branches')
+          .findOne(
+            { _id: req.tenantContext.branchId, license: req.tenantContext.licenseId },
+            { projection: { currency: 1 } }
+          );
+        const currency = require('../utils/currency-label').currencySymbol(outlet?.currency);
+        const amount =
+          typeof sale.tax === 'number' || (typeof sale.tax === 'string' && sale.tax.trim() !== '')
+            ? Number(sale.tax)
+            : NaN;
+        result.intent = 'receipt_tax';
+        result.receipt_context = String(sale._id);
+        result.answer = Number.isFinite(amount)
+          ? 'Tax on receipt ' +
+            number +
+            ': ' +
+            [currency, amount.toFixed(2)].filter(Boolean).join(' ') +
+            '.'
+          : 'Receipt ' + number + ' does not have a recorded tax amount.';
+      } else {
         result.intent = 'receipt_print_action';
         const number = String(hits[0].sales_id ?? '') || String(hits[0]._id);
         result.receipt_print = {
@@ -253,6 +313,7 @@ async function propose(req, question, ref, prefs) {
   await platform.saveMessage(req, conversation_id, 'assistant', {
     intent: result.intent,
     answer: result.answer,
+    ...(result.receipt_context ? { receipt_context: result.receipt_context } : {}),
     ...(result.receipt_print ? { receipt_context: result.receipt_print.id } : {}),
   });
   return result;
@@ -325,4 +386,11 @@ async function dispatch(req, res) {
   }
   res.json({ type: 'success', data: { id: String(sale._id), confirmationRequired: confirm } });
 }
-module.exports = { reference, propose, dispatch, printStatus, visibleSavedPrints };
+module.exports = {
+  reference,
+  propose,
+  dispatch,
+  printStatus,
+  visibleSavedReceipts,
+  canPrintReceipt,
+};

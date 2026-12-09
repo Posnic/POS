@@ -294,11 +294,11 @@ class AskPosnicController {
         return res.json({ type: 'success', data: { ...data, setting_review: review } });
       }
       const receipts = require('../services/ai-assist-receipts');
-      const print = receipts.reference(question);
-      if (print)
+      const receiptReference = receipts.reference(question);
+      if (receiptReference)
         return res.json({
           type: 'success',
-          data: await receipts.propose(req, question, print, preferences),
+          data: await receipts.propose(req, question, receiptReference, preferences),
         });
       const featureGuides = require('../services/ai-assist-feature-guides');
       const ticket = await require('../services/ai-assist-kitchen').fromChat(req, question);
@@ -1135,11 +1135,8 @@ class AskPosnicController {
       (row.messages || []).some((message) => message.payload?.intent === 'outlet_comparison')
     );
     const allowedOutlets = hasOutletHistory ? await outletInsights.historyAccess(req) : new Set();
-    const visiblePrints = await require('../services/ai-assist-receipts').visibleSavedPrints(
-      req,
-      preferences,
-      rows
-    );
+    const receipts = require('../services/ai-assist-receipts');
+    const visibleReceipts = await receipts.visibleSavedReceipts(req, rows);
     const data = rows.map((row) => ({
       ...row,
       messages: (row.messages || []).map((message) => {
@@ -1178,8 +1175,9 @@ class AskPosnicController {
                 ? req.assistAccess.restaurant &&
                   req.user.access?.sales?.session_filter !== true &&
                   require('../services/ai-assist-workflows').canOpenKot(req.user)
-                : intent === 'receipt_print_action'
-                  ? visiblePrints.has(message.payload.receipt_context)
+                : ['receipt_tax', 'receipt_print_action'].includes(intent)
+                  ? visibleReceipts.has(message.payload.receipt_context) &&
+                    (intent === 'receipt_tax' || receipts.canPrintReceipt(req, preferences))
                   : action
                     ? canPrepare(req, intent.replace(/_action$/, ''))
                     : financials));

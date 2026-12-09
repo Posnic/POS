@@ -1371,6 +1371,15 @@ test('retail cash receipt is paid once and a cash review cannot override the acc
   assert.equal(print.receipt_print.id,String(sales[0]._id));
   assert.equal((await submit('ask',{question:'Print my last sale',conversation_id:second.conversation_id})).receipt_print.id,String(sales[0]._id));
   assert.equal((await submit('ask',{question:'Print my last sale'})).receipt_print,undefined);
+  for(const question of ["last sale's tax ?",'What was the tax on the last sale?']){
+    const tax=await submit('ask',{question,conversation_id:second.conversation_id});
+    assert.equal(tax.intent,'receipt_tax');assert.equal(tax.receipt_context,String(sales[0]._id));
+    assert.match(tax.answer,/12\.00/);assert.ok(tax.answer.includes(sales[0].sales_id));
+  }
+  await db.collection('sales').updateOne({_id:otherReceipt.insertedId},{$set:{tax:0}});
+  const zero=await submit('ask',{question:'tax on receipt OTHER-TILL'});
+  assert.equal(zero.intent,'receipt_tax');assert.match(zero.answer,/0\.00/);
+  assert.match((await submit('ask',{question:"last sale’s tax?"})).answer,/Which receipt/);
   await db.collection('sales').deleteOne({_id:otherReceipt.insertedId});
   assert.equal((await savedAnswer()).receipt_context,String(sales[0]._id));
   await sessions.updateOne({_id:opened.insertedId},{$set:{login_time:new Date(+sales[0].date+1)}});
