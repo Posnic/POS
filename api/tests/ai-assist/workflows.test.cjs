@@ -1038,6 +1038,29 @@ test('the highest sales hour ranks amounts within an individual local hour, incl
   cloud=false;
   assert.equal((await ask(question)).cloud_offer,'signup');
 });
+test('all-time sales include older receipts and keep outlet and session boundaries',async()=>{
+  const sale={...scope,sale_process:'Add',payment_mode:'Cash',payment_status:'Paid'};
+  await db.collection('sales').insertMany([
+    {...sale,date:new Date('2018-04-01'),items_total:150},
+    {...sale,date:new Date(),sales_total:'27.50'},
+    {...sale,date:new Date('2019-04-01'),branch_id:otherBranch,total:999},
+    {...sale,date:new Date('2090-04-01'),total:999},
+  ]);
+  const previous=await ask('All time total sales');
+  for(const question of ['not today. all time sales total','what about all time?']){
+    const reply=await post('ask',{question,conversation_id:previous.conversation_id});
+    assert.equal(reply.period,'all_time');assert.equal(reply.scope.from,null);
+    assert.match(reply.answer,/all time were .*177.50 across 2 bills/);
+  }
+  assert.equal(previous.period,'all_time');assert.match(previous.answer,/177.50 across 2 bills/);
+  assert.equal(previous.sales_summary.bills,2);assert.equal(previous.sales_summary.outlet,'Test outlet');
+  const today=await ask('total sales today');
+  const corrected=await post('ask',{question:'not today, all time',conversation_id:today.conversation_id});
+  assert.equal(corrected.period,'all_time');assert.equal(corrected.sales_summary.amount,previous.sales_summary.amount);
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.sales.session_filter':true}});
+  await db.collection('user_sessions').insertOne({...scope,user_id:owner,is_active:true,logout_time:null,login_time:new Date('2025-01-01')});
+  assert.match((await ask('all time sales total')).answer,/session start.*27.50 across 1 bill/);
+});
 test('cash receipt rankings exclude mixed tenders, unpaid orders and other outlets',async()=>{
   const sale={...scope,sale_process:'Add',date:new Date(),payment_mode:'Cash',payment_status:'Paid'};
   await db.collection('sales').insertMany([

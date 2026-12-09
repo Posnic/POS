@@ -12,6 +12,8 @@ const PERIODS = new Set([
   'last_year',
 ]);
 
+const allTime = /\b(?:all[ -]time|lifetime|since (?:the beginning|opening)|from the beginning)\b/i;
+
 function periodFrom(question, requested, fallback = 'today') {
   if (PERIODS.has(requested)) return requested;
   const text = String(question || '').toLowerCase();
@@ -114,7 +116,8 @@ function intentFrom(question) {
   // Questions about measured results are reports, not workflow instructions.
   if (/^\s*(?:please\s+)?how (?:much|many)\b/.test(text)) {
     if (/\b(?:profit|margin|expenses?)\b/.test(text)) return 'profit';
-    if (/\b(?:sales?|sold|sell|revenue|takings)\b/.test(text)) return 'sales';
+    if (/\b(?:sales?|sold|sell|revenue|takings)\b/.test(text))
+      return allTime.test(text) ? 'recorded_total' : 'sales';
   }
   // Workflow questions belong to approved product guidance even when their
   // wording mentions a report metric or a supported write action.
@@ -207,7 +210,8 @@ function intentFrom(question) {
   if (/low stock|low inventory|running low|reorder|restock|stock alert/.test(text))
     return 'low_stock';
   if (/profit|margin|cost|expense/.test(text)) return 'profit';
-  if (/sales?|revenue|takings|sold|what did we sell|best sell|top item/.test(text)) return 'sales';
+  if (/sales?|revenue|takings|sold|what did we sell|best sell|top item/.test(text))
+    return allTime.test(text) ? 'recorded_total' : 'sales';
   if (/receipt|printer/.test(text)) return 'receipt_help';
   if (/offline|internet/.test(text)) return 'offline_help';
   if (/return|refund/.test(text)) return 'refund_help';
@@ -374,6 +378,7 @@ function answerComparison(current, previous, metric = 'sales') {
 }
 
 module.exports = {
+  allTime,
   rankedBillCount,
   PERIODS,
   periodFrom,

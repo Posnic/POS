@@ -3,7 +3,7 @@ const { recordedSales, recordedAmounts } = require('./ai-assist-recorded-sales')
 
 const { currencyCode, currencySymbol } = require('../utils/currency-label');
 const { branchTimezone, mongoDateFormat } = require('../utils/date-preference');
-const { dateRange, periodFrom, rankedBillCount } = require('./ask-posnic.service');
+const { allTime, dateRange, periodFrom, rankedBillCount } = require('./ask-posnic.service');
 const moment = require('moment-timezone');
 
 const smallNumbers =
@@ -62,6 +62,8 @@ const namedDate = new RegExp(
 );
 
 function reportWindow(question, period, timezone, branch) {
+  if (allTime.test(question))
+    return { start_date: null, end_date: new Date(), period: 'all_time', label: 'all time' };
   const outletYear = moment.tz(timezone).year();
   question = question.replace(
     namedDate,
@@ -461,18 +463,21 @@ async function read(req, model, period, question, intent, sharedRange) {
       throw Object.assign(new Error('Your current session does not include this report period.'), {
         statusCode: 403,
       });
-    if (login > start) start = login;
+    if (!start || login > start) start = login;
   }
   const periodLabel =
     range.label +
     (tender && !collections ? ' (' + (tender === 'upi' ? 'UPI' : tender) + '-only receipts)' : '');
   const when =
-    start > range.start_date
+    start && (!range.start_date || start > range.start_date)
       ? periodLabel +
         ' from your session start at ' +
         moment(start).tz(timezone).format('YYYY-MM-DD HH:mm:ss Z')
       : periodLabel;
-  const match = model.getContextMatch({ date: { $gte: start, $lte: end }, ...recordedSales() });
+  const match = model.getContextMatch({
+    date: { ...(start ? { $gte: start } : {}), $lte: end },
+    ...recordedSales(),
+  });
   const sales = await model.getCollection('sales');
   const pipeline = [
     { $match: match },
@@ -540,9 +545,12 @@ async function read(req, model, period, question, intent, sharedRange) {
           : ''),
       period: range.period,
       metrics: [{ label: label + ' · ' + when, value: amount }],
+      ...(range.period === 'all_time' && !collections && !tender
+        ? { sales_summary: { amount, bills: count, outlet: branch.branch_name, period: when } }
+        : {}),
       scope: {
         branch_id: String(branchId),
-        from: start.toISOString(),
+        from: start?.toISOString() ?? null,
         to: end.toISOString(),
         timezone,
       },
@@ -591,7 +599,7 @@ async function read(req, model, period, question, intent, sharedRange) {
   } else rows = await sales.aggregate([...pipeline, ...ranking], { maxTimeMS: 10000 }).toArray();
   const scope = {
     branch_id: String(branchId),
-    from: start.toISOString(),
+    from: start?.toISOString() ?? null,
     to: end.toISOString(),
     timezone,
   };

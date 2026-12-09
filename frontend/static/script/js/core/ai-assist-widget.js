@@ -229,6 +229,14 @@ $(function () {
         if(output.quotation?.id)recordLink(actions,'#/quotes/'+encodeURIComponent(output.quotation.id),i18n.t('lang_quotation_2','Quotation')+' '+(output.quotation.quote_id||''));
         for(const order of output.purchase_orders||[])recordLink(actions,'#/purchaseorders/'+encodeURIComponent(order.id),order.po_id||i18n.t('lang_purchase_orders','Purchase orders'));
     }
+    function salesSummary(summary){
+        const card=$('<section class="assist-report-summary">').appendTo(feed);
+        $('<small>').text(summary.period==='all time'?i18n.t('lang_all_time','All Time'):summary.period).appendTo(card);
+        if(summary.outlet)$('<span>').text(summary.outlet).appendTo(card);
+        $('<div>').text(i18n.t('lang_total_sales','Total sales')).appendTo(card);
+        $('<strong>').text(summary.amount).appendTo(card);
+        $('<footer>').text(i18n.t('lang_bills','Bills')+' · '+summary.bills).appendTo(card);
+    }
     function receiptReview(host,result,question=true){
         const bill=result.receipt_summary;
         if(!bill?.lines?.length){$('<div class="assist-answer">').text(result.answer).appendTo(host);return;}
@@ -344,7 +352,8 @@ $(function () {
                                 $('<div class="assist-sale-saved">').text(i18n.t('lang_cash_sale_recorded','Cash sale recorded.')+' '+payload.sale_number).appendTo(card);
                                 saleActions(payload.receipt_context,payload.sale_number,card);
                             }
-                        }else line(payload.question||payload.answer,message.role==='user');
+                        }else if(payload.sales_summary)salesSummary(payload.sales_summary);
+                        else line(payload.question||payload.answer,message.role==='user');
                         if(!payload.receipt_summary && payload.intent==='cash_sale_action' && payload.sale_number)saleActions(payload.receipt_context,payload.sale_number);
                         if(message.role==='user')question=message.payload.question||'';
                         else if(message.role==='assistant'){
@@ -1201,7 +1210,7 @@ $(function () {
             }
             const client={surface:window.electronAPI?'desktop':'web',locale:navigator.language,timezone:Intl.DateTimeFormat().resolvedOptions().timeZone};
             const r=await request('ask',{question,conversation_id:conversation,client,receipt_context:receiptContext});if(revision!==turn)return;conversation=r.conversation_id;
-            if(r.cash_review)receiptReview(feed,r);else line(r.answer);
+            if(r.cash_review)receiptReview(feed,r);else if(r.sales_summary)salesSummary(r.sales_summary);else line(r.answer);
             receiptContext=r.receipt_print?.id||r.receipt_context||null;
             if(r.cash_review)cashConfirmation(feed,r.cash_review,revision);
             if(r.kitchen_review){
