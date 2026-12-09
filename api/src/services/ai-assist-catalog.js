@@ -316,6 +316,53 @@ async function propose(req, question, op) {
   return data;
 }
 
+function discountEligible(req) {
+  return {
+    ...outlet(req),
+    ...activeCatalog(),
+    is_deleted: { $ne: true },
+    discount_amount: { $in: [null, 0, '0'] },
+    discount_percentage: { $in: [null, 0, '0'] },
+  };
+}
+async function reviewDiscount(req, rate, conversation_id) {
+  await authorize(req, 'discount');
+  right(req, 'item', 'read');
+  const db = await Base.getDb();
+  const items = await db
+    .collection('items')
+    .find(discountEligible(req), { projection: { _id: 1 } })
+    .limit(10001)
+    .toArray();
+  if (items.length > 10000)
+    fail('This outlet has more than 10,000 eligible items. Review a smaller group in Items.');
+  const data = { intent: 'catalog_review', catalog_kind: 'discount', conversation_id };
+  if (!items.length)
+    return {
+      ...data,
+      answer: 'There are no active items without an existing discount for the ' + rate + '% offer.',
+    };
+  const proposals = db.collection('assist_proposals');
+  await proposals.createIndex({ expires: 1 }, { expireAfterSeconds: 0 });
+  const row = await proposals.insertOne({
+    session: access.session(req),
+    op: { kind: 'discount', rate },
+    ids: items.map((item) => item._id),
+    state: 'pending',
+    conversation_id,
+    expires: new Date(Date.now() + 600000),
+  });
+  return {
+    ...data,
+    proposal: String(row.insertedId),
+    answer:
+      'Set a ' +
+      rate +
+      '% default discount on ' +
+      items.length +
+      ' active items at this outlet for future sales? Items with existing discounts are excluded.',
+  };
+}
 async function confirm(req, res) {
   const data = await applyReview(req, req.params.id, false);
   return res.json({ type: 'success', data });
@@ -402,6 +449,35 @@ async function applyReview(req, id, automatic) {
   }
   if (!claim.modifiedCount)
     fail('This review has already been used. Check the saved record before trying again.');
+  if (op.kind === 'discount') {
+    const updated = await db
+      .collection('items')
+      .updateMany(
+        { ...discountEligible(req), _id: { $in: row.ids } },
+        { $set: { discount_percentage: op.rate, discount_amount: 0, updated_date: new Date() } }
+      );
+    const skipped = row.ids.length - updated.modifiedCount;
+    const data = {
+      intent: 'catalog_saved',
+      catalog_kind: 'discount',
+      answer:
+        'Applied ' +
+        op.rate +
+        '% to ' +
+        updated.modifiedCount +
+        ' items.' +
+        (skipped ? ' Skipped ' + skipped + ' items that changed after review.' : ''),
+    };
+    await rows.updateOne(filter, { $set: { state: 'done', result: data } });
+    await platform.audit(req, 'assist_action_completed', {
+      proposal: id,
+      kind: 'discount',
+      rate: op.rate,
+      items: updated.modifiedCount,
+    });
+    await platform.saveMessage(req, row.conversation_id, 'assistant', data);
+    return data;
+  }
   let current;
   try {
     current = await lookup(db, req, op);
@@ -550,7 +626,7 @@ async function taxDetails(req, res) {
 function canReadHistory(req, payload) {
   if (payload?.catalog_kind === 'customer') return hasRight(req, 'customer', 'read');
   if (payload?.catalog_kind === 'tax') return hasRight(req, 'setting', 'read');
-  if (payload?.itemId || ['create', 'price'].includes(payload?.catalog_kind))
+  if (payload?.itemId || ['create', 'price', 'discount'].includes(payload?.catalog_kind))
     return hasRight(req, 'item', 'read');
   // Earlier proposals shared one intent for both settings and item changes.
   if (payload?.intent === 'catalog_review')
@@ -569,4 +645,5 @@ module.exports = {
   outlet,
   fail,
   canReadHistory,
+  reviewDiscount,
 };
