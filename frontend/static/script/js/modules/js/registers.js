@@ -196,7 +196,7 @@ PosnicPro.registers = {
             if (requestId !== PosnicPro.registers.reportRequestId) return;
             try {
                 if (!response || response.type !== 'success' || !response.data) {
-                    failLoad(response && typeof response.message === 'string' ? response.message : 'The register response was incomplete.');
+                    failLoad(response && typeof response.message === 'string' ? response.message : PosnicPro.i18n.t('lang_the_register_response_was_incomplete', 'The register response was incomplete.'));
                     return;
                 }
                 $('#open_date').html($('#registeropen_date').html());
