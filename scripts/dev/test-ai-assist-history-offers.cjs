@@ -19,9 +19,15 @@ async function main() {
     const prompt = 'Add History Test Cola Rs70';
     const original = (await post('/api/ask-posnic/ask', {question:prompt})).data;
     assert.equal(original.cloud_offer, 'signup');
+    let resetAfter;
     for (let index=0; index<20; index++) {
-      await post('/api/ask-posnic/ask', {question:'How do I import items?'});
+      const seed=await page.request.post(invitation.origin+'/api/ask-posnic/ask',{data:{question:'How do I import items?'}});
+      assert.equal(seed.status(),200);
+      resetAfter=Number(seed.headers()['ratelimit-reset']);
     }
+    // The history fixture creates a full page of chats within a single operator's rate window.
+    assert.ok(resetAfter>=0 && resetAfter<=60);
+    await new Promise(resolve=>setTimeout(resolve,(resetAfter+1)*1000));
     async function reopen() {
       await page.reload();
       await page.getByRole('button',{name:'Open AI Assist'}).click();
