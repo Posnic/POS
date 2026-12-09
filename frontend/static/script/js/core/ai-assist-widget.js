@@ -214,7 +214,7 @@ $(function () {
         if(receipt.auto)await print(false);
     }
     function recordLink(host,href,label){
-        return $('<a class="assist-inline-action">').attr('href',href).text(label).appendTo(host).on('click',()=>setOpen(false));
+        return $('<a class="assist-inline-action">').attr('href',href).text(label).appendTo(host);
     }
     function saleActions(id,number,host=feed){
         if(!/^[a-f\d]{24}$/i.test(id))return;
@@ -878,7 +878,7 @@ $(function () {
             const inCart=()=>location.hash==='#/sales/new'&&sales?.saleProcess==='KOT'&&sales.SaleAction==='add'&&
                 !sales.editSaleAction&&!sales.kotPaymentMode&&!sales.paymentOnlyMode&&!PosnicPro.kotorder?.editSaleId&&table&&table===PosnicPro.kotorder?.kotTableNumber&&
                 cart===sales.SaleTableLineItems&&!sales.submissionInProgress;
-            if(!inCart()){status.text(i18n.t('lang_open_a_new_table_or_takeaway_ticket_in_kot', 'Open a new table or takeaway ticket in KOT, then reopen AI Assist.'));return;}
+            if(!inCart()){status.text(i18n.t('lang_open_kot','Open KOT'));return;}
             const ready=()=>inCart()&&shop===PosnicPro.local.get('branch_id_set')&&version===attempt&&
                 add[0].isConnected&&!changingAccess&&access.cloud&&access.mode!=='read'&&sales.searchItem(row.item_id)===false;
             add.attr('aria-busy','true');refreshApprovalButtons();status.text('');
@@ -894,7 +894,6 @@ $(function () {
                 if(item.track_inventory===true&&item.negative_stock===false&&!(Number(item.available_quantity)>=row.qty))
                     throw Error('The reviewed quantity exceeds available stock.');
                 sales.addSalesLineItems({...item,item_quantity:row.qty},ready);
-                setOpen(false);
             }catch(error){status.text(error.message);}
             finally{add.removeAttr('aria-busy');refreshApprovalButtons();}
         });
@@ -990,8 +989,8 @@ $(function () {
                             const order=await request('restaurant/review-lines',{lines_text:lines});
                             if(!current()||lines!==field.val().trim())return;
                             for(const row of order.lines)kitchenDish(result,row);
-                            $('<p>').text('Open a new table or takeaway ticket in KOT, then reopen AI Assist to add each dish. Review modifiers and send the ticket from KOT.').appendTo(result);
-                            $('<a href="#/kot"><lang class="lang_open_kot">Open KOT</lang></a>').appendTo(result).on('click',()=>setOpen(false));
+                            $('<p>').text('Open a new table or takeaway ticket in KOT, then add each dish here. Review modifiers and send the ticket from KOT.').appendTo(result);
+                            $('<a href="#/kot"><lang class="lang_open_kot">Open KOT</lang></a>').appendTo(result);
                             return;
                         }
                         if(type==='cash_sale'){
@@ -1218,7 +1217,7 @@ $(function () {
                     const ticket=await request('restaurant/tickets/'+encodeURIComponent(r.kitchen_review)+'/confirm',{});
                     if(revision===turn){
                         button.remove();line('Kitchen ticket '+ticket.sales_id+' recorded.');
-                        $('<a href="#/kot"><lang class="lang_view_kitchen_tickets">View kitchen tickets</lang></a>').appendTo(feed).on('click',()=>setOpen(false));
+                        $('<a href="#/kot"><lang class="lang_view_kitchen_tickets">View kitchen tickets</lang></a>').appendTo(feed);
                     }
                 });
             }
@@ -1231,7 +1230,7 @@ $(function () {
                 const table=r.page==='kot' && typeof r.kot_table==='string' && /^[\p{L}\p{M}\p{N}_ -]{1,120}$/u.test(r.kot_table) ? r.kot_table : '';
                 const destination=table ? '#/kot/'+encodeURIComponent(table) : '#/'+r.page;
                 const text=table ? (table==='TA'?'Open takeaway tickets':'Open table '+table) : 'Open '+label;
-                $('<a>').attr('href',destination).text(text).appendTo(feed).on('click',()=>setOpen(false));
+                $('<a>').attr('href',destination).text(text).appendTo(feed);
             }
             if(r.refresh){
                 const status=$('<div aria-live="polite">').appendTo(feed);
@@ -1292,7 +1291,7 @@ $(function () {
                 }
             }
             (r.citations||[]).forEach(c=>line(c.title+' · revision '+c.revision));
-            if(r.action){$('<a href="#/askposnic"><lang class="lang_review_in_ai_assist">Review in AI Assist</lang></a>').appendTo(feed).on('click',()=>setOpen(false));}
+            if(r.action){$('<a href="#/askposnic"><lang class="lang_review_in_ai_assist">Review in AI Assist</lang></a>').appendTo(feed);}
             feedback(r.exchange_id);
             feed.scrollTop(feed[0].scrollHeight);
         }catch(err){
