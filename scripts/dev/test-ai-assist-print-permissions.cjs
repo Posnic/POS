@@ -66,7 +66,7 @@ async function main(){
         await print.click();
         await page.getByRole('dialog').getByText('Receipt print request captured').waitFor();
         assert.deepEqual(calls,[false,true]);
-        assert.equal(await print.isDisabled(),true);
+        assert.equal(await page.getByRole('button',{name:'Print requested BETA-1042'}).isDisabled(),true);
         await page.getByRole('dialog').getByRole('button',{name:'Close'}).click();
         await input.fill('Change the receipt footer');
         await input.press('Enter');

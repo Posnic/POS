@@ -6,6 +6,8 @@ $(function () {
     const icons={
         "search": "<circle cx=\"10.5\" cy=\"10.5\" r=\"6.5\"/><path d=\"m16 16 5 5\"/>",
         "compose": "<path d=\"M12 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6M10 14l1-4 7-7 3 3-7 7z\"/>",
+        "printer": '<path d="M7 8V3h10v5M7 17H4V9h16v8h-3"/><path d="M7 14h10v7H7zM16 11h1"/>',
+        "check": '<path d="m5 12 4 4L19 6"/>',
         "history": "<rect x=\"3\" y=\"4\" width=\"18\" height=\"16\" rx=\"3\"/><path d=\"M9 4v16\"/>",
         "close": "<path d=\"m6 6 12 12M18 6 6 18\"/>",
         "plus": "<path d=\"M12 5v14M5 12h14\"/>",
@@ -1114,7 +1116,10 @@ $(function () {
             }
             if(r.receipt_print){
                 const receipt=r.receipt_print;
-                const button=$('<button type="button" data-pending-receipt>').text('Print receipt '+receipt.number).appendTo(feed);
+                const button=$('<button type="button" class="assist-print-action" data-pending-receipt>').appendTo(feed);
+                const glyph=$('<span class="assist-print-icon">').html(icon('printer')).appendTo(button);
+                const label=$('<strong>').text(i18n.t('lang_print_receipt','Print receipt')).appendTo(button);
+                $('<span class="assist-print-number">').text(receipt.number).appendTo(button);
                 refreshApprovalButtons();
                 async function print(confirmed){
                     if(!button.is('[data-pending-receipt]'))return;
@@ -1128,6 +1133,9 @@ $(function () {
                         if(!/^[a-f\d]{24}$/i.test(data.id))throw Error('Invalid receipt reference.');
                         if(typeof PosnicPro.sales?.view?.printSale==='function')PosnicPro.sales.view.printSale(data.id,'sale');
                         else location.hash='/sales/'+data.id+'/print';
+                        button.addClass('assist-print-requested');
+                        glyph.html(icon('check'));
+                        label.text(i18n.t('lang_print_requested','Print requested'));
                     }catch(error){if(revision===turn){line(error.message);pending();}}
                 }
                 button.on('click',()=>print(true));
