@@ -107,9 +107,9 @@ $(function () {
             await changingAccess;
             if(scope!==scopeRevision)throw Error('The active sign-in or outlet changed.');
         }
-        return new Promise((resolve,reject) => PosnicPro.request({ url:'ask-posnic/'+url, method:method||(data?'POST':'GET'), ...(data?{data:JSON.stringify(data)}:{}) },
+        return new Promise((resolve,reject) => PosnicPro.request({ url:'ask-posnic/'+url, method:method||(data?'POST':'GET'), ...(url==='ask'?{quietStatuses:[400]}:{}), ...(data?{data:JSON.stringify(data)}:{}) },
             r => r?.type==='success'?resolve(r.data):reject(Object.assign(new Error(r?.message || 'Request failed.'),{code:r?.code})),
-            xhr => reject(Object.assign(new Error(xhr?.responseJSON?.message || 'AI Assist is unavailable.'),{code:xhr?.responseJSON?.code}))));
+            xhr => reject(Object.assign(new Error(xhr?.responseJSON?.message || 'AI Assist is unavailable.'),{code:xhr?.responseJSON?.code,status:xhr?.status}))));
     }
     const start=panel.find('.assist-start'), title=panel.find('.assist-thread-title');
     panel.on('click','[data-prompt]',function(){input.val(this.dataset.prompt).trigger('input').trigger('focus');});
@@ -1152,6 +1152,23 @@ $(function () {
                 receiptContext=null;
                 queuePaused=queue.length>0;
                 line(err.message+(queuePaused?' Review the waiting messages before resuming the queue.':''));
+                if(err.status===400&&!attachment){
+                    const correction=$('<div class="assist-correction">').appendTo(feed);
+                    const edit=$('<button type="button">Edit request</button>').appendTo(correction);
+                    edit.on('click',()=>{
+                        edit.prop('hidden',true);
+                        const field=$('<textarea rows="2" maxlength="1000" aria-label="Correct request">').val(question).appendTo(correction);
+                        $('<button type="button">Send correction</button>').appendTo(correction).on('click',()=>{
+                            const text=field.val().trim();
+                            if(!text||revision!==turn)return;
+                            correction.remove();queue.unshift({text});renderQueue();drain();
+                        });
+                        $('<button type="button">Cancel</button>').appendTo(correction).on('click',()=>{
+                            correction.children().not(edit).remove();edit.prop('hidden',false).trigger('focus');
+                        });
+                        field.trigger('focus');
+                    });
+                }
                 renderQueue();
                 if(!access.cloud&&/Cloud/.test(err.message))$('<a href="https://www.posnic.com/cloud" target="_blank" rel="noopener noreferrer">Explore Cloud</a>').appendTo(feed);
             }

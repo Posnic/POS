@@ -134,6 +134,7 @@
 .assist-queued-row{min-height:29px;gap:2px;font-size:12px}
 .assist-queued-text{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .assist-queued-row input{flex:1;min-width:0;font:inherit}
+#ai-assist-chat .assist-correction textarea{border:1px solid currentColor;border-radius:6px;resize:vertical}
 #ai-assist-chat .assist-queued-row button{padding:5px;color:#676a68}
 .assist-queued-row svg{width:14px;height:14px}
 .assist-rating{margin:.25rem 0 .75rem;color:#777}.assist-rating [aria-label="Not helpful"] svg{transform:rotate(180deg)}.assist-rating [aria-pressed="true"]{color:var(--theme-heading-color,#252525);opacity:1!important}.assist-rating input,.assist-rating select{max-width:100%;margin:4px}.assist-rating small{margin-left:5px}

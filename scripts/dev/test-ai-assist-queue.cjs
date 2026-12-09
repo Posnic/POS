@@ -96,6 +96,27 @@ async function main() {
         assert.equal(await page.getByText('Old chat answer.',{exact:true}).count(),0);
         assert.equal(await queue.locator('.assist-queued-row').count(),0);
         assert.deepEqual(requests.slice(5),['Check daily sales']);
+        const misheard='Send twelve missalid doses to table twenty one';
+        const corrected='Send twelve masala dosas to table twenty one';
+        const correctionRequests=[];
+        await page.route('**/ask-posnic/ask',async route=>{
+            const question=route.request().postDataJSON().question;
+            correctionRequests.push(question);
+            await route.fulfill(question===misheard
+                ? {status:400,json:{type:'error',message:'Choose an exact menu item.'}}
+                : {json:{type:'success',data:{answer:'Review table 21.'}}});
+        });
+        await composer.fill(misheard);await composer.press('Enter');
+        await page.getByRole('button',{name:'Edit request',exact:true}).click();
+        await composer.fill('A separate draft');
+        const correction=page.getByRole('textbox',{name:'Correct request'});
+        assert.equal(await correction.inputValue(),misheard);
+        await correction.fill(corrected);
+        assert.deepEqual(correctionRequests,[misheard]);
+        await page.getByRole('button',{name:'Send correction'}).click();
+        await page.getByText('Review table 21.',{exact:true}).waitFor();
+        assert.deepEqual(correctionRequests,[misheard,corrected]);
+        assert.equal(await composer.inputValue(),'A separate draft');
         console.log('POS queue preserved edits, paused after a lost response and resumed only the retained requests.');
     } finally { release(); await browser.close(); }
 }
