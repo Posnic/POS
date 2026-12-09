@@ -304,8 +304,25 @@ test('discount command asks for scope and carries its percentage into the select
   assert.match((await ask('apply 101% discount to all items')).answer,/at most 100/);
   cloud=false;assert.equal((await ask('add 10% discount to all items')).cloud_offer,'signup');
 });
+test('an unfamiliar question runs the model-selected read tool against the real outlet dataset',async(t)=>{
+  const ai=require('../../src/services/ai.service');
+  t.mock.method(ai,'ask',async()=>({status:true,data:{text:JSON.stringify({report:'average',period:'this week'})}}));
+  await db.collection('sales').insertOne({...scope,sale_process:'Add',date:new Date(Date.now()-1000),items_total:82});
+  const result=await ask('Which figure represents a typical checkout this week?');
+  assert.equal(result.interpreted_by,'model');assert.equal(result.intent,'sales_averages');
+  assert.match(result.answer,/82.00/);
+});
+test('customer revenue resolves a name, aggregates scoped receipts, and keeps the customer on period follow-up',async()=>{
+  const id=new ObjectId(),sale={...scope,sale_process:'Add',date:new Date(Date.now()-2000)};
+  await db.collection('customers').insertOne({...scope,_id:id,name:'Maya'});
+  await db.collection('sales').insertMany([{...sale,customer_id:id,items_total:20},{...sale,customer_id:String(id),items_total:30},{...sale,customer_id:new ObjectId(),items_total:800},{...sale,customer_id:id,branch_id:otherBranch,items_total:999}]);
+  const report=await ask('How much revenue did Maya bring in this week?');
+  assert.equal(report.intent,'customer_revenue');assert.match(report.answer,/Maya.*50.00 across 2 bills/);
+  const prior=await post('ask',{question:'What about yesterday?',conversation_id:report.conversation_id});
+  assert.match(prior.answer,/Maya.*0.00 across 0 bills/);
+});
 test('unmatched operational questions do not become a shop total or a manual excerpt',async()=>{
-  for(const question of ['How much revenue did Maya bring in this week?', 'remove 15 percent from the supplier balance']){
+  for(const question of ['Which sales include a red gift card and a refunded item?', 'remove 15 percent from the supplier balance']){
     const reply=await ask(question);assert.equal(reply.intent,'clarification');
     assert.doesNotMatch(reply.answer,/Sales for today|Relevant passages/);
   }

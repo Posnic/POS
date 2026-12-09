@@ -392,7 +392,7 @@ function receiptsByTender(tender, collections) {
   ];
 }
 
-async function read(req, model, period, question, intent, sharedRange) {
+async function read(req, model, period, question, intent, sharedRange, customerName) {
   const { licenseId, branchId } = req.tenantContext;
   if (!licenseId || !branchId)
     throw Object.assign(new Error('Choose an outlet before running the report.'), {
@@ -478,6 +478,38 @@ async function read(req, model, period, question, intent, sharedRange) {
     date: { ...(start ? { $gte: start } : {}), $lte: end },
     ...recordedSales(),
   });
+  if (intent === 'customer_revenue') {
+    if (
+      !require('../utils/mobile-pos-access').allowed(req.user, 'customer', 'read') ||
+      !require('../utils/mobile-pos-access').allowed(req.user, 'sales', 'read')
+    )
+      throw Object.assign(new Error('Your role needs customer and sales read access.'), {
+        statusCode: 403,
+      });
+    const customers = await model.getCollection('customers');
+    const hits = await customers
+      .find(
+        { ...model.getContextMatch({}), name: customerName, is_deleted: { $ne: true } },
+        { projection: { _id: 1, name: 1 } }
+      )
+      .collation({ locale: 'en', strength: 2 })
+      .limit(2)
+      .toArray();
+    if (hits.length !== 1)
+      return {
+        period: range.period,
+        metrics: [],
+        answer: hits.length
+          ? 'More than one customer matches ' +
+            customerName +
+            ' in this outlet. Open Customers to distinguish their records.'
+          : 'I couldn’t find a customer named ' +
+            customerName +
+            ' in this outlet. What is the name on their customer record?',
+      };
+    match.customer_id = { $in: [hits[0]._id, String(hits[0]._id)] };
+    customerName = hits[0].name;
+  }
   const sales = await model.getCollection('sales');
   const pipeline = [
     { $match: match },
@@ -511,7 +543,7 @@ async function read(req, model, period, question, intent, sharedRange) {
       statusCode: 400,
     });
   const average = ['sales_averages', 'daily_sales_average', 'receipt_average'].includes(intent);
-  if (intent === 'recorded_total' || collections || average) {
+  if (intent === 'recorded_total' || intent === 'customer_revenue' || collections || average) {
     const [summary] = await sales
       .aggregate(
         [
@@ -579,7 +611,9 @@ async function read(req, model, period, question, intent, sharedRange) {
     }
     const label = collections
       ? 'Gross ' + (tender === 'upi' ? 'UPI' : tender) + ' payments'
-      : 'Total recorded sales';
+      : intent === 'customer_revenue'
+        ? 'Recorded sales for ' + customerName
+        : 'Total recorded sales';
     return {
       answer:
         label +
@@ -598,7 +632,8 @@ async function read(req, model, period, question, intent, sharedRange) {
           : ''),
       period: range.period,
       metrics: [{ label: label + ' · ' + when, value: amount }],
-      ...(range.period === 'all_time' && !collections && !tender
+      ...(intent === 'customer_revenue' ? { customer_name: customerName } : {}),
+      ...(range.period === 'all_time' && intent === 'recorded_total' && !tender
         ? { sales_summary: { amount, bills: count, outlet: branch.branch_name, period: when } }
         : {}),
       scope: {
