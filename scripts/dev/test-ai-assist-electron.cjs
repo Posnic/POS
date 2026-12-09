@@ -9,9 +9,10 @@ async function openTestTill() {
   app.setPath('userData',process.env.ASSIST_TEST_PROFILE);
   app.on('browser-window-created',(_event,win)=>win.setOpacity(0));
   await app.whenReady();
-  const parent = new BrowserWindow({show:false,webPreferences:{preload:path.resolve(__dirname,'../../src/preload.js')}});
-  const ipc=require('../../src/ipc-guard').guard(require('electron').ipcMain);
-  require('../../src/assist-dictation-ipc').registerAssistDictation(ipc,()=>parent);
+  const appRoot = process.env.ASSIST_TEST_APP_ASAR || path.resolve(__dirname, '../..');
+  const parent = new BrowserWindow({show:false,webPreferences:{preload:path.join(appRoot,'src/preload.js')}});
+  const ipc=require(path.join(appRoot,'src/ipc-guard')).guard(require('electron').ipcMain);
+  require(path.join(appRoot,'src/assist-dictation-ipc')).registerAssistDictation(ipc,()=>parent);
   const server=require('node:http').createServer((_req,res)=>res.end('<title>Test till</title>'));
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   app.once('will-quit',()=>server.close());
@@ -57,7 +58,8 @@ async function test() {
         }
       }};
     });
-    const scripts=path.resolve(__dirname,'../../frontend/static/script/js');
+    const resources = process.env.ASSIST_TEST_APP_ASAR && path.dirname(process.env.ASSIST_TEST_APP_ASAR);
+    const scripts = path.join(resources || path.resolve(__dirname, '../..'), 'frontend/static/script/js');
     for(const name of ['jquery.min.js','core/ai-assist-widget.js'])await till.addScriptTag({path:path.join(scripts,name)});
     await till.getByRole('button',{name:'Open AI Assist'}).click();
     const draft=till.getByRole('textbox',{name:'Message AI Assist'});

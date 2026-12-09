@@ -87,6 +87,10 @@
     },
     "files": [
       "src/main.js",
+      "src/assist-dictation-ipc.js",
+      "src/ai-assist-dictation.html",
+      "src/ai-assist-dictation.js",
+      "frontend/static/script/js/core/ai-assist-capture.js",
       "src/user-data-path.js",
       "src/diagnostics.js",
       "src/diagnostic-session.js",
