@@ -2183,7 +2183,7 @@ const processSale = async (
   }
 };
 
-const getTablesWithActiveOrders = async (branchId) => {
+const getTablesWithActiveOrders = async (branchId, { licenseId, unpaidOnly = false } = {}) => {
   try {
     if (!branchId) {
       return { status: false, message: 'Branch ID is required', data: [] };
@@ -2208,15 +2208,21 @@ const getTablesWithActiveOrders = async (branchId) => {
       return { status: false, message: 'Invalid Branch ID format', data: [] };
     }
 
-    await require('./takeaway-completion').recover(await BaseModel.getDb(), {
-      branchId: branchObjectId,
-      license: BaseModel.license,
-    });
+    if (unpaidOnly && !ObjectId.isValid(licenseId))
+      return { status: false, message: 'An authenticated shop is required.', data: [] };
+    if (!unpaidOnly) {
+      await require('./takeaway-completion').recover(await BaseModel.getDb(), {
+        branchId: branchObjectId,
+        license: BaseModel.license,
+      });
+    }
 
     const pipeline = [
       {
         $match: {
           branch_id: branchObjectId,
+          ...(licenseId ? { license: new ObjectId(String(licenseId)) } : {}),
+          ...(unpaidOnly ? { sale_process: 'KOT', payment_status: 'Unpaid' } : {}),
           ...require('../helpers/floor-eligibility').tableOccupancy(),
         },
       },
@@ -2334,7 +2340,7 @@ const getTablesWithActiveOrders = async (branchId) => {
 
     results.forEach((res) => {
       const dType = res.dine_type || '';
-      const tNum = res.table_number || '';
+      const tNum = String(res.table_number ?? '');
 
       if (dType === 'Take away' || dType === 'Takeaway') {
         hasTakeaway = true;

@@ -116,6 +116,18 @@ describe('updateBranchModules', () => {
 });
 
 describe('getBranchModules', () => {
+  test('AI Assist starts enabled per outlet and an unrelated save preserves an opt-out', async () => {
+    const model = makeModel([{ _id: TARGET, license: LICENSE }]);
+    const read = async () =>
+      (await model.getBranchModules(TARGET)).data.modules.module_ai_assist_enable;
+    expect(await read()).toBe(true);
+    await model.updateBranchModules(TARGET, { module_ai_assist_enable: 'false' });
+    await model.updateBranchModules(TARGET, { module_tax_enable: 'true' });
+    expect(await read()).toBe(false);
+    await model.updateBranchModules(TARGET, { module_ai_assist_enable: 'true' });
+    expect(await read()).toBe(true);
+  });
+
   test('parses stored values and fills absent keys with the app`s defaults', async () => {
     const rows = [
       { _id: TARGET, license: LICENSE, branch_name: 'Anna Nagar', module_tax_enable: 'false' },

@@ -42,6 +42,7 @@
 const SettingsRepository = require('../repositories/settings.repository');
 const budget = require('./ai-budget');
 const managedCredits = require('./managed-ai-credits.service');
+const { includedCloudAssist, usesIncludedInference } = require('./ai-assist-usage');
 const bedrock = require('./bedrock-provider');
 
 /*
@@ -218,12 +219,16 @@ async function settingsFor(context) {
   const chosen = (preferences && preferences.status && preferences.data.values) || {};
   const keys = (secrets && secrets.status && secrets.data.values) || {};
   const flags = (features && features.status && features.data.values) || {};
-  const ownKey = String(keys.ai_api_key || '').trim();
   const managedKey = String(process.env.POSNIC_MANAGED_AI_KEY || '').trim();
   const managedProvider = String(process.env.POSNIC_MANAGED_AI_PROVIDER || 'openai')
     .trim()
     .toLowerCase();
   const managedReady = !!managedKey || managedProvider === 'bedrock';
+  const includedBedrock =
+    context?.[includedCloudAssist] === true &&
+    managedProvider === 'bedrock' &&
+    process.env.POSNIC_AI_ASSIST_INCLUDED_BEDROCK === '1';
+  const ownKey = includedBedrock ? '' : String(keys.ai_api_key || '').trim();
   return {
     /*
      * The Features switch. Absent means ON, which is what offOnly means
@@ -279,9 +284,9 @@ function modeFor(settings) {
  * a provider name alone - a shop that chose one and never pasted a key has not
  * switched this on, whatever the setting says.
  */
-async function available(context) {
+async function available(context, settings) {
   try {
-    const { provider, key, enabled } = await settingsFor(context);
+    const { provider, key, enabled } = settings || (await settingsFor(context));
     return !!(
       enabled &&
       provider &&
@@ -640,7 +645,12 @@ async function ask(request, context) {
 
   // Managed text packs have a bounded text-token reservation. Image usage needs
   // its own metering contract; existing shop-owned providers still support it.
-  if (mode === 'managed' && images.length)
+  const includedPage =
+    provider === 'bedrock' &&
+    feature === 'assist_pdf_lines' &&
+    usesIncludedInference(context, feature) &&
+    images.length === 1;
+  if (mode === 'managed' && images.length && !includedPage)
     return {
       status: false,
       message:
@@ -651,7 +661,7 @@ async function ask(request, context) {
   let reservation = null;
   let providerReturned = false;
   try {
-    if (mode === 'managed') {
+    if (mode === 'managed' && !usesIncludedInference(context, feature)) {
       reservation = await managedCredits.reserve(context, {
         feature,
         model,

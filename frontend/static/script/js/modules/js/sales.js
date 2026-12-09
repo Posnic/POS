@@ -1274,7 +1274,7 @@ PosnicPro.sales = {
             cb(PosnicPro.sales._modifierDefs);
         }, function () { cb([]); });
     },
-    openModifierPicker: function (params) {
+    openModifierPicker: function (params, stillCurrent) {
         var esc = function (s) {
             return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) {
                 return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
@@ -1282,10 +1282,11 @@ PosnicPro.sales = {
         };
         var wanted = (params.modifier_group_ids || []).map(String);
         PosnicPro.sales._loadModifierDefs(function (defs) {
+            if (stillCurrent && !stillCurrent()) return;
             var groups = defs.filter(function (g) { return wanted.indexOf(String(g.id)) >= 0; });
             if (!groups.length) {
                 params._modifiersResolved = true;
-                PosnicPro.sales.addSalesLineItems(params);
+                PosnicPro.sales.addSalesLineItems(params, stillCurrent);
                 return;
             }
             var currency = PosnicPro.local.get('currencySign');
@@ -1320,6 +1321,7 @@ PosnicPro.sales = {
             $('#sale_modifier_modal').modal('show');
             var proceed = function (picked) {
                 $('#sale_modifier_modal').modal('hide');
+                if (stillCurrent && !stillCurrent()) return;
                 var sum = picked.reduce(function (a, m) { return a + (Number(m.price_delta) || 0); }, 0);
                 var p2 = JSON.parse(JSON.stringify(params));
                 p2._modifiersResolved = true;
@@ -1329,13 +1331,12 @@ PosnicPro.sales = {
                 }
                 var lineId = p2.id ? p2.id : p2.item_id;
                 if (picked.length) { PosnicPro.sales._lineModifiers[lineId] = picked; }
-                PosnicPro.sales.addSalesLineItems(p2);
+                PosnicPro.sales.addSalesLineItems(p2, stillCurrent);
                 if (picked.length) {
                     // The note cell already flows to item_description and the
                     // KOT - the picked names ride that existing path.
-                    setTimeout(function () {
-                        $('#addSalesLineItemNote_' + lineId).text(picked.map(function (m) { return m.name; }).join(', '));
-                    }, 150);
+                    var applyNote = function () { $('#addSalesLineItemNote_' + lineId).text(picked.map(function (m) { return m.name; }).join(', ')); };
+                    if (stillCurrent) applyNote(); else setTimeout(applyNote, 150);
                 }
             };
             $('#mod_pick_confirm').on('click', function () {
@@ -1386,7 +1387,7 @@ PosnicPro.sales = {
         if (params.open_price === true || params.open_price === 'true') { return !(PosnicPro.saleExtensions && PosnicPro.saleExtensions.policy('useDefaultOpenPrice') && Number(params.selling_price) > 0); }
         return !(Number(params.selling_price) > 0);
     },
-    askTodaysPrice: function (params) {
+    askTodaysPrice: function (params, stillCurrent) {
         var name = params.item_name || params.name || 'This dish';
         swal({
             title: PosnicPro.i18n.t('lang_price_today', 'Price today'),
@@ -1418,12 +1419,13 @@ PosnicPro.sales = {
             params._priceAsked = true;
             params.selling_price = price;
             params.mrp_price = price;
-            PosnicPro.sales.addSalesLineItems(params);
+            PosnicPro.sales.addSalesLineItems(params, stillCurrent);
         }).catch(function () { /* dismissed */ });
     },
-    addSalesLineItems: function (params) {
+    addSalesLineItems: function (params, stillCurrent) {
+        if (stillCurrent && !stillCurrent()) return;
         if (!params._quantityConfirmed && PosnicPro.sales.isWeighedItem && PosnicPro.sales.isWeighedItem(params) && PosnicPro.sales.SaleAction !== 'return') {
-            PosnicPro.sales.askSearchQuantity(Object.assign({}, params, { _searchDetailsLoaded: true }), params.id || params.item_id);
+            PosnicPro.sales.askSearchQuantity(Object.assign({}, params, { _searchDetailsLoaded: true }), params.id || params.item_id, stillCurrent);
             return;
         }
         // Recency (owner feedback): every added item feeds the recent list -
@@ -1440,7 +1442,7 @@ PosnicPro.sales = {
             window.alert('Outlet settings are not ready. Open Billing outlets and retry.'); return;
         }
         if (params.selling_units && params.selling_units.length && !params._sellingUnitChosen) {
-            PosnicPro.sales.chooseSellingUnit(params, function (chosen) { PosnicPro.sales.addSalesLineItems(chosen); });
+            PosnicPro.sales.chooseSellingUnit(params, function (chosen) { PosnicPro.sales.addSalesLineItems(chosen, stillCurrent); });
             return;
         }
         // Price list first, so modifier deltas ride the customer's price.
@@ -1450,7 +1452,7 @@ PosnicPro.sales = {
         }
         // A dish priced on the day is asked for before it can reach the bill.
         if (PosnicPro.sales._needsTodaysPrice(params)) {
-            PosnicPro.sales.askTodaysPrice(params);
+            PosnicPro.sales.askTodaysPrice(params, stillCurrent);
             return;
         }
         if (!params._modifiersResolved
@@ -1458,7 +1460,7 @@ PosnicPro.sales = {
             && Array.isArray(params.modifier_group_ids) && params.modifier_group_ids.length
             && PosnicPro.sales.SaleAction !== 'return'
             && PosnicPro.sales.searchItem(params.id ? params.id : params.item_id) === false) {
-            PosnicPro.sales.openModifierPicker(params);
+            PosnicPro.sales.openModifierPicker(params, stillCurrent);
             return;
         }
         var item = PosnicPro.sales.searchItem(params.id);
@@ -12070,15 +12072,16 @@ PosnicPro.sales.weighEntry = async function (item, options) {
     finally { active = false; clearInterval(timer); }
 };
 
-PosnicPro.sales.askSearchQuantity = function (item, id) {
+PosnicPro.sales.askSearchQuantity = function (item, id, stillCurrent) {
+    if (stillCurrent && !stillCurrent()) return;
     if (id && !item._searchDetailsLoaded) {
         PosnicPro.sales.itemCache.get(id, function (details) {
-            PosnicPro.sales.askSearchQuantity(Object.assign({}, details, { _searchDetailsLoaded: true }), id);
+            PosnicPro.sales.askSearchQuantity(Object.assign({}, details, { _searchDetailsLoaded: true }), id, stillCurrent);
         });
         return;
     }
     if (item.selling_units && item.selling_units.length && !item._sellingUnitChosen) {
-        PosnicPro.sales.chooseSellingUnit(item, function (chosen) { PosnicPro.sales.askSearchQuantity(chosen, id); }); return;
+        PosnicPro.sales.chooseSellingUnit(item, function (chosen) { PosnicPro.sales.askSearchQuantity(chosen, id, stillCurrent); }); return;
     }
     var weighed = PosnicPro.sales.isWeighedItem && PosnicPro.sales.isWeighedItem(item);
     if (weighed && PosnicPro.sales.SaleAction !== 'return') {
@@ -12089,7 +12092,7 @@ PosnicPro.sales.askSearchQuantity = function (item, id) {
             if ([true, 'true'].includes(item.track_inventory) && ![true, 'true'].includes(item.negative_stock) && qty + current > Number(item.available_quantity || 0)) {
                 PosnicPro.alert('error', PosnicPro.i18n.t('lang_measured_weight_exceeds_available_stock', 'Measured weight exceeds available stock.')); return;
             }
-            PosnicPro.sales.addSalesLineItems(Object.assign({}, item, { item_quantity: qty, _quantityConfirmed: true }));
+            PosnicPro.sales.addSalesLineItems(Object.assign({}, item, { item_quantity: qty, _quantityConfirmed: true }), stillCurrent);
             $('#sales_new_item_name').focus();
         });
         return;
@@ -12147,7 +12150,7 @@ PosnicPro.sales.askSearchQuantity = function (item, id) {
                 PosnicPro.alert('error', PosnicPro.i18n.t('lang_some_items_are_out_of_stock', 'Some items are out of stock.'));
                 $('#sales_new_item_name').focus(); return;
             }
-            PosnicPro.sales.addSalesLineItems(Object.assign({}, details, { item_quantity: qty, _quantityConfirmed: true }));
+            PosnicPro.sales.addSalesLineItems(Object.assign({}, details, { item_quantity: qty, _quantityConfirmed: true }), stillCurrent);
             if (!$('.modal.show:visible, .swal2-modal:visible').length) $('#sales_new_item_name').focus();
         }
         add(item);

@@ -3,6 +3,12 @@
 const service = require('../../../src/services/ask-posnic.service');
 
 describe('Ask Posnic service', () => {
+  test.each([
+    'What should I record before the first live sale if my shop uses a cash drawer?',
+    'Why should I record a cash expense paid from the drawer?',
+  ])('routes the process question to published help: %s', (question) => {
+    expect(service.intentFrom(question)).toBe('unknown');
+  });
   test('last month uses the complete previous calendar month in the shop timezone', () => {
     expect(service.periodFrom('What were sales last month?')).toBe('last_month');
     expect(service.periodFrom('Compare sales this month versus last month')).toBe('month');
@@ -96,6 +102,14 @@ describe('Ask Posnic service', () => {
       label: 'Cash',
       value: '60.00%',
     });
+    for (const question of [
+      'Which product sold the most units today?',
+      'Which SKU had the highest unit sales today?',
+      'Which items had the highest quantity sold yesterday?',
+    ])
+      expect(service.intentFrom(question)).toBe('top_items');
+    expect(service.intentFrom('Today what is maximum amount sales?')).toBe('largest_bill');
+    expect(service.answerOverview('top_items', overview, 'today').answer).toContain('Tea: 9 sold');
     expect(service.answerOverview('top_items', overview, 'today').metrics[0]).toEqual({
       label: 'Tea',
       value: 9,

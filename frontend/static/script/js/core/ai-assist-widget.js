@@ -1,0 +1,1211 @@
+/* global PosnicPro, $ */
+'use strict';
+$(function () {
+    if (document.getElementById('ai-assist-launch')) return;
+    const i18n = { t: (key, english) => PosnicPro.i18n?.t(key, english) ?? english };
+    const icons={
+        "search": "<circle cx=\"10.5\" cy=\"10.5\" r=\"6.5\"/><path d=\"m16 16 5 5\"/>",
+        "compose": "<path d=\"M12 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6M10 14l1-4 7-7 3 3-7 7z\"/>",
+        "history": "<rect x=\"3\" y=\"4\" width=\"18\" height=\"16\" rx=\"3\"/><path d=\"M9 4v16\"/>",
+        "close": "<path d=\"m6 6 12 12M18 6 6 18\"/>",
+        "plus": "<path d=\"M12 5v14M5 12h14\"/>",
+        "mic": "<rect x=\"9\" y=\"3\" width=\"6\" height=\"12\" rx=\"3\"/><path d=\"M5 11a7 7 0 0 0 14 0M12 18v3\"/>",
+        "send": "<path d=\"M12 19V5m-6 6 6-6 6 6\"/>",
+        "edit": "<path d=\"m4 16-1 5 5-1L20 8l-4-4Z\"/>",
+        "trash": "<path d=\"M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15\"/>",
+        "steer": "<path d=\"M4 5v4a4 4 0 0 0 4 4h11m-5-5 5 5-5 5\"/>",
+        "spark": '<path fill="currentColor" stroke="none" d="M10 3c1.1 5.9 2.9 7.7 8 9-5.1 1.3-6.9 3.1-8 9-1.1-5.9-2.9-7.7-8-9 5.1-1.3 6.9-3.1 8-9Zm9-2c.5 2.7 1.3 3.5 4 4-2.7.5-3.5 1.3-4 4-.5-2.7-1.3-3.5-4-4 2.7-.5 3.5-1.3 4-4Z"/>'
+};
+    function icon(name){return '<svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">'+icons[name]+'</svg>';}
+    function feedback(id,state){
+        if(!id||state==='unavailable')return;
+        const box=$('<div class="assist-rating" role="group" aria-label="Rate this response" data-t-aria-label="lang_rate_this_response">').data('exchange',id).appendTo(feed);
+        const thumb='<svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M3 10h4v11H3zM8 10l5-8c2 0 3 2 2 5l-1 3h5a2 2 0 0 1 2 2l-2 7a2 2 0 0 1-2 2H8z"/></svg>';
+        const up=$('<button type="button" aria-label="Helpful" data-t-aria-label="lang_helpful" title="Helpful" data-t-title="lang_helpful">').html(thumb).appendTo(box);
+        const down=$('<button type="button" aria-label="Not helpful" data-t-aria-label="lang_not_helpful" title="Not helpful" data-t-title="lang_not_helpful">').html(thumb).appendTo(box);
+        const detail=$('<div hidden><select aria-label="What went wrong" data-t-aria-label="lang_what_went_wrong"><option value="" data-t="lang_choose_a_reason_optional">Choose a reason (optional)</option><option value="incorrect" data-t="lang_wrong_answer">Wrong answer</option><option value="operation_failed" data-t="lang_operation_failed">Operation failed</option><option value="incomplete" data-t="lang_missing_a_step">Missing a step</option><option value="unclear" data-t="lang_hard_to_follow">Hard to follow</option><option value="other" data-t="lang_feedback_other">Other</option></select><input aria-label="Optional feedback" data-t-aria-label="lang_optional_feedback" maxlength="500" placeholder="What did you expect? (optional)" data-t-placeholder="lang_what_did_you_expect_optional"><button type="button"><lang class="lang_send_feedback">Send feedback</lang></button></div>').appendTo(box);
+        const status=$('<small role="status">').appendTo(box);
+        if(state==='helpful'||state==='not_helpful'){
+            box.find('button').prop('disabled',true);
+            (state==='helpful'?up:down).attr('aria-pressed','true');status.text(i18n.t('lang_feedback_saved', 'Feedback saved'));
+        }
+        async function save(rating){
+            box.find('button').prop('disabled',true);
+            try{
+                const result=await request('exchanges/'+encodeURIComponent(id)+'/rating',{rating,reason:rating==='helpful'?'':detail.find('select').val(),note:rating==='helpful'?'':detail.find('input').val()});
+                detail.prop('hidden',true);(result.rating==='helpful'?up:down).attr('aria-pressed','true');status.text(i18n.t('lang_feedback_saved', 'Feedback saved'));
+            }catch(error){status.text(error.message);box.find('button').prop('disabled',false);}
+        }
+        up.on('click',()=>save('helpful'));down.on('click',()=>{detail.prop('hidden',!detail.prop('hidden'));feed.scrollTop(feed[0].scrollHeight);});
+        detail.find('button').on('click',()=>save('not_helpful'));
+    }
+    const launcher=$('<button type="button" id="ai-assist-launch" aria-label="Open AI Assist" data-t-aria-label="lang_open_ai_assist" title="AI Assist" data-t-title="lang_ai_assist">').html(icon('spark')).appendTo('body');
+    const panel=$(`<section id="ai-assist-chat" aria-label="AI Assist" data-t-aria-label="lang_ai_assist" hidden>
+<header><button type="button" data-do="history" aria-label="Chat history" data-t-aria-label="lang_chat_history" title="Chat history" data-t-title="lang_chat_history" aria-expanded="false" aria-controls="assist-drawer">${icon('history')}</button><div class="assist-heading"><strong><lang class="lang_ai_assist">AI Assist</lang></strong><span class="assist-thread-title" hidden></span></div><button type="button" data-do="search" aria-label="Search recent chats" data-t-aria-label="lang_search_recent_chats" title="Search recent chats (Ctrl/⌘ K)" data-t-title="lang_search_recent_chats_ctrl_k">${icon('search')}</button><button type="button" data-do="fresh" aria-label="New chat" data-t-aria-label="lang_new_chat" title="New chat" data-t-title="lang_new_chat">${icon('compose')}</button><button type="button" data-do="close" aria-label="Close chat" data-t-aria-label="lang_close_chat" title="Close chat" data-t-title="lang_close_chat">${icon('close')}</button></header>
+<aside id="assist-drawer" aria-label="Chat history" data-t-aria-label="lang_chat_history" hidden><strong><lang class="lang_recent_chats">Recent chats</lang></strong><label class="assist-search">${icon('search')}<input type="search" aria-label="Search recent chats" data-t-aria-label="lang_search_recent_chats" placeholder="Search recent chats" data-t-placeholder="lang_search_recent_chats" maxlength="120"></label><div class="assist-history"></div></aside>
+<section class="assist-start" aria-label="Start a conversation" data-t-aria-label="lang_start_a_conversation"><h2><lang class="lang_how_can_i_help">How can I help?</lang></h2><button type="button" data-prompt="How do I get started with AI Assist?"><lang class="lang_getting_started">Getting started</lang></button><button type="button" data-prompt="How do I import items?"><lang class="lang_how_do_i_import_items">How do I import items?</lang></button><button type="button" data-prompt="How do I record a cash sale?"><lang class="lang_how_do_i_record_a_cash_sale">How do I record a cash sale?</lang></button></section>
+<div class="assist-feed" role="log" aria-live="polite"></div><div class="assist-queue" aria-label="Queued messages" data-t-aria-label="lang_queued_messages" hidden></div>
+<form><small class="assist-voice-status" role="status" hidden></small><textarea rows="2" aria-label="Message AI Assist" data-t-aria-label="lang_message_ai_assist" maxlength="1000" placeholder="Message AI Assist…" data-t-placeholder="lang_message_ai_assist_2"></textarea><div class="assist-file-popover" hidden></div><div class="assist-tools">
+<button disabled type="button" data-do="attach" aria-label="Add a file or photo" data-t-aria-label="lang_add_a_file_or_photo">${icon('plus')}</button>
+<select data-access aria-label="AI Assist access" data-t-aria-label="lang_ai_assist_access" title="Access for this sign-in and outlet" data-t-title="lang_access_for_this_sign_in_and_outlet" disabled><option value="read" data-t="lang_read_only">Read only</option><option value="ask" selected data-t="lang_ask_before_changes">Ask before changes</option><option value="auto" data-t="lang_auto_approve_routine_changes">Auto-approve routine changes</option></select>
+<input type="file" hidden><button disabled type="button" data-do="mic" aria-label="Dictate" data-t-aria-label="lang_dictate">${icon('mic')}</button><button type="submit" aria-label="Send message" data-t-aria-label="lang_send_message" title="Send message" data-t-title="lang_send_message">${icon('send')}</button></div></form></section>`).appendTo('body');
+    const feed = panel.find('.assist-feed'), input = panel.find('textarea').first();
+    const voiceStatus=panel.find('.assist-voice-status'), mic=panel.find('[data-do=mic]');
+    function voiceMessage(text) {voiceStatus.text(text).prop('hidden',!text);}
+    const lengthStatus=$('<small role="status" hidden>').insertBefore(input);
+    input.on('input',()=>{
+        const length=input.val().length, over=length>1000;
+        panel.find('[type=submit]').prop('disabled',over);
+        lengthStatus.text(over?'Shorten this draft before sending ('+length+' / 1000).':'').prop('hidden',!over);
+    });
+    function cancelVoice(){
+        capture?.abort();capture=null;voiceMessage('');
+        mic.attr({'aria-pressed':'false','aria-label':'Dictate'});
+    }
+    function explainLock(selector,id,label){
+        const control=panel.find('.assist-tools').find(selector);
+        const wrapper=control.wrap('<span class="assist-lock">').parent().attr('data-lock',id);
+        const tip=$('<span role="tooltip" hidden>').attr('id','assist-tip-'+id).appendTo(wrapper);
+        function show(){
+            if(!wrapper.hasClass('locked'))return;
+            panel.find('.assist-lock [role=tooltip]').prop('hidden',true);
+            tip.prop('hidden',false);
+        }
+        wrapper.on('focusin click',show).on('focusout',()=>tip.prop('hidden',true));
+        wrapper.on('pointerenter',e=>{if(e.originalEvent.pointerType==='mouse')show();});
+        wrapper.on('pointerleave',e=>{if(e.originalEvent.pointerType==='mouse'&&!wrapper[0].contains(document.activeElement))tip.prop('hidden',true);});
+        wrapper.on('pointerdown',e=>{
+            if(wrapper.hasClass('locked')&&e.originalEvent.pointerType==='touch'){
+                e.preventDefault();wrapper[0].focus();show();
+            }
+        });
+        wrapper.on('keydown',e=>{
+            if(e.key==='Escape'&&!tip.prop('hidden')){e.stopPropagation();tip.prop('hidden',true);}
+        });
+        return message=>{
+            control.prop('disabled',!!message);
+            tip.text(message||'').prop('hidden',true);
+            wrapper.toggleClass('locked',!!message);
+            if(message)wrapper.attr({tabindex:0,role:'group','aria-label':label,'aria-describedby':tip.attr('id')});
+            else wrapper.removeAttr('tabindex role aria-label aria-describedby');
+        };
+    }
+    const lockFiles=explainLock('[data-do=attach]','files','File attachments');
+    const lockMode=explainLock('[data-access]','access','Assistant permissions');
+    const lockMic=explainLock('[data-do=mic]','mic','Voice input');
+    $(document).on('pointerdown',e=>{
+        if(!$(e.target).closest('.assist-lock.locked').length)panel.find('.assist-lock [role=tooltip]').prop('hidden',true);
+    });
+    let branch = PosnicPro.local.get('branch_id_set'), conversation = null, access = {}, turn = 0, capture = null, sending = false;
+    let orderWatch=null;
+    const fileUrls=new Set();
+    let receiptContext=null, pendingCash=null;
+    function stopWatch(){clearInterval(orderWatch);orderWatch=null;feed.find('[data-watch]').text(i18n.t('lang_watch_orders', 'Watch orders'));}
+    let changingAccess=null,scopeRevision=0;
+    async function request(url, data, method) {
+        if(changingAccess && url!=='access'){
+            const scope=scopeRevision;
+            await changingAccess;
+            if(scope!==scopeRevision)throw Error('The active sign-in or outlet changed.');
+        }
+        return new Promise((resolve,reject) => PosnicPro.request({ url:'ask-posnic/'+url, method:method||(data?'POST':'GET'), ...(url==='ask'?{quietStatuses:[400]}:{}), ...(data?{data:JSON.stringify(data)}:{}) },
+            r => r?.type==='success'?resolve(r.data):reject(Object.assign(new Error(r?.message || 'Request failed.'),{code:r?.code})),
+            xhr => reject(Object.assign(new Error(xhr?.responseJSON?.message || 'AI Assist is unavailable.'),{code:xhr?.responseJSON?.code,status:xhr?.status}))));
+    }
+    const start=panel.find('.assist-start'), title=panel.find('.assist-thread-title');
+    panel.on('click','[data-prompt]',function(){input.val(this.dataset.prompt).trigger('input').trigger('focus');});
+    function line(text, user=false, local=false) {
+        start.prop('hidden',true);
+        if(user&&!title.text())title.text(text).attr('title',text).prop('hidden',false);
+        $('<div>').addClass(user?'assist-user':'assist-answer').toggleClass('assist-device-only',local).text(text).appendTo(feed);
+        feed.scrollTop(feed[0].scrollHeight);
+    }
+    function reset() {
+        pendingCash=null;
+        receiptContext=null;
+        stopWatch();fileUrls.forEach(url=>URL.revokeObjectURL(url));fileUrls.clear();
+        start.prop('hidden',false);title.empty().prop('hidden',true);
+        turn++; cancelVoice(); conversation=null; sending=false; input.val('').trigger('input'); feed.empty();
+        queue.length=0;queuePaused=false;editing=null;renderQueue();drawer(false);panel.find('.assist-file-popover').prop('hidden',true);panel.find('form').removeAttr('aria-busy');
+    }
+    let accessRevision=0, openingAccess=null;
+    function setOpen(open) {
+        const revision=++accessRevision;
+        panel.prop('hidden',!open); launcher.attr('aria-expanded',String(open));
+        if (!open) {panel.find('.assist-file-popover').prop('hidden',true);drawer(false);stopWatch();cancelVoice();return;}
+        access={};
+        feed.children('.assist-local-file').prop('hidden',true);
+        const waiting='Checking access for this outlet…';
+        const unavailable='Access could not be checked. Reopen AI Assist to try again.';
+        lockFiles(waiting);lockMic(waiting);lockMode(waiting);
+        panel.find('[data-access]').val('read');
+        refreshApprovalButtons();
+        openingAccess=Promise.resolve(changingAccess).catch(()=>{}).then(()=>request('access')).then(data=>{
+            if(revision!==accessRevision)return;
+            access=data;
+            feed.children('.assist-local-file').prop('hidden',!data.cloud);
+            refreshApprovalButtons();
+            panel.find('[data-access] option[value=read]').text(data.cloud?'Read only':'Knowledge only');
+            panel.find('[data-access]').val(data.cloud?data.mode:'read');
+            if(!data.cloud && data.state==='unknown'){
+                lockFiles(unavailable);lockMic(unavailable);lockMode(unavailable);return;
+            }
+            const expired=data.state==='expired';
+            lockFiles(data.cloud?'':expired?'Renew Posnic Cloud to attach files and photos.':'Attach files and photos with Posnic Cloud.');
+            lockMode(data.cloud?'':expired?'Renew Posnic Cloud to read shop data and make changes.':'Community includes how-to help. Reading shop data and making changes require Posnic Cloud.');
+            lockMic(!data.cloud?(expired?'Renew Posnic Cloud to use voice dictation.':'Voice dictation is available in Posnic Cloud.'):data.voice?'':'Voice dictation hasn’t been configured for this Cloud shop.');
+        }).catch(e=>{
+            if(revision!==accessRevision)return;
+            lockFiles(unavailable);lockMic(unavailable);lockMode(unavailable);line(e.message);
+        });input.trigger('focus');
+    }
+    let featureEnabled=true;
+    function clearSession(){
+        scopeRevision++;
+        reset();setOpen(false);access={};
+        resetSearch();historyRevision++;recent=[];search.val('');historyList.empty();
+        $('.assist-history-settings [data-chat-rows],.assist-history-settings [data-chat-status]').empty();
+        $('.assist-history-settings [data-chat-manager]').prop('hidden',true);
+        $('.assist-history-settings [data-manage-chats]').attr('aria-expanded','false');
+        $('[data-assist-support-host] .assist-ticket').remove();
+    }
+    function visible(){
+        const active=PosnicPro.local.get('branch_id_set');if(active!==branch){
+            branch=active;clearSession();
+        }
+        let prefs={};try { prefs=JSON.parse(PosnicPro.local.get('general_settings')||'{}')||{}; }catch{}
+        const enabled= ![false,'false',0,'0'].includes(prefs.module_ai_assist_enable);
+        launcher.toggle(enabled);
+        if(!enabled && featureEnabled)clearSession();
+        featureEnabled=enabled;
+    }
+    launcher.on('click',()=>setOpen(panel.prop('hidden')));
+    function drawer(open){
+        panel.find('#assist-drawer').prop('hidden',!open);
+        panel.find('[data-do=history]').attr('aria-expanded',String(open));
+    }
+    function viewSavedRecord(payload){
+        if(payload.itemId)viewItem(payload.itemId);
+        if(!payload.taxId)return;
+        const revision=turn;
+        $('<button type="button"><lang class="lang_view_tax_rate">View tax rate</lang></button>').appendTo(feed).on('click',async()=>{
+            try{
+                const tax=await request('tax-rates/'+encodeURIComponent(payload.taxId));
+                if(revision===turn)line([tax.name,tax.rate+'%',tax.branch_name].filter(Boolean).join(' · '));
+            }catch(error){if(revision===turn)line(error.message);}
+        });
+    }
+    function viewItem(itemId){
+        if(!itemId)return;
+        const revision=turn;
+        $('<button type="button"><lang class="lang_iv2_view">View item</lang></button>').appendTo(feed).on('click',async()=>{
+            try{
+                const item=await request('catalog/'+encodeURIComponent(itemId));
+                if(revision!==turn)return;
+                const details=[item.name];
+                for(const [label,value] of [['SKU',item.itemid],['Selling price',item.selling_price],['Stock',item.available_quantity]]){
+                    if(value!=null && value!=='')details.push(label+' '+value);
+                }
+                if(item.tax!=null && String(item.tax).trim()!=='' && Number.isFinite(Number(item.tax)))details.push('Tax '+item.tax+'%');
+                line(details.join(' · '));
+            }catch(error){if(revision===turn)line(error.message);}
+        });
+    }
+    function cloudOffer(offer,question=''){
+        if(offer!=='signup'&&offer!=='renew')return;
+        const renew=offer==='renew',signup=window.PosnicSignupLink;
+        const pdfOffer=/\bpdf\b/i.test(question)&&/\b(sales?|purchases?|quotations?|orders?)\b/i.test(question);
+        const surface=pdfOffer?'ai_assist_pdf':'ai_assist';
+        const url=renew?'https://www.posnic.com/account.html?utm_medium='+surface+'#subscription':signup?.signupUrl(signup.info,surface)||'https://www.posnic.com/signup.html?utm_medium='+surface;
+        if(pdfOffer){
+            const example=$('<details><summary>See a sample purchase order</summary></details>').appendTo(feed);
+            $('<p>').text('Sample PDF · 2 × Lime Soda at ₹45 each').appendTo(example);
+            $('<p>').text('Purchase order draft · Beta Drinks · ₹90 total').appendTo(example);
+            $('<small>').text(i18n.t('lang_in_cloud_check_the_matched_items_supplier', 'In Cloud, check the matched items, supplier and total before saving the draft.')).appendTo(example);
+        }
+        $('<a class="assist-cloud-offer" target="_blank" rel="noopener noreferrer">').attr('href',url).text(renew?'Renew Cloud subscription':'Sign up for Cloud').appendTo(feed);
+        if(!renew&&window.electronAPI?.desktop?.open&&PosnicPro.userACL?.branch?.write)
+            $('<button type="button"><lang class="lang_connect_this_shop_to_cloud">Connect this shop to Cloud</lang></button>').appendTo(feed).on('click',async()=>{
+                try{await window.electronAPI.desktop.open('cloud');}catch{line('Open Cloud Sync in Desktop Settings to connect this shop.');}
+            });
+    }
+    const search=panel.find('.assist-search input'), historyList=panel.find('.assist-history');
+    let recent=[], historyRevision=0, searchTimer, found=[], searchCursor=null, searching=false, searchError='';
+    function renderRecent(){
+        const query=search.val().trim().toLocaleLowerCase();
+        historyList.empty();
+        const displayed=new Set();
+        for(const row of [...(recent||[]),...found]){
+            const messages=row.messages||[],first=messages.find(m=>m.role==='user');
+            if(query&&!row.id&&!messages.some(m=>String(m.payload?.question||m.payload?.answer||'').toLocaleLowerCase().includes(query)))continue;
+            const id=row.id||row._id,name=row.title||first?.payload?.question||'Conversation';
+            if(displayed.has(id))continue;
+            displayed.add(id);
+            $('<button type="button">').text(name).attr('title',name).attr('aria-current',id===conversation?'true':'false').appendTo(historyList).on('click',async()=>{
+                const generation=++historyRevision,revision=turn;
+                try{
+                    const chat=await request('history/'+encodeURIComponent(id));
+                    if(generation!==historyRevision||revision!==turn||panel.find('#assist-drawer').prop('hidden'))return;
+                    reset();conversation=chat._id;
+                    let question='';
+                    for(const message of chat.messages){
+                        receiptContext=message.role==='assistant' ? message.payload.receipt_context||null : null;
+                        line(message.payload.question||message.payload.answer,message.role==='user');
+                        if(message.role==='user')question=message.payload.question||'';
+                        else if(message.role==='assistant'){
+                            viewSavedRecord(message.payload);
+                            refreshKitchenStatus(message.payload.kot_lookup);
+                            cloudOffer(message.payload.cloud_offer,question);
+                            feedback(message.payload.exchange_id,message.payload.feedback_state);
+                        }
+                    }
+                    input.trigger('focus');
+                }catch(error){if(generation===historyRevision&&revision===turn)historyList.text(error.message);}
+            });
+        }
+        if(searching||searchError)$('<small role="status">').text(searchError||'Searching…').appendTo(historyList);
+        if(searchCursor&&!searching)$('<button type="button"><lang class="lang_more_results">More results</lang></button>').appendTo(historyList).on('click',()=>searchQuestions(searchCursor));
+        if(!historyList.children().length)historyList.text(query?'No matching chats.':recent?'No recent chats.':'Loading…');
+    }
+    let searchRevision=0;
+    async function searchQuestions(before){
+        const generation=++searchRevision,revision=turn,query=search.val().trim();
+        if(!query)return;
+        searching=true;searchError='';renderRecent();
+        try{
+            const page=await request('history/manage?q='+encodeURIComponent(query)+(before?'&before='+encodeURIComponent(before):''));
+            if(generation!==searchRevision||revision!==turn)return;
+            found=before?found.concat(page.chats):page.chats;searchCursor=page.next;
+        }catch(error){if(generation===searchRevision)searchError=error.message;}
+        finally{if(generation===searchRevision&&revision===turn){searching=false;renderRecent();}}
+    }
+    function resetSearch(){
+        clearTimeout(searchTimer);searchRevision++;found=[];searchCursor=null;searching=false;searchError='';
+    }
+    async function openHistory(){
+        const generation=++historyRevision,revision=turn;
+        resetSearch();drawer(true);search.val('').trigger('focus');recent=null;historyList.text('Loading…');
+        try{const rows=await request('history');if(generation!==historyRevision||revision!==turn)return;recent=rows;renderRecent();}
+        catch(error){if(generation===historyRevision)historyList.text(error.message);}
+    }
+    search.on('input',()=>{
+        resetSearch();searching=Boolean(search.val().trim());renderRecent();
+        if(searching)searchTimer=setTimeout(()=>searchQuestions(null),200);
+    }).on('keydown',e=>{
+        if(['ArrowDown','Enter'].includes(e.key)){e.preventDefault();historyList.find('button').first().trigger(e.key==='Enter'?'click':'focus');}
+    });
+    historyList.on('keydown','button',function(e){
+        if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();const next=e.key==='ArrowDown'?$(this).next():$(this).prev();(next.length?next:e.key==='ArrowUp'?search:$(this)).trigger('focus');}
+    });
+    panel.on('keydown',e=>{
+        if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();openHistory();}
+        if(e.key==='Escape'){e.preventDefault();if(!panel.find('#assist-drawer').prop('hidden')){drawer(false);input.trigger('focus');}else{setOpen(false);launcher.trigger('focus');}}
+    });
+    panel.on('click','[data-do]',async function(){
+        const action=this.dataset.do, revision=turn;
+        try {
+            if(action==='fresh'){reset();input.trigger('focus');return;}
+            if(action==='close'){setOpen(false);launcher.trigger('focus');return;}
+            if(action==='attach'&&access.cloud)return pick();
+            if(action==='mic'&&access.voice){
+                if(!capture && input.val().length>1000){input.trigger('focus');return;}
+                if(capture){capture.finish?.();return;}
+                const desktop=!!window.electronAPI?.dictate;
+                voiceMessage(desktop?'Use the microphone window to dictate.':'Waiting for microphone…');
+                capture=desktop ? { result:window.electronAPI.dictate(),abort:()=>window.electronAPI.cancelDictation() }
+                  : window.PosnicAssistCapture(()=>voiceMessage('Listening… Pause to finish or tap the microphone.'));
+                const current=capture;
+                mic.attr({'aria-pressed':'true','aria-label':desktop?'Dictation window open':'Finish dictation'});
+                try {
+                    const pcm=await current.result;
+                    if(revision!==turn||capture!==current)return;
+                    if(!pcm){voiceMessage('No speech captured.');return;}
+                    voiceMessage('Transcribing…');
+                    const result=await request('dictate',{pcm});
+                    if(revision===turn&&capture===current){
+                        const combined=[input.val(),result.text].filter(Boolean).join(' ');
+                        input.val(combined).trigger('input').trigger('focus');
+                        voiceMessage(combined.length>1000?'':result.text?'Review the text and press Send.':'No speech recognized.');
+                    }
+                }catch(error){if(revision===turn&&capture===current)voiceMessage(error.message||'Microphone unavailable. You can still type.');}
+                finally{if(capture===current){capture=null;mic.attr({'aria-pressed':'false','aria-label':'Dictate'});}}
+            }
+            if(action==='search')return openHistory();
+            if(action==='history'){
+                if(panel.find('#assist-drawer').prop('hidden'))return openHistory();
+                drawer(false);input.trigger('focus');
+            }
+        } catch(e){if(revision===turn)line(e.message);}
+    });
+    $(document).on('click','.assist-history-settings button',async function(){
+        const button=$(this),root=button.closest('.assist-history-settings'),manager=root.find('[data-chat-manager]');
+        const list=root.find('[data-chat-rows]'),status=root.find('[data-chat-status]'),more=root.find('[data-more-chats]');
+        const scope=scopeRevision,outlet=PosnicPro.local.get('branch_id_set');
+        if(root.data('loading'))return;
+        if(button.is('[data-manage-chats]')){
+            const open=manager.prop('hidden');
+            manager.prop('hidden',!open);button.attr('aria-expanded',String(open));
+            if(!open)return;
+        }
+        async function refresh(append){
+            const page=await request('history/manage'+(append?'?before='+encodeURIComponent(more.data('cursor')):''));
+            if(scope!==scopeRevision||PosnicPro.local.get('branch_id_set')!==outlet)return;
+            if(!append)list.empty();
+            for(const chat of page.chats){
+                const row=$('<div class="assist-managed-chat">').appendTo(list);
+                $('<span>').text(chat.title).attr('title',chat.title).appendTo(row);
+                $('<button type="button" data-remove-chat><lang class="lang_delete">Delete</lang></button>').data('chat',chat).attr('aria-label','Delete '+chat.title).appendTo(row);
+            }
+            more.data('cursor',page.next).prop('hidden',!page.next);
+            root.find('[data-clear-chats]').prop('hidden',!list.children().length);
+            if(!list.children().length)status.text(i18n.t('lang_no_saved_chats_in_this_outlet', 'No saved chats in this outlet.'));
+        }
+        root.data('loading',true);status.empty();
+        try{
+            if(button.is('[data-manage-chats],[data-more-chats]'))return await refresh(button.is('[data-more-chats]'));
+            const chat=button.data('chat'),id=chat?.id;
+            if(!confirm(chat?'Delete “'+chat.title+'” from your local history?':'Clear all your local chats in this outlet?'))return;
+            await request(id?'history/'+encodeURIComponent(id):'history',undefined,'DELETE');
+            if(scope!==scopeRevision||PosnicPro.local.get('branch_id_set')!==outlet)return;
+            if(!id||conversation===id)reset();
+            drawer(false);
+            const module=PosnicPro.askposnic;
+            if(module&&(!id||module.conversationId===id)){
+                module.conversationId=null;$('#ask_posnic_thread').empty();
+            }
+            $('#ask_history_list').empty();
+            status.text(chat?'Chat deleted.':'Local history cleared.');
+            await refresh(false);
+        }catch(error){if(scope===scopeRevision)status.text(error.message);}
+        finally{root.removeData('loading');}
+    });
+    $(document).on('click','[data-assist-support]',function(){
+        const host=$(this).closest('[data-assist-support-host]');host.find('.assist-ticket').remove();
+        const box=$('<div class="assist-ticket"><label>Reply email<input type="email" required></label><label>Describe the issue<textarea required maxlength="6500"></textarea></label><p>Sending includes up to 80,000 characters of the conversation, outlet and operator IDs, edition, browser, server platform, time and recent AI Assist activity. On-device document questions and excerpts stay on this device.</p><button type="button"><lang class="lang_send_to_posnic_support">Send to Posnic Support</lang></button></div>').appendTo(host);
+        box.find('button').on('click',async function(){
+            const email=box.find('[type=email]')[0],description=box.find('textarea')[0];
+            if(!email.reportValidity()||!description.reportValidity()||!description.value.trim())return;
+            const chat=feed.children('.assist-answer,.assist-user').not('.assist-device-only').map(function(){return ($(this).hasClass('assist-user')?'Operator: ':'AI Assist: ')+$(this).text();}).get().join('\n');
+            const transcript=!chat?'No messages in the current chat.':chat.length>80000?'[Most recent part of the displayed conversation]\n'+chat.slice(-79920):chat;
+            this.disabled=true;
+            try{const r=await request('support',{email:email.value,detail:description.value.trim(),conversation_id:conversation,exchange_id:feed.children('.assist-rating').last().data('exchange'),transcript});box.text('Support request saved. Reference '+r.reference);}
+            catch(e){box.find('[role=status]').remove();$('<p role="status">').text(e.message).appendTo(box);this.disabled=false;}
+        });
+    });
+    function refreshApprovalButtons(){
+        const readOnly=access.mode==='read'||!access.cloud;
+        feed.find('[data-pending-setting]').each(function(){
+            this.disabled=Boolean(changingAccess)||readOnly||this.getAttribute('aria-busy')==='true';
+            this.title=readOnly?'Choose an access mode that permits settings changes.':'';
+        });
+        feed.find('[data-pending-receipt]').each(function(){
+            this.disabled=Boolean(changingAccess)||readOnly;
+            this.title=readOnly?'Choose Ask before changes or Auto-approve to print a receipt.':'';
+        });
+        feed.find('[data-pending-file],[data-review-photo]').each(function(){
+            this.disabled=Boolean(changingAccess)||readOnly;
+            this.title=readOnly?'Choose Ask before changes or Auto-approve to apply this file review.':'';
+        });
+        feed.find('[data-pending-change]').each(function(){
+            this.disabled=Boolean(changingAccess)||readOnly||this.getAttribute('aria-busy')==='true';
+            this.title=readOnly?'Choose Ask before changes or Auto-approve to apply this change.':'';
+        });
+    }
+    panel.find('[data-access]').on('change',async function(){
+        const select=$(this), prior=access.mode, mode=select.val(), revision=accessRevision;
+        select.prop('disabled',true);
+        try{
+            changingAccess=request('access',{mode},'PUT');
+            refreshApprovalButtons();
+            const saved=await changingAccess;
+            if(revision===accessRevision)access.mode=saved.mode;
+        }catch(e){if(revision===accessRevision){select.val(prior);line(e.message);}}
+        finally{changingAccess=null;if(revision===accessRevision)select.prop('disabled',!access.cloud);refreshApprovalButtons();}
+    });
+    const fileInput=panel.find('[type=file]');
+    function pick(){
+        if(access.cloud)fileInput.trigger('click');
+    }
+    let zipLibrary;
+    async function openArchive(file){
+        if(!window.JSZip){
+            zipLibrary ||= $.getScript('script/lazy/assist-jszip.js').catch(error=>{zipLibrary=null;throw error;});
+            await zipLibrary;
+        }
+        return window.JSZip.loadAsync(file);
+    }
+    async function xmlPart(entry){
+        if(!entry)throw Error('This document could not be read.');
+        const xml=await new Promise((resolve,reject)=>{
+            const stream=entry.internalStream('uint8array'),chunks=[];let size=0;
+            stream.on('data',chunk=>{
+                size+=chunk.length;
+                if(size>4*1024*1024){stream.pause();reject(Error('This document is too large to preview.'));return;}
+                chunks.push(chunk);
+            }).on('error',reject).on('end',()=>resolve(new Blob(chunks).text())).resume();
+        });
+        const doc=new DOMParser().parseFromString(xml,'application/xml');
+        if(doc.querySelector('parsererror'))throw Error('This document could not be read.');
+        return doc;
+    }
+    async function documentText(file){
+        const zip=await openArchive(file), doc=await xmlPart(zip.file('word/document.xml'));
+        return Array.from(doc.getElementsByTagNameNS('*','p'),para=>Array.from(para.getElementsByTagNameNS('*','t'),el=>el.textContent).join('')).join('\n');
+    }
+    const importFields='name itemid barcode_id category_name supplier_name discount_amount discount_percentage hsncode hsndescription tax_name tax tax_type mrp_price company_price selling_price available_quantity unit sort_order'.split(' ');
+    function csvSheet(source){
+        // Preserve quoted newlines, doubled quotes, empty columns and text SKUs.
+        let text=source.replace(/^\uFEFF/,'');
+        const directive=text.match(/^sep=([,;])\r?\n/i);
+        if(directive)text=text.slice(directive[0].length);
+        const header=text.split(/[\r\n]/,1)[0].replace(/"(?:[^"]|"")*"/g,'');
+        const delimiter=directive?.[1]||(!header.includes(',')&&header.includes(';')?';':',');
+        const rows=[];let row=[],value='',quoted=false,closed=false;
+        function cell(){row.push(value);value='';closed=false;}
+        function end(){cell();rows.push(row);row=[];}
+        for(let i=0;i<text.length;i++){
+            const c=text[i];
+            if(quoted){
+                if(c!=='"')value+=c;
+                else if(text[i+1]==='"'){value+='"';i++;}
+                else{quoted=false;closed=true;}
+            }else if(c===delimiter)cell();
+            else if(c==='\n'||c==='\r'){if(c==='\r'&&text[i+1]==='\n')i++;end();}
+            else if(!closed&&c==='"'&&!value)quoted=true;
+            else if(closed||c==='"')throw Error('Invalid quoting in CSV row '+(rows.length+1)+'.');
+            else value+=c;
+            if(rows.length>501)throw Error('Use up to 500 data rows in an import.');
+        }
+        if(quoted)throw Error('The CSV ends inside a quoted cell.');
+        if(value||closed||row.length)end();
+        const width=rows[0]?.length;
+        const extra=rows.findIndex(row=>row.length>width);
+        if(extra!==-1)throw Error('CSV row '+(extra+1)+' has more columns than its header. Check the separator and quote values containing it.');
+        return {rows,delimiter,importable:true};
+    }
+    async function workbookSheet(file){
+        const zip=await openArchive(file),sheets=zip.file(/^xl\/worksheets\/sheet[0-9]+\.xml$/);
+        const doc=await xmlPart(sheets[0]),shared=zip.file('xl/sharedStrings.xml');
+        const strings=shared?Array.from((await xmlPart(shared)).getElementsByTagNameNS('*','si'),el=>el.textContent):[];
+        const source=Array.from(doc.getElementsByTagNameNS('*','row'));
+        const invalid=new Set(),styledNumbers=new Set(),rowNumbers=[];
+        const rows=source.slice(0,501).map((row,r)=>{
+            const values=[];
+            const number=Number(row.getAttribute('r')||row.getElementsByTagNameNS('*','c')[0]?.getAttribute('r')?.match(/\d+$/)?.[0]||(rowNumbers.at(-1)||0)+1);
+            if(!Number.isInteger(number)||number<1||number>1048576||number<=(rowNumbers.at(-1)||0))throw Error('Invalid worksheet row number.');
+            rowNumbers.push(number);
+            for(const cell of row.getElementsByTagNameNS('*','c')){
+                const letters=/^([A-Z]{1,3})[1-9]\d*$/.exec(cell.getAttribute('r')||'');
+                if(!letters)throw Error('This worksheet contains an invalid cell address.');
+                let col=0;for(const char of letters[1])col=col*26+char.charCodeAt(0)-64;
+                col--;
+                const type=cell.getAttribute('t'),raw=cell.getElementsByTagNameNS('*','v')[0]?.textContent||'';
+                const key=r+','+col;
+                if(cell.getElementsByTagNameNS('*','f').length || (type&&!['s','inlineStr','str','n'].includes(type)))invalid.add(key);
+                if(raw&&(!type||type==='n')&&Number(cell.getAttribute('s')))styledNumbers.add(key);
+                values[col]=type==='s'?strings[Number(raw)]||'':type==='inlineStr'?cell.textContent:raw;
+            }
+            return values;
+        });
+        return {rows,rowNumbers,invalid,styledNumbers,importable:sheets.length===1&&source.length<=501};
+    }
+    function spreadsheetActions(card,sheet,revision){
+        const {rows}=sheet,headers=(rows[0]||[]).map(value=>value.trim().toLowerCase());
+        if(!sheet.importable||rows.length<2||rows.length>501){
+            $('<small>').text(i18n.t('lang_for_import_use_one_worksheet_with_a_header', 'For import, use one worksheet with a header and 1 to 500 data rows.')).appendTo(card);return;
+        }
+        let options=0;
+        function offer(fields,label){
+            const columns=fields.map(field=>headers.indexOf(field));
+            if(columns.some((col,i)=>col<0||headers.lastIndexOf(fields[i])!==col))return;
+            options++;
+            $('<button type="button">').text(label).appendTo(card).on('click',async function(){
+                this.disabled=true;
+                try{
+                    const extracted=[fields,...rows.slice(1).map((row,i)=>columns.map((col,j)=>{
+                        if(sheet.invalid?.has('0,'+col)||sheet.invalid?.has((i+1)+','+col))
+                            throw Error('Paste values in the selected columns before importing row '+(sheet.rowNumbers?.[i+1]??i+2)+'.');
+                        if(['itemid','barcode_id','hsncode'].includes(fields[j])&&sheet.styledNumbers?.has((i+1)+','+col))
+                            throw Error('Store the identifier in row '+(sheet.rowNumbers?.[i+1]??i+2)+' as text to preserve its displayed digits.');
+                        const value=row[col]??'';
+                        if(sheet.delimiter===';'&&fields[j]==='selling_price'&&value.includes(',')){
+                            if(!/^\d+,\d{1,2}$/.test(value.trim()))throw Error('Check the selling price in row '+(i+2)+'. Use a decimal price without thousands separators.');
+                            return value.trim().replace(',','.');
+                        }
+                        return value;
+                    }))];
+                    const csv=extracted.map(row=>row.map(value=>'"'+value.replace(/"/g,'""')+'"').join(',')).join('\r\n');
+                    const blob=new Blob([csv],{type:'text/csv'});
+                    if(blob.size>768*1024)throw Error('Selected rows exceed 768 KB. Split the import into smaller files.');
+                    const data=await readData(blob);
+                    const rowNumbers=sheet.rowNumbers?.slice(1);
+                    if(card[0].isConnected)await reviewFile(revision,{extension:'csv',data,
+                        ...(rowNumbers?.some((n,i)=>n!==i+2)?{rowNumbers}:{})},card,this);
+                }catch(error){if(revision===turn)line(error.message);this.disabled=false;}
+            });
+        }
+        offer(['itemid','selling_price'],'Review SKU and selling price only');
+        offer(importFields,'Review 18 item import columns');
+        if(!options)$('<small>').text('For a price update, include itemid and selling_price. For an item import, use the Items template.').appendTo(card);
+    }
+    function showText(card,text){
+        const lines=text.split(/\r?\n/), words=text.trim().match(/\S+/g)?.length||0;
+        $('<small>').text(words+' words · '+lines.length+' lines').appendTo(card);
+        const search=$('<input type="search" aria-label="Find in file" data-t-aria-label="lang_find_in_file" placeholder="Find in file" data-t-placeholder="lang_find_in_file">').appendTo(card);
+        const preview=$('<pre tabindex="0">').appendTo(card);
+        function display(){
+            const query=search.val().trim().toLocaleLowerCase();
+            const matches=query?lines.filter(line=>line.toLocaleLowerCase().includes(query)):lines;
+            preview.text(matches.join('\n').slice(0,12000)||(query?'No matches.':'Empty file.'));
+        }
+        search.on('input',display);display();
+    }
+    function fileQuestion(question){
+        const reference=/\b(file|document|pdf|attachment|resume|résumé|spreadsheet)\b|\bpage\s+\d+\b|\b(?:attached|uploaded)\s+(?:supplier\s+)?(?:invoice|bill|receipt|order|quotation)\b/i;
+        return (/\b(inside|contain\w*|about|summary|summari[sz]e|read|say\w*|list\w*|mention\w*|extract|find|show|what|which|who|when|how much|how many)\b/i.test(question)&&reference.test(question)&&
+            !/\b(how (can|do|to)|convert|create|import|upload|attach|add|save|print)\b/i.test(question))||
+            /^(?:please )?(?:(?:summari[sz]e|read) (?:it|this)|what(?:'s| is) inside(?: it)?|what does it (?:say|contain))[.!? ]*$/i.test(question);
+    }
+    function namedDocument(question,cards){
+        const extension=/\.(?:pdf|txt|md|docx|csv|xlsx|png|jpe?g|webp|json|log|xml|tsv|ya?ml)\b/i;
+        if(!/\b(?:read|summari[sz]e|summary|inside|what|which|who|when|how much|how many|find|show|list|extract|compare)\b/i.test(question))return null;
+        if(/\b(?:create|import|upload|attach|save|print|convert)\b/i.test(question))return null;
+        const matches=[];
+        let remaining=question;
+        for(const card of cards){
+            const name=$(card).children('strong').text();
+            if(!name)continue;
+            const escaped=name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+            const pattern=new RegExp('(^|[^\\p{L}\\p{N}_./-])'+escaped+'(?![\\p{L}\\p{N}_-])','iu');
+            if(pattern.test(question)){matches.push(card);remaining=remaining.replace(pattern,'$1');}
+        }
+        if(!matches.length&&!extension.test(question))return null;
+        if(!matches.length||extension.test(remaining))return {message:i18n.t('lang_attach_the_named_file_to_this_chat_so_i_ca', 'Attach the named file to this chat so I can read it on this device.')};
+        if(matches.length!==1)return {message:i18n.t('lang_choose_one_attachment_to_read_if_two_files', 'Choose one attachment to read. If two files have the same name, remove one first.')};
+        return {card:matches[0],question:remaining};
+    }
+    function fileAnswer(text,question,name,pages,firstPage=1){
+        const ref=question.match(/\bpage\s+(\d+)\b/i);
+        const pageNumber=ref?Number(ref[1]):null;
+        if(ref && (!pages||pageNumber<firstPage||pageNumber>=firstPage+pages.length))return 'Page '+ref[1]+' is unavailable in '+name+'.';
+        const lines=(pages||[text]).flatMap((part,index)=>ref&&pageNumber!==firstPage+index?[]:
+            part.split(/\r?\n/).map(value=>value.trim()).filter(Boolean).map(value=>({value,page:pages?index+firstPage:null})));
+        if(ref)question=question.replace(ref[0],'');
+        if(ref && !lines.length)return 'Page '+pageNumber+' has no selectable text. Choose this page under Scan printed text.';
+        if(!lines.length)return name+' has no readable text.';
+        const ignore=new Set('what whats which who when is are was were the a an in on of from for and does do it this that me tell above attached file document pdf attachment spreadsheet resume inside about summary summarize summarise please list listed mention mentioned contain contains find show read say says'.split(' '));
+        const terms=question.toLowerCase().replace(/what['’]s/g,'whats')
+            .replace(/^(?:please )?(?:(?:can|could|would) you )?(?:please )?/, '')
+            .replace(/\b(?:that |which )?i (?:just )?(?:attached|uploaded)\b/g,'')
+            .replace(/\b(?:attached|uploaded)\s+(?:supplier\s+)?(?:invoice|bill|receipt|order|quotation)\b/g,'')
+            .replace(/\bhow (?:many|much)\b/g,'').match(/[\p{L}\p{N}]+/gu)?.filter(term=>!ignore.has(term))||[];
+        let selected=lines;
+        if(terms.length){
+            const ranked=lines.map(({value},index)=>({index,score:terms.filter(term=>value.toLowerCase().includes(term)).length}))
+                .filter(row=>row.score).sort((a,b)=>b.score-a.score||a.index-b.index);
+            if(!ranked.length)return 'I couldn’t find matching text in '+name+'. Ask for a summary to see its contents.';
+            const indices=new Set();
+            for(const {index} of ranked.slice(0,3)){indices.add(index);if(lines[index+1]?.page===lines[index].page)indices.add(index+1);}
+            selected=[...indices].sort((a,b)=>a-b).map(index=>lines[index]);
+        }
+        const excerpt=selected.slice(0,12).map(({value,page},i)=>
+            page&&page!==selected[i-1]?.page?'Page '+page+'\n'+value:value).join('\n');
+        return name+'\n\n'+excerpt.slice(0,2200)+(selected.length>12||excerpt.length>2200?'…':'');
+    }
+    async function readData(file){
+        return new Promise((resolve,reject)=>{
+            const reader=new FileReader();
+            reader.onload=()=>resolve(reader.result.split(',')[1]);
+            reader.onerror=()=>reject(Error('File could not be read.'));
+            reader.readAsDataURL(file);
+        });
+    }
+    async function reviewFile(revision,payload,card,previewButton){
+        if(!access.cloud||revision!==turn||!card[0].isConnected)return;
+        const result=await request('files/preview',payload);
+        if(!access.cloud||revision!==turn||!card[0].isConnected)return;
+        const summary=$('<p>').text(result.answer).appendTo(card);
+        if(result.review)$('<button type="button" data-pending-file>').text(result.kind==='prices'?'Approve price updates':payload.extension==='png'?'Approve photo':'Approve import').appendTo(card).on('click',async function(){
+            if(this.disabled||changingAccess||!access.cloud||access.mode==='read'||revision!==turn||!card[0].isConnected)return;
+            this.removeAttribute('data-pending-file');
+            this.disabled=true;
+            try{const applied=await request('files/'+encodeURIComponent(result.review)+'/confirm',{});if(revision===turn)line(applied.answer);}
+            catch(error){
+                if(revision!==turn||!card[0].isConnected)return;
+                if(error.code==='stale_price_review'&&previewButton){
+                    summary.text(error.message);
+                    this.remove();
+                    previewButton.disabled=false;
+                }else{line(error.message);this.setAttribute('data-pending-file','');refreshApprovalButtons();}
+            }
+        });
+        refreshApprovalButtons();
+        feed.scrollTop(feed[0].scrollHeight);
+    }
+    function printedLanguage(host){
+        const language=$('<select aria-label="Printed language" data-t-aria-label="lang_printed_language">').appendTo(host);
+        for(const [code,name] of Object.entries({eng:'English',tam:'Tamil',hin:'Hindi',tel:'Telugu',mal:'Malayalam',kan:'Kannada',ara:'Arabic',fra:'French',spa:'Spanish'})){
+            $('<option>').val(code).text(name).appendTo(language);
+        }
+        return language;
+    }
+    function documentScanner(card,file,revision,isPdf){
+        const tools=$('<details><summary>Scan printed text</summary></details>').appendTo(card);
+        const page=isPdf?$('<input type="number" min="1" step="1" value="1" aria-label="Page to scan" data-t-aria-label="lang_page_to_scan">').appendTo($('<label><lang class="lang_pdf_page">PDF page </lang></label>').appendTo(tools)):null;
+        const language=printedLanguage($('<label><lang class="lang_printed_language">Printed language </lang></label>').appendTo(tools));
+        const scan=$('<button type="button"><lang class="lang_scan_on_this_device">Scan on this device</lang></button>').appendTo(tools);
+        const status=$('<small role="status">').appendTo(tools);
+        let pending;
+        async function recognize(number,lang){
+            scan.prop('disabled',true);status.text('Starting local scan…');
+            try{
+                const ocr=await import(new URL('script/lazy/assist-local-ocr.mjs',document.baseURI).href);
+                const text=await ocr.recognizeFile(file,number,lang,pct=>status.text('Reading '+pct+'%'));
+                if(revision!==turn||!access.cloud||!card[0].isConnected)return;
+                if(!text.trim())throw Error('No text found. Check the printed language or try a clearer image.');
+                const source=file.name+(isPdf?' · page '+number:'');
+                const result={source,text,page:isPdf?number:null,lang};
+                card.data('scanResult',result);
+                status.text('Ready for questions about '+source+'.');
+                return result;
+            }catch(error){if(revision===turn)status.text(error.message);throw error;}
+            finally{scan.prop('disabled',false);}
+        }
+        async function readScan(number){
+            const lang=language.val();
+            if(!Number.isInteger(number)||number<1)throw Error('Enter a page number starting at 1.');
+            if(pending)await pending;
+            if(revision!==turn||!access.cloud||!card[0].isConnected)return;
+            const cached=card.data('scanResult');
+            if(cached&&cached.page===(isPdf?number:null)&&cached.lang===lang)return cached;
+            pending=recognize(number,lang);
+            try{return await pending;}finally{pending=null;}
+        }
+        language.on('change',()=>card.removeData('scanResult'));
+        card.data('scanPage',readScan);
+        scan.on('click',async()=>{
+            try{
+                const result=await readScan(page?Number(page.val()):1);
+                if(result)line(fileAnswer(result.text,'summarize it',result.source),false,true);
+            }catch(error){if(revision===turn)status.text(error.message);}
+        });
+        return tools;
+    }
+    function approvalButton(host,label,revision,submit){
+        const button=$('<button type="button" data-pending-change>').text(label).appendTo(host);
+        refreshApprovalButtons();
+        button.on('click',async function(){
+            if(this.disabled||revision!==turn||changingAccess||!access.cloud||access.mode==='read')return;
+            this.removeAttribute('data-pending-change');
+            this.disabled=true;
+            try{await submit(button);}
+            catch(error){
+                if(revision!==turn||!this.isConnected)return;
+                line(error.message);
+                this.setAttribute('data-pending-change','');refreshApprovalButtons();
+            }
+        });
+    }
+    function cashConfirmation(host,id,revision,onStart,onFinish){
+        pendingCash?.dismiss();
+        const choices=$('<div class="assist-cash-choices" role="group" aria-label="Have you received the cash?" data-t-aria-label="lang_have_you_received_the_cash">').appendTo(host);
+        let busy=false;
+        const dismiss=()=>{choices.remove();if(pendingCash?.id===id)pendingCash=null;};
+        const reply=async answer=>{
+            if(busy||revision!==turn||!choices[0].isConnected)return;
+            if(answer==='cancel'){dismiss();line('Checkout cancelled.');onFinish?.(false);return;}
+            if(answer==='no'){line('Waiting for cash. Choose Yes when you receive it, or Cancel.');return;}
+            if(changingAccess||!access.cloud||access.mode==='read'){line('Choose write access to record this sale.');return;}
+            busy=true;
+            choices.find('button').prop('disabled',true);
+            onStart?.();
+            try{
+                const saved=await request('cash-sales/'+encodeURIComponent(id)+'/confirm',{});
+                if(revision!==turn)return;
+                receiptContext=String(saved.sales_id||saved._id);
+                dismiss();
+                line('Cash sale recorded. Receipt '+(saved.sale_number||receiptContext)+'.');
+                onFinish?.(true);
+            }catch(error){if(revision===turn){busy=false;choices.find('button').prop('disabled',false);refreshApprovalButtons();onFinish?.(false);line(error.message);}}
+        };
+        pendingCash={id,reply,dismiss};
+        for(const [answer,label] of [['yes','Yes, cash received'],['no','Not yet'],['cancel','Cancel']]){
+            const button=$('<button type="button">').text(label).appendTo(choices);
+            if(answer==='yes')button.attr({'data-pending-change':'','aria-label':'Confirm cash received'});
+            button.on('click',()=>reply(answer));
+        }
+        refreshApprovalButtons();
+    }
+    function kitchenDish(result,row){
+        const dish=$('<div>').appendTo(result);
+        $('<span>').text(row.qty+' × '+row.item_name).appendTo(dish);
+        const add=$('<button type="button" data-pending-change><lang class="lang_add_to_current_kot">Add to current KOT</lang></button>').appendTo(dish);
+        refreshApprovalButtons();
+        const status=$('<small role="status">').appendTo(dish);
+        let attempt=0;
+        add.on('click',async()=>{
+            if(add.prop('disabled')||changingAccess||!access.cloud||access.mode==='read')return;
+            const sales=PosnicPro.sales,table=PosnicPro.kotorder?.kotTableNumber;
+            const cart=sales?.SaleTableLineItems,shop=branch,version=++attempt;
+            const inCart=()=>location.hash==='#/sales/new'&&sales?.saleProcess==='KOT'&&sales.SaleAction==='add'&&
+                !sales.editSaleAction&&!sales.kotPaymentMode&&!sales.paymentOnlyMode&&!PosnicPro.kotorder?.editSaleId&&table&&table===PosnicPro.kotorder?.kotTableNumber&&
+                cart===sales.SaleTableLineItems&&!sales.submissionInProgress;
+            if(!inCart()){status.text(i18n.t('lang_open_a_new_table_or_takeaway_ticket_in_kot', 'Open a new table or takeaway ticket in KOT, then reopen AI Assist.'));return;}
+            const ready=()=>inCart()&&shop===PosnicPro.local.get('branch_id_set')&&version===attempt&&
+                add[0].isConnected&&!changingAccess&&access.cloud&&access.mode!=='read'&&sales.searchItem(row.item_id)===false;
+            add.attr('aria-busy','true');refreshApprovalButtons();status.text('');
+            try{
+                if(sales.searchItem(row.item_id)!==false)throw Error('This dish is already in the ticket. Review its quantity in KOT.');
+                const fresh=await request('restaurant/cart-line',{item_id:row.item_id,qty:row.qty});
+                if(fresh.lines[0]?.item_name!==row.item_name)throw Error('The menu changed. Review the document lines again.');
+                const item=await new Promise((resolve,reject)=>PosnicPro.get('items/'+row.item_id,
+                    r=>r?.type==='success'?resolve(r.data):reject(Error('The dish could not be loaded.')),
+                    ()=>reject(Error('The dish could not be loaded.'))));
+                if(!ready())throw Error('The ticket or access changed. Check the current ticket before adding this dish.');
+                if(String(item.id||item.item_id)!==row.item_id)throw Error('The menu changed. Review the document lines again.');
+                if(item.track_inventory===true&&item.negative_stock===false&&!(Number(item.available_quantity)>=row.qty))
+                    throw Error('The reviewed quantity exceeds available stock.');
+                sales.addSalesLineItems({...item,item_quantity:row.qty},ready);
+                setOpen(false);
+            }catch(error){status.text(error.message);}
+            finally{add.removeAttr('aria-busy');refreshApprovalButtons();}
+        });
+    }
+    function documentDrafts(attachment,file,revision,localText){
+        const isPdf=/\.pdf$/i.test(file.name);
+        const hasText=typeof localText==='string';
+        let run=0;
+        const actions=$('<div>').appendTo(attachment),editor=$('<div>').appendTo(attachment);
+        const saleOptions=access.restaurant?[['kot','Kitchen order']]:[['cash_sale','Cash sale'],['sale_draft','Sales quotation']];
+        for(const [type,label] of [...saleOptions,['purchase_order','Purchase order']]){
+            $('<button type="button">').text(label).appendTo(actions).on('click',async()=>{
+                const ticket=++run,purchase=type==='purchase_order';
+                const current=()=>revision===turn&&ticket===run&&attachment[0].isConnected;
+                editor.empty();
+                const status=$('<p role="status">Reading document on this device…</p>').appendTo(editor);
+                let extracted;
+                try{
+                    if(isPdf){
+                        const reader=await import(new URL('script/lazy/assist-pdf-lines.mjs',document.baseURI).href);
+                        extracted=await reader.extractLines(file,purchase);
+                    }else if(hasText){
+                        const rows=localText.split(/\r\n|\r|\n/).map(s=>s.trim()).filter(s=>/^\d+(?:\.\d{1,3})?\s*[x×]\s+\S/i.test(s));
+                        extracted={source:localText,lines:rows.map(s=>purchase?s:s.replace(/\s+@\s*\d+(?:\.\d+)?$/,'')).join('\n')};
+                    }
+                }catch(error){if(current())status.text(i18n.t('lang_automatic_extraction_unavailable_enter_the', 'Automatic extraction unavailable. Enter the item lines below.'));}
+                if(!current())return;
+                if(!isPdf)status.text(i18n.t('lang_scan_the_image_below_or_enter_item_lines', 'Scan the image below or enter item lines.'));
+                if(extracted)status.text(extracted.lines?'Check every suggested line against the document.':'No item lines recognized. Enter the lines from the document.');
+                if(extracted?.source){
+                    const source=$('<details><summary>Extracted document text</summary></details>').appendTo(editor);
+                    $('<pre>').text(extracted.source).appendTo(source);
+                }
+                const fieldLabel=$('<label>').text(purchase?'Quantity x SKU @ unit cost':'Quantity x SKU or exact item name').appendTo(editor);
+                const field=$('<textarea rows="4" maxlength="10000">').attr('placeholder',purchase?'2 x LIME-300 @ 45':'2 x LIME-300').val(extracted?.lines||'').appendTo(fieldLabel);
+                $('<small>').text(purchase?'Use the supplier’s unit cost in shop currency. Orders are grouped by catalog supplier.':type==='kot'?'Match dishes to this outlet’s menu before choosing a table in KOT.':'POS uses current catalog prices and taxes for the reviewed rows.').appendTo(editor);
+                const extra=$('<details><summary>Read text on this device</summary></details>').appendTo(editor);
+                if(!extracted?.lines)extra.prop('open',true);
+                const page=$('<input type="number" min="1" value="1" aria-label="PDF page number" data-t-aria-label="lang_pdf_page_number">').appendTo(extra).prop('hidden',!isPdf);
+                const language=printedLanguage(extra);
+                const scan=$('<button type="button"><lang class="lang_scan_locally">Scan locally</lang></button>').appendTo(extra);
+                if(hasText){language.hide();scan.hide();}
+                const report=$('<small role="status">').appendTo(extra);
+                const textLabel=$('<label>').text('Text to use · keep only the item rows').appendTo(extra);
+                const raw=$('<textarea rows="4" aria-label="Extracted item text" data-t-aria-label="lang_extracted_item_text">').val(extracted?.source||'').appendTo(textLabel);
+                scan.on('click',async()=>{
+                    scan.prop('disabled',true);report.text('Starting local OCR…');
+                    try{
+                        const ocr=await import(new URL('script/lazy/assist-local-ocr.mjs',document.baseURI).href);
+                        const text=await ocr.recognizeFile(file,Number(page.val()),language.val(),pct=>{if(current())report.text('Reading '+pct+'%');});
+                        if(current()){raw.val(text);report.text(text?'Check the quantities, SKUs and unit costs.':'No text found. Try a clearer image or enter the lines.');}
+                    }catch(error){if(current())report.text(error.message||'Local scan failed.');}
+                    finally{scan.prop('disabled',false);}
+                });
+                const useText=text=>{field.val(text).trigger('input');extra.prop('open',false);field.trigger('focus');};
+                $('<button type="button"><lang class="lang_use_text_without_ai">Use text without AI</lang></button>').appendTo(extra).on('click',()=>{
+                    const text=raw.val().trim();if(!text)return;
+                    if(text.length>10000){report.text(i18n.t('lang_keep_only_the_item_rows_before_continuing', 'Keep only the item rows before continuing.'));return;}
+                    useText(text);
+                });
+                const format=$('<button type="button"><lang class="lang_send_edited_text_to_ai">Send edited text to AI</lang></button>').appendTo(extra);
+                format.on('click',async()=>{
+                    const text=raw.val().trim();
+                    if(!text||text.length>6000){report.text(i18n.t('lang_keep_1_to_6_000_characters_of_item_text_be', 'Keep 1 to 6,000 characters of item text before sending.'));return;}
+                    format.prop('disabled',true);report.text('Formatting item lines…');
+                    try{
+                        const data=await request('actions/format-document-text',{type:purchase?'purchase_order':'sale_draft',text});
+                        if(!current())return;
+                        if(data.lines)useText(data.lines);
+                        report.text(data.lines?'Review the suggested lines.':'No readable item lines found.');
+                    }catch(error){if(current())report.text(error.message);}
+                    finally{format.prop('disabled',false);}
+                });
+                const preview=$('<button type="button"><lang class="lang_review_item_lines_in_pos">Review item lines in POS</lang></button>').appendTo(editor);
+                const result=$('<div>').appendTo(editor);
+                field.on('input',()=>result.empty());
+                preview.on('click',async()=>{
+                    const lines=field.val().trim();if(!lines){field.trigger('focus');return;}
+                    preview.prop('disabled',true);result.empty();field.prop('disabled',true);
+                    try{
+                        if(type==='kot'){
+                            const order=await request('restaurant/review-lines',{lines_text:lines});
+                            if(!current()||lines!==field.val().trim())return;
+                            for(const row of order.lines)kitchenDish(result,row);
+                            $('<p>').text('Open a new table or takeaway ticket in KOT, then reopen AI Assist to add each dish. Review modifiers and send the ticket from KOT.').appendTo(result);
+                            $('<a href="#/kot"><lang class="lang_open_kot">Open KOT</lang></a>').appendTo(result).on('click',()=>setOpen(false));
+                            return;
+                        }
+                        if(type==='cash_sale'){
+                            const bill=await request('cash-sales/preview',{lines_text:lines});
+                            if(!current()||lines!==field.val().trim())return;
+                            $('<p>').css('white-space','pre-wrap').text(bill.answer).appendTo(result);
+                            const lock=value=>{preview.add(field).add(actions.find('button')).prop('disabled',value);extra.prop('hidden',value);};
+                            cashConfirmation(result,bill.cash_review,revision,()=>lock(true),saved=>{
+                                if(saved){result.text(i18n.t('lang_cash_sale_recorded', 'Cash sale recorded.'));actions.find('button').prop('disabled',false);}else lock(false);
+                            });
+                            return;
+                        }
+                        const draft=await request('actions/draft',{type,payload:{source:isPdf?'pdf':'document',lines_text:lines}});
+                        if(!current())return;
+                        const payload=draft.payload;
+                        if(purchase){
+                            for(const order of payload.orders){
+                                $('<strong>').text(order.supplier_name).appendTo(result);
+                                for(const row of order.items)$('<div>').text(row.qty_ordered+' × '+row.item_name+' @ '+row.unit_cost).appendTo(result);
+                                $('<div>').text('Order total: '+(order.items.reduce((sum,row)=>sum+Math.round(row.qty_ordered*row.unit_cost*100),0)/100)).appendTo(result);
+                            }
+                        }else{
+                            for(const row of payload.lines)$('<div>').text(row.qty+' × '+row.item_name+' @ '+row.unit_price).appendTo(result);
+                            $('<strong>').text('Total: '+payload.total).appendTo(result);
+                        }
+                        approvalButton(result,purchase?'Save purchase order draft':'Save sales quotation',revision,async()=>{
+                            preview.prop('disabled',true);field.prop('disabled',true);actions.find('button').prop('disabled',true);
+                            try{
+                                extra.prop('hidden',true);await request('actions/confirm',{token:draft.token});if(!current())return;
+                                result.empty().text(purchase?'Purchase order draft saved. Open Purchase Orders to review and receive it.':'Quotation saved. Open Quotations to continue to checkout.');
+                            }catch(error){if(current()){result.empty().text(error.message);preview.prop('disabled',false);field.prop('disabled',false);actions.find('button').prop('disabled',false);}}
+                        });
+                    }catch(error){if(current())result.text(error.message);}
+                    finally{if(current()){preview.prop('disabled',false);field.prop('disabled',false);}}
+                });
+                feed.scrollTop(feed[0].scrollHeight);
+            });
+        }
+    }
+    fileInput.on('change',async function(){
+        const file=this.files[0], revision=turn;this.value='';
+        if(!file||!access.cloud)return;
+        try{
+            const extension=file.name.split('.').pop().toLowerCase();
+            start.prop('hidden',true);
+            const attachment=$('<div class="assist-local-file">').appendTo(feed);
+            $('<strong>').text(file.name).appendTo(attachment);
+            $('<small>').text('On this device · '+Math.ceil(file.size/1024)+' KB').appendTo(attachment);
+            $('<button type="button" aria-label="Remove attachment" data-t-aria-label="lang_remove_attachment"><lang class="lang_remove">Remove</lang></button>').appendTo(attachment).on('click',()=>{attachment.remove();if(!feed.children().length)start.prop('hidden',false);});
+            feed.scrollTop(feed[0].scrollHeight);
+            if(['jpg','jpeg','png'].includes(extension)){
+                if(file.size>5*1024*1024)throw Error('Choose a photo under 5 MB.');
+                attachment.data('readContents',()=>'');
+                documentScanner(attachment,file,revision,false);
+                const bitmap=await createImageBitmap(file);
+                const scale=Math.min(1,800/Math.max(bitmap.width,bitmap.height));
+                const canvas=document.createElement('canvas');
+                canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+                canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close();
+                if(revision!==turn)return;
+                const png=canvas.toDataURL('image/png');
+                const card=$('<div class="assist-photo"><label>Item name or SKU<input maxlength="200"></label><button type="button" data-review-photo><lang class="lang_send_photo_to_pos_for_review">Send photo to POS for review</lang></button></div>').appendTo(attachment);
+                $('<img alt="Selected item photo" width="100">').attr('src',png).prependTo(card);
+                card.find('button').on('click',async function(){
+                    if(this.disabled||changingAccess||!access.cloud||access.mode==='read')return;
+                    this.removeAttribute('data-review-photo');
+                    this.disabled=true;
+                    try{await reviewFile(revision,{extension:'png',data:png.split(',')[1],target:card.find('input').val()},card);}
+                    catch(error){if(revision===turn&&card[0].isConnected){line(error.message);this.setAttribute('data-review-photo','');refreshApprovalButtons();}}
+                });refreshApprovalButtons();documentDrafts(attachment,file,revision);feed.scrollTop(feed[0].scrollHeight);return;
+            }
+            if(extension==='pdf'){
+                documentScanner(attachment,file,revision,true);
+                let extracted;
+                attachment.data('readContents',async()=>{
+                    if(!extracted){
+                        const reader=await import(new URL('script/lazy/assist-pdf-lines.mjs',document.baseURI).href);
+                        extracted=await reader.extractLines(file,false);
+                        attachment.data('textPages',extracted.pages);
+                    }
+                    return extracted.source;
+                });
+                const url=URL.createObjectURL(new Blob([file],{type:'application/pdf'}));fileUrls.add(url);
+                $('<button type="button"><lang class="lang_read_contents">Read contents</lang></button>').appendTo(attachment).on('click',()=>{
+                    attachment.removeData('scanResult');
+                    queue.push({text:'Summarize this PDF',attachment:attachment[0]});renderQueue();drain();
+                });
+                $('<a target="_blank" rel="noopener noreferrer"><lang class="lang_view_pdf_on_this_device">View PDF on this device</lang></a>').attr('href',url).appendTo(attachment);
+                attachment.find('[aria-label="Remove attachment"]').on('click',()=>{URL.revokeObjectURL(url);fileUrls.delete(url);});
+                documentDrafts(attachment,file,revision);
+                return;
+            }
+            if(extension==='docx'||extension==='xlsx'||extension==='csv'||['txt','md','json','log','xml','tsv','yaml','yml'].includes(extension)||file.type.startsWith('text/')){
+                if(file.size>4*1024*1024)throw Error('Local text previews support files up to 4 MB.');
+                const sheet=extension==='xlsx'?await workbookSheet(file):null;
+                const reading=extension==='docx'?documentText(file):sheet?Promise.resolve(sheet.rows.map(row=>row.join('\t')).join('\n')):file.text();
+                attachment.data('readContents',()=>reading);
+                const text=await reading;
+                if(revision!==turn)return;
+                if(extension==='xlsx')$('<small>').text('Worksheet preview · up to 501 rows').appendTo(attachment);
+                showText(attachment,text);
+                attachment.data('readContents',()=>text);
+                if(['txt','md','docx'].includes(extension))documentDrafts(attachment,file,revision,text);
+                if(sheet)spreadsheetActions(attachment,sheet,revision);
+                if(extension==='csv')spreadsheetActions(attachment,csvSheet(text),revision);
+            }else{
+                $('<p>').text(i18n.t('lang_preview_is_unavailable_for_this_file_type', 'Preview is unavailable for this file type.')).appendTo(attachment);return;
+            }
+            feed.scrollTop(feed[0].scrollHeight);
+        }catch(error){if(revision===turn)line(error.message);}
+    });
+    input.on('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.originalEvent?.isComposing){e.preventDefault();panel.find('form').trigger('submit');}});
+    const queue=[];
+    let editing=null;
+    let queuePaused=false;
+    function renderQueue(){
+        if(!queue.length)queuePaused=false;
+        const list=panel.find('.assist-queue').empty().prop('hidden',!queue.length);
+        for(const entry of queue){
+            const row=$('<div class="assist-queued-row">').appendTo(list);
+            if(editing?.entry===entry){
+                const field=$('<input type="text" maxlength="1000" aria-label="Edit queued message" data-t-aria-label="lang_edit_queued_message">').val(editing.draft).appendTo(row);
+                field.on('input',()=>{editing.draft=field.val();});
+                const save=()=>{
+                    if(!field.val().trim())return;
+                    entry.text=field.val().trim();editing=null;renderQueue();drain();
+                };
+                $('<button type="button"><lang class="lang_save_title">Save</lang></button>').appendTo(row).on('click',save);
+                field.on('keydown',e=>{if(e.originalEvent?.isComposing)return;if(e.key==='Enter'){e.preventDefault();save();}if(e.key==='Escape'){e.stopPropagation();editing=null;renderQueue();drain();}}).trigger('focus');
+                continue;
+            }
+            $('<span class="assist-queued-text">').text(entry.text).attr('title',entry.text).appendTo(row);
+            function button(name,label,click){
+                $('<button type="button">').html(icon(name)).attr({'aria-label':label,title:label}).appendTo(row).on('click',click);
+            }
+            button('steer','Steer · send next',()=>{
+                queue.splice(queue.indexOf(entry),1);queue.unshift(entry);renderQueue();drain();
+            });
+            button('edit','Edit queued message',()=>{editing={entry,draft:entry.text};renderQueue();});
+            button('trash','Delete queued message',()=>{queue.splice(queue.indexOf(entry),1);renderQueue();drain();});
+        }
+        if(queuePaused){
+            $('<button type="button"><lang class="lang_resume_queue">Resume queue</lang></button>').prop('disabled',!!editing).appendTo(list).on('click',()=>{
+                queuePaused=false;renderQueue();drain();
+            });
+        }
+    }
+    function drain(){
+        if(sending||editing||queuePaused||!queue.length)return;
+        const next=queue.shift();renderQueue();send(next.text,next.attachment,next.cards,next.cashReview);
+    }
+    function refreshKitchenStatus(lookup){
+        if(!access.cloud||!lookup)return;
+        const prompts={floor:'Which tables have open KOTs?',oldest:'Which table has waited longest?',takeaway:'Show takeaway'};
+        const table=lookup.kind==='table' && typeof lookup.table==='string' && /^[\p{L}\p{M}\p{N}_ -]{1,120}$/u.test(lookup.table);
+        const question=table?'Show table '+lookup.table:Object.hasOwn(prompts,lookup.kind)?prompts[lookup.kind]:null;
+        if(!question)return;
+        $('<button type="button"><lang class="lang_refresh_kitchen_status">Refresh kitchen status</lang></button>').appendTo(feed).on('click',()=>{
+            queue.push({text:question});renderQueue();drain();
+        });
+    }
+    panel.find('form').on('submit',e=>{
+        e.preventDefault();const text=input.val().trim();if(!text||capture||input.val().length>1000)return;
+        voiceMessage('');
+        const cards=feed.children('.assist-local-file').toArray();
+        input.val('').trigger('input');queue.push({text,attachment:cards.at(-1),cards,cashReview:pendingCash?.id});renderQueue();drain();
+    });
+    async function send(question,attachment,cards=[],cashReview){
+        const named=namedDocument(question,cards);
+        if(named?.card)attachment=named.card;
+        const local=named||fileQuestion(question)&&(attachment||/\b(above|attached|uploaded|this|that)\b|\bpage\s+\d+\b|\b(?:the|my) (?:pdf|file|document|spreadsheet)\b/i.test(question));
+        const revision=turn;sending=true;line(question,true,!!local);
+        const pending=$('<span class="assist-pending" role="status" aria-label="AI Assist is responding" data-t-aria-label="lang_ai_assist_is_responding"><i></i><i></i><i></i></span>').appendTo(feed);
+        feed.scrollTop(feed[0].scrollHeight);
+        panel.find('form').attr('aria-busy','true');
+        try{
+            await openingAccess;
+            if(revision!==turn)return;
+            const shortReply=question.trim().toLowerCase().replace(/[.!?]+$/,'');
+            if(!local && pendingCash && /^(yes|yes,? cash received|no|not yet|cancel)$/.test(shortReply)){
+                if(pendingCash.id!==cashReview){line('Review the cash total above and reply again.');return;}
+                await pendingCash.reply(shortReply==='cancel'?'cancel':shortReply.startsWith('yes')?'yes':'no');return;
+            }
+            if(!local && pendingCash)pendingCash.dismiss();
+            if(local){
+                if(!access.cloud){
+                    const offer=access.state==='expired'?'renew':access.state==='community'?'signup':null;
+                    line(offer==='renew'?'Renew Posnic Cloud to read attachments on this device.':offer?'Reading attachments on this device is available with Posnic Cloud.':'Reopen AI Assist to check file access for this outlet.',false,true);
+                    cloudOffer(offer);return;
+                }
+                if(named?.message){line(named.message,false,true);return;}
+                if(!attachment?.isConnected){line('Attach the document to this chat so I can read it.',false,true);return;}
+                const card=$(attachment),read=card.data('readContents');
+                if(!read){line('This attachment has no readable text preview yet.',false,true);return;}
+                try{
+                    const requested=question.match(/\bpage\s+(\d+)\b/i);
+                    const scan=card.data('scanResult');
+                    let scanned=scan&&(!requested||Number(requested[1])===scan.page)?scan:null;
+                    let content=scanned?scanned.text:await read();
+                    const pages=card.data('textPages'),number=requested?Number(requested[1]):1;
+                    const emptyPage=requested&&pages&&number>=1&&number<=pages.length&&!pages[number-1].trim();
+                    if(!scanned&&card.data('scanPage')&&(emptyPage||(!content.trim()&&(!requested||pages&&number>=1&&number<=pages.length)))){
+                        card.children('details').first().prop('open',true);
+                        scanned=await card.data('scanPage')(number);
+                        if(!scanned)return;
+                        content=scanned.text;
+                    }
+                    if(revision!==turn||!access.cloud)return;
+                    if(!attachment.isConnected){line('The attachment was removed.',false,true);return;}
+                    const name=scanned?scanned.source:card.children('strong').text();
+                    line(fileAnswer(content,named?.question||question,name,scanned?(scanned.page?[content]:undefined):card.data('textPages'),scanned?.page||1),false,true);
+                    if(!content.trim())card.children('details').prop('open',true);
+                }catch(error){if(revision===turn)line('I couldn’t read this attachment. '+error.message,false,true);}
+                return;
+            }
+            const client={surface:window.electronAPI?'desktop':'web',locale:navigator.language,timezone:Intl.DateTimeFormat().resolvedOptions().timeZone};
+            const r=await request('ask',{question,conversation_id:conversation,client,receipt_context:receiptContext});if(revision!==turn)return;conversation=r.conversation_id;line(r.answer);
+            receiptContext=r.receipt_print?.id||r.receipt_context||null;
+            if(r.cash_review)cashConfirmation(feed,r.cash_review,revision);
+            if(r.kitchen_review){
+                approvalButton(feed,'Send KOT',revision,async button=>{
+                    const ticket=await request('restaurant/tickets/'+encodeURIComponent(r.kitchen_review)+'/confirm',{});
+                    if(revision===turn){
+                        button.remove();line('Kitchen ticket '+ticket.sales_id+' recorded.');
+                        $('<a href="#/kot"><lang class="lang_view_kitchen_tickets">View kitchen tickets</lang></a>').appendTo(feed).on('click',()=>setOpen(false));
+                    }
+                });
+            }
+            if(r.receipt_print){
+                const receipt=r.receipt_print;
+                const button=$('<button type="button" data-pending-receipt>').text('Print receipt '+receipt.number).appendTo(feed);
+                refreshApprovalButtons();
+                async function print(confirmed){
+                    if(!button.is('[data-pending-receipt]'))return;
+                    button.removeAttr('data-pending-receipt').prop('disabled',true);
+                    function pending(){button.attr('data-pending-receipt','');refreshApprovalButtons();}
+                    try{
+                        const data=await request('receipts/'+encodeURIComponent(receipt.id)+'/print',{confirmed});
+                        if(changingAccess)await changingAccess;
+                        if(revision!==turn)return;
+                        if(data.confirmationRequired||!access.cloud||access.mode==='read'||(!confirmed&&access.mode!=='auto')){pending();return;}
+                        if(!/^[a-f\d]{24}$/i.test(data.id))throw Error('Invalid receipt reference.');
+                        if(typeof PosnicPro.sales?.view?.printSale==='function')PosnicPro.sales.view.printSale(data.id,'sale');
+                        else location.hash='/sales/'+data.id+'/print';
+                    }catch(error){if(revision===turn){line(error.message);pending();}}
+                }
+                button.on('click',()=>print(true));
+                if(receipt.auto)await print(false);
+            }
+            cloudOffer(r.cloud_offer,question);
+            refreshKitchenStatus(r.kot_lookup);
+            const pages={kot:'KOT',items:'Items',onlineorders:'Online orders',customers:'Customers',quotes:'Quotations','sales/new':'New sale',sales:'Sales history',purchaseorders:'Purchase orders',suppliers:'Suppliers',inventorycounts:'Inventory counts','settings/taxmodule':'Tax settings'};
+            if(r.page && Object.hasOwn(pages,r.page)){
+                const label=pages[r.page];
+                const table=r.page==='kot' && typeof r.kot_table==='string' && /^[\p{L}\p{M}\p{N}_ -]{1,120}$/u.test(r.kot_table) ? r.kot_table : '';
+                const destination=table ? '#/kot/'+encodeURIComponent(table) : '#/'+r.page;
+                const text=table ? (table==='TA'?'Open takeaway tickets':'Open table '+table) : 'Open '+label;
+                $('<a>').attr('href',destination).text(text).appendTo(feed).on('click',()=>setOpen(false));
+            }
+            if(r.refresh){
+                const status=$('<div aria-live="polite">').appendTo(feed);
+                $('<button type="button" data-watch><lang class="lang_watch_orders">Watch orders</lang></button>').appendTo(feed).on('click',function(){
+                    if(orderWatch){stopWatch();return;}
+                    const button=$(this);button.text(i18n.t('lang_stop_watching', 'Stop watching'));let busy=false;
+                    async function refresh(){
+                        if(busy||document.hidden)return;
+                        busy=true;
+                        try{const update=await request('orders/status');if(revision===turn&&orderWatch)status.text(update.answer+' Checked '+new Date().toLocaleTimeString());}
+                        catch(error){stopWatch();status.text(error.message);}finally{busy=false;}
+                    }
+                    orderWatch=setInterval(refresh,20000);refresh();
+                });
+            }
+            if(r.refresh)$('<button type="button"><lang class="lang_refresh_orders">Refresh orders</lang></button>').appendTo(feed).on('click',()=>{input.val('Check new orders');panel.find('form').trigger('submit');});
+            if(['attach','photo','sheet','pdf'].includes(r.tool))$('<button type="button" data-do="attach"><lang class="lang_choose_file">Choose file</lang></button>').appendTo(feed);
+            if(r.tool==='sheet'&&r.priceTemplate)$('<a download="item-prices.csv"><lang class="lang_download_price_csv_template">Download price CSV template</lang></a>').attr('href','data:text/csv;charset=utf-8,itemid%2Cselling_price%0D%0A').appendTo(feed);
+            viewSavedRecord(r);
+            if(r.proposal){
+                approvalButton(feed,'Approve change',revision,async()=>{
+                    const saved=await request('reviews/'+encodeURIComponent(r.proposal)+'/confirm',{});
+                    if(revision!==turn)return;
+                    line(saved.answer);
+                    viewSavedRecord(saved);
+                    feed.scrollTop(feed[0].scrollHeight);
+                });
+            }
+            if(r.sale_review){
+                approvalButton(feed,'Approve quotation',revision,async()=>{
+                    await request('actions/confirm',{token:r.sale_review});
+                    if(revision!==turn)return;
+                    line('Quotation saved. Open Quotations to review and convert it at checkout.');
+                    if(PosnicPro.quotes)$('<a href="#/quotes"><lang class="lang_open_quotations">Open Quotations</lang></a>').appendTo(feed).on('click',()=>setOpen(false));
+                });
+            }
+            if(r.setting_review){
+                const {route,payload}=r.setting_review;
+                if(['receipt-footer','response-language'].includes(route)){
+                    const apply=$('<button type="button" data-pending-setting><lang class="lang_apply_change">Apply change</lang></button>').appendTo(feed);
+                    const status=$('<small role="status">').insertAfter(apply);
+                    apply.on('click',async function(){
+                        if(this.disabled||revision!==turn||!access.cloud||access.mode==='read')return;
+                        apply.attr('aria-busy','true');refreshApprovalButtons();status.text('');
+                        try{
+                            await request(route,payload,'PATCH');
+                            if(revision===turn){apply.remove();status.text(i18n.t('lang_setting_saved', 'Setting saved.'));}
+                        }catch(error){
+                            if(revision===turn){
+                                status.text(error.message);
+                                apply.text(i18n.t('lang_retry_change', 'Retry change')).removeAttr('aria-busy');
+                                refreshApprovalButtons();
+                            }
+                        }
+                    });
+                    refreshApprovalButtons();
+                }
+            }
+            (r.citations||[]).forEach(c=>line(c.title+' · revision '+c.revision));
+            if(r.action){$('<a href="#/askposnic"><lang class="lang_review_in_ai_assist">Review in AI Assist</lang></a>').appendTo(feed).on('click',()=>setOpen(false));}
+            feedback(r.exchange_id);
+            feed.scrollTop(feed[0].scrollHeight);
+        }catch(err){
+            if(revision===turn){
+                receiptContext=null;
+                queuePaused=queue.length>0;
+                line(err.message+(queuePaused?' Review the waiting messages before resuming the queue.':''));
+                if(err.status===400&&!attachment){
+                    const correction=$('<div class="assist-correction">').appendTo(feed);
+                    const edit=$('<button type="button"><lang class="lang_edit_request">Edit request</lang></button>').appendTo(correction);
+                    edit.on('click',()=>{
+                        edit.prop('hidden',true);
+                        const field=$('<textarea rows="2" maxlength="1000" aria-label="Correct request" data-t-aria-label="lang_correct_request">').val(question).appendTo(correction);
+                        $('<button type="button"><lang class="lang_send_correction">Send correction</lang></button>').appendTo(correction).on('click',()=>{
+                            const text=field.val().trim();
+                            if(!text||revision!==turn)return;
+                            correction.remove();queue.unshift({text});renderQueue();drain();
+                        });
+                        $('<button type="button"><lang class="lang_cancel_title">Cancel</lang></button>').appendTo(correction).on('click',()=>{
+                            correction.children().not(edit).remove();edit.prop('hidden',false).trigger('focus');
+                        });
+                        field.trigger('focus');
+                    });
+                }
+                renderQueue();
+                if(!access.cloud&&/Cloud/.test(err.message))$('<a href="https://www.posnic.com/cloud" target="_blank" rel="noopener noreferrer"><lang class="lang_explore_cloud">Explore Cloud</lang></a>').appendTo(feed);
+            }
+        }
+        finally{pending.remove();if(revision===turn){sending=false;panel.find('form').removeAttr('aria-busy');drain();}}
+    }
+    $(document).on('posnic:till-locked',clearSession);
+    $(window).on('hashchange',visible).on('storage',e=>{
+        const key=e.originalEvent.key;
+        if([null,'posnic_jwt_token','username'].includes(key))clearSession();
+        if([null,'general_settings','branch_id_set'].includes(key))visible();
+    }).on('pagehide',()=>capture?.abort());
+    $(document).ajaxComplete(visible);reset();visible();
+});

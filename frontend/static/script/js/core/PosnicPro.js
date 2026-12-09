@@ -3127,7 +3127,8 @@ PosnicPro = {
         $('#manage_li_theme').toggle(on('module_themes_enable'));
         $('#manage_li_ai').toggle(s.ask_posnic_enabled === true);
         $('[data-ask-entry]').toggle(s.ask_posnic_enabled === true);
-        if (PosnicPro.askposnic) PosnicPro.askposnic.setEnabled(s.ask_posnic_enabled === true);
+        $('[data-assist-entry]').toggle(![false, 'false', 0, '0'].includes(s.module_ai_assist_enable));
+        if (PosnicPro.askposnic) PosnicPro.askposnic.setEnabled(![false, 'false', 0, '0'].includes(s.module_ai_assist_enable));
         $('#manage_li_recyclebin').toggle(on('module_recyclebin_enable'));
         /* One system, owner's rule: a feature's card explains it; a
            feature's CONFIGURATION lives here, in its own entry - the same

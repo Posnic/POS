@@ -832,6 +832,7 @@ class SettingModel extends BaseModel {
       const module_channels_enable = offOnly(data.module_channels_enable);
       const module_online_ordering_enable = offOnly(data.module_online_ordering_enable);
       const module_kiosk_enable = offOnly(data.module_kiosk_enable);
+      const module_ai_assist_enable = offOnly(data.module_ai_assist_enable);
       const module_captain_enable = offOnly(data.module_captain_enable);
       const module_delivery_partners_enable = offOnly(data.module_delivery_partners_enable);
       const module_webshop_enable = offOnly(data.module_webshop_enable);
@@ -936,6 +937,7 @@ class SettingModel extends BaseModel {
         ...ifSent('module_channels_enable', module_channels_enable),
         ...ifSent('module_online_ordering_enable', module_online_ordering_enable),
         ...ifSent('module_kiosk_enable', module_kiosk_enable),
+        ...ifSent('module_ai_assist_enable', module_ai_assist_enable),
         ...ifSent('module_captain_enable', module_captain_enable),
         ...ifSent('module_delivery_partners_enable', module_delivery_partners_enable),
         ...ifSent('module_webshop_enable', module_webshop_enable),
@@ -1017,6 +1019,7 @@ class SettingModel extends BaseModel {
         module_channels_enable: module_channels_enable,
         module_online_ordering_enable: module_online_ordering_enable,
         module_kiosk_enable: module_kiosk_enable,
+        module_ai_assist_enable: module_ai_assist_enable,
         module_captain_enable: module_captain_enable,
         module_delivery_partners_enable: module_delivery_partners_enable,
         module_webshop_enable: module_webshop_enable,
@@ -1656,6 +1659,7 @@ class SettingModel extends BaseModel {
         module_channels_enable: offOnly,
         module_online_ordering_enable: offOnly,
         module_kiosk_enable: offOnly,
+        module_ai_assist_enable: offOnly,
         module_captain_enable: offOnly,
         module_mobile_pos_enable: onOnly,
         module_billing_outlets_enable: onOnly,
@@ -1875,6 +1879,7 @@ class SettingModel extends BaseModel {
       module_channels_enable: { parse: offOnly, dflt: true },
       module_online_ordering_enable: { parse: offOnly, dflt: true },
       module_kiosk_enable: { parse: offOnly, dflt: true },
+      module_ai_assist_enable: { parse: offOnly, dflt: true },
       module_captain_enable: { parse: offOnly, dflt: true },
       module_mobile_pos_enable: { parse: onOnly, dflt: false },
       module_billing_outlets_enable: { parse: onOnly, dflt: false },

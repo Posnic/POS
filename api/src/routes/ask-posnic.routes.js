@@ -18,14 +18,141 @@ router.use(
       `${String(req.tenantContext?.licenseId || req.user?.license || '')}:${String(req.user?._id || req.user?.id || '')}`,
   })
 );
+const beta = require('../services/ai-assist-beta');
+router.use(beta.guard);
+const access = require('../services/ai-assist-access');
+const catalog = require('../services/ai-assist-catalog');
+const files = require('../services/ai-assist-files');
+const endpoint = (fn) => (req, res, next) => Promise.resolve(fn(req, res)).catch(next);
+const kitchen = require('../services/ai-assist-kitchen');
+router.get('/restaurant/tables', endpoint(kitchen.destinations));
+router.post('/restaurant/tickets/preview', endpoint(kitchen.preview));
+router.post('/restaurant/tickets/:id/confirm', endpoint(kitchen.confirm));
+router.post('/receipts/:id/print', endpoint(require('../services/ai-assist-receipts').dispatch));
+router.get(
+  '/receipts/:id/print/:requestId',
+  endpoint(require('../services/ai-assist-receipts').printStatus)
+);
+const reviewRestaurantLines = endpoint(async (req, res) => {
+  const forCart = req.path === '/restaurant/cart-line';
+  await kitchen.authorize(req, forCart);
+  if (forCart) {
+    if (
+      typeof req.body?.item_id !== 'string' ||
+      !/^[a-f\d]{24}$/i.test(req.body.item_id) ||
+      typeof req.body.qty !== 'number' ||
+      !Number.isFinite(req.body.qty)
+    )
+      catalog.fail('Review the item and quantity again.');
+  }
+  const model = await require('../controllers/dashboard.controller').ensureContext(req);
+  let lines;
+  const linesText = forCart ? req.body.qty + ' x ' + req.body.item_id : req.body?.lines_text;
+  try {
+    ({ lines } = await require('../services/ask-posnic-sale-draft.service').prepare(model, {
+      lines_text: linesText,
+    }));
+  } catch (error) {
+    catalog.fail(error.message);
+  }
+  if (forCart && lines[0]?.item_id !== req.body.item_id)
+    catalog.fail('This item changed. Review the document again.');
+  res.json({
+    type: 'success',
+    data: { lines: lines.map(({ item_id, item_name, qty }) => ({ item_id, item_name, qty })) },
+  });
+});
+router.post('/restaurant/review-lines', reviewRestaurantLines);
+router.post('/restaurant/cart-line', reviewRestaurantLines);
+router.post('/cash-sales/:id/confirm', (req, res, next) =>
+  require('../services/ai-assist-cash-sales').confirm(req, res, next).catch(next)
+);
+router.post(
+  '/cash-sales/preview',
+  endpoint(async (req, res) => {
+    const data = await require('../services/ai-assist-cash-sales').preview(
+      req,
+      req.body?.lines_text
+    );
+    res.json({ type: 'success', data });
+  })
+);
+router.put('/access', endpoint(access.set));
+router.get(
+  '/orders/status',
+  endpoint(async (req, res) => {
+    const service = require('../services/ai-assist-workflows'),
+      prefs = await require('../services/ask-posnic-platform.service').getPreferences(req);
+    res.json({ type: 'success', data: { answer: await service.orderStatus(req, prefs) } });
+  })
+);
+router.post('/files/preview', endpoint(files.preview));
+router.post('/files/:id/confirm', endpoint(files.confirm));
+router.post('/reviews/:id/confirm', endpoint(catalog.confirm));
+router.get('/tax-rates/:id', endpoint(catalog.taxDetails));
+router.get('/catalog/:id', endpoint(catalog.details));
+router.use((req, res, next) => {
+  if (req.method === 'GET') return next();
+  if (/^\/(schedules)(?:\/|$)/.test(req.path)) return access.guard('settings')(req, res, next);
+  if (
+    req.path.startsWith('/actions/') ||
+    req.path.startsWith('/checkout/') ||
+    req.path === '/preferences' ||
+    req.path.startsWith('/documents')
+  )
+    return access.guard('write')(req, res, next);
+  return next();
+});
+const assistSettings = require('../services/ai-assist-settings');
+function changeSetting(route) {
+  return endpoint(async (req, res) => {
+    const platform = require('../services/ask-posnic-platform.service');
+    await assistSettings.authorize(req, route, await platform.getPreferences(req));
+    assistSettings.validate(route, req.body);
+    if (route === 'receipt-footer') {
+      req.params.group = 'preferences';
+      req.body = { level: 'branch', footer_print: req.body.footer.trim() };
+      return require('../controllers/settings-groups.controller').write(req, res);
+    }
+    const { language } = req.body,
+      scope = platform.scope(req);
+    const db = await require('../models/base.model').getDb();
+    await db.collection('ask_posnic_preferences').updateOne(
+      { license: scope.license },
+      {
+        $set: {
+          response_language: language,
+          updated_at: new Date(),
+          updated_by: scope.user_id,
+        },
+      },
+      { upsert: true }
+    );
+    await platform.audit(req, 'response_language_changed', { language });
+    res.json({ type: 'success', data: { language } });
+  });
+}
+router.patch('/receipt-footer', changeSetting('receipt-footer'));
+router.patch('/response-language', changeSetting('response-language'));
+router.get(
+  '/access',
+  endpoint(async (req, res) =>
+    res.json({ type: 'success', data: { ...req.assistAccess, mode: await access.get(req) } })
+  )
+);
+router.post('/support', beta.support);
+router.post('/dictate', beta.dictate);
 router.get('/status', controller.status.bind(controller));
 router.get('/preferences', controller.preferences.bind(controller));
 router.put('/preferences', controller.savePreferences.bind(controller));
-router.use(require('../services/ask-posnic-feature').requireEnabled);
 router.get('/recovery', controller.recoveryStatus.bind(controller));
+const archive = require('../services/ai-assist-archive');
+router.post('/exchanges/:id/rating', endpoint(archive.rate));
 router.post(
   '/ask',
   require('../services/ask-posnic-metrics.service').observe,
+  archive.resume,
+  archive.capture,
   controller.ask.bind(controller)
 );
 router.get('/documents', controller.documents.bind(controller));
@@ -38,10 +165,16 @@ router.post(
 );
 router.post('/documents/import-bundle', controller.importKnowledgeBundle.bind(controller));
 router.patch('/documents/:id/status', controller.documentStatus.bind(controller));
+const historyStore = require('../services/ask-posnic-platform.service');
+router.get('/history/manage', endpoint(historyStore.historyPage));
+router.get('/history/:id', endpoint(controller.history.bind(controller)));
+router.delete('/history/:id', endpoint(historyStore.removeChat));
 router.get('/history', controller.history.bind(controller));
 router.delete('/history', controller.deleteHistory.bind(controller));
 router.get('/audit', controller.audit.bind(controller));
 router.post('/feedback', controller.feedback.bind(controller));
+router.post('/actions/format-document-text', endpoint(controller.readPdfPage.bind(controller)));
+router.post('/actions/read-pdf-page', endpoint(controller.readPdfPage.bind(controller)));
 router.post('/checkout/preview', controller.previewSale.bind(controller));
 router.post('/actions/draft', controller.createDraft.bind(controller));
 router.post('/actions/confirm', controller.confirmDraft.bind(controller));
@@ -54,4 +187,11 @@ router.delete('/schedules/:id', controller.removeSchedule.bind(controller));
 router.post('/schedules/:id/resume', controller.resumeSchedule.bind(controller));
 router.post('/schedules/run-due', controller.runSchedules.bind(controller));
 
+router.use((error, req, res, next) => {
+  if (res.headersSent) return next(error);
+  return res.status(error.statusCode || 500).json({
+    type: 'error',
+    message: error.statusCode ? error.message : 'AI Assist could not complete the request.',
+  });
+});
 module.exports = router;

@@ -89,6 +89,11 @@ function copyLazyScripts(cb) {
     const fsx = require('fs');
     const pathx = require('path');
     const LAZY = [
+        ...require('./assist-ocr-assets'),
+        ['node_modules/pdfjs-dist/build/pdf.min.mjs','assist-pdf.mjs'],
+        ['node_modules/pdfjs-dist/build/pdf.worker.min.mjs','assist-pdf-worker.mjs'],
+        ['static/script/js/core/assist-pdf-lines.mjs','assist-pdf-lines.mjs'],
+        ['node_modules/jszip/dist/jszip.min.js', 'assist-jszip.js'],
         ['static/script/js/jspdf.umd.min.js', 'jspdf2.js'],
         ['static/script/js/html2canvas.min.js', 'html2canvas.js'],
         ['static/script/js/sortable.min.js', 'sortable.js'],

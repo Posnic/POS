@@ -45,8 +45,64 @@ function dateRange(period, timezone = 'UTC', at = new Date()) {
   return { start_date: start.toDate(), end_date: end.toDate() };
 }
 
+const rankQuantity =
+  '([+-]?\\d+(?:\\.\\d+)?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty)';
+const rankAdjective = '(?:largest|highest(?:[ -]value)?|biggest)';
+const receiptNoun =
+  '(?:(?:cash|upi|(?:(?:credit|debit)[ -])?card)[ -](?:only[ -])?)?(?:sales|bills|receipts)\\b(?!\\s+(?:items?|products?|people|reps?|staff|days?|outlets?|categories|channels?)\\b)';
+const topReceipts = new RegExp(
+  '\\btop\\s+' + rankQuantity + '\\s+(?:' + rankAdjective + '\\s+)?' + receiptNoun,
+  'i'
+);
+const highestReceipts = new RegExp(
+  '(?:^|\\s)' + rankQuantity + '\\s+' + rankAdjective + '\\s+' + receiptNoun,
+  'i'
+);
+function rankedBillCount(question) {
+  return (topReceipts.exec(question) || highestReceipts.exec(question))?.[1];
+}
+
 function intentFrom(question) {
   const text = String(question || '').toLowerCase();
+  if (
+    /\b(which|what) day\b|\b(best|top|highest)[ -](selling |grossing |sales )?day\b/.test(text) &&
+    /\b(largest|biggest|maximum|highest|best|top|most)\b/.test(text) &&
+    /\b(sales|revenue|takings)\b/.test(text)
+  )
+    return 'peak_sales_day';
+  const unitsLeader =
+    /\b(?:items?|products?|skus?)\s+(?:(?:has|have|had)\s+)?sold (?:the )?most(?: units| pieces)?\b|\b(?:items?|products?|skus?)\s+(?:had|has|have) (?:the )?(?:highest|largest|greatest) (?:quantity sold|unit sales)\b/.test(
+      text
+    );
+  if (unitsLeader && !/\b(?:revenue|profit|value|amount)\b/.test(text)) return 'top_items';
+  if (rankedBillCount(text)) return 'top_bills';
+  if (
+    /\b(?:which|what) hour\b|\b(?:peak|best|highest|maximum|max)(?:[ -]grossing)? sales hour\b/.test(
+      text
+    ) &&
+    /\b(?:peak|best|highest|maximum|max|most)\b/.test(text) &&
+    /\b(?:sales?|revenue|takings)\b/.test(text)
+  )
+    return 'peak_sales_hour';
+  if (
+    /\b(largest|biggest|max(?:imum)?|highest)\b/.test(text) &&
+    /\b(sales?|bills?|receipts?|transactions?)\b/.test(text)
+  )
+    return 'largest_bill';
+  if (
+    /\bhow much (?:cash|upi|(?:(?:credit|debit) )?card)(?: (?:payment|money))? (?:did (?:we|i) (?:collect|receive)|was (?:collected|received))\b/.test(
+      text
+    )
+  )
+    return 'tender_collections';
+  if (
+    /\btotal\s+(?:cash|upi|(?:(?:debit|credit)[ -])?card)(?:-only)?\s+(?:sales|takings|revenue)\b/.test(
+      text
+    ) &&
+    !/\b(?:tax|profit|margin|percentage|percent|share)\b/.test(text)
+  )
+    return 'recorded_total';
+
   if (
     /\bwhat can (?:you|ask posnic) do\b|\blist (?:all )?(?:core )?features\b|\bavailable (?:features|actions|modules)\b/.test(
       text
@@ -63,7 +119,10 @@ function intentFrom(question) {
   // Workflow questions belong to approved product guidance even when their
   // wording mentions a report metric or a supported write action.
   if (
-    /\bhow (?:do|can|to|should)|\bhelp (?:me|with)|\bwhere (?:do|can|is)|\bexplain\b/.test(text)
+    /\bhow (?:do|can|to|should)|\bhelp (?:me|with)|\bwhere (?:do|can|is)|\bexplain\b/.test(text) ||
+    /\b(?:why|what|when) (?:should|must|do) (?:i|we) (?:record|enter|check|count|save|reconcile)\b/.test(
+      text
+    )
   ) {
     if (/receipt|printer/.test(text)) return 'receipt_help';
     if (/offline|internet/.test(text)) return 'offline_help';
@@ -261,7 +320,8 @@ function answerOverview(intent, overview, period) {
     }));
     return {
       answer: rows.length
-        ? `The best-selling items for ${period} are shown below.`
+        ? `Best-selling items by quantity for ${period}:\n` +
+          rows.map(({ label, value }) => `${label}: ${value} sold`).join('\n')
         : `No item sales were recorded for ${period}.`,
       metrics: rows,
       link: '#/itemReport',
@@ -314,6 +374,7 @@ function answerComparison(current, previous, metric = 'sales') {
 }
 
 module.exports = {
+  rankedBillCount,
   PERIODS,
   periodFrom,
   dateRange,

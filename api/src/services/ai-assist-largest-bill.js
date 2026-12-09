@@ -1,0 +1,718 @@
+'use strict';
+const { recordedSales, recordedAmounts } = require('./ai-assist-recorded-sales');
+
+const { currencyCode, currencySymbol } = require('../utils/currency-label');
+const { branchTimezone, mongoDateFormat } = require('../utils/date-preference');
+const { dateRange, periodFrom, rankedBillCount } = require('./ask-posnic.service');
+const moment = require('moment-timezone');
+
+const smallNumbers =
+  'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split(
+    ' '
+  );
+const tens = 'twenty thirty forty fifty sixty seventy eighty ninety'.split(' ');
+
+function reportQuantity(raw) {
+  if (/^[+-]?\d+(?:\.\d+)?$/.test(raw)) return Number(raw);
+  const words = raw.toLowerCase().replace(/-/g, ' ').trim().split(/\s+/);
+  let hundreds = 0;
+  if (words[1] === 'hundred') {
+    const leading = words[0] === 'a' ? 1 : smallNumbers.indexOf(words[0]);
+    if (leading < 1 || leading > 3) return NaN;
+    hundreds = leading * 100;
+    words.splice(0, 2);
+    if (!words.length) return hundreds;
+    if (words[0] === 'and') words.shift();
+  }
+  const first = words[0];
+  if (words.length === 1) {
+    if (first === 'a' && !hundreds) return 1;
+    const small = smallNumbers.indexOf(first);
+    if (small > 0) return hundreds + small;
+  }
+  const decade = tens.indexOf(first);
+  if (decade < 0 || words.length > 2) return NaN;
+  const ones = words.length === 2 ? smallNumbers.indexOf(words[1]) : 0;
+  if (ones < 0 || ones > 9 || (words.length === 2 && !ones)) return NaN;
+  return hundreds + (decade + 2) * 10 + ones;
+}
+
+const months =
+  'January February March April May June July August September October November December'
+    .toLowerCase()
+    .split(' ');
+const ordinalDays = (
+  'first second third fourth fifth sixth seventh eighth ninth tenth eleventh twelfth thirteenth fourteenth fifteenth sixteenth seventeenth eighteenth nineteenth twentieth ' +
+  'twenty-first twenty-second twenty-third twenty-fourth twenty-fifth twenty-sixth twenty-seventh twenty-eighth twenty-ninth thirtieth thirty-first'
+).split(' ');
+const dayWords = ordinalDays.map((word) => word.replace('-', '[ -]')).join('|');
+const monthPattern = '(' + months.join('|') + ')';
+const dayPattern = '(\\d{1,2}(?:st|nd|rd|th)?|' + dayWords + ')';
+const namedDate = new RegExp(
+  '\\b(?:' +
+    monthPattern +
+    '\\s+(?:the\\s+)?' +
+    dayPattern +
+    '|(?:the\\s+)?' +
+    dayPattern +
+    '\\s+(?:of\\s+)?' +
+    monthPattern +
+    ')(?:,?\\s+(\\d{4}))?\\b',
+  'gi'
+);
+
+function reportWindow(question, period, timezone, branch) {
+  const outletYear = moment.tz(timezone).year();
+  question = question.replace(
+    namedDate,
+    (_match, leadingMonth, trailingDay, leadingDay, trailingMonth, year) => {
+      const month = leadingMonth || trailingMonth;
+      const day = leadingDay || trailingDay;
+      const lowerDay = day.toLowerCase().replace(' ', '-');
+      const number = /^\d/.test(day) ? parseInt(day, 10) : ordinalDays.indexOf(lowerDay) + 1;
+      const monthNumber = months.indexOf(month.toLowerCase()) + 1;
+      return (
+        (year || outletYear) +
+        '-' +
+        String(monthNumber).padStart(2, '0') +
+        '-' +
+        String(number).padStart(2, '0')
+      );
+    }
+  );
+  const dates = [...question.matchAll(/\b(?:\d{4}-\d{1,2}-\d{1,2}|\d{1,4}\/\d{1,2}\/\d{1,4})\b/g)];
+  const normalized = question.replace(/\bpast\s+(day|week)\b/gi, 'past one $1');
+  const rolling = [
+    ...normalized.matchAll(
+      /\b(?:last|past)\s+([+-]?\d+(?:\.\d+)?|(?!(?:day|week|month|year)s?\b)[a-z-]+(?:\s+[a-z-]+){0,5}?)\s+(days?|weeks?)\b/gi
+    ),
+  ];
+  const namedMonths = [
+    ...question.matchAll(new RegExp('\\b' + monthPattern + '(?:\\s+(\\d{4}))?\\b', 'gi')),
+  ].filter(
+    (match) =>
+      match[1].toLowerCase() !== 'may' ||
+      match[2] ||
+      /\b(?:in|for|during)\s*$/i.test(question.slice(0, match.index)) ||
+      /^['’]s\b/.test(question.slice(match.index + match[0].length))
+  );
+  if (namedMonths.length) {
+    if (
+      namedMonths.length !== 1 ||
+      dates.length ||
+      rolling.length ||
+      /\b(?:since|between|before|after|through|until|last|next|today|yesterday)\b/i.test(question)
+    )
+      throw Object.assign(new Error('Use one named month or enter the start and end dates.'), {
+        statusCode: 400,
+      });
+    const [, month, year] = namedMonths[0];
+    const start = moment.tz(
+      { year: Number(year || outletYear), month: months.indexOf(month.toLowerCase()), day: 1 },
+      timezone
+    );
+    const now = moment.tz(timezone);
+    const end = start.isSame(now, 'month') ? now : start.clone().endOf('month');
+    return {
+      start_date: start.toDate(),
+      end_date: end.toDate(),
+      period: 'custom',
+      label: start.format('MMMM YYYY'),
+    };
+  }
+  if (rolling.length) {
+    const units = reportQuantity(rolling[0][1]);
+    const count = units * (/^week/i.test(rolling[0][2]) ? 7 : 1);
+    if (
+      dates.length ||
+      rolling.length > 1 ||
+      !Number.isSafeInteger(units) ||
+      count < 1 ||
+      count > 366
+    )
+      throw Object.assign(
+        new Error('Choose one period of 1 to 366 days, or enter an explicit date range.'),
+        { statusCode: 400 }
+      );
+    const now = moment.tz(timezone);
+    return {
+      start_date: now
+        .clone()
+        .startOf('day')
+        .subtract(count - 1, 'days')
+        .toDate(),
+      end_date: now.toDate(),
+      label: count === 1 ? 'today' : 'the past ' + count + ' calendar days including today',
+      period: 'custom',
+    };
+  }
+  if (!dates.length) {
+    if (/\b(?:since|between|until|through)\s/i.test(question))
+      throw Object.assign(
+        new Error(
+          'Which date should I use? Try “since December 1, 2025” or give a start and end date.'
+        ),
+        { statusCode: 400 }
+      );
+    const at = new Date();
+    const range = dateRange(period, timezone, at);
+    if (period === 'today') range.end_date = at;
+    return { ...range, label: period.replace(/_/g, ' '), period };
+  }
+  const invalid = () =>
+    Object.assign(
+      new Error('Use one date in YYYY-MM-DD format, or a range such as 2026-03-01 to 2026-03-07.'),
+      { statusCode: 400 }
+    );
+  const prefix = question.slice(0, dates[0].index);
+  const suffix = question.slice(dates[0].index + dates[0][0].length).trim();
+  const throughNow =
+    dates.length === 1 &&
+    ((/\bsince\s*$/i.test(prefix) && /^[?.!]*$/.test(suffix)) ||
+      (/\bfrom\s*$/i.test(prefix) && /^(?:to|through|until)\s+(?:now|today)[?.!]*$/i.test(suffix)));
+  if (
+    dates.length > 2 ||
+    (dates.length === 1 &&
+      !throughNow &&
+      /\b(since|before|after|until|between|through|from)\s*$/i.test(prefix))
+  )
+    throw invalid();
+  if (dates.length === 2) {
+    const separator = question
+      .slice(dates[0].index + dates[0][0].length, dates[1].index)
+      .trim()
+      .toLowerCase();
+    if (
+      !['to', 'through', 'until', '-', '–'].includes(separator) &&
+      !(separator === 'and' && /\bbetween\s*$/i.test(prefix))
+    )
+      throw invalid();
+  }
+  const localFormat = mongoDateFormat(branch, { withTime: false })
+    .replace('%Y', 'YYYY')
+    .replace('%m', 'MM')
+    .replace('%d', 'DD');
+  const days = dates.map(([date]) =>
+    moment.tz(date, date.includes('/') ? localFormat : 'YYYY-MM-DD', true, timezone)
+  );
+  if (days.some((day) => !day.isValid()) || days.at(-1).isBefore(days[0])) throw invalid();
+  if (throughNow) {
+    const start = days[0].clone().startOf('day').toDate();
+    const end = new Date();
+    if (start > end)
+      throw Object.assign(new Error('Choose a start date on or before today at this outlet.'), {
+        statusCode: 400,
+      });
+    return {
+      start_date: start,
+      end_date: end,
+      label: days[0].format('YYYY-MM-DD') + ' through now',
+      period: 'custom',
+    };
+  }
+  const label = days.map((day) => day.format('YYYY-MM-DD')).join(' to ');
+  return {
+    start_date: days[0].clone().startOf('day').toDate(),
+    end_date: days.at(-1).clone().endOf('day').toDate(),
+    label,
+    period: 'custom',
+  };
+}
+
+const totalWords =
+  /\b(?:total (?:(?:cash|upi|(?:(?:debit|credit) )?card) )?(?:sales|revenue|takings)|sales total|how much (?:did we sell|did we make))\b/i;
+const maxWords = /\b(?:largest|biggest|max(?:imum)?|highest)\b/i;
+const dateWords =
+  /\b(?:today|yesterday|weeks?|months?|years?|days?|\d{4}-\d{1,2}-\d{1,2}|\d{1,4}\/\d{1,2}\/\d{1,4}|january|february|march|april|may|june|july|august|september|october|november|december)\b/i;
+
+function receiptTender(question) {
+  const names = [
+    ...new Set(
+      Array.from(
+        question.toLowerCase().matchAll(/\b(cash|(?:(?:credit|debit)[ -])?card|upi)\b/g),
+        (match) => match[1].replace('-', ' ')
+      )
+    ),
+  ];
+  if (!names.length) return null;
+  if (
+    names.length > 1 ||
+    /\b(?:split|partial|excluding|except|without|non[- ]|not\b|versus|vs\b)/i.test(question)
+  )
+    throw Object.assign(
+      new Error(
+        'Choose one payment method for the receipt ranking. Use Payment Report to compare tenders or see split payments.'
+      ),
+      { statusCode: 400 }
+    );
+  return names[0];
+}
+
+function receiptsByTender(tender, collections) {
+  // A multi-tender breakdown takes precedence over the receipt's primary mode.
+  const entries = {
+    $objectToArray: {
+      $cond: [{ $eq: [{ $type: '$multi_payment' }, 'object'] }, '$multi_payment', {}],
+    },
+  };
+  const modes = tender === 'card' ? ['card', 'credit card', 'debit card'] : [tender];
+  const matchesMode = (value) => ({
+    $in: [
+      {
+        $toLower: {
+          $trim: { input: { $convert: { input: value, to: 'string', onError: '', onNull: '' } } },
+        },
+      },
+      modes,
+    ],
+  });
+  const stages = [
+    {
+      $match: {
+        payment_status: { $in: [null, /^paid$/i] },
+        $or: [
+          { multi_payment: { $type: 'object' } },
+          { multi_payment: null },
+          { multi_payment: { $size: 0 } },
+        ],
+      },
+    },
+    { $set: { tenders: entries } },
+  ];
+  if (collections) {
+    const portion = { $convert: { input: '$$this.v', to: 'double', onError: 0, onNull: 0 } };
+    return [
+      ...stages,
+      {
+        $set: {
+          amount: {
+            $cond: [
+              { $eq: [{ $size: '$tenders' }, 0] },
+              { $cond: [matchesMode('$payment_mode'), '$amount', 0] },
+              {
+                $reduce: {
+                  input: '$tenders',
+                  initialValue: 0,
+                  in: {
+                    $cond: [
+                      {
+                        $and: [
+                          matchesMode('$$this.k'),
+                          { $gt: [portion, 0] },
+                          { $lte: [portion, Number.MAX_VALUE] },
+                        ],
+                      },
+                      { $add: ['$$value', portion] },
+                      '$$value',
+                    ],
+                  },
+                },
+              },
+            ],
+          },
+        },
+      },
+      { $match: { amount: { $gt: 0 } } },
+    ];
+  }
+  return [
+    ...stages,
+    {
+      $match: {
+        $expr: {
+          $cond: [
+            { $eq: [{ $size: '$tenders' }, 0] },
+            matchesMode('$payment_mode'),
+            {
+              $and: [
+                {
+                  $anyElementTrue: [
+                    {
+                      $map: {
+                        input: '$tenders',
+                        as: 't',
+                        in: {
+                          $and: [
+                            matchesMode('$$t.k'),
+                            {
+                              $gt: [
+                                {
+                                  $convert: {
+                                    input: '$$t.v',
+                                    to: 'double',
+                                    onError: null,
+                                    onNull: null,
+                                  },
+                                },
+                                0,
+                              ],
+                            },
+                          ],
+                        },
+                      },
+                    },
+                  ],
+                },
+                {
+                  $allElementsTrue: [
+                    {
+                      $map: {
+                        input: '$tenders',
+                        as: 't',
+                        in: {
+                          $or: [
+                            matchesMode('$$t.k'),
+                            {
+                              $eq: [
+                                {
+                                  $convert: {
+                                    input: '$$t.v',
+                                    to: 'double',
+                                    onError: null,
+                                    onNull: null,
+                                  },
+                                },
+                                0,
+                              ],
+                            },
+                          ],
+                        },
+                      },
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      },
+    },
+  ];
+}
+
+async function read(req, model, period, question, intent, sharedRange) {
+  const { licenseId, branchId } = req.tenantContext;
+  if (!licenseId || !branchId)
+    throw Object.assign(new Error('Choose an outlet before running the report.'), {
+      statusCode: 403,
+    });
+  const branches = await model.getCollection('branches');
+  const branch = await branches.findOne(
+    { _id: branchId, license: licenseId },
+    { projection: { currency: 1, branch_name: 1, time_zone: 1, client_dateformat: 1 } }
+  );
+  if (!branch)
+    throw Object.assign(new Error('This outlet is no longer available.'), { statusCode: 404 });
+  const timezone = branchTimezone(branch);
+  if (!moment.tz.zone(timezone))
+    throw Object.assign(
+      new Error('Check the outlet time zone in Configuration and run the report again.'),
+      { statusCode: 400 }
+    );
+  if (intent === 'largest_bill' && totalWords.test(question)) {
+    // A single date applies to both metrics. Each metric retains its own tender.
+    for (const join of question.matchAll(/\b(?:and|also|plus|along with)\b/gi)) {
+      const left = question.slice(0, join.index),
+        right = question.slice(join.index + join[0].length);
+      if (join[0].toLowerCase() === 'and' && /\bbetween\b(?:(?!\band\b)[\s\S])*$/i.test(left))
+        continue;
+      const [totalClause, maxClause] = totalWords.test(left) ? [left, right] : [right, left];
+      if (!totalWords.test(totalClause) || !maxWords.test(maxClause) || maxWords.test(totalClause))
+        continue;
+      const separateDates = dateWords.test(left) && dateWords.test(right);
+      const sameTender = receiptTender(totalClause) === receiptTender(maxClause);
+      if (!separateDates && sameTender) break;
+      const datedClause = dateWords.test(left) ? left : right;
+      const common = separateDates ? null : reportWindow(datedClause, period, timezone, branch);
+      const totalPeriod = separateDates ? periodFrom(totalClause) : period,
+        maxPeriod = separateDates ? periodFrom(maxClause) : period;
+      const totalRange = common || reportWindow(totalClause, totalPeriod, timezone, branch);
+      const maxRange = common || reportWindow(maxClause, maxPeriod, timezone, branch);
+      if (totalRange.label === maxRange.label && sameTender) {
+        question = totalClause + ' and largest bill';
+        period = totalPeriod;
+        break;
+      }
+      const total = await read(req, model, totalPeriod, totalClause, 'recorded_total', totalRange);
+      const maximum = await read(req, model, maxPeriod, maxClause, 'largest_bill', maxRange);
+      return {
+        ...maximum,
+        answer: total.answer + ' ' + maximum.answer,
+        metrics: [...total.metrics, ...maximum.metrics],
+        total_scope: total.scope,
+      };
+    }
+  }
+  const collections = intent === 'tender_collections';
+  const tender = receiptTender(
+    collections ? question.replace(/\bincluding split payments?\b/gi, '') : question
+  );
+  const range = sharedRange || reportWindow(question, period, timezone, branch);
+  let start = range.start_date;
+  const end = range.end_date;
+  if (req.user.access?.sales?.session_filter === true) {
+    const sessions = await model.getCollection('user_sessions');
+    const active = await sessions.findOne(
+      model.getContextMatch({ user_id: req.user._id, is_active: true, logout_time: null }),
+      { projection: { login_time: 1 }, sort: { login_time: -1 } }
+    );
+    const login = active?.login_time && new Date(active.login_time);
+    if (!login || !Number.isFinite(+login) || login > end)
+      throw Object.assign(new Error('Your current session does not include this report period.'), {
+        statusCode: 403,
+      });
+    if (login > start) start = login;
+  }
+  const periodLabel =
+    range.label +
+    (tender && !collections ? ' (' + (tender === 'upi' ? 'UPI' : tender) + '-only receipts)' : '');
+  const when =
+    start > range.start_date
+      ? periodLabel +
+        ' from your session start at ' +
+        moment(start).tz(timezone).format('YYYY-MM-DD HH:mm:ss Z')
+      : periodLabel;
+  const match = model.getContextMatch({ date: { $gte: start, $lte: end }, ...recordedSales() });
+  const sales = await model.getCollection('sales');
+  const pipeline = [
+    { $match: match },
+    ...recordedAmounts(),
+    ...(tender ? receiptsByTender(tender, collections) : []),
+    { $project: { sales_id: 1, date: 1, amount: 1 } },
+  ];
+  const peakDay = intent === 'peak_sales_day';
+  const peakHour = intent === 'peak_sales_hour';
+  if (peakDay || peakHour)
+    pipeline.push(
+      {
+        $group: {
+          _id: {
+            $dateToString: {
+              date: '$date',
+              format: peakHour ? '%Y-%m-%d %H:00 %z' : '%Y-%m-%d',
+              timezone,
+            },
+          },
+          amount: { $sum: '$amount' },
+          bills: { $sum: 1 },
+        },
+      },
+      { $set: { amount: { $round: ['$amount', 2] } } }
+    );
+  const ranked = intent === 'top_bills';
+  const count = ranked ? reportQuantity(rankedBillCount(question)) : 2;
+  if (!Number.isInteger(count) || count < 1 || count > 20)
+    throw Object.assign(new Error('Choose between 1 and 20 receipts to rank.'), {
+      statusCode: 400,
+    });
+  if (intent === 'recorded_total' || collections) {
+    const [summary] = await sales
+      .aggregate(
+        [...pipeline, { $group: { _id: null, amount: { $sum: '$amount' }, count: { $sum: 1 } } }],
+        { maxTimeMS: 10000 }
+      )
+      .toArray();
+    const amount = [
+      currencyCode(branch.currency) || currencySymbol(branch.currency),
+      (summary?.amount || 0).toFixed(2),
+    ]
+      .filter(Boolean)
+      .join(' ');
+    const count = summary?.count || 0;
+    const label = collections
+      ? 'Gross ' + (tender === 'upi' ? 'UPI' : tender) + ' payments'
+      : 'Total recorded sales';
+    return {
+      answer:
+        label +
+        ' for ' +
+        when +
+        ' were ' +
+        amount +
+        ' across ' +
+        count +
+        ' ' +
+        (count === 1 ? 'bill.' : 'bills.') +
+        (collections
+          ? ' Includes the ' +
+            tender +
+            ' portion of split payments on recorded paid bills, before refunds.'
+          : ''),
+      period: range.period,
+      metrics: [{ label: label + ' · ' + when, value: amount }],
+      scope: {
+        branch_id: String(branchId),
+        from: start.toISOString(),
+        to: end.toISOString(),
+        timezone,
+      },
+    };
+  }
+  const ranking = [
+    { $sort: peakDay || peakHour ? { amount: -1, _id: 1 } : { amount: -1, date: -1, _id: 1 } },
+    { $limit: count + 1 },
+  ];
+  const includeTotal =
+    intent === 'largest_bill' &&
+    /\b(?:and|also|plus|along with)\b/i.test(question) &&
+    totalWords.test(question);
+  if (includeTotal) {
+    const periods = [
+      ...question
+        .toLowerCase()
+        .matchAll(/\b(?:today|yesterday|(?:(?:this|last|previous)\s+)?(?:week|month|year))\b/g),
+    ];
+    if (new Set(periods.map((match) => match[0])).size > 1)
+      throw Object.assign(
+        new Error(
+          'Choose one period for the sales total and largest bill, or ask for each period separately.'
+        ),
+        { statusCode: 400 }
+      );
+  }
+  let total, rows;
+  if (includeTotal) {
+    const [result] = await sales
+      .aggregate(
+        [
+          ...pipeline,
+          {
+            $facet: {
+              bills: ranking,
+              summary: [{ $group: { _id: null, total: { $sum: '$amount' }, count: { $sum: 1 } } }],
+            },
+          },
+        ],
+        { maxTimeMS: 10000 }
+      )
+      .toArray();
+    rows = result.bills;
+    total = result.summary[0];
+  } else rows = await sales.aggregate([...pipeline, ...ranking], { maxTimeMS: 10000 }).toArray();
+  const scope = {
+    branch_id: String(branchId),
+    from: start.toISOString(),
+    to: end.toISOString(),
+    timezone,
+  };
+  const currency = currencyCode(branch?.currency) || currencySymbol(branch?.currency);
+  if (!rows.length) {
+    const zero = [currency, '0.00'].filter(Boolean).join(' ');
+    return {
+      answer:
+        'No recorded bills with a valid total at this outlet for ' +
+        when +
+        '.' +
+        (includeTotal
+          ? ' Total recorded sales for the same period were ' + zero + ' across 0 bills.'
+          : ''),
+      period: range.period,
+      scope,
+      metrics: includeTotal ? [{ label: 'Total recorded sales', value: zero }] : [],
+    };
+  }
+  const value = [currency, rows[0].amount.toFixed(2)].filter(Boolean).join(' ');
+  const tied = rows.filter((row) => row.amount === rows[0].amount);
+  const where = branch.branch_name || 'this outlet';
+  if (ranked) {
+    const metrics = rows.slice(0, count).map((row) => ({
+      label: String(row.sales_id || row._id),
+      value: [currency, row.amount.toFixed(2)].filter(Boolean).join(' '),
+    }));
+    const lines = metrics.map(
+      ({ label, value }, index) => index + 1 + '. ' + label + ' · ' + value
+    );
+    if (rows.length > count && rows[count].amount === rows[count - 1].amount)
+      lines.push(
+        'More receipts share the last amount shown. The most recent receipts appear first for tied amounts.'
+      );
+    return {
+      answer: 'Highest bills at ' + where + ' for ' + when + ':\n' + lines.join('\n'),
+      period: range.period,
+      scope,
+      metrics,
+      ranked_receipts: rows.slice(0, count).map((row) => String(row._id)),
+    };
+  }
+  if (peakDay || peakHour) {
+    const unit = peakHour ? 'hour' : 'day';
+    const periods = tied.map(
+      (row) => row._id + ' (' + row.bills + ' ' + (row.bills === 1 ? 'bill' : 'bills') + ')'
+    );
+    const answer =
+      tied.length === 1
+        ? 'The highest sales ' +
+          unit +
+          ' for ' +
+          when +
+          ' at ' +
+          where +
+          ' was ' +
+          periods[0] +
+          ', with ' +
+          value +
+          ' in recorded sales.'
+        : (tied.length === 2 ? 'Two' : 'At least three') +
+          ' ' +
+          unit +
+          's tied for highest sales at ' +
+          where +
+          ' for ' +
+          when +
+          ', with ' +
+          value +
+          ' each: ' +
+          periods.join(', ') +
+          '.';
+    return {
+      answer,
+      period: range.period,
+      scope,
+      metrics: [{ label: peakHour ? 'Highest hourly sales' : 'Highest daily sales', value }],
+    };
+  }
+  const labels = tied.map((row) => String(row.sales_id || row._id));
+  const answer =
+    'The largest bill for ' +
+    when +
+    ' at ' +
+    where +
+    ' was ' +
+    value +
+    '. ' +
+    (tied.length === 1
+      ? 'Receipt ' +
+        labels[0] +
+        '. Recorded at ' +
+        moment(rows[0].date).tz(timezone).format('YYYY-MM-DD HH:mm:ss Z') +
+        '.'
+      : (tied.length === 2
+          ? 'Two receipts share that amount'
+          : 'At least three receipts share that amount') +
+        ', including ' +
+        (labels.length === 2 ? labels.join(' and ') : labels.join(', ')) +
+        '. Specify the receipt number to print.');
+  const metrics = [{ label: 'Largest bill', value }];
+  let summary = '';
+  if (total) {
+    const amount = [currency, total.total.toFixed(2)].filter(Boolean).join(' ');
+    metrics.push({ label: 'Total recorded sales', value: amount });
+    summary =
+      ' Total recorded sales for the same period were ' +
+      amount +
+      ' across ' +
+      total.count +
+      ' ' +
+      (total.count === 1 ? 'bill.' : 'bills.');
+  }
+  return {
+    answer: answer + summary,
+    period: range.period,
+    scope,
+    metrics,
+    ...(tied.length === 1
+      ? { receipt_context: String(rows[0]._id) }
+      : { ranked_receipts: tied.map((row) => String(row._id)) }),
+  };
+}
+module.exports = { read };

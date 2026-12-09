@@ -4,6 +4,7 @@
   "description": "Posnic API v2 - Express.js Backend (1:1 PHP Replica)",
   "main": "server.js",
   "scripts": {
+    "test:ai-assist": "node --test tests/ai-assist/*.test.cjs",
     "postinstall": "node scripts/patch-whatsapp-media.cjs",
     "start": "node server.js",
     "dev": "nodemon server.js",
@@ -79,6 +80,7 @@
     "nodemailer": "^10.2.1",
     "pdf-parse": "^2.4.5",
     "pdfkit": "^0.20.2",
+    "pngjs": "^5.0.0",
     "pug": "^3.0.4",
     "qrcode": "^1.5.4",
     "razorpay": "^2.9.8",

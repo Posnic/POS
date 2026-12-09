@@ -1,0 +1,556 @@
+'use strict';
+
+const guideIndex = require('./ai-assist-guide-index.json');
+const platform = require('./ask-posnic-platform.service');
+const catalog = require('./ai-assist-catalog');
+const Base = require('../models/base.model');
+const pending = require('../utils/order-approval').ORDER_STATE.PENDING;
+const languages = require('./ai-assist-languages');
+const stop = new Set(
+  'a an and are at can do does for from how i in is it me my of on or our please posnic the this to we what where with you'.split(
+    ' '
+  )
+);
+function cloudPrompt(state, task) {
+  if (state === 'expired')
+    return { answer: 'Renew your Cloud subscription to ' + task + '.', cloud_offer: 'renew' };
+  if (state === 'community')
+    return {
+      answer:
+        'With Posnic Cloud, you can ' + task + '. Would you like to try Cloud with this shop?',
+      cloud_offer: 'signup',
+    };
+  return { answer: 'Cloud access could not be verified. Check your connection and try again.' };
+}
+function guides(question) {
+  const words = [...new Set(question.toLowerCase().match(/[a-z0-9]+/g) || [])].filter(
+    (w) => !stop.has(w)
+  );
+  if (!words.length) return [];
+  return guideIndex
+    .map((g) => {
+      const title = g.title.toLowerCase().split(/\W+/),
+        terms = new Set(g.terms.toLowerCase().split(/\W+/));
+      return {
+        g,
+        score: words.reduce((n, w) => n + (title.includes(w) ? 4 : terms.has(w) ? 1 : 0), 0),
+      };
+    })
+    .filter((r) => r.score >= 3)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 3)
+    .map(({ g }) => ({ title: g.title, url: 'https://posnic.com' + g.path }));
+}
+const pages = [
+  [/online orders?|order queue/, 'onlineorders', 'Online orders', 'sales', 'read'],
+  [/customers?/, 'customers', 'Customers', 'customer', 'read'],
+  [/quotations?|quotes?/, 'quotes', 'Quotations', 'sales', 'read'],
+  [/purchase orders?/, 'purchaseorders', 'Purchase orders', 'receiving', 'read'],
+  [/suppliers?/, 'suppliers', 'Suppliers', 'supplier', 'read'],
+  [/stock counts?|inventory counts?/, 'inventorycounts', 'Inventory counts', 'item', 'read'],
+  [/sales history/, 'sales', 'Sales history', 'sales', 'read'],
+  [/tax settings/, 'settings/taxmodule', 'Tax settings', 'setting', 'read'],
+  [/new sale|checkout/, 'sales/new', 'New sale', 'sales', 'write'],
+  [/items?|catalog|inventory/, 'items', 'Items', 'item', 'read'],
+];
+async function orderStatus(req, prefs) {
+  if (!req.assistAccess.cloud)
+    catalog.fail('Checking live orders requires Cloud. Open Online orders to check manually.', 403);
+  catalog.right(req, 'sales', 'read');
+  if (
+    req.user.access?.sales?.session_filter === true ||
+    !platform.capabilityAllowed(prefs, 'insights', req.user)
+  )
+    catalog.fail('This operator cannot view the outlet-wide order queue.', 403);
+  const scope = catalog.outlet(req);
+  const rows = await (
+    await Base.getDb()
+  )
+    .collection('sales')
+    .aggregate([
+      {
+        $match: {
+          ...scope,
+          $or: [
+            { order_state: pending },
+            { cancel_requested: true, sale_process: 'KOT' },
+            { 'change_requested.at': { $exists: true }, sale_process: 'KOT' },
+            { cancel_seen: false, customer_cancelled_at: { $exists: true } },
+          ],
+        },
+      },
+      {
+        $group: {
+          _id: null,
+          total: { $sum: 1 },
+          pending: { $sum: { $cond: [{ $eq: ['$order_state', pending] }, 1, 0] } },
+        },
+      },
+    ])
+    .toArray();
+  const counts = rows[0] || { total: 0, pending: 0 };
+  return (
+    counts.total +
+    ' online ' +
+    (counts.total === 1 ? 'order needs' : 'orders need') +
+    ' attention at this outlet. Awaiting acceptance: ' +
+    counts.pending +
+    '.'
+  );
+}
+const restaurantSteps = {
+  en: 'Open KOT and select the table or takeaway order. Add the dishes, quantities and kitchen notes, then send the kitchen order ticket (KOT). When the guest is ready to pay, reopen the same order, choose Take Payment, check the total and collect payment. Print the receipt after settlement.',
+  ta: 'KOT திரையைத் திறந்து மேசை அல்லது பார்சல் ஆர்டரைத் தேர்ந்தெடுக்கவும். உணவுகள், எண்ணிக்கை, சமையல் குறிப்புகளைச் சேர்த்து KOT-ஐ சமையலறைக்கு அனுப்பவும். பணம் பெறும்போது அதே ஆர்டரைத் திறந்து Take Payment தேர்வு செய்யவும். தொகையைச் சரிபார்த்து பணம் பெற்று ரசீதை அச்சிடவும்.',
+  hi: 'KOT खोलकर टेबल या टेकअवे ऑर्डर चुनें। व्यंजन, मात्रा और रसोई के निर्देश जोड़कर KOT रसोई में भेजें। भुगतान के समय वही ऑर्डर खोलें, Take Payment चुनें, कुल राशि जाँचें और भुगतान लेकर रसीद प्रिंट करें।',
+  te: 'KOT తెరిచి టేబుల్ లేదా టేక్‌అవే ఆర్డర్ ఎంచుకోండి. వంటకాలు, పరిమాణాలు, సూచనలు జోడించి KOT వంటగదికి పంపండి. చెల్లింపు సమయంలో అదే ఆర్డర్ తెరిచి Take Payment ఎంచుకోండి. మొత్తం తనిఖీ చేసి చెల్లింపు తీసుకుని రసీదు ముద్రించండి.',
+  ml: 'KOT തുറന്ന് മേശയോ ടേക്ക്‌അവേ ഓർഡറോ തിരഞ്ഞെടുക്കുക. വിഭവങ്ങളും അളവും നിർദേശങ്ങളും ചേർത്ത് KOT അടുക്കളയിലേക്ക് അയയ്ക്കുക. പണം വാങ്ങുമ്പോൾ അതേ ഓർഡർ തുറന്ന് Take Payment തിരഞ്ഞെടുക്കുക. തുക പരിശോധിച്ച് പണം വാങ്ങി രസീത് പ്രിന്റ് ചെയ്യുക.',
+  kn: 'KOT ತೆರೆದು ಟೇಬಲ್ ಅಥವಾ ಟೇಕ್‌ಅವೇ ಆರ್ಡರ್ ಆಯ್ಕೆಮಾಡಿ. ತಿನಿಸು, ಪ್ರಮಾಣ ಮತ್ತು ಸೂಚನೆಗಳನ್ನು ಸೇರಿಸಿ KOT ಅಡುಗೆಮನೆಗೆ ಕಳುಹಿಸಿ. ಪಾವತಿ ಸಮಯದಲ್ಲಿ ಅದೇ ಆರ್ಡರ್ ತೆರೆದು Take Payment ಆಯ್ಕೆಮಾಡಿ. ಮೊತ್ತ ಪರಿಶೀಲಿಸಿ ಪಾವತಿ ಪಡೆದು ರಸೀದಿ ಮುದ್ರಿಸಿ.',
+  ar: 'افتح KOT واختر الطاولة أو طلب السفري. أضف الأصناف والكميات وملاحظات المطبخ ثم أرسل تذكرة الطلب إلى المطبخ. عند الدفع افتح الطلب نفسه واختر Take Payment، ثم راجع الإجمالي وحصّل المبلغ واطبع الإيصال.',
+  fr: 'Ouvrez KOT et choisissez la table ou la commande à emporter. Ajoutez les plats, les quantités et les consignes, puis envoyez le bon en cuisine. Au moment du paiement, rouvrez la même commande, choisissez Take Payment, vérifiez le total, encaissez et imprimez le reçu.',
+  es: 'Abra KOT y seleccione la mesa o el pedido para llevar. Añada los platos, las cantidades y las notas, y envíe la comanda a cocina. Cuando el cliente vaya a pagar, abra el mismo pedido, seleccione Take Payment, revise el total, cobre e imprima el recibo.',
+};
+function canOpenKot(user) {
+  return (
+    require('../utils/mobile-pos-access').allowed(user, 'sales', 'read') &&
+    user.access?.sales?.read !== false
+  );
+}
+function oldestOpenTable(tables) {
+  if (!tables.length) return 'There are no tables with open kitchen tickets at this outlet.';
+  const timed = tables
+    .map((table) => ({ ...table, at: Date.parse(table.since) }))
+    .filter((table) => Number.isFinite(table.at));
+  if (!timed.length) return 'The open kitchen tickets have no recorded start time to compare.';
+  const earliest = timed.reduce((at, table) => Math.min(at, table.at), Infinity);
+  const tied = timed.filter((table) => table.at === earliest);
+  const names = tied
+    .slice(0, 20)
+    .map((table) => 'Table ' + table.table_number)
+    .join(', ');
+  const minutes = Math.max(0, Math.floor((Date.now() - earliest) / 60000));
+  return (
+    names +
+    (tied.length > 20 ? ' and ' + (tied.length - 20) + ' more tables' : '') +
+    (tied.length === 1 ? ' has' : ' have') +
+    ' the oldest recorded open kitchen ticket (' +
+    minutes +
+    ' min).' +
+    (timed.length < tables.length ? ' Some tables have no recorded start time.' : '')
+  );
+}
+function asksForCheckoutSteps(question) {
+  if (
+    /\b(?:reports?|history|refunds?|returns?|tax(?:es)?|settings?|discounts?|void|cancel|delete|edit|import|export|quotations?|online|wholesale)\b/i.test(
+      question
+    )
+  )
+    return false;
+  return /\b(?:how(?: (?:do (?:i|we)|can (?:i|we)|should (?:i|we)|to))?|steps to|help me(?: to)?)\s+(?:sell\b|ring up\b|(?:make|create|record|add|process|complete|enter)\s+(?:(?:a|an|new|cash|counter|retail)\s+)*(?:sales?|bills?|transactions?)\b)/i.test(
+    question
+  );
+}
+function checkoutLanguage(req, prefs, detected) {
+  if (prefs.response_language && prefs.response_language !== 'auto') return prefs.response_language;
+  if (detected) return detected;
+  const client = req.body?.client;
+  const locale =
+    client?.surface === 'mobile' && typeof client.locale === 'string'
+      ? client.locale.toLowerCase().split(/[-_]/)[0]
+      : '';
+  return locale !== 'auto' && Object.hasOwn(languages.names, locale) ? locale : 'en';
+}
+async function restaurantAnswer(req, question, prefs, saleRequest) {
+  if (!req.assistAccess?.restaurant) return null;
+  const text = question.normalize('NFC').trim();
+  let detected = languages.salesLanguage(text);
+  if (/^comment (?:envoyer une commande en cuisine|encaisser une table)\s*[?.!]?$/i.test(text))
+    detected = 'fr';
+  if (/^¿?c[oó]mo (?:env[ií]o una comanda a (?:la )?cocina|cobro una mesa)\s*[?.!]?$/i.test(text))
+    detected = 'es';
+  const how = /\b(how|steps|explain)\b/i.test(question);
+  const saleHelp =
+    asksForCheckoutSteps(question) ||
+    (how &&
+      /\b(?:make|create|record|add|enter|complete|process)\s+(?:(?:a|an|new|table|takeaway|kitchen)\s+)*orders?\b(?!\s+(?:report|history))/i.test(
+        question
+      ));
+  const kitchen = /\b(kots?|kitchen order tickets?|table orders?|proceed to bill)\b/i.test(
+    question
+  );
+  const settle =
+    /\b(collect|take|receive|settle)\s+(?:(?:the|a|cash|table)\s+)*(?:payment|bill)\b|\b(settle|bill) (?:the )?(?:table|takeaway|take away)\b/i.test(
+      question
+    );
+  const saleFile =
+    /\bpdf\b/i.test(question) &&
+    /\b(sales?|quotation)\b/i.test(question) &&
+    !/\bpurchase\b/i.test(question);
+  const newSalePage = /^(?:open|go to|take me to) (?:the )?(?:new sale|checkout)\b/i.test(question);
+  const target = question
+    .trim()
+    .match(
+      /^(?:please )?(?:(?:settle|bill|open|show)(?: me)? |(?:collect|receive|take) (?:the )?(?:cash )?payment (?:for|from) )(?:the )?(?:table\s+([\p{L}\p{M}\p{N}_ -]{1,120})|(takeaway|take away)(?:\s+(?:bill|orders?|tickets?))?)[?!.]?$/iu
+    );
+  const oldest =
+    /\btable(?:s)?\b/i.test(question) &&
+    /\b(?:longest|oldest)\b/i.test(question) &&
+    /\b(?:wait(?:ing|ed)?|open|ticket|kots?)\b/i.test(question);
+  const floor =
+    oldest ||
+    /\b(?:which|list|show|check|how many)\b.*(?:\b(?:open|active|unpaid)\b.*\b(?:tables?|kots?|kitchen tickets?)\b|\b(?:tables?|kots?)\b.*\b(?:open|active|unpaid)\b)/i.test(
+      question
+    );
+  if (
+    !detected &&
+    !saleHelp &&
+    !saleRequest &&
+    !settle &&
+    !saleFile &&
+    !newSalePage &&
+    !target &&
+    !floor &&
+    !(kitchen && (how || /^(?:open|send|add|create|start|show|kot\b)/i.test(question)))
+  )
+    return null;
+  if (!platform.capabilityAllowed(prefs, 'help', req.user))
+    catalog.fail('Help is disabled for this operator.', 403);
+  const lang = checkoutLanguage(req, prefs, detected);
+  const data = { intent: 'help', answer: restaurantSteps[lang] || restaurantSteps.en, guides: [] };
+  if (!req.assistAccess.cloud && (detected || saleHelp))
+    data.answer += '\n\n' + languages.kitchenTip(lang);
+  if (settle && (!lang || lang === 'en'))
+    data.answer =
+      'Open KOT and select the existing table or takeaway ticket. Choose Take Payment, review the items and total, then collect payment and print the receipt.';
+  if (req.assistAccess.cloud) {
+    // Sending a guest to the floor uses the same sales read right as the KOT screen.
+    const allowed = canOpenKot(req.user);
+    if (allowed) data.page = 'kot';
+    if (target || floor) {
+      if (
+        !allowed ||
+        req.user.access?.sales?.session_filter === true ||
+        !platform.capabilityAllowed(prefs, 'insights', req.user)
+      )
+        catalog.fail('Your POS role cannot view the open tickets for this outlet.', 403);
+      const scope = catalog.outlet(req);
+      const result = await require('./sale.service').getTablesWithActiveOrders(scope.branch_id, {
+        licenseId: scope.license,
+        unpaidOnly: true,
+      });
+      if (!result.status)
+        catalog.fail('The open KOT list could not be loaded. Open KOT and try again.', 503);
+      data.intent = 'kot_status';
+      data.kot_lookup = oldest
+        ? { kind: 'oldest' }
+        : target
+          ? target[2]
+            ? { kind: 'takeaway' }
+            : { kind: 'table', table: target[1] }
+          : { kind: 'floor' };
+      const tables = result.data.table_details;
+      if (oldest) data.answer = oldestOpenTable(tables);
+      else if (target) {
+        const takeaway = !!target[2];
+        let label = target[1],
+          ticket = result.data.takeaway_detail;
+        if (!takeaway) {
+          const { configuredTable } = require('./ai-assist-kitchen');
+          let configured = await configuredTable(req, label);
+          // Prefer the entire table name, including names that end in "Orders".
+          if (
+            !configured &&
+            !tables.some((row) => row.table_number.toLowerCase() === label.toLowerCase())
+          ) {
+            const short = label.replace(/ (?:bill|orders?|tickets?)$/i, '');
+            if (short !== label) {
+              label = short;
+              configured = await configuredTable(req, label);
+            }
+          }
+          if (configured) label = String(configured.tableorder_value);
+          ticket = tables.find((row) => row.table_number === label);
+          if (!configured && !ticket) {
+            const matching = tables.filter(
+              (row) => row.table_number.toLowerCase() === label.toLowerCase()
+            );
+            if (matching.length > 1)
+              catalog.fail('Choose the exact table name shown on the KOT screen.');
+            ticket = matching[0];
+            const number = require('./ai-assist-order-lines').spokenNumber(label);
+            if (!ticket && number !== undefined)
+              ticket = tables.find((row) => row.table_number === String(number));
+          }
+          if (ticket) label = ticket.table_number;
+          data.kot_lookup = { kind: 'table', table: label };
+        }
+        const name = takeaway ? 'takeaway' : 'table ' + label;
+        if (ticket) {
+          data.kot_table = takeaway ? 'TA' : ticket.table_number;
+          const openOrder =
+            req.body?.client?.surface === 'mobile'
+              ? ' On the till, open the order in KOT to review it.'
+              : ' Open the order in KOT to review it.';
+          data.answer =
+            'There ' +
+            (ticket.orders === 1 ? 'is 1 open KOT' : 'are ' + ticket.orders + ' open KOTs') +
+            ' for ' +
+            name +
+            '.' +
+            openOrder +
+            (settle ? ' Choose Take Payment when the guest is ready to pay.' : '');
+        } else
+          data.answer =
+            'There is no open KOT for ' +
+            name +
+            ' at this outlet. Check the table or takeaway order in KOT before collecting payment.';
+      } else {
+        const count =
+          tables.reduce((sum, row) => sum + row.orders, 0) +
+          (result.data.takeaway_detail?.orders || 0);
+        data.answer = count
+          ? 'This outlet has ' +
+            count +
+            ' open kitchen ' +
+            (count === 1 ? 'ticket' : 'tickets') +
+            '.\n' +
+            tables
+              .slice(0, 20)
+              .map((row) => 'Table ' + row.table_number + ' · ' + row.orders)
+              .concat(
+                result.data.has_takeaway ? ['Takeaway · ' + result.data.takeaway_detail.orders] : []
+              )
+              .join('\n') +
+            (tables.length > 20 ? '\nOpen KOT for the remaining tables.' : '')
+          : 'There are no open kitchen tickets at this outlet.';
+      }
+    }
+  } else if (!detected && (floor || target || (!how && (saleRequest || settle || kitchen)))) {
+    if (floor || target)
+      data.answer =
+        'Open KOT to see the tables and takeaway orders with unpaid kitchen tickets. Choose the existing order and use Take Payment when it is ready for payment.';
+    if (req.assistAccess.state === 'community') data.cloud_offer = 'signup';
+    if (req.assistAccess.state === 'expired') data.cloud_offer = 'renew';
+  }
+  data.conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+    question,
+  });
+  await platform.saveMessage(req, data.conversation_id, 'assistant', data);
+  return data;
+}
+async function answer(req, question, prefs) {
+  const q = question.toLowerCase();
+  const mobile = req.body?.client?.surface === 'mobile';
+  const detected = languages.salesLanguage(q);
+  const saleHelp = detected || asksForCheckoutSteps(q);
+  const page = pages.find(([pattern]) => pattern.test(q));
+  const navigation = page && /\b(open|navigate|take me|go to|show me the .*page)\b/.test(q);
+  const lookup =
+    !/purchase order/.test(q) &&
+    /\b(orders?|queue)\b/.test(q) &&
+    /\b(new|pending|waiting|check|incoming|refresh|latest)\b/.test(q);
+  const chooseFile = /\b(open|choose|select|upload|attach) (?:a |an |my |the )?file\b/.test(q);
+  const bulkPrices =
+    /\b(bulk|batch|csv|xlsx|spreadsheet|excel)\b/.test(q) && /\b(prices?|pricing)\b/.test(q);
+  const file =
+    chooseFile ||
+    bulkPrices ||
+    /\b(import|spreadsheet|excel|xlsx|csv|photos?|pictures?|pdf|upload)\b/.test(q);
+  const stuck =
+    /\b(stuck|not helpful|didn.t help|not satisfied|contact support|talk to support|still.*work)\b/.test(
+      q
+    );
+  const recordHelp = languages.salesRecordHelp(question, prefs.response_language);
+  const reprintHelp =
+    /\bhow (?:do i|can i|do we|to) (?:reprint|print (?:a |another )?copy of)\b/.test(q) &&
+    /\b(receipt|bill)\b/.test(q) &&
+    !/\b(purchase|supplier|kitchen|kot)\b/.test(q);
+  const taxHelp =
+    ['auto', 'en'].includes(prefs.response_language || 'auto') &&
+    /^(?:how (?:do (?:i|we)|can (?:i|we)|to)|steps to) (?:add|create|set up) (?:(?:an? )?(?:new )?)(?:tax(?: rate)?|gst rate|vat rate)[?.!]*$/i.test(
+      q.trim()
+    );
+  if (
+    !taxHelp &&
+    !stuck &&
+    !file &&
+    !lookup &&
+    !navigation &&
+    !saleHelp &&
+    !recordHelp &&
+    !reprintHelp
+  )
+    return null;
+  if (!platform.capabilityAllowed(prefs, 'help', req.user))
+    catalog.fail('Help is disabled for this operator.', 403);
+  const data = { intent: 'guided_help', guides: guides(question) };
+  if (recordHelp) return { intent: 'help', guides: [], answer: recordHelp };
+  if (reprintHelp)
+    return {
+      intent: 'help',
+      guides: [],
+      answer: mobile
+        ? 'Open Receipts on your POS app and select the saved sale. Check the receipt number and total. If it has already been printed, select Allow another copy, then tap Print.'
+        : 'Open Sales History, select the date of the original sale and find the bill. Check its receipt number and total. Open Share and choose the receipt print option for your printer. Your role needs receipt reprint permission.',
+    };
+  const language = saleHelp ? checkoutLanguage(req, prefs, detected) : prefs.response_language;
+  if (taxHelp) {
+    data.intent = 'help';
+    data.guides = [];
+    data.answer =
+      'Open Manage → Tax → Tax Rates and check whether the rate already exists. Select New, enter the tax name and its approved percentage in Value, then select Save. Check the new row to verify the percentage.';
+  } else if (saleHelp) {
+    data.intent = 'help';
+    data.answer =
+      languages.saleAnswer(language) ||
+      '1. Open Sales → New Sale. Scan the barcode or search for the item by name or SKU.\n2. Add the item to the cart. Check the quantity, price and total. Choose a customer if needed.\n3. Open payment and select how the customer paid. For cash, choose Cash and enter the amount received.\n4. Complete the sale and print the receipt if requested. You can find the saved bill in Sales History.';
+    if (mobile) {
+      const locale =
+        typeof req.body.client.locale === 'string'
+          ? req.body.client.locale.toLowerCase().split(/[-_]/)[0]
+          : 'en';
+      let custom = {};
+      if (req.handsetDevice && require('./mobile-pos').allowed(req.user, 'sales')) {
+        const { WordingProfiles, resolveBundle } = require('./wording-profiles');
+        const profiles = new WordingProfiles(
+          req.db.collection('settings'),
+          req.tenantContext.licenseId
+        );
+        custom = resolveBundle(
+          await profiles.read(),
+          String(req.tenantContext.branchId),
+          locale,
+          profiles.labels
+        ).sourceValues;
+      }
+      data.answer = languages.handsetSaleAnswer(language, locale, custom);
+    }
+    if (!req.assistAccess.cloud)
+      data.answer +=
+        '\n\n' +
+        (mobile && language === 'en'
+          ? 'Tip: In Cloud AI Assist you can type a sale, dictate it, or attach a written order for review.'
+          : languages.saleTip(language));
+    data.guides = [];
+  } else if (stuck) {
+    data.answer = mobile
+      ? 'Open AI Assist settings, choose Contact support, enter your reply email and describe the issue. Send the request to get a support reference.'
+      : 'Open AI Assist settings and choose Contact support to send this conversation.';
+    data.tool = 'support';
+  } else if (lookup && !/\bhow\b/.test(q)) {
+    data.guides = [];
+    if (req.assistAccess.cloud) {
+      data.answer = await orderStatus(req, prefs);
+      data.page = 'onlineorders';
+      data.refresh = true;
+    } else {
+      Object.assign(data, cloudPrompt(req.assistAccess.state, 'check incoming orders in chat'));
+      data.answer = 'Open Online orders to review the queue. ' + data.answer;
+    }
+  } else if (
+    file &&
+    !/\bpdf\b/.test(q) &&
+    /\b(customers?|suppliers?|purchase orders?)\b/.test(q) &&
+    !/\b(items?|catalog)\b/.test(q)
+  ) {
+    data.answer =
+      'The chat importer supports items and item prices. Which records do you need to import, and which columns does your file contain?';
+  } else if (file) {
+    if (/\bpdf\b/.test(q) && /\b(sales?|purchases?|orders?|quotations?)\b/.test(q)) {
+      data.answer =
+        'Choose your PDF, then select Sales quotation or Purchase order. Review the quantities and prices before saving the draft.';
+      data.tool = 'pdf';
+    } else if (bulkPrices) {
+      data.answer =
+        'Upload a CSV or XLSX with two columns: itemid and selling_price. Use one exact SKU per row. Review each old and new selling price, then approve the update.';
+      data.tool = 'sheet';
+      data.priceTemplate = true;
+    } else if (chooseFile) {
+      data.answer = 'Use + to choose a file from this device.';
+      data.tool = 'attach';
+    } else if (/photo|picture|image/.test(q)) {
+      data.answer = 'Choose a photo, enter the item name or SKU, then review the gallery change.';
+      data.tool = 'photo';
+    } else if (/pdf/.test(q)) {
+      data.answer = 'Choose a PDF to read its text in this conversation.';
+      data.tool = 'pdf';
+    } else {
+      data.answer =
+        'Use the 18-column Items CSV template from Inventory → Items → Import. In AI Assist you can validate CSV or Excel first, review the numbers of new and existing items, then approve the import. Matching names and SKUs can update stock and prices.';
+      data.tool = 'sheet';
+    }
+    if (mobile && req.assistAccess.cloud && data.tool === 'sheet') {
+      data.answer = bulkPrices
+        ? 'Tap + and choose a CSV with itemid and selling_price. Choose Review SKU and selling price, check each old and new price, then tap Save.'
+        : 'Use the 18-column Items CSV template from Inventory → Items → Import. Tap +, choose the CSV, then tap Review item import. Check how many items will be created or updated before tapping Save. An import can change prices and stock quantities.';
+      if (req.body.client.local_xlsx === true) {
+        data.answer = bulkPrices
+          ? 'Tap +, choose Attach file and select a CSV or XLSX with itemid and selling_price. Choose Review SKU and selling price, check each old and new price, then tap Save.'
+          : 'Use the 18-column Items template. Tap +, choose Attach file and select the CSV or XLSX. Tap Review item import, check how many items will be created or updated, then tap Save. An import can change prices and stock quantities.';
+        if (/excel|xlsx/.test(q))
+          data.answer +=
+            ' For Excel use one worksheet with plain values and store formatted SKUs as text.';
+      } else if (/excel|xlsx/.test(q))
+        data.answer = 'Export the worksheet as UTF-8 CSV first. ' + data.answer;
+    }
+    if (mobile && req.assistAccess.cloud && data.tool === 'attach')
+      data.answer =
+        'Tap +, then choose Attach file for a CSV or a text document, or Choose a photo for an item gallery. Text documents open on the device. For retail cash orders, check the quantity and SKU lines before choosing Review cash sale.';
+    if (mobile && req.assistAccess.cloud && data.tool === 'pdf') {
+      if (req.body.client.local_pdf === true) {
+        data.answer =
+          'Tap +, choose Attach file and select an unlocked PDF (up to 6 MB and 12 pages). AI Assist reads it on this device. Check the extracted text before using any item lines.';
+        if (/purchase|quotation/.test(q))
+          data.answer +=
+            ' For a purchase order, enter each quantity, SKU and unit cost (2 x SKU @ 45). Choose Review purchase order, check each supplier and total, then Save. For a retail quotation, enter quantity and SKU, choose Review quotation, then Save.';
+        else if (!req.assistAccess.restaurant)
+          data.answer +=
+            ' For a retail cash order, edit the quantity and SKU lines, choose Review cash sale, then confirm Cash received after payment.';
+      } else
+        data.answer =
+          'Open AI Assist in the POS web or desktop app and choose the PDF there. ' + data.answer;
+      delete data.tool;
+    }
+    if (!req.assistAccess.cloud) {
+      data.answer =
+        data.tool === 'sheet'
+          ? 'Open Inventory → Items → Import. Download CSV Sample, fill in the template, then select the reviewed CSV to start importing. Matching names and SKUs can replace stock and prices.'
+          : 'To work with a file in chat, choose it from your device using + in Cloud.';
+      delete data.tool;
+      data.answer += ' Chat attachments are available with Cloud.';
+      if (req.assistAccess.state === 'community') data.cloud_offer = 'signup';
+      if (req.assistAccess.state === 'expired') data.cloud_offer = 'renew';
+    }
+  } else if (navigation) {
+    if (req.assistAccess.cloud) {
+      catalog.right(req, page[3], page[4]);
+      data.page = page[1];
+    }
+    data.answer = req.assistAccess.cloud
+      ? 'Open ' + page[2] + ' at your current outlet.'
+      : 'Find ' + page[2] + ' in your POS menu. Guided navigation is available with Cloud.';
+  } else return null;
+  // A staff-authored FAQ may replace procedural help. Entitlements, actions and live shop answers stay on their own paths.
+  if (
+    !stuck &&
+    !navigation &&
+    !data.page &&
+    (taxHelp || saleHelp || file) &&
+    /^\s*(how|where|what|can I)\b/i.test(question)
+  ) {
+    const faq = await require('./ai-assist-beta').publishedKnowledge(question, {
+      ...prefs,
+      response_language: language,
+    });
+    if (faq) {
+      Object.assign(data, faq, { guides: [] });
+      if (saleHelp && !req.assistAccess.cloud) data.answer += '\n\n' + languages.saleTip('en');
+    }
+  }
+  const conversation = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+    question,
+  });
+  data.conversation_id = conversation;
+  await platform.saveMessage(req, conversation, 'assistant', data);
+  return data;
+}
+module.exports = { answer, guides, orderStatus, restaurantAnswer, canOpenKot, cloudPrompt };

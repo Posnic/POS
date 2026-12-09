@@ -159,7 +159,10 @@ async function attachTenantContext(req, user) {
   const [branch, persistedUser] = await Promise.all([
     db
       .collection('branches')
-      .findOne({ _id: branchId, license: licenseId }, { projection: { branch_name: 1 } }),
+      .findOne(
+        { _id: branchId, license: licenseId },
+        { projection: { branch_name: 1, country: 1 } }
+      ),
     userId
       ? db.collection('users').findOne(
           {
@@ -182,6 +185,7 @@ async function attachTenantContext(req, user) {
   req.tenantContext = {
     branchId,
     branchName,
+    ...(typeof branch.country === 'string' ? { branchCountry: branch.country } : {}),
     licenseId,
     validated: true,
   };

@@ -5915,7 +5915,7 @@ class ItemRepository extends BaseModel {
       .toArray();
   }
 
-  async quickPatch(id, fields, context) {
+  async quickPatch(id, fields, context, conditions) {
     try {
       const collection = await this.getCollection(this.collectionName);
       const objectId = ObjectId.isValid(id) ? new ObjectId(id) : id;
@@ -5949,6 +5949,7 @@ class ItemRepository extends BaseModel {
       const result = await collection.updateOne(
         {
           _id: objectId,
+          ...(conditions ? { $and: [conditions] } : {}),
           ...require('../utils/record-scope').scope(context),
           ...(set.selling_price !== undefined ? sellingPriceHold.writable(set.selling_price) : {}),
         },
@@ -7145,6 +7146,33 @@ class ItemRepository extends BaseModel {
       }
 
       const now = new Date();
+      if (context.validateOnly || context.expectedCatalog) {
+        const snapshot = documentsToInsert.map((item) => {
+          const record = existingByRow.get(item);
+          return record
+            ? [record._id, record.updated_date, record.selling_price, record.available_quantity]
+            : null;
+        });
+        const fingerprint = require('node:crypto')
+          .createHash('sha256')
+          .update(JSON.stringify(snapshot))
+          .digest('hex');
+        if (context.validateOnly)
+          return {
+            status: true,
+            data: {
+              create: documentsToInsert.length - alreadyData.length,
+              update: alreadyData.length,
+              fingerprint,
+            },
+          };
+        if (context.expectedCatalog !== fingerprint)
+          return {
+            status: false,
+            message: 'The catalog changed. Validate and review the file again.',
+          };
+      }
+
       const branchName = context.branchName || '';
       const userName = context.userName || 'System';
       const userId = context.userId || null;
