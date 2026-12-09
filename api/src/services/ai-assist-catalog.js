@@ -409,6 +409,7 @@ async function applyReview(req, id, automatic) {
         ? op.name + ' tax created at ' + op.amount + '% in ' + branch + '.'
         : op.name + (op.kind === 'price' ? ' updated.' : ' created.'),
     ...(itemId ? { itemId } : {}),
+    ...(op.kind === 'tax' && hasRight(req, 'setting', 'read') ? { taxId: result.data } : {}),
   };
   const audit = { proposal: id, kind: op.kind, itemId, automatic };
   if (op.kind === 'price') {
@@ -448,6 +449,19 @@ async function details(req, res) {
   return res.json({ type: 'success', data: item });
 }
 
+async function taxDetails(req, res) {
+  if (!req.assistAccess.cloud) fail('Viewing shop data requires Cloud.', 403);
+  right(req, 'setting', 'read');
+  if (!ObjectId.isValid(req.params.id)) fail('Invalid tax rate.');
+  const db = await Base.getDb();
+  const tax = await db.collection('grouptax').findOne(
+    { ...outlet(req), _id: new ObjectId(req.params.id), tax_group: 'no', is_deleted: { $ne: true } },
+    { projection: { name: 1, rate: 1, branch_name: 1 } }
+  );
+  if (!tax) fail('Tax rate unavailable in this outlet.', 404);
+  return res.json({ type: 'success', data: tax });
+}
+
 function canReadHistory(req, payload) {
   if (payload?.catalog_kind === 'tax') return hasRight(req, 'setting', 'read');
   if (payload?.itemId || ['create', 'price'].includes(payload?.catalog_kind))
@@ -463,6 +477,7 @@ module.exports = {
   propose,
   confirm,
   details,
+  taxDetails,
   authorize,
   right,
   outlet,

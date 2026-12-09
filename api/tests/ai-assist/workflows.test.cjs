@@ -668,8 +668,27 @@ test('tax review records one complete rate at the selected outlet and checks per
   const result=await taxes.findOne(filter);
   assert.equal(String(result.branch_id),String(branch));
   assert.equal(String(result.created_by_id),String(owner));
+  assert.equal(saved.taxId,String(result._id));
+  const path=assistant+'tax-rates/'+saved.taxId;
+  assert.equal((await call(path)).rate,7.5);
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.setting.read':false}});
+  await call(path,{status:403});
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.setting.read':true}});
+  cloud=false;
+  await call(path,{status:403});
+  cloud=true;
+  await taxes.updateOne(filter,{$set:{branch_id:otherBranch}});
+  await call(path,{status:404});
   assert.equal(result.rate,7.5);
   assert.deepEqual(result.tax_fields,[{tax_id:result._id,tax_name:'Local GST',tax_value:7.5}]);
+});
+
+test('Community operators can follow the English tax setup guide',async()=>{
+  await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$set:{response_language:'en'}},{upsert:true});
+  cloud=false;
+  const help=await ask('How do I add a tax rate?');
+  assert.match(help.answer,/Tax Rates.*New.*Value.*Save/s);
+  assert.equal(help.proposal,undefined);
 });
 
 test('checkout help follows a saved language and recognizes Tamil in automatic mode',async()=>{

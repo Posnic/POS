@@ -90,6 +90,7 @@ router.get(
 router.post('/files/preview', endpoint(files.preview));
 router.post('/files/:id/confirm', endpoint(files.confirm));
 router.post('/reviews/:id/confirm', endpoint(catalog.confirm));
+router.get('/tax-rates/:id', endpoint(catalog.taxDetails));
 router.get('/catalog/:id', endpoint(catalog.details));
 router.use((req, res, next) => {
   if (req.method === 'GET') return next();

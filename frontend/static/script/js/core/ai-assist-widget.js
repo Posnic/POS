@@ -182,6 +182,17 @@ $(function () {
         panel.find('#assist-drawer').prop('hidden',!open);
         panel.find('[data-do=history]').attr('aria-expanded',String(open));
     }
+    function viewSavedRecord(payload){
+        if(payload.itemId)viewItem(payload.itemId);
+        if(!payload.taxId)return;
+        const revision=turn;
+        $('<button type="button">View tax rate</button>').appendTo(feed).on('click',async()=>{
+            try{
+                const tax=await request('tax-rates/'+encodeURIComponent(payload.taxId));
+                if(revision===turn)line([tax.name,tax.rate+'%',tax.branch_name].filter(Boolean).join(' · '));
+            }catch(error){if(revision===turn)line(error.message);}
+        });
+    }
     function viewItem(itemId){
         if(!itemId)return;
         const revision=turn;
@@ -240,7 +251,7 @@ $(function () {
                         line(message.payload.question||message.payload.answer,message.role==='user');
                         if(message.role==='user')question=message.payload.question||'';
                         else if(message.role==='assistant'){
-                            viewItem(message.payload.itemId);
+                            viewSavedRecord(message.payload);
                             refreshKitchenStatus(message.payload.kot_lookup);
                             cloudOffer(message.payload.cloud_offer,question);
                             feedback(message.payload.exchange_id,message.payload.feedback_state);
@@ -1050,13 +1061,13 @@ $(function () {
             if(r.refresh)$('<button type="button">Refresh orders</button>').appendTo(feed).on('click',()=>{input.val('Check new orders');panel.find('form').trigger('submit');});
             if(['attach','photo','sheet','pdf'].includes(r.tool))$('<button type="button" data-do="attach">Choose file</button>').appendTo(feed);
             if(r.tool==='sheet'&&r.priceTemplate)$('<a download="item-prices.csv">Download price CSV template</a>').attr('href','data:text/csv;charset=utf-8,itemid%2Cselling_price%0D%0A').appendTo(feed);
-            viewItem(r.itemId);
+            viewSavedRecord(r);
             if(r.proposal){
                 approvalButton(feed,'Approve change',revision,async()=>{
                     const saved=await request('reviews/'+encodeURIComponent(r.proposal)+'/confirm',{});
                     if(revision!==turn)return;
                     line(saved.answer);
-                    viewItem(saved.itemId);
+                    viewSavedRecord(saved);
                     feed.scrollTop(feed[0].scrollHeight);
                 });
             }

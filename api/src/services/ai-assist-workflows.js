@@ -362,7 +362,9 @@ async function answer(req, question, prefs) {
   const recordHelp = languages.salesRecordHelp(question, prefs.response_language);
   const reprintHelp = /\bhow (?:do i|can i|do we|to) (?:reprint|print (?:a |another )?copy of)\b/.test(q) &&
     /\b(receipt|bill)\b/.test(q) && !/\b(purchase|supplier|kitchen|kot)\b/.test(q);
-  if (!stuck && !file && !lookup && !navigation && !saleHelp && !recordHelp && !reprintHelp) return null;
+  const taxHelp = ['auto', 'en'].includes(prefs.response_language || 'auto') &&
+    /^(?:how (?:do (?:i|we)|can (?:i|we)|to)|steps to) (?:add|create|set up) (?:a |an |new |a new )*(?:tax(?: rate)?|gst rate|vat rate)[?.!]*$/i.test(q.trim());
+  if (!taxHelp && !stuck && !file && !lookup && !navigation && !saleHelp && !recordHelp && !reprintHelp) return null;
   if (!platform.capabilityAllowed(prefs, 'help', req.user))
     catalog.fail('Help is disabled for this operator.', 403);
   const data = { intent: 'guided_help', guides: guides(question) };
@@ -371,7 +373,11 @@ async function answer(req, question, prefs) {
     ? 'Open Receipts on your POS app and select the saved sale. Check the receipt number and total. If it has already been printed, select Allow another copy, then tap Print.'
     : 'Open Sales History, select the date of the original sale and find the bill. Check its receipt number and total. Open Share and choose the receipt print option for your printer. Your role needs receipt reprint permission.' };
   const language = saleHelp ? checkoutLanguage(req, prefs, detected) : prefs.response_language;
-  if (saleHelp) {
+  if (taxHelp) {
+    data.intent = 'help';
+    data.guides = [];
+    data.answer = 'Open Manage → Tax → Tax Rates and check whether the rate already exists. Select New, enter the tax name and its approved percentage in Value, then select Save. Check the new row to verify the percentage.';
+  } else if (saleHelp) {
     data.intent = 'help';
     data.answer =
       languages.saleAnswer(language) ||
@@ -501,7 +507,7 @@ async function answer(req, question, prefs) {
     !stuck &&
     !navigation &&
     !data.page &&
-    (saleHelp || file) &&
+    (taxHelp || saleHelp || file) &&
     /^\s*(how|where|what|can I)\b/i.test(question)
   ) {
     const faq = await require('./ai-assist-beta').publishedKnowledge(question, {
