@@ -161,11 +161,14 @@ async function direct(req, question, prefs) {
     /^(?:what|which) (?:other )?features (?:are available|do (?:we|you|i) have|does posnic (?:have|support))(?: (?:here|at this outlet|in posnic))?[?!. ]*$/i.test(
       question
     );
-  const id = localMatch(question);
+  const status = question.trim().match(/^is (?:the )?(.+?)(?: feature| module)? (?:currently |already )?(?:enabled|disabled|on|off|active)(?: (?:here|(?:at|for|in) (?:this|my|our) (?:outlet|shop|store)))?[?!.]*$/i);
+  const statusId = status && Object.keys(features).find(key => features[key].label.toLowerCase() === status[1].toLowerCase());
+  const id = statusId || localMatch(question);
   if (!id && !overview) return null;
   // The KOT flow supplies localized checkout steps for existing restaurant sales.
   if (
     id === 'restaurant' &&
+    !statusId &&
     req.assistAccess.restaurant &&
     !/\b(enable|set ?up|feature|switch on|turn on)\b/i.test(question)
   )
