@@ -35,7 +35,7 @@ async function main(){
         await approveItem.click();
         await page.getByText(/Shared Counter Tea already exists.*INR 70/).waitFor();
         await page.getByRole('button',{name:'View item',exact:true}).click();
-        await page.getByText(/Shared Counter Tea · SKU .*Selling price 70/).waitFor();
+        await page.locator('.assist-item-details').filter({hasText:'Shared Counter Tea'}).getByText('70',{exact:true}).waitFor();
         await changeMode('auto');
         const intercepted=Promise.withResolvers(),release=Promise.withResolvers();
         const calls=[];

@@ -186,8 +186,85 @@ $(function () {
         panel.find('#assist-drawer').prop('hidden',!open);
         panel.find('[data-do=history]').attr('aria-expanded',String(open));
     }
+    async function receiptPrint(host,receipt,revision,compact=false){
+        const button=$('<button type="button" class="assist-print-action" data-pending-receipt>').appendTo(host);
+        if(compact)button.addClass('assist-inline-action');
+        const glyph=$('<span class="assist-print-icon">').html(icon('printer')).appendTo(button);
+        const label=$('<strong>').text(compact?i18n.t('lang_print','Print'):i18n.t('lang_print_receipt','Print receipt')).appendTo(button);
+        if(!compact)$('<span class="assist-print-number">').text(receipt.number).appendTo(button);
+        refreshApprovalButtons();
+        async function print(confirmed){
+            if(!button.is('[data-pending-receipt]'))return;
+            button.removeAttr('data-pending-receipt').prop('disabled',true);
+            function pending(){button.attr('data-pending-receipt','');refreshApprovalButtons();}
+            try{
+                const data=await request('receipts/'+encodeURIComponent(receipt.id)+'/print',{confirmed});
+                if(changingAccess)await changingAccess;
+                if(revision!==turn)return;
+                if(data.confirmationRequired||!access.cloud||access.mode==='read'||(!confirmed&&access.mode!=='auto')){pending();return;}
+                if(!/^[a-f\d]{24}$/i.test(data.id))throw Error('Invalid receipt reference.');
+                if(typeof PosnicPro.sales?.view?.printSale==='function')PosnicPro.sales.view.printSale(data.id,'sale');
+                else location.hash='/sales/'+data.id+'/print';
+                button.addClass('assist-print-requested');
+                glyph.html(icon('check'));
+                label.text(i18n.t('lang_print_requested','Print requested'));
+            }catch(error){if(revision===turn){line(error.message);pending();}}
+        }
+        button.on('click',()=>print(true));
+        if(receipt.auto)await print(false);
+    }
+    function recordLink(host,href,label){
+        return $('<a class="assist-inline-action">').attr('href',href).text(label).appendTo(host).on('click',()=>setOpen(false));
+    }
+    function saleActions(id,number,host=feed){
+        if(!/^[a-f\d]{24}$/i.test(id))return;
+        const actions=$('<div class="assist-record-actions">').appendTo(host);
+        recordLink(actions,'#/sales/'+id,i18n.t('lang_view','View'));
+        recordLink(actions,'#/sales/'+id+'/pdf',i18n.t('lang_download_pdf','Download PDF'));
+        receiptPrint(actions,{id,number},turn,true);
+    }
+    function draftLinks(host,output){
+        if(!output)return;
+        const actions=$('<div class="assist-record-actions">').appendTo(host);
+        if(output.quotation?.id)recordLink(actions,'#/quotes/'+encodeURIComponent(output.quotation.id),i18n.t('lang_quotation_2','Quotation')+' '+(output.quotation.quote_id||''));
+        for(const order of output.purchase_orders||[])recordLink(actions,'#/purchaseorders/'+encodeURIComponent(order.id),order.po_id||i18n.t('lang_purchase_orders','Purchase orders'));
+    }
+    function receiptReview(host,result,question=true){
+        const bill=result.receipt_summary;
+        if(!bill?.lines?.length){$('<div class="assist-answer">').text(result.answer).appendTo(host);return;}
+        const card=$('<section class="assist-sale-review">').appendTo(host);
+        $('<strong>').text(i18n.t('lang_sales_receipt_2','Sales Receipt')).appendTo(card);
+        $('<small>').text(bill.customer).appendTo(card);
+        const table=$('<table>').appendTo(card);
+        const head=$('<tr>').appendTo($('<thead>').appendTo(table));
+        for(const label of [i18n.t('lang_item','Item'),i18n.t('lang_quantity_title','Qty'),i18n.t('lang_unit_price','Unit price')]){
+            $('<th scope="col">').text(label).appendTo(head);
+        }
+        const money=value=>bill.currency+' '+Number(value).toFixed(2);
+        const rows=$('<tbody>').appendTo(table);
+        for(const item of bill.lines){
+            const row=$('<tr>').appendTo(rows);
+            const name=$('<td>').text(item.item_name).appendTo(row);
+            if(item.discount_amount||item.discount_percentage)$('<small>').text(item.discount_amount?
+                i18n.t('lang_discount_amount','Discount amount')+' '+money(item.discount_amount):
+                i18n.t('lang_discount','Discount %')+' '+item.discount_percentage+'%').appendTo(name);
+            $('<td>').text(item.qty).appendTo(row);
+            $('<td>').text(money(item.unit_price)).appendTo(row);
+        }
+        const totals=$('<div class="assist-receipt-totals">').appendTo(card);
+        $('<span>').text(i18n.t('lang_tax','Tax')).appendTo(totals);
+        $('<span>').text(money(bill.tax)).appendTo(totals);
+        $('<strong>').text(i18n.t('lang_total','Total')).appendTo(totals);
+        $('<strong>').text(money(bill.total)).appendTo(totals);
+        if(question)$('<p class="assist-payment-question">').text(i18n.t('lang_have_you_received_the_cash','Have you received the cash?')).appendTo(host);
+        return card;
+    }
     function viewSavedRecord(payload){
-        if(payload.itemId)viewItem(payload.itemId);
+        if(payload.itemId && /^[a-f\d]{24}$/i.test(payload.itemId)){
+            const actions=$('<div class="assist-record-actions">').appendTo(feed);
+            viewItem(payload.itemId,actions);
+            recordLink(actions,'#/items/'+payload.itemId,i18n.t('lang_open_item','Open Item'));
+        }
         if(!payload.taxId)return;
         const revision=turn;
         $('<button type="button"><lang class="lang_view_tax_rate">View tax rate</lang></button>').appendTo(feed).on('click',async()=>{
@@ -197,19 +274,27 @@ $(function () {
             }catch(error){if(revision===turn)line(error.message);}
         });
     }
-    function viewItem(itemId){
+    function viewItem(itemId,host=feed){
         if(!itemId)return;
         const revision=turn;
-        $('<button type="button"><lang class="lang_iv2_view">View item</lang></button>').appendTo(feed).on('click',async()=>{
+        $('<button type="button" class="assist-inline-action"><lang class="lang_iv2_view">View item</lang></button>').appendTo(host).on('click',async()=>{
             try{
                 const item=await request('catalog/'+encodeURIComponent(itemId));
                 if(revision!==turn)return;
-                const details=[item.name];
-                for(const [label,value] of [['SKU',item.itemid],['Selling price',item.selling_price],['Stock',item.available_quantity]]){
-                    if(value!=null && value!=='')details.push(label+' '+value);
+                host.prev('.assist-item-details').remove();
+                const card=$('<section class="assist-item-details">').insertBefore(host);
+                $('<strong>').text(item.name).appendTo(card);
+                const list=$('<dl>').appendTo(card);
+                for(const [label,value] of [
+                    [i18n.t('lang_sku','SKU'),item.itemid],
+                    [i18n.t('lang_selling_price','Selling Price'),item.selling_price],
+                    [i18n.t('lang_stock','Stock'),item.available_quantity],
+                    [i18n.t('lang_tax','Tax'),item.tax!=null && String(item.tax).trim()!==''?item.tax+'%':null]
+                ]){
+                    if(value==null||value==='')continue;
+                    $('<dt>').text(label).appendTo(list);
+                    $('<dd>').text(value).appendTo(list);
                 }
-                if(item.tax!=null && String(item.tax).trim()!=='' && Number.isFinite(Number(item.tax)))details.push('Tax '+item.tax+'%');
-                line(details.join(' · '));
             }catch(error){if(revision===turn)line(error.message);}
         });
     }
@@ -252,7 +337,15 @@ $(function () {
                     let question='';
                     for(const message of chat.messages){
                         receiptContext=message.role==='assistant' ? message.payload.receipt_context||null : null;
-                        line(message.payload.question||message.payload.answer,message.role==='user');
+                        const payload=message.payload;
+                        if(message.role==='assistant' && payload.receipt_summary){
+                            const card=receiptReview(feed,payload,false);
+                            if(payload.sale_number){
+                                $('<div class="assist-sale-saved">').text(i18n.t('lang_cash_sale_recorded','Cash sale recorded.')+' '+payload.sale_number).appendTo(card);
+                                saleActions(payload.receipt_context,payload.sale_number,card);
+                            }
+                        }else line(payload.question||payload.answer,message.role==='user');
+                        if(!payload.receipt_summary && payload.intent==='cash_sale_action' && payload.sale_number)saleActions(payload.receipt_context,payload.sale_number);
                         if(message.role==='user')question=message.payload.question||'';
                         else if(message.role==='assistant'){
                             viewSavedRecord(message.payload);
@@ -712,7 +805,9 @@ $(function () {
         pendingCash?.dismiss();
         const choices=$('<div class="assist-cash-choices" role="group" aria-label="Have you received the cash?" data-t-aria-label="lang_have_you_received_the_cash">').appendTo(host);
         let busy=false;
-        const dismiss=()=>{choices.remove();if(pendingCash?.id===id)pendingCash=null;};
+        const prompt=choices.prev('.assist-payment-question');
+        const card=prompt.prev('.assist-sale-review');
+        const dismiss=()=>{prompt.remove();choices.remove();if(pendingCash?.id===id)pendingCash=null;};
         const reply=async answer=>{
             if(busy||revision!==turn||!choices[0].isConnected)return;
             if(answer==='cancel'){dismiss();line('Checkout cancelled.');onFinish?.(false);return;}
@@ -726,7 +821,9 @@ $(function () {
                 if(revision!==turn)return;
                 receiptContext=String(saved.sales_id||saved._id);
                 dismiss();
-                line('Cash sale recorded. Receipt '+(saved.sale_number||receiptContext)+'.');
+                const destination=card.length?card:feed;
+                $('<div class="assist-sale-saved" role="status">').text(i18n.t('lang_cash_sale_recorded','Cash sale recorded.')+' Receipt '+(saved.sale_number||receiptContext)+'.').appendTo(destination);
+                saleActions(receiptContext,saved.sale_number||receiptContext,destination);
                 onFinish?.(true);
             }catch(error){if(revision===turn){busy=false;choices.find('button').prop('disabled',false);refreshApprovalButtons();onFinish?.(false);line(error.message);}}
         };
@@ -891,10 +988,10 @@ $(function () {
                         if(type==='cash_sale'){
                             const bill=await request('cash-sales/preview',{lines_text:lines});
                             if(!current()||lines!==field.val().trim())return;
-                            $('<p>').css('white-space','pre-wrap').text(bill.answer).appendTo(result);
+                            receiptReview(result,bill);
                             const lock=value=>{preview.add(field).add(actions.find('button')).prop('disabled',value);extra.prop('hidden',value);};
                             cashConfirmation(result,bill.cash_review,revision,()=>lock(true),saved=>{
-                                if(saved){result.text(i18n.t('lang_cash_sale_recorded', 'Cash sale recorded.'));actions.find('button').prop('disabled',false);}else lock(false);
+                                if(saved){actions.find('button').prop('disabled',false);}else lock(false);
                             });
                             return;
                         }
@@ -914,8 +1011,9 @@ $(function () {
                         approvalButton(result,purchase?'Save purchase order draft':'Save sales quotation',revision,async()=>{
                             preview.prop('disabled',true);field.prop('disabled',true);actions.find('button').prop('disabled',true);
                             try{
-                                extra.prop('hidden',true);await request('actions/confirm',{token:draft.token});if(!current())return;
+                                extra.prop('hidden',true);const saved=await request('actions/confirm',{token:draft.token});if(!current())return;
                                 result.empty().text(purchase?'Purchase order draft saved. Open Purchase Orders to review and receive it.':'Quotation saved. Open Quotations to continue to checkout.');
+                                draftLinks(result,saved.output);
                             }catch(error){if(current()){result.empty().text(error.message);preview.prop('disabled',false);field.prop('disabled',false);actions.find('button').prop('disabled',false);}}
                         });
                     }catch(error){if(current())result.text(error.message);}
@@ -1102,7 +1200,8 @@ $(function () {
                 return;
             }
             const client={surface:window.electronAPI?'desktop':'web',locale:navigator.language,timezone:Intl.DateTimeFormat().resolvedOptions().timeZone};
-            const r=await request('ask',{question,conversation_id:conversation,client,receipt_context:receiptContext});if(revision!==turn)return;conversation=r.conversation_id;line(r.answer);
+            const r=await request('ask',{question,conversation_id:conversation,client,receipt_context:receiptContext});if(revision!==turn)return;conversation=r.conversation_id;
+            if(r.cash_review)receiptReview(feed,r);else line(r.answer);
             receiptContext=r.receipt_print?.id||r.receipt_context||null;
             if(r.cash_review)cashConfirmation(feed,r.cash_review,revision);
             if(r.kitchen_review){
@@ -1114,33 +1213,7 @@ $(function () {
                     }
                 });
             }
-            if(r.receipt_print){
-                const receipt=r.receipt_print;
-                const button=$('<button type="button" class="assist-print-action" data-pending-receipt>').appendTo(feed);
-                const glyph=$('<span class="assist-print-icon">').html(icon('printer')).appendTo(button);
-                const label=$('<strong>').text(i18n.t('lang_print_receipt','Print receipt')).appendTo(button);
-                $('<span class="assist-print-number">').text(receipt.number).appendTo(button);
-                refreshApprovalButtons();
-                async function print(confirmed){
-                    if(!button.is('[data-pending-receipt]'))return;
-                    button.removeAttr('data-pending-receipt').prop('disabled',true);
-                    function pending(){button.attr('data-pending-receipt','');refreshApprovalButtons();}
-                    try{
-                        const data=await request('receipts/'+encodeURIComponent(receipt.id)+'/print',{confirmed});
-                        if(changingAccess)await changingAccess;
-                        if(revision!==turn)return;
-                        if(data.confirmationRequired||!access.cloud||access.mode==='read'||(!confirmed&&access.mode!=='auto')){pending();return;}
-                        if(!/^[a-f\d]{24}$/i.test(data.id))throw Error('Invalid receipt reference.');
-                        if(typeof PosnicPro.sales?.view?.printSale==='function')PosnicPro.sales.view.printSale(data.id,'sale');
-                        else location.hash='/sales/'+data.id+'/print';
-                        button.addClass('assist-print-requested');
-                        glyph.html(icon('check'));
-                        label.text(i18n.t('lang_print_requested','Print requested'));
-                    }catch(error){if(revision===turn){line(error.message);pending();}}
-                }
-                button.on('click',()=>print(true));
-                if(receipt.auto)await print(false);
-            }
+            if(r.receipt_print)await receiptPrint(feed,r.receipt_print,revision);
             cloudOffer(r.cloud_offer,question);
             refreshKitchenStatus(r.kot_lookup);
             const pages={kot:'KOT',items:'Items',onlineorders:'Online orders',customers:'Customers',quotes:'Quotations','sales/new':'New sale',sales:'Sales history',purchaseorders:'Purchase orders',suppliers:'Suppliers',inventorycounts:'Inventory counts','settings/taxmodule':'Tax settings'};
@@ -1180,10 +1253,10 @@ $(function () {
             }
             if(r.sale_review){
                 approvalButton(feed,'Approve quotation',revision,async()=>{
-                    await request('actions/confirm',{token:r.sale_review});
+                    const saved=await request('actions/confirm',{token:r.sale_review});
                     if(revision!==turn)return;
                     line('Quotation saved. Open Quotations to review and convert it at checkout.');
-                    if(PosnicPro.quotes)$('<a href="#/quotes"><lang class="lang_open_quotations">Open Quotations</lang></a>').appendTo(feed).on('click',()=>setOpen(false));
+                    draftLinks(feed,saved.output);
                 });
             }
             if(r.setting_review){

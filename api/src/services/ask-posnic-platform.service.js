@@ -585,6 +585,7 @@ async function checkoutHistory(req, rows, detail) {
     if (cashAnswer) {
       cashAnswer.answer += '\nSale recorded · ' + sale.sales_id;
       cashAnswer.receipt_context = String(sale._id);
+      cashAnswer.sale_number = sale.sales_id;
     }
     if (kotAnswer) kotAnswer.answer += '\nKitchen ticket sent · ' + sale.sales_id;
   }
