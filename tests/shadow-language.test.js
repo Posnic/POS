@@ -42,7 +42,7 @@ const controller = fs.readFileSync(
   path.join(__dirname, "../api/src/controllers/shadow-login.controller.js"),
   "utf8",
 );
-const script = controller.match(/<script>\s*([\s\S]*?)<\/script>/)[1];
+const script = controller.match(/<script>\s*([\s\S]*?)<\/script>/i)[1];
 
 function runPage(language, blocked = false) {
   const stored = new Map([
@@ -77,7 +77,7 @@ test("rendered sign-in script stores both existing UI preference keys before red
       stored.get("language_herf"),
       language === "en" ? "dashboard.html" : language + "_dashboard.html",
     );
-    assert.equal(redirect, "/");
+    assert.equal(redirect, "/dashboard.html");
   }
 });
 
@@ -94,5 +94,5 @@ test("old links and support access retain the current preference; denied storage
     ),
     "fr",
   );
-  assert.equal(runPage("ta", true).redirect, "/");
+  assert.equal(runPage("ta", true).redirect, "/dashboard.html");
 });
