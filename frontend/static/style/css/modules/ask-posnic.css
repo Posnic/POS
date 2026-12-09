@@ -211,10 +211,21 @@
 .assist-receipt-totals :nth-child(even){text-align:end}
 .assist-record-actions,.assist-cash-choices{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 12px}
 #ai-assist-chat .assist-inline-action,#ai-assist-chat .assist-cash-choices button{display:inline-flex;align-items:center;gap:5px;padding:5px 10px;min-height:32px;max-width:100%;border:1px solid #8885;border-radius:8px;background:transparent;color:inherit;text-decoration:none;box-shadow:none;font:inherit;font-size:13px;overflow-wrap:anywhere}
-#ai-assist-chat .assist-inline-action:hover,#ai-assist-chat .assist-cash-choices button:enabled:hover{background:#8882}
+#ai-assist-chat .assist-inline-action:hover,#ai-assist-chat .assist-cash-choices button:not(:first-child):enabled:hover{background:#8882}
 #ai-assist-chat .assist-inline-action .assist-print-icon{width:16px;height:16px;background:none;color:inherit}
 #ai-assist-chat .assist-inline-action strong{font:inherit}
-#ai-assist-chat .assist-cash-choices button:first-child{background:var(--theme-btn-primary-bg,#506fe4);color:var(--theme-btn-primary-text,#fff);border-color:transparent}
+#ai-assist-chat .assist-cash-choices button:first-child{
+  --cash-accent:var(--theme-btn-primary-bg,var(--theme-primary-color,#405dc5));
+  background:var(--cash-accent);color:var(--theme-btn-primary-text,#fff);border-color:transparent;font-weight:600
+}
+#ai-assist-chat .assist-cash-choices button:first-child:enabled:hover{
+  background:var(--cash-accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--cash-accent) 22%,transparent)
+}
+#ai-assist-chat .assist-cash-choices button:first-child:enabled:active{box-shadow:inset 0 0 0 2px currentColor}
+#ai-assist-chat .assist-cash-choices button:focus-visible{outline:2px solid var(--theme-heading-color,#282928);outline-offset:3px}
+#ai-assist-chat .assist-cash-choices button:first-child:disabled{
+  background:transparent;color:var(--theme-heading-color,#454951);border:1px dashed currentColor;opacity:.7
+}
 
 .assist-sale-saved{margin-top:12px;font-size:12px;font-weight:600}
 .assist-sale-review .assist-record-actions{margin:8px 0 0}
