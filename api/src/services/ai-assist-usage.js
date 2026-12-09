@@ -10,6 +10,7 @@ function usesIncludedInference(context, feature) {
       feature === 'ask_posnic_grounding_check' ||
       feature === 'assist_ocr_text' ||
       feature === 'assist_pdf_lines' ||
+      feature === 'assist_report_routing' ||
       feature === 'assist_feature_discovery')
   );
 }

@@ -348,7 +348,7 @@ $(function () {
                     reset();conversation=chat._id;
                     let question='';
                     for(const message of chat.messages){
-                        receiptContext=message.role==='assistant' ? message.payload.receipt_context||null : null;
+                        if(message.role==='assistant' && message.payload.receipt_context)receiptContext=message.payload.receipt_context;
                         const payload=message.payload;
                         if(message.role==='assistant' && payload.receipt_summary){
                             const card=receiptReview(feed,payload,false);
@@ -1214,7 +1214,7 @@ $(function () {
             const client={surface:window.electronAPI?'desktop':'web',locale:navigator.language,timezone:Intl.DateTimeFormat().resolvedOptions().timeZone};
             const r=await request('ask',{question,conversation_id:conversation,client,receipt_context:receiptContext});if(revision!==turn)return;conversation=r.conversation_id;
             if(r.cash_review)receiptReview(feed,r);else if(r.sales_summary)salesSummary(r.sales_summary);else line(r.answer);
-            receiptContext=r.receipt_print?.id||r.receipt_context||null;
+            receiptContext=r.receipt_print?.id||r.receipt_context||receiptContext;
             if(r.cash_review)cashConfirmation(feed,r.cash_review,revision);
             if(r.kitchen_review){
                 approvalButton(feed,'Send KOT',revision,async button=>{
@@ -1228,6 +1228,16 @@ $(function () {
             if(r.receipt_print)await receiptPrint(feed,r.receipt_print,revision);
             cloudOffer(r.cloud_offer,question);
             refreshKitchenStatus(r.kot_lookup);
+            if(r.suggestions?.length){
+                const choices=$('<div class="assist-record-actions">').appendTo(feed);
+                for(const prompt of r.suggestions.slice(0,3)){
+                    if(typeof prompt!=='string')continue;
+                    $('<button type="button">').text(prompt).appendTo(choices).on('click',()=>{
+                        if(revision!==turn||conversation!==r.conversation_id)return;
+                        input.val(prompt).trigger('input').trigger('focus');
+                    });
+                }
+            }
             if(r.discount_choices){
                 const choices=$('<div class="assist-record-actions">').appendTo(feed);
                 for(const label of ['This sale only','Reusable coupon','Item defaults']){
