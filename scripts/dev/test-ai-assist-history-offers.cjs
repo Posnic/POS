@@ -119,17 +119,24 @@ async function main() {
     await input.fill(salePrompt);
     await input.press('Enter');
     await page.getByRole('button',{name:'Confirm cash received'}).waitFor();
+    // Use the shipped French labels for the next review, as on a translated till.
+    const fr=require('../../languages/fr.json');
+    await page.evaluate(labels=>{
+      window.originalAssistWording=PosnicPro.i18n;
+      PosnicPro.i18n={...PosnicPro.i18n,t:(key,english)=>labels[key]||english};
+    },{lang_yes:fr.lang_yes,lang_no:fr.lang_no,lang_cancel:fr.lang_cancel});
     await input.fill('cancel');await input.press('Enter');
     await page.getByText('Checkout cancelled.',{exact:true}).waitFor();
     await input.fill(salePrompt);await input.press('Enter');
-    await page.getByRole('button',{name:'Not yet'}).click();
+    await page.getByRole('button',{name:fr.lang_no}).click();
     await page.getByText(/Waiting for cash/).waitFor();
-    await input.fill('yes');
+    await input.fill(fr.lang_yes.toUpperCase()+'!');
     const [confirmed]=await Promise.all([
       page.waitForResponse(r=>/\/cash-sales\/[a-f\d]{24}\/confirm$/.test(r.url())),
       input.press('Enter')
     ]);
     const saved=(await confirmed.json()).data;
+    await page.evaluate(()=>{PosnicPro.i18n=window.originalAssistWording;delete window.originalAssistWording;});
     await page.getByText(/Cash sale recorded\. Receipt/).waitFor();
     await page.getByRole('button',{name:'New chat',exact:true}).click();
     await page.getByRole('button',{name:'Chat history',exact:true}).click();

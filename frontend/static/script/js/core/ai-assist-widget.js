@@ -728,8 +728,28 @@ $(function () {
                 onFinish?.(true);
             }catch(error){if(revision===turn){busy=false;choices.find('button').prop('disabled',false);refreshApprovalButtons();onFinish?.(false);line(error.message);}}
         };
-        pendingCash={id,reply,dismiss};
-        for(const [answer,label] of [['yes','Yes, cash received'],['no','Not yet'],['cancel','Cancel']]){
+        const yes=i18n.t('lang_yes','Yes');
+        const no=i18n.t('lang_no','No');
+        const labels={
+            yes:yes==='Yes'?'Yes, cash received':yes,
+            no:no==='No'?'Not yet':no,
+            cancel:i18n.t('lang_cancel','Cancel')
+        };
+        function interpret(text){
+            const normalize=value=>value.normalize('NFC').trim().toLowerCase()
+                .replace(/[.!।。！]+$/u,'').trim().replace(/^हाँ$/u,'हां');
+            const value=normalize(text);
+            if(!value)return null;
+            const aliases={
+                yes:['yes','cash received','yes cash received','yes, cash received',labels.yes],
+                no:['no','not yet',labels.no],
+                cancel:['cancel',labels.cancel]
+            };
+            const matches=Object.keys(aliases).filter(key=>aliases[key].some(label=>normalize(label)===value));
+            return matches.length===1 ? matches[0] : null;
+        }
+        pendingCash={id,reply,dismiss,interpret};
+        for(const [answer,label] of Object.entries(labels)){
             const button=$('<button type="button">').text(label).appendTo(choices);
             if(answer==='yes')button.attr({'data-pending-change':'','aria-label':'Confirm cash received'});
             button.on('click',()=>reply(answer));
@@ -1031,10 +1051,10 @@ $(function () {
         try{
             await openingAccess;
             if(revision!==turn)return;
-            const shortReply=question.trim().toLowerCase().replace(/[.!?]+$/,'');
-            if(!local && pendingCash && /^(yes|yes,? cash received|no|not yet|cancel)$/.test(shortReply)){
+            const answer=!local && pendingCash?.interpret(question);
+            if(answer){
                 if(pendingCash.id!==cashReview){line('Review the cash total above and reply again.');return;}
-                await pendingCash.reply(shortReply==='cancel'?'cancel':shortReply.startsWith('yes')?'yes':'no');return;
+                await pendingCash.reply(answer);return;
             }
             if(!local && pendingCash)pendingCash.dismiss();
             if(local){
