@@ -58,6 +58,14 @@ async function call(route,{method='GET',body,bearer=token,status=200}={}){
 }
 const post=(route,body={},opts={})=>call(assistant+route,{method:'POST',body,...opts});
 const ask=question=>post('ask',{question});
+test('feature setup follows the previous topic and checks current outlet settings',async()=>{
+  const first=await ask('Is Mobile POS enabled?');
+  assert.equal(first.mode,'feature_guide');
+  const reply=await post('ask',{question:'How do I enable it?',conversation_id:first.conversation_id});
+  assert.equal(reply.feature,'mobile');
+  assert.match(reply.answer,/Settings → Mobile POS/);
+  assert.equal((await ask('How do I enable it?')).feature,undefined);
+});
 test('turning off AI Assist blocks the outlet including legacy switch values',async t=>{
   const features=db.collection('branch_features');
   const {insertedId}=await features.insertOne({...scope,module_ai_assist_enable:false});

@@ -4,6 +4,7 @@ const { ObjectId } = require('mongodb');
 const Base = require('../models/base.model');
 const access = require('./ai-assist-access');
 const platform = require('./ask-posnic-platform.service');
+const retention = require('./ask-posnic-retention.service');
 const { allowed } = require('../utils/mobile-pos-access');
 
 function reference(question) {
@@ -195,13 +196,17 @@ async function propose(req, question, ref, prefs) {
             'messages.payload.checkoutKey': 1,
             'messages.payload.intent': 1,
             'messages.role': 1,
+            'messages.at': 1,
           },
         }
       );
+      const cutoff = retention.cutoffFor(prefs);
       const reviews = (chat?.messages || [])
         .filter(
           (message) =>
-            message.role === 'assistant' && message.payload?.intent === 'cash_sale_action'
+            message.role === 'assistant' &&
+            message.payload?.intent === 'cash_sale_action' &&
+            retention.isCurrent(message, cutoff)
         )
         .map((message) => message.payload.checkoutKey)
         .filter((key) => /^assist-cash-[a-f\d]{24}$/.test(key));

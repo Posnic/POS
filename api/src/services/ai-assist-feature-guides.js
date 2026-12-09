@@ -171,12 +171,22 @@ async function direct(req, question, prefs) {
     Object.keys(features).find(
       (key) => features[key].label.toLowerCase() === status[1].toLowerCase()
     );
-  const id = statusId || localMatch(question);
+  let id = statusId || localMatch(question);
+  const followup =
+    /^(?:how (?:do|can) (?:i|we) (?:enable|use|activate|set up) (?:it|that|this)|how (?:do|can) (?:i|we) turn it on|is it (?:on|enabled)|where (?:is it|do i find it)|what(?:'s| is) next)[?!. ]*$/i.test(
+      question.trim()
+    );
+  if (!id && followup) {
+    const prior = await platform.previousAnswer(req, req.body.conversation_id);
+    if (prior?.mode === 'feature_guide' && Object.hasOwn(features, prior.feature))
+      id = prior.feature;
+  }
   if (!id && !overview) return null;
   // The KOT flow supplies localized checkout steps for existing restaurant sales.
   if (
     id === 'restaurant' &&
     !statusId &&
+    !followup &&
     req.assistAccess.restaurant &&
     !/\b(enable|set ?up|feature|switch on|turn on)\b/i.test(question)
   )
@@ -194,6 +204,7 @@ async function direct(req, question, prefs) {
   const data = {
     intent: 'help',
     mode: 'feature_guide',
+    ...(id && { feature: id }),
     answer: await localized(req, question, prefs, answer),
     conversation_id,
   };
