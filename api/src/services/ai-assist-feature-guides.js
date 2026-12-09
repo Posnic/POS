@@ -127,7 +127,7 @@ async function identify(question, context, ask = ai.ask) {
 }
 async function localized(req, question, prefs, text) {
   const language = prefs.response_language || 'auto';
-  if (language === 'en' || (language === 'auto' && !/[^\x00-\x7F]{3}/u.test(question))) return text;
+  if (language === 'en' || (language === 'auto' && !/\P{ASCII}{3}/u.test(question))) return text;
   const s = platform.scope(req),
     context = {
       licenseId: s.license,
@@ -161,8 +161,16 @@ async function direct(req, question, prefs) {
     /^(?:what|which) (?:other )?features (?:are available|do (?:we|you|i) have|does posnic (?:have|support))(?: (?:here|at this outlet|in posnic))?[?!. ]*$/i.test(
       question
     );
-  const status = question.trim().match(/^is (?:the )?(.+?)(?: feature| module)? (?:currently |already )?(?:enabled|disabled|on|off|active)(?: (?:here|(?:at|for|in) (?:this|my|our) (?:outlet|shop|store)))?[?!.]*$/i);
-  const statusId = status && Object.keys(features).find(key => features[key].label.toLowerCase() === status[1].toLowerCase());
+  const status = question
+    .trim()
+    .match(
+      /^is (?:the )?(.+?)(?: feature| module)? (?:currently |already )?(?:enabled|disabled|on|off|active)(?: (?:here|(?:at|for|in) (?:this|my|our) (?:outlet|shop|store)))?[?!.]*$/i
+    );
+  const statusId =
+    status &&
+    Object.keys(features).find(
+      (key) => features[key].label.toLowerCase() === status[1].toLowerCase()
+    );
   const id = statusId || localMatch(question);
   if (!id && !overview) return null;
   // The KOT flow supplies localized checkout steps for existing restaurant sales.
@@ -194,7 +202,7 @@ async function direct(req, question, prefs) {
 }
 async function fallback(req, question, prefs) {
   if (
-    !(discovery.test(question) || goal.test(question) || /[^\x00-\x7F]{3}/u.test(question)) ||
+    !(discovery.test(question) || goal.test(question) || /\P{ASCII}{3}/u.test(question)) ||
     privateCredentialQuestion(question)
   )
     return null;

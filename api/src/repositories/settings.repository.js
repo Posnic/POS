@@ -79,8 +79,12 @@ class SettingsRepository extends BaseModel {
 
       const legacy = await this._legacyBranchDoc(ids);
       // Older tills stored this switch inside mobile_pos. Handset sign-in still reads it.
-      if (group === 'features' && legacy && legacy.module_mobile_pos_enable === undefined &&
-          typeof legacy.mobile_pos?.enabled === 'boolean') {
+      if (
+        group === 'features' &&
+        legacy &&
+        legacy.module_mobile_pos_enable === undefined &&
+        typeof legacy.mobile_pos?.enabled === 'boolean'
+      ) {
         legacy.module_mobile_pos_enable = legacy.mobile_pos.enabled;
       }
       const keys = GROUPS[group] || [];

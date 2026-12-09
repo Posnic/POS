@@ -78,7 +78,8 @@ function validate(route, payload) {
       typeof footer !== 'string' ||
       !footer.trim() ||
       footer.length > 120 ||
-      /[<>&\u0000-\u001f]/.test(footer)
+      /[<>&]/.test(footer) ||
+      Array.from(footer).some((char) => char.charCodeAt(0) < 32)
     )
       throw Object.assign(new Error('Use plain receipt text up to 120 characters.'), {
         statusCode: 400,

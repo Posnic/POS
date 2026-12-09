@@ -632,7 +632,10 @@ class AskPosnicController {
         let answer;
         let reason;
         let mode = 'retrieval';
-        if ((matches[0]?.exact || matches[0]?.manual) && ['auto', 'en'].includes(preferences.response_language || 'auto')) {
+        if (
+          (matches[0]?.exact || matches[0]?.manual) &&
+          ['auto', 'en'].includes(preferences.response_language || 'auto')
+        ) {
           answer = excerptAnswer(matches);
           mode = matches[0].exact ? 'exact_faq' : 'retrieval';
         } else if (matches.length) {
@@ -1246,12 +1249,10 @@ class AskPosnicController {
       !prefs.allowed_actions.includes(type) ||
       !platform.capabilityAllowed(prefs, 'actions', req.user)
     )
-      return res
-        .status(403)
-        .json({
-          type: 'error',
-          message: 'Cloud and the matching POS action permission are required.',
-        });
+      return res.status(403).json({
+        type: 'error',
+        message: 'Cloud and the matching POS action permission are required.',
+      });
     const textOnly = req.path === '/actions/format-document-text';
     const text = req.body.text;
     if (
@@ -1283,20 +1284,16 @@ class AskPosnicController {
       context
     );
     if (!result.status)
-      return res
-        .status(503)
-        .json({
-          type: 'error',
-          message: 'Cloud reading is unavailable. You can enter the item lines on this device.',
-        });
+      return res.status(503).json({
+        type: 'error',
+        message: 'Cloud reading is unavailable. You can enter the item lines on this device.',
+      });
     const rows = ai.jsonFrom(result.data?.text)?.rows;
     if (!Array.isArray(rows) || rows.length > 30)
-      return res
-        .status(422)
-        .json({
-          type: 'error',
-          message: 'Could not identify the item lines reliably. Enter them from the PDF.',
-        });
+      return res.status(422).json({
+        type: 'error',
+        message: 'Could not identify the item lines reliably. Enter them from the PDF.',
+      });
     const lines = [];
     for (const row of rows) {
       if (

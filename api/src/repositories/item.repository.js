@@ -7149,15 +7149,28 @@ class ItemRepository extends BaseModel {
       if (context.validateOnly || context.expectedCatalog) {
         const snapshot = documentsToInsert.map((item) => {
           const record = existingByRow.get(item);
-          return record ? [record._id, record.updated_date, record.selling_price, record.available_quantity] : null;
+          return record
+            ? [record._id, record.updated_date, record.selling_price, record.available_quantity]
+            : null;
         });
-        const fingerprint = require('node:crypto').createHash('sha256').update(JSON.stringify(snapshot)).digest('hex');
-        if (context.validateOnly) return {
-          status: true,
-          data: {create: documentsToInsert.length - alreadyData.length, update: alreadyData.length, fingerprint},
-        };
+        const fingerprint = require('node:crypto')
+          .createHash('sha256')
+          .update(JSON.stringify(snapshot))
+          .digest('hex');
+        if (context.validateOnly)
+          return {
+            status: true,
+            data: {
+              create: documentsToInsert.length - alreadyData.length,
+              update: alreadyData.length,
+              fingerprint,
+            },
+          };
         if (context.expectedCatalog !== fingerprint)
-          return { status: false, message: 'The catalog changed. Validate and review the file again.' };
+          return {
+            status: false,
+            message: 'The catalog changed. Validate and review the file again.',
+          };
       }
 
       const branchName = context.branchName || '';

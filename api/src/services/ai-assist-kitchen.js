@@ -82,15 +82,13 @@ async function snapshot(req, destination, linesText) {
     catalog.fail(error.message);
   }
   const ids = order.lines.map((l) => new ObjectId(l.item_id));
-  const options = await db
-    .collection('items')
-    .findOne(
-      {
-        ...model.getContextMatch({ _id: { $in: ids } }),
-        'modifier_group_ids.0': { $exists: true },
-      },
-      { projection: { name: 1 } }
-    );
+  const options = await db.collection('items').findOne(
+    {
+      ...model.getContextMatch({ _id: { $in: ids } }),
+      'modifier_group_ids.0': { $exists: true },
+    },
+    { projection: { name: 1 } }
+  );
   if (options)
     catalog.fail('Choose the modifiers for ' + options.name + ' in the POS kitchen ticket.');
   return { destination, table, lines: order.lines };
@@ -194,13 +192,11 @@ async function confirm(req, res) {
   await authorize(req, true);
   if (!/^[a-f\d]{24}$/i.test(req.params.id)) catalog.fail('Invalid kitchen review.');
   const db = await Base.getDb(),
-    review = await db
-      .collection('assist_kitchen_reviews')
-      .findOne({
-        _id: new ObjectId(req.params.id),
-        session: access.session(req),
-        expires: { $gt: new Date() },
-      });
+    review = await db.collection('assist_kitchen_reviews').findOne({
+      _id: new ObjectId(req.params.id),
+      session: access.session(req),
+      expires: { $gt: new Date() },
+    });
   if (!review) catalog.fail('Review the kitchen ticket again.', 403);
   const key = 'assist-kot-' + req.params.id;
   const saved = await db

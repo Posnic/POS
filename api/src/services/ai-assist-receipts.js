@@ -22,7 +22,11 @@ function reference(question) {
   }
   if (/^(?:please\s+)?(?:reprint|print)(?:\s+(?:that|this|it))?$/i.test(command))
     return { number: '' };
-  if (/^(?:please\s+)?(?:reprint|print)\s+(?:(?:my|the|that)\s+)?last\s+(?:sale|bill|receipt)(?:\s+receipt)?$/i.test(command))
+  if (
+    /^(?:please\s+)?(?:reprint|print)\s+(?:(?:my|the|that)\s+)?last\s+(?:sale|bill|receipt)(?:\s+receipt)?$/i.test(
+      command
+    )
+  )
     return { lastSale: true };
   const match = command.match(
     /^(?:please\s+)?(?:reprint|print)\s+(?:(?:that|this|the)\s+)?(?:receipt|bill|invoice)(?:\s+(?:no\.?|number))?(?:\s+#?([\w./-]{1,100}))?$/i
@@ -86,12 +90,10 @@ function handsetJobId(req, saleId, requestId) {
 async function printStatus(req, res) {
   const { id, requestId } = req.params;
   if (!req.assistAccess.cloud || !req.handsetDevice)
-    return res
-      .status(403)
-      .json({
-        type: 'error',
-        message: 'Use the paired Cloud handset to check this print request.',
-      });
+    return res.status(403).json({
+      type: 'error',
+      message: 'Use the paired Cloud handset to check this print request.',
+    });
   if (![id, requestId].every((value) => /^[a-f\d]{24}$/i.test(value)))
     return res.status(400).json({ type: 'error', message: 'Invalid print request.' });
   checkReceiptPermission(req, await platform.getPreferences(req));
@@ -182,14 +184,39 @@ async function propose(req, question, ref, prefs) {
       else Object.assign(filter, exact);
     } else if (!ref.lastSale && /^[a-f\d]{24}$/i.test(req.body.receipt_context || ''))
       filter._id = new ObjectId(req.body.receipt_context);
-    else if (prefs.store_conversations !== false && /^[a-f\d]{24}$/i.test(req.body.conversation_id || '')) {
+    else if (
+      prefs.store_conversations !== false &&
+      /^[a-f\d]{24}$/i.test(req.body.conversation_id || '')
+    ) {
       const chat = await db.collection('ask_posnic_conversations').findOne(
         { ...platform.scope(req), _id: new ObjectId(req.body.conversation_id) },
-        { projection: { 'messages.payload.checkoutKey': 1, 'messages.payload.intent': 1, 'messages.role': 1 } }
+        {
+          projection: {
+            'messages.payload.checkoutKey': 1,
+            'messages.payload.intent': 1,
+            'messages.role': 1,
+          },
+        }
       );
-      const lastSale = chat?.messages?.findLast(message => message.role === 'assistant' && message.payload?.intent === 'cash_sale_action');
-      if (/^assist-cash-[a-f\d]{24}$/.test(lastSale?.payload.checkoutKey || ''))
-        filter.billing_transaction_id = lastSale.payload.checkoutKey;
+      const reviews = (chat?.messages || [])
+        .filter(
+          (message) =>
+            message.role === 'assistant' && message.payload?.intent === 'cash_sale_action'
+        )
+        .map((message) => message.payload.checkoutKey)
+        .filter((key) => /^assist-cash-[a-f\d]{24}$/.test(key));
+      if (reviews.length) {
+        const sales = await db
+          .collection('sales')
+          .find(
+            { ...filter, billing_transaction_id: { $in: reviews } },
+            { projection: { billing_transaction_id: 1 } }
+          )
+          .toArray();
+        const recorded = new Set(sales.map((sale) => sale.billing_transaction_id));
+        const last = reviews.findLast((key) => recorded.has(key));
+        if (last) filter.billing_transaction_id = last;
+      }
     }
     if (!filter.sales_id && !filter._id && !filter.$or && !filter.billing_transaction_id)
       result.answer =

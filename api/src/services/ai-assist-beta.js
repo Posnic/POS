@@ -59,7 +59,9 @@ async function publishedKnowledge(question, preferences, { fallback = false } = 
   if (require('./ask-posnic-retrieval').privateCredentialQuestion(question)) return null;
   try {
     const { faq, guide, documents } = await website('ai-assist/knowledge', {
-      question, exact: true, ...(fallback ? { fallback: true } : {}),
+      question,
+      exact: true,
+      ...(fallback ? { fallback: true } : {}),
     });
     if (typeof faq?.answer === 'string' && faq.answer.trim() && typeof faq.title === 'string')
       return {
@@ -68,18 +70,28 @@ async function publishedKnowledge(question, preferences, { fallback = false } = 
         source: faq.title,
         citations: [{ title: faq.title, revision: faq.revision, central: true }],
       };
-    if (fallback && typeof guide?.answer === 'string' && guide.answer.trim() && typeof guide.title === 'string')
-      return {answer:guide.answer,mode:'retrieval',source:guide.title,
-        citations:[{title:guide.title,revision:guide.revision,central:true}]};
+    if (
+      fallback &&
+      typeof guide?.answer === 'string' &&
+      guide.answer.trim() &&
+      typeof guide.title === 'string'
+    )
+      return {
+        answer: guide.answer,
+        mode: 'retrieval',
+        source: guide.title,
+        citations: [{ title: guide.title, revision: guide.revision, central: true }],
+      };
     if (fallback && Array.isArray(documents)) {
       const retrieval = require('./ask-posnic-retrieval');
       const matches = retrieval.rank(documents, question);
-      if (matches.length) return {
-        answer: retrieval.excerptAnswer(matches),
-        mode: 'retrieval',
-        source: matches[0].title,
-        citations: matches.map(({ title, revision }) => ({ title, revision, central: true })),
-      };
+      if (matches.length)
+        return {
+          answer: retrieval.excerptAnswer(matches),
+          mode: 'retrieval',
+          source: matches[0].title,
+          citations: matches.map(({ title, revision }) => ({ title, revision, central: true })),
+        };
     }
   } catch {
     /* Keep local instructions available if publication lookup is offline. */
@@ -155,12 +167,10 @@ async function support(req, res) {
     !detail.trim() ||
     detail.length > 6500
   )
-    return res
-      .status(400)
-      .json({
-        type: 'error',
-        message: 'Enter a reply email and a description (up to 6,500 characters).',
-      });
+    return res.status(400).json({
+      type: 'error',
+      message: 'Enter a reply email and a description (up to 6,500 characters).',
+    });
   if (typeof transcript !== 'string' || !transcript.trim() || transcript.length > 80000)
     return res
       .status(400)
@@ -211,7 +221,11 @@ async function dictate(req, res) {
     return res.status(403).json({ type: 'error', message: 'Dictation is unavailable.' });
   const data = await website(
     'ai-assist/dictate',
-    { tenantDb: id.tenantDb, pcm: req.body?.pcm, language: (await platform.getPreferences(req)).response_language },
+    {
+      tenantDb: id.tenantDb,
+      pcm: req.body?.pcm,
+      language: (await platform.getPreferences(req)).response_language,
+    },
     id.token
   );
   return res.json({ type: 'success', data });

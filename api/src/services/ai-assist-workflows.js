@@ -360,23 +360,44 @@ async function answer(req, question, prefs) {
       q
     );
   const recordHelp = languages.salesRecordHelp(question, prefs.response_language);
-  const reprintHelp = /\bhow (?:do i|can i|do we|to) (?:reprint|print (?:a |another )?copy of)\b/.test(q) &&
-    /\b(receipt|bill)\b/.test(q) && !/\b(purchase|supplier|kitchen|kot)\b/.test(q);
-  const taxHelp = ['auto', 'en'].includes(prefs.response_language || 'auto') &&
-    /^(?:how (?:do (?:i|we)|can (?:i|we)|to)|steps to) (?:add|create|set up) (?:a |an |new |a new )*(?:tax(?: rate)?|gst rate|vat rate)[?.!]*$/i.test(q.trim());
-  if (!taxHelp && !stuck && !file && !lookup && !navigation && !saleHelp && !recordHelp && !reprintHelp) return null;
+  const reprintHelp =
+    /\bhow (?:do i|can i|do we|to) (?:reprint|print (?:a |another )?copy of)\b/.test(q) &&
+    /\b(receipt|bill)\b/.test(q) &&
+    !/\b(purchase|supplier|kitchen|kot)\b/.test(q);
+  const taxHelp =
+    ['auto', 'en'].includes(prefs.response_language || 'auto') &&
+    /^(?:how (?:do (?:i|we)|can (?:i|we)|to)|steps to) (?:add|create|set up) (?:a |an |new |a new )*(?:tax(?: rate)?|gst rate|vat rate)[?.!]*$/i.test(
+      q.trim()
+    );
+  if (
+    !taxHelp &&
+    !stuck &&
+    !file &&
+    !lookup &&
+    !navigation &&
+    !saleHelp &&
+    !recordHelp &&
+    !reprintHelp
+  )
+    return null;
   if (!platform.capabilityAllowed(prefs, 'help', req.user))
     catalog.fail('Help is disabled for this operator.', 403);
   const data = { intent: 'guided_help', guides: guides(question) };
   if (recordHelp) return { intent: 'help', guides: [], answer: recordHelp };
-  if (reprintHelp) return { intent: 'help', guides: [], answer: mobile
-    ? 'Open Receipts on your POS app and select the saved sale. Check the receipt number and total. If it has already been printed, select Allow another copy, then tap Print.'
-    : 'Open Sales History, select the date of the original sale and find the bill. Check its receipt number and total. Open Share and choose the receipt print option for your printer. Your role needs receipt reprint permission.' };
+  if (reprintHelp)
+    return {
+      intent: 'help',
+      guides: [],
+      answer: mobile
+        ? 'Open Receipts on your POS app and select the saved sale. Check the receipt number and total. If it has already been printed, select Allow another copy, then tap Print.'
+        : 'Open Sales History, select the date of the original sale and find the bill. Check its receipt number and total. Open Share and choose the receipt print option for your printer. Your role needs receipt reprint permission.',
+    };
   const language = saleHelp ? checkoutLanguage(req, prefs, detected) : prefs.response_language;
   if (taxHelp) {
     data.intent = 'help';
     data.guides = [];
-    data.answer = 'Open Manage → Tax → Tax Rates and check whether the rate already exists. Select New, enter the tax name and its approved percentage in Value, then select Save. Check the new row to verify the percentage.';
+    data.answer =
+      'Open Manage → Tax → Tax Rates and check whether the rate already exists. Select New, enter the tax name and its approved percentage in Value, then select Save. Check the new row to verify the percentage.';
   } else if (saleHelp) {
     data.intent = 'help';
     data.answer =
@@ -390,9 +411,15 @@ async function answer(req, question, prefs) {
       let custom = {};
       if (req.handsetDevice && require('./mobile-pos').allowed(req.user, 'sales')) {
         const { WordingProfiles, resolveBundle } = require('./wording-profiles');
-        const profiles = new WordingProfiles(req.db.collection('settings'), req.tenantContext.licenseId);
+        const profiles = new WordingProfiles(
+          req.db.collection('settings'),
+          req.tenantContext.licenseId
+        );
         custom = resolveBundle(
-          await profiles.read(), String(req.tenantContext.branchId), locale, profiles.labels
+          await profiles.read(),
+          String(req.tenantContext.branchId),
+          locale,
+          profiles.labels
         ).sourceValues;
       }
       data.answer = languages.handsetSaleAnswer(language, locale, custom);

@@ -44,20 +44,18 @@ async function snapshot(req, linesText) {
   } catch (error) {
     fail(error.message);
   }
-  const branch = await db
-    .collection('branches')
-    .findOne(
-      { _id: req.tenantContext.branchId, license: req.tenantContext.licenseId },
-      {
-        projection: {
-          default_customer: 1,
-          currency: 1,
-          roundOff: 1,
-          cash_register_enable: 1,
-          register: 1,
-        },
-      }
-    );
+  const branch = await db.collection('branches').findOne(
+    { _id: req.tenantContext.branchId, license: req.tenantContext.licenseId },
+    {
+      projection: {
+        default_customer: 1,
+        currency: 1,
+        roundOff: 1,
+        cash_register_enable: 1,
+        register: 1,
+      },
+    }
+  );
   let registerId = '';
   if (branch?.cash_register_enable !== false && branch?.register?.length) {
     const sessions = await db
@@ -86,16 +84,14 @@ async function snapshot(req, linesText) {
   const customer =
     branch?.default_customer &&
     ObjectId.isValid(String(branch.default_customer)) &&
-    (await db
-      .collection('customers')
-      .findOne(
-        {
-          _id: new ObjectId(String(branch.default_customer)),
-          license: req.tenantContext.licenseId,
-          branch_id: req.tenantContext.branchId,
-        },
-        { projection: { name: 1, state: 1, country: 1, gst_number: 1, gst_type: 1 } }
-      ));
+    (await db.collection('customers').findOne(
+      {
+        _id: new ObjectId(String(branch.default_customer)),
+        license: req.tenantContext.licenseId,
+        branch_id: req.tenantContext.branchId,
+      },
+      { projection: { name: 1, state: 1, country: 1, gst_number: 1, gst_type: 1 } }
+    ));
   if (!customer)
     fail(
       'Choose a default walk-in customer for this outlet, or use New Sale to choose a customer.'
@@ -150,7 +146,9 @@ async function prepareReview(req, linesText, quotedRupees) {
         const discount = line.discount_amount
           ? `₹${line.discount_amount.toFixed(2)} per item`
           : `${line.discount_percentage}%`;
-        fail(`${prices} A discount of ${discount} applies. Review the discounted price in New Sale.`);
+        fail(
+          `${prices} A discount of ${discount} applies. Review the discounted price in New Sale.`
+        );
       }
       fail(`${prices} Repeat the request with the outlet price, or review the price in New Sale.`);
     }
@@ -199,9 +197,15 @@ async function prepareReview(req, linesText, quotedRupees) {
 }
 async function propose(req, question, orderText) {
   await authorize(req);
-  const quoted = orderText.match(/(?:,\s*|\s+)(?:at\s+)?(?:₹|INR|Rs\.?)\s*(\d+(?:\.\d{1,2})?)\s+each$/iu);
+  const quoted = orderText.match(
+    /(?:,\s*|\s+)(?:at\s+)?(?:₹|INR|Rs\.?)\s*(\d+(?:\.\d{1,2})?)\s+each$/iu
+  );
   const linesText = await chatLines(req, quoted ? orderText.slice(0, quoted.index) : orderText);
-  const { cash_review, answer } = await prepareReview(req, linesText, quoted ? Number(quoted[1]) : undefined);
+  const { cash_review, answer } = await prepareReview(
+    req,
+    linesText,
+    quoted ? Number(quoted[1]) : undefined
+  );
   const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
     question,
   });
@@ -225,16 +229,14 @@ async function confirm(req, res, next) {
   const review = await reviews.findOne(key);
   if (!review) fail('Cash-sale review expired or unavailable.', 403);
   const transaction = 'assist-cash-' + req.params.id;
-  const existing = await db
-    .collection('sales')
-    .findOne(
-      {
-        license: req.tenantContext.licenseId,
-        branch_id: req.tenantContext.branchId,
-        billing_transaction_id: transaction,
-      },
-      { projection: { sales_id: 1 } }
-    );
+  const existing = await db.collection('sales').findOne(
+    {
+      license: req.tenantContext.licenseId,
+      branch_id: req.tenantContext.branchId,
+      billing_transaction_id: transaction,
+    },
+    { projection: { sales_id: 1 } }
+  );
   if (existing)
     return res.json({
       type: 'success',

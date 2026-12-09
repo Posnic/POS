@@ -300,8 +300,11 @@ async function retrieve(req, question, limit = 3) {
   if (lexical[0]?.exact || lexical[0]?.manual) return lexical.slice(0, 1);
   try {
     const database = await BaseModel.getDb(),
-      context = { licenseId: s.license, branchId: s.branch_id,
-        [includedCloudAssist]: req.assistAccess?.cloud === true };
+      context = {
+        licenseId: s.license,
+        branchId: s.branch_id,
+        [includedCloudAssist]: req.assistAccess?.cloud === true,
+      };
     const ai = require('./ai.service');
     const engine = ai.modeFor(await ai.settingsFor(context)) === 'own_key' ? ownSemantic : semantic;
     const matches = await engine.retrieve(database, s.license, question, context);
@@ -635,13 +638,11 @@ async function historyPage(req, res) {
     .sort({ _id: -1 })
     .limit(21)
     .toArray();
-  const chats = rows
-    .slice(0, 20)
-    .map((row) => ({
-      id: String(row._id),
-      title: row.messages?.[0]?.payload?.question || 'Conversation',
-      updated: row.updated_at,
-    }));
+  const chats = rows.slice(0, 20).map((row) => ({
+    id: String(row._id),
+    title: row.messages?.[0]?.payload?.question || 'Conversation',
+    updated: row.updated_at,
+  }));
   return res.json({
     type: 'success',
     data: { chats, next: rows.length > 20 ? chats[19].id : null },

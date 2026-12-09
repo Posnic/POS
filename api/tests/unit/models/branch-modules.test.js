@@ -118,7 +118,8 @@ describe('updateBranchModules', () => {
 describe('getBranchModules', () => {
   test('AI Assist starts enabled per outlet and an unrelated save preserves an opt-out', async () => {
     const model = makeModel([{ _id: TARGET, license: LICENSE }]);
-    const read = async () => (await model.getBranchModules(TARGET)).data.modules.module_ai_assist_enable;
+    const read = async () =>
+      (await model.getBranchModules(TARGET)).data.modules.module_ai_assist_enable;
     expect(await read()).toBe(true);
     await model.updateBranchModules(TARGET, { module_ai_assist_enable: 'false' });
     await model.updateBranchModules(TARGET, { module_tax_enable: 'true' });

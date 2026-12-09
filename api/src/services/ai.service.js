@@ -224,8 +224,10 @@ async function settingsFor(context) {
     .trim()
     .toLowerCase();
   const managedReady = !!managedKey || managedProvider === 'bedrock';
-  const includedBedrock = context?.[includedCloudAssist] === true &&
-    managedProvider === 'bedrock' && process.env.POSNIC_AI_ASSIST_INCLUDED_BEDROCK === '1';
+  const includedBedrock =
+    context?.[includedCloudAssist] === true &&
+    managedProvider === 'bedrock' &&
+    process.env.POSNIC_AI_ASSIST_INCLUDED_BEDROCK === '1';
   const ownKey = includedBedrock ? '' : String(keys.ai_api_key || '').trim();
   return {
     /*

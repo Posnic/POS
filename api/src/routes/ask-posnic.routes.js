@@ -120,19 +120,17 @@ for (const route of ['receipt-footer', 'response-language']) {
       const { language } = req.body,
         scope = platform.scope(req);
       const db = await require('../models/base.model').getDb();
-      await db
-        .collection('ask_posnic_preferences')
-        .updateOne(
-          { license: scope.license },
-          {
-            $set: {
-              response_language: language,
-              updated_at: new Date(),
-              updated_by: scope.user_id,
-            },
+      await db.collection('ask_posnic_preferences').updateOne(
+        { license: scope.license },
+        {
+          $set: {
+            response_language: language,
+            updated_at: new Date(),
+            updated_by: scope.user_id,
           },
-          { upsert: true }
-        );
+        },
+        { upsert: true }
+      );
       await platform.audit(req, 'response_language_changed', { language });
       res.json({ type: 'success', data: { language } });
     })
@@ -193,11 +191,9 @@ router.post('/schedules/run-due', controller.runSchedules.bind(controller));
 
 router.use((error, req, res, next) => {
   if (res.headersSent) return next(error);
-  return res
-    .status(error.statusCode || 500)
-    .json({
-      type: 'error',
-      message: error.statusCode ? error.message : 'AI Assist could not complete the request.',
-    });
+  return res.status(error.statusCode || 500).json({
+    type: 'error',
+    message: error.statusCode ? error.message : 'AI Assist could not complete the request.',
+  });
 });
 module.exports = router;
