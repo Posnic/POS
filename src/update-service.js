@@ -86,20 +86,7 @@ class UpdateService {
       console.log('[UpdateService] Update check failed:', firstLine);
     });
     
-    /*
-     * Slack-style silent updates.
-     *
-     * We deliberately do NOT show a taskbar progress bar or an "update ready"
-     * popup. An app (patch/minor) update - which is where our features ship -
-     * downloads quietly in the background (see update-available below) and is
-     * applied on the next close by the quit handler, which backs the shop up
-     * first. So the till just opens on the new version next launch: the shop
-     * never sees a download bar or a prompt, exactly like Slack.
-     *
-     * The Updates screen still shows live progress for anyone who opens it (that
-     * broadcast is a separate listener below), and core (Electron/Node) updates
-     * still wait for a deliberate click because their restart is longer.
-     */
+    // Checks announce releases; the owner chooses when to download POSNIC.
 
     if (!app.isPackaged) {
       autoUpdater.forceDevUpdateConfig = true;
@@ -123,25 +110,7 @@ class UpdateService {
       if (!this._updateInfo || this._updateInfo.version !== info.version) return;
       this._set('available');
 
-      /*
-       * An application update fetches itself; a core one waits to be asked.
-       *
-       * A patch or minor release changes our own pages and API. It is small,
-       * the next release supersedes it, and there is nothing in it a
-       * shopkeeper can usefully decide about - so waiting for a click only
-       * means tills run last month's build for months.
-       *
-       * A major release carries Electron, Node or a rebuilt native module.
-       * That is a real download and a real restart, so it waits for a moment
-       * the shop picks rather than landing in the middle of a queue.
-       */
-      if (this._updateInfo.kind === 'app' && !this.extensionUpdateHold()) {
-        console.log(`[UpdateService] ${info.version} is an application update; downloading quietly`);
-        this.downloadUpdate().catch((e) =>
-          console.warn('[UpdateService] background download failed:', e.message));
-      } else {
-        console.log(`[UpdateService] ${info.version} requires a deliberate compatible update; not downloading automatically`);
-      }
+      // All application releases wait for an explicit download.
     });
 
     autoUpdater.on('update-not-available', () => {
@@ -184,7 +153,7 @@ class UpdateService {
          database is still up) then finishQuitInstall - and it also honours the
          shop's installOnQuit setting. Turning the built-in flag on here would
          bypass both. */
-      if (this._updateInfo.kind === 'app' && !this.extensionUpdateHold()) {
+      if (this.shouldInstallOnQuit()) {
         console.log(`[UpdateService] ${info.version} downloaded; it will be applied when the app is next closed`);
       }
     });
@@ -208,8 +177,8 @@ class UpdateService {
    * Encoded in the version number rather than a separate flag, so there is
    * nothing to remember to set and nothing that can disagree with the build:
    *
-   *   1.0.x  our pages, our API              -> 'app', installs itself
-   *   1.x.0  our features                    -> 'app', installs itself
+   *   1.0.x  our pages, our API              -> 'app', manual download
+   *   1.x.0  our features                    -> 'app', manual download
    *   x.0.0  Electron, Node, native modules  -> 'core', the shop chooses
    *
    * A major version is the one that changes what the application is running
@@ -358,7 +327,7 @@ class UpdateService {
       autoCheck: true,
       checkFrequency: 'daily',
       lastCheck: null,
-      installOnQuit: true,
+      installOnQuit: false,
       /* Stable unless somebody deliberately opts in. A shop that never opens
          this screen must never be given a test build. */
       channel: 'stable'
@@ -444,7 +413,7 @@ class UpdateService {
     if (this.extensionUpdateHold()) return false;
     if (!app.isPackaged || !this._autoUpdater) return false;
     if (!this.isDownloaded()) return false;
-    return this.loadConfig().installOnQuit !== false;
+    return this.loadConfig().installOnQuit === true;
   }
 
   /**
@@ -770,8 +739,13 @@ class UpdateService {
     if (!roots.length) return;
     try {
       const feed = require('./extension-update-feed');
-      const result = await feed.read();
-      for (const root of roots) feed.cache(root, result.envelope);
+      for (const root of roots) {
+        // Each shop has its own device identity and release entitlements.
+        try {
+          const result = await feed.read(feed.configuration(path.join(path.dirname(root), 'posnic-cloud.json')));
+          feed.cache(root, result.envelope);
+        } catch (_) { /* Preserve this shop's verified cache while offline. */ }
+      }
     } catch (_) { /* An unexpired verified cache remains usable while offline. */ }
   }
 

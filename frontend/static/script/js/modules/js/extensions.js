@@ -44,6 +44,7 @@
           method: body ? "POST" : "GET",
           data: body ? JSON.stringify(body) : undefined,
           idempotencyKey: key,
+          quietStatuses: path === '/installation/updates' && !body ? [0, 403, 404, 409, 500, 502, 503] : undefined,
         },
         resolve,
         function (xhr) {
@@ -177,6 +178,7 @@
     };
     note.textContent =
       "Check for published updates. POSNIC downloads and verifies them for you, then applies them on your next restart.";
+    checkUpdates.onclick();
     var manual = document.createElement('details');
     var manualTitle = document.createElement('summary');
     manualTitle.textContent = 'Advanced: install a package from a file';
@@ -523,6 +525,32 @@
         state.onchange = renderInstalled;
         search.oninput = renderInstalled;
         renderInstalled();
+        if (data.canManage) {
+          var updateNotice = document.createElement('div');
+          updateNotice.className = 'alert alert-light border';
+          updateNotice.setAttribute('role', 'status');
+          updateNotice.textContent = 'Checking published updates…';
+          tabs.after(updateNotice);
+          // Do not block installed tools behind the update server.
+          request('/installation/updates').then(function (result) {
+            if (run !== generation || branch !== String(PosnicPro.local.get('branch_id_set') || '')) return;
+            var available = (result.updates || []).filter(function (item) { return item.version; });
+            updateNotice.textContent = available.length
+              ? PosnicPro.i18n.t('lang_extension_updates_available', 'Updates available') + ': ' + available.length + ' '
+              : PosnicPro.i18n.t('lang_no_extension_updates_available', 'No extension updates available.');
+            if (available.length) {
+              var reviewUpdates = document.createElement('button');
+              reviewUpdates.type = 'button';
+              reviewUpdates.className = 'btn btn-primary btn-sm ml-2';
+              reviewUpdates.textContent = PosnicPro.i18n.t('lang_view_extension_updates', 'View updates');
+              reviewUpdates.onclick = function () { PosnicPro.extensions.showDataTablePage('installation'); };
+              updateNotice.append(reviewUpdates);
+            }
+          }).catch(function () {
+            if (run !== generation || branch !== String(PosnicPro.local.get('branch_id_set') || '')) return;
+            updateNotice.textContent = PosnicPro.i18n.t('lang_extension_updates_retry', 'Unable to check updates. Keep using your installed extensions and retry from Install or update.');
+          });
+        }
       } catch (error) {
         if (run === generation) status(error.message);
       }
