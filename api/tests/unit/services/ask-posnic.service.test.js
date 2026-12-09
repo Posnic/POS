@@ -103,11 +103,17 @@ describe('Ask Posnic service', () => {
       value: '60.00%',
     });
     for (const question of [
+      'which item most sales',
+      'Which product has the most sales?',
+      'What SKU sells the best this month?',
+      'Which item has highest sales this week?',
       'Which product sold the most units today?',
       'Which SKU had the highest unit sales today?',
       'Which items had the highest quantity sold yesterday?',
     ])
       expect(service.intentFrom(question)).toBe('top_items');
+    expect(service.intentFrom('Which item has the highest sales by revenue?')).toBe('unknown');
+    expect(service.intentFrom('Tell me about item sales for Coke')).toBe('unknown');
     expect(service.intentFrom('Today what is maximum amount sales?')).toBe('largest_bill');
     expect(service.answerOverview('top_items', overview, 'today').answer).toContain('Tea: 9 sold');
     expect(service.answerOverview('top_items', overview, 'today').metrics[0]).toEqual({
