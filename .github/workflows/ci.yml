@@ -188,6 +188,7 @@ jobs:
         working-directory: api
         env:
           CI_MONGODB_URI: ${{ secrets.CI_MONGODB_URI }}
+          NODE_OPTIONS: --experimental-vm-modules
         run: npx jest tests/api --ci --forceExit --runInBand
 
   api-docs:
