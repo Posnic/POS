@@ -78,8 +78,9 @@ function rank(documents, question, limit = 3) {
   // Product guidance cannot reveal a user's actual credentials. A source that
   // mentions password settings is not evidence of somebody's secret password.
   if (privateCredentialQuestion(question)) return [];
-  const query = [...new Set(words(question))];
-  const querySequence = words(question);
+  const subject = String(question).replace(/^\s*how\s+(?:does|do)\s+(.+?)\s+work[?.!\s]*$/i, '$1');
+  const querySequence = words(subject);
+  const query = [...new Set(querySequence)];
   const pairs = querySequence.slice(1).map((term, index) => [querySequence[index], term]);
   const normalized = ` ${normalizeQuestion(question)} `;
   if (!query.length) return [];

@@ -492,7 +492,7 @@ async function answer(req, question, prefs) {
     (saleHelp || file) &&
     /^\s*(how|where|what|can I)\b/i.test(question)
   ) {
-    const faq = await require('./ai-assist-beta').publishedFaq(question, {
+    const faq = await require('./ai-assist-beta').publishedKnowledge(question, {
       ...prefs,
       response_language: language,
     });

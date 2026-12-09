@@ -671,15 +671,16 @@ class AskPosnicController {
         // retrieval found a keyword match. Keep the evidence checks intact.
         if (reason === 'unsupported') matches = [];
         if (!answer && matches.length) answer = excerptAnswer(matches);
-        let hostedFaq;
+        let hostedKnowledge;
         if (!answer && !matches.length && reason !== 'unsupported') {
-          hostedFaq = await require('../services/ai-assist-beta').publishedFaq(
+          hostedKnowledge = await require('../services/ai-assist-beta').publishedKnowledge(
             question,
-            preferences
+            preferences,
+            { fallback: !help }
           );
-          if (hostedFaq) {
-            answer = hostedFaq.answer;
-            mode = hostedFaq.mode;
+          if (hostedKnowledge) {
+            answer = hostedKnowledge.answer;
+            mode = hostedKnowledge.mode;
           }
         }
         if (!answer && help) {
@@ -699,13 +700,13 @@ class AskPosnicController {
           metrics: [],
           mode,
           conversation_id: conversationId,
-          verified: Boolean(matches.length || hostedFaq || help),
+          verified: Boolean(matches.length || hostedKnowledge || help),
           source: matches.length
             ? matches[0].title
-            : hostedFaq?.source || help?.source || 'Ask Posnic capabilities',
-          ...(!matches.length && !hostedFaq && help?.link ? { link: help.link } : {}),
+            : hostedKnowledge?.source || help?.source || 'Ask Posnic capabilities',
+          ...(!matches.length && !hostedKnowledge && help?.link ? { link: help.link } : {}),
           citations:
-            hostedFaq?.citations ||
+            hostedKnowledge?.citations ||
             matches.map((match) => ({
               document_id: match.document_id,
               title: match.title,

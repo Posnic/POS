@@ -48,6 +48,16 @@ async function main(){
     assert.equal(paraphrased.tool,undefined);assert.equal(paraphrased.cloud_offer,'signup');
     await status(revised._id,'retired');
     assert.doesNotMatch((await ask()).answer,/Winter [AB]/);
+    const guide=await request('POST',library,{title:'Amber crate procedure',kind:'markdown',
+      visibility:'customer',content:'For amber crate reconciliation, scan the amber tag at the receiving counter.'});
+    const query='How does amber crate reconciliation work?';
+    assert.doesNotMatch((await ask(query)).answer,/scan the amber tag/i);
+    await status(guide._id,'published');
+    const result=await ask(query);
+    assert.match(result.answer,/scan the amber tag/i);
+    assert.ok(result.citations.some(c=>c.central && c.title===guide.title));
+    await status(guide._id,'retired');
+    assert.doesNotMatch((await ask(query)).answer,/scan the amber tag/i);
     console.log('Verified FAQ draft, publication, revision and retirement through customer chat in both editions.');
   }finally{await browser.close();}
 }

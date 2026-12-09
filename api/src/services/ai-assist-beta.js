@@ -53,12 +53,14 @@ async function website(path, body, token) {
     );
   return data;
 }
-async function publishedFaq(question, preferences) {
+async function publishedKnowledge(question, preferences, { fallback = false } = {}) {
   if (preferences.response_language && !['auto', 'en'].includes(preferences.response_language))
     return null;
   if (require('./ask-posnic-retrieval').privateCredentialQuestion(question)) return null;
   try {
-    const { faq } = await website('ai-assist/knowledge', { question, exact: true });
+    const { faq, documents } = await website('ai-assist/knowledge', {
+      question, exact: true, ...(fallback ? { fallback: true } : {}),
+    });
     if (typeof faq?.answer === 'string' && faq.answer.trim() && typeof faq.title === 'string')
       return {
         answer: faq.answer,
@@ -66,6 +68,16 @@ async function publishedFaq(question, preferences) {
         source: faq.title,
         citations: [{ title: faq.title, revision: faq.revision, central: true }],
       };
+    if (fallback && Array.isArray(documents)) {
+      const retrieval = require('./ask-posnic-retrieval');
+      const matches = retrieval.rank(documents, question);
+      if (matches.length) return {
+        answer: retrieval.excerptAnswer(matches),
+        mode: 'retrieval',
+        source: matches[0].title,
+        citations: matches.map(({ title, revision }) => ({ title, revision, central: true })),
+      };
+    }
   } catch {
     /* Keep local instructions available if publication lookup is offline. */
   }
@@ -201,4 +213,4 @@ async function dictate(req, res) {
   );
   return res.json({ type: 'success', data });
 }
-module.exports = { guard, support, dictate, access, website, publishedFaq, enabled };
+module.exports = { guard, support, dictate, access, website, publishedKnowledge, enabled };
