@@ -89,7 +89,7 @@ async function matchItem(model, items, query, { allowMissing = false } = {}) {
     const packageName =
       '^' +
       escaped +
-      '\\s+\\d+(?:\\.\\d+)?\\s*(?:ml|l|g|kg|millilit(?:er|re)s?|lit(?:er|re)s?|grams?|kilograms?)$';
+      '\\s+\\d+(?:\\.\\d+)?\\s*-?\\s*(?:ml|l|g|kg|millilit(?:er|re)s?|lit(?:er|re)s?|grams?|kilograms?)$';
     const variants = await items
       .find(
         model.getContextMatch({ ...activeCatalog(), name: { $regex: packageName, $options: 'i' } }),

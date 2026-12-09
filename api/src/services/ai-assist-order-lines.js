@@ -22,7 +22,7 @@ const separator = new RegExp(
   'i'
 );
 const packageSize =
-  /\b(\d+(?:\.\d+)?)\s*(millilit(?:er|re)s?|ml|kilograms?|kg|grams?|g|lit(?:er|re)s?|l)\b/i;
+  /\b(\d+(?:\.\d+)?)\s*-?\s*(millilit(?:er|re)s?|ml|kilograms?|kg|grams?|g|lit(?:er|re)s?|l)\b/i;
 const unitNames = {
   m: 'ml|millilit(?:er|re)s?',
   k: 'kg|kilograms?',
@@ -59,7 +59,7 @@ async function chatLines(req, text) {
         '^' +
         literal(query.slice(0, size.index)) +
         literal(size[1]) +
-        '\\s*(?:' +
+        '\\s*-?\\s*(?:' +
         alternatives +
         ')' +
         literal(query.slice(size.index + size[0].length)) +
@@ -115,15 +115,19 @@ async function chatLines(req, text) {
       throw Object.assign(new Error('Enter up to 30 item lines.'), { statusCode: 400 });
     const expanded = [];
     for (const part of parts) {
-      const commaParts = part.split(/,\s+(?:and\s+)?/i);
-      const candidates = commaParts.length > 1 ? commaParts : part.split(/\s+and\s+/i);
-      if (candidates.length === 1 || (await catalogLine(part))) {
+      if (!/,|\s+and\s+/i.test(part) || (await catalogLine(part))) {
         expanded.push(part);
         continue;
       }
-      if (commaParts.length === 1 && candidates.length > 2)
-        expanded.push(...(await groupUncountedItems(candidates)));
-      else expanded.push(...candidates);
+      // A comma marks an item boundary. Keep numeric punctuation inside a catalog name.
+      const commaParts = part.split(/,(?!\d)\s*(?:and\s+)?/i);
+      for (const group of commaParts) {
+        const candidates = group.split(/\s+and\s+/i);
+        if (candidates.length === 1 || (commaParts.length > 1 && (await catalogLine(group))))
+          expanded.push(group);
+        else if (candidates.length === 2) expanded.push(...candidates);
+        else expanded.push(...(await groupUncountedItems(candidates)));
+      }
     }
     parts = expanded;
     if (lines.length + parts.length > 30)

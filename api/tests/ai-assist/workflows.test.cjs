@@ -1313,6 +1313,8 @@ test('cash sale chat recognizes spoken quantities and preserves exact numbered i
     ['Sell two Ham and Cheese, Water for cash','2 × Ham and Cheese @ 60.00\n1 × Water @ 15.00'],
     ['Sell Ham and Cheese and Water for cash','1 × Ham and Cheese @ 60.00\n1 × Water @ 15.00'],
     ['Sell Coke 300ml, Water, and 7 Up for cash','1 × Coke 300 ml @ 70.00\n1 × Water @ 15.00\n1 × 7 Up @ 35.00'],
+    ['Sell Coke 300-ml,Water and Ham and Cheese for cash','1 × Coke 300 ml @ 70.00\n1 × Water @ 15.00\n1 × Ham and Cheese @ 60.00'],
+    ['Sell Water,Coke 300 ml for cash','1 × Water @ 15.00\n1 × Coke 300 ml @ 70.00'],
   ]){
     const review=await ask(question);
     assert.ok(review.cash_review,question);
@@ -1453,6 +1455,7 @@ test('staff handset sends one unpaid KOT to the reviewed outlet table',async t=>
   const proposed=await ask(spoken);
   assert.match(proposed.answer,/table B3\?\n2 × Salt and Vinegar\n1 × Drink TEA/);
   assert.equal((await ask(prompt)).answer,proposed.answer);
+  assert.match((await ask('Send a Salt and Vinegar,TEA to table B3')).answer,/table B3\?\n1 × Salt and Vinegar\n1 × Drink TEA/);
   await db.collection('tableorder').insertOne({...scope,tableorder_value:5});
   assert.match((await ask('Send one TEA to table five')).answer,/table 5\?/);
   await db.collection('tableorder').insertOne({...scope,tableorder_value:'Five'});
