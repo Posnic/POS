@@ -252,7 +252,7 @@ $(function () {
             $('<td>').text(money(item.unit_price)).appendTo(row);
         }
         const totals=$('<div class="assist-receipt-totals">').appendTo(card);
-        $('<span>').text(i18n.t('lang_tax','Tax')).appendTo(totals);
+        $('<span>').text(i18n.t('lang_tax','Tax :')).appendTo(totals);
         $('<span>').text(money(bill.tax)).appendTo(totals);
         $('<strong>').text(i18n.t('lang_total','Total')).appendTo(totals);
         $('<strong>').text(money(bill.total)).appendTo(totals);
@@ -289,7 +289,7 @@ $(function () {
                     [i18n.t('lang_sku','SKU'),item.itemid],
                     [i18n.t('lang_selling_price','Selling Price'),item.selling_price],
                     [i18n.t('lang_stock','Stock'),item.available_quantity],
-                    [i18n.t('lang_tax','Tax'),item.tax!=null && String(item.tax).trim()!==''?item.tax+'%':null]
+                    [i18n.t('lang_tax','Tax :'),item.tax!=null && String(item.tax).trim()!==''?item.tax+'%':null]
                 ]){
                     if(value==null||value==='')continue;
                     $('<dt>').text(label).appendTo(list);
@@ -1256,7 +1256,8 @@ $(function () {
                     const saved=await request('actions/confirm',{token:r.sale_review});
                     if(revision!==turn)return;
                     line('Quotation saved. Open Quotations to review and convert it at checkout.');
-                    draftLinks(feed,saved.output);
+                    if(saved.output?.quotation?.id)draftLinks(feed,saved.output);
+                    else recordLink(feed,'#/quotes',i18n.t('lang_open_quotations','Open Quotations'));
                 });
             }
             if(r.setting_review){
