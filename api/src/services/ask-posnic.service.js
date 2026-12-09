@@ -70,6 +70,9 @@ function intentFrom(question) {
     /\b(sales|revenue|takings)\b/.test(text)
   )
     return 'peak_sales_day';
+  const unitsLeader =
+    /\b(?:items?|products?|skus?)\s+(?:(?:has|have|had)\s+)?sold (?:the )?most(?: units| pieces)?\b|\b(?:items?|products?|skus?)\s+(?:had|has|have) (?:the )?(?:highest|largest|greatest) (?:quantity sold|unit sales)\b/.test(text);
+  if (unitsLeader && !/\b(?:revenue|profit|value|amount)\b/.test(text)) return 'top_items';
   if (rankedBillCount(text)) return 'top_bills';
   if (
     /\b(?:which|what) hour\b|\b(?:peak|best|highest|maximum|max)(?:[ -]grossing)? sales hour\b/.test(
@@ -313,7 +316,8 @@ function answerOverview(intent, overview, period) {
     }));
     return {
       answer: rows.length
-        ? `The best-selling items for ${period} are shown below.`
+        ? `Best-selling items by quantity for ${period}:\n` +
+          rows.map(({ label, value }) => `${label} — ${value} sold`).join('\n')
         : `No item sales were recorded for ${period}.`,
       metrics: rows,
       link: '#/itemReport',
