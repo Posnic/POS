@@ -211,7 +211,7 @@ async function dictate(req, res) {
     return res.status(403).json({ type: 'error', message: 'Dictation is unavailable.' });
   const data = await website(
     'ai-assist/dictate',
-    { tenantDb: id.tenantDb, pcm: req.body?.pcm },
+    { tenantDb: id.tenantDb, pcm: req.body?.pcm, language: (await platform.getPreferences(req)).response_language },
     id.token
   );
   return res.json({ type: 'success', data });
