@@ -2,6 +2,7 @@
 'use strict';
 $(function () {
     if (document.getElementById('ai-assist-launch')) return;
+    const i18n = { t: (key, english) => PosnicPro.i18n?.t(key, english) ?? english };
     const icons={
         "search": "<circle cx=\"10.5\" cy=\"10.5\" r=\"6.5\"/><path d=\"m16 16 5 5\"/>",
         "compose": "<path d=\"M12 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6M10 14l1-4 7-7 3 3-7 7z\"/>",
@@ -18,36 +19,36 @@ $(function () {
     function icon(name){return '<svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">'+icons[name]+'</svg>';}
     function feedback(id,state){
         if(!id||state==='unavailable')return;
-        const box=$('<div class="assist-rating" role="group" aria-label="Rate this response">').data('exchange',id).appendTo(feed);
+        const box=$('<div class="assist-rating" role="group" aria-label="Rate this response" data-t-aria-label="lang_rate_this_response">').data('exchange',id).appendTo(feed);
         const thumb='<svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M3 10h4v11H3zM8 10l5-8c2 0 3 2 2 5l-1 3h5a2 2 0 0 1 2 2l-2 7a2 2 0 0 1-2 2H8z"/></svg>';
-        const up=$('<button type="button" aria-label="Helpful" title="Helpful">').html(thumb).appendTo(box);
-        const down=$('<button type="button" aria-label="Not helpful" title="Not helpful">').html(thumb).appendTo(box);
-        const detail=$('<div hidden><select aria-label="What went wrong"><option value="">Choose a reason (optional)</option><option value="incorrect">Wrong answer</option><option value="operation_failed">Operation failed</option><option value="incomplete">Missing a step</option><option value="unclear">Hard to follow</option><option value="other">Other</option></select><input aria-label="Optional feedback" maxlength="500" placeholder="What did you expect? (optional)"><button type="button">Send feedback</button></div>').appendTo(box);
+        const up=$('<button type="button" aria-label="Helpful" data-t-aria-label="lang_helpful" title="Helpful" data-t-title="lang_helpful">').html(thumb).appendTo(box);
+        const down=$('<button type="button" aria-label="Not helpful" data-t-aria-label="lang_not_helpful" title="Not helpful" data-t-title="lang_not_helpful">').html(thumb).appendTo(box);
+        const detail=$('<div hidden><select aria-label="What went wrong" data-t-aria-label="lang_what_went_wrong"><option value="" data-t="lang_choose_a_reason_optional">Choose a reason (optional)</option><option value="incorrect" data-t="lang_wrong_answer">Wrong answer</option><option value="operation_failed" data-t="lang_operation_failed">Operation failed</option><option value="incomplete" data-t="lang_missing_a_step">Missing a step</option><option value="unclear" data-t="lang_hard_to_follow">Hard to follow</option><option value="other" data-t="lang_feedback_other">Other</option></select><input aria-label="Optional feedback" data-t-aria-label="lang_optional_feedback" maxlength="500" placeholder="What did you expect? (optional)" data-t-placeholder="lang_what_did_you_expect_optional"><button type="button"><lang class="lang_send_feedback">Send feedback</lang></button></div>').appendTo(box);
         const status=$('<small role="status">').appendTo(box);
         if(state==='helpful'||state==='not_helpful'){
             box.find('button').prop('disabled',true);
-            (state==='helpful'?up:down).attr('aria-pressed','true');status.text('Feedback saved');
+            (state==='helpful'?up:down).attr('aria-pressed','true');status.text(i18n.t('lang_feedback_saved', 'Feedback saved'));
         }
         async function save(rating){
             box.find('button').prop('disabled',true);
             try{
                 const result=await request('exchanges/'+encodeURIComponent(id)+'/rating',{rating,reason:rating==='helpful'?'':detail.find('select').val(),note:rating==='helpful'?'':detail.find('input').val()});
-                detail.prop('hidden',true);(result.rating==='helpful'?up:down).attr('aria-pressed','true');status.text('Feedback saved');
+                detail.prop('hidden',true);(result.rating==='helpful'?up:down).attr('aria-pressed','true');status.text(i18n.t('lang_feedback_saved', 'Feedback saved'));
             }catch(error){status.text(error.message);box.find('button').prop('disabled',false);}
         }
         up.on('click',()=>save('helpful'));down.on('click',()=>{detail.prop('hidden',!detail.prop('hidden'));feed.scrollTop(feed[0].scrollHeight);});
         detail.find('button').on('click',()=>save('not_helpful'));
     }
-    const launcher=$('<button type="button" id="ai-assist-launch" aria-label="Open AI Assist" title="AI Assist">').html(icon('spark')).appendTo('body');
-    const panel=$(`<section id="ai-assist-chat" aria-label="AI Assist" hidden>
-<header><button type="button" data-do="history" aria-label="Chat history" title="Chat history" aria-expanded="false" aria-controls="assist-drawer">${icon('history')}</button><div class="assist-heading"><strong>AI Assist</strong><span class="assist-thread-title" hidden></span></div><button type="button" data-do="search" aria-label="Search recent chats" title="Search recent chats (Ctrl/⌘ K)">${icon('search')}</button><button type="button" data-do="fresh" aria-label="New chat" title="New chat">${icon('compose')}</button><button type="button" data-do="close" aria-label="Close chat" title="Close chat">${icon('close')}</button></header>
-<aside id="assist-drawer" aria-label="Chat history" hidden><strong>Recent chats</strong><label class="assist-search">${icon('search')}<input type="search" aria-label="Search recent chats" placeholder="Search recent chats" maxlength="120"></label><div class="assist-history"></div></aside>
-<section class="assist-start" aria-label="Start a conversation"><h2>How can I help?</h2><button type="button" data-prompt="How do I get started with AI Assist?">Getting started</button><button type="button" data-prompt="How do I import items?">How do I import items?</button><button type="button" data-prompt="How do I record a cash sale?">How do I record a cash sale?</button></section>
-<div class="assist-feed" role="log" aria-live="polite"></div><div class="assist-queue" aria-label="Queued messages" hidden></div>
-<form><small class="assist-voice-status" role="status" hidden></small><textarea rows="2" aria-label="Message AI Assist" maxlength="1000" placeholder="Message AI Assist…"></textarea><div class="assist-file-popover" hidden></div><div class="assist-tools">
-<button disabled type="button" data-do="attach" aria-label="Add a file or photo">${icon('plus')}</button>
-<select data-access aria-label="AI Assist access" title="Access for this sign-in and outlet" disabled><option value="read">Read only</option><option value="ask" selected>Ask before changes</option><option value="auto">Auto-approve routine changes</option></select>
-<input type="file" hidden><button disabled type="button" data-do="mic" aria-label="Dictate">${icon('mic')}</button><button type="submit" aria-label="Send message" title="Send message">${icon('send')}</button></div></form></section>`).appendTo('body');
+    const launcher=$('<button type="button" id="ai-assist-launch" aria-label="Open AI Assist" data-t-aria-label="lang_open_ai_assist" title="AI Assist" data-t-title="lang_ai_assist">').html(icon('spark')).appendTo('body');
+    const panel=$(`<section id="ai-assist-chat" aria-label="AI Assist" data-t-aria-label="lang_ai_assist" hidden>
+<header><button type="button" data-do="history" aria-label="Chat history" data-t-aria-label="lang_chat_history" title="Chat history" data-t-title="lang_chat_history" aria-expanded="false" aria-controls="assist-drawer">${icon('history')}</button><div class="assist-heading"><strong><lang class="lang_ai_assist">AI Assist</lang></strong><span class="assist-thread-title" hidden></span></div><button type="button" data-do="search" aria-label="Search recent chats" data-t-aria-label="lang_search_recent_chats" title="Search recent chats (Ctrl/⌘ K)" data-t-title="lang_search_recent_chats_ctrl_k">${icon('search')}</button><button type="button" data-do="fresh" aria-label="New chat" data-t-aria-label="lang_new_chat" title="New chat" data-t-title="lang_new_chat">${icon('compose')}</button><button type="button" data-do="close" aria-label="Close chat" data-t-aria-label="lang_close_chat" title="Close chat" data-t-title="lang_close_chat">${icon('close')}</button></header>
+<aside id="assist-drawer" aria-label="Chat history" data-t-aria-label="lang_chat_history" hidden><strong><lang class="lang_recent_chats">Recent chats</lang></strong><label class="assist-search">${icon('search')}<input type="search" aria-label="Search recent chats" data-t-aria-label="lang_search_recent_chats" placeholder="Search recent chats" data-t-placeholder="lang_search_recent_chats" maxlength="120"></label><div class="assist-history"></div></aside>
+<section class="assist-start" aria-label="Start a conversation" data-t-aria-label="lang_start_a_conversation"><h2><lang class="lang_how_can_i_help">How can I help?</lang></h2><button type="button" data-prompt="How do I get started with AI Assist?"><lang class="lang_getting_started">Getting started</lang></button><button type="button" data-prompt="How do I import items?"><lang class="lang_how_do_i_import_items">How do I import items?</lang></button><button type="button" data-prompt="How do I record a cash sale?"><lang class="lang_how_do_i_record_a_cash_sale">How do I record a cash sale?</lang></button></section>
+<div class="assist-feed" role="log" aria-live="polite"></div><div class="assist-queue" aria-label="Queued messages" data-t-aria-label="lang_queued_messages" hidden></div>
+<form><small class="assist-voice-status" role="status" hidden></small><textarea rows="2" aria-label="Message AI Assist" data-t-aria-label="lang_message_ai_assist" maxlength="1000" placeholder="Message AI Assist…" data-t-placeholder="lang_message_ai_assist_2"></textarea><div class="assist-file-popover" hidden></div><div class="assist-tools">
+<button disabled type="button" data-do="attach" aria-label="Add a file or photo" data-t-aria-label="lang_add_a_file_or_photo">${icon('plus')}</button>
+<select data-access aria-label="AI Assist access" data-t-aria-label="lang_ai_assist_access" title="Access for this sign-in and outlet" data-t-title="lang_access_for_this_sign_in_and_outlet" disabled><option value="read" data-t="lang_read_only">Read only</option><option value="ask" selected data-t="lang_ask_before_changes">Ask before changes</option><option value="auto" data-t="lang_auto_approve_routine_changes">Auto-approve routine changes</option></select>
+<input type="file" hidden><button disabled type="button" data-do="mic" aria-label="Dictate" data-t-aria-label="lang_dictate">${icon('mic')}</button><button type="submit" aria-label="Send message" data-t-aria-label="lang_send_message" title="Send message" data-t-title="lang_send_message">${icon('send')}</button></div></form></section>`).appendTo('body');
     const feed = panel.find('.assist-feed'), input = panel.find('textarea').first();
     const voiceStatus=panel.find('.assist-voice-status'), mic=panel.find('[data-do=mic]');
     function voiceMessage(text) {voiceStatus.text(text).prop('hidden',!text);}
@@ -99,7 +100,7 @@ $(function () {
     let orderWatch=null;
     const fileUrls=new Set();
     let receiptContext=null, pendingCash=null;
-    function stopWatch(){clearInterval(orderWatch);orderWatch=null;feed.find('[data-watch]').text('Watch orders');}
+    function stopWatch(){clearInterval(orderWatch);orderWatch=null;feed.find('[data-watch]').text(i18n.t('lang_watch_orders', 'Watch orders'));}
     let changingAccess=null,scopeRevision=0;
     async function request(url, data, method) {
         if(changingAccess && url!=='access'){
@@ -187,7 +188,7 @@ $(function () {
         if(payload.itemId)viewItem(payload.itemId);
         if(!payload.taxId)return;
         const revision=turn;
-        $('<button type="button">View tax rate</button>').appendTo(feed).on('click',async()=>{
+        $('<button type="button"><lang class="lang_view_tax_rate">View tax rate</lang></button>').appendTo(feed).on('click',async()=>{
             try{
                 const tax=await request('tax-rates/'+encodeURIComponent(payload.taxId));
                 if(revision===turn)line([tax.name,tax.rate+'%',tax.branch_name].filter(Boolean).join(' · '));
@@ -197,7 +198,7 @@ $(function () {
     function viewItem(itemId){
         if(!itemId)return;
         const revision=turn;
-        $('<button type="button">View item</button>').appendTo(feed).on('click',async()=>{
+        $('<button type="button"><lang class="lang_iv2_view">View item</lang></button>').appendTo(feed).on('click',async()=>{
             try{
                 const item=await request('catalog/'+encodeURIComponent(itemId));
                 if(revision!==turn)return;
@@ -220,11 +221,11 @@ $(function () {
             const example=$('<details><summary>See a sample purchase order</summary></details>').appendTo(feed);
             $('<p>').text('Sample PDF · 2 × Lime Soda at ₹45 each').appendTo(example);
             $('<p>').text('Purchase order draft · Beta Drinks · ₹90 total').appendTo(example);
-            $('<small>').text('In Cloud, check the matched items, supplier and total before saving the draft.').appendTo(example);
+            $('<small>').text(i18n.t('lang_in_cloud_check_the_matched_items_supplier', 'In Cloud, check the matched items, supplier and total before saving the draft.')).appendTo(example);
         }
         $('<a class="assist-cloud-offer" target="_blank" rel="noopener noreferrer">').attr('href',url).text(renew?'Renew Cloud subscription':'Sign up for Cloud').appendTo(feed);
         if(!renew&&window.electronAPI?.desktop?.open&&PosnicPro.userACL?.branch?.write)
-            $('<button type="button">Connect this shop to Cloud</button>').appendTo(feed).on('click',async()=>{
+            $('<button type="button"><lang class="lang_connect_this_shop_to_cloud">Connect this shop to Cloud</lang></button>').appendTo(feed).on('click',async()=>{
                 try{await window.electronAPI.desktop.open('cloud');}catch{line('Open Cloud Sync in Desktop Settings to connect this shop.');}
             });
     }
@@ -263,7 +264,7 @@ $(function () {
             });
         }
         if(searching||searchError)$('<small role="status">').text(searchError||'Searching…').appendTo(historyList);
-        if(searchCursor&&!searching)$('<button type="button">More results</button>').appendTo(historyList).on('click',()=>searchQuestions(searchCursor));
+        if(searchCursor&&!searching)$('<button type="button"><lang class="lang_more_results">More results</lang></button>').appendTo(historyList).on('click',()=>searchQuestions(searchCursor));
         if(!historyList.children().length)historyList.text(query?'No matching chats.':recent?'No recent chats.':'Loading…');
     }
     let searchRevision=0;
@@ -353,11 +354,11 @@ $(function () {
             for(const chat of page.chats){
                 const row=$('<div class="assist-managed-chat">').appendTo(list);
                 $('<span>').text(chat.title).attr('title',chat.title).appendTo(row);
-                $('<button type="button" data-remove-chat>Delete</button>').data('chat',chat).attr('aria-label','Delete '+chat.title).appendTo(row);
+                $('<button type="button" data-remove-chat><lang class="lang_delete">Delete</lang></button>').data('chat',chat).attr('aria-label','Delete '+chat.title).appendTo(row);
             }
             more.data('cursor',page.next).prop('hidden',!page.next);
             root.find('[data-clear-chats]').prop('hidden',!list.children().length);
-            if(!list.children().length)status.text('No saved chats in this outlet.');
+            if(!list.children().length)status.text(i18n.t('lang_no_saved_chats_in_this_outlet', 'No saved chats in this outlet.'));
         }
         root.data('loading',true);status.empty();
         try{
@@ -380,7 +381,7 @@ $(function () {
     });
     $(document).on('click','[data-assist-support]',function(){
         const host=$(this).closest('[data-assist-support-host]');host.find('.assist-ticket').remove();
-        const box=$('<div class="assist-ticket"><label>Reply email<input type="email" required></label><label>Describe the issue<textarea required maxlength="6500"></textarea></label><p>Sending includes up to 80,000 characters of the conversation, outlet and operator IDs, edition, browser, server platform, time and recent AI Assist activity. On-device document questions and excerpts stay on this device.</p><button type="button">Send to Posnic Support</button></div>').appendTo(host);
+        const box=$('<div class="assist-ticket"><label>Reply email<input type="email" required></label><label>Describe the issue<textarea required maxlength="6500"></textarea></label><p>Sending includes up to 80,000 characters of the conversation, outlet and operator IDs, edition, browser, server platform, time and recent AI Assist activity. On-device document questions and excerpts stay on this device.</p><button type="button"><lang class="lang_send_to_posnic_support">Send to Posnic Support</lang></button></div>').appendTo(host);
         box.find('button').on('click',async function(){
             const email=box.find('[type=email]')[0],description=box.find('textarea')[0];
             if(!email.reportValidity()||!description.reportValidity()||!description.value.trim())return;
@@ -511,7 +512,7 @@ $(function () {
     function spreadsheetActions(card,sheet,revision){
         const {rows}=sheet,headers=(rows[0]||[]).map(value=>value.trim().toLowerCase());
         if(!sheet.importable||rows.length<2||rows.length>501){
-            $('<small>').text('For import, use one worksheet with a header and 1–500 data rows.').appendTo(card);return;
+            $('<small>').text(i18n.t('lang_for_import_use_one_worksheet_with_a_header', 'For import, use one worksheet with a header and 1 to 500 data rows.')).appendTo(card);return;
         }
         let options=0;
         function offer(fields,label){
@@ -550,7 +551,7 @@ $(function () {
     function showText(card,text){
         const lines=text.split(/\r?\n/), words=text.trim().match(/\S+/g)?.length||0;
         $('<small>').text(words+' words · '+lines.length+' lines').appendTo(card);
-        const search=$('<input type="search" aria-label="Find in file" placeholder="Find in file">').appendTo(card);
+        const search=$('<input type="search" aria-label="Find in file" data-t-aria-label="lang_find_in_file" placeholder="Find in file" data-t-placeholder="lang_find_in_file">').appendTo(card);
         const preview=$('<pre tabindex="0">').appendTo(card);
         function display(){
             const query=search.val().trim().toLocaleLowerCase();
@@ -579,8 +580,8 @@ $(function () {
             if(pattern.test(question)){matches.push(card);remaining=remaining.replace(pattern,'$1');}
         }
         if(!matches.length&&!extension.test(question))return null;
-        if(!matches.length||extension.test(remaining))return {message:'Attach the named file to this chat so I can read it on this device.'};
-        if(matches.length!==1)return {message:'Choose one attachment to read. If two files have the same name, remove one first.'};
+        if(!matches.length||extension.test(remaining))return {message:i18n.t('lang_attach_the_named_file_to_this_chat_so_i_ca', 'Attach the named file to this chat so I can read it on this device.')};
+        if(matches.length!==1)return {message:i18n.t('lang_choose_one_attachment_to_read_if_two_files', 'Choose one attachment to read. If two files have the same name, remove one first.')};
         return {card:matches[0],question:remaining};
     }
     function fileAnswer(text,question,name,pages,firstPage=1){
@@ -642,7 +643,7 @@ $(function () {
         feed.scrollTop(feed[0].scrollHeight);
     }
     function printedLanguage(host){
-        const language=$('<select aria-label="Printed language">').appendTo(host);
+        const language=$('<select aria-label="Printed language" data-t-aria-label="lang_printed_language">').appendTo(host);
         for(const [code,name] of Object.entries({eng:'English',tam:'Tamil',hin:'Hindi',tel:'Telugu',mal:'Malayalam',kan:'Kannada',ara:'Arabic',fra:'French',spa:'Spanish'})){
             $('<option>').val(code).text(name).appendTo(language);
         }
@@ -650,9 +651,9 @@ $(function () {
     }
     function documentScanner(card,file,revision,isPdf){
         const tools=$('<details><summary>Scan printed text</summary></details>').appendTo(card);
-        const page=isPdf?$('<input type="number" min="1" step="1" value="1" aria-label="Page to scan">').appendTo($('<label>PDF page </label>').appendTo(tools)):null;
-        const language=printedLanguage($('<label>Printed language </label>').appendTo(tools));
-        const scan=$('<button type="button">Scan on this device</button>').appendTo(tools);
+        const page=isPdf?$('<input type="number" min="1" step="1" value="1" aria-label="Page to scan" data-t-aria-label="lang_page_to_scan">').appendTo($('<label><lang class="lang_pdf_page">PDF page </lang></label>').appendTo(tools)):null;
+        const language=printedLanguage($('<label><lang class="lang_printed_language">Printed language </lang></label>').appendTo(tools));
+        const scan=$('<button type="button"><lang class="lang_scan_on_this_device">Scan on this device</lang></button>').appendTo(tools);
         const status=$('<small role="status">').appendTo(tools);
         let pending;
         async function recognize(number,lang){
@@ -707,7 +708,7 @@ $(function () {
     }
     function cashConfirmation(host,id,revision,onStart,onFinish){
         pendingCash?.dismiss();
-        const choices=$('<div class="assist-cash-choices" role="group" aria-label="Have you received the cash?">').appendTo(host);
+        const choices=$('<div class="assist-cash-choices" role="group" aria-label="Have you received the cash?" data-t-aria-label="lang_have_you_received_the_cash">').appendTo(host);
         let busy=false;
         const dismiss=()=>{choices.remove();if(pendingCash?.id===id)pendingCash=null;};
         const reply=async answer=>{
@@ -738,7 +739,7 @@ $(function () {
     function kitchenDish(result,row){
         const dish=$('<div>').appendTo(result);
         $('<span>').text(row.qty+' × '+row.item_name).appendTo(dish);
-        const add=$('<button type="button" data-pending-change>Add to current KOT</button>').appendTo(dish);
+        const add=$('<button type="button" data-pending-change><lang class="lang_add_to_current_kot">Add to current KOT</lang></button>').appendTo(dish);
         refreshApprovalButtons();
         const status=$('<small role="status">').appendTo(dish);
         let attempt=0;
@@ -749,7 +750,7 @@ $(function () {
             const inCart=()=>location.hash==='#/sales/new'&&sales?.saleProcess==='KOT'&&sales.SaleAction==='add'&&
                 !sales.editSaleAction&&!sales.kotPaymentMode&&!sales.paymentOnlyMode&&!PosnicPro.kotorder?.editSaleId&&table&&table===PosnicPro.kotorder?.kotTableNumber&&
                 cart===sales.SaleTableLineItems&&!sales.submissionInProgress;
-            if(!inCart()){status.text('Open a new table or takeaway ticket in KOT, then reopen AI Assist.');return;}
+            if(!inCart()){status.text(i18n.t('lang_open_a_new_table_or_takeaway_ticket_in_kot', 'Open a new table or takeaway ticket in KOT, then reopen AI Assist.'));return;}
             const ready=()=>inCart()&&shop===PosnicPro.local.get('branch_id_set')&&version===attempt&&
                 add[0].isConnected&&!changingAccess&&access.cloud&&access.mode!=='read'&&sales.searchItem(row.item_id)===false;
             add.attr('aria-busy','true');refreshApprovalButtons();status.text('');
@@ -791,9 +792,9 @@ $(function () {
                         const rows=localText.split(/\r\n|\r|\n/).map(s=>s.trim()).filter(s=>/^\d+(?:\.\d{1,3})?\s*[x×]\s+\S/i.test(s));
                         extracted={source:localText,lines:rows.map(s=>purchase?s:s.replace(/\s+@\s*\d+(?:\.\d+)?$/,'')).join('\n')};
                     }
-                }catch(error){if(current())status.text('Automatic extraction unavailable. Enter the item lines below.');}
+                }catch(error){if(current())status.text(i18n.t('lang_automatic_extraction_unavailable_enter_the', 'Automatic extraction unavailable. Enter the item lines below.'));}
                 if(!current())return;
-                if(!isPdf)status.text('Scan the image below or enter item lines.');
+                if(!isPdf)status.text(i18n.t('lang_scan_the_image_below_or_enter_item_lines', 'Scan the image below or enter item lines.'));
                 if(extracted)status.text(extracted.lines?'Check every suggested line against the document.':'No item lines recognized. Enter the lines from the document.');
                 if(extracted?.source){
                     const source=$('<details><summary>Extracted document text</summary></details>').appendTo(editor);
@@ -804,13 +805,13 @@ $(function () {
                 $('<small>').text(purchase?'Use the supplier’s unit cost in shop currency. Orders are grouped by catalog supplier.':type==='kot'?'Match dishes to this outlet’s menu before choosing a table in KOT.':'POS uses current catalog prices and taxes for the reviewed rows.').appendTo(editor);
                 const extra=$('<details><summary>Read text on this device</summary></details>').appendTo(editor);
                 if(!extracted?.lines)extra.prop('open',true);
-                const page=$('<input type="number" min="1" value="1" aria-label="PDF page number">').appendTo(extra).prop('hidden',!isPdf);
+                const page=$('<input type="number" min="1" value="1" aria-label="PDF page number" data-t-aria-label="lang_pdf_page_number">').appendTo(extra).prop('hidden',!isPdf);
                 const language=printedLanguage(extra);
-                const scan=$('<button type="button">Scan locally</button>').appendTo(extra);
+                const scan=$('<button type="button"><lang class="lang_scan_locally">Scan locally</lang></button>').appendTo(extra);
                 if(hasText){language.hide();scan.hide();}
                 const report=$('<small role="status">').appendTo(extra);
                 const textLabel=$('<label>').text('Text to use · keep only the item rows').appendTo(extra);
-                const raw=$('<textarea rows="4" aria-label="Extracted item text">').val(extracted?.source||'').appendTo(textLabel);
+                const raw=$('<textarea rows="4" aria-label="Extracted item text" data-t-aria-label="lang_extracted_item_text">').val(extracted?.source||'').appendTo(textLabel);
                 scan.on('click',async()=>{
                     scan.prop('disabled',true);report.text('Starting local OCR…');
                     try{
@@ -821,15 +822,15 @@ $(function () {
                     finally{scan.prop('disabled',false);}
                 });
                 const useText=text=>{field.val(text).trigger('input');extra.prop('open',false);field.trigger('focus');};
-                $('<button type="button">Use text without AI</button>').appendTo(extra).on('click',()=>{
+                $('<button type="button"><lang class="lang_use_text_without_ai">Use text without AI</lang></button>').appendTo(extra).on('click',()=>{
                     const text=raw.val().trim();if(!text)return;
-                    if(text.length>10000){report.text('Keep only the item rows before continuing.');return;}
+                    if(text.length>10000){report.text(i18n.t('lang_keep_only_the_item_rows_before_continuing', 'Keep only the item rows before continuing.'));return;}
                     useText(text);
                 });
-                const format=$('<button type="button">Send edited text to AI</button>').appendTo(extra);
+                const format=$('<button type="button"><lang class="lang_send_edited_text_to_ai">Send edited text to AI</lang></button>').appendTo(extra);
                 format.on('click',async()=>{
                     const text=raw.val().trim();
-                    if(!text||text.length>6000){report.text('Keep 1 to 6,000 characters of item text before sending.');return;}
+                    if(!text||text.length>6000){report.text(i18n.t('lang_keep_1_to_6_000_characters_of_item_text_be', 'Keep 1 to 6,000 characters of item text before sending.'));return;}
                     format.prop('disabled',true);report.text('Formatting item lines…');
                     try{
                         const data=await request('actions/format-document-text',{type:purchase?'purchase_order':'sale_draft',text});
@@ -839,7 +840,7 @@ $(function () {
                     }catch(error){if(current())report.text(error.message);}
                     finally{format.prop('disabled',false);}
                 });
-                const preview=$('<button type="button">Review item lines in POS</button>').appendTo(editor);
+                const preview=$('<button type="button"><lang class="lang_review_item_lines_in_pos">Review item lines in POS</lang></button>').appendTo(editor);
                 const result=$('<div>').appendTo(editor);
                 field.on('input',()=>result.empty());
                 preview.on('click',async()=>{
@@ -851,7 +852,7 @@ $(function () {
                             if(!current()||lines!==field.val().trim())return;
                             for(const row of order.lines)kitchenDish(result,row);
                             $('<p>').text('Open a new table or takeaway ticket in KOT, then reopen AI Assist to add each dish. Review modifiers and send the ticket from KOT.').appendTo(result);
-                            $('<a href="#/kot">Open KOT</a>').appendTo(result).on('click',()=>setOpen(false));
+                            $('<a href="#/kot"><lang class="lang_open_kot">Open KOT</lang></a>').appendTo(result).on('click',()=>setOpen(false));
                             return;
                         }
                         if(type==='cash_sale'){
@@ -860,7 +861,7 @@ $(function () {
                             $('<p>').css('white-space','pre-wrap').text(bill.answer).appendTo(result);
                             const lock=value=>{preview.add(field).add(actions.find('button')).prop('disabled',value);extra.prop('hidden',value);};
                             cashConfirmation(result,bill.cash_review,revision,()=>lock(true),saved=>{
-                                if(saved){result.text('Cash sale recorded.');actions.find('button').prop('disabled',false);}else lock(false);
+                                if(saved){result.text(i18n.t('lang_cash_sale_recorded', 'Cash sale recorded.'));actions.find('button').prop('disabled',false);}else lock(false);
                             });
                             return;
                         }
@@ -900,7 +901,7 @@ $(function () {
             const attachment=$('<div class="assist-local-file">').appendTo(feed);
             $('<strong>').text(file.name).appendTo(attachment);
             $('<small>').text('On this device · '+Math.ceil(file.size/1024)+' KB').appendTo(attachment);
-            $('<button type="button" aria-label="Remove attachment">Remove</button>').appendTo(attachment).on('click',()=>{attachment.remove();if(!feed.children().length)start.prop('hidden',false);});
+            $('<button type="button" aria-label="Remove attachment" data-t-aria-label="lang_remove_attachment"><lang class="lang_remove">Remove</lang></button>').appendTo(attachment).on('click',()=>{attachment.remove();if(!feed.children().length)start.prop('hidden',false);});
             feed.scrollTop(feed[0].scrollHeight);
             if(['jpg','jpeg','png'].includes(extension)){
                 if(file.size>5*1024*1024)throw Error('Choose a photo under 5 MB.');
@@ -913,7 +914,7 @@ $(function () {
                 canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close();
                 if(revision!==turn)return;
                 const png=canvas.toDataURL('image/png');
-                const card=$('<div class="assist-photo"><label>Item name or SKU<input maxlength="200"></label><button type="button" data-review-photo>Send photo to POS for review</button></div>').appendTo(attachment);
+                const card=$('<div class="assist-photo"><label>Item name or SKU<input maxlength="200"></label><button type="button" data-review-photo><lang class="lang_send_photo_to_pos_for_review">Send photo to POS for review</lang></button></div>').appendTo(attachment);
                 $('<img alt="Selected item photo" width="100">').attr('src',png).prependTo(card);
                 card.find('button').on('click',async function(){
                     if(this.disabled||changingAccess||!access.cloud||access.mode==='read')return;
@@ -935,11 +936,11 @@ $(function () {
                     return extracted.source;
                 });
                 const url=URL.createObjectURL(new Blob([file],{type:'application/pdf'}));fileUrls.add(url);
-                $('<button type="button">Read contents</button>').appendTo(attachment).on('click',()=>{
+                $('<button type="button"><lang class="lang_read_contents">Read contents</lang></button>').appendTo(attachment).on('click',()=>{
                     attachment.removeData('scanResult');
                     queue.push({text:'Summarize this PDF',attachment:attachment[0]});renderQueue();drain();
                 });
-                $('<a target="_blank" rel="noopener noreferrer">View PDF on this device</a>').attr('href',url).appendTo(attachment);
+                $('<a target="_blank" rel="noopener noreferrer"><lang class="lang_view_pdf_on_this_device">View PDF on this device</lang></a>').attr('href',url).appendTo(attachment);
                 attachment.find('[aria-label="Remove attachment"]').on('click',()=>{URL.revokeObjectURL(url);fileUrls.delete(url);});
                 documentDrafts(attachment,file,revision);
                 return;
@@ -958,7 +959,7 @@ $(function () {
                 if(sheet)spreadsheetActions(attachment,sheet,revision);
                 if(extension==='csv')spreadsheetActions(attachment,csvSheet(text),revision);
             }else{
-                $('<p>').text('Preview is unavailable for this file type.').appendTo(attachment);return;
+                $('<p>').text(i18n.t('lang_preview_is_unavailable_for_this_file_type', 'Preview is unavailable for this file type.')).appendTo(attachment);return;
             }
             feed.scrollTop(feed[0].scrollHeight);
         }catch(error){if(revision===turn)line(error.message);}
@@ -973,13 +974,13 @@ $(function () {
         for(const entry of queue){
             const row=$('<div class="assist-queued-row">').appendTo(list);
             if(editing?.entry===entry){
-                const field=$('<input type="text" maxlength="1000" aria-label="Edit queued message">').val(editing.draft).appendTo(row);
+                const field=$('<input type="text" maxlength="1000" aria-label="Edit queued message" data-t-aria-label="lang_edit_queued_message">').val(editing.draft).appendTo(row);
                 field.on('input',()=>{editing.draft=field.val();});
                 const save=()=>{
                     if(!field.val().trim())return;
                     entry.text=field.val().trim();editing=null;renderQueue();drain();
                 };
-                $('<button type="button">Save</button>').appendTo(row).on('click',save);
+                $('<button type="button"><lang class="lang_save_title">Save</lang></button>').appendTo(row).on('click',save);
                 field.on('keydown',e=>{if(e.originalEvent?.isComposing)return;if(e.key==='Enter'){e.preventDefault();save();}if(e.key==='Escape'){e.stopPropagation();editing=null;renderQueue();drain();}}).trigger('focus');
                 continue;
             }
@@ -994,7 +995,7 @@ $(function () {
             button('trash','Delete queued message',()=>{queue.splice(queue.indexOf(entry),1);renderQueue();drain();});
         }
         if(queuePaused){
-            $('<button type="button">Resume queue</button>').prop('disabled',!!editing).appendTo(list).on('click',()=>{
+            $('<button type="button"><lang class="lang_resume_queue">Resume queue</lang></button>').prop('disabled',!!editing).appendTo(list).on('click',()=>{
                 queuePaused=false;renderQueue();drain();
             });
         }
@@ -1009,7 +1010,7 @@ $(function () {
         const table=lookup.kind==='table' && typeof lookup.table==='string' && /^[\p{L}\p{M}\p{N}_ -]{1,120}$/u.test(lookup.table);
         const question=table?'Show table '+lookup.table:Object.hasOwn(prompts,lookup.kind)?prompts[lookup.kind]:null;
         if(!question)return;
-        $('<button type="button">Refresh kitchen status</button>').appendTo(feed).on('click',()=>{
+        $('<button type="button"><lang class="lang_refresh_kitchen_status">Refresh kitchen status</lang></button>').appendTo(feed).on('click',()=>{
             queue.push({text:question});renderQueue();drain();
         });
     }
@@ -1024,7 +1025,7 @@ $(function () {
         if(named?.card)attachment=named.card;
         const local=named||fileQuestion(question)&&(attachment||/\b(above|attached|uploaded|this|that)\b|\bpage\s+\d+\b|\b(?:the|my) (?:pdf|file|document|spreadsheet)\b/i.test(question));
         const revision=turn;sending=true;line(question,true,!!local);
-        const pending=$('<span class="assist-pending" role="status" aria-label="AI Assist is responding"><i></i><i></i><i></i></span>').appendTo(feed);
+        const pending=$('<span class="assist-pending" role="status" aria-label="AI Assist is responding" data-t-aria-label="lang_ai_assist_is_responding"><i></i><i></i><i></i></span>').appendTo(feed);
         feed.scrollTop(feed[0].scrollHeight);
         panel.find('form').attr('aria-busy','true');
         try{
@@ -1076,7 +1077,7 @@ $(function () {
                     const ticket=await request('restaurant/tickets/'+encodeURIComponent(r.kitchen_review)+'/confirm',{});
                     if(revision===turn){
                         button.remove();line('Kitchen ticket '+ticket.sales_id+' recorded.');
-                        $('<a href="#/kot">View kitchen tickets</a>').appendTo(feed).on('click',()=>setOpen(false));
+                        $('<a href="#/kot"><lang class="lang_view_kitchen_tickets">View kitchen tickets</lang></a>').appendTo(feed).on('click',()=>setOpen(false));
                     }
                 });
             }
@@ -1113,9 +1114,9 @@ $(function () {
             }
             if(r.refresh){
                 const status=$('<div aria-live="polite">').appendTo(feed);
-                $('<button type="button" data-watch>Watch orders</button>').appendTo(feed).on('click',function(){
+                $('<button type="button" data-watch><lang class="lang_watch_orders">Watch orders</lang></button>').appendTo(feed).on('click',function(){
                     if(orderWatch){stopWatch();return;}
-                    const button=$(this);button.text('Stop watching');let busy=false;
+                    const button=$(this);button.text(i18n.t('lang_stop_watching', 'Stop watching'));let busy=false;
                     async function refresh(){
                         if(busy||document.hidden)return;
                         busy=true;
@@ -1125,9 +1126,9 @@ $(function () {
                     orderWatch=setInterval(refresh,20000);refresh();
                 });
             }
-            if(r.refresh)$('<button type="button">Refresh orders</button>').appendTo(feed).on('click',()=>{input.val('Check new orders');panel.find('form').trigger('submit');});
-            if(['attach','photo','sheet','pdf'].includes(r.tool))$('<button type="button" data-do="attach">Choose file</button>').appendTo(feed);
-            if(r.tool==='sheet'&&r.priceTemplate)$('<a download="item-prices.csv">Download price CSV template</a>').attr('href','data:text/csv;charset=utf-8,itemid%2Cselling_price%0D%0A').appendTo(feed);
+            if(r.refresh)$('<button type="button"><lang class="lang_refresh_orders">Refresh orders</lang></button>').appendTo(feed).on('click',()=>{input.val('Check new orders');panel.find('form').trigger('submit');});
+            if(['attach','photo','sheet','pdf'].includes(r.tool))$('<button type="button" data-do="attach"><lang class="lang_choose_file">Choose file</lang></button>').appendTo(feed);
+            if(r.tool==='sheet'&&r.priceTemplate)$('<a download="item-prices.csv"><lang class="lang_download_price_csv_template">Download price CSV template</lang></a>').attr('href','data:text/csv;charset=utf-8,itemid%2Cselling_price%0D%0A').appendTo(feed);
             viewSavedRecord(r);
             if(r.proposal){
                 approvalButton(feed,'Approve change',revision,async()=>{
@@ -1143,24 +1144,24 @@ $(function () {
                     await request('actions/confirm',{token:r.sale_review});
                     if(revision!==turn)return;
                     line('Quotation saved. Open Quotations to review and convert it at checkout.');
-                    if(PosnicPro.quotes)$('<a href="#/quotes">Open Quotations</a>').appendTo(feed).on('click',()=>setOpen(false));
+                    if(PosnicPro.quotes)$('<a href="#/quotes"><lang class="lang_open_quotations">Open Quotations</lang></a>').appendTo(feed).on('click',()=>setOpen(false));
                 });
             }
             if(r.setting_review){
                 const {route,payload}=r.setting_review;
                 if(['receipt-footer','response-language'].includes(route)){
-                    const apply=$('<button type="button" data-pending-setting>Apply change</button>').appendTo(feed);
+                    const apply=$('<button type="button" data-pending-setting><lang class="lang_apply_change">Apply change</lang></button>').appendTo(feed);
                     const status=$('<small role="status">').insertAfter(apply);
                     apply.on('click',async function(){
                         if(this.disabled||revision!==turn||!access.cloud||access.mode==='read')return;
                         apply.attr('aria-busy','true');refreshApprovalButtons();status.text('');
                         try{
                             await request(route,payload,'PATCH');
-                            if(revision===turn){apply.remove();status.text('Setting saved.');}
+                            if(revision===turn){apply.remove();status.text(i18n.t('lang_setting_saved', 'Setting saved.'));}
                         }catch(error){
                             if(revision===turn){
                                 status.text(error.message);
-                                apply.text('Retry change').removeAttr('aria-busy');
+                                apply.text(i18n.t('lang_retry_change', 'Retry change')).removeAttr('aria-busy');
                                 refreshApprovalButtons();
                             }
                         }
@@ -1169,7 +1170,7 @@ $(function () {
                 }
             }
             (r.citations||[]).forEach(c=>line(c.title+' · revision '+c.revision));
-            if(r.action){$('<a href="#/askposnic">Review in AI Assist</a>').appendTo(feed).on('click',()=>setOpen(false));}
+            if(r.action){$('<a href="#/askposnic"><lang class="lang_review_in_ai_assist">Review in AI Assist</lang></a>').appendTo(feed).on('click',()=>setOpen(false));}
             feedback(r.exchange_id);
             feed.scrollTop(feed[0].scrollHeight);
         }catch(err){
@@ -1179,23 +1180,23 @@ $(function () {
                 line(err.message+(queuePaused?' Review the waiting messages before resuming the queue.':''));
                 if(err.status===400&&!attachment){
                     const correction=$('<div class="assist-correction">').appendTo(feed);
-                    const edit=$('<button type="button">Edit request</button>').appendTo(correction);
+                    const edit=$('<button type="button"><lang class="lang_edit_request">Edit request</lang></button>').appendTo(correction);
                     edit.on('click',()=>{
                         edit.prop('hidden',true);
-                        const field=$('<textarea rows="2" maxlength="1000" aria-label="Correct request">').val(question).appendTo(correction);
-                        $('<button type="button">Send correction</button>').appendTo(correction).on('click',()=>{
+                        const field=$('<textarea rows="2" maxlength="1000" aria-label="Correct request" data-t-aria-label="lang_correct_request">').val(question).appendTo(correction);
+                        $('<button type="button"><lang class="lang_send_correction">Send correction</lang></button>').appendTo(correction).on('click',()=>{
                             const text=field.val().trim();
                             if(!text||revision!==turn)return;
                             correction.remove();queue.unshift({text});renderQueue();drain();
                         });
-                        $('<button type="button">Cancel</button>').appendTo(correction).on('click',()=>{
+                        $('<button type="button"><lang class="lang_cancel_title">Cancel</lang></button>').appendTo(correction).on('click',()=>{
                             correction.children().not(edit).remove();edit.prop('hidden',false).trigger('focus');
                         });
                         field.trigger('focus');
                     });
                 }
                 renderQueue();
-                if(!access.cloud&&/Cloud/.test(err.message))$('<a href="https://www.posnic.com/cloud" target="_blank" rel="noopener noreferrer">Explore Cloud</a>').appendTo(feed);
+                if(!access.cloud&&/Cloud/.test(err.message))$('<a href="https://www.posnic.com/cloud" target="_blank" rel="noopener noreferrer"><lang class="lang_explore_cloud">Explore Cloud</lang></a>').appendTo(feed);
             }
         }
         finally{pending.remove();if(revision===turn){sending=false;panel.find('form').removeAttr('aria-busy');drain();}}

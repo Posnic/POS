@@ -366,7 +366,7 @@ async function answer(req, question, prefs) {
     !/\b(purchase|supplier|kitchen|kot)\b/.test(q);
   const taxHelp =
     ['auto', 'en'].includes(prefs.response_language || 'auto') &&
-    /^(?:how (?:do (?:i|we)|can (?:i|we)|to)|steps to) (?:add|create|set up) (?:a |an |new |a new )*(?:tax(?: rate)?|gst rate|vat rate)[?.!]*$/i.test(
+    /^(?:how (?:do (?:i|we)|can (?:i|we)|to)|steps to) (?:add|create|set up) (?:(?:an? )?(?:new )?)(?:tax(?: rate)?|gst rate|vat rate)[?.!]*$/i.test(
       q.trim()
     );
   if (

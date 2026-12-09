@@ -46,6 +46,9 @@
     "src/services/authorization.service.js",
     "src/services/shift.service.js"
   ],
+  "AI Assist is disabled in Features.": [
+    "src/services/ai-assist-beta.js"
+  ],
   "AI assistance is switched off for this shop": [
     "src/services/ai.service.js"
   ],
@@ -130,6 +133,9 @@
   ],
   "Amount and type are required": [
     "src/services/expense.service.js"
+  ],
+  "An authenticated shop is required.": [
+    "src/services/sale.service.js"
   ],
   "An error occurred while computing profit": [
     "src/controllers/dashboard.controller.js"
@@ -442,7 +448,16 @@
     "src/models/setting.model.js",
     "src/repositories/settings.repository.js"
   ],
+  "Choose a listed access mode.": [
+    "src/services/ai-assist-access.js"
+  ],
   "Choose a purchase order to prepare a supplier message about availability or remaining delivery quantities. Review and confirm to save the text in Ask Posnic. You can then copy it into your normal messaging workflow.": [
+    "src/controllers/ask-posnic.controller.js"
+  ],
+  "Choose a rating and keep comments under 500 characters.": [
+    "src/services/ai-assist-archive.js"
+  ],
+  "Choose a readable PDF page.": [
     "src/controllers/ask-posnic.controller.js"
   ],
   "Choose a saved customer for customer credit.": [
@@ -475,6 +490,12 @@
   ],
   "Clocked out": [
     "src/repositories/shift.repository.js"
+  ],
+  "Cloud and the matching POS action permission are required.": [
+    "src/controllers/ask-posnic.controller.js"
+  ],
+  "Cloud reading is unavailable. You can enter the item lines on this device.": [
+    "src/controllers/ask-posnic.controller.js"
   ],
   "Common settings updated": [
     "src/controllers/settings.controller.js"
@@ -526,6 +547,9 @@
   ],
   "Could not email the report": [
     "app.js"
+  ],
+  "Could not identify the item lines reliably. Enter them from the PDF.": [
+    "src/controllers/ask-posnic.controller.js"
   ],
   "Could not list deliveries": [
     "app.js"
@@ -747,6 +771,9 @@
   "Device removed successfully": [
     "src/controllers/whatsapp.controller.js"
   ],
+  "Dictation is unavailable.": [
+    "src/services/ai-assist-beta.js"
+  ],
   "Document Not Found": [
     "src/models/base.model.js"
   ],
@@ -794,6 +821,9 @@
   ],
   "Enter a question up to 1,000 characters.": [
     "src/controllers/ask-posnic.controller.js"
+  ],
+  "Enter a reply email and a description (up to 6,500 characters).": [
+    "src/services/ai-assist-beta.js"
   ],
   "Enter a valid email address": [
     "app.js"
@@ -1023,6 +1053,9 @@
   "Image was deleted": [
     "src/controllers/settings.controller.js"
   ],
+  "Include the displayed conversation with your request.": [
+    "src/services/ai-assist-beta.js"
+  ],
   "Incorrect format of filter": [
     "src/controllers/customer-categories.controller.js"
   ],
@@ -1081,6 +1114,10 @@
   "Invalid category id": [
     "src/repositories/sale.repository.js"
   ],
+  "Invalid chat.": [
+    "src/controllers/ask-posnic.controller.js",
+    "src/services/ask-posnic-platform.service.js"
+  ],
   "Invalid credentials": [
     "src/services/user.service.js"
   ],
@@ -1098,6 +1135,9 @@
   ],
   "Invalid file type. Only JPG, PNG, GIF, and PDF are allowed.": [
     "src/controllers/customers.controller.js"
+  ],
+  "Invalid history cursor.": [
+    "src/services/ask-posnic-platform.service.js"
   ],
   "Invalid import data": [
     "src/services/customer.service.js"
@@ -1119,6 +1159,9 @@
   ],
   "Invalid points amount": [
     "src/services/customer.service.js"
+  ],
+  "Invalid print request.": [
+    "src/services/ai-assist-receipts.js"
   ],
   "Invalid purchase order id": [
     "src/repositories/purchase-order.repository.js"
@@ -2011,6 +2054,9 @@
   "Sales audit logs retrieved successfully": [
     "src/controllers/activity-logs.controller.js"
   ],
+  "Sales drafts are disabled for this operator.": [
+    "src/controllers/ask-posnic.controller.js"
+  ],
   "Sales id is missing or invalid": [
     "src/repositories/sale.repository.js"
   ],
@@ -2061,6 +2107,9 @@
   "Search term is required": [
     "src/services/customer.service.js"
   ],
+  "Search with up to 120 characters.": [
+    "src/services/ask-posnic-platform.service.js"
+  ],
   "Select a branch first": [
     "src/services/campaign.service.js"
   ],
@@ -2072,6 +2121,9 @@
   ],
   "Select at least one item": [
     "src/repositories/item.repository.js"
+  ],
+  "Select up to 6,000 characters of item text.": [
+    "src/controllers/ask-posnic.controller.js"
   ],
   "Selected branches not found or do not belong to your license. Please select valid branches.": [
     "src/models/user.model.js"
@@ -2367,6 +2419,9 @@
   "The bill PDF could not be prepared. Nothing was sent.": [
     "src/services/whatsapp.service.js"
   ],
+  "The catalog changed. Validate and review the file again.": [
+    "src/repositories/item.repository.js"
+  ],
   "The family needs a product name.": [
     "src/services/item.service.js"
   ],
@@ -2429,6 +2484,9 @@
     "src/models/customer-category.model.js",
     "src/services/customer-category.service.js"
   ],
+  "This chat is unavailable.": [
+    "src/controllers/ask-posnic.controller.js"
+  ],
   "This content is too long for a QR code. Shorten it and try again.": [
     "src/controllers/settings.controller.js"
   ],
@@ -2440,6 +2498,12 @@
   ],
   "This endpoint is not available to API keys.": [
     "src/middleware/api-key.js"
+  ],
+  "This exchange is unavailable for feedback.": [
+    "src/services/ai-assist-archive.js"
+  ],
+  "This feature requires Posnic Cloud.": [
+    "src/services/ai-assist-beta.js"
   ],
   "This field details already exist in our system": [
     "src/models/setting.model.js"
@@ -2486,6 +2550,9 @@
   "This password already exist. Please choose another": [
     "src/repositories/user.repository.js"
   ],
+  "This print request is unavailable.": [
+    "src/services/ai-assist-receipts.js"
+  ],
   "This product has already been removed, so you can not modify anything.": [
     "src/models/receiving.model.js",
     "src/models/sale.model.js",
@@ -2523,6 +2590,9 @@
   ],
   "This quote was already converted to a sale": [
     "src/repositories/quote.repository.js"
+  ],
+  "This receipt is unavailable at this outlet.": [
+    "src/services/ai-assist-receipts.js"
   ],
   "This receipt link is invalid. Ask the shop to send it again.": [
     "src/middleware/customer-receipt-link.js"
@@ -2738,8 +2808,14 @@
   "Update info": [
     "src/models/setting.model.js"
   ],
+  "Use a paired handset and a current print request.": [
+    "src/services/ai-assist-receipts.js"
+  ],
   "Use the normal return process for an allocated sale.": [
     "src/services/sale.service.js"
+  ],
+  "Use the paired Cloud handset to check this print request.": [
+    "src/services/ai-assist-receipts.js"
   ],
   "User Data Exported": [
     "src/models/user.model.js"
@@ -2866,6 +2942,9 @@
   "Wish and quotes retrieved successfully": [
     "src/models/dashboard.model.js"
   ],
+  "Write access requires Cloud.": [
+    "src/services/ai-assist-access.js"
+  ],
   "Wrong request": [
     "src/controllers/customer-categories.controller.js"
   ],
@@ -2927,6 +3006,9 @@
     "src/controllers/ask-posnic.controller.js"
   ],
   "Your role cannot view receivables.": [
+    "src/controllers/ask-posnic.controller.js"
+  ],
+  "Your role cannot view sales totals.": [
     "src/controllers/ask-posnic.controller.js"
   ],
   "Your role cannot view sales trend totals.": [

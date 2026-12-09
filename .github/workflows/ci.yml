@@ -191,6 +191,10 @@ jobs:
           NODE_OPTIONS: --experimental-vm-modules
         run: npx jest tests/api --ci --forceExit --runInBand
 
+      - name: AI Assist workflows against isolated MongoDB
+        working-directory: api
+        run: npm run test:ai-assist
+
   api-docs:
     name: API docs are current
     runs-on: ubuntu-latest

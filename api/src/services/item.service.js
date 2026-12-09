@@ -315,7 +315,7 @@ class ItemService {
           fs.copyFileSync(fullPath, rootUploadPath);
         }
 
-        fs.mkdirSync(publicDir, { recursive: true });
+        if (!fs.existsSync(publicDir)) fs.mkdirSync(publicDir, { recursive: true });
         const publicPath = path.join(publicDir, filename);
         if (!fs.existsSync(publicPath)) {
           fs.copyFileSync(fullPath, publicPath);
