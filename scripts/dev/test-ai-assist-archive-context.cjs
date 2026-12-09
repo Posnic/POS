@@ -136,6 +136,33 @@ async function main(){
             const matches=(await filtered.json()).rows;
             assert.ok(matches.length>0 && matches.every(r=>(field==='relayIp'?r[property]:r.context[property])===value));
         }
+        const conversation=require('node:crypto').randomBytes(12).toString('hex');
+        const question='Sell two Coke 300 ml at INR 17 each for cash';
+        const rejected=await page.request.post(new URL('/api/ask-posnic/ask',url).href,{
+            data:{question,conversation_id:conversation}
+        });
+        assert.equal(rejected.status(),400);
+        const {message}=await rejected.json();
+        assert.match(message,/quoted ₹17.00.*outlet price is ₹70.00/);
+        const lookup=archive.href+'?field=conversation&value='+conversation;
+        await page.waitForFunction(async endpoint=>{
+            const result=await fetch(endpoint);
+            return result.ok && (await result.json()).rows.some(row=>row.outcome==='error');
+        },lookup);
+        const [failure]=(await (await page.request.get(lookup)).json()).rows;
+        assert.equal(failure.question,question);
+        assert.equal(failure.answer,message);
+        assert.ok(!failure.feedback);
+        assert.equal(failure.reportedOperator,entry.reportedOperator);
+        await page.getByLabel('Find by').selectOption('conversation');
+        await search.fill(conversation);
+        await page.getByRole('button',{name:'Search chats'}).click();
+        const failedRow=page.locator('#archive-rows > details').filter({hasText:conversation});
+        await failedRow.locator('summary').first().click();
+        await failedRow.getByText(message,{exact:true}).waitFor();
+        await failedRow.getByText('No rating given',{exact:true}).waitFor();
+        await failedRow.getByText('Review as a test case',{exact:true}).click();
+        await failedRow.getByRole('button',{name:'Save test case'}).waitFor();
         console.log('Verified browser → POS → archive → staff view for the new exchange.');
     }finally{await browser.close()}
 }
