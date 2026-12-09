@@ -24,6 +24,7 @@ const {
 } = require('./ask-posnic-retrieval');
 const semantic = require('./ask-posnic-semantic.service');
 const ownSemantic = require('./ask-posnic-own-key-semantic.service');
+const { includedCloudAssist } = require('./ai-assist-usage');
 const retention = require('./ask-posnic-retention.service');
 const pageMap = require('./knowledge-page-map');
 const ACTION_TYPES = new Set([
@@ -299,7 +300,8 @@ async function retrieve(req, question, limit = 3) {
   if (lexical[0]?.exact || lexical[0]?.manual) return lexical.slice(0, 1);
   try {
     const database = await BaseModel.getDb(),
-      context = { licenseId: s.license, branchId: s.branch_id };
+      context = { licenseId: s.license, branchId: s.branch_id,
+        [includedCloudAssist]: req.assistAccess?.cloud === true };
     const ai = require('./ai.service');
     const engine = ai.modeFor(await ai.settingsFor(context)) === 'own_key' ? ownSemantic : semantic;
     const matches = await engine.retrieve(database, s.license, question, context);

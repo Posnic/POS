@@ -355,11 +355,16 @@ async function answer(req, question, prefs) {
       q
     );
   const recordHelp = languages.salesRecordHelp(question, prefs.response_language);
-  if (!stuck && !file && !lookup && !navigation && !saleHelp && !recordHelp) return null;
+  const reprintHelp = /\bhow (?:do i|can i|do we|to) (?:reprint|print (?:a |another )?copy of)\b/.test(q) &&
+    /\b(receipt|bill)\b/.test(q) && !/\b(purchase|supplier|kitchen|kot)\b/.test(q);
+  if (!stuck && !file && !lookup && !navigation && !saleHelp && !recordHelp && !reprintHelp) return null;
   if (!platform.capabilityAllowed(prefs, 'help', req.user))
     catalog.fail('Help is disabled for this operator.', 403);
   const data = { intent: 'guided_help', guides: guides(question) };
   if (recordHelp) return { intent: 'help', guides: [], answer: recordHelp };
+  if (reprintHelp) return { intent: 'help', guides: [], answer: mobile
+    ? 'Open Receipts on your POS app and select the saved sale. Check the receipt number and total. If it has already been printed, select Allow another copy, then tap Print.'
+    : 'Open Sales History, select the date of the original sale and find the bill. Check its receipt number and total. Open Share and choose the receipt print option for your printer. Your role needs receipt reprint permission.' };
   const language = saleHelp ? checkoutLanguage(req, prefs, detected) : prefs.response_language;
   if (saleHelp) {
     data.intent = 'help';

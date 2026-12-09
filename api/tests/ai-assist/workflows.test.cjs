@@ -731,6 +731,16 @@ test('mixed-language mobile checkout questions use outlet-specific instructions 
   }
   assert.equal(await db.collection('sales').countDocuments(scope),0);
 });
+test('saved receipt reprint questions give steps for the current device',async()=>{
+  cloud=false;
+  const question='How do I reprint the receipt for a sale from yesterday?';
+  const desktop=await ask(question);
+  assert.match(desktop.answer,/Sales History.*Share/);
+  assert.equal(desktop.receipt_print,undefined);
+  const mobile=await post('ask',{question,client:{surface:'mobile'}});
+  assert.match(mobile.answer,/Receipts.*Allow another copy.*Print/);
+  assert.equal(mobile.receipt_print,undefined);
+});
 test('local sell and add sale commands prepare priced quotations with inference off',async()=>{
   await item('LIME',{name:'Lime Soda'});
   const operator=new ObjectId();

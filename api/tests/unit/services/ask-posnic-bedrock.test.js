@@ -117,4 +117,16 @@ test('own provider takes precedence over managed model settings', async () => {
   expect(settings.provider).toBe('openai');
   expect(settings.model).toBe('gpt-4o-mini');
   expect(ai.modeFor(settings)).toBe('own_key');
+  const previous = process.env.POSNIC_AI_ASSIST_INCLUDED_BEDROCK;
+  process.env.POSNIC_AI_ASSIST_INCLUDED_BEDROCK = '1';
+  try {
+    const {includedCloudAssist} = require('../../../src/services/ai-assist-usage');
+    const included = await ai.settingsFor({...context, [includedCloudAssist]:true});
+    expect(included.provider).toBe('bedrock');
+    expect(included.key).toBe('');
+    expect((await ai.settingsFor({...context, includedCloudAssist:true})).provider).toBe('openai');
+  } finally {
+    if (previous === undefined) delete process.env.POSNIC_AI_ASSIST_INCLUDED_BEDROCK;
+    else process.env.POSNIC_AI_ASSIST_INCLUDED_BEDROCK = previous;
+  }
 });
