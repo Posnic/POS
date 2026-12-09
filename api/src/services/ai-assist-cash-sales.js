@@ -181,6 +181,21 @@ async function prepareReview(req, linesText, quotedRupees) {
     .join('\n');
   return {
     cash_review: String(_id),
+    receipt_summary: {
+      customer: bill.customerName,
+      currency: bill.currency,
+      total: bill.total,
+      tax: bill.tax,
+      lines: bill.lines.map(
+        ({ item_name, qty, unit_price, discount_amount, discount_percentage }) => ({
+          item_name,
+          qty,
+          unit_price,
+          discount_amount,
+          discount_percentage,
+        })
+      ),
+    },
     answer:
       'Have you received the cash from ' +
       bill.customerName +
@@ -201,7 +216,7 @@ async function propose(req, question, orderText) {
     /(?:,\s*|\s+)(?:at\s+)?(?:₹|INR|Rs\.?)\s*(\d+(?:\.\d{1,2})?)\s+each$/iu
   );
   const linesText = await chatLines(req, quoted ? orderText.slice(0, quoted.index) : orderText);
-  const { cash_review, answer } = await prepareReview(
+  const { cash_review, answer, receipt_summary } = await prepareReview(
     req,
     linesText,
     quoted ? Number(quoted[1]) : undefined
@@ -212,9 +227,10 @@ async function propose(req, question, orderText) {
   const data = { intent: 'cash_sale_action', conversation_id, answer };
   await platform.saveMessage(req, conversation_id, 'assistant', {
     ...data,
+    receipt_summary,
     checkoutKey: 'assist-cash-' + cash_review,
   });
-  return { ...data, cash_review };
+  return { ...data, cash_review, receipt_summary };
 }
 async function confirm(req, res, next) {
   await authorize(req);

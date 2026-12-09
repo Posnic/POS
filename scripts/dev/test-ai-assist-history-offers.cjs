@@ -141,7 +141,9 @@ async function main() {
     await page.getByRole('button',{name:'New chat',exact:true}).click();
     await page.getByRole('button',{name:'Chat history',exact:true}).click();
     await page.locator('#assist-drawer').getByRole('button',{name:salePrompt,exact:true}).click();
-    await page.getByText(/Sale recorded ·/).waitFor();
+    await page.locator('.assist-sale-review').filter({has:page.locator('.assist-sale-saved')}).locator('table').waitFor();
+    assert.equal(await page.locator('.assist-record-actions a').first().getAttribute('href'),'#/sales/'+saved.sales_id);
+    assert.equal(await page.getByRole('link',{name:'Download PDF'}).getAttribute('href'),'#/sales/'+saved.sales_id+'/pdf');
     await input.fill('print');
     await input.press('Enter');
     await page.getByRole('button',{name:'Print receipt '+saved.sale_number,exact:true}).click();
@@ -200,7 +202,7 @@ async function main() {
     ]);
     assert.equal(itemDetail.status(),200);
     assert.equal(Number((await itemDetail.json()).data.selling_price),75);
-    await page.getByText(/History Lookup Tea · SKU .*Selling price 75/).waitFor();
+    await page.locator('.assist-item-details').filter({hasText:'History Lookup Tea'}).getByText('75',{exact:true}).waitFor();
     console.log('Verified search past the first 20 chats and current subscription offers in reopened POS history.');
   } finally { await browser.close(); }
 }

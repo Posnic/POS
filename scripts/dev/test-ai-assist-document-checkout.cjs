@@ -206,17 +206,18 @@ async function main(){
         assert.equal(posts.length,0);
         const review=page.getByRole('button',{name:'Review item lines in POS'});
         await review.click();
-        await page.getByText(/Total INR 150.00/).waitFor();
+        await page.locator(".assist-receipt-totals strong").filter({hasText:"INR 150.00"}).waitFor();
         assert.deepEqual(JSON.parse(posts[0].body),{lines_text:'2 x LIME-300\n1 x WATER-500'});
         await lines.fill('1 x LIME-300\n1 x WATER-500');
         const confirm=page.getByRole('button',{name:'Confirm cash received'});
         assert.equal(await confirm.count(),0);
         await review.click();
-        await page.getByText(/Total INR 85.00/).waitFor();
+        await page.locator(".assist-receipt-totals strong").filter({hasText:"INR 85.00"}).waitFor();
         assert.deepEqual(posts.map(r=>r.path),Array(2).fill('/api/ask-posnic/cash-sales/preview'));
         await verifyCheckoutAccess(confirm);
         await confirm.click();
         await page.getByText(/Cash sale recorded\. Receipt/).waitFor();
+        const paid=page.locator('.assist-sale-review').filter({has:page.locator('.assist-sale-saved')}); await paid.getByRole('link',{name:'Download PDF'}).waitFor(); assert.equal(await paid.getByRole('button',{name:'Print',exact:true}).isEnabled(),true);
         await page.locator('#recorded-bills tr').first().getByText('₹85.00',{exact:true}).waitFor();
         assert.match(posts.at(-1).path,/\/cash-sales\/[0-9a-f]{24}\/confirm$/);
         assert(!posts.some(r=>r.body.includes('Private delivery note')));
@@ -256,7 +257,7 @@ async function main(){
             assert.equal(await lines.inputValue(),'1 x Mineral Water');
             assert.equal(posts.length,before);
             await review.click();
-            await page.getByText(/Total INR 20.00/).waitFor();
+            await page.locator(".assist-receipt-totals strong").filter({hasText:"INR 20.00"}).waitFor();
             assert.deepEqual(JSON.parse(posts[before].body),{lines_text:'1 x Mineral Water'});
             assert.equal(posts.length,before+1);
             if(name.endsWith('.pdf')){
@@ -266,7 +267,8 @@ async function main(){
                 ]);
                 assert.equal(response.status(),200);
                 const sale=(await response.json()).data;
-                await page.locator('#recorded-bills tr').first().getByText('₹20.00',{exact:true}).waitFor();
+                const paid=page.locator('.assist-sale-review').filter({has:page.locator('.assist-sale-saved')}); await paid.getByRole('link',{name:'Download PDF'}).waitFor(); assert.equal(await paid.getByRole('button',{name:'Print',exact:true}).isEnabled(),true);
+        await page.locator('#recorded-bills tr').first().getByText('₹20.00',{exact:true}).waitFor();
                 assert.ok(sale.sale_number);
                 assert.equal(posts.length,before+2);
             }
