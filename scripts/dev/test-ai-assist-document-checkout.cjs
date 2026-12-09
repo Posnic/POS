@@ -67,7 +67,7 @@ async function main(){
             }
             const add=page.getByRole('button',{name:'Add to current KOT'});
             await add.click();
-            await page.getByText(/then reopen AI Assist\.$/).waitFor();
+            await page.getByRole('status').filter({hasText:'Open KOT'}).waitFor();
             page.on('pageerror', error => console.error(error.stack || error.message));
             await page.evaluate(()=>{
                 window.billingWindowId = '';
@@ -102,7 +102,7 @@ async function main(){
             const payload=JSON.parse(posts.at(-1).body);
             assert.equal(payload.qty,2);
             assert.match(posts.at(-1).path,/restaurant\/cart-line$/);
-            await page.getByRole('button',{name:'Open AI Assist'}).click();
+            assert.equal(await page.locator('#ai-assist-chat').isVisible(),true);
             await add.click();
             await page.getByText('This dish is already in the ticket. Review its quantity in KOT.').waitFor();
             assert.equal(await qty.inputValue(),'2');
@@ -134,7 +134,7 @@ async function main(){
             await page.evaluate(()=>{PosnicPro.kotorder.kotTableNumber='5';});
             await page.locator('#mod_pick_confirm').click();
             assert.equal(await qty.count(),0);
-            await page.getByRole('button',{name:'Open AI Assist'}).click();
+            assert.equal(await page.locator('#ai-assist-chat').isVisible(),true);
             await add.click();await option.check();
             await page.locator('#mod_pick_confirm').click();
             await qty.waitFor();
@@ -161,7 +161,7 @@ async function main(){
             await page.getByText(/Kitchen ticket .+ recorded\./).waitFor();
             await page.getByRole('link',{name:'View kitchen tickets',exact:true}).click();
             await page.locator('#beta-page article').getByText(/Table மேல் மாடி · Unpaid · 2 × Lime Soda, 1 × Mineral Water/).waitFor();
-            await page.getByRole('button',{name:'Open AI Assist'}).click();
+            assert.equal(await page.locator('#ai-assist-chat').isVisible(),true);
             await page.getByRole('button',{name:'New chat',exact:true}).click();
             const lookup='Collect cash payment for table மேல் மாடி tickets';
             await prompt.fill(lookup);await prompt.press('Enter');
@@ -186,6 +186,8 @@ async function main(){
             });
             assert.equal(await tableLink.getAttribute('href'),floorHref);
             await tableLink.click();
+            assert.equal(await prompt.inputValue(),'Check this after lunch');
+            assert.equal(await prompt.isVisible(),true);
             await page.getByRole('heading',{name:'Table மேல் மாடி',exact:true}).waitFor();
             await page.locator('#beta-page article').getByText(/Table மேல் மாடி · Unpaid/).waitFor();
             await page.waitForFunction(async id=>{
@@ -221,6 +223,15 @@ async function main(){
         await page.locator('#recorded-bills tr').first().getByText('₹85.00',{exact:true}).waitFor();
         assert.match(posts.at(-1).path,/\/cash-sales\/[0-9a-f]{24}\/confirm$/);
         assert(!posts.some(r=>r.body.includes('Private delivery note')));
+        const composer=page.getByRole('textbox',{name:'Message AI Assist'});
+        await composer.fill('Print this receipt next');
+        const view=paid.getByRole('link',{name:'View',exact:true});
+        const destination=await view.getAttribute('href');
+        await view.click();
+        await page.waitForURL(url=>url.hash===destination);
+        assert.equal(await paid.isVisible(),true);
+        assert.equal(await composer.inputValue(),'Print this receipt next');
+        await composer.fill('');
         await page.getByRole('button',{name:'Remove attachment'}).click();
         const scan=await browser.newPage({viewport:{width:720,height:180}});
         await scan.setContent('<div style="font:38px Arial;margin:16px">Private delivery note XYZ<br>1 x Mineral Water</div>');
