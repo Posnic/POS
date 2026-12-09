@@ -80,30 +80,15 @@ class SettingController extends BaseController {
 
     // Extract branchId - PHP uses $_SESSION['PosnicPro']['settings']['_id']
     // In Node.js, user may have branch_access array (primary) or direct branch_id
-    let branchId = req.tenantContext?.branchId || null;
-
-    // 1. Try to get from session.selectedBranchId (set by changeBranch endpoint)
-    if (!branchId && req.session?.selectedBranchId) {
-      branchId = req.session.selectedBranchId;
-    }
-    // 2. Try to get from session.branch_id (set at login)
-    else if (req.session?.branch_id) {
-      branchId = req.session.branch_id;
-    }
-    // 3. Try user.branch_access[0].branch_id (user's first accessible branch)
-    else if (req.user?.branch_access && req.user.branch_access.length > 0) {
-      branchId = req.user.branch_access[0].branch_id;
-    }
-    // 4. Fall back to user.branch_id
-    else if (req.user?.branch_id) {
-      branchId = req.user.branch_id;
-    }
-    // 5. Fall back to user.branch._id or user.branch
-    else if (req.user?.branch?._id) {
-      branchId = req.user.branch._id;
-    } else if (req.user?.branch) {
-      branchId = req.user.branch;
-    }
+    const branchId =
+      req.tenantContext?.branchId ||
+      req.session?.selectedBranchId ||
+      req.session?.branch_id ||
+      req.user?.branch_access?.[0]?.branch_id ||
+      req.user?.branch_id ||
+      req.user?.branch?._id ||
+      req.user?.branch ||
+      null;
 
     // Extract licenseId - PHP uses self::$license
     let licenseId =

@@ -197,7 +197,52 @@ async function answer(question, sources, preferences, context, dependencies = {}
   };
 }
 
+// Only reuse completed knowledge answers. The controller retrieves current sources
+// before this point and rechecks publication and permissions before displaying them.
+const verifiedAnswers = new Map();
+const pendingAnswers = new Map();
+async function answerWithCache(question, sources, preferences, context, policy, dependencies = {}) {
+  const key = require('node:crypto')
+    .createHash('sha256')
+    .update(
+      JSON.stringify([
+        context.licenseId,
+        context.branchId,
+        policy.operator,
+        policy.cloud,
+        policy.provider,
+        policy.model,
+        question.trim(),
+        preferences.response_language,
+        preferences.help_instructions,
+        sources.map((s) => [s.document_id, s.revision, s.title, s.chunk, s.text, passage(s)]),
+      ])
+    )
+    .digest('hex');
+  const hit = verifiedAnswers.get(key);
+  if (hit && hit.until > Date.now()) {
+    verifiedAnswers.delete(key);
+    verifiedAnswers.set(key, hit);
+    return { text: hit.text, mode: 'verified_cache' };
+  }
+  verifiedAnswers.delete(key);
+  if (pendingAnswers.has(key)) return pendingAnswers.get(key);
+  const work = answer(question, sources, preferences, context, dependencies);
+  pendingAnswers.set(key, work);
+  try {
+    const result = await work;
+    if (result.mode === 'rag' && result.reason === 'checked_claims') {
+      if (verifiedAnswers.size >= 512) verifiedAnswers.delete(verifiedAnswers.keys().next().value);
+      verifiedAnswers.set(key, { text: result.text, until: Date.now() + 3600000 });
+    }
+    return result;
+  } finally {
+    pendingAnswers.delete(key);
+  }
+}
+
 module.exports = {
+  answerWithCache,
   answer,
   validateDraft,
   validVerdicts,

@@ -21,9 +21,10 @@ test('tile entry asks for weight before creating a cart line', () => {
     let selected;
     w.PosnicPro.sales.isWeighedItem = item => item.item_weight_machine_based === true;
     w.PosnicPro.sales.askSearchQuantity = (item, id) => { selected = { item, id }; };
-    const start = source.indexOf('    addSalesLineItems: function (params) {');
+    const start = source.indexOf('    addSalesLineItems: function');
+    assert.ok(start >= 0);
     const end = source.indexOf('        // Recency', start);
-    w.eval('PosnicPro.sales.addSalesLineItems = function (params) {' + source.slice(source.indexOf('\n', start), end) + '};');
+    w.eval('PosnicPro.sales.addSalesLineItems = ' + source.slice(source.indexOf('function', start), end) + '};');
     w.PosnicPro.sales.addSalesLineItems({ id: 'a', item_weight_machine_based: true });
     assert.equal(selected.id, 'a');
     assert.equal(selected.item._searchDetailsLoaded, true);

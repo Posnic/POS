@@ -35,35 +35,110 @@ function snapshot(item, qty) {
     unit: item.unit || '',
   };
 }
-async function prepare(model, input) {
+function chooseItem(query, rows) {
+  const options = rows.slice(0, 3).map((row) => {
+    const code = row.itemid || row.sku || row.barcode_id;
+    return code ? String(row.name) + ' (code ' + code + ')' : String(row.name);
+  });
+  const reason = rows.length > 1 ? ' matches more than one item.' : ' may refer to this item.';
+  return new Error(
+    '"' +
+      query +
+      '"' +
+      reason +
+      ' ' +
+      options.join(' · ') +
+      (rows.length > 3 ? ' · More matches in Items.' : '.') +
+      ' Repeat the request with a unique item code or exact catalog name. If the entries are identical, check them in Items.'
+  );
+}
+async function matchItem(model, items, query, { allowMissing = false } = {}) {
+  const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const alternatives = [
+    { name: { $regex: `^${escaped}$`, $options: 'i' } },
+    { itemid: query },
+    { barcode_id: query },
+    { sku: query },
+  ];
+  if (ObjectId.isValid(query)) alternatives.push({ _id: new ObjectId(query) });
+  const matches = await items
+    .find(model.getContextMatch({ ...activeCatalog(), $or: alternatives }), {
+      projection: {
+        name: 1,
+        itemid: 1,
+        sku: 1,
+        barcode_id: 1,
+        supplier_id: 1,
+        supplier_name: 1,
+        selling_price: 1,
+        tax: 1,
+        tax_type: 1,
+        unit: 1,
+        open_price: 1,
+        discount_amount: 1,
+        discount_percentage: 1,
+        track_inventory: 1,
+        negative_stock: 1,
+        available_quantity: 1,
+      },
+    })
+    .limit(4)
+    .toArray();
+  if (!matches.length && allowMissing) return null;
+  if (!matches.length) {
+    const packageName =
+      '^' +
+      escaped +
+      '\\s+\\d+(?:\\.\\d+)?\\s*-?\\s*(?:ml|l|g|kg|millilit(?:er|re)s?|lit(?:er|re)s?|grams?|kilograms?)$';
+    const variants = await items
+      .find(
+        model.getContextMatch({ ...activeCatalog(), name: { $regex: packageName, $options: 'i' } }),
+        { projection: { name: 1, itemid: 1, sku: 1, barcode_id: 1 } }
+      )
+      .limit(4)
+      .toArray();
+    if (variants.length) throw chooseItem(query, variants);
+    throw new Error(`No sellable item matches "${query}" in this outlet.`);
+  }
+  if (matches.length > 1) throw chooseItem(query, matches);
+  return matches[0];
+}
+async function prepare(model, input, checkout = false) {
   if (!model.branchId || !model.licenseId)
     throw new Error('An authenticated shop and outlet are required.');
   const rows = parse(input.lines_text),
     items = await model.getCollection('items'),
     selected = new Map();
   for (const row of rows) {
-    const escaped = row.query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const alternatives = [
-      { name: { $regex: `^${escaped}$`, $options: 'i' } },
-      { itemid: row.query },
-      { barcode_id: row.query },
-      { sku: row.query },
-    ];
-    if (ObjectId.isValid(row.query)) alternatives.push({ _id: new ObjectId(row.query) });
-    const matches = await items
-      .find(model.getContextMatch({ ...activeCatalog(), $or: alternatives }), {
-        projection: { name: 1, selling_price: 1, tax: 1, tax_type: 1, unit: 1 },
-      })
-      .limit(2)
-      .toArray();
-    if (!matches.length) throw new Error(`No sellable item matches "${row.query}" in this outlet.`);
-    if (matches.length > 1)
-      throw new Error(`"${row.query}" matches more than one item. Use its unique barcode or SKU.`);
-    const item = matches[0],
+    const item = await matchItem(model, items, row.query),
       key = String(item._id),
       qty = (selected.get(key)?.qty || 0) + row.qty;
     if (qty > 100000) throw new Error('Combined quantity is too large.');
-    selected.set(key, snapshot(item, qty));
+    const line = snapshot(item, qty);
+    if (checkout) {
+      if (String(item.open_price) === 'true' || line.unit_price === 0)
+        throw new Error(`Enter today's price for ${line.item_name} on the POS order screen.`);
+      if (
+        String(item.track_inventory) === 'true' &&
+        String(item.negative_stock) === 'false' &&
+        !(Number(item.available_quantity) >= qty)
+      )
+        throw new Error(`There is not enough stock for ${qty} × ${line.item_name}.`);
+      const amount = Number(item.discount_amount || 0),
+        percent = Number(item.discount_percentage || 0);
+      if (
+        !Number.isFinite(amount) ||
+        amount < 0 ||
+        amount > line.unit_price ||
+        !Number.isFinite(percent) ||
+        percent < 0 ||
+        percent > 100
+      )
+        throw new Error(`Check the catalog discount for ${line.item_name}.`);
+      if (amount) line.discount_amount = amount;
+      if (percent) line.discount_percentage = percent;
+    }
+    selected.set(key, line);
   }
   const lines = Array.from(selected.values());
   const parsed = math.normalizeLines(lines, 'sales draft');
@@ -98,4 +173,4 @@ async function validate(model, payload) {
       );
   }
 }
-module.exports = { parse, prepare, validate };
+module.exports = { parse, prepare, validate, matchItem, chooseItem };

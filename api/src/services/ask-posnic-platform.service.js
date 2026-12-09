@@ -1,5 +1,7 @@
 'use strict';
 
+const { ensureIndexOnce } = require('../db/ensure-index');
+const { receiptSessionDates } = require('./ai-assist-recorded-sales');
 const crypto = require('crypto');
 const { ObjectId } = require('mongodb');
 const BaseModel = require('../models/base.model');
@@ -15,12 +17,14 @@ const clean = (value, max = 20000) =>
 const {
   chunks,
   contextForChunk,
+  manualAnswer,
   normalizeQuestion,
   rank,
   privateCredentialQuestion,
 } = require('./ask-posnic-retrieval');
 const semantic = require('./ask-posnic-semantic.service');
 const ownSemantic = require('./ask-posnic-own-key-semantic.service');
+const { includedCloudAssist } = require('./ai-assist-usage');
 const retention = require('./ask-posnic-retention.service');
 const pageMap = require('./knowledge-page-map');
 const ACTION_TYPES = new Set([
@@ -293,10 +297,11 @@ async function retrieve(req, question, limit = 3) {
     .limit(500)
     .toArray();
   const lexical = rank(docs, question, limit);
-  if (lexical[0]?.exact) return lexical.slice(0, 1);
+  if (lexical[0]?.exact || lexical[0]?.manual) return lexical.slice(0, 1);
   try {
     const database = await BaseModel.getDb(),
-      context = { licenseId: s.license, branchId: s.branch_id };
+      context = { licenseId: s.license, branchId: s.branch_id,
+        [includedCloudAssist]: req.assistAccess?.cloud === true };
     const ai = require('./ai.service');
     const engine = ai.modeFor(await ai.settingsFor(context)) === 'own_key' ? ownSemantic : semantic;
     const matches = await engine.retrieve(database, s.license, question, context);
@@ -310,6 +315,8 @@ async function saveMessage(req, conversationId, role, payload) {
   const s = scope(req);
   const preferences = await getPreferences(req);
   if (preferences.store_conversations === false) return String(conversationId || '');
+  if (role === 'assistant' && req.assistExchangeId)
+    payload = { ...payload, exchange_id: req.assistExchangeId };
   const conversations = await collection('ask_posnic_conversations');
   const id = /^[a-f0-9]{24}$/i.test(String(conversationId || ''))
     ? new ObjectId(conversationId)
@@ -344,6 +351,10 @@ async function currentMatches(req, matches) {
       doc.title !== match.title
     )
       continue;
+    if (match.manual) {
+      if (manualAnswer(doc) === match.text) kept.push(match);
+      continue;
+    }
     const text = match.exact ? doc.content : (doc.chunks || chunks(doc.content))[match.chunk];
     if (
       typeof text === 'string' &&
@@ -478,27 +489,102 @@ function capabilityAllowed(preferences, capability, user) {
   return configured.map((entry) => String(entry).toLowerCase()).includes(role);
 }
 
-async function history(req) {
+async function history(req, conversationId) {
   const s = scope(req);
   const cutoff = retention.cutoffFor(await getPreferences(req));
   const rows = await (
     await collection('ask_posnic_conversations')
   )
     .find(
-      { ...s, messages: { $elemMatch: { at: { $type: 'date', $gte: cutoff } } } },
+      {
+        ...s,
+        ...(conversationId ? { _id: new ObjectId(conversationId) } : {}),
+        messages: { $elemMatch: { at: { $type: 'date', $gte: cutoff } } },
+      },
       { projection: { messages: { $slice: -100 } } }
     )
     .sort({ updated_at: -1 })
-    .limit(20)
+    .limit(conversationId ? 1 : 20)
     .toArray();
-  return rows
+  const visible = rows
     .map((row) => ({
       ...row,
       messages: (row.messages || [])
         .filter((message) => retention.isCurrent(message, cutoff))
-        .slice(-20),
+        .slice(conversationId ? -100 : -20),
     }))
     .filter((row) => row.messages.length);
+  if (conversationId) {
+    const answers = (visible[0]?.messages || []).filter(
+      (message) => message.role === 'assistant' && typeof message.payload?.exchange_id === 'string'
+    );
+    if (answers.length) {
+      const receipts = await (
+        await collection('ai_assist_feedback_receipts')
+      )
+        .find(
+          {
+            ...s,
+            _id: { $in: answers.map((message) => message.payload.exchange_id) },
+            expires: { $gt: now() },
+          },
+          { projection: { 'vote.rating': 1 } }
+        )
+        .toArray();
+      const ratings = new Map(
+        receipts.map((receipt) => [receipt._id, receipt.vote?.rating || 'unrated'])
+      );
+      for (const { payload } of answers)
+        payload.feedback_state = ratings.get(payload.exchange_id) || 'unavailable';
+    }
+  }
+  return visible;
+}
+
+async function checkoutHistory(req, rows, detail) {
+  const cash = [],
+    kitchen = [],
+    answers = new Map();
+  for (const row of rows)
+    for (const { payload } of row.messages || []) {
+      const key = payload?.checkoutKey;
+      if (key === undefined) continue;
+      delete payload.checkoutKey;
+      if (!detail) continue;
+      if (payload.intent === 'cash_sale_action' && /^assist-cash-[a-f\d]{24}$/.test(key))
+        cash.push(key);
+      else if (payload.intent === 'kitchen_action' && /^assist-kot-[a-f\d]{24}$/.test(key))
+        kitchen.push(key);
+      else continue;
+      answers.set(key, payload);
+    }
+  if (!answers.size) return;
+  const clauses = [];
+  if (cash.length) clauses.push({ billing_transaction_id: { $in: cash } });
+  if (kitchen.length) clauses.push({ idempotency_key: { $in: kitchen } });
+  const { branchId, licenseId } = req.tenantContext;
+  const filter = { license: licenseId, branch_id: branchId, $or: clauses };
+  if (req.user.access?.sales?.session_filter === true) {
+    filter.date = await receiptSessionDates(req, await BaseModel.getDb());
+    if (!filter.date) return;
+  }
+  const sales = await (
+    await collection('sales')
+  )
+    .find(filter, {
+      projection: { billing_transaction_id: 1, idempotency_key: 1, sales_id: 1 },
+    })
+    .toArray();
+  for (const sale of sales) {
+    if (!sale.sales_id) continue;
+    const cashAnswer = answers.get(sale.billing_transaction_id),
+      kotAnswer = answers.get(sale.idempotency_key);
+    if (cashAnswer) {
+      cashAnswer.answer += '\nSale recorded · ' + sale.sales_id;
+      cashAnswer.receipt_context = String(sale._id);
+    }
+    if (kotAnswer) kotAnswer.answer += '\nKitchen ticket sent · ' + sale.sales_id;
+  }
 }
 
 async function deleteHistory(req) {
@@ -506,6 +592,69 @@ async function deleteHistory(req) {
   const conversations = await (await collection('ask_posnic_conversations')).deleteMany(s);
   const feedback = await (await collection('ask_posnic_feedback')).deleteMany(s);
   return { deletedCount: conversations.deletedCount, feedbackDeletedCount: feedback.deletedCount };
+}
+
+async function historyPage(req, res) {
+  const filter = scope(req),
+    before = req.query.before;
+  const query = req.query.q;
+  const cutoff = retention.cutoffFor(await getPreferences(req));
+  const visibleMessage = { at: { $type: 'date', $gte: cutoff } };
+  if (query !== undefined) {
+    if (typeof query !== 'string' || query.length > 120)
+      return res.status(400).json({ type: 'error', message: 'Search with up to 120 characters.' });
+    const literal = query.trim();
+    if (literal)
+      Object.assign(visibleMessage, {
+        role: 'user',
+        'payload.question': {
+          $regex: literal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
+          $options: 'i',
+        },
+      });
+  }
+  filter.messages = { $elemMatch: visibleMessage };
+  if (before !== undefined) {
+    if (typeof before !== 'string' || !/^[a-f\d]{24}$/i.test(before))
+      return res.status(400).json({ type: 'error', message: 'Invalid history cursor.' });
+    filter._id = { $lt: new ObjectId(before) };
+  }
+  const conversations = await collection('ask_posnic_conversations');
+  await ensureIndexOnce(
+    conversations,
+    { license: 1, branch_id: 1, user_id: 1, _id: -1 },
+    { name: 'assist_operator_history' }
+  );
+  const rows = await conversations
+    .find(filter, {
+      projection: {
+        updated_at: 1,
+        messages: { $elemMatch: { role: 'user', at: { $type: 'date', $gte: cutoff } } },
+      },
+    })
+    .sort({ _id: -1 })
+    .limit(21)
+    .toArray();
+  const chats = rows
+    .slice(0, 20)
+    .map((row) => ({
+      id: String(row._id),
+      title: row.messages?.[0]?.payload?.question || 'Conversation',
+      updated: row.updated_at,
+    }));
+  return res.json({
+    type: 'success',
+    data: { chats, next: rows.length > 20 ? chats[19].id : null },
+  });
+}
+
+async function removeChat(req, res) {
+  if (!/^[a-f\d]{24}$/i.test(req.params.id))
+    return res.status(400).json({ type: 'error', message: 'Invalid chat.' });
+  await (
+    await collection('ask_posnic_conversations')
+  ).deleteOne({ ...scope(req), _id: new ObjectId(req.params.id) });
+  return res.json({ type: 'success', data: null });
 }
 
 async function previousAnswer(req, conversationId) {
@@ -878,6 +1027,9 @@ async function saveFeedback(req, input) {
 }
 
 module.exports = {
+  historyPage,
+  removeChat,
+  checkoutHistory,
   scope,
   saveDocument,
   getDocument,

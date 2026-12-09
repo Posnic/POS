@@ -1,0 +1,219 @@
+'use strict';
+const fs = require('node:fs/promises');
+const BaseModel = require('../models/base.model');
+const { currentTenant } = require('../db/tenant-context');
+const platform = require('./ask-posnic-platform.service');
+const SettingsRepository = require('../repositories/settings.repository');
+const settings = new SettingsRepository();
+async function featureState(branchId, licenseId) {
+  const resolved = await settings.resolveGroup('features', { branchId, licenseId });
+  const values = resolved.data?.values || {};
+  return {
+    values,
+    enabled: resolved.status && ![false, 'false', 0, '0'].includes(values.module_ai_assist_enable),
+    restaurant: ['true', 'enable', 'enabled', '1', 'on', 'yes'].includes(
+      String(values.table_options || '')
+        .trim()
+        .toLowerCase()
+    ),
+  };
+}
+async function enabled(branchId, licenseId) {
+  return (await featureState(branchId, licenseId)).enabled;
+}
+
+async function website(path, body, token) {
+  const base = new URL(process.env.AI_ASSIST_WEBSITE_ORIGIN || 'https://www.posnic.com');
+  if (base.protocol !== 'https:' || base.username || base.password)
+    throw new Error('Invalid website API origin.');
+  const response = await fetch(new URL('/api/' + path, base.origin), {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      ...(token ? { authorization: 'Bearer ' + token } : {}),
+    },
+    body: JSON.stringify(body),
+    redirect: 'error',
+    signal: AbortSignal.timeout(
+      path.endsWith('dictate')
+        ? 24000
+        : path === 'ai-assist/knowledge' && body?.exact === true
+          ? 1500
+          : 6500
+    ),
+  });
+  if (response.status === 204) return {};
+  const data = await response.json();
+  if (!response.ok)
+    throw Object.assign(
+      new Error(
+        typeof data.error === 'string' ? data.error.slice(0, 240) : 'Website API unavailable.'
+      ),
+      { statusCode: response.status }
+    );
+  return data;
+}
+async function publishedKnowledge(question, preferences, { fallback = false } = {}) {
+  if (preferences.response_language && !['auto', 'en'].includes(preferences.response_language))
+    return null;
+  if (require('./ask-posnic-retrieval').privateCredentialQuestion(question)) return null;
+  try {
+    const { faq, guide, documents } = await website('ai-assist/knowledge', {
+      question, exact: true, ...(fallback ? { fallback: true } : {}),
+    });
+    if (typeof faq?.answer === 'string' && faq.answer.trim() && typeof faq.title === 'string')
+      return {
+        answer: faq.answer,
+        mode: 'exact_faq',
+        source: faq.title,
+        citations: [{ title: faq.title, revision: faq.revision, central: true }],
+      };
+    if (fallback && typeof guide?.answer === 'string' && guide.answer.trim() && typeof guide.title === 'string')
+      return {answer:guide.answer,mode:'retrieval',source:guide.title,
+        citations:[{title:guide.title,revision:guide.revision,central:true}]};
+    if (fallback && Array.isArray(documents)) {
+      const retrieval = require('./ask-posnic-retrieval');
+      const matches = retrieval.rank(documents, question);
+      if (matches.length) return {
+        answer: retrieval.excerptAnswer(matches),
+        mode: 'retrieval',
+        source: matches[0].title,
+        citations: matches.map(({ title, revision }) => ({ title, revision, central: true })),
+      };
+    }
+  } catch {
+    /* Keep local instructions available if publication lookup is offline. */
+  }
+  return null;
+}
+async function identity() {
+  const tenant = currentTenant();
+  if (process.env.ASK_POSNIC_BILLING_TOKEN) {
+    const tenantDb = tenant?.tenantDb || (await BaseModel.getDb()).databaseName;
+    return { tenantDb, token: process.env.ASK_POSNIC_BILLING_TOKEN };
+  }
+  if (!tenant && process.env.AI_ASSIST_DEVICE_CONFIG) {
+    try {
+      const cfg = JSON.parse(await fs.readFile(process.env.AI_ASSIST_DEVICE_CONFIG, 'utf8'));
+      if (/^[a-f0-9]{64}$/i.test(cfg.deviceToken)) return { token: cfg.deviceToken };
+    } catch {
+      /* Unpaired local installation. */
+    }
+  }
+  return null;
+}
+async function access() {
+  const id = await identity();
+  if (id) {
+    try {
+      const data = await website('ai-assist/access', { tenantDb: id.tenantDb }, id.token);
+      return {
+        cloud: data.cloud === true,
+        voice: data.cloud === true && data.voice === true,
+        state:
+          data.cloud === true
+            ? 'active'
+            : ['community', 'expired'].includes(data.state)
+              ? data.state
+              : 'unknown',
+      };
+    } catch {
+      return { cloud: false, voice: false, state: 'unknown' };
+    }
+  }
+  return { cloud: false, voice: false, state: currentTenant() ? 'unknown' : 'community' };
+}
+async function guard(req, res, next) {
+  try {
+    const s = platform.scope(req);
+    const features = await featureState(s.branch_id, s.license);
+    if (!features.enabled)
+      return res.status(403).json({ type: 'error', message: 'AI Assist is disabled in Features.' });
+    req.assistFeatureValues = features.values;
+    req.assistAccess = { ...(await access()), restaurant: features.restaurant };
+    if (
+      !req.assistAccess.cloud &&
+      (/^\/(actions|schedules|supplier-messages|recovery|dictate)(\/|$)/.test(req.path) ||
+        req.path === '/documents/upload')
+    )
+      return res
+        .status(403)
+        .json({ type: 'error', message: 'This feature requires Posnic Cloud.' });
+    next();
+  } catch (error) {
+    next(error);
+  }
+}
+async function support(req, res) {
+  const s = platform.scope(req);
+  const { email, detail, transcript, conversation_id } = req.body || {};
+  if (
+    typeof email !== 'string' ||
+    email.length > 180 ||
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
+    typeof detail !== 'string' ||
+    !detail.trim() ||
+    detail.length > 6500
+  )
+    return res
+      .status(400)
+      .json({
+        type: 'error',
+        message: 'Enter a reply email and a description (up to 6,500 characters).',
+      });
+  if (typeof transcript !== 'string' || !transcript.trim() || transcript.length > 80000)
+    return res
+      .status(400)
+      .json({ type: 'error', message: 'Include the displayed conversation with your request.' });
+  const db = await BaseModel.getDb();
+  const audit = await db
+    .collection('ask_posnic_audit')
+    .find(s, { projection: { event: 1, at: 1 } })
+    .sort({ at: -1 })
+    .limit(20)
+    .toArray();
+  const exchangeId = req.body.exchange_id;
+  const receipt =
+    typeof exchangeId === 'string' &&
+    /^[a-f0-9-]{36}$/i.test(exchangeId) &&
+    (await db
+      .collection('ai_assist_feedback_receipts')
+      .findOne({ ...s, _id: exchangeId }, { projection: { _id: 1 } }));
+  const edition = req.assistAccess.cloud
+    ? 'Cloud'
+    : { expired: 'Expired Cloud', community: 'Community' }[req.assistAccess.state] || 'Unknown';
+  const logTail = [
+    'Shop: ' + s.license,
+    'Outlet: ' + s.branch_id,
+    'Operator: ' + s.user_id,
+    'Edition: ' + edition,
+    'Conversation: ' + (/^[a-f0-9]{24}$/i.test(conversation_id) ? conversation_id : 'New chat'),
+    'Server: ' + process.platform,
+    'Client: ' + String(req.headers['user-agent'] || 'unknown').slice(0, 280),
+    'Time: ' + new Date().toISOString(),
+    ...audit.reverse().map((entry) => new Date(entry.at).toISOString() + ' ' + entry.event),
+  ];
+  const result = await website('support', {
+    kind: 'ai-assist',
+    email,
+    subject: 'AI Assist support',
+    name: String(req.user.username || s.user_id),
+    detail: detail.trim(),
+    ...(receipt ? { assistExchange: receipt._id } : {}),
+    logTail,
+    attachments: [{ name: 'conversation.txt', data: transcript }],
+  });
+  return res.json({ type: 'success', data: { reference: result.reference } });
+}
+async function dictate(req, res) {
+  const id = await identity();
+  if (!id || !req.assistAccess.voice)
+    return res.status(403).json({ type: 'error', message: 'Dictation is unavailable.' });
+  const data = await website(
+    'ai-assist/dictate',
+    { tenantDb: id.tenantDb, pcm: req.body?.pcm, language: (await platform.getPreferences(req)).response_language },
+    id.token
+  );
+  return res.json({ type: 'success', data });
+}
+module.exports = { guard, support, dictate, access, website, publishedKnowledge, enabled };

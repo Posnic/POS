@@ -170,9 +170,10 @@ async function claimPrintJobs({ branchId, tillId, kind = 'bill', limit = 5 } = {
           {
             branch_id: asObjectId(branchId),
             kind,
-            attempts: { $lt: MAX_ATTEMPTS },
+            // Older queued jobs acquire their first attempt counter through the atomic increment.
+            $or: [{ attempts: { $lt: MAX_ATTEMPTS } }, { attempts: { $exists: false } }],
             /* Addressed to this till, or to nobody in particular. */
-            $or: [{ till_id: null }, { till_id: '' }, { till_id: String(tillId || '') }],
+            till_id: { $in: [null, '', String(tillId || '')] },
             /*
              * ONLY queued. A job left in `printing` by a till that never came
              * back is NOT fair game: it may already be on paper. sweepStale

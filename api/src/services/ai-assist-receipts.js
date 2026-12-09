@@ -1,0 +1,296 @@
+'use strict';
+const { recordedSales, receiptSessionDates } = require('./ai-assist-recorded-sales');
+const { ObjectId } = require('mongodb');
+const Base = require('../models/base.model');
+const access = require('./ai-assist-access');
+const platform = require('./ask-posnic-platform.service');
+const { allowed } = require('../utils/mobile-pos-access');
+
+function reference(question) {
+  const command = question.trim().replace(/[.!?]$/, '');
+  const ordinal = command.match(
+    /^(?:please\s+)?(?:reprint|print)\s+(?:the\s+)?(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|\d{1,2}(?:st|nd|rd|th))\s+(?:one|receipt|bill)(?:\s+(?:on|in)\s+(?:the|that)\s+list)?$/i
+  );
+  if (ordinal) {
+    const word = ordinal[1].toLowerCase();
+    const position = /^\d/.test(word)
+      ? parseInt(word, 10)
+      : 'first second third fourth fifth sixth seventh eighth ninth tenth'
+          .split(' ')
+          .indexOf(word) + 1;
+    return { position };
+  }
+  if (/^(?:please\s+)?(?:reprint|print)(?:\s+(?:that|this|it))?$/i.test(command))
+    return { number: '' };
+  if (/^(?:please\s+)?(?:reprint|print)\s+(?:(?:my|the|that)\s+)?last\s+(?:sale|bill|receipt)(?:\s+receipt)?$/i.test(command))
+    return { lastSale: true };
+  const match = command.match(
+    /^(?:please\s+)?(?:reprint|print)\s+(?:(?:that|this|the)\s+)?(?:receipt|bill|invoice)(?:\s+(?:no\.?|number))?(?:\s+#?([\w./-]{1,100}))?$/i
+  );
+  return match ? { number: match[1] || '' } : null;
+}
+
+async function authorize(req, prefs) {
+  await access.requireMode(req, 'write');
+  checkReceiptPermission(req, prefs);
+}
+function canPrintReceipt(req, prefs) {
+  return (
+    platform.capabilityAllowed(prefs, 'actions', req.user) &&
+    allowed(req.user, 'sales', 'read') &&
+    allowed(req.user, 'pos', 'reprint_receipt')
+  );
+}
+function checkReceiptPermission(req, prefs) {
+  if (!canPrintReceipt(req, prefs))
+    throw Object.assign(new Error('Your role needs sales and receipt reprint permission.'), {
+      statusCode: 403,
+    });
+}
+async function visibleSavedPrints(req, prefs, rows) {
+  const ids = new Set(
+    rows.flatMap((row) =>
+      (row.messages || [])
+        .filter((m) => m.role === 'assistant' && m.payload?.intent === 'receipt_print_action')
+        .map((m) => m.payload.receipt_context)
+        .filter((id) => typeof id === 'string' && /^[a-f\d]{24}$/i.test(id))
+    )
+  );
+  if (!ids.size || !req.assistAccess?.cloud || !canPrintReceipt(req, prefs)) return new Set();
+  if (req.user.access?.sales?.session_filter !== true) return ids;
+  const db = await Base.getDb(),
+    dates = await receiptSessionDates(req, db);
+  if (!dates) return new Set();
+  const sales = await db
+    .collection('sales')
+    .find(
+      {
+        ...recordedSales(),
+        license: req.tenantContext.licenseId,
+        branch_id: req.tenantContext.branchId,
+        _id: { $in: [...ids].map((id) => new ObjectId(id)) },
+        date: dates,
+      },
+      { projection: { _id: 1 } }
+    )
+    .toArray();
+  return new Set(sales.map((sale) => String(sale._id)));
+}
+function handsetJobId(req, saleId, requestId) {
+  const { licenseId, branchId } = req.tenantContext;
+  const hash = require('./mobile-pos').hash(
+    [licenseId, branchId, req.user._id, req.handsetDevice, saleId, requestId].join(':')
+  );
+  return new ObjectId(hash.slice(0, 24));
+}
+async function printStatus(req, res) {
+  const { id, requestId } = req.params;
+  if (!req.assistAccess.cloud || !req.handsetDevice)
+    return res
+      .status(403)
+      .json({
+        type: 'error',
+        message: 'Use the paired Cloud handset to check this print request.',
+      });
+  if (![id, requestId].every((value) => /^[a-f\d]{24}$/i.test(value)))
+    return res.status(400).json({ type: 'error', message: 'Invalid print request.' });
+  checkReceiptPermission(req, await platform.getPreferences(req));
+  const db = await Base.getDb();
+  const context = await require('./mobile-pos').context({
+    tenantContext: req.tenantContext,
+    user: req.user,
+    db,
+  });
+  const sale = await db
+    .collection('sales')
+    .findOne({ ...(await saleFilter(req, db)), _id: new ObjectId(id) }, { projection: { _id: 1 } });
+  const job =
+    sale &&
+    (await db
+      .collection('printjobs')
+      .findOne(
+        { _id: handsetJobId(req, sale._id, requestId), branch_id: context.branchId },
+        { projection: { status: 1 } }
+      ));
+  if (!job)
+    return res.status(404).json({ type: 'error', message: 'This print request is unavailable.' });
+  return res.json({ type: 'success', data: { id, status: job.status } });
+}
+
+async function saleFilter(req, db) {
+  const scope = { license: req.tenantContext.licenseId, branch_id: req.tenantContext.branchId };
+  const filter = { ...scope, ...recordedSales() };
+  if (req.user.access?.sales?.session_filter === true) {
+    filter.date = await receiptSessionDates(req, db);
+    if (!filter.date)
+      throw Object.assign(new Error('Open a current outlet session to print a receipt.'), {
+        statusCode: 403,
+      });
+  }
+  return filter;
+}
+async function propose(req, question, ref, prefs) {
+  let rankedId;
+  if (
+    ref.position !== undefined &&
+    req.assistAccess.cloud &&
+    prefs.store_conversations !== false &&
+    /^[a-f\d]{24}$/i.test(req.body.conversation_id || '') &&
+    platform.capabilityAllowed(prefs, 'insights', req.user) &&
+    require('../controllers/dashboard.controller').canSeeFinancials(req.user)
+  ) {
+    const db = await Base.getDb();
+    const chat = await db
+      .collection('ask_posnic_conversations')
+      .findOne(
+        { ...platform.scope(req), _id: new ObjectId(req.body.conversation_id) },
+        { projection: { messages: { $slice: -1 } } }
+      );
+    const previous = chat?.messages?.[0];
+    if (
+      previous?.role === 'assistant' &&
+      ['top_bills', 'largest_bill'].includes(previous.payload?.intent)
+    )
+      rankedId = previous.payload.ranked_receipts?.[ref.position - 1];
+  }
+  const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+    question,
+  });
+  const result = { intent: 'receipt_help', conversation_id };
+  if (!req.assistAccess.cloud) {
+    result.answer =
+      'Printing from AI Assist requires active Posnic Cloud. You can open the receipt in Sales History and choose Print.';
+    if (req.assistAccess.state === 'community') result.cloud_offer = 'signup';
+    if (req.assistAccess.state === 'expired') result.cloud_offer = 'renew';
+  } else {
+    await authorize(req, prefs);
+    const db = await Base.getDb(),
+      filter = await saleFilter(req, db);
+    if (ref.position !== undefined) {
+      if (/^[a-f\d]{24}$/i.test(rankedId || '')) filter._id = new ObjectId(rankedId);
+    } else if (ref.number) {
+      const numeric = Number(ref.number);
+      const exact = {
+        sales_id:
+          Number.isSafeInteger(numeric) && String(numeric) === ref.number
+            ? { $in: [ref.number, numeric] }
+            : ref.number,
+      };
+      // Reports display the record ID when older receipts have no printed number.
+      if (/^[a-f\d]{24}$/i.test(ref.number))
+        filter.$or = [exact, { _id: new ObjectId(ref.number), sales_id: { $in: [null, ''] } }];
+      else Object.assign(filter, exact);
+    } else if (!ref.lastSale && /^[a-f\d]{24}$/i.test(req.body.receipt_context || ''))
+      filter._id = new ObjectId(req.body.receipt_context);
+    else if (prefs.store_conversations !== false && /^[a-f\d]{24}$/i.test(req.body.conversation_id || '')) {
+      const chat = await db.collection('ask_posnic_conversations').findOne(
+        { ...platform.scope(req), _id: new ObjectId(req.body.conversation_id) },
+        { projection: { 'messages.payload.checkoutKey': 1, 'messages.payload.intent': 1, 'messages.role': 1 } }
+      );
+      const lastSale = chat?.messages?.findLast(message => message.role === 'assistant' && message.payload?.intent === 'cash_sale_action');
+      if (/^assist-cash-[a-f\d]{24}$/.test(lastSale?.payload.checkoutKey || ''))
+        filter.billing_transaction_id = lastSale.payload.checkoutKey;
+    }
+    if (!filter.sales_id && !filter._id && !filter.$or && !filter.billing_transaction_id)
+      result.answer =
+        'Which receipt should I print? Enter its number, for example “Print receipt BETA-1042”.';
+    else {
+      const hits = await db
+        .collection('sales')
+        .find(filter, { projection: { sales_id: 1 } })
+        .limit(2)
+        .toArray();
+      if (hits.length !== 1)
+        result.answer = hits.length
+          ? 'More than one bill matches. Open the intended bill in Sales History.'
+          : 'I couldn’t find that recorded receipt in this outlet. Check its receipt number.';
+      else {
+        result.intent = 'receipt_print_action';
+        const number = String(hits[0].sales_id ?? '') || String(hits[0]._id);
+        result.receipt_print = {
+          id: String(hits[0]._id),
+          number,
+          auto: (await access.get(req)) === 'auto',
+        };
+        if (req.body.client?.surface === 'mobile')
+          result.receipt_print.requestId = new ObjectId().toHexString();
+        result.answer = 'Receipt ' + number + ' is ready to print.';
+      }
+    }
+  }
+  await platform.saveMessage(req, conversation_id, 'assistant', {
+    intent: result.intent,
+    answer: result.answer,
+    ...(result.receipt_print ? { receipt_context: result.receipt_print.id } : {}),
+  });
+  return result;
+}
+async function dispatch(req, res) {
+  await authorize(req, await platform.getPreferences(req));
+  if (!/^[a-f\d]{24}$/i.test(req.params.id)) return res.sendStatus(400);
+  const db = await Base.getDb();
+  const queue = req.body?.destination === 'till';
+  if (queue && (!req.handsetDevice || !/^[a-f\d]{24}$/i.test(req.body.requestId || '')))
+    return res
+      .status(403)
+      .json({ type: 'error', message: 'Use a paired handset and a current print request.' });
+  const sale = await db
+    .collection('sales')
+    .findOne(
+      { ...(await saleFilter(req, db)), _id: new ObjectId(req.params.id) },
+      queue ? {} : { projection: { _id: 1 } }
+    );
+  if (!sale)
+    return res
+      .status(404)
+      .json({ type: 'error', message: 'This receipt is unavailable at this outlet.' });
+  const confirm = req.body.confirmed !== true && (await access.get(req)) !== 'auto';
+  if (queue && !confirm) {
+    const mobile = require('./mobile-pos');
+    const context = await mobile.context({ tenantContext: req.tenantContext, user: req.user, db });
+    const jobId = handsetJobId(req, sale._id, req.body.requestId);
+    const payload = require('../helpers/bill-payload').buildBillPayload(sale, context.branch);
+    payload.title = 'RECEIPT';
+    if (
+      sale.payment_status === 'Paid' &&
+      sale.payment_mode === 'Cash' &&
+      sale.sale_process !== 'PartialReturn'
+    )
+      payload.payments = [{ label: 'Cash', amount: payload.total }];
+    const jobs = db.collection('printjobs');
+    const job = await jobs.findOneAndUpdate(
+      { _id: jobId },
+      {
+        $setOnInsert: {
+          branch_id: context.branchId,
+          till_id: context.config.tillId || null,
+          kind: 'bill',
+          payload,
+          label: 'AI Assist receipt',
+          status: 'queued',
+          attempts: 0,
+          created_at: new Date(),
+        },
+      },
+      { upsert: true, returnDocument: 'after', includeResultMetadata: false }
+    );
+    if (job.status === 'queued') {
+      require('../helpers/print-pace').announceJob(context.branchId);
+      require('../helpers/bill-notify').notifyBillRequested({
+        branchId: context.branchId,
+        count: 1,
+      });
+    }
+    return res.json({
+      type: 'success',
+      data: {
+        id: String(sale._id),
+        jobId: String(jobId),
+        status: job.status,
+        confirmationRequired: false,
+      },
+    });
+  }
+  res.json({ type: 'success', data: { id: String(sale._id), confirmationRequired: confirm } });
+}
+module.exports = { reference, propose, dispatch, printStatus, visibleSavedPrints };

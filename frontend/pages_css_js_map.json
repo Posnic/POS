@@ -105,6 +105,8 @@
             "static/script/js/plugins/toolbar/jquery.toolbar.js",
             "static/script/js/modules/js/dashboard.js",
             "static/script/js/modules/js/ask_posnic.js",
+            "static/script/js/core/ai-assist-capture.js",
+            "static/script/js/core/ai-assist-widget.js",
             "static/script/js/modules/js/roles.js",
             "static/script/js/modules/js/handsets.js",
             "static/script/js/modules/js/registers.js",
