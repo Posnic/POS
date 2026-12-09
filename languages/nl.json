@@ -5643,5 +5643,7 @@
   "lang_what_went_wrong": "Wat ging er mis",
   "lang_when_ai_assist_is_enabled_posnic_stores_su": "Wanneer AI Assist is ingeschakeld, worden ingediende gesprekken Posnic opgeslagen voor ondersteuning en productverbeteringen totdat de medewerkers van het intranet het archief hebben gewist. Archiefgegevens kunnen de naam van uw operator, e-mailadres, rol, verkooppunt, apparaat en browser, taal, tijdzone en netwerkadressen bevatten. Vragen en fragmenten uit lokale documenten blijven op uw apparaat staan. Als u uw lokale geschiedenis verwijdert, wordt uw exemplaar verwijderd.",
   "lang_wrong_answer": "Verkeerd antwoord",
-  "lang_your_chats_in_this_outlet_deleting_local_h": "Je chats in dit verkooppunt. Als u de lokale geschiedenis verwijdert, blijft het Posnic ondersteuningsarchief behouden."
+  "lang_your_chats_in_this_outlet_deleting_local_h": "Je chats in dit verkooppunt. Als u de lokale geschiedenis verwijdert, blijft het Posnic ondersteuningsarchief behouden.",
+  "lang_compare_scanned_item_rows": "Alleen artikelregels zijn overgenomen. Vergelijk ze met de scan en voeg ontbrekende artikelen toe voordat u de regels controleert.",
+  "lang_no_item_rows_recognized_enter_a_quantity_a": "Geen artikelregels herkend. Vul per regel het aantal en het artikel in, bijvoorbeeld 2 x Thee."
 }
