@@ -31,11 +31,12 @@ async function main() {
             await input.fill(question);
             await input.press('Enter');
             const answer = answers.nth(count);
-            await answer.waitFor();
+            await answer.waitFor({timeout:90000});
             assert.match(await answer.innerText(), expected);
         }
         await file.setInputFiles(sample);
         await ask('tell me whats inside above file', /Delivery window: Thursday morning/);
+        await ask('Could you tell me what’s inside the file I just uploaded?', /Thursday morning/);
         await page.locator('#ai-assist-chat').screenshot({path:path.join(os.tmpdir(),'AI-Assist-document-answer.png')});
         await ask('What product is listed in the PDF?', /Lime Soda 300 ml/);
         await ask('What warranty is mentioned in this file?', /couldn’t find matching text/);
@@ -59,9 +60,15 @@ async function main() {
         const photo = await scanPage.screenshot();
         await scanPage.close();
         await file.setInputFiles({name:'scan.png', mimeType:'image/png', buffer:photo});
-        await ask('Read this file', /no readable text/);
-        await page.getByRole('button', {name:'Scan on this device'}).click();
-        await page.locator('.assist-answer').filter({hasText:'Delivery code: LOTUS'}).waitFor({timeout:90000});
+        await ask('Read this file', /Delivery code: LOTUS/);
+        await page.getByRole('button', {name:'Remove attachment'}).click();
+        const mixedPage=await browser.newPage();
+        await mixedPage.setContent('<section style="break-after:page">Supplier cover</section><img width="650" src="data:image/png;base64,'+photo.toString('base64')+'">');
+        const mixed=await mixedPage.pdf();
+        await mixedPage.close();
+        await file.setInputFiles({name:'mixed.pdf',mimeType:'application/pdf',buffer:mixed});
+        await ask('Read page 2 of mixed.pdf', /page 2[\s\S]+Delivery code: LOTUS/i);
+        await ask('Read page 1 of mixed.pdf', /Supplier cover/);
         await page.getByRole('button', {name:'Remove attachment'}).click();
         const pdfPage=await browser.newPage();
         await pdfPage.setContent('<section style="break-after:page">Cover</section><p style="font:40px Arial">Reference ALPHA</p>');

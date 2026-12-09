@@ -581,6 +581,8 @@ $(function () {
         if(!lines.length)return name+' has no readable text.';
         const ignore=new Set('what whats which who when is are was were the a an in on of from for and does do it this that me tell above attached file document pdf attachment spreadsheet resume inside about summary summarize summarise please list listed mention mentioned contain contains find show read say says'.split(' '));
         const terms=question.toLowerCase().replace(/what['’]s/g,'whats')
+            .replace(/^(?:please )?(?:(?:can|could|would) you )?(?:please )?/, '')
+            .replace(/\b(?:that |which )?i (?:just )?(?:attached|uploaded)\b/g,'')
             .replace(/\b(?:attached|uploaded)\s+(?:supplier\s+)?(?:invoice|bill|receipt|order|quotation)\b/g,'')
             .replace(/\bhow (?:many|much)\b/g,'').match(/[\p{L}\p{N}]+/gu)?.filter(term=>!ignore.has(term))||[];
         let selected=lines;
@@ -639,21 +641,39 @@ $(function () {
         const language=printedLanguage($('<label>Printed language </label>').appendTo(tools));
         const scan=$('<button type="button">Scan on this device</button>').appendTo(tools);
         const status=$('<small role="status">').appendTo(tools);
-        scan.on('click',async()=>{
-            const number=page?Number(page.val()):1;
-            if(!Number.isInteger(number)||number<1){status.text('Enter a page number starting at 1.');return;}
+        let pending;
+        async function recognize(number,lang){
             scan.prop('disabled',true);status.text('Starting local scan…');
             try{
                 const ocr=await import(new URL('script/lazy/assist-local-ocr.mjs',document.baseURI).href);
-                const text=await ocr.recognizeFile(file,number,language.val(),pct=>status.text('Reading '+pct+'%'));
+                const text=await ocr.recognizeFile(file,number,lang,pct=>status.text('Reading '+pct+'%'));
                 if(revision!==turn||!access.cloud||!card[0].isConnected)return;
-                if(!text.trim()){status.text('No text found. Check the language or try a clearer image.');return;}
+                if(!text.trim())throw Error('No text found. Check the printed language or try a clearer image.');
                 const source=file.name+(isPdf?' · page '+number:'');
-                card.data('scanResult',{source,text,page:isPdf?number:null});
+                const result={source,text,page:isPdf?number:null,lang};
+                card.data('scanResult',result);
                 status.text('Ready for questions about '+source+'.');
-                line(fileAnswer(text,'summarize it',source),false,true);
-            }catch(error){if(revision===turn)status.text(error.message);}
+                return result;
+            }catch(error){if(revision===turn)status.text(error.message);throw error;}
             finally{scan.prop('disabled',false);}
+        }
+        async function readScan(number){
+            const lang=language.val();
+            if(!Number.isInteger(number)||number<1)throw Error('Enter a page number starting at 1.');
+            if(pending)await pending;
+            if(revision!==turn||!access.cloud||!card[0].isConnected)return;
+            const cached=card.data('scanResult');
+            if(cached&&cached.page===(isPdf?number:null)&&cached.lang===lang)return cached;
+            pending=recognize(number,lang);
+            try{return await pending;}finally{pending=null;}
+        }
+        language.on('change',()=>card.removeData('scanResult'));
+        card.data('scanPage',readScan);
+        scan.on('click',async()=>{
+            try{
+                const result=await readScan(page?Number(page.val()):1);
+                if(result)line(fileAnswer(result.text,'summarize it',result.source),false,true);
+            }catch(error){if(revision===turn)status.text(error.message);}
         });
         return tools;
     }
@@ -990,8 +1010,16 @@ $(function () {
                 try{
                     const requested=question.match(/\bpage\s+(\d+)\b/i);
                     const scan=card.data('scanResult');
-                    const scanned=scan&&(!requested||Number(requested[1])===scan.page)?scan:null;
-                    const content=scanned?scanned.text:await read();
+                    let scanned=scan&&(!requested||Number(requested[1])===scan.page)?scan:null;
+                    let content=scanned?scanned.text:await read();
+                    const pages=card.data('textPages'),number=requested?Number(requested[1]):1;
+                    const emptyPage=requested&&pages&&number>=1&&number<=pages.length&&!pages[number-1].trim();
+                    if(!scanned&&card.data('scanPage')&&(emptyPage||(!content.trim()&&(!requested||pages&&number>=1&&number<=pages.length)))){
+                        card.children('details').first().prop('open',true);
+                        scanned=await card.data('scanPage')(number);
+                        if(!scanned)return;
+                        content=scanned.text;
+                    }
                     if(revision!==turn||!access.cloud)return;
                     if(!attachment.isConnected){line('The attachment was removed.',false,true);return;}
                     const name=scanned?scanned.source:card.children('strong').text();
