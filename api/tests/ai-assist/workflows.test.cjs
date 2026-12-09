@@ -905,6 +905,11 @@ test('feature guides read outlet switches, prerequisites and staff permissions w
     const again=await guide('How do we set up Captain App?');
     assert.match(again.answer,/Captain App is on/);assert.doesNotMatch(again.answer,/turn on/);
     assert.match((await guide('What features do we have?')).answer,/Mobile POS — on/);
+    await settings.updateOne({_id:row.insertedId},{$unset:{module_mobile_pos_enable:1}});
+    await db.collection('branches').updateOne({_id:branch},{$set:{'mobile_pos.enabled':true}});
+    assert.match((await guide('How do we set up Mobile POS?')).answer,/Mobile POS is on/);
+    await db.collection('branches').updateOne({_id:branch},{$set:{module_mobile_pos_enable:false}});
+    assert.match((await guide('How do we set up Mobile POS?')).answer,/Mobile POS is off/);
   }finally{await settings.deleteOne({_id:row.insertedId});}
 });
 test('model feature matching accepts only known guides and never sends secret lookups',async()=>{
