@@ -451,9 +451,13 @@ $(function () {
         return Array.from(doc.getElementsByTagNameNS('*','p'),para=>Array.from(para.getElementsByTagNameNS('*','t'),el=>el.textContent).join('')).join('\n');
     }
     const importFields='name itemid barcode_id category_name supplier_name discount_amount discount_percentage hsncode hsndescription tax_name tax tax_type mrp_price company_price selling_price available_quantity unit sort_order'.split(' ');
-    function csvRows(source){
+    function csvSheet(source){
         // Preserve quoted newlines, doubled quotes, empty columns and text SKUs.
-        const text=source.replace(/^\uFEFF/,'');
+        let text=source.replace(/^\uFEFF/,'');
+        const directive=text.match(/^sep=([,;])\r?\n/i);
+        if(directive)text=text.slice(directive[0].length);
+        const header=text.split(/[\r\n]/,1)[0].replace(/"(?:[^"]|"")*"/g,'');
+        const delimiter=directive?.[1]||(!header.includes(',')&&header.includes(';')?';':',');
         const rows=[];let row=[],value='',quoted=false,closed=false;
         function cell(){row.push(value);value='';closed=false;}
         function end(){cell();rows.push(row);row=[];}
@@ -463,7 +467,7 @@ $(function () {
                 if(c!=='"')value+=c;
                 else if(text[i+1]==='"'){value+='"';i++;}
                 else{quoted=false;closed=true;}
-            }else if(c===',')cell();
+            }else if(c===delimiter)cell();
             else if(c==='\n'||c==='\r'){if(c==='\r'&&text[i+1]==='\n')i++;end();}
             else if(!closed&&c==='"'&&!value)quoted=true;
             else if(closed||c==='"')throw Error('Invalid quoting in CSV row '+(rows.length+1)+'.');
@@ -472,7 +476,10 @@ $(function () {
         }
         if(quoted)throw Error('The CSV ends inside a quoted cell.');
         if(value||closed||row.length)end();
-        return rows;
+        const width=rows[0]?.length;
+        const extra=rows.findIndex(row=>row.length>width);
+        if(extra!==-1)throw Error('CSV row '+(extra+1)+' has more columns than its header. Check the separator and quote values containing it.');
+        return {rows,delimiter,importable:true};
     }
     async function workbookSheet(file){
         const zip=await openArchive(file),sheets=zip.file(/^xl\/worksheets\/sheet[0-9]+\.xml$/);
@@ -518,7 +525,12 @@ $(function () {
                             throw Error('Paste values in the selected columns before importing row '+(sheet.rowNumbers?.[i+1]??i+2)+'.');
                         if(['itemid','barcode_id','hsncode'].includes(fields[j])&&sheet.styledNumbers?.has((i+1)+','+col))
                             throw Error('Store the identifier in row '+(sheet.rowNumbers?.[i+1]??i+2)+' as text to preserve its displayed digits.');
-                        return row[col]??'';
+                        const value=row[col]??'';
+                        if(sheet.delimiter===';'&&fields[j]==='selling_price'&&value.includes(',')){
+                            if(!/^\d+,\d{1,2}$/.test(value.trim()))throw Error('Check the selling price in row '+(i+2)+'. Use a decimal price without thousands separators.');
+                            return value.trim().replace(',','.');
+                        }
+                        return value;
                     }))];
                     const csv=extracted.map(row=>row.map(value=>'"'+value.replace(/"/g,'""')+'"').join(',')).join('\r\n');
                     const blob=new Blob([csv],{type:'text/csv'});
@@ -925,7 +937,7 @@ $(function () {
                 attachment.data('readContents',()=>text);
                 if(['txt','md','docx'].includes(extension))documentDrafts(attachment,file,revision,text);
                 if(sheet)spreadsheetActions(attachment,sheet,revision);
-                if(extension==='csv')spreadsheetActions(attachment,{rows:csvRows(text),importable:true},revision);
+                if(extension==='csv')spreadsheetActions(attachment,csvSheet(text),revision);
             }else{
                 $('<p>').text('Preview is unavailable for this file type.').appendTo(attachment);return;
             }

@@ -114,6 +114,20 @@ async function main(){
     await mode.selectOption('ask');
     await approvePhoto.click();
     assert.equal(await page.evaluate(()=>calls.length),beforePhoto+2);
+    for(const prefix of ['','sep=;\r\n']){
+      await upload('regional.csv',Buffer.from(prefix+'itemid;selling_price;"internal;note"\r\n0007;70,50;"private, note"'));
+      await click('Review SKU and selling price only');
+      await page.getByRole('button',{name:'Approve price updates',exact:true}).last().waitFor();
+      const encoded=await page.evaluate(()=>calls.at(-1).payload.data);
+      assert.equal(Buffer.from(encoded,'base64').toString(),'"itemid","selling_price"\r\n"0007","70.50"');
+    }
+    const beforeInvalid=await page.evaluate(()=>calls.length);
+    await upload('ambiguous.csv',Buffer.from('itemid;selling_price\n0007;1,234'));
+    await click('Review SKU and selling price only');
+    await page.getByText(/without thousands separators/).waitFor();
+    await upload('extra.csv',Buffer.from('itemid,selling_price\n0007,70,50'));
+    await page.getByText(/more columns than its header/).waitFor();
+    assert.equal(await page.evaluate(()=>calls.length),beforeInvalid);
     console.log('Verified local CSV and XLSX price-column selection, leading-zero SKUs, explicit approval, formulas and multi-sheet handling.');
   }finally{await browser.close();}
 }
