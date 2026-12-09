@@ -22,14 +22,28 @@ const REPORTS = new Set([
 ]);
 const periodOnly =
   /^(?:(?:and|what about|how about|show me|show|for|in)\s+)*(?:today|yesterday|(?:(?:this|last|previous)\s+)?(?:week|month|year))[?.!]*$/i;
+const allTimeOnly =
+  /^(?:not today[., ]+)?(?:and |what about |for )?(?:all[ -]time|lifetime)[?.!]*$/i;
 const feedbackOnly =
   /^(?:(?:please|can you)\s+)?(?:explain(?: that)?(?: better| more| again)?|(?:tell me|give me) more(?: details)?|be more specific|that(?:'s| is) (?:wrong|not helpful)|(?:you(?:'re| are) )?(?:repeating|same answer)|try again)[?.!]*$/i;
 
 function needsContext(question) {
-  return periodOnly.test(question.trim()) || feedbackOnly.test(question.trim());
+  return (
+    allTimeOnly.test(question.trim()) ||
+    periodOnly.test(question.trim()) ||
+    feedbackOnly.test(question.trim())
+  );
 }
 
 function resolve(question, previous) {
+  if (allTimeOnly.test(question.trim())) {
+    if (previous?.intent === 'sales' || previous?.sales_summary)
+      return { intent: 'recorded_total' };
+    return {
+      clarification: 'Which all-time figure would you like to see?',
+      suggestions: ['All time total sales', 'Largest sale of all time'],
+    };
+  }
   if (periodOnly.test(question.trim())) {
     if (previous && REPORTS.has(previous.intent)) {
       // These reports have no period filter; don't relabel current balances/stock.

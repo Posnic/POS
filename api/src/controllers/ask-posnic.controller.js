@@ -352,6 +352,9 @@ class AskPosnicController {
           task = 'turn PDF line items into a sales quotation or purchase order';
           offer =
             'With Posnic Cloud, you can read a PDF on this device, match its items to your catalog, and review a sales quotation or purchase order before saving.';
+        } else if (recordedTotal && assistant.allTime.test(question)) {
+          task = 'see all-time sales for your outlet';
+          offer = 'With Posnic Cloud, AI Assist can total all recorded sales for your outlet.';
         } else if (recordedTotal) {
           task = 'total your receipts by payment method in chat';
           offer =
@@ -379,7 +382,7 @@ class AskPosnicController {
           answer =
             'Open Home → Sales History, select Filter, choose the period and compare the totals of the saved bills. ' +
             answer;
-        if (recordedTotal)
+        if (recordedTotal && !assistant.allTime.test(question))
           answer =
             'Open Payment Report and choose the period to see the amount collected through each payment method, including split payments. ' +
             answer;
