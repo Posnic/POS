@@ -1370,7 +1370,17 @@ test('cash sale chat recognizes spoken quantities and preserves exact numbered i
   }
   assert.equal(await db.collection('sales').countDocuments(scope),0);
   const beforeQuoteMismatch=await db.collection('assist_cash_reviews').countDocuments();
-  await post('ask',{question:'Sell two Coke 300 ml at INR 17 each for cash'},{status:400});
+  await item('DISCOUNT',{name:'Discount Tea',selling_price:20,discount_percentage:10});
+  for(const [question,expected] of [
+    ['Sell two Coke 300 ml at INR 17 each for cash','You quoted ₹17.00 each for Coke 300 ml. The outlet price is ₹70.00 each.'],
+    ['Sell Discount Tea at INR 20 each for cash','A discount of 10% applies. Review the discounted price in New Sale.'],
+  ]){
+    const response=await nativeFetch(url+assistant+'ask',{method:'POST',
+      headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'},
+      body:JSON.stringify({question})});
+    assert.equal(response.status,400);
+    assert.ok((await response.json()).message.includes(expected));
+  }
   await post('ask',{question:'Sell Water and Coke 300 ml at INR 70 each for cash'},{status:400});
   assert.equal(await db.collection('assist_cash_reviews').countDocuments(),beforeQuoteMismatch);
   await item('HAM',{name:'Ham',selling_price:20});

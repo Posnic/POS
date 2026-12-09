@@ -144,8 +144,16 @@ async function prepareReview(req, linesText, quotedRupees) {
     if (linesText.includes('\n') || bill.lines.length !== 1)
       fail('Give the unit price for one item at a time.');
     const line = bill.lines[0];
-    if (line.unit_price !== quotedRupees || line.discount_amount || line.discount_percentage)
-      fail('The stated unit price differs from the outlet price or a discount applies. Review the price in New Sale.');
+    if (line.unit_price !== quotedRupees || line.discount_amount || line.discount_percentage) {
+      const prices = `You quoted ₹${quotedRupees.toFixed(2)} each for ${line.item_name}. The outlet price is ₹${line.unit_price.toFixed(2)} each.`;
+      if (line.discount_amount || line.discount_percentage) {
+        const discount = line.discount_amount
+          ? `₹${line.discount_amount.toFixed(2)} per item`
+          : `${line.discount_percentage}%`;
+        fail(`${prices} A discount of ${discount} applies. Review the discounted price in New Sale.`);
+      }
+      fail(`${prices} Repeat the request with the outlet price, or review the price in New Sale.`);
+    }
   }
   const db = await Base.getDb(),
     reviews = db.collection('assist_cash_reviews');
