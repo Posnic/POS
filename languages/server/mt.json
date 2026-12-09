@@ -979,5 +979,9 @@
   "WhatsApp did not return a message reference. Delivery is unconfirmed; check the chat before retrying.": "WhatsAppma rritornax referenza ta' messaġġ. Il-kunsinna mhix ikkonfermata; iċċekkja ċ-chat qabel ma terġa 'tipprova.",
   "WhatsApp is still reconnecting or needs a fresh phone link. No message was sent.": "WhatsAppgħadu qed jerġa' jgħaqqad jew teħtieġ link tat-telefon frisk. Ma ntbagħat l-ebda messaġġ.",
   "Messaging permission required.": "Meħtieġ permess tal-messaġġi.",
-  "Schedule owner no longer has messaging access.": "Is-sid tal-iskeda m'għadux ikollu aċċess għall-messaġġi."
+  "Schedule owner no longer has messaging access.": "Is-sid tal-iskeda m'għadux ikollu aċċess għall-messaġġi.",
+  "Could not reach support. Check your internet connection and retry. Your comment is kept.": "Ma setax jilħaq l-appoġġ. Iċċekkja l-konnessjoni tal-internet tiegħek u erġa 'ipprova. Il-kumment tiegħek jinżamm.",
+  "Could not send your message. Your comment is kept; please retry.": "Ma setax tibgħat il-messaġġ tiegħek. Il-kumment tiegħek jinżamm; jekk jogħġbok ipprova mill-ġdid.",
+  "Invalid item": "Oġġett invalidu",
+  "Please wait a minute before sending another message.": "Jekk jogħġbok stenna minuta qabel tibgħat messaġġ ieħor."
 }

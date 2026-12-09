@@ -979,5 +979,9 @@
   "WhatsApp did not return a message reference. Delivery is unconfirmed; check the chat before retrying.": "WhatsApp未返回消息引用。交付未得到确认；请在重试之前检查聊天内容。",
   "WhatsApp is still reconnecting or needs a fresh phone link. No message was sent.": "WhatsApp仍在重新连接或需要新的电话链接。未发送任何消息。",
   "Messaging permission required.": "需要消息权限。",
-  "Schedule owner no longer has messaging access.": "计划所有者不再具有消息访问权限。"
+  "Schedule owner no longer has messaging access.": "计划所有者不再具有消息访问权限。",
+  "Could not reach support. Check your internet connection and retry. Your comment is kept.": "无法获得支持。请检查您的互联网连接并重试。您的评论已保留。",
+  "Could not send your message. Your comment is kept; please retry.": "无法发送您的消息。您的评论已保留；请重试。",
+  "Invalid item": "无效的商品",
+  "Please wait a minute before sending another message.": "请稍等片刻再发送另一封邮件。"
 }

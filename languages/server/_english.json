@@ -1105,6 +1105,9 @@
   "Invalid invoice id": [
     "src/repositories/invoice.repository.js"
   ],
+  "Invalid item": [
+    "src/repositories/item.repository.js"
+  ],
   "Invalid loyalty tier": [
     "src/services/customer.service.js"
   ],

@@ -979,5 +979,9 @@
   "WhatsApp did not return a message reference. Delivery is unconfirmed; check the chat before retrying.": "WhatsAppbir mesaj referansı döndürmedi. Teslimat onaylanmadı; yeniden denemeden önce sohbeti kontrol edin.",
   "WhatsApp is still reconnecting or needs a fresh phone link. No message was sent.": "WhatsApphala yeniden bağlanıyor veya yeni bir telefon bağlantısına ihtiyaç duyuyor. Mesaj gönderilmedi.",
   "Messaging permission required.": "Mesajlaşma izni gerekli.",
-  "Schedule owner no longer has messaging access.": "Program sahibinin artık mesajlaşma erişimi yok."
+  "Schedule owner no longer has messaging access.": "Program sahibinin artık mesajlaşma erişimi yok.",
+  "Could not reach support. Check your internet connection and retry. Your comment is kept.": "Desteğe ulaşılamadı. İnternet bağlantınızı kontrol edin ve tekrar deneyin. Yorumunuz saklandı.",
+  "Could not send your message. Your comment is kept; please retry.": "Mesajınız gönderilemedi. Yorumunuz saklandı; lütfen tekrar deneyin.",
+  "Invalid item": "Geçersiz öğe",
+  "Please wait a minute before sending another message.": "Lütfen başka bir mesaj göndermeden önce bir dakika bekleyin."
 }

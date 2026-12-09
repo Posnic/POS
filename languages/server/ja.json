@@ -979,5 +979,9 @@
   "WhatsApp did not return a message reference. Delivery is unconfirmed; check the chat before retrying.": "WhatsAppメッセージリファレンスが返されませんでした。配信は未確認です。チャットを確認してから再試行してください。",
   "WhatsApp is still reconnecting or needs a fresh phone link. No message was sent.": "WhatsAppまだ再接続中か、新しい電話リンクが必要です。メッセージは送信されませんでした。",
   "Messaging permission required.": "メッセージング権限が必要です。",
-  "Schedule owner no longer has messaging access.": "スケジュールの所有者にはメッセージングへのアクセス権がなくなりました。"
+  "Schedule owner no longer has messaging access.": "スケジュールの所有者にはメッセージングへのアクセス権がなくなりました。",
+  "Could not reach support. Check your internet connection and retry. Your comment is kept.": "サポートに連絡できませんでした。インターネット接続を確認して、再試行してください。コメントは保持されます。",
+  "Could not send your message. Your comment is kept; please retry.": "メッセージを送信できませんでした。コメントは保存されています。もう一度試してください。",
+  "Invalid item": "アイテムが無効です",
+  "Please wait a minute before sending another message.": "1 分待ってから別のメッセージを送信してください。"
 }

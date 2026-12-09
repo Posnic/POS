@@ -19,6 +19,11 @@
 
 jest.mock('dotenv', () => ({ config: jest.fn() }));
 
+// The model only needs Mongoose's ObjectId, not a connection using the mocked driver.
+jest.mock('mongoose', () => ({
+  Types: { ObjectId: jest.requireActual('mongodb').ObjectId },
+}));
+
 jest.mock('../../../src/utils/helpers', () => ({
   formatDate: jest.fn((d) => (d instanceof Date ? '2024-01-01' : String(d))),
 }));

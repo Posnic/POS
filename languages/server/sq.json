@@ -979,5 +979,9 @@
   "WhatsApp did not return a message reference. Delivery is unconfirmed; check the chat before retrying.": "WhatsAppNuk ka kthyer një referencë mesazhi. Dorëzimi është i pakonfirmuar; kontrolloni bisedën para se të riprovoni.",
   "WhatsApp is still reconnecting or needs a fresh phone link. No message was sent.": "WhatsAppështë ende duke u rilidhur ose ka nevojë për një lidhje të re telefoni. Asnjë mesazh nuk është dërguar.",
   "Messaging permission required.": "Kërkohet leja e mesazheve",
-  "Schedule owner no longer has messaging access.": "Pronari i orarit nuk ka më qasje në mesazhe."
+  "Schedule owner no longer has messaging access.": "Pronari i orarit nuk ka më qasje në mesazhe.",
+  "Could not reach support. Check your internet connection and retry. Your comment is kept.": "Nuk mund të arrijë mbështetje. Kontrolloni lidhjen tuaj të internetit dhe provoni përsëri. Komenti juaj është ruajtur.",
+  "Could not send your message. Your comment is kept; please retry.": "Nuk mund të dërgoj mesazhin tuaj. Komenti juaj është mbajtur; ju lutemi përsëriteni.",
+  "Invalid item": "Artikulli i pavlefshëm",
+  "Please wait a minute before sending another message.": "Ju lutemi prisni një minutë para se të dërgoni një mesazh tjetër."
 }

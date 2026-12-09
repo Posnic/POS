@@ -979,5 +979,9 @@
   "WhatsApp did not return a message reference. Delivery is unconfirmed; check the chat before retrying.": "WhatsApp메시지 참조를 반환하지 않았습니다.전송이 확인되지 않았습니다. 다시 시도하기 전에 채팅을 확인하세요.",
   "WhatsApp is still reconnecting or needs a fresh phone link. No message was sent.": "WhatsApp아직 재연결 중이거나 새 전화 연결이 필요합니다.메시지가 전송되지 않았습니다.",
   "Messaging permission required.": "메시지 권한이 필요합니다.",
-  "Schedule owner no longer has messaging access.": "일정 소유자에게는 더 이상 메시징 액세스 권한이 없습니다."
+  "Schedule owner no longer has messaging access.": "일정 소유자에게는 더 이상 메시징 액세스 권한이 없습니다.",
+  "Could not reach support. Check your internet connection and retry. Your comment is kept.": "지원을 받을 수 없습니다.인터넷 연결을 확인하고 다시 시도하세요.댓글은 보관됩니다.",
+  "Could not send your message. Your comment is kept; please retry.": "메시지를 보낼 수 없습니다.댓글이 보관되었습니다. 다시 시도하세요.",
+  "Invalid item": "잘못된 항목",
+  "Please wait a minute before sending another message.": "다른 메시지를 보내기 전에 잠시만 기다려 주세요."
 }

@@ -979,5 +979,9 @@
   "WhatsApp did not return a message reference. Delivery is unconfirmed; check the chat before retrying.": "WhatsAppreturnerte ikke en meldingsreferanse. Levering er ubekreftet; sjekk chatten før du prøver på nytt.",
   "WhatsApp is still reconnecting or needs a fresh phone link. No message was sent.": "WhatsAppkobler fortsatt til igjen eller trenger en ny telefonkobling. Ingen melding ble sendt.",
   "Messaging permission required.": "Meldingstillatelse kreves.",
-  "Schedule owner no longer has messaging access.": "Tidsplaneier har ikke lenger meldingstilgang."
+  "Schedule owner no longer has messaging access.": "Tidsplaneier har ikke lenger meldingstilgang.",
+  "Could not reach support. Check your internet connection and retry. Your comment is kept.": "Kunne ikke nå støtte. Sjekk internettforbindelsen din og prøv på nytt. Kommentaren din er beholdt.",
+  "Could not send your message. Your comment is kept; please retry.": "Kunne ikke sende meldingen din. Kommentaren din beholdes; prøv på nytt.",
+  "Invalid item": "Ugyldig element",
+  "Please wait a minute before sending another message.": "Vent litt før du sender en ny melding."
 }

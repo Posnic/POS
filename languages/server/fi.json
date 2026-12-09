@@ -979,5 +979,9 @@
   "WhatsApp did not return a message reference. Delivery is unconfirmed; check the chat before retrying.": "WhatsAppei palauttanut viestiviittausta. Toimitus ei ole vahvistettu; tarkista keskustelu ennen kuin yrität uudelleen.",
   "WhatsApp is still reconnecting or needs a fresh phone link. No message was sent.": "WhatsAppmuodostaa edelleen yhteyden uudelleen tai tarvitsee uuden puhelinlinkin. Viestiä ei lähetetty.",
   "Messaging permission required.": "Viestintälupa vaaditaan.",
-  "Schedule owner no longer has messaging access.": "Aikataulun omistajalla ei ole enää viestintäoikeuksia."
+  "Schedule owner no longer has messaging access.": "Aikataulun omistajalla ei ole enää viestintäoikeuksia.",
+  "Could not reach support. Check your internet connection and retry. Your comment is kept.": "Tukea ei saatu. Tarkista Internet-yhteys ja yritä uudelleen. Kommenttisi säilytetään.",
+  "Could not send your message. Your comment is kept; please retry.": "Viestiäsi ei voitu lähettää. Kommenttisi säilytetään; yritä uudelleen.",
+  "Invalid item": "Virheellinen kohde",
+  "Please wait a minute before sending another message.": "Odota hetki ennen uuden viestin lähettämistä."
 }
