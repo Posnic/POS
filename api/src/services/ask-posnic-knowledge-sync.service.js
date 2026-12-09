@@ -13,7 +13,7 @@ async function sync(req, { force = false, fetcher = fetch } = {}) {
   const key = `${currentTenant()?.tenantDb || ''}:${platform.scope(req).license}`;
   const existing = checks.get(key);
   if (existing?.pending) return existing.pending;
-  if (!force && existing && Date.now() - existing.at < 15 * 60 * 1000) return { cached: true };
+  if (!force && existing && Date.now() < existing.nextCheck) return { cached: true };
   const pending = (async () => {
     const response = await fetcher(url, {
       headers: { authorization: `Bearer ${token}` },
@@ -43,11 +43,15 @@ async function sync(req, { force = false, fetcher = fetch } = {}) {
       throw new Error('An authoritative knowledge snapshot is required.');
     return platform.importBundle(req, bundle);
   })();
-  checks.set(key, { at: Date.now(), pending });
+  checks.set(key, { pending });
+  let delay = 30000;
   try {
-    return await pending;
+    const result = await pending;
+    const seconds = Number(process.env.ASK_POSNIC_KNOWLEDGE_REFRESH_SECONDS);
+    delay = (Number.isInteger(seconds) && seconds >= 30 && seconds <= 86400 ? seconds : 900) * 1000;
+    return result;
   } finally {
-    checks.set(key, { at: Date.now() });
+    checks.set(key, { nextCheck: Date.now() + delay });
     if (checks.size > 5000) checks.delete(checks.keys().next().value);
   }
 }

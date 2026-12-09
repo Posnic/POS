@@ -632,9 +632,9 @@ class AskPosnicController {
         let answer;
         let reason;
         let mode = 'retrieval';
-        if (matches[0]?.exact && ['auto', 'en'].includes(preferences.response_language || 'auto')) {
+        if ((matches[0]?.exact || matches[0]?.manual) && ['auto', 'en'].includes(preferences.response_language || 'auto')) {
           answer = excerptAnswer(matches);
-          mode = 'exact_faq';
+          mode = matches[0].exact ? 'exact_faq' : 'retrieval';
         } else if (matches.length) {
           const context = {
             ...aiContext(req),

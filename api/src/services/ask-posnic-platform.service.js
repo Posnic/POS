@@ -17,6 +17,7 @@ const clean = (value, max = 20000) =>
 const {
   chunks,
   contextForChunk,
+  manualAnswer,
   normalizeQuestion,
   rank,
   privateCredentialQuestion,
@@ -295,7 +296,7 @@ async function retrieve(req, question, limit = 3) {
     .limit(500)
     .toArray();
   const lexical = rank(docs, question, limit);
-  if (lexical[0]?.exact) return lexical.slice(0, 1);
+  if (lexical[0]?.exact || lexical[0]?.manual) return lexical.slice(0, 1);
   try {
     const database = await BaseModel.getDb(),
       context = { licenseId: s.license, branchId: s.branch_id };
@@ -348,6 +349,10 @@ async function currentMatches(req, matches) {
       doc.title !== match.title
     )
       continue;
+    if (match.manual) {
+      if (manualAnswer(doc) === match.text) kept.push(match);
+      continue;
+    }
     const text = match.exact ? doc.content : (doc.chunks || chunks(doc.content))[match.chunk];
     if (
       typeof text === 'string' &&
