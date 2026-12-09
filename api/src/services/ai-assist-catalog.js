@@ -26,6 +26,33 @@ function parse(question) {
     .trim()
     .replace(/^(?:(?:can|could|would) you |please )+(?=(?:add|create|edit|update|change) )/i, '')
     .replace(/[?]$/, '');
+  const customer = text.match(
+    /^(?:add|create|register)\s+(?:(?:a|the)\s+)?(?:new\s+)?customer\b\s*(.*)$/i
+  );
+  if (customer) {
+    const details = customer[1].trim();
+    const phone = details.match(/(?:^|[\s,:])(\+?\d[\d ()-]*\d)(?=$|[\s,])/);
+    const name = details
+      .replace(phone?.[0] || '', ' ')
+      .replace(
+        /(?:^|[\s,])(?:with\s+)?(?:phone(?: number)?|mobile(?: number)?|named|called|name)\b\s*[:=]?\s*/gi,
+        ' '
+      )
+      .trim()
+      .replace(/^[,:\s]+|[,:\s]+$/g, '');
+    const number = phone?.[1].replace(/[ ()-]/g, '') || '';
+    const valid = require('../constants/customers.constants');
+    if (!phone && name.length <= valid.FIELD_LIMITS.NAME_MAX && /^[\p{L}\p{M} .'’-]+$/u.test(name))
+      return { kind: 'customer', incomplete: true, name };
+    if (
+      !valid.VALIDATION_PATTERNS.PHONE.test(number) ||
+      !name ||
+      name.length > valid.FIELD_LIMITS.NAME_MAX ||
+      !/^[\p{L}\p{M} .'’-]+$/u.test(name)
+    )
+      return { kind: 'customer', incomplete: true };
+    return { kind: 'customer', name, phone: number };
+  }
   const tax =
     text.match(
       /^(?:please )?(?:add|create) (?:a )?tax(?: rate)? (.{3,20}?) (?:at |of )?(\d{1,3}(?:\.\d{1,2})?)\s*(?:%|percent)[.!]?$/i
@@ -82,7 +109,7 @@ function right(req, module, verb) {
 async function authorize(req, kind) {
   const tax = kind === 'tax';
   await access.requireMode(req, tax ? 'settings' : 'write');
-  right(req, tax ? 'setting' : 'item', 'write');
+  right(req, tax ? 'setting' : kind === 'customer' ? 'customer' : 'item', 'write');
   const prefs = await platform.getPreferences(req);
   if (!platform.capabilityAllowed(prefs, 'actions', req.user))
     fail('Actions are disabled for your role.', 403);
@@ -97,6 +124,7 @@ async function lookup(db, req, op) {
       { projection: { currency: 1, branch_name: 1 } }
     );
   if (!branch) fail('The current outlet is unavailable.');
+  if (op.kind === 'customer') return { branch: branch.branch_name };
   if (op.kind === 'tax') {
     const existing = await db
       .collection('grouptax')
@@ -225,6 +253,19 @@ async function propose(req, question, op) {
     await platform.saveMessage(req, conversation_id, 'assistant', data);
     return data;
   }
+  if (op.incomplete) {
+    const data = {
+      intent: 'catalog_review',
+      catalog_kind: 'customer',
+      conversation_id,
+      ...(op.name ? { pendingCustomerName: op.name } : {}),
+      answer: op.name
+        ? 'What phone number should I use for ' + op.name + '?'
+        : 'Enter the customer’s name and phone together, for example “Add customer Maya Rao, phone 2025550146”.',
+    };
+    await platform.saveMessage(req, conversation_id, 'assistant', data);
+    return data;
+  }
   const proposals = db.collection('assist_proposals');
   await proposals.createIndex({ expires: 1 }, { expireAfterSeconds: 0 });
   const { insertedId } = await proposals.insertOne({
@@ -237,7 +278,7 @@ async function propose(req, question, op) {
     conversation_id,
     expires: new Date(Date.now() + 600000),
   });
-  if (op.kind === 'create' && (await access.get(req)) === 'auto') {
+  if (['create', 'customer'].includes(op.kind) && (await access.get(req)) === 'auto') {
     const saved = await applyReview(req, String(insertedId), true);
     if (saved)
       return {
@@ -247,21 +288,23 @@ async function propose(req, question, op) {
       };
   }
   const summary =
-    op.kind === 'tax'
-      ? 'Create ' + op.name + ' tax at ' + op.amount + '%'
-      : op.kind === 'create'
-        ? 'Create ' + op.name + ' at ' + currency + ' ' + op.amount + ' with zero opening stock'
-        : 'Change ' +
-          item.name +
-          (op.sku ? ' (SKU ' + item.itemid + ')' : '') +
-          ' from ' +
-          currency +
-          ' ' +
-          item.selling_price +
-          ' to ' +
-          currency +
-          ' ' +
-          op.amount;
+    op.kind === 'customer'
+      ? 'Add customer ' + op.name + ' with phone ' + op.phone
+      : op.kind === 'tax'
+        ? 'Create ' + op.name + ' tax at ' + op.amount + '%'
+        : op.kind === 'create'
+          ? 'Create ' + op.name + ' at ' + currency + ' ' + op.amount + ' with zero opening stock'
+          : 'Change ' +
+            item.name +
+            (op.sku ? ' (SKU ' + item.itemid + ')' : '') +
+            ' from ' +
+            currency +
+            ' ' +
+            item.selling_price +
+            ' to ' +
+            currency +
+            ' ' +
+            op.amount;
   const data = {
     intent: 'catalog_review',
     catalog_kind: op.kind,
@@ -291,7 +334,11 @@ async function applyReview(req, id, automatic) {
   if (!row) fail('This review expired. Ask again.');
   const op = row.op;
   await authorize(req, op.kind);
-  if (automatic && (op.kind !== 'create' || (await access.get(req)) !== 'auto')) return null;
+  if (
+    automatic &&
+    (!['customer', 'create'].includes(op.kind) || (await access.get(req)) !== 'auto')
+  )
+    return null;
   if (row.state === 'done') {
     if (row.result?.intent === 'catalog_existing') right(req, 'item', 'read');
     return row.result;
@@ -328,6 +375,16 @@ async function applyReview(req, id, automatic) {
       }
     );
   }
+  if (op.kind === 'customer') {
+    await rows.createIndex(
+      { license: 1, 'op.phone': 1 },
+      {
+        unique: true,
+        name: 'assist_customer_creation_in_progress',
+        partialFilterExpression: { state: 'executing', 'op.kind': 'customer' },
+      }
+    );
+  }
   let claim;
   try {
     claim = await rows.updateOne(
@@ -335,6 +392,8 @@ async function applyReview(req, id, automatic) {
       { $set: { state: 'executing', ...scope } }
     );
   } catch (error) {
+    if (op.kind === 'customer' && error.code === 11000)
+      fail('Another operator is adding a customer with this phone number.', 409);
     if (op.kind === 'tax' && error.code === 11000)
       fail('Another operator is saving this tax. Check Tax settings before trying again.', 409);
     if (op.kind === 'create' && error.code === 11000)
@@ -362,8 +421,30 @@ async function applyReview(req, id, automatic) {
     await platform.saveMessage(req, row.conversation_id, 'assistant', data);
     return data;
   }
-  let result, itemId;
-  if (op.kind === 'tax') {
+  let result, itemId, customerId;
+  if (op.kind === 'customer') {
+    const CustomerService = require('./customer.service');
+    const { DEFAULTS } = require('../constants/customers.constants');
+    result = await new CustomerService().createCustomer({
+      name: op.name,
+      phone: op.phone,
+      branch_id: scope.branch_id,
+      branch_name: branch,
+      country: DEFAULTS.COUNTRY,
+      gst: DEFAULTS.GST,
+      balance: DEFAULTS.BALANCE,
+      created_by_id: req.user._id,
+      updated_by_id: req.user._id,
+      created_by: req.user.username,
+      updated_by: req.user.username,
+      date: new Date(),
+    });
+    if (!result.status) {
+      await rows.updateOne(filter, { $set: { state: 'invalidated' } });
+      fail(result.message || 'Customer could not be saved.');
+    }
+    customerId = String(result.data._id);
+  } else if (op.kind === 'tax') {
     const model = require('../controllers/settings.controller').createModelWithContext(req);
     result = await model.addTaxModel({ tax_name: op.name, tax_value: String(op.amount) });
   } else if (op.kind === 'create') {
@@ -406,6 +487,7 @@ async function applyReview(req, id, automatic) {
       op.kind === 'tax'
         ? op.name + ' tax created at ' + op.amount + '% in ' + branch + '.'
         : op.name + (op.kind === 'price' ? ' updated.' : ' created.'),
+    ...(customerId && hasRight(req, 'customer', 'read') ? { customerId } : {}),
     ...(itemId ? { itemId } : {}),
     ...(op.kind === 'tax' && hasRight(req, 'setting', 'read') ? { taxId: result.data } : {}),
   };
@@ -466,6 +548,7 @@ async function taxDetails(req, res) {
 }
 
 function canReadHistory(req, payload) {
+  if (payload?.catalog_kind === 'customer') return hasRight(req, 'customer', 'read');
   if (payload?.catalog_kind === 'tax') return hasRight(req, 'setting', 'read');
   if (payload?.itemId || ['create', 'price'].includes(payload?.catalog_kind))
     return hasRight(req, 'item', 'read');

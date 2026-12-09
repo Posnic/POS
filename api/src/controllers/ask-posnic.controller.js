@@ -319,7 +319,14 @@ class AskPosnicController {
         /\b(pdf|invoice document)\b/i.test(question) &&
         /\b(sales?|purchases?|quotations?|purchase orders?)\b/i.test(question);
       const catalog = require('../services/ai-assist-catalog');
-      const op = catalog.parse(question);
+      let op = catalog.parse(question);
+      if (!op && req.body.conversation_id && /^\+?\d[\d ()-]{8,20}\d$/.test(question.trim())) {
+        const previous = await platform.previousAnswer(req, req.body.conversation_id);
+        if (previous?.catalog_kind === 'customer' && previous.pendingCustomerName)
+          op = catalog.parse(
+            'Add customer ' + question.trim() + ' ' + previous.pendingCustomerName
+          );
+      }
       const questionIntent = assistant.intentFrom(question);
       const largestBill = questionIntent === 'largest_bill';
       const peakDay = questionIntent === 'peak_sales_day';
@@ -340,6 +347,7 @@ class AskPosnicController {
         const state = req.assistAccess.state;
         const catalogTasks = {
           create: 'add an item',
+          customer: 'add a customer',
           price: 'change an item price',
           tax: 'add a tax rate',
         };
