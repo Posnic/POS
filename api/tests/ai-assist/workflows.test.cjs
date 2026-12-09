@@ -261,6 +261,25 @@ test('photo review checks the current outlet, permissions and item before append
   assert.equal(PNG.sync.read(fs.readFileSync(path.join(directory,images[1].name))).width,2);
   assert.equal(await gallery(other),undefined);
 });
+test('customer commands review the name and phone and save once through customer service',async()=>{
+  const review=await ask('add customer 2025550146 Maya Rao');
+  assert.match(review.answer,/Maya Rao with phone 2025550146/);
+  const customers=db.collection('customers');
+  assert.equal(await customers.countDocuments({license,phone:'2025550146'}),0);
+  const saved=await post('reviews/'+review.proposal+'/confirm');
+  assert.equal((await post('reviews/'+review.proposal+'/confirm')).customerId,saved.customerId);
+  const row=await customers.findOne({_id:new ObjectId(saved.customerId),license,branch_id:branch});
+  assert.equal(row.name,'Maya Rao');assert.equal(row.phone,'2025550146');
+  const duplicate=await ask('Please create a new customer named Maya Rao with phone 2025550146');
+  await post('reviews/'+duplicate.proposal+'/confirm',{},{status:400});
+  assert.equal(await customers.countDocuments({license,phone:'2025550146'}),1);
+  const missing=await ask('add customer Maya');
+  assert.equal(missing.proposal,undefined);assert.match(missing.answer,/phone number.*Maya/);
+  const resumed=await post('ask',{question:'2025550109',conversation_id:missing.conversation_id});
+  assert.match(resumed.answer,/Maya with phone 2025550109/);assert.ok(resumed.proposal);
+  cloud=false;
+  assert.equal((await ask('add customer Maya 2025550146')).cloud_offer,'signup');
+});
 test('create item and confirm twice, then read the saved SKU and price',async()=>{
   const review=await ask('Add Diet Coke Rs70');
   const saved=await post('reviews/'+review.proposal+'/confirm');

@@ -268,6 +268,10 @@ $(function () {
         return card;
     }
     function viewSavedRecord(payload){
+        if(payload.customerId && /^[a-f\d]{24}$/i.test(payload.customerId)){
+            const actions=$('<div class="assist-record-actions">').appendTo(feed);
+            recordLink(actions,'#/customers/'+payload.customerId,i18n.t('lang_view_details','View details'));
+        }
         if(payload.itemId && /^[a-f\d]{24}$/i.test(payload.itemId)){
             const actions=$('<div class="assist-record-actions">').appendTo(feed);
             viewItem(payload.itemId,actions);
