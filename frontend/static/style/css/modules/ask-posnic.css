@@ -222,7 +222,7 @@
   background:var(--cash-accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--cash-accent) 22%,transparent)
 }
 #ai-assist-chat .assist-cash-choices button:first-child:enabled:active{box-shadow:inset 0 0 0 2px currentColor}
-#ai-assist-chat .assist-cash-choices button:focus-visible{outline:2px solid currentColor;outline-offset:3px}
+#ai-assist-chat .assist-cash-choices button:focus-visible{outline:2px solid var(--theme-heading-color,#282928);outline-offset:3px}
 #ai-assist-chat .assist-cash-choices button:first-child:disabled{
   background:transparent;color:var(--theme-heading-color,#454951);border:1px dashed currentColor;opacity:.7
 }
