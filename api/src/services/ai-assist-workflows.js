@@ -369,15 +369,14 @@ async function answer(req, question, prefs) {
         typeof req.body.client.locale === 'string'
           ? req.body.client.locale.toLowerCase().split(/[-_]/)[0]
           : 'en';
-      const custom =
-        req.handsetDevice && require('./mobile-pos').allowed(req.user, 'sales')
-          ? await require('./mobile-wording').publishedWording(
-              req.db,
-              req.tenantContext.licenseId,
-              req.tenantContext.branchId,
-              locale
-            )
-          : {};
+      let custom = {};
+      if (req.handsetDevice && require('./mobile-pos').allowed(req.user, 'sales')) {
+        const { WordingProfiles, resolveBundle } = require('./wording-profiles');
+        const profiles = new WordingProfiles(req.db.collection('settings'), req.tenantContext.licenseId);
+        custom = resolveBundle(
+          await profiles.read(), String(req.tenantContext.branchId), locale, profiles.labels
+        ).sourceValues;
+      }
       data.answer = languages.handsetSaleAnswer(language, locale, custom);
     }
     if (!req.assistAccess.cloud)

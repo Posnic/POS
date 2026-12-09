@@ -27,7 +27,7 @@ async function check() {
   });
   assert.deepEqual(await printer._printOne(payload), {ok:true, error:''});
   assert.equal(jobs.length, 1);
-  assert.equal(jobs[0].label, 'Posnic Receipt');
+  assert.equal(jobs[0].label, 'Posnic Bill');
   assert.ok(jobs[0].bytes.includes(Buffer.from([0x1d,0x76,0x30])), 'Missing ESC/POS raster data');
 }
 
