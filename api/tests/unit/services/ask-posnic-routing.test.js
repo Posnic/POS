@@ -31,3 +31,22 @@ test('model-prepared actions are editable and require source-backed fields', asy
   ]);
   expect((await clarify(question, 'action', {}, provider('2025550199'))).suggestions).toEqual([]);
 });
+
+test('Bedrock tool arguments bind to a customer preview without writing', async () => {
+  const ask = async () => ({
+    status: true,
+    data: {
+      text: JSON.stringify({
+        toolUse: { name: 'add_customer', input: { name: 'Rowan', phone: '2025550101' } },
+      }),
+    },
+  });
+  const result = await clarify(
+    'Please put Rowan in my customer book with the number 2025550101.',
+    'interpret',
+    {},
+    ask
+  );
+  expect(result.suggestions).toEqual(['Add customer Rowan 2025550101']);
+  expect(result.mode).toBe('model_action_preview');
+});

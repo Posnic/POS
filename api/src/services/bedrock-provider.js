@@ -60,7 +60,7 @@ async function embed(text, clientOverride) {
 }
 
 async function ask(
-  { prompt, system, images = [], model = DEFAULT_MODEL, maxOutputTokens = 1000 },
+  { prompt, system, images = [], tools, model = DEFAULT_MODEL, maxOutputTokens = 1000 },
   clientOverride = undefined
 ) {
   // SSO locally; a workload role or dedicated server profile in production.
@@ -89,6 +89,7 @@ async function ask(
         modelId: model || DEFAULT_MODEL,
         messages: [{ role: 'user', content }],
         ...(system ? { system: [{ text: String(system).slice(0, 16000) }] } : {}),
+        ...(tools?.length ? { toolConfig: { tools, toolChoice: { any: {} } } } : {}),
         inferenceConfig: {
           maxTokens: Math.min(4000, Math.max(1, maxOutputTokens)),
           temperature: 0,
@@ -96,11 +97,15 @@ async function ask(
       }),
       { abortSignal: AbortSignal.timeout(90000) }
     );
+    const chosen =
+      tools?.length && result.output?.message?.content?.find((part) => part.toolUse)?.toolUse;
     return {
-      text: (result.output?.message?.content || [])
-        .map((part) => part.text || '')
-        .join('')
-        .trim(),
+      text: chosen
+        ? JSON.stringify({ toolUse: { name: chosen.name, input: chosen.input } })
+        : (result.output?.message?.content || [])
+            .map((part) => part.text || '')
+            .join('')
+            .trim(),
       tokensIn: Number(result.usage?.inputTokens || 0),
       tokensOut: Number(result.usage?.outputTokens || 0),
       model: model || DEFAULT_MODEL,

@@ -130,6 +130,55 @@ function actionPreview(plan, question) {
     mode: 'model_action_preview',
   };
 }
+function toolSpec(name, description, properties, required) {
+  return {
+    toolSpec: {
+      name,
+      description,
+      inputSchema: { json: { type: 'object', properties, required } },
+    },
+  };
+}
+const literal = { type: 'string', description: 'Copy the exact value supplied by the operator.' };
+const providerTools = [
+  toolSpec(
+    'report',
+    'Run a live report covering the complete question.',
+    {
+      report: { type: 'string', enum: Object.keys(reports) },
+      period: { type: 'string', enum: periods },
+      customerName: literal,
+    },
+    ['report']
+  ),
+  toolSpec(
+    'add_customer',
+    'Prepare a customer record for someone being added to the shop customer book.',
+    { name: literal, phone: literal },
+    ['name', 'phone']
+  ),
+  toolSpec(
+    'discount_items',
+    'Prepare a percentage discount across all items.',
+    { percent: literal },
+    ['percent']
+  ),
+  toolSpec(
+    'cash_sale',
+    'Prepare a cash sale for an item when cash is explicitly requested.',
+    { item: literal, quantity: literal },
+    ['item', 'quantity']
+  ),
+  toolSpec('clarify', 'The request is ambiguous, unsupported, or asks for documentation.', {}, []),
+];
+function decodeTool(call) {
+  if (!call || typeof call.input !== 'object' || !call.input) return null;
+  if (call.name === 'report') return { ...call.input, period: call.input.period ?? null };
+  const commands = { add_customer: 'customer', discount_items: 'discount', cash_sale: 'cash_sale' };
+  return Object.hasOwn(commands, call.name)
+    ? { command: commands[call.name], arguments: call.input }
+    : null;
+}
 async function clarify(question, kind, context, ask = ai.ask) {
   const fallback =
     kind === 'action'
@@ -151,8 +200,9 @@ async function clarify(question, kind, context, ask = ai.ask) {
     const result = await ask(
       {
         feature: 'assist_report_routing',
+        tools: providerTools,
         system:
-          'Interpret the shop operator’s request. For a requested action return {command,arguments}. Commands are customer(name,phone), cash_sale(item,quantity) and discount(percent) for all items. Arguments must be strings copied verbatim from the request; cash_sale requires explicit cash. Do not interpret how-to questions as operations. For a report return JSON with report, period and optionally customerName, using only the supplied keys. For customer use the exact customer name copied from the question. Never use total for a customer-specific question. Select a report only if it answers the entire request without dropping a filter, comparison, named person, item, date, condition or grouping. Use null for an unsupported request. If no period was specified use null for period. Never give a number or perform an action.',
+          'When tools are provided, choose the single tool that satisfies the current question. Use clarify for unsupported constraints. Intent and parameters only; the application handles approvals and operations. When tools are unavailable, interpret the shop operator’s request. For a requested action return {command,arguments}. Commands are customer(name,phone), cash_sale(item,quantity) and discount(percent) for all items. Arguments must be strings copied verbatim from the request; cash_sale requires explicit cash. Do not interpret how-to questions as operations. For a report return JSON with report, period and optionally customerName, using only the supplied keys. For customer use the exact customer name copied from the question. Never use total for a customer-specific question. Select a report only if it answers the entire request without dropping a filter, comparison, named person, item, date, condition or grouping. Use null for an unsupported request. If no period was specified use null for period. Never give a number or perform an action.',
         prompt: JSON.stringify({
           question,
           reports,
@@ -162,7 +212,8 @@ async function clarify(question, kind, context, ask = ai.ask) {
       },
       context
     );
-    const plan = result.status && ai.jsonFrom(result.data?.text);
+    const parsed = result.status && ai.jsonFrom(result.data?.text);
+    const plan = parsed?.toolUse ? decodeTool(parsed.toolUse) : parsed;
     if (plan?.command) return actionPreview(plan, question) || fallback;
     if (kind === 'action') return fallback;
     if (

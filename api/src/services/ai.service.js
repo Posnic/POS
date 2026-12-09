@@ -673,7 +673,17 @@ async function ask(request, context) {
     const answer = await require('./ask-posnic-metrics.service').providerCall(
       feature,
       context,
-      () => run({ prompt, system: request.system, images, key, model })
+      () =>
+        run({
+          prompt,
+          system: request.system,
+          images,
+          key,
+          model,
+          ...(provider === 'bedrock' && feature === 'assist_report_routing'
+            ? { tools: request.tools }
+            : {}),
+        })
     );
     providerReturned = true;
     const text = answer && answer.text;
