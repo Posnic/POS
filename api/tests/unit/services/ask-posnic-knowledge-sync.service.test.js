@@ -22,6 +22,29 @@ afterAll(() => {
   delete process.env.ASK_POSNIC_KNOWLEDGE_TOKEN;
 });
 
+test('skips unchanged imports and recovers from a partially applied revision',async()=>{
+  const tag='W/"'+'a'.repeat(64)+'"';
+  const snapshot=()=>new Response(JSON.stringify(bundle),{headers:{etag:tag}});
+  const fetcher=jest.fn().mockImplementationOnce(snapshot)
+    .mockImplementationOnce(async()=>new Response(null,{status:304,headers:{etag:tag}}))
+    .mockImplementation(snapshot);
+  const clock=jest.spyOn(Date,'now');
+  try {
+    clock.mockReturnValue(0);
+    await sync({}, {force:true,fetcher});
+    clock.mockReturnValue(86400001);
+    expect(await sync({}, {fetcher})).toEqual({unchanged:true});
+    expect(fetcher.mock.calls[1][1].headers['If-None-Match']).toBe(tag);
+    expect(platform.importBundle).toHaveBeenCalledTimes(1);
+    clock.mockReturnValue(2*86400001);
+    platform.importBundle.mockRejectedValueOnce(new Error('interrupted'));
+    await expect(sync({}, {fetcher})).rejects.toThrow('interrupted');
+    clock.mockReturnValue(2*86400001+30000);
+    await sync({}, {fetcher});
+    expect(fetcher.mock.calls[3][1].headers['If-None-Match']).toBeUndefined();
+  }finally{clock.mockRestore();}
+});
+
 test('downloads only the configured snapshot and coalesces concurrent requests', async () => {
   const fetcher = jest.fn(async () => new Response(JSON.stringify(bundle)));
   await Promise.all([sync({}, { force: true, fetcher }), sync({}, { force: true, fetcher })]);
