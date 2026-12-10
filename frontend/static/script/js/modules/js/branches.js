@@ -116,6 +116,10 @@ PosnicPro.branches = {
                 if (PosnicPro.branches.editRequest !== request) return;
                 if (response.type !== 'success') { PosnicPro.alert(response.type, response.message); return; }
                 var d = response.data;
+                if (d._id && String(d._id) !== String(id)) {
+                    PosnicPro.alert('error', 'Switch to this branch to edit its settings.');
+                    return;
+                }
                 PosnicPro.record_id = id;
                 $('#edit_branch_target,#be_logo_target').val(id);
                 $('#be_page_branch_name').text(d.branch_name || '');
@@ -143,6 +147,7 @@ PosnicPro.branches = {
                     '<option value="' + cv.currency_text + '">Text( ' + cv.currency_text + ' )</option>' +
                     '<option value="' + cv.currency_sign + '">Symbol( ' + cv.currency_sign + ' )</option>');
                 $('#currency_type').val(d.currency_type);
+                $('#number_format').val(d.number_format || 'auto');
                 $('#time_zone').val(d.time_zone).trigger('change.select2');
                 $('#storedate').val(d.client_dateformat).trigger('change.select2');
                 $('#serverdate').val(d.server_dateformat);

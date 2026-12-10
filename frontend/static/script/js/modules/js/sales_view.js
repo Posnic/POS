@@ -1996,6 +1996,17 @@ PosnicPro.sales.view = {
                 $('.total-noof-item').html(String(Number(itemTotalQty.toFixed(3))));
                 $('.print-total').attr('data-currency-digits', moneyDigits);
                 $('span.number').number(true, moneyDigits);
+                var numberLocale = window.PosnicReceiptDesign.numberLocale(data, PosnicPro.local.get('country_setting'));
+                $('.print-total').attr('data-number-locale', numberLocale || '');
+                if (numberLocale) {
+                    var formatter = new Intl.NumberFormat(numberLocale, { minimumFractionDigits: moneyDigits, maximumFractionDigits: moneyDigits });
+                    $printContainer.find('span.number, .lineitem_price, .lineitem_amount, .print-total, .print-payment-balance, .print-payment-pending, .payment-amount').each(function () {
+                        if (this.children.length) return;
+                        this.textContent = this.textContent.replace(/-?\d[\d,]*(?:\.\d+)?/g, function (value) {
+                            return formatter.format(Number(value.replace(/,/g, '')));
+                        });
+                    });
+                }
 
                 // KOT History prints: temporarily hide plain 'Payment' / 'Payment Status' labels.
                 // Non-KOT prints: always restore these labels so Sales/Settlement prints are unaffected.

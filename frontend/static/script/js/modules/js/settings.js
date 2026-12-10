@@ -608,7 +608,7 @@ PosnicPro.settings = {
                dynamic rows are not form-serialized). Local state refresh only
                applies when the branch being edited IS the session branch. */
             var target = $('#edit_branch_target').val() || '';
-            var editingCurrent = !target || target === PosnicPro.local.get('branch_id_set');
+            var editedBranch = target || PosnicPro.local.get('branch_id_set');
             var registers = {
                 register: $('.be-register').map(function () { return $(this).val(); }).get()
                     .filter(function (v) { return v && v.trim().length >= 3; })
@@ -619,7 +619,7 @@ PosnicPro.settings = {
             };
             PosnicPro.put(params, function (response) {
                 loader.find(".loadingSpinner:first").remove();
-                if (response.type === 'success' && !editingCurrent) {
+                if (response.type === 'success' && editedBranch !== PosnicPro.local.get('branch_id_set')) {
                     loader.find(".loadingSpinner:first").remove();
                     PosnicPro.alert(response.type, response.message);
                     hasher.setHash('branches');
@@ -636,6 +636,7 @@ PosnicPro.settings = {
                     $('.display-currency').text(currency);
                     $('#setting_status').val("Yes");
                     PosnicPro.local.set("country_setting", response.data.country);
+                    if (response.data.number_format) PosnicPro.local.set('branch_number_format_' + editedBranch, response.data.number_format);
                     $(document).trigger('posnic:country-changed');
                     PosnicPro.local.set("state_setting", response.data.state || "");
                     PosnicPro.local.set("city_setting", response.data.city || "");
@@ -1519,6 +1520,7 @@ if ($wrapper.length) {
                 $("#receiving_tax option[value='" + data.tax_percentage + "']").prop("selected", true);
                 PosnicPro.local.set("country_value", data.country);
                 PosnicPro.local.set("country_setting", data.country);
+                PosnicPro.local.set('branch_number_format_' + id, data.number_format || 'auto');
                 $(document).trigger('posnic:country-changed');
                 PosnicPro.settings.applyCountryFields(data.country, '#settings');
                 if (PosnicPro.items && PosnicPro.items.applyTaxGate) PosnicPro.items.applyTaxGate();

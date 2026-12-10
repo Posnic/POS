@@ -52,12 +52,15 @@ function fixture() {
 const tick = () => new Promise(resolve => setTimeout(resolve, 10));
 test('branch Save accepts plus-address email, sends the target and phone, and restores tabs', async () => {
   const { dom, $, calls } = fixture();
+  $('#number_format').val('international');
+  assert.equal($('#number_format').closest('.record-form-panel').attr('id'), 'setting_add-section-1');
   $('#setting_add button[type=submit]')[0].click();
   await tick();
   assert.equal(calls.length, 1);
   const payload = JSON.parse(calls[0].data);
   assert.equal(payload.store_email, 'shop+123@example.technology');
   assert.equal(payload.store_telephone, '+919008427482');
+  assert.equal(payload.number_format, 'international');
   assert.equal(payload.target_branch_id, 'edited-branch');
   assert.equal(payload.setting_state, 'Tamil Nadu');
   assert.equal($('.record-form-panel').filter((i, node) => !node.hidden).length, 1);

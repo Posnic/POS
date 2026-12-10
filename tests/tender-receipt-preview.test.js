@@ -12,6 +12,20 @@ const a4 = read('api/src/json/print_a4html.txt');
 const logo = 'data:image/png;base64,logo';
 const qr = 'data:image/png;base64,qr';
 
+test('branch selection reaches printed totals and raw thermal reprints', () => {
+    const { dom, $, branch, data, preview } = till();
+    data.items_total = 1234567.89;
+    data.country = 'Kenya';
+    for (const [format, expected] of [['auto', '1,234,567.89'], ['indian', '12,34,567.89']]) {
+        data.number_format = format;
+        const html = preview.documentFor(branch, data, '80');
+        assert.ok($('<div>').html(html).find('.print-total').text().includes(expected));
+        assert.equal(preview.rawData(html).total, 1234567.89);
+        assert.equal(preview.rawData(html).numberLocale, format === 'indian' ? 'en-IN' : 'en-KE');
+    }
+    dom.window.close();
+});
+
 function till() {
     const dom = new JSDOM('<!doctype html><div id="tender_receipt_preview"></div><ul id="tender_amount_list"></ul>' +
         '<div class="print-modal-body"><span class="print-title">Existing receipt</span></div>' +

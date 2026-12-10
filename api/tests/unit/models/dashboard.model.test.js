@@ -845,6 +845,12 @@ describe('DashboardModel — getPendingActivitiesModel()', () => {
 describe('DashboardModel — getOverviewModel()', () => {
   const range = { starting_date: '2026-01-01', ending_date: '2026-01-31', filter: 'month' };
 
+  beforeEach(() => {
+    jest.spyOn(dm, 'getCollection').mockResolvedValue(makeCollection({
+      findOne: jest.fn().mockResolvedValue({ country: 'Kenya' }),
+    }));
+  });
+
   test('assembles totals, payment mix, top items and low-stock in one call; profit for a financial user', async () => {
     jest.spyOn(dm, 'getDashboardTotalAmountsModel').mockResolvedValue({
       status: true,
@@ -875,6 +881,7 @@ describe('DashboardModel — getOverviewModel()', () => {
 
     const r = await dm.getOverviewModel(range, { financials: true });
     expect(r.status).toBe(true);
+    expect(r.data.numberLocale).toBe('en-KE');
     expect(r.data.totals.sales_count).toBe(12);
     expect(r.data.totals.sales_amount).toBe(300);
     expect(r.data.paymentMix[0]).toEqual({ mode: 'Cash', pct: 70, amount: 700 });

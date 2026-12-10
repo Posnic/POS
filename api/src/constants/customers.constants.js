@@ -128,6 +128,7 @@ const VALIDATION_PATTERNS = {
 };
 
 module.exports = {
+  KRA_PIN: /^[A-Z][0-9]{9}[A-Z]$/,
   DEFAULTS,
   CUSTOMER_STATUS,
   GST_TYPES,
