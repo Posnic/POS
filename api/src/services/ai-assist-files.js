@@ -179,7 +179,7 @@ async function preview(req, res) {
         ' existing items. Import applies prices and stock quantities at this outlet.';
     }
   } else if (extension === 'png') {
-    await catalog.authorize(req, 'photo');
+    await catalog.authorize(req, 'file');
     if (typeof target !== 'string' || !target.trim() || target.length > 200)
       catalog.fail('Enter the exact item name or SKU.');
     if (
@@ -246,6 +246,7 @@ async function confirm(req, res) {
   };
   const row = await reviews.findOne(filter);
   if (!row) catalog.fail('Review expired. Select the file again.');
+  if (!['prices', 'import', 'photo'].includes(row.kind)) catalog.fail('Unsupported file review.');
   const stalePriceReview = (message) =>
     res.status(400).json({ type: 'error', code: 'stale_price_review', message });
   if (row.state === 'stale') return stalePriceReview(row.answer);
@@ -281,28 +282,7 @@ async function confirm(req, res) {
     if (result.status !== true) catalog.fail(result.message);
     answer = result.message || 'Import complete.';
   } else {
-    const match = { ...catalog.outlet(req), ...activeCatalog(), _id: row.item, name: row.name };
-    if (Object.hasOwn(row, 'itemSku')) match.itemid = row.itemSku;
-    if (!(await db.collection('items').findOne(match, { projection: { _id: 1 } })))
-      catalog.fail('The item changed or is no longer available. Review the photo again.');
-    const result = await new ItemService().uploadItemImages([
-      {
-        name: 'photo.png',
-        data: row.data,
-        size: Buffer.byteLength(row.data, 'base64'),
-        cover: 'no',
-      },
-    ]);
-    if (!result.status) catalog.fail(result.message);
-    const update = await db.collection('items').updateOne(match, {
-      $push: { multi_image: result.data[0] },
-      $set: {
-        updated_date: new Date(),
-        updated_by: req.user.username,
-        updated_by_id: req.user._id,
-      },
-    });
-    if (!update.matchedCount) catalog.fail('The item changed during upload. Check its gallery.');
+    await require('./reviewed-item-changes').appendPhoto(req, row);
     answer = 'Photo added to ' + row.name + '.';
   }
   await reviews.updateOne(filter, {

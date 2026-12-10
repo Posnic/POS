@@ -8,6 +8,7 @@ const { rateLimit } = require('express-rate-limit');
 
 const router = express.Router();
 router.use(protect);
+router.use(require('../services/ai-assist-operator').requireOperator);
 router.use(
   rateLimit({
     windowMs: 60 * 1000,
@@ -90,7 +91,7 @@ router.post(
       !platform.capabilityAllowed(prefs, 'insights', req.user) ||
       !dashboard.canSeeFinancials(req.user) ||
       !dashboard.checkPermission('report', 'read', req.user) ||
-      !require('../utils/mobile-pos-access').allowed(req.user, 'sales', 'read')
+      !require('../services/ai-assist-operator').allowed(req.user, 'sales', 'read')
     )
       return res.status(403).json({ type: 'error', message: 'Sales report access is required.' });
     const { report_branch, from, to, tender, after } = req.body || {};

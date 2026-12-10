@@ -5,8 +5,12 @@ const Base = require('../models/base.model');
 const platform = require('./ask-posnic-platform.service');
 const modes = ['read', 'ask', 'auto'];
 
-function session(req) {
-  const credential = req.headers.authorization || req.cookies?.jwt || req.sessionID;
+function loginCredential(req) {
+  const bearer = req.headers.authorization;
+  return (bearer?.startsWith('Bearer ') && bearer) || req.cookies?.jwt || req.sessionID;
+}
+
+function session(req, credential = loginCredential(req)) {
   if (!credential)
     throw Object.assign(new Error('Sign in again to choose access.'), { statusCode: 403 });
   return createHash('sha256')
@@ -14,12 +18,30 @@ function session(req) {
     .digest('hex');
 }
 
+// Both transports may carry the same operator JWT. An access restriction
+// follows that login, even when a desktop view switches from bearer to cookie.
+function modeKeys(req) {
+  const bearer = req.headers.authorization;
+  const token = bearer?.startsWith('Bearer ') ? bearer.slice(7) : req.cookies?.jwt;
+  if (!token) return { current: session(req), legacy: [] };
+  const cookieKey = session(req, token);
+  return { current: 'jwt:' + cookieKey, legacy: [cookieKey, session(req, 'Bearer ' + token)] };
+}
+
 async function get(req) {
   if (!req.assistAccess.cloud) return 'read';
   const db = await Base.getDb();
-  const row = await db.collection('assist_access').findOne({ _id: session(req) });
-  if (!row || row.mode === 'full') return 'ask';
-  return modes.includes(row.mode) ? row.mode : 'read';
+  const rows = db.collection('assist_access');
+  const keys = modeKeys(req);
+  const row = await rows.findOne({ _id: keys.current });
+  function effective(value) {
+    return value === 'full' ? 'ask' : modes.includes(value) ? value : 'read';
+  }
+  if (row) return effective(row.mode);
+  const prior = keys.legacy.length ? await rows.find({ _id: { $in: keys.legacy } }).toArray() : [];
+  return prior.length
+    ? modes.find((mode) => prior.some((record) => effective(record.mode) === mode))
+    : 'ask';
 }
 
 async function set(req, res) {
@@ -37,7 +59,7 @@ async function set(req, res) {
   const update = Number.isFinite(exp)
     ? { $set: { mode, expires: new Date(exp * 1000) } }
     : { $set: { mode }, $unset: { expires: '' } };
-  await rows.updateOne({ _id: session(req) }, update, { upsert: true });
+  await rows.updateOne({ _id: modeKeys(req).current }, update, { upsert: true });
   await platform.audit(req, 'assist_access_changed', { mode });
   return res.json({ type: 'success', data: { mode } });
 }
