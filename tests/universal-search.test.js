@@ -55,6 +55,11 @@ test('header search resolves action wording, settings and role changes through t
       matches(verb + ' ' + noun)[0].click();
       assert.equal(routes.at(-1), 'sales/new');
     }
+  w.PosnicPro.desktopSettings = { canManageMaintenance: () => true };
+  matches('technician access')[0].click();
+  assert.equal(routes.at(-1), 'settings/systemstatus');
+  w.PosnicPro.desktopSettings.canManageMaintenance = () => false;
+  assert.ok(!matches('technician access').some(row => row.textContent.includes('Manage maintenance access')));
   for (const [q, route] of [
     ['sales create', 'sales/new'],
     ['create a client', 'customers/new'],

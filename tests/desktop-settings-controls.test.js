@@ -30,6 +30,26 @@ function page(t, changes = {}) {
   return { w, $, calls, load: key => w.PosnicPro.desktopSettings.load(key), click: async action => { $(`[data-desktop-action="${action}"]`).trigger('click'); await tick(); await tick(); } };
 }
 
+test('owner maintenance controls use the configured API and clear the confirmation password', async t => {
+  const requests = [];
+  const p = page(t, { setup(w) {
+    w.PosnicPro.local = { get: () => 'super_admin' };
+    w.API_URL = 'http://localhost:5107/api/';
+    w.fetch = async (url, options) => {
+      requests.push([url, options]);
+      return { ok: true, json: async () => options.body ? { enabled: false } : { available: true } };
+    };
+  } });
+  await p.load('systemstatus');
+  p.$('[data-field="ownerPassword"]').val('test-confirmation');
+  await p.click('maintenance-revoke');
+  const [url, options] = requests.find(([url]) => url.endsWith('/revoke'));
+  assert.equal(url, 'http://localhost:5107/api/maintenance/owner/revoke');
+  assert.equal(JSON.parse(options.body).password, 'test-confirmation');
+  assert.equal(p.$('[data-field="ownerPassword"]').val(), '');
+  assert.match(p.$('[data-desktop-status]').text(), /disabled/);
+});
+
 test('printer settings and design are separate panes without disclosure controls', () => {
   const dom = new JSDOM(read('frontend/modules/settings_write.html'));
   const d = dom.window.document;

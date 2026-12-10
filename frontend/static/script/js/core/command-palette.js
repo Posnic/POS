@@ -353,6 +353,14 @@
       });
     }
     for (const hash of blocked) if (!permitted.has(hash)) list.delete(hash);
+    if (PosnicPro.desktopSettings?.canManageMaintenance?.() && aclCan('branch', 'write') && list.has('settings/systemstatus')) {
+      list.set('settings/systemstatus@desktop-maintenance-access', {
+        hash: 'settings/systemstatus', control: 'desktop-maintenance-access',
+        name: 'Manage maintenance access', group: 'Settings',
+        phrases: ['technician access', 'temporary installation approval', 'revoke maintenance access'],
+        keywords: 'support account permissions backups updates technician'
+      });
+    }
     if (aclCan('branch', 'write')) {
       list.set('settings/print', { hash: 'settings/print', name: 'Printing settings', group: 'Settings', keywords: 'printer paper receipt ESC/POS HTML PDF copies' });
       for (const button of document.querySelectorAll('#document-print-settings [data-print-tab]')) {
