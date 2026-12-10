@@ -175,6 +175,15 @@ function setupHardwareIPC(hardwareManager, kotManager, billManager) {
   });
 
   // Printer Handlers
+  ipcMain.handle('printer:inspect-queue', async (_event, name) => {
+    if (process.platform !== 'win32') return null;
+    if (typeof name !== 'string' || !name || name.length > 256 ||
+        !(await hardwareManager.listPrinters()).some(p => p.name === name)) throw Error('Unknown printer queue.');
+    const { port, present, workOffline, jobs, discovery, detectedError, printerStatus } =
+      await require('./windows-printer-transport').inspect(name, {}, false);
+    return { port, present, discovery, workOffline, detectedError, printerStatus,
+      waiting: jobs.length, blocked: jobs.filter(job => job.error).length };
+  });
   ipcMain.handle('printer:recovery-status', async () => {
     const environment = await require('./printer-environment').status();
     const queue = hardwareManager.getWindowsPrintQueue();

@@ -3044,6 +3044,9 @@
   "Your role cannot view that action.": [
     "src/controllers/ask-posnic.controller.js"
   ],
+  "Your role needs sales and receipt reprint permission.": [
+    "src/routes/ask-posnic.routes.js"
+  ],
   "Your sales item quantity is mismatched.": [
     "src/services/sale.service.js"
   ],
