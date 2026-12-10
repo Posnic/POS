@@ -83,3 +83,22 @@ test('header search resolves action wording, settings and role changes through t
   assert.equal(matches('new sales').length, 0);
   dom.window.close();
 });
+test('Assist links names to permitted POS pages while preserving the exact reply text', () => {
+  const dom = new JSDOM('', {runScripts:'outside-only',url:'https://shop.example/dashboard.html'});
+  try {
+    const w = dom.window;
+    w.PosnicPro = {userACL:{sales:{read:true,write:true}},local:{get:()=>null}};
+    w.eval(fs.readFileSync(path.join(__dirname,'../frontend/static/script/js/core/command-palette.js'),'utf8'));
+    const answer=w.document.createElement('div');
+    const text='1. Open Sales \u2192 New Sale.\n2. Find the saved bill in Sales History. Your sales today. <b>text</b>';
+    answer.textContent=text;
+    w.PosnicPro.palette.linkPageMentions(answer);
+    assert.deepEqual([...answer.querySelectorAll('a')].map(a=>a.hash),['#/sales/new','#/sales']);
+    assert.equal(answer.textContent,text);
+    assert.equal(answer.querySelector('b'),null);
+    w.PosnicPro.userACL={};
+    answer.textContent=text;
+    w.PosnicPro.palette.linkPageMentions(answer);
+    assert.equal(answer.querySelector('a'),null);
+  } finally {dom.window.close();}
+});

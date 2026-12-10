@@ -435,3 +435,6 @@
 }
 #ai-assist-chat .assist-local-file button:disabled { opacity: .58; cursor: default; }
 .assist-file-actions { display: flex; gap: 4px; flex-wrap: wrap; }
+
+#ai-assist-chat .assist-page-link{color:inherit;text-decoration:underline;text-decoration-color:currentColor;text-decoration-thickness:1px;text-underline-offset:3px}
+#ai-assist-chat .assist-page-link:hover,#ai-assist-chat .assist-page-link:focus-visible{color:var(--theme-primary-color,#2463a9);text-decoration-thickness:2px}
