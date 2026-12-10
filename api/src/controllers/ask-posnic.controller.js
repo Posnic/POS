@@ -453,9 +453,11 @@ class AskPosnicController {
       const saleLines = question.match(
         /^(?:sell|(?:add|create|make|prepare) (?:a |one )?sale (?:for|of))\s+(?:(\d+(?:\.\d{1,3})?)\s*[x×]\s+)?(.{1,200})$/i
       );
-      const previous = conversation.needsContext(question)
-        ? await platform.previousAnswer(req, req.body?.conversation_id)
-        : null;
+      const recent = assistant.recentRequest(question);
+      const previous =
+        (recent && !recent.period) || conversation.needsContext(question)
+          ? await platform.previousAnswer(req, req.body?.conversation_id)
+          : null;
       const followup = conversation.needsContext(question)
         ? conversation.resolve(question, previous)
         : {};
@@ -888,6 +890,7 @@ class AskPosnicController {
           'peak_sales_day',
           'peak_sales_hour',
           'top_bills',
+          'recent_sales',
           'sales_averages',
           'daily_sales_average',
           'receipt_average',
@@ -900,6 +903,27 @@ class AskPosnicController {
           return res
             .status(403)
             .json({ type: 'error', message: 'Your role cannot view sales totals.' });
+        let recentRange;
+        if (recent) {
+          if (!require('../utils/mobile-pos-access').allowed(req.user, 'sales', 'read'))
+            return res
+              .status(403)
+              .json({ type: 'error', message: 'Sales read access is required.' });
+          if (!recent.period) {
+            const scoped =
+              ['recorded_total', 'sales', 'recent_sales'].includes(previous?.intent) &&
+              previous.scope?.branch_id === String(model.branchId) &&
+              previous.scope.to;
+            recentRange = scoped
+              ? {
+                  start_date: previous.scope.from ? new Date(previous.scope.from) : null,
+                  end_date: new Date(previous.scope.to),
+                  period: previous.period,
+                  label: previous.period.replace(/_/g, ' '),
+                }
+              : { start_date: null, end_date: new Date(), period: 'all_time', label: 'all time' };
+          }
+        }
         const report = await require('../services/ai-assist-largest-bill').read(
           req,
           model,
@@ -908,7 +932,7 @@ class AskPosnicController {
             ? question + ' ' + previous.sales_export.tender
             : question,
           intent,
-          undefined,
+          recentRange,
           customerName
         );
         const data = {
@@ -1262,6 +1286,8 @@ class AskPosnicController {
           platform.capabilityAllowed(preferences, capability, req.user) &&
           (!['kitchen_preview_action', 'kitchen_action', 'cash_sale_action'].includes(intent) ||
             preferences.allowed_actions.includes('sale_draft')) &&
+          (intent !== 'recent_sales' ||
+            require('../utils/mobile-pos-access').allowed(req.user, 'sales', 'read')) &&
           (intent !== 'customer_revenue' ||
             require('../utils/mobile-pos-access').allowed(req.user, 'customer', 'read')) &&
           (intent !== 'outlet_comparison' ||
@@ -1271,6 +1297,7 @@ class AskPosnicController {
             'peak_sales_day',
             'peak_sales_hour',
             'top_bills',
+            'recent_sales',
             'sales_averages',
             'daily_sales_average',
             'receipt_average',

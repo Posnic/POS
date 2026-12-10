@@ -1743,3 +1743,17 @@ test('full sales CSV source pages every matching receipt and follows report peri
   await post('reports/sales',input,{bearer:staffToken,status:403});
   cloud=false;await post('reports/sales',input,{status:403});
 });
+
+test('give last 4 sales follows yesterday and orders receipts by time instead of value',async()=>{
+  const yesterday=require('moment-timezone').tz('Asia/Kolkata').subtract(1,'day').hour(12).toDate();
+  const sale={...scope,sale_process:'Add'};
+  await db.collection('sales').insertMany([...Array.from({length:6},(_,i)=>({...sale,date:new Date(+yesterday+i*60000),sales_id:'Y'+i,items_total:100-i})),
+    {...sale,date:new Date(Date.now()-1000),sales_id:'TODAY',items_total:4},
+    {...sale,date:new Date(+yesterday+999999),sales_id:'WRONG',branch_id:otherBranch,items_total:5}]);
+  const first=await ask('Show sales yesterday');
+  const list=await post('ask',{question:'give last 4 sales',conversation_id:first.conversation_id});
+  assert.equal(list.period,'yesterday');
+  assert.deepEqual(list.recent_sales.entries.map(row=>row.receipt),['Y5','Y4','Y3','Y2']);
+  assert.equal((await ask('show the latest two receipts')).recent_sales.entries[0].receipt,'TODAY');
+  assert.equal((await post('ask',{question:'last four sales today',conversation_id:first.conversation_id})).recent_sales.entries.length,1);
+});

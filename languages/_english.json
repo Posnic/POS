@@ -1441,6 +1441,7 @@
   "lang_double_click_price_discount_or_tax_on_a_sa": "Double-click price, discount or tax on a sale line to change it. Guarded by the Price override and Apply discount permissions - anyone else needs manager approval.",
   "lang_download": "Download",
   "lang_download_a4_pdf": "Download A4 PDF",
+  "lang_download_csv": "Download CSV",
   "lang_download_current_prices_for_unresolved_ite": "Download current prices for unresolved items",
   "lang_download_excel": "Download Excel",
   "lang_download_free": "Download free",
