@@ -344,12 +344,12 @@ $(function () {
     function recordLink(host,href,label){
         return $('<a class="assist-inline-action">').attr('href',href).text(label).appendTo(host);
     }
-    function saleActions(id,number,host=feed){
+    function saleActions(id,number,host=feed,auto=false){
         if(!/^[a-f\d]{24}$/i.test(id))return;
         const actions=$('<div class="assist-record-actions">').appendTo(host);
         recordLink(actions,'#/sales/'+id,i18n.t('lang_view','View'));
         recordLink(actions,'#/sales/'+id+'/pdf',i18n.t('lang_download_pdf','Download PDF'));
-        receiptPrint(actions,{id,number},turn,true);
+        receiptPrint(actions,{id,number,auto},turn,true);
     }
     function draftLinks(host,output){
         if(!output)return;
@@ -1125,7 +1125,7 @@ $(function () {
                 dismiss();
                 const destination=card.length?card:feed;
                 $('<div class="assist-sale-saved" role="status">').text(i18n.t('lang_cash_sale_recorded','Cash sale recorded.')+' Receipt '+(saved.sale_number||receiptContext)+'.').appendTo(destination);
-                saleActions(receiptContext,saved.sale_number||receiptContext,destination);
+                saleActions(receiptContext,saved.sale_number||receiptContext,destination,saved.print===true && !saved.duplicate && access.mode==='auto');
                 onFinish?.(true);
             }catch(error){if(revision===turn){busy=false;choices.find('button').prop('disabled',false);refreshApprovalButtons();onFinish?.(false);line(error.message);}}
         };
@@ -1623,7 +1623,7 @@ $(function () {
             }
             if(r.setting_review){
                 const {route,payload}=r.setting_review;
-                if(['receipt-footer','response-language'].includes(route)){
+                if(['receipt-footer','receipt-auto-print','response-language'].includes(route)){
                     const apply=$('<button type="button" data-pending-setting><lang class="lang_apply_change">Apply change</lang></button>').appendTo(feed);
                     const status=$('<small role="status">').insertAfter(apply);
                     apply.on('click',async function(){

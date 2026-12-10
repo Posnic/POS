@@ -7,6 +7,31 @@ const Base = require('../models/base.model');
 const { ObjectId } = require('mongodb');
 
 function parse(question) {
+  const command = question
+    .trim()
+    .replace(/^(?:please\s+|(?:can|could) you\s+)/i, '')
+    .replace(/[?.!]+$/, '');
+  const setting =
+    '(?:auto(?:matic)?(?: (?:receipt|bill))?[- ]?print(?:ing)?(?: (?:sales? )?(?:receipts?|bills?))?(?: (?:after|for|on) (?:each |every |a )?sales?)?|(?:automatically print|print) (?:sales? )?(?:receipts?|bills?) (?:automatically|after (?:each |every |a )?sale))';
+  const toggle = new RegExp(
+    '^(add|enable|disable|stop|start|turn on|turn off|switch on|switch off) (?:the )?' +
+      setting +
+      '$',
+    'i'
+  ).exec(command);
+  const trailing = new RegExp(
+    '^(?:turn |switch |set )?(?:the )?' + setting + ' (?:to )?(on|off)$',
+    'i'
+  ).exec(command);
+  const directPrint =
+    /^(?:automatically print (?:sales? )?(?:receipts?|bills?)|print (?:sales? )?(?:receipts?|bills?) automatically)(?: after (?:each |every |a )?sale)?$/i.test(
+      command
+    );
+  if (toggle || trailing || directPrint)
+    return {
+      route: 'receipt-auto-print',
+      payload: { enabled: !/(?:disable|stop|off)$/i.test(toggle ? toggle[1] : trailing?.[1]) },
+    };
   const footer = question.match(
     /^(?:(?:please\s+)?(?:set|change|update) (?:the |my |our )?receipt footer(?:(?:\s+to\b|\s*:)\s*(.*))?|footer\s*:\s*(.*))$/i
   );
@@ -72,6 +97,13 @@ async function authorize(req, route, preferences) {
 }
 
 function validate(route, payload) {
+  if (route === 'receipt-auto-print') {
+    if (typeof payload?.enabled !== 'boolean')
+      throw Object.assign(new Error('Choose on or off for receipt auto print.'), {
+        statusCode: 400,
+      });
+    return;
+  }
   if (route === 'receipt-footer') {
     const footer = payload?.footer;
     if (
