@@ -428,14 +428,14 @@ $(function () {
                 const generation=scopeRevision;
                 const current=()=>generation===scopeRevision && pdf[0].isConnected && String(PosnicPro.local.get('branch_id_set'))===report.scope.branch_id;
                 if(!current()){status.text(i18n.t('lang_switch_to_the_report_outlet_to_download_it','Switch to the report outlet to download it.'));return;}
-                pdf.prop('disabled',true);status.text('Preparing PDF…');
+                pdf.prop('disabled',true);status.text(i18n.t('lang_preparing_pdf','Preparing PDF…'));
                 try{
                     const blob=await new Promise((resolve,reject)=>PosnicPro.get({url:'sales/dailyReportPdf',responseType:'blob',data:{branch:report.scope.branch_id,type:'Daily',starting_date:day,ending_date:day}},resolve,reject));
                     if(!current())return;
                     if(blob.type!=='application/pdf')throw Error();
                     PosnicPro.reportExport._download(blob,'day-end-'+day+'.pdf');
-                    status.text('PDF downloaded.');
-                }catch(error){if(current())status.text(error?.status===403?'Report access is required.':'Could not download the Day-End PDF. Please try again.');}
+                    status.text(i18n.t('lang_pdf_downloaded','PDF downloaded.'));
+                }catch(error){if(current())status.text(error?.status===403?i18n.t('lang_report_access_is_required','Report access is required.'):i18n.t('lang_day_end_pdf_failed','Could not download the Day-End PDF. Please try again.'));}
                 finally{pdf.prop('disabled',false);}
             });
         }
