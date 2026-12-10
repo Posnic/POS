@@ -1804,3 +1804,16 @@ test('revise an unpaid cash cart with item IDs and reject confirmation of an ear
   assert.equal(await db.collection('sales').countDocuments(scope),1);
   assert.equal((await db.collection('sales').findOne(scope)).sales_total,150);
 });
+
+test('standalone general questions get the POS boundary in Cloud and Community',async()=>{
+  for(const enabled of [true,false]){
+    cloud=enabled;
+    const reply=await ask('who is the president of USA ?');
+    assert.equal(reply.mode,'scope_boundary');
+    assert.equal(reply.intent,'help');
+    assert.ok(!reply.cloud_offer && !reply.sources?.length);
+  }
+  const {outsideScope}=require('../../src/services/ask-posnic-conversation');
+  assert.equal(outsideScope('Who is the president of our supplier?'),false);
+  assert.equal(outsideScope('Sell one Weather Forecast for cash'),false);
+});

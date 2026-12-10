@@ -117,6 +117,41 @@ function resolve(question, previous) {
   return {};
 }
 
+function scopeReply() {
+  return {
+    mode: 'scope_boundary',
+    answer:
+      'That question is outside Posnic AI Assist’s scope. I can help with checkout, inventory, reports, and using Posnic.',
+    suggestions: ['How do I make a sale?', 'How do I import items?'],
+  };
+}
+
+function outsideScope(question) {
+  // Match complete, independent questions. Product names and POS follow-ups can contain the same words.
+  const text = question
+    .toLowerCase()
+    .trim()
+    .replace(/[?!.]+$/, '')
+    .trim();
+  if (
+    /\b(?:posnic|receipt|register|payment|checkout|sale|sales|shop|outlet|inventory|item|customer|supplier|employee|stock|report|invoice|product|file|attachment|document)\b/.test(
+      text
+    )
+  )
+    return false;
+  return (
+    /^(?:who (?:is|was)|who’s|who's|name) (?:the )?(?:current |former )?(?:president|prime minister|king|queen) of [\p{L}\s.]{2,60}$/u.test(
+      text
+    ) ||
+    /^(?:what(?: is|'s|’s) (?:the )?(?:capital|population) of [\p{L}\s]{2,60}|(?:what(?: is|'s|’s) (?:the )?weather|weather forecast)(?: (?:like |forecast )?(?:in |for )?[\p{L}\s,]{1,60})?)$/u.test(
+      text
+    ) ||
+    /^(?:please )?(?:write|tell|compose) (?:me )?(?:a|an) (?:poem|joke|bedtime story|song)(?: about [\p{L}\s]{1,80})?$/u.test(
+      text
+    )
+  );
+}
+
 function fallback(question, reason) {
   if (/^\s*(?:hi|hello|hey|good morning|good evening)[!.?\s]*$/i.test(question))
     return {
@@ -150,9 +185,9 @@ function fallback(question, reason) {
     answer:
       reason === 'unsupported'
         ? 'The sources I found do not answer this specific question. Tell me the Posnic screen, the step you are trying, and any error message so I can narrow the search.'
-        : 'I could not find a matching answer in this shop’s published help. Tell me the Posnic screen or task and what happened. An owner can also add the missing guidance in Ask Posnic settings → Knowledge.',
+        : 'I can help with Posnic and your shop’s operations. Which POS task or screen are you asking about?',
     suggestions: ['What can you do?', 'How do I return a sale?', 'Show sales today'],
   };
 }
 
-module.exports = { needsContext, resolve, fallback };
+module.exports = { needsContext, resolve, fallback, outsideScope, scopeReply };

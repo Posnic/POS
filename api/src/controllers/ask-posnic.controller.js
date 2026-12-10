@@ -236,6 +236,18 @@ class AskPosnicController {
       }
 
       const preferences = await platform.getPreferences(req);
+      if (conversation.outsideScope(question)) {
+        if (!platform.capabilityAllowed(preferences, 'help', req.user))
+          return res
+            .status(403)
+            .json({ type: 'error', message: 'AI Assist help is disabled for your role.' });
+        const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+          question,
+        });
+        const data = { ...conversation.scopeReply(), intent: 'help', conversation_id };
+        await platform.saveMessage(req, conversation_id, 'assistant', data);
+        return res.json({ type: 'success', data });
+      }
       const settings = require('../services/ai-assist-settings');
       const review =
         settings.parse(question) || (await settings.quotedFooter(req, question, preferences));

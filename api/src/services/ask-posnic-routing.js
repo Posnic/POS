@@ -169,10 +169,17 @@ const providerTools = [
     { item: literal, quantity: literal },
     ['item', 'quantity']
   ),
+  toolSpec(
+    'outside_scope',
+    'A standalone general-interest task unrelated to Posnic or operating the shop. Ambiguous POS questions use clarify.',
+    {},
+    []
+  ),
   toolSpec('clarify', 'The request is ambiguous, unsupported, or asks for documentation.', {}, []),
 ];
 function decodeTool(call) {
   if (!call || typeof call.input !== 'object' || !call.input) return null;
+  if (call.name === 'outside_scope') return { outside_scope: true };
   if (call.name === 'report') return { ...call.input, period: call.input.period ?? null };
   const commands = { add_customer: 'customer', discount_items: 'discount', cash_sale: 'cash_sale' };
   return Object.hasOwn(commands, call.name)
@@ -202,7 +209,7 @@ async function clarify(question, kind, context, ask = ai.ask) {
         feature: 'assist_report_routing',
         tools: providerTools,
         system:
-          'When tools are provided, choose the single tool that satisfies the current question. Use clarify for unsupported constraints. Intent and parameters only; the application handles approvals and operations. When tools are unavailable, interpret the shop operator’s request. For a requested action return {command,arguments}. Commands are customer(name,phone), cash_sale(item,quantity) and discount(percent) for all items. Arguments must be strings copied verbatim from the request; cash_sale requires explicit cash. Do not interpret how-to questions as operations. For a report return JSON with report, period and optionally customerName, using only the supplied keys. For customer use the exact customer name copied from the question. Never use total for a customer-specific question. Select a report only if it answers the entire request without dropping a filter, comparison, named person, item, date, condition or grouping. Use null for an unsupported request. If no period was specified use null for period. Never give a number or perform an action.',
+          'When tools are provided, choose the single tool that satisfies the current question. For clearly unrelated general-interest requests use outside_scope (JSON fallback {"outside_scope":true}). Keep ambiguous shop questions, follow-ups and unfamiliar POS features in scope. Use clarify for unsupported constraints. Intent and parameters only; the application handles approvals and operations. When tools are unavailable, interpret the shop operator’s request. For a requested action return {command,arguments}. Commands are customer(name,phone), cash_sale(item,quantity) and discount(percent) for all items. Arguments must be strings copied verbatim from the request; cash_sale requires explicit cash. Do not interpret how-to questions as operations. For a report return JSON with report, period and optionally customerName, using only the supplied keys. For customer use the exact customer name copied from the question. Never use total for a customer-specific question. Select a report only if it answers the entire request without dropping a filter, comparison, named person, item, date, condition or grouping. Use null for an unsupported request. If no period was specified use null for period. Never give a number or perform an action.',
         prompt: JSON.stringify({
           question,
           reports,
@@ -214,6 +221,8 @@ async function clarify(question, kind, context, ask = ai.ask) {
     );
     const parsed = result.status && ai.jsonFrom(result.data?.text);
     const plan = parsed?.toolUse ? decodeTool(parsed.toolUse) : parsed;
+    if (kind === 'interpret' && plan?.outside_scope === true && !context.lastReport)
+      return require('./ask-posnic-conversation').scopeReply();
     if (plan?.command) return actionPreview(plan, question) || fallback;
     if (kind === 'action') return fallback;
     if (
