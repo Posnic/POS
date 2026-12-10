@@ -664,7 +664,7 @@ async function read(req, model, period, question, intent, sharedRange, customerN
         timezone,
       },
       recent_sales: { heading, entries, periodList: !!list.periodList },
-      ...(list.periodList ? { sales_export: { tender } } : {}),
+      ...(list.periodList ? { sales_export: { tender, empty: !entries.length } } : {}),
       answer: [
         heading,
         ...entries.map((row) => [row.receipt, row.date, row.amount].join(' | ')),
@@ -798,7 +798,7 @@ async function read(req, model, period, question, intent, sharedRange, customerN
       metrics: [{ label: label + ' · ' + when, value: amount }],
       ...(intent === 'employee_sales' ? { employee_name: employeeName } : {}),
       ...(intent === 'customer_revenue' ? { customer_name: customerName } : {}),
-      ...(intent === 'recorded_total' ? { sales_export: { tender } } : {}),
+      ...(intent === 'recorded_total' ? { sales_export: { tender, empty: count === 0 } } : {}),
       ...(['today', 'all_time'].includes(range.period) && intent === 'recorded_total' && !tender
         ? {
             sales_summary: {
