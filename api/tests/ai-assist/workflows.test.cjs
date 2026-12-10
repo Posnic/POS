@@ -1882,3 +1882,13 @@ test('show all sales drills into the weekly total and exports the same outlet an
   assert.ok(list.sales_export);
   assert.equal((await ask('show all sales')).period,'all_time');
 });
+test('Community can discover form details and support through the normal chat endpoint',async()=>{
+  cloud=false;
+  const fields=await ask('Which fields are in the customer form?');
+  assert.equal(fields.mode,'directory');
+  assert.match(fields.answer,/Name \(text, required/);
+  assert.ok(fields.conversation_id);
+  const support=await ask('How do I report an issue?');
+  assert.match(support.answer,/info@posnic\.com/);
+  assert.equal(support.action,undefined);
+});
