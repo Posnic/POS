@@ -515,8 +515,50 @@ async function read(req, model, period, question, intent, sharedRange, customerN
     { $match: match },
     ...recordedAmounts(),
     ...(tender ? receiptsByTender(tender, collections) : []),
-    { $project: { sales_id: 1, date: 1, amount: 1 } },
   ];
+  if (intent === 'export_sales') {
+    const { ObjectId } = require('mongodb');
+    if (sharedRange.after) match._id = { $gt: new ObjectId(sharedRange.after) };
+    const rows = await sales
+      .aggregate(
+        [
+          ...pipeline,
+          { $sort: { _id: 1 } },
+          { $limit: 101 },
+          {
+            $project: {
+              sales_id: 1,
+              date: 1,
+              amount: 1,
+              items: {
+                $map: {
+                  input: { $cond: [{ $isArray: '$items' }, '$items', []] },
+                  as: 'i',
+                  in: {
+                    name: '$$i.item_name',
+                    sku: '$$i.item_sku',
+                    qty: '$$i.item_quantity',
+                    price: '$$i.item_price',
+                    total: '$$i.total_amount',
+                  },
+                },
+              },
+            },
+          },
+        ],
+        { maxTimeMS: 30000 }
+      )
+      .toArray();
+    const more = rows.length > 100;
+    if (more) rows.pop();
+    return {
+      rows,
+      after: more ? String(rows.at(-1)._id) : null,
+      timezone,
+      currency: currencyCode(branch.currency) || currencySymbol(branch.currency),
+    };
+  }
+  pipeline.push({ $project: { sales_id: 1, date: 1, amount: 1 } });
   const peakDay = intent === 'peak_sales_day';
   const peakHour = intent === 'peak_sales_hour';
   if (peakDay || peakHour)
@@ -633,6 +675,7 @@ async function read(req, model, period, question, intent, sharedRange, customerN
       period: range.period,
       metrics: [{ label: label + ' · ' + when, value: amount }],
       ...(intent === 'customer_revenue' ? { customer_name: customerName } : {}),
+      ...(intent === 'recorded_total' ? { sales_export: { tender } } : {}),
       ...(range.period === 'all_time' && intent === 'recorded_total' && !tender
         ? { sales_summary: { amount, bills: count, outlet: branch.branch_name, period: when } }
         : {}),

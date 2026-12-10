@@ -229,6 +229,77 @@ $(function () {
         if(output.quotation?.id)recordLink(actions,'#/quotes/'+encodeURIComponent(output.quotation.id),i18n.t('lang_quotation_2','Quotation')+' '+(output.quotation.quote_id||''));
         for(const order of output.purchase_orders||[])recordLink(actions,'#/purchaseorders/'+encodeURIComponent(order.id),order.po_id||i18n.t('lang_purchase_orders','Purchase orders'));
     }
+    const reportTables={
+        top_items:{url:'sales/itemSalesReportTable',fields:{name:'Item',item_quantity:'Quantity sold',sales_count:'Sales',total_amount:'Total'}},
+        category_performance:{url:'sales/categorySalesReportTable',fields:{name:'Category',item_quantity:'Quantity sold',total_amount:'Total'}},
+        payment_mix:{url:'sales/paymentSalesTranscationReportTable',fields:{sales_id:'Receipt',payment_mode:'Payment method',report_amount:'Amount'}}
+    };
+    function csvRow(values){
+        return values.map(value=>{
+            let text=String(value??'');
+            if(typeof value==='string'&&/^\s*[=+@-]|^[\t\r\n]/.test(text))text="'"+text;
+            return '"'+text.replace(/"/g,'""')+'"';
+        }).join(',')+'\r\n';
+    }
+    async function exportReport(report,current){
+        const scope=report.scope,table=reportTables[report.intent];
+        const parts=['\uFEFF'];let count=0;
+        if(table){
+            parts.push(csvRow(Object.values(table.fields)));
+            let page=1,total;
+            do{
+                const data=await new Promise((resolve,reject)=>PosnicPro.get({url:table.url,data:{
+                    exact_period:true,branch:scope.branch_id,starting_date:scope.from,ending_date:scope.to,page,limit:100
+                }},r=>r?.type==='success'?resolve(r.data):reject(Error(r?.message||'Could not load report.')),
+                xhr=>reject(Error(xhr?.responseJSON?.message||'Could not load report.'))));
+                if(!current())return;
+                total=Number(data.total);
+                if(!Number.isFinite(total)||!Array.isArray(data.list)||(!data.list.length&&count<total))throw Error('Report changed. Please run it again.');
+                for(const row of data.list)parts.push(csvRow(Object.keys(table.fields).map(k=>k==='report_amount'?row[k]??row.items_total:row[k])));
+                count+=data.list.length;page++;
+            }while(count<total);
+        }else{
+            parts.push(csvRow(['Receipt','Date (outlet time)','Currency','Item','SKU','Quantity','Unit price','Line total','Receipt total']));
+            let after=null;
+            do{
+                const page=await request('reports/sales',{report_branch:scope.branch_id,from:scope.from,to:scope.to,tender:report.sales_export.tender,after});
+                if(!current())return;
+                const dates=new Intl.DateTimeFormat('sv-SE',{timeZone:page.timezone,dateStyle:'short',timeStyle:'medium'});
+                for(const row of page.rows){
+                    const items=row.items?.length?row.items:[{}];
+                    items.forEach((item,i)=>parts.push(csvRow([row.sales_id||row._id,dates.format(new Date(row.date)),page.currency,item.name,item.sku,item.qty,item.price,item.total,i===0?row.amount:''])));
+                }
+                count+=page.rows.length;after=page.after;
+            }while(after);
+        }
+        const url=URL.createObjectURL(new Blob(parts,{type:'text/csv;charset=utf-8'}));
+        const link=document.createElement('a');link.href=url;
+        link.download=[table?report.intent:'sales',report.period||'report',scope.to.slice(0,10)].join('-').replace(/[^a-z0-9_-]/gi,'-')+'.csv';
+        document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+        return count;
+    }
+    function reportActions(report){
+        if(!report.scope)return;
+        if(!report.sales_export&&!reportTables[report.intent]){
+            const pages=['#/taxreport','#/paymentreport','#/itemreport','#/categoryreport','#/lowstockitems'];
+            const page=String(report.link||'').toLowerCase();
+            if(pages.includes(page))recordLink($('<div class="assist-record-actions">').appendTo(feed),page,i18n.t('lang_view_report','View report'));
+            return;
+        }
+        const actions=$('<div class="assist-record-actions">').appendTo(feed);
+        const button=$('<button type="button">').text(i18n.t('lang_download_full_csv','Download full CSV')).appendTo(actions);
+        const status=$('<small role="status">').appendTo(actions);
+        button.on('click',async()=>{
+            const generation=scopeRevision;
+            const current=()=>generation===scopeRevision&&button[0].isConnected&&String(PosnicPro.local.get('branch_id_set'))===report.scope.branch_id;
+            if(!current()){status.text(PosnicPro.i18n.t('lang_switch_to_the_report_outlet_to_download_it', 'Switch to the report outlet to download it.'));return;}
+            button.prop('disabled',true);status.text('Preparing report…');
+            try{
+                const count=await exportReport(report,current);
+                if(current())status.text(count?'CSV downloaded.':'No records in this period. Empty CSV downloaded.');
+            }catch(error){status.text(error.message);}finally{button.prop('disabled',false);}
+        });
+    }
     function salesSummary(summary){
         const card=$('<section class="assist-report-summary">').appendTo(feed);
         $('<small>').text(summary.period==='all time'?i18n.t('lang_all_time','All Time'):summary.period).appendTo(card);
@@ -361,6 +432,7 @@ $(function () {
                         if(!payload.receipt_summary && payload.intent==='cash_sale_action' && payload.sale_number)saleActions(payload.receipt_context,payload.sale_number);
                         if(message.role==='user')question=message.payload.question||'';
                         else if(message.role==='assistant'){
+                            reportActions(payload);
                             viewSavedRecord(message.payload);
                             refreshKitchenStatus(message.payload.kot_lookup);
                             cloudOffer(message.payload.cloud_offer,question);
@@ -1248,6 +1320,7 @@ $(function () {
             if(r.cash_review)receiptReview(feed,r);else if(r.sales_summary)salesSummary(r.sales_summary);else line(r.answer);
             receiptContext=r.receipt_print?.id||r.receipt_context||receiptContext;
             if(r.cash_review)cashConfirmation(feed,r.cash_review,revision);
+            reportActions(r);
             if(r.kitchen_review){
                 approvalButton(feed,'Send KOT',revision,async button=>{
                     const ticket=await request('restaurant/tickets/'+encodeURIComponent(r.kitchen_review)+'/confirm',{});

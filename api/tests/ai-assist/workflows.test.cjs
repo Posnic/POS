@@ -1722,3 +1722,24 @@ test('staff handset sends one unpaid KOT to the reviewed outlet table',async t=>
   await call(assistant+'restaurant/tables',{status:403});
   await post(save,{},{status:403});
 });
+
+test('full sales CSV source pages every matching receipt and follows report period changes', async()=>{
+  const sale={...scope,date:new Date(Date.now()-1000),sale_process:'Add',items_total:10,items:[{item_name:'Tea',item_quantity:2,item_price:5,total_amount:10}]};
+  await db.collection('sales').insertMany([...Array.from({length:103},(_,i)=>({...sale,sales_id:'R'+i})),{...sale,branch_id:otherBranch},{...sale,sale_process:'Draft'}]);
+  const report=await ask('give today sales report');
+  assert.equal(report.intent,'recorded_total');
+  const repeat=await post('ask',{question:'download the full report',conversation_id:report.conversation_id});
+  assert.deepEqual(repeat.scope,report.scope);
+  const input={report_branch:report.scope.branch_id,...report.scope,...report.sales_export};
+  const first=await post('reports/sales',input);
+  assert.equal(first.rows.length,100);assert.equal(first.rows[0].items[0].qty,2);
+  const second=await post('reports/sales',{...input,after:first.after});
+  assert.equal(second.rows.length,3);assert.equal(second.after,null);
+  assert.equal(new Set([...first.rows,...second.rows].map(r=>r._id)).size,103);
+  const week=await post('ask',{question:'last week',conversation_id:report.conversation_id});
+  assert.equal(week.period,'last_week');assert.equal(week.intent,'recorded_total');
+  assert.equal((await post('reports/sales',{report_branch:week.scope.branch_id,...week.scope,...week.sales_export})).rows.length,0);
+  await post('reports/sales',{...input,report_branch:String(otherBranch)},{status:400});
+  await post('reports/sales',input,{bearer:staffToken,status:403});
+  cloud=false;await post('reports/sales',input,{status:403});
+});

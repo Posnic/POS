@@ -78,6 +78,47 @@ router.post(
     res.json({ type: 'success', data });
   })
 );
+router.post(
+  '/reports/sales',
+  endpoint(async (req, res) => {
+    const platform = require('../services/ask-posnic-platform.service');
+    const dashboard = require('../controllers/dashboard.controller');
+    const prefs = await platform.getPreferences(req);
+    if (
+      !req.assistAccess.cloud ||
+      !platform.capabilityAllowed(prefs, 'insights', req.user) ||
+      !dashboard.canSeeFinancials(req.user) ||
+      !dashboard.checkPermission('report', 'read', req.user) ||
+      !require('../utils/mobile-pos-access').allowed(req.user, 'sales', 'read')
+    )
+      return res.status(403).json({ type: 'error', message: 'Sales report access is required.' });
+    const { report_branch, from, to, tender, after } = req.body || {};
+    const start = from === null ? null : new Date(from),
+      end = new Date(to);
+    if (
+      report_branch !== String(req.tenantContext.branchId) ||
+      (from !== null && (typeof from !== 'string' || !Number.isFinite(+start))) ||
+      typeof to !== 'string' ||
+      !Number.isFinite(+end) ||
+      (start && start > end) ||
+      (after != null && (typeof after !== 'string' || !/^[a-f\d]{24}$/i.test(after))) ||
+      (tender != null && !['cash', 'card', 'credit card', 'debit card', 'upi'].includes(tender))
+    )
+      return res
+        .status(400)
+        .json({ type: 'error', message: 'Run the sales report again for this outlet.' });
+    const model = await dashboard.ensureContext(req);
+    const data = await require('../services/ai-assist-largest-bill').read(
+      req,
+      model,
+      'custom',
+      tender || '',
+      'export_sales',
+      { start_date: start, end_date: end, label: 'selected dates', after }
+    );
+    return res.json({ type: 'success', data });
+  })
+);
 router.put('/access', endpoint(access.set));
 router.get(
   '/orders/status',

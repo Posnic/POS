@@ -4,6 +4,7 @@ const assistant = require('./ask-posnic.service');
 // Only read-only reports can inherit context. Never repeat a write/action.
 const REPORTS = new Set([
   'sales',
+  'recorded_total',
   'customer_revenue',
   'sales_averages',
   'daily_sales_average',
@@ -31,8 +32,11 @@ const allTimeOnly =
 const feedbackOnly =
   /^(?:(?:please|can you)\s+)?(?:explain(?: that)?(?: better| more| again)?|(?:tell me|give me) more(?: details)?|be more specific|that(?:'s| is) (?:wrong|not helpful)|(?:you(?:'re| are) )?(?:repeating|same answer)|try again)[?.!]*$/i;
 
+const downloadOnly =
+  /^(?:please\s+)?(?:download|export|save)(?:\s+(?:it|this|that|the|a|full|report|as|csv|file))+[.!?]*$/i;
 function needsContext(question) {
   return (
+    downloadOnly.test(question.trim()) ||
     allTimeOnly.test(question.trim()) ||
     periodOnly.test(question.trim()) ||
     feedbackOnly.test(question.trim())
@@ -40,6 +44,19 @@ function needsContext(question) {
 }
 
 function resolve(question, previous) {
+  if (downloadOnly.test(question.trim())) {
+    if (
+      previous?.scope &&
+      ['top_items', 'category_performance', 'payment_mix'].includes(previous.intent)
+    )
+      return { intent: previous.intent, download: true };
+    if (previous?.sales_export && previous.intent === 'recorded_total')
+      return { intent: 'recorded_total', download: true };
+    return {
+      clarification: 'Which report and date range would you like to download?',
+      suggestions: ['Download sales report for today', 'Export sales report for last week'],
+    };
+  }
   if (allTimeOnly.test(question.trim())) {
     if (
       ['customer_revenue', 'sales_averages', 'daily_sales_average', 'receipt_average'].includes(
@@ -47,7 +64,7 @@ function resolve(question, previous) {
       )
     )
       return { intent: previous.intent };
-    if (previous?.intent === 'sales' || previous?.sales_summary)
+    if (['sales', 'recorded_total'].includes(previous?.intent) || previous?.sales_summary)
       return { intent: 'recorded_total' };
     return {
       clarification: 'Which all-time figure would you like to see?',

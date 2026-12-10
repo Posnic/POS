@@ -147,6 +147,22 @@ function intentFrom(question) {
     if (/offline|internet/.test(text)) return 'offline_help';
     return 'unknown';
   }
+  if (
+    /^(?:(?:please|can you|could you)\s+)*(?:download|export|give|show|generate)\b/.test(text) &&
+    /\bsales? report\b/.test(text) &&
+    !/\b(?:by|top|profit|tax|customer|item|product|category|payment|compare)\b/.test(text)
+  )
+    return 'recorded_total';
+  const namedReport = text.match(
+    /^(?:(?:please|can you|could you)\s+)*(?:download|export|show|give|generate)\s+(?:(?:me|the|full|a|an)\s+)*(item|product|category|payment)(?: sales)? report\b/
+  );
+  if (namedReport)
+    return {
+      item: 'top_items',
+      product: 'top_items',
+      category: 'category_performance',
+      payment: 'payment_mix',
+    }[namedReport[1]];
   // Unsupported mutations must not fall through to a similarly named report.
   if (
     /^\s*(?:(?:please|can you|could you)\s+)*(?:delete|cancel|refund|pay|send|email|export|update|change|remove)\b/.test(
