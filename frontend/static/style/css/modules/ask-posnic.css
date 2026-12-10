@@ -349,3 +349,16 @@
 .assist-cart-row input { width:100%; box-sizing:border-box; background:transparent; color:inherit; border:1px solid #8887; border-radius:7px; padding:5px; }
 
 .assist-transactions-scroll{overflow:auto;max-height:22rem}.assist-transactions-scroll th{position:sticky;top:0;background:var(--theme-card-bg,#fff)}.assist-transactions-scroll td,.assist-transactions-scroll th{padding-inline:5px}.assist-transactions-scroll small{opacity:.78}
+
+.assist-file-actions { margin: 6px 0 12px; }
+#ai-assist-chat .assist-choose-file {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  min-height: 40px; max-width: 100%; padding: 8px 15px;
+  background: var(--theme-btn-primary-bg,var(--theme-primary-color,#395bc2));
+  color: var(--theme-btn-primary-text,#fff);
+  border: 1px solid transparent; border-radius: 9px; font-weight: 600;
+}
+#ai-assist-chat .assist-choose-file svg { flex: none; }
+#ai-assist-chat .assist-choose-file:hover { box-shadow: inset 0 0 0 2px currentColor; }
+#ai-assist-chat .assist-choose-file:focus-visible { outline: 2px solid currentColor; outline-color: var(--theme-heading-color,#282928); outline-offset: 3px; }
+@media (pointer: coarse) { #ai-assist-chat .assist-choose-file { min-height: 44px; } }
