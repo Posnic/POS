@@ -1763,7 +1763,7 @@ test('give last 4 sales follows yesterday and orders receipts by time instead of
   await db.collection('sales').insertMany([...Array.from({length:6},(_,i)=>({...sale,date:new Date(+yesterday+i*60000),sales_id:'Y'+i,items_total:100-i})),
     {...sale,date:new Date(Date.now()-1000),sales_id:'TODAY',items_total:4},
     {...sale,date:new Date(+yesterday+999999),sales_id:'WRONG',branch_id:otherBranch,items_total:5}]);
-  for(const question of ['last sale','show me the most recent receipt','latest bill']){
+  for(const question of ['last sale','show me the most recent receipt','latest bill','latest sale details','last receipt breakdown']){
     const latest=await ask(question);
     assert.equal(latest.intent,'recent_sales');assert.equal(latest.recent_sales.entries.length,1);
     assert.equal(latest.recent_sales.entries[0].receipt,'TODAY');
@@ -1781,6 +1781,18 @@ test('give last 4 sales follows yesterday and orders receipts by time instead of
   assert.deepEqual(list.recent_sales.entries.map(row=>row.receipt),['Y5','Y4','Y3','Y2']);
   assert.equal((await ask('show the latest two receipts')).recent_sales.entries[0].receipt,'TODAY');
   assert.equal((await post('ask',{question:'last four sales today',conversation_id:first.conversation_id})).recent_sales.entries.length,1);
+});
+
+test('free-form requests use the model receipt tool and real item details',async t=>{
+  const ai=require('../../src/services/ai.service');
+  t.mock.method(ai,'ask',async()=>({status:true,data:{text:JSON.stringify({toolUse:{name:'report',input:{report:'latest'}}})}}));
+  await db.collection('sales').insertOne({...scope,sale_process:'Add',date:new Date(Date.now()-86400000),sales_id:'LAST',items_total:14,items:[{item_name:'Tea',item_quantity:2,item_price:7}]});
+  for(const text of ['Pull up whatever we just rang through','What went into our newest transaction?']){
+    const report=await ask(text);
+    assert.equal(report.interpreted_by,'model');assert.equal(report.recent_sales.single,true);
+    assert.deepEqual(report.recent_sales.entries[0].lines,[{name:'Tea',qty:2,price:7}]);
+    assert.equal(report.recent_sales.entries[0].receipt,'LAST');
+  }
 });
 
 test('paid model selection is licensed per Cloud shop and enforced on each request',async t=>{

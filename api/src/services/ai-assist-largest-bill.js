@@ -398,7 +398,17 @@ function receiptsByTender(tender, collections) {
   ];
 }
 
-async function read(req, model, period, question, intent, sharedRange, customerName, employeeName) {
+async function read(
+  req,
+  model,
+  period,
+  question,
+  intent,
+  sharedRange,
+  customerName,
+  employeeName,
+  recent
+) {
   const { licenseId, branchId } = req.tenantContext;
   if (!licenseId || !branchId)
     throw Object.assign(new Error('Choose an outlet before running the report.'), {
@@ -614,10 +624,25 @@ async function read(req, model, period, question, intent, sharedRange, customerN
       customer_name: 1,
       payment_mode: 1,
       payment_status: 1,
+      ...(recent?.single
+        ? {
+            lines: {
+              $map: {
+                input: { $cond: [{ $isArray: '$items' }, '$items', []] },
+                as: 'item',
+                in: {
+                  name: '$$item.item_name',
+                  qty: '$$item.item_quantity',
+                  price: '$$item.item_price',
+                },
+              },
+            },
+          }
+        : {}),
     },
   });
   if (intent === 'recent_sales') {
-    const list = recentRequest(question) || { periodList: true };
+    const list = recent || recentRequest(question) || { periodList: true };
     const count = list.periodList ? 50 : reportQuantity(list.count);
     if (!Number.isInteger(count) || count < 1 || count > 100)
       throw Object.assign(new Error('Choose between 1 and 100 recent sales.'), { statusCode: 400 });
@@ -638,6 +663,7 @@ async function read(req, model, period, question, intent, sharedRange, customerN
     if (more) rows.pop();
     const entries = rows.map((row) => ({
       id: String(row._id),
+      ...(list.single ? { lines: row.lines || [] } : {}),
       customer: String(row.customer_name || ''),
       payment: [row.payment_mode, row.payment_status]
         .filter((v) => typeof v === 'string' && v)

@@ -74,7 +74,7 @@ function recentRequest(question) {
   const window =
     '(today|yesterday|this (?:week|month|year)|(?:last|previous) (?:week|month|year)|all[ -]time)';
   const single = new RegExp(
-    '^(?:(?:please|can you|could you|show me|give me|show|open|view|get|what was|what is)\\s+)*(?:the\\s+)?(?:last|latest|most recent)\\s+(?:sale|bill|receipt|transaction)(?:\\s+(?:for |from )?' +
+    '^(?:(?:please|can you|could you|show me|give me|show|open|view|get|what was|what is)\\s+)*(?:the\\s+)?(?:last|latest|most recent)\\s+(?:sale|bill|receipt|transaction)(?:\\s+(?:details|breakdown|summary))?(?:\\s+(?:for |from )?' +
       window +
       ')?[?.!]*$',
     'i'

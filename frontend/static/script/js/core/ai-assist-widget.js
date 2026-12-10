@@ -510,13 +510,23 @@ $(function () {
             const tr=$('<tr>').appendTo(body),receipt=$('<td>').appendTo(tr);
             if(/^[a-f0-9]{24}$/i.test(row.id))$('<a>').attr('href','#/sales/'+row.id).text(row.receipt).appendTo(receipt);
             else receipt.text(row.receipt);
-            if(report.periodList && row.customer)$('<small>').text(row.customer).appendTo(receipt);
+            if((report.periodList || report.single) && row.customer)$('<small>').text(row.customer).appendTo(receipt);
             $('<td>').text(row.date).appendTo(tr);
             if(report.periodList)$('<td>').text(row.payment||'—').appendTo(tr);
             $('<td>').text(row.amount).appendTo(tr);
         }
         if(report.single){
             const row=report.entries[0];
+            if(row.payment)$('<small>').text(row.payment).appendTo(card);
+            if(row.lines?.length){
+                const lines=$('<table>').appendTo(card),labels=$('<tr>').appendTo($('<thead>').appendTo(lines));
+                for(const title of [i18n.t('lang_item','Item'),i18n.t('lang_quantity_title','Qty'),i18n.t('lang_unit_price','Unit price')])$('<th scope="col">').text(title).appendTo(labels);
+                const body=$('<tbody>').appendTo(lines);
+                for(const item of row.lines){
+                    const tr=$('<tr>').appendTo(body);
+                    for(const value of [item.name,item.qty,item.price])$('<td>').text(value??'—').appendTo(tr);
+                }
+            }
             saleActions(row.id,row.receipt,card);
             return;
         }
