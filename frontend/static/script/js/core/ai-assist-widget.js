@@ -1144,12 +1144,12 @@ $(function () {
         }
     }
     function itemPicker(host,picker,revision){
-        const search=$('<input type="search" aria-label="Search outlet items" placeholder="Search by item name or code">').appendTo(host);
+        const search=$('<input type="search" aria-label="Search outlet items" data-t-aria-label="lang_search_outlet_items" placeholder="Search by item name or code" data-t-placeholder="lang_search_by_item_name_or_code">').appendTo(host);
         const list=$('<div class="assist-item-options" aria-live="polite">').appendTo(host);
         let serial=0,timer;
         function show(choices){
             list.empty();
-            if(!choices.length)list.text('No matching items. Try another name or code.');
+            if(!choices.length)list.text(PosnicPro.i18n.t('lang_no_matching_items_try_another_name_or_code', 'No matching items. Try another name or code.'));
             choices.forEach(item=>{
                 const option=$('<button type="button" class="assist-inline-action">').appendTo(list);
                 $('<strong>').text(item.name).appendTo(option);
