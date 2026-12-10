@@ -334,6 +334,7 @@ $(function () {
         if(!enabled && featureEnabled)clearSession();
         featureEnabled=enabled;
     }
+    $(document).on('click','[data-open-assist]',()=>{if(launcher.is(':visible'))setOpen(true);});
     launcher.on('click',()=>setOpen(panel.prop('hidden')));
     function drawer(open){
         panel.find('#assist-drawer').prop('hidden',!open);
@@ -1771,7 +1772,13 @@ $(function () {
                     refreshApprovalButtons();
                 }
             }
-            if(r.action){$('<a href="#/askposnic"><lang class="lang_review_in_ai_assist">Review in AI Assist</lang></a>').appendTo(feed);}
+            if(r.action && access.cloud && access.mode!=='read'){
+                $('<button type="button" class="assist-choose-file">').text(r.action.label).appendTo(feed).on('click',()=>{
+                    if(revision!==turn || !access.cloud || access.mode==='read')return;
+                    PosnicPro.askposnic.bind();
+                    PosnicPro.askposnic.prepareAction(r.action.type);
+                });
+            }
             feedback(r.exchange_id);
             feed.scrollTop(feed[0].scrollHeight);
         }catch(err){

@@ -46,7 +46,7 @@ const groups = [
       [
         'Shop insights',
         'Sales, profit, tax, payment mix, top items, low stock, receivables, trends, comparisons, category and promotion performance, customer segments and reorder suggestions',
-        '#/askposnic',
+        '#/settings/ai',
         'insights',
       ],
       ['Item reports', 'Item sales and inventory reports', '#/itemreport'],
