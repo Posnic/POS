@@ -114,7 +114,6 @@ PosnicPro.askposnic = {
             var scope = data.scope && data.scope.license + ':' + data.scope.branch_id + ':' + data.scope.user_id;
             if (self.scope && self.scope !== scope) { self.resetConversation(); $('#ask_supplier_messages').empty(); self.activeSettingsTab = 'general'; }
             self.scope = scope;
-            $('#ask_posnic_status').text($('#branch_name option:selected').text() || PosnicPro.i18n.t('lang_live_shop_data', 'Live shop data'));
             var preferences = data.preferences || {};
             $('#ask_load_supplier_messages').toggle(data.can_supplier_messages === true);
             if (!data.can_supplier_messages) $('#ask_supplier_messages').empty();
@@ -408,22 +407,9 @@ PosnicPro.askposnic = {
         var self = this;
         if ($('#v-pills-ai').data('assist-settings-bound')) return;
         $('#v-pills-ai').data('assist-settings-bound',true);
-        $('#ask_posnic_form').data('bound', true).on('submit', function (event) {
-            event.preventDefault();
-            var question = $('#ask_posnic_question').val().trim();
-            if (!question) return;
-            $('#ask_posnic_question').val('');
-            self.ask(question);
-        });
-        $('#ask_posnic_suggestions').on('click', 'button', function () { self.ask($(this).data('question')); });
-        $('#ask_posnic_thread').on('click', '.ask-followup', function () { self.ask($(this).attr('data-question')); });
-        $('#ask_new_conversation').on('click', function () { if (!self.asking) self.resetConversation(); });
         $('#ask_enable_all_actions').on('click', function () { $('.ask-allowed-action').prop('checked', true); $('#ask_pref_actions').prop('checked', true); });
         $(window).on('hashchange.askCheckout', function () {
             if (window.location.hash !== '#/sales/new') { self.checkout = null; $('#ask_checkout_payment').remove(); }
-        });
-        $('#ask_posnic_question').on('keydown', function (event) {
-            if (event.key === 'Enter' && !event.shiftKey && !(event.originalEvent && event.originalEvent.isComposing)) { event.preventDefault(); $('#ask_posnic_form').trigger('submit'); }
         });
         $('[data-ask-tab]').on('click', function () { self.settingsTab($(this).attr('data-ask-tab')); }).on('keydown', function (event) {
             var tabs = $('[data-ask-tab]'), index = tabs.index(this);
@@ -439,30 +425,6 @@ PosnicPro.askposnic = {
             var payload = { purchase_order: $('#ask_supplier_po').val(), note: $('#ask_supplier_note').val() };
             $('#ask_supplier_modal').one('hidden.bs.modal', function () { self.prepareAction('supplier_message', payload); }).modal('hide');
         });
-        $('#ask_load_history').on('click', function () {
-            if (self.asking) return;
-            var open = $('#ask_history_panel').prop('hidden');
-            $('#ask_history_panel').prop('hidden', !open);
-            $('#ask_load_history').attr('aria-expanded', String(open));
-            if (!open) return;
-            PosnicPro.get('ask-posnic/history', function (response) {
-                var rows = response && response.data || [];
-                $('#ask_history_list').empty();
-                rows.forEach(function (row) {
-                    var first = (row.messages || []).find(function (message) { return message.role === 'user'; });
-                    $('<button type="button" class="btn btn-sm btn-outline-secondary mr-2 mb-2">').text(first && first.payload.question || 'Conversation').on('click', function () {
-                        if (self.asking) return;
-                        self.conversationId = row._id;
-                        $('#ask_posnic_thread').empty();
-                        (row.messages || []).forEach(function (message) { self.add(message.role === 'user' ? 'user' : 'answer', message.role === 'user' ? message.payload.question : message.payload.answer, message.role === 'user' ? null : message.payload); });
-                        $('#ask_close_history').trigger('click');
-                    }).appendTo('#ask_history_list');
-                });
-                if (!rows.length) $('#ask_history_list').text(PosnicPro.i18n.t('lang_no_stored_conversations_in_this_outlet', 'No stored conversations in this outlet.'));
-            });
-        });
-        $('#ask_posnic_thread').on('click', '#ask_posnic_prepare_po', function () { self.preparePurchaseOrder(); });
-        $('#ask_posnic_thread').on('click', '.ask-posnic-draft-action', function () { var button = $(this); self.prepareAction(button.data('action'), button.data('action') === 'sale_checkout' && button.data('lines') ? { lines_text: button.data('lines') } : button.data('source') === 'demand' ? { source: 'demand', lookback_days: button.data('lookback-days'), coverage_days: button.data('coverage-days') } : undefined); });
         $('#ask_campaign_form').on('submit', function (event) {
             event.preventDefault();
             $('#ask_campaign_modal').modal('hide');
