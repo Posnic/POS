@@ -1,6 +1,7 @@
 'use strict';
 
 const ai = require('./ai.service');
+const { allowed } = require('./ai-assist-operator');
 const platform = require('./ask-posnic-platform.service');
 const { includedCloudAssist } = require('./ai-assist-usage');
 const { privateCredentialQuestion } = require('./ask-posnic-retrieval');
@@ -172,7 +173,12 @@ async function direct(req, question, prefs) {
       (key) => features[key].label.toLowerCase() === status[1].toLowerCase()
     );
   let id = statusId || localMatch(question);
+  const activateRestaurant =
+    /^(?:(?:please|can you|could you|would you)\s+)*(?:enable|turn on|switch on|activate) (?:the )?(?:restaurant(?: (?:features?|module|mode))?|it)(?: (?:now|please|for this outlet))*[?!. ]*$/i.test(
+      question.trim()
+    );
   const followup =
+    (activateRestaurant && /\bit\b/i.test(question)) ||
     /^(?:how (?:do|can) (?:i|we) (?:enable|use|activate|set up) (?:it|that|this)|how (?:do|can) (?:i|we) turn it on|is it (?:on|enabled)|where (?:is it|do i find it)|what(?:'s| is) next)[?!. ]*$/i.test(
       question.trim()
     );
@@ -181,6 +187,7 @@ async function direct(req, question, prefs) {
     if (prior?.mode === 'feature_guide' && Object.hasOwn(features, prior.feature))
       id = prior.feature;
   }
+  if (!id && activateRestaurant && /\brestaurant\b/i.test(question)) id = 'restaurant';
   if (!id && !overview) return null;
   // The KOT flow supplies localized checkout steps for existing restaurant sales.
   if (
@@ -194,6 +201,32 @@ async function direct(req, question, prefs) {
   const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
     question,
   });
+  if (id === 'restaurant' && activateRestaurant) {
+    const permitted = allowed(req.user, 'branch', 'write') && allowed(req.user, 'setting', 'write');
+    const enabled = isOn(features.restaurant, req.assistFeatureValues);
+    const canReview =
+      permitted && req.assistAccess.cloud && platform.capabilityAllowed(prefs, 'actions', req.user);
+    const data = { intent: 'help', mode: 'feature_guide', feature: id, conversation_id };
+    if (enabled) {
+      data.answer =
+        'Restaurant is already on for this outlet. Set up your tables or start a kitchen ticket in KOT.';
+      if (permitted) data.page = 'settings/tableorder';
+      else if (allowed(req.user, 'sales', 'write')) data.page = 'kot';
+    } else if (canReview) {
+      data.answer =
+        'Enable Restaurant for this outlet? This turns on tables and kitchen order tickets (KOT).';
+      data.restaurant_enable = platform.scope(req).branch_id;
+      data.page = 'settings/modules';
+    } else if (permitted) {
+      data.answer = 'Restaurant is off. Open Features, turn on Restaurant and save.';
+      data.page = 'settings/modules';
+    } else {
+      data.answer =
+        'Restaurant is off for this outlet. Ask an operator with outlet and settings access to turn it on in Settings → Features.';
+    }
+    await platform.saveMessage(req, conversation_id, 'assistant', data);
+    return data;
+  }
   const answer = overview
     ? 'Here are some features you can use at this outlet:\n' +
       Object.values(features)

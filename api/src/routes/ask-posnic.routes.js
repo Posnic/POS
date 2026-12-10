@@ -27,6 +27,49 @@ const catalog = require('../services/ai-assist-catalog');
 const files = require('../services/ai-assist-files');
 const endpoint = (fn) => (req, res, next) => Promise.resolve(fn(req, res)).catch(next);
 const kitchen = require('../services/ai-assist-kitchen');
+router.post(
+  '/restaurant/enable',
+  endpoint(async (req, res) => {
+    await access.requireMode(req, 'settings');
+    const platform = require('../services/ask-posnic-platform.service');
+    const { allowed } = require('../services/ai-assist-operator');
+    const prefs = await platform.getPreferences(req);
+    const branch = platform.scope(req).branch_id;
+    if (
+      !allowed(req.user, 'setting', 'write') ||
+      !allowed(req.user, 'branch', 'write') ||
+      !platform.capabilityAllowed(prefs, 'actions', req.user)
+    )
+      catalog.fail('Settings access is required.', 403);
+    const prior = await platform.previousAnswer(req, req.body.conversation_id);
+    if (
+      (prefs.store_conversations && prior?.restaurant_enable !== branch) ||
+      req.body.review_outlet !== branch
+    )
+      catalog.fail('Ask to enable Restaurant again in the current outlet.');
+    const conversation = req.body.conversation_id;
+    const SettingsRepository = require('../repositories/settings.repository');
+    const saved = await new SettingsRepository().saveGroup(
+      'features',
+      { table_options: true },
+      { branchId: branch, licenseId: platform.scope(req).license },
+      { level: 'branch' }
+    );
+    if (!saved.status) catalog.fail(saved.message);
+    const data = {
+      intent: 'help',
+      mode: 'feature_guide',
+      feature: 'restaurant',
+      answer:
+        'Restaurant is on. Add your tables in Restaurant settings, then open KOT to take the first order.',
+      page: 'settings/tableorder',
+      conversation_id: conversation,
+    };
+    await platform.saveMessage(req, conversation, 'assistant', data);
+    await platform.audit(req, 'restaurant_enabled', { branch_id: branch });
+    return res.json({ type: 'success', data });
+  })
+);
 router.get('/restaurant/tables', endpoint(kitchen.destinations));
 router.post('/restaurant/tickets/preview', endpoint(kitchen.preview));
 router.post('/restaurant/tickets/:id/confirm', endpoint(kitchen.confirm));
