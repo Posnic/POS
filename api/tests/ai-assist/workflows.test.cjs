@@ -1932,3 +1932,26 @@ test('monthly tax payable after sales uses the Tax Payable report with eligible 
   assert.equal(reply.period,'month');assert.equal(reply.link,'#/taxpayable');assert.equal(reply.sales_export,undefined);
   await post('ask',{question:'this month tax payable'},{bearer:staffToken,status:403});
 });
+test('Restaurant activation reviews one outlet, checks access again and enables the real feature',async()=>{
+  const features=db.collection('branch_features');
+  await features.updateOne(scope,{$set:{table_options:false,module_kiosk_enable:false}},{upsert:true});
+  try {
+    const question='can you enable restaurant features now?';
+    const review=await ask(question);
+    assert.equal(review.restaurant_enable,String(branch));
+    assert.equal((await features.findOne(scope)).table_options,false);
+    const confirmation={review_outlet:String(branch),conversation_id:review.conversation_id};
+    await post('restaurant/enable',{...confirmation,review_outlet:String(otherBranch)},{status:400});
+    await post('restaurant/enable',confirmation,{bearer:staffToken,status:403});
+    cloud=false;
+    await post('restaurant/enable',confirmation,{status:403});
+    cloud=true;
+    const result=await post('restaurant/enable',confirmation);
+    assert.equal(result.page,'settings/tableorder');
+    const updated=await features.findOne(scope);
+    assert.equal(updated.table_options,true);
+    assert.equal(updated.module_kiosk_enable,false);
+    const next=await ask(question);
+    assert.match(next.answer,/already on/);assert.equal(next.restaurant_enable,undefined);
+  }finally{await features.deleteOne(scope);await db.collection('branches').updateOne({_id:branch},{$unset:{table_options:1}});}
+});

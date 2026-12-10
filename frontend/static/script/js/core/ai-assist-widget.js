@@ -1641,7 +1641,23 @@ $(function () {
                     });
                 }
             }
-            const pages={'settings/marketingmodule':'Marketing',kot:'KOT',items:'Items',onlineorders:'Online orders',customers:'Customers',quotes:'Quotations','sales/new':'New sale',sales:'Sales history',purchaseorders:'Purchase orders',suppliers:'Suppliers',inventorycounts:'Inventory counts','settings/taxmodule':'Tax settings'};
+            if(r.restaurant_enable){
+                approvalButton(feed,'Enable Restaurant',revision,async button=>{
+                    const saved=await request('restaurant/enable',{review_outlet:r.restaurant_enable,conversation_id:r.conversation_id});
+                    if(revision!==turn || String(PosnicPro.local.get('branch_id_set'))!==r.restaurant_enable)return;
+                    button.remove();
+                    const general=PosnicPro.features?._blob?.();
+                    if(general){general.table_options=true;PosnicPro.local.set('general_settings',JSON.stringify(general));}
+                    PosnicPro.local.set('table_options','enable');
+                    $('#table_options').prop('checked',true);
+                    PosnicPro.applyKotVisibility(true);
+                    PosnicPro.settings?.applyModuleNav?.();
+                    line(saved.answer);
+                    recordLink(feed,'#/settings/tableorder',i18n.t('lang_restaurant','Restaurant'));
+                    recordLink(feed,'#/kot',i18n.t('lang_kot_title','KOT - Kitchen Order'));
+                });
+            }
+            const pages={'settings/modules':'Features','settings/tableorder':'Restaurant','settings/marketingmodule':'Marketing',kot:'KOT',items:'Items',onlineorders:'Online orders',customers:'Customers',quotes:'Quotations','sales/new':'New sale',sales:'Sales history',purchaseorders:'Purchase orders',suppliers:'Suppliers',inventorycounts:'Inventory counts','settings/taxmodule':'Tax settings'};
             if(r.page && Object.hasOwn(pages,r.page)){
                 const label=pages[r.page];
                 const table=r.page==='kot' && typeof r.kot_table==='string' && /^[\p{L}\p{M}\p{N}_ -]{1,120}$/u.test(r.kot_table) ? r.kot_table : '';
