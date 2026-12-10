@@ -113,6 +113,7 @@ async function recheck(req, db, changes, rowNumbers) {
 
 async function apply(req, db, changes) {
   const scope = outlet(req),
+    items = new (require('./item.service'))(),
     repo = new ItemRepository(),
     skipped = [],
     historyMissing = [];
@@ -132,7 +133,7 @@ async function apply(req, db, changes) {
       company_price: change.cost,
       mrp_price: change.mrp,
     };
-    const result = await repo.quickPatch(
+    const result = await items.quickPatch(
       change.id,
       { selling_price: change.after },
       req.tenantContext,

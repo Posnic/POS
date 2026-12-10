@@ -102,17 +102,15 @@ function outlet(req) {
   return { license: new ObjectId(s.license), branch_id: new ObjectId(s.branch_id) };
 }
 function hasRight(req, module, verb) {
-  const permission = req.user?.access?.[module]?.[verb];
-  const owner = ['owner', 'admin', 'super_admin'].includes(
-    String(req.user.usertype || req.user.role).toLowerCase()
-  );
-  return permission !== false && (owner || permission === true);
+  return require('./ai-assist-operator').allowed(req.user, module, verb);
 }
 function right(req, module, verb) {
   if (!hasRight(req, module, verb)) fail('Your POS role does not have this permission.', 403);
 }
 
 async function authorize(req, kind) {
+  if (!['create', 'price', 'discount', 'customer', 'tax', 'file'].includes(kind))
+    fail('Unsupported catalog action.', 400);
   const tax = kind === 'tax';
   await access.requireMode(req, tax ? 'settings' : 'write');
   right(req, tax ? 'setting' : kind === 'customer' ? 'customer' : 'item', 'write');
@@ -387,22 +385,13 @@ async function propose(req, question, op) {
   return data;
 }
 
-function discountEligible(req) {
-  return {
-    ...outlet(req),
-    ...activeCatalog(),
-    is_deleted: { $ne: true },
-    discount_amount: { $in: [null, 0, '0'] },
-    discount_percentage: { $in: [null, 0, '0'] },
-  };
-}
 async function reviewDiscount(req, rate, conversation_id) {
   await authorize(req, 'discount');
   right(req, 'item', 'read');
   const db = await Base.getDb();
   const items = await db
     .collection('items')
-    .find(discountEligible(req), { projection: { _id: 1 } })
+    .find(require('./reviewed-item-changes').discountEligible(req), { projection: { _id: 1 } })
     .limit(10001)
     .toArray();
   if (items.length > 10000)
@@ -521,12 +510,7 @@ async function applyReview(req, id, automatic) {
   if (!claim.modifiedCount)
     fail('This review has already been used. Check the saved record before trying again.');
   if (op.kind === 'discount') {
-    const updated = await db
-      .collection('items')
-      .updateMany(
-        { ...discountEligible(req), _id: { $in: row.ids } },
-        { $set: { discount_percentage: op.rate, discount_amount: 0, updated_date: new Date() } }
-      );
+    const updated = await require('./reviewed-item-changes').discount(req, row.ids, op.rate);
     const skipped = row.ids.length - updated.modifiedCount;
     const data = {
       intent: 'catalog_saved',

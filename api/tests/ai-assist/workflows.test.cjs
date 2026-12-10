@@ -1833,3 +1833,33 @@ test('auto print for sales reviews the branch preference and enforces permission
   assert.equal((await branches.findOne({_id:branch})).printall,false);
   cloud=false;assert.equal((await ask(q)).cloud_offer,'signup');await apply({enabled:true},{status:403});
 });
+
+test('the operator mode follows the same JWT between bearer and cookie transports', async () => {
+  const access=require('../../src/services/ai-assist-access');
+  const req={headers:{},cookies:{jwt:token},user:{_id:owner},tenantContext:{licenseId:license,branchId:branch},assistAccess:{cloud:true}};
+  await setMode('read');
+  assert.equal(await access.get(req),'read');
+  req.headers.authorization='unused';
+  assert.equal(await access.get(req),'read');
+  await setMode('auto');
+  assert.equal(await access.get(req),'auto');
+});
+
+test('model-directed customer review rechecks the current operator at confirmation', async t => {
+  const routing=require('../../src/services/ask-posnic-routing');
+  const original=routing.clarify;
+  const question='Please add Rowan with phone 2025550123 to our shop contacts';
+  t.mock.method(routing,'clarify',(q,kind,context)=>original(q,kind,context,async()=>({
+    status:true,data:{text:JSON.stringify({toolUse:{name:'add_customer',input:{name:'Rowan',phone:'2025550123'}}})}
+  })));
+  await setMode('ask');
+  const review=await ask(question);
+  assert.ok(review.proposal);
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.customer.write':false}});
+  await post('reviews/'+review.proposal+'/confirm',{},{status:403});
+  assert.equal(await db.collection('customers').countDocuments({phone:'2025550123'}),0);
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.customer.write':true}});
+  const saved=await post('reviews/'+review.proposal+'/confirm',{});
+  assert.equal(saved.catalog_kind,'customer');
+  assert.equal(await db.collection('customers').countDocuments({phone:'2025550123'}),1);
+});

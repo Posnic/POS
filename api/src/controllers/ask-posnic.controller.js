@@ -42,17 +42,12 @@ function isOwner(req) {
 
 function canPrepare(req, type) {
   if (type === 'insights') return dashboardController.canSeeFinancials(req.user);
-  if (isOwner(req)) return true;
+  const { allowed } = require('../services/ai-assist-operator');
   if (['purchase_order', 'supplier_message'].includes(type))
-    return req.user?.access?.receiving?.write === true;
-  if (type === 'stock_count') return req.user?.access?.item?.write === true;
-  if (type === 'campaign') return req.user?.access?.branch?.write === true;
-  if (['sale_draft', 'sale_checkout'].includes(type))
-    return (
-      req.user?.access?.sale?.write !== false &&
-      req.user?.access?.sales?.write !== false &&
-      (req.user?.access?.sale?.write === true || req.user?.access?.sales?.write === true)
-    );
+    return allowed(req.user, 'receiving', 'write');
+  if (type === 'stock_count') return allowed(req.user, 'item', 'write');
+  if (type === 'campaign') return allowed(req.user, 'branch', 'write');
+  if (['sale_draft', 'sale_checkout'].includes(type)) return allowed(req.user, 'sales', 'write');
   return false;
 }
 
@@ -499,7 +494,27 @@ class AskPosnicController {
         platform.capabilityAllowed(preferences, gap === 'action' ? 'actions' : 'insights', req.user)
       ) {
         const last = previous || (await platform.previousAnswer(req, req.body?.conversation_id));
+        const mode = await require('../services/ai-assist-access').get(req);
+        const { allowed } = require('../services/ai-assist-operator');
+        const canAct =
+          mode !== 'read' && platform.capabilityAllowed(preferences, 'actions', req.user);
+        const commands = [];
+        if (canAct && allowed(req.user, 'customer', 'write')) commands.push('add_customer');
+        if (canAct && allowed(req.user, 'item', 'read') && allowed(req.user, 'item', 'write'))
+          commands.push('discount_items');
+        if (
+          canAct &&
+          !req.assistAccess.restaurant &&
+          preferences.allowed_actions.includes('sale_draft') &&
+          allowed(req.user, 'sales', 'write')
+        )
+          commands.push('cash_sale');
         clarification = await routing.clarify(question, gap, {
+          commands,
+          reportAllowed:
+            dashboardController.canSeeFinancials(req.user) &&
+            platform.capabilityAllowed(preferences, 'insights', req.user),
+          mode,
           lastReport:
             last &&
             [
@@ -517,6 +532,38 @@ class AskPosnicController {
           ...aiContext(req),
           [includedCloudAssist]: true,
         });
+        // Re-enter only named POS workflows with source-validated arguments.
+        // Never dispatch a URL, HTTP method or database operation supplied by a model.
+        if (clarification.proposedTool) {
+          const command = clarification.suggestions[0];
+          if (clarification.proposedTool === 'cash_sale') {
+            const lines = cashSales.parse(command);
+            if (lines)
+              return res.json({
+                type: 'success',
+                data: await cashSales.propose(req, question, lines),
+              });
+          }
+          if (clarification.proposedTool === 'add_customer') {
+            const customer = catalog.parse(command);
+            if (customer?.kind === 'customer' && !customer.incomplete)
+              return res.json({
+                type: 'success',
+                data: await catalog.propose(req, question, customer),
+              });
+          }
+          if (clarification.proposedTool === 'discount_items') {
+            const rate = /^Apply (\d+(?:\.\d+)?)% discount to all items$/.exec(command);
+            if (rate) {
+              const chat = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+                question,
+              });
+              const data = await catalog.reviewDiscount(req, Number(rate[1]), chat);
+              await platform.saveMessage(req, chat, 'assistant', data);
+              return res.json({ type: 'success', data });
+            }
+          }
+        }
         if (clarification.useKnowledge) clarification = null;
         if (clarification?.tool) {
           intent = clarification.tool.intent;
@@ -921,7 +968,7 @@ class AskPosnicController {
             .json({ type: 'error', message: 'Your role cannot view sales totals.' });
         let recentRange;
         if (intent === 'recent_sales') {
-          if (!require('../utils/mobile-pos-access').allowed(req.user, 'sales', 'read'))
+          if (!require('../services/ai-assist-operator').allowed(req.user, 'sales', 'read'))
             return res
               .status(403)
               .json({ type: 'error', message: 'Sales read access is required.' });
@@ -1303,9 +1350,9 @@ class AskPosnicController {
           (!['kitchen_preview_action', 'kitchen_action', 'cash_sale_action'].includes(intent) ||
             preferences.allowed_actions.includes('sale_draft')) &&
           (intent !== 'recent_sales' ||
-            require('../utils/mobile-pos-access').allowed(req.user, 'sales', 'read')) &&
+            require('../services/ai-assist-operator').allowed(req.user, 'sales', 'read')) &&
           (intent !== 'customer_revenue' ||
-            require('../utils/mobile-pos-access').allowed(req.user, 'customer', 'read')) &&
+            require('../services/ai-assist-operator').allowed(req.user, 'customer', 'read')) &&
           (intent !== 'outlet_comparison' ||
             outletInsights.canReadSaved(message.payload, allowedOutlets)) &&
           (![
@@ -1334,7 +1381,14 @@ class AskPosnicController {
                   ? visibleReceipts.has(message.payload.receipt_context) &&
                     (intent === 'receipt_tax' || receipts.canPrintReceipt(req, preferences))
                   : action
-                    ? canPrepare(req, intent.replace(/_action$/, ''))
+                    ? ['cash_sale_action', 'kitchen_action', 'kitchen_preview_action'].includes(
+                        intent
+                      )
+                      ? canPrepare(req, 'sale_draft') &&
+                        (intent === 'cash_sale_action' ||
+                          (req.assistAccess.restaurant &&
+                            require('../services/ai-assist-workflows').canOpenKot(req.user)))
+                      : canPrepare(req, intent.replace(/_action$/, ''))
                     : financials));
         if (!allowed)
           return {

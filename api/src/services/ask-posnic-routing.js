@@ -203,16 +203,24 @@ async function clarify(question, kind, context, ask = ai.ask) {
             mode: 'clarification',
           };
   if (kind === 'report') fallback.suggestions = [reports.total, reports.receipt, reports.items];
+  const commands = Array.isArray(context.commands) ? context.commands : [];
+  const reportAllowed = context.reportAllowed !== false;
   try {
     const result = await ask(
       {
         feature: 'assist_report_routing',
-        tools: providerTools,
+        tools: providerTools.filter(({ toolSpec }) =>
+          [...(reportAllowed ? ['report'] : []), 'outside_scope', 'clarify', ...commands].includes(
+            toolSpec.name
+          )
+        ),
         system:
           'When tools are provided, choose the single tool that satisfies the current question. For clearly unrelated general-interest requests use outside_scope (JSON fallback {"outside_scope":true}). Keep ambiguous shop questions, follow-ups and unfamiliar POS features in scope. Use clarify for unsupported constraints. Intent and parameters only; the application handles approvals and operations. When tools are unavailable, interpret the shop operator’s request. For a requested action return {command,arguments}. Commands are customer(name,phone), cash_sale(item,quantity) and discount(percent) for all items. Arguments must be strings copied verbatim from the request; cash_sale requires explicit cash. Do not interpret how-to questions as operations. For a report return JSON with report, period and optionally customerName, using only the supplied keys. For customer use the exact customer name copied from the question. Never use total for a customer-specific question. Select a report only if it answers the entire request without dropping a filter, comparison, named person, item, date, condition or grouping. Use null for an unsupported request. If no period was specified use null for period. Never give a number or perform an action.',
         prompt: JSON.stringify({
           question,
-          reports,
+          accessMode: context.mode,
+          availableActionTools: context.commands,
+          reports: reportAllowed ? reports : {},
           periods,
           lastReport: context.lastReport || null,
         }),
@@ -223,8 +231,19 @@ async function clarify(question, kind, context, ask = ai.ask) {
     const plan = parsed?.toolUse ? decodeTool(parsed.toolUse) : parsed;
     if (kind === 'interpret' && plan?.outside_scope === true && !context.lastReport)
       return require('./ask-posnic-conversation').scopeReply();
-    if (plan?.command) return actionPreview(plan, question) || fallback;
-    if (kind === 'action') return fallback;
+    if (plan?.command) {
+      const required = {
+        customer: 'add_customer',
+        discount: 'discount_items',
+        cash_sale: 'cash_sale',
+      };
+      if (!commands.includes(required[plan.command]) || kind === 'report') return fallback;
+      const preview = actionPreview(plan, question);
+      if (!preview) return fallback;
+      if (kind === 'action') return { ...preview, proposedTool: required[plan.command] };
+      return preview;
+    }
+    if (kind === 'action' || !reportAllowed) return fallback;
     if (
       !plan ||
       typeof plan.report !== 'string' ||

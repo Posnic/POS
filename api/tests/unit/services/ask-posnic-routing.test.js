@@ -26,10 +26,14 @@ test('model-prepared actions are editable and require source-backed fields', asy
     data: { text: JSON.stringify({ command: 'customer', arguments: { name: 'Rowan', phone } }) },
   });
   const question = 'Please register Rowan with number 2025550101';
-  expect((await clarify(question, 'action', {}, provider('2025550101'))).suggestions).toEqual([
-    'Add customer Rowan 2025550101',
-  ]);
-  expect((await clarify(question, 'action', {}, provider('2025550199'))).suggestions).toEqual([]);
+  expect(
+    (await clarify(question, 'action', { commands: ['add_customer'] }, provider('2025550101')))
+      .suggestions
+  ).toEqual(['Add customer Rowan 2025550101']);
+  expect(
+    (await clarify(question, 'action', { commands: ['add_customer'] }, provider('2025550199')))
+      .suggestions
+  ).toEqual([]);
 });
 
 test('Bedrock tool arguments bind to a customer preview without writing', async () => {
@@ -44,9 +48,53 @@ test('Bedrock tool arguments bind to a customer preview without writing', async 
   const result = await clarify(
     'Please put Rowan in my customer book with the number 2025550101.',
     'interpret',
-    {},
+    { commands: ['add_customer'] },
     ask
   );
   expect(result.suggestions).toEqual(['Add customer Rowan 2025550101']);
   expect(result.mode).toBe('model_action_preview');
+});
+
+test('a disabled model tool is omitted and its unsolicited plan is ignored', async () => {
+  const question = 'Please register Rowan with number 2025550101';
+  const result = await clarify(
+    question,
+    'action',
+    { mode: 'read', commands: [], reportAllowed: false },
+    async (input) => {
+      expect(input.tools.map((tool) => tool.toolSpec.name)).toEqual(['outside_scope', 'clarify']);
+      return {
+        status: true,
+        data: {
+          text: JSON.stringify({
+            command: 'customer',
+            arguments: { name: 'Rowan', phone: '2025550101' },
+          }),
+        },
+      };
+    }
+  );
+  expect(result.suggestions).toEqual([]);
+  expect(result.proposedTool).toBeUndefined();
+});
+
+test('Assist accepts interactive POS operators and rejects service identities', () => {
+  const { requireOperator, allowed } = require('../../../src/services/ai-assist-operator');
+  const user = {
+    role: 'admin',
+    access: { sales: { write: false }, pos_manager_approval: ['reprint_receipt'] },
+  };
+  expect(allowed(user, 'sales', 'write')).toBe(false);
+  expect(allowed(user, 'pos', 'reprint_receipt')).toBe(false);
+  for (const identity of [
+    { isScopedApiToken: true },
+    { isApiKey: true },
+    { headers: { 'x-api-key': 'fixture' } },
+  ]) {
+    const response = { status: jest.fn().mockReturnThis(), json: jest.fn() },
+      next = jest.fn();
+    requireOperator({ user, headers: {}, ...identity }, response, next);
+    expect(response.status).toHaveBeenCalledWith(403);
+    expect(next).not.toHaveBeenCalled();
+  }
 });
