@@ -364,7 +364,7 @@ async function discountRequest(req, question, prefs) {
     if (/\b(?:this|current|whole|entire) (?:sale|cart|bill|basket)\b/.test(text)) scope = 'bill';
     if (/\bcoupon\b/.test(text)) scope = 'coupon';
     if (
-      /^(?:please )?(?:apply|add|set) (?:a )?\d+(?:\.\d+)?\s*(?:%|percent) discount (?:to|on) all catalog(?:ue)? items$/.test(
+      /^(?:please )?(?:apply|add|set|give) (?:a )?\d+(?:\.\d+)?\s*(?:%|percent) discount (?:to|on) (?:all (?:catalog(?:ue)? )?(?:items|products)|every (?:item|product))$/.test(
         text
       )
     )
@@ -389,7 +389,9 @@ async function discountRequest(req, question, prefs) {
   if (!req.assistAccess.cloud) {
     Object.assign(data, cloudPrompt(req.assistAccess.state, 'open discount workflows from chat'));
     data.answer =
-      'For one bill, choose Add discount on New Sale, select %, and enter ' +
+      (scope === 'items'
+        ? 'Open Items to review item discounts. The requested percentage is '
+        : 'For one bill, choose Add discount on New Sale, select %, and enter ') +
       rate +
       '. ' +
       data.answer;
@@ -406,7 +408,20 @@ async function discountRequest(req, question, prefs) {
     const conversation = await platform.saveMessage(req, req.body.conversation_id, 'user', {
       question,
     });
-    const review = await catalog.reviewDiscount(req, rate, conversation);
+    catalog.right(req, 'item', 'read');
+    let review;
+    try {
+      review = await catalog.reviewDiscount(req, rate, conversation);
+    } catch (err) {
+      if (err.statusCode !== 403) throw err;
+      review = {
+        intent: 'guided_help',
+        conversation_id: conversation,
+        answer:
+          'Open Items to review the catalog. Applying discounts requires item editing access and write access in AI Assist.',
+      };
+    }
+    review.page = 'items';
     await platform.saveMessage(req, conversation, 'assistant', review);
     return review;
   } else {
