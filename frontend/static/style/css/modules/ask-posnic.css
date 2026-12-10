@@ -174,7 +174,8 @@
 #ai-assist-chat header button{flex:none;width:33px;height:33px;padding:0}
 #ai-assist-chat header [data-do=close]{margin-left:3px}
 .assist-heading{min-width:0;flex:1;display:flex;flex-direction:column;justify-content:center;line-height:1.28;padding:0 5px}
-.assist-heading strong{font-size:14px}.assist-thread-title{font-size:11px;opacity:.74;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.assist-heading strong{display:flex;align-items:center;gap:5px;white-space:nowrap;font-size:14px}
+.assist-beta-badge{flex:none;padding:1px 5px;border:1px solid currentColor;border-radius:999px;font-size:10px;font-weight:600;line-height:1.2}.assist-thread-title{font-size:11px;opacity:.74;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #ai-assist-chat .assist-start{margin:auto 0;padding:22px 26px;display:flex;flex-direction:column;align-items:flex-start;gap:6px}
 #ai-assist-chat .assist-start h2{font:600 22px/1.25 system-ui;color:inherit;letter-spacing:-.04em;margin:0 0 8px}
 #ai-assist-chat .assist-start button{border:1px solid #8884;border-radius:10px;text-align:left;padding:8px 12px;font-size:13px}
