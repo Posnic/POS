@@ -996,6 +996,11 @@ test('feature guides read outlet switches, prerequisites and staff permissions w
   try{
     cloud=false;
     const guide=question=>post('ask',{question},{bearer});
+    for(const prompt of ['whare the features enabled for this shop?', 'Which switches are currently on?', 'List active modules here']){
+      const result=await guide(prompt);
+      assert.equal(result.mode,'feature_guide');assert.match(result.answer,/Mobile POS/);assert.match(result.answer,/Quick Sale/);
+      assert.doesNotMatch(result.answer,/Captain App|Restaurant,|Weighing Scale/);
+    }
     const first=await guide('Can my waiters take orders at the table on a phone?');
     assert.match(first.answer,/Captain App is off/);assert.match(first.answer,/Ask a settings administrator/);
     assert.match(first.answer,/turn on Restaurant and Captain App/);assert.match(first.answer,/send the KOT/);

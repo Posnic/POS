@@ -232,6 +232,12 @@ class AskPosnicController {
       }
 
       const preferences = await platform.getPreferences(req);
+      const featureGuides = require('../services/ai-assist-feature-guides');
+      if (
+        featureGuides.asksEnabled(question) &&
+        platform.capabilityAllowed(preferences, 'help', req.user)
+      )
+        return res.json({ type: 'success', data: await featureGuides.enabledList(req, question) });
       const printerHelp = require('../services/ai-assist-printer-help');
       const printerKind = printerHelp.identify(question);
       if (printerKind) {
@@ -370,7 +376,7 @@ class AskPosnicController {
           type: 'success',
           data: await receipts.propose(req, question, receiptReference, preferences),
         });
-      const featureGuides = require('../services/ai-assist-feature-guides');
+
       const ticket = await require('../services/ai-assist-kitchen').fromChat(req, question);
       if (ticket) return res.json({ type: 'success', data: ticket });
       const guide = await featureGuides.direct(req, question, preferences);
