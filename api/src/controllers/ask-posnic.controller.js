@@ -1075,10 +1075,11 @@ class AskPosnicController {
       return res.json({ type: 'success', message: 'Answer', data });
     } catch (error) {
       console.error('Ask Posnic error:', error);
-      if ([400, 403].includes(error.statusCode))
-        return res
-          .status(error.statusCode)
-          .json({ type: 'error', message: error.message, data: null });
+      if ([400, 403].includes(error.statusCode)) {
+        const payload = { type: 'error', message: error.message, data: null };
+        if (error.picker) payload.item_picker = error.picker;
+        return res.status(error.statusCode).json(payload);
+      }
       return res
         .status(500)
         .json({ type: 'error', message: 'Ask Posnic could not load the answer.', data: null });

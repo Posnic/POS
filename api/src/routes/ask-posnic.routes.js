@@ -64,6 +64,7 @@ const reviewRestaurantLines = endpoint(async (req, res) => {
 });
 router.post('/restaurant/review-lines', reviewRestaurantLines);
 router.post('/restaurant/cart-line', reviewRestaurantLines);
+router.post('/cash-sales/search', endpoint(require('../services/ai-assist-cash-sales').search));
 router.post('/cash-sales/:id/confirm', (req, res, next) =>
   require('../services/ai-assist-cash-sales').confirm(req, res, next).catch(next)
 );

@@ -13,6 +13,7 @@ const spokenQuantity =
   small.join('|') + '|(?:' + tens.join('|') + ')(?:[ -](?:' + units.join('|') + '))?';
 const quantity = '(?:\\d+(?:\\.\\d{1,3})?|an?|' + spokenQuantity + ')';
 const counted = new RegExp('^(' + quantity + ')(?:\\s*([x×]))?\\s+(.+)$', 'i');
+const trailingCount = new RegExp('^(.+?)\\s+(' + spokenQuantity + ')$', 'i');
 const separator = new RegExp(
   '(?:,\\s*(?:and\\s+)?|\\s+and\\s+)(?=' + quantity + '(?:\\s*[x×])?\\s+)',
   'i'
@@ -40,7 +41,7 @@ function spokenNumber(value) {
   return (decade + 2) * 10 + unit;
 }
 
-async function chatLines(req, text) {
+async function chatLines(req, text, { deferChoices = false } = {}) {
   let model, items;
   const cache = new Map();
   async function lookup(query) {
@@ -52,6 +53,7 @@ async function chatLines(req, text) {
     try {
       item = await drafts.matchItem(model, items, query, { allowMissing: true });
     } catch (error) {
+      if (deferChoices && error.itemChoices) return { _id: query };
       throw Object.assign(error, { statusCode: 400 });
     }
     const size = query.match(packageSize);
@@ -69,7 +71,11 @@ async function chatLines(req, text) {
         '$';
       const rows = await items
         .find(
-          model.getContextMatch({ ...activeCatalog(), name: { $regex: pattern, $options: 'i' } }),
+          model.getContextMatch({
+            ...activeCatalog(),
+            is_deleted: { $ne: true },
+            name: { $regex: pattern, $options: 'i' },
+          }),
           { projection: { name: 1, itemid: 1, sku: 1, barcode_id: 1 } }
         )
         .limit(4)
@@ -139,13 +145,17 @@ async function chatLines(req, text) {
       const name = part.trim(),
         match = name.match(counted);
       const hasCount = match && (match[2] || !(await lookup(name)));
-      const query = hasCount ? match[3] : name;
+      const tail = !hasCount && name.match(trailingCount);
+      const suffix = tail && !(await lookup(name)) ? tail : null;
+      const query = hasCount ? match[3] : suffix ? suffix[1] : name;
       const matched = packageSize.test(query) ? await lookup(query) : null;
       const qty = hasCount
         ? /^an?$/i.test(match[1])
           ? 1
           : (spokenNumber(match[1]) ?? match[1])
-        : 1;
+        : suffix
+          ? spokenNumber(suffix[2])
+          : 1;
       lines.push(qty + ' x ' + (matched ? String(matched._id) : query));
     }
   }

@@ -112,7 +112,7 @@ $(function () {
         }
         return new Promise((resolve,reject) => PosnicPro.request({ url:'ask-posnic/'+url, method:method||(data?'POST':'GET'), ...(url==='ask'?{quietStatuses:[400]}:{}), ...(data?{data:JSON.stringify(data)}:{}) },
             r => r?.type==='success'?resolve(r.data):reject(Object.assign(new Error(r?.message || 'Request failed.'),{code:r?.code})),
-            xhr => reject(Object.assign(new Error(xhr?.responseJSON?.message || 'AI Assist is unavailable.'),{code:xhr?.responseJSON?.code,status:xhr?.status}))));
+            xhr => reject(Object.assign(new Error(xhr?.responseJSON?.message || 'AI Assist is unavailable.'),{code:xhr?.responseJSON?.code,status:xhr?.status,itemPicker:xhr?.responseJSON?.item_picker}))));
     }
     const start=panel.find('.assist-start'), title=panel.find('.assist-thread-title');
     panel.on('click','[data-prompt]',function(){input.val(this.dataset.prompt).trigger('input').trigger('focus');});
@@ -1143,9 +1143,41 @@ $(function () {
             });
         }
     }
+    function itemPicker(host,picker,revision){
+        const search=$('<input type="search" aria-label="Search outlet items" data-t-aria-label="lang_search_outlet_items" placeholder="Search by item name or code" data-t-placeholder="lang_search_by_item_name_or_code">').appendTo(host);
+        const list=$('<div class="assist-item-options" aria-live="polite">').appendTo(host);
+        let serial=0,timer;
+        function show(choices){
+            list.empty();
+            if(!choices.length)list.text(PosnicPro.i18n.t('lang_no_matching_items_try_another_name_or_code', 'No matching items. Try another name or code.'));
+            choices.forEach(item=>{
+                const option=$('<button type="button" class="assist-inline-action">').appendTo(list);
+                $('<strong>').text(item.name).appendTo(option);
+                if(item.code)$('<small>').text(item.code).appendTo(option);
+                option.on('click',()=>{
+                    if(revision!==turn)return;
+                    const lines=picker.lines.slice();
+                    lines[picker.line]=picker.quantity+' x '+item.id;
+                    const suffix=picker.quoted!=null?' at INR '+picker.quoted+' each':'';
+                    host.remove();
+                    queue.unshift({text:'Sell '+lines.join('\n')+suffix+' for cash',label:picker.quantity+' × '+item.name});
+                    queuePaused=false;renderQueue();drain();
+                });
+            });
+        }
+        search.val(picker.query).on('input',()=>{
+            clearTimeout(timer);const current=++serial,query=search.val().trim();
+            list.empty();if(!query)return;
+            timer=setTimeout(async()=>{
+                try{const result=await request('cash-sales/search',{query});if(current===serial&&revision===turn&&host[0].isConnected)show(result.choices);}
+                catch(error){if(current===serial)list.text(error.message);}
+            },180);
+        }).on('keydown',event=>{if(event.key==='Enter')event.preventDefault();});
+        show(picker.choices);
+    }
     function drain(){
         if(sending||editing||queuePaused||!queue.length)return;
-        const next=queue.shift();renderQueue();send(next.text,next.attachment,next.cards,next.cashReview);
+        const next=queue.shift();renderQueue();send(next.text,next.attachment,next.cards,next.cashReview,next.label);
     }
     function refreshKitchenStatus(lookup){
         if(!access.cloud||!lookup)return;
@@ -1163,11 +1195,11 @@ $(function () {
         const cards=feed.children('.assist-local-file').toArray();
         input.val('').trigger('input');queue.push({text,attachment:cards.at(-1),cards,cashReview:pendingCash?.id});renderQueue();drain();
     });
-    async function send(question,attachment,cards=[],cashReview){
+    async function send(question,attachment,cards=[],cashReview,label){
         const named=namedDocument(question,cards);
         if(named?.card)attachment=named.card;
         const local=named||fileQuestion(question)&&(attachment||/\b(above|attached|uploaded|this|that)\b|\bpage\s+\d+\b|\b(?:the|my) (?:pdf|file|document|spreadsheet)\b/i.test(question));
-        const revision=turn;sending=true;line(question,true,!!local);
+        const revision=turn;sending=true;line(label||question,true,!!local);
         const pending=$('<span class="assist-pending" role="status" aria-label="AI Assist is responding" data-t-aria-label="lang_ai_assist_is_responding"><i></i><i></i><i></i></span>').appendTo(feed);
         feed.scrollTop(feed[0].scrollHeight);
         panel.find('form').attr('aria-busy','true');
@@ -1319,12 +1351,12 @@ $(function () {
             feed.scrollTop(feed[0].scrollHeight);
         }catch(err){
             if(revision===turn){
-                receiptContext=null;
                 queuePaused=queue.length>0;
-                line(err.message+(queuePaused?' Review the waiting messages before resuming the queue.':''));
+                line((err.itemPicker?'Choose the item for '+err.itemPicker.quantity+' × '+err.itemPicker.query+'.':err.message)+(queuePaused?' Review the waiting messages before resuming the queue.':''));
                 if(err.status===400&&!attachment){
                     const correction=$('<div class="assist-correction">').appendTo(feed);
-                    const edit=$('<button type="button"><lang class="lang_edit_request">Edit request</lang></button>').appendTo(correction);
+                    if(err.itemPicker)itemPicker(correction,err.itemPicker,revision);
+                    const edit=$('<button type="button" class="assist-inline-action"><span aria-hidden="true">✎</span><lang class="lang_edit_request">Edit request</lang></button>').appendTo(correction);
                     edit.on('click',()=>{
                         edit.prop('hidden',true);
                         const field=$('<textarea rows="2" maxlength="1000" aria-label="Correct request" data-t-aria-label="lang_correct_request">').val(question).appendTo(correction);
@@ -1334,7 +1366,7 @@ $(function () {
                             correction.remove();queue.unshift({text});renderQueue();drain();
                         });
                         $('<button type="button"><lang class="lang_cancel_title">Cancel</lang></button>').appendTo(correction).on('click',()=>{
-                            correction.children().not(edit).remove();edit.prop('hidden',false).trigger('focus');
+                            field.nextAll().addBack().remove();edit.prop('hidden',false).trigger('focus');
                         });
                         field.trigger('focus');
                     });

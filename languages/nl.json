@@ -1,4 +1,7 @@
 {
+  "lang_no_matching_items_try_another_name_or_code": "Geen overeenkomende artikelen. Probeer een andere naam of code.",
+  "lang_search_by_item_name_or_code": "Zoeken op artikelnaam of code",
+  "lang_search_outlet_items": "Artikelen van deze vestiging zoeken",
   "lang_after_payment": "Na betaling",
   "lang_sale_redirect_seconds": "Terug naar Nieuwe verkoop na (seconden)",
   "lang_sale_redirect_help": "0 = direct. Geldt na een geslaagde verkoop. Het afdrukken van de bon gaat door. Klik op het voltooiingspaneel om het aftellen te pauzeren.",

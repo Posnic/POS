@@ -240,3 +240,12 @@
 .assist-report-summary>div{margin-top:10px;font-size:13px}
 .assist-report-summary>strong{display:block;font-size:22px;line-height:1.35;font-variant-numeric:tabular-nums}
 #ai-assist-chat .assist-report-summary footer{position:static;width:auto;padding:0;margin:8px 0 0;background:transparent;color:inherit;font-size:12px;box-shadow:none}
+
+#ai-assist-chat .assist-correction{display:grid;gap:8px;justify-items:start}
+#ai-assist-chat .assist-correction input[type=search]{width:100%;padding:7px 10px;border:1px solid #8887;border-radius:8px;color:inherit;background:transparent}
+#ai-assist-chat .assist-correction button{border:1px solid #8887;border-radius:8px;padding:5px 10px;min-height:32px;color:inherit;background:transparent}
+#ai-assist-chat .assist-correction button:hover{background:#8882}
+#ai-assist-chat .assist-correction button:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+#ai-assist-chat .assist-correction button[hidden]{display:none}
+#ai-assist-chat .assist-item-options{display:flex;flex-wrap:wrap;gap:6px}
+#ai-assist-chat .assist-item-options small{font-size:.85em}
