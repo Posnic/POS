@@ -1744,6 +1744,12 @@ test('full sales CSV source pages every matching receipt and follows report peri
   assert.equal(second.rows.length,3);assert.equal(second.after,null);
   assert.equal(new Set([...first.rows,...second.rows].map(r=>r._id)).size,103);
   const week=await post('ask',{question:'last week',conversation_id:report.conversation_id});
+  assert.equal(report.sales_export.empty,false);
+  assert.equal(week.sales_export.empty,true);
+  const empty=await ask('What were total cash sales last week?');
+  assert.equal(empty.sales_export.empty,true);
+  const download=await post('ask',{question:'download the full report',conversation_id:empty.conversation_id});
+  assert.match(download.answer,/no sales to download/i);
   assert.equal(week.period,'last_week');assert.equal(week.intent,'recent_sales');
   assert.equal((await post('reports/sales',{report_branch:week.scope.branch_id,...week.scope,...week.sales_export})).rows.length,0);
   await post('reports/sales',{...input,report_branch:String(otherBranch)},{status:400});

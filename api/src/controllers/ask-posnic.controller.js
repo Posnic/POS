@@ -712,7 +712,9 @@ class AskPosnicController {
           period: previous.period,
           scope: previous.scope,
           sales_export: previous.sales_export,
-          answer: 'Download the full CSV for the selected period below.',
+          answer: previous.sales_export?.empty
+            ? 'There are no sales to download for the selected period.'
+            : 'Download the full CSV for the selected period below.',
           conversation_id: conversationId,
         };
         await platform.saveMessage(req, conversationId, 'assistant', data);

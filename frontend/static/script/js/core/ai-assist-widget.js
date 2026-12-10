@@ -403,6 +403,7 @@ $(function () {
                 count+=page.rows.length;after=page.after;
             }while(after);
         }
+        if(!count)return 0;
         saveCsv(parts,[table?report.intent:'sales',report.period||'report',scope.to.slice(0,10)].join('-'));
         return count;
     }
@@ -417,7 +418,9 @@ $(function () {
             recordLink($('<div class="assist-record-actions">').appendTo(feed),'#/users',i18n.t('lang_user_title','Employees'));
             return;
         }
-        if(!report.scope)return;
+        // Older saved totals only carry the bill count in the answer.
+        const oldEmptyTotal=report.intent==='recorded_total' && report.sales_export?.empty===undefined && / across 0 bills\./.test(report.answer||'');
+        if(!report.scope || oldEmptyTotal || report.sales_export?.empty || report.sales_summary?.bills===0 || report.recent_sales?.entries?.length===0)return;
         if(!report.sales_export&&!reportTables[report.intent]){
             const pages=['#/taxpayable','#/taxreport','#/paymentreport','#/itemreport','#/categoryreport','#/lowstockitems'];
             const page=String(report.link||'').toLowerCase();
@@ -460,7 +463,7 @@ $(function () {
             button.prop('disabled',true);status.text('Preparing report…');
             try{
                 const count=await exportReport(report,current);
-                if(current())status.text(count?'CSV downloaded.':'No records in this period. Empty CSV downloaded.');
+                if(current())status.text(count?'CSV downloaded.':i18n.t('lang_no_records_to_export','No records to export'));
             }catch(error){status.text(error.message);}finally{button.prop('disabled',false);}
         });
     }
