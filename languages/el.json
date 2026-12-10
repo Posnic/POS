@@ -1,4 +1,8 @@
 {
+  "lang_scan_printed_text": "Σάρωση τυπωμένου κειμένου",
+  "lang_use_as_item_photo": "Χρήση ως φωτογραφίας είδους",
+  "lang_create_a_transaction": "Δημιουργία συναλλαγής",
+  "lang_item_name_or_sku": "Όνομα είδους ή SKU",
   "lang_background_colour": "Χρώμα φόντου",
   "lang_barcode_format": "Γραμμικός κώδικας",
   "lang_barcode_margin": "Περιθώριο ράβδου",

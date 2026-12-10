@@ -1,4 +1,8 @@
 {
+  "lang_scan_printed_text": "Скенирај печатен текст",
+  "lang_use_as_item_photo": "Користи како фотографија на артикл",
+  "lang_create_a_transaction": "Создај трансакција",
+  "lang_item_name_or_sku": "Име на артикл или SKU",
   "lang_background_colour": "Боја на позадина",
   "lang_barcode_format": "Баркод",
   "lang_barcode_margin": "Бар маргина",

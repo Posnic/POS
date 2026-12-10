@@ -1,4 +1,8 @@
 {
+  "lang_scan_printed_text": "Nyomtatott szöveg beolvasása",
+  "lang_use_as_item_photo": "Használat termékfotóként",
+  "lang_create_a_transaction": "Tranzakció létrehozása",
+  "lang_item_name_or_sku": "Terméknév vagy SKU",
   "lang_background_colour": "Háttér színe",
   "lang_barcode_format": "Vonalkód",
   "lang_barcode_margin": "Sármargó",

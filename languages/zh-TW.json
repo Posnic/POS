@@ -1,4 +1,8 @@
 {
+  "lang_scan_printed_text": "掃描印刷文字",
+  "lang_use_as_item_photo": "設為商品圖片",
+  "lang_create_a_transaction": "建立交易",
+  "lang_item_name_or_sku": "商品名稱或 SKU",
   "lang_background_colour": "背景顏色",
   "lang_barcode_format": "條碼",
   "lang_barcode_margin": "條邊距",

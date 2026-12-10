@@ -1,4 +1,8 @@
 {
+  "lang_scan_printed_text": "สแกนข้อความที่พิมพ์",
+  "lang_use_as_item_photo": "ใช้เป็นรูปสินค้า",
+  "lang_create_a_transaction": "สร้างรายการธุรกรรม",
+  "lang_item_name_or_sku": "ชื่อสินค้าหรือ SKU",
   "lang_background_colour": "สีพื้นหลัง",
   "lang_barcode_format": "บาร์โค้ด",
   "lang_barcode_margin": "ระยะขอบบาร์",

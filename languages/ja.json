@@ -1,4 +1,8 @@
 {
+  "lang_scan_printed_text": "印刷された文字を読み取る",
+  "lang_use_as_item_photo": "商品画像として使用",
+  "lang_create_a_transaction": "取引を作成",
+  "lang_item_name_or_sku": "商品名またはSKU",
   "lang_background_colour": "背景色",
   "lang_barcode_format": "バーコード",
   "lang_barcode_margin": "バーマージン",

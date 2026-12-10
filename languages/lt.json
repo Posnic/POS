@@ -1,4 +1,8 @@
 {
+  "lang_scan_printed_text": "Nuskaityti spausdintą tekstą",
+  "lang_use_as_item_photo": "Naudoti kaip prekės nuotrauką",
+  "lang_create_a_transaction": "Sukurti operaciją",
+  "lang_item_name_or_sku": "Prekės pavadinimas arba SKU",
   "lang_background_colour": "Fono spalva",
   "lang_barcode_format": "brūkšninis kodas",
   "lang_barcode_margin": "Juostos marža",
