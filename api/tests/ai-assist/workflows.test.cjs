@@ -1976,3 +1976,16 @@ test('branch count uses current outlet assignments and excludes inactive and for
   assert.match((await ask('How many outlets do we have?')).answer,/2 active branches/);
   cloud=false;assert.equal((await ask(prompt)).cloud_offer,'signup');
 });
+test('list employees reads the outlet directory, hides private fields and checks role and edition',async()=>{
+  const staff=db.collection('users');
+  await staff.insertMany([
+    {license,branch_access:[{branch_id:branch}],username:'AAA sample operator',email:'private@example.invalid'},
+    {license,branch_access:[{branch_id:otherBranch}],username:'AAA elsewhere'},
+    {license:new ObjectId(),branch_access:[{branch_id:branch}],username:'AAA other shop'}
+  ]);
+  const reply=await ask('list employees');
+  assert.equal(reply.intent,'employee_list');assert.equal(reply.link,'#/users');
+  assert.match(reply.answer,/AAA sample operator/);assert.doesNotMatch(JSON.stringify(reply),/AAA elsewhere|AAA other shop|private@example/);
+  await post('ask',{question:'show staff'},{bearer:staffToken,status:403});
+  cloud=false;assert.equal((await ask('list employees')).cloud_offer,'signup');
+});
