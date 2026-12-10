@@ -336,6 +336,22 @@ class AskPosnicController {
             'Add customer ' + question.trim() + ' ' + previous.pendingCustomerName
           );
       }
+      if (
+        !op &&
+        req.body.conversation_id &&
+        /^(?:\d+(?:\.\d+)?\s*%?|tax\s+.{1,80}|[\p{L}\d ._-]{1,60})$/iu.test(question)
+      ) {
+        const last = await platform.previousAnswer(req, req.body.conversation_id);
+        const pending = last?.pendingItemTax;
+        if (
+          pending?.inclusive &&
+          pending.kind === 'create' &&
+          (/^\d+(?:\.\d+)?\s*%?$/.test(question) ||
+            /^tax\s+/i.test(question) ||
+            last.answer?.toLowerCase().includes(question.toLowerCase() + ' ('))
+        )
+          op = { ...pending, taxChoice: question.replace(/^tax\s+/i, '') };
+      }
       const questionIntent = assistant.intentFrom(question);
       const largestBill = questionIntent === 'largest_bill';
       const peakDay = questionIntent === 'peak_sales_day';

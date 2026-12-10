@@ -328,6 +328,16 @@ test('unmatched operational questions do not become a shop total or a manual exc
   }
   const summary=await ask('Show total sales today');assert.equal(summary.intent,'sales');
 });
+test('inclusive item creation keeps the final price and waits for an outlet tax',async()=>{
+  await db.collection('grouptax').insertOne({...scope,name:'Pilot GST',rate:5});
+  const start=await ask('add new item coke 45rs including tax');
+  assert.equal(start.proposal,undefined);assert.match(start.answer,/coke at INR 45 including tax.*Which configured tax/i);
+  const next=await post('ask',{question:'5%',conversation_id:start.conversation_id});
+  assert.match(next.answer,/including Pilot GST/);assert.ok(next.proposal);
+  const saved=await post('reviews/'+next.proposal+'/confirm');
+  const row=await db.collection('items').findOne({_id:new ObjectId(saved.itemId),...scope});
+  assert.equal(row.selling_price,45);assert.equal(row.tax,5);assert.equal(row.tax_type,'inclusive');
+});
 test('create item and confirm twice, then read the saved SKU and price',async()=>{
   const review=await ask('Add Diet Coke Rs70');
   const saved=await post('reviews/'+review.proposal+'/confirm');
