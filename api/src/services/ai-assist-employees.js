@@ -34,7 +34,7 @@ function salesName(question) {
     ?.replace(/^(?:employee|cashier|staff member)\s+/i, '')
     .trim();
   return name &&
-    /^[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N} ._'’-]{0,99}$/u.test(name) &&
+    /^[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N} ._@'’-]{0,99}$/u.test(name) &&
     !/^(?:we|i|the shop|this outlet|day|hour|week|month|year|outlet|branch|employee|cashier|payment method|item|product|customer|category|staff|date)$/i.test(
       name
     )

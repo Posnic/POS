@@ -490,24 +490,35 @@ async function read(req, model, period, question, intent, sharedRange, customerN
         statusCode: 403,
       });
     const users = await model.getCollection('users');
-    const hits = await users
-      .find(
-        {
-          license: licenseId,
-          'branch_access.branch_id': { $in: [branchId, String(branchId)] },
-          username: String(employeeName),
+    const scopedUsers = {
+      license: licenseId,
+      'branch_access.branch_id': { $in: [branchId, String(branchId)] },
+    };
+    const lookup = (predicate) =>
+      users
+        .find({ ...scopedUsers, ...predicate }, { projection: { username: 1 } })
+        .collation({ locale: 'en', strength: 2 })
+        .limit(2)
+        .toArray();
+    let hits = await lookup({ username: String(employeeName) });
+    if (!hits.length && employeeName && !employeeName.includes('@')) {
+      hits = await lookup({
+        $expr: {
+          $eq: [
+            { $arrayElemAt: [{ $split: [{ $ifNull: ['$username', ''] }, '@'] }, 0] },
+            { $literal: String(employeeName) },
+          ],
         },
-        { projection: { username: 1 } }
-      )
-      .collation({ locale: 'en', strength: 2 })
-      .limit(2)
-      .toArray();
+      });
+    }
     if (hits.length !== 1)
       return {
         period: range.period,
         employee_name: employeeName,
         answer: hits.length
-          ? 'More than one employee matches that username in this outlet. Check the Employees directory.'
+          ? 'More than one employee matches that name. Ask again using a full username: ' +
+            hits.map((row) => row.username).join(' or ') +
+            '.'
           : 'No employee with the username “' +
             employeeName +
             '” was found in this outlet. Check the username in Employees.',
