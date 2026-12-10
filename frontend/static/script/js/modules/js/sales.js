@@ -518,6 +518,15 @@ PosnicPro.sales = {
         $('.card.m-b-30.sales_header .ecommerce-pagination').closest('.card.m-b-30').show();
         PosnicPro.sales.mountHistoryFilters();
         PosnicPro.sales.mountRestaurantHistory();
+        var scope = PosnicPro.sales.assistHistoryScope;
+        delete PosnicPro.sales.assistHistoryScope;
+        if (scope && scope.branch_id === String(PosnicPro.local.get('branch_id_set'))) {
+            var mounted = PosnicPro.listFilter._mounted.sales;
+            PosnicPro.sales._saleFacets = {};
+            $('#sales_history_staff, #sales_history_device, #sales_history_source, #sales_history_source_search, #sales_history_table, #sales_history_period').val('').removeData('filterValue');
+            mounted.state = { search:'', field:'all', exact:false, preset:scope.from?'custom':'all', from:scope.from?new Date(scope.from):null, to:new Date(scope.to), extra:{} };
+            PosnicPro.listFilter.render('sales');
+        }
         PosnicPro.sales.closeDoc();
         PosnicPro.sales.loadHistory(1);
         $('#image_sidebar_dashboard,#image_sidebar_newsale').hide();

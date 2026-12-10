@@ -71,6 +71,16 @@ const recentList = new RegExp(
   'i'
 );
 function recentRequest(question) {
+  const window =
+    '(today|yesterday|this (?:week|month|year)|(?:last|previous) (?:week|month|year)|all[ -]time)';
+  const noun = '(?:sales(?: transactions| report)?|transactions|receipts|bills)';
+  const prefix = '^(?:(?:please|show me|give me|show|give|list|display|get|all|the)\\s+)*';
+  const dated =
+    new RegExp(prefix + noun + '\\s+(?:(?:for|from)\\s+)?' + window + '[?!.]*$', 'i').exec(
+      question.trim()
+    ) ||
+    new RegExp(prefix + window + "(?:'s|’s)?\\s+" + noun + '[?!.]*$', 'i').exec(question.trim());
+  if (dated) return { period: dated[1], periodList: true };
   const match = recentList.exec(question.trim());
   return match && { count: match[1] || match[2], period: match[4] };
 }

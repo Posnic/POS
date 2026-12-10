@@ -1727,7 +1727,7 @@ test('full sales CSV source pages every matching receipt and follows report peri
   const sale={...scope,date:new Date(Date.now()-1000),sale_process:'Add',items_total:10,items:[{item_name:'Tea',item_quantity:2,item_price:5,total_amount:10}]};
   await db.collection('sales').insertMany([...Array.from({length:103},(_,i)=>({...sale,sales_id:'R'+i})),{...sale,branch_id:otherBranch},{...sale,sale_process:'Draft'}]);
   const report=await ask('give today sales report');
-  assert.equal(report.intent,'recorded_total');
+  assert.equal(report.intent,'recent_sales');assert.equal(report.recent_sales.entries.length,50);assert.match(report.recent_sales.heading,/latest 50/);
   const repeat=await post('ask',{question:'download the full report',conversation_id:report.conversation_id});
   assert.deepEqual(repeat.scope,report.scope);
   const input={report_branch:report.scope.branch_id,...report.scope,...report.sales_export};
@@ -1737,7 +1737,7 @@ test('full sales CSV source pages every matching receipt and follows report peri
   assert.equal(second.rows.length,3);assert.equal(second.after,null);
   assert.equal(new Set([...first.rows,...second.rows].map(r=>r._id)).size,103);
   const week=await post('ask',{question:'last week',conversation_id:report.conversation_id});
-  assert.equal(week.period,'last_week');assert.equal(week.intent,'recorded_total');
+  assert.equal(week.period,'last_week');assert.equal(week.intent,'recent_sales');
   assert.equal((await post('reports/sales',{report_branch:week.scope.branch_id,...week.scope,...week.sales_export})).rows.length,0);
   await post('reports/sales',{...input,report_branch:String(otherBranch)},{status:400});
   await post('reports/sales',input,{bearer:staffToken,status:403});
@@ -1751,6 +1751,9 @@ test('give last 4 sales follows yesterday and orders receipts by time instead of
     {...sale,date:new Date(Date.now()-1000),sales_id:'TODAY',items_total:4},
     {...sale,date:new Date(+yesterday+999999),sales_id:'WRONG',branch_id:otherBranch,items_total:5}]);
   const first=await ask('Show sales yesterday');
+  assert.equal(first.recent_sales.periodList,true);
+  assert.deepEqual(first.recent_sales.entries.map(row=>row.receipt),['Y5','Y4','Y3','Y2','Y1','Y0']);
+  assert.ok(first.sales_export);
   const list=await post('ask',{question:'give last 4 sales',conversation_id:first.conversation_id});
   assert.equal(list.period,'yesterday');
   assert.deepEqual(list.recent_sales.entries.map(row=>row.receipt),['Y5','Y4','Y3','Y2']);

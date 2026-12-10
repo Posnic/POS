@@ -564,19 +564,42 @@ async function read(req, model, period, question, intent, sharedRange, customerN
       currency: currencyCode(branch.currency) || currencySymbol(branch.currency),
     };
   }
-  pipeline.push({ $project: { sales_id: 1, date: 1, amount: 1 } });
+  pipeline.push({
+    $project: {
+      sales_id: 1,
+      date: 1,
+      amount: 1,
+      customer_name: 1,
+      payment_mode: 1,
+      payment_status: 1,
+    },
+  });
   if (intent === 'recent_sales') {
-    const count = reportQuantity(recentRequest(question).count);
+    const list = recentRequest(question) || { periodList: true };
+    const count = list.periodList ? 50 : reportQuantity(list.count);
     if (!Number.isInteger(count) || count < 1 || count > 100)
       throw Object.assign(new Error('Choose between 1 and 100 recent sales.'), { statusCode: 400 });
     const rows = await sales
-      .aggregate([...pipeline, { $sort: { date: -1, _id: -1 } }, { $limit: count }], {
-        maxTimeMS: 10000,
-      })
+      .aggregate(
+        [
+          ...pipeline,
+          { $sort: { date: -1, _id: -1 } },
+          { $limit: count + (list.periodList ? 1 : 0) },
+        ],
+        {
+          maxTimeMS: 10000,
+        }
+      )
       .toArray();
     const currency = currencyCode(branch.currency) || currencySymbol(branch.currency);
+    const more = rows.length > count;
+    if (more) rows.pop();
     const entries = rows.map((row) => ({
       id: String(row._id),
+      customer: String(row.customer_name || ''),
+      payment: [row.payment_mode, row.payment_status]
+        .filter((v) => typeof v === 'string' && v)
+        .join(' · '),
       receipt: String(row.sales_id || row._id),
       date: moment(row.date).tz(timezone).format('YYYY-MM-DD HH:mm'),
       amount: [currency, row.amount.toFixed(2)].filter(Boolean).join(' '),
@@ -587,7 +610,7 @@ async function read(req, model, period, question, intent, sharedRange, customerN
         ' for ' +
         when +
         ' (' +
-        rows.length +
+        (more ? 'latest 50' : rows.length) +
         ')'
       : 'No recorded sales for ' + when + '.';
     return {
@@ -598,7 +621,8 @@ async function read(req, model, period, question, intent, sharedRange, customerN
         to: end.toISOString(),
         timezone,
       },
-      recent_sales: { heading, entries },
+      recent_sales: { heading, entries, periodList: !!list.periodList },
+      ...(list.periodList ? { sales_export: { tender } } : {}),
       answer: [
         heading,
         ...entries.map((row) => [row.receipt, row.date, row.amount].join(' | ')),

@@ -904,12 +904,12 @@ class AskPosnicController {
             .status(403)
             .json({ type: 'error', message: 'Your role cannot view sales totals.' });
         let recentRange;
-        if (recent) {
+        if (intent === 'recent_sales') {
           if (!require('../utils/mobile-pos-access').allowed(req.user, 'sales', 'read'))
             return res
               .status(403)
               .json({ type: 'error', message: 'Sales read access is required.' });
-          if (!recent.period) {
+          if (recent && !recent.period) {
             const scoped =
               ['recorded_total', 'sales', 'recent_sales'].includes(previous?.intent) &&
               previous.scope?.branch_id === String(model.branchId) &&
