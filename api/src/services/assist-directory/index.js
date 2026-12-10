@@ -144,7 +144,7 @@ async function answer(req, question, extensions = visibleExtensions) {
   if (!pages.length) return null;
   return (
     'POS navigation reference\n' +
-    pages.map(([path, name]) => '• ' + name + ' — #/' + path).join('\n') +
+    pages.map(([path, name]) => '• ' + name + ' (#/' + path + ')').join('\n') +
     '\n\nThe pages available in your menu depend on your role and enabled features.'
   );
 }

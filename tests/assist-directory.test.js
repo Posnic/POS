@@ -11,7 +11,7 @@ test('checked-in directory matches the current POS sources and workflow referenc
 test('answers distinguish customer structure, sales filters, routes and live actions', async () => {
   assert.match(await answer({},'What is the data structure of the customer form?'), /Name \[name\] \(text, required/);
   assert.match(await answer({},'How can I filter the sales report?'), /Payment method/);
-  assert.match(await answer({},'List available reports'), /Sales Report — #\/salereport/);
+  assert.match(await answer({},'List available reports'), /Sales Report \(#\/salereport/);
   assert.match(await answer({},'How do I report an issue?'), /Contact support.+info@posnic.com/);
   assert.equal(await answer({},'Create a customer named Kay'),null);
   assert.equal(await answer({},'Show sales yesterday'),null);
