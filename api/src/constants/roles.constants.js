@@ -75,6 +75,10 @@ const POS_PERMISSIONS = {
   CASH_DROP: 'cash_drop',
   // Owner ask: quick sale grantable per cashier; deny only when unticked.
   QUICK_SALE: 'quick_sale',
+  SUPPLIER_BILL_RECORD: 'supplier_bill_record',
+  SUPPLIER_BILL_PAY: 'supplier_bill_pay',
+  PURCHASE_ORDER_WRITE: 'purchase_order_write',
+  PURCHASE_RECEIVE: 'purchase_receive',
 };
 
 const pos = (o = {}) => ({
@@ -119,6 +123,9 @@ const ROLE_KEYS = {
   CASHIER: 'cashier',
   INVENTORY_CLERK: 'inventory_clerk',
   ACCOUNTANT: 'accountant',
+  BUYER: 'purchasing_buyer',
+  RECEIVER: 'purchasing_receiver',
+  ACCOUNTS_PAYABLE: 'accounts_payable',
   API: 'api',
 };
 
@@ -253,6 +260,14 @@ const DEFAULT_ROLES = [
       report: RO,
     }),
   },
+  ...[
+    [ROLE_KEYS.BUYER, 'Purchasing officer', 'Place purchase orders.', RW],
+    [ROLE_KEYS.RECEIVER, 'Goods receiver', 'Receive deliveries against purchase orders.', RW],
+    [ROLE_KEYS.ACCOUNTS_PAYABLE, 'Accounts payable', 'Match supplier invoices and record payments.', RO],
+  ].map(([key, name, description, receiving]) => ({
+    key, name, description, is_system: true,
+    access: access({ receiving, supplier: RO, item: RO, dashRead: true })
+  })),
   {
     key: ROLE_KEYS.API,
     name: 'API / Integration',
@@ -278,6 +293,9 @@ const DEFAULT_ROLES = [
 // Cashier can only reprint; voids/refunds/discounts/no-sale/register-close need
 // a manager. Supervisor can do most within limits (a full void needs a manager).
 const ROLE_POS = {
+  purchasing_buyer: { ...pos({quick_sale:false}), purchase_order_write:true, purchase_receive:false },
+  purchasing_receiver: { ...pos({quick_sale:false}), purchase_order_write:false, purchase_receive:true },
+  accounts_payable: { ...pos({quick_sale:false}), purchase_order_write:false, purchase_receive:false, supplier_bill_record:true, supplier_bill_pay:true },
   owner: pos({ ...POS_FULL, discount_approve_remote: true }),
   admin: pos({ ...POS_FULL, discount_approve_remote: true }),
   store_manager: pos(POS_FULL),
@@ -317,7 +335,14 @@ const ROLE_MGR_APPROVAL = {
   api: [],
 };
 DEFAULT_ROLES.forEach((r) => {
-  r.pos = ROLE_POS[r.key] || pos({});
+  const owner = r.key === ROLE_KEYS.OWNER || r.key === ROLE_KEYS.ADMIN;
+  r.pos = {
+    purchase_order_write: r.access.receiving.write,
+    purchase_receive: r.access.receiving.write,
+    supplier_bill_record: owner,
+    supplier_bill_pay: owner,
+    ...ROLE_POS[r.key]
+  };
   r.requires_manager_approval = ROLE_MGR_APPROVAL[r.key] || [];
 });
 

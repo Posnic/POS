@@ -66,7 +66,10 @@ describe('sanitizePosInput', () => {
 
   test('produces a complete matrix with every action key present', () => {
     const out = sanitizePosInput({});
-    ACTIONS.forEach((k) => expect(out[k]).toBe(false));
+    ACTIONS.filter(k => !['purchase_order_write','purchase_receive'].includes(k)).forEach(k => expect(out[k]).toBe(false));
+    expect(out.purchase_order_write).toBeUndefined();
+    expect(out.purchase_receive).toBeUndefined();
+    expect(sanitizePosInput({purchase_receive:false}).purchase_receive).toBe(false);
     expect(out.discount_max_percent).toBe(0);
     expect(out.refund_max_amount).toBe(0);
   });

@@ -44,6 +44,7 @@
     'united kingdom': 'GB',
     'united states': 'US',
     ind: 'IN',
+    kenya: 'KE',
     usa: 'US',
     'hong kong': 'HK',
     gbr: 'GB',

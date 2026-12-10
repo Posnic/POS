@@ -2496,6 +2496,10 @@ PosnicPro.purchaseorders = {
             var po = response && response.data;
             if (!po) { return; }
             PosnicPro.purchaseorders._detail = po;
+            var purchasing = (PosnicPro.userACL || {}).pos || {};
+            var owner = ['owner','super_admin','admin'].includes(PosnicPro.local.get('usertype'));
+            $('#po_bill_panel').prop('open', false).toggle(owner || purchasing.supplier_bill_record === true || purchasing.supplier_bill_pay === true);
+            $('#po_bill_content').empty();
             PosnicPro.purchaseorders.renderAttachments(po.attachments || []);
             var currency = PosnicPro.local.get('currencySign');
             $('#po_view_id').text(po.po_id);
@@ -2524,17 +2528,19 @@ PosnicPro.purchaseorders = {
             $('#po_view_total').text(currency + ' ' + (Number(po.grand_total) || 0).toFixed(2));
             $('#po_view_notes').text(po.notes || '');
             var actions = '<button type="button" class="btn btn-sm btn-outline-secondary mr-1" onclick="PosnicPro.purchaseorders.backToList();"><lang class="lang_back_title">Back</lang></button>';
-            if (po.status === 'draft') {
+            var canOrder = owner || ((PosnicPro.userACL || {}).receiving?.write && purchasing.purchase_order_write !== false);
+            var canReceive = owner || ((PosnicPro.userACL || {}).receiving?.write && purchasing.purchase_receive !== false);
+            if (canOrder && po.status === 'draft') {
                 actions += '<button type="button" class="btn btn-sm btn-outline-primary mr-1" data-act="order"><lang class="lang_place_order">Place order</lang></button>' +
                     '<button type="button" class="btn btn-sm btn-outline-secondary mr-1" data-act="edit"><lang class="lang_edit_title">Edit</lang></button>' +
                     '<button type="button" class="btn btn-sm btn-outline-danger mr-1" data-act="delete"><lang class="lang_delete">Delete</lang></button>';
             }
             if (po.status === 'ordered' || po.status === 'partial') {
-                actions += '<button type="button" class="btn btn-sm btn-outline-primary mr-1" data-act="receive"><lang class="lang_receive">Receive</lang></button>';
-                if (po.status === 'ordered') {
+                if (canReceive) actions += '<button type="button" class="btn btn-sm btn-outline-primary mr-1" data-act="receive"><lang class="lang_receive">Receive</lang></button>';
+                if (canOrder && po.status === 'ordered') {
                     actions += '<button type="button" class="btn btn-sm btn-outline-secondary mr-1" data-act="edit"><lang class="lang_edit_title">Edit</lang></button>';
                 }
-                actions += '<button type="button" class="btn btn-sm btn-outline-danger mr-1" data-act="cancel_remaining"><lang class="lang_cancel_remaining">Cancel remaining</lang></button>';
+                if (canOrder) actions += '<button type="button" class="btn btn-sm btn-outline-danger mr-1" data-act="cancel_remaining"><lang class="lang_cancel_remaining">Cancel remaining</lang></button>';
             }
             if ((po.items || []).length) {
                 actions += '<button type="button" class="btn btn-sm btn-outline-secondary mr-1" data-act="labels"><lang class="lang_print_labels">Print labels</lang></button>';
@@ -2664,7 +2670,7 @@ PosnicPro.purchaseorders = {
         $('#po_receive_date').val(d.getFullYear() + '-'
             + String(d.getMonth() + 1).padStart(2, '0') + '-'
             + String(d.getDate()).padStart(2, '0'));
-        $('#po_receive_note').val('');
+        $('#po_receive_note,#po_delivery_note_ref,#po_supplier_invoice_number').val('');
         $('#po_receive_excl').prop('checked', false);
         var sel = $('#po_receive_payment').empty();
         sel.append('<option value="Cash" selected="selected" data-t="lang_cash_title">Cash</option>');
@@ -2673,6 +2679,11 @@ PosnicPro.purchaseorders = {
                 sel.append($('<option>').attr('value', val.payment_value).text(val.payment_value));
             }
         });
+        var pos = (PosnicPro.userACL || {}).pos || {};
+        var receivingOnly = pos.purchase_receive === true && pos.purchase_order_write === false && !pos.supplier_bill_pay;
+        sel.append(new Option('On account (accounts will pay)', 'On account'));
+        sel.prop('disabled', receivingOnly);
+        if (receivingOnly) sel.val('On account');
         PosnicPro.purchaseorders.renderReceiveRows();
         $('#po_list_section,#po_form_section,#po_view_section').hide();
         $('#po_receive_section').show();
@@ -2687,6 +2698,13 @@ PosnicPro.purchaseorders = {
     /* The same line math as the receiving screen: tax rides on top only when
        the switch says prices exclude it AND the item's own tax type agrees. */
     _receiveLineCalc: function (line, excl) {
+        if (window.PosnicReceiptDesign?.countryCode({}, PosnicPro.local.get('country_setting')) === 'KE') {
+            var rate = Number(line.rate) || 0;
+            var entered = Math.round((Number(line.qty) || 0) * (Number(line.cost) || 0) * 100);
+            var net = excl ? entered : Math.round(entered / (1 + rate / 100));
+            var gross = excl ? net + Math.round(net * rate / 100) : entered;
+            return { rate: rate, base: net / 100, tax: (gross - net) / 100, total: gross / 100 };
+        }
         var rate = (excl && line.tax_type === 'exclusive') ? line.rate : 0;
         var base = (Number(line.qty) || 0) * (Number(line.cost) || 0);
         var tax = (base / 100) * rate;
@@ -2712,7 +2730,7 @@ PosnicPro.purchaseorders = {
         });
         $('#po_receive_rows').html(rows);
         $('#po_receive_total').text(grand.toFixed(2));
-        $('.po-receive-taxcol').toggle(excl);
+        $('.po-receive-taxcol').toggle(excl || window.PosnicReceiptDesign?.countryCode({}, PosnicPro.local.get('country_setting')) === 'KE');
     },
     saveReceive: function () {
         var st = PosnicPro.purchaseorders._receive;
@@ -2726,6 +2744,7 @@ PosnicPro.purchaseorders = {
             items.push({
                 item_id: line.item_id,
                 item_name: line.item_name,
+                purchase_unit_cost: Number(line.cost),
                 item_quantity: String(line.qty),
                 item_unit: line.item_unit,
                 total_amount: c.total.toFixed(2),
@@ -2758,6 +2777,8 @@ PosnicPro.purchaseorders = {
                 id: null,
                 image: [],
                 exclusive_tax: excl ? 'on' : 'off',
+                delivery_note_ref: $('#po_delivery_note_ref').val(),
+                supplier_invoice_number: $('#po_supplier_invoice_number').val(),
                 source_po_id: String(po._id)
             })
         }, function (response) {
@@ -2944,3 +2965,129 @@ $(document).on('click', '.po-attach-remove', function () {
         PosnicPro.purchaseorders.renderAttachments(po.attachments);
     }, function () { PosnicPro.alert('error', PosnicPro.i18n.t('lang_could_not_remove_it', 'Could not remove it.')); });
 });
+
+(function () {
+    function input(form, title, key, type, value) {
+        var field = $('<input class="form-control form-control-sm">')
+            .attr({ name: key, type: type || 'text', required: true }).val(value || '');
+        $('<label class="mr-2">').text(title).append(field).appendTo(form);
+        return field;
+    }
+    function message(xhr) {
+        return xhr.responseJSON && (xhr.responseJSON.message || xhr.responseJSON.error) || 'Could not update supplier bills. Refresh and check the balance.';
+    }
+    function loadBills() {
+        var po = PosnicPro.purchaseorders._detail;
+        if (!po || !$('#po_bill_panel').prop('open')) return;
+        var panel = $('#po_bill_content').empty().text('Loading supplier bills…');
+        var url = 'purchaseOrders/' + encodeURIComponent(po._id) + '/bills';
+        function active() { return po === PosnicPro.purchaseorders._detail && $('#po_bill_panel').prop('open'); }
+        function submit(form, action, payload) {
+            var button = form.find('button[type=submit]').prop('disabled', true);
+            PosnicPro.post({url: action, data: JSON.stringify(payload)}, function () {
+                if (active()) loadBills();
+            }, function (xhr) {
+                button.prop('disabled',false);
+                if (active()) PosnicPro.alert('error',message(xhr));
+            });
+        }
+        PosnicPro.get({url:url}, function (response) {
+            if (!active()) return;
+            panel.empty();
+            var data = response.data, claimed = new Set();
+            $('<button type="button" class="btn btn-sm btn-link">Refresh balance</button>').on('click',loadBills).appendTo(panel);
+            (data.supplierBalances || []).forEach(function (balance) {
+                $('<p>').text('Supplier balance · ' + balance.currency + ' ' +
+                    (balance.outstandingMinor / Math.pow(10,balance.digits)).toFixed(balance.digits)).appendTo(panel);
+            });
+            data.bills.forEach(function (bill) {
+                var fmt = function (amount) { return bill.currency + ' ' + (amount / Math.pow(10,bill.digits)).toFixed(bill.digits); };
+                var section = $('<section class="border rounded p-2 mb-2">').appendTo(panel);
+                $('<strong>').text(bill.invoiceNumber + ' · ' + bill.status).appendTo(section);
+                $('<p>').text('Invoice ' + bill.invoiceDate + ' · Due ' + bill.dueDate +
+                    ' · Total ' + fmt(bill.totalMinor) + ' · Outstanding ' + fmt(bill.balanceMinor) +
+                    ' · Recorded by ' + bill.recordedBy.name).appendTo(section);
+                if (bill.attachment) {
+                    $('<button type="button" class="btn btn-link">').text('Download ' + bill.attachment.name).appendTo(section).on('click', function () {
+                        PosnicPro.get({url:url+'/'+bill.id+'/attachment'}, function (response) {
+                            var file = response.data;
+                            var bytes = Uint8Array.from(atob(file.content), function (c) { return c.charCodeAt(0); });
+                            var href = URL.createObjectURL(new Blob([bytes], {type:'application/octet-stream'}));
+                            var link = document.createElement('a');
+                            link.href = href;
+                            link.download = file.name;
+                            link.click();
+                            setTimeout(function () { URL.revokeObjectURL(href); }, 1000);
+                        }, function (xhr) { PosnicPro.alert('error',message(xhr)); });
+                    });
+                }
+                bill.receipts.forEach(function (receipt) {
+                    claimed.add(String(receipt.id));
+                    $('<a class="mr-2">').attr('href','#/receivings/' + encodeURIComponent(receipt.id)).text(receipt.number).appendTo(section);
+                });
+                bill.payments.forEach(function (payment) {
+                    $('<div>').text([payment.date,fmt(payment.amountMinor),payment.method,payment.source,payment.reference,
+                        payment.chequeDate,payment.by.name].filter(Boolean).join(' · ')).appendTo(section);
+                });
+                if (!bill.balanceMinor || !data.grants.pay) return;
+                var form = $('<form class="mt-2">').appendTo(section);
+                var amount = input(form,'Amount','amount','number');
+                amount.attr({min:1/Math.pow(10,bill.digits),step:1/Math.pow(10,bill.digits),max:bill.balanceMinor/Math.pow(10,bill.digits)});
+                input(form,'Payment date','date','date');
+                var method = $('<select class="form-control form-control-sm" name="method">');
+                ['Cash','Bank transfer','Cheque'].forEach(function (s) { method.append(new Option(s,s)); });
+                $('<label class="mr-2">').text('Method').append(method).appendTo(form);
+                input(form,'Paid from (cash account or bank account)','source');
+                input(form,'Payment reference or cheque number','reference');
+                var cheque = input(form,'Cheque date','chequeDate','date').prop('required',false);
+                cheque.parent().hide();
+                method.on('change',function(){cheque.prop('required',this.value==='Cheque').parent().toggle(this.value==='Cheque');});
+                $('<button class="btn btn-sm btn-primary" type="submit">Record payment</button>').appendTo(form);
+                var key = Array.from(crypto.getRandomValues(new Uint8Array(16)), function (b) { return b.toString(16).padStart(2,'0'); }).join('');
+                form.on('submit', function(event) {
+                    event.preventDefault();
+                    submit(form,url+'/'+bill.id+'/payments',Object.assign(Object.fromEntries(new FormData(this)),{requestId:key}));
+                });
+            });
+            var available = data.receipts.filter(function (receipt) { return receipt.payment_mode === 'On account' && !claimed.has(String(receipt._id)); });
+            if (!available.length) {
+                if (!data.bills.length) $('<p>').text('Receive goods on account against this order before recording a supplier invoice.').appendTo(panel);
+                return;
+            }
+            var form = $('<form class="mt-2">').appendTo(panel);
+            $('<h6>').text('Received goods awaiting invoice').appendTo(form);
+            available.forEach(function (receipt) {
+                var row = $('<div>').appendTo(form);
+                if(data.grants.invoice) $('<input type="checkbox" class="mr-2" name="receiptIds">').val(receipt._id).attr('aria-label','Select '+receipt.receiving_id).appendTo(row);
+                $('<a>').attr('href','#/receivings/'+encodeURIComponent(receipt._id)).text(receipt.receiving_id).appendTo(row);
+                row.append(document.createTextNode(' · '+[receipt.delivery_note_ref,receipt.supplier_invoice_number,Number(receipt.total_amount).toFixed(2)].filter(Boolean).join(' · ')));
+            });
+            if (!data.grants.invoice) return;
+            input(form,'Supplier invoice number','invoiceNumber','text',available.length===1?available[0].supplier_invoice_number:'');
+            input(form,'Invoice date','invoiceDate','date');
+            input(form,'Due date','dueDate','date');
+            input(form,'Supplier invoice total','amount','number').attr({min:0,step:'any'});
+            var scan = input(form,'Invoice attachment (optional, PDF, JPEG or PNG, up to 2 MB)','attachment','file')
+                .prop('required',false).attr('accept','application/pdf,image/jpeg,image/png');
+            $('<button class="btn btn-primary btn-sm" type="submit">Record supplier invoice</button>').appendTo(form);
+            form.on('submit',function(event){
+                event.preventDefault();
+                var values = new FormData(this), file = scan[0].files[0];
+                values.delete('attachment');
+                var payload = Object.assign(Object.fromEntries(values), {receiptIds:values.getAll('receiptIds')});
+                if (!file) return submit(form,url,payload);
+                if (file.size > 2*1024*1024) return PosnicPro.alert('error','Choose an invoice file of up to 2 MB.');
+                var reader = new FileReader();
+                reader.onload = function () {
+                    payload.attachment = {name:file.name,content:reader.result.split(',')[1]};
+                    if (active()) submit(form,url,payload);
+                };
+                reader.onerror = function () { PosnicPro.alert('error','Could not read the invoice file.'); };
+                reader.readAsDataURL(file);
+            });
+        }, function (xhr) { if(active()) panel.text(message(xhr)); });
+    }
+    document.addEventListener('toggle', function(event) {
+        if(event.target.id==='po_bill_panel' && event.target.open) loadBills();
+    }, true);
+})();
