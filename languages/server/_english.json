@@ -46,6 +46,9 @@
     "src/services/authorization.service.js",
     "src/services/shift.service.js"
   ],
+  "AI Assist help is disabled for your role.": [
+    "src/controllers/ask-posnic.controller.js"
+  ],
   "AI Assist is disabled in Features.": [
     "src/services/ai-assist-beta.js"
   ],
