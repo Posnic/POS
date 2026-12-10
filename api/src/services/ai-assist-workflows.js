@@ -389,7 +389,9 @@ async function discountRequest(req, question, prefs) {
   if (!req.assistAccess.cloud) {
     Object.assign(data, cloudPrompt(req.assistAccess.state, 'open discount workflows from chat'));
     data.answer =
-      (scope === 'items' ? 'Open Items to review item discounts. The requested percentage is ' : 'For one bill, choose Add discount on New Sale, select %, and enter ') +
+      (scope === 'items'
+        ? 'Open Items to review item discounts. The requested percentage is '
+        : 'For one bill, choose Add discount on New Sale, select %, and enter ') +
       rate +
       '. ' +
       data.answer;
@@ -415,7 +417,8 @@ async function discountRequest(req, question, prefs) {
       review = {
         intent: 'guided_help',
         conversation_id: conversation,
-        answer: 'Open Items to review the catalog. Applying discounts requires item editing access and write access in AI Assist.',
+        answer:
+          'Open Items to review the catalog. Applying discounts requires item editing access and write access in AI Assist.',
       };
     }
     review.page = 'items';
