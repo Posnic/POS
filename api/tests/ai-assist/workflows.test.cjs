@@ -1901,3 +1901,21 @@ test('printer troubleshooting preempts record editing and respects edition on sa
   assert.equal((await ask('printer offline')).inspect_device,false);
   await post('printer/sample',{}, {status:403});
 });
+test('edit last sales opens the most recent recorded bill in the current outlet without writing',async()=>{
+  const sales=db.collection('sales'), at=new Date();
+  const row={...scope,date:at,sale_process:'Add',sales_id:'EDIT-42'};
+  const {insertedId}=await sales.insertOne({...row});
+  await sales.insertMany([
+    {...row,date:new Date(+at-1000),sales_id:'OLDER'},
+    {...row,date:new Date(+at+1000),branch_id:otherBranch,sales_id:'OTHER-OUTLET'},
+    {...row,date:new Date(+at+1000),sale_process:'Hold',sales_id:'HELD'}
+  ]);
+  for(const q of ['edit last sales.','Can you edit the latest sale?']){
+    const result=await ask(q);
+    assert.equal(result.intent,'sale_editor');assert.equal(result.receipt_context,String(insertedId));assert.match(result.answer,/EDIT-42/);
+  }
+  assert.deepEqual(await sales.findOne({_id:insertedId}),{_id:insertedId,...row});
+  await post('ask',{question:'edit last sales'},{bearer:staffToken,status:403});
+  cloud=false;const guide=await ask('edit last sales');
+  assert.equal(guide.receipt_context,undefined);assert.match(guide.answer,/Sales History/);
+});

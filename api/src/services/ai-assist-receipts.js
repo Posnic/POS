@@ -9,6 +9,13 @@ const { allowed } = require('./ai-assist-operator');
 
 function reference(question) {
   const command = question.trim().replace(/[.!?]$/, '');
+  if (
+    /^(?:(?:please|can you|could you|i want to)\s+)*(?:edit|modify|correct|open)\s+(?:the\s+)?(?:last|latest|most recent)\s+(?:sales?|bills?|receipts?)(?:\s+(?:for editing|in (?:the )?editor|to edit))?$/i.test(
+      command
+    ) &&
+    /\b(edit|editing|editor|modify|correct)\b/i.test(command)
+  )
+    return { field: 'editor' };
   const taxQuestion = command.replace(/[’‘]/g, "'").trim();
   const namedTax = taxQuestion.match(
     /^(?:(?:what (?:is|was)|how much (?:is|was)) (?:the )?)?(?:tax|gst)(?: amount)? (?:on|for|of) (?:receipt|bill|invoice) #?([\w./-]{1,100})$/i
@@ -70,7 +77,7 @@ async function visibleSavedReceipts(req, rows) {
         .filter(
           (m) =>
             m.role === 'assistant' &&
-            ['receipt_print_action', 'receipt_tax'].includes(m.payload?.intent)
+            ['receipt_print_action', 'receipt_tax', 'sale_editor'].includes(m.payload?.intent)
         )
         .map((m) => m.payload.receipt_context)
         .filter((id) => typeof id === 'string' && /^[a-f\d]{24}$/i.test(id))
@@ -149,6 +156,46 @@ async function saleFilter(req, db) {
   return filter;
 }
 async function propose(req, question, ref, prefs) {
+  if (ref.field === 'editor') {
+    const result = { intent: 'receipt_help' };
+    if (!req.assistAccess.cloud) {
+      if (!platform.capabilityAllowed(prefs, 'help', req.user))
+        throw Object.assign(new Error('AI Assist help is disabled for your role.'), {
+          statusCode: 403,
+        });
+      result.answer =
+        'Open Sales History, select the latest bill and choose Edit this bill. Posnic Cloud can look up the bill for you.';
+      result.cloud_offer = req.assistAccess.state === 'expired' ? 'renew' : 'signup';
+    } else {
+      if (
+        !platform.capabilityAllowed(prefs, 'insights', req.user) ||
+        !allowed(req.user, 'sales', 'read') ||
+        !allowed(req.user, 'sales', 'write')
+      )
+        throw Object.assign(
+          new Error('Your role needs sales read and write access to open the sale editor.'),
+          { statusCode: 403 }
+        );
+      const db = await Base.getDb();
+      const sale = await db.collection('sales').findOne(await saleFilter(req, db), {
+        sort: { date: -1, _id: -1 },
+        projection: { sales_id: 1 },
+      });
+      if (sale) {
+        result.intent = 'sale_editor';
+        result.receipt_context = String(sale._id);
+        result.answer =
+          'The latest sale is bill ' +
+          String(sale.sales_id || sale._id) +
+          '. Choose Edit this bill to make your changes in POS, then review and save.';
+      } else result.answer = 'There are no recorded sales available to edit in this outlet.';
+    }
+    const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+      question,
+    });
+    await platform.saveMessage(req, conversation_id, 'assistant', result);
+    return { ...result, conversation_id };
+  }
   let rankedId;
   if (
     ref.position !== undefined &&
