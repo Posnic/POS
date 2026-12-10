@@ -748,7 +748,8 @@ $(function () {
             this.title=readOnly?'Choose Ask before changes or Auto-approve to print a receipt.':'';
         });
         feed.find('[data-pending-file],[data-review-photo]').each(function(){
-            this.disabled=Boolean(changingAccess)||readOnly;
+            const needsItem=this.hasAttribute('data-review-photo')&&!$(this).closest('.assist-photo').find('input').val().trim();
+            this.disabled=Boolean(changingAccess)||readOnly||needsItem;
             this.title=readOnly?'Choose Ask before changes or Auto-approve to apply this file review.':'';
         });
         feed.find('[data-pending-change]').each(function(){
@@ -918,7 +919,7 @@ $(function () {
         const matches=[];
         let remaining=question;
         for(const card of cards){
-            const name=$(card).children('strong').text();
+            const name=$(card).find('.assist-file-name').text();
             if(!name)continue;
             const escaped=name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
             const pattern=new RegExp('(^|[^\\p{L}\\p{N}_./-])'+escaped+'(?![\\p{L}\\p{N}_-])','iu');
@@ -995,7 +996,7 @@ $(function () {
         return language;
     }
     function documentScanner(card,file,revision,isPdf){
-        const tools=$('<details><summary>Scan printed text</summary></details>').appendTo(card);
+        const tools=$('<details class="assist-file-scanner"><summary><lang class="lang_scan_printed_text">Scan printed text</lang></summary></details>').appendTo(card);
         const page=isPdf?$('<input type="number" min="1" step="1" value="1" aria-label="Page to scan" data-t-aria-label="lang_page_to_scan">').appendTo($('<label><lang class="lang_pdf_page">PDF page </lang></label>').appendTo(tools)):null;
         const language=printedLanguage($('<label><lang class="lang_printed_language">Printed language </lang></label>').appendTo(tools));
         const scan=$('<button type="button"><lang class="lang_scan_on_this_device">Scan on this device</lang></button>').appendTo(tools);
@@ -1199,11 +1200,11 @@ $(function () {
         const lines=rows.map(row=>purchase?row:row.replace(/\s+@\s*\d+(?:\.\d+)?$/,'')).join('\n');
         return {lines,skipped:source.length-rows.length};
     }
-    function documentDrafts(attachment,file,revision,localText){
+    function documentDrafts(attachment,file,revision,localText,host=attachment){
         const isPdf=/\.pdf$/i.test(file.name);
         const hasText=typeof localText==='string';
         let run=0;
-        const actions=$('<div>').appendTo(attachment),editor=$('<div>').appendTo(attachment);
+        const actions=$('<div class="assist-file-actions">').appendTo(host),editor=$('<div>').appendTo(host);
         const saleOptions=access.restaurant?[['kot','Kitchen order']]:[['cash_sale','Cash sale'],['sale_draft','Sales quotation']];
         for(const [type,label] of [...saleOptions,['purchase_order','Purchase order']]){
             $('<button type="button">').text(label).appendTo(actions).on('click',async()=>{
@@ -1333,30 +1334,39 @@ $(function () {
             const extension=file.name.split('.').pop().toLowerCase();
             start.prop('hidden',true);
             const attachment=$('<div class="assist-local-file">').appendTo(feed);
-            $('<strong>').text(file.name).appendTo(attachment);
-            $('<small>').text('On this device · '+Math.ceil(file.size/1024)+' KB').appendTo(attachment);
-            $('<button type="button" aria-label="Remove attachment" data-t-aria-label="lang_remove_attachment"><lang class="lang_remove">Remove</lang></button>').appendTo(attachment).on('click',()=>{attachment.remove();if(!feed.children().length)start.prop('hidden',false);});
+            const header=$('<div class="assist-file-header">').appendTo(attachment);
+            const mark=$('<span class="assist-file-mark">').html(icon('folder')).appendTo(header);
+            const info=$('<div class="assist-file-info">').appendTo(header);
+            $('<strong class="assist-file-name">').text(file.name).appendTo(info);
+            $('<small>').text('On this device · '+Math.ceil(file.size/1024)+' KB').appendTo(info);
+            $('<button type="button" aria-label="Remove attachment" data-t-aria-label="lang_remove_attachment"></button>').html(icon('close')).appendTo(header).on('click',()=>{attachment.remove();if(!feed.children().length)start.prop('hidden',false);});
             feed.scrollTop(feed[0].scrollHeight);
             if(['jpg','jpeg','png'].includes(extension)){
                 if(file.size>5*1024*1024)throw Error('Choose a photo under 5 MB.');
                 attachment.data('readContents',()=>'');
-                documentScanner(attachment,file,revision,false);
                 const bitmap=await createImageBitmap(file);
                 const scale=Math.min(1,800/Math.max(bitmap.width,bitmap.height));
                 const canvas=document.createElement('canvas');
                 canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));
                 canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close();
-                if(revision!==turn)return;
+                if(revision!==turn||!attachment[0].isConnected)return;
                 const png=canvas.toDataURL('image/png');
-                const card=$('<div class="assist-photo"><label>Item name or SKU<input maxlength="200"></label><button type="button" data-review-photo><lang class="lang_send_photo_to_pos_for_review">Send photo to POS for review</lang></button></div>').appendTo(attachment);
-                $('<img alt="Selected item photo" width="100">').attr('src',png).prependTo(card);
+                mark.replaceWith($('<img class="assist-file-thumbnail" alt="">').attr('src',png));
+                documentScanner(attachment,file,revision,false);
+                const photo=$('<details><summary><lang class="lang_use_as_item_photo">Use as item photo</lang></summary></details>').appendTo(attachment);
+                const card=$('<div class="assist-photo"><label><lang class="lang_item_name_or_sku">Item name or SKU</lang><input maxlength="200"></label><button type="button" data-review-photo><lang class="lang_send_photo_to_pos_for_review">Send photo to POS for review</lang></button></div>').appendTo(photo);
+                card.find('input').on('input',refreshApprovalButtons);
                 card.find('button').on('click',async function(){
                     if(this.disabled||changingAccess||!access.cloud||access.mode==='read')return;
                     this.removeAttribute('data-review-photo');
                     this.disabled=true;
                     try{await reviewFile(revision,{extension:'png',data:png.split(',')[1],target:card.find('input').val()},card);}
                     catch(error){if(revision===turn&&card[0].isConnected){line(error.message);this.setAttribute('data-review-photo','');refreshApprovalButtons();}}
-                });refreshApprovalButtons();documentDrafts(attachment,file,revision);feed.scrollTop(feed[0].scrollHeight);return;
+                });
+                refreshApprovalButtons();
+                const drafts=$('<details><summary><lang class="lang_create_a_transaction">Create a transaction</lang></summary></details>').appendTo(attachment);
+                documentDrafts(attachment,file,revision,undefined,drafts);
+                feed.scrollTop(feed[0].scrollHeight);return;
             }
             if(extension==='pdf'){
                 documentScanner(attachment,file,revision,true);
@@ -1529,16 +1539,16 @@ $(function () {
                     const pages=card.data('textPages'),number=requested?Number(requested[1]):1;
                     const emptyPage=requested&&pages&&number>=1&&number<=pages.length&&!pages[number-1].trim();
                     if(!scanned&&card.data('scanPage')&&(emptyPage||(!content.trim()&&(!requested||pages&&number>=1&&number<=pages.length)))){
-                        card.children('details').first().prop('open',true);
+                        card.children('.assist-file-scanner').prop('open',true);
                         scanned=await card.data('scanPage')(number);
                         if(!scanned)return;
                         content=scanned.text;
                     }
                     if(revision!==turn||!access.cloud)return;
                     if(!attachment.isConnected){line('The attachment was removed.',false,true);return;}
-                    const name=scanned?scanned.source:card.children('strong').text();
+                    const name=scanned?scanned.source:card.find('.assist-file-name').text();
                     line(fileAnswer(content,named?.question||question,name,scanned?(scanned.page?[content]:undefined):card.data('textPages'),scanned?.page||1),false,true);
-                    if(!content.trim())card.children('details').prop('open',true);
+                    if(!content.trim())card.children('.assist-file-scanner').prop('open',true);
                 }catch(error){if(revision===turn)line('I couldn’t read this attachment. '+error.message,false,true);}
                 return;
             }

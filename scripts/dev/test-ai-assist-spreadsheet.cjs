@@ -101,12 +101,15 @@ async function main(){
     await chooseMode('read');
     await upload('item.png',await page.screenshot({clip:{x:0,y:0,width:12,height:12}}));
     const submitPhoto=page.getByRole('button',{name:'Send photo to POS for review'});
+    assert.equal(await submitPhoto.isVisible(),false);
+    await page.getByText('Use as item photo',{exact:true}).click();
     await submitPhoto.waitFor();
     const beforePhoto=await page.evaluate(()=>calls.length);
     assert.equal(await submitPhoto.isDisabled(),true);
     await submitPhoto.dispatchEvent('click');
     assert.equal(await page.evaluate(()=>calls.length),beforePhoto);
     await chooseMode('ask');
+    assert.equal(await submitPhoto.isDisabled(),true);
     await page.getByLabel('Item name or SKU').fill('00123');
     await submitPhoto.click();
     const approvePhoto=page.getByRole('button',{name:'Approve photo'});
