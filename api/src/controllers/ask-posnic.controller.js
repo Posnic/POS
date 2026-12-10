@@ -1113,8 +1113,12 @@ class AskPosnicController {
         const months = report.data.months;
         const amount = months.reduce((sum, row) => sum + row.net.total, 0).toFixed(2);
         const branches = await model.getCollection('branches');
+        const { ObjectId } = require('mongodb');
         const branch = await branches.findOne(
-          { _id: model.branchId, license: req.user.license },
+          {
+            _id: new ObjectId(String(model.branchId)),
+            license: new ObjectId(String(req.user.license)),
+          },
           { projection: { currency: 1 } }
         );
         const { currencyCode, currencySymbol } = require('../utils/currency-label');

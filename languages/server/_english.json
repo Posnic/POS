@@ -1967,6 +1967,9 @@
   "Report PDF missing or too large": [
     "app.js"
   ],
+  "Report access is required to view tax payable.": [
+    "src/controllers/ask-posnic.controller.js"
+  ],
   "Report email setting updated": [
     "src/models/setting.model.js"
   ],
