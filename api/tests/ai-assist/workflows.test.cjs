@@ -1992,8 +1992,11 @@ test('list employees reads the outlet directory, hides private fields and checks
   const reply=await ask('list employees');
   assert.equal(reply.intent,'employee_list');assert.equal(reply.link,'#/users');
   assert.match(reply.answer,/AAA sample operator/);assert.doesNotMatch(JSON.stringify(reply),/AAA elsewhere|AAA other shop|private@example/);
-  await post('ask',{question:'show staff'},{bearer:staffToken,status:403});
-  cloud=false;assert.equal((await ask('list employees')).cloud_offer,'signup');
+  for(const question of ['list employee','Please show me the employee in this shop?', 'list  team member']){
+    const alias=await ask(question);assert.equal(alias.intent,reply.intent);assert.equal(alias.answer,reply.answer);
+  }
+  await post('ask',{question:'list employee'},{bearer:staffToken,status:403});
+  cloud=false;assert.equal((await ask('list employee')).cloud_offer,'signup');
 });
 test('employee sales and date follow-ups keep cashier identity separate from outlet totals',async()=>{
   const users=db.collection('users');

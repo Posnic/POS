@@ -7,9 +7,10 @@ function matches(question) {
   const text = question
     .toLowerCase()
     .trim()
+    .replace(/\s+/g, ' ')
     .replace(/[?.!]+$/, '')
     .trim();
-  return /^(?:(?:please|can you|could you)\s+)*(?:(?:list|show|display)(?: me)? (?:a list of )?|who are |how many )(?:(?:all|the|our|my|current)\s+)*(?:employees|staff(?: members)?|team members)(?: (?:for|at|in) (?:this|my|our|the) (?:shop|branch|outlet|store)| do we have)?$/.test(
+  return /^(?:(?:please|can you|could you)\s+)*(?:(?:list|show|display)(?: me)? (?:a list of )?|who are |how many )(?:(?:all|the|our|my|current)\s+)*(?:employees?|staff(?: members?)?|team members?)(?: (?:for|at|in) (?:this|my|our|the) (?:shop|branch|outlet|store)| do we have)?$/.test(
     text
   );
 }
