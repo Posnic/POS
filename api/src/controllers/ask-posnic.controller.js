@@ -304,9 +304,13 @@ class AskPosnicController {
         const answer =
           review.route === 'receipt-footer'
             ? 'Use this receipt footer at the current outlet? ' + review.payload.footer
-            : 'Change the AI Assist response language for this account to ' +
-              languageNames[review.payload.language] +
-              '?';
+            : review.route === 'receipt-auto-print'
+              ? review.payload.enabled
+                ? 'Turn on Auto Print for sales at this outlet? Future sales will use the receipt print type already selected.'
+                : 'Turn off Auto Print for sales at this outlet? You can still print a receipt manually.'
+              : 'Change the AI Assist response language for this account to ' +
+                languageNames[review.payload.language] +
+                '?';
         const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
           question,
         });

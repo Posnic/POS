@@ -152,9 +152,12 @@ function changeSetting(route) {
     const platform = require('../services/ask-posnic-platform.service');
     await assistSettings.authorize(req, route, await platform.getPreferences(req));
     assistSettings.validate(route, req.body);
-    if (route === 'receipt-footer') {
+    if (route === 'receipt-footer' || route === 'receipt-auto-print') {
       req.params.group = 'preferences';
-      req.body = { level: 'branch', footer_print: req.body.footer.trim() };
+      req.body =
+        route === 'receipt-footer'
+          ? { level: 'branch', footer_print: req.body.footer.trim() }
+          : { level: 'branch', printall: req.body.enabled };
       return require('../controllers/settings-groups.controller').write(req, res);
     }
     const { language } = req.body,
@@ -175,6 +178,7 @@ function changeSetting(route) {
     res.json({ type: 'success', data: { language } });
   });
 }
+router.patch('/receipt-auto-print', changeSetting('receipt-auto-print'));
 router.patch('/receipt-footer', changeSetting('receipt-footer'));
 router.patch('/response-language', changeSetting('response-language'));
 router.get(

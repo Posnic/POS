@@ -1817,3 +1817,19 @@ test('standalone general questions get the POS boundary in Cloud and Community',
   assert.equal(outsideScope('Who is the president of our supplier?'),false);
   assert.equal(outsideScope('Sell one Weather Forecast for cash'),false);
 });
+
+test('auto print for sales reviews the branch preference and enforces permissions when applying it',async()=>{
+  const route=assistant+'receipt-auto-print', branches=db.collection('branches');
+  const apply=(body,opts={})=>call(route,{method:'PATCH',body,...opts});
+  const q='add auto print for sales';
+  const before=await branches.findOne({_id:branch});
+  const review=await ask(q);
+  assert.deepEqual(review.setting_review,{route:'receipt-auto-print',payload:{enabled:true}});
+  assert.equal((await branches.findOne({_id:branch})).printall,before.printall);
+  await setMode('read');await apply({enabled:true},{status:403});await setMode('ask');
+  await apply({enabled:true},{bearer:staffToken,status:403});await apply({enabled:'true'},{status:400});
+  await apply(review.setting_review.payload);assert.equal((await branches.findOne({_id:branch})).printall,true);
+  await apply((await ask('turn off automatic receipt printing')).setting_review.payload);
+  assert.equal((await branches.findOne({_id:branch})).printall,false);
+  cloud=false;assert.equal((await ask(q)).cloud_offer,'signup');await apply({enabled:true},{status:403});
+});
