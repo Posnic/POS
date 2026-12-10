@@ -41,7 +41,7 @@ function chooseItem(query, rows) {
     return code ? String(row.name) + ' (code ' + code + ')' : String(row.name);
   });
   const reason = rows.length > 1 ? ' matches more than one item.' : ' may refer to this item.';
-  return new Error(
+  const error = new Error(
     '"' +
       query +
       '"' +
@@ -51,6 +51,35 @@ function chooseItem(query, rows) {
       (rows.length > 3 ? ' · More matches in Items.' : '.') +
       ' Repeat the request with a unique item code or exact catalog name. If the entries are identical, check them in Items.'
   );
+  error.itemChoices = rows.map(choice);
+  return error;
+}
+function choice(row) {
+  return {
+    id: String(row._id),
+    name: row.name,
+    code: String(row.itemid || row.sku || row.barcode_id || ''),
+  };
+}
+async function searchChoices(model, items, text) {
+  if (typeof text !== 'string' || !text.trim() || text.length > 200) return [];
+  const term = text.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const condition = {
+    ...activeCatalog(),
+    is_deleted: { $ne: true },
+    $or: ['name', 'itemid', 'sku', 'barcode_id'].map((key) => ({
+      [key]: { $regex: term, $options: 'i' },
+    })),
+  };
+  const rows = await items
+    .find(model.getContextMatch(condition), {
+      projection: { name: 1, itemid: 1, sku: 1, barcode_id: 1 },
+    })
+    .sort({ name: 1, _id: 1 })
+    .limit(8)
+    .maxTimeMS(2000)
+    .toArray();
+  return rows.map(choice);
 }
 async function matchItem(model, items, query, { allowMissing = false } = {}) {
   const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -62,26 +91,29 @@ async function matchItem(model, items, query, { allowMissing = false } = {}) {
   ];
   if (ObjectId.isValid(query)) alternatives.push({ _id: new ObjectId(query) });
   const matches = await items
-    .find(model.getContextMatch({ ...activeCatalog(), $or: alternatives }), {
-      projection: {
-        name: 1,
-        itemid: 1,
-        sku: 1,
-        barcode_id: 1,
-        supplier_id: 1,
-        supplier_name: 1,
-        selling_price: 1,
-        tax: 1,
-        tax_type: 1,
-        unit: 1,
-        open_price: 1,
-        discount_amount: 1,
-        discount_percentage: 1,
-        track_inventory: 1,
-        negative_stock: 1,
-        available_quantity: 1,
-      },
-    })
+    .find(
+      model.getContextMatch({ ...activeCatalog(), is_deleted: { $ne: true }, $or: alternatives }),
+      {
+        projection: {
+          name: 1,
+          itemid: 1,
+          sku: 1,
+          barcode_id: 1,
+          supplier_id: 1,
+          supplier_name: 1,
+          selling_price: 1,
+          tax: 1,
+          tax_type: 1,
+          unit: 1,
+          open_price: 1,
+          discount_amount: 1,
+          discount_percentage: 1,
+          track_inventory: 1,
+          negative_stock: 1,
+          available_quantity: 1,
+        },
+      }
+    )
     .limit(4)
     .toArray();
   if (!matches.length && allowMissing) return null;
@@ -92,13 +124,19 @@ async function matchItem(model, items, query, { allowMissing = false } = {}) {
       '\\s+\\d+(?:\\.\\d+)?\\s*-?\\s*(?:ml|l|g|kg|millilit(?:er|re)s?|lit(?:er|re)s?|grams?|kilograms?)$';
     const variants = await items
       .find(
-        model.getContextMatch({ ...activeCatalog(), name: { $regex: packageName, $options: 'i' } }),
+        model.getContextMatch({
+          ...activeCatalog(),
+          is_deleted: { $ne: true },
+          name: { $regex: packageName, $options: 'i' },
+        }),
         { projection: { name: 1, itemid: 1, sku: 1, barcode_id: 1 } }
       )
       .limit(4)
       .toArray();
     if (variants.length) throw chooseItem(query, variants);
-    throw new Error(`No sellable item matches "${query}" in this outlet.`);
+    throw Object.assign(new Error(`No sellable item matches "${query}" in this outlet.`), {
+      itemChoices: [],
+    });
   }
   if (matches.length > 1) throw chooseItem(query, matches);
   return matches[0];
@@ -110,8 +148,24 @@ async function prepare(model, input, checkout = false) {
     items = await model.getCollection('items'),
     selected = new Map();
   for (const row of rows) {
-    const item = await matchItem(model, items, row.query),
-      key = String(item._id),
+    let item;
+    try {
+      item = await matchItem(model, items, row.query);
+    } catch (error) {
+      if (checkout && error.itemChoices) {
+        if (!error.itemChoices.length)
+          error.itemChoices = await searchChoices(model, items, row.query);
+        error.picker = {
+          choices: error.itemChoices,
+          query: row.query,
+          quantity: row.qty,
+          line: rows.indexOf(row),
+          lines: rows.map((r) => r.qty + ' x ' + r.query),
+        };
+      }
+      throw error;
+    }
+    const key = String(item._id),
       qty = (selected.get(key)?.qty || 0) + row.qty;
     if (qty > 100000) throw new Error('Combined quantity is too large.');
     const line = snapshot(item, qty);
@@ -173,4 +227,4 @@ async function validate(model, payload) {
       );
   }
 }
-module.exports = { parse, prepare, validate, matchItem, chooseItem };
+module.exports = { parse, prepare, validate, matchItem, chooseItem, searchChoices };

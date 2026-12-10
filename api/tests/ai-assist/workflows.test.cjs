@@ -1494,6 +1494,7 @@ test('cash sale chat recognizes spoken quantities and preserves exact numbered i
   for(const [question,expected] of [
     ['create sales Coke 300 ml and cash payment over','1 × Coke 300 ml @ 70.00'],
     ['Sell Coke 300ml for cash','1 × Coke 300 ml @ 70.00'],
+    ['make sales Coke 300 ml two for cash','2 × Coke 300 ml @ 70.00'],
     ['Sell two Coke 300 ml, ₹70 each, cash.','2 × Coke 300 ml @ 70.00'],
     ['Ring up two Coke 300ml for cash','2 × Coke 300 ml @ 70.00'],
     ['Can you do one sale for Coke 300ml, paid in cash?','1 × Coke 300 ml @ 70.00'],
@@ -1544,7 +1545,13 @@ test('cash sale chat recognizes spoken quantities and preserves exact numbered i
     headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'},
     body:JSON.stringify({question:'Sell two Coke for cash'})});
   assert.equal(ambiguous.status,400);
-  const choice=(await ambiguous.json()).message;
+  const ambiguousReply=await ambiguous.json(),choice=ambiguousReply.message;
+  const response=await nativeFetch(url+assistant+'ask',{method:'POST',headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'},body:JSON.stringify({question:'make sales coke one for cash'})});
+  const picker=(await response.json()).item_picker;
+  assert.equal(picker.quantity,1);assert.equal(picker.query,'coke');
+  const selected=picker.choices.find(i=>i.code==='COKE-500');assert.ok(selected);
+  assert.match((await ask('Sell 1 x '+selected.id+' for cash')).answer,/1 × Coke 500 ml/);
+  const found=await post('cash-sales/search',{query:'oke'});assert.ok(found.choices.some(i=>i.id===selected.id));assert.ok(!found.choices.some(i=>i.code==='FOREIGN'));
   assert.match(choice,/Coke 300 ml \(code COKE\)/);
   assert.match(choice,/Coke 500 ml \(code COKE-500\)/);
   assert.doesNotMatch(choice,/FOREIGN/);

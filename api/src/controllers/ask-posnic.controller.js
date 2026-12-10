@@ -1078,7 +1078,12 @@ class AskPosnicController {
       if ([400, 403].includes(error.statusCode))
         return res
           .status(error.statusCode)
-          .json({ type: 'error', message: error.message, data: null });
+          .json({
+            type: 'error',
+            message: error.message,
+            data: null,
+            ...(error.picker ? { item_picker: error.picker } : {}),
+          });
       return res
         .status(500)
         .json({ type: 'error', message: 'Ask Posnic could not load the answer.', data: null });

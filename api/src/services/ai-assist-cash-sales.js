@@ -42,7 +42,7 @@ async function snapshot(req, linesText) {
   try {
     draft = await drafts.prepare(model, { lines_text: linesText }, true);
   } catch (error) {
-    fail(error.message);
+    throw Object.assign(error, { statusCode: 400 });
   }
   const branch = await db.collection('branches').findOne(
     { _id: req.tenantContext.branchId, license: req.tenantContext.licenseId },
@@ -215,12 +215,17 @@ async function propose(req, question, orderText) {
   const quoted = orderText.match(
     /(?:,\s*|\s+)(?:at\s+)?(?:₹|INR|Rs\.?)\s*(\d+(?:\.\d{1,2})?)\s+each$/iu
   );
-  const linesText = await chatLines(req, quoted ? orderText.slice(0, quoted.index) : orderText);
-  const { cash_review, answer, receipt_summary } = await prepareReview(
-    req,
-    linesText,
-    quoted ? Number(quoted[1]) : undefined
-  );
+  const linesText = await chatLines(req, quoted ? orderText.slice(0, quoted.index) : orderText, {
+    deferChoices: true,
+  });
+  let review;
+  try {
+    review = await prepareReview(req, linesText, quoted ? Number(quoted[1]) : undefined);
+  } catch (error) {
+    if (error.picker) error.picker.quoted = quoted ? quoted[1] : null;
+    throw error;
+  }
+  const { cash_review, answer, receipt_summary } = review;
   const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
     question,
   });
@@ -297,4 +302,14 @@ async function confirm(req, res, next) {
   };
   return sales.create(req, res, next);
 }
-module.exports = { parse, propose, preview, confirm };
+async function search(req, res) {
+  await authorize(req);
+  const model = await dashboard.ensureContext(req);
+  const choices = await drafts.searchChoices(
+    model,
+    await model.getCollection('items'),
+    req.body?.query
+  );
+  return res.json({ type: 'success', data: { choices } });
+}
+module.exports = { parse, propose, preview, confirm, search };
