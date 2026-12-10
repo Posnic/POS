@@ -19,13 +19,13 @@
         if (!settings) notes.push('The saved printer selection could not be read.');
         const targets = kitchen ? settings?.printers || settings?.printerNames || [] : settings?.sales || [];
         if (kitchen && !targets.length) notes.push('Check the kitchen printer assignment in Kitchen settings.');
-        if (polling.value?.isPolling === false) notes.push(kitchen ? 'Kitchen ticket polling is stopped on this till.' : 'The bill print worker is stopped on this till. This affects queued bills.');
+        if (polling.value?.isPolling === false) notes.push(kitchen ? PosnicPro.i18n.t('lang_kitchen_ticket_polling_is_stopped_on_this', 'Kitchen ticket polling is stopped on this till.') : PosnicPro.i18n.t('lang_the_bill_print_worker_is_stopped_on_this_t', 'The bill print worker is stopped on this till. This affects queued bills.'));
         for (const entry of targets) {
             const target = typeof entry === 'string' ? {name:entry} : entry;
             const useDefault = !target.name || normal(target.name) === 'default';
             const name = useDefault ? standard.value?.name || (typeof standard.value === 'string' ? standard.value : '') : target.name;
             const found = installed.find(p => normal(p.name) === normal(name));
-            const label = (useDefault ? 'System default: ' : 'Selected printer: ') + (name || 'unavailable');
+            const label = (useDefault ? PosnicPro.i18n.t('lang_system_default_2', 'System default: ') : PosnicPro.i18n.t('lang_selected_printer', 'Selected printer: ')) + (name || 'unavailable');
             if (!found) { notes.push(label + '. No matching queue was found. Choose the intended printer in Settings.'); continue; }
             let live;
             if (api.platform === 'win32' && api.printer.inspectQueue) {
@@ -55,8 +55,8 @@
         const tools = $('<div class="assist-file-actions">').appendTo(box);
         const say = text => $('<p>').text(text).appendTo(status);
         const button = (host,label,run) => $('<button type="button" class="assist-choose-file">').text(label).appendTo(host).on('click',run);
-        if (PosnicPro.userACL?.branch?.write) $('<a class="assist-page-link">').attr('href', kitchen ? '#/settings/kitchen' : '#/settings/printers').text(kitchen ? 'Kitchen settings' : 'Printer Settings').appendTo(tools);
-        $('<button type="button" class="assist-choose-file" data-assist-support>').text('Contact support').appendTo(tools);
+        if (PosnicPro.userACL?.branch?.write) $('<a class="assist-page-link">').attr('href', kitchen ? '#/settings/kitchen' : '#/settings/printers').text(kitchen ? PosnicPro.i18n.t('lang_kitchen_settings', 'Kitchen settings') : PosnicPro.i18n.t('lang_printer_settings', 'Printer Settings')).appendTo(tools);
+        $('<button type="button" class="assist-choose-file" data-assist-support>').text(PosnicPro.i18n.t('lang_contact_support', 'Contact support')).appendTo(tools);
         if (api?.desktop?.open && PosnicPro.userACL?.branch?.write) button(tools,'Hardware diagnostics', async () => {
             try { await api.desktop.open(kitchen ? 'hardware:kot' : 'hardware:receipt'); }
             catch (error) { say('Hardware Manager could not open: ' + error.message); }
@@ -70,7 +70,7 @@
                     await authorize();
                     if (!canAct() || !box[0].isConnected) return;
                     await PosnicPro.printSettings.printSample(target);
-                    say(api ? 'One sample was submitted. Did a readable slip come out?' : 'The print dialog closed. Did a readable slip come out?');
+                    say(api ? PosnicPro.i18n.t('lang_one_sample_was_submitted_did_a_readable_sl', 'One sample was submitted. Did a readable slip come out?') : PosnicPro.i18n.t('lang_the_print_dialog_closed_did_a_readable_sli', 'The print dialog closed. Did a readable slip come out?'));
                     for (const [label,text] of [
                         ['Yes, readable','The sample printed. If only sales fail, check Auto Print and the sales receipt destination.'],
                         ['No paper','Check the printer power, paper, lid and cable. In the operating system, check whether this queue is paused or offline. Check existing jobs before printing again.'],

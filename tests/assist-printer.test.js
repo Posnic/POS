@@ -10,7 +10,7 @@ function client(t) {
   t.after(()=>dom.window.close());
   const w=dom.window;
   w.$=jquery(w);
-  w.PosnicPro={userACL:{branch:{write:true}}};
+  w.PosnicPro={i18n:{t:(_,en)=>en},userACL:{branch:{write:true}}};
   w.eval(fs.readFileSync(path.resolve(__dirname,'../frontend/static/script/js/core/ai-assist-printer.js'),'utf8'));
   return w;
 }
