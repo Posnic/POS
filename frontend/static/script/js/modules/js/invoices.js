@@ -1098,14 +1098,21 @@ PosnicPro.invoices = {
     saveFromSale: function () {
         try {
             var lines = $('#sales_new_items_table tbody tr').map(function () {
-                var itemid = $(this).find(':nth-child(9)').text();
+                var row = $(this);
+                var identity = row.find('[name="addSalesLineItemId"]');
+                var itemid = identity.text();
                 if (!itemid) { return null; }
+                var cartLine = PosnicPro.sales.SaleTableLineItems[itemid] || {};
+                var price = $('#addSalesLineItemSellingPrice_' + itemid).text() || $('#addSalesLineItemPrice_' + itemid).text();
                 return {
-                    item_id: $('#addSalesLineItemId_' + itemid).text(),
+                    item_id: identity.attr('data-product-id') || itemid,
                     item_name: $('#addSalesLineItemName_' + itemid).text(),
                     barcode_id: $('#addSalesLineItemBarcodeId_' + itemid).text(),
                     qty: parseFloat($('#touchsale_item_qty' + itemid).val()) || 1,
-                    unit_price: parseFloat(String($('#addSalesLineItemPrice_' + itemid).text()).replace(/,/g, '')) || 0
+                    unit_price: parseFloat(price.replace(/,/g, '')) || 0,
+                    tax_name: cartLine.tax_name || '',
+                    tax_value: parseFloat($('#addSalesLineItemTax_' + itemid).text()) || 0,
+                    tax_type: /^ex/i.test($('#addSalesLineItemTaxType_' + itemid).text().trim()) ? 'exclusive' : 'inclusive'
                 };
             }).get().filter(Boolean);
             if (!lines.length) { PosnicPro.alert('warning', PosnicPro.i18n.t('lang_add_at_least_one_item_then_save_the_invoic', 'Add at least one item, then save the invoice.')); return false; }
