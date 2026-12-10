@@ -216,7 +216,7 @@ $(function () {
         }
         render();
         if(search){
-            if(!access.models?.premium)$('<a href="mailto:info@posnic.com?subject=AI%20Assist%20model%20upgrade">').text(i18n.t('lang_contact_support','Contact support')).appendTo(picker);
+            if(!access.models?.premium)$('<button type="button" data-assist-support>').text(i18n.t('lang_contact_support','Contact support')).appendTo(picker);
             search.on('input',render).trigger('focus');
         }else rows.find('[aria-pressed=true]').trigger('focus');
     }
@@ -299,7 +299,7 @@ $(function () {
         $('.assist-history-settings [data-chat-rows],.assist-history-settings [data-chat-status]').empty();
         $('.assist-history-settings [data-chat-manager]').prop('hidden',true);
         $('.assist-history-settings [data-manage-chats]').attr('aria-expanded','false');
-        $('[data-assist-support-host] .assist-ticket').remove();
+        $('#posnic_feedback_dialog').removeData('assistSubmit');
     }
     function visible(){
         const active=PosnicPro.local.get('branch_id_set');if(active!==branch){
@@ -725,17 +725,17 @@ $(function () {
         finally{root.removeData('loading');}
     });
     $(document).on('click','[data-assist-support]',function(){
-        const host=$(this).closest('[data-assist-support-host]');host.find('.assist-ticket').remove();
-        const box=$('<div class="assist-ticket"><label>Reply email<input type="email" required></label><label>Describe the issue<textarea required maxlength="6500"></textarea></label><p>Sending includes up to 80,000 characters of the conversation, outlet and operator IDs, edition, browser, server platform, time and recent AI Assist activity. On-device document questions and excerpts stay on this device.</p><button type="button"><lang class="lang_send_to_posnic_support">Send to Posnic Support</lang></button></div>').appendTo(host);
-        box.find('button').on('click',async function(){
-            const email=box.find('[type=email]')[0],description=box.find('textarea')[0];
-            if(!email.reportValidity()||!description.reportValidity()||!description.value.trim())return;
-            const chat=feed.children('.assist-answer,.assist-user').not('.assist-device-only').map(function(){return ($(this).hasClass('assist-user')?'Operator: ':'AI Assist: ')+$(this).text();}).get().join('\n');
-            const transcript=!chat?'No messages in the current chat.':chat.length>80000?'[Most recent part of the displayed conversation]\n'+chat.slice(-79920):chat;
-            this.disabled=true;
-            try{const r=await request('support',{email:email.value,detail:description.value.trim(),conversation_id:conversation,exchange_id:feed.children('.assist-rating').last().data('exchange'),transcript});box.text('Support request saved. Reference '+r.reference);}
-            catch(e){box.find('[role=status]').remove();$('<p role="status">').text(e.message).appendTo(box);this.disabled=false;}
-        });
+        const dialog=$('#posnic_feedback_dialog'),source=this;
+        const currentChat=conversation,scope=scopeRevision;
+        if(currentChat){
+            dialog.data('assistSubmit',async function(data){
+                if(scope!==scopeRevision||currentChat!==conversation)throw Error('The active chat or outlet changed. Reopen Help & feedback.');
+                const chat=feed.children('.assist-answer,.assist-user').not('.assist-device-only').map(function(){return ($(this).hasClass('assist-user')?'Operator: ':'AI Assist: ')+$(this).text();}).get().join('\n');
+                const transcript=!chat?'No messages in the current chat.':chat.length>80000?'[Most recent part of the displayed conversation]\n'+chat.slice(-79920):chat;
+                return request('support',{email:data.email,detail:[data.category,data.name,data.comment].filter(Boolean).join('\n'),conversation_id:currentChat,exchange_id:feed.children('.assist-rating').last().data('exchange'),transcript});
+            });
+        }
+        dialog.one('hidden.bs.modal',()=>{if(source.isConnected)source.focus();}).modal('show');
     });
     function refreshApprovalButtons(){
         const readOnly=access.mode==='read'||!access.cloud;
@@ -1632,6 +1632,7 @@ $(function () {
                 });
             }
             if(r.refresh)$('<button type="button"><lang class="lang_refresh_orders">Refresh orders</lang></button>').appendTo(feed).on('click',()=>{input.val('Check new orders');panel.find('form').trigger('submit');});
+            if(r.tool==='support')$('<button type="button" class="assist-choose-file" data-assist-support>').append('<lang class="lang_help_feedback">Help &amp; feedback</lang>').appendTo(feed);
             if(['attach','photo','sheet','pdf'].includes(r.tool)){
                 const actions=$('<div class="assist-file-actions">').appendTo(feed);
                 $('<button type="button" class="assist-choose-file" data-do="attach">')

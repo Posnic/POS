@@ -26,7 +26,7 @@ const title = (view) =>
     .replace(/([a-z])([A-Z])/g, '$1 $2')
     .replace(/[_-]+/g, ' ');
 const supportGuide =
-  'Open AI Assist settings, choose Contact support and enter your reply email. Describe what you tried, what you expected and what happened. Review the conversation and diagnostics in the support form before sending. You can also email info@posnic.com.';
+  'Open Help & feedback at the bottom of POS, enter your reply email and describe the issue. You can also email info@posnic.com.';
 function rank(rows, terms, names) {
   return rows
     .map((row) => {
@@ -44,7 +44,9 @@ async function answer(req, question, extensions = visibleExtensions) {
       question
     )
   )
-    return /^contact support[.!?]*$/i.test(question) ? null : supportGuide;
+    return req.body?.client?.surface === 'mobile' || /^contact support[.!?]*$/i.test(question)
+      ? null
+      : supportGuide;
   const asking =
     /^(?:please\s+)?(?:what|which|where|how|list|show|find|are there|is there|tell me)\b/i.test(
       question
@@ -148,4 +150,4 @@ async function answer(req, question, extensions = visibleExtensions) {
     '\n\nThe pages available in your menu depend on your role and enabled features.'
   );
 }
-module.exports = { answer };
+module.exports = { answer, supportGuide };

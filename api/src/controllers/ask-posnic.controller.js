@@ -244,7 +244,8 @@ class AskPosnicController {
         return res.json({ type: 'success', data });
       }
       if (platform.capabilityAllowed(preferences, 'help', req.user)) {
-        const answer = await require('../services/assist-directory').answer(req, question);
+        const directory = require('../services/assist-directory');
+        const answer = await directory.answer(req, question);
         if (answer) {
           const conversation_id = await platform.saveMessage(
             req,
@@ -259,6 +260,7 @@ class AskPosnicController {
             answer
           );
           const data = { intent: 'help', mode: 'directory', answer: localized, conversation_id };
+          if (answer === directory.supportGuide) data.tool = 'support';
           await platform.saveMessage(req, conversation_id, 'assistant', data);
           return res.json({ type: 'success', data });
         }

@@ -175,3 +175,27 @@ test('network errors preserve the draft and allow retry; invalid forms do not se
   u.request().ok({ type: 'error' });
   assert.equal(u.f('comment').value, 'Keep my comment');
 });
+test('chat handoff shares the footer form and attaches the conversation only by choice', async (t) => {
+  const u = ui(t);
+  const dialog = u.$(u.f('dialog'));
+  let submitted = 0;
+  dialog.data('assistSubmit', async data => {
+    submitted++;
+    assert.equal(data.comment, 'Need help');
+    return { reference: 'TEST-CHAT' };
+  });
+  u.open();
+  u.get().ok({data:{email:'staff@example.com'}});
+  assert.equal(u.f('assist_context').hidden, false);
+  assert.equal(u.f('include_chat').checked, false);
+  u.f('comment').value='Need help';
+  u.f('include_chat').checked=true;
+  u.send();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(submitted,1);
+  assert.equal(u.calls.length,0);
+  assert.match(u.f('status').textContent,/TEST-CHAT/);
+  dialog.trigger('hidden.bs.modal');
+  u.open();
+  assert.equal(u.f('assist_context').hidden,true);
+});

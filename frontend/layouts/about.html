@@ -73,6 +73,9 @@
                     <textarea class="form-control" id="posnic_feedback_comment" rows="5" maxlength="7000" required aria-describedby="posnic_feedback_privacy"></textarea>
                     <small class="form-text text-muted" id="posnic_feedback_privacy"><lang class="lang_feedback_privacy">Please do not include passwords, payment card details or customer records.</lang></small>
                 </div>
+                <div class="form-group" id="posnic_feedback_assist_context" hidden>
+                    <label><input type="checkbox" id="posnic_feedback_include_chat"> <lang class="lang_include_assist_chat_diagnostics">Include this AI Assist conversation and diagnostics</lang></label>
+                </div>
                 <div class="posnic-feedback-trap" aria-hidden="true">
                     <label for="posnic_feedback_website"><lang class="lang_website">Website</lang></label>
                     <input id="posnic_feedback_website" name="website" tabindex="-1" autocomplete="off">
