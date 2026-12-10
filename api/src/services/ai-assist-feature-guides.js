@@ -84,6 +84,90 @@ function isOn(feature, values) {
     String(value).trim().toLowerCase()
   );
 }
+// The customer-facing switches on Settings > Features, in screen order.
+// Missing values follow the same defaults as the native checkbox controls.
+const switchGroups = {
+  Checkout: [
+    ['module_billing_outlets_enable', 'Billing outlets', false],
+    ['module_mobile_pos_enable', 'Mobile POS', false],
+    ['quick_sale_enable', 'Quick Sale'],
+    ['cash_register_enable', 'Cash Register'],
+    ['quotes_enable', 'Quotes'],
+    ['invoices_enable', 'Invoices'],
+    ['custom_charges_enable', 'Custom charges', false],
+    ['hardware_weight_machine_enable', 'Weighing Scale', false],
+  ],
+  'Finance and customers': [
+    ['module_tax_enable', 'Tax'],
+    ['module_credit_enable', 'Customer Credit'],
+    ['module_cashbook_enable', 'Cash Book'],
+    ['module_marketing_enable', 'Customer Marketing'],
+    ['module_messaging_enable', 'Messaging'],
+  ],
+  'Restaurant and ordering': [
+    ['table_options', 'Restaurant', false],
+    ['module_captain_enable', 'Captain App'],
+    ['module_online_ordering_enable', 'Online Ordering'],
+    ['module_kiosk_enable', 'Kiosk Machine'],
+    ['module_delivery_partners_enable', 'Delivery Partners'],
+    ['module_webshop_enable', 'Webshop'],
+  ],
+  'Staff and shop tools': [
+    ['staff_shifts_enable', 'Workforce'],
+    ['till_lock_enable', 'Till PIN Lock', false],
+    ['module_themes_enable', 'Themes'],
+    ['module_ai_assist_enable', 'AI Assist'],
+    ['ai_enabled', 'AI assistance'],
+    ['module_recyclebin_enable', 'Recycle Bin'],
+    ['module_demo_data_enable', 'Demo Data'],
+  ],
+};
+function asksEnabled(question) {
+  const text = question
+    .toLowerCase()
+    .trim()
+    .replace(/[?!.]+$/, '')
+    .trim()
+    .replace(/^(?:please\s+)?(?:(?:can|could) you\s+)?(?:list|show|tell)(?: me)?\s+/, '')
+    .replace(/^(?:whare|what(?: are)?|which(?: are)?)\s+/, '')
+    .replace(/\s+(?:(?:for|in|at|on) (?:this|the|my|our) (?:shop|store|outlet|branch)|here)$/, '')
+    .replace(/^(?:all\s+)?(?:(?:the|my|our)\s+)?/, '');
+  const state = '(?:enabled|active|on|(?:switched|turned|toggled) on)';
+  return new RegExp(
+    '^(?:(?:features|modules|switches) (?:are |are currently |currently )?' +
+      state +
+      '|(?:currently )?' +
+      state +
+      ' (?:features|modules|switches))$'
+  ).test(text);
+}
+async function enabledList(req, question) {
+  const groups = Object.entries(switchGroups)
+    .map(([name, rows]) => [
+      name,
+      rows
+        .filter(([key, , defaultOn]) => isOn({ key, defaultOn }, req.assistFeatureValues))
+        .map(([, label]) => label),
+    ])
+    .filter(([, labels]) => labels.length);
+  const count = groups.reduce((sum, [, labels]) => sum + labels.length, 0);
+  const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+    question,
+  });
+  const data = {
+    intent: 'help',
+    mode: 'feature_guide',
+    conversation_id,
+    answer: count
+      ? count +
+        ' features are on for this outlet.\n\n' +
+        groups.map(([name, labels]) => name + ' — ' + labels.join(', ')).join('\n\n')
+      : 'All feature switches are off for this outlet.',
+  };
+  if (allowed(req.user, 'branch', 'write')) data.page = 'settings/modules';
+  await platform.saveMessage(req, conversation_id, 'assistant', data);
+  return data;
+}
 function guidance(id, values, user) {
   const feature = features[id],
     on = isOn(feature, values);
@@ -262,4 +346,4 @@ async function fallback(req, question, prefs) {
     ? localized(req, question, prefs, guidance(id, req.assistFeatureValues, req.user))
     : null;
 }
-module.exports = { direct, fallback, identify, guidance, localized };
+module.exports = { asksEnabled, enabledList, direct, fallback, identify, guidance, localized };
