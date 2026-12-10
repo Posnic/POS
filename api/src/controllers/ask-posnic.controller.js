@@ -242,13 +242,20 @@ class AskPosnicController {
       )
         return res.json({ type: 'success', data: await featureGuides.enabledList(req, question) });
       const contextNeeded = conversation.needsContext(question);
-      const priorAnswer = contextNeeded ? await platform.previousAnswer(req, req.body?.conversation_id) : null;
+      const priorAnswer = contextNeeded
+        ? await platform.previousAnswer(req, req.body?.conversation_id)
+        : null;
       const followup = contextNeeded ? conversation.resolve(question, priorAnswer) : {};
       if (stockReceived.matches(question) || followup.intent === 'stock_received') {
         const data = req.assistAccess.cloud
           ? await stockReceived.answer(req, question, preferences)
-          : { intent: 'help', ...workflows.cloudPrompt(req.assistAccess.state, 'check stock received in chat') };
-        data.conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', { question });
+          : {
+              intent: 'help',
+              ...workflows.cloudPrompt(req.assistAccess.state, 'check stock received in chat'),
+            };
+        data.conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+          question,
+        });
         await platform.saveMessage(req, data.conversation_id, 'assistant', data);
         return res.json({ type: 'success', data });
       }
@@ -1562,11 +1569,12 @@ class AskPosnicController {
                             require('../services/ai-assist-workflows').canOpenKot(req.user)))
                       : canPrepare(req, intent.replace(/_action$/, ''))
                     : intent === 'stock_received'
-                      ? stockReceived.canRead(req) && message.payload.scope?.branch_id === platform.scope(req).branch_id
-                    : intent === 'employee_list'
-                      ? employeeDirectory.canRead(req) &&
+                      ? stockReceived.canRead(req) &&
                         message.payload.scope?.branch_id === platform.scope(req).branch_id
-                      : intent === 'branch_count' || financials));
+                      : intent === 'employee_list'
+                        ? employeeDirectory.canRead(req) &&
+                          message.payload.scope?.branch_id === platform.scope(req).branch_id
+                        : intent === 'branch_count' || financials));
         if (!allowed)
           return {
             role: message.role,
