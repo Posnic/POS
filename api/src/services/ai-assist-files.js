@@ -179,7 +179,7 @@ async function preview(req, res) {
         ' existing items. Import applies prices and stock quantities at this outlet.';
     }
   } else if (extension === 'png') {
-    await catalog.authorize(req, 'photo');
+    await catalog.authorize(req, 'file');
     if (typeof target !== 'string' || !target.trim() || target.length > 200)
       catalog.fail('Enter the exact item name or SKU.');
     if (
