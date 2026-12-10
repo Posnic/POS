@@ -6,6 +6,7 @@ const REPORTS = new Set([
   'sales',
   'recorded_total',
   'customer_revenue',
+  'employee_sales',
   'sales_averages',
   'daily_sales_average',
   'receipt_average',
@@ -60,9 +61,13 @@ function resolve(question, previous) {
   }
   if (allTimeOnly.test(question.trim())) {
     if (
-      ['customer_revenue', 'sales_averages', 'daily_sales_average', 'receipt_average'].includes(
-        previous?.intent
-      )
+      [
+        'employee_sales',
+        'customer_revenue',
+        'sales_averages',
+        'daily_sales_average',
+        'receipt_average',
+      ].includes(previous?.intent)
     )
       return { intent: previous.intent };
     if (['sales', 'recorded_total'].includes(previous?.intent) || previous?.sales_summary)
