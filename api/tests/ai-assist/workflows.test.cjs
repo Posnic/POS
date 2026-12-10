@@ -1892,3 +1892,12 @@ test('Community can discover form details and support through the normal chat en
   assert.match(support.answer,/info@posnic\.com/);
   assert.equal(support.action,undefined);
 });
+test('printer troubleshooting preempts record editing and respects edition on sample authorization',async()=>{
+  const result=await ask('print not working. what to do');
+  assert.equal(result.tool,'diagnose_printer');
+  assert.equal(result.printer_kind,'receipt');
+  assert.match(result.answer,/Printer Settings/);
+  cloud=false;
+  assert.equal((await ask('printer offline')).inspect_device,false);
+  await post('printer/sample',{}, {status:403});
+});

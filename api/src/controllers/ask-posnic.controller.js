@@ -231,6 +231,33 @@ class AskPosnicController {
       }
 
       const preferences = await platform.getPreferences(req);
+      const printerHelp = require('../services/ai-assist-printer-help');
+      const printerKind = printerHelp.identify(question);
+      if (printerKind) {
+        if (!platform.capabilityAllowed(preferences, 'help', req.user))
+          return res
+            .status(403)
+            .json({ type: 'error', message: 'AI Assist help is disabled for your role.' });
+        const surface = req.body?.client?.surface;
+        const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+          question,
+        });
+        const data = {
+          intent: 'help',
+          answer: printerHelp.guidance(printerKind, surface, question),
+          conversation_id,
+        };
+        if (surface !== 'mobile') {
+          data.tool = 'diagnose_printer';
+          data.printer_kind = printerKind;
+          data.inspect_device = req.assistAccess.cloud === true;
+          data.allow_sample =
+            data.inspect_device &&
+            require('../services/ai-assist-receipts').canPrintReceipt(req, preferences);
+        }
+        await platform.saveMessage(req, conversation_id, 'assistant', data);
+        return res.json({ type: 'success', data });
+      }
       if (conversation.outsideScope(question)) {
         if (!platform.capabilityAllowed(preferences, 'help', req.user))
           return res

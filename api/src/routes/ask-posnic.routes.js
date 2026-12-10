@@ -30,6 +30,18 @@ const kitchen = require('../services/ai-assist-kitchen');
 router.get('/restaurant/tables', endpoint(kitchen.destinations));
 router.post('/restaurant/tickets/preview', endpoint(kitchen.preview));
 router.post('/restaurant/tickets/:id/confirm', endpoint(kitchen.confirm));
+router.post(
+  '/printer/sample',
+  endpoint(async (req, res) => {
+    await access.requireMode(req, 'write');
+    const prefs = await require('../services/ask-posnic-platform.service').getPreferences(req);
+    if (!require('../services/ai-assist-receipts').canPrintReceipt(req, prefs))
+      return res
+        .status(403)
+        .json({ type: 'error', message: 'Your role needs sales and receipt reprint permission.' });
+    return res.json({ type: 'success', data: { permitted: true } });
+  })
+);
 router.post('/receipts/:id/print', endpoint(require('../services/ai-assist-receipts').dispatch));
 router.get(
   '/receipts/:id/print/:requestId',

@@ -63,7 +63,8 @@ PosnicPro.settings = {
         var openWording = key === 'wording';
         if (openWording) key = 'general';
         var openReceiptDesign = key === 'print';
-        if (openReceiptDesign) key = 'general';
+        var openPrinterSettings = key === 'printers';
+        if (openReceiptDesign || openPrinterSettings) key = 'general';
         if (!$('#settings').is(':visible')) {
             PosnicPro.settings.showDataTablePage();
         }
@@ -126,9 +127,9 @@ PosnicPro.settings = {
         if (openWording) {
             $('#core-wording-tab').tab('show');
         }
-        if (openReceiptDesign) {
+        if (openReceiptDesign || openPrinterSettings) {
             $('#core_settings_tabs a[href="#core-tab-print"]').tab('show');
-            $('#print-design-tab').tab('show');
+            $(openPrinterSettings ? '#print-printers-tab' : '#print-design-tab').tab('show');
         }
         if (PosnicPro.desktopSettings) { PosnicPro.desktopSettings.load(key); }
         if (key === 'taxmodule') { PosnicPro.settings.taxSystemLoad(); }

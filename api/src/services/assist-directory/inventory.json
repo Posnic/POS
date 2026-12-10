@@ -258,6 +258,7 @@
 ["get","/ask-posnic/restaurant/tables","get_ask_posnic_restaurant_tables"],
 ["post","/ask-posnic/restaurant/tickets/preview","post_ask_posnic_restaurant_tickets_preview"],
 ["post","/ask-posnic/restaurant/tickets/{id}/confirm","post_ask_posnic_restaurant_tickets_id_confirm"],
+["post","/ask-posnic/printer/sample","post_ask_posnic_printer_sample"],
 ["post","/ask-posnic/receipts/{id}/print","post_ask_posnic_receipts_id_print"],
 ["get","/ask-posnic/receipts/{id}/print/{requestId}","get_ask_posnic_receipts_id_print_requestId"],
 ["post","/ask-posnic/restaurant/review-lines","post_ask_posnic_restaurant_review_lines"],

@@ -138,9 +138,7 @@
                 button.prop('disabled', true);
                 try {
                     var target = { name: row.find('[data-setting="printer"]').val(), pageSize: row.find('[data-setting="paper"]').val(), copies: 1, printMode: row.find('[data-setting="mode"]').val() };
-                    var format = target.pageSize.replace('mm', '');
-                    var sample = Object.assign({}, featureState, { sales_id: 'PRINT-TEST', branch_name: 'Print test', items: [{ item_name: 'Sample item', item_quantity: 2, item_price: 249.75, total_amount: 499.5 }], items_subtotal: 499.5, items_total: 500, round_off: 0.5, payment_mode: 'Cash' });
-                    await PosnicPro.receiptDesigner.print(PosnicPro.receiptDesigner.render(sample, format, false), format, { target: target, sample: true });
+                    await printSample(target);
                     host.find('[data-print-status]').text(PosnicPro.i18n.t('lang_print_test_submitted', 'Test submitted. Check the paper at the printer.'));
                 } catch (error) { host.find('[data-print-status]').text(error.message); }
                 finally { button.prop('disabled', false); }
@@ -156,6 +154,11 @@
             })
             .on('click.documentPrint', '[data-print-remove]', function () { $(this).closest('tr').remove(); });
     }
-    PosnicPro.printSettings = { ready: ready, get: get, mount: mount, features: features, save: save,
+    function printSample(target) {
+        var format = target.pageSize.replace('mm', '');
+        var sample = Object.assign({}, featureState, { sales_id: 'PRINT-TEST', branch_name: 'Print test', items: [{ item_name: 'Sample item', item_quantity: 2, item_price: 249.75, total_amount: 499.5 }], items_subtotal: 499.5, items_total: 500, round_off: 0.5, payment_mode: 'Cash' });
+        return PosnicPro.receiptDesigner.print(PosnicPro.receiptDesigner.render(sample, format, false), format, { target: target, sample: true });
+    }
+    PosnicPro.printSettings = { printSample: printSample, ready: ready, get: get, mount: mount, features: features, save: save,
         saleFormat: function () { var value = get('sales')[0].pageSize; return ['58mm', '80mm', '112mm'].indexOf(value) !== -1 ? value.replace('mm', '') : value; } };
 }());
