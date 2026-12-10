@@ -2168,6 +2168,9 @@
   "Shift updated": [
     "src/repositories/shift.repository.js"
   ],
+  "Sign in to POS to use AI Assist.": [
+    "src/services/ai-assist-operator.js"
+  ],
   "Sign in to hold a course.": [
     "src/repositories/sale.repository.js"
   ],
