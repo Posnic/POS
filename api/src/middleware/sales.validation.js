@@ -229,6 +229,14 @@ const preparePaginatedDateRangeQuery = (req, res, next) => {
     if (!value) {
       return null;
     }
+    if (
+      req.query.exact_period === 'true' &&
+      typeof value === 'string' &&
+      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(value)
+    ) {
+      const instant = new Date(value);
+      if (Number.isFinite(+instant)) return instant;
+    }
     const parsed = parseSaleDate(value);
     if (!parsed) {
       return null;

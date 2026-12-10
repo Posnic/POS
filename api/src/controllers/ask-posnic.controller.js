@@ -473,7 +473,8 @@ class AskPosnicController {
         assistant.periodFrom(question, req.body?.period, preferences.default_period);
       let clarification,
         modelTool = false;
-      const gap = !followup.clarification && routing.classifyGap(question, intent);
+      const gap =
+        !followup.intent && !followup.clarification && routing.classifyGap(question, intent);
       if (
         gap &&
         req.assistAccess.cloud &&
@@ -553,6 +554,18 @@ class AskPosnicController {
         };
         await platform.saveMessage(req, conversationId, 'assistant', data);
         return res.json({ type: 'success', message: 'Next step', data });
+      }
+      if (followup.download && dashboardController.canSeeFinancials(req.user)) {
+        const data = {
+          intent,
+          period: previous.period,
+          scope: previous.scope,
+          sales_export: previous.sales_export,
+          answer: 'Download the full CSV for the selected period below.',
+          conversation_id: conversationId,
+        };
+        await platform.saveMessage(req, conversationId, 'assistant', data);
+        return res.json({ type: 'success', data });
       }
       const help = assistant.answerHelp(intent);
       if (intent === 'features_help') {
@@ -891,7 +904,9 @@ class AskPosnicController {
           req,
           model,
           period,
-          question,
+          followup.intent === 'recorded_total' && previous?.sales_export?.tender
+            ? question + ' ' + previous.sales_export.tender
+            : question,
           intent,
           undefined,
           customerName
