@@ -2033,3 +2033,17 @@ test('incoming stock is reported from dated purchase movements, with outlet and 
   await post('ask',{question:'did any stock arrive today?'},{bearer:staffToken,status:403});
   cloud=false;assert.equal((await ask('what items were received today?')).cloud_offer,'signup');
 });
+
+test('backup help uses the available desktop backup settings or hosted support',async()=>{
+  const question='can you backup all data ?';
+  const local={surface:'desktop',local_backup:true};
+  const hosted=await post('ask',{question,client:{surface:'web'}});
+  assert.equal(hosted.backup_action,'support');assert.match(hosted.answer,/request a database backup/);
+  cloud=false;
+  const desktop=await post('ask',{question,client:local});
+  assert.equal(desktop.backup_action,'local');assert.match(desktop.answer,/Back up now/);
+  const limited=await post('ask',{question,client:local},{bearer:staffToken});
+  assert.equal(limited.backup_action,undefined);assert.match(limited.answer,/branch administrator/);
+  const mobile=await post('ask',{question,client:{surface:'mobile'}});
+  assert.equal(mobile.backup_action,undefined);assert.match(mobile.answer,/computer that stores your shop database/);
+});
