@@ -494,21 +494,23 @@ class AskPosnicController {
         platform.capabilityAllowed(preferences, gap === 'action' ? 'actions' : 'insights', req.user)
       ) {
         const last = previous || (await platform.previousAnswer(req, req.body?.conversation_id));
-        const mode = await require('../services/ai-assist-access').get(req);
         const { allowed } = require('../services/ai-assist-operator');
-        const canAct =
-          mode !== 'read' && platform.capabilityAllowed(preferences, 'actions', req.user);
         const commands = [];
-        if (canAct && allowed(req.user, 'customer', 'write')) commands.push('add_customer');
-        if (canAct && allowed(req.user, 'item', 'read') && allowed(req.user, 'item', 'write'))
-          commands.push('discount_items');
-        if (
-          canAct &&
-          !req.assistAccess.restaurant &&
-          preferences.allowed_actions.includes('sale_draft') &&
-          allowed(req.user, 'sales', 'write')
-        )
-          commands.push('cash_sale');
+        if (platform.capabilityAllowed(preferences, 'actions', req.user)) {
+          if (allowed(req.user, 'customer', 'write')) commands.push('add_customer');
+          if (allowed(req.user, 'item', 'read') && allowed(req.user, 'item', 'write'))
+            commands.push('discount_items');
+          if (
+            !req.assistAccess.restaurant &&
+            allowed(req.user, 'sales', 'write') &&
+            preferences.allowed_actions?.includes('sale_draft')
+          )
+            commands.push('cash_sale');
+        }
+        const mode = commands.length
+          ? await require('../services/ai-assist-access').get(req)
+          : 'read';
+        if (mode === 'read') commands.length = 0;
         clarification = await routing.clarify(question, gap, {
           commands,
           reportAllowed:
