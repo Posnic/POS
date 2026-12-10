@@ -52,8 +52,8 @@ $(function () {
 <div class="assist-feed" role="log" aria-live="polite"></div><div class="assist-queue" aria-label="Queued messages" data-t-aria-label="lang_queued_messages" hidden></div>
 <form><small class="assist-voice-status" role="status" hidden></small><textarea rows="2" aria-label="Message AI Assist" data-t-aria-label="lang_message_ai_assist" maxlength="1000" placeholder="Message AI Assist…" data-t-placeholder="lang_message_ai_assist_2"></textarea><div class="assist-file-popover" hidden></div><div class="assist-tools">
 <button disabled type="button" data-do="attach" aria-label="Add a file or photo" data-t-aria-label="lang_add_a_file_or_photo">${icon('plus')}</button>
-<select data-access aria-label="AI Assist access" data-t-aria-label="lang_ai_assist_access" title="Access for this sign-in and outlet" data-t-title="lang_access_for_this_sign_in_and_outlet" disabled><option value="read" data-t="lang_read_only">Read only</option><option value="ask" selected data-t="lang_ask_before_changes">Ask before changes</option><option value="auto" data-t="lang_auto_approve_routine_changes">Auto-approve routine changes</option></select>
-<input type="file" hidden><button disabled type="button" data-do="mic" aria-label="Dictate" data-t-aria-label="lang_dictate">${icon('mic')}</button><button type="submit" aria-label="Send message" data-t-aria-label="lang_send_message" title="Send message" data-t-title="lang_send_message">${icon('send')}</button></div></form></section>`).appendTo('body');
+<button type="button" class="assist-picker-trigger" data-picker="access" aria-haspopup="dialog" aria-expanded="false" disabled></button>
+<button type="button" class="assist-picker-trigger" data-picker="model" aria-haspopup="dialog" aria-expanded="false"></button><input type="file" hidden><button disabled type="button" data-do="mic" aria-label="Dictate" data-t-aria-label="lang_dictate">${icon('mic')}</button><button type="submit" aria-label="Send message" data-t-aria-label="lang_send_message" title="Send message" data-t-title="lang_send_message">${icon('send')}</button></div></form></section>`).appendTo('body');
     const feed = panel.find('.assist-feed'), input = panel.find('textarea').first();
     const expand=panel.find('[data-do=expand]'), captureButton=panel.find('[data-do=capture]');
     function setExpanded(full){
@@ -140,7 +140,7 @@ $(function () {
         };
     }
     const lockFiles=explainLock('[data-do=attach]','files','File attachments');
-    const lockMode=explainLock('[data-access]','access','Assistant permissions');
+    const lockMode=explainLock('[data-picker="access"]','access','Assistant permissions');
     const lockMic=explainLock('[data-do=mic]','mic','Voice input');
     $(document).on('pointerdown',e=>{
         if(!$(e.target).closest('.assist-lock.locked').length)panel.find('.assist-lock [role=tooltip]').prop('hidden',true);
@@ -150,6 +150,87 @@ $(function () {
     const fileUrls=new Set();
     let receiptContext=null, pendingCash=null;
     function stopWatch(){clearInterval(orderWatch);orderWatch=null;feed.find('[data-watch]').text(i18n.t('lang_watch_orders', 'Watch orders'));}
+    const picker=$('<div class="assist-picker" role="dialog" hidden>').appendTo(panel.find('form'));
+    const accessTrigger=panel.find('[data-picker=access]'),modelTrigger=panel.find('[data-picker=model]');
+    let openPicker=null,modelChoice='standard';
+    const modes=[
+        ['read',i18n.t('lang_read_only','Read only'),i18n.t('lang_assist_read_desc','Look up records and run reports.')],
+        ['ask',i18n.t('lang_ask_before_changes','Ask before changes'),i18n.t('lang_assist_ask_desc','Review changes before they are saved.')],
+        ['auto',i18n.t('lang_auto_approve_routine_changes','Auto-approve routine changes'),i18n.t('lang_assist_auto_desc','Allow supported changes within your POS permissions.')]
+    ];
+    function modelPreferenceKey(){
+        return 'assist.model.'+JSON.stringify([PosnicPro.local.get('username'),PosnicPro.local.get('branch_id_set')]);
+    }
+    function modelOptions(){
+        return [
+            ['standard',access.models?.standardLabel||'Standard',i18n.t('lang_assist_standard_desc','Included with your plan.')],
+            ['premium',access.models?.premiumLabel||'Advanced',access.models?.premium?i18n.t('lang_assist_paid_desc','Enabled for this shop.'):i18n.t('lang_assist_paid_locked','Paid upgrade through Posnic Support.')]
+        ];
+    }
+    function updatePickers(){
+        const mode=modes.find(([id])=>id===(access.mode||'ask'));
+        const label=access.cloud===false?i18n.t('lang_assist_knowledge_only','Knowledge only'):mode?.[1]||modes[1][1];
+        accessTrigger.text(label).attr('title',label);
+        const model=modelOptions().find(([id])=>id===modelChoice);
+        modelTrigger.text(model[1]).attr('title',i18n.t('lang_assist_choose_model','Choose model'));
+    }
+    function closePicker(restore=false){
+        const trigger=openPicker==='model'?modelTrigger:accessTrigger;
+        picker.prop('hidden',true).empty();openPicker=null;
+        panel.find('[data-picker]').attr('aria-expanded','false');
+        if(restore)trigger.trigger('focus');
+    }
+    function showPicker(kind){
+        const toggle=openPicker===kind;closePicker();if(toggle)return;
+        openPicker=kind;
+        const isModel=kind==='model',trigger=isModel?modelTrigger:accessTrigger;
+        trigger.attr('aria-expanded','true');
+        const heading=isModel?i18n.t('lang_assist_choose_model','Choose model'):i18n.t('lang_assist_approval_mode','Approval mode');
+        picker.attr('aria-label',heading).toggleClass('assist-model-picker',isModel).prop('hidden',false);
+        $('<strong>').text(heading).appendTo(picker);
+        const search=isModel?$('<input type="search">').attr({'aria-label':heading,placeholder:i18n.t('lang_assist_search_models','Search models')}).appendTo(picker):null;
+        const rows=$('<div>').appendTo(picker);
+        function render(){
+            rows.empty();
+            const needle=String(search?.val()||'').trim().toLowerCase();
+            const choices=isModel?modelOptions():modes;
+            for(const [id,label,description] of choices){
+                if(needle&&!label.toLowerCase().includes(needle))continue;
+                const locked=isModel&&id==='premium'&&!access.models?.premium;
+                const selected=id===(isModel?modelChoice:access.mode);
+                const row=$('<button type="button" class="assist-picker-row">').prop('disabled',locked).attr('aria-pressed',String(selected)).appendTo(rows);
+                const glyph=isModel?'spark':({read:'search',ask:'check',auto:'steer'})[id];
+                $('<span class="assist-choice-icon">').html(icon(glyph)).appendTo(row);
+                const text=$('<span class="assist-choice-text">').appendTo(row);
+                $('<b>').text(label).appendTo(text);$('<small>').text(description).appendTo(text);
+                if(selected)row.append(icon('check'));
+                row.on('click',()=>{
+                    closePicker(true);
+                    if(isModel){modelChoice=id;try{sessionStorage.setItem(modelPreferenceKey(),id);}catch{}updatePickers();}
+                    else if(id!==access.mode)changeAccess(id);
+                });
+            }
+            if(!rows.children().length)$('<small role="status">').text(i18n.t('lang_assist_no_models','No matching models')).appendTo(rows);
+        }
+        render();
+        if(search){
+            if(!access.models?.premium)$('<a href="mailto:info@posnic.com?subject=AI%20Assist%20model%20upgrade">').text(i18n.t('lang_contact_support','Contact support')).appendTo(picker);
+            search.on('input',render).trigger('focus');
+        }else rows.find('[aria-pressed=true]').trigger('focus');
+    }
+    updatePickers();
+    panel.on('click','[data-picker]',function(){showPicker(this.dataset.picker);});
+    picker.on('keydown',e=>{
+        if(e.key==='Escape'){e.preventDefault();e.stopPropagation();closePicker(true);}
+        if(['ArrowDown','ArrowUp'].includes(e.key)){
+            e.preventDefault();const buttons=picker.find('.assist-picker-row:enabled'),i=buttons.index(document.activeElement);
+            if(buttons.length)buttons.eq((i+(e.key==='ArrowDown'?1:-1)+buttons.length)%buttons.length).trigger('focus');
+        }
+        if(e.key==='Enter'&&e.target.type==='search'){e.preventDefault();picker.find('.assist-picker-row:enabled').first().trigger('click');}
+    });
+    $(document).on('pointerdown focusin',e=>{
+        if(openPicker&&!$(e.target).closest('.assist-picker,[data-picker]').length)closePicker();
+    });
     let changingAccess=null,scopeRevision=0;
     async function request(url, data, method) {
         if(changingAccess && url!=='access'){
@@ -181,21 +262,21 @@ $(function () {
     function setOpen(open) {
         const revision=++accessRevision;
         panel.prop('hidden',!open); launcher.attr('aria-expanded',String(open));
-        if (!open) {panel.find('.assist-file-popover').prop('hidden',true);drawer(false);stopWatch();cancelVoice();return;}
-        access={};
+        if (!open) {closePicker();panel.find('.assist-file-popover').prop('hidden',true);drawer(false);stopWatch();cancelVoice();return;}
+        access={};modelTrigger.prop('disabled',true);updatePickers();
         feed.children('.assist-local-file').prop('hidden',true);
         const waiting='Checking access for this outlet…';
         const unavailable='Access could not be checked. Reopen AI Assist to try again.';
         lockFiles(waiting);lockMic(waiting);lockMode(waiting);
-        panel.find('[data-access]').val('read');
         refreshApprovalButtons();
         openingAccess=Promise.resolve(changingAccess).catch(()=>{}).then(()=>request('access')).then(data=>{
             if(revision!==accessRevision)return;
-            access=data;
+            access=data;modelTrigger.prop('disabled',false);
+            try{modelChoice=data.models?.premium&&sessionStorage.getItem(modelPreferenceKey())==='premium'?'premium':'standard';}
+            catch{if(!data.models?.premium)modelChoice='standard';}
+            updatePickers();
             feed.children('.assist-local-file').prop('hidden',!data.cloud);
             refreshApprovalButtons();
-            panel.find('[data-access] option[value=read]').text(data.cloud?'Read only':'Knowledge only');
-            panel.find('[data-access]').val(data.cloud?data.mode:'read');
             if(!data.cloud && data.state==='unknown'){
                 lockFiles(unavailable);lockMic(unavailable);lockMode(unavailable);return;
             }
@@ -211,7 +292,7 @@ $(function () {
     let featureEnabled=true;
     function clearSession(){
         scopeRevision++;
-        reset();setOpen(false);access={};
+        reset();setOpen(false);access={};modelChoice='standard';updatePickers();
         resetSearch();historyRevision++;recent=[];search.val('');historyList.empty();
         $('.assist-history-settings [data-chat-rows],.assist-history-settings [data-chat-status]').empty();
         $('.assist-history-settings [data-chat-manager]').prop('hidden',true);
@@ -660,17 +741,17 @@ $(function () {
             this.title=readOnly?'Choose Ask before changes or Auto-approve to apply this change.':'';
         });
     }
-    panel.find('[data-access]').on('change',async function(){
-        const select=$(this), prior=access.mode, mode=select.val(), revision=accessRevision;
-        select.prop('disabled',true);
+    async function changeAccess(mode){
+        const revision=accessRevision;
+        accessTrigger.prop('disabled',true);
         try{
             changingAccess=request('access',{mode},'PUT');
             refreshApprovalButtons();
             const saved=await changingAccess;
             if(revision===accessRevision)access.mode=saved.mode;
-        }catch(e){if(revision===accessRevision){select.val(prior);line(e.message);}}
-        finally{changingAccess=null;if(revision===accessRevision)select.prop('disabled',!access.cloud);refreshApprovalButtons();}
-    });
+        }catch(e){if(revision===accessRevision)line(e.message);}
+        finally{changingAccess=null;if(revision===accessRevision){accessTrigger.prop('disabled',!access.cloud);updatePickers();}refreshApprovalButtons();}
+    }
     const fileInput=panel.find('[type=file]');
     function pick(){
         if(access.cloud)fileInput.trigger('click');
@@ -1385,7 +1466,7 @@ $(function () {
                 return;
             }
             const client={surface:window.electronAPI?'desktop':'web',locale:navigator.language,timezone:Intl.DateTimeFormat().resolvedOptions().timeZone};
-            const r=await request('ask',{question,conversation_id:conversation,client,receipt_context:receiptContext});if(revision!==turn)return;conversation=r.conversation_id;
+            const r=await request('ask',{question,conversation_id:conversation,client,receipt_context:receiptContext,assist_model:modelChoice});if(revision!==turn)return;conversation=r.conversation_id;
             if(r.cash_review)receiptReview(feed,r);else if(r.recent_sales)recentSales(r.recent_sales);else if(r.sales_summary)salesSummary(r.sales_summary);else line(r.answer);
             receiptContext=r.receipt_print?.id||r.receipt_context||receiptContext;
             if(r.cash_review)cashConfirmation(feed,r.cash_review,revision);

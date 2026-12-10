@@ -251,7 +251,8 @@ async function settingsFor(context) {
       ownKey
         ? chosen.ai_model || ''
         : managedReady
-          ? process.env.POSNIC_MANAGED_AI_MODEL ||
+          ? (includedBedrock && require('./ai-assist-models').selectedModel()) ||
+            process.env.POSNIC_MANAGED_AI_MODEL ||
             (managedProvider === 'bedrock' ? bedrock.DEFAULT_MODEL : '')
           : chosen.ai_model || ''
     ).trim(),

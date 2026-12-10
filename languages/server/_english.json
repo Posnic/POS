@@ -475,6 +475,9 @@
   "Choose a valid Take Away order and branch": [
     "src/repositories/sale.repository.js"
   ],
+  "Choose an available AI Assist model.": [
+    "src/services/ai-assist-models.js"
+  ],
   "Choose an enabled venue and enter a room number (up to 40 characters).": [
     "src/repositories/sale.repository.js"
   ],
@@ -502,6 +505,9 @@
   ],
   "Conflicting duplicate items in CSV. Nothing was imported.": [
     "src/repositories/item.repository.js"
+  ],
+  "Contact Posnic Support to enable advanced models for this shop.": [
+    "src/services/ai-assist-models.js"
   ],
   "Conversation history": [
     "src/controllers/ask-posnic.controller.js"
