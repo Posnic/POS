@@ -89,7 +89,10 @@ const TIMEOUT_MS = 90000;
  *                                on a tier the default model is not on
  */
 const PROVIDERS = {
-  managed_profile: (input) => require('./ai-assist-beta').modelInference(input),
+  managed_profile: async (input) => {
+    const { text, tokensIn, tokensOut } = await require('./ai-assist-beta').modelInference(input);
+    return { text, tokensIn, tokensOut };
+  },
   bedrock: bedrock.ask,
   /* Anthropic. First because the work this serves is reading documents -
      a menu, an invoice - and being careful about what is not on them. */

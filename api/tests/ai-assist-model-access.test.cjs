@@ -1,4 +1,3 @@
-const test=require('node:test');
 const assert=require('node:assert/strict');
 const models=require('../src/services/ai-assist-models');
 test('assigned model IDs are authorized per Cloud request and isolated from other requests',async()=>{
