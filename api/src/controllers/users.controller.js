@@ -167,6 +167,7 @@ class UsersController extends BaseController {
       const data = req.body;
       const context = {
         user: req.user,
+        tenantContext: req.tenantContext,
         license: req.user.license,
       };
 
@@ -1232,9 +1233,11 @@ class UsersController extends BaseController {
         return this.error(res, 'Unauthorized', 403);
       }
 
+      const allowed = require('../utils/assigned-branches').assignedBranches(req.user, req.tenantContext);
+      const staffScope = isSelf ? {} : require('../utils/assigned-branches').employeeScope(allowed);
       const user = await this.userModel
-        .findOne({ _id: userId, ...require('../utils/record-scope').requestScope(req, false) })
-        .select('-password -apikey -sso_token -sso_key -sso_secret')
+        .findOne({ _id: userId, ...require('../utils/record-scope').requestScope(req, false), ...staffScope })
+        .select('-password -apikey -sso_token -sso_key -sso_secret -localRecovery -license')
         .lean();
 
       if (!user) {
@@ -1387,8 +1390,11 @@ class UsersController extends BaseController {
 
       const objectIds = ids.map((id) => new ObjectId(id));
 
+      const { assignedBranches, employeeScope } = require('../utils/assigned-branches');
       const condition = {
         _id: { $in: objectIds },
+        ...employeeScope(assignedBranches(req.user, req.tenantContext)),
+        usertype: { $ne: 'super_admin' },
         license: req.user.license,
       };
 
@@ -1601,32 +1607,8 @@ class UsersController extends BaseController {
         return this.error(res, 'Invalid User ID format', 400);
       }
 
-      // PHP: calls $this->getOne('no') which bypasses permission check
-      // Use viewUserGet model method to match PHP behavior exactly
-      // PHP includes apikey (line 19: 'select' => true) but excludes password, created_by, created_by_id, updated_by, updated_by_id, license
-      const user = await this.userModel
-        .findById(id)
-        .select('-password -created_by -created_by_id -updated_by -updated_by_id -license')
-        .lean();
-
-      if (!user) {
-        return this.error(res, 'User Not Found', 404);
-      }
-
-      // Ensure defaults for arrays that might be missing in lean() or legacy data
-      if (!user.registers) user.registers = [];
-      if (!user.branch_access) user.branch_access = [];
-
-      // Apply MongoIDFilter to convert ObjectIds to PHP BSON format (PHP compatibility)
-      const filteredUser = this.mongoIDFilter(user);
-
-      // Convert top-level _id to plain string for frontend compatibility
-      // Frontend uses this _id directly as URL parameter, so it must be a string
-      if (filteredUser._id && filteredUser._id.$oid) {
-        filteredUser._id = filteredUser._id.$oid;
-      }
-
-      return this.success(res, filteredUser, 'success');
+      // The legacy detail URL uses the same tenant, membership and field policy as REST.
+      return this.getOne(req, res);
     } catch (error) {
       console.error('Error in getUserDetails:', error);
       return this.error(res, error.message, 500);
@@ -1670,7 +1652,8 @@ class UsersController extends BaseController {
       const id = req.body;
 
       // PHP line 503: Call model method
-      const response = await UserModel.exportUserOrder(id, req.user.license);
+      const branches = require('../utils/assigned-branches').assignedBranches(req.user, req.tenantContext);
+      const response = await UserModel.exportUserOrder(id, req.user.license, branches);
 
       // PHP lines 504-508: Return appropriate response
       if (response.status === true) {

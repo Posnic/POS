@@ -142,9 +142,9 @@ class BranchesRepository {
   /**
    * Get branch options for dropdown
    */
-  async getBranchOptions() {
+  async getBranchOptions(filter = {}) {
     try {
-      const branches = await this.branchModel.find({}, 'branch_name _id').lean();
+      const branches = await this.branchModel.find(filter, 'branch_name _id').lean();
 
       return branches.map((branch) => ({
         label: branch.branch_name,
@@ -158,10 +158,11 @@ class BranchesRepository {
   /**
    * Search branches by query
    */
-  async searchBranches(query, limit = 10) {
+  async searchBranches(query, limit = 10, filter = {}) {
     try {
       return await this.branchModel
         .find({
+          ...filter,
           $or: [
             { branch_name: { $regex: searchPattern(query), $options: 'i' } },
             { address: { $regex: searchPattern(query), $options: 'i' } },
@@ -178,9 +179,9 @@ class BranchesRepository {
   /**
    * Get first branch (fallback)
    */
-  async getFirstBranch() {
+  async getFirstBranch(filter = {}) {
     try {
-      return await this.branchModel.findOne({}, '_id').sort({ created_date: 1 }).lean();
+      return await this.branchModel.findOne(filter, '_id').sort({ created_date: 1 }).lean();
     } catch (error) {
       throw error;
     }
@@ -189,11 +190,11 @@ class BranchesRepository {
   /**
    * Get branch statistics
    */
-  async getBranchStats() {
+  async getBranchStats(filter = {}) {
     try {
-      const total = await this.countDocuments();
-      const active = await this.countDocuments({ status: 'active' });
-      const inactive = await this.countDocuments({ status: 'inactive' });
+      const total = await this.countDocuments(filter);
+      const active = await this.countDocuments({ ...filter, status: 'active' });
+      const inactive = await this.countDocuments({ ...filter, status: 'inactive' });
 
       return {
         total,

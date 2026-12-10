@@ -18,6 +18,9 @@ const handsets = require('../utils/handsets');
 const authVersion = require('../utils/auth-version');
 
 const continueWithTenant = async (req, res, next, currentUser) => {
+  if (currentUser.activate === false || currentUser.isActive === false) {
+    return res.status(401).json({ type: 'error', message: 'This account is disabled.' });
+  }
   req.user = currentUser;
   res.locals = res.locals || {};
   res.locals.user = currentUser;

@@ -11,6 +11,16 @@
 const BaseController = require('./base.controller');
 const authorizationService = require('../services/authorization.service');
 
+function credentialScope(req) {
+  const { assignedBranches, employeeScope } = require('../utils/assigned-branches');
+  const ids = assignedBranches(req.user, req.tenantContext);
+  return ids === null ? {} : { ...employeeScope(ids), usertype: { $nin: ['owner', 'super_admin'] } };
+}
+function approverScope(req) {
+  const { branch_id } = require('../utils/record-scope').requestScope(req);
+  return { activate: { $ne: false }, isActive: { $ne: false },
+    $or: [{ usertype: 'super_admin' }, { 'branch_access.branch_id': branch_id }] };
+}
 class AuthorizationsController extends BaseController {
   // Set/clear a user's manager PIN. Managing PINs ~ managing staff.
   async setManagerPin(req, res) {
@@ -19,6 +29,7 @@ class AuthorizationsController extends BaseController {
         return this.error(res, 'You do not have permission to set a manager PIN', 403);
       }
       const result = await authorizationService.setManagerPin({
+        targetScope: credentialScope(req),
         userId: req.body.user_id || req.body.userId,
         pin: req.body.pin,
         license: req.user && req.user.license,
@@ -35,6 +46,7 @@ class AuthorizationsController extends BaseController {
     try {
       const user = req.user || {};
       const result = await authorizationService.verifyManagerPin({
+        approverScope: approverScope(req),
         pin: req.body.pin,
         action: req.body.action,
         license: user.license,
@@ -55,6 +67,7 @@ class AuthorizationsController extends BaseController {
         return this.error(res, 'You do not have permission to assign an RFID card', 403);
       }
       const result = await authorizationService.setRfid({
+        targetScope: credentialScope(req),
         userId: req.body.user_id || req.body.userId,
         cardUid: req.body.card_uid !== undefined ? req.body.card_uid : req.body.rfid_uid,
         license: req.user && req.user.license,
@@ -71,6 +84,7 @@ class AuthorizationsController extends BaseController {
     try {
       const user = req.user || {};
       const result = await authorizationService.verifyManagerCard({
+        approverScope: approverScope(req),
         card_uid: req.body.card_uid || req.body.rfid_uid,
         action: req.body.action,
         license: user.license,

@@ -1147,7 +1147,7 @@ describe('getUserDetails', () => {
   });
 
   test('404 when user not found', async () => {
-    mockUserModel.findById.mockReturnValue(buildSelectChain(null));
+    mockUserModel.findOne.mockReturnValue(buildSelectChain(null));
     const res = mockRes();
     await ctrl.getUserDetails(mockReq({ query: { id: 'aabbccddeeff001122334455' } }), res);
     expect(res.status).toHaveBeenCalledWith(404);
@@ -1160,7 +1160,7 @@ describe('getUserDetails', () => {
       registers: [],
       branch_access: [],
     };
-    mockUserModel.findById.mockReturnValue(buildSelectChain(user));
+    mockUserModel.findOne.mockReturnValue(buildSelectChain(user));
     const res = mockRes();
     await ctrl.getUserDetails(mockReq({ query: { id: 'aabbccddeeff001122334455' } }), res);
     expect(res.status).toHaveBeenCalledWith(200);

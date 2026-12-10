@@ -64,6 +64,70 @@ test('client owner controls a technical credential over the desktop API', async 
     method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
     body: JSON.stringify(body)
   });
+  const db = mongoose.connection.db;
+  const other = id(), external = id(), otherLicense = id();
+  await db.collection('branches').insertMany([{ _id: other, license }, { _id: external, license: otherLicense }]);
+  const staffId = id(), shared = id(), outsider = id();
+  await db.collection('users').insertMany([
+    { _id: staffId, license, usertype: 'cashier', firstname: 'Local', branch_access: [{ branch_id: branch }] },
+    { _id: shared, license, usertype: 'cashier', firstname: 'Shared', branch_access: [{ branch_id: branch }, { branch_id: other }] },
+    { _id: outsider, license: otherLicense, usertype: 'cashier', firstname: 'Other', branch_access: [{ branch_id: external }] }
+  ]);
+  const branchPost = (path, token, body = {}) => fetch(origin + '/api/branch-administration/' + path, {
+    method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+  });
+  const branchGrant = { email: 'manager@example.test', password };
+  const apiRequest = (path, method = 'GET', body) => fetch(origin + '/api/' + path, {
+    method, headers: { Authorization: 'Bearer ' + admin, 'Content-Type': 'application/json' },
+    ...(body ? { body: JSON.stringify(body) } : {})
+  });
+  assert.equal((await apiRequest('branches/' + other)).status, 404);
+  assert.equal((await apiRequest('branches/exportBranches', 'POST', [String(other)])).status, 403);
+  assert.equal((await apiRequest('roles', 'POST', { name: 'Company role' })).status, 403);
+  assert.equal((await apiRequest('users/getUserDetails?id=' + outsider)).status, 404);
+  assert.equal((await apiRequest('users/getUserDetails?id=' + shared)).status, 404);
+  assert.equal((await apiRequest('users/getUserDetails?id=' + staffId)).status, 200);
+  const staffExport = await apiRequest('users/exportUsers', 'POST', [String(staffId), String(outsider)]);
+  assert.equal(staffExport.status, 200);
+  assert.deepEqual((await staffExport.json()).data.map(row => String(row._id)), [String(staffId)]);
+  const issue = 'owner/' + branch + '/issue';
+  assert.equal((await branchPost(issue, admin, branchGrant)).status, 403);
+  assert.equal((await branchPost('owner/' + external + '/issue', owner, branchGrant)).status, 403);
+  const issuedBranch = await branchPost(issue, owner, branchGrant);
+  assert.equal(issuedBranch.status, 200);
+  const branchKey = (await issuedBranch.json()).credential;
+  const ownerBranches = await fetch(origin + '/api/branches/getBranchList', { headers: { Authorization: 'Bearer ' + owner } });
+  assert.deepEqual(new Set((await ownerBranches.json()).data.map(row => row.id)), new Set([String(branch), String(other)]));
+  const view = await (await branchPost('actions/view', branchKey, { branch: other })).json();
+  assert.equal(view.branch._id, String(branch));
+  assert.deepEqual(view.staff.map(row => row._id), [String(staffId)]);
+  assert.equal((await branchPost('actions/staff', branchKey, { id: String(shared), first: 'x', last: '', active: true, registers: [] })).status, 403);
+  assert.equal((await branchPost('actions/staff', branchKey, { id: String(outsider), first: 'x', last: '', active: true, registers: [] })).status, 403);
+  assert.equal((await branchPost('actions/staff', branchKey, { id: String(staffId), first: 'Local staff', last: '', active: true, registers: [] })).status, 200);
+  assert.equal((await branchPost('actions/register', branchKey, { name: 'Front' })).status, 200);
+  assert.equal((await branchPost('actions/register', branchKey, { name: 'Front' })).status, 400);
+  const register = (await db.collection('branches').findOne({ _id: branch })).register[0].register_id;
+  const staffEdit = { id: String(staffId), first: 'Local', last: 'Cashier', active: false, registers: [String(register)] };
+  assert.equal((await branchPost('actions/staff', branchKey, { ...staffEdit, registers: [String(id())] })).status, 400);
+  assert.equal((await branchPost('actions/staff', branchKey, staffEdit)).status, 200);
+  const changed = await db.collection('users').findOne({ _id: staffId });
+  assert.equal(changed.activate, false);
+  assert.equal(String(changed.registers[0].register_id), String(register));
+  assert.equal((await branchPost('actions/settings', branchKey, { address: 'Front counter', phone: '0123', branch: other })).status, 200);
+  assert.equal((await db.collection('branches').findOne({ _id: other })).printing_address, undefined);
+  assert.equal((await branchPost('actions/sales-summary', branchKey)).status, 403);
+  for (const path of ['sales', 'roles', 'users', 'branches', 'reports', 'maintenance/actions/backup']) {
+    assert.equal((await fetch(origin + '/api/' + path, { headers: { Authorization: 'Bearer ' + branchKey } })).status, 403);
+  }
+  const replaced = await branchPost(issue, owner, { ...branchGrant, financials: true });
+  const newKey = (await replaced.json()).credential;
+  assert.equal((await branchPost('actions/view', branchKey)).status, 403);
+  await db.collection('sales').insertMany([branch, other, external].map((bid, i) => ({
+    license: i === 2 ? otherLicense : license, branch_id: bid, date: new Date(), sale_process: 'Add', sales_total: 25
+  })));
+  assert.deepEqual(await (await branchPost('actions/sales-summary', newKey)).json(), { count: 1, amount: 25 });
+  assert.equal((await branchPost('owner/' + branch + '/revoke', owner, branchGrant)).status, 200);
+  assert.equal((await branchPost('actions/view', newKey)).status, 403);
   const grant = { password, email: 'tech@example.test' };
   assert.equal((await fetch(origin + '/api/maintenance/panel')).status, 200);
   assert.equal((await post('owner/issue', admin, grant)).status, 403);

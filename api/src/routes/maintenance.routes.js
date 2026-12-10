@@ -2,7 +2,7 @@
 const router = require('express').Router();
 const { protect } = require('../middleware/auth');
 const { loginLimiter } = require('../middleware/auth-rate-limit');
-const User = require('../models/user.model');
+const confirmInstallationOwner = require('../middleware/confirm-installation-owner');
 
 router.use((req, res, next) => {
   res.set('Cache-Control', 'no-store');
@@ -30,12 +30,7 @@ router.get('/owner', protect, (req, res) => {
 router.post('/owner/:command', protect, loginLimiter, handle(async req => {
   // Confirm the actual owner's password. A delegated or impersonated session
   // alone must never be enough to issue or extend a grant.
-  const owner = await User.findById(req.user._id).select('+password +license +usertype +activate');
-  if (!owner || owner.activate === false || owner.usertype !== 'super_admin' || !owner.license || req.isApiKey || req.isScopedApiToken ||
-      req.session?.shadow || typeof req.body?.password !== 'string' || !req.body.password ||
-      !await owner.correctPassword(req.body.password, owner.password)) {
-    throw Object.assign(new Error('Client owner confirmation required.'), { status: 403 });
-  }
+  const owner = await confirmInstallationOwner(req);
   return req.app.locals.maintenanceAccess.manage(String(owner.license), req.params.command, req.body);
 }));
 

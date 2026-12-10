@@ -1242,7 +1242,7 @@ class SalesController extends BaseController {
 
   async delete(req, res, next) {
     try {
-      if (String(req.user?.usertype || req.user?.role || '').toLowerCase() !== 'super_admin') {
+      if (!require('../utils/account-authority').installationOwner(req.user)) {
         return this.error(res, 'Only super admins can hard delete sales', 403);
       }
       if (!this.checkPermission('sales', 'delete', req.user)) {

@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Branch administration</title></head>
+<body><main><h1>Branch administration</h1>
+<form id="login"><label>Branch Admin credential <input id="key" type="password" autocomplete="off" required></label><button>Open branch</button></form>
+<section hidden id="workspace"><h2 id="branch"></h2>
+<form id="settings"><label>Receipt address <textarea id="address" maxlength="500"></textarea></label>
+<label>Branch telephone <input id="phone" maxlength="50"></label><button>Save branch settings</button></form>
+<h3>Registers</h3><ul id="registers"></ul><form id="register"><label>New register name <input id="name" maxlength="80" required></label><button>Add register</button></form>
+<h3>Local staff</h3><form id="staff-form"><label>Employee <select id="staff"></select></label>
+<label>First name <input id="first" maxlength="100" required></label><label>Last name <input id="last" maxlength="100"></label><label>Allowed registers (leave empty for all branch registers) <select id="staff-registers" multiple></select></label>
+<label><input type="checkbox" id="active"> Active staff account</label><button>Save employee</button></form>
+<button type="button" id="summary" hidden>Sales summary for the last 24 hours</button>
+<button type="button" id="close">Sign out</button></section><p role="status" id="message"></p></main><script src="./panel.js"></script></body></html>

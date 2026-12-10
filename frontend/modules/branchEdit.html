@@ -49,6 +49,21 @@
                     <div class="card-header"><h5 class="card-title mb-0"><lang class="lang_authorised_signatory">Authorised signatory</lang></h5></div>
                     <div class="card-body" id="branch-signature-settings"></div>
                 </div>
+                <div class="card m-b-30" id="branch-admin-card" hidden>
+                    <div class="card-header"><h5>Branch Admin access</h5></div>
+                    <form class="card-body" id="branch-admin-grant" autocomplete="off">
+                        <p>Issue access to this branch’s receipt settings, registers and local staff directory.</p>
+                        <label for="branch-admin-email">Administrator email</label>
+                        <input id="branch-admin-email" type="email" class="form-control" required maxlength="254">
+                        <label><input id="branch-admin-financials" type="checkbox"> Allow this branch’s sales summary</label>
+                        <label for="branch-admin-password">Confirm owner password</label>
+                        <input id="branch-admin-password" type="password" class="form-control" required autocomplete="current-password">
+                        <button type="submit" value="issue" class="btn btn-primary">Issue or replace credential</button>
+                        <button type="submit" value="revoke" class="btn btn-secondary">Revoke access</button>
+                        <p><a id="branch-admin-panel" target="_blank" rel="noopener">Open Branch Admin login</a></p>
+                        <output id="branch-admin-result" style="overflow-wrap:anywhere"></output>
+                    </form>
+                </div>
             </div>
 
             <div class="col-lg-8 col-xl-9">

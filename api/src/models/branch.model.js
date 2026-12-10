@@ -489,7 +489,7 @@ class BranchModel {
 
       const extraFilter = {
         $and: [
-          { _id: { $in: branchIds } },
+          ...(require('../utils/account-authority').installationOwner(user) ? [] : [{ _id: { $in: branchIds } }]),
           { license: context.license ? new Types.ObjectId(context.license) : null },
         ],
       };
@@ -626,7 +626,7 @@ class BranchModel {
       }
 
       // PHP lines 887-913: Get register list from branch
-      const branch = await this.model.findById(branchId).lean();
+      const branch = await this.model.findOne({ _id: branchId, license: user?.license }).lean();
       if (!branch) {
         return {
           status: false,
@@ -752,7 +752,7 @@ class BranchModel {
    * @param {string} id
    * @returns {Promise<Object>}
    */
-  async getBranchDetails(id) {
+  async getBranchDetails(id, companyScope) {
     try {
       if (!id || !Types.ObjectId.isValid(id)) {
         return {
@@ -762,7 +762,7 @@ class BranchModel {
         };
       }
 
-      const branch = await this.model.findById(id).lean();
+      const branch = await this.model.findOne({ _id: id, ...companyScope }).lean();
 
       if (!branch) {
         return {

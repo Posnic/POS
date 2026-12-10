@@ -292,7 +292,7 @@ class BackupManager {
       
       // Filter out system collections
       const userCollections = collectionsList.filter(c => 
-        !c.name.startsWith('system.') && c.type === 'collection'
+        !c.name.startsWith('system.') && c.name !== 'branch_admin_grants' && c.type === 'collection'
       );
       
       const collectionsInfo = [];
@@ -557,6 +557,7 @@ class BackupManager {
         const restored = [];
         
         for (const collInfo of manifest.collections) {
+          if (collInfo.name === 'branch_admin_grants') continue;
           if (collInfo.error) {
             console.log(`[BackupManager]   ⊘ Skipping ${collInfo.name} (had error in backup)`);
             continue;

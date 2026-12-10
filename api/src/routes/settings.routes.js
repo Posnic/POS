@@ -61,6 +61,7 @@ router.post(
 
 // Routes below require authentication
 router.use(protect);
+router.use(require('../utils/assigned-branches').requireAssignedTargets);
 router.post('/receiptDesignQr', bindController(settingController.previewReceiptQr));
 
 router.get('/getDefaultCustomer', bindController(settingController.getDefaultCustomer));

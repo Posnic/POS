@@ -35,6 +35,7 @@ const bound = {
 };
 
 router.use(protect);
+router.use(require('../utils/assigned-branches').requireAssignedTargets);
 router.get('/:id/signature', branchesController.getSignature.bind(branchesController));
 router.put('/:id/signature', branchesController.saveSignature.bind(branchesController));
 

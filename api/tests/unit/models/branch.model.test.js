@@ -629,7 +629,7 @@ describe('BranchModel.getRegisterList', () => {
   });
 
   test('returns status:false when branch not found', async () => {
-    mockModel.findById.mockReturnValue({ lean: jest.fn().mockResolvedValue(null) });
+    mockModel.findOne.mockReturnValue({ lean: jest.fn().mockResolvedValue(null) });
     const r = await bm.getRegisterList(validId());
     expect(r.status).toBe(false);
     expect(r.message).toBe('Branch not found');
@@ -637,7 +637,7 @@ describe('BranchModel.getRegisterList', () => {
 
   test('returns open_register:null when no user provided', async () => {
     const registers = [{ register_id: validObjId(), register_name: 'Main' }];
-    mockModel.findById.mockReturnValue({
+    mockModel.findOne.mockReturnValue({
       lean: jest.fn().mockResolvedValue({ register: registers }),
     });
     const r = await bm.getRegisterList(validId());
@@ -647,7 +647,7 @@ describe('BranchModel.getRegisterList', () => {
 
   test('returns formatted register_data on success', async () => {
     const regId = validObjId();
-    mockModel.findById.mockReturnValue({
+    mockModel.findOne.mockReturnValue({
       lean: jest.fn().mockResolvedValue({
         register: [{ register_id: regId, register_name: 'Cashier 1' }],
       }),
@@ -660,7 +660,7 @@ describe('BranchModel.getRegisterList', () => {
   });
 
   test('returns empty register_data when branch.register is not an array', async () => {
-    mockModel.findById.mockReturnValue({
+    mockModel.findOne.mockReturnValue({
       lean: jest.fn().mockResolvedValue({ register: null }),
     });
     const r = await bm.getRegisterList(validId());
@@ -677,7 +677,7 @@ describe('BranchModel.getRegisterList', () => {
       register_name: 'Main',
       register_status: 'Opened',
     });
-    mockModel.findById.mockReturnValue({
+    mockModel.findOne.mockReturnValue({
       lean: jest.fn().mockResolvedValue({ register: [] }),
     });
     const user = { _id: validObjId(), license: validObjId() };
@@ -709,7 +709,7 @@ describe('BranchModel.getRegisterList', () => {
     mockCollection.find = jest
       .fn()
       .mockReturnValue({ toArray: jest.fn().mockResolvedValue([session]) });
-    mockModel.findById.mockReturnValue({
+    mockModel.findOne.mockReturnValue({
       lean: jest
         .fn()
         .mockResolvedValue({ register: [{ register_id: regId, register_name: 'Main' }] }),
@@ -722,7 +722,7 @@ describe('BranchModel.getRegisterList', () => {
   });
 
   test('returns status:false when an exception is thrown', async () => {
-    mockModel.findById.mockImplementation(() => {
+    mockModel.findOne.mockImplementation(() => {
       throw new Error('DB failure');
     });
     const r = await bm.getRegisterList(validId());
@@ -747,7 +747,7 @@ describe('BranchModel.getBranchDetails', () => {
   });
 
   test('returns status:false when branch not found', async () => {
-    mockModel.findById.mockReturnValue({ lean: jest.fn().mockResolvedValue(null) });
+    mockModel.findOne.mockReturnValue({ lean: jest.fn().mockResolvedValue(null) });
     const r = await bm.getBranchDetails(validId());
     expect(r.status).toBe(false);
     expect(r.message).toBe('Branch not found');
@@ -761,7 +761,7 @@ describe('BranchModel.getBranchDetails', () => {
       time_format: 'enable',
       currency_value: [{ currency_text: 'INR', currency_sign: '₹' }],
     };
-    mockModel.findById.mockReturnValue({ lean: jest.fn().mockResolvedValue(doc) });
+    mockModel.findOne.mockReturnValue({ lean: jest.fn().mockResolvedValue(doc) });
     const r = await bm.getBranchDetails(validId());
     expect(r.status).toBe(true);
     expect(r.data).toBeDefined();
@@ -770,21 +770,21 @@ describe('BranchModel.getBranchDetails', () => {
 
   test('applies time_zone fallback when missing or empty', async () => {
     const doc = { _id: validObjId(), branch_name: 'X', time_zone: '', currency_value: [] };
-    mockModel.findById.mockReturnValue({ lean: jest.fn().mockResolvedValue(doc) });
+    mockModel.findOne.mockReturnValue({ lean: jest.fn().mockResolvedValue(doc) });
     const r = await bm.getBranchDetails(validId());
     expect(r.data.time_zone).toBe('Asia/Calcutta');
   });
 
   test('applies time_format fallback when null', async () => {
     const doc = { _id: validObjId(), branch_name: 'X', time_format: null, currency_value: [] };
-    mockModel.findById.mockReturnValue({ lean: jest.fn().mockResolvedValue(doc) });
+    mockModel.findOne.mockReturnValue({ lean: jest.fn().mockResolvedValue(doc) });
     const r = await bm.getBranchDetails(validId());
     expect(r.data.time_format).toBe('enable');
   });
 
   test('applies INR default when currency_value is empty', async () => {
     const doc = { _id: validObjId(), branch_name: 'X', currency_value: [] };
-    mockModel.findById.mockReturnValue({ lean: jest.fn().mockResolvedValue(doc) });
+    mockModel.findOne.mockReturnValue({ lean: jest.fn().mockResolvedValue(doc) });
     const r = await bm.getBranchDetails(validId());
     expect(r.data.currency_value[0].currency_text).toBe('INR');
     expect(r.data.currency_value[0].currency_sign).toBe('₹');
@@ -792,7 +792,7 @@ describe('BranchModel.getBranchDetails', () => {
 
   test('sets razorKey and razorUrl to null when user context is absent', async () => {
     const doc = { _id: validObjId(), branch_name: 'X', currency_value: [] };
-    mockModel.findById.mockReturnValue({ lean: jest.fn().mockResolvedValue(doc) });
+    mockModel.findOne.mockReturnValue({ lean: jest.fn().mockResolvedValue(doc) });
     const r = await bm.getBranchDetails(validId());
     expect(r.data.razorKey).toBeNull();
     expect(r.data.razorUrl).toBeNull();
@@ -800,7 +800,7 @@ describe('BranchModel.getBranchDetails', () => {
 
   test('applies boolean defaults for notification fields', async () => {
     const doc = { _id: validObjId(), branch_name: 'X', currency_value: [] };
-    mockModel.findById.mockReturnValue({ lean: jest.fn().mockResolvedValue(doc) });
+    mockModel.findOne.mockReturnValue({ lean: jest.fn().mockResolvedValue(doc) });
     const r = await bm.getBranchDetails(validId());
     expect(r.data.enable_notification_reminders).toBe(false);
     expect(r.data.enable_email_reminders).toBe(false);
@@ -810,7 +810,7 @@ describe('BranchModel.getBranchDetails', () => {
 
   test('applies string defaults for SMS fields', async () => {
     const doc = { _id: validObjId(), branch_name: 'X', currency_value: [] };
-    mockModel.findById.mockReturnValue({ lean: jest.fn().mockResolvedValue(doc) });
+    mockModel.findOne.mockReturnValue({ lean: jest.fn().mockResolvedValue(doc) });
     const r = await bm.getBranchDetails(validId());
     expect(r.data.sms_auto_send_time).toBe('10:00 am');
     expect(r.data.sms_retry_period).toBe('24');
@@ -818,7 +818,7 @@ describe('BranchModel.getBranchDetails', () => {
   });
 
   test('returns status:false when an exception is thrown', async () => {
-    mockModel.findById.mockImplementation(() => {
+    mockModel.findOne.mockImplementation(() => {
       throw new Error('fail');
     });
     const r = await bm.getBranchDetails(validId());

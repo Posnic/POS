@@ -1216,7 +1216,7 @@ class SettingModel extends BaseModel {
       }
       if (
         data.allow_sale_hard_delete !== undefined &&
-        String(this.user?.usertype || this.user?.role || '').toLowerCase() !== 'super_admin'
+        !require('../utils/account-authority').installationOwner(this.user)
       ) {
         return {
           status: false,

@@ -362,6 +362,11 @@
       });
     }
     if (aclCan('branch', 'write')) {
+      const activeBranch = PosnicPro.local.get('branch_id_set');
+      if (PosnicPro.local.get('usertype') === 'super_admin' && /^[a-f0-9]{24}$/i.test(activeBranch)) {
+        list.set('branch-admin-grant', { hash: 'branches/' + activeBranch + '/edit', control: 'branch-admin-email',
+          name: 'Branch Admin access', group: 'Settings', keywords: 'delegate administrator issue revoke branch credential' });
+      }
       list.set('settings/print', { hash: 'settings/print', name: 'Printing settings', group: 'Settings', keywords: 'printer paper receipt ESC/POS HTML PDF copies' });
       for (const button of document.querySelectorAll('#document-print-settings [data-print-tab]')) {
         if (button.hidden || !button.id) continue;
@@ -593,7 +598,7 @@
         const trigger = Array.from(document.querySelectorAll('#document-print-settings [data-print-tab]')).find(button => button.dataset.printTab === printPanel.dataset.printPanel);
         if (trigger) trigger.click();
       }
-      if (!field || !field.closest('.tab-pane.active')) return;
+      if (!field || (!field.closest('#branch-admin-card') && !field.closest('.tab-pane.active'))) return;
       const pane = field.closest('.tab-pane');
       if (pane && !pane.classList.contains('active')) {
         const trigger = document.querySelector('a[href="#' + CSS.escape(pane.id) + '"]');
