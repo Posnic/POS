@@ -443,3 +443,8 @@
 #ai-assist-chat .assist-day-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(78px,1fr));gap:10px;margin:10px 0 0;padding-top:10px;border-top:1px solid #8884}
 .assist-day-metrics dt{font-size:12px;font-weight:400}
 .assist-day-metrics dd{margin:2px 0 0;font-size:14px;font-weight:650;font-variant-numeric:tabular-nums}
+
+@media (max-width: 360px) {
+  #ai-assist-chat header { gap: 0; padding-inline: 4px; }
+  #ai-assist-chat header button { width: 30px; }
+}
