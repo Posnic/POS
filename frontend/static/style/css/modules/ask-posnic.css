@@ -448,3 +448,7 @@
   #ai-assist-chat header { gap: 0; padding-inline: 4px; }
   #ai-assist-chat header button { width: 30px; }
 }
+
+#ai-assist-chat .assist-references { margin: 2px 0 8px; font-size: 0.875em; }
+#ai-assist-chat .assist-references summary { width: fit-content; cursor: pointer; }
+#ai-assist-chat .assist-references ul { margin: 4px 0; padding-inline-start: 1.5em; }
