@@ -504,6 +504,10 @@ $(function () {
         return card;
     }
     function viewSavedRecord(payload){
+        if(payload.intent==='sale_editor' && /^[a-f\d]{24}$/i.test(payload.receipt_context)){
+            const actions=$('<div class="assist-record-actions">').appendTo(feed);
+            recordLink(actions,'#/sales/'+payload.receipt_context+'/edit',i18n.t('lang_edit_this_bill','Edit this bill'));
+        }
         if(payload.customerId && /^[a-f\d]{24}$/i.test(payload.customerId)){
             const actions=$('<div class="assist-record-actions">').appendTo(feed);
             recordLink(actions,'#/customers/'+payload.customerId,i18n.t('lang_view_details','View details'));
