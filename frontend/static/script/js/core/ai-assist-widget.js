@@ -253,6 +253,28 @@ $(function () {
         if(!user&&!local)PosnicPro.palette?.linkPageMentions?.(message[0]);
         feed.scrollTop(feed[0].scrollHeight);
     }
+    function answerLine(reply) {
+        const citations=Array.isArray(reply.citations)?reply.citations:[];
+        const used=new Set();
+        const answer=String(reply.answer||'').replace(/[ \t]*\[(\d+)\]/g,(marker,number)=>{
+            const index=Number(number)-1;
+            if(!citations[index]?.title)return marker;
+            used.add(index);
+            return '';
+        });
+        line(answer);
+        const titles=new Map();
+        for(const [index,citation] of citations.entries()){
+            if(used.size&&!used.has(index))continue;
+            const title=String(citation?.title||'').trim().replace(/\s+/g,' ');
+            if(title)titles.set(title.toLowerCase(),title);
+        }
+        if(!titles.size)return;
+        const details=$('<details class="assist-references">').appendTo(feed);
+        $('<summary>').text(i18n.t('lang_reference_title','Reference')+' ('+titles.size+')').appendTo(details);
+        const list=$('<ul>').appendTo(details);
+        for(const title of titles.values())$('<li>').text(title).appendTo(list);
+    }
     function reset() {
         pendingCash=null;
         receiptContext=null;
@@ -640,7 +662,8 @@ $(function () {
                             }
                         }else if(payload.recent_sales)recentSales(payload.recent_sales);
                         else if(payload.sales_summary)salesSummary(payload.sales_summary);
-                        else line(payload.question||payload.answer,message.role==='user');
+                        else if(message.role==='user')line(payload.question,true);
+                        else answerLine(payload);
                         if(!payload.receipt_summary && payload.intent==='cash_sale_action' && payload.sale_number)saleActions(payload.receipt_context,payload.sale_number);
                         if(message.role==='user')question=message.payload.question||'';
                         else if(message.role==='assistant'){
@@ -1624,7 +1647,7 @@ $(function () {
                 try{client.local_backup=(await window.electronAPI.desktop.capabilities()).backup===true;}catch{ /* Older desktop shells may lack capabilities. */ }
             }
             const r=await request('ask',{question,conversation_id:conversation,client,receipt_context:receiptContext,assist_model:modelChoice});if(revision!==turn)return;conversation=r.conversation_id;
-            if(r.cash_review)receiptReview(feed,r);else if(r.recent_sales)recentSales(r.recent_sales);else if(r.sales_summary)salesSummary(r.sales_summary);else line(r.answer);
+            if(r.cash_review)receiptReview(feed,r);else if(r.recent_sales)recentSales(r.recent_sales);else if(r.sales_summary)salesSummary(r.sales_summary);else answerLine(r);
             receiptContext=r.receipt_print?.id||r.receipt_context||receiptContext;
             if(r.cash_review)cashConfirmation(feed,r.cash_review,revision);
             reportActions(r);
@@ -1748,7 +1771,6 @@ $(function () {
                     refreshApprovalButtons();
                 }
             }
-            (r.citations||[]).forEach(c=>line(c.title+' · revision '+c.revision));
             if(r.action){$('<a href="#/askposnic"><lang class="lang_review_in_ai_assist">Review in AI Assist</lang></a>').appendTo(feed);}
             feedback(r.exchange_id);
             feed.scrollTop(feed[0].scrollHeight);
