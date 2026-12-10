@@ -1960,3 +1960,19 @@ test('Restaurant activation reviews one outlet, checks access again and enables 
     assert.match(next.answer,/already on/);assert.equal(next.restaurant_enable,undefined);
   }finally{await features.deleteOne(scope);await db.collection('branches').updateOne({_id:branch},{$unset:{table_options:1}});}
 });
+test('branch count uses current outlet assignments and excludes inactive and foreign shops',async()=>{
+  const visible=new ObjectId(),inactive=new ObjectId(),foreign=new ObjectId(),hidden=new ObjectId();
+  await db.collection('branches').insertMany([
+    {_id:visible,license,branch_name:'North'},
+    {_id:inactive,license,branch_name:'Closed',isActive:false},
+    {_id:foreign,license:new ObjectId(),branch_name:'Foreign'},
+    {_id:hidden,license,branch_name:'Unassigned'}
+  ]);
+  await db.collection('users').updateOne({_id:owner},{$set:{branch_access:[branch,visible,visible,inactive,foreign].map(branch_id=>({branch_id}))}});
+  const prompt='how many branches how this shop ?';
+  const reply=await ask(prompt);
+  assert.equal(reply.intent,'branch_count');assert.match(reply.answer,/2 active branches/);assert.match(reply.answer,/Test outlet \(current\)/);
+  assert.match(reply.answer,/North/);assert.doesNotMatch(reply.answer,/Foreign|Closed|Unassigned/);
+  assert.match((await ask('How many outlets do we have?')).answer,/2 active branches/);
+  cloud=false;assert.equal((await ask(prompt)).cloud_offer,'signup');
+});

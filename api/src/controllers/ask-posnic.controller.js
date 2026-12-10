@@ -232,12 +232,29 @@ class AskPosnicController {
       }
 
       const preferences = await platform.getPreferences(req);
+      const workflows = require('../services/ai-assist-workflows');
       const featureGuides = require('../services/ai-assist-feature-guides');
       if (
         featureGuides.asksEnabled(question) &&
         platform.capabilityAllowed(preferences, 'help', req.user)
       )
         return res.json({ type: 'success', data: await featureGuides.enabledList(req, question) });
+      if (outletInsights.asksBranchCount(question)) {
+        let data;
+        if (!req.assistAccess.cloud) {
+          data = {
+            intent: 'help',
+            ...workflows.cloudPrompt(req.assistAccess.state, 'check live branch counts in chat'),
+          };
+        } else {
+          data = await outletInsights.countBranches(req);
+        }
+        data.conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+          question,
+        });
+        await platform.saveMessage(req, data.conversation_id, 'assistant', data);
+        return res.json({ type: 'success', data });
+      }
       const printerHelp = require('../services/ai-assist-printer-help');
       const printerKind = printerHelp.identify(question);
       if (printerKind) {
@@ -388,7 +405,6 @@ class AskPosnicController {
         /^\s*(?:(?:please|can you|could you|would you|i want (?:you )?to)\s+)*(?:(?:do|make|create|add|record|ring up|process|complete|enter|book|start)\s+(?:(?:me|a|an|one|new|cash|retail)\s+)*(?:sale|sales|bill|transaction)\b|sell\s+\S)/i.test(
           question
         );
-      const workflows = require('../services/ai-assist-workflows');
       const restaurant = await workflows.restaurantAnswer(req, question, preferences, saleRequest);
       if (restaurant) return res.json({ type: 'success', data: restaurant });
       const pdfRequest =
@@ -1438,6 +1454,11 @@ class AskPosnicController {
     const hasOutletHistory = rows.some((row) =>
       (row.messages || []).some((message) => message.payload?.intent === 'outlet_comparison')
     );
+    const branchDirectory = rows.some((row) =>
+      (row.messages || []).some((message) => message.payload?.intent === 'branch_count')
+    )
+      ? await outletInsights.historyAccess(req, { directory: true })
+      : new Set();
     const allowedOutlets = hasOutletHistory ? await outletInsights.historyAccess(req) : new Set();
     const receipts = require('../services/ai-assist-receipts');
     const visibleReceipts = await receipts.visibleSavedReceipts(req, rows);
@@ -1467,6 +1488,8 @@ class AskPosnicController {
               req.user?.access?.sales?.session_filter !== true)) &&
           (intent !== 'customer_revenue' ||
             require('../services/ai-assist-operator').allowed(req.user, 'customer', 'read')) &&
+          (intent !== 'branch_count' ||
+            outletInsights.canReadSaved(message.payload, branchDirectory)) &&
           (intent !== 'outlet_comparison' ||
             outletInsights.canReadSaved(message.payload, allowedOutlets)) &&
           (![
@@ -1509,7 +1532,7 @@ class AskPosnicController {
                           (req.assistAccess.restaurant &&
                             require('../services/ai-assist-workflows').canOpenKot(req.user)))
                       : canPrepare(req, intent.replace(/_action$/, ''))
-                    : financials));
+                    : intent === 'branch_count' || financials));
         if (!allowed)
           return {
             role: message.role,
