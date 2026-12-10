@@ -4,6 +4,9 @@ $(function () {
     if (document.getElementById('ai-assist-launch')) return;
     const i18n = { t: (key, english) => PosnicPro.i18n?.t(key, english) ?? english };
     const icons={
+        "expand": '<path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/>',
+        "restore": '<path d="M3 8h5V3m13 5h-5V3M8 21v-5H3m13 5v-5h5"/>',
+        "camera": '<path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="4"/>',
         "search": "<circle cx=\"10.5\" cy=\"10.5\" r=\"6.5\"/><path d=\"m16 16 5 5\"/>",
         "compose": "<path d=\"M12 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6M10 14l1-4 7-7 3 3-7 7z\"/>",
         "printer": '<path d="M7 8V3h10v5M7 17H4V9h16v8h-3"/><path d="M7 14h10v7H7zM16 11h1"/>',
@@ -43,7 +46,7 @@ $(function () {
     }
     const launcher=$('<button type="button" id="ai-assist-launch" aria-label="Open AI Assist" data-t-aria-label="lang_open_ai_assist" title="AI Assist" data-t-title="lang_ai_assist">').html(icon('spark')).appendTo('body');
     const panel=$(`<section id="ai-assist-chat" aria-label="AI Assist" data-t-aria-label="lang_ai_assist" hidden>
-<header><button type="button" data-do="history" aria-label="Chat history" data-t-aria-label="lang_chat_history" title="Chat history" data-t-title="lang_chat_history" aria-expanded="false" aria-controls="assist-drawer">${icon('history')}</button><div class="assist-heading"><strong><lang class="lang_ai_assist">AI Assist</lang></strong><span class="assist-thread-title" hidden></span></div><button type="button" data-do="search" aria-label="Search recent chats" data-t-aria-label="lang_search_recent_chats" title="Search recent chats (Ctrl/⌘ K)" data-t-title="lang_search_recent_chats_ctrl_k">${icon('search')}</button><button type="button" data-do="fresh" aria-label="New chat" data-t-aria-label="lang_new_chat" title="New chat" data-t-title="lang_new_chat">${icon('compose')}</button><button type="button" data-do="close" aria-label="Close chat" data-t-aria-label="lang_close_chat" title="Close chat" data-t-title="lang_close_chat">${icon('close')}</button></header>
+<header><button type="button" data-do="history" aria-label="Chat history" data-t-aria-label="lang_chat_history" title="Chat history" data-t-title="lang_chat_history" aria-expanded="false" aria-controls="assist-drawer">${icon('history')}</button><div class="assist-heading"><strong><lang class="lang_ai_assist">AI Assist</lang></strong><span class="assist-thread-title" hidden></span></div><button type="button" data-do="search" aria-label="Search recent chats" data-t-aria-label="lang_search_recent_chats" title="Search recent chats (Ctrl/⌘ K)" data-t-title="lang_search_recent_chats_ctrl_k">${icon('search')}</button><button type="button" data-do="fresh" aria-label="New chat" data-t-aria-label="lang_new_chat" title="New chat" data-t-title="lang_new_chat">${icon('compose')}</button><button type="button" data-do="capture" hidden aria-label="Save chat screenshot" title="Save chat screenshot" data-t-title="lang_save_chat_screenshot" data-t-aria-label="lang_save_chat_screenshot">${icon('camera')}</button><button type="button" data-do="expand" aria-pressed="false" aria-label="Full screen" title="Full screen" data-t-title="lang_rd_full_screen" data-t-aria-label="lang_rd_full_screen">${icon('expand')}</button><button type="button" data-do="close" aria-label="Close chat" data-t-aria-label="lang_close_chat" title="Close chat" data-t-title="lang_close_chat">${icon('close')}</button></header>
 <aside id="assist-drawer" aria-label="Chat history" data-t-aria-label="lang_chat_history" hidden><strong><lang class="lang_recent_chats">Recent chats</lang></strong><label class="assist-search">${icon('search')}<input type="search" aria-label="Search recent chats" data-t-aria-label="lang_search_recent_chats" placeholder="Search recent chats" data-t-placeholder="lang_search_recent_chats" maxlength="120"></label><div class="assist-history"></div></aside>
 <section class="assist-start" aria-label="Start a conversation" data-t-aria-label="lang_start_a_conversation"><h2><lang class="lang_how_can_i_help">How can I help?</lang></h2><button type="button" data-prompt="How do I get started with AI Assist?"><lang class="lang_getting_started">Getting started</lang></button><button type="button" data-prompt="How do I import items?"><lang class="lang_how_do_i_import_items">How do I import items?</lang></button><button type="button" data-prompt="How do I record a cash sale?"><lang class="lang_how_do_i_record_a_cash_sale">How do I record a cash sale?</lang></button></section>
 <div class="assist-feed" role="log" aria-live="polite"></div><div class="assist-queue" aria-label="Queued messages" data-t-aria-label="lang_queued_messages" hidden></div>
@@ -52,6 +55,50 @@ $(function () {
 <select data-access aria-label="AI Assist access" data-t-aria-label="lang_ai_assist_access" title="Access for this sign-in and outlet" data-t-title="lang_access_for_this_sign_in_and_outlet" disabled><option value="read" data-t="lang_read_only">Read only</option><option value="ask" selected data-t="lang_ask_before_changes">Ask before changes</option><option value="auto" data-t="lang_auto_approve_routine_changes">Auto-approve routine changes</option></select>
 <input type="file" hidden><button disabled type="button" data-do="mic" aria-label="Dictate" data-t-aria-label="lang_dictate">${icon('mic')}</button><button type="submit" aria-label="Send message" data-t-aria-label="lang_send_message" title="Send message" data-t-title="lang_send_message">${icon('send')}</button></div></form></section>`).appendTo('body');
     const feed = panel.find('.assist-feed'), input = panel.find('textarea').first();
+    const expand=panel.find('[data-do=expand]'), captureButton=panel.find('[data-do=capture]');
+    function setExpanded(full){
+        const label=full?i18n.t('lang_rd_exit_full_screen','Exit full screen'):i18n.t('lang_rd_full_screen','Full screen');
+        const key=full?'lang_rd_exit_full_screen':'lang_rd_full_screen';
+        panel.toggleClass('assist-expanded',full);
+        expand.html(icon(full?'restore':'expand')).attr({'aria-pressed':String(full),'aria-label':label,title:label,'data-t-title':key,'data-t-aria-label':key});
+        captureButton.prop('hidden',!full);
+    }
+    expand.on('click',()=>setExpanded(!panel.hasClass('assist-expanded')));
+    const grip=$('<span class="assist-resize-grip" aria-hidden="true">').attr('title',i18n.t('lang_resize_chat','Drag to resize chat')).appendTo(panel)[0];
+    let drag=null;
+    grip.addEventListener('pointerdown',e=>{
+        if(e.button!==0||drag)return;
+        const rect=panel[0].getBoundingClientRect();
+        drag={id:e.pointerId,right:rect.right,bottom:rect.bottom};
+        grip.setPointerCapture(e.pointerId);e.preventDefault();
+    });
+    grip.addEventListener('pointermove',e=>{
+        if(drag?.id!==e.pointerId)return;
+        panel[0].style.setProperty('--assist-width',Math.round(Math.max(320,drag.right-e.clientX))+'px');
+        panel[0].style.setProperty('--assist-height',Math.round(Math.max(300,drag.bottom-e.clientY))+'px');
+    });
+    grip.addEventListener('lostpointercapture',()=>{drag=null;});
+    captureButton.on('click',async()=>{
+        captureButton.prop('disabled',true);
+        try{
+            await PosnicPro.lazy.load('html2canvas');
+            const canvas=await window.html2canvas(panel[0],{scale:1,logging:false,onclone:(doc,copy)=>{
+                copy.querySelectorAll('header button,aside,form,.assist-queue,.assist-resize-grip').forEach(el=>el.remove());
+                Object.assign(copy.style,{position:'absolute',inset:'0 auto auto 0',width:panel[0].clientWidth+'px',height:'auto',maxHeight:'none',overflow:'visible'});
+                const log=copy.querySelector('.assist-feed');
+                Object.assign(log.style,{flex:'none',height:'auto',overflow:'visible'});
+                log.scrollTop=0;
+                // Canvas rendering needs an RGB fallback for theme colors mixed by CSS.
+                copy.querySelectorAll('button').forEach(el=>{el.style.backgroundColor='transparent';el.style.borderColor='currentColor';});
+            }});
+            const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
+            if(!blob)throw Error('Screenshot unavailable');
+            const url=URL.createObjectURL(blob),link=document.createElement('a');
+            link.href=url;link.download='ai-assist-chat.png';document.body.appendChild(link);link.click();link.remove();
+            setTimeout(()=>URL.revokeObjectURL(url),60000);
+        }catch(error){PosnicPro.alert('error',i18n.t('lang_chat_screenshot_failed','Could not save the chat screenshot.'));}
+        finally{captureButton.prop('disabled',false);}
+    });
     const voiceStatus=panel.find('.assist-voice-status'), mic=panel.find('[data-do=mic]');
     function voiceMessage(text) {voiceStatus.text(text).prop('hidden',!text);}
     const lengthStatus=$('<small role="status" hidden>').insertBefore(input);
@@ -501,7 +548,7 @@ $(function () {
     });
     panel.on('keydown',e=>{
         if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();openHistory();}
-        if(e.key==='Escape'){e.preventDefault();if(!panel.find('#assist-drawer').prop('hidden')){drawer(false);input.trigger('focus');}else{setOpen(false);launcher.trigger('focus');}}
+        if(e.key==='Escape'){e.preventDefault();if(!panel.find('#assist-drawer').prop('hidden')){drawer(false);input.trigger('focus');}else if(panel.hasClass('assist-expanded')){setExpanded(false);expand.trigger('focus');}else{setOpen(false);launcher.trigger('focus');}}
     });
     panel.on('click','[data-do]',async function(){
         const action=this.dataset.do, revision=turn;
