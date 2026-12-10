@@ -11,6 +11,7 @@ const REPORTS = new Set([
   'receipt_average',
   'profit',
   'tax',
+  'tax_payable',
   'payment_mix',
   'top_items',
   'slow_items',

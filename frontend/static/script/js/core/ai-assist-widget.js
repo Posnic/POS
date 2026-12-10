@@ -415,7 +415,7 @@ $(function () {
     function reportActions(report){
         if(!report.scope)return;
         if(!report.sales_export&&!reportTables[report.intent]){
-            const pages=['#/taxreport','#/paymentreport','#/itemreport','#/categoryreport','#/lowstockitems'];
+            const pages=['#/taxpayable','#/taxreport','#/paymentreport','#/itemreport','#/categoryreport','#/lowstockitems'];
             const page=String(report.link||'').toLowerCase();
             if(pages.includes(page))recordLink($('<div class="assist-record-actions">').appendTo(feed),page,i18n.t('lang_view_report','View report'));
             return;

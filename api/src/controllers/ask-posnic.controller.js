@@ -177,6 +177,7 @@ class AskPosnicController {
           'sales',
           'profit',
           'tax',
+          'tax_payable',
           'payment_mix',
           'top_items',
           'slow_items',
@@ -1094,6 +1095,59 @@ class AskPosnicController {
           message: 'Your current session does not include that report period.',
           data: null,
         });
+      if (intent === 'tax_payable') {
+        if (
+          !dashboardController.canSeeFinancials(req.user) ||
+          req.user.access?.report?.read !== true
+        )
+          return res
+            .status(403)
+            .json({ type: 'error', message: 'Report access is required to view tax payable.' });
+        const report = await require('../services/sale.service').taxPayablePage({
+          starting_date: filtered.start_date,
+          ending_date: filtered.end_date,
+          branch_id: model.branchId,
+          license: req.user.license,
+        });
+        if (!report.status) throw new Error('Could not load Tax Payable.');
+        const months = report.data.months;
+        const amount = months.reduce((sum, row) => sum + row.net.total, 0).toFixed(2);
+        const branches = await model.getCollection('branches');
+        const { ObjectId } = require('mongodb');
+        const branch = await branches.findOne(
+          {
+            _id: new ObjectId(String(model.branchId)),
+            license: new ObjectId(String(req.user.license)),
+          },
+          { projection: { currency: 1 } }
+        );
+        const { currencyCode, currencySymbol } = require('../utils/currency-label');
+        const money = [currencyCode(branch?.currency) || currencySymbol(branch?.currency), amount]
+          .filter(Boolean)
+          .join(' ');
+        const label = ['week', 'month', 'year'].includes(period)
+          ? 'this ' + period
+          : period.replace('_', ' ');
+        const data = {
+          intent,
+          period,
+          mode: 'direct',
+          conversation_id: conversationId,
+          answer: months.length
+            ? 'Tax payable for ' + label + ' is ' + money + ' after eligible purchase credits.'
+            : 'The Tax Payable report has no tax entries for ' + label + '.',
+          source: 'Tax Payable',
+          link: '#/taxpayable',
+          scope: {
+            branch_id: String(model.branchId),
+            from: new Date(filtered.start_date).toISOString(),
+            to: new Date(filtered.end_date).toISOString(),
+          },
+        };
+        await platform.saveMessage(req, conversationId, 'assistant', data);
+        await platform.audit(req, 'question', { intent, period, report: data.source });
+        return res.json({ type: 'success', data });
+      }
       if (intent === 'promotion_performance') {
         if (!dashboardController.canSeeFinancials(req.user))
           return res.status(403).json({
@@ -1402,6 +1456,9 @@ class AskPosnicController {
             preferences.allowed_actions.includes('sale_draft')) &&
           (intent !== 'recent_sales' ||
             require('../services/ai-assist-operator').allowed(req.user, 'sales', 'read')) &&
+          (intent !== 'tax_payable' ||
+            (req.user?.access?.report?.read === true &&
+              req.user?.access?.sales?.session_filter !== true)) &&
           (intent !== 'customer_revenue' ||
             require('../services/ai-assist-operator').allowed(req.user, 'customer', 'read')) &&
           (intent !== 'outlet_comparison' ||

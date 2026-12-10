@@ -1921,3 +1921,14 @@ test('edit last sales opens the most recent recorded bill in the current outlet 
   cloud=false;const guide=await ask('edit last sales');
   assert.equal(guide.receipt_context,undefined);assert.match(guide.answer,/Sales History/);
 });
+test('monthly tax payable after sales uses the Tax Payable report with eligible purchase credit',async()=>{
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true}});
+  const date=new Date(),record={...scope,date,items:[{igst_tax:80}],sale_process:'Add',items_total:1080};
+  await db.collection('sales').insertOne(record);
+  await db.collection('receivings').insertMany([{...scope,date,items:[{igst_tax:30}]},{...scope,date,itc_eligible:false,items:[{igst_tax:400}]}]);
+  const previous=await ask('total sales this month');
+  const reply=await post('ask',{question:'this month tax need to pay ?',conversation_id:previous.conversation_id});
+  assert.equal(reply.intent,'tax_payable');assert.match(reply.answer,/50\.00/);
+  assert.equal(reply.period,'month');assert.equal(reply.link,'#/taxpayable');assert.equal(reply.sales_export,undefined);
+  await post('ask',{question:'this month tax payable'},{bearer:staffToken,status:403});
+});
