@@ -1757,3 +1757,27 @@ test('give last 4 sales follows yesterday and orders receipts by time instead of
   assert.equal((await ask('show the latest two receipts')).recent_sales.entries[0].receipt,'TODAY');
   assert.equal((await post('ask',{question:'last four sales today',conversation_id:first.conversation_id})).recent_sales.entries.length,1);
 });
+
+test('paid model selection is licensed per Cloud shop and enforced on each request',async t=>{
+  const ai=require('../../src/services/ai.service'),routing=require('../../src/services/ask-posnic-routing');
+  const seen=[];
+  const original=routing.clarify;
+  t.mock.method(routing,'clarify',async(q,kind,context)=>{
+    seen.push((await ai.settingsFor(context)).model);
+    return original(q,kind,context,async()=>({status:false}));
+  });
+  const names=['POSNIC_MANAGED_AI_PROVIDER','POSNIC_AI_ASSIST_INCLUDED_BEDROCK','POSNIC_ASSIST_PREMIUM_LICENSES','POSNIC_ASSIST_PREMIUM_MODEL','POSNIC_MANAGED_AI_MODEL'];
+  const old=names.map(k=>process.env[k]);
+  t.after(()=>names.forEach((k,i)=>{if(old[i]===undefined)delete process.env[k];else process.env[k]=old[i];}));
+  Object.assign(process.env,{POSNIC_MANAGED_AI_PROVIDER:'bedrock',POSNIC_AI_ASSIST_INCLUDED_BEDROCK:'1',POSNIC_ASSIST_PREMIUM_MODEL:'example-paid',POSNIC_MANAGED_AI_MODEL:'example-included',POSNIC_ASSIST_PREMIUM_LICENSES:'{}'});
+  const body={question:'Which figure represents a typical checkout this week?',assist_model:'premium'};
+  assert.equal((await call(assistant+'access')).models.premium,false);
+  await post('ask',body,{status:403});
+  await post('ask',{...body,assist_model:'arbitrary-model'},{status:400});
+  process.env.POSNIC_ASSIST_PREMIUM_LICENSES=JSON.stringify({[license]:new Date(Date.now()+60000).toISOString()});
+  assert.equal((await call(assistant+'access')).models.premium,true);
+  await Promise.all([post('ask',body),post('ask',{...body,assist_model:'standard'})]);
+  assert.deepEqual(seen.sort(),['example-included','example-paid']);
+  cloud=false;await post('ask',body,{status:403});
+  cloud=true;process.env.POSNIC_ASSIST_PREMIUM_LICENSES=JSON.stringify({[license]:'2020-01-01T00:00:00Z'});await post('ask',body,{status:403});
+});

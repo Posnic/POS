@@ -314,3 +314,29 @@
 @media(max-width:480px){
     #ai-assist-chat:not(.assist-expanded){width:min(var(--assist-width, 480px),calc(100vw - 16px));}
 }
+#ai-assist-chat .assist-tools .assist-picker-trigger {
+    display: inline-block; width: auto; min-width: 0; max-width: 150px;
+    padding: 4px 8px; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.assist-picker-trigger::after { content: "⌄"; margin-inline-start: 5px; opacity: .65; }
+.assist-tools [data-picker=model] { margin-inline-start: auto; }
+.assist-tools [data-lock=mic] { margin-left: 0; }
+#ai-assist-chat .assist-picker {
+    position: absolute; bottom: 43px; left: 7px; z-index: 6; box-sizing: border-box;
+    width: min(310px,calc(100% - 14px)); max-height: min(315px,65dvh); overflow-y: auto;
+    padding: 10px; border: 1px solid #8886; border-radius: 14px;
+    background: var(--theme-card-bg,#fff); color: inherit; box-shadow: 0 7px 28px #0002;
+}
+#ai-assist-chat .assist-model-picker { left: auto; right: 7px; }
+.assist-picker > strong { display: block; margin: 2px 7px 7px; font-size: 12px; }
+.assist-picker input { box-sizing: border-box; width: 100%; border: 1px solid #8886; background: transparent; color: inherit; padding: 6px 9px; border-radius: 7px; margin-bottom: 5px; }
+#ai-assist-chat .assist-picker-row { width: 100%; display: flex; align-items: center; justify-content: space-between; text-align: start; padding: 7px 9px; }
+.assist-picker-row b,.assist-picker-row small { display: block; }
+.assist-picker-row b { font-size: 13px; font-weight: 550; }
+.assist-picker-row small { font-size: 12px; opacity: .8; }
+#ai-assist-chat .assist-picker-row[aria-pressed=true] { background: #8882; }
+#ai-assist-chat .assist-picker-row:disabled { opacity: .7; }
+.assist-picker > a { display: block; padding: 8px 9px 2px; font-size: 12px; }
+@media(max-width:480px){#ai-assist-chat .assist-tools .assist-picker-trigger{max-width:110px;padding-inline:4px;}}
+.assist-picker-row .assist-choice-icon { display: inline-flex; flex: 0 0 auto; margin-inline-end: 9px; }
+.assist-picker-row .assist-choice-text { flex: 1; min-width: 0; }

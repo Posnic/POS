@@ -19,6 +19,7 @@ router.use(
   })
 );
 const beta = require('../services/ai-assist-beta');
+const models = require('../services/ai-assist-models');
 router.use(beta.guard);
 const access = require('../services/ai-assist-access');
 const catalog = require('../services/ai-assist-catalog');
@@ -179,7 +180,10 @@ router.patch('/response-language', changeSetting('response-language'));
 router.get(
   '/access',
   endpoint(async (req, res) =>
-    res.json({ type: 'success', data: { ...req.assistAccess, mode: await access.get(req) } })
+    res.json({
+      type: 'success',
+      data: { ...req.assistAccess, models: models.options(req), mode: await access.get(req) },
+    })
   )
 );
 router.post('/support', beta.support);
@@ -192,6 +196,7 @@ const archive = require('../services/ai-assist-archive');
 router.post('/exchanges/:id/rating', endpoint(archive.rate));
 router.post(
   '/ask',
+  models.authorize,
   require('../services/ask-posnic-metrics.service').observe,
   archive.resume,
   archive.capture,

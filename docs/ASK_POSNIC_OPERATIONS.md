@@ -1370,3 +1370,9 @@ passed. An earlier desktop attempt exited without recorded final counts.
 These are completed full runs with failures resolved by focused test repairs,
 not fresh clean full-suite runs after the repairs. Application code did not change
 after those runs. No test, CI job or production protection was removed.
+
+## Paid model access in the chat composer
+
+Standard uses the current AI configuration. In a managed Cloud deployment with included Bedrock enabled, Support can offer one additional Bedrock Converse model. Configure its inference profile in `POSNIC_ASSIST_PREMIUM_MODEL` and its customer-facing name in `POSNIC_ASSIST_PREMIUM_LABEL`. Verify model access with the workload role before selling the upgrade. After payment, set the license ID and UTC expiry in `POSNIC_ASSIST_PREMIUM_LICENSES` on the managed service and reload the environment. Remove the grant to revoke access. See the example in `api/.env.example`.
+
+The model picker remembers the choice for the current tab, operator and outlet. Each chat request checks Cloud status and the license grant. Model selection applies to managed model calls during that turn. Local POS operations and approval rules use the same controls for both tiers. The support link opens an email draft to info@posnic.com. Payment collection and a token allowance are separate from this manual upgrade.

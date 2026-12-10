@@ -1,0 +1,52 @@
+'use strict';
+
+const { AsyncLocalStorage } = require('node:async_hooks');
+const selection = new AsyncLocalStorage();
+
+function premium(req) {
+  if (
+    !req.assistAccess?.cloud ||
+    process.env.POSNIC_MANAGED_AI_PROVIDER !== 'bedrock' ||
+    process.env.POSNIC_AI_ASSIST_INCLUDED_BEDROCK !== '1'
+  )
+    return null;
+  const model = process.env.POSNIC_ASSIST_PREMIUM_MODEL?.trim();
+  if (!model) return null;
+  try {
+    const grants = JSON.parse(process.env.POSNIC_ASSIST_PREMIUM_LICENSES || '{}');
+    const expires = grants[String(req.tenantContext.licenseId)];
+    return typeof expires === 'string' && Date.parse(expires) > Date.now() ? model : null;
+  } catch {
+    return null;
+  }
+}
+
+function options(req) {
+  return {
+    premium: Boolean(premium(req)),
+    premiumLabel: process.env.POSNIC_ASSIST_PREMIUM_LABEL?.trim() || 'Advanced',
+    standardLabel:
+      process.env.POSNIC_MANAGED_AI_PROVIDER === 'bedrock' &&
+      process.env.POSNIC_AI_ASSIST_INCLUDED_BEDROCK === '1' &&
+      (!process.env.POSNIC_MANAGED_AI_MODEL ||
+        process.env.POSNIC_MANAGED_AI_MODEL === require('./bedrock-provider').DEFAULT_MODEL)
+        ? 'Nova 2 Lite'
+        : 'Standard',
+  };
+}
+
+function authorize(req, res, next) {
+  const choice = req.body?.assist_model;
+  if (choice === undefined || choice === 'standard') return next();
+  if (choice !== 'premium')
+    return res.status(400).json({ type: 'error', message: 'Choose an available AI Assist model.' });
+  const model = premium(req);
+  if (!model)
+    return res.status(403).json({
+      type: 'error',
+      message: 'Contact Posnic Support to enable advanced models for this shop.',
+    });
+  return selection.run(model, next);
+}
+
+module.exports = { options, authorize, selectedModel: () => selection.getStore() };

@@ -27,6 +27,10 @@ async function main(){
       await page.addScriptTag({path:path.join(root,file)});
     const click=name=>page.getByRole('button',{name,exact:true}).click();
     await click('Open AI Assist');
+    async function chooseMode(id){
+      await page.locator('[data-picker=access]').click();
+      await page.locator('.assist-picker-row').filter({has:page.getByText(id==='ask'?'Ask before changes':'Read only',{exact:true})}).click();
+    }
     const picker=page.locator('#ai-assist-chat input[type=file]');
     async function upload(name,buffer){
       const remove=page.getByRole('button',{name:'Remove attachment'});
@@ -51,15 +55,14 @@ async function main(){
       assert.equal(Buffer.from(posted.at(-1).payload.data,'base64').toString('utf8'),'"itemid","selling_price"\r\n"00123","70"');
       assert.equal(await page.evaluate(()=>calls.filter(c=>c.route.endsWith('/confirm')).length),idx);
       const approve=page.getByRole('button',{name:'Approve price updates',exact:true}).last();
-      const mode=page.locator('#ai-assist-chat [data-access]');
-      await mode.selectOption('read');
+      await chooseMode('read');
       assert.equal(await approve.isDisabled(),true);
       await approve.dispatchEvent('click');
       assert.equal(await page.evaluate(()=>calls.filter(c=>c.route.endsWith('/confirm')).length),idx);
-      await mode.selectOption('ask');
+      await chooseMode('ask');
       await approve.click();
-      await mode.selectOption('read');
-      await mode.selectOption('ask');
+      await chooseMode('read');
+      await chooseMode('ask');
       assert.equal(await approve.isDisabled(),true);
     }
     sheet.getCell('D2').value={formula:'35*2',result:70};
@@ -95,8 +98,7 @@ async function main(){
     await click('Review SKU and selling price only');
     await page.getByRole('button',{name:'Approve price updates',exact:true}).waitFor();
     assert.deepEqual(await page.evaluate(()=>calls.slice(-3).map(c=>c.route)),['files/preview','files/fixture/confirm','files/preview']);
-    const mode=page.locator('#ai-assist-chat [data-access]');
-    await mode.selectOption('read');
+    await chooseMode('read');
     await upload('item.png',await page.screenshot({clip:{x:0,y:0,width:12,height:12}}));
     const submitPhoto=page.getByRole('button',{name:'Send photo to POS for review'});
     await submitPhoto.waitFor();
@@ -104,14 +106,14 @@ async function main(){
     assert.equal(await submitPhoto.isDisabled(),true);
     await submitPhoto.dispatchEvent('click');
     assert.equal(await page.evaluate(()=>calls.length),beforePhoto);
-    await mode.selectOption('ask');
+    await chooseMode('ask');
     await page.getByLabel('Item name or SKU').fill('00123');
     await submitPhoto.click();
     const approvePhoto=page.getByRole('button',{name:'Approve photo'});
     await approvePhoto.waitFor();
-    await mode.selectOption('read');
+    await chooseMode('read');
     assert.equal(await approvePhoto.isDisabled(),true);
-    await mode.selectOption('ask');
+    await chooseMode('ask');
     await approvePhoto.click();
     assert.equal(await page.evaluate(()=>calls.length),beforePhoto+2);
     for(const prefix of ['','sep=;\r\n']){
