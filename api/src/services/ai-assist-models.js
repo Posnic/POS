@@ -42,12 +42,10 @@ function authorize(req, res, next) {
     return res.status(400).json({ type: 'error', message: 'Choose an available AI Assist model.' });
   const model = premium(req);
   if (!model)
-    return res
-      .status(403)
-      .json({
-        type: 'error',
-        message: 'Contact Posnic Support to enable advanced models for this shop.',
-      });
+    return res.status(403).json({
+      type: 'error',
+      message: 'Contact Posnic Support to enable advanced models for this shop.',
+    });
   return selection.run(model, next);
 }
 
