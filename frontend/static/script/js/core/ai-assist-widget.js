@@ -249,7 +249,8 @@ $(function () {
     function line(text, user=false, local=false) {
         start.prop('hidden',true);
         if(user&&!title.text())title.text(text).attr('title',text).prop('hidden',false);
-        $('<div>').addClass(user?'assist-user':'assist-answer').toggleClass('assist-device-only',local).text(text).appendTo(feed);
+        const message=$('<div>').addClass(user?'assist-user':'assist-answer').toggleClass('assist-device-only',local).text(text).appendTo(feed);
+        if(!user&&!local)PosnicPro.palette?.linkPageMentions?.(message[0]);
         feed.scrollTop(feed[0].scrollHeight);
     }
     function reset() {

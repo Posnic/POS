@@ -293,7 +293,7 @@
     }
     return true;
   }
-  function commands() {
+  function commands(pagesOnly = false) {
     const list = new Map();
     for (const [name, hash, acl, keywords] of PAGES) {
       if (!aclCan(...acl)) continue;
@@ -348,6 +348,7 @@
       });
     }
     for (const hash of blocked) if (!permitted.has(hash)) list.delete(hash);
+    if (pagesOnly) return [...list.values()];
     for (const action of ACTIONS)
       if (action.visible()) list.set(action.name, { ...action,
         name: action.nameKey ? PosnicPro.i18n.t(action.nameKey, action.name) : action.name,
@@ -839,7 +840,44 @@
       () => {},
     );
   }
-  PosnicPro.palette = { open, close, takeItem, resetSession, toggle: () => (opened ? close() : open()) };
+  // Link page labels in plain answer text using destinations from this operator's menu.
+  function linkPageMentions(element) {
+    const text = element.textContent;
+    if (!text) return;
+    const destinations = new Map();
+    function register(label, hash) {
+      if (!label || label.length < 3 || /^(new|add|view all|edit|delete|save|open|print)$/i.test(label)) return;
+      const key = label.trim().toLowerCase();
+      destinations.set(key, destinations.has(key) && destinations.get(key) !== hash ? null : hash);
+    }
+    for (const page of commands(true)) {
+      if (!/^[a-z][\w/-]*$/i.test(page.hash)) continue;
+      for (const label of [page.name, ...(page.phrases || [])]) register(label, page.hash);
+      if (page.hash === 'sales/new') register('Sales \u2192 New Sale', page.hash);
+      if (page.hash === 'sales') register('Sales', page.hash);
+    }
+    const labels = [...destinations.keys()].filter(key => destinations.get(key) && text.toLowerCase().includes(key));
+    if (!labels.length) return;
+    const escape = label => label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const pattern = new RegExp('(?<![\\p{L}\\p{N}_/#])(?:' +
+      labels.sort((a,b) => b.length-a.length).map(escape).join('|') + ')(?![\\p{L}\\p{N}_/])', 'giu');
+    const result = document.createDocumentFragment();
+    let end = 0;
+    for (const match of text.matchAll(pattern)) {
+      const label = match[0];
+      // A lowercase noun in prose ("your sales today") is rarely a navigation instruction.
+      if (!label.includes(' ') && label === label.toLowerCase() && /[a-z]/i.test(label) &&
+          !/\b(?:open|visit|under|choose|go to|select|in)\s+$/i.test(text.slice(0,match.index))) continue;
+      const link = document.createElement('a');
+      link.className = 'assist-page-link';
+      link.href = '#/' + destinations.get(label.toLowerCase());
+      link.textContent = label;
+      result.append(text.slice(end,match.index), link);
+      end = match.index + label.length;
+    }
+    if (end) { result.append(text.slice(end)); element.replaceChildren(result); }
+  }
+  PosnicPro.palette = { linkPageMentions, open, close, takeItem, resetSession, toggle: () => (opened ? close() : open()) };
   document.addEventListener('click', (e) => {
     if (e.target.closest('#posnic-header-search, #posnic-mobile-search')) open();
   });
