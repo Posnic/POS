@@ -292,7 +292,7 @@ $(function () {
         button.on('click',async()=>{
             const generation=scopeRevision;
             const current=()=>generation===scopeRevision&&button[0].isConnected&&String(PosnicPro.local.get('branch_id_set'))===report.scope.branch_id;
-            if(!current()){status.text('Switch to the report outlet to download it.');return;}
+            if(!current()){status.text(PosnicPro.i18n.t('lang_switch_to_the_report_outlet_to_download_it', 'Switch to the report outlet to download it.'));return;}
             button.prop('disabled',true);status.text('Preparing report…');
             try{
                 const count=await exportReport(report,current);
