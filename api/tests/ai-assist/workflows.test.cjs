@@ -282,15 +282,15 @@ test('customer commands review the name and phone and save once through customer
 });
 test('discount command asks for scope and carries its percentage into the selected workflow',async()=>{
   for(const [choice,page] of [['This sale only','sales/new'],['Reusable coupon','settings/marketingmodule']]){
-    const review=await ask('add 10% discount to all items');
+    const review=await ask('apply 10% discount to all');
     assert.equal(review.discount_choices,true);assert.equal(review.discount_rate,10);assert.equal(review.page,undefined);
     const next=await post('ask',{question:choice,conversation_id:review.conversation_id});
     assert.match(next.answer,/10/);assert.equal(next.page,page);
   }
   const included=await item('discount-normal'),changed=await item('discount-changed');
   const fixed=await item('discount-fixed',{discount_amount:8}),other=await item('discount-other',{branch_id:otherBranch});
-  const scopeReply=await ask('add 10% discount to all items');
-  const review=await post('ask',{question:'Item defaults',conversation_id:scopeReply.conversation_id});
+  const review=await ask('add 10% discount to all items');
+  assert.equal(review.page,'items');assert.ok(review.proposal);
   assert.match(review.answer,/10% default discount on 2 active items/);
   const records=db.collection('items');
   assert.equal((await records.findOne({_id:included})).discount_percentage,undefined);
