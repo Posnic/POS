@@ -59,6 +59,11 @@ function resolve(question, previous) {
       suggestions: ['Download sales report for today', 'Export sales report for last week'],
     };
   }
+  if (
+    (periodOnly.test(question.trim()) || allTimeOnly.test(question.trim())) &&
+    previous?.intent === 'stock_received'
+  )
+    return { intent: 'stock_received' };
   if (allTimeOnly.test(question.trim())) {
     if (
       [

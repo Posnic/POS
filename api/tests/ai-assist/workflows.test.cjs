@@ -2016,3 +2016,20 @@ test('employee sales and date follow-ups keep cashier identity separate from out
   assert.match((await ask('sales by admin@sample.invalid today')).answer,/90\.00 across 2 bills/);
   await post('ask',{question:'how much did admin sell today?'},{bearer:staffToken,status:403});
 });
+
+test('incoming stock is reported from dated purchase movements, with outlet and receiving access',async()=>{
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.receiving.read':true}});
+  const movement={...scope,date:new Date(Date.now()-1000),action:'Add',item_name:'Tea',view_item_id:new ObjectId(),item_quantity:3,process:'Receive Purchase'};
+  await db.collection('stocklogs').insertMany([
+    movement,{...movement,item_quantity:2,process:'Add Receiving'},
+    {...movement,process:'Sale',item_name:'Sold only',item_quantity:100},
+    {...movement,branch_id:otherBranch,item_quantity:500},
+  ]);
+  const result=await ask('today received any items ?');
+  assert.equal(result.intent,'stock_received');assert.match(result.answer,/Tea .* 5\b/);
+  assert.doesNotMatch(result.answer,/Sold only|best-selling/i);assert.equal(result.link,'#/receivings');
+  const yesterday=await post('ask',{question:'what about yesterday?',conversation_id:result.conversation_id});
+  assert.equal(yesterday.intent,'stock_received');assert.match(yesterday.answer,/No incoming items.*yesterday/);
+  await post('ask',{question:'did any stock arrive today?'},{bearer:staffToken,status:403});
+  cloud=false;assert.equal((await ask('what items were received today?')).cloud_offer,'signup');
+});

@@ -991,4 +991,4 @@ async function read(req, model, period, question, intent, sharedRange, customerN
       : { ranked_receipts: tied.map((row) => String(row._id)) }),
   };
 }
-module.exports = { read };
+module.exports = { read, reportWindow };
