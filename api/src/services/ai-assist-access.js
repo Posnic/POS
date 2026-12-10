@@ -5,9 +5,12 @@ const Base = require('../models/base.model');
 const platform = require('./ask-posnic-platform.service');
 const modes = ['read', 'ask', 'auto'];
 
-function session(req) {
+function loginCredential(req) {
   const bearer = req.headers.authorization;
-  const credential = (bearer?.startsWith('Bearer ') && bearer) || req.cookies?.jwt || req.sessionID;
+  return (bearer?.startsWith('Bearer ') && bearer) || req.cookies?.jwt || req.sessionID;
+}
+
+function session(req, credential = loginCredential(req)) {
   if (!credential)
     throw Object.assign(new Error('Sign in again to choose access.'), { statusCode: 403 });
   return createHash('sha256')
@@ -21,12 +24,8 @@ function modeKeys(req) {
   const bearer = req.headers.authorization;
   const token = bearer?.startsWith('Bearer ') ? bearer.slice(7) : req.cookies?.jwt;
   if (!token) return { current: session(req), legacy: [] };
-  const scope = platform.scope(req);
-  const hash = (credential) =>
-    createHash('sha256')
-      .update(JSON.stringify([scope, credential]))
-      .digest('hex');
-  return { current: hash('operator-jwt:' + token), legacy: [hash(token), hash('Bearer ' + token)] };
+  const cookieKey = session(req, token);
+  return { current: 'jwt:' + cookieKey, legacy: [cookieKey, session(req, 'Bearer ' + token)] };
 }
 
 async function get(req) {
