@@ -255,6 +255,7 @@
 ["get","/activity-logs/{id}","get_activity_logs_id"],
 ["put","/activity-logs/{id}","put_activity_logs_id"],
 ["delete","/activity-logs/{id}","delete_activity_logs_id"],
+["post","/ask-posnic/restaurant/enable","post_ask_posnic_restaurant_enable"],
 ["get","/ask-posnic/restaurant/tables","get_ask_posnic_restaurant_tables"],
 ["post","/ask-posnic/restaurant/tickets/preview","post_ask_posnic_restaurant_tickets_preview"],
 ["post","/ask-posnic/restaurant/tickets/{id}/confirm","post_ask_posnic_restaurant_tickets_id_confirm"],
