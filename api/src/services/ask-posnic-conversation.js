@@ -50,8 +50,8 @@ function resolve(question, previous) {
       ['top_items', 'category_performance', 'payment_mix'].includes(previous.intent)
     )
       return { intent: previous.intent, download: true };
-    if (previous?.sales_export && previous.intent === 'recorded_total')
-      return { intent: 'recorded_total', download: true };
+    if (previous?.sales_export && ['recorded_total', 'recent_sales'].includes(previous.intent))
+      return { intent: previous.intent, download: true };
     return {
       clarification: 'Which report and date range would you like to download?',
       suggestions: ['Download sales report for today', 'Export sales report for last week'],
@@ -72,6 +72,11 @@ function resolve(question, previous) {
     };
   }
   if (periodOnly.test(question.trim())) {
+    if (
+      previous?.recent_sales?.periodList ||
+      (previous?.sales_export && previous.intent === 'recent_sales')
+    )
+      return { intent: 'recent_sales' };
     if (previous && REPORTS.has(previous.intent)) {
       // These reports have no period filter; don't relabel current balances/stock.
       if (['receivables', 'low_stock'].includes(previous.intent))

@@ -418,6 +418,14 @@ $(function () {
             return;
         }
         const actions=$('<div class="assist-record-actions">').appendTo(feed);
+        if(report.recent_sales?.periodList){
+            recordLink(actions,'#/sales',i18n.t('lang_view_all','View All')).on('click',event=>{
+                if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
+                if(String(PosnicPro.local.get('branch_id_set'))!==report.scope.branch_id){event.preventDefault();return;}
+                PosnicPro.sales.assistHistoryScope=report.scope;
+                if(location.hash==='#/sales'){event.preventDefault();PosnicPro.sales.showDataTablePage();}
+            });
+        }
         const button=$('<button type="button">').text(i18n.t('lang_download_full_csv','Download full CSV')).appendTo(actions);
         const status=$('<small role="status">').appendTo(actions);
         button.on('click',async()=>{
@@ -435,15 +443,20 @@ $(function () {
         if(!report.entries.length){line(report.heading);return;}
         const card=$('<section class="assist-sale-review">').appendTo(feed);
         $('<strong>').text(report.heading).appendTo(card);
-        const table=$('<table>').appendTo(card), head=$('<tr>').appendTo($('<thead>').appendTo(table));
-        for(const label of [i18n.t('lang_receipt_title','Receipt'),i18n.t('lang_date_title','Date'),i18n.t('lang_total','Total')])$('<th scope="col">').text(label).appendTo(head);
+        const wrap=$('<div class="assist-transactions-scroll">').appendTo(card);
+        const table=$('<table>').appendTo(wrap), head=$('<tr>').appendTo($('<thead>').appendTo(table));
+        for(const label of [i18n.t('lang_receipt_title','Receipt'),i18n.t('lang_date_title','Date'),...(report.periodList?[i18n.t('lang_payment_method','Payment method')]:[]),i18n.t('lang_total','Total')])$('<th scope="col">').text(label).appendTo(head);
         const body=$('<tbody>').appendTo(table);
         for(const row of report.entries){
             const tr=$('<tr>').appendTo(body),receipt=$('<td>').appendTo(tr);
             if(/^[a-f0-9]{24}$/i.test(row.id))$('<a>').attr('href','#/sales/'+row.id).text(row.receipt).appendTo(receipt);
             else receipt.text(row.receipt);
-            $('<td>').text(row.date).appendTo(tr);$('<td>').text(row.amount).appendTo(tr);
+            if(report.periodList && row.customer)$('<small>').text(row.customer).appendTo(receipt);
+            $('<td>').text(row.date).appendTo(tr);
+            if(report.periodList)$('<td>').text(row.payment||'—').appendTo(tr);
+            $('<td>').text(row.amount).appendTo(tr);
         }
+        if(report.periodList)return;
         const actions=$('<div class="assist-record-actions">').appendTo(card);
         $('<button type="button">').text(i18n.t('lang_download_csv','Download CSV')).appendTo(actions).on('click',()=>{
             saveCsv(['\uFEFF',csvRow(['Receipt','Date (outlet time)','Total']),...report.entries.map(row=>csvRow([row.receipt,row.date,row.amount]))],'recent-sales-'+report.entries[0].date.slice(0,10));

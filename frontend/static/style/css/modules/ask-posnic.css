@@ -347,3 +347,5 @@
 .assist-cart-editor { margin-top:12px; }
 .assist-cart-row { display:grid; grid-template-columns:minmax(0,1fr) 70px 32px; align-items:center; gap:6px; margin:6px 0; }
 .assist-cart-row input { width:100%; box-sizing:border-box; background:transparent; color:inherit; border:1px solid #8887; border-radius:7px; padding:5px; }
+
+.assist-transactions-scroll{overflow:auto;max-height:22rem}.assist-transactions-scroll th{position:sticky;top:0;background:var(--theme-card-bg,#fff)}.assist-transactions-scroll td,.assist-transactions-scroll th{padding-inline:5px}.assist-transactions-scroll small{opacity:.78}
