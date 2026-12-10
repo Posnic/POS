@@ -17,6 +17,7 @@ const schedules = require('../services/ask-posnic-schedule.service');
 const CampaignService = require('../services/campaign.service');
 const scheduleRunner = require('../services/ask-posnic-runner.service');
 const outletInsights = require('../services/ask-posnic-outlet-insights.service');
+const stockReceived = require('../services/ai-assist-stock-received');
 const employeeDirectory = require('../services/ai-assist-employees');
 const reorder = require('../services/ask-posnic-reorder.service');
 const { excerptAnswer } = require('../services/ask-posnic-retrieval');
@@ -240,6 +241,17 @@ class AskPosnicController {
         platform.capabilityAllowed(preferences, 'help', req.user)
       )
         return res.json({ type: 'success', data: await featureGuides.enabledList(req, question) });
+      const contextNeeded = conversation.needsContext(question);
+      const priorAnswer = contextNeeded ? await platform.previousAnswer(req, req.body?.conversation_id) : null;
+      const followup = contextNeeded ? conversation.resolve(question, priorAnswer) : {};
+      if (stockReceived.matches(question) || followup.intent === 'stock_received') {
+        const data = req.assistAccess.cloud
+          ? await stockReceived.answer(req, question, preferences)
+          : { intent: 'help', ...workflows.cloudPrompt(req.assistAccess.state, 'check stock received in chat') };
+        data.conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', { question });
+        await platform.saveMessage(req, data.conversation_id, 'assistant', data);
+        return res.json({ type: 'success', data });
+      }
       const employeesRequested = employeeDirectory.matches(question);
       if (employeesRequested || outletInsights.asksBranchCount(question)) {
         let data;
@@ -545,12 +557,9 @@ class AskPosnicController {
       );
       const recent = assistant.recentRequest(question);
       const previous =
-        (recent && !recent.period) || conversation.needsContext(question)
+        !contextNeeded && recent && !recent.period
           ? await platform.previousAnswer(req, req.body?.conversation_id)
-          : null;
-      const followup = conversation.needsContext(question)
-        ? conversation.resolve(question, previous)
-        : {};
+          : priorAnswer;
       const routing = require('../services/ask-posnic-routing');
       let customerName =
         routing.namedRevenue(question) ||
@@ -1552,6 +1561,8 @@ class AskPosnicController {
                           (req.assistAccess.restaurant &&
                             require('../services/ai-assist-workflows').canOpenKot(req.user)))
                       : canPrepare(req, intent.replace(/_action$/, ''))
+                    : intent === 'stock_received'
+                      ? stockReceived.canRead(req) && message.payload.scope?.branch_id === platform.scope(req).branch_id
                     : intent === 'employee_list'
                       ? employeeDirectory.canRead(req) &&
                         message.payload.scope?.branch_id === platform.scope(req).branch_id
