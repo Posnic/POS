@@ -6,6 +6,7 @@ $(function () {
     const icons={
         "expand": '<path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/>',
         "restore": '<path d="M3 8h5V3m13 5h-5V3M8 21v-5H3m13 5v-5h5"/>',
+        "folder": '<path d="M3 7V5a1 1 0 0 1 1-1h5l2 3h8a1 1 0 0 1 1 1v2"/><path d="M3 9h17a1 1 0 0 1 1 1l-2 8a2 2 0 0 1-2 1H5a2 2 0 0 1-2-2Z"/>',
         "camera": '<path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="4"/>',
         "search": "<circle cx=\"10.5\" cy=\"10.5\" r=\"6.5\"/><path d=\"m16 16 5 5\"/>",
         "compose": "<path d=\"M12 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6M10 14l1-4 7-7 3 3-7 7z\"/>",
@@ -1600,7 +1601,12 @@ $(function () {
                 });
             }
             if(r.refresh)$('<button type="button"><lang class="lang_refresh_orders">Refresh orders</lang></button>').appendTo(feed).on('click',()=>{input.val('Check new orders');panel.find('form').trigger('submit');});
-            if(['attach','photo','sheet','pdf'].includes(r.tool))$('<button type="button" data-do="attach"><lang class="lang_choose_file">Choose file</lang></button>').appendTo(feed);
+            if(['attach','photo','sheet','pdf'].includes(r.tool)){
+                const actions=$('<div class="assist-file-actions">').appendTo(feed);
+                $('<button type="button" class="assist-choose-file" data-do="attach">')
+                    .append(icon('folder'),$('<lang class="lang_choose_file">Choose file</lang>'))
+                    .appendTo(actions);
+            }
             if(r.tool==='sheet'&&r.priceTemplate)$('<a download="item-prices.csv"><lang class="lang_download_price_csv_template">Download price CSV template</lang></a>').attr('href','data:text/csv;charset=utf-8,itemid%2Cselling_price%0D%0A').appendTo(feed);
             viewSavedRecord(r);
             if(r.proposal){
