@@ -229,4 +229,4 @@ async function fallback(req, question, prefs) {
     ? localized(req, question, prefs, guidance(id, req.assistFeatureValues, req.user))
     : null;
 }
-module.exports = { direct, fallback, identify, guidance };
+module.exports = { direct, fallback, identify, guidance, localized };

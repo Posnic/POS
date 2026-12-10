@@ -1,0 +1,32 @@
+[
+  {
+    "page": "customers/new",
+    "form": "customer_add_form",
+    "operation": "post_customers",
+    "aliases": [
+      "customer",
+      "client"
+    ],
+    "guide": "Open Customers and choose Add Customer. Enter the name and contact details, choose a category if needed, and save. When you choose a GST registration type, check the tax fields shown for that customer."
+  },
+  {
+    "page": "suppliers/new",
+    "form": "supplier_add",
+    "operation": "post_suppliers",
+    "aliases": [
+      "supplier",
+      "vendor"
+    ],
+    "guide": "Open Suppliers and choose Add Supplier. Enter the supplier details, complete the required fields shown on the form, and save."
+  },
+  {
+    "page": "salereport",
+    "view": "modules/salesReport.html",
+    "aliases": [
+      "sales report",
+      "sale report",
+      "report sales"
+    ],
+    "guide": "Open Sales Report and select Filter. Choose a date range and branch, then choose Apply. In the receipt list you can narrow the results by customer or payment method."
+  }
+]

@@ -243,6 +243,26 @@ class AskPosnicController {
         await platform.saveMessage(req, conversation_id, 'assistant', data);
         return res.json({ type: 'success', data });
       }
+      if (platform.capabilityAllowed(preferences, 'help', req.user)) {
+        const answer = await require('../services/assist-directory').answer(req, question);
+        if (answer) {
+          const conversation_id = await platform.saveMessage(
+            req,
+            req.body.conversation_id,
+            'user',
+            { question }
+          );
+          const localized = await require('../services/ai-assist-feature-guides').localized(
+            req,
+            question,
+            preferences,
+            answer
+          );
+          const data = { intent: 'help', mode: 'directory', answer: localized, conversation_id };
+          await platform.saveMessage(req, conversation_id, 'assistant', data);
+          return res.json({ type: 'success', data });
+        }
+      }
       const settings = require('../services/ai-assist-settings');
       const review =
         settings.parse(question) || (await settings.quotedFooter(req, question, preferences));

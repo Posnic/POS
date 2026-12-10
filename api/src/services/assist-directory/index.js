@@ -1,0 +1,151 @@
+'use strict';
+
+const inventory = require('./inventory.json');
+const { privateCredentialQuestion } = require('../ask-posnic-retrieval');
+const { visibleExtensions } = require('../extension-directory');
+
+const workflows = require('./workflows.json');
+const words = (value) =>
+  String(value)
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+const ignore = new Set(
+  'how can i do we what which where are is a an the for of to in pos posnic my all available registered list show me forms form fields field data structure filters filter page pages routes route screen screens find open reach access about use using there does have need on report reports please options supported'.split(
+    ' '
+  )
+);
+const tokens = (value) =>
+  words(value)
+    .split(' ')
+    .filter((w) => !ignore.has(w))
+    .map((w) => w.replace(/s$/, ''));
+const title = (view) =>
+  (view.form || view.source.split('/').pop().replace('.html', ''))
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .replace(/[_-]+/g, ' ');
+const supportGuide =
+  'Open AI Assist settings, choose Contact support and enter your reply email. Describe what you tried, what you expected and what happened. Review the conversation and diagnostics in the support form before sending. You can also email info@posnic.com.';
+function rank(rows, terms, names) {
+  return rows
+    .map((row) => {
+      const text = words(names(row));
+      const parts = text.split(' ').map((w) => w.replace(/s$/, ''));
+      return { row, score: terms.filter((t) => parts.includes(t)).length };
+    })
+    .filter((r) => !terms.length || r.score === terms.length)
+    .map((r) => r.row);
+}
+async function answer(req, question, extensions = visibleExtensions) {
+  if (privateCredentialQuestion(question)) return null;
+  if (
+    /\b(contact|reach|email|get in touch with)\s+(?:posnic\s+|your\s+|the\s+)?support\b|\b(report|submit|file|raise)\s+(?:an? |this )?(bug|issue|support ticket)\b/i.test(
+      question
+    )
+  )
+    return /^contact support[.!?]*$/i.test(question) ? null : supportGuide;
+  const asking =
+    /^(?:please\s+)?(?:what|which|where|how|list|show|find|are there|is there|tell me)\b/i.test(
+      question
+    );
+  if (!asking) return null;
+  if (
+    /\b(?:installed|enabled|available)?\s*extensions?\b/i.test(question) &&
+    /\b(list|available|installed|enabled|pages|forms|routes)\b/i.test(question)
+  ) {
+    const result = await extensions(req);
+    const rows = result.extensions.filter((e) => e.enabled && e.installed);
+    return rows.length
+      ? rows
+          .map((e) =>
+            [e.displayName, ...(e.searchPages || []).map((p) => '  • ' + p.label)].join('\n')
+          )
+          .join('\n')
+      : 'No enabled extensions are visible to your account at this outlet.';
+  }
+  const filter = /\bfilter(?:s|ing)?\b/i.test(question);
+  const fields = /\b(fields?|forms?|data structure)\b/i.test(question);
+  const routes =
+    /\b(pages|screens|routes|reports)\b/i.test(question) &&
+    /\b(available|registered|list|which|what pages|what screens|what routes|what reports)\b/i.test(
+      question
+    );
+  const navigate =
+    /\b(where (?:do i find|can i find|is)|how (?:do i|to) (?:reach|open|access))\b/i.test(question);
+  const report = /\breports?\b/i.test(question);
+  const topic = ' ' + words(question) + ' ';
+  const workflow = workflows.find(
+    (w) =>
+      (!report || /report/i.test(w.page)) &&
+      w.aliases.some((alias) => topic.includes(' ' + alias + ' '))
+  );
+  if (workflow && !fields && !filter) {
+    const target = words(question).replace(
+      /^(?:how (?:do i|can i|to)|where can i) (?:add|create|open|use) (?:an? |the |new )*/,
+      ''
+    );
+    if (workflow.aliases.includes(target)) return workflow.guide;
+  }
+  if (!fields && !filter && !routes && !navigate) return null;
+  const terms = tokens(question);
+  if (filter || fields) {
+    const candidates = inventory.views.filter(
+      (v) =>
+        (!report || /report/i.test(v.source)) &&
+        (!filter || /report|filter|_read/i.test(v.source + ' ' + v.form))
+    );
+    if (!terms.length && !filter && !report) {
+      const forms = [...new Set(candidates.filter((v) => v.form).map(title))];
+      return (
+        'Registered forms\n' + forms.join(' · ') + '\n\nAsk which fields a particular form uses.'
+      );
+    }
+    if (!terms.length && !report) return null;
+    let matches =
+      workflow && (workflow.form || workflow.view)
+        ? candidates.filter((v) =>
+            workflow.form ? v.form === workflow.form : v.source === workflow.view
+          )
+        : [];
+    const guide = matches.length ? workflow.guide : '';
+    if (!matches.length)
+      matches = rank(candidates, terms, (v) => title(v) + ' ' + v.source.replace('.html', ''));
+    const named = matches.filter((v) => v.form && terms.every((t) => tokens(title(v)).includes(t)));
+    if (named.length) matches = named;
+    if (!matches.length) return null;
+    const sections = matches
+      .map((v) => {
+        const labels = [
+          ...new Set(
+            v.fields.map(
+              (f) =>
+                f.label +
+                (/data structure|schema|field names/i.test(question) ? ' [' + f.key + ']' : '') +
+                ' (' +
+                f.type +
+                (f.required ? ', required when shown' : '') +
+                ')'
+            )
+          ),
+        ];
+        return title(v) + '\n' + labels.map((l) => '• ' + l).join('\n');
+      })
+      .join('\n\n');
+    return (guide ? guide + '\n\n' : '') + sections;
+  }
+  const pages = rank(
+    inventory.pages.filter(
+      ([route, name]) => !/\breports?\b/i.test(question) || /report/i.test(route + name)
+    ),
+    terms,
+    (p) => p.join(' ')
+  );
+  if (!pages.length) return null;
+  return (
+    'POS navigation reference\n' +
+    pages.map(([path, name]) => '• ' + name + ' (#/' + path + ')').join('\n') +
+    '\n\nThe pages available in your menu depend on your role and enabled features.'
+  );
+}
+module.exports = { answer };
