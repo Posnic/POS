@@ -271,7 +271,7 @@
         var basics = section(form, 'lang_shopinfo', 'Branch / Outlet Info');
         moveFields(form, basics, ['store_name', 'store_email', 'store_telephone', 'store_alternativephone', 'store_address', 'setting_country', 'setting_state', 'city', 'pincode']);
         var regional = section(form, 'lang_record_regional', 'Regional & tax');
-        moveFields(form, regional, ['currency_setting', 'currency_type', 'time_zone', 'storedate', 'branch_gstin_number']);
+        moveFields(form, regional, ['currency_setting', 'currency_type', 'number_format', 'time_zone', 'storedate', 'branch_gstin_number']);
         details(form, 'lang_record_print_details', 'Printing details', ['printing_address', 'website']);
         form.prepend(basics.parentElement, regional.parentElement);
         var submit = form.querySelector('button[type="submit"]');

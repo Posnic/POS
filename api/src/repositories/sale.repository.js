@@ -1679,6 +1679,8 @@ class SalesRepository {
       normalized.receipt_line_rows =
         transferredBill?.items ||
         require('../helpers/bill-payload').itemLines(saleDoc, branchDoc || {});
+      normalized.number_format = branchDoc?.number_format || 'auto';
+      normalized.branch_country = require('../helpers/receipt-design').countryCode(branchDoc);
       normalized.receipt_tax_rows =
         transferredBill?.taxes ||
         require('../helpers/bill-payload').taxRows(saleDoc, branchDoc || {});

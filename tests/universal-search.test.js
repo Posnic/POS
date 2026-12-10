@@ -23,7 +23,7 @@ test('header search resolves action wording, settings and role changes through t
   };
   w.hasher = { setHash: (hash) => routes.push(hash) };
   w.PosnicPro = {
-    local: { get: () => null },
+    local: { get: key => key === 'branch_id_set' ? '1234567890abcdef12345678' : null },
     userACL: {
       sales: { write: true },
       customer: { write: true },
@@ -64,6 +64,7 @@ test('header search resolves action wording, settings and role changes through t
     ['sales create', 'sales/new'],
     ['create a client', 'customers/new'],
     ['new purchase', 'receivings/new'],
+    ['number format', 'branches/1234567890abcdef12345678/edit'],
     ['configure invoice', 'settings/invoices'],
     ['check cloud access', 'settings/cloudsync'],
   ]) {
@@ -88,6 +89,8 @@ test('header search resolves action wording, settings and role changes through t
   w.PosnicPro.userACL.sales.write = false;
   assert.equal(matches('new sales').length, 0);
   w.PosnicPro.userACL.branch.write = false;
+  w.PosnicPro.palette.close();
+  assert.ok(!matches('number format').some(row => row.textContent.includes('Number format')));
   w.PosnicPro.palette.close();
   const restricted = matches('check cloud access').map(row => row.textContent);
   assert.ok(!restricted.some(label => /Cloud Sync/i.test(label)), restricted.join(', '));

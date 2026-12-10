@@ -214,6 +214,14 @@
                             </div>
                             <div class="form-row">
                                 <div class="form-group col-md-6">
+                                    <label for="number_format">Number format</label>
+                                    <select class="form-control border-control" name="number_format" id="number_format" data-search-aliases="number grouping|thousands separator|receipt number format">
+                                        <option value="auto">Branch default</option>
+                                        <option value="international">International (1,234,567.89)</option>
+                                        <option value="indian">Indian (12,34,567.89)</option>
+                                    </select>
+                                </div>
+                                <div class="form-group col-md-6">
                                     <label for="time_zone">
                                         <lang class="lang_timezone_title">Time Zone </lang> <span
                                             class="text-danger">*</span>

@@ -156,6 +156,7 @@ PosnicPro.branches = {
                     '<option value="' + cv.currency_text + '">Text( ' + cv.currency_text + ' )</option>' +
                     '<option value="' + cv.currency_sign + '">Symbol( ' + cv.currency_sign + ' )</option>');
                 $('#currency_type').val(d.currency_type);
+                $('#number_format').val(d.number_format || 'auto');
                 $('#time_zone').val(d.time_zone).trigger('change.select2');
                 $('#storedate').val(d.client_dateformat).trigger('change.select2');
                 $('#serverdate').val(d.server_dateformat);

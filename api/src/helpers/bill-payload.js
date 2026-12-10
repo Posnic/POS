@@ -106,7 +106,7 @@ function billable(line) {
  * the bill. Anything with no name is skipped too - it cannot be read on paper
  * and its amount is already inside the total.
  */
-function itemLines(sale, branch, allocation = null, combine = true) {
+function itemLines(sale, branch, allocation = null, combine = true, displayInclusive = true) {
   const monetary = require('../utils/currency').policy(branch || {});
   const rows = Array.isArray(sale && sale.items) ? sale.items : [];
   const billRows = rows.filter(
@@ -134,13 +134,35 @@ function itemLines(sale, branch, allocation = null, combine = true) {
      * is stated separately below. Printing the tax-inclusive figure on the
      * line AND the tax again underneath shows it twice.
      */
-    const rate = num(
+    const baseRate = num(
       it.unit_price != null
         ? it.unit_price
         : it.item_base_price != null
           ? it.item_base_price
           : it.item_price
     );
+    const inclusive = displayInclusive && require('./receipt-design').countryCode(branch) === 'KE'
+      && /^inc(?:lusive)?$/i.test(it.tax_type || '');
+    const components = allocation && allocation.lines[index].components;
+    const baseMinor = components
+      ? (components.find((row) => row.key === 'base')?.minor || 0)
+      : Money.toMinor(baseRate * qty, monetary);
+    let amountMinor = baseMinor;
+    if (inclusive) {
+      if (components) {
+        amountMinor += components.filter((row) => row.key.startsWith('tax:'))
+          .reduce((sum, row) => sum + row.minor, 0);
+      } else {
+        // The till snapshots the selling unit price before discounts.
+        const selling = it.sale_inline_item_price;
+        if (selling != null && selling !== '' && Number.isFinite(Number(selling))) {
+          amountMinor = Money.toMinor(Number(selling) * qty, monetary);
+        } else if (it.item_base_price != null || it.unit_price != null) {
+          amountMinor += Money.toMinor(num(it.item_tax ?? it.tax_amount), monetary);
+        }
+      }
+    }
+    const rate = inclusive && qty ? Money.fromMinor(amountMinor, monetary) / qty : baseRate;
     return {
       name: String(it.name || it.item_name).trim(),
       unit: String(it.item_unit || it.unit || ''),
@@ -160,12 +182,7 @@ function itemLines(sale, branch, allocation = null, combine = true) {
           : '',
       rate: rate > 0 ? rate.toFixed(monetary.currencyDigits) : '',
       qty: qtyText(qty),
-      amount: require('../utils/currency').fromMinor(
-        allocation
-          ? allocation.lines[index].components.find((row) => row.key === 'base')?.minor || 0
-          : require('../utils/currency').toMinor(rate * qty, monetary),
-        monetary
-      ),
+      amount: Money.fromMinor(amountMinor, monetary),
     };
   });
   return combine ? require('./combine-bill-lines')(billRows, displayed, monetary) : displayed;
@@ -433,7 +450,7 @@ const GSTIN = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
  * This used to be a regex written here from memory, and it did not match the
  * name the sale repository actually writes - see utils/walk-in.js.
  */
-function customerLines(sale) {
+function customerLines(sale, branch) {
   const out = [];
   const name = String((sale && sale.customer_name) || '').trim();
   const phone = String((sale && sale.customer_phone) || '').trim();
@@ -448,6 +465,10 @@ function customerLines(sale) {
   if (GSTIN.test(gstin)) {
     if (company) out.push(company);
     out.push('GSTIN: ' + gstin);
+  } else if (require('./receipt-design').countryCode(branch) === 'KE' &&
+             require('../constants/customers.constants').KRA_PIN.test(gstin)) {
+    if (company) out.push(company);
+    out.push('KRA PIN: ' + gstin);
   }
   return out;
 }
@@ -574,11 +595,11 @@ function totalQuantity(branch, items) {
  */
 function buildBillPayload(sale = {}, branch = {}, options = {}) {
   const allocation = require('../utils/transfer-allocation').read(sale, branch);
-  const items = itemLines(sale, branch, allocation, options.combineItems !== false);
+  const items = itemLines(sale, branch, allocation, options.combineItems !== false, options.displayInclusive !== false);
   const subTotal =
     sale.sales_sub_total != null && sale.sales_sub_total !== ''
       ? num(sale.sales_sub_total)
-      : items.reduce((sum, it) => sum + num(it.amount), 0);
+      : itemLines(sale, branch, allocation, false, false).reduce((sum, it) => sum + num(it.amount), 0);
 
   const phones = [branch.store_telephone, branch.store_alternativephone]
     .map((p) => String(p || '').trim())
@@ -590,6 +611,7 @@ function buildBillPayload(sale = {}, branch = {}, options = {}) {
     storePhone: phones.join(' / '),
     storeEmail: String(branch.store_email || '').trim(),
     gstin: String(branch.branch_gstin_number || '').trim(),
+    numberLocale: require('./receipt-design').numberLocale(branch),
     taxRegistrationLabel: require('./receipt-design').taxRegistrationLabel(branch),
 
     /*
@@ -673,7 +695,7 @@ function buildBillPayload(sale = {}, branch = {}, options = {}) {
     title: 'BILL',
     billNo: String(sale.sales_id || '').trim(),
     date: stamp(sale.date || sale.created_at),
-    customer: customerLines(sale),
+    customer: customerLines(sale, branch),
 
     /*
      * Where the order came from. OFF by default now, and it used to be on.
@@ -792,7 +814,9 @@ function receiptDocument(sale, branch, bill) {
   doc.printing_address = doc.printing_address || bill.storeAddress;
   doc.created_date = bill.date;
   doc.currency_type = bill.currency;
+  doc.number_format = branch.number_format || 'auto';
   const country = require('./receipt-design').countryCode(branch);
+  doc.branch_country = country;
   doc.gst =
     country && country !== 'IN' ? 'disable' : branch.indian_gst === 'gst_on' ? 'enable' : sale.gst;
   doc.serving_session = sessionName(sale, branch);

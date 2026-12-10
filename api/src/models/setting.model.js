@@ -896,7 +896,15 @@ class SettingModel extends BaseModel {
         cleanTimezone = gmtOffsetMatch[1].trim();
       }
 
+      const numberFormat = {};
+      if (data.number_format !== undefined) {
+        if (!['auto', 'international', 'indian'].includes(data.number_format)) {
+          return { status: false, message: 'Choose a valid number format.' };
+        }
+        numberFormat.number_format = data.number_format;
+      }
       const updateData = {
+        ...numberFormat,
         ...require('../utils/branch-upi').update(data),
         branch_name: data.store_name?.trim() || '',
         store_address: data.store_address?.trim() || '',
@@ -987,6 +995,7 @@ class SettingModel extends BaseModel {
       }
 
       const country_state = {
+        ...numberFormat,
         country: data.setting_country || '',
         state: data.setting_state || '',
         serverdate: data.serverdate || 'Y/m/d',
