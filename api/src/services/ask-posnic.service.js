@@ -73,6 +73,13 @@ const recentList = new RegExp(
 function recentRequest(question) {
   const window =
     '(today|yesterday|this (?:week|month|year)|(?:last|previous) (?:week|month|year)|all[ -]time)';
+  const single = new RegExp(
+    '^(?:(?:please|can you|could you|show me|give me|show|open|view|get|what was|what is)\\s+)*(?:the\\s+)?(?:last|latest|most recent)\\s+(?:sale|bill|receipt|transaction)(?:\\s+(?:for |from )?' +
+      window +
+      ')?[?.!]*$',
+    'i'
+  ).exec(question.trim());
+  if (single) return { count: '1', single: true, period: single[1] };
   const noun = '(?:sales(?: transactions| report)?|transactions|receipts|bills)';
   const prefix = '^(?:(?:please|show me|give me|show|give|list|display|get|all|the)\\s+)*';
   const dated =

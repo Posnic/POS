@@ -646,15 +646,18 @@ async function read(req, model, period, question, intent, sharedRange, customerN
       date: moment(row.date).tz(timezone).format('YYYY-MM-DD HH:mm'),
       amount: [currency, row.amount.toFixed(2)].filter(Boolean).join(' '),
     }));
-    const heading = rows.length
-      ? 'Latest sales at ' +
-        (branch.branch_name || 'this outlet') +
-        ' for ' +
-        when +
-        ' (' +
-        (more ? 'latest 50' : rows.length) +
-        ')'
-      : 'No recorded sales for ' + when + '.';
+    const heading =
+      list.single && rows.length
+        ? 'Latest recorded sale at ' + (branch.branch_name || 'this outlet')
+        : rows.length
+          ? 'Latest sales at ' +
+            (branch.branch_name || 'this outlet') +
+            ' for ' +
+            when +
+            ' (' +
+            (more ? 'latest 50' : rows.length) +
+            ')'
+          : 'No recorded sales for ' + when + '.';
     return {
       period: range.period,
       scope: {
@@ -663,7 +666,13 @@ async function read(req, model, period, question, intent, sharedRange, customerN
         to: end.toISOString(),
         timezone,
       },
-      recent_sales: { heading, entries, periodList: !!list.periodList },
+      recent_sales: {
+        heading,
+        entries,
+        periodList: !!list.periodList,
+        ...(list.single ? { single: true } : {}),
+      },
+      ...(list.single && entries.length ? { receipt_context: entries[0].id } : {}),
       ...(list.periodList ? { sales_export: { tender, empty: !entries.length } } : {}),
       answer: [
         heading,

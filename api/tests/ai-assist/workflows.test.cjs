@@ -1763,6 +1763,15 @@ test('give last 4 sales follows yesterday and orders receipts by time instead of
   await db.collection('sales').insertMany([...Array.from({length:6},(_,i)=>({...sale,date:new Date(+yesterday+i*60000),sales_id:'Y'+i,items_total:100-i})),
     {...sale,date:new Date(Date.now()-1000),sales_id:'TODAY',items_total:4},
     {...sale,date:new Date(+yesterday+999999),sales_id:'WRONG',branch_id:otherBranch,items_total:5}]);
+  for(const question of ['last sale','show me the most recent receipt','latest bill']){
+    const latest=await ask(question);
+    assert.equal(latest.intent,'recent_sales');assert.equal(latest.recent_sales.entries.length,1);
+    assert.equal(latest.recent_sales.entries[0].receipt,'TODAY');
+    assert.equal(latest.receipt_context,latest.recent_sales.entries[0].id);
+    const print=await post('ask',{question:'print it',conversation_id:latest.conversation_id,receipt_context:latest.receipt_context});
+    assert.equal(print.receipt_print.id,latest.receipt_context);
+  }
+  assert.equal((await ask('last sale yesterday')).recent_sales.entries[0].receipt,'Y5');
   const first=await ask('Show sales yesterday');
   assert.equal(first.recent_sales.periodList,true);
   assert.deepEqual(first.recent_sales.entries.map(row=>row.receipt),['Y5','Y4','Y3','Y2','Y1','Y0']);

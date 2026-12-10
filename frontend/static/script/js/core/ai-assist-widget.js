@@ -515,6 +515,11 @@ $(function () {
             if(report.periodList)$('<td>').text(row.payment||'—').appendTo(tr);
             $('<td>').text(row.amount).appendTo(tr);
         }
+        if(report.single){
+            const row=report.entries[0];
+            saleActions(row.id,row.receipt,card);
+            return;
+        }
         if(report.periodList)return;
         const actions=$('<div class="assist-record-actions">').appendTo(card);
         $('<button type="button">').text(i18n.t('lang_download_csv','Download CSV')).appendTo(actions).on('click',()=>{
