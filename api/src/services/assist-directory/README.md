@@ -12,7 +12,7 @@ AI Assist uses this directory for product discovery on the desktop and web. The 
 
 ## What the directory describes
 
-The inventory includes static menu destinations, router patterns, form and report controls, and documented API method/path/operation IDs. It contains no shop records or input values. The operator can ask which fields a customer form takes, how to filter a sales report, which reports exist, and how to contact support or report an issue. The support form is on the AI Assist settings page.
+The inventory includes static menu destinations, router patterns, form and report controls, and documented API method/path/operation IDs. It contains no shop records or input values. The operator can ask which fields a customer form takes, how to filter a sales report, which reports exist, and how to contact support or report an issue. Contact support opens the same Help & feedback form as the POS footer.
 
 Core navigation is a product reference. Availability in an individual shop depends on the installed features and current role. Registered operations are documentation. Each executable action still needs an explicit tool adapter, current operator authorization, outlet scope and the existing approval policy. The runtime uses the product API for changes.
 

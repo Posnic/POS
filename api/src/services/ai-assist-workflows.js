@@ -543,7 +543,7 @@ async function answer(req, question, prefs) {
   } else if (stuck) {
     data.answer = mobile
       ? 'Open AI Assist settings, choose Contact support, enter your reply email and describe the issue. Send the request to get a support reference.'
-      : 'Open AI Assist settings and choose Contact support to send this conversation.';
+      : 'Open Help & feedback below to contact Posnic support.';
     data.tool = 'support';
   } else if (lookup && !/\bhow\b/.test(q)) {
     data.guides = [];

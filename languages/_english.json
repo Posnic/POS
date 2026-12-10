@@ -1985,6 +1985,7 @@
   "lang_heading_text_color": "Heading Text Color",
   "lang_height_cm": "Height (cm)",
   "lang_help": "Help",
+  "lang_include_assist_chat_diagnostics": "Include this AI Assist conversation and diagnostics",
   "lang_help_feedback": "Help &amp; feedback",
   "lang_help_links_open_in_a_new_tab_for_another_e": "Help links open in a new tab. For another email service, ask your provider for its official SMTP settings. Leave these fields empty to use Posnic's cloud email.",
   "lang_help_roles": "Help roles",
