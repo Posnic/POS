@@ -1863,3 +1863,22 @@ test('model-directed customer review rechecks the current operator at confirmati
   assert.equal(saved.catalog_kind,'customer');
   assert.equal(await db.collection('customers').countDocuments({phone:'2025550123'}),1);
 });
+
+test('show all sales drills into the weekly total and exports the same outlet and period',async()=>{
+  const now=new Date();
+  const sample={...scope,sale_process:'Add',items_total:70};
+  await db.collection('sales').insertMany([
+    {...sample,date:now,sales_id:'WEEK-LIST'},
+    {...sample,date:new Date(+now-21*86400000),sales_id:'OLDER-LIST'},
+    {...sample,branch_id:otherBranch,date:now,sales_id:'OTHER-LIST'}
+  ]);
+  const summary=await ask('this week total sales');
+  const list=await post('ask',{question:'show all sales',conversation_id:summary.conversation_id});
+  assert.equal(list.intent,'recent_sales');
+  assert.equal(list.period,summary.period);
+  assert.equal(list.scope.from,summary.scope.from);
+  assert.equal(list.scope.to,summary.scope.to);
+  assert.deepEqual(list.recent_sales.entries.map(row=>row.receipt),['WEEK-LIST']);
+  assert.ok(list.sales_export);
+  assert.equal((await ask('show all sales')).period,'all_time');
+});
