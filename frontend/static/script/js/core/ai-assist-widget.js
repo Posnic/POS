@@ -1604,7 +1604,7 @@ $(function () {
             if(['attach','photo','sheet','pdf'].includes(r.tool)){
                 const actions=$('<div class="assist-file-actions">').appendTo(feed);
                 $('<button type="button" class="assist-choose-file" data-do="attach">')
-                    .append(icon('folder'),$('<lang class="lang_choose_file">').text(i18n.t('lang_choose_file','Choose file')))
+                    .append(icon('folder'),$('<lang class="lang_choose_file">Choose file</lang>'))
                     .appendTo(actions);
             }
             if(r.tool==='sheet'&&r.priceTemplate)$('<a download="item-prices.csv"><lang class="lang_download_price_csv_template">Download price CSV template</lang></a>').attr('href','data:text/csv;charset=utf-8,itemid%2Cselling_price%0D%0A').appendTo(feed);
