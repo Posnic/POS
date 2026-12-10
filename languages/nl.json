@@ -1,4 +1,12 @@
 {
+  "lang_today_so_far": "Vandaag tot nu toe",
+  "lang_report_access_is_required": "Toegang tot rapporten is vereist.",
+  "lang_preparing_pdf": "PDF voorbereiden…",
+  "lang_pdf_downloaded": "PDF gedownload.",
+  "lang_highest_bill": "Hoogste bonbedrag",
+  "lang_day_end_pdf_failed": "Het downloaden van het dagrapport is mislukt. Probeer het opnieuw.",
+  "lang_day_end_pdf": "Dagrapport (PDF)",
+  "lang_average_bill": "Gemiddeld bonbedrag",
   "lang_scan_printed_text": "Gedrukte tekst scannen",
   "lang_use_as_item_photo": "Als artikelfoto gebruiken",
   "lang_create_a_transaction": "Transactie aanmaken",

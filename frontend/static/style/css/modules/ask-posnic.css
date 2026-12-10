@@ -438,3 +438,7 @@
 
 #ai-assist-chat .assist-page-link{color:inherit;text-decoration:underline;text-decoration-color:currentColor;text-decoration-thickness:1px;text-underline-offset:3px}
 #ai-assist-chat .assist-page-link:hover,#ai-assist-chat .assist-page-link:focus-visible{color:var(--theme-primary-color,#2463a9);text-decoration-thickness:2px}
+
+#ai-assist-chat .assist-day-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(78px,1fr));gap:10px;margin:10px 0 0;padding-top:10px;border-top:1px solid #8884}
+.assist-day-metrics dt{font-size:12px;font-weight:400}
+.assist-day-metrics dd{margin:2px 0 0;font-size:14px;font-weight:650;font-variant-numeric:tabular-nums}
