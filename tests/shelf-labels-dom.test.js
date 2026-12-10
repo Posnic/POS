@@ -18,7 +18,7 @@ function setup(failBulk = false, noBarcode = false, delayedBulk = false, pages =
     w.eval(script('vendor/label-qr.js'));
     const $ = w.jQuery;
     $.fn.modal = function () { this.addClass('show'); return this; };
-    const items = Array.from({ length: pages ? 60 : 30 }, (_, i) => ({ _id: String(i), name: 'Product ' + i, barcode_id: noBarcode ? '' : '7622202828256', label_price: 1.75, label_currency_digits: 2 }));
+    const items = Array.from({ length: pages ? 60 : 30 }, (_, i) => ({ _id: String(i), name: 'Product ' + i, barcode_id: noBarcode ? '' : '7622202828256', label_price: 1.75, mrp_price: '2.50', label_currency_digits: 2 }));
     let releaseBulk;
     const requests = [];
     w.PosnicPro = {
@@ -46,6 +46,46 @@ function setup(failBulk = false, noBarcode = false, delayedBulk = false, pages =
     $('#bar-height').val(30); $('#bar-width').val(1);
     return { dom, w, $, requests, release: () => releaseBulk(), next: () => $('#sl-next-step').trigger('click'), selectAll: async () => { $('#sl-all').prop('checked', true).trigger('change'); await tick(); }, getPrint: () => printed };
 }
+
+for (const paper of ['a4', 'roll']) {
+    test('MRP is opt-in and survives preview, print and reopening on ' + paper, async () => {
+        const { dom, w, $, next, getPrint } = setup();
+        try {
+            await w.PosnicShelfLabels.open('0'); await tick(); next();
+            $('#sl-paper').val(paper).trigger('change');
+            assert.equal($('#sl-mrp').is(':checked'), false);
+            assert.doesNotMatch($('#sl-sample').text(), /MRP/);
+            $('#sl-mrp').prop('checked', true).trigger('change');
+            assert.match($('#sl-sample').text(), /MRP £ 2.50/);
+            next();
+            assert.match($('#sl-preview').text(), /MRP £ 2.50/);
+            next(); await w.PosnicShelfLabels.print(false);
+            const output = new JSDOM(getPrint().printable);
+            assert.match(output.window.document.querySelector('.sl-label').textContent, /MRP £ 2.50/);
+            assert.equal(output.window.document.querySelector('.sl-price').textContent, '£ 1.75');
+            output.window.close();
+            await w.PosnicShelfLabels.open('0'); await tick(); next();
+            assert.equal($('#sl-mrp').is(':checked'), true);
+            assert.match($('#sl-sample').text(), /MRP £ 2.50/);
+            $('#sl-mrp').prop('checked', false).trigger('change');
+            assert.doesNotMatch($('#sl-sample').text(), /MRP/);
+        } finally { dom.window.close(); }
+    });
+}
+
+test('MRP omits absent or invalid values and uses the item currency precision', () => {
+    const { dom, w } = setup();
+    try {
+        const s = { barcode: false, mrp: true, currency: '¥' };
+        const item = { name: 'Item', label_price: 100, label_currency_digits: 0 };
+        for (const mrp_price of [undefined, null, '', 'bad', 0, -1, Infinity, 'Infinity']) {
+            const node = w.PosnicShelfLabels.label(w.document, { ...item, mrp_price }, s, () => {});
+            assert.doesNotMatch(node.textContent, /MRP|Infinity|NaN/);
+        }
+        const node = w.PosnicShelfLabels.label(w.document, { ...item, mrp_price: '150' }, s, () => {});
+        assert.match(node.textContent, /MRP ¥ 150$/);
+    } finally { dom.window.close(); }
+});
 
 test('product row and name toggle selection once without interfering with copies', async () => {
     const { dom, w, $ } = setup();

@@ -1,5 +1,17 @@
 # Shelf-label desktop printing
 
+## Printing MRP
+
+In Items, open Print labels, select products, then enable **MRP from item
+record** under Design > Additional information. Save the product's MRP first.
+The label shows MRP separately from the selling price, using the branch currency
+precision. Missing, zero, negative or non-finite MRP values are omitted. MRP is
+off by default; the selection is remembered in this device's label layout.
+The same renderer includes it in preview, A4, roll and desktop print output.
+The existing item `mrp_price` field and its sync path are unchanged; layout
+preferences remain local. Automated tests cover preview, print and reopening
+with MRP enabled and disabled. Physical output for this change is not verified.
+
 The shelf-label wizard now selects a local printer before submission. A missing selection is an error; it never borrows the receipt or kitchen printer. Printer choices are remembered separately for A4 and roll paper on this computer.
 
 - Initial batch: 5 labels. A single test always submits one label. The 2,000-label maximum remains available only when entered by the operator.
