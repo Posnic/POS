@@ -1992,7 +1992,7 @@ test('list employees reads the outlet directory, hides private fields and checks
 test('employee sales and date follow-ups keep cashier identity separate from outlet totals',async()=>{
   const users=db.collection('users');
   await users.updateMany({license,username:'admin',_id:{$ne:owner}},{$set:{username:'previous test operator'}});
-  await users.updateOne({_id:owner},{$set:{'access.report.read':true}});
+  await users.updateOne({_id:owner},{$set:{'access.report.read':true,username:'admin@sample.invalid'}});
   const sale={...scope,date:new Date(Date.now()-1000),sale_process:'Add',payment_status:'Paid'};
   await db.collection('sales').insertMany([
     {...sale,user_id:owner,items_total:70},
@@ -2003,7 +2003,10 @@ test('employee sales and date follow-ups keep cashier identity separate from out
   const reply=await ask('admin mades sales today how much ?');
   assert.equal(reply.intent,'employee_sales');assert.match(reply.answer,/by admin.*90\.00 across 2 bills/);assert.equal(reply.sales_export,undefined);
   const earlier=await post('ask',{question:'what about yesterday?',conversation_id:reply.conversation_id});
-  assert.equal(earlier.employee_name,'admin');assert.match(earlier.answer,/0\.00 across 0 bills/);
+  assert.equal(earlier.employee_name,'admin@sample.invalid');assert.match(earlier.answer,/0\.00 across 0 bills/);
   assert.match((await ask('sales by cashier Missing today')).answer,/No employee/);
+  await users.updateOne({_id:cashier},{$set:{username:'admin@second.invalid'}});
+  assert.match((await ask('sales by admin today')).answer,/More than one employee/);
+  assert.match((await ask('sales by admin@sample.invalid today')).answer,/90\.00 across 2 bills/);
   await post('ask',{question:'how much did admin sell today?'},{bearer:staffToken,status:403});
 });
