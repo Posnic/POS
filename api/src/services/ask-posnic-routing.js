@@ -6,6 +6,8 @@ const reports = {
   customer: 'Total recorded sales for one named customer',
   average: 'Show average sales',
   receipt: 'Show average per sale',
+  latest:
+    'Retrieve the single most recent recorded sale, including its receipt details and item lines. Use for requests to see what was just sold or rung up. No customer, product or employee filters.',
   daily: 'Show average daily sales',
   items: 'Show top products',
   peak: 'Show the highest sales day',
@@ -86,6 +88,7 @@ const toolsByReport = {
   customer: 'customer_revenue',
   average: 'sales_averages',
   receipt: 'receipt_average',
+  latest: 'recent_sales',
   daily: 'daily_sales_average',
   items: 'top_items',
   peak: 'peak_sales_day',
@@ -264,6 +267,9 @@ async function clarify(question, kind, context, ask = ai.ask) {
 
     return {
       tool: {
+        ...(plan.report === 'latest'
+          ? { recent: { count: '1', single: true, period: plan.period } }
+          : {}),
         intent: toolsByReport[plan.report],
         period: plan.period,
         customerName: plan.customerName,

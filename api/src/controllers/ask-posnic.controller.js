@@ -601,8 +601,8 @@ class AskPosnicController {
       const saleLines = question.match(
         /^(?:sell|(?:add|create|make|prepare) (?:a |one )?sale (?:for|of))\s+(?:(\d+(?:\.\d{1,3})?)\s*[x×]\s+)?(.{1,200})$/i
       );
-      const recent = assistant.recentRequest(question);
-      const previous =
+      let recent = assistant.recentRequest(question);
+      let previous =
         !contextNeeded && recent && !recent.period
           ? await platform.previousAnswer(req, req.body?.conversation_id)
           : priorAnswer;
@@ -632,7 +632,8 @@ class AskPosnicController {
         req.assistAccess.cloud &&
         platform.capabilityAllowed(preferences, gap === 'action' ? 'actions' : 'insights', req.user)
       ) {
-        const last = previous || (await platform.previousAnswer(req, req.body?.conversation_id));
+        previous ||= await platform.previousAnswer(req, req.body?.conversation_id);
+        const last = previous;
         const { allowed } = require('../services/ai-assist-operator');
         const commands = [];
         if (platform.capabilityAllowed(preferences, 'actions', req.user)) {
@@ -660,6 +661,7 @@ class AskPosnicController {
             last &&
             [
               'top_items',
+              'recent_sales',
               'sales',
               'sales_averages',
               'receipt_average',
@@ -708,6 +710,7 @@ class AskPosnicController {
         if (clarification.useKnowledge) clarification = null;
         if (clarification?.tool) {
           intent = clarification.tool.intent;
+          recent = clarification.tool.recent || recent;
           customerName = clarification.tool.customerName;
           if (clarification.tool.period) period = assistant.periodFrom(clarification.tool.period);
           modelTool = true;
@@ -1141,7 +1144,8 @@ class AskPosnicController {
           intent,
           recentRange,
           customerName,
-          employeeName
+          employeeName,
+          recent
         );
         const data = {
           ...report,
