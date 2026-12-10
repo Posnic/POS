@@ -3,8 +3,6 @@ PosnicPro.askposnic = {
     enabled: false,
     setEnabled: function (enabled) {
         this.enabled = enabled === true;
-        $('#askposnic .ask-workspace').toggle(this.enabled);
-        $('#ask_posnic_disabled').toggle(!this.enabled);
         $('#ask_feature_notice').toggle(!this.enabled);
         $('[data-ask-entry]').toggle(this.enabled);
         if (!this.enabled) {
@@ -12,21 +10,8 @@ PosnicPro.askposnic = {
             $('#ask_checkout_payment').remove();
         }
     },
-    _chrome: function () {
-        PosnicPro.HideSideBarModal();
-        $('.page_loader,#osk-container').hide();
-        $('.nav-link-active,.tab-pane-active,.dropdown-item').removeClass('active');
-        $('.vertical-menu li a').removeClass('active');
-        $('#v-pills-dashboard-tab,#view_askposnic_page').addClass('active');
-        $('#v-pills-dashboard').addClass('show active');
-        $('.page-title-box,#askposnic').show();
-    },
     showDataTablePage: function () {
-        this.settingsOpen = false;
-        this.setEnabled(false);
-        this._chrome();
-        this.bind();
-        this.loadStatus();
+        window.location.replace('#/dashboard');
     },
     showSettings: function () {
         if (this.settingsLoading) return;
@@ -309,7 +294,7 @@ PosnicPro.askposnic = {
     preparePurchaseOrder: function () {
         this.prepareAction('purchase_order');
     },
-    actionLink: function (type) { return type === 'supplier_message' ? '#/askposnic' : type === 'sale_draft' ? '#/quotes' : type === 'stock_count' ? '#/inventorycounts' : type === 'campaign' ? '#/customers' : '#/purchaseorders'; },
+    actionLink: function (type) { return type === 'supplier_message' ? '#/settings/ai' : type === 'sale_draft' ? '#/quotes' : type === 'stock_count' ? '#/inventorycounts' : type === 'campaign' ? '#/customers' : '#/purchaseorders'; },
     loadSupplierMessages: function () {
         var self = this;
         $('#ask_history_panel').prop('hidden', false);
@@ -421,7 +406,8 @@ PosnicPro.askposnic = {
     },
     bind: function () {
         var self = this;
-        if ($('#ask_posnic_form').data('bound')) return;
+        if ($('#v-pills-ai').data('assist-settings-bound')) return;
+        $('#v-pills-ai').data('assist-settings-bound',true);
         $('#ask_posnic_form').data('bound', true).on('submit', function (event) {
             event.preventDefault();
             var question = $('#ask_posnic_question').val().trim();

@@ -19,13 +19,11 @@ function setup(admin = true) {
   PosnicPro.askposnic.bind();
   return { dom, $, PosnicPro, calls, ui: PosnicPro.askposnic };
 }
-test('conversation opens without settings controls or admin API requests', () => {
-  const { $, ui, calls } = setup();
-  ui.showDataTablePage();
-  assert.equal($('#askposnic #ask_posnic_admin').length, 0);
-  assert.equal($('#ask_posnic_suggestions button').length, 3);
-  assert.equal($('#ask_history_panel').prop('hidden'), true);
-  assert.deepEqual(calls, ['ask-posnic/status']);
+test('the floating assistant replaces the standalone chat and settings retain history controls', () => {
+  const { $ } = setup();
+  assert.equal($('#askposnic, #ask_posnic_form').length, 0);
+  assert.equal($('#v-pills-ai [data-manage-chats]').length, 1);
+  assert.doesNotMatch(read('frontend/layouts/sidebar.html'), /href="#\/askposnic"/);
 });
 test('settings gate admin data and lazy load only the selected tab', () => {
   const { $, ui, calls } = setup();
@@ -78,22 +76,6 @@ test('one AI usage save writes provider settings before assistant preferences', 
   assert.equal(preferenceWrites, 0);
   finishProvider();
   assert.equal(preferenceWrites, 1);
-});
-test('question progress, Enter and new conversation keep the chat usable', () => {
-  const { $, ui, PosnicPro } = setup();
-  ui.showDataTablePage();
-  let complete, payload;
-  PosnicPro.request = (options, done) => { payload = JSON.parse(options.data); complete = done; };
-  $('#ask_posnic_question').val('How are sales today?').trigger($.Event('keydown', { key: 'Enter' }));
-  assert.equal(payload.question, 'How are sales today?');
-  assert.equal($('#ask_posnic_welcome').prop('hidden'), true);
-  assert.equal($('#ask_posnic_progress').prop('hidden'), false);
-  assert.equal($('#ask_new_conversation').prop('disabled'), true);
-  complete({ type: 'success', data: { answer: 'A real answer', conversation_id: 'saved' } });
-  assert.equal($('#ask_posnic_progress').prop('hidden'), true);
-  $('#ask_new_conversation').trigger('click');
-  assert.equal(ui.conversationId, null); assert.equal($('#ask_posnic_thread').text(), '');
-  assert.equal($('#ask_posnic_welcome').prop('hidden'), false);
 });
 test('source review escapes untrusted content and publishes only after explicit review', () => {
   const { $, ui, PosnicPro } = setup(); let writes = 0;

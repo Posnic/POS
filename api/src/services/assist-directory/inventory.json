@@ -1,6 +1,5 @@
 {
 "pages":[
-["askposnic","AI Assist"],
 ["billingoutlets","Billing outlets"],
 ["branches","Branches"],
 ["branches/new","Branch"],
@@ -146,7 +145,6 @@
 {"source":"/ssoauth.html","form":"Branch_selection_form","fields":[]},
 {"source":"/ssoauth.html","form":"registerselect_form","fields":[{"key":"choose_register_model","label":"choose register model","type":"choice"},{"key":"opening_float","label":"Opening Float","type":"text"}]},
 {"source":"layouts/about.html","form":"posnic_feedback_form","fields":[{"key":"posnic_feedback_category","label":"Type","type":"choice","required":true},{"key":"posnic_feedback_email","label":"Reply email","type":"email","required":true},{"key":"posnic_feedback_name","label":"Name (optional)","type":"text"},{"key":"posnic_feedback_comment","label":"Comment","type":"textarea","required":true},{"key":"posnic_feedback_include_chat","label":"posnic feedback include chat","type":"checkbox"},{"key":"website","label":"Website","type":"text"}]},
-{"source":"modules/ask_posnic.html","form":"ask_posnic_form","fields":[{"key":"ask_posnic_question","label":"Question","type":"textarea","required":true}]},
 {"source":"modules/ask_posnic.html","form":"ask_sale_form","fields":[{"key":"ask_sale_customer","label":"Customer name","type":"text"},{"key":"ask_sale_lines","label":"Quantity x item - one per line","type":"textarea","required":true}]},
 {"source":"modules/ask_posnic.html","form":"ask_supplier_form","fields":[{"key":"ask_supplier_po","label":"Purchase-order number","type":"text","required":true},{"key":"ask_supplier_note","label":"Additional note (optional)","type":"textarea"}]},
 {"source":"modules/ask_posnic.html","form":"ask_campaign_form","fields":[{"key":"ask_campaign_name","label":"Name","type":"text","required":true},{"key":"ask_campaign_channel","label":"Channel","type":"choice"},{"key":"ask_campaign_message","label":"Message","type":"textarea","required":true}]},
