@@ -124,6 +124,13 @@ function intentFrom(question) {
     if (/\b(?:revenue|profit|value|amount|margin|price)\b/.test(text)) return 'unknown';
     return 'top_items';
   }
+  // A liability question asks for the existing Tax Payable report, including purchase credits.
+  if (
+    !/^(?:please )?(?:pay|record|send|add|set|change|edit|how to)\b/.test(text.trim()) &&
+    /\b(?:tax(?:es)?|gst|vat)\b/.test(text) &&
+    /\b(?:payable|owed|owe|due|(?:need|have) to pay|to be paid)\b/.test(text)
+  )
+    return 'tax_payable';
   if (recentRequest(text)) return 'recent_sales';
   if (rankedBillCount(text)) return 'top_bills';
   if (
