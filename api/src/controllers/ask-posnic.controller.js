@@ -555,11 +555,16 @@ class AskPosnicController {
       let customerName =
         routing.namedRevenue(question) ||
         (followup.intent === 'customer_revenue' ? previous?.customer_name : null);
+      const employeeName =
+        employeeDirectory.salesName(question) ||
+        (followup.intent === 'employee_sales' ? previous?.employee_name : null);
       let intent = saleLines
         ? 'sale_draft_action'
-        : customerName
-          ? 'customer_revenue'
-          : followup.intent || questionIntent;
+        : employeeName
+          ? 'employee_sales'
+          : customerName
+            ? 'customer_revenue'
+            : followup.intent || questionIntent;
       let period =
         followup.period ||
         assistant.periodFrom(question, req.body?.period, preferences.default_period);
@@ -1038,6 +1043,7 @@ class AskPosnicController {
           'sales_averages',
           'daily_sales_average',
           'receipt_average',
+          'employee_sales',
           'customer_revenue',
           'recorded_total',
           'tender_collections',
@@ -1077,7 +1083,8 @@ class AskPosnicController {
             : question,
           intent,
           recentRange,
-          customerName
+          customerName,
+          employeeName
         );
         const data = {
           ...report,
@@ -1493,6 +1500,10 @@ class AskPosnicController {
           (intent !== 'tax_payable' ||
             (req.user?.access?.report?.read === true &&
               req.user?.access?.sales?.session_filter !== true)) &&
+          (intent !== 'employee_sales' ||
+            (employeeDirectory.canRead(req) &&
+              req.user.access?.report?.read === true &&
+              req.user.access?.sales?.session_filter !== true)) &&
           (intent !== 'customer_revenue' ||
             require('../services/ai-assist-operator').allowed(req.user, 'customer', 'read')) &&
           (intent !== 'branch_count' ||

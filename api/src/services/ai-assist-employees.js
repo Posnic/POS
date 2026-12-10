@@ -14,6 +14,33 @@ function matches(question) {
   );
 }
 
+function salesName(question) {
+  const text = question
+    .trim()
+    .replace(/[?!.]+$/, '')
+    .trim()
+    .replace(
+      /\b(?:today|yesterday|(?:this|last|previous) (?:week|month|year)|all[ -]time)\b/gi,
+      ' '
+    )
+    .replace(/\s+/g, ' ')
+    .trim();
+  const match = text.match(
+    /^(?:(?:how much (?:in sales )?did |how much sales did )(.+?) (?:make|sell|record)(?: (?:in )?sales)?|(.+?) (?:made|mades|makes|recorded) sales(?: how much)?|(?:show (?:me )?)?(?:total )?sales (?:by|made by|recorded by|for (?:employee|cashier)) (.+?)|(.+?)[’']s sales)$/i
+  );
+  const name = match
+    ?.slice(1)
+    .find(Boolean)
+    ?.replace(/^(?:employee|cashier|staff member)\s+/i, '')
+    .trim();
+  return name &&
+    /^[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N} ._'’-]{0,99}$/u.test(name) &&
+    !/^(?:we|i|the shop|this outlet|day|hour|week|month|year|outlet|branch|employee|cashier|payment method|item|product|customer|category|staff|date)$/i.test(
+      name
+    )
+    ? name
+    : null;
+}
 function canRead(req) {
   return employees.checkPermission('user', 'read', req.user);
 }
@@ -57,4 +84,4 @@ async function answer(req, prefs) {
   };
 }
 
-module.exports = { matches, canRead, answer };
+module.exports = { salesName, matches, canRead, answer };

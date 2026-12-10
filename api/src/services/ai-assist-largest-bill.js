@@ -398,7 +398,7 @@ function receiptsByTender(tender, collections) {
   ];
 }
 
-async function read(req, model, period, question, intent, sharedRange, customerName) {
+async function read(req, model, period, question, intent, sharedRange, customerName, employeeName) {
   const { licenseId, branchId } = req.tenantContext;
   if (!licenseId || !branchId)
     throw Object.assign(new Error('Choose an outlet before running the report.'), {
@@ -484,6 +484,37 @@ async function read(req, model, period, question, intent, sharedRange, customerN
     date: { ...(start ? { $gte: start } : {}), $lte: end },
     ...recordedSales(),
   });
+  if (intent === 'employee_sales') {
+    if (!require('./ai-assist-employees').canRead(req) || req.user.access?.report?.read !== true)
+      throw Object.assign(new Error('Employee and report read access are required.'), {
+        statusCode: 403,
+      });
+    const users = await model.getCollection('users');
+    const hits = await users
+      .find(
+        {
+          license: licenseId,
+          'branch_access.branch_id': { $in: [branchId, String(branchId)] },
+          username: String(employeeName),
+        },
+        { projection: { username: 1 } }
+      )
+      .collation({ locale: 'en', strength: 2 })
+      .limit(2)
+      .toArray();
+    if (hits.length !== 1)
+      return {
+        period: range.period,
+        employee_name: employeeName,
+        answer: hits.length
+          ? 'More than one employee matches that username in this outlet. Check the Employees directory.'
+          : 'No employee with the username “' +
+            employeeName +
+            '” was found in this outlet. Check the username in Employees.',
+      };
+    employeeName = hits[0].username;
+    match.user_id = { $in: [hits[0]._id, String(hits[0]._id)] };
+  }
   if (intent === 'customer_revenue') {
     if (
       !require('../utils/mobile-pos-access').allowed(req.user, 'customer', 'read') ||
@@ -655,7 +686,13 @@ async function read(req, model, period, question, intent, sharedRange, customerN
       statusCode: 400,
     });
   const average = ['sales_averages', 'daily_sales_average', 'receipt_average'].includes(intent);
-  if (intent === 'recorded_total' || intent === 'customer_revenue' || collections || average) {
+  if (
+    intent === 'recorded_total' ||
+    intent === 'employee_sales' ||
+    intent === 'customer_revenue' ||
+    collections ||
+    average
+  ) {
     const [summary] = await sales
       .aggregate(
         [
@@ -725,9 +762,11 @@ async function read(req, model, period, question, intent, sharedRange, customerN
     }
     const label = collections
       ? 'Gross ' + (tender === 'upi' ? 'UPI' : tender) + ' payments'
-      : intent === 'customer_revenue'
-        ? 'Recorded sales for ' + customerName
-        : 'Total recorded sales';
+      : intent === 'employee_sales'
+        ? 'Sales recorded by ' + employeeName
+        : intent === 'customer_revenue'
+          ? 'Recorded sales for ' + customerName
+          : 'Total recorded sales';
     return {
       answer:
         label +
@@ -746,6 +785,7 @@ async function read(req, model, period, question, intent, sharedRange, customerN
           : ''),
       period: range.period,
       metrics: [{ label: label + ' · ' + when, value: amount }],
+      ...(intent === 'employee_sales' ? { employee_name: employeeName } : {}),
       ...(intent === 'customer_revenue' ? { customer_name: customerName } : {}),
       ...(intent === 'recorded_total' ? { sales_export: { tender } } : {}),
       ...(['today', 'all_time'].includes(range.period) && intent === 'recorded_total' && !tender
