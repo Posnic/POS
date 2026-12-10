@@ -31,7 +31,9 @@ jest.mock('../../../src/services/managed-ai-credits.service', () => ({}));
 jest.mock('../../../src/services/ask-posnic-schedule.service', () => ({}));
 jest.mock('../../../src/services/campaign.service', () => ({}));
 jest.mock('../../../src/services/ask-posnic-runner.service', () => ({}));
-jest.mock('../../../src/services/ask-posnic-outlet-insights.service', () => ({}));
+jest.mock('../../../src/services/ask-posnic-outlet-insights.service', () => ({
+  asksBranchCount: () => false,
+}));
 jest.mock('../../../src/services/ask-posnic-reorder.service', () => ({}));
 
 const platform = require('../../../src/services/ask-posnic-platform.service');
