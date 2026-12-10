@@ -143,6 +143,20 @@ async function returned({
   };
 }
 
+test('returning the only sold unit records one return and one matching register refund', async () => {
+  const { stored, registerId } = await returned({ amount: 125, quantity: 1, registerMode: 'valid' });
+  assert.equal(stored.items.length, 0);
+  assert.equal(stored.items_return.length, 1);
+  const receipt = stored.items_return[0].returnArray;
+  assert.equal(receipt.returnValue.length, 1);
+  assert.equal(Number(receipt.returnValue[0].item_quantity), 1);
+  assert.equal(stored.return_refund_transactions.length, 1);
+  const refund = stored.return_refund_transactions[0];
+  assert.equal(refund.return_id, receipt.returnId);
+  assert.equal(refund.amount, 125);
+  assert.equal(refund.cashregister_id, registerId);
+});
+
 test('partial return restores base stock and preserves the selling-unit snapshot', async () => {
   const conversion = { unit: 'ft', base_unit: 'm', factor: 0.3048, price: 32 };
   const f = await returned({
