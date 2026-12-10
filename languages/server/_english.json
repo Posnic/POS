@@ -2066,6 +2066,9 @@
   "Sales marked as printed successfully.": [
     "src/repositories/sale.repository.js"
   ],
+  "Sales read access is required.": [
+    "src/controllers/ask-posnic.controller.js"
+  ],
   "Sales report access is required.": [
     "src/routes/ask-posnic.routes.js"
   ],

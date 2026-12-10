@@ -3,7 +3,13 @@ const { recordedSales, recordedAmounts } = require('./ai-assist-recorded-sales')
 
 const { currencyCode, currencySymbol } = require('../utils/currency-label');
 const { branchTimezone, mongoDateFormat } = require('../utils/date-preference');
-const { allTime, dateRange, periodFrom, rankedBillCount } = require('./ask-posnic.service');
+const {
+  allTime,
+  dateRange,
+  periodFrom,
+  recentRequest,
+  rankedBillCount,
+} = require('./ask-posnic.service');
 const moment = require('moment-timezone');
 
 const smallNumbers =
@@ -559,6 +565,46 @@ async function read(req, model, period, question, intent, sharedRange, customerN
     };
   }
   pipeline.push({ $project: { sales_id: 1, date: 1, amount: 1 } });
+  if (intent === 'recent_sales') {
+    const count = reportQuantity(recentRequest(question).count);
+    if (!Number.isInteger(count) || count < 1 || count > 100)
+      throw Object.assign(new Error('Choose between 1 and 100 recent sales.'), { statusCode: 400 });
+    const rows = await sales
+      .aggregate([...pipeline, { $sort: { date: -1, _id: -1 } }, { $limit: count }], {
+        maxTimeMS: 10000,
+      })
+      .toArray();
+    const currency = currencyCode(branch.currency) || currencySymbol(branch.currency);
+    const entries = rows.map((row) => ({
+      id: String(row._id),
+      receipt: String(row.sales_id || row._id),
+      date: moment(row.date).tz(timezone).format('YYYY-MM-DD HH:mm'),
+      amount: [currency, row.amount.toFixed(2)].filter(Boolean).join(' '),
+    }));
+    const heading = rows.length
+      ? 'Latest sales at ' +
+        (branch.branch_name || 'this outlet') +
+        ' for ' +
+        when +
+        ' (' +
+        rows.length +
+        ')'
+      : 'No recorded sales for ' + when + '.';
+    return {
+      period: range.period,
+      scope: {
+        branch_id: String(branchId),
+        from: start?.toISOString() ?? null,
+        to: end.toISOString(),
+        timezone,
+      },
+      recent_sales: { heading, entries },
+      answer: [
+        heading,
+        ...entries.map((row) => [row.receipt, row.date, row.amount].join(' | ')),
+      ].join('\n'),
+    };
+  }
   const peakDay = intent === 'peak_sales_day';
   const peakHour = intent === 'peak_sales_hour';
   if (peakDay || peakHour)

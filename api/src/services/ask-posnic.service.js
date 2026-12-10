@@ -60,6 +60,20 @@ const highestReceipts = new RegExp(
   '(?:^|\\s)' + rankQuantity + '\\s+' + rankAdjective + '\\s+' + receiptNoun,
   'i'
 );
+const recentList = new RegExp(
+  '^(?:(?:please|can you|could you|show me|give me|show|give|list|get|display|the)\\s+)*' +
+    '(?:(?:last|latest|most recent|recent)\\s+' +
+    rankQuantity +
+    '|' +
+    rankQuantity +
+    '\\s+(?:latest|most recent|recent|last))\\s+(sales|receipts|bills|transactions)' +
+    '(?:\\s+(?:for |from )?(today|yesterday|all[ -]time|(?:this|last|previous) (?:week|month|year)))?[?!.]*$',
+  'i'
+);
+function recentRequest(question) {
+  const match = recentList.exec(question.trim());
+  return match && { count: match[1] || match[2], period: match[4] };
+}
 function rankedBillCount(question) {
   return (topReceipts.exec(question) || highestReceipts.exec(question))?.[1];
 }
@@ -93,6 +107,7 @@ function intentFrom(question) {
     if (/\b(?:revenue|profit|value|amount|margin|price)\b/.test(text)) return 'unknown';
     return 'top_items';
   }
+  if (recentRequest(text)) return 'recent_sales';
   if (rankedBillCount(text)) return 'top_bills';
   if (
     /\b(?:which|what) hour\b|\b(?:peak|best|highest|maximum|max)(?:[ -]grossing)? sales hour\b/.test(
@@ -414,6 +429,7 @@ function answerComparison(current, previous, metric = 'sales') {
 module.exports = {
   allTime,
   rankedBillCount,
+  recentRequest,
   PERIODS,
   periodFrom,
   dateRange,

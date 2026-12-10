@@ -272,11 +272,14 @@ $(function () {
                 count+=page.rows.length;after=page.after;
             }while(after);
         }
+        saveCsv(parts,[table?report.intent:'sales',report.period||'report',scope.to.slice(0,10)].join('-'));
+        return count;
+    }
+    function saveCsv(parts,name){
         const url=URL.createObjectURL(new Blob(parts,{type:'text/csv;charset=utf-8'}));
         const link=document.createElement('a');link.href=url;
-        link.download=[table?report.intent:'sales',report.period||'report',scope.to.slice(0,10)].join('-').replace(/[^a-z0-9_-]/gi,'-')+'.csv';
+        link.download=name.replace(/[^a-z0-9_-]/gi,'-')+'.csv';
         document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
-        return count;
     }
     function reportActions(report){
         if(!report.scope)return;
@@ -298,6 +301,24 @@ $(function () {
                 const count=await exportReport(report,current);
                 if(current())status.text(count?'CSV downloaded.':'No records in this period. Empty CSV downloaded.');
             }catch(error){status.text(error.message);}finally{button.prop('disabled',false);}
+        });
+    }
+    function recentSales(report){
+        if(!report.entries.length){line(report.heading);return;}
+        const card=$('<section class="assist-sale-review">').appendTo(feed);
+        $('<strong>').text(report.heading).appendTo(card);
+        const table=$('<table>').appendTo(card), head=$('<tr>').appendTo($('<thead>').appendTo(table));
+        for(const label of [i18n.t('lang_receipt_title','Receipt'),i18n.t('lang_date_title','Date'),i18n.t('lang_total','Total')])$('<th scope="col">').text(label).appendTo(head);
+        const body=$('<tbody>').appendTo(table);
+        for(const row of report.entries){
+            const tr=$('<tr>').appendTo(body),receipt=$('<td>').appendTo(tr);
+            if(/^[a-f0-9]{24}$/i.test(row.id))$('<a>').attr('href','#/sales/'+row.id).text(row.receipt).appendTo(receipt);
+            else receipt.text(row.receipt);
+            $('<td>').text(row.date).appendTo(tr);$('<td>').text(row.amount).appendTo(tr);
+        }
+        const actions=$('<div class="assist-record-actions">').appendTo(card);
+        $('<button type="button">').text(i18n.t('lang_download_csv','Download CSV')).appendTo(actions).on('click',()=>{
+            saveCsv(['\uFEFF',csvRow(['Receipt','Date (outlet time)','Total']),...report.entries.map(row=>csvRow([row.receipt,row.date,row.amount]))],'recent-sales-'+report.entries[0].date.slice(0,10));
         });
     }
     function salesSummary(summary){
@@ -427,7 +448,8 @@ $(function () {
                                 $('<div class="assist-sale-saved">').text(i18n.t('lang_cash_sale_recorded','Cash sale recorded.')+' '+payload.sale_number).appendTo(card);
                                 saleActions(payload.receipt_context,payload.sale_number,card);
                             }
-                        }else if(payload.sales_summary)salesSummary(payload.sales_summary);
+                        }else if(payload.recent_sales)recentSales(payload.recent_sales);
+                        else if(payload.sales_summary)salesSummary(payload.sales_summary);
                         else line(payload.question||payload.answer,message.role==='user');
                         if(!payload.receipt_summary && payload.intent==='cash_sale_action' && payload.sale_number)saleActions(payload.receipt_context,payload.sale_number);
                         if(message.role==='user')question=message.payload.question||'';
@@ -1317,7 +1339,7 @@ $(function () {
             }
             const client={surface:window.electronAPI?'desktop':'web',locale:navigator.language,timezone:Intl.DateTimeFormat().resolvedOptions().timeZone};
             const r=await request('ask',{question,conversation_id:conversation,client,receipt_context:receiptContext});if(revision!==turn)return;conversation=r.conversation_id;
-            if(r.cash_review)receiptReview(feed,r);else if(r.sales_summary)salesSummary(r.sales_summary);else line(r.answer);
+            if(r.cash_review)receiptReview(feed,r);else if(r.recent_sales)recentSales(r.recent_sales);else if(r.sales_summary)salesSummary(r.sales_summary);else line(r.answer);
             receiptContext=r.receipt_print?.id||r.receipt_context||receiptContext;
             if(r.cash_review)cashConfirmation(feed,r.cash_review,revision);
             reportActions(r);
