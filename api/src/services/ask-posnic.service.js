@@ -81,6 +81,13 @@ function recentRequest(question) {
     ) ||
     new RegExp(prefix + window + "(?:'s|’s)?\\s+" + noun + '[?!.]*$', 'i').exec(question.trim());
   if (dated) return { period: dated[1], periodList: true };
+  // A list without dates inherits the report window in the active conversation.
+  if (
+    /^(?:please\s+)?(?:(?:show(?: me)?|give me|list|display)\s+(?:(?:all|the|all the)\s+)?|all\s+(?:the\s+)?)(?:sales(?: transactions)?|transactions|receipts|bills)[?!.]*$/i.test(
+      question.trim()
+    )
+  )
+    return { periodList: true };
   const match = recentList.exec(question.trim());
   return match && { count: match[1] || match[2], period: match[4] };
 }
