@@ -229,29 +229,27 @@ async function prepareReview(req, linesText, quotedRupees, reviewId) {
   };
   if (reviewId) {
     const lookup = { checkoutKey: 'assist-cash-' + reviewId };
-    await db
-      .collection('ask_posnic_conversations')
-      .updateOne(
-        { ...platform.scope(req), 'messages.payload.checkoutKey': lookup.checkoutKey },
-        {
-          $set: {
-            'messages.$[m].payload.receipt_summary': result.receipt_summary,
-            'messages.$[m].payload.answer': result.answer,
-            'messages.$[m].payload.revision': revision,
-          },
+    await db.collection('ask_posnic_conversations').updateOne(
+      { ...platform.scope(req), 'messages.payload.checkoutKey': lookup.checkoutKey },
+      {
+        $set: {
+          'messages.$[m].payload.receipt_summary': result.receipt_summary,
+          'messages.$[m].payload.answer': result.answer,
+          'messages.$[m].payload.revision': revision,
         },
-        {
-          arrayFilters: [
-            {
-              'm.payload.checkoutKey': lookup.checkoutKey,
-              $or: [
-                { 'm.payload.revision': { $exists: false } },
-                { 'm.payload.revision': { $lt: revision } },
-              ],
-            },
-          ],
-        }
-      );
+      },
+      {
+        arrayFilters: [
+          {
+            'm.payload.checkoutKey': lookup.checkoutKey,
+            $or: [
+              { 'm.payload.revision': { $exists: false } },
+              { 'm.payload.revision': { $lt: revision } },
+            ],
+          },
+        ],
+      }
+    );
   }
   return result;
 }
