@@ -17,6 +17,7 @@ const schedules = require('../services/ask-posnic-schedule.service');
 const CampaignService = require('../services/campaign.service');
 const scheduleRunner = require('../services/ask-posnic-runner.service');
 const outletInsights = require('../services/ask-posnic-outlet-insights.service');
+const employeeDirectory = require('../services/ai-assist-employees');
 const reorder = require('../services/ask-posnic-reorder.service');
 const { excerptAnswer } = require('../services/ask-posnic-retrieval');
 
@@ -239,15 +240,21 @@ class AskPosnicController {
         platform.capabilityAllowed(preferences, 'help', req.user)
       )
         return res.json({ type: 'success', data: await featureGuides.enabledList(req, question) });
-      if (outletInsights.asksBranchCount(question)) {
+      const employeesRequested = employeeDirectory.matches(question);
+      if (employeesRequested || outletInsights.asksBranchCount(question)) {
         let data;
         if (!req.assistAccess.cloud) {
           data = {
             intent: 'help',
-            ...workflows.cloudPrompt(req.assistAccess.state, 'check live branch counts in chat'),
+            ...workflows.cloudPrompt(
+              req.assistAccess.state,
+              employeesRequested ? 'list employees in chat' : 'check live branch counts in chat'
+            ),
           };
         } else {
-          data = await outletInsights.countBranches(req);
+          data = employeesRequested
+            ? await employeeDirectory.answer(req, preferences)
+            : await outletInsights.countBranches(req);
         }
         data.conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
           question,
@@ -1532,7 +1539,10 @@ class AskPosnicController {
                           (req.assistAccess.restaurant &&
                             require('../services/ai-assist-workflows').canOpenKot(req.user)))
                       : canPrepare(req, intent.replace(/_action$/, ''))
-                    : intent === 'branch_count' || financials));
+                    : intent === 'employee_list'
+                      ? employeeDirectory.canRead(req) &&
+                        message.payload.scope?.branch_id === platform.scope(req).branch_id
+                      : intent === 'branch_count' || financials));
         if (!allowed)
           return {
             role: message.role,

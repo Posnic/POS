@@ -413,6 +413,10 @@ $(function () {
         document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
     }
     function reportActions(report){
+        if(report.intent==='employee_list' && report.link==='#/users'){
+            recordLink($('<div class="assist-record-actions">').appendTo(feed),'#/users',i18n.t('lang_user_title','Employees'));
+            return;
+        }
         if(!report.scope)return;
         if(!report.sales_export&&!reportTables[report.intent]){
             const pages=['#/taxpayable','#/taxreport','#/paymentreport','#/itemreport','#/categoryreport','#/lowstockitems'];
