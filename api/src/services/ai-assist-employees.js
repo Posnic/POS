@@ -35,7 +35,9 @@ function salesName(question) {
     .trim();
   return name &&
     /^[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N} ._'’-]{0,99}$/u.test(name) &&
-    !/^(?:we|i|the shop|this outlet|day|hour|week|month|year|outlet|branch|employee|cashier|payment method|item|product|customer|category|staff|date)$/i.test(name)
+    !/^(?:we|i|the shop|this outlet|day|hour|week|month|year|outlet|branch|employee|cashier|payment method|item|product|customer|category|staff|date)$/i.test(
+      name
+    )
     ? name
     : null;
 }
