@@ -1,4 +1,8 @@
 {
+  "lang_scan_printed_text": "Gedruckten Text scannen",
+  "lang_use_as_item_photo": "Als Artikelfoto verwenden",
+  "lang_create_a_transaction": "Transaktion erstellen",
+  "lang_item_name_or_sku": "Artikelname oder SKU",
   "lang_background_colour": "Hintergrundfarbe",
   "lang_barcode_format": "Barcode",
   "lang_barcode_margin": "Balkenabstand",

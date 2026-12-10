@@ -1,4 +1,8 @@
 {
+  "lang_scan_printed_text": "Skeniraj štampani tekst",
+  "lang_use_as_item_photo": "Koristi kao sliku artikla",
+  "lang_create_a_transaction": "Kreiraj transakciju",
+  "lang_item_name_or_sku": "Naziv artikla ili SKU",
   "lang_background_colour": "Boja pozadine",
   "lang_barcode_format": "Barkod",
   "lang_barcode_margin": "Margina šipke",

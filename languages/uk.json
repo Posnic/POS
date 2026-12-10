@@ -1,4 +1,8 @@
 {
+  "lang_scan_printed_text": "Сканувати друкований текст",
+  "lang_use_as_item_photo": "Використати як фото товару",
+  "lang_create_a_transaction": "Створити операцію",
+  "lang_item_name_or_sku": "Назва товару або SKU",
   "lang_background_colour": "Колір фону",
   "lang_barcode_format": "Штрих-код",
   "lang_barcode_margin": "Маржа бруска",

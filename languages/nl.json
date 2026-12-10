@@ -1,4 +1,8 @@
 {
+  "lang_scan_printed_text": "Gedrukte tekst scannen",
+  "lang_use_as_item_photo": "Als artikelfoto gebruiken",
+  "lang_create_a_transaction": "Transactie aanmaken",
+  "lang_item_name_or_sku": "Artikelnaam of SKU",
   "lang_assist_approval_mode": "Goedkeuringsmodus",
   "lang_assist_ask_desc": "Controleer wijzigingen voordat ze worden opgeslagen.",
   "lang_assist_auto_desc": "Sta ondersteunde wijzigingen toe binnen je POS-rechten.",

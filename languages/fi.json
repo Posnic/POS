@@ -1,4 +1,8 @@
 {
+  "lang_scan_printed_text": "Skannaa painettu teksti",
+  "lang_use_as_item_photo": "Käytä tuotekuvana",
+  "lang_create_a_transaction": "Luo tapahtuma",
+  "lang_item_name_or_sku": "Tuotteen nimi tai SKU",
   "lang_background_colour": "Taustaväri",
   "lang_barcode_format": "Viivakoodi",
   "lang_barcode_margin": "Palkin marginaali",

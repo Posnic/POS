@@ -1,4 +1,8 @@
 {
+  "lang_scan_printed_text": "Сканировать печатный текст",
+  "lang_use_as_item_photo": "Использовать как фото товара",
+  "lang_create_a_transaction": "Создать операцию",
+  "lang_item_name_or_sku": "Название товара или SKU",
   "lang_background_colour": "Цвет фона",
   "lang_barcode_format": "штрих-код",
   "lang_barcode_margin": "Поле стержня",

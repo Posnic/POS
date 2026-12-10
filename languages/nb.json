@@ -1,4 +1,8 @@
 {
+  "lang_scan_printed_text": "Skann trykt tekst",
+  "lang_use_as_item_photo": "Bruk som varebilde",
+  "lang_create_a_transaction": "Opprett transaksjon",
+  "lang_item_name_or_sku": "Varenavn eller SKU",
   "lang_background_colour": "Bakgrunnsfarge",
   "lang_barcode_format": "Strekkode",
   "lang_barcode_margin": "Barmargin",

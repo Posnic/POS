@@ -1,4 +1,8 @@
 {
+  "lang_scan_printed_text": "Escanear texto impreso",
+  "lang_use_as_item_photo": "Usar como foto del artículo",
+  "lang_create_a_transaction": "Crear una transacción",
+  "lang_item_name_or_sku": "Nombre del artículo o SKU",
   "lang_background_colour": "Color de fondo",
   "lang_barcode_format": "Código de barras",
   "lang_barcode_margin": "Margen de barra",

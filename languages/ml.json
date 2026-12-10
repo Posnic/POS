@@ -1,4 +1,8 @@
 {
+  "lang_scan_printed_text": "അച്ചടിച്ച വാചകം സ്കാൻ ചെയ്യുക",
+  "lang_use_as_item_photo": "ഉൽപ്പന്നത്തിന്റെ ചിത്രമായി ഉപയോഗിക്കുക",
+  "lang_create_a_transaction": "ഇടപാട് സൃഷ്ടിക്കുക",
+  "lang_item_name_or_sku": "ഉൽപ്പന്നത്തിന്റെ പേര് അല്ലെങ്കിൽ SKU",
   "lang_background_colour": "പശ്ചാത്തല നിറം",
   "lang_barcode_format": "ബാർകോഡ്",
   "lang_barcode_margin": "ബാർ മാർജിൻ",

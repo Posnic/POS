@@ -1,4 +1,8 @@
 {
+  "lang_scan_printed_text": "مسح النص المطبوع",
+  "lang_use_as_item_photo": "استخدام كصورة للصنف",
+  "lang_create_a_transaction": "إنشاء معاملة",
+  "lang_item_name_or_sku": "اسم الصنف أو SKU",
   "lang_background_colour": "لون الخلفية",
   "lang_barcode_format": "الباركود",
   "lang_barcode_margin": "هامش الشريط",

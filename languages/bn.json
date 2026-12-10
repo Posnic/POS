@@ -1,4 +1,8 @@
 {
+  "lang_scan_printed_text": "মুদ্রিত লেখা স্ক্যান করুন",
+  "lang_use_as_item_photo": "পণ্যের ছবি হিসেবে ব্যবহার করুন",
+  "lang_create_a_transaction": "লেনদেন তৈরি করুন",
+  "lang_item_name_or_sku": "পণ্যের নাম বা SKU",
   "lang_background_colour": "পটভূমি রঙ",
   "lang_barcode_format": "বারকোড",
   "lang_barcode_margin": "বার মার্জিন",

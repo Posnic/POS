@@ -362,3 +362,56 @@
 #ai-assist-chat .assist-choose-file:hover { box-shadow: inset 0 0 0 2px currentColor; }
 #ai-assist-chat .assist-choose-file:focus-visible { outline: 2px solid currentColor; outline-color: var(--theme-heading-color,#282928); outline-offset: 3px; }
 @media (pointer: coarse) { #ai-assist-chat .assist-choose-file { min-height: 44px; } }
+
+#ai-assist-chat .assist-local-file {
+    --file-surface: var(--theme-card-bg, #fff);
+    --file-border: color-mix(in srgb, currentColor 24%, var(--file-surface));
+    --file-accent: var(--theme-btn-primary-bg, var(--theme-primary-color, #395bc2));
+    background: var(--file-surface);
+    padding: 12px;
+}
+.assist-file-header { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; align-items: center; gap: 10px; }
+.assist-file-thumbnail, .assist-file-mark {
+    width: 48px; height: 48px; border-radius: 9px; object-fit: contain;
+    background: color-mix(in srgb, currentColor 6%, var(--file-surface));
+}
+.assist-file-mark { display: grid; place-items: center; }
+.assist-file-info { min-width: 0; line-height: 1.4; }
+.assist-file-info small { display: block; margin-top: 3px; opacity: .78; }
+#ai-assist-chat .assist-local-file :is(button, a[target="_blank"]) {
+    display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+    min-height: 34px; padding: 5px 10px; margin: 3px 2px;
+    border: 1px solid var(--file-border); border-radius: 8px;
+    background: var(--file-surface); color: inherit; font: inherit; line-height: 1.3; cursor: pointer;
+}
+#ai-assist-chat .assist-file-header button { width: 32px; min-height: 32px; padding: 5px; }
+#ai-assist-chat .assist-local-file details { margin-top: 8px; }
+#ai-assist-chat .assist-local-file summary {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    border: 1px solid var(--file-border); border-radius: 8px; padding: 8px 10px;
+    font-weight: 550; cursor: pointer; list-style: none;
+}
+.assist-local-file summary::-webkit-details-marker { display: none; }
+.assist-local-file summary::after {
+    content: ''; width: 7px; height: 7px; margin-inline-end: 3px;
+    border-right: 1.5px solid; border-bottom: 1.5px solid; transform: rotate(45deg);
+}
+.assist-local-file details[open] > summary::after { transform: rotate(225deg); }
+#ai-assist-chat .assist-local-file details[open] > summary { margin-bottom: 8px; }
+#ai-assist-chat .assist-local-file label { display: grid; gap: 4px; margin: 8px 0; font-weight: 550; }
+#ai-assist-chat .assist-local-file :is(input:not([type=checkbox]), select, textarea) {
+    box-sizing: border-box; width: 100%; min-height: 36px; padding: 7px 10px;
+    border: 1px solid var(--file-border); border-radius: 8px; background: var(--file-surface);
+    color: inherit; font: inherit; font-weight: normal;
+}
+#ai-assist-chat .assist-local-file .assist-photo button[data-review-photo]:enabled {
+    background: var(--file-accent); color: var(--theme-btn-primary-text, #fff); border-color: transparent;
+}
+#ai-assist-chat .assist-local-file :is(summary:hover, button:enabled:hover, a[target="_blank"]:hover) {
+    box-shadow: inset 0 0 0 1px currentColor;
+}
+#ai-assist-chat .assist-local-file :is(summary, button, a, input, select, textarea):focus-visible {
+    outline: 2px solid var(--file-accent) !important; outline-offset: 2px;
+}
+#ai-assist-chat .assist-local-file button:disabled { opacity: .58; cursor: default; }
+.assist-file-actions { display: flex; gap: 4px; flex-wrap: wrap; }
