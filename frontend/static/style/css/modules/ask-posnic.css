@@ -345,8 +345,28 @@
 #ai-assist-chat .assist-item-search input[type=search] { padding-inline-start:36px; }
 #ai-assist-chat .assist-item-search:focus-within input { outline:2px solid var(--theme-primary-color,#506fe4); outline-offset:1px; }
 .assist-cart-editor { margin-top:12px; }
-.assist-cart-row { display:grid; grid-template-columns:minmax(0,1fr) 70px 32px; align-items:center; gap:6px; margin:6px 0; }
-.assist-cart-row input { width:100%; box-sizing:border-box; background:transparent; color:inherit; border:1px solid #8887; border-radius:7px; padding:5px; }
+.assist-cart-row {
+    display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center;
+    gap:6px 12px; border-top:1px solid #8884; padding:10px 0;
+}
+.assist-cart-item-name { overflow-wrap:anywhere; }
+.assist-cart-quantity { grid-column:1/-1; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; }
+.assist-cart-stepper { display:inline-flex; border:1px solid #8888; border-radius:9px; align-items:stretch; }
+#ai-assist-chat .assist-cart-row button {
+    display:inline-grid; place-items:center; width:34px; min-height:34px; margin:0; padding:0;
+    border:0; border-radius:8px; color:inherit; background:transparent;
+}
+#ai-assist-chat .assist-cart-stepper button { font-size:18px; }
+#ai-assist-chat .assist-cart-row .assist-cart-remove { border:1px solid #8886; }
+#ai-assist-chat .assist-cart-row button:enabled:hover { background:color-mix(in srgb,currentColor 9%,transparent); }
+#ai-assist-chat .assist-cart-row button:disabled { opacity:.4; }
+#ai-assist-chat .assist-cart-stepper input {
+    appearance:textfield; -moz-appearance:textfield; box-sizing:border-box; width:11ch; min-height:34px;
+    border:0; border-inline:1px solid #8884; border-radius:0; padding:3px;
+    text-align:center; background:transparent; color:inherit; font:inherit; font-variant-numeric:tabular-nums;
+}
+.assist-cart-stepper input::-webkit-inner-spin-button,.assist-cart-stepper input::-webkit-outer-spin-button { -webkit-appearance:none; margin:0; }
+#ai-assist-chat .assist-cart-row :is(input,button):focus-visible { outline:2px solid var(--theme-primary-color,#395bc2); outline-offset:1px; }
 
 .assist-transactions-scroll{overflow:auto;max-height:22rem}.assist-transactions-scroll th{position:sticky;top:0;background:var(--theme-card-bg,#fff)}.assist-transactions-scroll td,.assist-transactions-scroll th{padding-inline:5px}.assist-transactions-scroll small{opacity:.78}
 

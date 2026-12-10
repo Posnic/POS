@@ -1074,10 +1074,30 @@ $(function () {
                 rows.empty();
                 for(const entry of draft){
                     const row=$('<div class="assist-cart-row">').appendTo(rows);
-                    $('<span>').text(entry.name).appendTo(row);
-                    const qty=$('<input type="number" min="0.001" max="100000" step="0.001" required>').val(entry.qty).attr('aria-label',i18n.t('lang_quantity_title','Qty')+' '+entry.name).appendTo(row);
-                    qty.on('input',()=>{entry.qty=qty.val();});
-                    $('<button type="button">').attr({'aria-label':i18n.t('lang_remove_item','Remove Item')+' '+entry.name,title:i18n.t('lang_remove_item','Remove Item')}).html(icon('trash')).appendTo(row).on('click',()=>{draft.splice(draft.indexOf(entry),1);draw();});
+                    $('<strong class="assist-cart-item-name">').text(entry.name).appendTo(row);
+                    $('<button type="button" class="assist-cart-remove">').attr({'aria-label':i18n.t('lang_remove_item','Remove Item')+' '+entry.name,title:i18n.t('lang_remove_item','Remove Item')}).html(icon('trash')).appendTo(row).on('click',()=>{draft.splice(draft.indexOf(entry),1);draw();});
+                    const controls=$('<div class="assist-cart-quantity">').appendTo(row);
+                    $('<span>').text(i18n.t('lang_quantity','Quantity')).appendTo(controls);
+                    const stepper=$('<div class="assist-cart-stepper">').appendTo(controls);
+                    const minus=$('<button type="button">').text('−').attr('aria-label',i18n.t('lang_decrease_quantity','Decrease quantity')+' '+entry.name).appendTo(stepper);
+                    const qty=$('<input type="number" inputmode="decimal" min="0.001" max="100000" step="0.001" required>').val(entry.qty).attr('aria-label',i18n.t('lang_quantity_title','Qty')+' '+entry.name).appendTo(stepper);
+                    const plus=$('<button type="button">').text('+').attr('aria-label',i18n.t('lang_increase_quantity','Increase quantity')+' '+entry.name).appendTo(stepper);
+                    function update(){
+                        entry.qty=qty.val();
+                        minus.prop('disabled',!(Number(entry.qty)>1));
+                        plus.prop('disabled',Number(entry.qty)>=100000);
+                    }
+                    function adjust(delta){
+                        if(busy)return;
+                        const next=Math.round(Number(entry.qty)*1000)+delta*1000;
+                        if(next<1||next>100000000)return;
+                        qty.val(next/1000);update();
+                    }
+                    minus.on('click',()=>adjust(-1));plus.on('click',()=>adjust(1));
+                    qty.on('input',update).on('keydown',e=>{
+                        if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();adjust(e.key==='ArrowUp'?1:-1);}
+                    }).on('wheel',e=>{if(document.activeElement===qty[0])e.preventDefault();});
+                    update();
                 }
             }
             draw();
@@ -1105,7 +1125,7 @@ $(function () {
                     if(revision!==turn||!card[0].isConnected)return;
                     dismiss();const next=$('<div>').insertBefore(card);card.remove();
                     receiptReview(next,updated);cashConfirmation(next,id,revision,onStart,onFinish);
-                }catch(error){status.text(error.message);editor?.find('input,button').prop('disabled',false);busy=false;}
+                }catch(error){status.text(error.message);editor?.find('input,button').prop('disabled',false);rows.find('input').trigger('input');busy=false;}
             });
             if(add)field.trigger('focus');else rows.find('input').first().trigger('focus').trigger('select');
         }
