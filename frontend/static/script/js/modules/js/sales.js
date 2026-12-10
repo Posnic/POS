@@ -4854,7 +4854,7 @@ PosnicPro.sales.editSale = {
         }
 
         if (salesAction === 'return') {
-            PosnicPro.sales.returnSalesLineTable = $('#sales_new_items_table tbody tr').map(function () {
+            PosnicPro.sales.returnSalesLineTable = $('#sales_new_items_table tbody tr:not(.sales_new_tablerow_content_area)').map(function () {
                 let itemid = $(this).find(':nth-child(9)').text();
                 var available_qty = parseInt($('#returndecreSales_' + itemid).text()) + parseInt($('#returnavailable_' + itemid).text());
                 var total_item_quantity = $('#touchsale_item_return_qty' + itemid).val();
@@ -4900,7 +4900,7 @@ PosnicPro.sales.editSale = {
                     discount_description: $('#discount_description').val()
                 };
             }).get();
-            PosnicPro.sales.returnitemSalesLineTable = $('#sales_return_items_table tbody tr').map(function () {
+            PosnicPro.sales.returnitemSalesLineTable = $('#sales_return_items_table tbody tr:not(.sales_new_tablerow_content_area)').map(function () {
                 let itemid = $(this).find(':nth-child(11)').text();
                 var gst_tax_value = $('#returnSalesGstTax_' + itemid).text();
                 var branch_state = $("#setting_state").val();
@@ -4937,12 +4937,7 @@ PosnicPro.sales.editSale = {
                     sales_description: $('#sales_description').val()
                 };
             }).get();
-            var editSalesCompanyPrice = 0;
-            var process_return = PosnicPro.sales.returnSalesLineTable.length;
-            for (var i = 0; i < process_return; i++) {
-                editSalesCompanyPrice += parseInt(PosnicPro.sales.returnSalesLineTable[i].company_price_total);
-            }
-            var process_status = (isNaN(editSalesCompanyPrice) === true) ? 'FullReturn' : 'PartialReturn';
+            var process_status = PosnicPro.sales.returnSalesLineTable.length ? 'PartialReturn' : 'FullReturn';
             var SalesDocumentId = 0;
             SalesDocumentId = PosnicPro.sales.editSaleId;
             SalesDocumentId = (salesAction === 'return') ? PosnicPro.sales.refundSaleId : SalesDocumentId;
@@ -6294,7 +6289,7 @@ PosnicPro.sales.quantity = {
         $("#save_submit").removeClass("disabled");
         $("#return_button").attr("disabled", true);
         $('#check_button').removeAttr("disabled");
-        PosnicPro.sales.addLineTable = $('#sales_new_items_table tbody tr').map(function () {
+        PosnicPro.sales.addLineTable = $('#sales_new_items_table tbody tr:not(.sales_new_tablerow_content_area)').map(function () {
             var id = $(this).find(':nth-child(9)').text();
             var value_product = $('#returnItemChangeQuantityValue_' + id).text();
             var item_name = $('#addSalesLineItemName_' + id).text();
@@ -6420,7 +6415,7 @@ PosnicPro.sales.quantity = {
                 $('#sales_return_items_table tbody').prepend(rowHTMLLine);
             }
         }).get();
-        PosnicPro.sales.addLineTable = $('#sales_new_items_table tbody tr').map(function () {
+        PosnicPro.sales.addLineTable = $('#sales_new_items_table tbody tr:not(.sales_new_tablerow_content_area)').map(function () {
             var itemid = $(this).find(':nth-child(9)').text();
             return {
                 return_total: $('#returnSalesLineTotal_' + itemid).text(),
