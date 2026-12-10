@@ -12,7 +12,7 @@ const forbidden = (message) => Object.assign(new Error(message), { statusCode: 4
 
 // Owners also have explicit branch assignments. Never widen access from a role
 // or from outlet IDs supplied in a question, body, token, or conversation.
-async function authorized(req) {
+async function authorized(req, { directory = false } = {}) {
   const scope = platform.scope(req);
   const db = await BaseModel.getDb();
   const user = await db.collection('users').findOne(
@@ -28,7 +28,7 @@ async function authorized(req) {
     user &&
     (['role', 'usertype'].some((key) => ['admin', 'super_admin'].includes(user[key])) ||
       user.access?.dashboard?.financials === true);
-  if (!financials || user.access?.sales?.session_filter === true)
+  if (!user || (!directory && (!financials || user.access?.sales?.session_filter === true)))
     throw forbidden(
       'Outlet comparison requires financial access without a single-session restriction.'
     );
@@ -41,7 +41,7 @@ async function authorized(req) {
   ];
   if (!ids.includes(scope.branch_id))
     throw forbidden('Your current outlet is no longer available.');
-  if (ids.length > 100)
+  if (!directory && ids.length > 100)
     throw Object.assign(new Error('Outlet comparison supports up to 100 assigned outlets.'), {
       statusCode: 400,
     });
@@ -63,6 +63,42 @@ async function authorized(req) {
   return { db, scope, branches };
 }
 
+function asksBranchCount(question) {
+  const text = question
+    .toLowerCase()
+    .trim()
+    .replace(/[?.!]+$/, '')
+    .trim()
+    .replace(/^(?:please |can you |could you )*(?:tell me |show me )?/, '');
+  return /^(?:how many (?:active )?(?:branches|outlets|locations)|(?:what is |what's )?(?:the )?(?:number of (?:branches|outlets)|(?:branch|outlet) count))(?: (?:are there|are available|can i access|do (?:i|we) have|does (?:this|our|my|the) (?:shop|store|business) have|(?:how |in |for |at |belong to )?(?:this|our|my|the) (?:shop|store|business)(?: has| have)?))*$/.test(
+    text
+  );
+}
+async function countBranches(req) {
+  const { branches, scope } = await authorized(req, { directory: true });
+  const outlets = branches.map((row) => ({
+    branch_id: String(row._id),
+    outlet: row.branch_name || 'Unnamed outlet',
+  }));
+  const preview = outlets
+    .slice(0, 10)
+    .map((row) => row.outlet + (row.branch_id === scope.branch_id ? ' (current)' : ''));
+  return {
+    intent: 'branch_count',
+    mode: 'direct',
+    scope: { outlets },
+    answer:
+      'You have access to ' +
+      outlets.length +
+      ' active ' +
+      (outlets.length === 1 ? 'branch' : 'branches') +
+      ' in this shop.\n\n' +
+      preview.join('\n') +
+      (outlets.length > preview.length
+        ? '\n… and ' + (outlets.length - preview.length) + ' more.'
+        : ''),
+  };
+}
 async function read(req, range, timezone) {
   const { db, scope, branches } = await authorized(req);
   const from = new Date(range.start_date),
@@ -134,9 +170,9 @@ function answer(result, period) {
   };
 }
 
-async function historyAccess(req) {
+async function historyAccess(req, options) {
   try {
-    return new Set((await authorized(req)).branches.map((branch) => String(branch._id)));
+    return new Set((await authorized(req, options)).branches.map((branch) => String(branch._id)));
   } catch (_error) {
     return new Set();
   }
@@ -150,4 +186,12 @@ function canReadSaved(payload, allowed) {
   );
 }
 
-module.exports = { authorized, read, answer, historyAccess, canReadSaved };
+module.exports = {
+  asksBranchCount,
+  countBranches,
+  authorized,
+  read,
+  answer,
+  historyAccess,
+  canReadSaved,
+};
