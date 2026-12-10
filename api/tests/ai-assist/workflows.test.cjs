@@ -1781,3 +1781,23 @@ test('paid model selection is licensed per Cloud shop and enforced on each reque
   cloud=false;await post('ask',body,{status:403});
   cloud=true;process.env.POSNIC_ASSIST_PREMIUM_LICENSES=JSON.stringify({[license]:'2020-01-01T00:00:00Z'});await post('ask',body,{status:403});
 });
+
+test('revise an unpaid cash cart with item IDs and reject confirmation of an earlier total',async()=>{
+  const customer=new ObjectId();
+  await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,register:[],roundOff:false}});
+  const coke=await item('EDIT-COKE',{selling_price:70,tax:0}),tea=await item('EDIT-TEA',{selling_price:10,tax:0});
+  const first=await ask('Sell 1 x EDIT-COKE for cash');
+  const confirm='cash-sales/'+first.cash_review+'/confirm';
+  assert.equal(first.receipt_summary.lines[0].item_id,String(coke));
+  const changed=await post('cash-sales/preview',{review_id:first.cash_review,revision:0,lines_text:'2 x '+coke+'\n1 x '+tea});
+  assert.equal(changed.receipt_summary.total,150);assert.equal(changed.revision,1);
+  const history=await call(assistant+'history/'+first.conversation_id);
+  assert.equal(history.messages.find(m=>m.payload.receipt_summary).payload.receipt_summary.total,150);
+  await post(confirm,{},{status:403});
+  await post('cash-sales/preview',{review_id:first.cash_review,revision:0,lines_text:'1 x '+tea},{status:409});
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+  await post(confirm,{revision:1});await post(confirm,{revision:1});
+  assert.equal(await db.collection('sales').countDocuments(scope),1);
+  assert.equal((await db.collection('sales').findOne(scope)).sales_total,150);
+});

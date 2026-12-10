@@ -340,3 +340,10 @@
 @media(max-width:480px){#ai-assist-chat .assist-tools .assist-picker-trigger{max-width:110px;padding-inline:4px;}}
 .assist-picker-row .assist-choice-icon { display: inline-flex; flex: 0 0 auto; margin-inline-end: 9px; }
 .assist-picker-row .assist-choice-text { flex: 1; min-width: 0; }
+.assist-item-search { position:relative; display:block; width:100%; margin:0; }
+.assist-item-search svg { position:absolute; top:50%; left:11px; transform:translateY(-50%); opacity:.65; pointer-events:none; }
+#ai-assist-chat .assist-item-search input[type=search] { padding-inline-start:36px; }
+#ai-assist-chat .assist-item-search:focus-within input { outline:2px solid var(--theme-primary-color,#506fe4); outline-offset:1px; }
+.assist-cart-editor { margin-top:12px; }
+.assist-cart-row { display:grid; grid-template-columns:minmax(0,1fr) 70px 32px; align-items:center; gap:6px; margin:6px 0; }
+.assist-cart-row input { width:100%; box-sizing:border-box; background:transparent; color:inherit; border:1px solid #8887; border-radius:7px; padding:5px; }

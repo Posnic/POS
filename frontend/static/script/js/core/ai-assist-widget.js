@@ -460,7 +460,7 @@ $(function () {
     function receiptReview(host,result,question=true){
         const bill=result.receipt_summary;
         if(!bill?.lines?.length){$('<div class="assist-answer">').text(result.answer).appendTo(host);return;}
-        const card=$('<section class="assist-sale-review">').appendTo(host);
+        const card=$('<section class="assist-sale-review">').data('bill',bill).data('version',result.revision||0).appendTo(host);
         $('<strong>').text(i18n.t('lang_sales_receipt_2','Sales Receipt')).appendTo(card);
         $('<small>').text(bill.customer).appendTo(card);
         const table=$('<table>').appendTo(card);
@@ -1042,9 +1042,63 @@ $(function () {
         let busy=false;
         const prompt=choices.prev('.assist-payment-question');
         const card=prompt.prev('.assist-sale-review');
-        const dismiss=()=>{prompt.remove();choices.remove();if(pendingCash?.id===id)pendingCash=null;};
+        const version=card.data('version')||0, key=id+':'+version;
+        const bill=card.data('bill');
+        const tools=$('<div class="assist-record-actions">').appendTo(card);
+        let editor=null;
+        const dismiss=()=>{editor?.remove();card.children('table,.assist-receipt-totals').prop('hidden',false);tools.remove();prompt.remove();choices.remove();if(pendingCash?.id===key)pendingCash=null;};
+        function editCart(add){
+            if(editor||busy||revision!==turn)return;
+            editor=$('<div class="assist-cart-editor">').appendTo(card);
+            const draft=bill.lines.map(row=>({id:row.item_id,name:row.item_name,qty:String(row.qty)}));
+            tools.add(prompt).add(choices).prop('hidden',true);
+            card.children('table,.assist-receipt-totals').prop('hidden',true);
+            const rows=$('<div>').appendTo(editor);
+            function draw(){
+                rows.empty();
+                for(const entry of draft){
+                    const row=$('<div class="assist-cart-row">').appendTo(rows);
+                    $('<span>').text(entry.name).appendTo(row);
+                    const qty=$('<input type="number" min="0.001" max="100000" step="0.001" required>').val(entry.qty).attr('aria-label',i18n.t('lang_quantity_title','Qty')+' '+entry.name).appendTo(row);
+                    qty.on('input',()=>{entry.qty=qty.val();});
+                    $('<button type="button">').attr({'aria-label':i18n.t('lang_remove_item','Remove Item')+' '+entry.name,title:i18n.t('lang_remove_item','Remove Item')}).html(icon('trash')).appendTo(row).on('click',()=>{draft.splice(draft.indexOf(entry),1);draw();});
+                }
+            }
+            draw();
+            const lookup=$('<div class="assist-correction">').appendTo(editor);
+            const field=searchItems(lookup,'',[],revision,item=>{
+                if(busy)return;
+                const existing=draft.find(row=>row.id===item.id);
+                if(existing)existing.qty=String(Math.round((Number(existing.qty)+1)*1000)/1000);
+                else draft.push({id:item.id,name:item.name,qty:'1'});
+                draw();field.val('').trigger('input').trigger('focus');
+            });
+            const actions=$('<div class="assist-record-actions">').appendTo(editor);
+            const status=$('<small role="status">').appendTo(editor);
+            const save=$('<button type="button">').text(i18n.t('lang_review_changes','Review changes')).appendTo(actions);
+            $('<button type="button">').text(i18n.t('lang_cancel','Cancel')).appendTo(actions).on('click',()=>{
+                editor.remove();editor=null;card.children('table,.assist-receipt-totals').add(tools).add(prompt).add(choices).prop('hidden',false);
+            });
+            save.on('click',async()=>{
+                if(busy||revision!==turn)return;
+                if(!draft.length){field.trigger('focus');return;}
+                for(const el of rows.find('input').get())if(!el.reportValidity())return;
+                busy=true;editor.find('input,button').prop('disabled',true);
+                try{
+                    const updated=await request('cash-sales/preview',{review_id:id,revision:version,lines_text:draft.map(row=>row.qty+' x '+row.id).join('\n')});
+                    if(revision!==turn||!card[0].isConnected)return;
+                    dismiss();const next=$('<div>').insertBefore(card);card.remove();
+                    receiptReview(next,updated);cashConfirmation(next,id,revision,onStart,onFinish);
+                }catch(error){status.text(error.message);editor?.find('input,button').prop('disabled',false);busy=false;}
+            });
+            if(add)field.trigger('focus');else rows.find('input').first().trigger('focus').trigger('select');
+        }
+        if(bill?.lines?.every(row=>row.item_id)){
+            $('<button type="button">').text(i18n.t('lang_edit_title','Edit')).appendTo(tools).on('click',()=>editCart(false));
+            $('<button type="button">').text(i18n.t('lang_add_item','Add item')).appendTo(tools).on('click',()=>editCart(true));
+        }
         const reply=async answer=>{
-            if(busy||revision!==turn||!choices[0].isConnected)return;
+            if(busy||editor||revision!==turn||!choices[0].isConnected)return;
             if(answer==='cancel'){dismiss();line('Checkout cancelled.');onFinish?.(false);return;}
             if(answer==='no'){line('Waiting for cash. Choose Yes when you receive it, or Cancel.');return;}
             if(changingAccess||!access.cloud||access.mode==='read'){line('Choose write access to record this sale.');return;}
@@ -1052,7 +1106,7 @@ $(function () {
             choices.find('button').prop('disabled',true);
             onStart?.();
             try{
-                const saved=await request('cash-sales/'+encodeURIComponent(id)+'/confirm',{});
+                const saved=await request('cash-sales/'+encodeURIComponent(id)+'/confirm',{revision:version});
                 if(revision!==turn)return;
                 receiptContext=String(saved.sales_id||saved._id);
                 dismiss();
@@ -1082,7 +1136,7 @@ $(function () {
             const matches=Object.keys(aliases).filter(key=>aliases[key].some(label=>normalize(label)===value));
             return matches.length===1 ? matches[0] : null;
         }
-        pendingCash={id,reply,dismiss,interpret};
+        pendingCash={id:key,reply,dismiss,interpret};
         for(const [answer,label] of Object.entries(labels)){
             const button=$('<button type="button">').text(label).appendTo(choices);
             if(answer==='yes')button.attr({'data-pending-change':'','aria-label':'Confirm cash received'});
@@ -1366,7 +1420,19 @@ $(function () {
         }
     }
     function itemPicker(host,picker,revision){
-        const search=$('<input type="search" aria-label="Search outlet items" data-t-aria-label="lang_search_outlet_items" placeholder="Search by item name or code" data-t-placeholder="lang_search_by_item_name_or_code">').appendTo(host);
+        searchItems(host,picker.query,picker.choices,revision,item=>{
+            const lines=picker.lines.slice();
+            lines[picker.line]=picker.quantity+' x '+item.id;
+            const suffix=picker.quoted!=null?' at INR '+picker.quoted+' each':'';
+            host.remove();
+            queue.unshift({text:'Sell '+lines.join('\n')+suffix+' for cash',label:picker.quantity+' × '+item.name});
+            queuePaused=false;renderQueue();drain();
+        }).trigger('focus').trigger('select');
+    }
+    function searchItems(host,initial,choices,revision,onChoose){
+        const label=$('<label class="assist-item-search">').appendTo(host);
+        label.append(icon('search'));
+        const search=$('<input type="search" aria-label="Search outlet items" data-t-aria-label="lang_search_outlet_items" placeholder="Search by item name or code" data-t-placeholder="lang_search_by_item_name_or_code">').appendTo(label);
         const list=$('<div class="assist-item-options" aria-live="polite">').appendTo(host);
         let serial=0,timer;
         function show(choices){
@@ -1378,16 +1444,11 @@ $(function () {
                 if(item.code)$('<small>').text(item.code).appendTo(option);
                 option.on('click',()=>{
                     if(revision!==turn)return;
-                    const lines=picker.lines.slice();
-                    lines[picker.line]=picker.quantity+' x '+item.id;
-                    const suffix=picker.quoted!=null?' at INR '+picker.quoted+' each':'';
-                    host.remove();
-                    queue.unshift({text:'Sell '+lines.join('\n')+suffix+' for cash',label:picker.quantity+' × '+item.name});
-                    queuePaused=false;renderQueue();drain();
+                    onChoose(item);
                 });
             });
         }
-        search.val(picker.query).on('input',()=>{
+        search.val(initial).on('input',()=>{
             clearTimeout(timer);const current=++serial,query=search.val().trim();
             list.empty();if(!query)return;
             timer=setTimeout(async()=>{
@@ -1395,7 +1456,8 @@ $(function () {
                 catch(error){if(current===serial)list.text(error.message);}
             },180);
         }).on('keydown',event=>{if(event.key==='Enter')event.preventDefault();});
-        show(picker.choices);
+        if(initial)show(choices);
+        return search;
     }
     function drain(){
         if(sending||editing||queuePaused||!queue.length)return;

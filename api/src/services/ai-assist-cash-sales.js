@@ -130,9 +130,16 @@ async function snapshot(req, linesText) {
 }
 async function preview(req, linesText) {
   await authorize(req);
-  return prepareReview(req, linesText);
+  return prepareReview(req, linesText, undefined, req.body?.review_id);
 }
-async function prepareReview(req, linesText, quotedRupees) {
+function revisionFilter(value) {
+  if (value === undefined || value === 0) return { revision: { $exists: false } };
+  if (!Number.isSafeInteger(value) || value < 1) fail('Invalid receipt revision.');
+  return { revision: value };
+}
+async function prepareReview(req, linesText, quotedRupees, reviewId) {
+  if (reviewId !== undefined && (typeof reviewId !== 'string' || !/^[a-f0-9]{24}$/i.test(reviewId)))
+    fail('Invalid cash-sale review.');
   const bill = await snapshot(req, linesText);
   if (quotedRupees !== undefined) {
     if (!/^(?:INR|Rs\.?|₹)$/iu.test(bill.currency.trim()))
@@ -156,14 +163,23 @@ async function prepareReview(req, linesText, quotedRupees) {
   const db = await Base.getDb(),
     reviews = db.collection('assist_cash_reviews');
   await reviews.createIndex({ expires: 1 }, { expireAfterSeconds: 0 });
-  const _id = new ObjectId();
-  await reviews.insertOne({
-    _id,
-    session: access.session(req),
-    bill,
-    linesText,
-    expires: new Date(Date.now() + 15 * 60000),
-  });
+  const _id = reviewId ? new ObjectId(reviewId) : new ObjectId();
+  const draft = { bill, linesText, expires: new Date(Date.now() + 15 * 60000) };
+  const session = access.session(req);
+  let revision = 0;
+  if (reviewId) {
+    const filter = {
+      _id,
+      session,
+      expires: { $gt: new Date() },
+      started: { $exists: false },
+      ...revisionFilter(req.body.revision),
+    };
+    const changed = await reviews.updateOne(filter, { $set: draft, $inc: { revision: 1 } });
+    if (!changed.modifiedCount)
+      fail('This receipt was changed, expired or already submitted. Review it again.', 409);
+    revision = (req.body.revision || 0) + 1;
+  } else await reviews.insertOne({ _id, session, ...draft });
   const items = bill.lines
     .map(
       (line) =>
@@ -179,7 +195,8 @@ async function prepareReview(req, linesText, quotedRupees) {
             : '')
     )
     .join('\n');
-  return {
+  const result = {
+    revision,
     cash_review: String(_id),
     receipt_summary: {
       customer: bill.customerName,
@@ -187,7 +204,8 @@ async function prepareReview(req, linesText, quotedRupees) {
       total: bill.total,
       tax: bill.tax,
       lines: bill.lines.map(
-        ({ item_name, qty, unit_price, discount_amount, discount_percentage }) => ({
+        ({ item_id, item_name, qty, unit_price, discount_amount, discount_percentage }) => ({
+          item_id,
           item_name,
           qty,
           unit_price,
@@ -209,6 +227,33 @@ async function prepareReview(req, linesText, quotedRupees) {
       bill.tax.toFixed(2) +
       '.',
   };
+  if (reviewId) {
+    const lookup = { checkoutKey: 'assist-cash-' + reviewId };
+    await db
+      .collection('ask_posnic_conversations')
+      .updateOne(
+        { ...platform.scope(req), 'messages.payload.checkoutKey': lookup.checkoutKey },
+        {
+          $set: {
+            'messages.$[m].payload.receipt_summary': result.receipt_summary,
+            'messages.$[m].payload.answer': result.answer,
+            'messages.$[m].payload.revision': revision,
+          },
+        },
+        {
+          arrayFilters: [
+            {
+              'm.payload.checkoutKey': lookup.checkoutKey,
+              $or: [
+                { 'm.payload.revision': { $exists: false } },
+                { 'm.payload.revision': { $lt: revision } },
+              ],
+            },
+          ],
+        }
+      );
+  }
+  return result;
 }
 async function propose(req, question, orderText) {
   await authorize(req);
@@ -247,6 +292,7 @@ async function confirm(req, res, next) {
     session: access.session(req),
     expires: { $gt: new Date() },
   };
+  Object.assign(key, revisionFilter(req.body?.revision));
   const review = await reviews.findOne(key);
   if (!review) fail('Cash-sale review expired or unavailable.', 403);
   const transaction = 'assist-cash-' + req.params.id;
