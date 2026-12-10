@@ -89,6 +89,7 @@ const TIMEOUT_MS = 90000;
  *                                on a tier the default model is not on
  */
 const PROVIDERS = {
+  managed_profile: (input) => require('./ai-assist-beta').modelInference(input),
   bedrock: bedrock.ask,
   /* Anthropic. First because the work this serves is reading documents -
      a menu, an invoice - and being careful about what is not on them. */
@@ -228,6 +229,8 @@ async function settingsFor(context) {
     context?.[includedCloudAssist] === true &&
     managedProvider === 'bedrock' &&
     process.env.POSNIC_AI_ASSIST_INCLUDED_BEDROCK === '1';
+  const profile =
+    context?.[includedCloudAssist] === true && require('./ai-assist-models').selectedProfile();
   const ownKey = includedBedrock ? '' : String(keys.ai_api_key || '').trim();
   return {
     /*
@@ -242,21 +245,25 @@ async function settingsFor(context) {
       flags.ai_enabled === false || String(flags.ai_enabled).trim().toLowerCase() === 'false'
     ),
     askPosnicEnabled: flags.ask_posnic_enabled === true || flags.ask_posnic_enabled === 'true',
-    provider: String(
-      ownKey ? chosen.ai_provider : managedReady ? managedProvider : chosen.ai_provider || ''
-    )
-      .trim()
-      .toLowerCase(),
-    model: String(
-      ownKey
-        ? chosen.ai_model || ''
-        : managedReady
-          ? (includedBedrock && require('./ai-assist-models').selectedModel()) ||
-            process.env.POSNIC_MANAGED_AI_MODEL ||
-            (managedProvider === 'bedrock' ? bedrock.DEFAULT_MODEL : '')
-          : chosen.ai_model || ''
-    ).trim(),
-    key: ownKey || managedKey,
+    provider: profile
+      ? 'managed_profile'
+      : String(
+          ownKey ? chosen.ai_provider : managedReady ? managedProvider : chosen.ai_provider || ''
+        )
+          .trim()
+          .toLowerCase(),
+    model:
+      profile ||
+      String(
+        ownKey
+          ? chosen.ai_model || ''
+          : managedReady
+            ? (includedBedrock && require('./ai-assist-models').selectedModel()) ||
+              process.env.POSNIC_MANAGED_AI_MODEL ||
+              (managedProvider === 'bedrock' ? bedrock.DEFAULT_MODEL : '')
+            : chosen.ai_model || ''
+      ).trim(),
+    key: profile ? '' : ownKey || managedKey,
     /* Read here rather than in a second trip of its own: this function has
        the preferences in hand already, and a model call is something a
        person is waiting at. */
@@ -271,7 +278,7 @@ async function settingsFor(context) {
 }
 
 function modeFor(settings) {
-  if (settings?.provider === 'bedrock') return 'managed';
+  if (['bedrock', 'managed_profile'].includes(settings?.provider)) return 'managed';
   if (!settings?.key) return 'off';
   const managedKey = String(process.env.POSNIC_MANAGED_AI_KEY || '').trim();
   return managedKey && settings.key === managedKey ? 'managed' : 'own_key';
@@ -293,7 +300,7 @@ async function available(context, settings) {
       provider &&
       provider !== 'off' &&
       PROVIDERS[provider] &&
-      (key || provider === 'bedrock')
+      (key || ['bedrock', 'managed_profile'].includes(provider))
     );
   } catch (e) {
     return false;
@@ -607,7 +614,7 @@ async function ask(request, context) {
   if (!run) {
     return { status: false, message: `Unknown AI provider: ${provider}`, data: null };
   }
-  if (!key && provider !== 'bedrock') {
+  if (!key && !['bedrock', 'managed_profile'].includes(provider)) {
     /* Named plainly. A shop that picked a provider and never pasted the key
        otherwise sees "could not do that" and has nothing to act on. */
     return { status: false, message: 'No API key is saved for the AI provider', data: null };

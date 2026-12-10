@@ -35,11 +35,13 @@ async function website(path, body, token) {
     body: JSON.stringify(body),
     redirect: 'error',
     signal: AbortSignal.timeout(
-      path.endsWith('dictate')
-        ? 24000
-        : path === 'ai-assist/knowledge' && body?.exact === true
-          ? 1500
-          : 6500
+      path === 'ai-assist/model-inference'
+        ? 38000
+        : path.endsWith('dictate')
+          ? 24000
+          : path === 'ai-assist/knowledge' && body?.exact === true
+            ? 1500
+            : 6500
     ),
   });
   if (response.status === 204) return {};
@@ -121,6 +123,17 @@ async function access() {
       const data = await website('ai-assist/access', { tenantDb: id.tenantDb }, id.token);
       return {
         cloud: data.cloud === true,
+        ...(data.cloud === true && Array.isArray(data.assignedModels)
+          ? {
+              assignedModels: data.assignedModels.filter(
+                (m) =>
+                  m &&
+                  /^[a-f0-9]{32}$/.test(m.id) &&
+                  typeof m.label === 'string' &&
+                  ['openai', 'anthropic', 'bedrock'].includes(m.provider)
+              ),
+            }
+          : {}),
         voice: data.cloud === true && data.voice === true,
         state:
           data.cloud === true
@@ -230,4 +243,23 @@ async function dictate(req, res) {
   );
   return res.json({ type: 'success', data });
 }
-module.exports = { guard, support, dictate, access, website, publishedKnowledge, enabled };
+async function modelInference({ model, prompt, system, images }) {
+  if (images?.length) throw Error('Customer-assigned models currently support text.');
+  const id = await identity();
+  if (!id) throw Error('An authenticated Cloud shop is required.');
+  return website(
+    'ai-assist/model-inference',
+    { tenantDb: id.tenantDb, profile: model, prompt, system },
+    id.token
+  );
+}
+module.exports = {
+  modelInference,
+  guard,
+  support,
+  dictate,
+  access,
+  website,
+  publishedKnowledge,
+  enabled,
+};
