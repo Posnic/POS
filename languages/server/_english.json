@@ -2559,6 +2559,9 @@
   "This menu is for viewing only. Please order at the counter.": [
     "src/utils/online-ordering.js"
   ],
+  "This model is unavailable for this shop.": [
+    "src/services/ai-assist-models.js"
+  ],
   "This number could not be found on WhatsApp. Check the country code and number.": [
     "src/services/whatsapp.service.js"
   ],

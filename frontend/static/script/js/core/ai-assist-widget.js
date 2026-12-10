@@ -165,6 +165,7 @@ $(function () {
     function modelOptions(){
         return [
             ['standard',access.models?.standardLabel||'Standard',i18n.t('lang_assist_standard_desc','Included with your plan.')],
+            ...(access.models?.assigned||[]).map(m=>[m.id,m.label,({bedrock:'AWS Bedrock',openai:'OpenAI',anthropic:'Anthropic'})[m.provider]]),
             ['premium',access.models?.premiumLabel||'Advanced',access.models?.premium?i18n.t('lang_assist_paid_desc','Enabled for this shop.'):i18n.t('lang_assist_paid_locked','Paid upgrade through Posnic Support.')]
         ];
     }
@@ -273,7 +274,7 @@ $(function () {
         openingAccess=Promise.resolve(changingAccess).catch(()=>{}).then(()=>request('access')).then(data=>{
             if(revision!==accessRevision)return;
             access=data;modelTrigger.prop('disabled',false);
-            try{modelChoice=data.models?.premium&&sessionStorage.getItem(modelPreferenceKey())==='premium'?'premium':'standard';}
+            try{const saved=sessionStorage.getItem(modelPreferenceKey());modelChoice=(saved==='premium'&&data.models?.premium)||data.models?.assigned?.some(m=>m.id===saved)?saved:'standard';}
             catch{if(!data.models?.premium)modelChoice='standard';}
             updatePickers();
             feed.children('.assist-local-file').prop('hidden',!data.cloud);

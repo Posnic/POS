@@ -23,6 +23,9 @@ function premium(req) {
 
 function options(req) {
   return {
+    ...(req.assistAccess?.cloud && req.assistAccess.assignedModels?.length
+      ? { assigned: req.assistAccess.assignedModels }
+      : {}),
     premium: Boolean(premium(req)),
     premiumLabel: process.env.POSNIC_ASSIST_PREMIUM_LABEL?.trim() || 'Advanced',
     standardLabel:
@@ -38,6 +41,13 @@ function options(req) {
 function authorize(req, res, next) {
   const choice = req.body?.assist_model;
   if (choice === undefined || choice === 'standard') return next();
+  if (typeof choice === 'string' && /^[a-f0-9]{32}$/.test(choice)) {
+    if (req.assistAccess?.cloud && req.assistAccess.assignedModels?.some((m) => m.id === choice))
+      return selection.run({ profile: choice }, next);
+    return res
+      .status(403)
+      .json({ type: 'error', message: 'This model is unavailable for this shop.' });
+  }
   if (choice !== 'premium')
     return res.status(400).json({ type: 'error', message: 'Choose an available AI Assist model.' });
   const model = premium(req);
@@ -49,4 +59,10 @@ function authorize(req, res, next) {
   return selection.run(model, next);
 }
 
-module.exports = { options, authorize, selectedModel: () => selection.getStore() };
+module.exports = {
+  options,
+  authorize,
+  selectedModel: () =>
+    typeof selection.getStore() === 'string' ? selection.getStore() : undefined,
+  selectedProfile: () => selection.getStore()?.profile,
+};
