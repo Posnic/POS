@@ -259,6 +259,45 @@ class AskPosnicController {
         await platform.saveMessage(req, data.conversation_id, 'assistant', data);
         return res.json({ type: 'success', data });
       }
+      if (
+        /\bback[ -]?ups?\b/i.test(question) &&
+        !/\b(?:restore|delete|remove|failed|failure|error)\b/i.test(question)
+      ) {
+        if (!platform.capabilityAllowed(preferences, 'help', req.user))
+          return res
+            .status(403)
+            .json({ type: 'error', message: 'AI Assist help is disabled for your role.' });
+        const desktop = req.body?.client?.surface === 'desktop';
+        const local = desktop && req.body.client.local_backup === true;
+        const canConfigure = require('../services/ai-assist-operator').allowed(
+          req.user,
+          'branch',
+          'write'
+        );
+        let answer;
+        let action;
+        if (local && canConfigure) {
+          answer =
+            'Open Backup & Recovery. Check the Backup folder. If you change it, select Save settings. Choose Back up now and wait for Backup completed. Open Browse backups & restore to verify the new backup is listed. This backs up the local shop database.';
+          action = 'local';
+        } else if (local) {
+          answer =
+            'Ask a branch administrator to open Backup & Recovery on this till, choose Back up now and verify the new entry in Browse backups & restore.';
+        } else if (req.assistAccess.cloud) {
+          answer =
+            'For a full backup of your hosted shop, open Help & feedback and request a database backup. Include your shop URL and the date you need. Support can confirm availability and delivery.';
+          action = 'support';
+        } else {
+          answer =
+            'On the computer that stores your shop database, open the Posnic desktop app as a branch administrator. Go to Settings → Backup & Recovery, check the Backup folder and choose Back up now. When Backup completed appears, open Browse backups & restore to verify the new entry.';
+        }
+        const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+          question,
+        });
+        const data = { intent: 'help', answer, backup_action: action, conversation_id };
+        await platform.saveMessage(req, conversation_id, 'assistant', data);
+        return res.json({ type: 'success', data });
+      }
       const employeesRequested = employeeDirectory.matches(question);
       if (employeesRequested || outletInsights.asksBranchCount(question)) {
         let data;

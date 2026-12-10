@@ -414,6 +414,14 @@ $(function () {
         document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
     }
     function reportActions(report){
+        if(report.backup_action==='local' && window.electronAPI){
+            recordLink($('<div class="assist-record-actions">').appendTo(feed),'#/settings/backups',i18n.t('lang_desktop_backups','Backup & Recovery'));
+            return;
+        }
+        if(report.backup_action==='support'){
+            $('<button type="button" class="assist-choose-file" data-assist-support>').text(i18n.t('lang_help_feedback','Help & feedback')).appendTo(feed);
+            return;
+        }
         if(report.intent==='employee_list' && report.link==='#/users'){
             recordLink($('<div class="assist-record-actions">').appendTo(feed),'#/users',i18n.t('lang_user_title','Employees'));
             return;
@@ -1612,6 +1620,9 @@ $(function () {
                 return;
             }
             const client={surface:window.electronAPI?'desktop':'web',locale:navigator.language,timezone:Intl.DateTimeFormat().resolvedOptions().timeZone};
+            if(client.surface==='desktop' && /\bback[ -]?ups?\b/i.test(question)){
+                try{client.local_backup=(await window.electronAPI.desktop.capabilities()).backup===true;}catch{ /* Older desktop shells may lack capabilities. */ }
+            }
             const r=await request('ask',{question,conversation_id:conversation,client,receipt_context:receiptContext,assist_model:modelChoice});if(revision!==turn)return;conversation=r.conversation_id;
             if(r.cash_review)receiptReview(feed,r);else if(r.recent_sales)recentSales(r.recent_sales);else if(r.sales_summary)salesSummary(r.sales_summary);else line(r.answer);
             receiptContext=r.receipt_print?.id||r.receipt_context||receiptContext;
