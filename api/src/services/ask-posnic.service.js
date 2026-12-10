@@ -180,7 +180,9 @@ function intentFrom(question) {
     return 'unknown';
   }
   if (
-    /^(?:(?:please|can you|could you)\s+)*(?:download|export|give|show|generate)\b/.test(text) &&
+    /^(?:(?:please|can you|could you)\s+)*(?:download|export|give|show|generate|i (?:want|need))\b/.test(
+      text
+    ) &&
     /\bsales? report\b/.test(text) &&
     !/\b(?:by|top|profit|tax|customer|item|product|category|payment|compare)\b/.test(text)
   )

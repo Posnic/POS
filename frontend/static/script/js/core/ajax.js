@@ -112,10 +112,11 @@ PosnicPro.request = function (params, callback, failure = null) {
             url: url,
             method: method,
             timeout: params.timeout,
-            dataType: 'json',
+            dataType: params.responseType === 'blob' ? 'binary' : 'json',
             headers: headers,
             xhrFields: {
-                withCredentials: true
+                withCredentials: true,
+                ...(params.responseType === 'blob' ? { responseType: 'blob' } : {})
             },
             contentType: params.contentType !== undefined ? params.contentType : 'application/json',
             processData: params.processData !== undefined ? params.processData : true,

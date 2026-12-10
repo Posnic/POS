@@ -665,6 +665,9 @@ async function read(req, model, period, question, intent, sharedRange, customerN
               _id: null,
               amount: { $sum: '$amount' },
               count: { $sum: 1 },
+              ...(intent === 'recorded_total' && range.period === 'today'
+                ? { highest: { $max: '$amount' } }
+                : {}),
               ...(average ? { firstDate: { $min: '$date' } } : {}),
             },
           },
@@ -672,12 +675,11 @@ async function read(req, model, period, question, intent, sharedRange, customerN
         { maxTimeMS: 10000 }
       )
       .toArray();
-    const amount = [
-      currencyCode(branch.currency) || currencySymbol(branch.currency),
-      (summary?.amount || 0).toFixed(2),
-    ]
-      .filter(Boolean)
-      .join(' ');
+    const formatAmount = (value) =>
+      [currencyCode(branch.currency) || currencySymbol(branch.currency), value.toFixed(2)]
+        .filter(Boolean)
+        .join(' ');
+    const amount = formatAmount(summary?.amount || 0);
     const count = summary?.count || 0;
     if (average) {
       const money = (value) =>
@@ -746,8 +748,22 @@ async function read(req, model, period, question, intent, sharedRange, customerN
       metrics: [{ label: label + ' · ' + when, value: amount }],
       ...(intent === 'customer_revenue' ? { customer_name: customerName } : {}),
       ...(intent === 'recorded_total' ? { sales_export: { tender } } : {}),
-      ...(range.period === 'all_time' && intent === 'recorded_total' && !tender
-        ? { sales_summary: { amount, bills: count, outlet: branch.branch_name, period: when } }
+      ...(['today', 'all_time'].includes(range.period) && intent === 'recorded_total' && !tender
+        ? {
+            sales_summary: {
+              amount,
+              bills: count,
+              outlet: branch.branch_name,
+              period: when,
+              ...(range.period === 'today'
+                ? {
+                    day: moment(end).tz(timezone).format('YYYY-MM-DD'),
+                    average: count ? formatAmount(summary.amount / count) : null,
+                    highest: count ? formatAmount(summary.highest) : null,
+                  }
+                : {}),
+            },
+          }
         : {}),
       scope: {
         branch_id: String(branchId),

@@ -1145,7 +1145,9 @@ test('all-time sales include older receipts and keep outlet and session boundari
   }
   assert.equal(previous.period,'all_time');assert.match(previous.answer,/177.50 across 2 bills/);
   assert.equal(previous.sales_summary.bills,2);assert.equal(previous.sales_summary.outlet,'Test outlet');
-  const today=await ask('total sales today');
+  const today=await ask('i want today sales report');
+  assert.ok(today.sales_summary,JSON.stringify(today));assert.equal(today.sales_summary.bills,1);assert.match(today.sales_summary.average,/27\.50$/);assert.equal(today.sales_summary.highest,today.sales_summary.amount);
+  assert.match(today.sales_summary.day,/^\d{4}-\d{2}-\d{2}$/);assert.ok(today.sales_export);
   const corrected=await post('ask',{question:'not today, all time',conversation_id:today.conversation_id});
   assert.equal(corrected.period,'all_time');assert.equal(corrected.sales_summary.amount,previous.sales_summary.amount);
   await db.collection('users').updateOne({_id:owner},{$set:{'access.sales.session_filter':true}});

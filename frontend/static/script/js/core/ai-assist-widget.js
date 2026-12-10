@@ -421,6 +421,24 @@ $(function () {
             return;
         }
         const actions=$('<div class="assist-record-actions">').appendTo(feed);
+        const day=report.sales_summary?.day;
+        if(day && /^\d{4}-\d{2}-\d{2}$/.test(day)){
+            const pdf=$('<button type="button">').text(i18n.t('lang_day_end_pdf','Day-End PDF')).appendTo(actions);
+            pdf.on('click',async()=>{
+                const generation=scopeRevision;
+                const current=()=>generation===scopeRevision && pdf[0].isConnected && String(PosnicPro.local.get('branch_id_set'))===report.scope.branch_id;
+                if(!current()){status.text(i18n.t('lang_switch_to_the_report_outlet_to_download_it','Switch to the report outlet to download it.'));return;}
+                pdf.prop('disabled',true);status.text('Preparing PDF…');
+                try{
+                    const blob=await new Promise((resolve,reject)=>PosnicPro.get({url:'sales/dailyReportPdf',responseType:'blob',data:{branch:report.scope.branch_id,type:'Daily',starting_date:day,ending_date:day}},resolve,reject));
+                    if(!current())return;
+                    if(blob.type!=='application/pdf')throw Error();
+                    PosnicPro.reportExport._download(blob,'day-end-'+day+'.pdf');
+                    status.text('PDF downloaded.');
+                }catch(error){if(current())status.text(error?.status===403?'Report access is required.':'Could not download the Day-End PDF. Please try again.');}
+                finally{pdf.prop('disabled',false);}
+            });
+        }
         if(report.recent_sales?.periodList){
             recordLink(actions,'#/sales',i18n.t('lang_view_all','View All')).on('click',event=>{
                 if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
@@ -467,10 +485,19 @@ $(function () {
     }
     function salesSummary(summary){
         const card=$('<section class="assist-report-summary">').appendTo(feed);
-        $('<small>').text(summary.period==='all time'?i18n.t('lang_all_time','All Time'):summary.period).appendTo(card);
+        $('<small>').text(summary.period==='all time'?i18n.t('lang_all_time','All Time'):summary.day?(summary.period==='today'?i18n.t('lang_today_so_far','Today so far'):summary.period)+' · '+summary.day:summary.period).appendTo(card);
         if(summary.outlet)$('<span>').text(summary.outlet).appendTo(card);
         $('<div>').text(i18n.t('lang_total_sales','Total sales')).appendTo(card);
         $('<strong>').text(summary.amount).appendTo(card);
+        if(summary.day){
+            const metrics=$('<dl class="assist-day-metrics">').appendTo(card);
+            for(const [label,value] of [[i18n.t('lang_bills','Bills'),summary.bills],[i18n.t('lang_average_bill','Average bill'),summary.average],[i18n.t('lang_highest_bill','Highest bill'),summary.highest]]){
+                const cell=$('<div>').appendTo(metrics);
+                $('<dt>').text(label).appendTo(cell);
+                $('<dd>').text(value??'—').appendTo(cell);
+            }
+            return;
+        }
         $('<footer>').text(i18n.t('lang_bills','Bills')+' · '+summary.bills).appendTo(card);
     }
     function receiptReview(host,result,question=true){
