@@ -10484,7 +10484,12 @@ function loadAssistShopModels(){
         var models=response.data && response.data.models;
         host.hidden=!models || !models.canConfigure;
         $('#ask-tab-models').prop('hidden',host.hidden);
-        if(PosnicPro.askposnic?.activeSettingsTab==='models')PosnicPro.askposnic.settingsTab(host.hidden?'general':'models');
+        var assist = PosnicPro.askposnic;
+        if (assist?.activeSettingsTab === 'models' && host.hidden) {
+            assist.settingsTab(assist.admin && assist.enabled ? 'general' : 'history');
+        } else if (!host.hidden && assist?.preferredSettingsTab === 'models') {
+            assist.settingsTab('models');
+        }
         var list=$('#assist_shop_list').empty();
         if(host.hidden)return;
         var available=$('#assist_shop_available').empty();

@@ -15,18 +15,24 @@ PosnicPro.askposnic = {
     },
     showSettings: function () {
         if (this.settingsLoading) return;
-        $('#assist-model-home').after($('#assist_shop_setup'));
-        $('#assist-history-home').after($('[data-assist-support-host]'));
         this.settingsLoading = true;
         this.settingsOpen = true;
         this.admin = false;
         $('#ask_posnic_admin').hide();
         $('#ask_settings_access').show().text(PosnicPro.i18n.t('lang_ask_checking_access', 'Checking access to AI Assist settings…'));
         this.bind();
+        this.showAdminTabs(false);
         this.loadStatus();
     },
+    showAdminTabs: function (available) {
+        $('[data-ask-tab]').not('#ask-tab-models,#ask-tab-history').prop('hidden', !available);
+        this.settingsTab(available ? (this.preferredSettingsTab || 'general') : 'history');
+    },
     settingsTab: function (key, focus) {
-        if (!this.enabled || !this.admin || ['general', 'knowledge', 'access', 'usage', 'schedules', 'models', 'history'].indexOf(key) === -1) return;
+        if (['general', 'knowledge', 'access', 'usage', 'schedules', 'models', 'history'].indexOf(key) === -1) return;
+        if ($('#ask-tab-' + key).prop('hidden')) return;
+        if (key !== 'models' && key !== 'history' && (!this.enabled || !this.admin)) return;
+        if (focus) this.preferredSettingsTab = key;
         this.activeSettingsTab = key;
         $('[data-ask-tab]').each(function () {
             var active = $(this).attr('data-ask-tab') === key;
@@ -114,7 +120,7 @@ PosnicPro.askposnic = {
                 return;
             }
             var scope = data.scope && data.scope.license + ':' + data.scope.branch_id + ':' + data.scope.user_id;
-            if (self.scope && self.scope !== scope) { self.resetConversation(); $('#ask_supplier_messages').empty(); self.activeSettingsTab = 'general'; }
+            if (self.scope && self.scope !== scope) { self.resetConversation(); $('#ask_supplier_messages').empty(); self.activeSettingsTab = self.preferredSettingsTab = 'general'; }
             self.scope = scope;
             var preferences = data.preferences || {};
             $('#ask_load_supplier_messages').toggle(data.can_supplier_messages === true);
@@ -150,12 +156,7 @@ PosnicPro.askposnic = {
                 data.own_key_search ? { label: PosnicPro.i18n.t('lang_own_key_search_budget_remaining_estimate', 'Own-key search budget remaining (estimate)'), value: data.own_key_search.currency + ' ' + (Number(data.own_key_search.remaining_minor || 0) / 100).toFixed(4) } : null,
                 data.own_key_search && data.own_key_search.pending_calls ? { label: PosnicPro.i18n.t('lang_search_calls_pending_settlement_or_review', 'Search calls pending settlement or review'), value: data.own_key_search.pending_calls } : null
             ].filter(Boolean).map(function (item) { return '<span class="ask-posnic-metric"><strong>' + self.esc(item.value) + '</strong>' + self.esc(item.label) + '</span>'; }).join(''));
-            if (self.admin && self.settingsOpen && self.enabled) {
-                $('#ask-settings-models').append($('#assist_shop_setup'));
-                $('#ask-tab-models').prop('hidden', $('#assist_shop_setup').prop('hidden'));
-                $('#ask-settings-history').append($('[data-assist-support-host]'));
-                self.settingsTab(self.activeSettingsTab || 'general');
-            }
+            if (self.settingsOpen) self.showAdminTabs(self.admin && self.enabled);
         }, function () {
             self.settingsLoading = false;
             $('#ask_posnic_admin').hide();
@@ -418,7 +419,7 @@ PosnicPro.askposnic = {
         $(window).on('hashchange.askCheckout', function () {
             if (window.location.hash !== '#/sales/new') { self.checkout = null; $('#ask_checkout_payment').remove(); }
         });
-        $('[data-ask-tab]').on('click', function () { self.settingsTab($(this).attr('data-ask-tab')); }).on('keydown', function (event) {
+        $('[data-ask-tab]').on('click', function () { self.settingsTab($(this).attr('data-ask-tab'), true); }).on('keydown', function (event) {
             var tabs = $('[data-ask-tab]:not([hidden])'), index = tabs.index(this);
             if (['ArrowRight', 'ArrowLeft', 'Home', 'End'].indexOf(event.key) === -1) return;
             event.preventDefault();
