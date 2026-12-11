@@ -90,13 +90,36 @@ async function firstFreeFrom(start, alreadyTaken) {
  * saved credentials both hold a URI, and moving underneath them would strand a
  * till that was working yesterday.
  */
-async function resolveLocalPorts({ appName, userDataPath }) {
+function savePorts(file, ports) {
+  const temporary = file + '.' + process.pid + '.tmp';
+  fs.writeFileSync(temporary, JSON.stringify(ports, null, 2));
+  fs.renameSync(temporary, file);
+}
+
+async function resolveLocalPorts({ appName, userDataPath, ownsMongo = async () => false }) {
   const file = path.join(userDataPath, '.ports.json');
 
   let saved = null;
   try { saved = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { /* first run */ }
 
-  if (saved && saved.mongoPort && saved.apiPort) {
+  const validPort = value => Number.isInteger(value) && value > 0 && value <= 65535;
+  if (saved && validPort(saved.mongoPort) && validPort(saved.apiPort)) {
+    const previousMongo = saved.mongoPort;
+    const previousApi = saved.apiPort;
+    if (!(await portIsFree(saved.mongoPort)) && !(await ownsMongo(saved.mongoPort))) {
+      saved.mongoPort = await firstFreeFrom(derive(appName, MONGO_BASE), [saved.apiPort]);
+    }
+    if (!(await portIsFree(saved.apiPort))) {
+      saved.apiPort = await firstFreeFrom(derive(appName, API_BASE), [saved.mongoPort]);
+    }
+    if (!saved.mongoPort || !saved.apiPort) {
+      const error = new Error('No free local database or application port is available.');
+      error.code = 'NO_FREE_PORT';
+      throw error;
+    }
+    if (previousMongo !== saved.mongoPort || previousApi !== saved.apiPort) {
+      savePorts(file, saved);
+    }
     /*
      * AN INSTALL ALREADY ON A DERIVED PORT MOVES BACK, if 5555 is free.
      *
@@ -117,7 +140,7 @@ async function resolveLocalPorts({ appName, userDataPath }) {
     if (saved.apiPort !== DISCOVERY_PORT && (await portIsFree(DISCOVERY_PORT))) {
       const moved = { ...saved, apiPort: DISCOVERY_PORT, movedAt: new Date().toISOString() };
       try {
-        fs.writeFileSync(file, JSON.stringify(moved, null, 2));
+        savePorts(file, moved);
       } catch (e) {
         console.warn('[ports] could not record the move to 5555:', e.message);
       }
@@ -156,7 +179,7 @@ async function resolveLocalPorts({ appName, userDataPath }) {
   const chosen = { mongoPort, apiPort, appName: String(appName || ''), chosenAt: new Date().toISOString() };
   try {
     fs.mkdirSync(userDataPath, { recursive: true });
-    fs.writeFileSync(file, JSON.stringify(chosen, null, 2));
+    savePorts(file, chosen);
   } catch (e) {
     // Not fatal: this run works, the choice is simply made again next time.
     console.warn('[ports] could not save the port choice:', e.message);

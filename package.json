@@ -159,6 +159,8 @@
       "src/download-mongodb.bat",
       "src/start-bundled-mongodb.bat",
       "src/mongodb-manager.js",
+      "src/local-mongo-ownership.js",
+      "src/database-restart.js",
       "src/local-ports.js",
       "src/backup-manager.html",
       "src/backup-manager.js",
