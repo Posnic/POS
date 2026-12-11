@@ -46,11 +46,29 @@
     "src/services/authorization.service.js",
     "src/services/shift.service.js"
   ],
+  "AI Assist actions are not enabled for your role.": [
+    "src/controllers/ask-posnic.controller.js"
+  ],
+  "AI Assist audit history": [
+    "src/controllers/ask-posnic.controller.js"
+  ],
+  "AI Assist could not load the answer.": [
+    "src/controllers/ask-posnic.controller.js"
+  ],
   "AI Assist help is disabled for your role.": [
     "src/controllers/ask-posnic.controller.js"
   ],
   "AI Assist is disabled in Features.": [
     "src/services/ai-assist-beta.js"
+  ],
+  "AI Assist is off. An owner can enable it in Settings → Features → AI Assist.": [
+    "src/services/ask-posnic-feature.js"
+  ],
+  "AI Assist preferences": [
+    "src/controllers/ask-posnic.controller.js"
+  ],
+  "AI Assist preferences saved.": [
+    "src/controllers/ask-posnic.controller.js"
   ],
   "AI assistance is switched off for this shop": [
     "src/services/ai.service.js"
@@ -196,24 +214,6 @@
   ],
   "Approved": [
     "src/services/authorization.service.js"
-  ],
-  "Ask Posnic actions are not enabled for your role.": [
-    "src/controllers/ask-posnic.controller.js"
-  ],
-  "Ask Posnic audit history": [
-    "src/controllers/ask-posnic.controller.js"
-  ],
-  "Ask Posnic could not load the answer.": [
-    "src/controllers/ask-posnic.controller.js"
-  ],
-  "Ask Posnic is off. An owner can enable it in Settings → Features → Ask Posnic.": [
-    "src/services/ask-posnic-feature.js"
-  ],
-  "Ask Posnic preferences": [
-    "src/controllers/ask-posnic.controller.js"
-  ],
-  "Ask Posnic preferences saved.": [
-    "src/controllers/ask-posnic.controller.js"
   ],
   "At least one branch must be assigned to the user": [
     "src/models/user.model.js"
@@ -454,7 +454,7 @@
   "Choose a listed access mode.": [
     "src/services/ai-assist-access.js"
   ],
-  "Choose a purchase order to prepare a supplier message about availability or remaining delivery quantities. Review and confirm to save the text in Ask Posnic. You can then copy it into your normal messaging workflow.": [
+  "Choose a purchase order to prepare a supplier message about availability or remaining delivery quantities. Review and confirm to save the text in AI Assist. You can then copy it into your normal messaging workflow.": [
     "src/controllers/ask-posnic.controller.js"
   ],
   "Choose a rating and keep comments under 500 characters.": [
@@ -2362,7 +2362,7 @@
   "Thanks for the feedback.": [
     "src/controllers/ask-posnic.controller.js"
   ],
-  "That Ask Posnic action is disabled.": [
+  "That AI Assist action is disabled.": [
     "src/controllers/ask-posnic.controller.js"
   ],
   "That branch already has items - nothing was copied": [
@@ -2501,7 +2501,7 @@
   "This Branch details already exist in our system": [
     "src/models/branch.model.js"
   ],
-  "This action is not enabled for your account. Ask an owner to review Ask Posnic Access & actions and your normal module permissions.": [
+  "This action is not enabled for your account. Ask an owner to review AI Assist Access & actions and your normal module permissions.": [
     "src/controllers/ask-posnic.controller.js"
   ],
   "This category details already exist in our system": [

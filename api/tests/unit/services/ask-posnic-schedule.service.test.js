@@ -24,7 +24,7 @@ jest.mock(
 
 const service = require('../../../src/services/ask-posnic-schedule.service');
 
-describe('Ask Posnic summary schedules', () => {
+describe('AI Assist summary schedules', () => {
   beforeEach(() => {
     mockRows = [];
     jest.clearAllMocks();

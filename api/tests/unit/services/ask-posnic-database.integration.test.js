@@ -4,7 +4,7 @@ const { execFileSync } = require('node:child_process');
 const path = require('node:path');
 
 // Exercise the native Mongo driver outside Jest's VM (BSON uses Map identity).
-test('Ask Posnic database boundaries, concurrent credits, actions and schedules', () => {
+test('AI Assist database boundaries, concurrent credits, actions and schedules', () => {
   try {
     execFileSync(
       process.execPath,

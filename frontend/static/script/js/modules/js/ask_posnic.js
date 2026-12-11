@@ -19,7 +19,7 @@ PosnicPro.askposnic = {
         this.settingsOpen = true;
         this.admin = false;
         $('#ask_posnic_admin').hide();
-        $('#ask_settings_access').show().text(PosnicPro.i18n.t('lang_ask_checking_access', 'Checking access to Ask Posnic settings…'));
+        $('#ask_settings_access').show().text(PosnicPro.i18n.t('lang_ask_checking_access', 'Checking access to AI Assist settings…'));
         this.bind();
         this.loadStatus();
     },
@@ -163,7 +163,7 @@ PosnicPro.askposnic = {
             var text = $('<div>').appendTo(item);
             $('<strong>').text(row.name).appendTo(text);
             $('<small>').text(row.description).appendTo(text);
-            $('<small>').text(row.mode === 'module' ? PosnicPro.i18n.t('lang_ask_module_workflow', 'Use the module page; its permissions apply') : row.enabled ? PosnicPro.i18n.t('lang_ask_available_here', 'Available in Ask Posnic') : PosnicPro.i18n.t('lang_ask_access_disabled', 'Disabled by Ask Posnic or role permissions')).appendTo(text);
+            $('<small>').text(row.mode === 'module' ? PosnicPro.i18n.t('lang_ask_module_workflow', 'Use the module page; its permissions apply') : row.enabled ? PosnicPro.i18n.t('lang_ask_available_here', 'Available in AI Assist') : PosnicPro.i18n.t('lang_ask_access_disabled', 'Disabled by AI Assist or role permissions')).appendTo(text);
             if (/^#\/[a-zA-Z0-9/-]+$/.test(row.route)) $('<a class="btn btn-sm btn-outline-primary">').attr('href', row.route).text(PosnicPro.i18n.t('lang_open', 'Open')).appendTo(item);
         });
     },
@@ -362,7 +362,7 @@ PosnicPro.askposnic = {
             if ((payload.skipped_without_supplier || []).length) html += '<p>Missing supplier: ' + self.esc(payload.skipped_without_supplier.join(', ')) + '</p>';
         } else if (draft.type === 'stock_count') html = table(payload.items || [], true);
         else if (draft.type === 'sale_draft') html = '<h6>Sales draft for ' + self.esc(payload.customer_name) + '</h6><p><lang class="lang_saved_as_a_draft_quotation_review_and_conv">Saved as a draft quotation. Review and convert to a sale from Quotations.</lang></p><div class="table-responsive"><table class="table table-sm"><thead><tr><th><lang class="lang_newitem_title">Item</lang></th><th><lang class="lang_quantity">Quantity</lang></th><th><lang class="lang_unit_price">Unit price</lang></th><th><lang class="lang_module_tax">Tax</lang></th></tr></thead><tbody>' + (payload.lines || []).map(function (line) { return '<tr><td>' + self.esc(line.item_name) + '</td><td>' + self.esc(line.qty) + '</td><td>' + self.esc(Number(line.unit_price).toFixed(2)) + '</td><td>' + self.esc(line.tax_value + '% ' + line.tax_type) + '</td></tr>'; }).join('') + '</tbody></table></div><p><strong>Total: ' + self.esc(Number(payload.total).toFixed(2)) + '</strong> · Tax: ' + self.esc(Number(payload.tax_total).toFixed(2)) + '</p><p class="text-muted"><lang class="lang_no_payment_or_stock_change_catalog_changes">No payment or stock change. Catalog changes require another review.</lang></p>';
-        else if (draft.type === 'supplier_message') html = '<h6>' + self.esc(payload.subject) + '</h6><p>Supplier: ' + self.esc(payload.supplier_name) + '</p><p style="white-space:pre-wrap">' + self.esc(payload.body) + '</p><p class="text-muted"><lang class="lang_confirmation_saves_this_draft_for_copying">Confirmation saves this draft for copying from Ask Posnic.</lang></p>';
+        else if (draft.type === 'supplier_message') html = '<h6>' + self.esc(payload.subject) + '</h6><p>Supplier: ' + self.esc(payload.supplier_name) + '</p><p style="white-space:pre-wrap">' + self.esc(payload.body) + '</p><p class="text-muted"><lang class="lang_confirmation_saves_this_draft_for_copying">Confirmation saves this draft for copying from AI Assist.</lang></p>';
         else html = '<h6>' + self.esc(payload.name) + '</h6><p>Channel: ' + self.esc(payload.channel) + ' · Audience: opted-in customers</p><p style="white-space:pre-wrap">' + self.esc(payload.message) + '</p>';
         $('#ask_draft_content').html(html);
         $('#ask_draft_confirm').prop('disabled', false).off('click').on('click', function () {
@@ -510,7 +510,7 @@ PosnicPro.askposnic = {
             reader.readAsText(file);
         });
         $('#ask_posnic_clear_history,#ask_delete_history').on('click', function () {
-            if (!window.confirm(PosnicPro.i18n.t('lang_ask_delete_personal_confirm', 'Delete your Ask Posnic conversations and feedback for this outlet?'))) return;
+            if (!window.confirm(PosnicPro.i18n.t('lang_ask_delete_personal_confirm', 'Delete your AI Assist conversations and feedback for this outlet?'))) return;
             PosnicPro.request({ url: 'ask-posnic/history', method: 'DELETE' }, function (response) {
                 if (response && response.type === 'success') { self.resetConversation(); PosnicPro.alert('success', PosnicPro.i18n.t('lang_ask_personal_deleted', 'Conversations and feedback deleted.')); }
             });
@@ -526,7 +526,7 @@ PosnicPro.askposnic = {
             event.preventDefault();
             function savePreferences() { PosnicPro.request({ url: 'ask-posnic/preferences', method: 'PUT', data: JSON.stringify({ own_key_semantic: $('#ask_pref_own_semantic').is(':checked'), own_key_semantic_budget: Number($('#ask_pref_embedding_budget').val()), help_enabled: $('#ask_pref_help').is(':checked'), insights_enabled: $('#ask_pref_insights').is(':checked'), actions_enabled: $('#ask_pref_actions').is(':checked'), store_conversations: $('#ask_pref_history').is(':checked'), retention_days: Number($('#ask_pref_retention').val()), default_period: $('#ask_pref_period').val(), response_language: $('#ask_pref_language').val(), help_instructions: $('#ask_help_instructions').val(), roles: { help: $('#ask_pref_help_roles').val() || [], insights: $('#ask_pref_insight_roles').val() || [], actions: $('#ask_pref_action_roles').val() || [] }, allowed_actions: $('.ask-allowed-action:checked').map(function () { return this.value; }).get() }) }, function (response) {
                 if (response && response.type === 'success') { self.loadStatus(); PosnicPro.alert('success', response.message); }
-                else PosnicPro.alert('error', response.message || 'Could not save Ask Posnic settings.');
+                else PosnicPro.alert('error', response.message || 'Could not save AI Assist settings.');
             }); }
             if (self.activeSettingsTab === 'usage') PosnicPro.settings.ai.save(savePreferences);
             else savePreferences();

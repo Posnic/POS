@@ -17,7 +17,7 @@ const feature = require('../../../src/services/ask-posnic-feature');
 const context = { licenseId: 'shop', branchId: 'outlet' };
 
 test.each([undefined, false, 'false', 1, 'yes', null])(
-  'Ask Posnic stays off for %p',
+  'AI Assist stays off for %p',
   async (value) => {
     mockResolve.mockResolvedValue({
       status: true,
@@ -29,7 +29,7 @@ test.each([undefined, false, 'false', 1, 'yes', null])(
 );
 
 test.each([true, 'true'])(
-  'explicit opt-in %p enables Ask Posnic independently of other AI',
+  'explicit opt-in %p enables AI Assist independently of other AI',
   async (value) => {
     mockResolve.mockResolvedValue({
       status: true,
@@ -71,6 +71,6 @@ test('scheduled reports are stopped before reading or sending shop data when off
       branch_id: 'outlet',
       user_id: 'owner',
     })
-  ).rejects.toThrow('Ask Posnic is disabled');
+  ).rejects.toThrow('AI Assist is disabled');
   expect(db.collection).not.toHaveBeenCalled();
 });

@@ -105,7 +105,7 @@ const groups = [
       ['Backups', 'Backup and restore workflows', '#/settings/backups'],
       ['System status', 'Diagnostics and service health', '#/settings/systemstatus'],
       ['Updates', 'Application updates', '#/settings/updates'],
-      ['Ask Posnic', 'Knowledge, access, AI usage and report schedules', '#/settings/ai'],
+      ['AI Assist', 'Knowledge, access, AI usage and report schedules', '#/settings/ai'],
     ],
   ],
 ];

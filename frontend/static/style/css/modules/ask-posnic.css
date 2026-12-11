@@ -452,3 +452,23 @@
 #ai-assist-chat .assist-references { margin: 2px 0 8px; font-size: 0.875em; }
 #ai-assist-chat .assist-references summary { width: fit-content; cursor: pointer; }
 #ai-assist-chat .assist-references ul { margin: 4px 0; padding-inline-start: 1.5em; }
+
+#v-pills-ai { --assist-border:var(--border-color,#d7e0ea); }
+#v-pills-ai .assist-settings-title { display:flex;align-items:center;gap:14px;padding:8px 0 22px; }
+#v-pills-ai .assist-settings-title h5 { font-size:1.45rem;font-weight:650;margin:0 0 4px; }
+#v-pills-ai .assist-settings-title .btn { margin-inline-start:auto;white-space:nowrap; }
+#v-pills-ai .assist-settings-mark { display:grid;place-items:center;width:44px;height:44px;flex:none;border-radius:13px;background:var(--primary,#3463c9);color:white;font-size:24px; }
+#v-pills-ai .assist-model-card,#v-pills-ai [data-assist-support-host] { border:1px solid var(--assist-border);border-radius:12px;background:var(--card-bg,var(--white,#fff));padding:20px;margin-bottom:18px; }
+#v-pills-ai .assist-model-heading,.assist-supplied-model { display:flex;align-items:center;gap:12px; }
+#v-pills-ai .assist-model-heading { justify-content:space-between;flex-wrap:wrap; }
+#v-pills-ai .assist-model-heading h5 { font-weight:600;margin:0 0 4px; }
+#v-pills-ai .assist-model-heading p,#assist_shop_status { margin:0;color:var(--text-muted,#566478);font-size:.89rem; }
+#assist_shop_available,#assist_shop_list:not(:empty),#assist_model_editor:not([hidden]),#assist_shop_status:not(:empty) { margin-top:16px; }
+.assist-supplied-model { border-top:1px solid var(--assist-border);padding:12px 0; }
+.assist-supplied-model small { margin-inline-start:auto; }
+#assist_model_editor { padding:16px 0;border-block:1px solid var(--assist-border); }
+#assist_model_editor .form-control { max-width:36rem; }
+#assist_model_editor small { display:block;margin-top:12px; }
+#v-pills-ai [data-assist-support-host] { margin-top:18px;display:flex;align-items:baseline;gap:12px;flex-wrap:wrap; }
+#v-pills-ai [data-assist-support-host] details[open] { flex-basis:100%; }
+@media(max-width:575px){#v-pills-ai .assist-settings-title{flex-wrap:wrap;}#v-pills-ai .assist-settings-title>div{flex:1;}#v-pills-ai .assist-settings-title .btn{margin-inline-start:0;}}

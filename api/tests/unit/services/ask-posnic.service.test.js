@@ -2,7 +2,7 @@
 
 const service = require('../../../src/services/ask-posnic.service');
 
-describe('Ask Posnic service', () => {
+describe('AI Assist service', () => {
   test.each([
     'What should I record before the first live sale if my shop uses a cash drawer?',
     'Why should I record a cash expense paid from the drawer?',

@@ -27,7 +27,7 @@ async function authorize(db, schedule) {
       branchId: schedule.branch_id,
     }))
   )
-    throw new Error('Ask Posnic is disabled for this outlet.');
+    throw new Error('AI Assist is disabled for this outlet.');
   const user = await db.collection('users').findOne({
     _id: idMatch(schedule.user_id),
     license: idMatch(schedule.license),

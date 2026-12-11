@@ -679,7 +679,7 @@ async function previousAnswer(req, conversationId) {
 
 function signingKey() {
   const key = currentSecret('SESSION_SECRET', process.env.ASK_POSNIC_ACTION_SECRET || undefined);
-  if (!key) throw new Error('Configure an action signing secret before using Ask Posnic actions.');
+  if (!key) throw new Error('Configure an action signing secret before using AI Assist actions.');
   return key;
 }
 

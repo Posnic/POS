@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { JSDOM } = require('jsdom');
 
-test('Ask Posnic menu follows its opt-in, even when other AI features are enabled', () => {
+test('AI Assist menu follows its opt-in, even when other AI features are enabled', () => {
   const dom = new JSDOM('<li id="manage_li_ai"></li><a data-ask-entry></a>', { runScripts: 'outside-only' });
   const w = dom.window;
   w.$ = require('jquery')(w);

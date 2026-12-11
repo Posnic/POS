@@ -161,7 +161,7 @@ The replacement must include all messaging purposes, not only receipts. Source r
 | Christmas/New Year greetings | Generic campaign text can already carry greetings, sent now or scheduled. | Add convenient greeting presets. Dedicated annual recurrence was not found in inspected source. |
 | Offer codes | Campaign text can include an existing code; cashback service already creates and optionally sends cashback coupons. | Do not imply entering a code in a message creates a valid coupon. Add deliberate coupon selection/validation if required. |
 | Birthday wishes | No dedicated birthday-message automation found in inspected source. | Add birthday data handling, eligibility, recurrence and scheduling before enabling. |
-| Business summaries | Ask Posnic runner calls the shared WhatsApp sender for scheduled reports. | Preserve this feature and show its status in the combined history. |
+| Business summaries | AI Assist runner calls the shared WhatsApp sender for scheduled reports. | Preserve this feature and show its status in the combined history. |
 | Unified delivery history | Separate campaign sends, reminder logs, cashback issue flags and outbox records exist. | Build a combined view; correct cases where `ok`/queued acceptance is labeled sent or delivered. |
 
 Campaign `runDue` and credit `runReminders` have controller endpoints. Searches found no in-process automatic caller for those methods; a deployment-managed caller may exist and remains unverified. A code comment mentioning cron is not evidence that scheduling is running in production.
