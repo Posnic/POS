@@ -78,6 +78,48 @@ describe('the settings have a home, or the save path would refuse them', () => {
   });
 });
 
+describe('AI Assist models shared with application workflows', () => {
+  const id = 'a'.repeat(32);
+  const access = () => jest.spyOn(require('../../../src/services/ai-assist-beta'), 'access');
+  test('item and ordering tools reuse the scoped connection, while chat keeps its configuration', async () => {
+    configured('anthropic', 'legacy', { ai_workflow_model: 'shop-' + id });
+    access().mockResolvedValue({ cloud: true });
+    const lookup = jest
+      .spyOn(require('../../../src/services/ai-assist-shop-models'), 'selectedForLicense')
+      .mockResolvedValue({ provider: 'openai', model: 'connected-model', key: 'connected-key' });
+    for (const feature of [
+      'item_description',
+      'item_translation',
+      'dish_facts',
+      'ordering_assistant',
+      'voice_order',
+      'voice_order_live',
+    ]) {
+      await expect(service.settingsFor(context, feature)).resolves.toMatchObject({
+        provider: 'openai',
+        key: 'connected-key',
+      });
+    }
+    await expect(service.realtimeCapable(context)).resolves.toBe(true);
+    expect(lookup).toHaveBeenCalledWith(context.licenseId, id);
+    await expect(service.settingsFor(context, 'ask_posnic_help')).resolves.toMatchObject({
+      key: 'legacy',
+    });
+  });
+  test('assigned models require a current grant and provide text only', async () => {
+    configured('openai', 'legacy', { ai_workflow_model: id });
+    const grant = access().mockResolvedValue({ cloud: true, assignedModels: [{ id }] });
+    await expect(service.settingsFor(context, 'ordering_assistant')).resolves.toMatchObject({
+      provider: 'managed_profile',
+      model: id,
+      key: '',
+    });
+    await expect(service.realtimeCapable(context)).resolves.toBe(false);
+    grant.mockResolvedValue({ cloud: false });
+    await expect(service.available(context, undefined, 'item_description')).resolves.toBe(false);
+  });
+});
+
 describe('off by default', () => {
   test('a shop that configured nothing is not switched on', async () => {
     configured('', '');

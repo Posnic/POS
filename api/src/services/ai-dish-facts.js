@@ -43,7 +43,7 @@
 const ai = require('./ai.service');
 const dishFacts = require('../utils/dish-facts');
 
-const FEATURE = 'item_description';
+const FEATURE = 'dish_facts';
 
 /*
  * The tags a name can honestly settle, and the ones it cannot.

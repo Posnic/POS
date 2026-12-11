@@ -2978,7 +2978,7 @@ class ItemsController extends BaseController {
 
       /* available(), not availability(). It answers a boolean; the shape the
          screen reads is built here. */
-      const available = await ai.available(context);
+      const available = await ai.available(context, undefined, 'item_description');
       return this.success(res, { available: available === true });
     } catch (error) {
       console.error('[ai] aiAvailability failed, so the button will stay hidden:', error);
@@ -3044,7 +3044,7 @@ class ItemsController extends BaseController {
       const [spend, currency, settings] = await Promise.all([
         budget.spentThisMonth(context),
         budget.currencyOf(context),
-        ai.settingsFor(context),
+        ai.settingsFor(context, 'voice_order_live'),
       ]);
       const features = Object.entries(spend.byFeature || {})
         .sort((a, b) => b[1] - a[1])

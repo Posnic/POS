@@ -1,4 +1,12 @@
 {
+  "lang_workflow_default_provider": "Standaardprovider",
+  "lang_ai_dish_details": "Gerechtinformatie",
+  "lang_workflow_models_title": "AI voor artikelen en bestellingen",
+  "lang_workflow_models_hint": "Kies het model voor artikelbeschrijvingen, vertalingen, gerechtinformatie en vragen over het menu. Online bestellen en live spreken hebben hieronder elk een eigen schakelaar.",
+  "lang_workflow_model": "Applicatiemodel",
+  "lang_workflow_default": "Bestaande providerinstellingen gebruiken",
+  "lang_workflow_live_hint": "Voor live spreken is een directe OpenAI-verbinding met Realtime-toegang nodig. Met andere verbindingen verloopt het bestellen beurt voor beurt.",
+  "lang_workflow_saved_model": "Eerder geselecteerd model",
   "lang_ai_assist_feature_description": "Krijg hulp bij Posnic en schrijf artikelbeschrijvingen met een gekoppeld model. Bekijk in Cloud de verkoop, voeg artikelen toe en werk prijzen bij vanuit een spreadsheet.",
   "lang_assist_private_provider": "Verbind deze aanbieder in je eigen Cloud-winkel.",
   "lang_assist_key_for_catalog": "Voer je providersleutel in om beschikbare modellen te bekijken.",
