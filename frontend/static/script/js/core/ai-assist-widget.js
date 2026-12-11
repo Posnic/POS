@@ -203,7 +203,7 @@ $(function () {
         $('<strong>').text(heading).appendTo(picker);
         if(isModel&&effortLevels().length){
             const group=$('<fieldset class="assist-effort">').appendTo(picker);
-            $('<legend>').text('Reasoning effort').appendTo(group);
+            $('<legend>').text(PosnicPro.i18n.t('lang_reasoning_effort', 'Reasoning effort')).appendTo(group);
             for(const value of ['default',...effortLevels()]){
                 const button=$('<button type="button">').text(value[0].toUpperCase()+value.slice(1))
                     .attr('aria-pressed',String(currentEffort()===value)).appendTo(group);
