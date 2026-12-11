@@ -27,6 +27,7 @@ const catalog = require('../services/ai-assist-catalog');
 const files = require('../services/ai-assist-files');
 const endpoint = (fn) => (req, res, next) => Promise.resolve(fn(req, res)).catch(next);
 const shopModels = require('../services/ai-assist-shop-models');
+router.post('/shop-models/catalog', endpoint(shopModels.catalog));
 router.post('/shop-models', require('../config/demo-mode').demoGuard, endpoint(shopModels.save));
 router.delete(
   '/shop-models/:id',

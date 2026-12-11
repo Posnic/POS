@@ -3658,12 +3658,16 @@
                                             <label class="mt-2" for="assist_shop_provider"><lang class="lang_provider">Provider</lang></label>
                                             <select class="form-control" id="assist_shop_provider"><option value="openrouter"><lang class="lang_openrouter">OpenRouter</lang></option><option value="openai"><lang class="lang_openai">OpenAI</lang></option><option value="anthropic"><lang class="lang_anthropic">Anthropic</lang></option></select>
                                             <select id="assist_shop_endpoint" hidden class="form-control" aria-label="Approved provider endpoint" data-t-aria-label="lang_approved_provider_endpoint"></select>
-                                            <label class="mt-2" for="assist_shop_model"><lang class="lang_provider_model_id">Provider model ID</lang></label><input id="assist_shop_model" class="form-control" value="openai/gpt-4o-mini" list="assist_shop_suggestions" maxlength="160"><datalist id="assist_shop_suggestions"><option value="openai/gpt-4o-mini"></option><option value="openai/gpt-5.4-mini"></option></datalist>
+                                            <label for="assist_shop_key"><lang class="lang_provider_api_key">Provider API key</lang></label><input type="password" id="assist_shop_key" class="form-control" autocomplete="new-password">
+                                            <label class="mt-2" for="assist_shop_model"><lang class="lang_model">Model</lang></label>
+                                            <select id="assist_shop_model" class="form-control"></select>
+                                            <button type="button" id="assist_shop_reload" class="btn btn-link px-0"><lang class="lang_refresh_models">Refresh models</lang></button>
+                                            <small id="assist_shop_catalog_status" role="status"></small>
                                             <button type="button" class="btn btn-primary mt-3" id="assist_shop_signin"><lang class="lang_connect_with_openrouter">Connect with OpenRouter</lang></button> <button type="button" hidden id="assist_shop_cancel" class="btn btn-outline-secondary mt-3"><lang class="lang_cancel_sign_in">Cancel sign-in</lang></button>
                                             
-                                                <label for="assist_shop_key"><lang class="lang_provider_api_key">Provider API key</lang></label><input type="password" id="assist_shop_key" class="form-control" autocomplete="new-password">
                                                 <button type="button" class="btn btn-outline-primary mt-2" id="assist_shop_save"><lang class="lang_test_enable">Test &amp; enable</lang></button>
                                             </section><section role="tabpanel" aria-labelledby="assist_model_editor-tab-1" id="assist_model_editor-panel-1" hidden>
+                                                <label for="assist_shop_custom_model"><lang class="lang_custom_model_id_optional">Custom model ID (optional)</lang></label><input id="assist_shop_custom_model" class="form-control" maxlength="160">
                                                 <label for="assist_shop_limit"><lang class="lang_maximum_output_tokens">Maximum output tokens</lang></label><input id="assist_shop_limit" class="form-control" type="number" min="32" max="4000" value="1024">
                                                 <label for="assist_shop_timeout"><lang class="lang_timeout_seconds">Timeout (seconds)</lang></label><input id="assist_shop_timeout" class="form-control" type="number" min="5" max="90" value="30">
                                             </section>

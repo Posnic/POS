@@ -1,4 +1,13 @@
 {
+  "lang_assist_private_provider": "Verbind deze aanbieder in je eigen Cloud-winkel.",
+  "lang_assist_key_for_catalog": "Voer je providersleutel in om beschikbare modellen te bekijken.",
+  "lang_assist_catalog_loading": "Modellen laden…",
+  "lang_assist_catalog_failed": "De modellen konden niet worden geladen. Kies Modellen vernieuwen om het opnieuw te proberen.",
+  "lang_assist_catalog_empty": "Deze aanbieder heeft geen chatmodellen teruggegeven.",
+  "lang_assist_choose_test_model": "Kies een model om te testen.",
+  "lang_model": "Model",
+  "lang_custom_model_id_optional": "Aangepaste model-ID (optioneel)",
+  "lang_refresh_models": "Modellen vernieuwen",
   "lang_today_so_far": "Vandaag tot nu toe",
   "lang_report_access_is_required": "Toegang tot rapporten is vereist.",
   "lang_preparing_pdf": "PDF voorbereiden…",
