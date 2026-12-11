@@ -1,5 +1,6 @@
 'use strict';
 const crypto = require('node:crypto');
+const { currentSecret } = require('../db/tenant-context');
 const Base = require('../models/base.model');
 const { scope } = require('./ask-posnic-platform.service');
 
@@ -50,7 +51,8 @@ async function list(req) {
   return rows.map((row) => ({ id: 'shop-' + row._id, label: row.model, provider: row.provider }));
 }
 function encryptionKey(id) {
-  const secret = process.env.AI_ASSIST_MODEL_KEY || process.env.JWT_SECRET;
+  const secret =
+    process.env.AI_ASSIST_MODEL_KEY || currentSecret('JWT_SECRET', process.env.JWT_SECRET);
   if (!secret) fail(503, 'Shop model encryption is not configured.');
   return crypto
     .createHmac('sha256', secret)
@@ -148,7 +150,7 @@ async function save(req, res) {
     timeout < 5 ||
     timeout > 90
   )
-    fail(400, 'Choose 32–4000 output tokens and a timeout of 5–90 seconds.');
+    fail(400, 'Choose 32 to 4000 output tokens and a timeout of 5 to 90 seconds.');
   if (provider === 'compatible' && !endpoints().includes(endpoint))
     fail(400, 'Select an endpoint configured by the server administrator.');
   let key = req.body.key;
@@ -191,10 +193,8 @@ async function save(req, res) {
   }
   const { license, user_id } = scope(req);
   const id = crypto
-    .createHash('sha256')
-    .update(JSON.stringify([license, provider, model, endpoint]))
-    .digest('hex')
-    .slice(0, 32);
+    .scryptSync(JSON.stringify([provider, model, endpoint]), license, 16)
+    .toString('hex');
   const iv = crypto.randomBytes(12),
     cipher = crypto.createCipheriv('aes-256-gcm', encryptionKey(id), iv);
   const secret = Buffer.concat([cipher.update(key, 'utf8'), cipher.final()]).toString('base64');

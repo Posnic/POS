@@ -144,10 +144,15 @@ const PROVIDERS = {
   async compatible(request) {
     if (!require('./ai-assist-shop-models').endpoints().includes(request.endpoint))
       throw Error('Endpoint unavailable');
-    return PROVIDERS.openai(request, request.endpoint);
+    const { text, tokensIn, tokensOut } = await PROVIDERS.openai(request, request.endpoint);
+    return { text, tokensIn, tokensOut };
   },
   async openrouter(request) {
-    return PROVIDERS.openai(request, 'https://openrouter.ai/api/v1/chat/completions');
+    const { text, tokensIn, tokensOut } = await PROVIDERS.openai(
+      request,
+      'https://openrouter.ai/api/v1/chat/completions'
+    );
+    return { text, tokensIn, tokensOut };
   },
   async openai(
     {
