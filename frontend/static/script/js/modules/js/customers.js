@@ -6,7 +6,18 @@ PosnicPro.customers = {
         if (input) input.setNumber(number || '');
         else $('#customer_phone').val(number || '');
     },
+    saleFieldSelectors: { phone: '#customer_phone', email: '#customer_email', date_of_birth: '#customer_date_of_birth', category: '#customer_category', referral: '#customer_referrer_name', address: '#customer_address', city: '#customer_city', country: '#customer_country', state: '#customer_state', credit: '#partial_balance', tax: '#accordionCustomerExample' },
+    applySaleFields: function (fields) {
+        this.saleFieldsRevision = (this.saleFieldsRevision || 0) + 1;
+        Object.keys(this.saleFieldSelectors).forEach(function (key) {
+            var input = $(PosnicPro.customers.saleFieldSelectors[key]);
+            var visible = !fields || fields.indexOf(key) >= 0;
+            if (key === 'tax') visible = visible && ['india','in','ind'].indexOf(String(PosnicPro.local.get('country_setting') || '').toLowerCase()) >= 0;
+            (key === 'tax' ? input : input.closest('.form-group')).toggle(visible);
+        });
+    },
     showAdd: function () {
+        this.applySaleFields(null);
         PosnicPro.customers.loadSelectCustomerState(PosnicPro.local.get('countryid'), 'add');
         $(".infobar-settings-sidebar-overlay").css({"background": "transparent", "position": "initial"});
         $(".infobar-settings-sidebar").removeClass("sidebarshow");
@@ -30,6 +41,7 @@ PosnicPro.customers = {
         PosnicPro.customers.customerAction = 'add';
     },
     showEdit: function (id) {
+        this.applySaleFields(null);
         var loader = $(".loader-customer");
         loader.find(".loadingSpinner:first").remove();
         PosnicPro.showEditModal('customers');
@@ -384,6 +396,11 @@ PosnicPro.customers = {
         });
     },
     triggerModules: function () {
+        this.applySaleFields(null);
+        var revision = this.saleFieldsRevision;
+        if (/^#\/sales(?:\/|$)/.test(window.location.hash)) PosnicPro.get('customers/form-options', function (r) {
+            if (PosnicPro.customers.saleFieldsRevision === revision && r && r.type === 'success' && !$('#customer_id').val()) PosnicPro.customers.applySaleFields(r.data.sale_customer_fields);
+        });
         PosnicPro.showAddModal('customer');
         PosnicPro.customers.addCustomerButton();
         let hash = window.location.hash.slice(1);

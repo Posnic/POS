@@ -15,6 +15,7 @@ const {
 
 // Ensure all customer routes require authentication to populate req.user
 router.use(protect);
+router.get('/form-options', require('../services/customer-messaging-options').handle);
 
 // GET /api/customers - Get all customers with pagination and filters
 router.get(

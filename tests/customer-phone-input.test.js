@@ -13,7 +13,7 @@ test('customer phone keeps the dial code separate through edit, validation and s
   const phone=w.intlTelInput(input,{initialCountry:'in',separateDialCode:true});
   w.PosnicPro={customers:{customer_phone:phone}};
   const start=source.indexOf('    setPhone: function (number) {');
-  w.eval('PosnicPro.customers.setPhone = '+source.slice(start+'    setPhone: '.length,source.indexOf('\n    showAdd:',start)).replace(/,\s*$/,''));
+  w.eval('PosnicPro.customers.setPhone = '+source.slice(start+'    setPhone: '.length,source.indexOf('\n    saleFieldSelectors:',start)).replace(/,\s*$/,''));
   const a=source.indexOf('function (phone_number, element) {',source.indexOf('addMethod("customer_phone_number"'));
   const b=source.indexOf(', "Enter a valid phone number");',a);
   const validate=w.eval('('+source.slice(a,b)+')');

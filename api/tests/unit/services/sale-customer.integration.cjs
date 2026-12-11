@@ -6,10 +6,10 @@ const service=require('../../../src/services/sale-customer');
 let server,client,db;
 const scope={branchId:new ObjectId(),license:new ObjectId()};
 const input={create_customer_on_save:true,customer_name:'New Buyer',customer_state:'Goa'};
-before(async()=>{server=await MongoMemoryServer.create();client=await MongoClient.connect(server.getUri());db=client.db('sale_customer_test');});
+before(async()=>{server=await MongoMemoryServer.create({instance:{args:['--wiredTigerCacheSizeGB','0.25','--wiredTigerEngineConfigString','log=(file_max=10MB,prealloc=false)']}});client=await MongoClient.connect(server.getUri());db=client.db('sale_customer_test');});
 after(async()=>{await client?.close();await server?.stop();});
 beforeEach(async()=>{await db.dropDatabase();});
-async function saved(data=input){const planned=await service.plan(db,scope,data);const sale={_id:new ObjectId(),branch_id:scope.branchId,license:scope.license,customer_id:planned.id,customer_name:data.customer_name,customer_phone:data.customer_phone||'',customer_state:data.customer_state,customer_creation_pending:planned.pending};await db.collection('sales').insertOne(sale);return sale;}
+async function saved(data=input){const planned=await service.plan(db,scope,data);const sale={_id:new ObjectId(),branch_id:scope.branchId,license:scope.license,customer_id:planned.id,customer_name:data.customer_name,customer_phone:data.customer_phone||'',customer_state:data.customer_state,customer_date_of_birth:data.customer_date_of_birth||'',customer_creation_pending:planned.pending};await db.collection('sales').insertOne(sale);return sale;}
 test('planning an abandoned/failed sale writes no customer; successful save creates name-only customer',async()=>{
  const planned=await service.plan(db,scope,input);assert(planned.pending);assert.equal(await db.collection('customers').countDocuments(),0);
  const sale=await saved();await service.finish(db,scope,sale._id);const customer=await db.collection('customers').findOne({_id:sale.customer_id});assert.equal(customer.name,'New Buyer');assert.equal(customer.phone,'');assert.equal(customer.state,'Goa');assert(customer.updated_date instanceof Date);
@@ -28,4 +28,40 @@ test('committed sale recovery works after restart and never crosses branches or 
 });
 test('cloud and other till reuse the same identifier and preserve references on round-trip',async()=>{
  const sale=await saved();await service.finish(db,scope,sale._id);const docs=await db.collection('customers').find().toArray();const cloud=client.db('sale_customer_cloud'),till=client.db('sale_customer_other');await cloud.dropDatabase();await till.dropDatabase();for(const target of [cloud,till]){for(const doc of docs)await target.collection('customers').replaceOne({_id:doc._id},doc,{upsert:true});assert.equal(String((await service.plan(target,scope,input)).id),String(sale.customer_id));}assert.notEqual(String(service.customerId({...scope,branchId:new ObjectId()},input.customer_name)),String(sale.customer_id));await cloud.dropDatabase();await till.dropDatabase();
+});
+
+test('birthday survives committed sale recovery and invalid date writes nothing',async()=>{
+ await assert.rejects(service.plan(db,scope,{...input,customer_date_of_birth:'2026-02-30'}),/valid date/);
+ assert.equal(await db.collection('customers').countDocuments(),0);
+ const sale=await saved({...input,customer_date_of_birth:'1995-12-11'});await service.finish(db,scope,sale._id);
+ const customer=await db.collection('customers').findOne({_id:sale.customer_id});assert.equal(customer.date_of_birth,'1995-12-11');
+});
+test('birthday worker selects only eligible branch birthdays and deduplicates concurrent runs',async()=>{
+ const worker=require('../../../src/services/customer-birthday-worker');
+ const actor=new ObjectId();await db.collection('branches').insertOne({_id:scope.branchId,license:scope.license,time_zone:'Asia/Calcutta'});
+ await db.collection('users').insertOne({_id:actor,license:scope.license,usertype:'super_admin',branch_id:scope.branchId});
+ await db.collection('messaging_settings').insertOne({license:scope.license,branch_id:scope.branchId,whatsapp_enabled:true,birthday:{enabled:true,user_id:actor,time:'09:00',message:'Happy birthday, {name}!'}});
+ const base={license:scope.license,branch_id:scope.branchId,name:'Birthday Buyer',phone:'+919000000000',date_of_birth:'1995-12-11'};
+ await db.collection('customers').insertMany([{...base},{...base,preferences:{whatsappNotifications:false}},{...base,date_of_birth:'1995-12-12'},{...base,branch_id:new ObjectId()},{...base,is_deleted:true}]);
+ const calls=[];const options={now:new Date('2026-12-11T05:00:00Z'),send:async(...args)=>{calls.push(args);return {ok:true};}};
+ await Promise.all([worker.drain(db,options),worker.drain(db,options)]);await worker.drain(db,options);
+ assert.equal(calls.length,1);assert.equal(await db.collection('campaign_sends').countDocuments({status:'accepted'}),1);
+});
+
+test('customer options enforce write permissions and persist branch form fields without enabling birthdays',async(t)=>{
+ t.mock.method(require('../../../src/models/base.model'), 'getDb', async()=>db);
+ const {handle}=require('../../../src/services/customer-messaging-options');
+ const {runWithTenant}=require('../../../src/db/tenant-context');
+ const {runWithRequestContext}=require('../../../src/utils/request-context');
+ await db.collection('branches').insertOne({_id:scope.branchId,license:scope.license,time_zone:'Asia/Calcutta'});
+ const invoke=async(role,body)=>{
+  let code=200,result;const res={status(n){code=n;return this;},json(v){result=v;return v;}};
+  await runWithTenant({db},()=>runWithRequestContext({license:scope.license,currentBranch:scope.branchId},()=>handle({method:'PUT',tenantContext:{branchId:scope.branchId,licenseId:scope.license},user:{_id:new ObjectId(),usertype:role},body},res)));
+  return {code,result};
+ };
+ assert.equal((await invoke('cashier',{sale_customer_fields:['phone']})).code,403);
+ assert.equal((await invoke('super_admin',{sale_customer_fields:['password']})).code,400);
+ assert.equal((await invoke('super_admin',{sale_customer_fields:['phone','date_of_birth']})).code,200);
+ const branch=await db.collection('branches').findOne({_id:scope.branchId});assert.deepEqual(branch.sale_customer_fields,['phone','date_of_birth']);assert(branch.updated_date instanceof Date);
+ assert.equal(await db.collection('messaging_settings').countDocuments(),0);
 });

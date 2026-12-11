@@ -1369,6 +1369,9 @@ const processSale = async (
           }
         : {}),
       customer_email: (data.customer_email || '').trim(),
+      customer_date_of_birth: customerPlan?.pending
+        ? data.customer_date_of_birth || ''
+        : existingSale?.customer_date_of_birth || '',
       customer_state: saleCustomerState,
       place_of_supply: salePlaceOfSupply,
       customer_country: (data.customer_country || '').trim(),

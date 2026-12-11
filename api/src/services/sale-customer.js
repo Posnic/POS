@@ -36,6 +36,7 @@ async function plan(db, scope, data) {
     if (String(data['customer_' + key] || '').length > limit)
       throw new Error('Customer ' + key + ' is too long.');
   }
+  require('../helpers/customer-birth-date').validateBirthDate(data.customer_date_of_birth);
   const email = String(data.customer_email || '').trim();
   if (email && !validator.isEmail(email)) throw new Error('Enter a valid customer email.');
   const collection = db.collection('customers');
@@ -74,6 +75,7 @@ async function finish(db, scope, saleId) {
   const id = customerId(scope, sale.customer_name);
   if (String(id) !== String(sale.customer_id))
     throw new Error('Customer creation identity mismatch.');
+  require('../helpers/customer-birth-date').validateBirthDate(sale.customer_date_of_birth);
   const now = new Date();
   const customer = {
     _id: id,
@@ -83,6 +85,7 @@ async function finish(db, scope, saleId) {
     branch_name: sale.branch_name || '',
     branch_access: [{ branch_id: scope.branchId, branch_name: sale.branch_name || '' }],
     phone: sale.customer_phone || '',
+    date_of_birth: sale.customer_date_of_birth || '',
     address: sale.customer_address || '',
     state: sale.customer_state || '',
     country: sale.customer_country || '',

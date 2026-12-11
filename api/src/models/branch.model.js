@@ -22,6 +22,7 @@ const path = require('path');
 
 const branchSchema = new Schema(
   {
+    sale_customer_fields: { type: [String], default: undefined },
     mobile_pos: { type: Schema.Types.Mixed },
     spoilage_approver_ids: [{ type: Schema.Types.ObjectId }],
     branch_upi_id: { type: String },
@@ -422,6 +423,7 @@ class BranchModel {
       textlocal_sender: { type: 'String', select: true },
       theme: { type: 'String', select: true },
       time_format: { type: 'String', select: true, defaultValue: 'enable' },
+      sale_customer_fields: { type: 'Array', select: true },
       time_zone: { type: 'String', select: true, defaultValue: 'Asia/Calcutta' },
       timeIntervalSetting: { type: 'String', select: true },
       to_mail: { type: 'String', select: true },

@@ -18,6 +18,7 @@ function createNotificationWorker({
   push = drainPush,
   approvals = drainApprovalAlerts,
   stockFactory = createStockNotificationWorker,
+  birthdays = require('./customer-birthday-worker').drain,
 }) {
   const stockWorkers = new Map();
   async function stock(db) {
@@ -58,7 +59,15 @@ function createNotificationWorker({
           cursor = (cursor + 1) % rows.length;
           try {
             await run(tenant, async () => {
-              for (const stage of [approvals, drain, prepare, prepareCloses, stock, push]) {
+              for (const stage of [
+                approvals,
+                drain,
+                prepare,
+                prepareCloses,
+                stock,
+                push,
+                birthdays,
+              ]) {
                 if (stopped) break;
                 try {
                   await stage(tenant.db, { limit: 5 });

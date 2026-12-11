@@ -4480,6 +4480,7 @@ PosnicPro.sales.addSale = {
                     customer_address: $('#sales_new_customer_address').val(),
                     customer_phone: $('#sales_new_customer_phone').val(),
                     customer_email: $('#sales_new_customer_email').val(),
+                customer_date_of_birth: $('#sales_new_customer_date_of_birth').val() || '',
                     customer_state: $('#sales_new_customer_state').val(),
                     place_of_supply: $('#sales_place_of_supply').val(),
                     customer_country: $('#sales_new_customer_country').val(),
@@ -5155,6 +5156,7 @@ PosnicPro.sales.editSale = {
                 sales_id: SalesDocumentId,
                 customer_phone: $('#sales_new_customer_phone').val(),
                 customer_email: $('#sales_new_customer_email').val(),
+                customer_date_of_birth: $('#sales_new_customer_date_of_birth').val() || '',
                 customer_state: $('#sales_new_customer_state').val(),
                     place_of_supply: $('#sales_place_of_supply').val(),
                 customer_country: $('#sales_new_customer_country').val(),
@@ -5501,6 +5503,7 @@ PosnicPro.sales.holdSale = {
                 customer_address: $('#sales_new_customer_address').val(),
                 customer_phone: $('#sales_new_customer_phone').val(),
                 customer_email: $('#sales_new_customer_email').val(),
+                customer_date_of_birth: $('#sales_new_customer_date_of_birth').val() || '',
                 customer_state: $('#sales_new_customer_state').val(),
                     place_of_supply: $('#sales_place_of_supply').val(),
                 customer_country: $('#sales_new_customer_country').val(),
@@ -7569,7 +7572,7 @@ PosnicPro.sales.setSaleDefaults = function () {
      * own Walk-in is then resolved (the server finds or creates it), which
      * is exactly what the chip has been claiming all along.
      */
-    $('#sales_place_of_supply,#sales_new_customer_id,#sales_new_customer_name,#sales_new_customer_address,#sales_new_customer_phone,#sales_new_customer_email,#sales_new_customer_state,#sales_new_customer_gst_type,#sales_new_customer_gst_number,#sales_new_customer_partial_balance').val('');
+    $('#sales_place_of_supply,#sales_new_customer_id,#sales_new_customer_name,#sales_new_customer_address,#sales_new_customer_phone,#sales_new_customer_email,#sales_new_customer_date_of_birth,#sales_new_customer_state,#sales_new_customer_gst_type,#sales_new_customer_gst_number,#sales_new_customer_partial_balance').val('');
     PosnicPro.defaultcustomerSet();
     if (PosnicPro.loyalty) PosnicPro.loyalty.tillClear();
     if (PosnicPro.coupons) PosnicPro.coupons.tillClear();
@@ -7666,7 +7669,7 @@ PosnicPro.sales.setDefaults = function () {
     if (PosnicPro.sales.defaultCustomer === true) {
         // second copy of the reset above - same rule: clear the previous
         // customer, then resolve the branch Walk-in so the sale is billable
-        $('#sales_place_of_supply,#sales_new_customer_id,#sales_new_customer_name,#sales_new_customer_address,#sales_new_customer_phone,#sales_new_customer_email,#sales_new_customer_state,#sales_new_customer_gst_type,#sales_new_customer_gst_number').val('');
+        $('#sales_place_of_supply,#sales_new_customer_id,#sales_new_customer_name,#sales_new_customer_address,#sales_new_customer_phone,#sales_new_customer_email,#sales_new_customer_date_of_birth,#sales_new_customer_state,#sales_new_customer_gst_type,#sales_new_customer_gst_number').val('');
         PosnicPro.defaultcustomerSet();
     }
     PosnicPro.sales.SaleTableLineItems = [];
@@ -8926,6 +8929,7 @@ PosnicPro.sales.recentMenu = {
         // populated in the DOM so customer_id is never empty in requests.
         $('#sales_new_customer_id').val(result.customer_id || '');
         $('#sales_new_customer_name').val(result.customer_name || '');
+        $('#sales_new_customer_date_of_birth').val('');
         $('#sales_new_customer_address').val(result.customer_address || '');
         $('#sales_new_customer_phone').val(result.customer_phone || '');
         $('#sales_new_customer_email').val(result.customer_email || '');
@@ -11204,7 +11208,7 @@ PosnicPro.sales.qr = {
 // A typed name is a sale snapshot, never a rename of the linked customer.
 $('#sales_new_customer_name').on('input', function () {
     if ($('#sales_new_customer_id').val()) {
-        $('#sales_place_of_supply,#sales_new_customer_id,#sales_new_customer_phone,#sales_new_customer_email,#sales_new_customer_address,#sales_new_customer_state,#sales_new_customer_country,#sales_new_customer_gst_type,#sales_new_customer_gst_number,#sales_new_customer_partial_balance,#customer_current_balance').val('');
+        $('#sales_place_of_supply,#sales_new_customer_id,#sales_new_customer_phone,#sales_new_customer_email,#sales_new_customer_date_of_birth,#sales_new_customer_address,#sales_new_customer_state,#sales_new_customer_country,#sales_new_customer_gst_type,#sales_new_customer_gst_number,#sales_new_customer_partial_balance,#customer_current_balance').val('');
         PosnicPro.sales._customerCategoryId = '';
         if (PosnicPro.loyalty && PosnicPro.loyalty.tillClear) PosnicPro.loyalty.tillClear();
         if (PosnicPro.sales.refreshCustomerAccount) PosnicPro.sales.refreshCustomerAccount();
@@ -12977,6 +12981,14 @@ PosnicPro.sales.setCustomerPopup = function (open, returnFocus) {
         $('#sales_customer_detail_name').text($('#sales_new_customer_name').val() || 'Walk-in customer');
         $('#sales_customer_status').text($('#sales_new_customer_id').val() ? '' : 'New customer will be saved with the sale.');
         PosnicPro.sales.updateCustomerGst();
+        $('#sales_new_customer_date_of_birth').prop('disabled', !!$('#sales_new_customer_id').val());
+        PosnicPro.get('customers/form-options', function (r) {
+            if (!r || r.type !== 'success' || $('#sales_customer_btn').attr('aria-expanded') !== 'true') return;
+            var fields = r.data.sale_customer_fields;
+            ['phone','email','date_of_birth'].forEach(function (key) { $('#sales_new_customer_' + key).closest('label').toggle(fields.indexOf(key) >= 0); });
+            $('.sales-customer-address').toggle(fields.indexOf('address') >= 0);
+            $('#sales_customer_popup .sales-customer-gst').toggle(fields.indexOf('tax') >= 0 && PosnicPro.local.get('gst_action') === 'enable');
+        });
         $('#sales_new_customer_phone').trigger('focus');
     } else {
         $('#sales_customer_results .autocomplete-suggestions').hide();
@@ -13023,7 +13035,7 @@ $(document).on('click', '#sales_customer_pop_close', function () {
 });
 $(document).on('click', '#sales_customer_walkin', function (e) {
     e.preventDefault();
-    $('#sales_place_of_supply,#sales_new_customer_id,#sales_new_customer_name,#sales_new_customer_address,#sales_new_customer_phone,#sales_new_customer_email,#sales_new_customer_state,#sales_new_customer_gst_type,#sales_new_customer_gst_number,#sales_new_customer_partial_balance').val('');
+    $('#sales_place_of_supply,#sales_new_customer_id,#sales_new_customer_name,#sales_new_customer_address,#sales_new_customer_phone,#sales_new_customer_email,#sales_new_customer_date_of_birth,#sales_new_customer_state,#sales_new_customer_gst_type,#sales_new_customer_gst_number,#sales_new_customer_partial_balance').val('');
     /*
      * Walk-in means the branch's OWN Walk-in customer record - the same one
      * a fresh sale starts with - not "no customer at all". Blanking every

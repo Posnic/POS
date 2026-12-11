@@ -6899,6 +6899,29 @@
         }
       }
     },
+    "/customers/form-options": {
+      "get": {
+        "summary": "options",
+        "operationId": "get_customers_form_options",
+        "tags": [
+          "Customers"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        }
+      }
+    },
     "/customers": {
       "get": {
         "summary": "getCustomers",
@@ -13878,6 +13901,51 @@
       "put": {
         "summary": "emailSettings",
         "operationId": "put_messaging_email",
+        "tags": [
+          "Messaging"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+      }
+    },
+    "/messaging/customer-options": {
+      "get": {
+        "summary": "options",
+        "operationId": "get_messaging_customer_options",
+        "tags": [
+          "Messaging"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        }
+      },
+      "put": {
+        "summary": "options",
+        "operationId": "put_messaging_customer_options",
         "tags": [
           "Messaging"
         ],
