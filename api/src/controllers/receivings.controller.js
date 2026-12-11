@@ -1749,6 +1749,7 @@ class ReceivingsController extends BaseController {
             date: { $gte: fromDate, $lte: toDate },
             gst: 'enable',
             license: new ObjectId(req.user.license),
+            del_status: { $nin: [1, '1', true] },
           },
         ],
       };
@@ -1763,18 +1764,20 @@ class ReceivingsController extends BaseController {
           {
             $group: {
               _id: {
+                document_id: '$_id',
                 item_receiving_id: '$receiving_id',
+                supplier_invoice_number: '$supplier_invoice_number',
                 item_date: '$date',
                 item_supplier_state: '$supplier_state',
                 supplier_gst_type: '$supplier_gst_type',
                 item_supplier_gst_number: '$supplier_gst_number',
                 item_tax: '$items.tax',
-                item_total: '$items.total_amount',
-                item_igst_tax: '$items.igst_tax',
-                item_cgst_tax: '$items.cgst_tax',
-                item_sgst_tax: '$items.sgst_tax',
-                csgst_multiply: { $sum: { $add: ['$items.cgst_tax', '$items.sgst_tax'] } },
+                itc_eligible: '$itc_eligible',
               },
+              item_total: { $sum: '$items.total_amount' },
+              item_igst_tax: { $sum: '$items.igst_tax' },
+              item_cgst_tax: { $sum: '$items.cgst_tax' },
+              item_sgst_tax: { $sum: '$items.sgst_tax' },
             },
           },
           { $sort: { _id: 1 } },
@@ -1782,23 +1785,24 @@ class ReceivingsController extends BaseController {
         .toArray();
 
       const receivingValues = receivingList.map((item) => {
-        const multipleValue =
-          item._id.item_igst_tax > 0 ? item._id.item_igst_tax : item._id.csgst_multiply;
+        const multipleValue = item.item_igst_tax + item.item_cgst_tax + item.item_sgst_tax;
 
         return {
           item_receiving_id: item._id.item_receiving_id || '',
+          supplier_invoice_number: item._id.supplier_invoice_number || '',
+          itc_eligible: item._id.itc_eligible !== false,
           item_date: item._id.item_date
             ? new Date(item._id.item_date).toLocaleDateString('en-GB')
             : '',
           item_supplier_state: item._id.item_supplier_state || '',
           supplier_gst_type: item._id.supplier_gst_type || '',
           item_supplier_gst_number: item._id.item_supplier_gst_number || '',
-          item_total: Math.round(item._id.item_total * 100) / 100,
+          item_total: Math.round(item.item_total * 100) / 100,
           item_tax: Math.round(item._id.item_tax * 100) / 100,
-          item_subtotal: Math.round((item._id.item_total - multipleValue) * 100) / 100,
-          item_igst_tax: Math.round(item._id.item_igst_tax * 100) / 100,
-          item_cgst_tax: Math.round(item._id.item_cgst_tax * 100) / 100,
-          item_sgst_tax: Math.round(item._id.item_sgst_tax * 100) / 100,
+          item_subtotal: Math.round((item.item_total - multipleValue) * 100) / 100,
+          item_igst_tax: Math.round(item.item_igst_tax * 100) / 100,
+          item_cgst_tax: Math.round(item.item_cgst_tax * 100) / 100,
+          item_sgst_tax: Math.round(item.item_sgst_tax * 100) / 100,
         };
       });
 

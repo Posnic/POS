@@ -185,7 +185,7 @@ PosnicPro.gstrTwo = {
                 $('.to-month').text(two[0]);
                 $('.to-year').text(two[1]);
                 $(".legal-name").html(PosnicPro.local.get('branchname'));
-                var gstn_number = $('#branch_gstin_number').val();
+                var gstn_number = PosnicPro.local.get('branchgstin') || '';
                 $(".company_gstin").text(gstn_number);
                 var currency = PosnicPro.local.get('currencySign');
 
@@ -208,7 +208,7 @@ PosnicPro.gstrTwo = {
                         item_footer_sgsttotal += row.item_sgst_tax;
                         var trow = '<tr>' +
                                 '<td><span>' + row.item_supplier_gst_number + '</span></td>' +
-                                '<td><span>' + row.item_receiving_id + '</span></td>' +
+                                '<td><span>' +  $('<span>').text(row.supplier_invoice_number || row.item_receiving_id).html() + '</span></td>' +
                                 '<td><span>' + row.item_date + '</span></td>' +
                                 '<td class="text-right">' + currency + '&nbsp;<span class="number">' + row.item_total + '</span></td>' +
                                 '<td class="text-right"><span class="number">' + row.item_tax + '</span></td>' +
@@ -219,9 +219,9 @@ PosnicPro.gstrTwo = {
                                 '<td class="text-right"><span>0.00</span></td>' +
                                 '<td><span>' + row.item_supplier_state + '</span></td>' +
                                 '<td><span>input</span></td>' +
-                                '<td class="text-right">' + currency + '&nbsp;<span class="number">' + row.item_igst_tax + '</span></td>' +
-                                '<td class="text-right">' + currency + '&nbsp;<span class="number">' + row.item_cgst_tax + '</span></td>' +
-                                '<td class="text-right">' + currency + '&nbsp;<span class="number">' + row.item_sgst_tax + '</span></td>' +
+                                '<td class="text-right">' + currency + '&nbsp;<span class="number">' + (row.itc_eligible === false ? 0 : row.item_igst_tax) + '</span></td>' +
+                                '<td class="text-right">' + currency + '&nbsp;<span class="number">' + (row.itc_eligible === false ? 0 : row.item_cgst_tax) + '</span></td>' +
+                                '<td class="text-right">' + currency + '&nbsp;<span class="number">' + (row.itc_eligible === false ? 0 : row.item_sgst_tax) + '</span></td>' +
                                 '<td class="text-right"><span>0.00</span></td>' +
                                 '</tr>';
                         $('#gstrtwo_receiving_item').append(trow);
