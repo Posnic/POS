@@ -265,12 +265,10 @@ class AskPosnicController {
             !platform.capabilityAllowed(preferences, 'insights', req.user) ||
             !require('../utils/branch-access').allowed(req.user, 'item', 'read')
           )
-            return res
-              .status(403)
-              .json({
-                type: 'error',
-                message: 'Item read access and AI Assist insights are required.',
-              });
+            return res.status(403).json({
+              type: 'error',
+              message: 'Item read access and AI Assist insights are required.',
+            });
           const report = await require('../services/item-expiry-reminders').report({
             db: req.db,
             user: req.user,
@@ -304,12 +302,10 @@ class AskPosnicController {
             !preferences.allowed_actions.includes('purchase_order') ||
             !platform.capabilityAllowed(preferences, 'actions', req.user)
           )
-            return res
-              .status(403)
-              .json({
-                type: 'error',
-                message: 'Purchase write permission and AI Assist purchase orders are required.',
-              });
+            return res.status(403).json({
+              type: 'error',
+              message: 'Purchase write permission and AI Assist purchase orders are required.',
+            });
           const line = purchase || { ...pendingPurchase, cost };
           data = { intent: 'purchase_line', link: '#/receivings/new' };
           if (line.cost === null) {
