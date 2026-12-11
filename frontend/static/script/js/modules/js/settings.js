@@ -10124,7 +10124,6 @@ PosnicPro.settings.ai = {
     },
 
     load: function () {
-        loadAssistShopModels();
         /* Collapsed again on every visit. Opening it was a request for this
            look at the page, not a preference to remember. */
         PosnicPro.settings.ai._howtoOpen = false;
