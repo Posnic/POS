@@ -986,5 +986,9 @@
   "Invalid item": "Nederīgs vienums",
   "Please wait a minute before sending another message.": "Lūdzu, pagaidiet minūti pirms cita ziņojuma nosūtīšanas.",
   "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Ja konts izmanto šo e-pasta adresi, mēs nosūtīsim paroles atiestatīšanas saiti. Pārbaudiet iesūtni un surogātpasta mapi.",
-  "Supplier invoice number must be text of at most 100 characters.": "Piegādātāja rēķina numuram jābūt ne vairāk kā 100 rakstzīmju tekstam."
+  "Supplier invoice number must be text of at most 100 characters.": "Piegādātāja rēķina numuram jābūt ne vairāk kā 100 rakstzīmju tekstam.",
+  "Branch settings unavailable. Refresh before returning stock.": "Filiāles iestatījumi nav pieejami. Atsvaidziniet pirms krājumu atgriešanas.",
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "Demonstrācijas produkti un ar to saistītie pārdošanas apjomi ir noņemti, ieskaitot jaukto pārdošanu. Jūs varat sākt ar saviem produktiem.",
+  "Enter a valid non-negative purchase rate.": "Ievadiet derīgu ne-negatīvu pirkuma likmi.",
+  "Purchase not found in this branch.": "Pirkums šajā filiālē nav atrodams."
 }

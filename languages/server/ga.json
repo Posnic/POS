@@ -986,5 +986,9 @@
   "Invalid item": "Mír neamhbhailí",
   "Please wait a minute before sending another message.": "Fan nóiméad le do thoil sula seoltar teachtaireacht eile.",
   "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Má úsáideann cuntas an seoladh ríomhphoist seo, seolfaimid nasc athshocraithe pasfhocal. Seiceáil do bhosca isteach agus fillteán spam.",
-  "Supplier invoice number must be text of at most 100 characters.": "Caithfidh uimhir sonrasc soláthróra a bheith ina téacs de 100 carachtar ar a mhé"
+  "Supplier invoice number must be text of at most 100 characters.": "Caithfidh uimhir sonrasc soláthróra a bheith ina téacs de 100 carachtar ar a mhé",
+  "Branch settings unavailable. Refresh before returning stock.": "Socruithe brainse ar fáil. Athnuachan sula dtugann tú stoc ar ais.",
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "Tá táirgí taispeána agus díolacháin ghaolmhara bainte, lena n-áirítear díolacháin mhe Is féidir leat tosú le do tháirgí féin.",
+  "Enter a valid non-negative purchase rate.": "Cuir isteach ráta ceannaigh bailí neamh-dhiúltach.",
+  "Purchase not found in this branch.": "Níl ceannach le fáil sa bhrainse seo."
 }

@@ -986,5 +986,9 @@
   "Invalid item": "Geçersiz öğe",
   "Please wait a minute before sending another message.": "Lütfen başka bir mesaj göndermeden önce bir dakika bekleyin.",
   "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Bir hesap bu e-posta adresini kullanıyorsa, bir şifre sıfırlama bağlantısı göndereceğiz. Gelen kutunuzu ve spam klasörünüzü kontrol edin.",
-  "Supplier invoice number must be text of at most 100 characters.": "Tedarikçi fatura numarası en fazla 100 karakterlik metin olmalıdır."
+  "Supplier invoice number must be text of at most 100 characters.": "Tedarikçi fatura numarası en fazla 100 karakterlik metin olmalıdır.",
+  "Branch settings unavailable. Refresh before returning stock.": "Şube ayarları kullanılamıyor. Stok iade etmeden önce yenileyin.",
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "Demo ürünleri ve ilgili satışlar, karışık satışlar da dahil olmak üzere kaldırıldı. Kendi ürünlerinizle başlayabilirsiniz.",
+  "Enter a valid non-negative purchase rate.": "Negatif olmayan geçerli bir satın alma oranı girin.",
+  "Purchase not found in this branch.": "Satın alma bu şubede bulunamadı."
 }

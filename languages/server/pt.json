@@ -986,5 +986,9 @@
   "Invalid item": "Item inválido",
   "Please wait a minute before sending another message.": "Aguarde um minuto antes de enviar outra mensagem.",
   "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Se uma conta usar esse endereço de e-mail, enviaremos um link de redefinição de senha. Verifique sua caixa de entrada e pasta de spam.",
-  "Supplier invoice number must be text of at most 100 characters.": "O número da fatura do fornecedor deve ser um texto de no máximo 100 caracteres."
+  "Supplier invoice number must be text of at most 100 characters.": "O número da fatura do fornecedor deve ser um texto de no máximo 100 caracteres.",
+  "Branch settings unavailable. Refresh before returning stock.": "Configurações de ramificação indisponíveis. Atualize antes de devolver o estoque.",
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "Os produtos de demonstração e as vendas relacionadas foram removidos, incluindo vendas mistas. Você pode começar com seus próprios produtos.",
+  "Enter a valid non-negative purchase rate.": "Insira uma taxa de compra não negativa válida.",
+  "Purchase not found in this branch.": "Compra não encontrada nesta filial."
 }

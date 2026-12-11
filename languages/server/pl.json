@@ -986,5 +986,9 @@
   "Invalid item": "Nieprawidłowy element",
   "Please wait a minute before sending another message.": "Proszę poczekać chwilę przed wysłaniem kolejnej wiadomości.",
   "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Jeśli konto używa tego adresu e-mail, wyślemy link do resetowania hasła. Sprawdź swoją skrzynkę odbiorczą i folder ze spamem.",
-  "Supplier invoice number must be text of at most 100 characters.": "Numer faktury dostawcy musi zawierać tekst zawierający maksymalnie 100 znaków."
+  "Supplier invoice number must be text of at most 100 characters.": "Numer faktury dostawcy musi zawierać tekst zawierający maksymalnie 100 znaków.",
+  "Branch settings unavailable. Refresh before returning stock.": "Ustawienia oddziału są niedostępne. Odśwież przed zwrotem zapasów.",
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "Produkty demonstracyjne i powiązana sprzedaż zostały usunięte, w tym sprzedaż mieszana. Możesz zacząć od własnych produktów.",
+  "Enter a valid non-negative purchase rate.": "Wprowadź prawidłową, nieujemną stawkę zakupu.",
+  "Purchase not found in this branch.": "Zakupu nie znaleziono w tym oddziale."
 }

@@ -986,5 +986,9 @@
   "Invalid item": "Neveljavna postavka",
   "Please wait a minute before sending another message.": "Počakajte minuto, preden pošljete drugo sporočilo.",
   "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Če račun uporablja ta e-poštni naslov, bomo poslali povezavo za ponastavitev gesla. Preverite mapo Prejeto in mapo z neželeno pošto.",
-  "Supplier invoice number must be text of at most 100 characters.": "Številka računa dobavitelja mora vsebovati največ 100 znakov."
+  "Supplier invoice number must be text of at most 100 characters.": "Številka računa dobavitelja mora vsebovati največ 100 znakov.",
+  "Branch settings unavailable. Refresh before returning stock.": "Nastavitve podružnice niso na voljo. Osvežite pred vrnitvijo zaloge.",
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "Demo izdelki in sorodna prodaja so bili odstranjeni, vključno z mešano prodajo. Začnete lahko z lastnimi izdelki.",
+  "Enter a valid non-negative purchase rate.": "Vnesite veljavno nenegativno nakupno stopnjo.",
+  "Purchase not found in this branch.": "Nakupa v tej podružnici ni mogoče najti."
 }

@@ -986,5 +986,9 @@
   "Invalid item": "Ogiltigt objekt",
   "Please wait a minute before sending another message.": "Vänta en minut innan du skickar ett nytt meddelande.",
   "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Om ett konto använder den här e-postadressen skickar vi en länk för återställning av lösenord. Kontrollera din inkorg och skräppostmapp.",
-  "Supplier invoice number must be text of at most 100 characters.": "Leverantörens fakturanummer måste vara text på högst 100 tecken."
+  "Supplier invoice number must be text of at most 100 characters.": "Leverantörens fakturanummer måste vara text på högst 100 tecken.",
+  "Branch settings unavailable. Refresh before returning stock.": "Filialinställningar är inte tillgängliga. Uppdatera innan du returnerar lager.",
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "Demo-produkter och relaterad försäljning har tagits bort, inklusive blandad försäljning. Du kan börja med dina egna produkter.",
+  "Enter a valid non-negative purchase rate.": "Ange en giltig icke-negativ köpkurs.",
+  "Purchase not found in this branch.": "Köpet hittades inte i den här filialen."
 }

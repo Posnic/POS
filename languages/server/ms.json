@@ -986,5 +986,9 @@
   "Invalid item": "Item tidak sah",
   "Please wait a minute before sending another message.": "Sila tunggu sebentar sebelum menghantar mesej lain.",
   "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Jika akaun menggunakan alamat e-mel ini, kami akan menghantar pautan tetapan semula kata laluan. Semak peti masuk dan folder spam anda.",
-  "Supplier invoice number must be text of at most 100 characters.": "Nombor invois pembekal mestilah teks paling banyak 100 aksara."
+  "Supplier invoice number must be text of at most 100 characters.": "Nombor invois pembekal mestilah teks paling banyak 100 aksara.",
+  "Branch settings unavailable. Refresh before returning stock.": "Tetapan cawangan tidak tersedia. Segarkan semula sebelum mengembalikan stok.",
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "Produk demo dan penjualan berkaitan telah dikeluarkan, termasuk penjualan campuran. Anda boleh bermula dengan produk anda sendiri.",
+  "Enter a valid non-negative purchase rate.": "Masukkan kadar pembelian bukan negatif yang sah.",
+  "Purchase not found in this branch.": "Pembelian tidak dijumpai di cawangan ini."
 }

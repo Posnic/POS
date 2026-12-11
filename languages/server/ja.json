@@ -986,5 +986,9 @@
   "Invalid item": "アイテムが無効です",
   "Please wait a minute before sending another message.": "1 分待ってから別のメッセージを送信してください。",
   "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "アカウントがこのメールアドレスを使用している場合、パスワードリセットリンクが送信されます。受信トレイと迷惑メールフォルダを確認してください。",
-  "Supplier invoice number must be text of at most 100 characters.": "サプライヤーの請求書番号は 100 文字以内のテキストでなければなりません。"
+  "Supplier invoice number must be text of at most 100 characters.": "サプライヤーの請求書番号は 100 文字以内のテキストでなければなりません。",
+  "Branch settings unavailable. Refresh before returning stock.": "ブランチ設定は利用できません。在庫を返品する前に更新してください。",
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "デモ商品とそれに関連する売上 (混合販売を含む) は削除されました。独自の製品から始めることができます。",
+  "Enter a valid non-negative purchase rate.": "マイナスではない有効な購入率を入力してください。",
+  "Purchase not found in this branch.": "この支店では購入品が見つかりません。"
 }

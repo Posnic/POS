@@ -986,5 +986,9 @@
   "Invalid item": "Neplatná položka",
   "Please wait a minute before sending another message.": "Počkejte prosím minutu před odesláním další zprávy.",
   "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Pokud účet používá tuto e-mailovou adresu, zašleme odkaz na obnovení hesla. Zkontrolujte složku doručené pošty a nevyžádané pošty.",
-  "Supplier invoice number must be text of at most 100 characters.": "Číslo faktury dodavatele musí obsahovat text nejvýše 100 znaků."
+  "Supplier invoice number must be text of at most 100 characters.": "Číslo faktury dodavatele musí obsahovat text nejvýše 100 znaků.",
+  "Branch settings unavailable. Refresh before returning stock.": "Nastavení větve není k dispozici. Obnovte před vrácením zásob.",
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "Demo produkty a související prodeje byly odstraněny, včetně smíšeného prodeje. Můžete začít s vlastními produkty.",
+  "Enter a valid non-negative purchase rate.": "Zadejte platnou nezápornou nákupní sazbu.",
+  "Purchase not found in this branch.": "Nákup nebyl nalezen v této pobočce."
 }

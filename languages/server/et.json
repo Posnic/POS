@@ -986,5 +986,9 @@
   "Invalid item": "Kehtetu üksus",
   "Please wait a minute before sending another message.": "Palun oodake minut enne uue sõnumi saatmist.",
   "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Kui konto kasutab seda e-posti aadressi, saadame parooli lähtestamise lingi. Kontrollige oma postkasti ja rämpsposti kausta.",
-  "Supplier invoice number must be text of at most 100 characters.": "Tarnija arve number peab sisaldama maksimaalselt 100 tähemärki."
+  "Supplier invoice number must be text of at most 100 characters.": "Tarnija arve number peab sisaldama maksimaalselt 100 tähemärki.",
+  "Branch settings unavailable. Refresh before returning stock.": "Filiaali seaded pole saadaval. Värskendage enne varu tagastamist.",
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "Demotooted ja nendega seotud müük on eemaldatud, sealhulgas segamüük. Võite alustada oma toodetega.",
+  "Enter a valid non-negative purchase rate.": "Sisestage kehtiv mitte-negatiivne ostumäär.",
+  "Purchase not found in this branch.": "Ostu selles filiaalis ei leitud."
 }

@@ -986,5 +986,9 @@
   "Invalid item": "Artikulli i pavlefshëm",
   "Please wait a minute before sending another message.": "Ju lutemi prisni një minutë para se të dërgoni një mesazh tjetër.",
   "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Nëse një llogari përdor këtë adresë emaili, ne do të dërgojmë një lidhje rivendosjes së fjalëkalimit. Kontrolloni kutinë tuaj postare dhe dosjen e spam.",
-  "Supplier invoice number must be text of at most 100 characters.": "Numri i faturës së furnizuesit duhet të jetë teksti me më shumë se 100 karaktere."
+  "Supplier invoice number must be text of at most 100 characters.": "Numri i faturës së furnizuesit duhet të jetë teksti me më shumë se 100 karaktere.",
+  "Branch settings unavailable. Refresh before returning stock.": "Cilësimet e degës në dispozicion. Rifreskoni para se të ktheni stokun.",
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "Produktet demo dhe shitjet e lidhura janë hequr, duke përfshirë shitjet e përziera. Ju mund të filloni me produktet tuaja.",
+  "Enter a valid non-negative purchase rate.": "Futni një normë të vlefshme të blerjes jo negative.",
+  "Purchase not found in this branch.": "Blerja nuk gjendet në këtë degë."
 }

@@ -986,5 +986,9 @@
   "Invalid item": "वैध आयटम",
   "Please wait a minute before sending another message.": "दुसरा संदेश पाठवण्यापूर्वी कृपया एक मि",
   "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "जर एखादे खाते हा ईमेल पत्ता वापरत असेल तर आम्ही एक संकेतशब्द रीसेट दुवा तुमचा इनबॉक्स आणि स्पॅम फोल्डर",
-  "Supplier invoice number must be text of at most 100 characters.": "पुरवठादार चालन क्रमांक जास्तीत जास्त 100 अक्षरांचा"
+  "Supplier invoice number must be text of at most 100 characters.": "पुरवठादार चालन क्रमांक जास्तीत जास्त 100 अक्षरांचा",
+  "Branch settings unavailable. Refresh before returning stock.": "शाखा सेटिंग्ज अनु स्टॉक परत करण्यापूर्वी रिफेश",
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "मिश्रित विक्रीसह डेमो उत्पादने आणि संबंधित विक्री काढण्यात आपण आपल्या स्वतःच्या उत्पादनांसह प्रारंभ कर",
+  "Enter a valid non-negative purchase rate.": "वैध नॉन-नकारात्मक खरेदी दर",
+  "Purchase not found in this branch.": "या शाखेत खरेदी आढळली नाही."
 }

@@ -986,5 +986,9 @@
   "Invalid item": "Невалиден елемент",
   "Please wait a minute before sending another message.": "Моля, изчакайте малко преди да изпратите друго съобщение.",
   "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Ако акаунтът използва този имейл адрес, ще изпратим връзка за нулиране на паролата. Проверете папката си за входящи и спам.",
-  "Supplier invoice number must be text of at most 100 characters.": "Номерът на фактурата на доставчика трябва да бъде текст от най-много 100 знака."
+  "Supplier invoice number must be text of at most 100 characters.": "Номерът на фактурата на доставчика трябва да бъде текст от най-много 100 знака.",
+  "Branch settings unavailable. Refresh before returning stock.": "Настройките на клона не са налични. Освежете преди връщане на наличността.",
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "Демо продуктите и свързаните с тях продажби са премахнати, включително смесени продажби. Можете да започнете със собствените си продукти.",
+  "Enter a valid non-negative purchase rate.": "Въведете валиден неотрицателен процент на покупка.",
+  "Purchase not found in this branch.": "Покупката не е намерена в този клон."
 }

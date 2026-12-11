@@ -730,6 +730,9 @@
   "Deletion of this collection is not allowed": [
     "src/models/setting.model.js"
   ],
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": [
+    "src/services/demo-clean-start.js"
+  ],
   "Denomination list retrieved": [
     "src/models/setting.model.js"
   ],

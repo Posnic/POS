@@ -986,5 +986,9 @@
   "Invalid item": "Неверный товар",
   "Please wait a minute before sending another message.": "Пожалуйста, подождите минуту, прежде чем отправить еще одно сообщение.",
   "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Если учетная запись использует этот адрес электронной почты, мы отправим ссылку для восстановления пароля. Проверьте папку «Входящие» и «Спам».",
-  "Supplier invoice number must be text of at most 100 characters.": "Номер счета-фактуры поставщика должен содержать не более 100 символов."
+  "Supplier invoice number must be text of at most 100 characters.": "Номер счета-фактуры поставщика должен содержать не более 100 символов.",
+  "Branch settings unavailable. Refresh before returning stock.": "Настройки филиала недоступны. Обновите товар перед возвратом товара.",
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "Демо-продукты и сопутствующие продажи удалены, в том числе смешанные продажи. Вы можете начать со своих собственных продуктов.",
+  "Enter a valid non-negative purchase rate.": "Введите действующую неотрицательную ставку покупки.",
+  "Purchase not found in this branch.": "Покупка в этом филиале не найдена."
 }

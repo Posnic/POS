@@ -986,5 +986,9 @@
   "Invalid item": "Element nevalid",
   "Please wait a minute before sending another message.": "Vă rugăm să așteptați un minut înainte de a trimite un alt mesaj.",
   "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Dacă un cont utilizează această adresă de e-mail, vom trimite un link de resetare a parolei. Verificați căsuța de e-mail și folderul spam.",
-  "Supplier invoice number must be text of at most 100 characters.": "Numărul facturii furnizorului trebuie să fie text de cel mult 100 de caractere."
+  "Supplier invoice number must be text of at most 100 characters.": "Numărul facturii furnizorului trebuie să fie text de cel mult 100 de caractere.",
+  "Branch settings unavailable. Refresh before returning stock.": "Setările sucursalei nu sunt disponibile. Reîmprospătați înainte de a returna stocul.",
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "Produsele demo și vânzările aferente au fost eliminate, inclusiv vânzările mixte. Puteți începe cu propriile produse.",
+  "Enter a valid non-negative purchase rate.": "Introduceți o rată de cumpărare validă non-negativă.",
+  "Purchase not found in this branch.": "Achiziția nu a fost găsită în această sucursală."
 }

@@ -986,5 +986,9 @@
   "Invalid item": "Bidhaa isiyo sahihi",
   "Please wait a minute before sending another message.": "Tafadhali subiri dakika moja kabla ya kutuma ujumbe mwingine.",
   "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Ikiwa akaunti inatumia anwani hii ya barua pepe, tutatuma kiungo cha kuweka upya nenosiri. Angalia sanduku lako la ujumbe na folda ya barua taka.",
-  "Supplier invoice number must be text of at most 100 characters.": "Nambari ya sheria ya muuzaji lazima iwe maandishi ya herufi zaidi ya 100."
+  "Supplier invoice number must be text of at most 100 characters.": "Nambari ya sheria ya muuzaji lazima iwe maandishi ya herufi zaidi ya 100.",
+  "Branch settings unavailable. Refresh before returning stock.": "Mipangilio ya tawi haipatikani. Fanya kabla ya kurudisha hisa.",
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "Bidhaa za onyesho na mauzo yanayohusiana yameondolewa, pamoja na mauzo mchanganyiko Unaweza kuanza na bidhaa zako mwenyewe.",
+  "Enter a valid non-negative purchase rate.": "Ingiza kiwango halali cha ununuzi kisicho hasi.",
+  "Purchase not found in this branch.": "Ununuzi haupatikana katika tawi hili."
 }

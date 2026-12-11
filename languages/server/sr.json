@@ -986,5 +986,9 @@
   "Invalid item": "Nevažeća stavka",
   "Please wait a minute before sending another message.": "Sačekajte minut pre nego što pošaljete drugu poruku.",
   "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Ako nalog koristi ovu adresu e-pošte, poslaćemo vezu za resetovanje lozinke. Proverite prijemno sanduče i fasciklu neželjene pošte.",
-  "Supplier invoice number must be text of at most 100 characters.": "Broj fakture dobavljača mora biti tekst od najviše 100 znakova."
+  "Supplier invoice number must be text of at most 100 characters.": "Broj fakture dobavljača mora biti tekst od najviše 100 znakova.",
+  "Branch settings unavailable. Refresh before returning stock.": "Podešavanja ogranka nisu dostupna. Osvežite pre vraćanja zaliha.",
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "Demo proizvodi i srodna prodaja su uklonjeni, uključujući mešovitu prodaju. Možete početi sa sopstvenim proizvodima.",
+  "Enter a valid non-negative purchase rate.": "Unesite važeću ne-negativnu stopu kupovine.",
+  "Purchase not found in this branch.": "Kupovina nije pronađena u ovoj filijali."
 }

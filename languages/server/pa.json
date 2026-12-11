@@ -986,5 +986,9 @@
   "Invalid item": "ਅਵੈਧ ਆਈਟਮ",
   "Please wait a minute before sending another message.": "ਕਿਰਪਾ ਕਰਕੇ ਕੋਈ ਹੋਰ ਸੁਨੇਹਾ ਭੇਜਣ ਤੋਂ ਪਹਿਲਾਂ ਇੱਕ ਮਿੰਟ ਉਡੀਕ",
   "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "ਜੇ ਕੋਈ ਖਾਤਾ ਇਸ ਈਮੇਲ ਪਤੇ ਦੀ ਵਰਤੋਂ ਕਰਦਾ ਹੈ, ਤਾਂ ਅਸੀਂ ਇੱਕ ਪਾਸਵਰਡ ਰੀਸੈਟ ਲਿੰਕ ਭੇਜਾਂਗੇ. ਆਪਣੇ ਇਨਬਾਕਸ ਅਤੇ ਸਪੈਮ ਫੋਲਡਰ ਦੀ ਜਾਂਚ ਕਰੋ.",
-  "Supplier invoice number must be text of at most 100 characters.": "ਸਪਲਾਇਰ ਇਨਵੌਇਸ ਨੰਬਰ ਵੱਧ ਤੋਂ ਵੱਧ 100 ਅੱਖਰਾਂ ਦਾ ਟੈਕਸਟ ਹੋਣਾ ਚਾਹੀਦਾ ਹੈ."
+  "Supplier invoice number must be text of at most 100 characters.": "ਸਪਲਾਇਰ ਇਨਵੌਇਸ ਨੰਬਰ ਵੱਧ ਤੋਂ ਵੱਧ 100 ਅੱਖਰਾਂ ਦਾ ਟੈਕਸਟ ਹੋਣਾ ਚਾਹੀਦਾ ਹੈ.",
+  "Branch settings unavailable. Refresh before returning stock.": "ਸ਼ਾਖਾ ਸੈਟਿੰਗਾਂ ਉਪਲਬਧ ਨਹੀਂ ਹਨ ਸਟਾਕ ਵਾਪਸ ਕਰਨ ਤੋਂ ਪਹਿਲਾਂ ਤਾਜ਼ਾ ਕਰੋ।",
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "ਡੈਮੋ ਉਤਪਾਦਾਂ ਅਤੇ ਸੰਬੰਧਿਤ ਵਿਕਰੀ ਨੂੰ ਹਟਾ ਦਿੱਤਾ ਗਿਆ ਹੈ, ਜਿਸ ਵਿੱਚ ਮਿਸ਼ਰਤ ਵਿਕਰੀ ਸ਼ਾਮਲ ਹੈ. ਤੁਸੀਂ ਆਪਣੇ ਖੁਦ ਦੇ ਉਤਪਾਦਾਂ ਨਾਲ ਸ਼ੁਰੂਆਤ ਕਰ ਸਕਦੇ ਹੋ.",
+  "Enter a valid non-negative purchase rate.": "ਇੱਕ ਵੈਧ ਗੈਰ-ਨਕਾਰਾਤਮਕ ਖਰੀਦ ਦਰ ਦਰਜ ਕਰੋ।",
+  "Purchase not found in this branch.": "ਖਰੀਦ ਇਸ ਸ਼ਾਖਾ ਵਿੱਚ ਨਹੀਂ ਮਿਲੀ।"
 }
