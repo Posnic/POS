@@ -26,7 +26,8 @@ PosnicPro.askposnic = {
     },
     showAdminTabs: function (available) {
         $('[data-ask-tab]').not('#ask-tab-models,#ask-tab-history').prop('hidden', !available);
-        this.settingsTab(available ? (this.preferredSettingsTab || 'general') : 'history');
+        var modelsSelected = this.preferredSettingsTab === 'models' && !$('#ask-tab-models').prop('hidden');
+        this.settingsTab(modelsSelected ? 'models' : available ? (this.preferredSettingsTab || 'general') : 'history');
     },
     settingsTab: function (key, focus) {
         if (['general', 'knowledge', 'access', 'usage', 'schedules', 'models', 'history'].indexOf(key) === -1) return;
