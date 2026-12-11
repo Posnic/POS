@@ -959,6 +959,7 @@ class AskPosnicController {
               cloud: req.assistAccess.cloud,
               provider: settings.provider,
               model: settings.model,
+              selection: req.body.assist_model || 'standard',
             };
             const generated =
               await require('../services/ask-posnic-grounding.service').answerWithCache(

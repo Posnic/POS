@@ -313,8 +313,16 @@ router.get('/history', controller.history.bind(controller));
 router.delete('/history', controller.deleteHistory.bind(controller));
 router.get('/audit', controller.audit.bind(controller));
 router.post('/feedback', controller.feedback.bind(controller));
-router.post('/actions/format-document-text', endpoint(controller.readPdfPage.bind(controller)));
-router.post('/actions/read-pdf-page', endpoint(controller.readPdfPage.bind(controller)));
+router.post(
+  '/actions/format-document-text',
+  models.authorize,
+  endpoint(controller.readPdfPage.bind(controller))
+);
+router.post(
+  '/actions/read-pdf-page',
+  models.authorize,
+  endpoint(controller.readPdfPage.bind(controller))
+);
 router.post('/checkout/preview', controller.previewSale.bind(controller));
 router.post('/actions/draft', controller.createDraft.bind(controller));
 router.post('/actions/confirm', controller.confirmDraft.bind(controller));

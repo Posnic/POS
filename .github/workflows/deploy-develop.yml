@@ -68,6 +68,8 @@ jobs:
         run: |
           set -e
           for f in \
+            frontend/public/openapi.json \
+            frontend/public/ai-assist-api.md \
             frontend/public/robots.txt \
             frontend/public/sitemap.xml \
             frontend/public/llms.txt

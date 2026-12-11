@@ -1059,7 +1059,8 @@ app.get('/', (req, res) => {
     message: 'Welcome to the Posnic API v2',
     data: {
       version: '2.0.0',
-      documentation: '/api-docs',
+      documentation: '/openapi.json',
+      aiAssistGuide: '/ai-assist-api.md',
       endpoints: '/api',
     },
   });
@@ -1546,6 +1547,8 @@ app.get('/api', (req, res) => {
     data: {
       version: '2.0.0',
       endpoints: '/api/*',
+      documentation: '/openapi.json',
+      aiAssistGuide: '/ai-assist-api.md',
     },
   });
 });
