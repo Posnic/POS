@@ -3692,7 +3692,7 @@
                                             <label class="mt-2" for="assist_shop_provider">Provider</label>
                                             <select class="form-control" id="assist_shop_provider"><option value="openrouter">OpenRouter</option><option value="openai">OpenAI</option><option value="anthropic">Anthropic</option></select>
                                             <select id="assist_shop_endpoint" hidden class="form-control" aria-label="Approved provider endpoint"></select>
-                                            <label class="mt-2" for="assist_shop_model">Provider model ID</label><input id="assist_shop_model" class="form-control" placeholder="e.g. openai/gpt-4o-mini" maxlength="160">
+                                            <label class="mt-2" for="assist_shop_model">Provider model ID</label><input id="assist_shop_model" class="form-control" value="openai/gpt-4o-mini" list="assist_shop_suggestions" maxlength="160"><datalist id="assist_shop_suggestions"><option value="openai/gpt-4o-mini"></option><option value="openai/gpt-5.4-mini"></option></datalist>
                                             <button type="button" class="btn btn-primary mt-3" id="assist_shop_signin">Connect with OpenRouter</button> <button type="button" hidden id="assist_shop_cancel" class="btn btn-outline-secondary mt-3">Cancel sign-in</button>
                                             <details id="assist_manual"><summary class="mt-2">Enter API key manually</summary>
                                                 <label for="assist_shop_key">Provider API key</label><input type="password" id="assist_shop_key" class="form-control" autocomplete="new-password">

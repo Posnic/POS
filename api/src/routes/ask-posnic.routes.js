@@ -269,6 +269,7 @@ router.get(
             ? prefs.defaultModel
             : 'standard',
           configured: shopModels.owner(req) ? all : undefined,
+          publicDemo: require('../config/demo-mode').isDemoMode(),
           canConfigure: shopModels.owner(req),
           endpoints: shopModels.owner(req) ? shopModels.endpoints() : [],
         },

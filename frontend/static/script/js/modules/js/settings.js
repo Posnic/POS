@@ -10485,6 +10485,10 @@ function loadAssistShopModels(){
         host.hidden=!models || !models.canConfigure;
         var list=$('#assist_shop_list').empty();
         if(host.hidden)return;
+        var sharedDemo=models.publicDemo||location.hostname==='develop.posnic.io';
+        $('#assist_shop_save,#assist_shop_signin').prop('disabled',sharedDemo);
+        $('#assist_shop_key').prop('disabled',sharedDemo);
+        if(sharedDemo)$('#assist_shop_status').text('Explore setup here. Connect a real provider on your private Cloud shop.');
         var endpoints=models.endpoints||[];
         if(endpoints.length && !$('#assist_shop_provider option[value=compatible]').length)$('#assist_shop_provider').append(new Option('Custom compatible provider','compatible'));
         $('#assist_shop_endpoint').empty().append(endpoints.map(url=>new Option(url,url)));
@@ -10510,7 +10514,9 @@ function loadAssistShopModels(){
     });
 }
 $(document).on('change','#assist_shop_provider',function(){
-    $('#assist_shop_key,#assist_shop_model').val('');
+    var suggestions=({openrouter:['openai/gpt-4o-mini','openai/gpt-5.4-mini'],openai:['gpt-4o-mini','gpt-5.4-mini'],anthropic:['claude-sonnet-5-5','claude-opus-5-5']})[this.value]||[];
+    $('#assist_shop_suggestions').empty().append(suggestions.map(id=>new Option(id,id)));
+    $('#assist_shop_key').val('');$('#assist_shop_model').val(suggestions[0]||'');
     $('#assist_shop_signin').prop('hidden',this.value!=='openrouter');
     $('#assist_shop_endpoint').prop('hidden',this.value!=='compatible');
     $('#assist_manual').prop('open',this.value!=='openrouter');
