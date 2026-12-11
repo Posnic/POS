@@ -2397,7 +2397,12 @@ receivingSchema.statics.receivingInsertUpdate = async function (data, id) {
       supplier_gst_number: (data.supplier_gst_number || '').trim(),
       payment_mode: (data.payment_mode || '').trim(),
       receiving_status: (data.status || '').trim(),
-      status: data.status === 'Received' ? 'received' : data.status === 'Cancelled' ? 'cancelled' : 'draft',
+      status:
+        data.status === 'Received'
+          ? 'received'
+          : data.status === 'Cancelled'
+            ? 'cancelled'
+            : 'draft',
       tax: Math.round(receivingTaxAmount * 100) / 100,
       gst: 'enable', // Should check settings
       return_tax: 0.0,
