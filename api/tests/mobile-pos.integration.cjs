@@ -1459,3 +1459,87 @@ test('a foreign branch cannot expose or save Indian UPI accounts', async () => {
       );
   }
 });
+
+test('mobile cable discount is charged once from its downloaded catalogue', async () => {
+  const cable = {
+    ...item,
+    _id: new ObjectId(),
+    name: 'Data Cable',
+    selling_price: 199,
+    mrp_price: 199,
+    discount_amount: 99,
+    tax: 0,
+    available_quantity: 8,
+  };
+  await db.collection('items').insertOne(cable);
+  try {
+    const grant = await mobile.bootstrap(req);
+    const product = grant.items.find((row) => row.id === String(cable._id));
+    assert.equal(product.requiresConfiguration, false);
+    assert.equal(product.price, 10000);
+    const charger = mobile.mapItem({ ...cable, selling_price: 299, discount_amount: '' });
+    assert.equal(charger.price, 29900);
+    assert.equal(charger.requiresConfiguration, false);
+    assert.equal(
+      mobile.mapItem({ ...cable, modifier_group_ids: ['required'] }).requiresConfiguration,
+      true
+    );
+    assert.equal(mobile.mapItem({ ...cable, discount_amount: 200 }).requiresConfiguration, true);
+    const percent = mobile.mapItem({ ...cable, discount_amount: '', discount_percentage: 10 });
+    assert.equal(percent.price, 17910);
+    assert.equal(percent.requiresConfiguration, false);
+    assert.equal(
+      mobile.mapItem({
+        ...cable,
+        selling_price: 1.01,
+        discount_amount: '',
+        discount_percentage: 10,
+      }).requiresConfiguration,
+      true
+    );
+    assert.equal(mobile.mapItem({ ...cable, tax: 5, tax_type: 'inclusive' }).price, 9505);
+    const paid = sale({
+      snapshotVersion: grant.shop.snapshotVersion,
+      tax: 0,
+      total: 20000,
+      payment: { method: 'cash', received: 20000, change: 0 },
+      cart: {
+        id: crypto.randomUUID(),
+        lines: [
+          {
+            id: crypto.randomUUID(),
+            itemId: product.id,
+            name: product.name,
+            quantity: 2,
+            price: product.price,
+            taxBps: 0,
+            taxInclusive: false,
+            catalogueDiscount: { amount: 500 },
+          },
+        ],
+      },
+    });
+    await db.collection('items').updateOne({ _id: cable._id }, { $set: { discount_amount: 10 } });
+    const send = (paid) => mobile.ingest({ ...req, body: { idempotencyKey: paid.id, sale: paid } });
+    const ack = await send(paid);
+    assert.equal((await send(paid)).serverId, ack.serverId);
+    const saved = await db.collection('sales').findOne({ _id: new ObjectId(ack.serverId) });
+    assert.equal(saved.sales_total, 200);
+    assert.equal(saved.discount, 198);
+    assert.equal(saved.sales_sub_total, 398);
+    assert.equal(saved.items[0].item_price, 199);
+    assert.equal(saved.items[0].item_discount, 99);
+    assert.equal(saved.items[0].total_amount, 200);
+    assert.equal((await db.collection('items').findOne({ _id: cable._id })).available_quantity, 6);
+    await assert.rejects(
+      send({
+        ...paid,
+        id: crypto.randomUUID(),
+        cart: { ...paid.cart, lines: [{ ...paid.cart.lines[0], price: 19900 }] },
+      }),
+      /catalogue/
+    );
+  } finally {
+    await db.collection('items').deleteOne({ _id: cable._id });
+  }
+});
