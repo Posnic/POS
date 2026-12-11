@@ -67,7 +67,7 @@ for (const option of ['layoutFailure', 'empty', 'apiFailure', 'badData']) {
 }
 
 test('thermal purchase rows survive the real receipt extractor and ESC/POS renderer', () => {
-  const s = setup();
+  const s = setup('standard', {invoice: '0007/HK-2026'});
   try {
     s.p.receivings.view.printReceivings('id', 'receiving');
     s.dom.window.eval(read('frontend/static/script/js/core/receipt-data.js'));
@@ -79,6 +79,7 @@ test('thermal purchase rows survive the real receipt extractor and ESC/POS rende
     const bytes = require('../src/escpos-receipt').renderSale(receipt, {columns: 48});
     assert.match(bytes.toString('ascii'), /Purchase rice/);
     assert.match(bytes.toString('ascii'), /250/);
+    assert.match(bytes.toString('ascii'), /0007\/HK-2026/);
   } finally { s.dom.window.close(); }
 });
 
