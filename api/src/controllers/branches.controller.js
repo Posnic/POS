@@ -77,7 +77,9 @@ class BranchesController extends BaseController {
    */
   async getOptions(req, res) {
     try {
-      const result = await this.branchesService.getBranchOptions(require('../utils/assigned-branches').branchFilter(req));
+      const result = await this.branchesService.getBranchOptions(
+        require('../utils/assigned-branches').branchFilter(req)
+      );
 
       if (!result.status) {
         return this.error(res, result.message, 404);
@@ -283,7 +285,8 @@ class BranchesController extends BaseController {
 
       const { id } = req.params;
       const { assignedBranches, includesBranch } = require('../utils/assigned-branches');
-      if (id && !includesBranch(assignedBranches(req.user, req.tenantContext), id)) return this.error(res, 'Branch not found', 404);
+      if (id && !includesBranch(assignedBranches(req.user, req.tenantContext), id))
+        return this.error(res, 'Branch not found', 404);
       const data = req.body;
 
       if (!id) {
@@ -317,7 +320,8 @@ class BranchesController extends BaseController {
       // PHP line 278: $id = $GLOBALS['input']['json']['data'];
       const id = req.params.id || req.body.data;
       const { assignedBranches, includesBranch } = require('../utils/assigned-branches');
-      if (id && !includesBranch(assignedBranches(req.user, req.tenantContext), id)) return this.error(res, 'Branch unavailable', 403);
+      if (id && !includesBranch(assignedBranches(req.user, req.tenantContext), id))
+        return this.error(res, 'Branch unavailable', 403);
 
       // PHP line 279: if (isset($id))
       if (!id) {
@@ -492,8 +496,10 @@ class BranchesController extends BaseController {
       let branchAccess = Array.isArray(user?.branch_access) ? user.branch_access : [];
       if (require('../utils/account-authority').installationOwner(req.user)) {
         const { license } = require('../utils/record-scope').requestScope(req, false);
-        const rows = await this.branchModel.model.find({ license }, 'branch_name branch_image').lean();
-        branchAccess = rows.map(branch => ({ ...branch, branch_id: branch._id }));
+        const rows = await this.branchModel.model
+          .find({ license }, 'branch_name branch_image')
+          .lean();
+        branchAccess = rows.map((branch) => ({ ...branch, branch_id: branch._id }));
       }
 
       const branches = branchAccess.map((entry) => ({
@@ -541,7 +547,9 @@ class BranchesController extends BaseController {
       let resolvedId =
         req.tenantContext?.branchId || this.branchesService.normalizeBranchId(candidates);
       if (!resolvedId && !req.tenantContext) {
-        const fallbackBranch = await this.branchesService.getFirstBranch(require('../utils/assigned-branches').branchFilter(req));
+        const fallbackBranch = await this.branchesService.getFirstBranch(
+          require('../utils/assigned-branches').branchFilter(req)
+        );
         resolvedId = fallbackBranch?._id?.toString();
       }
 
@@ -550,7 +558,8 @@ class BranchesController extends BaseController {
       }
 
       const { assignedBranches, includesBranch } = require('../utils/assigned-branches');
-      if (!includesBranch(assignedBranches(req.user, req.tenantContext), resolvedId)) return this.error(res, 'Branch not found', 404);
+      if (!includesBranch(assignedBranches(req.user, req.tenantContext), resolvedId))
+        return this.error(res, 'Branch not found', 404);
       const result = await this.branchModel.getRegisterList(
         resolvedId,
         req.user,
@@ -618,7 +627,9 @@ class BranchesController extends BaseController {
         req.tenantContext?.branchId ||
         this.branchesService.normalizeBranchId([...primaryCandidates, ...contextCandidates]);
       if (!resolvedId && !req.tenantContext) {
-        const fallbackBranch = await this.branchesService.getFirstBranch(require('../utils/assigned-branches').branchFilter(req));
+        const fallbackBranch = await this.branchesService.getFirstBranch(
+          require('../utils/assigned-branches').branchFilter(req)
+        );
         resolvedId = fallbackBranch?._id?.toString();
       }
 
@@ -631,8 +642,12 @@ class BranchesController extends BaseController {
       }
 
       const { assignedBranches, includesBranch } = require('../utils/assigned-branches');
-      if (!includesBranch(assignedBranches(req.user, req.tenantContext), resolvedId)) return this.error(res, 'Branch not found', 404);
-      const result = await this.branchModel.getBranchDetails(resolvedId, require('../utils/record-scope').requestScope(req, false));
+      if (!includesBranch(assignedBranches(req.user, req.tenantContext), resolvedId))
+        return this.error(res, 'Branch not found', 404);
+      const result = await this.branchModel.getBranchDetails(
+        resolvedId,
+        require('../utils/record-scope').requestScope(req, false)
+      );
 
       if (!result.status) {
         const statusCode = result.message === 'Branch id is required' ? 400 : 404;
@@ -809,7 +824,7 @@ class BranchesController extends BaseController {
       // PHP line 309: Call model method
       const { assignedBranches, includesBranch } = require('../utils/assigned-branches');
       const allowed = assignedBranches(req.user, req.tenantContext);
-      if (!Object.values(id || {}).every(value => includesBranch(allowed, value))) {
+      if (!Object.values(id || {}).every((value) => includesBranch(allowed, value))) {
         return this.error(res, 'Branch unavailable', 403);
       }
       const response = await this.branchModel.exportBranchOrder(id, req.user.license);
@@ -857,7 +872,9 @@ class BranchesController extends BaseController {
         return this.error(res, 'Unauthorized', 403);
       }
 
-      const result = await this.branchesService.getBranchStatistics(require('../utils/assigned-branches').branchFilter(req));
+      const result = await this.branchesService.getBranchStatistics(
+        require('../utils/assigned-branches').branchFilter(req)
+      );
 
       if (!result.status) {
         return this.error(res, result.message, 404);
@@ -880,7 +897,11 @@ class BranchesController extends BaseController {
       }
 
       const q = req.query.q || '';
-      const result = await this.branchesService.searchBranches(q, 10, require('../utils/assigned-branches').branchFilter(req));
+      const result = await this.branchesService.searchBranches(
+        q,
+        10,
+        require('../utils/assigned-branches').branchFilter(req)
+      );
 
       if (!result.status) {
         return this.error(res, result.message, 400);
@@ -904,7 +925,8 @@ class BranchesController extends BaseController {
 
       const { id } = req.params;
       const { assignedBranches, includesBranch } = require('../utils/assigned-branches');
-      if (!includesBranch(assignedBranches(req.user, req.tenantContext), id)) return this.error(res, 'Branch not found', 404);
+      if (!includesBranch(assignedBranches(req.user, req.tenantContext), id))
+        return this.error(res, 'Branch not found', 404);
       const result = await this.branchesService.toggleBranchStatus(id);
 
       if (!result.status) {

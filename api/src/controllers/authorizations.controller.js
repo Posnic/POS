@@ -14,12 +14,17 @@ const authorizationService = require('../services/authorization.service');
 function credentialScope(req) {
   const { assignedBranches, employeeScope } = require('../utils/assigned-branches');
   const ids = assignedBranches(req.user, req.tenantContext);
-  return ids === null ? {} : { ...employeeScope(ids), usertype: { $nin: ['owner', 'super_admin'] } };
+  return ids === null
+    ? {}
+    : { ...employeeScope(ids), usertype: { $nin: ['owner', 'super_admin'] } };
 }
 function approverScope(req) {
   const { branch_id } = require('../utils/record-scope').requestScope(req);
-  return { activate: { $ne: false }, isActive: { $ne: false },
-    $or: [{ usertype: 'super_admin' }, { 'branch_access.branch_id': branch_id }] };
+  return {
+    activate: { $ne: false },
+    isActive: { $ne: false },
+    $or: [{ usertype: 'super_admin' }, { 'branch_access.branch_id': branch_id }],
+  };
 }
 class AuthorizationsController extends BaseController {
   // Set/clear a user's manager PIN. Managing PINs ~ managing staff.

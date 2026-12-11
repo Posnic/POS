@@ -1233,10 +1233,17 @@ class UsersController extends BaseController {
         return this.error(res, 'Unauthorized', 403);
       }
 
-      const allowed = require('../utils/assigned-branches').assignedBranches(req.user, req.tenantContext);
+      const allowed = require('../utils/assigned-branches').assignedBranches(
+        req.user,
+        req.tenantContext
+      );
       const staffScope = isSelf ? {} : require('../utils/assigned-branches').employeeScope(allowed);
       const user = await this.userModel
-        .findOne({ _id: userId, ...require('../utils/record-scope').requestScope(req, false), ...staffScope })
+        .findOne({
+          _id: userId,
+          ...require('../utils/record-scope').requestScope(req, false),
+          ...staffScope,
+        })
         .select('-password -apikey -sso_token -sso_key -sso_secret -localRecovery -license')
         .lean();
 
@@ -1652,7 +1659,10 @@ class UsersController extends BaseController {
       const id = req.body;
 
       // PHP line 503: Call model method
-      const branches = require('../utils/assigned-branches').assignedBranches(req.user, req.tenantContext);
+      const branches = require('../utils/assigned-branches').assignedBranches(
+        req.user,
+        req.tenantContext
+      );
       const response = await UserModel.exportUserOrder(id, req.user.license, branches);
 
       // PHP lines 504-508: Return appropriate response

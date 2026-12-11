@@ -29,8 +29,12 @@ function contextOf(req) {
 function can(req, perm) {
   const user = req.user;
   if (perm === 'write' && Object.hasOwn(user?.access?.pos || {}, 'purchase_order_write')) {
-    return ['owner','admin','super_admin'].includes(String(user.usertype || user.role || '').toLowerCase()) ||
-      (user.access.receiving?.write === true && user.access.pos.purchase_order_write === true);
+    return (
+      ['owner', 'admin', 'super_admin'].includes(
+        String(user.usertype || user.role || '').toLowerCase()
+      ) ||
+      (user.access.receiving?.write === true && user.access.pos.purchase_order_write === true)
+    );
   }
   return user?.access?.receiving?.[perm] !== false;
 }

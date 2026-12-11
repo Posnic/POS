@@ -11,6 +11,7 @@ test('accounts selects a delivery and submits its original invoice file through 
   let complete;
   const submission = new Promise(resolve => { complete = resolve; });
   w.PosnicPro = {
+    i18n:{t:(_key, fallback) => fallback},
     purchaseorders:{_detail:{_id:'order'}},
     get(_params, done) {
       done({data:{ supplierBalances:[], bills:[], grants:{invoice:true,pay:true},

@@ -2028,7 +2028,9 @@ receivingSchema.statics.receivingInsertUpdate = async function (data, id) {
           license: new ObjectId(license),
         });
 
-        kenyaPurchase = Boolean(data.source_po_id && branchDoc && require('../utils/branch-country')(branchDoc) === 'KE');
+        kenyaPurchase = Boolean(
+          data.source_po_id && branchDoc && require('../utils/branch-country')(branchDoc) === 'KE'
+        );
         if (branchDoc && typeof branchDoc.receiving_prefix === 'string') {
           const trimmed = branchDoc.receiving_prefix.trim();
           if (trimmed.length === 3) {
@@ -2104,8 +2106,10 @@ receivingSchema.statics.receivingInsertUpdate = async function (data, id) {
 
       const itemQuantity = parseFloat(item.item_quantity) || 0;
 
-      const unitCost = data.source_po_id && item.purchase_unit_cost != null
-        ? Number(item.purchase_unit_cost) : Number(itemDoc.company_price || 0);
+      const unitCost =
+        data.source_po_id && item.purchase_unit_cost != null
+          ? Number(item.purchase_unit_cost)
+          : Number(itemDoc.company_price || 0);
       if (!Number.isFinite(unitCost) || unitCost < 0) {
         return { status: false, data: null, message: 'Invalid purchase unit cost' };
       }
@@ -2174,8 +2178,10 @@ receivingSchema.statics.receivingInsertUpdate = async function (data, id) {
 
       if (kenyaPurchase) {
         const entered = Math.round(itemAmount * 100);
-        const net = itemTaxType === 'exclusive' ? entered : Math.round(entered / (1 + itemTax / 100));
-        const gross = itemTaxType === 'exclusive' ? net + Math.round(net * itemTax / 100) : entered;
+        const net =
+          itemTaxType === 'exclusive' ? entered : Math.round(entered / (1 + itemTax / 100));
+        const gross =
+          itemTaxType === 'exclusive' ? net + Math.round((net * itemTax) / 100) : entered;
         itemDiscountAmountTotalCalculation = gross / 100;
         itemSubTaxTotalCalculation = (gross - net) / 100;
         totalData.push({ total_Amount: gross / 100 });

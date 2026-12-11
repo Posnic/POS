@@ -42,6 +42,8 @@ function invoiceAttachment(file) {
   if (file == null) return null;
   const name = required(file.name, 'invoice filename', 180);
   if (
+    // Reject control characters as well as directory separators in filenames.
+    // eslint-disable-next-line no-control-regex
     /[\\/\x00-\x1f]/.test(name) ||
     typeof file.content !== 'string' ||
     !file.content.length ||

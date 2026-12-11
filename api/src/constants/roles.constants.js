@@ -263,10 +263,18 @@ const DEFAULT_ROLES = [
   ...[
     [ROLE_KEYS.BUYER, 'Purchasing officer', 'Place purchase orders.', RW],
     [ROLE_KEYS.RECEIVER, 'Goods receiver', 'Receive deliveries against purchase orders.', RW],
-    [ROLE_KEYS.ACCOUNTS_PAYABLE, 'Accounts payable', 'Match supplier invoices and record payments.', RO],
+    [
+      ROLE_KEYS.ACCOUNTS_PAYABLE,
+      'Accounts payable',
+      'Match supplier invoices and record payments.',
+      RO,
+    ],
   ].map(([key, name, description, receiving]) => ({
-    key, name, description, is_system: true,
-    access: access({ receiving, supplier: RO, item: RO, dashRead: true })
+    key,
+    name,
+    description,
+    is_system: true,
+    access: access({ receiving, supplier: RO, item: RO, dashRead: true }),
   })),
   {
     key: ROLE_KEYS.API,
@@ -293,9 +301,23 @@ const DEFAULT_ROLES = [
 // Cashier can only reprint; voids/refunds/discounts/no-sale/register-close need
 // a manager. Supervisor can do most within limits (a full void needs a manager).
 const ROLE_POS = {
-  purchasing_buyer: { ...pos({quick_sale:false}), purchase_order_write:true, purchase_receive:false },
-  purchasing_receiver: { ...pos({quick_sale:false}), purchase_order_write:false, purchase_receive:true },
-  accounts_payable: { ...pos({quick_sale:false}), purchase_order_write:false, purchase_receive:false, supplier_bill_record:true, supplier_bill_pay:true },
+  purchasing_buyer: {
+    ...pos({ quick_sale: false }),
+    purchase_order_write: true,
+    purchase_receive: false,
+  },
+  purchasing_receiver: {
+    ...pos({ quick_sale: false }),
+    purchase_order_write: false,
+    purchase_receive: true,
+  },
+  accounts_payable: {
+    ...pos({ quick_sale: false }),
+    purchase_order_write: false,
+    purchase_receive: false,
+    supplier_bill_record: true,
+    supplier_bill_pay: true,
+  },
   owner: pos({ ...POS_FULL, discount_approve_remote: true }),
   admin: pos({ ...POS_FULL, discount_approve_remote: true }),
   store_manager: pos(POS_FULL),
@@ -341,7 +363,7 @@ DEFAULT_ROLES.forEach((r) => {
     purchase_receive: r.access.receiving.write,
     supplier_bill_record: owner,
     supplier_bill_pay: owner,
-    ...ROLE_POS[r.key]
+    ...ROLE_POS[r.key],
   };
   r.requires_manager_approval = ROLE_MGR_APPROVAL[r.key] || [];
 });

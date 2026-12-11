@@ -491,7 +491,9 @@ class BranchModel {
 
       const extraFilter = {
         $and: [
-          ...(require('../utils/account-authority').installationOwner(user) ? [] : [{ _id: { $in: branchIds } }]),
+          ...(require('../utils/account-authority').installationOwner(user)
+            ? []
+            : [{ _id: { $in: branchIds } }]),
           { license: context.license ? new Types.ObjectId(context.license) : null },
         ],
       };

@@ -141,16 +141,19 @@ function itemLines(sale, branch, allocation = null, combine = true, displayInclu
           ? it.item_base_price
           : it.item_price
     );
-    const inclusive = displayInclusive && require('./receipt-design').countryCode(branch) === 'KE'
-      && /^inc(?:lusive)?$/i.test(it.tax_type || '');
+    const inclusive =
+      displayInclusive &&
+      require('./receipt-design').countryCode(branch) === 'KE' &&
+      /^inc(?:lusive)?$/i.test(it.tax_type || '');
     const components = allocation && allocation.lines[index].components;
     const baseMinor = components
-      ? (components.find((row) => row.key === 'base')?.minor || 0)
+      ? components.find((row) => row.key === 'base')?.minor || 0
       : Money.toMinor(baseRate * qty, monetary);
     let amountMinor = baseMinor;
     if (inclusive) {
       if (components) {
-        amountMinor += components.filter((row) => row.key.startsWith('tax:'))
+        amountMinor += components
+          .filter((row) => row.key.startsWith('tax:'))
           .reduce((sum, row) => sum + row.minor, 0);
       } else {
         // The till snapshots the selling unit price before discounts.
@@ -465,8 +468,10 @@ function customerLines(sale, branch) {
   if (GSTIN.test(gstin)) {
     if (company) out.push(company);
     out.push('GSTIN: ' + gstin);
-  } else if (require('./receipt-design').countryCode(branch) === 'KE' &&
-             require('../constants/customers.constants').KRA_PIN.test(gstin)) {
+  } else if (
+    require('./receipt-design').countryCode(branch) === 'KE' &&
+    require('../constants/customers.constants').KRA_PIN.test(gstin)
+  ) {
     if (company) out.push(company);
     out.push('KRA PIN: ' + gstin);
   }
@@ -595,11 +600,20 @@ function totalQuantity(branch, items) {
  */
 function buildBillPayload(sale = {}, branch = {}, options = {}) {
   const allocation = require('../utils/transfer-allocation').read(sale, branch);
-  const items = itemLines(sale, branch, allocation, options.combineItems !== false, options.displayInclusive !== false);
+  const items = itemLines(
+    sale,
+    branch,
+    allocation,
+    options.combineItems !== false,
+    options.displayInclusive !== false
+  );
   const subTotal =
     sale.sales_sub_total != null && sale.sales_sub_total !== ''
       ? num(sale.sales_sub_total)
-      : itemLines(sale, branch, allocation, false, false).reduce((sum, it) => sum + num(it.amount), 0);
+      : itemLines(sale, branch, allocation, false, false).reduce(
+          (sum, it) => sum + num(it.amount),
+          0
+        );
 
   const phones = [branch.store_telephone, branch.store_alternativephone]
     .map((p) => String(p || '').trim())

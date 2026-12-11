@@ -36,8 +36,15 @@ class RolesController extends BaseController {
         return this.error(res, 'You do not have permission to view roles', 403);
       }
       let result = await this.service.listRoles();
-      const existing = new Set((result.data || []).filter(role => role.is_system).map(role => role.key));
-      if (result.status && require('../constants/roles.constants').DEFAULT_ROLES.some(role => !existing.has(role.key))) {
+      const existing = new Set(
+        (result.data || []).filter((role) => role.is_system).map((role) => role.key)
+      );
+      if (
+        result.status &&
+        require('../constants/roles.constants').DEFAULT_ROLES.some(
+          (role) => !existing.has(role.key)
+        )
+      ) {
         await this.service.seedDefaultRoles();
         result = await this.service.listRoles();
       }

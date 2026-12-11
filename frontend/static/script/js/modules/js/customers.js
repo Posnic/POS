@@ -1,7 +1,7 @@
 PosnicPro.customers = {
     customerAction: 'add',
     showKenyanTaxNumber: function (value) {
-        var isKenya = window.PosnicReceiptDesign.countryCode({}, PosnicPro.local.get('country_setting')) === 'KE';
+        var isKenya = window.PosnicReceiptDesign?.countryCode?.({}, PosnicPro.local.get('country_setting')) === 'KE';
         $('#customer_kra_field').prop('hidden', !isKenya);
         $('#customer_kra_pin').val(value || '');
     },

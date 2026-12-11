@@ -133,6 +133,7 @@
     "library_invitations": "Private package grants, artifacts and single-use tokens belong to the registry authority, not shop-data replication.",
     "library_memberships": "Private package grants, artifacts and single-use tokens belong to the registry authority, not shop-data replication.",
     "library_releases": "Private package grants, artifacts and single-use tokens belong to the registry authority, not shop-data replication.",
+    "branch_admin_grants": "Branch administrator credentials and revocations belong to the issuing installation.",
     "registry_accounts": "Registry identities, request budgets and sessions remain with their issuing registry; they must not be inherited by POS tills.",
     "registry_rate_limits": "Registry identities, request budgets and sessions remain with their issuing registry; they must not be inherited by POS tills.",
     "registry_sessions": "Registry identities, request budgets and sessions remain with their issuing registry; they must not be inherited by POS tills.",

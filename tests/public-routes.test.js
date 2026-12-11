@@ -53,6 +53,10 @@ function openRoutes(file) {
  * what strangers may do to a shop's data, so it should take a code review.
  */
 const ALLOWED_ANONYMOUS = {
+  // Login screens and their static scripts contain no account data. Actions
+  // authenticate the dedicated credential in the service before any operation.
+  'maintenance.routes.js': ['/panel', '/panel.js', '/actions/:action'],
+  'branch-administration.routes.js': ['/panel', '/panel.js', '/actions/:action'],
   'business-access.routes.js': [
     // HTTPS-only metadata and rate-limited authorization entry points.
     // Approval verifies browser-bound consent, origin and active credentials;

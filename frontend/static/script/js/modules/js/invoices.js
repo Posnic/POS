@@ -274,8 +274,8 @@ PosnicPro.invoices = {
         if (!ed) { return; }
         var esc = PosnicPro.invoices._esc;
         var money = PosnicPro.invoices._money;
-        var kenyaInvoice = window.PosnicReceiptDesign.countryCode({}, PosnicPro.local.get('country_setting')) === 'KE';
-        var taxLabel = window.PosnicReceiptDesign.countryCode({}, PosnicPro.local.get('country_setting')) === 'KE' ? 'KRA PIN' : (PosnicPro.local.get('gst_action') === 'enable' ? PosnicPro.i18n.t('lang_gstin', 'GSTIN') : PosnicPro.i18n.t('lang_tax_id', 'Tax ID'));
+        var kenyaInvoice = window.PosnicReceiptDesign?.countryCode?.({}, PosnicPro.local.get('country_setting')) === 'KE';
+        var taxLabel = window.PosnicReceiptDesign?.countryCode?.({}, PosnicPro.local.get('country_setting')) === 'KE' ? 'KRA PIN' : (PosnicPro.local.get('gst_action') === 'enable' ? PosnicPro.i18n.t('lang_gstin', 'GSTIN') : PosnicPro.i18n.t('lang_tax_id', 'Tax ID'));
         var logo = PosnicPro.local.get('branchimage');
         var custName = $.trim($('#ie_cust_name').val());
         var due = $('#ie_due_date').val();
@@ -594,8 +594,8 @@ PosnicPro.invoices = {
         var d = PosnicPro.invoices._d;
         var open = PosnicPro.invoices._editable(inv);
         var booked = PosnicPro.invoices._booked(inv);
-        var kenyaInvoice = window.PosnicReceiptDesign.countryCode({}, PosnicPro.local.get('country_setting')) === 'KE';
-        var taxLabel = window.PosnicReceiptDesign.countryCode({}, PosnicPro.local.get('country_setting')) === 'KE' ? 'KRA PIN' : (PosnicPro.local.get('gst_action') === 'enable' ? PosnicPro.i18n.t('lang_gstin', 'GSTIN') : PosnicPro.i18n.t('lang_tax_id', 'Tax ID'));
+        var kenyaInvoice = window.PosnicReceiptDesign?.countryCode?.({}, PosnicPro.local.get('country_setting')) === 'KE';
+        var taxLabel = window.PosnicReceiptDesign?.countryCode?.({}, PosnicPro.local.get('country_setting')) === 'KE' ? 'KRA PIN' : (PosnicPro.local.get('gst_action') === 'enable' ? PosnicPro.i18n.t('lang_gstin', 'GSTIN') : PosnicPro.i18n.t('lang_tax_id', 'Tax ID'));
         var ed = function (f, val, ph) {
             if (!open) { return esc(val) || '<span class="text-muted">-</span>'; }
             return '<span class="q-edit" contenteditable="true" data-f="' + f + '" data-ph="' + ph + '">' + (esc(val) || '') + '</span>';

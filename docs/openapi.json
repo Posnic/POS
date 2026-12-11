@@ -50,6 +50,10 @@
       "description": "Mounted at /billing-outlets"
     },
     {
+      "name": "Branch administration",
+      "description": "Mounted at /branch-administration"
+    },
+    {
       "name": "Branch payments",
       "description": "Mounted at /branch-payments"
     },
@@ -156,6 +160,10 @@
     {
       "name": "Loyalty",
       "description": "Mounted at /loyalty"
+    },
+    {
+      "name": "Maintenance",
+      "description": "Mounted at /maintenance"
     },
     {
       "name": "Messaging",
@@ -1772,6 +1780,128 @@
             "description": "Server error"
           }
         }
+      }
+    },
+    "/branch-administration/panel": {
+      "get": {
+        "summary": "__dirname",
+        "operationId": "get_branch_administration_panel",
+        "tags": [
+          "Branch administration"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        }
+      }
+    },
+    "/branch-administration/panel.js": {
+      "get": {
+        "summary": "__dirname",
+        "operationId": "get_branch_administration_panel_js",
+        "tags": [
+          "Branch administration"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        }
+      }
+    },
+    "/branch-administration/owner/{branch}/{command}": {
+      "post": {
+        "summary": "body",
+        "operationId": "post_branch_administration_owner_branch_command",
+        "tags": [
+          "Branch administration"
+        ],
+        "parameters": [
+          {
+            "name": "branch",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "command",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+      }
+    },
+    "/branch-administration/actions/{action}": {
+      "post": {
+        "summary": "body",
+        "operationId": "post_branch_administration_actions_action",
+        "tags": [
+          "Branch administration"
+        ],
+        "parameters": [
+          {
+            "name": "action",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
       }
     },
     "/branch-payments": {
@@ -13800,6 +13930,143 @@
         }
       }
     },
+    "/maintenance/panel": {
+      "get": {
+        "summary": "__dirname",
+        "operationId": "get_maintenance_panel",
+        "tags": [
+          "Maintenance"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        }
+      }
+    },
+    "/maintenance/panel.js": {
+      "get": {
+        "summary": "__dirname",
+        "operationId": "get_maintenance_panel_js",
+        "tags": [
+          "Maintenance"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        }
+      }
+    },
+    "/maintenance/owner": {
+      "get": {
+        "summary": "session",
+        "operationId": "get_maintenance_owner",
+        "tags": [
+          "Maintenance"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        }
+      }
+    },
+    "/maintenance/owner/{command}": {
+      "post": {
+        "summary": "body",
+        "operationId": "post_maintenance_owner_command",
+        "tags": [
+          "Maintenance"
+        ],
+        "parameters": [
+          {
+            "name": "command",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+      }
+    },
+    "/maintenance/actions/{action}": {
+      "post": {
+        "summary": "body",
+        "operationId": "post_maintenance_actions_action",
+        "tags": [
+          "Maintenance"
+        ],
+        "parameters": [
+          {
+            "name": "action",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+      }
+    },
     "/messaging/permissions": {
       "get": {
         "summary": "user",
@@ -15560,6 +15827,154 @@
             "description": "Server error"
           }
         }
+      }
+    },
+    "/purchaseOrders/{id}/bills": {
+      "get": {
+        "summary": "list",
+        "operationId": "get_purchaseOrders_id_bills",
+        "tags": [
+          "Purchase orders"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        }
+      },
+      "post": {
+        "summary": "record",
+        "operationId": "post_purchaseOrders_id_bills",
+        "tags": [
+          "Purchase orders"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+      }
+    },
+    "/purchaseOrders/{id}/bills/{billId}/attachment": {
+      "get": {
+        "summary": "attachment",
+        "operationId": "get_purchaseOrders_id_bills_billId_attachment",
+        "tags": [
+          "Purchase orders"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "billId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        }
+      }
+    },
+    "/purchaseOrders/{id}/bills/{billId}/payments": {
+      "post": {
+        "summary": "pay",
+        "operationId": "post_purchaseOrders_id_bills_billId_payments",
+        "tags": [
+          "Purchase orders"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "billId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
       }
     },
     "/purchaseOrders/{id}": {

@@ -14,8 +14,12 @@ router.get('/history', controller.history);
 const bills = require('../services/supplier-bills');
 function billAction(action) {
   return async (req, res, next) => {
-    try { res.set('Cache-Control','no-store'); res.json({type:'success', data:await bills[action](req)}); }
-    catch (error) { next(error); }
+    try {
+      res.set('Cache-Control', 'no-store');
+      res.json({ type: 'success', data: await bills[action](req) });
+    } catch (error) {
+      next(error);
+    }
   };
 }
 router.get('/:id/bills', billAction('list'));

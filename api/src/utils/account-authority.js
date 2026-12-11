@@ -7,7 +7,9 @@ function installationOwner(user) {
 }
 
 function moduleAdministrator(user) {
-  return ['super_admin', 'owner', 'admin'].includes(String(user?.usertype || user?.role || '').toLowerCase());
+  return ['super_admin', 'owner', 'admin'].includes(
+    String(user?.usertype || user?.role || '').toLowerCase()
+  );
 }
 
 module.exports = { installationOwner, moduleAdministrator };

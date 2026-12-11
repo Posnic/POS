@@ -120,7 +120,7 @@ const adminUser = {
   role: 'admin',
   license: 'lic001',
   name: 'Admin User',
-  branch_access: ['b1', 'b2', 'br001', 'id1', 'id2', 'fb1'].map(branch_id => ({ branch_id })),
+  branch_access: ['b1', 'b2', 'br001', 'id1', 'id2', 'fb1'].map((branch_id) => ({ branch_id })),
   branch_id: 'br001',
   branch_name: 'Main',
 };
@@ -772,7 +772,10 @@ describe('BranchesController — getOneStore', () => {
     const req = mockReq({ query: { id: 'b1' } });
     const res = mockRes();
     await ctrl.getOneStore(req, res);
-    expect(bm.getBranchDetails).toHaveBeenCalledWith('b1', expect.objectContaining({ license: expect.anything() }));
+    expect(bm.getBranchDetails).toHaveBeenCalledWith(
+      'b1',
+      expect.objectContaining({ license: expect.anything() })
+    );
     expect(res.status).toHaveBeenCalledWith(200);
     expect(res.json.mock.calls[0][0].type).toBe('success');
   });
@@ -782,7 +785,10 @@ describe('BranchesController — getOneStore', () => {
     branchesService.getFirstBranch.mockResolvedValue({ _id: { toString: () => 'fb1' } });
     bm.getBranchDetails.mockResolvedValue({ status: true, data: {} });
     await ctrl.getOneStore(mockReq(), mockRes());
-    expect(bm.getBranchDetails).toHaveBeenCalledWith('fb1', expect.objectContaining({ license: expect.anything() }));
+    expect(bm.getBranchDetails).toHaveBeenCalledWith(
+      'fb1',
+      expect.objectContaining({ license: expect.anything() })
+    );
   });
 
   test('returns 400 when no branch ID can be resolved', async () => {
@@ -1082,7 +1088,11 @@ describe('BranchesController — search', () => {
     const req = mockReq({ query: { q: 'Main' } });
     const res = mockRes();
     await ctrl.search(req, res);
-    expect(branchesService.searchBranches).toHaveBeenCalledWith('Main', 10, expect.objectContaining({ _id: { $in: expect.any(Array) } }));
+    expect(branchesService.searchBranches).toHaveBeenCalledWith(
+      'Main',
+      10,
+      expect.objectContaining({ _id: { $in: expect.any(Array) } })
+    );
     expect(res.status).toHaveBeenCalledWith(200);
   });
 

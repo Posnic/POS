@@ -47,7 +47,6 @@
     'united kingdom': 'GB',
     'united states': 'US',
     ind: 'IN',
-    kenya: 'KE',
     usa: 'US',
     'hong kong': 'HK',
     gbr: 'GB',
@@ -65,7 +64,8 @@
   }
   function numberLocale(data, fallbackCountry) {
     if (data.number_format === 'indian') return 'en-IN';
-    if (data.number_format === 'international' || countryCode(data, fallbackCountry) === 'KE') return 'en-KE';
+    if (data.number_format === 'international' || countryCode(data, fallbackCountry) === 'KE')
+      return 'en-KE';
   }
   function taxLabel(data, fallbackCountry) {
     const labels = countryLabels[countryCode(data, fallbackCountry)];

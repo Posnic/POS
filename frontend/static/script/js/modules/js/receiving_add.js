@@ -2995,7 +2995,7 @@ $(document).on('click', '.po-attach-remove', function () {
             if (!active()) return;
             panel.empty();
             var data = response.data, claimed = new Set();
-            $('<button type="button" class="btn btn-sm btn-link">Refresh balance</button>').on('click',loadBills).appendTo(panel);
+            $('<button type="button" class="btn btn-sm btn-link"><lang class="lang_refresh_balance">Refresh balance</lang></button>').on('click',loadBills).appendTo(panel);
             (data.supplierBalances || []).forEach(function (balance) {
                 $('<p>').text('Supplier balance · ' + balance.currency + ' ' +
                     (balance.outstandingMinor / Math.pow(10,balance.digits)).toFixed(balance.digits)).appendTo(panel);
@@ -3036,13 +3036,13 @@ $(document).on('click', '.po-attach-remove', function () {
                 input(form,'Payment date','date','date');
                 var method = $('<select class="form-control form-control-sm" name="method">');
                 ['Cash','Bank transfer','Cheque'].forEach(function (s) { method.append(new Option(s,s)); });
-                $('<label class="mr-2">').text('Method').append(method).appendTo(form);
+                $('<label class="mr-2">').text(PosnicPro.i18n.t('lang_method_title', 'Method')).append(method).appendTo(form);
                 input(form,'Paid from (cash account or bank account)','source');
                 input(form,'Payment reference or cheque number','reference');
                 var cheque = input(form,'Cheque date','chequeDate','date').prop('required',false);
                 cheque.parent().hide();
                 method.on('change',function(){cheque.prop('required',this.value==='Cheque').parent().toggle(this.value==='Cheque');});
-                $('<button class="btn btn-sm btn-primary" type="submit">Record payment</button>').appendTo(form);
+                $('<button class="btn btn-sm btn-primary" type="submit"><lang class="lang_record_payment">Record payment</lang></button>').appendTo(form);
                 var key = Array.from(crypto.getRandomValues(new Uint8Array(16)), function (b) { return b.toString(16).padStart(2,'0'); }).join('');
                 form.on('submit', function(event) {
                     event.preventDefault();
@@ -3051,11 +3051,11 @@ $(document).on('click', '.po-attach-remove', function () {
             });
             var available = data.receipts.filter(function (receipt) { return receipt.payment_mode === 'On account' && !claimed.has(String(receipt._id)); });
             if (!available.length) {
-                if (!data.bills.length) $('<p>').text('Receive goods on account against this order before recording a supplier invoice.').appendTo(panel);
+                if (!data.bills.length) $('<p>').text(PosnicPro.i18n.t('lang_receive_goods_on_account_against_this_orde', 'Receive goods on account against this order before recording a supplier invoice.')).appendTo(panel);
                 return;
             }
             var form = $('<form class="mt-2">').appendTo(panel);
-            $('<h6>').text('Received goods awaiting invoice').appendTo(form);
+            $('<h6>').text(PosnicPro.i18n.t('lang_received_goods_awaiting_invoice', 'Received goods awaiting invoice')).appendTo(form);
             available.forEach(function (receipt) {
                 var row = $('<div>').appendTo(form);
                 if(data.grants.invoice) $('<input type="checkbox" class="mr-2" name="receiptIds">').val(receipt._id).attr('aria-label','Select '+receipt.receiving_id).appendTo(row);
@@ -3069,20 +3069,20 @@ $(document).on('click', '.po-attach-remove', function () {
             input(form,'Supplier invoice total','amount','number').attr({min:0,step:'any'});
             var scan = input(form,'Invoice attachment (optional, PDF, JPEG or PNG, up to 2 MB)','attachment','file')
                 .prop('required',false).attr('accept','application/pdf,image/jpeg,image/png');
-            $('<button class="btn btn-primary btn-sm" type="submit">Record supplier invoice</button>').appendTo(form);
+            $('<button class="btn btn-primary btn-sm" type="submit"><lang class="lang_record_supplier_invoice">Record supplier invoice</lang></button>').appendTo(form);
             form.on('submit',function(event){
                 event.preventDefault();
                 var values = new FormData(this), file = scan[0].files[0];
                 values.delete('attachment');
                 var payload = Object.assign(Object.fromEntries(values), {receiptIds:values.getAll('receiptIds')});
                 if (!file) return submit(form,url,payload);
-                if (file.size > 2*1024*1024) return PosnicPro.alert('error','Choose an invoice file of up to 2 MB.');
+                if (file.size > 2*1024*1024) return PosnicPro.alert('error', PosnicPro.i18n.t('lang_choose_an_invoice_file_of_up_to_2_mb', 'Choose an invoice file of up to 2 MB.'));
                 var reader = new FileReader();
                 reader.onload = function () {
                     payload.attachment = {name:file.name,content:reader.result.split(',')[1]};
                     if (active()) submit(form,url,payload);
                 };
-                reader.onerror = function () { PosnicPro.alert('error','Could not read the invoice file.'); };
+                reader.onerror = function () { PosnicPro.alert('error', PosnicPro.i18n.t('lang_could_not_read_the_invoice_file', 'Could not read the invoice file.')); };
                 reader.readAsDataURL(file);
             });
         }, function (xhr) { if(active()) panel.text(message(xhr)); });

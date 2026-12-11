@@ -846,9 +846,11 @@ describe('DashboardModel — getOverviewModel()', () => {
   const range = { starting_date: '2026-01-01', ending_date: '2026-01-31', filter: 'month' };
 
   beforeEach(() => {
-    jest.spyOn(dm, 'getCollection').mockResolvedValue(makeCollection({
-      findOne: jest.fn().mockResolvedValue({ country: 'Kenya' }),
-    }));
+    jest.spyOn(dm, 'getCollection').mockResolvedValue(
+      makeCollection({
+        findOne: jest.fn().mockResolvedValue({ country: 'Kenya' }),
+      })
+    );
   });
 
   test('assembles totals, payment mix, top items and low-stock in one call; profit for a financial user', async () => {

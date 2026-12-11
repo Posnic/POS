@@ -21,30 +21,26 @@ test('invoice after delivery never receives stock twice and concurrent payments 
     receipt = new ObjectId(),
     supplier_id = new ObjectId();
   const item = new ObjectId();
-  await db
-    .collection('purchase_orders')
-    .insertOne({
-      _id: order,
-      license,
-      branch_id,
-      supplier_id,
-      items: [{ item_id: item, unit_cost: 11600, qty_ordered: 1 }],
-    });
+  await db.collection('purchase_orders').insertOne({
+    _id: order,
+    license,
+    branch_id,
+    supplier_id,
+    items: [{ item_id: item, unit_cost: 11600, qty_ordered: 1 }],
+  });
   await db.collection('branches').insertOne({ _id: branch_id, license, currency_code: 'KES' });
-  await db
-    .collection('receivings')
-    .insertOne({
-      _id: receipt,
-      license,
-      branch_id,
-      source_po_id: order,
-      supplier_id,
-      receiving_status: 'Received',
+  await db.collection('receivings').insertOne({
+    _id: receipt,
+    license,
+    branch_id,
+    source_po_id: order,
+    supplier_id,
+    receiving_status: 'Received',
     payment_mode: 'On account',
-      receiving_id: 'GR-1',
-      total_amount: 11600,
-      items: [{ item_id: item, item_price: 11600, item_quantity: 1 }],
-    });
+    receiving_id: 'GR-1',
+    total_amount: 11600,
+    items: [{ item_id: item, item_price: 11600, item_quantity: 1 }],
+  });
   const user = {
     _id: new ObjectId(),
     username: 'accounts',

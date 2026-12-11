@@ -121,7 +121,7 @@ PosnicPro.branches = {
                 if (response.type !== 'success') { PosnicPro.alert(response.type, response.message); return; }
                 var d = response.data;
                 if (d._id && String(d._id) !== String(id)) {
-                    PosnicPro.alert('error', 'Switch to this branch to edit its settings.');
+                    PosnicPro.alert('error', PosnicPro.i18n.t('lang_switch_to_this_branch_to_edit_its_settings', 'Switch to this branch to edit its settings.'));
                     return;
                 }
                 if (PosnicPro.local.get('usertype') === 'super_admin') {

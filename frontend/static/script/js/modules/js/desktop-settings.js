@@ -182,7 +182,7 @@
             '<p>Technician panel: <code>' + esc(maintenanceUrl('panel')) + '</code></p>' +
             field('supportEmail', 'Technician email', input('supportEmail', '', 'email')) +
             field('ownerPassword', 'Confirm owner password', input('ownerPassword', '', 'password', 'autocomplete="current-password"')) +
-            field('approvalMinutes', 'Approve update installation for 0–60 minutes', input('approvalMinutes', 15, 'number', 'min="0" max="60"')) +
+            field('approvalMinutes', 'Approve update installation for 0 to 60 minutes', input('approvalMinutes', 15, 'number', 'min="0" max="60"')) +
             '<div id="desktop-maintenance-access" tabindex="-1">' + button('maintenance-status', 'Check access') + ' ' +
             button('maintenance-issue', 'Issue or replace credential') + ' ' + button('maintenance-elevate', 'Set approval') + ' ' +
             button('maintenance-revoke', 'Revoke maintenance access') + '</div>');
@@ -277,7 +277,7 @@
             var grant = await ownerRequest(name.slice('maintenance-'.length), ownerBody);
             var message = grant.credential ? 'Copy this credential now: ' + grant.credential :
                 grant.enabled === false ? 'Maintenance access is disabled.' :
-                (grant.email || 'Maintenance access') + (grant.elevatedUntil > Date.now() ? ' — installation approved until ' + new Date(grant.elevatedUntil).toLocaleString() : ' — installation approval is off.');
+                (grant.email || 'Maintenance access') + (grant.elevatedUntil > Date.now() ? '. Installation approved until ' + new Date(grant.elevatedUntil).toLocaleString() : '. Installation approval is off.');
             note(key, message);
             return;
         }

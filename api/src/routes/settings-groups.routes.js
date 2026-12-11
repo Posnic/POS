@@ -11,7 +11,9 @@ router.use(async (req, res, next) => {
     if (req.body?.level !== 'account' && req.query?.level !== 'account') return next();
     if (await require('../utils/assigned-branches').companyAdministration(req)) return next();
     return res.status(403).json({ type: 'error', message: 'Company settings access required.' });
-  } catch (error) { return next(error); }
+  } catch (error) {
+    return next(error);
+  }
 });
 
 /*
