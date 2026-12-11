@@ -5470,5 +5470,6 @@
   "lang_spoilage_edit_days": "Granica korekcije kvarenja (dani)",
   "lang_spoilage_edit_days_help": "Prazno znači bez ograničenja; 0 znači isti dan. Primjenjuje se na uređivanje nacrta i poništavanje odbitaka od dionica.",
   "lang_sales_return_days": "Ograničenje povrata prodaje (dani)",
-  "lang_sales_return_days_help": "Prazno znači bez ograničenja; 0 znači isti dan. Starija prodaja se ne može vratiti."
+  "lang_sales_return_days_help": "Prazno znači bez ograničenja; 0 znači isti dan. Starija prodaja se ne može vratiti.",
+  "lang_supplier_invoice_number": "Broj računa dobavljača"
 }

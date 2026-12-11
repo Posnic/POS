@@ -5551,5 +5551,6 @@
   "lang_spoilage_edit_days": "Limite de correção de deterioração (dias)",
   "lang_spoilage_edit_days_help": "Em branco significa sem limite; 0 significa o mesmo dia. Aplica-se à edição de rascunhos e à anulação de deduções de ações.",
   "lang_sales_return_days": "Limite de devolução de vendas (dias)",
-  "lang_sales_return_days_help": "Em branco significa sem limite; 0 significa o mesmo dia. Vendas antigas não podem ser devolvidas."
+  "lang_sales_return_days_help": "Em branco significa sem limite; 0 significa o mesmo dia. Vendas antigas não podem ser devolvidas.",
+  "lang_supplier_invoice_number": "Número da fatura do fornecedor"
 }

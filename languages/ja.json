@@ -5473,5 +5473,6 @@
   "lang_spoilage_edit_days": "スポイレージ修正制限 (日数)",
   "lang_spoilage_edit_days_help": "空白は無制限を意味し、0 は同日を意味します。下書きの編集と株式控除の取り消しに適用されます。",
   "lang_sales_return_days": "売上返品限度額 (日数)",
-  "lang_sales_return_days_help": "空欄は無制限、0 は同日を意味します。古い売り上げは返品できません。"
+  "lang_sales_return_days_help": "空欄は無制限、0 は同日を意味します。古い売り上げは返品できません。",
+  "lang_supplier_invoice_number": "サプライヤー請求書番号"
 }

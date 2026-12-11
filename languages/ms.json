@@ -5473,5 +5473,6 @@
   "lang_spoilage_edit_days": "Had pembetulan kerosakan (hari)",
   "lang_spoilage_edit_days_help": "Kosong bermaksud tiada had; 0 bermaksud hari yang sama. Terpakai untuk menyunting draf dan pembatalan potongan stok.",
   "lang_sales_return_days": "Had pulangan jualan (hari)",
-  "lang_sales_return_days_help": "Kosong bermaksud tiada had; 0 bermaksud hari yang sama. Jualan lama tidak boleh dikembalikan."
+  "lang_sales_return_days_help": "Kosong bermaksud tiada had; 0 bermaksud hari yang sama. Jualan lama tidak boleh dikembalikan.",
+  "lang_supplier_invoice_number": "Nombor invois pembekal"
 }

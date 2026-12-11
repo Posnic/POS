@@ -463,6 +463,7 @@ PosnicPro.receivings = {
         $('#receiving_itc_eligible').prop('checked', ep.receiving_itc_eligible !== false);
         $('#receiving_expected_date').val(ep.receiving_expected_date ? String(ep.receiving_expected_date).slice(0, 10) : '');
         $('#receiving_invoice_total_declared').val(ep.receiving_invoice_total_declared || '');
+        $('#receiving_supplier_invoice_number').val(ep.receiving_supplier_invoice_number || '');
         $('#receiving_charges_rows').empty();
         (ep.receiving_additional_charges || []).forEach(function (c) {
             PosnicPro.receivings.addChargeRow(c.label, c.amount);
@@ -744,8 +745,19 @@ PosnicPro.receivings = {
                 $('#addReceivingLineItemTotal_' + id + '').text(lineTotal.toFixed(2));
                 $('#addReceivingLineTaxtype_' + id).text(PosnicPro.i18n.t('lang_exc', 'Exc'));
                 PosnicPro.receivings.addLineReceivingChangeQty(id);
-                // Purchase rates belong to this entry; the catalogue is unchanged until explicitly edited.
-
+                let params = {
+                    method: 'PUT',
+                    url: 'receivings/companyPriceUpdate',
+                    data: JSON.stringify({
+                        item_id: id,
+                        item_price: val
+                    })
+                };
+                PosnicPro.request(params, function (response) {
+                    if (response.type === 'success') {
+                        PosnicPro.alert(response.type, response.message);
+                    }
+                });
             }
         });
     },
@@ -955,6 +967,7 @@ PosnicPro.receivings = {
                     exclusive_tax: ($('#exclusive_tax').is(':checked', true)) ? 'on' : 'off',
                     itc_eligible: $('#receiving_itc_eligible').is(':checked'),
                     expected_date: $('#receiving_expected_date').val(),
+                    supplier_invoice_number: $('#receiving_supplier_invoice_number').val(),
                     invoice_total_declared: $('#receiving_invoice_total_declared').val(),
                     additional_charges: PosnicPro.receivings.collectCharges()
                 })
@@ -1034,6 +1047,7 @@ PosnicPro.receivings = {
                     receiving_receiving_status: result.receiving_status,
                     receiving_itc_eligible: result.itc_eligible,
                     receiving_expected_date: result.expected_date,
+                    receiving_supplier_invoice_number: result.supplier_invoice_number,
                     receiving_invoice_total_declared: result.invoice_total_declared,
                     receiving_additional_charges: result.additional_charges,
                     receiving_image: result.image,
@@ -1224,6 +1238,7 @@ PosnicPro.receivings = {
                 exclusive_tax: ($('#exclusive_tax').is(':checked', true)) ? 'on' : 'off',
                     itc_eligible: $('#receiving_itc_eligible').is(':checked'),
                     expected_date: $('#receiving_expected_date').val(),
+                    supplier_invoice_number: $('#receiving_supplier_invoice_number').val(),
                     invoice_total_declared: $('#receiving_invoice_total_declared').val(),
                     additional_charges: PosnicPro.receivings.collectCharges()
             };
@@ -1280,6 +1295,7 @@ PosnicPro.receivings = {
         }
     },
     resetReceivingsForm: function () {
+        $('#receiving_supplier_invoice_number').val('');
         $('#receiving_add_item_name').val('');
         $('#receiving_discount_amount').val(PosnicPro.local.get('setting-discount-amount'));
         $("#receiving_add_payment_mode").val('Cash');
@@ -2132,6 +2148,7 @@ PosnicPro.purchaseorders = {
         var title = '<div class="q-title-block">'
             + '<div class="q-doc-title"><lang class="lang_purchase_3">PURCHASE</lang></div>'
             + '<div class="q-num">' + esc(d.receiving_id) + '</div>'
+            + (d.supplier_invoice_number ? '<div class="q-muted"><lang class="lang_supplier_invoice_number">Supplier invoice number</lang>: ' + esc(d.supplier_invoice_number) + '</div>' : '')
             + '<div class="q-muted">Bill date: ' + dt(d.date) + '</div>'
             + (d.expected_date ? '<div class="q-muted">Expected: ' + dt(d.expected_date) + '</div>' : '')
             + '<div class="q-status" data-status="' + st + '">' + L[st].toUpperCase() + '</div>'

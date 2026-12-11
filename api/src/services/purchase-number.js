@@ -1,8 +1,12 @@
 'use strict';
+const { ObjectId } = require('mongodb');
 
 // Counters and device_meta are installation-local, like sale numbering. The
 // existing shared document formatter adds the till identity before sync.
 async function nextPurchaseNumber(db, branchId, license, prefix = 'RID') {
+  // Only canonical identifiers may enter a Mongo query; reject operator objects.
+  const branchObjectId = new ObjectId(String(branchId));
+  const licenseObjectId = new ObjectId(String(license));
   const counters = db.collection('counters');
   const key = {
     kind: 'purchase_id',
@@ -13,7 +17,10 @@ async function nextPurchaseNumber(db, branchId, license, prefix = 'RID') {
   if (!(await counters.findOne({ _id: id }))) {
     const rows = await db
       .collection('receivings')
-      .find({ branch_id: branchId, license }, { projection: { receiving_id: 1 } })
+      .find(
+        { branch_id: branchObjectId, license: licenseObjectId },
+        { projection: { receiving_id: 1 } }
+      )
       .toArray();
     let seed = 0;
     const escapedPrefix = String(prefix).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

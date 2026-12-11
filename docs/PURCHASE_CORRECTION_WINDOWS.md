@@ -15,9 +15,9 @@ anchors the window, never `updated_date`. Editing the business date cannot exten
 an existing record's window. Missing or invalid dates are refused when a limit is
 enabled. These controls are discoverable through universal search.
 
-Purchase lines retain the entered rate. Editing a line does not change the item
-master's cost, and saving uses the entered rate for totals. Clients that omit a
-rate retain the catalogue fallback. A status update uses the same stock writer as
+Purchase lines retain the entered rate, and saving uses that rate for totals.
+The existing inline cost-update action remains unchanged for compatibility.
+Clients that omit a rate retain the catalogue fallback. A status update uses the same stock writer as
 the purchase form; cancellation uses the existing void path. Changing a label
 alone cannot receive or cancel stock.
 
@@ -62,3 +62,9 @@ The existing scoped price API is documented in `PRICE_UPDATES_API.md`. Connectin
 an external rate-finalization or item-master application additionally requires
 its endpoint/repository, identity mapping and authentication contract. A working
 POS API alone is not evidence that that external application is connected.
+
+## Supplier invoice reference
+
+Purchase entry includes an optional Supplier invoice number (up to 100 characters), distinct from the generated purchase number. It preserves leading zeros and appears on the purchase detail document. Older clients omitting it preserve the saved value; an explicit blank clears it. The field uses the existing branch-scoped receivings sync document and its update timestamp, without a new collection or stock replay. Live cross-device verification remains part of rollout.
+
+Existing inline catalogue-cost updates are retained for compatibility. The purchase writer saves the submitted transaction rate; it does not independently modify catalogue cost.

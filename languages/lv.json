@@ -5470,5 +5470,6 @@
   "lang_spoilage_edit_days": "Bojājuma korekcijas ierobežojums (dienas)",
   "lang_spoilage_edit_days_help": "Tukšs nozīmē, ka nav ierobežojuma; 0 nozīmē to pašu dienu. Attiecas uz melnrakstu rediģēšanu un krājumu atskaitījumu atcelšanu.",
   "lang_sales_return_days": "Pārdošanas atgriešanās limits (dienas)",
-  "lang_sales_return_days_help": "Tukšs nozīmē, ka nav ierobežojuma; 0 nozīmē to pašu dienu. Vecāku pārdošanu nevar atgriezt."
+  "lang_sales_return_days_help": "Tukšs nozīmē, ka nav ierobežojuma; 0 nozīmē to pašu dienu. Vecāku pārdošanu nevar atgriezt.",
+  "lang_supplier_invoice_number": "Piegādātāja rēķina numurs"
 }

@@ -5470,5 +5470,6 @@
   "lang_spoilage_edit_days": "Riknemise korrigeerimise piirmäär (päevad)",
   "lang_spoilage_edit_days_help": "Tühi tähendab piirangut; 0 tähendab sama päeva. Kehtib mustandite redigeerimiseks ja aktsiate mahaarvamiste tühistamiseks.",
   "lang_sales_return_days": "Müügitulu limiit (päevad)",
-  "lang_sales_return_days_help": "Tühi tähendab piirangut; 0 tähendab sama päeva. Vanemaid müüke ei saa tagastada."
+  "lang_sales_return_days_help": "Tühi tähendab piirangut; 0 tähendab sama päeva. Vanemaid müüke ei saa tagastada.",
+  "lang_supplier_invoice_number": "Tarnija arve number"
 }

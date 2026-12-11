@@ -5470,5 +5470,6 @@
   "lang_spoilage_edit_days": "Kufiri i korrigjimit të prishjes (ditë)",
   "lang_spoilage_edit_days_help": "Zbrazët do të thotë asnjë limit; 0 do të thotë të njëjtën ditë. Zbatohet për redaktimin e drafteve dhe heqjen e zbritjeve të aksioneve.",
   "lang_sales_return_days": "Kufiri i kthimit të shitjeve (ditë)",
-  "lang_sales_return_days_help": "Zbrazët do të thotë asnjë limit; 0 do të thotë të njëjtën ditë. Shitjet e vjetra nuk mund të kthehen."
+  "lang_sales_return_days_help": "Zbrazët do të thotë asnjë limit; 0 do të thotë të njëjtën ditë. Shitjet e vjetra nuk mund të kthehen.",
+  "lang_supplier_invoice_number": "Numri i faturës së furnitor"
 }

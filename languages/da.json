@@ -5470,5 +5470,6 @@
   "lang_spoilage_edit_days": "Korrektionsgrænse for ødelæggelse (dage)",
   "lang_spoilage_edit_days_help": "Tomt betyder ingen grænse; 0 betyder samme dag. Gælder for redigering af kladder og annullering af lagerfradrag.",
   "lang_sales_return_days": "Salgsafkastgrænse (dage)",
-  "lang_sales_return_days_help": "Tomt betyder ingen grænse; 0 betyder samme dag. Ældre salg kan ikke returneres."
+  "lang_sales_return_days_help": "Tomt betyder ingen grænse; 0 betyder samme dag. Ældre salg kan ikke returneres.",
+  "lang_supplier_invoice_number": "Leverandørfakturanummer"
 }

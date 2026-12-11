@@ -985,5 +985,6 @@
   "Could not send your message. Your comment is kept; please retry.": "Nisam mogao da pošaljem vašu poruku. Vaš komentar je zadržan; pokušajte ponovo.",
   "Invalid item": "Nevažeća stavka",
   "Please wait a minute before sending another message.": "Sačekajte minut pre nego što pošaljete drugu poruku.",
-  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Ako nalog koristi ovu adresu e-pošte, poslaćemo vezu za resetovanje lozinke. Proverite prijemno sanduče i fasciklu neželjene pošte."
+  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Ako nalog koristi ovu adresu e-pošte, poslaćemo vezu za resetovanje lozinke. Proverite prijemno sanduče i fasciklu neželjene pošte.",
+  "Supplier invoice number must be text of at most 100 characters.": "Broj fakture dobavljača mora biti tekst od najviše 100 znakova."
 }

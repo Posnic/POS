@@ -5589,5 +5589,6 @@
   "lang_spoilage_edit_days": "Limiet voor de correctie van bederf (dagen)",
   "lang_spoilage_edit_days_help": "Blanco betekent geen limiet; 0 betekent dezelfde dag. Is van toepassing op het bewerken van concepten en het ongedaan maken van aandeleninhoudingen.",
   "lang_sales_return_days": "Limiet voor verkoopretouren (dagen)",
-  "lang_sales_return_days_help": "Blanco betekent geen limiet; 0 betekent dezelfde dag. Oudere verkopen kunnen niet worden geretourneerd."
+  "lang_sales_return_days_help": "Blanco betekent geen limiet; 0 betekent dezelfde dag. Oudere verkopen kunnen niet worden geretourneerd.",
+  "lang_supplier_invoice_number": "Factuurnummer van de leverancier"
 }

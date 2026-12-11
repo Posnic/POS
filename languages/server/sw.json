@@ -985,5 +985,6 @@
   "Could not send your message. Your comment is kept; please retry.": "Haikuweza kutuma ujumbe wako. Maoni yako yamehifadhiwa; tafadhali jaribu tena.",
   "Invalid item": "Bidhaa isiyo sahihi",
   "Please wait a minute before sending another message.": "Tafadhali subiri dakika moja kabla ya kutuma ujumbe mwingine.",
-  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Ikiwa akaunti inatumia anwani hii ya barua pepe, tutatuma kiungo cha kuweka upya nenosiri. Angalia sanduku lako la ujumbe na folda ya barua taka."
+  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Ikiwa akaunti inatumia anwani hii ya barua pepe, tutatuma kiungo cha kuweka upya nenosiri. Angalia sanduku lako la ujumbe na folda ya barua taka.",
+  "Supplier invoice number must be text of at most 100 characters.": "Nambari ya sheria ya muuzaji lazima iwe maandishi ya herufi zaidi ya 100."
 }

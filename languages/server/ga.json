@@ -985,5 +985,6 @@
   "Could not send your message. Your comment is kept; please retry.": "Ní fhéadfaí do theachtaireacht a sheoladh. Coinnítear do thrácht; déan iarracht arís le do thoil.",
   "Invalid item": "Mír neamhbhailí",
   "Please wait a minute before sending another message.": "Fan nóiméad le do thoil sula seoltar teachtaireacht eile.",
-  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Má úsáideann cuntas an seoladh ríomhphoist seo, seolfaimid nasc athshocraithe pasfhocal. Seiceáil do bhosca isteach agus fillteán spam."
+  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Má úsáideann cuntas an seoladh ríomhphoist seo, seolfaimid nasc athshocraithe pasfhocal. Seiceáil do bhosca isteach agus fillteán spam.",
+  "Supplier invoice number must be text of at most 100 characters.": "Caithfidh uimhir sonrasc soláthróra a bheith ina téacs de 100 carachtar ar a mhé"
 }

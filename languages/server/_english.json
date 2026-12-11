@@ -2196,6 +2196,9 @@
     "src/models/supplier-legacy.model.js",
     "src/services/supplier.service.js"
   ],
+  "Supplier invoice number must be text of at most 100 characters.": [
+    "src/models/receiving.model.js"
+  ],
   "Supplier name is required": [
     "src/services/supplier.service.js"
   ],

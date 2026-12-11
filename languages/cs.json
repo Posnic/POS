@@ -5470,5 +5470,6 @@
   "lang_spoilage_edit_days": "Limit korekce znehodnocení (dny)",
   "lang_spoilage_edit_days_help": "Prázdné znamená žádný limit; 0 znamená stejný den. Platí pro úpravy konceptů a zrušení srážek zásob.",
   "lang_sales_return_days": "Limit návratnosti prodeje (dny)",
-  "lang_sales_return_days_help": "Prázdné znamená žádný limit; 0 znamená stejný den. Starší prodeje nelze vrátit."
+  "lang_sales_return_days_help": "Prázdné znamená žádný limit; 0 znamená stejný den. Starší prodeje nelze vrátit.",
+  "lang_supplier_invoice_number": "Číslo faktury dodavatele"
 }

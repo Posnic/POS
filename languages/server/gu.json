@@ -985,5 +985,6 @@
   "Could not send your message. Your comment is kept; please retry.": "તમારો સંદેશ મોકલી શક્યો નથી. તમારી ટિપ્પણી રાખવામાં આવી છે; કૃપા કરીને ફરીથી પ્રયાસ કરો.",
   "Invalid item": "અમાન્ય આઇટમ",
   "Please wait a minute before sending another message.": "કૃપા કરીને બીજો સંદેશ મોકલતા પહેલા એક મિનિટ રાહ જુઓ.",
-  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "જો કોઈ એકાઉન્ટ આ ઇમેઇલ સરનામાનો ઉપયોગ કરે છે, તો અમે પાસવર્ડ રીસેટ લિંક મોકલીશું. તમારું ઇનબૉક્સ અને સ્પામ ફોલ્ડર તપાસો."
+  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "જો કોઈ એકાઉન્ટ આ ઇમેઇલ સરનામાનો ઉપયોગ કરે છે, તો અમે પાસવર્ડ રીસેટ લિંક મોકલીશું. તમારું ઇનબૉક્સ અને સ્પામ ફોલ્ડર તપાસો.",
+  "Supplier invoice number must be text of at most 100 characters.": "સપ્લાયર ઇન્વૉઇસ નંબર સૌથી વધુ 100 અક્ષરોનું લખાણ હોવું આવશ્યક છે."
 }

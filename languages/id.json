@@ -5551,5 +5551,6 @@
   "lang_spoilage_edit_days": "Batas koreksi pembusukan (hari)",
   "lang_spoilage_edit_days_help": "Kosong berarti tidak ada batas; 0 berarti hari yang sama. Berlaku untuk mengedit draf dan membatalkan pengurangan saham.",
   "lang_sales_return_days": "Batas pengembalian penjualan (hari)",
-  "lang_sales_return_days_help": "Kosong berarti tidak ada batas; 0 berarti hari yang sama. Penjualan lama tidak dapat dikembalikan."
+  "lang_sales_return_days_help": "Kosong berarti tidak ada batas; 0 berarti hari yang sama. Penjualan lama tidak dapat dikembalikan.",
+  "lang_supplier_invoice_number": "Nomor faktur pemasok"
 }

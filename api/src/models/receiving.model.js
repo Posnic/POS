@@ -59,6 +59,7 @@ const receivingItemSchema = new mongoose.Schema({
 
 const receivingSchema = new mongoose.Schema(
   {
+    supplier_invoice_number: { type: String, trim: true, maxlength: 100 },
     wording_snapshot: { type: mongoose.Schema.Types.Mixed, immutable: true },
     // PHP model exposes both an internal Mongo _id and a human-friendly
     // receiving_id that uses the branch's receiving_prefix (RID) plus a
@@ -2047,6 +2048,18 @@ receivingSchema.statics.receivingInsertUpdate = async function (data, id) {
     const license = BaseModel.license;
     const timezone = BaseModel.currentTimeZone || 'Asia/Kolkata';
 
+    if (
+      data.supplier_invoice_number !== undefined &&
+      (typeof data.supplier_invoice_number !== 'string' ||
+        data.supplier_invoice_number.trim().length > 100)
+    ) {
+      return {
+        status: false,
+        data: null,
+        message: 'Supplier invoice number must be text of at most 100 characters.',
+      };
+    }
+
     // Enforce before validation can create taxes or touch any stock records.
     if (id) {
       const original = await collection.findOne({
@@ -2468,6 +2481,10 @@ receivingSchema.statics.receivingInsertUpdate = async function (data, id) {
       updateData.additional_charges_total = Math.round(chargesTotal * 100) / 100;
       updateData.total_amount = parseFloat((receivingTotalAmount + chargesTotal).toFixed(2));
     }
+    if (data.supplier_invoice_number !== undefined) {
+      updateData.supplier_invoice_number = data.supplier_invoice_number.trim();
+    }
+
     if (data.invoice_total_declared !== undefined && String(data.invoice_total_declared) !== '') {
       const declared = parseFloat(data.invoice_total_declared);
       if (!Number.isNaN(declared)) {

@@ -5473,5 +5473,6 @@
   "lang_spoilage_edit_days": "부패 수정 한도 (일)",
   "lang_spoilage_edit_days_help": "공란은 제한이 없음을 의미하고, 0은 같은 날을 의미합니다.초안 편집 및 주식 차감 취소에 적용됩니다.",
   "lang_sales_return_days": "판매 수익 한도 (일)",
-  "lang_sales_return_days_help": "공백은 제한이 없음을 의미하고, 0은 같은 날을 의미합니다.이전 판매는 반품할 수 없습니다."
+  "lang_sales_return_days_help": "공백은 제한이 없음을 의미하고, 0은 같은 날을 의미합니다.이전 판매는 반품할 수 없습니다.",
+  "lang_supplier_invoice_number": "공급업체 송장 번호"
 }

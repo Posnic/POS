@@ -5551,5 +5551,6 @@
   "lang_spoilage_edit_days": "Limit für die Korrektur von Verderb (Tage)",
   "lang_spoilage_edit_days_help": "Leer bedeutet kein Limit; 0 bedeutet derselbe Tag. Gilt für die Bearbeitung von Entwürfen und das Rückgängigmachen von Aktienabzügen.",
   "lang_sales_return_days": "Rückgabelimit für Verkäufe (Tage)",
-  "lang_sales_return_days_help": "Leer bedeutet kein Limit; 0 bedeutet derselbe Tag. Ältere Verkäufe können nicht zurückgegeben werden."
+  "lang_sales_return_days_help": "Leer bedeutet kein Limit; 0 bedeutet derselbe Tag. Ältere Verkäufe können nicht zurückgegeben werden.",
+  "lang_supplier_invoice_number": "Rechnungsnummer des Lieferanten"
 }

@@ -5473,5 +5473,6 @@
   "lang_spoilage_edit_days": "损坏更正限额（天）",
   "lang_spoilage_edit_days_help": "空白表示没有限制；0 表示同一天。适用于编辑草稿和撤消股票扣除额。",
   "lang_sales_return_days": "销售退货上限（天）",
-  "lang_sales_return_days_help": "空白表示没有限制；0 表示同一天。较早销售的商品无法退货。"
+  "lang_sales_return_days_help": "空白表示没有限制；0 表示同一天。较早销售的商品无法退货。",
+  "lang_supplier_invoice_number": "供应商发票编号"
 }

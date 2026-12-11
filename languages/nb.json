@@ -5470,5 +5470,6 @@
   "lang_spoilage_edit_days": "Korreksjonsgrense for ødeleggelse (dager)",
   "lang_spoilage_edit_days_help": "Tomt betyr ingen grense; 0 betyr samme dag. Gjelder redigering av utkast og tilbakestilling av aksjefradrag.",
   "lang_sales_return_days": "Salgsavkastningsgrense (dager)",
-  "lang_sales_return_days_help": "Tomt betyr ingen grense; 0 betyr samme dag. Eldre salg kan ikke returneres."
+  "lang_sales_return_days_help": "Tomt betyr ingen grense; 0 betyr samme dag. Eldre salg kan ikke returneres.",
+  "lang_supplier_invoice_number": "Leverandørfakturanummer"
 }

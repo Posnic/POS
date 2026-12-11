@@ -985,5 +985,6 @@
   "Could not send your message. Your comment is kept; please retry.": "Deine Nachricht konnte nicht gesendet werden. Ihr Kommentar wurde gespeichert. Bitte versuchen Sie es erneut.",
   "Invalid item": "Ungültiger Artikel",
   "Please wait a minute before sending another message.": "Bitte warten Sie eine Minute, bevor Sie eine weitere Nachricht senden.",
-  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Wenn ein Konto diese E-Mail-Adresse verwendet, senden wir einen Link zum Zurücksetzen des Passworts. Überprüfe deinen Posteingang und Spam-Ordner."
+  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Wenn ein Konto diese E-Mail-Adresse verwendet, senden wir einen Link zum Zurücksetzen des Passworts. Überprüfe deinen Posteingang und Spam-Ordner.",
+  "Supplier invoice number must be text of at most 100 characters.": "Die Rechnungsnummer des Lieferanten muss aus maximal 100 Zeichen bestehen."
 }

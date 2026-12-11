@@ -5473,5 +5473,6 @@
   "lang_spoilage_edit_days": "Bozulma düzeltme sınırı (gün)",
   "lang_spoilage_edit_days_help": "Boş, sınırsız anlamına gelir; 0 aynı gün anlamına gelir. Taslakları düzenlemek ve hisse senedi kesintilerini iptal etmek için geçerlidir.",
   "lang_sales_return_days": "Satış iade limiti (gün)",
-  "lang_sales_return_days_help": "Boş, sınırsız anlamına gelir; 0 aynı gün anlamına gelir. Eski satışlar iade edilemez."
+  "lang_sales_return_days_help": "Boş, sınırsız anlamına gelir; 0 aynı gün anlamına gelir. Eski satışlar iade edilemez.",
+  "lang_supplier_invoice_number": "Tedarikçi fatura numarası"
 }

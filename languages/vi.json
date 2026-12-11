@@ -5473,5 +5473,6 @@
   "lang_spoilage_edit_days": "Giới hạn hiệu chỉnh hư hỏng (ngày)",
   "lang_spoilage_edit_days_help": "Trống có nghĩa là không giới hạn; 0 có nghĩa là cùng một ngày. Áp dụng cho việc chỉnh sửa bản nháp và hủy các khoản khấu trừ cổ phiếu.",
   "lang_sales_return_days": "Giới hạn hoàn trả bán hàng (ngày)",
-  "lang_sales_return_days_help": "Trống có nghĩa là không giới hạn; 0 có nghĩa là cùng một ngày. Doanh số cũ không thể được trả lại."
+  "lang_sales_return_days_help": "Trống có nghĩa là không giới hạn; 0 có nghĩa là cùng một ngày. Doanh số cũ không thể được trả lại.",
+  "lang_supplier_invoice_number": "Số hóa đơn nhà cung cấp"
 }

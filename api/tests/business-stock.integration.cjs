@@ -463,3 +463,23 @@ test('status endpoint moves stock once, refuses foreign branches and reverses ca
   assert.equal(code,200,JSON.stringify(output));assert.equal((await f.read()).availableMilli,6000);
   assert.equal(output.data.status,'cancelled');
 });
+
+
+test('supplier invoice reference preserves leading zeros and survives edits from older clients', async () => {
+  const f = await purchaseFixture();
+  f.data.supplier_invoice_number = '  0007/HK-2026  ';
+  const created = await f.Receiving.receivingInsertUpdate(f.data, null);
+  assert.equal(created.status, true, created.message);
+  const id = created.data.receiving_id;
+  const read = () => db.collection('receivings').findOne({_id: new ObjectId(id)});
+  assert.equal((await read()).supplier_invoice_number, '0007/HK-2026');
+  delete f.data.supplier_invoice_number;
+  assert.equal((await f.Receiving.receivingInsertUpdate(f.data, id)).status, true);
+  assert.equal((await read()).supplier_invoice_number, '0007/HK-2026');
+  f.data.supplier_invoice_number = 'x'.repeat(101);
+  assert.equal((await f.Receiving.receivingInsertUpdate(f.data, id)).status, false);
+  assert.equal((await read()).supplier_invoice_number, '0007/HK-2026');
+  f.data.supplier_invoice_number = '';
+  assert.equal((await f.Receiving.receivingInsertUpdate(f.data, id)).status, true);
+  assert.equal((await read()).supplier_invoice_number, '');
+});

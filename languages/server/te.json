@@ -985,5 +985,6 @@
   "Could not send your message. Your comment is kept; please retry.": "మీ సందేశాన్ని పంపలేకపోయింది. మీ వ్యాఖ్య ఉంచబడింది; దయచేసి తిరిగి ప్రయత్నించండి.",
   "Invalid item": "చెల్లని అంశం",
   "Please wait a minute before sending another message.": "దయచేసి మరొక సందేశాన్ని పంపే ముందు ఒక నిమిషం వేచి ఉండండి.",
-  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "ఒక ఖాతా ఈ ఇమెయిల్ చిరునామాను ఉపయోగిస్తే, మేము పాస్వర్డ్ రీసెట్ లింక్ను పంపుతాము. మీ ఇన్బాక్స్ మరియు స్పామ్ ఫోల్డర్ను తనిఖీ చేయండి."
+  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "ఒక ఖాతా ఈ ఇమెయిల్ చిరునామాను ఉపయోగిస్తే, మేము పాస్వర్డ్ రీసెట్ లింక్ను పంపుతాము. మీ ఇన్బాక్స్ మరియు స్పామ్ ఫోల్డర్ను తనిఖీ చేయండి.",
+  "Supplier invoice number must be text of at most 100 characters.": "సరఫరాదారు ఇన్వాయిస్ సంఖ్య అత్యధికంగా 100 అక్షరాల వచనంగా ఉండాలి."
 }

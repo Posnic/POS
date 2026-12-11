@@ -5551,5 +5551,6 @@
   "lang_spoilage_edit_days": "Kikomo cha marekebisho ya uharibifu (siku)",
   "lang_spoilage_edit_days_help": "Tupu inamaanisha hakuna kikomo; 0 inamaanisha siku hiyo hiyo. Inatumika kwa kuhariri rasimu na kufuta upungufu wa hisa.",
   "lang_sales_return_days": "Kikomo cha kurudi mauzo (siku)",
-  "lang_sales_return_days_help": "Tupu inamaanisha hakuna kikomo; 0 inamaanisha siku hiyo hiyo. Mauzo ya zamani hayawezi kurudishwa."
+  "lang_sales_return_days_help": "Tupu inamaanisha hakuna kikomo; 0 inamaanisha siku hiyo hiyo. Mauzo ya zamani hayawezi kurudishwa.",
+  "lang_supplier_invoice_number": "Nambari ya anwani ya muuzaji"
 }

@@ -985,5 +985,6 @@
   "Could not send your message. Your comment is kept; please retry.": "Viestiäsi ei voitu lähettää. Kommenttisi säilytetään; yritä uudelleen.",
   "Invalid item": "Virheellinen kohde",
   "Please wait a minute before sending another message.": "Odota hetki ennen uuden viestin lähettämistä.",
-  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Jos tili käyttää tätä sähköpostiosoitetta, lähetämme salasanan palautuslinkin. Tarkista postilaatikko ja roskapostikansio."
+  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Jos tili käyttää tätä sähköpostiosoitetta, lähetämme salasanan palautuslinkin. Tarkista postilaatikko ja roskapostikansio.",
+  "Supplier invoice number must be text of at most 100 characters.": "Toimittajan laskun numeron tulee olla enintään 100 merkkiä."
 }

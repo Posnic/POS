@@ -985,5 +985,6 @@
   "Could not send your message. Your comment is kept; please retry.": "Nepodarilo sa odoslať vašu správu. Váš komentár je zachovaný; skúste to znova.",
   "Invalid item": "Neplatná položka",
   "Please wait a minute before sending another message.": "Pred odoslaním ďalšej správy počkajte chvíľu.",
-  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Ak účet používa túto e-mailovú adresu, pošleme odkaz na obnovenie hesla. Skontrolujte svoju doručenú poštu a priečinok nevyžiadanej pošty."
+  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Ak účet používa túto e-mailovú adresu, pošleme odkaz na obnovenie hesla. Skontrolujte svoju doručenú poštu a priečinok nevyžiadanej pošty.",
+  "Supplier invoice number must be text of at most 100 characters.": "Číslo faktúry dodávateľa musí obsahovať maximálne 100 znakov."
 }

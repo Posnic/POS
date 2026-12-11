@@ -5551,5 +5551,6 @@
   "lang_spoilage_edit_days": "Limite de correction de détérioration (jours)",
   "lang_spoilage_edit_days_help": "Le blanc signifie qu'il n'y a pas de limite ; 0 signifie le jour même. S'applique à la modification des brouillons et à l'annulation de déductions boursières.",
   "lang_sales_return_days": "Limite de retours de ventes (jours)",
-  "lang_sales_return_days_help": "Le blanc signifie qu'il n'y a pas de limite ; 0 signifie le jour même. Les anciennes ventes ne peuvent pas être retournées."
+  "lang_sales_return_days_help": "Le blanc signifie qu'il n'y a pas de limite ; 0 signifie le jour même. Les anciennes ventes ne peuvent pas être retournées.",
+  "lang_supplier_invoice_number": "Numéro de facture du fournisseur"
 }

@@ -5473,5 +5473,6 @@
   "lang_spoilage_edit_days": "損壞修正限制（天）",
   "lang_spoilage_edit_days_help": "空白意味著無限制；0 表示同一天。適用於編輯草稿和取消股票扣除。",
   "lang_sales_return_days": "銷售退貨限額（天）",
-  "lang_sales_return_days_help": "空白意味著無限制；0 表示同一天。舊的銷售不能退回。"
+  "lang_sales_return_days_help": "空白意味著無限制；0 表示同一天。舊的銷售不能退回。",
+  "lang_supplier_invoice_number": "供應商發票號碼"
 }

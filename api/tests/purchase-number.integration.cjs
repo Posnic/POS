@@ -54,3 +54,11 @@ test('unpaired installation keeps its own stable till tag before the gateway ass
   assert.match(first, /000001$/);
   assert.match(second, /000002$/);
 });
+
+
+test('purchase numbering rejects operator objects before querying tenant data', async () => {
+  const db = client.db('invalid_scope');
+  await assert.rejects(nextPurchaseNumber(db, { $ne: null }, new ObjectId()));
+  await assert.rejects(nextPurchaseNumber(db, new ObjectId(), { $ne: null }));
+  assert.equal(await db.collection('counters').countDocuments(), 0);
+});

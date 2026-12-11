@@ -985,5 +985,6 @@
   "Could not send your message. Your comment is kept; please retry.": "Nevarēja nosūtīt savu ziņojumu. Jūsu komentārs tiek saglabāts; lūdzu, mēģiniet vēlreiz.",
   "Invalid item": "Nederīgs vienums",
   "Please wait a minute before sending another message.": "Lūdzu, pagaidiet minūti pirms cita ziņojuma nosūtīšanas.",
-  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Ja konts izmanto šo e-pasta adresi, mēs nosūtīsim paroles atiestatīšanas saiti. Pārbaudiet iesūtni un surogātpasta mapi."
+  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Ja konts izmanto šo e-pasta adresi, mēs nosūtīsim paroles atiestatīšanas saiti. Pārbaudiet iesūtni un surogātpasta mapi.",
+  "Supplier invoice number must be text of at most 100 characters.": "Piegādātāja rēķina numuram jābūt ne vairāk kā 100 rakstzīmju tekstam."
 }

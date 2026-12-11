@@ -985,5 +985,6 @@
   "Could not send your message. Your comment is kept; please retry.": "Hindi maipadala ang iyong mensahe. Ang iyong komento ay pinananatili; mangyaring subukang muli.",
   "Invalid item": "Hindi wastong item",
   "Please wait a minute before sending another message.": "Mangyaring maghintay ng isang minuto bago magpadala ng isa pang mensahe.",
-  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Kung gumagamit ng isang account ang email address na ito, magpapadala kami ng link sa pag-reset ng password. Suriin ang iyong inbox at spam folder."
+  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Kung gumagamit ng isang account ang email address na ito, magpapadala kami ng link sa pag-reset ng password. Suriin ang iyong inbox at spam folder.",
+  "Supplier invoice number must be text of at most 100 characters.": "Ang numero ng invoice ng supplier ay dapat na teksto ng pinakamaraming 100 character."
 }

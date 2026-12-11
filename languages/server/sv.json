@@ -985,5 +985,6 @@
   "Could not send your message. Your comment is kept; please retry.": "Det gick inte att skicka ditt meddelande. Din kommentar behålls; försök igen.",
   "Invalid item": "Ogiltigt objekt",
   "Please wait a minute before sending another message.": "Vänta en minut innan du skickar ett nytt meddelande.",
-  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Om ett konto använder den här e-postadressen skickar vi en länk för återställning av lösenord. Kontrollera din inkorg och skräppostmapp."
+  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Om ett konto använder den här e-postadressen skickar vi en länk för återställning av lösenord. Kontrollera din inkorg och skräppostmapp.",
+  "Supplier invoice number must be text of at most 100 characters.": "Leverantörens fakturanummer måste vara text på högst 100 tecken."
 }
