@@ -448,6 +448,10 @@ $(function () {
             $('<button type="button" class="assist-choose-file" data-assist-support>').text(i18n.t('lang_help_feedback','Help & feedback')).appendTo(feed);
             return;
         }
+        if(report.intent==='purchase_line' && report.link==='#/receivings/new'){
+            recordLink($('<div class="assist-record-actions">').appendTo(feed),report.link,i18n.t('lang_new_purchase','New Purchase'));
+            return;
+        }
         if(report.intent==='employee_list' && report.link==='#/users'){
             recordLink($('<div class="assist-record-actions">').appendTo(feed),'#/users',i18n.t('lang_user_title','Employees'));
             return;
@@ -456,7 +460,7 @@ $(function () {
         const oldEmptyTotal=report.intent==='recorded_total' && report.sales_export?.empty===undefined && / across 0 bills\./.test(report.answer||'');
         if(!report.scope || oldEmptyTotal || report.sales_export?.empty || report.sales_summary?.bills===0 || report.recent_sales?.entries?.length===0)return;
         if(!report.sales_export&&!reportTables[report.intent]){
-            const pages=['#/receivings','#/taxpayable','#/taxreport','#/paymentreport','#/itemreport','#/categoryreport','#/lowstockitems'];
+            const pages=['#/expiryreport','#/receivings','#/taxpayable','#/taxreport','#/paymentreport','#/itemreport','#/categoryreport','#/lowstockitems'];
             const page=String(report.link||'').toLowerCase();
             if(pages.includes(page))recordLink($('<div class="assist-record-actions">').appendTo(feed),page,i18n.t('lang_view_report','View report'));
             return;
@@ -1756,6 +1760,12 @@ $(function () {
                     line(saved.answer);
                     viewSavedRecord(saved);
                     feed.scrollTop(feed[0].scrollHeight);
+                });
+            }
+            if(r.purchase_review){
+                approvalButton(feed,'Save purchase order draft',revision,async()=>{
+                    const saved=await request('actions/confirm',{token:r.purchase_review});
+                    if(revision===turn)draftLinks(feed,saved.output);
                 });
             }
             if(r.sale_review){

@@ -29,7 +29,7 @@ before(async()=>{
     if(u.pathname.endsWith('/archive')||u.pathname.endsWith('/archive/rating'))return new Response(null,{status:204});
     throw Error('Unexpected outbound request: '+u.pathname);
   };
-  const app=express();app.use(express.json({limit:'2mb'}));
+  const app=express();app.use(express.json({limit:'2mb'}));app.use(require('../../src/db/request-db').attachDb);
   app.use(assistant,require('../../src/routes/ask-posnic.routes'));
   app.use('/api/sales',require('../../src/routes/sales.routes'));
   app.use('/api/items',require('../../src/routes/items.routes'));
@@ -2112,4 +2112,22 @@ test('shop models connect manually or through PKCE, enforce shop access and disc
     assert.equal((await collection.countDocuments({_id:record._id})),0);
     cloud=false;await post('shop-models',body,{status:403});
   }finally{global.fetch=beforeFetch;provider.PROVIDERS.openrouter=prior;}
+});
+test('operator purchase, expiry and GST prompts use the matching shop workflows',async()=>{
+  const expires=new Date(Date.now()+86400000).toISOString().slice(0,10);
+  await item('COKE',{name:'Coke',supplier_name:'Drinks Supplier',supplier_id:new ObjectId(),items_expiry_date:expires});
+  const first=await ask('make purchase one coke');
+  assert.equal(first.pending_purchase.qty,1);
+  const next=await post('ask',{question:'45 each',conversation_id:first.conversation_id});
+  assert.match(next.answer,/Drinks Supplier/);
+  assert.ok(next.purchase_review);
+  assert.equal(await db.collection('purchase_orders').countDocuments(scope),0);
+  const expiry=await ask('any expiring products available ?');
+  assert.match(expiry.answer,/Coke/);
+  assert.equal(expiry.link,'#/expiryreport');
+  await post('ask',{question:'how much GST needs to pay this month ?'},{status:403});
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true}});
+  assert.equal((await ask('how much GST needs to pay this month ?')).intent,'tax_payable');
+  cloud=false;
+  assert.equal((await ask('any expiring products available ?')).cloud_offer,'signup');
 });

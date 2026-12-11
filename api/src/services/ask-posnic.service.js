@@ -135,7 +135,7 @@ function intentFrom(question) {
   if (
     !/^(?:please )?(?:pay|record|send|add|set|change|edit|how to)\b/.test(text.trim()) &&
     /\b(?:tax(?:es)?|gst|vat)\b/.test(text) &&
-    /\b(?:payable|owed|owe|due|(?:need|have) to pay|to be paid)\b/.test(text)
+    /\b(?:payable|owed|owe|due|(?:needs?|have|has) to pay|to be paid)\b/.test(text)
   )
     return 'tax_payable';
   if (recentRequest(text)) return 'recent_sales';
