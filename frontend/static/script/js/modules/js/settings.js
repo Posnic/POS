@@ -10579,7 +10579,7 @@ function loadAssistProviderCatalog() {
     PosnicPro.request({url:'ask-posnic/shop-models/catalog',method:'POST',data:JSON.stringify(body)}, function(response) {
         if (request !== assistCatalogRequest) return;
         if (!Array.isArray(response.data)) { failed(response.message); return; }
-        select.append(new Option(PosnicPro.i18n.t('lang_assist_choose_model', 'Choose a model'), ''));
+        select.append(new Option(PosnicPro.i18n.t('lang_assist_choose_model', 'Choose model'), ''));
         response.data.forEach(function(model) { select.append(new Option(model.label, model.id)); });
         if (previous && response.data.some(function(model) { return model.id === previous; })) select.val(previous);
         select.prop('disabled', !response.data.length).trigger('change');
