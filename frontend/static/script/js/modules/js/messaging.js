@@ -326,6 +326,37 @@ PosnicPro.messaging = {
     PosnicPro.messaging.updateReadiness();
   },
 
+  // Connecting a phone is explicit opt-in. Save only connection fields, never
+  // unrelated provider drafts, receipts, campaigns or automatic-message rules.
+  enableForPhoneConnection: function (deviceId, ready, failed) {
+    var self = this;
+    var fail = function (message) {
+      PosnicPro.alert("error", message || "Could not enable WhatsApp. Please try again.");
+      failed();
+    };
+    if (!this.settingsLoaded || !this.can("manage_settings")) {
+      fail("WhatsApp settings are not ready or you do not have permission to change them.");
+      return;
+    }
+    PosnicPro.put({
+      url: "messaging/settings",
+      data: JSON.stringify({
+        whatsapp_enabled: true,
+        whatsapp_mode: "web",
+        whatsapp_device_id: deviceId
+      })
+    }, function (res) {
+      if (!res || res.type !== "success") {
+        fail(res && res.message);
+        return;
+      }
+      $("#messaging_wa_enabled").prop("checked", true);
+      $("#messaging_wa_mode").val("web");
+      self.updateReadiness();
+      ready();
+    }, function () { fail(); });
+  },
+
   updateReadiness: function () {
     var enabled = $("#messaging_wa_enabled").is(":checked");
     var scan = $("#messaging_wa_mode").val() !== "cloud";
