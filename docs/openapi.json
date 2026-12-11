@@ -6948,6 +6948,9 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "date_of_birth": {
+                    "type": "string"
+                  },
                   "name": {
                     "type": "string",
                     "minLength": 1,
@@ -7602,6 +7605,9 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "date_of_birth": {
+                    "type": "string"
+                  },
                   "name": {
                     "type": "string",
                     "minLength": 1,
