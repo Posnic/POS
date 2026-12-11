@@ -102,3 +102,22 @@ test('Assist links names to permitted POS pages while preserving the exact reply
     assert.equal(answer.querySelector('a'),null);
   } finally {dom.window.close();}
 });
+
+test('Cash Book recording phrases link to the ledger and never partially link to Money', () => {
+  const dom = new JSDOM('<nav class="vertical-menu"><a href="#/settings/cashbook" data-module="expense" data-access="read||write">Cash Book</a><a href="#/expensesreport" data-module="report" data-access="read">Cash Book</a><a href="#/paymentreport" data-module="report" data-access="read">Money</a></nav>', {runScripts:'outside-only'});
+  try {
+    const w=dom.window;
+    w.PosnicPro={userACL:{expense:{write:true},report:{read:true}},local:{get:()=>null}};
+    w.eval(fs.readFileSync(path.join(__dirname,'../frontend/static/script/js/core/command-palette.js'),'utf8'));
+    function links(){
+      const answer=w.document.createElement('div');
+      answer.textContent='Cash Book records Money Out and Money In. Open Cash Book Report or Money.';
+      w.PosnicPro.palette.linkPageMentions(answer);
+      return [...answer.querySelectorAll('a')].map(a=>[a.textContent,a.getAttribute('href')]);
+    }
+    const reports=[['Cash Book Report','#/expensesreport'],['Money','#/paymentreport']];
+    assert.deepEqual(links(),[['Cash Book','#/settings/cashbook'],['Money Out','#/settings/cashbook'],['Money In','#/settings/cashbook'],...reports]);
+    delete w.PosnicPro.userACL.expense;
+    assert.deepEqual(links(),reports);
+  } finally {dom.window.close();}
+});
