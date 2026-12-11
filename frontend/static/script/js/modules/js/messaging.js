@@ -173,9 +173,28 @@ PosnicPro.messaging = {
     });
   },
 
+  defaultTestPhonePrefix: function () {
+    var input = $("#messaging_wa_test_phone");
+    if (!input.length || String(input.val() || "").trim()) return;
+    var countries = window.intlTelInputGlobals;
+    if (!countries || !countries.getCountryData) return;
+    var normalize = function (value) {
+      return String(value || "").split(" (")[0].trim().toLowerCase();
+    };
+    var country = normalize(PosnicPro.local.get("country_setting"));
+    if (!country) return;
+    var match = countries.getCountryData().find(function (item) {
+      return item.iso2 === country || normalize(item.name) === country;
+    });
+    if (match && /^\d{1,4}$/.test(match.dialCode)) {
+      input.val("+" + match.dialCode);
+    }
+  },
+
   render: function (s) {
     s = s || {};
     this.settingsLoaded = true;
+    this.defaultTestPhonePrefix();
     $("#messaging_sms_enabled").prop("checked", !!s.sms_enabled);
     $("#messaging_sms_provider").val(s.sms_provider || "");
     $("#messaging_sms_template").val(s.sms_template || "");
