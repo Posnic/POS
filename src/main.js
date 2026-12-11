@@ -4646,9 +4646,19 @@ app.whenReady().then(async () => {
     const ports = await resolveLocalPorts({
       appName: app.getName(),
       userDataPath: app.getPath('userData'),
+      ownsMongo: port => new MongoDBManager()._ownsRunningMongo(port),
     });
     process.env.SYNC_AGENT_PORT = String(await resolveSyncStatusPort(ports));
     process.env.POSNIC_MONGO_PORT = String(ports.mongoPort);
+    process.env.POSNIC_RESOLVED_MONGO_PORT = String(ports.mongoPort);
+    if (process.env.MONGODB_URI) {
+      const localTarget = new URL(process.env.MONGODB_URI);
+      if (['localhost', '127.0.0.1', '[::1]'].includes(localTarget.hostname)) {
+        localTarget.hostname = '127.0.0.1';
+        localTarget.port = String(ports.mongoPort);
+        process.env.MONGODB_URI = localTarget.toString();
+      }
+    }
     process.env.PORT = String(ports.apiPort);
     if (!process.env.MONGODB_URI) {
       /* mongod is deliberately bound to IPv4 loopback only. `localhost` may
@@ -4773,13 +4783,13 @@ app.whenReady().then(async () => {
       console.error('  Failed to start bundled MongoDB:', error.message);
       console.log('Checking for a system MongoDB service...\n');
       // Fail fast with an actionable screen instead of hanging on a dead DB.
-      const systemMongoAvailable = profiles.state.shops.length === 1 && !customUserData && await mongoDBManager.isPortOpen(2000);
+      const systemMongoAvailable = await mongoDBManager._ownsRunningMongo();
       if (!systemMongoAvailable) {
         updateStartupStatus(
           'error',
           'Database could not be started',
           error.code === 'MONGODB_PROFILE_MISMATCH' ? error.message :
-            'Automatic repair was attempted. Click Restart App; if this repeats, open the log file and contact Posnic support.'
+            error.message + ' Check available disk space and the database log before retrying. Your data has not been repaired or reset.'
         );
         return; // do not start the API against a dead database
       }
@@ -4787,25 +4797,18 @@ app.whenReady().then(async () => {
     }
     // If the database process dies mid-session (power event, OOM), restart it
     // once automatically instead of leaving the POS frozen.
-    mongoDBManager.onUnexpectedExit = async () => {
-      updateHealthStatus({ mongodb: 'crashed', mongodbCrashedAt: new Date().toISOString() });
-      try {
-        await mongoDBManager.start();
-        updateHealthStatus({ mongodb: 'ready', mongodbRestartedAt: new Date().toISOString() });
-        console.log('MongoDB restarted after unexpected exit');
-      } catch (restartError) {
-        console.error('MongoDB restart failed:', restartError.message);
-        updateHealthStatus({ status: 'error', mongodb: 'failed' });
-        dialog.showErrorBox(
-          'Posnic - Database stopped',
-          'The local database stopped and could not be restarted automatically.\n' +
-          'Please close and reopen Posnic. If the problem repeats, contact support.'
-        );
+    mongoDBManager.onUnexpectedExit = require('./database-restart')({
+      stopping: () => shutdownInProgress,
+      start: () => mongoDBManager.start({ allowRepair: false }),
+      status: state => updateHealthStatus({ mongodb: state, mongodbRecoveryAt: new Date().toISOString() }),
+      failed: error => {
+        console.error('MongoDB recovery stopped:', error.code || error.name);
+        dialog.showErrorBox('Posnic - Database stopped', error.message + '\nYour data has not been reset or repaired.');
       }
-    };
+    });
   } else {
     console.log(' Bundled MongoDB not found');
-    const systemMongoAvailable = profiles.state.shops.length === 1 && !customUserData && await mongoDBManager.isPortOpen(2000);
+    const systemMongoAvailable = await mongoDBManager._ownsRunningMongo();
     if (!systemMongoAvailable) {
       updateStartupStatus(
         'error',

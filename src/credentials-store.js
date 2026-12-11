@@ -168,6 +168,7 @@ function buildUri({ username, password }, previousUri) {
        credentials used `localhost`, which can resolve to ::1 first on Linux;
        normalize those records as they are read so upgrades recover too. */
     if (url.hostname === 'localhost') url.hostname = '127.0.0.1';
+    if (url.hostname === '127.0.0.1' && process.env.POSNIC_RESOLVED_MONGO_PORT) url.port = process.env.POSNIC_RESOLVED_MONGO_PORT;
     url.username = encodeURIComponent(username);
     url.password = encodeURIComponent(password);
     return url.toString();
