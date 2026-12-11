@@ -208,7 +208,7 @@ PosnicPro.gstrTwo = {
                         item_footer_sgsttotal += row.item_sgst_tax;
                         var trow = '<tr>' +
                                 '<td><span>' + row.item_supplier_gst_number + '</span></td>' +
-                                '<td><span>' +  $('<span>').text(row.supplier_invoice_number || row.item_receiving_id).html() + '</span></td>' +
+                                '<td><span>' +  $('<span>').text(row.supplier_invoice_number || '').html() + '</span></td>' +
                                 '<td><span>' + row.item_date + '</span></td>' +
                                 '<td class="text-right">' + currency + '&nbsp;<span class="number">' + row.item_total + '</span></td>' +
                                 '<td class="text-right"><span class="number">' + row.item_tax + '</span></td>' +

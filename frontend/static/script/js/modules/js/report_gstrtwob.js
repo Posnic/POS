@@ -58,7 +58,7 @@ PosnicPro.gstrTwob = {
                 $('.to-month').text(two[0]);
                 $('.to-year').text(two[1]);
                 $(".legal-name").html(PosnicPro.local.get('branchname'));
-                var gstn_number = $('#branch_gstin_number').val();
+                var gstn_number = PosnicPro.local.get('branchgstin') || '';
                 $(".company_gstin").text(gstn_number);
                 var currency = PosnicPro.local.get('currencySign');
 
