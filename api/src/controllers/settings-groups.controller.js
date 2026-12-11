@@ -53,12 +53,14 @@ const isOwnerClass = (req) =>
   OWNER_TYPES.includes(String(req.user?.usertype || req.user?.role || '').toLowerCase());
 
 /* Which branches this user may act on. A copy touches TWO of them, and the
-   destination is the dangerous one - it is the branch being overwritten. An
-   account with no branch_access list is an unrestricted one (owner/admin), so
-   an empty list means "all", not "none". */
+   destination is the branch being overwritten. A missing assignment on staff
+   restricts the operation to a validated active branch. */
 const branchesAllowed = (req) => {
   const list = req.user?.branch_access;
-  if (!Array.isArray(list) || !list.length) return null; // null = unrestricted
+  if (!Array.isArray(list) || !list.length) {
+    if (['super_admin', 'owner'].includes(req.user?.usertype || req.user?.role)) return null;
+    return new Set(req.tenantContext?.validated ? [String(req.tenantContext.branchId)] : []);
+  }
   return new Set(list.map((b) => String(b?.branch_id || b)));
 };
 const mayTouchBranch = (req, branchId) => {
@@ -174,7 +176,7 @@ module.exports = {
       const { level, ...values } = body;
       if (
         Object.hasOwn(values, 'allow_sale_hard_delete') &&
-        String(req.user?.usertype || req.user?.role || '').toLowerCase() !== 'super_admin'
+        !require('../utils/account-authority').installationOwner(req.user)
       ) {
         return fail(res, 'Only super admins can change the sale hard-delete setting', 403);
       }

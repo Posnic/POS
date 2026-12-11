@@ -802,12 +802,23 @@ class DashboardModel extends BaseModel {
    */
   async getOverviewModel(data, options = {}) {
     const financials = !!(options && options.financials);
-    const [totalsR, paymentR, topR, lowStock, profitR] = await Promise.all([
+    const { branch_id, license } = this.getContextMatch();
+    const branchSettings =
+      branch_id && license
+        ? this.getCollection('branches').then((collection) =>
+            collection.findOne(
+              { _id: branch_id, license },
+              { projection: { number_format: 1, country: 1, sortname: 1 } }
+            )
+          )
+        : null;
+    const [totalsR, paymentR, topR, lowStock, profitR, branch] = await Promise.all([
       this.getDashboardTotalAmountsModel(data),
       this.getDashboardPaymentModeDataModel(data),
       this.getDashboardBestSellingProductsModel(data),
       this.getLowStockSummary(data),
       financials ? this.getProfitSummaryModel(data) : Promise.resolve(null),
+      branchSettings,
     ]);
 
     const totals = (totalsR && totalsR.data) || {};
@@ -873,6 +884,9 @@ class DashboardModel extends BaseModel {
       data: {
         filter: (data && data.filter) || 'month',
         financials,
+        numberLocale: branch
+          ? require('../helpers/receipt-design').numberLocale(branch) || null
+          : undefined,
         totals: {
           sales_days: list.sales_x_axis || [],
           sales_amounts: salesAmounts,

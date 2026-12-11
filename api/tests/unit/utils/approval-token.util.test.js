@@ -12,6 +12,19 @@ const {
 } = require('../../../src/utils/approval-token.util');
 
 describe('approval-token', () => {
+  test('a till approval is valid only in the issuing branch', () => {
+    const { runWithRequestContext } = require('../../../src/utils/request-context');
+    const token = runWithRequestContext({ currentBranch: 'north' }, () =>
+      signApproval({ action: 'refund', cashier_user_id: 'c1' })
+    );
+    expect(
+      runWithRequestContext({ currentBranch: 'north' }, () => isApprovedFor(token, 'refund', 'c1'))
+    ).toBe(true);
+    expect(
+      runWithRequestContext({ currentBranch: 'south' }, () => isApprovedFor(token, 'refund', 'c1'))
+    ).toBe(false);
+    expect(isApprovedFor(token, 'refund', 'c1')).toBe(false);
+  });
   test('sign -> verify round-trips the payload and adds an expiry', () => {
     const t = signApproval({ action: 'void_sale', cashier_user_id: 'c1' });
     const p = verifyApproval(t);

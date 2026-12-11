@@ -39,7 +39,7 @@ class AuthorizationService {
    * Set (or clear) a user's manager PIN. A non-empty pin is validated (4-8
    * digits) and stored as a bcrypt hash; an empty/null pin clears it.
    */
-  async setManagerPin({ userId, pin, license }) {
+  async setManagerPin({ userId, pin, license, targetScope = {} }) {
     if (!userId || !mongoose.Types.ObjectId.isValid(String(userId))) {
       return { status: false, statusCode: 400, message: 'A valid user_id is required' };
     }
@@ -51,7 +51,7 @@ class AuthorizationService {
       }
       hash = await bcrypt.hash(raw, 10);
     }
-    const filter = { _id: new mongoose.Types.ObjectId(String(userId)) };
+    const filter = { ...targetScope, _id: new mongoose.Types.ObjectId(String(userId)) };
     if (license) filter.license = license;
     const result = await User.updateOne(filter, { $set: { manager_pin: hash } });
     if (!result.matchedCount) {
@@ -65,12 +65,12 @@ class AuthorizationService {
    * record a MANAGER_APPROVAL audit event and return the approver. Fails closed
    * (403) if no allowed manager's PIN matches.
    */
-  async verifyManagerPin({ pin, action, license, actor, entityId }) {
+  async verifyManagerPin({ pin, action, license, actor, entityId, approverScope = {} }) {
     const raw = String(pin || '').trim();
     if (!raw) return { status: false, statusCode: 400, message: 'PIN is required' };
     if (!action) return { status: false, statusCode: 400, message: 'action is required' };
 
-    const filter = { manager_pin: { $ne: null } };
+    const filter = { ...approverScope, manager_pin: { $ne: null } };
     if (license) filter.license = license;
     const candidates = await User.find(filter)
       .select('+manager_pin +access +usertype +firstname +lastname +username +email')
@@ -121,7 +121,7 @@ class AuthorizationService {
    * Assign (or clear) a user's RFID/swipe card. Stores a SHA-256 hash of the
    * normalised UID; a card can belong to only one user per tenant.
    */
-  async setRfid({ userId, cardUid, license }) {
+  async setRfid({ userId, cardUid, license, targetScope = {} }) {
     if (!userId || !mongoose.Types.ObjectId.isValid(String(userId))) {
       return { status: false, statusCode: 400, message: 'A valid user_id is required' };
     }
@@ -145,7 +145,7 @@ class AuthorizationService {
         };
       }
     }
-    const filter = { _id: new mongoose.Types.ObjectId(String(userId)) };
+    const filter = { ...targetScope, _id: new mongoose.Types.ObjectId(String(userId)) };
     if (license) filter.license = license;
     const result = await User.updateOne(filter, { $set: { rfid_hash: hash } });
     if (!result.matchedCount) return { status: false, statusCode: 404, message: 'User not found' };
@@ -154,10 +154,10 @@ class AuthorizationService {
 
   // Look up the (lean) user who holds a card, or null. Selects the fields the
   // callers need (access/usertype/name).
-  async findUserByCard(cardUid, license) {
+  async findUserByCard(cardUid, license, scope = {}) {
     const hash = hashCard(cardUid);
     if (!hash) return null;
-    const filter = { rfid_hash: hash };
+    const filter = { ...scope, rfid_hash: hash };
     if (license) filter.license = license;
     return User.findOne(filter)
       .select('+rfid_hash +access +usertype +firstname +lastname +username +email')
@@ -168,10 +168,10 @@ class AuthorizationService {
    * Verify a swiped card belongs to a manager allowed to perform `action`; on
    * success record a MANAGER_APPROVAL audit event. Fails closed (403).
    */
-  async verifyManagerCard({ card_uid, action, license, actor, entityId }) {
+  async verifyManagerCard({ card_uid, action, license, actor, entityId, approverScope = {} }) {
     if (!card_uid) return { status: false, statusCode: 400, message: 'Card is required' };
     if (!action) return { status: false, statusCode: 400, message: 'action is required' };
-    const m = await this.findUserByCard(card_uid, license);
+    const m = await this.findUserByCard(card_uid, license, approverScope);
     if (!m || !this._canAuthorise(m, action)) {
       return {
         status: false,
@@ -214,7 +214,8 @@ class AuthorizationService {
   // POS matrix grants it.
   _canAuthorise(user, action) {
     const type = String(user.usertype || '').toLowerCase();
-    if (MANAGER_TYPES.includes(type)) return true;
+    if (require('../utils/account-authority').moduleAdministrator(user)) return true;
+    if (!user.access?.pos && MANAGER_TYPES.includes(type)) return true;
     const pos = (user.access && user.access.pos) || {};
     return pos[action] === true;
   }

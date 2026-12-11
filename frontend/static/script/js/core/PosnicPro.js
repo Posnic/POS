@@ -2211,7 +2211,7 @@ PosnicPro = {
     posCan: function (action) {
         var usertype = PosnicPro.local.get('usertype');
         // Owner-class accounts always pass (also grandfathers pre-roles shops).
-        if (usertype === 'super_admin' || usertype === 'admin' || usertype === 'manager') {
+        if (usertype === 'super_admin' || usertype === 'admin' || usertype === 'owner') {
             return true;
         }
         var pos = PosnicPro.userACL && PosnicPro.userACL.pos;

@@ -49,6 +49,21 @@
                     <div class="card-header"><h5 class="card-title mb-0"><lang class="lang_authorised_signatory">Authorised signatory</lang></h5></div>
                     <div class="card-body" id="branch-signature-settings"></div>
                 </div>
+                <div class="card m-b-30" id="branch-admin-card" hidden>
+                    <div class="card-header"><h5><lang class="lang_branch_admin_access">Branch Admin access</lang></h5></div>
+                    <form class="card-body" id="branch-admin-grant" autocomplete="off">
+                        <p><lang class="lang_issue_access_to_this_branch_s_receipt_sett">Issue access to this branch’s receipt settings, registers and local staff directory.</lang></p>
+                        <label for="branch-admin-email"><lang class="lang_administrator_email">Administrator email</lang></label>
+                        <input id="branch-admin-email" type="email" class="form-control" required maxlength="254">
+                        <label><input id="branch-admin-financials" type="checkbox"> <lang class="lang_allow_this_branch_s_sales_summary">Allow this branch’s sales summary</lang></label>
+                        <label for="branch-admin-password"><lang class="lang_confirm_owner_password">Confirm owner password</lang></label>
+                        <input id="branch-admin-password" type="password" class="form-control" required autocomplete="current-password">
+                        <button type="submit" value="issue" class="btn btn-primary"><lang class="lang_issue_or_replace_credential">Issue or replace credential</lang></button>
+                        <button type="submit" value="revoke" class="btn btn-secondary"><lang class="lang_revoke_access">Revoke access</lang></button>
+                        <p><a id="branch-admin-panel" target="_blank" rel="noopener"><lang class="lang_open_branch_admin_login">Open Branch Admin login</lang></a></p>
+                        <output id="branch-admin-result" style="overflow-wrap:anywhere"></output>
+                    </form>
+                </div>
             </div>
 
             <div class="col-lg-8 col-xl-9">
@@ -198,6 +213,14 @@
                                 </div>
                             </div>
                             <div class="form-row">
+                                <div class="form-group col-md-6">
+                                    <label for="number_format"><lang class="lang_number_format">Number format</lang></label>
+                                    <select class="form-control border-control" name="number_format" id="number_format" data-search-aliases="number grouping|thousands separator|receipt number format">
+                                        <option value="auto"><lang class="lang_branch_default">Branch default</lang></option>
+                                        <option value="international"><lang class="lang_international_1_234_567_89">International (1,234,567.89)</lang></option>
+                                        <option value="indian"><lang class="lang_indian_12_34_567_89">Indian (12,34,567.89)</lang></option>
+                                    </select>
+                                </div>
                                 <div class="form-group col-md-6">
                                     <label for="time_zone">
                                         <lang class="lang_timezone_title">Time Zone </lang> <span

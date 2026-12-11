@@ -1,4 +1,5 @@
 // src/models/customer.model.js
+const { validCustomerTaxNumber } = require('../constants/customers.constants');
 const BaseModel = require('./base.model');
 require('mongodb');
 
@@ -86,7 +87,7 @@ class CustomerModel extends BaseModel {
       gst_number: {
         type: 'String',
         select: true,
-        match: [/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/, 'Invalid GST number'],
+        validate: { validator: validCustomerTaxNumber, message: 'Invalid customer tax number' },
       },
       /*
        * The registered business the invoice should be made out to.
@@ -199,8 +200,7 @@ class CustomerModel extends BaseModel {
 
     // GST number validation
     if (data.gst === 'enabled' && data.gst_number) {
-      const gstRegex = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
-      if (!gstRegex.test(data.gst_number)) {
+      if (!validCustomerTaxNumber(data.gst_number)) {
         errors.push({ field: 'gst_number', message: 'Invalid GST number format' });
       }
     }

@@ -495,6 +495,7 @@ PosnicPro.receiptLogo = function (paperWidth) {
                Read from the markup like everything else here. */
             footerImageCaption: textOf($root.find('.footer-image-caption')),
             currency: currencyOf([total, subTotal, change]),
+            numberLocale: $root.find('[data-number-locale]').first().attr('data-number-locale'),
             currencyDigits: digits,
             storeName: textOf($root.find('.print_store_name')),
             storeAddress: address.join('\n'),

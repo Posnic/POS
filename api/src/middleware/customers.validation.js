@@ -1,3 +1,4 @@
+const { validCustomerTaxNumber } = require('../constants/customers.constants');
 const { body, query, param } = require('express-validator');
 const { FIELD_LIMITS, VALIDATION_PATTERNS } = require('../constants/customers.constants');
 
@@ -64,7 +65,7 @@ const validateCreateCustomer = [
     .trim()
     .custom((value) => {
       if (value && value.length > 0) {
-        if (!VALIDATION_PATTERNS.GST_NUMBER.test(value)) {
+        if (!validCustomerTaxNumber(value)) {
           throw new Error('Invalid GST number format');
         }
       }
@@ -76,7 +77,7 @@ const validateCreateCustomer = [
     .trim()
     .custom((value) => {
       if (value && value.length > 0) {
-        if (!VALIDATION_PATTERNS.GST_NUMBER.test(value)) {
+        if (!validCustomerTaxNumber(value)) {
           throw new Error('Invalid GSTIN number format');
         }
       }
@@ -157,7 +158,7 @@ const validateUpdateCustomer = [
     .trim()
     .custom((value) => {
       if (value && value.length > 0) {
-        if (!VALIDATION_PATTERNS.GST_NUMBER.test(value)) {
+        if (!validCustomerTaxNumber(value)) {
           throw new Error('Invalid GST number format');
         }
       }

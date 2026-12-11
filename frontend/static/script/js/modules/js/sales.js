@@ -1046,7 +1046,7 @@ PosnicPro.sales = {
             : /partial/i.test(String(d.payment_status || '')) ? PosnicPro.i18n.t('lang_partially_paid_3', 'PARTIALLY PAID')
             : unpaid ? PosnicPro.i18n.t('lang_unpaid_2', 'UNPAID') : PosnicPro.i18n.t('lang_paid_2', 'PAID');
         var logo = PosnicPro.local.get('branchimage');
-        var taxLabel = PosnicPro.local.get('gst_action') === 'enable' ? PosnicPro.i18n.t('lang_gstin', 'GSTIN') : PosnicPro.i18n.t('lang_tax_id', 'Tax ID');
+        var taxLabel = window.PosnicReceiptDesign?.countryCode?.({}, PosnicPro.local.get('country_setting')) === 'KE' ? 'KRA PIN' : (PosnicPro.local.get('gst_action') === 'enable' ? PosnicPro.i18n.t('lang_gstin', 'GSTIN') : PosnicPro.i18n.t('lang_tax_id', 'Tax ID'));
         var seller = '<div class="q-seller">'
             + (logo && logo !== 'store.png' ? '<img loading="lazy" decoding="async" class="q-logo" src="' + esc(logo) + '" alt="">' : '')
             + '<div class="q-shop">' + esc(PosnicPro.local.get('branchname') || '') + '</div>';
@@ -4854,7 +4854,7 @@ PosnicPro.sales.editSale = {
         }
 
         if (salesAction === 'return') {
-            PosnicPro.sales.returnSalesLineTable = $('#sales_new_items_table tbody tr').map(function () {
+            PosnicPro.sales.returnSalesLineTable = $('#sales_new_items_table tbody tr:not(.sales_new_tablerow_content_area)').map(function () {
                 let itemid = $(this).find(':nth-child(9)').text();
                 var available_qty = parseInt($('#returndecreSales_' + itemid).text()) + parseInt($('#returnavailable_' + itemid).text());
                 var total_item_quantity = $('#touchsale_item_return_qty' + itemid).val();
@@ -4900,7 +4900,7 @@ PosnicPro.sales.editSale = {
                     discount_description: $('#discount_description').val()
                 };
             }).get();
-            PosnicPro.sales.returnitemSalesLineTable = $('#sales_return_items_table tbody tr').map(function () {
+            PosnicPro.sales.returnitemSalesLineTable = $('#sales_return_items_table tbody tr:not(.sales_new_tablerow_content_area)').map(function () {
                 let itemid = $(this).find(':nth-child(11)').text();
                 var gst_tax_value = $('#returnSalesGstTax_' + itemid).text();
                 var branch_state = $("#setting_state").val();
@@ -4937,12 +4937,7 @@ PosnicPro.sales.editSale = {
                     sales_description: $('#sales_description').val()
                 };
             }).get();
-            var editSalesCompanyPrice = 0;
-            var process_return = PosnicPro.sales.returnSalesLineTable.length;
-            for (var i = 0; i < process_return; i++) {
-                editSalesCompanyPrice += parseInt(PosnicPro.sales.returnSalesLineTable[i].company_price_total);
-            }
-            var process_status = (isNaN(editSalesCompanyPrice) === true) ? 'FullReturn' : 'PartialReturn';
+            var process_status = PosnicPro.sales.returnSalesLineTable.length ? 'PartialReturn' : 'FullReturn';
             var SalesDocumentId = 0;
             SalesDocumentId = PosnicPro.sales.editSaleId;
             SalesDocumentId = (salesAction === 'return') ? PosnicPro.sales.refundSaleId : SalesDocumentId;
@@ -6294,7 +6289,7 @@ PosnicPro.sales.quantity = {
         $("#save_submit").removeClass("disabled");
         $("#return_button").attr("disabled", true);
         $('#check_button').removeAttr("disabled");
-        PosnicPro.sales.addLineTable = $('#sales_new_items_table tbody tr').map(function () {
+        PosnicPro.sales.addLineTable = $('#sales_new_items_table tbody tr:not(.sales_new_tablerow_content_area)').map(function () {
             var id = $(this).find(':nth-child(9)').text();
             var value_product = $('#returnItemChangeQuantityValue_' + id).text();
             var item_name = $('#addSalesLineItemName_' + id).text();
@@ -6420,7 +6415,7 @@ PosnicPro.sales.quantity = {
                 $('#sales_return_items_table tbody').prepend(rowHTMLLine);
             }
         }).get();
-        PosnicPro.sales.addLineTable = $('#sales_new_items_table tbody tr').map(function () {
+        PosnicPro.sales.addLineTable = $('#sales_new_items_table tbody tr:not(.sales_new_tablerow_content_area)').map(function () {
             var itemid = $(this).find(':nth-child(9)').text();
             return {
                 return_total: $('#returnSalesLineTotal_' + itemid).text(),
@@ -9741,7 +9736,7 @@ PosnicPro.quotes = {
         if (!ed) { return; }
         var esc = PosnicPro.quotes._esc;
         var money = PosnicPro.quotes._money;
-        var taxLabel = PosnicPro.local.get('gst_action') === 'enable' ? PosnicPro.i18n.t('lang_gstin', 'GSTIN') : PosnicPro.i18n.t('lang_tax_id', 'Tax ID');
+        var taxLabel = window.PosnicReceiptDesign?.countryCode?.({}, PosnicPro.local.get('country_setting')) === 'KE' ? 'KRA PIN' : (PosnicPro.local.get('gst_action') === 'enable' ? PosnicPro.i18n.t('lang_gstin', 'GSTIN') : PosnicPro.i18n.t('lang_tax_id', 'Tax ID'));
         var logo = PosnicPro.local.get('branchimage');
         var custName = $.trim($('#qe_cust_name').val());
         var vu = $('#qe_valid_until').val();
@@ -10127,7 +10122,7 @@ PosnicPro.quotes = {
             var esc = PosnicPro.quotes._esc;
             var money = PosnicPro.quotes._money;
             var open = ['open', 'draft', 'sent'].indexOf(q.status) !== -1;
-            var taxLabel = PosnicPro.local.get('gst_action') === 'enable' ? PosnicPro.i18n.t('lang_gstin', 'GSTIN') : PosnicPro.i18n.t('lang_tax_id', 'Tax ID');
+            var taxLabel = window.PosnicReceiptDesign?.countryCode?.({}, PosnicPro.local.get('country_setting')) === 'KE' ? 'KRA PIN' : (PosnicPro.local.get('gst_action') === 'enable' ? PosnicPro.i18n.t('lang_gstin', 'GSTIN') : PosnicPro.i18n.t('lang_tax_id', 'Tax ID'));
             var d = function (v) { return v ? new Date(v).toLocaleDateString('en-IN') : ''; };
             /* Inline-editable field: contenteditable on an open quote,
                plain text once converted or cancelled. */
@@ -10448,7 +10443,7 @@ PosnicPro.quotes = {
             phone: real(PosnicPro.local.get('branchphone')),
             email: real(PosnicPro.local.get('branchemail')),
             gstin: real(PosnicPro.local.get('branchgstin')),
-            taxLabel: PosnicPro.local.get('gst_action') === 'enable' ? PosnicPro.i18n.t('lang_gstin', 'GSTIN') : PosnicPro.i18n.t('lang_tax_id', 'Tax ID'),
+            taxLabel: window.PosnicReceiptDesign?.countryCode?.({}, PosnicPro.local.get('country_setting')) === 'KE' ? 'KRA PIN' : (PosnicPro.local.get('gst_action') === 'enable' ? PosnicPro.i18n.t('lang_gstin', 'GSTIN') : PosnicPro.i18n.t('lang_tax_id', 'Tax ID')),
             signature: PosnicPro.local.get('quotesignature') || ''
         };
     },

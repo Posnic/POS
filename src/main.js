@@ -5514,6 +5514,11 @@ function startServer() {
   // Server startup is now async due to MongoDB setup
   const startServerFn = require(serverPath);
   startServerFn({
+    maintenanceAccess: require('./maintenance-access').createMaintenanceAccess(
+      app.getPath('userData'), (action, input) => require('./maintenance-access').runMaintenanceAction(
+        { manager: getBackupManager(), updateService, version: app.getVersion() }, action, input
+      )
+    ),
     onProgress: ({ stage, text, details, progress }) => {
       if (stage === 'timing' && details) {
         if (details.name === 'apiModulesLoaded') {

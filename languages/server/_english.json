@@ -341,6 +341,9 @@
   "Branch not found.": [
     "src/services/install.service.js"
   ],
+  "Branch unavailable": [
+    "src/utils/assigned-branches.js"
+  ],
   "Branch updated successfully": [
     "src/models/branch.model.js"
   ],
@@ -460,6 +463,9 @@
   "Choose a valid Take Away order and branch": [
     "src/repositories/sale.repository.js"
   ],
+  "Choose a valid number format.": [
+    "src/models/setting.model.js"
+  ],
   "Choose an enabled venue and enter a room number (up to 40 characters).": [
     "src/repositories/sale.repository.js"
   ],
@@ -478,6 +484,12 @@
   ],
   "Common settings updated": [
     "src/controllers/settings.controller.js"
+  ],
+  "Company role administration required.": [
+    "src/routes/roles.routes.js"
+  ],
+  "Company settings access required.": [
+    "src/routes/settings-groups.routes.js"
   ],
   "Conflicting duplicate items in CSV. Nothing was imported.": [
     "src/repositories/item.repository.js"
@@ -782,6 +794,9 @@
   ],
   "Embedding text exceeds its limit.": [
     "src/services/ask-posnic-embedding.service.js"
+  ],
+  "Employee unavailable.": [
+    "src/models/user.model.js"
   ],
   "Enable Recycle Bin before deleting sales": [
     "src/models/base.model.js"
@@ -1093,6 +1108,9 @@
   "Invalid customer IDs": [
     "src/services/customer.service.js"
   ],
+  "Invalid customer tax number": [
+    "src/models/customer.model.js"
+  ],
   "Invalid email format": [
     "src/models/customer.model.js"
   ],
@@ -1125,6 +1143,9 @@
   ],
   "Invalid purchase order id": [
     "src/repositories/purchase-order.repository.js"
+  ],
+  "Invalid purchase unit cost": [
+    "src/models/receiving.model.js"
   ],
   "Invalid quote id": [
     "src/repositories/quote.repository.js"
@@ -2389,6 +2410,9 @@
   "The shop has turned this phone off. Sign in again to use it.": [
     "src/middleware/auth.js"
   ],
+  "The signed-in owner must remain active.": [
+    "src/models/user.model.js"
+  ],
   "The user belonging to this token no longer exists.": [
     "src/controllers/auth.controller.js"
   ],
@@ -2422,6 +2446,12 @@
   ],
   "This Branch details already exist in our system": [
     "src/models/branch.model.js"
+  ],
+  "This account is disabled.": [
+    "src/middleware/auth.js"
+  ],
+  "This account or branch assignment requires the company owner.": [
+    "src/models/user.model.js"
   ],
   "This action is not enabled for your account. Ask an owner to review Ask Posnic Access & actions and your normal module permissions.": [
     "src/controllers/ask-posnic.controller.js"
@@ -2919,6 +2949,9 @@
   ],
   "Your password was recently changed. Please log in again.": [
     "src/middleware/auth.js"
+  ],
+  "Your role cannot change goods receipts.": [
+    "src/routes/receivings.routes.js"
   ],
   "Your role cannot prepare that action.": [
     "src/controllers/ask-posnic.controller.js"

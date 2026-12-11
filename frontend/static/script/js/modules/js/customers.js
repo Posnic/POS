@@ -1,5 +1,10 @@
 PosnicPro.customers = {
     customerAction: 'add',
+    showKenyanTaxNumber: function (value) {
+        var isKenya = window.PosnicReceiptDesign?.countryCode?.({}, PosnicPro.local.get('country_setting')) === 'KE';
+        $('#customer_kra_field').prop('hidden', !isKenya);
+        $('#customer_kra_pin').val(value || '');
+    },
     customer_phone: null,
     setPhone: function (number) {
         var input = PosnicPro.customers.customer_phone;
@@ -417,6 +422,13 @@ PosnicPro.customers = {
                 url += '/' + $('#customer_id').val();
             }
             var formData = PosnicPro.getFormData($('#customer_add_form'));
+            if (!$('#customer_kra_field').prop('hidden')) {
+                var pin = $('#customer_kra_pin')[0];
+                pin.value = pin.value.trim().toUpperCase();
+                if (!pin.reportValidity()) return;
+                delete formData.gstin_number;
+                formData.gst_number = pin.value;
+            }
             formData.allow_shared_phone = $('#customer_shared_phone').prop('checked');
             var phoneInput = PosnicPro.customers.customer_phone;
             formData.phone = $('#customer_phone').val().trim() && phoneInput ? phoneInput.getNumber() : '';
@@ -599,6 +611,7 @@ PosnicPro.customers = {
                 data = response.data;
                 PosnicPro.record_id = id;
                 $('#customer_id').val(PosnicPro.record_id);
+                PosnicPro.customers.showKenyanTaxNumber(data.gst_number);
                 $('#customer_name').val(data.name);
                 PosnicPro.customers.setPhone(data.phone);
                 $('#customer_email').val(data.email);
@@ -749,6 +762,7 @@ PosnicPro.customers = {
         PosnicPro.customers.editCustomer(id);
     },
     addCustomerButton: function () {
+        PosnicPro.customers.showKenyanTaxNumber('');
         var loader = $(".loader-customer");
         loader.find(".loadingSpinner:first").remove();
             $('#customer_title').text(PosnicPro.i18n.t('lang_new_title', 'Add'));

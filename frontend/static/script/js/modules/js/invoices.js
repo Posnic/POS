@@ -274,7 +274,8 @@ PosnicPro.invoices = {
         if (!ed) { return; }
         var esc = PosnicPro.invoices._esc;
         var money = PosnicPro.invoices._money;
-        var taxLabel = PosnicPro.local.get('gst_action') === 'enable' ? PosnicPro.i18n.t('lang_gstin', 'GSTIN') : PosnicPro.i18n.t('lang_tax_id', 'Tax ID');
+        var kenyaInvoice = window.PosnicReceiptDesign?.countryCode?.({}, PosnicPro.local.get('country_setting')) === 'KE';
+        var taxLabel = window.PosnicReceiptDesign?.countryCode?.({}, PosnicPro.local.get('country_setting')) === 'KE' ? 'KRA PIN' : (PosnicPro.local.get('gst_action') === 'enable' ? PosnicPro.i18n.t('lang_gstin', 'GSTIN') : PosnicPro.i18n.t('lang_tax_id', 'Tax ID'));
         var logo = PosnicPro.local.get('branchimage');
         var custName = $.trim($('#ie_cust_name').val());
         var due = $('#ie_due_date').val();
@@ -322,10 +323,10 @@ PosnicPro.invoices = {
                 + '<td class="text-right">' + money(PosnicPro.quotes._edLineTotal(l)) + '</td></tr>';
         });
         h += '</tbody><tfoot>'
-            + '<tr class="q-sub"><td colspan="4" class="text-right"><lang class="lang_subtotal">Subtotal</lang></td><td class="text-right">' + money(m.subtotal) + '</td></tr>'
+            + '<tr class="q-sub"><td colspan="4" class="text-right">' + (kenyaInvoice ? 'Net value' : '<lang class="lang_subtotal">Subtotal</lang>') + '</td><td class="text-right">' + money(kenyaInvoice ? m.subtotal - m.taxSum : m.subtotal) + '</td></tr>'
             + (m.taxRows && m.taxRows.length
                 ? m.taxRows.map(function (t) {
-                    return '<tr class="q-sub"><td colspan="4" class="text-right">' + esc(t.label) + '</td><td class="text-right">' + money(t.amount) + '</td></tr>';
+                    return '<tr class="q-sub"><td colspan="4" class="text-right">' + esc(t.label) + (kenyaInvoice ? ' (included in total)' : '') + '</td><td class="text-right">' + money(t.amount) + '</td></tr>';
                 }).join('')
                 : (m.taxSum > 0 ? '<tr class="q-sub"><td colspan="4" class="text-right"><lang class="lang_module_tax">Tax</lang></td><td class="text-right">' + money(m.taxSum) + '</td></tr>' : ''))
             + (m.qdisc > 0 ? '<tr class="q-sub"><td colspan="4" class="text-right">Discount' + (m.dtype === 'percent' ? ' (' + m.dval + '%)' : '') + '</td><td class="text-right">-' + money(m.qdisc) + '</td></tr>' : '');
@@ -593,7 +594,8 @@ PosnicPro.invoices = {
         var d = PosnicPro.invoices._d;
         var open = PosnicPro.invoices._editable(inv);
         var booked = PosnicPro.invoices._booked(inv);
-        var taxLabel = PosnicPro.local.get('gst_action') === 'enable' ? PosnicPro.i18n.t('lang_gstin', 'GSTIN') : PosnicPro.i18n.t('lang_tax_id', 'Tax ID');
+        var kenyaInvoice = window.PosnicReceiptDesign?.countryCode?.({}, PosnicPro.local.get('country_setting')) === 'KE';
+        var taxLabel = window.PosnicReceiptDesign?.countryCode?.({}, PosnicPro.local.get('country_setting')) === 'KE' ? 'KRA PIN' : (PosnicPro.local.get('gst_action') === 'enable' ? PosnicPro.i18n.t('lang_gstin', 'GSTIN') : PosnicPro.i18n.t('lang_tax_id', 'Tax ID'));
         var ed = function (f, val, ph) {
             if (!open) { return esc(val) || '<span class="text-muted">-</span>'; }
             return '<span class="q-edit" contenteditable="true" data-f="' + f + '" data-ph="' + ph + '">' + (esc(val) || '') + '</span>';
@@ -657,8 +659,8 @@ PosnicPro.invoices = {
                 + '<td class="text-right">' + money(l.line_total) + '</td></tr>';
         });
         body += '</tbody><tfoot>'
-            + '<tr class="q-sub"><td colspan="4" class="text-right"><lang class="lang_subtotal">Subtotal</lang></td>'
-            + '<td class="text-right">' + money(inv.subtotal) + '</td></tr>'
+            + '<tr class="q-sub"><td colspan="4" class="text-right">' + (kenyaInvoice ? 'Net value' : '<lang class="lang_subtotal">Subtotal</lang>') + '</td>'
+            + '<td class="text-right">' + money(kenyaInvoice ? Number(inv.subtotal) - Number(inv.tax_total || 0) : inv.subtotal) + '</td></tr>'
             + (inv.discount && inv.discount.computed > 0
                 ? '<tr class="q-sub"><td colspan="4" class="text-right">Discount'
                     + (inv.discount.type === 'percent' ? ' (' + inv.discount.value + '%)' : '')
@@ -673,7 +675,7 @@ PosnicPro.invoices = {
                 var rows = PosnicPro.quotes._taxBreakup(inv.items, function (l) { return Number(l.tax_amount) || 0; });
                 if (!rows.length) { rows = [{ label: PosnicPro.i18n.t('lang_module_tax', 'Tax'), amount: Number(inv.tax_total) }]; }
                 return rows.map(function (t) {
-                    return '<tr class="q-sub"><td colspan="4" class="text-right">' + esc(t.label) + '</td><td class="text-right">' + money(t.amount) + '</td></tr>';
+                    return '<tr class="q-sub"><td colspan="4" class="text-right">' + esc(t.label) + (kenyaInvoice ? ' (included in total)' : '') + '</td><td class="text-right">' + money(t.amount) + '</td></tr>';
                 }).join('');
             })()
             + '<tr class="q-grand"><th colspan="4" class="text-right"><lang class="lang_total">TOTAL</lang></th>'

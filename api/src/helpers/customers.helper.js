@@ -3,6 +3,7 @@
  * Utility functions for customer-related operations
  */
 
+const { validCustomerTaxNumber } = require('../constants/customers.constants');
 const {
   LOYALTY_TIERS,
   LOYALTY_THRESHOLDS,
@@ -48,7 +49,7 @@ const isValidPhone = (phone) => {
  */
 const isValidGSTNumber = (gstNumber) => {
   if (!gstNumber) return true; // GST is optional
-  return VALIDATION_PATTERNS.GST_NUMBER.test(gstNumber);
+  return validCustomerTaxNumber(gstNumber);
 };
 
 /**

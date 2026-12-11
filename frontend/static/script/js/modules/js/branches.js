@@ -101,6 +101,10 @@ PosnicPro.branches = {
         PosnicPro.branches.loadFullEdit(id);
     },
     loadFullEdit: function (id) {
+        $('#branch-admin-card').prop('hidden', true);
+        $('#branch-admin-result').text('');
+        $('#branch-admin-financials').prop('checked', false);
+        $('#branch-admin-email,#branch-admin-password').val('');
         var request = (this.editRequest || 0) + 1; this.editRequest = request;
         $('#branchedit_new .india-only').prop('hidden', true).hide();
         var save = $('#setting_add button[type=submit]').prop('disabled', true);
@@ -116,6 +120,15 @@ PosnicPro.branches = {
                 if (PosnicPro.branches.editRequest !== request) return;
                 if (response.type !== 'success') { PosnicPro.alert(response.type, response.message); return; }
                 var d = response.data;
+                if (d._id && String(d._id) !== String(id)) {
+                    PosnicPro.alert('error', PosnicPro.i18n.t('lang_switch_to_this_branch_to_edit_its_settings', 'Switch to this branch to edit its settings.'));
+                    return;
+                }
+                if (PosnicPro.local.get('usertype') === 'super_admin') {
+                    var base = new URL(typeof API_URL === 'string' ? API_URL : '/api/', location.href);
+                    $('#branch-admin-panel').attr('href', new URL('/api/branch-administration/panel', base).href);
+                    $('#branch-admin-card').prop('hidden', false);
+                }
                 PosnicPro.record_id = id;
                 $('#edit_branch_target,#be_logo_target').val(id);
                 $('#be_page_branch_name').text(d.branch_name || '');
@@ -143,6 +156,7 @@ PosnicPro.branches = {
                     '<option value="' + cv.currency_text + '">Text( ' + cv.currency_text + ' )</option>' +
                     '<option value="' + cv.currency_sign + '">Symbol( ' + cv.currency_sign + ' )</option>');
                 $('#currency_type').val(d.currency_type);
+                $('#number_format').val(d.number_format || 'auto');
                 $('#time_zone').val(d.time_zone).trigger('change.select2');
                 $('#storedate').val(d.client_dateformat).trigger('change.select2');
                 $('#serverdate').val(d.server_dateformat);
@@ -894,6 +908,30 @@ $(function () {
         hiddenInput: "full",
         utilsScript: "../static/script/js/utils.js"
     });
+});
+
+$(document).on('submit', '#branch-admin-grant', async function (event) {
+    event.preventDefault();
+    var branch = $('#edit_branch_target').val();
+    var command = event.originalEvent?.submitter?.value;
+    if (!branch || !['issue', 'revoke'].includes(command)) return;
+    var form = $(this), buttons = form.find('button').prop('disabled', true);
+    var headers = { 'Content-Type': 'application/json' }, token = localStorage.getItem('posnic_jwt_token');
+    if (token) headers.Authorization = 'Bearer ' + token;
+    if (PosnicPro.csrfToken) headers['X-XSRF-TOKEN'] = PosnicPro.csrfToken;
+    var body = { email: $('#branch-admin-email').val(), password: $('#branch-admin-password').val(),
+        financials: $('#branch-admin-financials').prop('checked') };
+    $('#branch-admin-password').val('');
+    $('#branch-admin-result').text('');
+    try {
+        var base = new URL(typeof API_URL === 'string' ? API_URL : '/api/', location.href);
+        var url = new URL('/api/branch-administration/owner/' + encodeURIComponent(branch) + '/' + command, base);
+        var response = await fetch(url, { method: 'POST', headers: headers, credentials: 'include', body: JSON.stringify(body) });
+        var result = await response.json();
+        if (!response.ok) throw Error(result.error || 'Request denied.');
+        if ($('#edit_branch_target').val() === branch) $('#branch-admin-result').text(result.credential || 'Access revoked.');
+    } catch (error) { $('#branch-admin-result').text(error.message); }
+    finally { buttons.prop('disabled', false); }
 });
 
 /* Standard list wiring: Filter button, row click peeks the branch in

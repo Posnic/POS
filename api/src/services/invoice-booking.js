@@ -55,7 +55,7 @@ function saleLine(itemId, line, extra = {}) {
     item_discount_percentage: disc.percent,
     tax: Number(line.tax_value) || 0,
     tax_type: line.tax_type || '',
-    item_unit: 'qty',
+    // The sale engine resolves the catalogue base unit when no override is supplied.
     item_name: String(line.item_name || ''),
     item_description: String(line.description || ''),
     item_status: '',

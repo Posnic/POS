@@ -161,6 +161,10 @@
                             <tbody id="po_view_rows"></tbody>
                         </table>
                     </div>
+                    <details id="po_bill_panel" class="mt-3">
+                        <summary><lang class="lang_supplier_invoices_and_payments">Supplier invoices and payments</lang></summary>
+                        <div id="po_bill_content" class="mt-2" aria-live="polite"></div>
+                    </details>
                     <div id="po_view_costs" class="text-right"></div>
                     <div class="text-right mt-2"><lang class="lang_total_title">Total</lang>: <b id="po_view_total"></b></div>
                     <div class="mt-2 text-muted" id="po_view_notes"></div>
@@ -197,6 +201,14 @@
                         <div class="form-group col-md-3 col-6">
                             <label for="po_receive_date" class="mb-1"><small class="text-muted"><lang class="lang_date_title">Date</lang></small></label>
                             <input type="date" class="form-control form-control-sm" id="po_receive_date">
+                        </div>
+                        <div class="form-group col-md-3 col-6">
+                            <label for="po_delivery_note_ref"><lang class="lang_delivery_note_reference">Delivery note reference</lang></label>
+                            <input class="form-control form-control-sm" id="po_delivery_note_ref" maxlength="100">
+                        </div>
+                        <div class="form-group col-md-3 col-6">
+                            <label for="po_supplier_invoice_number"><lang class="lang_supplier_invoice_number_if_available">Supplier invoice number (if available)</lang></label>
+                            <input class="form-control form-control-sm" id="po_supplier_invoice_number" maxlength="100">
                         </div>
                         <div class="form-group col-md-3 col-6">
                             <label for="po_receive_payment" class="mb-1"><small class="text-muted"><lang class="lang_paymentmode">Payment Mode</lang></small></label>
