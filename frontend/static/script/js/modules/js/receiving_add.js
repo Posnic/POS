@@ -694,6 +694,7 @@ PosnicPro.receivings = {
         PosnicPro.receivings.receivingAddId = '';
     },
     clearReceivingForm: function () {
+        $('#receiving_supplier_invoice_number').val('');
         $('#receiving_print tbody').children("tr").remove();
         $("#receiving_print").find("tr:not(:first)").remove();
         $('#receving_tab_list').hide();
