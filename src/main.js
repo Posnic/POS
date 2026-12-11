@@ -4652,12 +4652,7 @@ app.whenReady().then(async () => {
     process.env.POSNIC_MONGO_PORT = String(ports.mongoPort);
     process.env.POSNIC_RESOLVED_MONGO_PORT = String(ports.mongoPort);
     if (process.env.MONGODB_URI) {
-      const localTarget = new URL(process.env.MONGODB_URI);
-      if (['localhost', '127.0.0.1', '[::1]'].includes(localTarget.hostname)) {
-        localTarget.hostname = '127.0.0.1';
-        localTarget.port = String(ports.mongoPort);
-        process.env.MONGODB_URI = localTarget.toString();
-      }
+      process.env.MONGODB_URI = require('./cloud-local-mongo').resolvedLocalUri(process.env.MONGODB_URI);
     }
     process.env.PORT = String(ports.apiPort);
     if (!process.env.MONGODB_URI) {

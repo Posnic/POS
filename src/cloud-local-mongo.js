@@ -12,7 +12,8 @@ function cloudLocalMongoUri(app, fallbackUri) {
 
 function resolvedLocalUri(uri) {
   if (!process.env.POSNIC_RESOLVED_MONGO_PORT) return uri;
-  const target = new URL(uri);
+  let target;
+  try { target = new URL(uri); } catch (_) { return uri; }
   if (['localhost', '127.0.0.1', '[::1]'].includes(target.hostname)) {
     target.hostname = '127.0.0.1';
     target.port = process.env.POSNIC_RESOLVED_MONGO_PORT;

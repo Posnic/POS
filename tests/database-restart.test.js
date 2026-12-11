@@ -56,5 +56,6 @@ test('quitting during backoff cannot start another database',async()=>{
     process.env.POSNIC_RESOLVED_MONGO_PORT='47881';
     assert.equal(resolvedLocalUri('mongodb://localhost:47000/Shop'),'mongodb://127.0.0.1:47881/Shop');
     assert.equal(resolvedLocalUri('mongodb://remote.test:27017/Shop'),'mongodb://remote.test:27017/Shop');
+    assert.equal(resolvedLocalUri('mongodb://first.test:27017,second.test:27017/Shop'),'mongodb://first.test:27017,second.test:27017/Shop');
   } finally {if(previous===undefined)delete process.env.POSNIC_RESOLVED_MONGO_PORT;else process.env.POSNIC_RESOLVED_MONGO_PORT=previous;}
  });
