@@ -1426,7 +1426,13 @@ class ItemService {
     }
   }
 
-  async purgeDemoData({ branchId, licenseId, user, replacing = false } = {}) {
+  async purgeDemoData({
+    branchId,
+    licenseId,
+    user,
+    replacing = false,
+    clearRelatedSales = false,
+  } = {}) {
     try {
       if (!branchId || !licenseId) {
         return { status: false, data: null, message: ERROR_MESSAGES.BRANCH_LICENSE_REQUIRED };
@@ -1435,7 +1441,13 @@ class ItemService {
          wrapper silently dropped would leave the caller believing it had
          asked for a replacement and the previous pack still on the menu,
          with nothing anywhere to say why. */
-      const r = await this.repository.purgeDemoData({ branchId, licenseId, user, replacing });
+      const r = await this.repository.purgeDemoData({
+        branchId,
+        licenseId,
+        user,
+        replacing,
+        ...(clearRelatedSales ? { clearRelatedSales: true } : {}),
+      });
       return {
         status: r.status,
         data: { removed: r.removed, categoriesRemoved: r.categoriesRemoved, kept: r.kept },
