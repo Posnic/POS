@@ -377,7 +377,10 @@ class HardwareManager {
 
   async _sendPrintJob(printWindow, printOpts) {
     const submit = () => new Promise((resolve) => {
-      const timer = setTimeout(() => resolve({ success: false, error: 'Print callback timed out' }), 5000);
+      // The PDF driver waits for the operator to choose a filename.
+      // Closing its source window after five seconds can leave a blank PDF.
+      const timeoutMs = /^Microsoft Print to PDF$/i.test(String(printOpts.deviceName || '')) ? 120000 : 5000;
+      const timer = setTimeout(() => resolve({ success: false, error: 'Print callback timed out' }), timeoutMs);
       printWindow.webContents.print(printOpts, (success, errorType) => {
         clearTimeout(timer);
         resolve({ success, error: errorType || '' });
