@@ -397,3 +397,38 @@ test('cancellation reason shortcut fills the reason without submitting the order
  assert.equal(d.querySelector('[name=reason]').value,'Item unavailable');assert.equal(h.calls.filter(c=>c.method==='post').length,0);
  }finally{h.close();}
 });
+
+test('a dish with option sets opens the modifier picker, enforces min picks and sends the surcharge',async()=>{
+ const h=setup();
+ try{
+ const origGet=h.w.PosnicPro.get;
+ h.w.PosnicPro.get=(o,done,fail)=>{
+  if(o.url==='setting/modifierGroups'){done({type:'success',data:[{id:'g1',name:'Cafe',min:1,max:2,options:[{name:'Oat milk',price_delta:0.5},{name:'Syrup',price_delta:1}]}]});return;}
+  origGet(o,done,fail);
+ };
+ h.app.showDataTablePage();await flush();h.app.state.selected=h.sale._id;await h.app.refresh();
+ h.app.state.catalogueLoaded=true;
+ h.app.state.catalogue=[{item_id:'coffee',item_name:'Cafe creme',selling_price:30,modifier_group_ids:['g1']}];
+ await h.click('add');await h.click('pick');await flush();await flush();
+ const d=h.w.document.querySelector('.kv2-product-dialog');
+ assert.ok(d,'modifier picker dialog should open for a dish with option sets');
+ assert.equal(d.querySelectorAll('.kv2-mod-group').length,1);
+ assert.equal(d.querySelectorAll('input[name=mod]').length,2);
+ /* Min enforcement: submitting with nothing picked is refused in the dialog. */
+ d.querySelector('form').dispatchEvent(new h.w.Event('submit',{cancelable:true}));await flush();
+ assert.match(d.querySelector('[role=alert]').textContent,/pick at least 1/);
+ assert.equal(h.app.state.draft.items.length,0);
+ d.querySelector('input[value="0:0"]').checked=true;
+ d.querySelector('form').dispatchEvent(new h.w.Event('submit',{cancelable:true}));await flush();
+ const line=h.app.state.draft.items[0];
+ assert.equal(line.price,30.5);
+ assert.equal(line.charged,30.5);
+ assert.equal(JSON.stringify(line.modifiers),JSON.stringify([{group:'Cafe',name:'Oat milk',price_delta:0.5}]));
+ assert.match(line.item_description,/Oat milk/);
+ await h.click('send');
+ const sent=h.calls.find(c=>c.url==='sales/updateOrder');
+ const added=sent.body.items.find(i=>i.product_id==='coffee');
+ assert.equal(added.price,30.5);
+ assert.equal(JSON.stringify(added.modifiers),JSON.stringify([{group:'Cafe',name:'Oat milk',price_delta:0.5}]));
+ }finally{h.close();}
+});
