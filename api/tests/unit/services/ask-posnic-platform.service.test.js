@@ -42,7 +42,7 @@ describe('follow-up history scope and retention', () => {
   });
 });
 
-describe('Ask Posnic capability policy', () => {
+describe('AI Assist capability policy', () => {
   const req = { user: { _id: 'user', license: 'shop', branch_id: 'outlet' } };
 
   test('source review keeps shop isolation while normal citations exclude unpublished sources', async () => {

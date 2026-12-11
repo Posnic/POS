@@ -165,7 +165,7 @@ class AskPosnicController {
         : null;
     return res.json({
       type: 'success',
-      message: enabled ? 'Ask Posnic is available' : 'Ask Posnic is off',
+      message: enabled ? 'AI Assist is available' : 'AI Assist is off',
       data: {
         enabled,
         mode: aiMode === 'managed' ? 'managed' : aiMode === 'own_key' ? 'own_key' : 'direct',
@@ -742,7 +742,7 @@ class AskPosnicController {
       if (!platform.capabilityAllowed(preferences, capability, req.user))
         return res.status(403).json({
           type: 'error',
-          message: `Ask Posnic ${capability} are not enabled for your role.`,
+          message: `AI Assist ${capability} are not enabled for your role.`,
           data: null,
         });
       const conversationId = await platform.saveMessage(req, req.body?.conversation_id, 'user', {
@@ -829,7 +829,7 @@ class AskPosnicController {
           return res.status(403).json({
             type: 'error',
             message:
-              'This action is not enabled for your account. Ask an owner to review Ask Posnic Access & actions and your normal module permissions.',
+              'This action is not enabled for your account. Ask an owner to review AI Assist Access & actions and your normal module permissions.',
             data: null,
           });
         if (actionType === 'sale_draft' && req.assistAccess.restaurant) {
@@ -890,7 +890,7 @@ class AskPosnicController {
           sale_checkout:
             'I can prepare that basket from this outlet’s catalog. Review the items, then choose the payment method in checkout to complete the sale and print its receipt.',
           supplier_message:
-            'Choose a purchase order to prepare a supplier message about availability or remaining delivery quantities. Review and confirm to save the text in Ask Posnic. You can then copy it into your normal messaging workflow.',
+            'Choose a purchase order to prepare a supplier message about availability or remaining delivery quantities. Review and confirm to save the text in AI Assist. You can then copy it into your normal messaging workflow.',
         };
         const labels = {
           purchase_order: 'Review purchase order drafts',
@@ -1015,7 +1015,7 @@ class AskPosnicController {
           verified: Boolean(matches.length || hostedKnowledge || help),
           source: matches.length
             ? matches[0].title
-            : hostedKnowledge?.source || help?.source || 'Ask Posnic capabilities',
+            : hostedKnowledge?.source || help?.source || 'AI Assist capabilities',
           ...(!matches.length && !hostedKnowledge && help?.link ? { link: help.link } : {}),
           citations:
             hostedKnowledge?.citations ||
@@ -1394,7 +1394,7 @@ class AskPosnicController {
       await platform.audit(req, 'question', { intent, period, report: answer.source });
       return res.json({ type: 'success', message: 'Answer', data });
     } catch (error) {
-      console.error('Ask Posnic error:', error);
+      console.error('AI Assist could not load the answer.');
       if ([400, 403].includes(error.statusCode)) {
         const payload = { type: 'error', message: error.message, data: null };
         if (error.picker) payload.item_picker = error.picker;
@@ -1402,7 +1402,7 @@ class AskPosnicController {
       }
       return res
         .status(500)
-        .json({ type: 'error', message: 'Ask Posnic could not load the answer.', data: null });
+        .json({ type: 'error', message: 'AI Assist could not load the answer.', data: null });
     }
   }
 
@@ -1656,7 +1656,7 @@ class AskPosnicController {
     return res.json({
       type: 'success',
       data: await platform.listAudit(req),
-      message: 'Ask Posnic audit history',
+      message: 'AI Assist audit history',
     });
   }
 
@@ -1786,13 +1786,13 @@ class AskPosnicController {
     if (!platform.capabilityAllowed(preferences, 'actions', req.user))
       return res.status(403).json({
         type: 'error',
-        message: 'Ask Posnic actions are not enabled for your role.',
+        message: 'AI Assist actions are not enabled for your role.',
         data: null,
       });
     if (!preferences.allowed_actions.includes(type))
       return res
         .status(403)
-        .json({ type: 'error', message: 'That Ask Posnic action is disabled.', data: null });
+        .json({ type: 'error', message: 'That AI Assist action is disabled.', data: null });
     if (!canPrepare(req, type))
       return res
         .status(403)
@@ -1875,9 +1875,9 @@ class AskPosnicController {
           const actionContext = { ...context, askPosnicAction: { id: String(draft._id), step: 0 } };
           const preferences = await platform.getPreferences(req);
           if (!platform.capabilityAllowed(preferences, 'actions', req.user))
-            throw new Error('Ask Posnic actions are not enabled for your role.');
+            throw new Error('AI Assist actions are not enabled for your role.');
           if (!preferences.allowed_actions.includes(type))
-            throw new Error('That Ask Posnic action is disabled.');
+            throw new Error('That AI Assist action is disabled.');
           if (!canPrepare(req, type)) throw new Error('Your role cannot confirm that action.');
           if (type === 'purchase_order' && payload.source === 'demand')
             requireReorderAccess(req, preferences);
@@ -1916,7 +1916,7 @@ class AskPosnicController {
           if (type === 'stock_count') {
             const repository = new InventoryCountRepository();
             const result = await repository.createDraft(
-              { items: payload.items, scope: payload.scope, notes: 'Prepared by Ask Posnic' },
+              { items: payload.items, scope: payload.scope, notes: 'Prepared by AI Assist' },
               actionContext
             );
             if (!result.status)
@@ -1961,7 +1961,7 @@ class AskPosnicController {
     if (!platform.capabilityAllowed(preferences, 'actions', req.user))
       return res.status(403).json({
         type: 'error',
-        message: 'Ask Posnic actions are not enabled for your role.',
+        message: 'AI Assist actions are not enabled for your role.',
         data: null,
       });
     const data = await platform.actionOutcome(req, req.params.id);
@@ -2046,7 +2046,7 @@ class AskPosnicController {
   async preferences(req, res) {
     return res.json({
       type: 'success',
-      message: 'Ask Posnic preferences',
+      message: 'AI Assist preferences',
       data: await platform.getPreferences(req),
     });
   }
@@ -2059,7 +2059,7 @@ class AskPosnicController {
     try {
       return res.json({
         type: 'success',
-        message: 'Ask Posnic preferences saved.',
+        message: 'AI Assist preferences saved.',
         data: await platform.savePreferences(req, req.body || {}),
       });
     } catch (error) {

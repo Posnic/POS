@@ -45,7 +45,7 @@ Mounted at `/activity-logs`. Source: `api/src/routes/activity-logs.routes.js`.
 | PUT | `/activity-logs/:id` | — | `yet` |
 | DELETE | `/activity-logs/:id` | — | `yet` |
 
-### Ask posnic
+### AI Assist
 
 Mounted at `/ask-posnic`. Source: `api/src/routes/ask-posnic.routes.js`.
 

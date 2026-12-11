@@ -55,7 +55,7 @@ test('preferences retain form ownership across tabs and save every section', () 
   $('[id^="ask_pref_"],#ask_help_instructions,.ask-allowed-action').each(function () { assert.equal(this.form.id, 'ask_posnic_preferences_form'); });
 });
 
-test('disabled Ask Posnic never loads protected settings tab APIs', () => {
+test('disabled AI Assist never loads protected settings tab APIs', () => {
   const { ui, calls } = setup();
   ui.showSettings();
   ui.setEnabled(false);

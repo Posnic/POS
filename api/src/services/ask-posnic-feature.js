@@ -2,7 +2,7 @@
 
 const SettingsRepository = require('../repositories/settings.repository');
 
-// Separate from ai_enabled: other modules may use AI without Ask Posnic.
+// Separate from ai_enabled: other modules may use AI without AI Assist.
 async function enabled(context) {
   const result = await new SettingsRepository().resolveGroup('features', context);
   const value = result?.status && result.data?.values?.ask_posnic_enabled;
@@ -16,7 +16,7 @@ async function requireEnabled(req, res, next) {
       return res.status(403).json({
         type: 'error',
         code: 'ASK_POSNIC_DISABLED',
-        message: 'Ask Posnic is off. An owner can enable it in Settings → Features → Ask Posnic.',
+        message: 'AI Assist is off. An owner can enable it in Settings → Features → AI Assist.',
         data: null,
       });
     return next();

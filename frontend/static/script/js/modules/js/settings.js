@@ -10159,8 +10159,8 @@ PosnicPro.settings.ai = {
     featureLabel: function (feature) {
         var names = {
             item_description: PosnicPro.i18n.t('lang_ai_feature_item_description', 'Item descriptions'),
-            ask_posnic_help: PosnicPro.i18n.t('lang_ai_feature_ask_posnic_help', 'Ask Posnic answers'),
-            ask_posnic_grounding_check: PosnicPro.i18n.t('lang_ai_feature_ask_posnic_grounding_check', 'Ask Posnic source checks'),
+            ask_posnic_help: PosnicPro.i18n.t('lang_ai_feature_ask_posnic_help', 'AI Assist answers'),
+            ask_posnic_grounding_check: PosnicPro.i18n.t('lang_ai_feature_ask_posnic_grounding_check', 'AI Assist source checks'),
             ask_posnic_document_embedding: PosnicPro.i18n.t('lang_ai_feature_ask_posnic_document_embedding', 'Knowledge indexing'),
             ask_posnic_query_embedding: PosnicPro.i18n.t('lang_ai_feature_ask_posnic_query_embedding', 'Knowledge search'),
             ask_posnic_own_key_embedding: PosnicPro.i18n.t('lang_ai_feature_ask_posnic_own_key_embedding', 'Own-key knowledge indexing and search'),
@@ -10485,6 +10485,14 @@ function loadAssistShopModels(){
         host.hidden=!models || !models.canConfigure;
         var list=$('#assist_shop_list').empty();
         if(host.hidden)return;
+        var available=$('#assist_shop_available').empty();
+        var supplied=[{label:models.standardLabel || 'Standard'}].concat(models.premium ? [{label:models.premiumLabel}] : [], models.assigned || []);
+        supplied.forEach(function(model){
+            var row=$('<div class="assist-supplied-model">').appendTo(available);
+            $('<span aria-hidden="true" class="feather icon-cpu">').appendTo(row);
+            $('<strong>').text(model.label).appendTo(row);
+            $('<small>').text(PosnicPro.i18n.t('lang_posnic_cloud', 'Posnic Cloud')).appendTo(row);
+        });
         var sharedDemo=models.publicDemo||location.hostname==='develop.posnic.io';
         $('#assist_shop_save,#assist_shop_signin').prop('disabled',sharedDemo);
         $('#assist_shop_key').prop('disabled',sharedDemo);
@@ -10513,6 +10521,12 @@ function loadAssistShopModels(){
         });
     });
 }
+$(document).on('click','#assist_shop_add',function(){
+    var editor=$('#assist_model_editor'),open=editor.prop('hidden');
+    editor.prop('hidden',!open);
+    $(this).attr('aria-expanded',String(open));
+    if(open)$('#assist_shop_provider').trigger('focus');
+});
 $(document).on('change','#assist_shop_provider',function(){
     var suggestions=({openrouter:['openai/gpt-4o-mini','openai/gpt-5.4-mini'],openai:['gpt-4o-mini','gpt-5.4-mini'],anthropic:['claude-sonnet-5-5','claude-opus-5-5']})[this.value]||[];
     $('#assist_shop_suggestions').empty().append(suggestions.map(id=>new Option(id,id)));

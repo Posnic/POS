@@ -8,7 +8,7 @@ const {
   excerptAnswer,
 } = require('../../../src/services/ask-posnic-retrieval');
 
-describe('Ask Posnic source retrieval', () => {
+describe('AI Assist source retrieval', () => {
   test('neighbouring context restores a split permission rule without changing the indexed anchor', () => {
     const lead = 'Discount change | Manager approval';
     const content =

@@ -168,7 +168,7 @@ function intentFrom(question) {
     return 'recorded_total';
 
   if (
-    /\bwhat can (?:you|ask posnic) do\b|\blist (?:all )?(?:core )?features\b|\bavailable (?:features|actions|modules)\b/.test(
+    /\bwhat can (?:you|AI Assist) do\b|\blist (?:all )?(?:core )?features\b|\bavailable (?:features|actions|modules)\b/.test(
       text
     )
   )

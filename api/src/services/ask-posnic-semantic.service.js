@@ -161,7 +161,7 @@ async function indexBatch(db, dependencies = {}) {
       const preferences = await db
         .collection('ask_posnic_preferences')
         .findOne({ license: String(doc.license) });
-      if (preferences?.help_enabled === false) throw new Error('Ask Posnic help is disabled.');
+      if (preferences?.help_enabled === false) throw new Error('AI Assist help is disabled.');
       const settings = await ai.settingsFor(context);
       if (
         !settings.enabled ||

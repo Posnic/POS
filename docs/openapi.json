@@ -26,7 +26,7 @@
       "description": "Mounted at /activity-logs"
     },
     {
-      "name": "Ask posnic",
+      "name": "AI Assist",
       "description": "Mounted at /ask-posnic"
     },
     {
@@ -426,7 +426,7 @@
         "summary": "save",
         "operationId": "post_ask_posnic_shop_models",
         "tags": [
-          "Ask posnic"
+          "AI Assist"
         ],
         "responses": {
           "200": {
@@ -450,7 +450,7 @@
         "summary": "remove",
         "operationId": "delete_ask_posnic_shop_models_id",
         "tags": [
-          "Ask posnic"
+          "AI Assist"
         ],
         "parameters": [
           {
@@ -481,7 +481,7 @@
         "summary": "change",
         "operationId": "patch_ask_posnic_shop_models_id",
         "tags": [
-          "Ask posnic"
+          "AI Assist"
         ],
         "parameters": [
           {
@@ -515,7 +515,7 @@
         "summary": "data",
         "operationId": "post_ask_posnic_restaurant_enable",
         "tags": [
-          "Ask posnic"
+          "AI Assist"
         ],
         "responses": {
           "200": {
@@ -539,7 +539,7 @@
         "summary": "destinations",
         "operationId": "get_ask_posnic_restaurant_tables",
         "tags": [
-          "Ask posnic"
+          "AI Assist"
         ],
         "responses": {
           "200": {
@@ -562,7 +562,7 @@
         "summary": "preview",
         "operationId": "post_ask_posnic_restaurant_tickets_preview",
         "tags": [
-          "Ask posnic"
+          "AI Assist"
         ],
         "responses": {
           "200": {
@@ -586,7 +586,7 @@
         "summary": "confirm",
         "operationId": "post_ask_posnic_restaurant_tickets_id_confirm",
         "tags": [
-          "Ask posnic"
+          "AI Assist"
         ],
         "parameters": [
           {
@@ -620,7 +620,7 @@
         "summary": "permitted",
         "operationId": "post_ask_posnic_printer_sample",
         "tags": [
-          "Ask posnic"
+          "AI Assist"
         ],
         "responses": {
           "200": {
@@ -644,7 +644,7 @@
         "summary": "receipts",
         "operationId": "post_ask_posnic_receipts_id_print",
         "tags": [
-          "Ask posnic"
+          "AI Assist"
         ],
         "parameters": [
           {
@@ -678,7 +678,7 @@
         "summary": "receipts",
         "operationId": "get_ask_posnic_receipts_id_print_requestId",
         "tags": [
-          "Ask posnic"
+          "AI Assist"
         ],
         "parameters": [
           {
@@ -719,7 +719,7 @@
         "summary": "reviewRestaurantLines",
         "operationId": "post_ask_posnic_restaurant_review_lines",
         "tags": [
-          "Ask posnic"
+          "AI Assist"
         ],
         "responses": {
           "200": {
@@ -743,7 +743,7 @@
         "summary": "reviewRestaurantLines",
         "operationId": "post_ask_posnic_restaurant_cart_line",
         "tags": [
-          "Ask posnic"
+          "AI Assist"
         ],
         "responses": {
           "200": {
@@ -767,7 +767,7 @@
         "summary": "sales",
         "operationId": "post_ask_posnic_cash_sales_search",
         "tags": [
-          "Ask posnic"
+          "AI Assist"
         ],
         "responses": {
           "200": {
@@ -791,7 +791,7 @@
         "summary": "sales",
         "operationId": "post_ask_posnic_cash_sales_id_confirm",
         "tags": [
-          "Ask posnic"
+          "AI Assist"
         ],
         "parameters": [
           {
@@ -825,7 +825,7 @@
         "summary": "data",
         "operationId": "post_ask_posnic_cash_sales_preview",
         "tags": [
-          "Ask posnic"
+          "AI Assist"
         ],
         "responses": {
           "200": {
@@ -849,7 +849,7 @@
         "summary": "data",
         "operationId": "post_ask_posnic_reports_sales",
         "tags": [
-          "Ask posnic"
+          "AI Assist"
         ],
         "responses": {
           "200": {
@@ -873,7 +873,7 @@
         "summary": "set",
         "operationId": "put_ask_posnic_access",
         "tags": [
-          "Ask posnic"
+          "AI Assist"
         ],
         "responses": {
           "200": {
@@ -895,7 +895,7 @@
         "summary": "get",
         "operationId": "get_ask_posnic_access",
         "tags": [
-          "Ask posnic"
+          "AI Assist"
         ],
         "responses": {
           "200": {
@@ -918,7 +918,7 @@
         "summary": "prefs",
         "operationId": "get_ask_posnic_orders_status",
         "tags": [
-          "Ask posnic"
+          "AI Assist"
         ],
         "responses": {
           "200": {
@@ -941,7 +941,7 @@
         "summary": "preview",
         "operationId": "post_ask_posnic_files_preview",
         "tags": [
-          "Ask posnic"
+          "AI Assist"
         ],
         "responses": {
           "200": {
@@ -965,7 +965,7 @@
         "summary": "confirm",
         "operationId": "post_ask_posnic_files_id_confirm",
         "tags": [
-          "Ask posnic"
+          "AI Assist"
         ],
         "parameters": [
           {
@@ -999,7 +999,7 @@
         "summary": "confirm",
         "operationId": "post_ask_posnic_reviews_id_confirm",
         "tags": [
-          "Ask posnic"
+          "AI Assist"
         ],
         "parameters": [
           {
@@ -1033,7 +1033,7 @@
         "summary": "taxDetails",
         "operationId": "get_ask_posnic_tax_rates_id",
         "tags": [
-          "Ask posnic"
+          "AI Assist"
         ],
         "parameters": [
           {
@@ -1066,7 +1066,7 @@
         "summary": "details",
         "operationId": "get_ask_posnic_catalog_id",
         "tags": [
-          "Ask posnic"
+          "AI Assist"
         ],
         "parameters": [
           {
@@ -1099,7 +1099,7 @@
         "summary": "print",
         "operationId": "patch_ask_posnic_receipt_auto_print",
         "tags": [
-          "Ask posnic"
+          "AI Assist"
         ],
         "responses": {
           "200": {
@@ -1123,7 +1123,7 @@
         "summary": "footer",
         "operationId": "patch_ask_posnic_receipt_footer",
         "tags": [
-          "Ask posnic"
+          "AI Assist"
         ],
         "responses": {
           "200": {
@@ -1147,7 +1147,7 @@
         "summary": "language",
         "operationId": "patch_ask_posnic_response_language",
         "tags": [
-          "Ask posnic"
+          "AI Assist"
         ],
         "responses": {
           "200": {
@@ -1171,7 +1171,7 @@
         "summary": "support",
         "operationId": "post_ask_posnic_support",
         "tags": [
-          "Ask posnic"
+          "AI Assist"
         ],
         "responses": {
           "200": {
@@ -1195,7 +1195,7 @@
         "summary": "dictate",
         "operationId": "post_ask_posnic_dictate",
         "tags": [
-          "Ask posnic"
+          "AI Assist"
         ],
         "responses": {
           "200": {
@@ -1219,7 +1219,7 @@
         "summary": "controller",
         "operationId": "get_ask_posnic_status",
         "tags": [
-          "Ask posnic"
+          "AI Assist"
         ],
         "responses": {
           "200": {
@@ -1242,7 +1242,7 @@
         "summary": "controller",
         "operationId": "get_ask_posnic_preferences",
         "tags": [
-          "Ask posnic"
+          "AI Assist"
         ],
         "responses": {
           "200": {
@@ -1263,7 +1263,7 @@
         "summary": "controller",
         "operationId": "put_ask_posnic_preferences",
         "tags": [
-          "Ask posnic"
+          "AI Assist"
         ],
         "responses": {
           "200": {
@@ -1287,7 +1287,7 @@
         "summary": "controller",
         "operationId": "get_ask_posnic_recovery",
         "tags": [
-          "Ask posnic"
+          "AI Assist"
         ],
         "responses": {
           "200": {
@@ -1310,7 +1310,7 @@
         "summary": "rate",
         "operationId": "post_ask_posnic_exchanges_id_rating",
         "tags": [
-          "Ask posnic"
+          "AI Assist"
         ],
         "parameters": [
           {
@@ -1344,7 +1344,7 @@
         "summary": "controller",
         "operationId": "post_ask_posnic_ask",
         "tags": [
-          "Ask posnic"
+          "AI Assist"
         ],
         "responses": {
           "200": {
@@ -1368,7 +1368,7 @@
         "summary": "controller",
         "operationId": "get_ask_posnic_documents",
         "tags": [
-          "Ask posnic"
+          "AI Assist"
         ],
         "responses": {
           "200": {
@@ -1389,7 +1389,7 @@
         "summary": "controller",
         "operationId": "post_ask_posnic_documents",
         "tags": [
-          "Ask posnic"
+          "AI Assist"
         ],
         "responses": {
           "200": {
@@ -1413,7 +1413,7 @@
         "summary": "controller",
         "operationId": "get_ask_posnic_documents_id",
         "tags": [
-          "Ask posnic"
+          "AI Assist"
         ],
         "parameters": [
           {
@@ -1446,7 +1446,7 @@
         "summary": "controller",
         "operationId": "post_ask_posnic_documents_upload",
         "tags": [
-          "Ask posnic"
+          "AI Assist"
         ],
         "responses": {
           "200": {
@@ -1470,7 +1470,7 @@
         "summary": "controller",
         "operationId": "post_ask_posnic_documents_import_bundle",
         "tags": [
-          "Ask posnic"
+          "AI Assist"
         ],
         "responses": {
           "200": {
@@ -1494,7 +1494,7 @@
         "summary": "controller",
         "operationId": "patch_ask_posnic_documents_id_status",
         "tags": [
-          "Ask posnic"
+          "AI Assist"
         ],
         "parameters": [
           {
@@ -1528,7 +1528,7 @@
         "summary": "historyPage",
         "operationId": "get_ask_posnic_history_manage",
         "tags": [
-          "Ask posnic"
+          "AI Assist"
         ],
         "responses": {
           "200": {
@@ -1551,7 +1551,7 @@
         "summary": "controller",
         "operationId": "get_ask_posnic_history_id",
         "tags": [
-          "Ask posnic"
+          "AI Assist"
         ],
         "parameters": [
           {
@@ -1582,7 +1582,7 @@
         "summary": "removeChat",
         "operationId": "delete_ask_posnic_history_id",
         "tags": [
-          "Ask posnic"
+          "AI Assist"
         ],
         "parameters": [
           {
@@ -1615,7 +1615,7 @@
         "summary": "controller",
         "operationId": "get_ask_posnic_history",
         "tags": [
-          "Ask posnic"
+          "AI Assist"
         ],
         "responses": {
           "200": {
@@ -1636,7 +1636,7 @@
         "summary": "controller",
         "operationId": "delete_ask_posnic_history",
         "tags": [
-          "Ask posnic"
+          "AI Assist"
         ],
         "responses": {
           "200": {
@@ -1659,7 +1659,7 @@
         "summary": "controller",
         "operationId": "get_ask_posnic_audit",
         "tags": [
-          "Ask posnic"
+          "AI Assist"
         ],
         "responses": {
           "200": {
@@ -1682,7 +1682,7 @@
         "summary": "controller",
         "operationId": "post_ask_posnic_feedback",
         "tags": [
-          "Ask posnic"
+          "AI Assist"
         ],
         "responses": {
           "200": {
@@ -1706,7 +1706,7 @@
         "summary": "controller",
         "operationId": "post_ask_posnic_actions_format_document_text",
         "tags": [
-          "Ask posnic"
+          "AI Assist"
         ],
         "responses": {
           "200": {
@@ -1730,7 +1730,7 @@
         "summary": "controller",
         "operationId": "post_ask_posnic_actions_read_pdf_page",
         "tags": [
-          "Ask posnic"
+          "AI Assist"
         ],
         "responses": {
           "200": {
@@ -1754,7 +1754,7 @@
         "summary": "controller",
         "operationId": "post_ask_posnic_checkout_preview",
         "tags": [
-          "Ask posnic"
+          "AI Assist"
         ],
         "responses": {
           "200": {
@@ -1778,7 +1778,7 @@
         "summary": "controller",
         "operationId": "post_ask_posnic_actions_draft",
         "tags": [
-          "Ask posnic"
+          "AI Assist"
         ],
         "responses": {
           "200": {
@@ -1802,7 +1802,7 @@
         "summary": "controller",
         "operationId": "post_ask_posnic_actions_confirm",
         "tags": [
-          "Ask posnic"
+          "AI Assist"
         ],
         "responses": {
           "200": {
@@ -1826,7 +1826,7 @@
         "summary": "controller",
         "operationId": "get_ask_posnic_actions_id",
         "tags": [
-          "Ask posnic"
+          "AI Assist"
         ],
         "parameters": [
           {
@@ -1859,7 +1859,7 @@
         "summary": "controller",
         "operationId": "post_ask_posnic_actions_id_resume",
         "tags": [
-          "Ask posnic"
+          "AI Assist"
         ],
         "parameters": [
           {
@@ -1893,7 +1893,7 @@
         "summary": "controller",
         "operationId": "get_ask_posnic_supplier_messages",
         "tags": [
-          "Ask posnic"
+          "AI Assist"
         ],
         "responses": {
           "200": {
@@ -1916,7 +1916,7 @@
         "summary": "controller",
         "operationId": "get_ask_posnic_schedules",
         "tags": [
-          "Ask posnic"
+          "AI Assist"
         ],
         "responses": {
           "200": {
@@ -1937,7 +1937,7 @@
         "summary": "controller",
         "operationId": "post_ask_posnic_schedules",
         "tags": [
-          "Ask posnic"
+          "AI Assist"
         ],
         "responses": {
           "200": {
@@ -1961,7 +1961,7 @@
         "summary": "controller",
         "operationId": "delete_ask_posnic_schedules_id",
         "tags": [
-          "Ask posnic"
+          "AI Assist"
         ],
         "parameters": [
           {
@@ -1994,7 +1994,7 @@
         "summary": "controller",
         "operationId": "post_ask_posnic_schedules_id_resume",
         "tags": [
-          "Ask posnic"
+          "AI Assist"
         ],
         "parameters": [
           {
@@ -2028,7 +2028,7 @@
         "summary": "controller",
         "operationId": "post_ask_posnic_schedules_run_due",
         "tags": [
-          "Ask posnic"
+          "AI Assist"
         ],
         "responses": {
           "200": {

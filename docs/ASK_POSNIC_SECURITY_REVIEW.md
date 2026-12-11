@@ -1,4 +1,4 @@
-# Ask Posnic PR security review — 1 October 2026
+# AI Assist PR security review — 1 October 2026
 
 Reviewed the ten open CodeQL findings associated with PR #1055, including their
 SARIF data-flow paths. Six findings receive code changes. Four concern
@@ -52,7 +52,7 @@ are eligible for a false-positive dismissal. No blanket suppression is added.
   claims and file-growth cases, real-MongoDB action/recovery fixtures and existing
   own-key/metrics checks. The recovery token-size follow-up also runs through the
   native recovery fixture before release.
-- Authenticated Ask Posnic application smoke and desktop/mobile browser checks
+- Authenticated AI Assist application smoke and desktop/mobile browser checks
   pass. The harness still checks escaped customer/source content after moving
   trusted test markup out of the HTTP handler.
 - The failed CI formatting step reported 73 files. The repository's existing

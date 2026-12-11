@@ -16,7 +16,7 @@ function page() {
   return { $, app: PosnicPro.askposnic, requests: () => requests };
 }
 
-test('Ask Posnic starts off, becomes usable only after opt-in, and clears checkout controls when disabled', () => {
+test('AI Assist starts off, becomes usable only after opt-in, and clears checkout controls when disabled', () => {
   const { $, app, requests } = page();
   app.ask('show sales');
   assert.equal(requests(), 0);

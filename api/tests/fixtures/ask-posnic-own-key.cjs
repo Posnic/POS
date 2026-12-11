@@ -26,7 +26,7 @@ before(async () => { server = await MongoMemoryServer.create(); client = await M
 beforeEach(async () => { await db.dropDatabase(); budget._currencyCache.clear(); await db.collection('ask_posnic_preferences').insertOne({ ...preferences }); });
 after(async () => { await client?.close(); await server?.stop(); });
 
-test('turning Ask Posnic off pauses own-key indexing without a paid embedding request', async () => {
+test('turning AI Assist off pauses own-key indexing without a paid embedding request', async () => {
   await doc();
   let calls = 0;
   const result = await semantic.indexBatch(db, {
