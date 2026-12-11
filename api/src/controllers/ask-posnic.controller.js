@@ -1702,9 +1702,11 @@ class AskPosnicController {
                 ? req.assistAccess.restaurant &&
                   req.user.access?.sales?.session_filter !== true &&
                   require('../services/ai-assist-workflows').canOpenKot(req.user)
-                : ['receipt_tax', 'receipt_print_action', 'sale_editor'].includes(intent)
+                : ['receipt_tax', 'receipt_print_action', 'sale_editor', 'sale_return'].includes(
+                      intent
+                    )
                   ? visibleReceipts.has(message.payload.receipt_context) &&
-                    (intent === 'sale_editor'
+                    (['sale_editor', 'sale_return'].includes(intent)
                       ? require('../services/ai-assist-operator').allowed(
                           req.user,
                           'sales',

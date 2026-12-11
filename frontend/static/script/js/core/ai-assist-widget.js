@@ -613,9 +613,10 @@ $(function () {
         return card;
     }
     function viewSavedRecord(payload){
-        if(payload.intent==='sale_editor' && /^[a-f\d]{24}$/i.test(payload.receipt_context)){
+        if(['sale_editor','sale_return'].includes(payload.intent) && /^[a-f\d]{24}$/i.test(payload.receipt_context)){
             const actions=$('<div class="assist-record-actions">').appendTo(feed);
-            recordLink(actions,'#/sales/'+payload.receipt_context+'/edit',i18n.t('lang_edit_this_bill','Edit this bill'));
+            if(payload.intent==='sale_return')recordLink(actions,'#/sales/'+payload.receipt_context+'/return',i18n.t('lang_return_sale','Return Sale'));
+            else recordLink(actions,'#/sales/'+payload.receipt_context+'/edit',i18n.t('lang_edit_this_bill','Edit this bill'));
         }
         if(payload.customerId && /^[a-f\d]{24}$/i.test(payload.customerId)){
             const actions=$('<div class="assist-record-actions">').appendTo(feed);
