@@ -19,7 +19,7 @@
     ['Stock Logs', 'stocklogs', ['branch', 'write'], 'movements audit'],
     ['Categories', 'categories', ['category', 'read'], 'groups import export csv excel'],
     ['Customers', 'customers', ['customer', 'read'], 'clients import export csv excel'],
-    ['Add Customer', 'customers/new', ['customer', 'write'], 'client'],
+    ['Add Customer', 'customers/new', ['customer', 'write'], 'client birthday date of birth dob'],
     ['Customer Report', 'customerreport', ['customer', 'read'], 'analytics'],
     ['Suppliers', 'suppliers', ['supplier', 'read'], 'vendors import export csv excel'],
     ['Add Supplier', 'suppliers/new', ['supplier', 'write'], 'vendor create'],
@@ -48,6 +48,16 @@
   ];
 
   var ACTIONS = [
+    {
+      name: 'Add customer to current sale', keywords: 'new customer client birthday F3',
+      visible: function () { return location.hash === '#/sales/new' && aclCan('sales', 'write') && aclCan('customer', 'write'); },
+      run: function () { hasher.setHash('sales/customers/new'); },
+    },
+    {
+      name: 'Create product during sale', keywords: 'new item product F6',
+      visible: function () { return location.hash === '#/sales/new' && aclCan('sales', 'write') && aclCan('item', 'write'); },
+      run: function () { hasher.setHash('items/new/sale'); },
+    },
     {
       name: 'Open cash drawer', nameKey: 'lang_open_cash_drawer', keywords: 'till cash drawer manual open',
       visible: function () { return aclCan('sales', 'write') && PosnicPro.sales && PosnicPro.sales.canOpenDrawer(); },

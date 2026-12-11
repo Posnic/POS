@@ -277,6 +277,10 @@
             nameInput.dispatchEvent(new Event('input', { bubbles: true }));
     }
     function open(initialName) {
+        var fromSale = root.location.hash === '#/items/new/sale';
+        var backLink = document.querySelector('#items_v2 .iv2-back');
+        backLink.href = fromSale ? '#/sales/new' : '#/items';
+        backLink.textContent = fromSale ? P.i18n.t('lang_back_to_sale', 'Back to sale') : P.i18n.t('lang_back_to_items', 'Back to items');
         if (editing) reset();
         if (P.HideSideBarModal) P.HideSideBarModal();
         $('.page_loader,#osk-container').hide(); $('#items_v2').show();

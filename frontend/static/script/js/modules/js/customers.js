@@ -405,6 +405,8 @@ PosnicPro.customers = {
     },
     //This Customer Function Used To Add & Edit
     customer: function () {
+        var birthDate = document.getElementById('customer_date_of_birth');
+        if (birthDate && !birthDate.checkValidity()) { birthDate.reportValidity(); return false; }
         if ($('#customer_name').val() !== '' && (!$('#customer_email').val() || PosnicPro.validateEmail($('#customer_email').val()))) {
             var loader = $(".loader-customer");
             $("<div class='loadingSpinner'></div>").appendTo(loader);
@@ -602,6 +604,7 @@ PosnicPro.customers = {
                 $('#customer_name').val(data.name);
                 PosnicPro.customers.setPhone(data.phone);
                 $('#customer_email').val(data.email);
+                $('#customer_date_of_birth').val(data.date_of_birth || '');
                 $('#customer_address').val(data.address);
                 $('#customer_city').val(data.city);
                 $('#customer_shared_phone').prop('checked', data.allow_shared_phone === true);
@@ -754,6 +757,7 @@ PosnicPro.customers = {
             $('#customer_title').text(PosnicPro.i18n.t('lang_new_title', 'Add'));
             $('#customer_button_title').text(PosnicPro.i18n.t('lang_save_title', 'Save'));
         $('#customer_id').val('');
+        $('#customer_date_of_birth').val('');
         $('#customers_new .alert').remove();
 
         (PosnicPro.local.get('gst_action') === 'enable') ? $('.indian-gstr').show() : $('.indian-gstr').hide();

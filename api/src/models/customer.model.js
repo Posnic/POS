@@ -43,6 +43,7 @@ class CustomerModel extends BaseModel {
         required: true,
       },
       allow_shared_phone: { type: 'Boolean', select: true, default: false },
+      date_of_birth: { type: 'String', select: true },
       alternatePhone: { type: 'String', select: true },
 
       // Address Information
@@ -229,6 +230,7 @@ class CustomerModel extends BaseModel {
       referrer_name: '',
       email: '',
       phone: '',
+      date_of_birth: '',
       alternatePhone: '',
       address: '',
       city: '',
