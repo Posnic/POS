@@ -5464,5 +5464,11 @@
   "lang_today": "Ngayon",
   "lang_total_2": "· Kabuuan",
   "lang_units_sold": "Mga yunit na naibenta",
-  "lang_website": "Website"
+  "lang_website": "Website",
+  "lang_purchase_edit_days": "Limitasyon sa pagwawasto ng pagbili (araw)",
+  "lang_purchase_edit_days_help": "Ang blangko ay nangangahulugang walang limitasyon; nangangahulugang 0 ang parehong araw. Maaaring iwasto ng mga tagapangasiwa ng cloud ang mas lum",
+  "lang_spoilage_edit_days": "Limitasyon sa pagwawasto ng pagkasira (araw)",
+  "lang_spoilage_edit_days_help": "Ang blangko ay nangangahulugang walang limitasyon; nangangahulugang 0 ang parehong araw. Nalalapat sa pag-edit ng mga draft at pag-alis ng mga pagbawas sa stock.",
+  "lang_sales_return_days": "Limitasyon sa pagbabalik ng benta (araw)",
+  "lang_sales_return_days_help": "Ang blangko ay nangangahulugang walang limitasyon; nangangahulugang 0 ang parehong araw. Hindi maibabalik ang mga mas lumang benta."
 }

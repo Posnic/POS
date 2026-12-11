@@ -744,19 +744,8 @@ PosnicPro.receivings = {
                 $('#addReceivingLineItemTotal_' + id + '').text(lineTotal.toFixed(2));
                 $('#addReceivingLineTaxtype_' + id).text(PosnicPro.i18n.t('lang_exc', 'Exc'));
                 PosnicPro.receivings.addLineReceivingChangeQty(id);
-                let params = {
-                    method: 'PUT',
-                    url: 'receivings/companyPriceUpdate',
-                    data: JSON.stringify({
-                        item_id: id,
-                        item_price: val
-                    })
-                };
-                PosnicPro.request(params, function (response) {
-                    if (response.type === 'success') {
-                        PosnicPro.alert(response.type, response.message);
-                    }
-                });
+                // Purchase rates belong to this entry; the catalogue is unchanged until explicitly edited.
+
             }
         });
     },

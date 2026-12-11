@@ -5464,5 +5464,11 @@
   "lang_today": "Šodien",
   "lang_total_2": "· Kopā",
   "lang_units_sold": "Pārdotās vienības",
-  "lang_website": "Mājas lapa"
+  "lang_website": "Mājas lapa",
+  "lang_purchase_edit_days": "Pirkuma korekcijas ierobežojums (dienas)",
+  "lang_purchase_edit_days_help": "Tukšs nozīmē, ka nav ierobežojuma; 0 nozīmē to pašu dienu. Mākoņa administratori var labot vecākus pirkumus.",
+  "lang_spoilage_edit_days": "Bojājuma korekcijas ierobežojums (dienas)",
+  "lang_spoilage_edit_days_help": "Tukšs nozīmē, ka nav ierobežojuma; 0 nozīmē to pašu dienu. Attiecas uz melnrakstu rediģēšanu un krājumu atskaitījumu atcelšanu.",
+  "lang_sales_return_days": "Pārdošanas atgriešanās limits (dienas)",
+  "lang_sales_return_days_help": "Tukšs nozīmē, ka nav ierobežojuma; 0 nozīmē to pašu dienu. Vecāku pārdošanu nevar atgriezt."
 }

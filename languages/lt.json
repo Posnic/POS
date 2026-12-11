@@ -5464,5 +5464,11 @@
   "lang_today": "Šiandien",
   "lang_total_2": "· Iš viso",
   "lang_units_sold": "Parduoti vienetai",
-  "lang_website": "Tinklalapis"
+  "lang_website": "Tinklalapis",
+  "lang_purchase_edit_days": "Pirkimo korekcijos limitas (dienomis)",
+  "lang_purchase_edit_days_help": "Tuščias reiškia, kad nėra ribos; 0 reiškia tą pačią dieną. Debesų administratoriai gali ištaisyti senesnius pirkimus.",
+  "lang_spoilage_edit_days": "Sugedo korekcijos riba (dienomis)",
+  "lang_spoilage_edit_days_help": "Tuščias reiškia, kad nėra ribos; 0 reiškia tą pačią dieną. Taikoma juodraščių redagavimui ir akcijų atskaitymų panaikinimui.",
+  "lang_sales_return_days": "Pardavimų grąžinimo limitas (dienomis)",
+  "lang_sales_return_days_help": "Tuščias reiškia, kad nėra ribos; 0 reiškia tą pačią dieną. Senesni pardavimai negali būti grąžinami."
 }

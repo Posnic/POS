@@ -5464,5 +5464,11 @@
   "lang_today": "I dag",
   "lang_total_2": "· Totalt",
   "lang_units_sold": "Solgte enheter",
-  "lang_website": "Nettside"
+  "lang_website": "Nettside",
+  "lang_purchase_edit_days": "Grense for kjøpskorreksjon (dager)",
+  "lang_purchase_edit_days_help": "Tomt betyr ingen grense; 0 betyr samme dag. Skyadministratorer kan korrigere eldre kjøp.",
+  "lang_spoilage_edit_days": "Korreksjonsgrense for ødeleggelse (dager)",
+  "lang_spoilage_edit_days_help": "Tomt betyr ingen grense; 0 betyr samme dag. Gjelder redigering av utkast og tilbakestilling av aksjefradrag.",
+  "lang_sales_return_days": "Salgsavkastningsgrense (dager)",
+  "lang_sales_return_days_help": "Tomt betyr ingen grense; 0 betyr samme dag. Eldre salg kan ikke returneres."
 }

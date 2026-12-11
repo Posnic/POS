@@ -4647,6 +4647,13 @@
 
                                             <!-- ============ SALE ============ -->
                                             <div class="tab-pane fade show active" id="core-tab-sale" role="tabpanel">
+                                                <div class="row">
+                                                    <div class="form-group col-md-6">
+                                                        <label for="sales_return_days"><lang class="lang_sales_return_days">Sales return limit (days)</lang></label>
+                                                        <input type="number" min="0" max="3650" step="1" id="sales_return_days" class="form-control border-control" data-search-aliases="Sales return limit (days)|correction window|edit deadline|return limit">
+                                                        <small class="form-text text-muted"><lang class="lang_sales_return_days_help">Blank means no limit; 0 means the same day. Older sales cannot be returned.</lang></small>
+                                                    </div>
+                                                </div>
                                                 <fieldset class="border rounded p-3 mb-4">
                                                     <legend class="h6"><lang class="lang_after_payment">After payment</lang></legend>
                                                     <label for="sale_redirect_seconds"><lang class="lang_sale_redirect_seconds">Return to New Sale after (seconds)</lang></label>
@@ -5120,6 +5127,13 @@
                                             <div class="tab-pane fade" id="core-tab-receiving" role="tabpanel">
                                                 <div class="row">
                                                     <div class="form-group col-md-6">
+                                                        <label for="purchase_edit_days"><lang class="lang_purchase_edit_days">Purchase correction limit (days)</lang></label>
+                                                        <input type="number" min="0" max="3650" step="1" id="purchase_edit_days" class="form-control border-control" data-search-aliases="Purchase correction limit (days)|correction window|edit deadline|return limit">
+                                                        <small class="form-text text-muted"><lang class="lang_purchase_edit_days_help">Blank means no limit; 0 means the same day. Cloud administrators can correct older purchases.</lang></small>
+                                                    </div>
+                                                </div>
+                                                <div class="row">
+                                                    <div class="form-group col-md-6">
                                                         <input type="checkbox" id="default_supplier_enable_disable"
                                                             name="default_supplier_enable_disable"
                                                             onclick="PosnicPro.settings.defaultSupplierData(this.checked);" aria-label="Default supplier enable disable" data-t-aria-label="lang_default_supplier_enable_disable"/>
@@ -5192,6 +5206,13 @@
                                                     <div class="col-lg-9">
                                                         <div class="tab-content">
                                                             <div class="tab-pane fade show active" id="inv-sub-general" role="tabpanel">
+                                                <div class="row">
+                                                    <div class="form-group col-md-6">
+                                                        <label for="spoilage_edit_days"><lang class="lang_spoilage_edit_days">Spoilage correction limit (days)</lang></label>
+                                                        <input type="number" min="0" max="3650" step="1" id="spoilage_edit_days" class="form-control border-control" data-search-aliases="Spoilage correction limit (days)|correction window|edit deadline|return limit">
+                                                        <small class="form-text text-muted"><lang class="lang_spoilage_edit_days_help">Blank means no limit; 0 means the same day. Applies to editing drafts and undoing stock deductions.</lang></small>
+                                                    </div>
+                                                </div>
 
                                                 <div class="row">
                                                     <div class="form-group col-md-6">

@@ -5464,5 +5464,11 @@
   "lang_today": "lá atá inniu ann",
   "lang_total_2": "· Iomlán",
   "lang_units_sold": "Aonaid díolta",
-  "lang_website": "Láithreán Gréasáin"
+  "lang_website": "Láithreán Gréasáin",
+  "lang_purchase_edit_days": "Teorainn ceartaithe ceannaigh (laethanta)",
+  "lang_purchase_edit_days_help": "Ciallaíonn bán gan teorainn; Ciallaíonn 0 an lá céanna. Is féidir le riarthóirí cloud ceannacháin níos sine a cheart",
+  "lang_spoilage_edit_days": "Teorainn ceartúcháin millte (laethanta)",
+  "lang_spoilage_edit_days_help": "Ciallaíonn bán gan teorainn; Ciallaíonn 0 an lá céanna. Baineann sé le dréachtaí a chur in eagar agus asbhaintí stoic a dhíchur",
+  "lang_sales_return_days": "Teorainn ar ais díolacháin (laethanta)",
+  "lang_sales_return_days_help": "Ciallaíonn bán gan teorainn; Ciallaíonn 0 an lá céanna. Ní féidir díolacháin níos sine a thabhairt ar ais."
 }

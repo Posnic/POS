@@ -5464,5 +5464,11 @@
   "lang_today": "Dnes",
   "lang_total_2": "· Celkem",
   "lang_units_sold": "Prodané jednotky",
-  "lang_website": "Webové stránky"
+  "lang_website": "Webové stránky",
+  "lang_purchase_edit_days": "Limit korekce nákupu (dny)",
+  "lang_purchase_edit_days_help": "Prázdné znamená žádný limit; 0 znamená stejný den. Správci cloudu mohou opravit starší nákupy.",
+  "lang_spoilage_edit_days": "Limit korekce znehodnocení (dny)",
+  "lang_spoilage_edit_days_help": "Prázdné znamená žádný limit; 0 znamená stejný den. Platí pro úpravy konceptů a zrušení srážek zásob.",
+  "lang_sales_return_days": "Limit návratnosti prodeje (dny)",
+  "lang_sales_return_days_help": "Prázdné znamená žádný limit; 0 znamená stejný den. Starší prodeje nelze vrátit."
 }

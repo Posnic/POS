@@ -5467,5 +5467,11 @@
   "lang_today": "今天",
   "lang_total_2": "· 總計",
   "lang_units_sold": "已售出單位",
-  "lang_website": "網站"
+  "lang_website": "網站",
+  "lang_purchase_edit_days": "購買更正限額（天）",
+  "lang_purchase_edit_days_help": "空白意味著無限制；0 表示同一天。雲端管理員可以更正舊的購買項目。",
+  "lang_spoilage_edit_days": "損壞修正限制（天）",
+  "lang_spoilage_edit_days_help": "空白意味著無限制；0 表示同一天。適用於編輯草稿和取消股票扣除。",
+  "lang_sales_return_days": "銷售退貨限額（天）",
+  "lang_sales_return_days_help": "空白意味著無限制；0 表示同一天。舊的銷售不能退回。"
 }

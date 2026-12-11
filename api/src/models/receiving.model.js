@@ -1763,6 +1763,30 @@ receivingSchema.statics.voidReceiving = async function (id, reason, context = {}
       return { status: false, message: 'This purchase is already voided' };
     }
 
+    const policyBranch = await (
+      await baseModel.getCollection('branches')
+    ).findOne({
+      _id: new ObjectId(String(BaseModel.currentBranch)),
+      license: new ObjectId(String(license)),
+    });
+    if (!policyBranch || String(receiving.branch_id) !== String(BaseModel.currentBranch))
+      return { status: false, message: 'Purchase not found in this branch.' };
+    const actor = loggedUser
+      ? await (
+          await baseModel.getCollection('users')
+        ).findOne({
+          _id: new ObjectId(String(loggedUser)),
+          license: new ObjectId(String(license)),
+        })
+      : null;
+    const policy = require('../utils/correction-window');
+    policy.assertAllowed({
+      branch: policyBranch,
+      key: 'purchase_edit_days',
+      record: receiving,
+      bypass: policy.purchaseAdmin(actor),
+    });
+
     if (receiving.receiving_status === 'Received' || receiving.receiving_status === 'Partial') {
       for (const line of receiving.items || []) {
         if (!line.item_id || !ObjectId.isValid(String(line.item_id))) continue;
@@ -1815,6 +1839,7 @@ receivingSchema.statics.voidReceiving = async function (id, reason, context = {}
       {
         $set: {
           receiving_status: 'Cancelled',
+          status: 'cancelled',
           voided_by: loggedUserName,
           voided_by_id: loggedUser ? new ObjectId(String(loggedUser)) : null,
           voided_at: now,
@@ -2019,6 +2044,39 @@ receivingSchema.statics.receivingInsertUpdate = async function (data, id) {
     const license = BaseModel.license;
     const timezone = BaseModel.currentTimeZone || 'Asia/Kolkata';
 
+    // Enforce before validation can create taxes or touch any stock records.
+    if (id) {
+      const original = await collection.findOne({
+        _id: new ObjectId(id),
+        license: new ObjectId(license),
+        branch_id: new ObjectId(currentBranch),
+      });
+      if (!original)
+        return { status: false, data: null, message: 'Purchase not found in this branch.' };
+      const policyBranch = await (
+        await baseModel.getCollection('branches')
+      ).findOne({
+        _id: new ObjectId(currentBranch),
+        license: new ObjectId(license),
+      });
+      if (!policyBranch) return { status: false, data: null, message: 'Branch not found.' };
+      const policy = require('../utils/correction-window');
+      const actor = loggedUser
+        ? await (
+            await baseModel.getCollection('users')
+          ).findOne({
+            _id: new ObjectId(loggedUser),
+            license: new ObjectId(license),
+          })
+        : null;
+      policy.assertAllowed({
+        branch: policyBranch,
+        key: 'purchase_edit_days',
+        record: original,
+        bypass: policy.purchaseAdmin(actor),
+      });
+    }
+
     if (currentBranch && license) {
       try {
         const branchesCollection = await baseModel.getCollection('branches');
@@ -2102,7 +2160,18 @@ receivingSchema.statics.receivingInsertUpdate = async function (data, id) {
 
       const itemQuantity = parseFloat(item.item_quantity) || 0;
 
-      const itemAmount = (itemDoc.company_price || 0) * itemQuantity;
+      const rawRate = item.item_price === undefined ? itemDoc.company_price || 0 : item.item_price;
+      const itemRate = Number(rawRate);
+      if (
+        typeof rawRate === 'boolean' ||
+        rawRate === null ||
+        String(rawRate).trim() === '' ||
+        !Number.isFinite(itemRate) ||
+        itemRate < 0
+      ) {
+        return { status: false, data: null, message: 'Enter a valid non-negative purchase rate.' };
+      }
+      const itemAmount = itemRate * itemQuantity;
 
       // Handle tax
       let itemTax, taxFields, taxName;
@@ -2179,8 +2248,8 @@ receivingSchema.statics.receivingInsertUpdate = async function (data, id) {
         itemDiscountAmountTotalCalculation = itemAmount;
         totalData.push({ total_Amount: itemDiscountAmountTotalCalculation });
 
-        const taxPrice = ((itemDoc.company_price || 0) * itemTax) / (100 + itemTax);
-        const taxItemPrice = (itemDoc.company_price || 0) - taxPrice;
+        const taxPrice = (itemRate * itemTax) / (100 + itemTax);
+        const taxItemPrice = itemRate - taxPrice;
         const taxDiscountMultiple = taxItemPrice * itemQuantity;
         const taxQuantityMultiple = taxDiscountMultiple;
         itemSubTaxTotalCalculation = (taxQuantityMultiple / 100) * itemTax;
@@ -2222,7 +2291,7 @@ receivingSchema.statics.receivingInsertUpdate = async function (data, id) {
       receivingItems.push({
         item_name: itemDoc.name,
         item_sku: itemDoc.itemid,
-        item_price: parseFloat(itemDoc.company_price || 0),
+        item_price: itemRate,
         item_quantity: parseFloat(itemQuantity),
         item_unit: item.item_unit || 'qty',
         item_id: item.item_id,
@@ -2328,6 +2397,7 @@ receivingSchema.statics.receivingInsertUpdate = async function (data, id) {
       supplier_gst_number: (data.supplier_gst_number || '').trim(),
       payment_mode: (data.payment_mode || '').trim(),
       receiving_status: (data.status || '').trim(),
+      status: data.status === 'Received' ? 'received' : data.status === 'Cancelled' ? 'cancelled' : 'draft',
       tax: Math.round(receivingTaxAmount * 100) / 100,
       gst: 'enable', // Should check settings
       return_tax: 0.0,
@@ -2573,6 +2643,7 @@ receivingSchema.statics.receivingInsertUpdate = async function (data, id) {
       const existingReceiving = await collection.findOne({
         _id: receivingId,
         license: new ObjectId(license),
+        branch_id: new ObjectId(currentBranch),
       });
 
       if (!existingReceiving) {

@@ -4892,6 +4892,18 @@ class SalesRepository {
         };
       }
 
+      if (!branchSettings)
+        return {
+          status: false,
+          data: null,
+          message: 'Branch settings unavailable. Refresh before returning stock.',
+        };
+      require('../utils/correction-window').assertAllowed({
+        branch: branchSettings,
+        key: 'sales_return_days',
+        record: saleDocument,
+      });
+
       const lockExpiry = new Date(now.getTime() - 2 * 60 * 1000);
       const lockToken = new MongooseObjectId().toHexString();
       const lockResult = await salesCollection.updateOne(

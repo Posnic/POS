@@ -5545,5 +5545,11 @@
   "lang_today": "Heute",
   "lang_total_2": "· Insgesamt",
   "lang_units_sold": "Verkaufte Einheiten",
-  "lang_website": "Webseite"
+  "lang_website": "Webseite",
+  "lang_purchase_edit_days": "Korrekturlimit für den Kauf (Tage)",
+  "lang_purchase_edit_days_help": "Leer bedeutet kein Limit; 0 bedeutet derselbe Tag. Cloud-Administratoren können ältere Käufe korrigieren.",
+  "lang_spoilage_edit_days": "Limit für die Korrektur von Verderb (Tage)",
+  "lang_spoilage_edit_days_help": "Leer bedeutet kein Limit; 0 bedeutet derselbe Tag. Gilt für die Bearbeitung von Entwürfen und das Rückgängigmachen von Aktienabzügen.",
+  "lang_sales_return_days": "Rückgabelimit für Verkäufe (Tage)",
+  "lang_sales_return_days_help": "Leer bedeutet kein Limit; 0 bedeutet derselbe Tag. Ältere Verkäufe können nicht zurückgegeben werden."
 }

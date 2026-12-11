@@ -5464,5 +5464,11 @@
   "lang_today": "Illum",
   "lang_total_2": "· Totali",
   "lang_units_sold": "Unitajiet mibjugħa",
-  "lang_website": "Websajt"
+  "lang_website": "Websajt",
+  "lang_purchase_edit_days": "Limitu ta' korrezzjoni tax-xiri (jiem)",
+  "lang_purchase_edit_days_help": "Bjank tfisser l-ebda limitu; 0 tfisser l-istess jum. L-amministraturi tas-sħab jistgħu jikkoreġu xiri anzjani",
+  "lang_spoilage_edit_days": "Limitu ta' korrezzjoni ta' tħassir (ġranet)",
+  "lang_spoilage_edit_days_help": "Bjank tfisser l-ebda limitu; 0 tfisser l-istess jum. Tapplika għall-editjar tal-abbozzi u t-tnaqqis tal-istokk li jnaqqas.",
+  "lang_sales_return_days": "Limitu tar-redditu tal-bejgħ (jiem)",
+  "lang_sales_return_days_help": "Bjank tfisser l-ebda limitu; 0 tfisser l-istess jum. Il-bejgħ anzjani ma jistax jiġi rritornat."
 }

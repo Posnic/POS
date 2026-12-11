@@ -5464,5 +5464,11 @@
   "lang_today": "Astăzi",
   "lang_total_2": "· Total",
   "lang_units_sold": "Unități vândute",
-  "lang_website": "Site-ul web"
+  "lang_website": "Site-ul web",
+  "lang_purchase_edit_days": "Limita de corecție a achiziției (zile)",
+  "lang_purchase_edit_days_help": "Blank înseamnă fără limită; 0 înseamnă aceeași zi. Administratorii de cloud pot corecta achizițiile mai vechi.",
+  "lang_spoilage_edit_days": "Limita de corectare a deteriorării (zile)",
+  "lang_spoilage_edit_days_help": "Blank înseamnă fără limită; 0 înseamnă aceeași zi. Se aplică la editarea schițelor și anularea deducerilor de acțiuni.",
+  "lang_sales_return_days": "Limita de returnare a vânzărilor (zile)",
+  "lang_sales_return_days_help": "Blank înseamnă fără limită; 0 înseamnă aceeași zi. Vânzările mai vechi nu pot fi returnate."
 }

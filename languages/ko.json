@@ -5467,5 +5467,11 @@
   "lang_today": "오늘",
   "lang_total_2": "· 합계",
   "lang_units_sold": "판매 대수",
-  "lang_website": "웹 사이트"
+  "lang_website": "웹 사이트",
+  "lang_purchase_edit_days": "구매 수정 한도 (일)",
+  "lang_purchase_edit_days_help": "공란은 제한이 없음을 의미하고, 0은 같은 날을 의미합니다.클라우드 관리자는 이전에 구매한 항목을 수정할 수 있습니다.",
+  "lang_spoilage_edit_days": "부패 수정 한도 (일)",
+  "lang_spoilage_edit_days_help": "공란은 제한이 없음을 의미하고, 0은 같은 날을 의미합니다.초안 편집 및 주식 차감 취소에 적용됩니다.",
+  "lang_sales_return_days": "판매 수익 한도 (일)",
+  "lang_sales_return_days_help": "공백은 제한이 없음을 의미하고, 0은 같은 날을 의미합니다.이전 판매는 반품할 수 없습니다."
 }

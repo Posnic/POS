@@ -5464,5 +5464,11 @@
   "lang_today": "Danes",
   "lang_total_2": "· Skupaj",
   "lang_units_sold": "Prodane enote",
-  "lang_website": "Spletna stran"
+  "lang_website": "Spletna stran",
+  "lang_purchase_edit_days": "Omejitev popravka nakupa (dnevi)",
+  "lang_purchase_edit_days_help": "Prazno pomeni brez omejitve; 0 pomeni isti dan. Skrbniki v oblaku lahko popravijo starejše nakupe.",
+  "lang_spoilage_edit_days": "Omejitev korekcije kvarjenja (dnevi)",
+  "lang_spoilage_edit_days_help": "Prazno pomeni brez omejitve; 0 pomeni isti dan. Velja za urejanje osnutkov in razveljavitev odbitkov zalog.",
+  "lang_sales_return_days": "Omejitev vračila prodaje (dnevi)",
+  "lang_sales_return_days_help": "Prazno pomeni brez omejitve; 0 pomeni isti dan. Starejše prodaje ni mogoče vrniti."
 }

@@ -2090,13 +2090,16 @@ class ReceivingsController extends BaseController {
    */
   async updateStatus(req, res) {
     try {
-      if (!this.checkPermission('receiving', 'edit', req.user)) {
+      if (!this.checkPermission('receiving', 'write', req.user)) {
         return this.error(res, 'Unauthorized', 403);
       }
 
       const id = String(req.params.id || '').trim();
       const status = String(req.body?.status || '').trim();
       if (!ObjectId.isValid(id)) return this.error(res, 'A valid receiving id is required', 400);
+
+      if (status === 'cancelled' && !this.checkPermission('receiving', 'delete', req.user))
+        return this.error(res, 'Unauthorized', 403);
 
       const allowed = Receiving?.schema?.path?.('status')?.enumValues || [
         'draft',
@@ -2107,26 +2110,25 @@ class ReceivingsController extends BaseController {
         return this.error(res, `status must be one of: ${allowed.join(', ')}`, 400);
       }
 
-      const collection = currentConnection(mongoose.connection).db.collection('receivings');
-      const result = await collection.findOneAndUpdate(
-        { _id: new ObjectId(id) },
-        {
-          $set: {
-            status,
-            /* Kept in step with the label the rest of the product reads, using
-               the same mapping the model applies on save. */
-            receiving_status:
-              status === 'received' ? 'Received' : status === 'cancelled' ? 'Cancelled' : 'Open',
-            updated_date: new Date(),
-            updated_by: req.user?.name || req.user?.email || 'system',
-          },
-        },
-        { returnDocument: 'after' }
-      );
-
-      const doc = result && result.value ? result.value : result;
-      if (!doc || !doc._id) return this.error(res, 'Receiving not found', 404);
-
+      await this.ensureContext(req);
+      const collection = await new BaseModel('receivings').getCollection('receivings');
+      const filter = {
+        _id: new ObjectId(id),
+        license: new ObjectId(String(BaseModel.license)),
+        branch_id: new ObjectId(String(BaseModel.currentBranch)),
+      };
+      const existing = await collection.findOne(filter);
+      if (!existing) return this.error(res, 'Receiving not found in this branch', 404);
+      // Status changes must use the stock ledger, never merely relabel a document.
+      const result =
+        status === 'cancelled'
+          ? await Receiving.voidReceiving(id, String(req.body?.reason || '').trim(), {})
+          : await Receiving.receivingInsertUpdate(
+              { ...existing, status: status === 'received' ? 'Received' : 'Ordered' },
+              id
+            );
+      if (!result.status) return this.error(res, result.message, 400);
+      const doc = await collection.findOne(filter);
       return this.success(res, doc, 'Status updated successfully');
     } catch (error) {
       console.error('Error in ReceivingsController.updateStatus:', error);

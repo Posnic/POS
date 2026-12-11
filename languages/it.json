@@ -5545,5 +5545,11 @@
   "lang_today": "Oggi",
   "lang_total_2": "· Totale",
   "lang_units_sold": "Unità vendute",
-  "lang_website": "Sito Web"
+  "lang_website": "Sito Web",
+  "lang_purchase_edit_days": "Limite di correzione degli acquisti (giorni)",
+  "lang_purchase_edit_days_help": "Vuoto significa nessun limite; 0 indica lo stesso giorno. Gli amministratori cloud possono correggere gli acquisti precedenti.",
+  "lang_spoilage_edit_days": "Limite di correzione del deterioramento (giorni)",
+  "lang_spoilage_edit_days_help": "Vuoto significa nessun limite; 0 indica lo stesso giorno. Si applica alla modifica delle bozze e all'annullamento delle detrazioni relative alle scorte.",
+  "lang_sales_return_days": "Limite di restituzione delle vendite (giorni)",
+  "lang_sales_return_days_help": "Vuoto significa nessun limite; 0 indica lo stesso giorno. Le vendite precedenti non possono essere restituite."
 }

@@ -5464,5 +5464,11 @@
   "lang_today": "Täna",
   "lang_total_2": "· Kokku",
   "lang_units_sold": "Müüdud ühikud",
-  "lang_website": "Veebileht"
+  "lang_website": "Veebileht",
+  "lang_purchase_edit_days": "Ostu korrigeerimise limiit (päevades)",
+  "lang_purchase_edit_days_help": "Tühi tähendab piirangut; 0 tähendab sama päeva. Pilveadministraatorid saavad vanemaid oste parandada.",
+  "lang_spoilage_edit_days": "Riknemise korrigeerimise piirmäär (päevad)",
+  "lang_spoilage_edit_days_help": "Tühi tähendab piirangut; 0 tähendab sama päeva. Kehtib mustandite redigeerimiseks ja aktsiate mahaarvamiste tühistamiseks.",
+  "lang_sales_return_days": "Müügitulu limiit (päevad)",
+  "lang_sales_return_days_help": "Tühi tähendab piirangut; 0 tähendab sama päeva. Vanemaid müüke ei saa tagastada."
 }

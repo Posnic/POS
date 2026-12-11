@@ -5464,5 +5464,11 @@
   "lang_today": "Sot",
   "lang_total_2": "· Gjithsej",
   "lang_units_sold": "Njësitë e shitura",
-  "lang_website": "Uebfaqe"
+  "lang_website": "Uebfaqe",
+  "lang_purchase_edit_days": "Kufiri i korrigjimit të blerjes (ditë)",
+  "lang_purchase_edit_days_help": "Zbrazët do të thotë asnjë limit; 0 do të thotë të njëjtën ditë. Administratorët cloud mund të korrigjojnë blerjet e vjetra.",
+  "lang_spoilage_edit_days": "Kufiri i korrigjimit të prishjes (ditë)",
+  "lang_spoilage_edit_days_help": "Zbrazët do të thotë asnjë limit; 0 do të thotë të njëjtën ditë. Zbatohet për redaktimin e drafteve dhe heqjen e zbritjeve të aksioneve.",
+  "lang_sales_return_days": "Kufiri i kthimit të shitjeve (ditë)",
+  "lang_sales_return_days_help": "Zbrazët do të thotë asnjë limit; 0 do të thotë të njëjtën ditë. Shitjet e vjetra nuk mund të kthehen."
 }

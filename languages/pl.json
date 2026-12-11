@@ -5464,5 +5464,11 @@
   "lang_today": "Dzisiaj",
   "lang_total_2": "· Razem",
   "lang_units_sold": "Sprzedane jednostki",
-  "lang_website": "Strona WWW"
+  "lang_website": "Strona WWW",
+  "lang_purchase_edit_days": "Limit korekty zakupu (dni)",
+  "lang_purchase_edit_days_help": "Puste oznacza brak limitu; 0 oznacza ten sam dzień. Administratorzy chmury mogą korygować starsze zakupy.",
+  "lang_spoilage_edit_days": "Limit korekty zepsucia (dni)",
+  "lang_spoilage_edit_days_help": "Puste oznacza brak limitu; 0 oznacza ten sam dzień. Dotyczy edycji wersji roboczych i cofania potrąceń zapasów.",
+  "lang_sales_return_days": "Limit zwrotu sprzedaży (dni)",
+  "lang_sales_return_days_help": "Puste oznacza brak limitu; 0 oznacza ten sam dzień. Starsze wyprzedaże nie mogą zostać zwrócone."
 }

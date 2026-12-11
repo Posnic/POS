@@ -5545,5 +5545,11 @@
   "lang_today": "Hari ini",
   "lang_total_2": "· Total",
   "lang_units_sold": "Unit terjual",
-  "lang_website": "Situs Web"
+  "lang_website": "Situs Web",
+  "lang_purchase_edit_days": "Batas koreksi pembelian (hari)",
+  "lang_purchase_edit_days_help": "Kosong berarti tidak ada batas; 0 berarti hari yang sama. Administrator cloud dapat mengoreksi pembelian yang lebih lama.",
+  "lang_spoilage_edit_days": "Batas koreksi pembusukan (hari)",
+  "lang_spoilage_edit_days_help": "Kosong berarti tidak ada batas; 0 berarti hari yang sama. Berlaku untuk mengedit draf dan membatalkan pengurangan saham.",
+  "lang_sales_return_days": "Batas pengembalian penjualan (hari)",
+  "lang_sales_return_days_help": "Kosong berarti tidak ada batas; 0 berarti hari yang sama. Penjualan lama tidak dapat dikembalikan."
 }

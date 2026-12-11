@@ -5464,5 +5464,11 @@
   "lang_today": "I dag",
   "lang_total_2": "· Totalt",
   "lang_units_sold": "Sålda enheter",
-  "lang_website": "Hemsida"
+  "lang_website": "Hemsida",
+  "lang_purchase_edit_days": "Inköpskorrigeringsgräns (dagar)",
+  "lang_purchase_edit_days_help": "Tomt betyder ingen gräns; 0 betyder samma dag. Molnadministratörer kan korrigera äldre inköp.",
+  "lang_spoilage_edit_days": "Korrigeringsgräns för förstöring (dagar)",
+  "lang_spoilage_edit_days_help": "Tomt betyder ingen gräns; 0 betyder samma dag. Gäller för redigering av utkast och upphävande av aktieavdrag.",
+  "lang_sales_return_days": "Försäljningsreturgräns (dagar)",
+  "lang_sales_return_days_help": "Tomt betyder ingen gräns; 0 betyder samma dag. Äldre försäljning kan inte returneras."
 }

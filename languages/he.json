@@ -5464,5 +5464,11 @@
   "lang_today": "היום",
   "lang_total_2": "· סה\"כ",
   "lang_units_sold": "יחידות שנמכרו",
-  "lang_website": "אתר אינטרנט"
+  "lang_website": "אתר אינטרנט",
+  "lang_purchase_edit_days": "מגבלת תיקון רכישה (ימים)",
+  "lang_purchase_edit_days_help": "ריק פירושו ללא גבול; 0 פירושו אותו יום. מנהלי ענן יכולים לתקן רכישות ישנות יותר.",
+  "lang_spoilage_edit_days": "מגבלת תיקון קלקול (ימים)",
+  "lang_spoilage_edit_days_help": "ריק פירושו ללא גבול; 0 פירושו אותו יום. חל על עריכת טיוטות וביטול ניכויי מניות.",
+  "lang_sales_return_days": "מגבלת החזר מכירות (ימים)",
+  "lang_sales_return_days_help": "ריק פירושו ללא גבול; 0 פירושו אותו יום. לא ניתן להחזיר מכירות ישנות יותר."
 }

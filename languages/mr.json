@@ -5467,5 +5467,11 @@
   "lang_today": "आज",
   "lang_total_2": "· एकूण",
   "lang_units_sold": "विकलेले यु",
-  "lang_website": "वेबसाइट"
+  "lang_website": "वेबसाइट",
+  "lang_purchase_edit_days": "खरेदी सुधारणा मर्यादा",
+  "lang_purchase_edit_days_help": "रिक्त म्हणजे मर्यादा नाही; 0 म्हणजे एकाच दिवस. क्लाउड प्रशासक जुन्या खरेदी",
+  "lang_spoilage_edit_days": "खराब सुधारणा मर्यादा (दिवस)",
+  "lang_spoilage_edit_days_help": "रिक्त म्हणजे मर्यादा नाही; 0 म्हणजे एकाच दिवस. ड्राफ्ट्स संपादित करण्यासाठी आणि स्टॉक कपात रद्द",
+  "lang_sales_return_days": "विक्री परत मर्यादा (दिवस)",
+  "lang_sales_return_days_help": "रिक्त म्हणजे मर्यादा नाही; 0 म्हणजे एकाच दिवस. जुनी विक्री परत करता येत नाही."
 }

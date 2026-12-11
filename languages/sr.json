@@ -5464,5 +5464,11 @@
   "lang_today": "Danas",
   "lang_total_2": "· Ukupno",
   "lang_units_sold": "Prodate jedinice",
-  "lang_website": "Sajt"
+  "lang_website": "Sajt",
+  "lang_purchase_edit_days": "Limit korekcije kupovine (dani)",
+  "lang_purchase_edit_days_help": "Prazno znači bez ograničenja; 0 znači isti dan. Administratori oblaka mogu ispraviti starije kupovine.",
+  "lang_spoilage_edit_days": "Granica korekcije kvarenja (dani)",
+  "lang_spoilage_edit_days_help": "Prazno znači bez ograničenja; 0 znači isti dan. Odnosi se na uređivanje nacrta i poništavanje odbitaka od zaliha.",
+  "lang_sales_return_days": "Ograničenje povrata prodaje (dani)",
+  "lang_sales_return_days_help": "Prazno znači bez ograničenja; 0 znači isti dan. Starija prodaja se ne može vratiti."
 }

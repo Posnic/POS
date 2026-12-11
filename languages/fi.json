@@ -5464,5 +5464,11 @@
   "lang_today": "Tänään",
   "lang_total_2": "· Yhteensä",
   "lang_units_sold": "Myydyt yksiköt",
-  "lang_website": "Verkkosivut"
+  "lang_website": "Verkkosivut",
+  "lang_purchase_edit_days": "Ostokorjauksen raja (päivää)",
+  "lang_purchase_edit_days_help": "Tyhjä tarkoittaa ei rajaa; 0 tarkoittaa samaa päivää. Pilvijärjestelmänvalvojat voivat korjata vanhempia ostoksia.",
+  "lang_spoilage_edit_days": "Pilaantumisen korjausraja (päivää)",
+  "lang_spoilage_edit_days_help": "Tyhjä tarkoittaa ei rajaa; 0 tarkoittaa samaa päivää. Koskee luonnosten muokkaamista ja osakevähennysten peruuttamista.",
+  "lang_sales_return_days": "Myynnin palautusraja (päivää)",
+  "lang_sales_return_days_help": "Tyhjä tarkoittaa ei rajaa; 0 tarkoittaa samaa päivää. Vanhempaa myyntiä ei voi palauttaa."
 }

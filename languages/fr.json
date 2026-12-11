@@ -5545,5 +5545,11 @@
   "lang_today": "Aujourd'hui",
   "lang_total_2": "· Total",
   "lang_units_sold": "Unités vendues",
-  "lang_website": "Site Web"
+  "lang_website": "Site Web",
+  "lang_purchase_edit_days": "Limite de correction des achats (jours)",
+  "lang_purchase_edit_days_help": "Le blanc signifie qu'il n'y a pas de limite ; 0 signifie le jour même. Les administrateurs du cloud peuvent corriger les anciens achats.",
+  "lang_spoilage_edit_days": "Limite de correction de détérioration (jours)",
+  "lang_spoilage_edit_days_help": "Le blanc signifie qu'il n'y a pas de limite ; 0 signifie le jour même. S'applique à la modification des brouillons et à l'annulation de déductions boursières.",
+  "lang_sales_return_days": "Limite de retours de ventes (jours)",
+  "lang_sales_return_days_help": "Le blanc signifie qu'il n'y a pas de limite ; 0 signifie le jour même. Les anciennes ventes ne peuvent pas être retournées."
 }

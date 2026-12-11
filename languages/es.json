@@ -5541,5 +5541,11 @@
   "lang_today": "Hoy",
   "lang_total_2": "· Total",
   "lang_units_sold": "Unidades vendidas",
-  "lang_website": "Sitio web"
+  "lang_website": "Sitio web",
+  "lang_purchase_edit_days": "Límite de corrección de compras (días)",
+  "lang_purchase_edit_days_help": "En blanco significa que no hay límite; 0 significa el mismo día. Los administradores de la nube pueden corregir las compras anteriores.",
+  "lang_spoilage_edit_days": "Límite de corrección del deterioro (días)",
+  "lang_spoilage_edit_days_help": "En blanco significa que no hay límite; 0 significa el mismo día. Se aplica a la edición de borradores y a la analización de deducciones de existencias.",
+  "lang_sales_return_days": "Límite de devolución de ventas (días)",
+  "lang_sales_return_days_help": "En blanco significa que no hay límite; 0 significa el mismo día. Las ventas antiguas no se pueden devolver."
 }

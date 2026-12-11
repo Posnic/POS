@@ -5464,5 +5464,11 @@
   "lang_today": "Í dag",
   "lang_total_2": "· Samtals",
   "lang_units_sold": "Einingar seldar",
-  "lang_website": "Heimasíða"
+  "lang_website": "Heimasíða",
+  "lang_purchase_edit_days": "Kaupaleiðréttingarmörk (dagar)",
+  "lang_purchase_edit_days_help": "Auður þýðir engin takmörk; 0 þýðir sami dagur. Stjórnendur skýja geta leiðrétt eldri kaup.",
+  "lang_spoilage_edit_days": "Leiðréttingarmörk fyrir spillingu (dagar)",
+  "lang_spoilage_edit_days_help": "Auður þýðir engin takmörk; 0 þýðir sami dagur. Gildir um að breyta uppdráttum og afgreiða frádrátt af hlutabréfum.",
+  "lang_sales_return_days": "Söluávöxtunarmörk (dagar)",
+  "lang_sales_return_days_help": "Auður þýðir engin takmörk; 0 þýðir sami dagur. Ekki er hægt að skila eldri sölu."
 }

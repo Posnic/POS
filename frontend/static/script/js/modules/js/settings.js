@@ -949,6 +949,7 @@ PosnicPro.settings = {
                     $('#quote_signature_clear').hide();
                 }
                 $('#receiving_prefix').val(data.receiving_prefix || 'P');
+                ['purchase_edit_days', 'spoilage_edit_days', 'sales_return_days'].forEach(function (key) { $('#' + key).val(data[key] == null ? '' : data[key]); });
                 $('#allow_sale_date_edit').prop('checked', data.allow_sale_date_edit !== 'false' && data.allow_sale_date_edit !== false);
                 $('#allow_payment_correction').prop('checked', data.allow_payment_correction === true || data.allow_payment_correction === 'true');
                 var saleHardDelete = data.allow_sale_hard_delete === true || data.allow_sale_hard_delete === 'true';
@@ -2279,6 +2280,9 @@ if ($wrapper.length) {
                 quote_default_terms: $('#quote_default_terms').val() || '',
                 quote_default_signature: $('#quote_default_signature').val() || '',
                 receiving_prefix: $('#receiving_prefix').val(),
+                purchase_edit_days: $('#purchase_edit_days').val(),
+                spoilage_edit_days: $('#spoilage_edit_days').val(),
+                sales_return_days: $('#sales_return_days').val(),
                 allow_sale_date_edit: ($('#allow_sale_date_edit').is(":checked")) ? 'true' : 'false',
                 allow_payment_correction: $('#allow_payment_correction').is(':checked'),
                 allow_sale_hard_delete: PosnicPro.local.get('usertype') === 'super_admin' ? $('#allow_sale_hard_delete').is(':checked') : undefined,

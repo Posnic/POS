@@ -5467,5 +5467,11 @@
   "lang_today": "Hôm nay",
   "lang_total_2": "· Tổng",
   "lang_units_sold": "Các đơn vị đã bán",
-  "lang_website": "Trang web"
+  "lang_website": "Trang web",
+  "lang_purchase_edit_days": "Giới hạn điều chỉnh mua hàng (ngày)",
+  "lang_purchase_edit_days_help": "Trống có nghĩa là không giới hạn; 0 có nghĩa là cùng một ngày. Quản trị viên đám mây có thể sửa các giao dịch mua cũ hơn.",
+  "lang_spoilage_edit_days": "Giới hạn hiệu chỉnh hư hỏng (ngày)",
+  "lang_spoilage_edit_days_help": "Trống có nghĩa là không giới hạn; 0 có nghĩa là cùng một ngày. Áp dụng cho việc chỉnh sửa bản nháp và hủy các khoản khấu trừ cổ phiếu.",
+  "lang_sales_return_days": "Giới hạn hoàn trả bán hàng (ngày)",
+  "lang_sales_return_days_help": "Trống có nghĩa là không giới hạn; 0 có nghĩa là cùng một ngày. Doanh số cũ không thể được trả lại."
 }

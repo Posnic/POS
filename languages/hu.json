@@ -5464,5 +5464,11 @@
   "lang_today": "Ma",
   "lang_total_2": "· Összesen",
   "lang_units_sold": "Eladott egységek",
-  "lang_website": "Honlap"
+  "lang_website": "Honlap",
+  "lang_purchase_edit_days": "Vásárlási korrekciós határ (napok)",
+  "lang_purchase_edit_days_help": "Az üres azt jelenti, hogy nincs határ; 0 ugyanazt a napot jelenti. A felhőrendszergazdák kijavíthatják a régebbi vásárlásokat.",
+  "lang_spoilage_edit_days": "A romlás korrekciójának határértéke (nap)",
+  "lang_spoilage_edit_days_help": "Az üres azt jelenti, hogy nincs határ; 0 ugyanazt a napot jelenti. A vázlatok szerkesztésére és a részvénylevonások visszavonására vonatkozik.",
+  "lang_sales_return_days": "Értékesítési visszatérítési határ (napok)",
+  "lang_sales_return_days_help": "Az üres azt jelenti, hogy nincs határ; 0 ugyanazt a napot jelenti. A régebbi értékesítéseket nem lehet visszaadni."
 }
