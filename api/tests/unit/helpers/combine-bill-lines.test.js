@@ -43,6 +43,26 @@ test('a later kitchen addition combines with the original on the customer receip
   expect(sale.items).toHaveLength(3);
 });
 
+test('butter milk ordered again combines despite empty metadata from different writers', () => {
+  const first = { ...source(1), item_id: 'butter-milk', item_name: 'Butter milk', item_base_price: '40' };
+  const added = { ...first, item_base_price: 40, item_status: 'Add', modifiers: [],
+    note: '', kitchen_note: '', discount: 0, sale_inline_item_price: 0,
+    sale_inline_discount_value: 0, sale_inline_discount_pervalue: 0 };
+  const sale = { items: [first, added], sales_sub_total: 80, sales_total: 84, tax: 4 };
+  const before = JSON.stringify(sale);
+  const bill = buildBillPayload(sale, {});
+  expect(bill.items).toHaveLength(1);
+  expect(bill.items[0]).toMatchObject({ name: 'Butter milk', qty: '2', amount: 80 });
+  expect(bill.total).toBe(84);
+  expect(JSON.stringify(sale)).toBe(before);
+});
+
+test('a real modifier or preparation note still prevents combining with a plain item', () => {
+  for (const extra of [{ modifiers: [{ name: 'Extra salt', price: 5 }] }, { kitchen_note: 'No salt' }]) {
+    expect(itemLines({ items: [source(1), { ...source(1), ...extra }] }, {})).toHaveLength(2);
+  }
+});
+
 test.each([
   'item_id',
   'item_base_price',
