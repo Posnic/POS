@@ -300,3 +300,53 @@ test('an explicitly universal source can support universal wording', () => {
     })
   ).toBe(false);
 });
+
+test('a shop-selected connection receives approved passages and keeps its own cached answer', async () => {
+  const selection = require('../../../src/services/ai-assist-models');
+  const connections = require('../../../src/services/ai-assist-shop-models');
+  const id = 'shop-' + 'a'.repeat(32);
+  const connection = { provider: 'openai', model: 'test' };
+  const lookup = jest.spyOn(connections, 'selected').mockResolvedValue(connection);
+  const context = { licenseId: 'test-model-cache', branchId: 'shop' };
+  const policy = { provider: 'openai', model: 'test', operator: 'staff', cloud: true };
+  try {
+    for (const choice of ['standard', id, id]) {
+      const req = { assistAccess: { cloud: true }, body: { assist_model: choice } };
+      const ask = jest.fn(async (request) => {
+        expect(selection.selectedShop()).toBe(choice === id ? connection : undefined);
+        const payload = JSON.parse(request.prompt);
+        expect(request.prompt).toContain(source.text);
+        return response(
+          payload.statements
+            ? {
+                verdicts: [
+                  {
+                    statement: 1,
+                    supported: true,
+                    relevant: true,
+                    conditions_preserved: true,
+                    modality_preserved: true,
+                  },
+                ],
+              }
+            : valid()
+        );
+      });
+      const answer = await selection.authorize(req, {}, () =>
+        grounding.answerWithCache(
+          'Can I return a purchase?',
+          [source],
+          { response_language: 'en' },
+          context,
+          { ...policy, selection: choice },
+          { ask }
+        )
+      );
+      expect(answer.mode).toBe(
+        choice === id && lookup.mock.calls.length === 2 ? 'verified_cache' : 'rag'
+      );
+    }
+  } finally {
+    lookup.mockRestore();
+  }
+});

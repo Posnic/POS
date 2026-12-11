@@ -68,7 +68,7 @@ function copyStatic() {
  * shell instead.
  */
 function copyRootPublicFiles() {
-    return src(['robots.txt', 'sitemap.xml', 'llms.txt', '_headers'], { encoding: false })
+    return src(['robots.txt', 'sitemap.xml', 'llms.txt', '_headers', '../docs/openapi.json', '../docs/ai-assist-api.md'], { encoding: false })
         .pipe(dest(publicDir));
 }
 
@@ -144,7 +144,7 @@ exports.default = function() {
     // a fresh dashboard.js under its canonical name is invisible to pages
     // that reference the hashed one, and the dev would be running stale code.
     watch(['**/*.html', '!static/**', '!public/**'], series(buildHtml, fingerprintAssets, buildServiceWorker));
-    watch(['robots.txt', 'sitemap.xml', 'llms.txt', '_headers'], copyRootPublicFiles);
+    watch(['robots.txt', 'sitemap.xml', 'llms.txt', '_headers', '../docs/openapi.json', '../docs/ai-assist-api.md'], copyRootPublicFiles);
     watch('static/style/**/*.css', series(buildCss, fingerprintAssets, buildServiceWorker));
     watch('static/style/**/*.scss', series(buildCss, fingerprintAssets, buildServiceWorker));
     watch('static/script/**/*.js', series(buildJs, fingerprintAssets, buildServiceWorker));
