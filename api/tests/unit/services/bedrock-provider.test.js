@@ -99,3 +99,14 @@ test('embedding output with missing usage or invalid dimensions cannot be treate
     ).rejects.toThrow('Invalid embedding');
   }
 });
+
+test.each(['low', 'medium'])('Nova sends %s effort within the POS output cap', async (effort) => {
+  const client = { send: jest.fn(async () => ({ usage: {} })) };
+  await provider.ask({ prompt: 'Check stock', effort }, client);
+  const input = client.send.mock.calls[0][0].input;
+  expect(input.additionalModelRequestFields.reasoningConfig).toEqual({
+    type: 'enabled',
+    maxReasoningEffort: effort,
+  });
+  expect(input.inferenceConfig.maxTokens).toBe(4000);
+});

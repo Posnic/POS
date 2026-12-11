@@ -494,3 +494,7 @@
 
 /* AI Assist supplies its own heading and launch action. */
 #settings:has(#v-pills-ai.active) > #containerbar > .breadcrumbbar > .row { display: none; }
+.assist-picker .assist-effort{display:flex;gap:3px;margin:6px 0 10px;padding:4px;border:0;background:rgba(128,128,128,.09);border-radius:8px}
+.assist-effort legend{font-size:.8rem;margin:0 0 4px}
+.assist-effort button{flex:1;border:1px solid transparent;border-radius:5px;padding:4px;background:transparent;color:inherit}
+.assist-effort button[aria-pressed=true]{background:Canvas;color:CanvasText;border-color:GrayText}

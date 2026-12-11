@@ -2838,6 +2838,9 @@
   "Unsupported decision preview": [
     "src/services/sale.service.js"
   ],
+  "Unsupported reasoning effort for this model.": [
+    "src/services/ai-assist-models.js"
+  ],
   "Unsupported stock allocation sale": [
     "src/services/sale.service.js"
   ],

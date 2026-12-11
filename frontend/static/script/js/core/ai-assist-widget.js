@@ -170,12 +170,22 @@ $(function () {
             ...(access.models?.premium ? [['premium',access.models?.premiumLabel||'Advanced',access.models?.premium?i18n.t('lang_assist_paid_desc','Enabled for this shop.'):i18n.t('lang_assist_paid_locked','Paid upgrade through Posnic Support.')]] : [])
         ];
     }
+    function effortLevels(){
+        return modelChoice==='standard'?access.models?.standardEfforts||[]:(access.models?.assigned||[]).find(m=>m.id===modelChoice)?.efforts||[];
+    }
+    function currentEffort(){
+        try{const saved=sessionStorage.getItem(modelPreferenceKey()+'.effort.'+modelChoice);return effortLevels().includes(saved)?saved:'default';}catch{return 'default';}
+    }
+    function modelRequest(){
+        const effort=currentEffort();
+        return {assist_model:modelChoice,...(effort==='default'?{}:{assist_effort:effort})};
+    }
     function updatePickers(){
         const mode=modes.find(([id])=>id===(access.mode||'ask'));
         const label=access.cloud===false?i18n.t('lang_assist_knowledge_only','Knowledge only'):mode?.[1]||modes[1][1];
         accessTrigger.text(label).attr('title',label);
         const model=modelOptions().find(([id])=>id===modelChoice);
-        modelTrigger.text(model[1]).attr('title',i18n.t('lang_assist_choose_model','Choose model'));
+        modelTrigger.text((model?.[1]||'Standard')+(currentEffort()==='default'?'':' · '+currentEffort())).attr('title',i18n.t('lang_assist_choose_model','Choose model'));
     }
     function closePicker(restore=false){
         const trigger=openPicker==='model'?modelTrigger:accessTrigger;
@@ -191,6 +201,18 @@ $(function () {
         const heading=isModel?i18n.t('lang_assist_choose_model','Choose model'):i18n.t('lang_assist_approval_mode','Approval mode');
         picker.attr('aria-label',heading).toggleClass('assist-model-picker',isModel).prop('hidden',false);
         $('<strong>').text(heading).appendTo(picker);
+        if(isModel&&effortLevels().length){
+            const group=$('<fieldset class="assist-effort">').appendTo(picker);
+            $('<legend>').text('Reasoning effort').appendTo(group);
+            for(const value of ['default',...effortLevels()]){
+                const button=$('<button type="button">').text(value[0].toUpperCase()+value.slice(1))
+                    .attr('aria-pressed',String(currentEffort()===value)).appendTo(group);
+                button.on('click',()=>{
+                    try{sessionStorage.setItem(modelPreferenceKey()+'.effort.'+modelChoice,value);}catch{return;}
+                    group.find('button').attr('aria-pressed','false');button.attr('aria-pressed','true');updatePickers();
+                });
+            }
+        }
         const search=isModel?$('<input type="search">').attr({'aria-label':heading,placeholder:i18n.t('lang_assist_search_models','Search models')}).appendTo(picker):null;
         const rows=$('<div>').appendTo(picker);
         function render(){
@@ -228,7 +250,7 @@ $(function () {
     panel.on('click','[data-picker]',function(){showPicker(this.dataset.picker);});
     picker.on('keydown',e=>{
         if(e.key==='Escape'){e.preventDefault();e.stopPropagation();closePicker(true);}
-        if(['ArrowDown','ArrowUp'].includes(e.key)){
+        if(!$(e.target).closest('.assist-effort').length&&['ArrowDown','ArrowUp'].includes(e.key)){
             e.preventDefault();const buttons=picker.find('.assist-picker-row:enabled'),i=buttons.index(document.activeElement);
             if(buttons.length)buttons.eq((i+(e.key==='ArrowDown'?1:-1)+buttons.length)%buttons.length).trigger('focus');
         }
@@ -1379,7 +1401,7 @@ $(function () {
                     if(!text||text.length>6000){report.text(i18n.t('lang_keep_1_to_6_000_characters_of_item_text_be', 'Keep 1 to 6,000 characters of item text before sending.'));return;}
                     format.prop('disabled',true);report.text('Formatting item lines…');
                     try{
-                        const data=await request('actions/format-document-text',{assist_model:modelChoice,type:purchase?'purchase_order':'sale_draft',text});
+                        const data=await request('actions/format-document-text',{...modelRequest(),type:purchase?'purchase_order':'sale_draft',text});
                         if(!current())return;
                         if(data.lines)useText(data.lines);
                         report.text(data.lines?'Review the suggested lines.':'No readable item lines found.');
@@ -1668,7 +1690,7 @@ $(function () {
             if(client.surface==='desktop' && /\bback[ -]?ups?\b/i.test(question)){
                 try{client.local_backup=(await window.electronAPI.desktop.capabilities()).backup===true;}catch{ /* Older desktop shells may lack capabilities. */ }
             }
-            const r=await request('ask',{question,conversation_id:conversation,client,receipt_context:receiptContext,assist_model:modelChoice});if(revision!==turn)return;conversation=r.conversation_id;
+            const r=await request('ask',{question,conversation_id:conversation,client,receipt_context:receiptContext,...modelRequest()});if(revision!==turn)return;conversation=r.conversation_id;
             if(r.cash_review)receiptReview(feed,r);else if(r.recent_sales)recentSales(r.recent_sales);else if(r.sales_summary)salesSummary(r.sales_summary);else answerLine(r);
             receiptContext=r.receipt_print?.id||r.receipt_context||receiptContext;
             if(r.cash_review)cashConfirmation(feed,r.cash_review,revision);

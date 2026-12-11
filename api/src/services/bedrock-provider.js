@@ -60,7 +60,7 @@ async function embed(text, clientOverride) {
 }
 
 async function ask(
-  { prompt, system, images = [], tools, model = DEFAULT_MODEL, maxOutputTokens = 1000 },
+  { prompt, system, images = [], tools, effort, model = DEFAULT_MODEL, maxOutputTokens = 1000 },
   clientOverride = undefined
 ) {
   // SSO locally; a workload role or dedicated server profile in production.
@@ -90,8 +90,16 @@ async function ask(
         messages: [{ role: 'user', content }],
         ...(system ? { system: [{ text: String(system).slice(0, 16000) }] } : {}),
         ...(tools?.length ? { toolConfig: { tools, toolChoice: { any: {} } } } : {}),
+        ...(model === DEFAULT_MODEL && ['low', 'medium'].includes(effort)
+          ? {
+              additionalModelRequestFields: {
+                reasoningConfig: { type: 'enabled', maxReasoningEffort: effort },
+              },
+            }
+          : {}),
         inferenceConfig: {
-          maxTokens: Math.min(4000, Math.max(1, maxOutputTokens)),
+          maxTokens:
+            effort && model === DEFAULT_MODEL ? 4000 : Math.min(4000, Math.max(1, maxOutputTokens)),
           temperature: 0,
         },
       }),

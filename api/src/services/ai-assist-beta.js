@@ -243,13 +243,13 @@ async function dictate(req, res) {
   );
   return res.json({ type: 'success', data });
 }
-async function modelInference({ model, prompt, system, images }) {
+async function modelInference({ model, prompt, system, images, effort }) {
   if (images?.length) throw Error('Customer-assigned models currently support text.');
   const id = await identity();
   if (!id) throw Error('An authenticated Cloud shop is required.');
   return website(
     'ai-assist/model-inference',
-    { tenantDb: id.tenantDb, profile: model, prompt, system },
+    { tenantDb: id.tenantDb, profile: model, prompt, system, ...(effort ? { effort } : {}) },
     id.token
   );
 }
