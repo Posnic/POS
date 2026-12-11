@@ -768,8 +768,9 @@ $(function () {
             }
         } catch(e){if(revision===turn)line(e.message);}
     });
-    $(document).on('click','.assist-history-settings button:is([data-manage-chats],[data-more-chats],[data-clear-chats],[data-remove-chat])',async function(){
+    $(document).on('click','.assist-history-settings button',async function(){
         const button=$(this),root=button.closest('.assist-history-settings'),manager=root.find('[data-chat-manager]');
+        if(!button.is('[data-manage-chats],[data-more-chats],[data-clear-chats],[data-remove-chat]'))return;
         const list=root.find('[data-chat-rows]'),status=root.find('[data-chat-status]'),more=root.find('[data-more-chats]');
         const scope=scopeRevision,outlet=PosnicPro.local.get('branch_id_set');
         if(root.data('loading'))return;
