@@ -198,12 +198,10 @@ async function catalog(req, res) {
     cursors.add(body.last_id);
     url.searchParams.set('after_id', body.last_id);
   }
-  res
-    .set('Cache-Control', 'no-store')
-    .json({
-      type: 'success',
-      data: [...models.values()].sort((a, b) => a.label.localeCompare(b.label)),
-    });
+  res.set('Cache-Control', 'no-store').json({
+    type: 'success',
+    data: [...models.values()].sort((a, b) => a.label.localeCompare(b.label)),
+  });
 }
 async function save(req, res) {
   if (!owner(req)) fail(403, 'A Cloud shop administrator is required.');
