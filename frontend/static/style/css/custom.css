@@ -8061,3 +8061,28 @@ dialog.lf-options-panel header button[aria-label="Close"] {
 
 
 #returnreceivingreport_new:has(#return-receiving-product-tab-line.active) :is(#return-report-search,#return-report-filters,.return-detail-chip) {display:none;}
+
+/* Receiving: item entry leads; invoice details remain available without crowding it. */
+#receivings_new .receiving-empty-guide { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; padding:38px 20px; text-align:center; color:var(--theme-text-color, #526176); }
+#receivings_new .receiving-empty-guide i { font-size:30px; color:#6275d8; }
+#receivings_new .receiving-empty-guide strong { font-size:18px; color:var(--theme-heading-color, #24324b); }
+#receivings_new .receiving-empty-guide span { max-width:370px; font-size:14px; }
+#receivings_new .receiving-invoice-details summary { cursor:pointer; padding:10px 0 14px; font-weight:600; color:var(--theme-heading-color, #24324b); }
+#receivings_new .receiving-invoice-details .form-group { margin-bottom:14px; }
+#receivings_new .card { border-radius:10px; }
+#receivings_new .cart-footer { display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end; padding:12px; }
+#receivings_new #receiving_submit { min-width:150px; }
+#receivings_new.receiving-stock-mode .clear-supplier-error { flex:0 0 100%; max-width:100%; }
+#receivings_new.receiving-stock-mode #receiving_expected_wrap { display:none !important; }
+#receivings_new .breadcrumbbar #receiving_entry_hint { font-size:14px; margin-top:8px; }
+@media (min-width:992px) { #receivings_new .receiving-details-column { position:sticky; top:20px; align-self:flex-start; } }
+@media (max-width:575px) { #receivings_new .cart-footer { justify-content:stretch; } #receivings_new #receiving_submit { width:100%; } }
+
+#receivings_new .form-control { border:1px solid var(--theme-border-color, #d7deea) !important; border-radius:5px; min-height:38px; }
+#receivings_new .receiving-empty-guide { padding:22px 16px; }
+#receivings_new .receiving-empty-guide i { display:none; }
+#receivings_new.receiving-stock-mode #receving_tab_list { display:table-header-group !important; }
+#receivings_new #receiving_entry_title { font-size:24px; font-weight:600; }
+#receivings_new #receiving_print thead { background:var(--theme-light-bg, #f8f9fc); font-size:13px; }
+#receivings_new .receiving-details-column .card-body { padding:20px; }
+#receivings_new .cart-footer .btn { margin:0 !important; }
