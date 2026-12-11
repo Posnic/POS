@@ -32,6 +32,8 @@
   "lang_assist_approval_mode": "Goedkeuringsmodus",
   "lang_assist_ask_desc": "Controleer wijzigingen voordat ze worden opgeslagen.",
   "lang_assist_auto_desc": "Sta ondersteunde wijzigingen toe binnen je POS-rechten.",
+  "lang_reasoning_effort": "Denkniveau",
+
   "lang_assist_choose_model": "Model kiezen",
   "lang_assist_knowledge_only": "Alleen kennisbank",
   "lang_assist_no_models": "Geen modellen gevonden",

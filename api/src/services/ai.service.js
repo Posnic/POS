@@ -769,6 +769,7 @@ async function ask(request, context) {
       () =>
         run({
           ...settings.shopOptions,
+          effort: require('./ai-assist-models').selectedEffort(),
           prompt,
           system: request.system,
           images,
