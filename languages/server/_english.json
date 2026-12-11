@@ -339,7 +339,11 @@
     "src/models/setting.model.js"
   ],
   "Branch not found.": [
+    "src/models/receiving.model.js",
     "src/services/install.service.js"
+  ],
+  "Branch settings unavailable. Refresh before returning stock.": [
+    "src/repositories/sale.repository.js"
   ],
   "Branch updated successfully": [
     "src/models/branch.model.js"
@@ -797,6 +801,9 @@
   ],
   "Enter a valid email address": [
     "app.js"
+  ],
+  "Enter a valid non-negative purchase rate.": [
+    "src/models/receiving.model.js"
   ],
   "Enter a valid phone number including country code.": [
     "src/services/whatsapp.service.js"
@@ -1806,6 +1813,9 @@
     "src/controllers/ask-posnic.controller.js"
   ],
   "Purchase not found": [
+    "src/models/receiving.model.js"
+  ],
+  "Purchase not found in this branch.": [
     "src/models/receiving.model.js"
   ],
   "Purchase order not found": [

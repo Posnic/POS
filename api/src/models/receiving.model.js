@@ -151,12 +151,8 @@ for (const index of require('../database/migrations/receiving-number-indexes').n
 receivingSchema.plugin(toJSON);
 receivingSchema.plugin(paginate);
 
-// Generate receiving_id / receiving_number *before* validation so we mirror
-// the PHP behaviour:
-//   - Use branch.receiving_prefix (default "RID")
-//   - Take the last receiving_id for that branch, strip first 3 chars, then
-//     increment and zero‑pad to 6 digits.
-//
+// Generate both purchase aliases before validation using the branch prefix,
+// an atomic local counter and the till identity. Edits retain their numbers.
 // We rely on BaseModel.currentBranch / BaseModel.license being wired by the
 // controller layer (similar to other models that use plan/branch context).
 receivingSchema.pre('validate', async function () {
@@ -173,7 +169,7 @@ receivingSchema.pre('validate', async function () {
   }
 
   const branchId = BaseModel.currentBranch || this.branch_id;
-  const licenseId = BaseModel.license || this.license_id;
+  const licenseId = BaseModel.license || this.license || this.license_id;
 
   // Fallback prefix when branch/settings are not yet wired
   let prefix = 'RID';
@@ -214,7 +210,14 @@ receivingSchema.pre('validate', async function () {
     }
   }
 
-  const humanId = `${prefix}${increment}`;
+  const humanId = this.constructor.db?.db
+    ? await require('../services/purchase-number').nextPurchaseNumber(
+        this.constructor.db.db,
+        branchId,
+        licenseId,
+        prefix
+      )
+    : `${prefix}${increment}`;
 
   this.receiving_id = this.receiving_id || humanId;
   this.receiving_number = this.receiving_number || humanId;
@@ -2318,26 +2321,15 @@ receivingSchema.statics.receivingInsertUpdate = async function (data, id) {
     // Handle images
     const multiImage = (data.image || []).map((img) => ({ name: img.name }));
 
-    // Generate a globally unique human-readable ID. The production collection
-    // has a unique index on receiving_id (not a compound tenant index), so a
-    // branch-local sequence can generate RID000001 for multiple branches.
+    // Atomic per-installation sequence plus the same till identity used by sales.
     let prefixId;
     if (!id) {
-      const escapedPrefix = prefixValue.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const lastRecord = await collection.findOne(
-        { receiving_id: { $regex: `^${escapedPrefix}\\d+$` } },
-        { sort: { receiving_id: -1 } }
+      prefixId = await require('../services/purchase-number').nextPurchaseNumber(
+        await BaseModel.getDb(),
+        new ObjectId(currentBranch),
+        new ObjectId(license),
+        prefixValue
       );
-
-      let incrementVal;
-      if (lastRecord && lastRecord.receiving_id) {
-        const subStringValue = lastRecord.receiving_id.substring(prefixValue.length);
-        const countValue = parseInt(subStringValue) + 1;
-        incrementVal = String(countValue).padStart(6, '0');
-      } else {
-        incrementVal = '000001';
-      }
-      prefixId = prefixValue + incrementVal;
     }
 
     // Extract supplier_id - handle various formats

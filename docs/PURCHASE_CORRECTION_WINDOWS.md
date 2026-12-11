@@ -36,6 +36,19 @@ devices. An offline device follows its last synchronized branch policy until it
 reconnects. Local integration tests do not establish that a customer's offline
 device has received an update.
 
+New purchases allocate an atomic installation-local counter and include the till
+identity used by the existing document-number formatter. Restoring a database
+seeds the counter from its saved purchase sequences. The counter and pairing
+metadata stay local; the resulting number travels with the purchase.
+
+The companion Gateway change recovers legacy duplicate purchase numbers without
+merging documents or replaying stock. It keeps the immutable purchase ID and
+financial lines, assigns a deterministic replacement reference, records the old
+reference in `receiving_number_conflict`, and advances the timestamp so the
+originating till receives the correction. Deploy Gateway before the new POS API
+and installer. Unrelated unique-index errors remain failures. Reconnect, retry,
+concurrent uploads, late edits and branch rejection are tested against MongoDB.
+
 ## Verification
 
 Regression coverage exercises purchase create/edit/repeated save/void, entered

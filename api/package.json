@@ -71,7 +71,7 @@
     "lodash": "^4.18.1",
     "moment": "^2.31.0",
     "moment-timezone": "^0.6.5",
-    "mongodb": "^7.7.0",
+    "mongodb": "^7.9.0",
     "mongoose": "9.12.2",
     "mongoose-paginate-v2": "^1.9.5",
     "morgan": "^1.12.1",
@@ -118,6 +118,7 @@
   },
   "homepage": "https://github.com/Posnic/POS#readme",
   "overrides": {
+    "mongodb": "$mongodb",
     "exceljs": {
       "uuid": "^11.1.1",
       "archiver": "5.3.2"
