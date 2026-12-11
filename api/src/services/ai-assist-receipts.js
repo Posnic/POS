@@ -9,6 +9,15 @@ const { allowed } = require('./ai-assist-operator');
 
 function reference(question) {
   const command = question.trim().replace(/[.!?]$/, '');
+  const request = command
+    .toLowerCase()
+    .replace(/^(?:(?:please|can you|could you|i want(?: to)?|i need(?: to)?)\s+)*/, '');
+  if (
+    /^(?:(?:do|make|issue|process)\s+)?(?:a\s+)?(?:full(?:y)?\s+)?(?:return|refund)\s+(?:(?:all (?:items (?:from|on) )?|for |of |on |the |my )*)(?:last|latest|most recent|previous)\s+(?:sales?|bills?|receipts?|invoices?)(?:\s+in full)?$/.test(
+      request
+    )
+  )
+    return { field: 'return' };
   if (
     /^(?:(?:please|can you|could you|i want to)\s+)*(?:edit|modify|correct|open)\s+(?:the\s+)?(?:last|latest|most recent)\s+(?:sales?|bills?|receipts?)(?:\s+(?:for editing|in (?:the )?editor|to edit))?$/i.test(
       command
@@ -77,7 +86,9 @@ async function visibleSavedReceipts(req, rows) {
         .filter(
           (m) =>
             m.role === 'assistant' &&
-            ['receipt_print_action', 'receipt_tax', 'sale_editor'].includes(m.payload?.intent)
+            ['receipt_print_action', 'receipt_tax', 'sale_editor', 'sale_return'].includes(
+              m.payload?.intent
+            )
         )
         .map((m) => m.payload.receipt_context)
         .filter((id) => typeof id === 'string' && /^[a-f\d]{24}$/i.test(id))
@@ -156,15 +167,17 @@ async function saleFilter(req, db) {
   return filter;
 }
 async function propose(req, question, ref, prefs) {
-  if (ref.field === 'editor') {
+  if (ref.field === 'editor' || ref.field === 'return') {
+    const returning = ref.field === 'return';
     const result = { intent: 'receipt_help' };
     if (!req.assistAccess.cloud) {
       if (!platform.capabilityAllowed(prefs, 'help', req.user))
         throw Object.assign(new Error('AI Assist help is disabled for your role.'), {
           statusCode: 403,
         });
-      result.answer =
-        'Open Sales History, select the latest bill and choose Edit this bill. Posnic Cloud can look up the bill for you.';
+      result.answer = returning
+        ? 'Open Sales History, select the last bill and choose Return Sale. Review the remaining quantities and refund before confirming.'
+        : 'Open Sales History, select the latest bill and choose Edit this bill. Posnic Cloud can look up the bill for you.';
       result.cloud_offer = req.assistAccess.state === 'expired' ? 'renew' : 'signup';
     } else {
       if (
@@ -181,14 +194,23 @@ async function propose(req, question, ref, prefs) {
         sort: { date: -1, _id: -1 },
         projection: { sales_id: 1 },
       });
-      if (sale) {
-        result.intent = 'sale_editor';
-        result.receipt_context = String(sale._id);
+      if (returning && req.assistAccess.restaurant) {
         result.answer =
-          'The latest sale is bill ' +
-          String(sale.sales_id || sale._id) +
-          '. Choose Edit this bill to make your changes in POS, then review and save.';
-      } else result.answer = 'There are no recorded sales available to edit in this outlet.';
+          'This outlet uses restaurant checkout. Open Sales History to review the bill with your manager.';
+      } else if (sale) {
+        result.intent = returning ? 'sale_return' : 'sale_editor';
+        result.receipt_context = String(sale._id);
+        result.answer = returning
+          ? 'Choose Return Sale for bill ' +
+            String(sale.sales_id || sale._id) +
+            '. Review the quantities still eligible for return and the refund amount before confirming in POS.'
+          : 'The latest sale is bill ' +
+            String(sale.sales_id || sale._id) +
+            '. Choose Edit this bill to make your changes in POS, then review and save.';
+      } else
+        result.answer = returning
+          ? 'There are no recorded sales available to return in this outlet.'
+          : 'There are no recorded sales available to edit in this outlet.';
     }
     const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
       question,

@@ -1948,9 +1948,17 @@ test('edit last sales opens the most recent recorded bill in the current outlet 
     const result=await ask(q);
     assert.equal(result.intent,'sale_editor');assert.equal(result.receipt_context,String(insertedId));assert.match(result.answer,/EDIT-42/);
   }
+  for(const question of ['i want full return last sales','refund the latest receipt in full','return all items from the previous bill']){
+    const result=await ask(question);
+    assert.equal(result.intent,'sale_return');
+    assert.equal(result.receipt_context,String(insertedId));
+  }
   assert.deepEqual(await sales.findOne({_id:insertedId}),{_id:insertedId,...row});
   await post('ask',{question:'edit last sales'},{bearer:staffToken,status:403});
-  cloud=false;const guide=await ask('edit last sales');
+  await post('ask',{question:'refund the latest receipt'},{bearer:staffToken,status:403});
+  cloud=false;const communityReturn=await ask('i want full return last sales');
+  assert.equal(communityReturn.receipt_context,undefined);assert.match(communityReturn.answer,/Return Sale/);
+  const guide=await ask('edit last sales');
   assert.equal(guide.receipt_context,undefined);assert.match(guide.answer,/Sales History/);
 });
 test('monthly tax payable after sales uses the Tax Payable report with eligible purchase credit',async()=>{
