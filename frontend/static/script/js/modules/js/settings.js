@@ -10566,27 +10566,27 @@ function loadAssistProviderCatalog() {
     var key = $('#assist_shop_key').val().trim();
     select.empty().prop('disabled', true).trigger('change');
     if (provider !== 'openrouter' && !key) {
-        status.text($('#assist_shop_key').prop('disabled') ? 'Connect this provider on your private Cloud shop.' : 'Enter your provider key to see available models.');
+        status.text($('#assist_shop_key').prop('disabled') ? PosnicPro.i18n.t('lang_assist_private_provider', 'Connect this provider on your private Cloud shop.') : PosnicPro.i18n.t('lang_assist_key_for_catalog', 'Enter your provider key to see available models.'));
         return;
     }
-    status.text('Loading models…');
+    status.text(PosnicPro.i18n.t('lang_assist_catalog_loading', 'Loading models…'));
     var body = {provider:provider};
     if (provider !== 'openrouter') body.key = key;
     if (provider === 'compatible') body.endpoint = $('#assist_shop_endpoint').val();
     function failed(message) {
-        if (request === assistCatalogRequest) status.text(message || 'Could not load models. Choose Refresh models to retry.');
+        if (request === assistCatalogRequest) status.text(message || PosnicPro.i18n.t('lang_assist_catalog_failed', 'Could not load models. Choose Refresh models to retry.'));
     }
     PosnicPro.request({url:'ask-posnic/shop-models/catalog',method:'POST',data:JSON.stringify(body)}, function(response) {
         if (request !== assistCatalogRequest) return;
         if (!Array.isArray(response.data)) { failed(response.message); return; }
-        select.append(new Option('Choose a model', ''));
+        select.append(new Option(PosnicPro.i18n.t('lang_assist_choose_model', 'Choose a model'), ''));
         response.data.forEach(function(model) { select.append(new Option(model.label, model.id)); });
         if (previous && response.data.some(function(model) { return model.id === previous; })) select.val(previous);
         select.prop('disabled', !response.data.length).trigger('change');
         if ($.fn.select2 && !select.hasClass('select2-hidden-accessible')) {
             select.select2({width:'100%', dropdownParent:$('#assist_model_editor'), minimumResultsForSearch:0});
         }
-        status.text(response.data.length ? '' : 'This provider returned no chat models.');
+        status.text(response.data.length ? '' : PosnicPro.i18n.t('lang_assist_catalog_empty', 'This provider returned no chat models.'));
     }, function(error) { failed(error.responseJSON?.message); });
 }
 $(document).on('change','#assist_shop_provider,#assist_shop_endpoint',function(){
@@ -10605,7 +10605,7 @@ $(document).on('change','#assist_shop_provider,#assist_shop_endpoint',function()
 $(document).on('click','#assist_shop_save,#assist_shop_signin',async function(){
     var host=document.getElementById('assist_shop_setup'),provider=$('#assist_shop_provider').val(),model=($('#assist_shop_custom_model').val() || $('#assist_shop_model').val() || '').trim();
     var status=$('#assist_model_result'),buttons=$('#assist_shop_save,#assist_shop_signin');
-    if(!model){status.text('Choose a model to test.');$('#assist_shop_model').trigger('focus');return;}
+    if(!model){status.text(PosnicPro.i18n.t('lang_assist_choose_test_model', 'Choose a model to test.'));$('#assist_shop_model').trigger('focus');return;}
     var originShop=JSON.stringify([PosnicPro.local.get('username'),PosnicPro.local.get('branch_id_set')]);
     var body={provider:provider,model:model,maxTokens:Number($('#assist_shop_limit').val()),timeout:Number($('#assist_shop_timeout').val()),endpoint:$('#assist_shop_endpoint').val()};
     buttons.prop('disabled',true);
