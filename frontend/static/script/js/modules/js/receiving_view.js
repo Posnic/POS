@@ -368,6 +368,7 @@ PosnicPro.receivings.view = {
 
     },
     returnPage: function (page, id) {
+        PosnicPro.receivings.configureEntry('return');
         $('#show_last_created_receiving').hide();
         $('#v-pills-purchase').addClass('show active');
         $('.purchase-tittle-change').text(PosnicPro.i18n.t('lang_action_return_sale', 'Return'));
@@ -385,6 +386,7 @@ PosnicPro.receivings.view = {
         PosnicPro.receivings.loadEditReceivings(id);
     },
     showReceivingsEditPage: function (id) {
+        PosnicPro.receivings.configureEntry('edit');
         $('table#receiving_print tr#cart_content_area').remove();
         $('.page_loader,#osk-container,#clearReceiving').hide();
         $('.page-title-box,#closeReceiving,.chat-search,.receving-return-hide').show();

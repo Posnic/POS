@@ -6016,10 +6016,10 @@ PosnicPro.demoSamples = {
     remove: function (done) {
         swal({
             title: PosnicPro.i18n.t('lang_demoremove_q', 'Remove the sample data?'),
-            text: PosnicPro.i18n.t('lang_demoremove_text',
+            text: PosnicPro.i18n.t('lang_demo_clean_start_confirmation',
                 'The sample products, sales, purchases, quotes, customers and suppliers go. '
-                + 'Nothing you created yourself is removed, and a sample you have edited, sold '
-                + 'or received is kept - it is your record now.'),
+                + 'Every sale containing a demo product is also removed, including mixed sales with your own products. '
+                + 'Sales containing only your own products stay. This cannot be undone here.'),
             showCancelButton: true,
             confirmButtonClass: 'btn btn-danger',
             cancelButtonClass: 'btn btn-light m-l-10',
@@ -6037,17 +6037,15 @@ PosnicPro.demoSamples = {
                    that a later save there does not ask to remove them again. */
                 if (PosnicPro.settings) { PosnicPro.settings._demoWasOn = false; }
                 $('#module_demo_data_enable').prop('checked', false);
-                PosnicPro.delete({ url: 'items/demo', data: JSON.stringify({}) }, function (response) {
+                PosnicPro.delete({ url: 'items/demo', data: JSON.stringify({ clear_related_sales: true }) }, function (response) {
                     PosnicPro.demoSamples._done(response && response.message, response && response.type === 'success');
                     if (done) { done(true, response); }
                 }, function (xhr) {
                     var resp = {};
                     try { resp = JSON.parse(xhr.responseText); } catch (e) { /* plain */ }
                     var msg = resp.message || '';
-                    /* Nothing to remove is the outcome asked for, not a fault. */
-                    var harmless = /nothing|no sample|not found/i.test(msg);
-                    PosnicPro.demoSamples._done(harmless ? null : (msg || PosnicPro.i18n.t('lang_could_not_remove_the_sample_data', 'Could not remove the sample data')), harmless);
-                    if (done) { done(harmless, resp); }
+                    PosnicPro.demoSamples._done(msg || PosnicPro.i18n.t('lang_could_not_remove_the_sample_data', 'Could not remove the sample data'), false);
+                    if (done) { done(false, resp); }
                 });
             }, function () {
                 PosnicPro.alert('error', PosnicPro.i18n.t('lang_could_not_switch_sample_data_off', 'Could not switch sample data off'));
@@ -6060,8 +6058,10 @@ PosnicPro.demoSamples = {
     /* Gone: nothing left to say, anywhere, and the till forgets the samples
        it had cached. */
     _done: function (message, ok) {
-        PosnicPro.demoSamples._status = { on: false, total: 0, counts: {} };
-        $('#demo_data_bar,#demo_data_card').hide();
+        if (ok) {
+            PosnicPro.demoSamples._status = { on: false, total: 0, counts: {} };
+            $('#demo_data_bar,#demo_data_card').hide();
+        }
         $('#demo_remove_all,#demo_data_bar_remove,#demo_card_remove').prop('disabled', false);
         $('#demo_remove_status').text(message || '');
         if (PosnicPro.sales && PosnicPro.sales.itemCache) { PosnicPro.sales.itemCache.clear(); }

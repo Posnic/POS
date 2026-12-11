@@ -1694,7 +1694,8 @@ class SalesRepository {
     }
   }
 
-  async deleteSales(ids, { SaleModel, requireRecycleBackup = false } = {}) {
+  async deleteSales(ids, { SaleModel, requireRecycleBackup = false, strictCleanup = false } = {}) {
+    const scopedId = (value) => (strictCleanup ? { $in: [value, String(value)] } : value);
     const captainEdits = [];
     let deletionStarted = false;
     let deletionCompleted = false;
@@ -1732,8 +1733,8 @@ class SalesRepository {
       const paymentCandidates = await salesCollection
         .find({
           _id: { $in: objectIds },
-          ...(BaseModel.license ? { license: BaseModel.license } : {}),
-          ...(BaseModel.currentBranch ? { branch_id: BaseModel.currentBranch } : {}),
+          ...(BaseModel.license ? { license: scopedId(BaseModel.license) } : {}),
+          ...(BaseModel.currentBranch ? { branch_id: scopedId(BaseModel.currentBranch) } : {}),
         })
         .toArray();
       for (const sale of paymentCandidates) {
@@ -1762,7 +1763,7 @@ class SalesRepository {
         }
       }
 
-      const licenseFilter = BaseModel.license ? { license: BaseModel.license } : {};
+      const licenseFilter = BaseModel.license ? { license: scopedId(BaseModel.license) } : {};
 
       const salesFilter = {
         _id: { $in: objectIds },
@@ -1771,17 +1772,17 @@ class SalesRepository {
           { captain_payment_plan: { $exists: false } },
           ...captainEdits.filter((entry) => entry.filter).map((entry) => entry.filter),
         ],
-        ...(BaseModel.currentBranch ? { branch_id: BaseModel.currentBranch } : {}),
+        ...(BaseModel.currentBranch ? { branch_id: scopedId(BaseModel.currentBranch) } : {}),
       };
 
       const salesDocs = await salesCollection.find(salesFilter).toArray();
-      if (requireRecycleBackup) {
+      if (requireRecycleBackup || strictCleanup) {
         for (const doc of salesDocs) {
           const retained = { ...doc };
           delete retained.captain_edit_token;
           delete retained.captain_edit_until;
           const backup = await BaseModel.deletedDocumentBackup('sales', retained, {
-            requireRetention: true,
+            requireRetention: requireRecycleBackup,
           });
           if (!backup || backup.status !== true) {
             throw Object.assign(
@@ -1794,24 +1795,49 @@ class SalesRepository {
         }
       }
 
+      // Mark before side effects. A failed clean-start deletion must never
+      // restore stock twice on retry, even after restarting the app.
+      if (strictCleanup) {
+        for (const doc of salesDocs) {
+          if (doc.demo_cleanup_pending)
+            throw new Error('An interrupted demo sale cleanup needs review before retrying.');
+          const claimed = await salesCollection.updateOne(
+            {
+              _id: doc._id,
+              branch_id: doc.branch_id,
+              license: doc.license,
+              updated_date: doc.updated_date,
+              demo_cleanup_pending: { $exists: false },
+            },
+            { $set: { demo_cleanup_pending: true, updated_date: new Date() } }
+          );
+          if (!claimed.matchedCount)
+            throw new Error('The sale changed during demo cleanup. Refresh and retry.');
+        }
+      }
+      const referenceIds = strictCleanup ? objectIds.flatMap((id) => [id, String(id)]) : objectIds;
       // Clean register_sales references in cashregister collection
       deletionStarted = true;
       try {
         await cashRegisterCollection.updateMany(
           {
-            'register_sales.sales_id': { $in: objectIds },
+            'register_sales.sales_id': { $in: referenceIds },
             ...licenseFilter,
+            ...(strictCleanup && BaseModel.currentBranch
+              ? { branch_id: scopedId(BaseModel.currentBranch) }
+              : {}),
           },
           {
+            ...(strictCleanup ? { $set: { updated_date: new Date() } } : {}),
             $pull: {
               register_sales: {
-                sales_id: { $in: objectIds },
+                sales_id: { $in: referenceIds },
               },
             },
           }
         );
       } catch (e) {
-        if (captainEdits.some((entry) => entry.filter)) throw e;
+        if (strictCleanup || captainEdits.some((entry) => entry.filter)) throw e;
         // Do not block delete flow on register cleanup issues
         console.error('Error cleaning cashregister for deleted sales:', e);
       }
@@ -1832,7 +1858,7 @@ class SalesRepository {
         if (partialCheck && customerId) {
           try {
             const txFilter = {
-              sale_id: saleId,
+              sale_id: strictCleanup ? { $in: [saleId, String(saleId)] } : saleId,
               customer_id: customerId,
             };
             if (branchId) {
@@ -1844,7 +1870,9 @@ class SalesRepository {
 
             const txDocs = await transactionCollection.find(txFilter).toArray();
             for (const tx of txDocs) {
-              await BaseModel.deletedDocumentBackup('transaction', tx);
+              const retained = await BaseModel.deletedDocumentBackup('transaction', tx);
+              if (strictCleanup && !retained?.status)
+                throw new Error('Could not retain the payment deletion record.');
             }
 
             await transactionCollection.deleteMany(txFilter);
@@ -1907,17 +1935,21 @@ class SalesRepository {
             }
 
             await customersCollection.updateOne(customerFilter, {
-              $set: { balance: totalWalletAmount },
+              $set: {
+                balance: totalWalletAmount,
+                ...(strictCleanup ? { updated_date: new Date() } : {}),
+              },
             });
           } catch (e) {
-            if (captainEdits.some((entry) => entry.filter)) throw e;
+            if (strictCleanup || captainEdits.some((entry) => entry.filter)) throw e;
             console.error('Error updating customer wallet during sale delete:', e);
           }
         }
 
         // Backup sales document to recycle_bin
         try {
-          if (!requireRecycleBackup) await BaseModel.deletedDocumentBackup('sales', doc);
+          if (!requireRecycleBackup && !strictCleanup)
+            await BaseModel.deletedDocumentBackup('sales', doc);
         } catch (e) {
           console.error('Error backing up deleted sale document:', e);
         }
@@ -1943,7 +1975,7 @@ class SalesRepository {
               _id: normalizedBranchId,
             });
           } catch (e) {
-            if (captainEdits.some((entry) => entry.filter)) throw e;
+            if (strictCleanup || captainEdits.some((entry) => entry.filter)) throw e;
             console.error('Error loading branch settings for sale delete stock log:', e);
           }
         }
@@ -2019,11 +2051,14 @@ class SalesRepository {
                 changed_by_userid: BaseModel.loggedUser,
                 changed_by: BaseModel.loggedUserName || 'System',
               });
-              if (captainEdits.some((entry) => entry.filter) && stockLog?.status === false)
+              if (
+                (strictCleanup || captainEdits.some((entry) => entry.filter)) &&
+                stockLog?.status === false
+              )
                 throw new Error('Stock log could not be saved during deletion.');
             }
           } catch (e) {
-            if (captainEdits.some((entry) => entry.filter)) throw e;
+            if (strictCleanup || captainEdits.some((entry) => entry.filter)) throw e;
             console.error('Error restoring stock for deleted sale item:', e);
           }
         }
@@ -2041,7 +2076,8 @@ class SalesRepository {
       };
     } catch (error) {
       console.error('Error in deleteSaleCollectionData:', error);
-      const needsReview = deletionStarted && captainEdits.some((entry) => entry.filter);
+      const needsReview =
+        deletionStarted && (strictCleanup || captainEdits.some((entry) => entry.filter));
       return {
         status: false,
         statusCode: needsReview ? 409 : error.statusCode || error.status || 500,

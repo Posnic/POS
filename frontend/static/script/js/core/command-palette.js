@@ -19,13 +19,14 @@
     ['Stock Logs', 'stocklogs', ['branch', 'write'], 'movements audit'],
     ['Categories', 'categories', ['category', 'read'], 'groups import export csv excel'],
     ['Customers', 'customers', ['customer', 'read'], 'clients import export csv excel'],
-    ['Add Customer', 'customers/new', ['customer', 'write'], 'client'],
+    ['Add Customer', 'customers/new', ['customer', 'write'], 'client birthday date of birth dob'],
     ['Customer Report', 'customerreport', ['customer', 'read'], 'analytics'],
     ['Suppliers', 'suppliers', ['supplier', 'read'], 'vendors import export csv excel'],
     ['Add Supplier', 'suppliers/new', ['supplier', 'write'], 'vendor create'],
     ['Supplier Report', 'supplierreport', ['report', 'read'], 'vendor analytics'],
     ['Receivings', 'receivings', ['receiving', 'read'], 'purchases grn'],
-    ['New Purchase', 'receivings/new', ['receiving', 'write'], 'purchase'],
+    ['Receive stock', 'receivings/new', ['receiving', 'write'], 'stock entry goods receipt add stock new purchase received'],
+    ['Create purchase order', 'purchaseorders/new', ['receiving', 'write'], 'order stock supplier expected delivery'],
     ['Receiving Report', 'receivingreport', ['report', 'read'], 'purchase analytics'],
     ['Expenses', 'expenses', ['expense', 'read'], 'costs spend import export csv excel'],
     ['Add Expense', 'expenses/new', ['expense', 'write'], 'cost create'],
@@ -47,6 +48,16 @@
   ];
 
   var ACTIONS = [
+    {
+      name: 'Add customer to current sale', keywords: 'new customer client birthday F3',
+      visible: function () { return location.hash === '#/sales/new' && aclCan('sales', 'write') && aclCan('customer', 'write'); },
+      run: function () { hasher.setHash('sales/customers/new'); },
+    },
+    {
+      name: 'Create product during sale', keywords: 'new item product F6',
+      visible: function () { return location.hash === '#/sales/new' && aclCan('sales', 'write') && aclCan('item', 'write'); },
+      run: function () { hasher.setHash('items/new/sale'); },
+    },
     {
       name: 'Open cash drawer', nameKey: 'lang_open_cash_drawer', keywords: 'till cash drawer manual open',
       visible: function () { return aclCan('sales', 'write') && PosnicPro.sales && PosnicPro.sales.canOpenDrawer(); },
@@ -638,7 +649,7 @@
       }, () => PosnicPro.alert('warning', PosnicPro.i18n.t('lang_item_unavailable', 'Item unavailable')));
     });
     action('Stock logs', 'stocklogs', () => go('stocklogs', item => PosnicPro.stocklogs.filterItem(item)));
-    action('Make purchase', 'receivings/new', () => go('receivings/new', item => PosnicPro.receivings.addPickedItem(item.id)));
+    action('Receive stock', 'receivings/new', () => go('receivings/new', item => PosnicPro.receivings.addPickedItem(item.id)));
     action('Show item report', 'itemreport', () => go('itemreport', item => PosnicPro.itemreport.selectItem(item)));
     actions.push({ name: 'Back to search results', back: true });
     renderList(actions);

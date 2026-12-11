@@ -2646,6 +2646,7 @@ receivingSchema.statics.receivingInsertUpdate = async function (data, id) {
         data: {
           print: false, // Should come from settings
           receiving_id: insertResult.insertedId.toString(),
+          receiving_status: updateData.receiving_status,
         },
         message: 'Receiving added successfully',
       };

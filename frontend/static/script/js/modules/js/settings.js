@@ -6059,7 +6059,7 @@ PosnicPro.features = {
         ['module_cashbook_enable', 'Cash book', 'Expenses and cash movements beside sales.'],
         ['quick_sale_enable', 'Quick sale', 'Type an amount, take payment - the busy-counter pad on the sale screen.'],
         ['module_recyclebin_enable', 'Recycle bin', 'Deleted records are kept and restorable.'],
-        ['module_demo_data_enable', 'Demo data', 'Sample products, sales, purchases and people to try the till with. Off removes the samples and nothing of your own (it asks first).'],
+        ['module_demo_data_enable', 'Demo data', 'Sample products, sales, purchases and people to try the till with. Off removes demo products and every sale containing them, including mixed sales (it asks first).'],
         ['module_themes_enable', 'Themes', 'Change how the till looks.']
     ],
     _blob: function () {
@@ -8259,11 +8259,9 @@ $(document).on('click', '#demo_pack_reset', function () {
  * runs AFTER the save succeeds: a failed save must never delete data whose
  * switch is, as far as the server knows, still on.
  *
- * The removal is the server's careful purge, unchanged: anything sold,
- * received or edited by the shop is refused and reported by name - a sample
- * somebody turned into a real product is their work, and a sold sample is
- * referenced by a real transaction. Whatever survives stays hidden by the
- * read filter while the switch is off, so refusal never means reappearing.
+ * The confirmed clean start removes edited demo products and all sales
+ * containing them, including mixed sales. Other sales remain untouched.
+ * Older clients retain the legacy removal contract unless explicitly confirmed.
  */
 /*
  * Quotes and Invoices are two halves of one job.
@@ -8333,7 +8331,7 @@ PosnicPro.settings.confirmDemoOff = function (checkbox, alsoRevert) {
     swal({
         title: PosnicPro.i18n.t('lang_switch_off_demo_data_and_remove_the_sample', 'Switch off Demo Data and remove the samples?'),
         text: 'The sample records created for the demo - products, sales, purchases, quotes, customers and suppliers - will be removed. '
-            + 'Nothing you created yourself is removed: your own products, sales and purchases stay, and any sample you have edited, sold or received is kept.',
+            + 'Every sale containing a demo product is also removed, including mixed sales with your own products. Sales containing only your own products stay. This cannot be undone here.',
         showCancelButton: true,
         confirmButtonClass: 'btn btn-danger',
         cancelButtonClass: 'btn btn-light m-l-10',
@@ -8360,7 +8358,7 @@ PosnicPro.settings.syncDemoDataAfterSave = function (nowOnArg) {
         PosnicPro.settings._demoPurgeArmed = false;
         PosnicPro.settings.demoProgress.open('Removing the sample data');
         PosnicPro.settings.demoProgress.step('Removing sample sales, quotes and people…');
-        PosnicPro.delete({ url: 'items/demo', data: JSON.stringify({}) }, function (response) {
+        PosnicPro.delete({ url: 'items/demo', data: JSON.stringify({ clear_related_sales: true }) }, function (response) {
             /* The message names what was removed and what was kept - the kept
                list is the whole answer to "why is this product still here". */
             PosnicPro.settings.demoProgress.close(response.message, response.type === 'success');
@@ -8369,9 +8367,7 @@ PosnicPro.settings.syncDemoDataAfterSave = function (nowOnArg) {
             var resp = {};
             try { resp = JSON.parse(xhr.responseText); } catch (e) { /* plain */ }
             var msg = resp.message || '';
-            /* Nothing there to remove is the outcome asked for, not a fault. */
-            var harmless = /nothing|no sample|not found/i.test(msg);
-            PosnicPro.settings.demoProgress.close(harmless ? null : (msg || 'Could not remove the sample data'), harmless);
+            PosnicPro.settings.demoProgress.close(msg || 'Could not remove the sample data', false);
         });
         return;
     }
