@@ -6,8 +6,18 @@ function cloudLocalMongoUri(app, fallbackUri) {
     ? path.join(process.resourcesPath, 'credentials-store')
     : path.join(__dirname, 'credentials-store'));
   const credentials = store.read([path.join(userData, '.mongodb-credentials.json')], userData, require('electron').safeStorage);
-  if (credentials && credentials.uri) return credentials.uri;
-  return fallbackUri || `mongodb://127.0.0.1:${process.env.POSNIC_MONGO_PORT || 47017}/PosnicPro`;
+  const uri = credentials?.uri || fallbackUri || `mongodb://127.0.0.1:${process.env.POSNIC_MONGO_PORT || 47017}/PosnicPro`;
+  return resolvedLocalUri(uri);
 }
 
-module.exports = { cloudLocalMongoUri };
+function resolvedLocalUri(uri) {
+  if (!process.env.POSNIC_RESOLVED_MONGO_PORT) return uri;
+  const target = new URL(uri);
+  if (['localhost', '127.0.0.1', '[::1]'].includes(target.hostname)) {
+    target.hostname = '127.0.0.1';
+    target.port = process.env.POSNIC_RESOLVED_MONGO_PORT;
+  }
+  return target.toString();
+}
+
+module.exports = { cloudLocalMongoUri, resolvedLocalUri };

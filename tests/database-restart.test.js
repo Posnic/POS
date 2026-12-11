@@ -39,3 +39,22 @@ test('quitting during backoff cannot start another database',async()=>{
     assert.equal(new URL(buildUri({username:'owner',password:'test-only'},'mongodb://example.test:27017/Shop')).port,'27017');
   } finally {if(old===undefined)delete process.env.POSNIC_RESOLVED_MONGO_PORT;else process.env.POSNIC_RESOLVED_MONGO_PORT=old;}
  });
+
+ test('signal and zero-code exits both trigger recovery, intentional stop does not',async()=>{
+  const Manager=require('../src/mongodb-manager');const {EventEmitter}=require('events');
+  for(const code of [null,0,100]) {
+    const m=new Manager(),proc=new EventEmitter();let calls=0;
+    m._spawnMongod=()=>proc;m._waitForReady=async()=>{};m.onUnexpectedExit=()=>calls++;
+    await m._startOnce();proc.emit('exit',code);assert.equal(calls,1);
+    const n=new Manager(),stopped=new EventEmitter();n._spawnMongod=()=>stopped;n._waitForReady=async()=>{};n.onUnexpectedExit=()=>calls++;
+    await n._startOnce();n.isRunning=false;stopped.emit('exit',code);assert.equal(calls,1);
+  }
+ });
+ test('sync fallback URI follows the resolved local port without changing remote databases',()=>{
+  const {resolvedLocalUri}=require('../src/cloud-local-mongo');const previous=process.env.POSNIC_RESOLVED_MONGO_PORT;
+  try {
+    process.env.POSNIC_RESOLVED_MONGO_PORT='47881';
+    assert.equal(resolvedLocalUri('mongodb://localhost:47000/Shop'),'mongodb://127.0.0.1:47881/Shop');
+    assert.equal(resolvedLocalUri('mongodb://remote.test:27017/Shop'),'mongodb://remote.test:27017/Shop');
+  } finally {if(previous===undefined)delete process.env.POSNIC_RESOLVED_MONGO_PORT;else process.env.POSNIC_RESOLVED_MONGO_PORT=previous;}
+ });
