@@ -10124,6 +10124,7 @@ PosnicPro.settings.ai = {
     },
 
     load: function () {
+        loadAssistShopModels();
         /* Collapsed again on every visit. Opening it was a request for this
            look at the page, not a preference to remember. */
         PosnicPro.settings.ai._howtoOpen = false;
@@ -10473,3 +10474,90 @@ $(document).on('click', '#save_restaurant_requirements', function() {
         button.prop('disabled',false);$('#restaurant_requirements_message').text(PosnicPro.i18n.t('lang_saved', 'Saved.'));
     },function(){button.prop('disabled',false);$('#restaurant_requirements_message').text(PosnicPro.i18n.t('lang_could_not_save_settings_please_retry', 'Could not save settings. Please retry.'));});
 });
+
+
+function loadAssistShopModels(){
+    var host=document.getElementById('assist_shop_setup');
+    if(!host)return;
+    PosnicPro.get('ask-posnic/access',function(response){
+        if(!host.isConnected)return;
+        var models=response.data && response.data.models;
+        host.hidden=!models || !models.canConfigure;
+        var list=$('#assist_shop_list').empty();
+        if(host.hidden)return;
+        var endpoints=models.endpoints||[];
+        if(endpoints.length && !$('#assist_shop_provider option[value=compatible]').length)$('#assist_shop_provider').append(new Option('Custom compatible provider','compatible'));
+        $('#assist_shop_endpoint').empty().append(endpoints.map(url=>new Option(url,url)));
+        (models.configured||models.shop||[]).forEach(function(m){
+            var row=$('<div class="d-flex flex-wrap align-items-center justify-content-between mb-2">').appendTo(list);
+            $('<strong>').text(m.label).appendTo(row);
+            function update(action){
+                PosnicPro.request({url:'ask-posnic/shop-models/'+m.id.slice(5),method:'PATCH',data:JSON.stringify({action:action})},function(r){
+                    $('#assist_shop_status').text(r.message||'Model settings updated.');loadAssistShopModels();
+                });
+            }
+            var visibility=$('<label class="mb-0">').appendTo(row);
+            $('<input type="checkbox">').prop('checked',m.visible).appendTo(visibility).on('change',function(){update(this.checked?'show':'hide');});
+            visibility.append(' Show in chat');
+            $('<button type="button" class="btn btn-outline-secondary btn-sm">').text(m.id===models.defaultModel?'Use included default':'Make default').prop('disabled',!m.visible).appendTo(row).on('click',()=>update(m.id===models.defaultModel?'included':'default'));
+            $('<button type="button" class="btn btn-outline-secondary btn-sm">').text('Disconnect').appendTo(row).on('click',function(){
+                if(!window.confirm('Disconnect '+m.label+' for this shop?'))return;
+                PosnicPro.request({url:'ask-posnic/shop-models/'+m.id.slice(5),method:'DELETE'},function(r){
+                    $('#assist_shop_status').text(r.message||'Model disconnected.');loadAssistShopModels();
+                });
+            });
+        });
+    });
+}
+$(document).on('change','#assist_shop_provider',function(){
+    $('#assist_shop_key,#assist_shop_model').val('');
+    $('#assist_shop_signin').prop('hidden',this.value!=='openrouter');
+    $('#assist_shop_endpoint').prop('hidden',this.value!=='compatible');
+    $('#assist_manual').prop('open',this.value!=='openrouter');
+    $('#assist_shop_model').attr('placeholder',({openai:'e.g. gpt-4o-mini',anthropic:'Enter the ID from Claude Console',openrouter:'e.g. openai/gpt-4o-mini'})[this.value]);
+});
+$(document).on('click','#assist_shop_save,#assist_shop_signin',async function(){
+    var host=document.getElementById('assist_shop_setup'),provider=$('#assist_shop_provider').val(),model=$('#assist_shop_model').val().trim();
+    var status=$('#assist_shop_status'),buttons=$('#assist_shop_save,#assist_shop_signin');
+    if(!model){status.text('Enter the model ID to test.');$('#assist_shop_model').trigger('focus');return;}
+    var originShop=JSON.stringify([PosnicPro.local.get('username'),PosnicPro.local.get('branch_id_set')]);
+    var body={provider:provider,model:model,maxTokens:Number($('#assist_shop_limit').val()),timeout:Number($('#assist_shop_timeout').val()),endpoint:$('#assist_shop_endpoint').val()};
+    buttons.prop('disabled',true);
+    try{
+        if(this.id==='assist_shop_signin'){
+            var result=await authorizeAssistOpenRouter();
+            Object.assign(body,result);
+        }else body.key=$('#assist_shop_key').val();
+        if(!host.isConnected || $('#assist_shop_provider').val()!==provider || originShop!==JSON.stringify([PosnicPro.local.get('username'),PosnicPro.local.get('branch_id_set')]))return;
+        status.text('Testing the model…');
+        await new Promise(function(resolve,reject){
+            PosnicPro.request({url:'ask-posnic/shop-models',method:'POST',data:JSON.stringify(body)},function(r){
+                if(r.type!=='success'){reject(Error(r.message||'Connection failed.'));return;}
+                resolve();
+            },function(r){reject(Error(r.responseJSON?.message||'Connection failed. Check the model, account and key.'));});
+        });
+        $('#assist_shop_key').val('');status.text('Connected. Open AI Assist and choose your model.');loadAssistShopModels();
+    }catch(error){status.text(error.message);}finally{buttons.prop('disabled',false);}
+});
+async function authorizeAssistOpenRouter(){
+    if(!window.isSecureContext || !window.BroadcastChannel)throw Error('Open settings in a secure browser or enter an API key manually.');
+    var popup=window.open('about:blank','_blank','width=640,height=720');
+    if(!popup)throw Error('Allow the provider sign-in window or enter an API key manually.');
+    popup.opener=null;
+    var base64url=function(bytes){return btoa(String.fromCharCode(...bytes)).replace(/=/g,'').replace(/\+/g,'-').replace(/\//g,'_');};
+    var verifier=base64url(crypto.getRandomValues(new Uint8Array(32))),state=base64url(crypto.getRandomValues(new Uint8Array(32)));
+    var callback=new URL('static/pages/assist-provider-callback.html',location.href);
+    var challenge=base64url(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier))));
+    var url=new URL('https://openrouter.ai/auth');
+    url.search=new URLSearchParams({callback_url:callback.href,state:state,code_challenge:challenge,code_challenge_method:'S256',key_label:'Posnic AI Assist'});
+    var channel=new BroadcastChannel('assist-provider-'+state),timer;
+    try{
+        return await new Promise(function(resolve,reject){
+            timer=setTimeout(function(){reject(Error('Sign-in expired. Please try again.'));},300000);
+            $('#assist_shop_cancel').prop('hidden',false).one('click',function(){reject(Error('Sign-in cancelled.'));});
+            channel.onmessage=function(e){if(e.data?.state!==state)return;clearTimeout(timer);
+                if(e.data.code)resolve({code:e.data.code,verifier:verifier});else reject(Error('Sign-in cancelled.'));};
+            popup.location.replace(url.href);
+        });
+    }finally{clearTimeout(timer);$('#assist_shop_cancel').off('click').prop('hidden',true);channel.close();popup.close();}
+}

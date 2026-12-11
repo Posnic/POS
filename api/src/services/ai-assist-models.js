@@ -41,6 +41,12 @@ function options(req) {
 function authorize(req, res, next) {
   const choice = req.body?.assist_model;
   if (choice === undefined || choice === 'standard') return next();
+  if (typeof choice === 'string' && /^shop-[a-f0-9]{32}$/.test(choice)) {
+    return require('./ai-assist-shop-models')
+      .selected(req, choice.slice(5))
+      .then((shop) => selection.run({ shop }, next))
+      .catch(next);
+  }
   if (typeof choice === 'string' && /^[a-f0-9]{32}$/.test(choice)) {
     if (req.assistAccess?.cloud && req.assistAccess.assignedModels?.some((m) => m.id === choice))
       return selection.run({ profile: choice }, next);
@@ -64,5 +70,6 @@ module.exports = {
   authorize,
   selectedModel: () =>
     typeof selection.getStore() === 'string' ? selection.getStore() : undefined,
+  selectedShop: () => selection.getStore()?.shop,
   selectedProfile: () => selection.getStore()?.profile,
 };

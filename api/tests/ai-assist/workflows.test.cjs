@@ -2071,3 +2071,45 @@ test('backup help uses the available desktop backup settings or hosted support',
   const mobile=await post('ask',{question,client:{surface:'mobile'}});
   assert.equal(mobile.backup_action,undefined);assert.match(mobile.answer,/computer that stores your shop database/);
 });
+
+test('shop models connect manually or through PKCE, enforce shop access and disconnect',async()=>{
+  const provider=require('../../src/services/ai.service');
+  const beforeFetch=global.fetch, prior=provider.PROVIDERS.openrouter;
+  let tested=0;
+  provider.PROVIDERS.openrouter=async({key,model})=>{
+    assert.equal(key,'fixture-key');assert.equal(model,'company/model');tested++;return {text:'READY'};
+  };
+  global.fetch=async(target,opts)=>{
+    if(String(target)==='https://openrouter.ai/api/v1/auth/keys'){
+      assert.equal(JSON.parse(opts.body).code_verifier,'a'.repeat(43));
+      return Response.json({key:'fixture-key'});
+    }
+    return beforeFetch(target,opts);
+  };
+  const body={provider:'openrouter',model:'company/model',key:'fixture-key'};
+  try{
+    await post('shop-models',body,{bearer:staffToken,status:403});
+    await post('shop-models',body);
+    const access=await call(assistant+'access'),profile=access.models.shop.find(m=>m.label===body.model);
+    assert.ok(profile);assert.doesNotMatch(JSON.stringify(access),/fixture-key/);
+    const collection=db.collection('assist_shop_models'),record=await collection.findOne({_id:profile.id.slice(5)});
+    assert.ok(record.secret);assert.doesNotMatch(JSON.stringify(record),/fixture-key/);
+    const req={assistAccess:{cloud:true},tenantContext:{licenseId:license,branchId:branch},user:{_id:owner}};
+    const store=require('../../src/services/ai-assist-shop-models');
+    assert.equal((await store.selected(req,record._id)).key,'fixture-key');
+    await assert.rejects(store.selected({...req,tenantContext:{...req.tenantContext,licenseId:new ObjectId()}},record._id));
+    await post('shop-models',{...body,key:undefined,code:'fixture-code',verifier:'a'.repeat(43)});
+    assert.equal(tested,2);
+    const path=assistant+'shop-models/'+record._id;
+    const preference=action=>call(path,{method:'PATCH',body:{action}});
+    await preference('default');assert.equal((await call(assistant+'access')).models.defaultModel,profile.id);
+    await preference('hide');const hidden=(await call(assistant+'access')).models;
+    assert.equal(hidden.defaultModel,'standard');assert.equal(hidden.shop.length,0);
+    assert.equal(hidden.configured[0].visible,false);await assert.rejects(store.selected(req,record._id));
+    await preference('show');assert.equal((await call(assistant+'access')).models.shop.length,1);
+
+    await call(assistant+'shop-models/'+record._id,{method:'DELETE'});
+    assert.equal((await collection.countDocuments({_id:record._id})),0);
+    cloud=false;await post('shop-models',body,{status:403});
+  }finally{global.fetch=beforeFetch;provider.PROVIDERS.openrouter=prior;}
+});

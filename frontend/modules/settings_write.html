@@ -3685,6 +3685,27 @@
                                         assistant switch below stays, because it is a separate
                                         decision and needs the Save it shares.
                                     -->
+                                    <section id="assist_shop_setup" hidden class="card p-3 mb-3" style="max-width:620px">
+                                        <h5>AI Assist chat models</h5><p>Keep the included model or connect a model billed to your shop.</p>
+                                        <div id="assist_shop_list"></div>
+                                        <details><summary>Add your model</summary>
+                                            <label class="mt-2" for="assist_shop_provider">Provider</label>
+                                            <select class="form-control" id="assist_shop_provider"><option value="openrouter">OpenRouter</option><option value="openai">OpenAI</option><option value="anthropic">Anthropic</option></select>
+                                            <select id="assist_shop_endpoint" hidden class="form-control" aria-label="Approved provider endpoint"></select>
+                                            <label class="mt-2" for="assist_shop_model">Provider model ID</label><input id="assist_shop_model" class="form-control" placeholder="e.g. openai/gpt-4o-mini" maxlength="160">
+                                            <button type="button" class="btn btn-primary mt-3" id="assist_shop_signin">Connect with OpenRouter</button> <button type="button" hidden id="assist_shop_cancel" class="btn btn-outline-secondary mt-3">Cancel sign-in</button>
+                                            <details id="assist_manual"><summary class="mt-2">Enter API key manually</summary>
+                                                <label for="assist_shop_key">Provider API key</label><input type="password" id="assist_shop_key" class="form-control" autocomplete="new-password">
+                                                <button type="button" class="btn btn-outline-primary mt-2" id="assist_shop_save">Test &amp; enable</button>
+                                            </details>
+                                            <details class="mt-2"><summary>Advanced settings</summary>
+                                                <label for="assist_shop_limit">Maximum output tokens</label><input id="assist_shop_limit" class="form-control" type="number" min="32" max="4000" value="1024">
+                                                <label for="assist_shop_timeout">Timeout (seconds)</label><input id="assist_shop_timeout" class="form-control" type="number" min="5" max="90" value="30">
+                                            </details>
+                                            <small>Connecting sends a short test request billed to the provider account. Staff in this shop can then select the model.</small>
+                                        </details>
+                                        <div role="status" id="assist_shop_status"></div>
+                                    </section>
                                     <div id="ai_configured" class="ai-key-status" style="max-width:460px; display:none;">
                                         <span class="ai-key-badge"><i class="feather icon-check-circle"></i><lang class="lang_ai_configured">AI is set up</lang></span>
                                         <span class="ai-key-hint"><span id="ai_configured_provider"></span> <lang class="lang_text_6">·</lang> <lang class="lang_ai_cap">Monthly limit</lang>: <span id="ai_configured_cap"></span><span id="ai_configured_spent_wrap" style="display:none;"> <lang class="lang_text_6">·</lang> <lang class="lang_ai_spent_short">Spent so far</lang> <span id="ai_configured_spent"></span></span></span>
