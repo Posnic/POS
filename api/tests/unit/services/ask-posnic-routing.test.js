@@ -98,3 +98,20 @@ test('Assist accepts interactive POS operators and rejects service identities', 
     expect(next).not.toHaveBeenCalled();
   }
 });
+
+test('an action referencing a sale cannot fall through to an unrelated report', async () => {
+  const question = 'Could you take back the latest receipt?';
+  expect(classifyGap(question, 'recent_sales')).toBe('action');
+  const context = { commands: ['receipt_review'] };
+  const run = (text, target, operation = 'return') =>
+    clarify(text, 'action', context, async () => ({
+      status: true,
+      data: {
+        text: JSON.stringify({ toolUse: { name: 'receipt_review', input: { target, operation } } }),
+      },
+    }));
+  expect((await run(question, 'latest')).receiptReview).toEqual({ field: 'return' });
+  expect((await run('Refund this bill', 'current')).receiptReview).toBeUndefined();
+  expect((await run('Refund bill ABC', 'latest')).receiptReview).toBeUndefined();
+  expect((await run('Void the last sale', 'latest')).receiptReview).toBeUndefined();
+});

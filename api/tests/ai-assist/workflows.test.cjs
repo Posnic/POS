@@ -1961,6 +1961,15 @@ test('edit last sales opens the most recent recorded bill in the current outlet 
   const guide=await ask('edit last sales');
   assert.equal(guide.receipt_context,undefined);assert.match(guide.answer,/Sales History/);
 });
+test('receipt follow-ups keep the displayed bill even after another checkout',async()=>{
+  const sales=db.collection('sales'),at=new Date();
+  const first=await sales.insertOne({...scope,date:at,sale_process:'Add',sales_id:'FIRST'});
+  const result=await ask('edit last sale');
+  await sales.insertOne({...scope,date:new Date(+at+1000),sale_process:'Add',sales_id:'SECOND'});
+  const follow=await post('ask',{question:'refund that one',conversation_id:result.conversation_id});
+  assert.equal(follow.intent,'sale_return');assert.equal(follow.receipt_context,String(first.insertedId));
+  const missing=await ask('refund it');assert.equal(missing.receipt_context,undefined);assert.match(missing.answer,/Which bill/);
+});
 test('monthly tax payable after sales uses the Tax Payable report with eligible purchase credit',async()=>{
   await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true}});
   const date=new Date(),record={...scope,date,items:[{igst_tax:80}],sale_process:'Add',items_total:1080};

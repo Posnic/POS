@@ -745,6 +745,12 @@ class AskPosnicController {
         const { allowed } = require('../services/ai-assist-operator');
         const commands = [];
         if (platform.capabilityAllowed(preferences, 'actions', req.user)) {
+          if (
+            allowed(req.user, 'sales', 'read') &&
+            allowed(req.user, 'sales', 'write') &&
+            platform.capabilityAllowed(preferences, 'insights', req.user)
+          )
+            commands.push('receipt_review');
           if (allowed(req.user, 'customer', 'write')) commands.push('add_customer');
           if (allowed(req.user, 'item', 'read') && allowed(req.user, 'item', 'write'))
             commands.push('discount_items');
@@ -765,6 +771,9 @@ class AskPosnicController {
             dashboardController.canSeeFinancials(req.user) &&
             platform.capabilityAllowed(preferences, 'insights', req.user),
           mode,
+          currentReceipt: /^[a-f\d]{24}$/i.test(last?.receipt_context || '')
+            ? last.receipt_context
+            : undefined,
           lastReport:
             last &&
             [
@@ -785,6 +794,12 @@ class AskPosnicController {
         });
         // Re-enter only named POS workflows with source-validated arguments.
         // Never dispatch a URL, HTTP method or database operation supplied by a model.
+        if (clarification.receiptReview) {
+          return res.json({
+            type: 'success',
+            data: await receipts.propose(req, question, clarification.receiptReview, preferences),
+          });
+        }
         if (clarification.proposedTool) {
           const command = clarification.suggestions[0];
           if (clarification.proposedTool === 'cash_sale') {
@@ -824,6 +839,14 @@ class AskPosnicController {
           modelTool = true;
           clarification = null;
         }
+      }
+      if (gap === 'action' && !clarification && !modelTool) {
+        clarification = req.assistAccess.cloud
+          ? {
+              answer: 'This action is unavailable with your current AI Assist permissions.',
+              suggestions: [],
+            }
+          : workflows.cloudPrompt(req.assistAccess.state, 'perform shop actions in chat');
       }
       const capability = intent.endsWith('_action')
         ? 'actions'
