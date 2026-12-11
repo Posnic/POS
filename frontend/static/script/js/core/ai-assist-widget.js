@@ -217,7 +217,7 @@ $(function () {
         }
         render();
         if(search){
-            if(access.models?.canConfigure)$('<a class="assist-picker-row" href="#/settings/ai">').text('＋ Add your model').appendTo(picker).on('click',()=>{closePicker();setOpen(false);});
+            if(access.models?.canConfigure)$('<a class="assist-picker-row" href="#/settings/ai">').text('＋ Add your model').appendTo(picker).on('click',()=>{if(PosnicPro.askposnic){PosnicPro.askposnic.activeSettingsTab='models';PosnicPro.askposnic.settingsTab('models');}closePicker();setOpen(false);});
             search.on('input',render).trigger('focus');
         }else rows.find('[aria-pressed=true]').trigger('focus');
     }
@@ -321,8 +321,7 @@ $(function () {
         reset();setOpen(false);access={};modelChoice='standard';updatePickers();
         resetSearch();historyRevision++;recent=[];search.val('');historyList.empty();
         $('.assist-history-settings [data-chat-rows],.assist-history-settings [data-chat-status]').empty();
-        $('.assist-history-settings [data-chat-manager]').prop('hidden',true);
-        $('.assist-history-settings [data-manage-chats]').attr('aria-expanded','false');
+        $('.assist-history-settings dialog[open]').each(function(){this.close();});
         $('#posnic_feedback_dialog').removeData('assistSubmit');
     }
     function visible(){
@@ -769,15 +768,13 @@ $(function () {
             }
         } catch(e){if(revision===turn)line(e.message);}
     });
-    $(document).on('click','.assist-history-settings button',async function(){
+    $(document).on('click','.assist-history-settings button:is([data-manage-chats],[data-more-chats],[data-clear-chats],[data-remove-chat])',async function(){
         const button=$(this),root=button.closest('.assist-history-settings'),manager=root.find('[data-chat-manager]');
         const list=root.find('[data-chat-rows]'),status=root.find('[data-chat-status]'),more=root.find('[data-more-chats]');
         const scope=scopeRevision,outlet=PosnicPro.local.get('branch_id_set');
         if(root.data('loading'))return;
         if(button.is('[data-manage-chats]')){
-            const open=manager.prop('hidden');
-            manager.prop('hidden',!open);button.attr('aria-expanded',String(open));
-            if(!open)return;
+            if(!manager[0].open)manager[0].showModal();
         }
         async function refresh(append){
             const page=await request('history/manage'+(append?'?before='+encodeURIComponent(more.data('cursor')):''));
