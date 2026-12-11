@@ -5408,6 +5408,9 @@ $('#kiosk_payment_form').on('submit', function (e) {
 // Module cards mirror their switch instantly (saving still goes through the
 // Save button - the card state is feedback, not a write).
 $(document).on('change', '#v-pills-modules .module-card-head input.custom-control-input', function () {
+    if (this.id === 'module_ai_assist_enable') {
+        $('#ai_enabled,#ask_posnic_enabled').prop('checked', this.checked);
+    }
     PosnicPro.settings._featuresDirty = true;
     PosnicPro.settings.refreshModuleCards();
     /* Demo Data is the one switch whose OFF is a deletion, so it is the one
@@ -6056,7 +6059,7 @@ PosnicPro.features = {
         ['module_messaging_enable', 'Messaging', 'Receipts and notices by WhatsApp or SMS.'],
         ['module_online_ordering_enable', 'Online ordering', 'A QR code or a link customers open on their phone.'],
         ['module_kiosk_enable', 'Kiosk machine', 'A self-service terminal standing in your shop.'],
-        ['module_ai_assist_enable', 'AI Assist', 'Get step-by-step help in Community. With Cloud, check live sales, add items and update prices from a spreadsheet.'],
+        ['module_ai_assist_enable', 'AI Assist', 'Get help using Posnic and draft item descriptions with a connected model. On Cloud, check sales, add items and update prices from a spreadsheet.'],
         ['module_captain_enable', 'Captain app', 'Staff taking orders at the table on a phone.'],
         ['module_delivery_partners_enable', 'Delivery partners', 'Swiggy, Zomato and the rest, with what each keeps.'],
         ['module_webshop_enable', 'Webshop', 'An online shop of your own sending orders here.'],
@@ -6841,6 +6844,9 @@ PosnicPro.features = {
         /* Recorded in the same write as the choice it belongs to. A separate
            call could succeed while the toggles failed, and the shop would then
            never be offered the switches it did not manage to save. */
+        if (Object.hasOwn(payload, 'module_ai_assist_enable')) {
+            payload.ai_enabled = payload.ask_posnic_enabled = payload.module_ai_assist_enable;
+        }
         payload.first_run_done = true;
         payload.first_run_decided = true;
         var saveButtons = $('#feature_intro_save, #feature_intro_tour, #feature_intro_skip, #feature_intro_close');
@@ -6858,6 +6864,9 @@ PosnicPro.features = {
                 $('.feature-intro-toggle').each(function () {
                     blob[$(this).data('key')] = $(this).is(':checked');
                 });
+                if (Object.hasOwn(payload, 'module_ai_assist_enable')) {
+                    blob.ai_enabled = blob.ask_posnic_enabled = payload.module_ai_assist_enable;
+                }
                 blob.first_run_done = true;
                 blob.first_run_decided = true;
                 PosnicPro.features._savedIntro = true;

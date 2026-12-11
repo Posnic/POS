@@ -117,7 +117,6 @@ const switchGroups = {
     ['till_lock_enable', 'Till PIN Lock', false],
     ['module_themes_enable', 'Themes'],
     ['module_ai_assist_enable', 'AI Assist'],
-    ['ai_enabled', 'AI assistance'],
     ['module_recyclebin_enable', 'Recycle Bin'],
     ['module_demo_data_enable', 'Demo Data'],
   ],

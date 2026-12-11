@@ -49,7 +49,7 @@ const SWITCHES = [
   'module_online_ordering_enable', 'module_kiosk_enable',
   'module_delivery_partners_enable', 'module_webshop_enable',
   'staff_shifts_enable', 'till_lock_enable',
-  'module_themes_enable', 'ai_enabled', 'module_recyclebin_enable', 'module_demo_data_enable',
+  'module_themes_enable', 'module_recyclebin_enable', 'module_demo_data_enable',
 ];
 
 const groups = () => PANE.split('<section class="module-group"').slice(1);
@@ -97,10 +97,10 @@ test('the AI card is not first in its group', () => {
    * through the previous group. Keeping something in front of it keeps the
    * guard honest.
    */
-  const g = groups().find((x) => x.includes('id="ai_enabled"'));
+  const g = groups().find((x) => x.includes('id="module_ai_assist_enable"'));
   assert.ok(g, 'the AI card is in no group');
   const firstCard = g.indexOf('class="module-card"');
-  const ai = g.indexOf('id="ai_enabled"');
+  const ai = g.indexOf('id="module_ai_assist_enable"');
   assert.ok(g.indexOf('class="module-card"', firstCard + 1) < ai,
     'ai_enabled opens its group; put another card before it');
 });

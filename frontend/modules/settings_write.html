@@ -2878,7 +2878,6 @@
                                                 </p>
                                             </div>
 
-                                            <div class="module-card"><div class="module-card-head"><span class="module-ico"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" stroke="none" d="M10 3c1.1 5.9 2.9 7.7 8 9-5.1 1.3-6.9 3.1-8 9-1.1-5.9-2.9-7.7-8-9 5.1-1.3 6.9-3.1 8-9Zm9-2c.5 2.7 1.3 3.5 4 4-2.7.5-3.5 1.3-4 4-.5-2.7-1.3-3.5-4-4 2.7-.5 3.5-1.3 4-4Z"/></svg></span><div class="module-title"><lang class="lang_ai_assist">AI Assist</lang></div><div class="custom-control custom-switch module-switch"><input type="checkbox" class="custom-control-input" id="module_ai_assist_enable" name="module_ai_assist_enable"><label class="custom-control-label" for="module_ai_assist_enable"></label></div></div><p class="module-desc"><lang class="lang_get_step_by_step_help_in_community_with_cl">Get step-by-step help in Community. With Cloud, check live sales, add items and update prices from a spreadsheet.</lang> <a href="#/settings/ai"><lang class="lang_settings_and_terms">Settings and terms</lang></a></p></div>
                                             <div class="module-card" style="--fg-accent: #9333ea;">
                                                 <div class="module-card-head">
                                                     <span class="module-ico"><i class="feather icon-tablet"></i></span>
@@ -3016,20 +3015,10 @@
                                                 <p class="module-desc"><lang class="lang_theme_appearance_presets_custom_colours_an">Theme &amp; Appearance - presets, custom colours and dark modes.</lang></p>
                                             </div>
 
-                                            <div class="module-card" style="--fg-accent: #6d28d9;">
-                                                <div class="module-card-head">
-                                                    <span class="module-ico"><i class="feather icon-cpu"></i></span>
-                                                    <div class="module-title"><lang class="lang_module_ai">AI assistance</lang></div>
-                                                    <div class="custom-control custom-switch module-switch">
-                                                        <input type="checkbox" class="custom-control-input" id="ai_enabled" name="ai_enabled">
-                                                        <label class="custom-control-label" for="ai_enabled"></label>
-                                                    </div>
-                                                </div>
-                                                <p class="module-desc"><lang class="lang_model_assistance_for_item_descriptions_and">Model assistance for item descriptions and other enabled workflows. Configure your connection and usage limits in AI settings.</lang></p>
-                                            </div>
+                                            <div class="module-card"><div class="module-card-head"><span class="module-ico"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" stroke="none" d="M10 3c1.1 5.9 2.9 7.7 8 9-5.1 1.3-6.9 3.1-8 9-1.1-5.9-2.9-7.7-8-9 5.1-1.3 6.9-3.1 8-9Zm9-2c.5 2.7 1.3 3.5 4 4-2.7.5-3.5 1.3-4 4-.5-2.7-1.3-3.5-4-4 2.7-.5 3.5-1.3 4-4Z"/></svg></span><div class="module-title"><lang class="lang_ai_assist">AI Assist</lang></div><div class="custom-control custom-switch module-switch"><input type="checkbox" class="custom-control-input" id="module_ai_assist_enable" name="module_ai_assist_enable"><label class="custom-control-label" for="module_ai_assist_enable"></label></div></div><p class="module-desc"><lang class="lang_ai_assist_feature_description">Get help using Posnic and draft item descriptions with a connected model. On Cloud, check sales, add items and update prices from a spreadsheet.</lang> <a href="#/settings/ai"><lang class="lang_settings_and_terms">Settings and terms</lang></a></p></div>
 
-                                            <!-- AI Assist is not ready for public opt-in. Keep the saved value
-                                                 through legacy full-form saves without a discoverable feature card. -->
+                                            <!-- Preserve legacy branch choices until the shared switch is changed. -->
+                                            <input type="checkbox" id="ai_enabled" name="ai_enabled" hidden>
                                             <input type="checkbox" id="ask_posnic_enabled" name="ask_posnic_enabled" aria-label="AI Assist" data-t-aria-label="lang_ask_posnic" hidden style="display:none">
 
                                             <div class="module-card" style="--fg-accent: #57534e;">

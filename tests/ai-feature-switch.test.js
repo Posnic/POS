@@ -41,7 +41,13 @@ const itemsJs = fs.readFileSync(path.join(ROOT, 'frontend', 'static', 'script', 
 test('a shopkeeper can find AI in the Features list', () => {
   /* Where somebody scanning "what does this product do" will look. */
   assert.match(html, /id="ai_enabled"/, 'the AI switch is gone from the Features list');
-  assert.match(html, /lang_module_ai/, 'the AI card has no title');
+  const doc = new (require('jsdom').JSDOM)(html).window.document;
+  const cards = [...doc.querySelectorAll('#v-pills-modules .module-card')];
+  const ai = cards.filter(card => /^(ai assist|ai assistance)$/i.test(card.querySelector('.module-title')?.textContent.trim()));
+  assert.equal(ai.length, 1);
+  assert.ok(ai[0].querySelector('#module_ai_assist_enable'));
+  assert.ok(doc.querySelector('#ai_enabled').hidden);
+  assert.equal(ai[0].querySelector('a').hash, '#/settings/ai');
 });
 
 test('the switch is read when Features are saved', () => {
@@ -90,7 +96,7 @@ test('the switch carries nothing but a switch', () => {
    * page, and this test is here because putting them in the card is exactly
    * the shortcut somebody takes when the page feels like too much work.
    */
-  const card = html.match(/<div class="module-card"[^>]*>(?:(?!<\/div>\s*<div class="module-card"[^>]*>)[\s\S])*?id="ai_enabled"[\s\S]*?<\/p>/);
+  const card = html.match(/<div class="module-card"[^>]*>(?:(?!<\/div>\s*<div class="module-card"[^>]*>)[\s\S])*?id="module_ai_assist_enable"[\s\S]*?<\/p>/);
   assert.ok(card, 'the AI card could not be isolated');
   assert.ok(!/<select|<input(?![^>]*type="checkbox")|<button/.test(card[0]),
     'the AI Features card has grown a control; settings belong on the AI page');
