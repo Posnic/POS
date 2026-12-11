@@ -493,4 +493,4 @@
 #v-pills-ai .ask-settings-tabs button { padding:10px 12px; }
 
 /* AI Assist supplies its own heading and launch action. */
-#settings:has(#v-pills-ai.active) > #containerbar > .breadcrumbbar { display: none; }
+#settings:has(#v-pills-ai.active) > #containerbar > .breadcrumbbar > .row { display: none; }

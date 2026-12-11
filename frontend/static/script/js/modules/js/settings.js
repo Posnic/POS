@@ -10504,6 +10504,14 @@ function loadAssistShopModels(){
         host.hidden=!models || !models.canConfigure;
         $('#ask-tab-models').prop('hidden',host.hidden);
         var assist = PosnicPro.askposnic;
+        if (PosnicPro.openAssistModelEditor && location.hash === '#/settings/ai' && $('#v-pills-ai').hasClass('active')) {
+            PosnicPro.openAssistModelEditor = false;
+            if (!host.hidden) {
+                assist.preferredSettingsTab = 'models';
+                assist.settingsTab('models');
+                $('#assist_shop_add').trigger('click');
+            }
+        }
         if (assist?.activeSettingsTab === 'models' && host.hidden) {
             assist.settingsTab(assist.admin && assist.enabled ? 'general' : 'history');
         } else if (!host.hidden && assist?.preferredSettingsTab === 'models') {
