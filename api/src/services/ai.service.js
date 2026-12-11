@@ -96,7 +96,15 @@ const PROVIDERS = {
   bedrock: bedrock.ask,
   /* Anthropic. First because the work this serves is reading documents -
      a menu, an invoice - and being careful about what is not on them. */
-  async anthropic({ prompt, system, images, key, model }) {
+  async anthropic({
+    prompt,
+    system,
+    images,
+    key,
+    model,
+    maxTokens = MAX_OUTPUT_TOKENS,
+    timeout = TIMEOUT_MS / 1000,
+  }) {
     const content = [
       ...images.map((image) => ({
         type: 'image',
@@ -114,11 +122,12 @@ const PROVIDERS = {
       },
       body: JSON.stringify({
         model: model || 'claude-sonnet-5',
-        max_tokens: MAX_OUTPUT_TOKENS,
+        max_tokens: maxTokens,
         ...(system ? { system } : {}),
         messages: [{ role: 'user', content }],
       }),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      redirect: 'error',
+      signal: AbortSignal.timeout(timeout * 1000),
     });
     if (!response.ok) throw new Error(`provider answered ${response.status}`);
     const body = await response.json();
@@ -132,7 +141,31 @@ const PROVIDERS = {
 
   /* OpenAI, through the chat completions shape, which is the one every
      compatible gateway also speaks. */
-  async openai({ prompt, system, images, key, model }) {
+  async compatible(request) {
+    if (!require('./ai-assist-shop-models').endpoints().includes(request.endpoint))
+      throw Error('Endpoint unavailable');
+    const { text, tokensIn, tokensOut } = await PROVIDERS.openai(request, request.endpoint);
+    return { text, tokensIn, tokensOut };
+  },
+  async openrouter(request) {
+    const { text, tokensIn, tokensOut } = await PROVIDERS.openai(
+      request,
+      'https://openrouter.ai/api/v1/chat/completions'
+    );
+    return { text, tokensIn, tokensOut };
+  },
+  async openai(
+    {
+      prompt,
+      system,
+      images,
+      key,
+      model,
+      maxTokens = MAX_OUTPUT_TOKENS,
+      timeout = TIMEOUT_MS / 1000,
+    },
+    url = 'https://api.openai.com/v1/chat/completions'
+  ) {
     const content = [
       { type: 'text', text: prompt },
       ...images.map((image) => ({
@@ -141,18 +174,22 @@ const PROVIDERS = {
       })),
     ];
 
-    const response = await fetch('https://api.openai.com/v1/chat/completions', {
+    const response = await fetch(url, {
+      redirect: 'error',
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
       body: JSON.stringify({
         model: model || 'gpt-4o-mini',
-        max_tokens: MAX_OUTPUT_TOKENS,
+        [url === 'https://api.openai.com/v1/chat/completions' &&
+        /^(gpt-[5-9]|o[1-9])/.test(model || '')
+          ? 'max_completion_tokens'
+          : 'max_tokens']: maxTokens,
         messages: [
           ...(system ? [{ role: 'system', content: system }] : []),
           { role: 'user', content },
         ],
       }),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeout * 1000),
     });
     if (!response.ok) throw new Error(`provider answered ${response.status}`);
     const body = await response.json();
@@ -234,6 +271,7 @@ async function settingsFor(context) {
     process.env.POSNIC_AI_ASSIST_INCLUDED_BEDROCK === '1';
   const profile =
     context?.[includedCloudAssist] === true && require('./ai-assist-models').selectedProfile();
+  const shop = require('./ai-assist-models').selectedShop();
   const ownKey = includedBedrock ? '' : String(keys.ai_api_key || '').trim();
   return {
     /*
@@ -248,14 +286,17 @@ async function settingsFor(context) {
       flags.ai_enabled === false || String(flags.ai_enabled).trim().toLowerCase() === 'false'
     ),
     askPosnicEnabled: flags.ask_posnic_enabled === true || flags.ask_posnic_enabled === 'true',
-    provider: profile
-      ? 'managed_profile'
-      : String(
-          ownKey ? chosen.ai_provider : managedReady ? managedProvider : chosen.ai_provider || ''
-        )
-          .trim()
-          .toLowerCase(),
+    provider:
+      shop?.provider ||
+      (profile
+        ? 'managed_profile'
+        : String(
+            ownKey ? chosen.ai_provider : managedReady ? managedProvider : chosen.ai_provider || ''
+          )
+            .trim()
+            .toLowerCase()),
     model:
+      shop?.model ||
       profile ||
       String(
         ownKey
@@ -266,7 +307,10 @@ async function settingsFor(context) {
               (managedProvider === 'bedrock' ? bedrock.DEFAULT_MODEL : '')
             : chosen.ai_model || ''
       ).trim(),
-    key: profile ? '' : ownKey || managedKey,
+    shopOptions: shop
+      ? { endpoint: shop.endpoint, maxTokens: shop.maxTokens, timeout: shop.timeout }
+      : undefined,
+    key: shop?.key || (profile ? '' : ownKey || managedKey),
     /* Read here rather than in a second trip of its own: this function has
        the preferences in hand already, and a model call is something a
        person is waiting at. */
@@ -686,6 +730,7 @@ async function ask(request, context) {
       context,
       () =>
         run({
+          ...settings.shopOptions,
           prompt,
           system: request.system,
           images,

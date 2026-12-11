@@ -26,6 +26,13 @@ const access = require('../services/ai-assist-access');
 const catalog = require('../services/ai-assist-catalog');
 const files = require('../services/ai-assist-files');
 const endpoint = (fn) => (req, res, next) => Promise.resolve(fn(req, res)).catch(next);
+const shopModels = require('../services/ai-assist-shop-models');
+router.post('/shop-models', require('../config/demo-mode').demoGuard, endpoint(shopModels.save));
+router.delete(
+  '/shop-models/:id',
+  require('../config/demo-mode').demoGuard,
+  endpoint(shopModels.remove)
+);
 const kitchen = require('../services/ai-assist-kitchen');
 router.post(
   '/restaurant/enable',
@@ -237,14 +244,39 @@ function changeSetting(route) {
 router.patch('/receipt-auto-print', changeSetting('receipt-auto-print'));
 router.patch('/receipt-footer', changeSetting('receipt-footer'));
 router.patch('/response-language', changeSetting('response-language'));
+router.patch(
+  '/shop-models/:id',
+  require('../config/demo-mode').demoGuard,
+  endpoint(shopModels.change)
+);
 router.get(
   '/access',
-  endpoint(async (req, res) =>
-    res.json({
+  endpoint(async (req, res) => {
+    const prefs = await shopModels.preferences(req);
+    const all = (await shopModels.list(req)).map((m) => ({
+      ...m,
+      visible: prefs.visible?.[m.id.slice(5)] !== false,
+    }));
+    const visible = all.filter((m) => m.visible);
+    return res.json({
       type: 'success',
-      data: { ...req.assistAccess, models: models.options(req), mode: await access.get(req) },
-    })
-  )
+      data: {
+        ...req.assistAccess,
+        models: {
+          ...models.options(req),
+          shop: visible,
+          defaultModel: visible.some((m) => m.id === prefs.defaultModel)
+            ? prefs.defaultModel
+            : 'standard',
+          configured: shopModels.owner(req) ? all : undefined,
+          publicDemo: require('../config/demo-mode').isDemoMode(),
+          canConfigure: shopModels.owner(req),
+          endpoints: shopModels.owner(req) ? shopModels.endpoints() : [],
+        },
+        mode: await access.get(req),
+      },
+    });
+  })
 );
 router.post('/support', beta.support);
 router.post('/dictate', beta.dictate);

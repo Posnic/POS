@@ -166,7 +166,8 @@ $(function () {
         return [
             ['standard',access.models?.standardLabel||'Standard',i18n.t('lang_assist_standard_desc','Included with your plan.')],
             ...(access.models?.assigned||[]).map(m=>[m.id,m.label,({bedrock:'AWS Bedrock',openai:'OpenAI',anthropic:'Anthropic'})[m.provider]]),
-            ['premium',access.models?.premiumLabel||'Advanced',access.models?.premium?i18n.t('lang_assist_paid_desc','Enabled for this shop.'):i18n.t('lang_assist_paid_locked','Paid upgrade through Posnic Support.')]
+            ...(access.models?.shop||[]).map(m=>[m.id,m.label,'Shop provider account']),
+            ...(access.models?.premium ? [['premium',access.models?.premiumLabel||'Advanced',access.models?.premium?i18n.t('lang_assist_paid_desc','Enabled for this shop.'):i18n.t('lang_assist_paid_locked','Paid upgrade through Posnic Support.')]] : [])
         ];
     }
     function updatePickers(){
@@ -216,7 +217,7 @@ $(function () {
         }
         render();
         if(search){
-            if(!access.models?.premium)$('<button type="button" data-assist-support>').text(i18n.t('lang_contact_support','Contact support')).appendTo(picker);
+            if(access.models?.canConfigure)$('<a class="assist-picker-row" href="#/settings/ai">').text('＋ Add your model').appendTo(picker).on('click',()=>{closePicker();setOpen(false);});
             search.on('input',render).trigger('focus');
         }else rows.find('[aria-pressed=true]').trigger('focus');
     }
@@ -297,7 +298,7 @@ $(function () {
         openingAccess=Promise.resolve(changingAccess).catch(()=>{}).then(()=>request('access')).then(data=>{
             if(revision!==accessRevision)return;
             access=data;modelTrigger.prop('disabled',false);
-            try{const saved=sessionStorage.getItem(modelPreferenceKey());modelChoice=(saved==='premium'&&data.models?.premium)||data.models?.assigned?.some(m=>m.id===saved)?saved:'standard';}
+            try{const saved=sessionStorage.getItem(modelPreferenceKey());modelChoice=(saved==='premium'&&data.models?.premium)||(data.models?.assigned||[]).concat(data.models?.shop||[]).some(m=>m.id===saved)||saved==='standard'?saved:data.models?.defaultModel||'standard';}
             catch{if(!data.models?.premium)modelChoice='standard';}
             updatePickers();
             feed.children('.assist-local-file').prop('hidden',!data.cloud);

@@ -97,6 +97,8 @@
     "supplier_message_drafts": "Private supplier-message drafts stay with the user and installation that prepared them. They never send automatically or replicate independently of purchase orders.",
     "ai_assist_archive_outbox": "Local delivery queue for the dedicated staff archive.",
     "ai_assist_feedback_receipts": "Delivery receipts belong to the originating assistant exchange.",
+    "assist_shop_models": "Encrypted provider credentials belong to the API installation that owns the encryption key.",
+    "assist_shop_model_preferences": "Model visibility and defaults refer to credentials on the same installation.",
     "assist_access": "Operator approval modes belong to the current session.",
     "assist_cash_reviews": "An expiring review belongs to the till that verifies and commits the payment.",
     "assist_file_reviews": "A file review belongs to the importing session.",
