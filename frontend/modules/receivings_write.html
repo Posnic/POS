@@ -5,7 +5,8 @@
         <div class="breadcrumbbar crumbbar_padding">
             <div class="row align-items-center">
                 <div class="col-md-8 col-lg-8">
-                    <h4 class="page-title break_title"><span class="purchase-tittle-change"><lang class="lang_addvariant_title">New</lang></span> <lang class="lang_purchase"> Purchase </lang> </h4>
+                    <h4 class="page-title break_title" id="receiving_entry_title">Receive stock</h4>
+                    <p class="text-muted mb-0" id="receiving_entry_hint">Enter the items that have arrived. Saving adds the received quantities to stock.</p>
                 </div>
             </div>          
         </div>
@@ -18,7 +19,7 @@
                 <!-- Start row -->
                 <div class="row">
                     <!-- Start col -->
-                    <div class="col-lg-7 col-xl-7">
+                    <div class="col-lg-8 col-xl-8 receiving-items-column">
                         <div class="tab-content loader-edit-receiving loader-add-receiving loader-low_stock" id="v-pills-tabContent">
                             <!-- My Wallet Start -->
                             <div class="card m-b-30">
@@ -97,7 +98,7 @@
                                 </div>
                                 <!--start row-->
                                 <div class="col-sm-6 col-md-12 col-lg-12" id="receiviing_img_hide">
-                                    <img src="static/images/general/wallet.svg" class="img-fluid" style="opacity: 0.6;width: 100%;height: 250px;" alt="wallet" loading="lazy" decoding="async">
+                                    <div class="receiving-empty-guide"><i class="feather icon-package" aria-hidden="true"></i><strong>Add the items received</strong><span>Search above or scan a barcode, then enter quantity and unit cost.</span></div>
                                 </div>
                                 <!-- My Wishlist Start -->
                                 <div class="wishlist-box">
@@ -121,7 +122,7 @@
                                                 <tr class="cart_content_area" id='cart_content_area'>
                                                     <td colspan='5'>
                                                         <div class='text-center'>
-                                                            <h2 class="text-primary"><lang class="lang_receive_empty">Receiving Order Empty</lang></h2>
+                                                            <p class="text-muted">No items added yet</p>
                                                         </div>
                                                     </td>
                                                 </tr>
@@ -140,7 +141,7 @@
                     </div>
                     <!-- End col -->
                     <!--start col-->
-                    <div class="col-lg-5 col-xl-5">
+                    <div class="col-lg-4 col-xl-4 receiving-details-column">
                         <!--start checkout--> 
                         <!-- The details card, compact on purpose (owner: "i need to
                              scroll down for the details" - no more): supplier and the
@@ -153,24 +154,26 @@
                                 <div class="row">
                                     <div class="form-group col-lg-6 col-xl-6">
                                         <label class="form-control-placeholder" for="receiving_add_date">
-                                            <lang class="lang_bill_date">Bill date</lang>
+                                            <span id="receiving_date_label">Received on</span>
                                             <span class="text-danger">*</span>
                                         </label>
                                         <input type="text" class="form-control border-control commonDate" placeholder="Enter the date" data-t-placeholder="lang_enter_the_date_2"
                                                id="receiving_add_date" name="receiving_add_date">
                                     </div>
-                                    <div class="form-group col-lg-6 col-xl-6 receving-return-hide">
+                                    <div class="form-group col-lg-6 col-xl-6 receving-return-hide" id="receiving_status_wrap">
                                         <label class="form-control-placeholder" for="receiving_status_select">
                                             <lang class="lang_status_title">Status</lang>
                                         </label>
                                         <select class="form-control border-control custom-select receiving-status"
                                                 id="receiving_status_select" aria-label="Purchase status" data-t-aria-label="lang_purchase_status">
-                                            <option value="Open" selected><lang class="lang_po_ordered">Ordered</lang></option>
-                                            <option value="Received"><lang class="lang_po_received">Received</lang></option>
+                                            <option value="Open"><lang class="lang_po_ordered">Ordered</lang></option>
+                                            <option value="Received" selected><lang class="lang_po_received">Received</lang></option>
                                         </select>
                                     </div>
                                 </div>
 
+                                <details class="receiving-invoice-details">
+                                    <summary>Invoice, payment &amp; tax details</summary>
                                 <div class="row">
                                     <div class="form-group col-lg-6 col-xl-6">
                                         <label class="form-control-placeholder" for="receiving_add_payment_mode">
@@ -253,6 +256,7 @@
                                         <div id="receving_image_count" style="display: none;">0</div>
                                     </div>
                                 </div>
+                                </details>
                             </div>
                         </div>
                         <!--end checkout--> 
@@ -296,13 +300,13 @@
                                         <button type="button" class="btn btn-outline-secondary my-1" id="clearReceiving" onclick="return PosnicPro.resetForm('receiving');" style="display: none;"><i class="feather icon-refresh-ccw mr-2"></i><lang class="lang_clear_title"> Clear</lang>                                           
                                         </button>  
                                         <a href='#/purchaseorders' class="btn btn-outline-danger my-1"><i class="feather icon-x-circle mr-2"></i><lang class="lang_close_title"> Close</lang></a>
-                                        <button type="submit" id="receiving_submit" name="receiving_submit" class="btn btn-outline-primary my-1"><i class="feather icon-save mr-2"></i><span id="returnn_button" class="changeReceivingText"><lang class="lang_save_title"> Save</lang></span>
+                                        <button type="submit" id="receiving_submit" name="receiving_submit" class="btn btn-primary my-1"><i class="feather icon-check mr-2"></i><span id="returnn_button" class="changeReceivingText">Receive stock</span>
                                         </button>
                                     </div>
-                                    <div class="row mt-5" id="show_last_created_receiving" style="display: none;">
+                                    <div class="row mt-3" role="status" id="show_last_created_receiving" style="display: none;">
                                         <div class="col-md-12 col-lg-12 col-xl-12">
                                             <div class="text-center">
-                                                <h6><lang class="lang_saved_a_stock_entry">Saved a stock entry.</lang> <a href="#" id="last_created_receiving"><lang class="lang_open_it">Open it</lang></a></h6>
+                                                <h6><span id="receiving_saved_message"></span> <a href="#" id="last_created_receiving"><lang class="lang_open_it">Open it</lang></a></h6>
                                             </div>
                                         </div>
                                     </div>

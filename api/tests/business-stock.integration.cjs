@@ -128,6 +128,7 @@ test('controller receiving model adds only received goods, applies edit differen
   const created = await f.Receiving.receivingInsertUpdate(f.data, null);
   assert.equal(created.status, true, created.message);
   assert.equal((await f.read()).availableMilli, 8125);
+  assert.equal(created.data.receiving_status, 'Received');
   const id = created.data.receiving_id;
   f.data.items[0].item_quantity = 3;
   let edited = await f.Receiving.receivingInsertUpdate(f.data, id);
@@ -146,6 +147,18 @@ test('controller receiving model adds only received goods, applies edit differen
   assert.equal((await f.Receiving.voidReceiving(id, 'Repeated')).status, false);
   assert.equal((await f.read()).availableMilli, 6000);
 });
+test('Open orders report their saved status and leave actual inventory unchanged', async () => {
+  const f = await purchaseFixture();
+  f.data.status = 'Open';
+  const created = await f.Receiving.receivingInsertUpdate(f.data, null);
+  assert.equal(created.status, true, created.message);
+  assert.equal(created.data.receiving_status, 'Open');
+  assert.equal((await f.read()).availableMilli, 6000);
+  const received = await f.Receiving.receivePartial(created.data.receiving_id, { all: true });
+  assert.equal(received.status, true, received.message);
+  assert.equal((await f.read()).availableMilli, 8125);
+});
+
 test('controller partial receiving moves only arrivals and a void reverses the received portion', async () => {
   const f = await purchaseFixture();
   f.data.status = 'Ordered';
