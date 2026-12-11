@@ -2114,6 +2114,7 @@ test('shop models connect manually or through PKCE, enforce shop access and disc
   }finally{global.fetch=beforeFetch;provider.PROVIDERS.openrouter=prior;}
 });
 test('operator purchase, expiry and GST prompts use the matching shop workflows',async()=>{
+  const orderCount=await db.collection('purchase_orders').countDocuments(scope);
   const expires=new Date(Date.now()+86400000).toISOString().slice(0,10);
   await item('COKE',{name:'Coke',supplier_name:'Drinks Supplier',supplier_id:new ObjectId(),items_expiry_date:expires});
   const first=await ask('make purchase one coke');
@@ -2121,7 +2122,7 @@ test('operator purchase, expiry and GST prompts use the matching shop workflows'
   const next=await post('ask',{question:'45 each',conversation_id:first.conversation_id});
   assert.match(next.answer,/Drinks Supplier/);
   assert.ok(next.purchase_review);
-  assert.equal(await db.collection('purchase_orders').countDocuments(scope),0);
+  assert.equal(await db.collection('purchase_orders').countDocuments(scope),orderCount);
   const expiry=await ask('any expiring products available ?');
   assert.match(expiry.answer,/Coke/);
   assert.equal(expiry.link,'#/expiryreport');
