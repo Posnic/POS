@@ -10491,7 +10491,7 @@ function loadAssistShopModels(){
             var row=$('<div class="assist-supplied-model">').appendTo(available);
             $('<span aria-hidden="true" class="feather icon-cpu">').appendTo(row);
             $('<strong>').text(model.label).appendTo(row);
-            $('<small>').text('Posnic Cloud').appendTo(row);
+            $('<small>').text(PosnicPro.i18n.t('lang_posnic_cloud', 'Posnic Cloud')).appendTo(row);
         });
         var sharedDemo=models.publicDemo||location.hostname==='develop.posnic.io';
         $('#assist_shop_save,#assist_shop_signin').prop('disabled',sharedDemo);

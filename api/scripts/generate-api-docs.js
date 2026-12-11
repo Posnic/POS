@@ -270,7 +270,7 @@ function main() {
     const aliases = mountList.slice(1);
 
     const title = file.replace(/\.routes\.js$/, '').replace(/-/g, ' ');
-    const tag = title.charAt(0).toUpperCase() + title.slice(1);
+    const tag = file === 'ask-posnic.routes.js' ? 'AI Assist' : title.charAt(0).toUpperCase() + title.slice(1);
     groups.push({ tag, primary, routes, file });
 
     let s = `\n### ${tag}\n\n`;
