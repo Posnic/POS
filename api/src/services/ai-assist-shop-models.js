@@ -104,10 +104,15 @@ async function change(req, res) {
   res.json({ type: 'success', data: {} });
 }
 async function selected(req, id) {
-  if ((await preferences(req)).visible?.[id] === false)
-    fail(403, 'This model is hidden for this shop.');
   if (!req.assistAccess?.cloud) fail(403, 'Shop models require Cloud.');
-  const row = await (await collection()).findOne({ _id: id, license: scope(req).license });
+  return selectedForLicense(scope(req).license, id);
+}
+async function selectedForLicense(license, id) {
+  if (!license) fail(403, 'A shop license is required.');
+  const db = await Base.getDb();
+  const prefs = await db.collection('assist_shop_model_preferences').findOne({ _id: license });
+  if (prefs?.visible?.[id] === false) fail(403, 'This model is hidden for this shop.');
+  const row = await db.collection('assist_shop_models').findOne({ _id: id, license });
   if (!row) fail(403, 'This model is unavailable for this shop.');
   if (row.provider === 'compatible' && !endpoints().includes(row.endpoint))
     fail(403, 'This provider endpoint is no longer enabled.');
@@ -298,4 +303,15 @@ async function remove(req, res) {
   await (await collection()).deleteOne({ _id: req.params.id, license: scope(req).license });
   res.json({ type: 'success', data: {} });
 }
-module.exports = { catalog, owner, list, selected, save, remove, endpoints, preferences, change };
+module.exports = {
+  selectedForLicense,
+  catalog,
+  owner,
+  list,
+  selected,
+  save,
+  remove,
+  endpoints,
+  preferences,
+  change,
+};

@@ -1,4 +1,12 @@
 {
+  "lang_ai_dish_details": "परिकारको विवरण",
+  "lang_workflow_default": "हालको प्रदायकका सेटिङ प्रयोग गर्नुहोस्",
+  "lang_workflow_default_provider": "पूर्वनिर्धारित प्रदायक",
+  "lang_workflow_live_hint": "प्रत्यक्ष कुराकानीका लागि Realtime पहुँच भएको OpenAI जडान चाहिन्छ। अन्य जडानमा पालैपालो बोलेर अर्डर गर्न सकिन्छ।",
+  "lang_workflow_model": "एपमा प्रयोग हुने मोडेल",
+  "lang_workflow_models_hint": "सामानको विवरण र अनुवाद, परिकारको जानकारी र मेनुसम्बन्धी प्रश्नका लागि मोडेल छान्नुहोस्। अनलाइन अर्डर र प्रत्यक्ष कुराकानीका लागि तल छुट्टाछुट्टै स्विच छन्।",
+  "lang_workflow_models_title": "सामान र अर्डरमा एआई",
+  "lang_workflow_saved_model": "पहिले छानिएको मोडेल",
   "lang_scan_printed_text": "मुद्रित पाठ स्क्यान गर्नुहोस्",
   "lang_use_as_item_photo": "सामानको फोटोको रूपमा प्रयोग गर्नुहोस्",
   "lang_create_a_transaction": "कारोबार सिर्जना गर्नुहोस्",

@@ -10065,6 +10065,7 @@ PosnicPro.settings.ai = {
             $(document).on('change', '#ai_ordering_assistant', function () { PosnicPro.settings.ai.syncRows(); });
             $(document).on('change', '#ai_live_voice', function () { PosnicPro.settings.ai.syncRows(); });
         }
+        var sharedModel = !!$('#ai_workflow_model').val();
         var on = !!$('#ai_provider').val();
         var where = PosnicPro.settings.ai.KEY_PAGES[$('#ai_provider').val() || ''];
         /*
@@ -10086,15 +10087,16 @@ PosnicPro.settings.ai = {
                 ? PosnicPro.i18n.t('lang_ai_howto_3_once', 'Create a key and paste it above. It is shown once, so copy it before closing that page.')
                 : PosnicPro.i18n.t('lang_ai_howto_3_again', 'Create a key and paste it above. You can open that page again later if you need to see it.'));
         }
-        $('#ai_key_row,#ai_cap_row,#ai_assistant_row').toggle(on);
+        $('#ai_key_row').toggle(on);
+        $('#ai_cap_row,#ai_assistant_row').toggle(on || sharedModel);
         /* The greeting, the house notes and the how-it-works only once the
            door is open: a shop that has not switched it on is not asked to
            write for it. */
-        $('#ai_assistant_config').toggle(on && $('#ai_ordering_assistant').is(':checked'));
+        $('#ai_assistant_config').toggle((on || sharedModel) && $('#ai_ordering_assistant').is(':checked'));
         /* Say in one word what the microphone will do, so nobody has to
            guess from a page of hints why it only transcribed. */
         var liveOn = $('#ai_live_voice').is(':checked');
-        var openai = $('#ai_provider').val() === 'openai';
+        var openai = sharedModel ? $('#ai_workflow_model option:selected').data('realtime') === true : $('#ai_provider').val() === 'openai';
         $('#ai_live_voice_state')
             .toggleClass('badge-success', liveOn && openai)
             .toggleClass('badge-secondary', !(liveOn && openai))
@@ -10141,6 +10143,11 @@ PosnicPro.settings.ai = {
         PosnicPro.get({ url: 'settings/group/preferences' }, function (response) {
             if (response.type !== 'success' || !response.data) { return; }
             var v = response.data.values || response.data;
+            var workflow = $('#ai_workflow_model');
+            if (v.ai_workflow_model && !workflow.find('option').toArray().some(o => o.value === v.ai_workflow_model)) {
+                workflow.append(new Option(PosnicPro.i18n.t('lang_workflow_saved_model', 'Previously selected model'), v.ai_workflow_model));
+            }
+            workflow.val(v.ai_workflow_model || '').prop('disabled',false);
             $('#ai_provider').val(v.ai_provider || '');
             $('#ai_monthly_cap').val(v.ai_monthly_cap || '');
             $('#ai_ordering_assistant').prop('checked', String(v.ai_ordering_assistant) === 'true');
@@ -10167,6 +10174,8 @@ PosnicPro.settings.ai = {
     /* The meter's rows are feature keys; a shopkeeper reads what they mean. */
     featureLabel: function (feature) {
         var names = {
+            dish_facts: PosnicPro.i18n.t('lang_ai_dish_details', 'Dish details'),
+            item_translation: PosnicPro.i18n.t('lang_item_translations', 'Translations'),
             item_description: PosnicPro.i18n.t('lang_ai_feature_item_description', 'Item descriptions'),
             ask_posnic_help: PosnicPro.i18n.t('lang_ai_feature_ask_posnic_help', 'AI Assist answers'),
             ask_posnic_grounding_check: PosnicPro.i18n.t('lang_ai_feature_ask_posnic_grounding_check', 'AI Assist source checks'),
@@ -10294,6 +10303,7 @@ PosnicPro.settings.ai = {
             url: 'settings/group/preferences',
             data: JSON.stringify({
                 ai_provider: provider,
+                ...(!$('#ai_workflow_model').prop('disabled') && {ai_workflow_model: $('#ai_workflow_model').val() || ''}),
                 /* Empty means no limit, which is a real choice and not the
                    absence of one, so it is sent as an empty string rather
                    than skipped. */
@@ -10355,7 +10365,7 @@ $(document).on('shown.bs.tab', 'a[href="#v-pills-ai"]', function () {
     loadAssistShopModels();
     PosnicPro.askposnic.showSettings();
 });
-$(document).on('change', '#ai_provider', function () {
+$(document).on('change', '#ai_provider,#ai_workflow_model', function () {
     PosnicPro.settings.ai.syncRows();
 });
 $(document).on('click', '#ai_howto_toggle', function () {
@@ -10501,6 +10511,19 @@ function loadAssistShopModels(){
         }
         var list=$('#assist_shop_list').empty();
         if(host.hidden)return;
+        var workflow = $('#ai_workflow_model');
+        var current = workflow.val(), currentLabel = workflow.find(':selected').text();
+        workflow.find('option').not(':first').remove();
+        (models.shop || []).concat(models.assigned || []).forEach(function(model) {
+            var option = new Option(model.label,model.id);
+            $(option).data('realtime', model.provider === 'openai' && model.id.startsWith('shop-'));
+            workflow.append(option);
+        });
+        if (current && !workflow.find('option').toArray().some(option => option.value === current)) {
+            workflow.append(new Option(currentLabel,current));
+        }
+        workflow.val(current || '');
+        PosnicPro.settings.ai.syncRows();
         var available=$('#assist_shop_available').empty();
         var supplied=[{label:models.standardLabel || 'Standard'}].concat(models.premium ? [{label:models.premiumLabel}] : [], models.assigned || []);
         supplied.forEach(function(model){

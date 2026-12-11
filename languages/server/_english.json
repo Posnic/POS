@@ -2428,6 +2428,9 @@
   "The Google Analytics id should look like G-XXXXXXXXXX": [
     "src/repositories/settings.repository.js"
   ],
+  "The application model is unavailable. Check AI Assist settings.": [
+    "src/services/ai.service.js"
+  ],
   "The assistant could not place this dish. Fill it in by hand.": [
     "src/services/ai-dish-facts.js"
   ],

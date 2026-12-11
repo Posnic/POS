@@ -248,7 +248,16 @@ const PROVIDERS = {
  * The key is returned here so it can be used, and it must go no further than
  * this module. Nothing that reaches a response may carry it.
  */
-async function settingsFor(context) {
+const workflowFeatures = new Set([
+  'item_description',
+  'item_translation',
+  'dish_facts',
+  'ordering_assistant',
+  'voice_order',
+  'voice_order_live',
+]);
+
+async function settingsFor(context, feature) {
   const [features, preferences, secrets] = await Promise.all([
     _repo().resolveGroup('features', context),
     _repo().resolveGroup('preferences', context),
@@ -269,9 +278,30 @@ async function settingsFor(context) {
     context?.[includedCloudAssist] === true &&
     managedProvider === 'bedrock' &&
     process.env.POSNIC_AI_ASSIST_INCLUDED_BEDROCK === '1';
-  const profile =
+  let profile =
     context?.[includedCloudAssist] === true && require('./ai-assist-models').selectedProfile();
-  const shop = require('./ai-assist-models').selectedShop();
+  let shop = require('./ai-assist-models').selectedShop();
+  const featureEnabled =
+    !['false', '0'].includes(String(flags.ai_enabled).trim().toLowerCase()) &&
+    (!workflowFeatures.has(feature) ||
+      ![false, 'false', 0, '0'].includes(flags.module_ai_assist_enable));
+  if (featureEnabled && workflowFeatures.has(feature) && chosen.ai_workflow_model) {
+    const id = chosen.ai_workflow_model;
+    const access = await require('./ai-assist-beta').access();
+    if (!access.cloud || !context?.licenseId)
+      throw Error('The selected workflow model requires Cloud.');
+    if (/^shop-[a-f0-9]{32}$/.test(id)) {
+      shop = await require('./ai-assist-shop-models').selectedForLicense(
+        String(context.licenseId),
+        id.slice(5)
+      );
+    } else if (access.assignedModels?.some((entry) => entry.id === id)) {
+      shop = null;
+      profile = id;
+    } else {
+      throw Error('The selected workflow model is unavailable for this shop.');
+    }
+  }
   const ownKey = includedBedrock ? '' : String(keys.ai_api_key || '').trim();
   return {
     /*
@@ -282,9 +312,7 @@ async function settingsFor(context) {
      * codebase as strings before and a plain !== false reads 'false' as on,
      * giving a switch that cannot be turned off.
      */
-    enabled: !(
-      flags.ai_enabled === false || String(flags.ai_enabled).trim().toLowerCase() === 'false'
-    ),
+    enabled: featureEnabled,
     askPosnicEnabled: flags.ask_posnic_enabled === true || flags.ask_posnic_enabled === 'true',
     provider:
       shop?.provider ||
@@ -339,9 +367,9 @@ function modeFor(settings) {
  * a provider name alone - a shop that chose one and never pasted a key has not
  * switched this on, whatever the setting says.
  */
-async function available(context, settings) {
+async function available(context, settings, feature) {
   try {
-    const { provider, key, enabled } = settings || (await settingsFor(context));
+    const { provider, key, enabled } = settings || (await settingsFor(context, feature));
     return !!(
       enabled &&
       provider &&
@@ -431,7 +459,7 @@ const REALTIME_BETA_MODEL = 'gpt-4o-mini-realtime-preview';
 /** Can this shop's provider hold a live line at all? Never throws. */
 async function realtimeCapable(context) {
   try {
-    const { provider, key, enabled } = await settingsFor(context);
+    const { provider, key, enabled } = await settingsFor(context, 'voice_order_live');
     return !!(enabled && provider === 'openai' && key);
   } catch (e) {
     return false;
@@ -568,7 +596,7 @@ async function exchangeRealtimeSdp({ secret, model, sdp, current }) {
  */
 async function realtimeAnswer(request, context) {
   const feature = String(request.feature || 'voice_live');
-  const { provider, key, model, cap, enabled } = await settingsFor(context);
+  const { provider, key, model, cap, enabled } = await settingsFor(context, 'voice_order_live');
   if (!enabled) {
     return { status: false, message: 'AI assistance is switched off for this shop', data: null };
   }
@@ -644,7 +672,17 @@ async function ask(request, context) {
      Unnamed callers are recorded together rather than refused: a missing
      label is our bug and must not cost a shopkeeper a working feature. */
   const feature = String(request.feature || 'unlabelled');
-  const settings = await settingsFor(context);
+  let settings;
+  try {
+    settings = await settingsFor(context, feature);
+  } catch (error) {
+    if (!workflowFeatures.has(feature)) throw error;
+    return {
+      status: false,
+      message: 'The application model is unavailable. Check AI Assist settings.',
+      data: null,
+    };
+  }
   const { provider, key, model, cap, enabled } = settings;
   const mode = modeFor(settings);
 

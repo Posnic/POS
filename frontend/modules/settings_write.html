@@ -3685,7 +3685,13 @@
 <section id="ask-settings-usage" class="ask-settings-panel" role="tabpanel" aria-labelledby="ask-tab-usage" hidden=""><h5><lang class="lang_ask_tab_usage">AI &amp; usage</lang></h5><p class="text-muted"><lang class="lang_ask_usage_hint">Direct shop reports work without an AI key. Manage optional provider settings, search and usage here.</lang></p><div id="ask_posnic_usage" class="ask-posnic-metrics mb-4"></div><p id="ask_billing_message" class="text-muted" style="display:none"><lang class="lang_the_managed_allowance_is_temporarily_unava">The managed allowance is temporarily unavailable. Direct shop reports and local help are still available.</lang></p><a id="ask_billing_link" class="btn btn-outline-primary" href="https://www.posnic.com/account#managed-ai" target="_blank" rel="noopener" style="display:none"><lang class="lang_manage_ai_subscription_and_top_ups">Manage AI subscription and top-ups</lang></a>
                             <div class="card border m-b-30">
                                 <div class="card-body">
-                                    <h6 class="mb-1"><lang class="lang_ai_title">Let the software write and read for you</lang></h6>
+                                    <h6 class="mb-1"><lang class="lang_workflow_models_title">AI in items and ordering</lang></h6>
+                                    <p class="text-muted"><lang class="lang_workflow_models_hint">Choose the model for item descriptions, item translations, dish details and menu questions. Online ordering and live talk have their own switches below.</lang></p>
+                                    <div class="form-group" style="max-width:460px">
+                                        <label for="ai_workflow_model"><lang class="lang_workflow_model">Application model</lang></label>
+                                        <select id="ai_workflow_model" class="form-control" disabled><option value=""><lang class="lang_workflow_default">Use the existing provider configuration</lang></option></select>
+                                        <small class="form-text text-muted"><lang class="lang_workflow_live_hint">Live talk uses a direct OpenAI connection with Realtime access. Other connections support turn-by-turn ordering.</lang></small>
+                                    </div>
                                     <small class="form-text text-muted mb-3">
                                         <lang class="lang_ask_provider_hint">With your own provider account, usage is billed directly by that provider. Managed AI uses your Posnic subscription and allowance. Keys are stored on the server and never shown again after saving.</lang>
                                     </small>
@@ -3714,7 +3720,7 @@
                                         </span>
                                     </div>
                                     <div class="form-group" id="ai_provider_row" style="max-width:460px;">
-                                        <label for="ai_provider"><lang class="lang_ai_provider">Who answers</lang></label>
+                                        <label for="ai_provider"><lang class="lang_workflow_default_provider">Default provider</lang></label>
                                         <select id="ai_provider" class="form-control border-control">
                                             <option value=""><lang class="lang_ask_provider_off">Off - direct reports and local help remain available</lang></option>
                                             <option value="anthropic"><lang class="lang_ai_anthropic">Anthropic Claude - your own account</lang></option>
