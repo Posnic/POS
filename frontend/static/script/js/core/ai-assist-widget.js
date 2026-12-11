@@ -445,6 +445,10 @@ $(function () {
             $('<button type="button" class="assist-choose-file" data-assist-support>').text(i18n.t('lang_help_feedback','Help & feedback')).appendTo(feed);
             return;
         }
+        if(report.intent==='current_inventory' && report.link==='#/items'){
+            recordLink($('<div class="assist-record-actions">').appendTo(feed),'#/items',i18n.t('lang_items','Items'));
+            return;
+        }
         if(report.intent==='employee_list' && report.link==='#/users'){
             recordLink($('<div class="assist-record-actions">').appendTo(feed),'#/users',i18n.t('lang_user_title','Employees'));
             return;

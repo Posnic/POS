@@ -2071,3 +2071,19 @@ test('backup help uses the available desktop backup settings or hosted support',
   const mobile=await post('ask',{question,client:{surface:'mobile'}});
   assert.equal(mobile.backup_action,undefined);assert.match(mobile.answer,/computer that stores your shop database/);
 });
+
+test('current inventory reads the outlet catalog for ordinary and mistyped questions',async()=>{
+  const item={license,branch_access:[{branch_id:branch}],track_inventory:true,reorder_point:3};
+  await db.collection('items').insertMany([
+    {...item,name:'Tea',available_quantity:2},{...item,name:'Coffee',available_quantity:0},
+    {...item,name:'Oil',available_quantity:7},{...item,name:'Elsewhere',branch_access:[{branch_id:otherBranch}],available_quantity:0}
+  ]);
+  for(const question of ['wha tis the inventory now','what is the inventory now','show current stock levels']){
+    const reply=await ask(question);
+    assert.equal(reply.intent,'current_inventory');assert.equal(reply.link,'#/items');
+    assert.match(reply.answer,/3 catalog items.*Low stock: 1.*Out of stock: 1/);
+  }
+  await db.collection('users').updateOne({_id:cashier},{$set:{'access.item.read':false}});
+  await post('ask',{question:'current inventory'},{bearer:staffToken,status:403});
+  cloud=false;assert.equal((await ask('current inventory')).cloud_offer,'signup');
+});
