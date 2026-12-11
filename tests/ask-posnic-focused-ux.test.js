@@ -25,6 +25,16 @@ test('the floating assistant replaces the standalone chat and settings retain hi
   assert.equal($('#v-pills-ai [data-manage-chats]').length, 1);
   assert.doesNotMatch(read('frontend/layouts/sidebar.html'), /href="#\/askposnic"/);
 });
+test('model setup and personal history belong to their tabs before access loads', () => {
+  const { $, ui } = setup(false);
+  assert.equal($('#ask-settings-models #assist_shop_setup').length, 1);
+  assert.equal($('#ask-settings-history [data-manage-chats]').length, 1);
+  assert.doesNotMatch($('#v-pills-ai').text(), /ask posnic/i);
+  ui.showSettings();
+  assert.equal($('#ask-tab-history').attr('aria-selected'), 'true');
+  assert.equal($('#ask-settings-history').closest('[hidden]').length, 0);
+  assert.equal($('#ask-tab-general').prop('hidden'), true);
+});
 test('settings gate admin data and lazy load only the selected tab', () => {
   const { $, ui, calls } = setup();
   ui.showSettings();
