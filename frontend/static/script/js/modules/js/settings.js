@@ -10483,6 +10483,8 @@ function loadAssistShopModels(){
         if(!host.isConnected)return;
         var models=response.data && response.data.models;
         host.hidden=!models || !models.canConfigure;
+        $('#ask-tab-models').prop('hidden',host.hidden);
+        if(PosnicPro.askposnic?.activeSettingsTab==='models')PosnicPro.askposnic.settingsTab(host.hidden?'general':'models');
         var list=$('#assist_shop_list').empty();
         if(host.hidden)return;
         var available=$('#assist_shop_available').empty();
@@ -10521,11 +10523,31 @@ function loadAssistShopModels(){
         });
     });
 }
-$(document).on('click','#assist_shop_add',function(){
-    var editor=$('#assist_model_editor'),open=editor.prop('hidden');
-    editor.prop('hidden',!open);
-    $(this).attr('aria-expanded',String(open));
-    if(open)$('#assist_shop_provider').trigger('focus');
+$(document).on('click','[data-assist-dialog]',function(){
+    var dialog=document.getElementById(this.dataset.assistDialog);
+    if(!dialog || dialog.open)return;
+    if(dialog.id==='assist_model_editor'){
+        $('#assist_model_result').text($('#assist_shop_status').text());
+        dialog.addEventListener('close',function(){
+            $('#assist_shop_key').val('');
+            if(!$('#assist_shop_cancel').prop('hidden'))$('#assist_shop_cancel').trigger('click');
+        },{once:true});
+    }
+    dialog.showModal();
+}).on('click','[data-assist-dismiss]',function(){ this.closest('dialog').close(); })
+.on('click','.assist-form-tabs [role=tab]',function(){
+    var group=this.parentElement;
+    for(var tab of group.children){
+        var selected=tab===this;
+        tab.tabIndex=selected?0:-1;
+        tab.setAttribute('aria-selected',String(selected));
+        document.getElementById(tab.getAttribute('aria-controls')).hidden=!selected;
+    }
+}).on('keydown','.assist-form-tabs [role=tab]',function(e){
+    var tabs=Array.from(this.parentElement.children),index=tabs.indexOf(this);
+    var next={Home:0,End:tabs.length-1,ArrowRight:(index+1)%tabs.length,ArrowLeft:(index+tabs.length-1)%tabs.length}[e.key];
+    if(next===undefined)return;
+    e.preventDefault();tabs[next].click();tabs[next].focus();
 });
 $(document).on('change','#assist_shop_provider',function(){
     var suggestions=({openrouter:['openai/gpt-4o-mini','openai/gpt-5.4-mini'],openai:['gpt-4o-mini','gpt-5.4-mini'],anthropic:['claude-sonnet-5-5','claude-opus-5-5']})[this.value]||[];
@@ -10533,12 +10555,12 @@ $(document).on('change','#assist_shop_provider',function(){
     $('#assist_shop_key').val('');$('#assist_shop_model').val(suggestions[0]||'');
     $('#assist_shop_signin').prop('hidden',this.value!=='openrouter');
     $('#assist_shop_endpoint').prop('hidden',this.value!=='compatible');
-    $('#assist_manual').prop('open',this.value!=='openrouter');
+
     $('#assist_shop_model').attr('placeholder',({openai:'e.g. gpt-4o-mini',anthropic:'Enter the ID from Claude Console',openrouter:'e.g. openai/gpt-4o-mini'})[this.value]);
 });
 $(document).on('click','#assist_shop_save,#assist_shop_signin',async function(){
     var host=document.getElementById('assist_shop_setup'),provider=$('#assist_shop_provider').val(),model=$('#assist_shop_model').val().trim();
-    var status=$('#assist_shop_status'),buttons=$('#assist_shop_save,#assist_shop_signin');
+    var status=$('#assist_model_result'),buttons=$('#assist_shop_save,#assist_shop_signin');
     if(!model){status.text(PosnicPro.i18n.t('lang_enter_the_model_id_to_test', 'Enter the model ID to test.'));$('#assist_shop_model').trigger('focus');return;}
     var originShop=JSON.stringify([PosnicPro.local.get('username'),PosnicPro.local.get('branch_id_set')]);
     var body={provider:provider,model:model,maxTokens:Number($('#assist_shop_limit').val()),timeout:Number($('#assist_shop_timeout').val()),endpoint:$('#assist_shop_endpoint').val()};
@@ -10556,7 +10578,7 @@ $(document).on('click','#assist_shop_save,#assist_shop_signin',async function(){
                 resolve();
             },function(r){reject(Error(r.responseJSON?.message||'Connection failed. Check the model, account and key.'));});
         });
-        $('#assist_shop_key').val('');status.text(PosnicPro.i18n.t('lang_connected_open_ai_assist_and_choose_your_m', 'Connected. Open AI Assist and choose your model.'));loadAssistShopModels();
+        $('#assist_model_editor')[0].close();$('#assist_shop_key').val('');$('#assist_shop_status').text(PosnicPro.i18n.t('lang_connected_open_ai_assist_and_choose_your_m', 'Connected. Open AI Assist and choose your model.'));loadAssistShopModels();
     }catch(error){status.text(error.message);}finally{buttons.prop('disabled',false);}
 });
 async function authorizeAssistOpenRouter(){

@@ -15,6 +15,8 @@ PosnicPro.askposnic = {
     },
     showSettings: function () {
         if (this.settingsLoading) return;
+        $('#assist-model-home').after($('#assist_shop_setup'));
+        $('#assist-history-home').after($('[data-assist-support-host]'));
         this.settingsLoading = true;
         this.settingsOpen = true;
         this.admin = false;
@@ -24,7 +26,7 @@ PosnicPro.askposnic = {
         this.loadStatus();
     },
     settingsTab: function (key, focus) {
-        if (!this.enabled || !this.admin || ['general', 'knowledge', 'access', 'usage', 'schedules'].indexOf(key) === -1) return;
+        if (!this.enabled || !this.admin || ['general', 'knowledge', 'access', 'usage', 'schedules', 'models', 'history'].indexOf(key) === -1) return;
         this.activeSettingsTab = key;
         $('[data-ask-tab]').each(function () {
             var active = $(this).attr('data-ask-tab') === key;
@@ -148,7 +150,12 @@ PosnicPro.askposnic = {
                 data.own_key_search ? { label: PosnicPro.i18n.t('lang_own_key_search_budget_remaining_estimate', 'Own-key search budget remaining (estimate)'), value: data.own_key_search.currency + ' ' + (Number(data.own_key_search.remaining_minor || 0) / 100).toFixed(4) } : null,
                 data.own_key_search && data.own_key_search.pending_calls ? { label: PosnicPro.i18n.t('lang_search_calls_pending_settlement_or_review', 'Search calls pending settlement or review'), value: data.own_key_search.pending_calls } : null
             ].filter(Boolean).map(function (item) { return '<span class="ask-posnic-metric"><strong>' + self.esc(item.value) + '</strong>' + self.esc(item.label) + '</span>'; }).join(''));
-            if (self.admin && self.settingsOpen) self.settingsTab(self.activeSettingsTab || 'general');
+            if (self.admin && self.settingsOpen && self.enabled) {
+                $('#ask-settings-models').append($('#assist_shop_setup'));
+                $('#ask-tab-models').prop('hidden', $('#assist_shop_setup').prop('hidden'));
+                $('#ask-settings-history').append($('[data-assist-support-host]'));
+                self.settingsTab(self.activeSettingsTab || 'general');
+            }
         }, function () {
             self.settingsLoading = false;
             $('#ask_posnic_admin').hide();
@@ -412,7 +419,7 @@ PosnicPro.askposnic = {
             if (window.location.hash !== '#/sales/new') { self.checkout = null; $('#ask_checkout_payment').remove(); }
         });
         $('[data-ask-tab]').on('click', function () { self.settingsTab($(this).attr('data-ask-tab')); }).on('keydown', function (event) {
-            var tabs = $('[data-ask-tab]'), index = tabs.index(this);
+            var tabs = $('[data-ask-tab]:not([hidden])'), index = tabs.index(this);
             if (['ArrowRight', 'ArrowLeft', 'Home', 'End'].indexOf(event.key) === -1) return;
             event.preventDefault();
             index = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : (index + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
@@ -458,7 +465,7 @@ PosnicPro.askposnic = {
         $('#ask_posnic_document_form').on('submit', function (event) {
             event.preventDefault();
             PosnicPro.request({ url: 'ask-posnic/documents', method: 'POST', data: JSON.stringify({ title: $('#ask_doc_title').val(), kind: $('#ask_doc_kind').val(), content: $('#ask_doc_content').val() }) }, function (response) {
-                if (response && response.type === 'success') { $('#ask_posnic_document_form')[0].reset(); $('#ask_source_editor').prop('open', false); self.loadDocuments(); PosnicPro.alert('success', PosnicPro.i18n.t('lang_knowledge_draft_saved', 'Knowledge draft saved.')); }
+                if (response && response.type === 'success') { $('#ask_posnic_document_form')[0].reset(); $('#ask_source_editor')[0].close(); self.loadDocuments(); PosnicPro.alert('success', PosnicPro.i18n.t('lang_knowledge_draft_saved', 'Knowledge draft saved.')); }
                 else PosnicPro.alert('error', response.message || 'Could not save the document.');
             });
         });
@@ -491,7 +498,7 @@ PosnicPro.askposnic = {
             form.append('file', file);
             form.append('title', file.name.replace(/\.[^.]+$/, ''));
             PosnicPro.request({ url: 'ask-posnic/documents/upload', method: 'POST', data: form, contentType: false, processData: false }, function (response) {
-                if (response && response.type === 'success') { $('#ask_doc_file').val(''); $('#ask_source_editor').prop('open', false); self.loadDocuments(); PosnicPro.alert('success', response.message); }
+                if (response && response.type === 'success') { $('#ask_doc_file').val(''); $('#ask_source_editor')[0].close(); self.loadDocuments(); PosnicPro.alert('success', response.message); }
                 else PosnicPro.alert('error', response.message || 'Could not extract the document.');
             });
         });
@@ -518,7 +525,7 @@ PosnicPro.askposnic = {
         $('#ask_posnic_schedule_form').on('submit', function (event) {
             event.preventDefault();
             PosnicPro.request({ url: 'ask-posnic/schedules', method: 'POST', data: JSON.stringify({ report: $('#ask_schedule_report').val(), frequency: $('#ask_schedule_frequency').val(), hour: Number($('#ask_schedule_hour').val()), weekday: Number($('#ask_schedule_weekday').val()), timezone: $('#ask_schedule_timezone').val(), channel: $('#ask_schedule_channel').val(), destination: $('#ask_schedule_destination').val() }) }, function (response) {
-                if (response && response.type === 'success') { $('#ask_schedule_editor').prop('open', false); self.loadSchedules(); PosnicPro.alert('success', response.message); }
+                if (response && response.type === 'success') { $('#ask_schedule_editor')[0].close(); self.loadSchedules(); PosnicPro.alert('success', response.message); }
                 else PosnicPro.alert('error', response.message || 'Could not save the schedule.');
             });
         });
