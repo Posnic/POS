@@ -58,6 +58,8 @@ PosnicPro.receivings.view = {
                 $('#receiving_view_' + key).html(val);
             }
         });
+        $('#receiving_view_supplier_invoice_number').text(data.supplier_invoice_number || '');
+        $('.receiving-supplier-invoice').toggle(!!data.supplier_invoice_number);
         $('.receiving_id_print').val(id);
         var updateDate = PosnicPro.convertDate(data.date);
         $('#date_view_receiving').html(updateDate);
@@ -431,6 +433,15 @@ PosnicPro.receivings.view = {
             } catch (error) { view._purchasePrintFailed(); }
         }, fail);
     },
+    _renderSupplierInvoice: function (data) {
+        $('.purchase-supplier-invoice').remove();
+        if (!data.supplier_invoice_number) return;
+        $('.print_view_id').each(function () {
+            $('<div class="purchase-supplier-invoice"></div>')
+                .text(PosnicPro.i18n.t('lang_supplier_invoice_number', 'Supplier invoice number') + ': ' + data.supplier_invoice_number)
+                .insertAfter(this);
+        });
+    },
     _purchasePrintEvent: function (stage) {
         // Stage-only evidence: no purchase, supplier or item contents leave the renderer.
         try { window.electronAPI?.diagnostics?.event('renderer', { stage: stage }).catch(function () {}); } catch (error) { /* Diagnostics must not block printing. */ }
@@ -501,6 +512,7 @@ PosnicPro.receivings.view = {
 
 
                 $('.print_view_id').html('#' + data.receiving_id);
+                PosnicPro.receivings.view._renderSupplierInvoice(data);
                 $('.print-invoice-payment-mode').html(data.payment_mode);
                 $('#barcodeValue').val(data.receiving_id);
                 $('.hide_customer_details').show();
@@ -906,6 +918,7 @@ PosnicPro.receivings.view = {
                 $('.print-title').html(PosnicPro.local.get('receiving_return_title'));
                 $('.print_date').text(data.date);
                 $('.print_view_id').html('#' + data.receiving_id);
+                PosnicPro.receivings.view._renderSupplierInvoice(data);
                 $('.print-invoice-payment-mode').html(data.payment_mode);
                 $('#barcodeValue').val(data.receiving_id);
                 $('.hide_customer_details').show();

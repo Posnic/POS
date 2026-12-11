@@ -12,7 +12,7 @@ function setup(format = 'standard', options = {}) {
   $.fn.number = function () { return this; };
   const calls = [], alerts = [], requests = [];
   const item = {item_name: 'Purchase rice', item_quantity: 2, item_unit: 'bag', item_price: 125, total_amount: 250, item_total_amount: 250, tax: 0, item_tax: 0, tax_type: 'exclusive', item_tax_type: 'exclusive', tax_fields: [], item_tax_fields: [], igst_tax: 0, cgst_tax: 0, item_igst_tax: 0, item_cgst_tax: 0, item_discount: 0, item_discount_percentage: 0};
-  const data = {receiving_id: 'PUR-7', items_subtotal: 250, items_total: 250, tax: 0, return_tax: 0, items: [item], items_return: [], receipt_barcode: !!options.barcode, supplier_name: 'Supply shop', created_date: '01/10/2026'};
+  const data = {supplier_invoice_number: options.invoice || '', receiving_id: 'PUR-7', items_subtotal: 250, items_total: 250, tax: 0, return_tax: 0, items: [item], items_return: [], receipt_barcode: !!options.barcode, supplier_name: 'Supply shop', created_date: '01/10/2026'};
   const p = w.PosnicPro = {
     receivings: {}, i18n: {t: (key, fallback) => fallback}, roundoff: false,
     local: {get: key => ({branch_id_set: 'branch-1', currencySign: 'Rs', receiving_title: 'Purchase Invoice', receiving_return_title: 'Purchase Return', printing_size: 'receipt_medium'})[key]},
@@ -67,7 +67,7 @@ for (const option of ['layoutFailure', 'empty', 'apiFailure', 'badData']) {
 }
 
 test('thermal purchase rows survive the real receipt extractor and ESC/POS renderer', () => {
-  const s = setup();
+  const s = setup('standard', {invoice: '0007/HK-2026'});
   try {
     s.p.receivings.view.printReceivings('id', 'receiving');
     s.dom.window.eval(read('frontend/static/script/js/core/receipt-data.js'));
@@ -79,5 +79,36 @@ test('thermal purchase rows survive the real receipt extractor and ESC/POS rende
     const bytes = require('../src/escpos-receipt').renderSale(receipt, {columns: 48});
     assert.match(bytes.toString('ascii'), /Purchase rice/);
     assert.match(bytes.toString('ascii'), /250/);
+    assert.match(bytes.toString('ascii'), /0007\/HK-2026/);
   } finally { s.dom.window.close(); }
+});
+
+for (const format of ['standard', 'a4']) {
+  test(`${format} preserves supplier invoice text and clears it for the next receipt`, () => {
+    const s = setup(format, {invoice: '0007/HK-2026 <b>supplier</b>'});
+    try {
+      s.p.receivings.view.printReceivings('id', 'receiving');
+      assert.deepEqual(s.alerts, []);
+      const printed = new JSDOM(s.calls[0][0]);
+      assert.match(printed.window.document.body.textContent, /Supplier invoice number: 0007\/HK-2026 <b>supplier<\/b>/);
+      assert.equal(printed.window.document.querySelector('.purchase-supplier-invoice b'), null);
+      printed.window.close();
+      s.p.receivings.view._renderSupplierInvoice({});
+      assert.equal(s.dom.window.document.querySelector('.purchase-supplier-invoice'), null);
+    } finally { s.dom.window.close(); }
+  });
+}
+
+test('starting the next purchase clears the previous supplier invoice', async () => {
+  const dom = new JSDOM('<input id="receiving_supplier_invoice_number" value="0007/HK-2026">', {runScripts: 'outside-only'});
+  const w = dom.window;
+  w.$ = w.jQuery = require('jquery')(w);
+  w.$.fn.scannerDetection = function () { return this; };
+  w.PosnicPro = {receivings: {}, purchaseorders: {}, i18n: {t: (key, fallback) => fallback}};
+  w.db = {recevingAutoFocus: {get: async () => ({addReceiving: false})}};
+  try {
+    w.eval(read('frontend/static/script/js/modules/js/receiving_add.js'));
+    w.PosnicPro.receivings.clearReceivingForm();
+    assert.equal(w.document.querySelector('#receiving_supplier_invoice_number').value, '');
+  } finally { await Promise.resolve(); dom.window.close(); }
 });

@@ -1208,6 +1208,11 @@ class SettingModel extends BaseModel {
 
   async updateCommonSettings(data = {}) {
     try {
+      const correctionPolicy = require('../utils/correction-window');
+      const correctionValues = {};
+      for (const key of correctionPolicy.keys) {
+        if (data[key] !== undefined) correctionValues[key] = correctionPolicy.normalize(data[key]);
+      }
       if (
         data.sales_exact_numeric_codes !== undefined &&
         typeof data.sales_exact_numeric_codes !== 'boolean'
@@ -1798,6 +1803,9 @@ class SettingModel extends BaseModel {
         );
       }
       updateFields.updated_date = new Date();
+
+      // Branch is authoritative: its existing sync lane distributes these policies.
+      Object.assign(updateFields, correctionValues);
 
       // Core Settings uses this legacy endpoint. Keep the grouped preference
       // used by Sales and its synchronized branch mirror in agreement.

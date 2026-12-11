@@ -5,8 +5,8 @@
         <div class="breadcrumbbar crumbbar_padding">
             <div class="row align-items-center">
                 <div class="col-md-8 col-lg-8">
-                    <h4 class="page-title break_title" id="receiving_entry_title">Receive stock</h4>
-                    <p class="text-muted mb-0" id="receiving_entry_hint">Enter the items that have arrived. Saving adds the received quantities to stock.</p>
+                    <h4 class="page-title break_title" id="receiving_entry_title"><lang class="lang_receive_stock">Receive stock</lang></h4>
+                    <p class="text-muted mb-0" id="receiving_entry_hint"><lang class="lang_enter_the_items_that_have_arrived_saving_a">Enter the items that have arrived. Saving adds the received quantities to stock.</lang></p>
                 </div>
             </div>          
         </div>
@@ -98,7 +98,7 @@
                                 </div>
                                 <!--start row-->
                                 <div class="col-sm-6 col-md-12 col-lg-12" id="receiviing_img_hide">
-                                    <div class="receiving-empty-guide"><i class="feather icon-package" aria-hidden="true"></i><strong>Add the items received</strong><span>Search above or scan a barcode, then enter quantity and unit cost.</span></div>
+                                    <div class="receiving-empty-guide"><i class="feather icon-package" aria-hidden="true"></i><strong><lang class="lang_add_the_items_received">Add the items received</lang></strong><span><lang class="lang_search_above_or_scan_a_barcode_then_enter">Search above or scan a barcode, then enter quantity and unit cost.</lang></span></div>
                                 </div>
                                 <!-- My Wishlist Start -->
                                 <div class="wishlist-box">
@@ -111,7 +111,7 @@
                                             <th scope="col"><lang class="lang_itemcut_title">Items</lang></th>
                                             <th scope="col" class="text-center"><lang class="lang_qty_title">Qty</lang></th>
                                             <th scope="col" class="text-center"><lang class="lang_unit_title">Unit</lang></th>
-                                            <th scope="col" class="text-center"><lang class="lang_cost_title">Cost</lang></th>
+                                            <th scope="col" class="text-center"><lang class="lang_rate_2">Rate</lang></th>
                                             <th scope="col" class="text-center show-hide-exc-tax" style="display:none;"><lang class="lang_exclusive_tax_2">Exclusive (Tax)</lang></th>
                                             <th scope="col" class="text-right"><lang class="lang_total_title">Total</lang></th>
                                             <th scope="col" id="return_hide_text" style="display: none;"><lang class="lang_action">Action</lang></th>
@@ -122,7 +122,7 @@
                                                 <tr class="cart_content_area" id='cart_content_area'>
                                                     <td colspan='5'>
                                                         <div class='text-center'>
-                                                            <p class="text-muted">No items added yet</p>
+                                                            <p class="text-muted"><lang class="lang_no_items_added_yet">No items added yet</lang></p>
                                                         </div>
                                                     </td>
                                                 </tr>
@@ -154,11 +154,15 @@
                                 <div class="row">
                                     <div class="form-group col-lg-6 col-xl-6">
                                         <label class="form-control-placeholder" for="receiving_add_date">
-                                            <span id="receiving_date_label">Received on</span>
+                                            <span id="receiving_date_label"><lang class="lang_received_on">Received on</lang></span>
                                             <span class="text-danger">*</span>
                                         </label>
                                         <input type="text" class="form-control border-control commonDate" placeholder="Enter the date" data-t-placeholder="lang_enter_the_date_2"
                                                id="receiving_add_date" name="receiving_add_date">
+                                    </div>
+                                    <div class="form-group col-lg-6 col-xl-6">
+                                        <label for="receiving_supplier_invoice_number"><lang class="lang_supplier_invoice_number">Supplier invoice number</lang></label>
+                                        <input type="text" id="receiving_supplier_invoice_number" name="supplier_invoice_number" maxlength="100" class="form-control border-control clear-receiving-text" autocomplete="off" data-search-aliases="Supplier invoice number|Supplier bill number|Vendor invoice reference" />
                                     </div>
                                     <div class="form-group col-lg-6 col-xl-6 receving-return-hide" id="receiving_status_wrap">
                                         <label class="form-control-placeholder" for="receiving_status_select">
@@ -173,7 +177,7 @@
                                 </div>
 
                                 <details class="receiving-invoice-details">
-                                    <summary>Invoice, payment &amp; tax details</summary>
+                                    <summary><lang class="lang_invoice_payment_tax_details">Invoice, payment &amp; tax details</lang></summary>
                                 <div class="row">
                                     <div class="form-group col-lg-6 col-xl-6">
                                         <label class="form-control-placeholder" for="receiving_add_payment_mode">
@@ -300,7 +304,7 @@
                                         <button type="button" class="btn btn-outline-secondary my-1" id="clearReceiving" onclick="return PosnicPro.resetForm('receiving');" style="display: none;"><i class="feather icon-refresh-ccw mr-2"></i><lang class="lang_clear_title"> Clear</lang>                                           
                                         </button>  
                                         <a href='#/purchaseorders' class="btn btn-outline-danger my-1"><i class="feather icon-x-circle mr-2"></i><lang class="lang_close_title"> Close</lang></a>
-                                        <button type="submit" id="receiving_submit" name="receiving_submit" class="btn btn-primary my-1"><i class="feather icon-check mr-2"></i><span id="returnn_button" class="changeReceivingText">Receive stock</span>
+                                        <button type="submit" id="receiving_submit" name="receiving_submit" class="btn btn-primary my-1"><i class="feather icon-check mr-2"></i><span id="returnn_button" class="changeReceivingText"><lang class="lang_receive_stock">Receive stock</lang></span>
                                         </button>
                                     </div>
                                     <div class="row mt-3" role="status" id="show_last_created_receiving" style="display: none;">

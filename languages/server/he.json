@@ -985,5 +985,10 @@
   "Could not send your message. Your comment is kept; please retry.": "לא ניתן לשלוח את ההודעה שלך. התגובה שלך נשמרת; אנא נסה שוב.",
   "Invalid item": "פריט לא חוקי",
   "Please wait a minute before sending another message.": "אנא המתן דקה לפני שליחת הודעה נוספת.",
-  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "אם חשבון משתמש בכתובת דוא\"ל זו, נשלח קישור לאיפוס סיסמה. בדוק את תיבת הדואר הנכנס ואת תיקיית הספאם שלך."
+  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "אם חשבון משתמש בכתובת דוא\"ל זו, נשלח קישור לאיפוס סיסמה. בדוק את תיבת הדואר הנכנס ואת תיקיית הספאם שלך.",
+  "Supplier invoice number must be text of at most 100 characters.": "מספר חשבונית הספק חייב להיות טקסט של 100 תווים לכל היותר.",
+  "Branch settings unavailable. Refresh before returning stock.": "הגדרות סניף אינן זמינות. רענן לפני החזרת המלאי.",
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "מוצרי הדגמה ומכירות נלוות הוסרו, כולל מכירות מעורבות. אתה יכול להתחיל עם מוצרים משלך.",
+  "Enter a valid non-negative purchase rate.": "הזן תעריף רכישה חוקי שאינו שלילי.",
+  "Purchase not found in this branch.": "רכישה לא נמצאה בסניף זה."
 }

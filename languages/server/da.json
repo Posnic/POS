@@ -985,5 +985,10 @@
   "Could not send your message. Your comment is kept; please retry.": "Kunne ikke sende din besked. Din kommentar bevares; prøv igen.",
   "Invalid item": "Ugyldigt element",
   "Please wait a minute before sending another message.": "Vent et øjeblik, før du sender en ny besked.",
-  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Hvis en konto bruger denne e-mail-adresse, sender vi et link til nulstilling af adgangskode. Tjek din indbakke og spam-mappe."
+  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Hvis en konto bruger denne e-mail-adresse, sender vi et link til nulstilling af adgangskode. Tjek din indbakke og spam-mappe.",
+  "Supplier invoice number must be text of at most 100 characters.": "Leverandørens fakturanummer skal være tekst på højst 100 tegn.",
+  "Branch settings unavailable. Refresh before returning stock.": "Afdelingsindstillinger er ikke tilgængelige. Opdater, før du returnerer lager.",
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "Demo-produkter og relateret salg er fjernet, inklusive blandet salg. Du kan starte med dine egne produkter.",
+  "Enter a valid non-negative purchase rate.": "Angiv en gyldig ikke-negativ købssats.",
+  "Purchase not found in this branch.": "Købet blev ikke fundet i denne filial."
 }

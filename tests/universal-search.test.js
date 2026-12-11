@@ -78,6 +78,10 @@ test('header search resolves action wording, settings and role changes through t
     assert.ok(rows[0].textContent.includes(label),phrase);
     w.PosnicPro.palette.close();
   }
+  for (const phrase of ['Purchase correction limit', 'Spoilage correction limit', 'Sales return limit']) {
+    assert.ok(matches(phrase).some((r) => r.textContent.includes(phrase)), phrase);
+    w.PosnicPro.palette.close();
+  }
   assert.ok(matches('measurement id').some((r) => /Measurement id/i.test(r.textContent)));
   w.PosnicPro.palette.close();
   w.PosnicPro.userACL.sales.write = false;

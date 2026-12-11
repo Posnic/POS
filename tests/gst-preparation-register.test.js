@@ -1,0 +1,26 @@
+'use strict';
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const {JSDOM} = require('jsdom');
+test('purchase tax register displays supplier invoice safely and exports own GSTIN', () => {
+ const dom = new JSDOM('<table><thead id="taxpayable_register_head"></thead><tbody id="taxpayable_register_body"></tbody></table>');
+ const $ = require('jquery')(dom.window);
+ let csv;
+ const ctx = { $, PosnicPro:{local:{get:k => ({branchgstin:'30ABCDE1234F1Z5',branchname:'Test branch'})[k]}}, Blob:class {constructor(parts){csv=parts.join('');}},URL:{createObjectURL:()=> 'blob:test',revokeObjectURL:()=>{}},document:{createElement:()=>({click(){}})} };
+ const source=fs.readFileSync('frontend/static/script/js/core/PosnicPro.js','utf8');
+ const start=source.indexOf('PosnicPro.taxpayable =');
+ const end=source.indexOf('\n};', start)+3;
+ vm.runInNewContext(source.slice(start,end),ctx);
+ ctx.PosnicPro.taxpayable._threeHead=true;
+ ctx.PosnicPro.taxpayable._register=[{receiving_id:'RID-1',supplier_invoice_number:'0007/<HK>',supplier_name:'Supplier',supplier_gst_number:'27ABCDE1234F1Z5',cgst:9,sgst:9,total_amount:118}];
+ ctx.PosnicPro.taxpayable.renderRegister();
+ assert.match($('#taxpayable_register_head').text(),/Supplier invoice number/);
+ assert.match($('#taxpayable_register_body').text(),/0007\/<HK>/);
+ assert.equal($('#taxpayable_register_body hk').length,0);
+ ctx.PosnicPro.taxpayable.exportCsv();
+ assert.match(csv,/"GSTIN","30ABCDE1234F1Z5"/);
+ assert.match(csv,/"RID-1","0007\/<HK>"/);
+ dom.window.close();
+});

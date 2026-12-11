@@ -985,5 +985,10 @@
   "Could not send your message. Your comment is kept; please retry.": "Δεν ήταν δυνατή η αποστολή του μηνύματός σας. Το σχόλιό σας διατηρείται. Παρακαλώ δοκιμάστε ξανά.",
   "Invalid item": "Μη έγκυρο στοιχείο",
   "Please wait a minute before sending another message.": "Περιμένετε ένα λεπτό πριν στείλετε άλλο μήνυμα.",
-  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Εάν ένας λογαριασμός χρησιμοποιεί αυτήν τη διεύθυνση ηλεκτρονικού ταχυδρομείου, θα στείλουμε έναν σύνδεσμο επαναφοράς κωδικού πρόσβασης. Ελέγξτε το φάκελο εισερχόμενων και ανεπιθύμητων μηνυμάτων."
+  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Εάν ένας λογαριασμός χρησιμοποιεί αυτήν τη διεύθυνση ηλεκτρονικού ταχυδρομείου, θα στείλουμε έναν σύνδεσμο επαναφοράς κωδικού πρόσβασης. Ελέγξτε το φάκελο εισερχόμενων και ανεπιθύμητων μηνυμάτων.",
+  "Supplier invoice number must be text of at most 100 characters.": "Ο αριθμός τιμολογίου προμηθευτή πρέπει να είναι κείμενο με το πολύ 100 χαρακτήρες.",
+  "Branch settings unavailable. Refresh before returning stock.": "Οι ρυθμίσεις υποκαταστήματος δεν είναι διαθέσιμες. Ανανεώστε πριν επιστρέψετε το απόθεμα.",
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "Τα προϊόντα επίδειξης και οι σχετικές πωλήσεις έχουν αφαιρεθεί, συμπεριλαμβανομένων των μικτών πωλήσεων. Μπορείτε να ξεκινήσετε με τα δικά σας προϊόντα.",
+  "Enter a valid non-negative purchase rate.": "Εισαγάγετε ένα έγκυρο μη αρνητικό ποσοστό αγοράς.",
+  "Purchase not found in this branch.": "Η αγορά δεν βρέθηκε σε αυτόν τον κλάδο."
 }

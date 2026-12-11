@@ -985,5 +985,10 @@
   "Could not send your message. Your comment is kept; please retry.": "તમારો સંદેશ મોકલી શક્યો નથી. તમારી ટિપ્પણી રાખવામાં આવી છે; કૃપા કરીને ફરીથી પ્રયાસ કરો.",
   "Invalid item": "અમાન્ય આઇટમ",
   "Please wait a minute before sending another message.": "કૃપા કરીને બીજો સંદેશ મોકલતા પહેલા એક મિનિટ રાહ જુઓ.",
-  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "જો કોઈ એકાઉન્ટ આ ઇમેઇલ સરનામાનો ઉપયોગ કરે છે, તો અમે પાસવર્ડ રીસેટ લિંક મોકલીશું. તમારું ઇનબૉક્સ અને સ્પામ ફોલ્ડર તપાસો."
+  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "જો કોઈ એકાઉન્ટ આ ઇમેઇલ સરનામાનો ઉપયોગ કરે છે, તો અમે પાસવર્ડ રીસેટ લિંક મોકલીશું. તમારું ઇનબૉક્સ અને સ્પામ ફોલ્ડર તપાસો.",
+  "Supplier invoice number must be text of at most 100 characters.": "સપ્લાયર ઇન્વૉઇસ નંબર સૌથી વધુ 100 અક્ષરોનું લખાણ હોવું આવશ્યક છે.",
+  "Branch settings unavailable. Refresh before returning stock.": "શાખા સેટિંગ્સ ઉપલબ્ધ નથી. સ્ટોક પરત કરતા પહેલા તાજું કરો.",
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "ડેમો પ્રોડક્ટ્સ અને સંબંધિત વેચાણને દૂર કરવામાં આવ્યા છે, જેમાં મિશ્ર વેચાણનો સમાવેશ થાય છે. તમે તમારા પોતાના ઉત્પાદનોથી પ્રારંભ કરી શકો છો.",
+  "Enter a valid non-negative purchase rate.": "માન્ય બિન-નકારાત્મક ખરીદી દર દાખલ કરો.",
+  "Purchase not found in this branch.": "આ શાખામાં ખરીદી મળી નથી."
 }

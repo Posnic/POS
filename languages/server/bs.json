@@ -985,5 +985,10 @@
   "Could not send your message. Your comment is kept; please retry.": "Ne mogu poslati vašu poruku. Vaš komentar je zadržan; pokušajte ponovo.",
   "Invalid item": "Nevažeća stavka",
   "Please wait a minute before sending another message.": "Molimo pričekajte minutu prije nego što pošaljete drugu poruku.",
-  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Ako račun koristi ovu adresu e-pošte, poslat ćemo vezu za resetiranje lozinke. Provjerite svoju pristiglu poštu i mapu neželjene pošte."
+  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Ako račun koristi ovu adresu e-pošte, poslat ćemo vezu za resetiranje lozinke. Provjerite svoju pristiglu poštu i mapu neželjene pošte.",
+  "Supplier invoice number must be text of at most 100 characters.": "Broj računa dobavljača mora biti tekst od najviše 100 znakova.",
+  "Branch settings unavailable. Refresh before returning stock.": "Postavke podružnice nedostupne. Osvježite prije vraćanja zaliha.",
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "Uklonjeni su demo proizvodi i srodna prodaja, uključujući mješovitu prodaju. Možete početi sa vlastitim proizvodima.",
+  "Enter a valid non-negative purchase rate.": "Unesite važeću ne-negativnu stopu kupovine.",
+  "Purchase not found in this branch.": "Kupovina nije pronađena u ovoj podružnici."
 }

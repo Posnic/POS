@@ -985,5 +985,10 @@
   "Could not send your message. Your comment is kept; please retry.": "Nem sikerült elküldeni az üzenetét. Megjegyzése megmarad; kérjük, próbálkozzon újra.",
   "Invalid item": "Érvénytelen elem",
   "Please wait a minute before sending another message.": "Kérjük, várjon egy percet, mielőtt újabb üzenetet küldene.",
-  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Ha egy fiók használja ezt az e-mail címet, küldünk egy jelszó-visszaállítási linket. Ellenőrizze a beérkező levelek és a spam mappát."
+  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Ha egy fiók használja ezt az e-mail címet, küldünk egy jelszó-visszaállítási linket. Ellenőrizze a beérkező levelek és a spam mappát.",
+  "Supplier invoice number must be text of at most 100 characters.": "A szállítói számlaszám legfeljebb 100 karakterből álló szövegnek kell lennie.",
+  "Branch settings unavailable. Refresh before returning stock.": "A fiókbeállítások nem érhetők el. A készlet visszaküldése előtt frissítse.",
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "A demo termékeket és a kapcsolódó értékesítéseket eltávolították, beleértve a vegyes értékesítést is. Kezdheti saját termékeivel.",
+  "Enter a valid non-negative purchase rate.": "Adjon meg egy érvényes, nem negatív vásárlási arányt.",
+  "Purchase not found in this branch.": "A vásárlás nem található ebben a bankfiókban."
 }

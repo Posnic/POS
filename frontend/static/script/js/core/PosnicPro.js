@@ -6977,7 +6977,7 @@ PosnicPro.taxpayable = {
         var three = PosnicPro.taxpayable._threeHead;
         var n = function (v) { return (Number(v) || 0).toFixed(2); };
         var esc = function (t) { return $('<i/>').text(t == null ? '' : t).html(); };
-        $('#taxpayable_register_head').html('<tr><th><lang class="lang_newpurchase_title">Purchase</lang></th><th><lang class="lang_date_title">Date</lang></th><th><lang class="lang_newsupplier_title">Supplier</lang></th><th><lang class="lang_tax_id">Tax ID</lang></th>'
+        $('#taxpayable_register_head').html('<tr><th><lang class="lang_newpurchase_title">Purchase</lang></th><th><lang class="lang_supplier_invoice_number">Supplier invoice number</lang></th><th><lang class="lang_date_title">Date</lang></th><th><lang class="lang_newsupplier_title">Supplier</lang></th><th><lang class="lang_tax_id">Tax ID</lang></th>'
             + (three ? '<th class="text-right"><lang class="lang_igst_tax_receiving">IGST</lang></th><th class="text-right"><lang class="lang_cgst_tax_receiving">CGST</lang></th><th class="text-right"><lang class="lang_sgst_tax_receiving">SGST</lang></th>' : '<th class="text-right"><lang class="lang_tax_paid">Tax paid</lang></th>')
             + '<th class="text-right"><lang class="lang_total_title">Total</lang></th><th class="text-center"><lang class="lang_credit_title">Credit</lang></th><th class="text-center"><lang class="lang_doc">Doc</lang></th></tr>');
         var rows = PosnicPro.taxpayable._register || [];
@@ -6988,7 +6988,7 @@ PosnicPro.taxpayable = {
         var html = '';
         rows.forEach(function (r) {
             var warn = r.invoice_total_mismatch ? ' <i class="feather icon-alert-triangle text-warning" title="Declared invoice total does not match the lines" data-t-title="lang_declared_invoice_total_does_not_match_the"></i>' : '';
-            html += '<tr><td>' + esc(r.receiving_id) + warn + '</td>'
+            html += '<tr><td>' + esc(r.receiving_id) + warn + '</td><td>' + esc(r.supplier_invoice_number || '-') + '</td>'
                 + '<td>' + (r.date ? new Date(r.date).toLocaleDateString('en-IN') : '-') + '</td>'
                 + '<td>' + esc(r.supplier_name) + '</td>'
                 + '<td>' + esc(r.supplier_gst_number || '-') + '</td>'
@@ -7003,7 +7003,7 @@ PosnicPro.taxpayable = {
         $('#taxpayable_register_body').html(html);
     },
     exportCsv: function () {
-        var rows = [['Period', 'Output IGST', 'Output CGST', 'Output SGST', 'Output Total',
+        var rows = [['GSTIN', PosnicPro.local.get('branchgstin') || ''], ['Branch', PosnicPro.local.get('branchname') || ''], [], ['Period', 'Output IGST', 'Output CGST', 'Output SGST', 'Output Total',
             'Input IGST', 'Input CGST', 'Input SGST', 'Input Total',
             'Net IGST', 'Net CGST', 'Net SGST', 'Net Total', 'Credit carried']];
         (PosnicPro.taxpayable._months || []).forEach(function (m) {
@@ -7012,9 +7012,9 @@ PosnicPro.taxpayable = {
                 m.net.igst, m.net.cgst, m.net.sgst, m.net.total, m.credit_carried]);
         });
         rows.push([]);
-        rows.push(['Purchase', 'Date', 'Supplier', 'Tax ID', 'IGST', 'CGST', 'SGST', 'Total', 'Credit claimable', 'Mismatch', 'Document']);
+        rows.push(['Purchase', 'Supplier invoice number', 'Date', 'Supplier', 'Tax ID', 'IGST', 'CGST', 'SGST', 'Total', 'Credit claimable', 'Mismatch', 'Document']);
         (PosnicPro.taxpayable._register || []).forEach(function (r) {
-            rows.push([r.receiving_id, r.date ? new Date(r.date).toISOString().slice(0, 10) : '',
+            rows.push([r.receiving_id, r.supplier_invoice_number || '', r.date ? new Date(r.date).toISOString().slice(0, 10) : '',
                 r.supplier_name, r.supplier_gst_number || '', r.igst, r.cgst, r.sgst,
                 r.total_amount, r.itc_eligible === false ? 'no' : 'yes',
                 r.invoice_total_mismatch ? 'yes' : '', r.has_document ? 'yes' : '']);

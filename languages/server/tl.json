@@ -985,5 +985,10 @@
   "Could not send your message. Your comment is kept; please retry.": "Hindi maipadala ang iyong mensahe. Ang iyong komento ay pinananatili; mangyaring subukang muli.",
   "Invalid item": "Hindi wastong item",
   "Please wait a minute before sending another message.": "Mangyaring maghintay ng isang minuto bago magpadala ng isa pang mensahe.",
-  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Kung gumagamit ng isang account ang email address na ito, magpapadala kami ng link sa pag-reset ng password. Suriin ang iyong inbox at spam folder."
+  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Kung gumagamit ng isang account ang email address na ito, magpapadala kami ng link sa pag-reset ng password. Suriin ang iyong inbox at spam folder.",
+  "Supplier invoice number must be text of at most 100 characters.": "Ang numero ng invoice ng supplier ay dapat na teksto ng pinakamaraming 100 character.",
+  "Branch settings unavailable. Refresh before returning stock.": "Hindi magagamit ang mga setting ng sangay. I-refresh bago ibalik ang stock.",
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "Ang mga produktong demo at mga kaugnay na benta ay tinanggal, kabilang ang mga halo-halong benta. Maaari kang magsimula sa iyong sariling mga produkto.",
+  "Enter a valid non-negative purchase rate.": "Magpasok ng isang wastong hindi negatibong rate ng pagbili.",
+  "Purchase not found in this branch.": "Hindi matatagpuan ang pagbili sa sangay na ito."
 }

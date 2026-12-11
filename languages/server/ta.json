@@ -985,5 +985,10 @@
   "Could not send your message. Your comment is kept; please retry.": "உங்கள் செய்தியை அனுப்ப முடியவில்லை. உங்கள் கருத்து வைக்கப்பட்டுள்ளது; தயவுசெய்து மீண்டும் முயற்சிக்கவும்",
   "Invalid item": "தவறான பொருள்",
   "Please wait a minute before sending another message.": "மற்றொரு செய்தியை அனுப்புவதற்கு முன் ஒரு நிமிடம் காத்திருங்கள்.",
-  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "ஒரு கணக்கு இந்த மின்னஞ்சல் முகவரியைப் பயன்படுத்தினால், கடவுச்சொல் மீட்டமைப்பு இணைப்பை அனுப்புவோம். உங்கள் இன்பாக்ஸ் மற்றும் ஸ்பேம் கோப்புறையை சரிபார்க்கவும்."
+  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "ஒரு கணக்கு இந்த மின்னஞ்சல் முகவரியைப் பயன்படுத்தினால், கடவுச்சொல் மீட்டமைப்பு இணைப்பை அனுப்புவோம். உங்கள் இன்பாக்ஸ் மற்றும் ஸ்பேம் கோப்புறையை சரிபார்க்கவும்.",
+  "Supplier invoice number must be text of at most 100 characters.": "சப்ளையர் விலைப்பட்டியல் எண் அதிகபட்சம் 100 எழுத்துக்களைக் கொண்டிருக்க வேண்டும்.",
+  "Branch settings unavailable. Refresh before returning stock.": "கிளை அமைப்புகள் கிடைக்கவில்லை. பங்கைத் திருப்பித் தருவதற்கு முன்",
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "கலப்பு விற்பனை உட்பட டெமோ தயாரிப்புகள் மற்றும் தொடர்புடைய விற்பனை அகற்றப்பட்டுள்ளன. உங்கள் சொந்த தயாரிப்புகளுடன் நீங்கள் தொடங்கலாம்.",
+  "Enter a valid non-negative purchase rate.": "செல்லுபடியாகும் எதிர்மறை அல்லாத கொள்முதல் வீதத்தை",
+  "Purchase not found in this branch.": "இந்த கிளையில் கொள்முதல் காணப்படவில்லை."
 }

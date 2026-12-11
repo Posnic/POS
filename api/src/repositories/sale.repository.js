@@ -4928,6 +4928,18 @@ class SalesRepository {
         };
       }
 
+      if (!branchSettings)
+        return {
+          status: false,
+          data: null,
+          message: 'Branch settings unavailable. Refresh before returning stock.',
+        };
+      require('../utils/correction-window').assertAllowed({
+        branch: branchSettings,
+        key: 'sales_return_days',
+        record: saleDocument,
+      });
+
       const lockExpiry = new Date(now.getTime() - 2 * 60 * 1000);
       const lockToken = new MongooseObjectId().toHexString();
       const lockResult = await salesCollection.updateOne(
@@ -6547,12 +6559,13 @@ class SalesRepository {
         branch_id: new ObjectId(branch_id),
         license: new ObjectId(license),
         date: { $gte: FromDate, $lte: ToDate },
+        del_status: { $nin: [1, '1', true] },
       };
 
       const [salesRows, purchaseRows] = await Promise.all([
         salesCollection
           .aggregate([
-            { $match: scope },
+            { $match: { ...scope, payment_status: { $ne: 'Cancelled' } } },
             { $unwind: '$items' },
             { $group: { _id: monthKey, ...headSums } },
           ])
@@ -6563,7 +6576,7 @@ class SalesRepository {
               $match: {
                 ...scope,
                 itc_eligible: { $ne: false },
-                receiving_status: { $ne: 'Cancelled' },
+                receiving_status: { $in: ['Received', 'PartialReturn'] },
               },
             },
             { $unwind: '$items' },
@@ -6643,6 +6656,7 @@ class SalesRepository {
               date: 1,
               supplier_name: 1,
               supplier_gst_number: 1,
+              supplier_invoice_number: 1,
               itc_eligible: 1,
               invoice_total_declared: 1,
               invoice_total_mismatch: 1,
@@ -6704,7 +6718,9 @@ class SalesRepository {
             date: { $gte: FromDate, $lte: ToDate },
             gst: 'enable',
             'items.tax': { $gt: 0 },
+            payment_status: { $ne: 'Cancelled' },
             license: new ObjectId(license),
+            del_status: { $nin: [1, '1', true] },
           },
         ],
       };
@@ -6716,13 +6732,11 @@ class SalesRepository {
           { $match: filters },
           {
             $group: {
-              _id: {
-                sales_id: '$sales_id',
-                subtotal_amount: '$items_subtotal',
-                igst_tax: '$items.igst_tax',
-                cgst_tax: '$items.cgst_tax',
-                sgst_tax: '$items.sgst_tax',
-              },
+              _id: null,
+              subtotal_amount: { $sum: '$items.total_amount' },
+              igst_tax: { $sum: '$items.igst_tax' },
+              cgst_tax: { $sum: '$items.cgst_tax' },
+              sgst_tax: { $sum: '$items.sgst_tax' },
               tax: { $sum: '$items.tax' },
               csgst_multiply: {
                 $sum: { $add: ['$items.cgst_tax', '$items.sgst_tax'] },
@@ -6738,10 +6752,11 @@ class SalesRepository {
       let sale_cgst = 0;
       let sale_sgst = 0;
       for (const c of sales_list) {
-        sale_subamount += Math.round(c._id.subtotal_amount * 100) / 100;
-        sale_cgst += c._id.cgst_tax;
-        sale_igst += c._id.igst_tax;
-        sale_sgst += c._id.sgst_tax;
+        sale_subamount +=
+          Math.round((c.subtotal_amount - c.igst_tax - c.cgst_tax - c.sgst_tax) * 100) / 100;
+        sale_cgst += c.cgst_tax;
+        sale_igst += c.igst_tax;
+        sale_sgst += c.sgst_tax;
       }
 
       // Tax value zero sales
@@ -6752,7 +6767,9 @@ class SalesRepository {
             date: { $gte: FromDate, $lte: ToDate },
             gst: 'enable',
             'items.tax': { $lte: 0 },
+            payment_status: { $ne: 'Cancelled' },
             license: new ObjectId(license),
+            del_status: { $nin: [1, '1', true] },
           },
         ],
       };
@@ -6763,13 +6780,11 @@ class SalesRepository {
           { $match: tax_filters },
           {
             $group: {
-              _id: {
-                sales_id: '$sales_id',
-                sub_amount: '$items_subtotal',
-                igst_tax: '$items.igst_tax',
-                cgst_tax: '$items.cgst_tax',
-                sgst_tax: '$items.sgst_tax',
-              },
+              _id: null,
+              sub_amount: { $sum: '$items.total_amount' },
+              igst_tax: { $sum: '$items.igst_tax' },
+              cgst_tax: { $sum: '$items.cgst_tax' },
+              sgst_tax: { $sum: '$items.sgst_tax' },
               tax: { $sum: '$items.tax' },
               csgst_multiply: {
                 $sum: { $add: ['$items.cgst_tax', '$items.sgst_tax'] },
@@ -6785,11 +6800,11 @@ class SalesRepository {
       let saletax_cgst = 0;
       let saletax_sgst = 0;
       for (const c of sales_tax_list) {
-        const sales_multiple_value = c._id.igst_tax + c.csgst_multiply;
-        saletax_subamount += Math.round((c._id.sub_amount - sales_multiple_value) * 100) / 100;
-        saletax_cgst += c._id.cgst_tax;
-        saletax_igst += c._id.igst_tax;
-        saletax_sgst += c._id.sgst_tax;
+        const sales_multiple_value = c.igst_tax + c.csgst_multiply;
+        saletax_subamount += Math.round((c.sub_amount - sales_multiple_value) * 100) / 100;
+        saletax_cgst += c.cgst_tax;
+        saletax_igst += c.igst_tax;
+        saletax_sgst += c.sgst_tax;
       }
 
       // Purchase details
@@ -6798,12 +6813,14 @@ class SalesRepository {
           {
             branch_id: new ObjectId(branch_id),
             supplier_gst_type: { $in: ['regular'] },
+            itc_eligible: { $ne: false },
           },
           {
             date: { $gte: FromDate, $lte: ToDate },
             receiving_status: 'Received',
             gst: 'enable',
             license: new ObjectId(license),
+            del_status: { $nin: [1, '1', true] },
           },
         ],
       };
@@ -6814,11 +6831,10 @@ class SalesRepository {
           { $match: purchase_filters },
           {
             $group: {
-              _id: {
-                igst_tax: '$items.igst_tax',
-                cgst_tax: '$items.cgst_tax',
-                sgst_tax: '$items.sgst_tax',
-              },
+              _id: null,
+              igst_tax: { $sum: '$items.igst_tax' },
+              cgst_tax: { $sum: '$items.cgst_tax' },
+              sgst_tax: { $sum: '$items.sgst_tax' },
             },
           },
           { $sort: { _id: 1 } },
@@ -6829,9 +6845,9 @@ class SalesRepository {
       let purchase_cgst = 0;
       let purchase_sgst = 0;
       for (const c of purchase_list) {
-        purchase_igst += c._id.igst_tax;
-        purchase_cgst += c._id.cgst_tax;
-        purchase_sgst += c._id.sgst_tax;
+        purchase_igst += c.igst_tax;
+        purchase_cgst += c.cgst_tax;
+        purchase_sgst += c.sgst_tax;
       }
 
       // Unregister, Composite interstate sales details
@@ -6846,6 +6862,7 @@ class SalesRepository {
             date: { $gte: FromDate, $lte: ToDate },
             gst: 'enable',
             license: new ObjectId(license),
+            del_status: { $nin: [1, '1', true] },
           },
         ],
       };
@@ -6890,6 +6907,7 @@ class SalesRepository {
       const inter_purchase_filter = {
         $and: [
           {
+            branch_id: new ObjectId(branch_id),
             supplier_state: { $not: { $eq: branch_state } },
             supplier_gst_type: { $in: ['consumer', 'composite'] },
           },
@@ -6898,6 +6916,7 @@ class SalesRepository {
             receiving_status: 'Received',
             gst: 'enable',
             license: new ObjectId(license),
+            del_status: { $nin: [1, '1', true] },
           },
         ],
       };
@@ -6934,6 +6953,7 @@ class SalesRepository {
       const intra_filter = {
         $and: [
           {
+            branch_id: new ObjectId(branch_id),
             supplier_state: { $eq: branch_state },
             supplier_gst_type: { $in: ['consumer', 'composite'] },
           },
@@ -6942,6 +6962,7 @@ class SalesRepository {
             receiving_status: 'Received',
             gst: 'enable',
             license: new ObjectId(license),
+            del_status: { $nin: [1, '1', true] },
           },
         ],
       };

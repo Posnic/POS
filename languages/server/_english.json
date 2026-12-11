@@ -339,7 +339,11 @@
     "src/models/setting.model.js"
   ],
   "Branch not found.": [
+    "src/models/receiving.model.js",
     "src/services/install.service.js"
+  ],
+  "Branch settings unavailable. Refresh before returning stock.": [
+    "src/repositories/sale.repository.js"
   ],
   "Branch updated successfully": [
     "src/models/branch.model.js"
@@ -726,6 +730,9 @@
   "Deletion of this collection is not allowed": [
     "src/models/setting.model.js"
   ],
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": [
+    "src/services/demo-clean-start.js"
+  ],
   "Denomination list retrieved": [
     "src/models/setting.model.js"
   ],
@@ -797,6 +804,9 @@
   ],
   "Enter a valid email address": [
     "app.js"
+  ],
+  "Enter a valid non-negative purchase rate.": [
+    "src/models/receiving.model.js"
   ],
   "Enter a valid phone number including country code.": [
     "src/services/whatsapp.service.js"
@@ -1808,6 +1818,9 @@
   "Purchase not found": [
     "src/models/receiving.model.js"
   ],
+  "Purchase not found in this branch.": [
+    "src/models/receiving.model.js"
+  ],
   "Purchase order not found": [
     "src/repositories/purchase-order.repository.js"
   ],
@@ -2185,6 +2198,9 @@
   "Supplier deleted successfully": [
     "src/models/supplier-legacy.model.js",
     "src/services/supplier.service.js"
+  ],
+  "Supplier invoice number must be text of at most 100 characters.": [
+    "src/models/receiving.model.js"
   ],
   "Supplier name is required": [
     "src/services/supplier.service.js"

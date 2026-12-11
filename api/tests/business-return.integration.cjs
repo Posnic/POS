@@ -40,6 +40,7 @@ async function returned({
   registerMode,
   unitConversion,
   submittedReturnUnit,
+  returnDays,
 } = {}) {
   const license = new ObjectId(),
     branchId = new ObjectId(),
@@ -51,7 +52,7 @@ async function returned({
   BaseModel.loggedUserName = 'Test manager';
   await db
     .collection('branches')
-    .insertOne({ _id: branchId, license, currency: 'INR', time_zone: 'Asia/Kolkata' });
+    .insertOne({ _id: branchId, license, currency: 'INR', time_zone: 'Asia/Kolkata', sales_return_days: returnDays });
   await db.collection('items').insertOne({
     _id: itemId,
     license,
@@ -126,7 +127,7 @@ async function returned({
     },
     { deviceId: registerMode === 'wrong-device' ? 'other-till' : 'refund-till' }
   );
-  assert.equal(result.status, !registerMode || registerMode === 'valid', JSON.stringify(result));
+  assert.equal(result.status, returnDays === undefined && (!registerMode || registerMode === 'valid'), JSON.stringify(result));
   const stored = await db.collection('sales').findOne({ _id: saleId });
   return {
     result,
@@ -333,4 +334,14 @@ test('returning feet from a mixed pipe bill preserves the full length and restor
   assert.equal((await db.collection('items').findOne({ _id: item })).available_quantity, 10.6096);
   await repository.returnSalesOrder(payload, {});
   assert.equal((await db.collection('items').findOne({ _id: item })).available_quantity, 10.6096);
+});
+
+
+test('configured return cutoff refuses an old invoice before stock or refund writes', async () => {
+  const outcome = await returned({ returnDays: 1 });
+  assert.equal(outcome.result.status, false);
+  assert.match(outcome.result.message, /outside this branch/);
+  assert.equal(outcome.item.available_quantity, 10);
+  assert.equal(outcome.stored.return_refund_lock, undefined);
+  assert.equal(outcome.stored.return_refund_transactions, undefined);
 });

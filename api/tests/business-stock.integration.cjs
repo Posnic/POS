@@ -387,3 +387,112 @@ test('legacy string and ObjectId stock identities sort canonically and duplicate
   await db.collection('items').insertOne({ ...f.row, _id: String(f.row._id) });
   await assert.rejects(desktopStock(f), { code: 'duplicate_stock_item' });
 });
+
+
+test('purchase rate is saved on the transaction without modifying catalogue cost', async () => {
+  const f = await purchaseFixture();
+  await db.collection('items').updateOne({_id:f.row._id},{$set:{company_price:20}});
+  f.data.items[0].item_price=35;
+  const created=await f.Receiving.receivingInsertUpdate(f.data,null);
+  assert.equal(created.status,true,created.message);
+  const id=created.data.receiving_id;
+  let saved=await db.collection('receivings').findOne({_id:new ObjectId(id)});
+  assert.equal(saved.items[0].item_price,35);
+  assert.equal(saved.subtotal_amount,35*2.125);
+  f.data.items[0].item_price=40;
+  assert.equal((await f.Receiving.receivingInsertUpdate(f.data,id)).status,true);
+  saved=await db.collection('receivings').findOne({_id:new ObjectId(id)});
+  assert.equal(saved.items[0].item_price,40);
+  assert.equal((await f.read()).availableMilli,8125);
+  assert.equal((await db.collection('items').findOne({_id:f.row._id})).company_price,20);
+});
+
+test('purchase cutoff blocks staff edits and foreign branches; cloud admin can correct an older purchase', async () => {
+  const f=await purchaseFixture();
+  const created=await f.Receiving.receivingInsertUpdate(f.data,null),id=created.data.receiving_id;
+  await db.collection('receivings').updateOne({_id:new ObjectId(id)},{$set:{created_date:new Date(Date.now()-3*86400000)}});
+  await db.collection('branches').updateOne({_id:f.row.branch_id},{$set:{purchase_edit_days:0}});
+  await db.collection('users').insertOne({_id:BaseModel.loggedUser,license:f.row.license,usertype:'staff'});
+  f.data.items[0].item_quantity=3;
+  let result=await f.Receiving.receivingInsertUpdate(f.data,id);
+  assert.equal(result.status,false);assert.match(result.message,/outside this branch/);
+  assert.equal((await f.read()).availableMilli,8125);
+  assert.equal((await f.Receiving.voidReceiving(id, 'Correction')).status, false);
+  await db.collection('users').updateOne({_id:BaseModel.loggedUser},{$set:{usertype:'admin'}});
+  const previous=process.env.POSNIC_DESKTOP;
+  try {
+    process.env.POSNIC_DESKTOP='1';
+    assert.equal((await f.Receiving.receivingInsertUpdate(f.data,id)).status,false);
+    process.env.POSNIC_DESKTOP='0';
+    result=await f.Receiving.receivingInsertUpdate(f.data,id);
+    assert.equal(result.status,true,result.message);
+    assert.equal((await f.read()).availableMilli,9000);
+    BaseModel.currentBranch=new ObjectId();
+    result=await f.Receiving.receivingInsertUpdate(f.data,id);
+    assert.equal(result.status,false);assert.match(result.message,/not found in this branch/);
+  } finally { if(previous===undefined)delete process.env.POSNIC_DESKTOP;else process.env.POSNIC_DESKTOP=previous; }
+});
+
+
+test('correction settings persist zero, preserve omitted fields and stamp the branch sync watermark', async () => {
+  const f=await purchaseFixture();
+  const Settings=require('../src/models/setting.model');
+  const settings=new Settings();
+  settings.setContext({branchId:f.row.branch_id,licenseId:f.row.license,user:{_id:BaseModel.loggedUser,usertype:'admin',branch_access:[{branch_id:f.row.branch_id}]}});
+  const before=new Date('2020-01-01');
+  await db.collection('branches').updateOne({_id:f.row.branch_id},{$set:{updated_date:before}});
+  let result=await settings.updateCommonSettings({purchase_edit_days:'0',spoilage_edit_days:'7',sales_return_days:'14'});
+  assert.equal(result.status,true,result.message);
+  let branch=await db.collection('branches').findOne({_id:f.row.branch_id});
+  assert.equal(branch.purchase_edit_days,0);assert.equal(branch.spoilage_edit_days,7);assert.equal(branch.sales_return_days,14);
+  assert(branch.updated_date>before);
+  result=await settings.updateCommonSettings({purchase_edit_days:''});
+  assert.equal(result.status,true,result.message);
+  branch=await db.collection('branches').findOne({_id:f.row.branch_id});
+  assert.equal(branch.purchase_edit_days,'');assert.equal(branch.spoilage_edit_days,7);
+  result=await settings.updateCommonSettings({spoilage_edit_days:'-1',sales_return_days:0});
+  assert.equal(result.status,false);
+  branch=await db.collection('branches').findOne({_id:f.row.branch_id});
+  assert.equal(branch.spoilage_edit_days,7);assert.equal(branch.sales_return_days,14);
+});
+
+
+test('status endpoint moves stock once, refuses foreign branches and reverses cancellation', async () => {
+  const f=await purchaseFixture();f.data.status='Ordered';
+  const created=await f.Receiving.receivingInsertUpdate(f.data,null);
+  const controller=require('../src/controllers/receivings.controller');
+  const req={params:{id:created.data.receiving_id},body:{status:'received'},query:{},
+    tenantContext:{branchId:String(f.row.branch_id),licenseId:String(f.row.license)},
+    user:{_id:BaseModel.loggedUser,license:f.row.license,usertype:'staff',access:{receiving:{read:true,write:true,delete:true}},username:'Stock tester'}};
+  let output,code=200;const res={status(n){code=n;return this;},json(body){output=body;return this;}};
+  await controller.updateStatus(req,res);
+  assert.equal(code,200,JSON.stringify(output));assert.equal((await f.read()).availableMilli,8125);
+  assert.equal(output.data.status,'received');
+  await controller.updateStatus(req,res);assert.equal((await f.read()).availableMilli,8125);
+  req.tenantContext.branchId=String(new ObjectId());
+  await controller.updateStatus(req,res);assert.equal(code,404);
+  req.tenantContext.branchId=String(f.row.branch_id);req.body={status:'cancelled',reason:'Wrong delivery'};code=200;
+  await controller.updateStatus(req,res);
+  assert.equal(code,200,JSON.stringify(output));assert.equal((await f.read()).availableMilli,6000);
+  assert.equal(output.data.status,'cancelled');
+});
+
+
+test('supplier invoice reference preserves leading zeros and survives edits from older clients', async () => {
+  const f = await purchaseFixture();
+  f.data.supplier_invoice_number = '  0007/HK-2026  ';
+  const created = await f.Receiving.receivingInsertUpdate(f.data, null);
+  assert.equal(created.status, true, created.message);
+  const id = created.data.receiving_id;
+  const read = () => db.collection('receivings').findOne({_id: new ObjectId(id)});
+  assert.equal((await read()).supplier_invoice_number, '0007/HK-2026');
+  delete f.data.supplier_invoice_number;
+  assert.equal((await f.Receiving.receivingInsertUpdate(f.data, id)).status, true);
+  assert.equal((await read()).supplier_invoice_number, '0007/HK-2026');
+  f.data.supplier_invoice_number = 'x'.repeat(101);
+  assert.equal((await f.Receiving.receivingInsertUpdate(f.data, id)).status, false);
+  assert.equal((await read()).supplier_invoice_number, '0007/HK-2026');
+  f.data.supplier_invoice_number = '';
+  assert.equal((await f.Receiving.receivingInsertUpdate(f.data, id)).status, true);
+  assert.equal((await read()).supplier_invoice_number, '');
+});

@@ -15,7 +15,7 @@ PosnicPro.gstrOne = {
         var date_string_one = moment(dateOne, "MMMM-YYYY").format("MM/" + 1 + "/YYYY");
         var dateTwo = $("#gst_form_one_daterange_two").val();
         var date_string_two = moment(dateTwo, "MMMM-YYYY").endOf('month').format("MM/DD/YYYY");
-        var gstn_number = $.trim($('#branch_gstin_number').val() || '');
+        var gstn_number = $.trim(PosnicPro.local.get('branchgstin') || '');
         if (!gstn_number) {
             loader.find(".loadingSpinner:first").remove();
             PosnicPro.alert('error', 'Add your shop GSTIN in Settings before exporting - the filing tool rejects a file without it.');
@@ -125,7 +125,7 @@ PosnicPro.gstrOne = {
                 $('.to-month').text(two[0]);
                 $('.to-year').text(two[1]);
                 $(".legal-name").text(PosnicPro.local.get('branchname'));
-                var gstn_number = $('#branch_gstin_number').val();
+                var gstn_number = PosnicPro.local.get('branchgstin') || '';
                 $(".company_gstin").text(gstn_number);
                 var currency = PosnicPro.local.get('currencySign');
 

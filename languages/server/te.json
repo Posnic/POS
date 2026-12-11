@@ -985,5 +985,10 @@
   "Could not send your message. Your comment is kept; please retry.": "మీ సందేశాన్ని పంపలేకపోయింది. మీ వ్యాఖ్య ఉంచబడింది; దయచేసి తిరిగి ప్రయత్నించండి.",
   "Invalid item": "చెల్లని అంశం",
   "Please wait a minute before sending another message.": "దయచేసి మరొక సందేశాన్ని పంపే ముందు ఒక నిమిషం వేచి ఉండండి.",
-  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "ఒక ఖాతా ఈ ఇమెయిల్ చిరునామాను ఉపయోగిస్తే, మేము పాస్వర్డ్ రీసెట్ లింక్ను పంపుతాము. మీ ఇన్బాక్స్ మరియు స్పామ్ ఫోల్డర్ను తనిఖీ చేయండి."
+  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "ఒక ఖాతా ఈ ఇమెయిల్ చిరునామాను ఉపయోగిస్తే, మేము పాస్వర్డ్ రీసెట్ లింక్ను పంపుతాము. మీ ఇన్బాక్స్ మరియు స్పామ్ ఫోల్డర్ను తనిఖీ చేయండి.",
+  "Supplier invoice number must be text of at most 100 characters.": "సరఫరాదారు ఇన్వాయిస్ సంఖ్య అత్యధికంగా 100 అక్షరాల వచనంగా ఉండాలి.",
+  "Branch settings unavailable. Refresh before returning stock.": "బ్రాంచ్ సెట్టింగులు అందుబాటులో లేవు. స్టాక్ను తిరిగి ఇవ్వడానికి ముందు రిఫ్రెష్ చేయండి.",
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "మిశ్రమ అమ్మకాలతో సహా డెమో ఉత్పత్తులు మరియు సంబంధిత అమ్మకాలు తొలగించబడ్డాయి. మీరు మీ స్వంత ఉత్పత్తులతో ప్రారంభించవచ్చు.",
+  "Enter a valid non-negative purchase rate.": "చెల్లుబాటు అయ్యే కాని ప్రతికూల కొనుగోలు రేటును నమోదు చేయండి.",
+  "Purchase not found in this branch.": "ఈ శాఖలో కొనుగోలు కనుగొనబడలేదు."
 }
