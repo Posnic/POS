@@ -127,8 +127,12 @@ const VALIDATION_PATTERNS = {
   PINCODE: /^[0-9]{6}$/,
 };
 
+const KRA_PIN = /^[A-Z][0-9]{9}[A-Z]$/;
+const validCustomerTaxNumber = value => value === '' || VALIDATION_PATTERNS.GST_NUMBER.test(value) || KRA_PIN.test(value);
+
 module.exports = {
-  KRA_PIN: /^[A-Z][0-9]{9}[A-Z]$/,
+  KRA_PIN,
+  validCustomerTaxNumber,
   DEFAULTS,
   CUSTOMER_STATUS,
   GST_TYPES,
