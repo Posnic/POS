@@ -16,6 +16,8 @@ Send the current operator's POS JWT in the HTTP Authorization header using the B
 
 AI Assist retrieves published Posnic guidance and approved shop knowledge within the operator's scope. Exact guide matches can be answered directly. When it generates a grounded answer, it supplies relevant passages to the selected provider. Selecting a shop model preserves the same knowledge access and action permissions. The public reference contains product contracts. Customer records, private staff documents and conversations stay behind their existing access controls.
 
+For document-assisted drafts, send the same selection as `assist_model` to `POST /ask-posnic/actions/format-document-text` along with `type` (`sale_draft` or `purchase_order`) and up to 6,000 characters of locally extracted item text. Review the proposed lines before recording the transaction.
+
 ## Review a retail cash sale
 
 1. With Cloud action access and sale write permission, call `POST /ask-posnic/cash-sales/preview` with JSON such as `{"lines_text":"1 x DEMO-COKE-300"}`, using an actual sellable SKU for this outlet.

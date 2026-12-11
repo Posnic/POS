@@ -1375,7 +1375,7 @@ $(function () {
                     if(!text||text.length>6000){report.text(i18n.t('lang_keep_1_to_6_000_characters_of_item_text_be', 'Keep 1 to 6,000 characters of item text before sending.'));return;}
                     format.prop('disabled',true);report.text('Formatting item lines…');
                     try{
-                        const data=await request('actions/format-document-text',{type:purchase?'purchase_order':'sale_draft',text});
+                        const data=await request('actions/format-document-text',{assist_model:modelChoice,type:purchase?'purchase_order':'sale_draft',text});
                         if(!current())return;
                         if(data.lines)useText(data.lines);
                         report.text(data.lines?'Review the suggested lines.':'No readable item lines found.');
