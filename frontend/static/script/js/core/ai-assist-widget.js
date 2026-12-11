@@ -217,7 +217,7 @@ $(function () {
         }
         render();
         if(search){
-            if(access.models?.canConfigure)$('<a class="assist-picker-row" href="#/settings/ai">').text('＋ Add your model').appendTo(picker).on('click',()=>{if(PosnicPro.askposnic){PosnicPro.askposnic.activeSettingsTab='models';PosnicPro.askposnic.settingsTab('models');}closePicker();setOpen(false);});
+            if(access.models?.canConfigure)$('<a class="assist-picker-row" href="#/settings/ai">').text('＋ Add your model').appendTo(picker).on('click',()=>{if(PosnicPro.askposnic){PosnicPro.askposnic.preferredSettingsTab='models';PosnicPro.askposnic.settingsTab('models');}closePicker();setOpen(false);});
             search.on('input',render).trigger('focus');
         }else rows.find('[aria-pressed=true]').trigger('focus');
     }
