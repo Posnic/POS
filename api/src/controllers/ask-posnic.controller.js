@@ -17,6 +17,7 @@ const schedules = require('../services/ask-posnic-schedule.service');
 const CampaignService = require('../services/campaign.service');
 const scheduleRunner = require('../services/ask-posnic-runner.service');
 const outletInsights = require('../services/ask-posnic-outlet-insights.service');
+const currentInventory = require('../services/ai-assist-current-inventory');
 const stockReceived = require('../services/ai-assist-stock-received');
 const employeeDirectory = require('../services/ai-assist-employees');
 const reorder = require('../services/ask-posnic-reorder.service');
@@ -246,12 +247,26 @@ class AskPosnicController {
         ? await platform.previousAnswer(req, req.body?.conversation_id)
         : null;
       const followup = contextNeeded ? conversation.resolve(question, priorAnswer) : {};
-      if (stockReceived.matches(question) || followup.intent === 'stock_received') {
+      const inventorySnapshot = currentInventory.matches(question);
+      if (
+        inventorySnapshot ||
+        stockReceived.matches(question) ||
+        followup.intent === 'stock_received'
+      ) {
         const data = req.assistAccess.cloud
-          ? await stockReceived.answer(req, question, preferences)
+          ? await (inventorySnapshot ? currentInventory : stockReceived).answer(
+              req,
+              question,
+              preferences
+            )
           : {
               intent: 'help',
-              ...workflows.cloudPrompt(req.assistAccess.state, 'check stock received in chat'),
+              ...workflows.cloudPrompt(
+                req.assistAccess.state,
+                inventorySnapshot
+                  ? 'check current inventory in chat'
+                  : 'check stock received in chat'
+              ),
             };
         data.conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
           question,
