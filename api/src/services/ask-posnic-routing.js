@@ -27,17 +27,28 @@ const metricWords =
   /\b(?:sales?|sold|selling|revenue|takings|turnover|grossed|moved|bestseller|receipts?|transactions?)\b/i;
 const guide =
   /\b(?:how (?:do|can|should) (?:i|we)|how to|where (?:is|can|do)|help me|explain|guide|steps)\b/i;
+// Anchor at the operator's request so a report about refunds remains a report.
+function actionRequest(question) {
+  const request = question
+    .toLowerCase()
+    .trim()
+    .replace(
+      /^(?:(?:please|can you|could you|would you|i(?:'d like| want| need)(?: you)?(?: to)?)\s+)*/,
+      ''
+    );
+  return /^(?:add|create|apply|set|update|edit|change|delete|remove|cancel|sell|register|record|print|send|export|import|refund|return|reverse|correct|amend|reimburse|take back|give back)\b/.test(
+    request
+  );
+}
 function classifyGap(question, intent) {
   const text = question.toLowerCase().trim();
   if (guide.test(text)) return null;
+  if (require('./ask-posnic-retrieval').privateCredentialQuestion(question)) return null;
   if (
-    intent === 'unknown' &&
-    /^(?:(?:please|can you|could you|would you)\s+)*(?:add|create|apply|set|update|edit|change|delete|remove|cancel|sell|register|record|print|send|export|import|refund)\b/.test(
-      text
-    )
+    ['unknown', 'sales', 'recent_sales', 'receipt_help'].includes(intent) &&
+    actionRequest(question)
   )
     return 'action';
-  if (require('./ask-posnic-retrieval').privateCredentialQuestion(question)) return null;
   if (intent === 'receipt_help' && /\b(?:typical|usual|worth|value|size)\b/.test(text))
     return 'report';
   if (intent !== 'sales' && intent !== 'unknown') return null;
@@ -173,6 +184,15 @@ const providerTools = [
     ['item', 'quantity']
   ),
   toolSpec(
+    'receipt_review',
+    'Open an existing sale for return or edit in POS. Use current for a bill under discussion, latest only for the most recent sale. For multiple tasks or an ambiguous target choose clarify.',
+    {
+      operation: { type: 'string', enum: ['return', 'editor'] },
+      target: { type: 'string', enum: ['current', 'latest'] },
+    },
+    ['operation', 'target']
+  ),
+  toolSpec(
     'outside_scope',
     'A standalone general-interest task unrelated to Posnic or operating the shop. Ambiguous POS questions use clarify.',
     {},
@@ -183,6 +203,7 @@ const providerTools = [
 function decodeTool(call) {
   if (!call || typeof call.input !== 'object' || !call.input) return null;
   if (call.name === 'outside_scope') return { outside_scope: true };
+  if (call.name === 'receipt_review') return { command: 'receipt_review', arguments: call.input };
   if (call.name === 'report') return { ...call.input, period: call.input.period ?? null };
   const commands = { add_customer: 'customer', discount_items: 'discount', cash_sale: 'cash_sale' };
   return Object.hasOwn(commands, call.name)
@@ -218,10 +239,11 @@ async function clarify(question, kind, context, ask = ai.ask) {
           )
         ),
         system:
-          'When tools are provided, choose the single tool that satisfies the current question. For clearly unrelated general-interest requests use outside_scope (JSON fallback {"outside_scope":true}). Keep ambiguous shop questions, follow-ups and unfamiliar POS features in scope. Use clarify for unsupported constraints. Intent and parameters only; the application handles approvals and operations. When tools are unavailable, interpret the shop operator’s request. For a requested action return {command,arguments}. Commands are customer(name,phone), cash_sale(item,quantity) and discount(percent) for all items. Arguments must be strings copied verbatim from the request; cash_sale requires explicit cash. Do not interpret how-to questions as operations. For a report return JSON with report, period and optionally customerName, using only the supplied keys. For customer use the exact customer name copied from the question. Never use total for a customer-specific question. Select a report only if it answers the entire request without dropping a filter, comparison, named person, item, date, condition or grouping. Use null for an unsupported request. If no period was specified use null for period. Never give a number or perform an action.',
+          'When tools are provided, choose the single tool that satisfies the current question. For clearly unrelated general-interest requests use outside_scope (JSON fallback {"outside_scope":true}). Keep ambiguous shop questions, follow-ups and unfamiliar POS features in scope. Use clarify for unsupported constraints. Intent and parameters only; the application handles approvals and operations. When tools are unavailable, interpret the shop operator’s request. For a requested action return {command,arguments}. For receipt review use receipt_review(operation,target), operation return or editor, target current or latest. Never reinterpret a cancellation, deletion or void as a refund. Commands are customer(name,phone), cash_sale(item,quantity) and discount(percent) for all items. Arguments must be strings copied verbatim from the request; cash_sale requires explicit cash. Do not interpret how-to questions as operations. For a report return JSON with report, period and optionally customerName, using only the supplied keys. For customer use the exact customer name copied from the question. Never use total for a customer-specific question. Select a report only if it answers the entire request without dropping a filter, comparison, named person, item, date, condition or grouping. Use null for an unsupported request. If no period was specified use null for period. Never give a number or perform an action.',
         prompt: JSON.stringify({
           question,
           accessMode: context.mode,
+          hasCurrentReceipt: Boolean(context.currentReceipt),
           availableActionTools: context.commands,
           reports: reportAllowed ? reports : {},
           periods,
@@ -234,6 +256,36 @@ async function clarify(question, kind, context, ask = ai.ask) {
     const plan = parsed?.toolUse ? decodeTool(parsed.toolUse) : parsed;
     if (kind === 'interpret' && plan?.outside_scope === true && !context.lastReport)
       return require('./ask-posnic-conversation').scopeReply();
+    if (plan?.command === 'receipt_review') {
+      const { operation, target } = plan.arguments || {};
+      if (
+        kind === 'report' ||
+        !commands.includes('receipt_review') ||
+        !['return', 'editor'].includes(operation) ||
+        !['current', 'latest'].includes(target)
+      )
+        return fallback;
+      // A model can propose a workflow, but cannot choose a different sale or turn a void into a refund.
+      if (
+        /\b(?:void|delete|cancel|except|excluding|instead|don't|do not)\b/i.test(question) ||
+        (target === 'latest' &&
+          !/\b(?:last|latest|most recent|just (?:sold|made|recorded|rang up))\b/i.test(question)) ||
+        (target === 'current' && !/\b(?:it|this|that|same)\b/i.test(question))
+      )
+        return fallback;
+      if (target === 'current' && !context.currentReceipt)
+        return {
+          answer: 'Which bill do you mean? Open it in Sales History or ask for the latest sale.',
+          suggestions: ['Show my last sale'],
+          mode: 'clarification',
+        };
+      return {
+        receiptReview: {
+          field: operation,
+          ...(target === 'current' ? { id: context.currentReceipt } : {}),
+        },
+      };
+    }
     if (plan?.command) {
       const required = {
         customer: 'add_customer',

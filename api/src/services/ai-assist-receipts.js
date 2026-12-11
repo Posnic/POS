@@ -25,6 +25,11 @@ function reference(question) {
     /\b(edit|editing|editor|modify|correct)\b/i.test(command)
   )
     return { field: 'editor' };
+  const followup = request.match(
+    /^(refund|return|edit|amend|correct|modify)\s+(?:it|(?:this|that)(?:\s+(?:one|sale|bill|receipt|invoice))?)(?:\s+in full)?$/
+  );
+  if (followup)
+    return { field: /^(refund|return)$/.test(followup[1]) ? 'return' : 'editor', current: true };
   const taxQuestion = command.replace(/[’‘]/g, "'").trim();
   const namedTax = taxQuestion.match(
     /^(?:(?:what (?:is|was)|how much (?:is|was)) (?:the )?)?(?:tax|gst)(?: amount)? (?:on|for|of) (?:receipt|bill|invoice) #?([\w./-]{1,100})$/i
@@ -190,7 +195,22 @@ async function propose(req, question, ref, prefs) {
           { statusCode: 403 }
         );
       const db = await Base.getDb();
-      const sale = await db.collection('sales').findOne(await saleFilter(req, db), {
+      const filter = await saleFilter(req, db);
+      const currentId = ref.current
+        ? (await platform.previousAnswer(req, req.body.conversation_id))?.receipt_context ||
+          req.body.receipt_context
+        : ref.id;
+      if (ref.current && !/^[a-f\d]{24}$/i.test(currentId || '')) {
+        const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+          question,
+        });
+        result.answer =
+          'Which bill do you mean? Open the bill in Sales History, or ask me to show the latest sale first.';
+        await platform.saveMessage(req, conversation_id, 'assistant', result);
+        return { ...result, conversation_id };
+      }
+      if (currentId) filter._id = new ObjectId(currentId);
+      const sale = await db.collection('sales').findOne(filter, {
         sort: { date: -1, _id: -1 },
         projection: { sales_id: 1 },
       });
@@ -204,7 +224,7 @@ async function propose(req, question, ref, prefs) {
           ? 'Choose Return Sale for bill ' +
             String(sale.sales_id || sale._id) +
             '. Review the quantities still eligible for return and the refund amount before confirming in POS.'
-          : 'The latest sale is bill ' +
+          : (currentId ? 'The selected bill is ' : 'The latest sale is bill ') +
             String(sale.sales_id || sale._id) +
             '. Choose Edit this bill to make your changes in POS, then review and save.';
       } else
