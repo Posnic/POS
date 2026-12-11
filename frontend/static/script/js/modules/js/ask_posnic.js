@@ -16,7 +16,6 @@ PosnicPro.askposnic = {
     showSettings: function () {
         if (this.settingsLoading) return;
         this.settingsLoading = true;
-        loadAssistShopModels();
         this.settingsOpen = true;
         this.admin = false;
         $('#ask_posnic_admin').hide();
