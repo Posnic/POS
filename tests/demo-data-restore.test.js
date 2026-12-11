@@ -76,8 +76,8 @@ test('switching off deletes only with consent, and a failed save deletes nothing
      after a shop found sample purchases still there - purchases named among
      them rather than left to be guessed at. */
   assert.match(confirm, /products, sales, purchases, quotes, customers and suppliers/);
-  assert.match(confirm, /Nothing you created yourself is removed/);
-  assert.match(confirm, /kept/);
+  assert.match(confirm, /including mixed sales/);
+  assert.match(confirm, /Sales containing only your own products stay/);
 
   const sync = blockAt(settingsJs, 'PosnicPro.settings.syncDemoDataAfterSave = function (nowOnArg)');
   assert.match(sync, /PosnicPro\.delete\(\{ url: 'items\/demo'/);

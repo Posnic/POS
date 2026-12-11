@@ -1589,6 +1589,10 @@ class ItemsController extends BaseController {
 
   async purgeDemoData(req, res) {
     try {
+      const clearRelatedSales = req.body?.clear_related_sales === true;
+      if (clearRelatedSales && !this.checkPermission('sales', 'delete', req.user)) {
+        return this.sendError(res, ERROR_MESSAGES.UNAUTHORIZED, 403);
+      }
       if (req.user?.access?.item?.delete === false) {
         return this.sendError(res, ERROR_MESSAGES.UNAUTHORIZED, 403);
       }
@@ -1597,6 +1601,7 @@ class ItemsController extends BaseController {
         branchId: this.model?.branchId || null,
         licenseId: this.model?.licenseId || null,
         user: req.user,
+        clearRelatedSales,
       });
       if (!result.status) return this.sendError(res, result.message, 400);
       return this.success(res, result.data, result.message);
