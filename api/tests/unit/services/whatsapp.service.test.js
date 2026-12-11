@@ -951,8 +951,18 @@ test('attachment waits for the auth socket before injection and fails closed on 
   service._recoverNavigationDuringInjection(client);
   await client.inject();
   expect(order).toEqual(['ready', 'inject']);
-  const vm = require('node:vm');
-  const run = (window) => vm.runInNewContext('(' + predicate.toString() + ')()', { window });
+  // Keep the callback's coverage closure intact. Serializing instrumented code
+  // into another VM discards Istanbul's counters, unlike a production build.
+  const run = (window) => {
+    const previous = Object.getOwnPropertyDescriptor(global, 'window');
+    Object.defineProperty(global, 'window', { configurable: true, value: window });
+    try {
+      return predicate();
+    } finally {
+      if (previous) Object.defineProperty(global, 'window', previous);
+      else delete global.window;
+    }
+  };
   expect(run({})).toBe(false);
   expect(run({ require: () => null })).toBe(false);
   expect(run({ require: () => ({ Socket: {} }) })).toBe(true);
