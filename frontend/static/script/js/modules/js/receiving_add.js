@@ -38,15 +38,15 @@ PosnicPro.receivings = {
         var isNew = mode === 'receive' || mode === 'order';
         var receiving = mode === 'receive';
         $('#receivings_new').toggleClass('receiving-stock-mode', receiving);
-        $('#receiving_entry_title').text(receiving ? 'Receive stock' : mode === 'order' ? 'Purchase order' : mode === 'return' ? 'Return purchase' : 'Edit purchase');
-        $('#receiving_entry_hint').text(receiving ? 'Enter the items that have arrived. Saving adds the received quantities to stock.' : mode === 'order' ? 'Record items to order. Stock changes only when goods are received.' : 'Review this purchase before saving changes.');
+        $('#receiving_entry_title').text(receiving ? 'Receive stock' : mode === 'order' ? 'Purchase order' : mode === 'return' ? PosnicPro.i18n.t('lang_return_purchase_2', 'Return purchase') : PosnicPro.i18n.t('lang_edit_purchase', 'Edit purchase'));
+        $('#receiving_entry_hint').text(receiving ? 'Enter the items that have arrived. Saving adds the received quantities to stock.' : mode === 'order' ? PosnicPro.i18n.t('lang_record_items_to_order_stock_changes_only_w', 'Record items to order. Stock changes only when goods are received.') : PosnicPro.i18n.t('lang_review_this_purchase_before_saving_changes', 'Review this purchase before saving changes.'));
         $('#receiving_status_wrap').toggle(!isNew && mode !== 'return');
         $('.receiving-invoice-details').prop('open', !isNew);
-        $('#receiving_date_label').text(receiving ? 'Received on' : 'Bill date');
+        $('#receiving_date_label').text(receiving ? PosnicPro.i18n.t('lang_received_on', 'Received on') : PosnicPro.i18n.t('lang_bill_date', 'Bill date'));
         if (receiving) $('#receiving_expected_date').val('');
         if (isNew) {
             $('#receiving_status_select').prop('disabled', false).val(receiving ? 'Received' : 'Open').trigger('change');
-            $('.changeReceivingText').text(receiving ? 'Receive stock' : 'Save order');
+            $('.changeReceivingText').text(receiving ? PosnicPro.i18n.t('lang_receive_stock', 'Receive stock') : PosnicPro.i18n.t('lang_save_order', 'Save order'));
         }
     },
     showAdd: function () {
@@ -716,7 +716,7 @@ PosnicPro.receivings = {
         $("#receiving_print").find("tr:not(:first)").remove();
         $('#receving_tab_list').hide();
         $('#receive_out').val('');
-        $('table#receiving_print tbody').append('<tr class="cart_content_area" id="cart_content_area"><td colspan="7"><div class="text-center text-dark"> <p>No items added yet</p></div></td></tr>');
+        $('table#receiving_print tbody').append('<tr class="cart_content_area" id="cart_content_area"><td colspan="7"><div class="text-center text-dark"> <p><lang class="lang_no_items_added_yet">No items added yet</lang></p></div></td></tr>');
         $('#receiviing_img_hide').show();
         db.recevingAutoFocus.get('1').then(function (data) {
             if (data.addReceiving === true) {
@@ -1002,7 +1002,7 @@ PosnicPro.receivings = {
                     if (response.data.print === true) {
                         PosnicPro.receivings.view.printReceivings(response.data.receiving_id, 'receiving');
                     }
-                    $('#receiving_saved_message').text((response.data.receiving_status || JSON.parse(params.data).status) === 'Received' ? 'Stock receipt saved.' : 'Purchase order saved. Stock has not changed.');
+                    $('#receiving_saved_message').text((response.data.receiving_status || JSON.parse(params.data).status) === 'Received' ? PosnicPro.i18n.t('lang_stock_receipt_saved', 'Stock receipt saved.') : PosnicPro.i18n.t('lang_purchase_order_saved_stock_has_not_changed', 'Purchase order saved. Stock has not changed.'));
                     $('#show_last_created_receiving').show();
                     var path = '#/receivings/' + response.data.receiving_id;
                     $('#last_created_receiving').attr('href', path);
@@ -1021,7 +1021,7 @@ PosnicPro.receivings = {
                 } else {
                     PosnicPro.alert(response.type, response.message);
                 }
-                if (response.type === 'success') $('table#receiving_print tbody').append('<tr class="cart_content_area" id="cart_content_area"><td colspan="7"><div class="text-center text-dark"> <p>No items added yet</p></div></td></tr>');
+                if (response.type === 'success') $('table#receiving_print tbody').append('<tr class="cart_content_area" id="cart_content_area"><td colspan="7"><div class="text-center text-dark"> <p><lang class="lang_no_items_added_yet">No items added yet</lang></p></div></td></tr>');
                 if (response.type === 'success') $('#receiviing_img_hide').show();
                 loader.find(".loadingSpinner:first").remove();
             }, function (xhr) {
@@ -1336,7 +1336,7 @@ PosnicPro.receivings = {
         $('#receving_tab_list').hide();
         $("#receiving_print").find("tr:not(:first)").remove();
         $('#row_id,#receiving_add_supplier_address,#receiving_add_supplier_phone,#receiving_add_supplier_email,#receiving_add_payment_description').val('');
-        $('table#receiving_print tbody').append('<tr class="cart_content_area" id="cart_content_area"><td colspan="7"><div class="text-center text-dark"> <p>No items added yet</p></div></td></tr>');
+        $('table#receiving_print tbody').append('<tr class="cart_content_area" id="cart_content_area"><td colspan="7"><div class="text-center text-dark"> <p><lang class="lang_no_items_added_yet">No items added yet</lang></p></div></td></tr>');
         $('#receiviing_img_hide').show();
         (PosnicPro.local.get('default_supplier_enable_disable') === 'false') ? $('#receiving_add_supplier_id,#receiving_add_supplier_name,#receiving_add_supplier_address,#receiving_add_supplier_phone,#receiving_add_supplier_email,#receiving_add_supplier_state,#receiving_add_supplier_gst_type,#receiving_add_supplier_gst_number').val('') : PosnicPro.defaultSupplierSet();
         PosnicPro.receiving_lineitems = [];
@@ -1758,7 +1758,7 @@ $(document).ready(function () {
     $('#receiving_print tbody').children("tr").remove();
     $("#receiving_print").find("tr:not(:first)").remove();
     $('#receiviing_img_hide').show();
-    $('table#receiving_print tbody').append('<tr class="cart_content_area" id="cart_content_area"><td colspan="7"><div class="text-center text-dark"> <p>No items added yet</p></div></td></tr>');
+    $('table#receiving_print tbody').append('<tr class="cart_content_area" id="cart_content_area"><td colspan="7"><div class="text-center text-dark"> <p><lang class="lang_no_items_added_yet">No items added yet</lang></p></div></td></tr>');
     var format = PosnicPro.convertFormatDateTime();
     $("#receiving_add").validate({
         errorPlacement: function (error, element) {

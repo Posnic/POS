@@ -8064,7 +8064,7 @@ dialog.lf-options-panel header button[aria-label="Close"] {
 
 /* Receiving: item entry leads; invoice details remain available without crowding it. */
 #receivings_new .receiving-empty-guide { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; padding:38px 20px; text-align:center; color:var(--theme-text-color, #526176); }
-#receivings_new .receiving-empty-guide i { font-size:30px; color:#6275d8; }
+#receivings_new .receiving-empty-guide i { font-size:30px; color:var(--theme-primary-color); }
 #receivings_new .receiving-empty-guide strong { font-size:18px; color:var(--theme-heading-color, #24324b); }
 #receivings_new .receiving-empty-guide span { max-width:370px; font-size:14px; }
 #receivings_new .receiving-invoice-details summary { cursor:pointer; padding:10px 0 14px; font-weight:600; color:var(--theme-heading-color, #24324b); }
