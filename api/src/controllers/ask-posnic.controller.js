@@ -241,6 +241,115 @@ class AskPosnicController {
         platform.capabilityAllowed(preferences, 'help', req.user)
       )
         return res.json({ type: 'success', data: await featureGuides.enabledList(req, question) });
+      const access = require('../services/ai-assist-access');
+      const inventoryChat = require('../services/ai-assist-inventory-chat');
+      const purchase = inventoryChat.purchaseLine(question);
+      const cost = inventoryChat.unitCost(question);
+      const pendingPurchase =
+        cost !== null && !purchase
+          ? (await platform.previousAnswer(req, req.body?.conversation_id))?.pending_purchase
+          : null;
+      const expiry = inventoryChat.expiryFilter(question);
+      if (purchase || pendingPurchase || expiry) {
+        let data;
+        if (!req.assistAccess.cloud) {
+          data = {
+            intent: 'help',
+            ...workflows.cloudPrompt(
+              req.assistAccess.state,
+              expiry ? 'check expiring stock' : 'prepare a purchase order'
+            ),
+          };
+        } else if (expiry) {
+          if (
+            !platform.capabilityAllowed(preferences, 'insights', req.user) ||
+            !require('../utils/branch-access').allowed(req.user, 'item', 'read')
+          )
+            return res.status(403).json({
+              type: 'error',
+              message: 'Item read access and AI Assist insights are required.',
+            });
+          const report = await require('../services/item-expiry-reminders').report({
+            db: req.db,
+            user: req.user,
+            tenantContext: req.tenantContext,
+            query: expiry,
+          });
+          const range =
+            expiry.status === 'expired'
+              ? 'before ' + report.today
+              : 'from ' + report.today + ' through ' + report.through;
+          const lines = report.rows.map(
+            (row) => row.name + ' · ' + row.quantity + ' on hand · ' + row.expiryDate
+          );
+          data = {
+            intent: 'expiry_report',
+            link: '#/expiryreport',
+            scope: platform.scope(req),
+            answer: report.total
+              ? report.total +
+                ' in-stock item(s) with expiry dates ' +
+                range +
+                ':\n' +
+                lines.join('\n') +
+                (report.total > lines.length ? '\nOpen the report for all items.' : '')
+              : 'No in-stock items have recorded expiry dates ' + range + '.',
+          };
+        } else {
+          await access.requireMode(req, 'write');
+          if (
+            !canPrepare(req, 'purchase_order') ||
+            !preferences.allowed_actions.includes('purchase_order') ||
+            !platform.capabilityAllowed(preferences, 'actions', req.user)
+          )
+            return res.status(403).json({
+              type: 'error',
+              message: 'Purchase write permission and AI Assist purchase orders are required.',
+            });
+          const line = purchase || { ...pendingPurchase, cost };
+          data = { intent: 'purchase_line', link: '#/receivings/new' };
+          if (line.cost === null) {
+            data.pending_purchase = { qty: line.qty, item: line.item };
+            data.answer =
+              'What is the supplier’s unit cost for ' +
+              line.qty +
+              ' × ' +
+              line.item +
+              '? Enter the amount per unit to prepare the order for review.';
+          } else {
+            let payload;
+            try {
+              payload = await require('../services/ai-assist-pdf-purchase').prepare(
+                await dashboardController.ensureContext(req),
+                { source: 'document', lines_text: line.qty + ' x ' + line.item + ' @ ' + line.cost }
+              );
+            } catch (error) {
+              data.answer = error.message + ' Open New Purchase to choose the item and supplier.';
+            }
+            if (payload) {
+              const order = payload.orders[0],
+                item = order.items[0];
+              const draft = await platform.createDraft(req, 'purchase_order', payload);
+              data.answer =
+                'Review purchase order for ' +
+                order.supplier_name +
+                ': ' +
+                item.qty_ordered +
+                ' × ' +
+                item.item_name +
+                ' at ' +
+                item.unit_cost +
+                ' each.';
+              data.purchase_review = draft.token;
+            }
+          }
+        }
+        data.conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+          question,
+        });
+        await platform.saveMessage(req, data.conversation_id, 'assistant', data);
+        return res.json({ type: 'success', data });
+      }
       const contextNeeded = conversation.needsContext(question);
       const priorAnswer = contextNeeded
         ? await platform.previousAnswer(req, req.body?.conversation_id)
@@ -593,7 +702,6 @@ class AskPosnicController {
           type: 'success',
           data: await cashSales.propose(req, question, cashLines),
         });
-      const access = require('../services/ai-assist-access');
       if (op) return res.json({ type: 'success', data: await catalog.propose(req, question, op) });
       const guided = await workflows.answer(req, question, preferences);
       if (guided) return res.json({ type: 'success', data: guided });

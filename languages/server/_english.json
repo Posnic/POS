@@ -1257,6 +1257,9 @@
   "Item not found or selling price is held. Review it in Edit prices.": [
     "src/repositories/item.repository.js"
   ],
+  "Item read access and AI Assist insights are required.": [
+    "src/controllers/ask-posnic.controller.js"
+  ],
   "Item updated": [
     "src/repositories/item.repository.js"
   ],
@@ -1867,6 +1870,9 @@
   ],
   "Purchase voided - stock reversed, record kept": [
     "src/models/receiving.model.js"
+  ],
+  "Purchase write permission and AI Assist purchase orders are required.": [
+    "src/controllers/ask-posnic.controller.js"
   ],
   "Push unavailable": [
     "app.js"
