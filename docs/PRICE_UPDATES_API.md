@@ -8,6 +8,13 @@ Use `POST /api/items/priceSheet` with the existing scoped Bearer token and ordin
 tenant/branch request context. Grant `item.read` for review/export and `item.write`
 for staging/applying. `branch.write` is also required to change short branch codes.
 
+A dedicated API-type user may instead authenticate with `X-API-Key`, plus
+`X-Branch-ID` containing an assigned branch ID. API keys use the user's access
+grid; because this endpoint uses POST, the key needs `item.write` even for its
+branch-list and review actions. Do not use a staff session ID as a Bearer token
+or expose an integration key in browser code. Creating a price job does not
+create an API user or grant additional branch access.
+
 ## Prepare and review
 
 `{"action":"branches"}` lists the accessible IDs, names, short codes and timezones.
@@ -21,7 +28,7 @@ when retrying. Do not create a new job ID after an uncertain response.
   "action": "prepare",
   "jobId": "0123456789abcdef01234567",
   "branches": "all",
-  "items": [{"sku": "21", "prices": {"selling_price": 75}}]
+  "items": [{ "sku": "21", "prices": { "selling_price": 75 } }]
 }
 ```
 
