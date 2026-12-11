@@ -1394,7 +1394,7 @@ class AskPosnicController {
       await platform.audit(req, 'question', { intent, period, report: answer.source });
       return res.json({ type: 'success', message: 'Answer', data });
     } catch (error) {
-      console.error('AI Assist error:', error);
+      console.error('AI Assist could not load the answer.');
       if ([400, 403].includes(error.statusCode)) {
         const payload = { type: 'error', message: error.message, data: null };
         if (error.picker) payload.item_picker = error.picker;
