@@ -130,6 +130,56 @@ async function selected(req, id) {
     timeout: row.timeout,
   };
 }
+async function catalog(req, res) {
+  if (!owner(req)) fail(403, 'A Cloud shop administrator is required.');
+  const { provider, key, endpoint } = req.body || {};
+  const headers = {};
+  let url;
+  if (provider === 'openrouter') {
+    url = new URL('https://openrouter.ai/api/v1/models');
+  } else {
+    if (require('../config/demo-mode').isDemoMode()) fail(403, 'Connect a provider on your private Cloud shop.');
+    if (typeof key !== 'string' || !key || key.length > 1024 || /\s/.test(key))
+      fail(400, 'Enter your provider API key to load models.');
+    if (provider === 'anthropic') {
+      url = new URL('https://api.anthropic.com/v1/models?limit=100');
+      headers['x-api-key'] = key;
+      headers['anthropic-version'] = '2023-06-01';
+    } else {
+      if (provider === 'openai') url = new URL('https://api.openai.com/v1/models');
+      else if (provider === 'compatible' && endpoints().includes(endpoint) && endpoint.endsWith('/chat/completions'))
+        url = new URL(endpoint.replace(/chat\/completions$/, 'models'));
+      else fail(400, 'Model discovery is unavailable for this endpoint.');
+      headers.Authorization = 'Bearer ' + key;
+    }
+  }
+  const models = new Map();
+  const signal = AbortSignal.timeout(15000);
+  const cursors = new Set();
+  for (;;) {
+    let response, body;
+    try {
+      response = await fetch(url, { headers, signal, redirect: 'error' });
+      if (response.ok) body = await response.json();
+    } catch {
+      fail(502, 'Could not reach the provider catalog. Try again.');
+    }
+    if ([401, 403].includes(response.status)) fail(400, 'The provider declined the key. Check its model-list permission.');
+    if (!Array.isArray(body?.data)) fail(502, 'The provider catalog is unavailable. Try again.');
+    for (const row of body.data) {
+      if (typeof row?.id !== 'string' || !/^[a-zA-Z0-9][\w./:-]{0,159}$/.test(row.id)) continue;
+      if (row.architecture?.output_modalities && !row.architecture.output_modalities.includes('text')) continue;
+      if (provider === 'openai' && /embed|moderation|whisper|tts|dall-e|realtime|audio|transcrib|image|sora|babbage|davinci/i.test(row.id)) continue;
+      const label = row.display_name || row.name;
+      models.set(row.id, { id: row.id, label: typeof label === 'string' ? label.slice(0, 200) : row.id });
+    }
+    if (provider !== 'anthropic' || !body.has_more) break;
+    if (!body.last_id || cursors.has(body.last_id) || cursors.size >= 100) fail(502, 'Incomplete provider catalog. Try again.');
+    cursors.add(body.last_id);
+    url.searchParams.set('after_id', body.last_id);
+  }
+  res.set('Cache-Control', 'no-store').json({ type: 'success', data: [...models.values()].sort((a,b) => a.label.localeCompare(b.label)) });
+}
 async function save(req, res) {
   if (!owner(req)) fail(403, 'A Cloud shop administrator is required.');
   const { provider, model, code, verifier } = req.body || {};
@@ -225,4 +275,4 @@ async function remove(req, res) {
   await (await collection()).deleteOne({ _id: req.params.id, license: scope(req).license });
   res.json({ type: 'success', data: {} });
 }
-module.exports = { owner, list, selected, save, remove, endpoints, preferences, change };
+module.exports = { catalog, owner, list, selected, save, remove, endpoints, preferences, change };
