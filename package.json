@@ -262,7 +262,9 @@
       "src/setup-region.js",
       "src/setup-region-data.js",
       "src/setup-recovery.js",
-      "src/setup-hardware-files.json"
+      "src/setup-hardware-files.json",
+      "src/extension-desktop-connector.js",
+      "src/extension-access-policy.js"
     ],
     "extraResources": [
       {
@@ -500,6 +502,10 @@
       {
         "from": "src/setup-hardware-files.json",
         "to": "setup-hardware-files.json"
+      },
+      {
+        "from": "src/connector-signing-key.pub",
+        "to": "connector-signing-key.pub"
       }
     ],
     "win": {

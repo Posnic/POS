@@ -107,7 +107,7 @@
         ? state.pending.id +
           " " +
           state.pending.version +
-          " is queued. Finish pending transactions, close Posnic and reopen it to apply the package."
+          " is ready to install. Finish any open sale, then right-click the Posnic icon beside the Windows clock and choose Restart App. Clicking X only hides Posnic; it does not restart it."
         : "An installation is queued for another shop on this host.";
       if (state.pending) {
         var cancel = document.createElement("button");
@@ -265,6 +265,37 @@
           );
         });
         current();
+        if (!staged.accessReview || !Array.isArray(staged.accessReview.permissions))
+          throw new Error("This package needs an access declaration. Ask its publisher for an updated package.");
+        var permissionPanel = document.createElement("fieldset");
+        permissionPanel.className = "border rounded p-3 my-3";
+        var legend = document.createElement("legend");
+        legend.textContent = "Access for this shop";
+        legend.className = "h6";
+        permissionPanel.append(legend);
+        var choices = staged.accessReview.permissions.map(function (permission) {
+          var label = document.createElement("label");
+          label.className = "d-block mb-2";
+          var checkbox = document.createElement("input");
+          checkbox.type = "checkbox";
+          checkbox.checked = permission.required === true;
+          checkbox.disabled = permission.required === true;
+          checkbox.className = "mr-2";
+          label.append(checkbox, document.createTextNode(permission.label + (permission.required ? " (required)" : "")));
+          var purpose = document.createElement("small");
+          purpose.className = "d-block text-muted";
+          purpose.textContent = permission.purpose;
+          label.append(purpose);
+          permissionPanel.append(label);
+          return { id: permission.id, checkbox: checkbox };
+        });
+        (staged.accessReview.destinations || []).forEach(function (destination) {
+          var text = document.createElement("p");
+          text.className = "small mb-1";
+          text.textContent = destination.origin + " — " + destination.purpose;
+          permissionPanel.append(text);
+        });
+        manual.insertBefore(permissionPanel, review);
         note.textContent =
           "Verified: " +
           staged.id +
@@ -280,6 +311,12 @@
             await request("/installation/activate", {
               id: staged.id,
               version: staged.version,
+              approval: {
+                packageDigest: staged.packageDigest,
+                policyDigest: staged.accessReview.digest,
+                expectedRevision: staged.accessRevision,
+                permissions: choices.filter(function (choice) { return choice.checkbox.checked; }).map(function (choice) { return choice.id; }),
+              },
             });
             if (run === generation) await PosnicPro.extensions.showDataTablePage("installation");
           } catch (error) {
@@ -297,6 +334,50 @@
   }
   PosnicPro.extensions = {
     closeEmbedded: close,
+    mountEntityTabs: async function (container, slot, ids, label) {
+      if (!container) return;
+      if (container._extensionTabs) container._extensionTabs();
+      var branch = String(PosnicPro.local.get("branch_id_set") || "");
+      var token = {};
+      container._extensionTabsToken = token;
+      try {
+        var available = await request("/contributions", { slot: slot, ids: ids });
+        if (container._extensionTabsToken !== token || branch !== String(PosnicPro.local.get("branch_id_set") || "") || !available.contributions.length) return;
+        var children = Array.from(container.children);
+        var original = children.map(function (child) { return child.hidden; });
+        var tabs = document.createElement("div"), panel = document.createElement("div");
+        tabs.className = "nav nav-tabs mb-3";
+        tabs.setAttribute("role", "tablist");
+        panel.hidden = true;
+        panel.setAttribute("role", "tabpanel");
+        var buttons = [];
+        function select(button) {
+          buttons.forEach(function (item) { item.classList.toggle("active", item === button); item.setAttribute("aria-selected", String(item === button)); });
+        }
+        function button(text, action) {
+          var element = document.createElement("button");
+          element.type = "button";
+          element.className = "nav-link";
+          element.setAttribute("role", "tab");
+          element.textContent = text;
+          element.onclick = action;
+          buttons.push(element); tabs.append(element); return element;
+        }
+        function restore() { children.forEach(function (child, index) { child.hidden = original[index]; }); panel.hidden = true; }
+        var normal = button(label, function () { close(); restore(); select(normal); });
+        select(normal);
+        available.contributions.forEach(function (contribution) {
+          var tab = button(contribution.label, async function () {
+            if (branch !== String(PosnicPro.local.get("branch_id_set") || "")) return;
+            children.forEach(function (child) { child.hidden = true; });
+            panel.hidden = false; select(tab);
+            await PosnicPro.extensions.showDetails(contribution.extensionId, {container:panel, entityContext:available.context});
+          });
+        });
+        container.prepend(tabs); container.append(panel);
+        container._extensionTabs = function () { restore(); tabs.remove(); panel.remove(); container._extensionTabs = null; };
+      } catch (_) { /* Normal lists remain available when extension discovery fails. */ }
+    },
     refreshMenu: async function () {
       var menuRun = ++menuGeneration;
       var branch = String(PosnicPro.local.get('branch_id_set') || '');
@@ -657,21 +738,41 @@
                 request(base + "/capabilities"),
                 request(base + "/state"),
               ]).then(function (values) {
-                return { capabilities: values[0], namespace: values[1], salesWorkspace: embedded ? embedded.workspace : null, salesWorkspaceBridge: Boolean(PosnicPro.saleExtensions) };
+                if (!embedded || !embedded.entityContext)
+                  return { capabilities: values[0], namespace: values[1], salesWorkspace: embedded ? embedded.workspace : null, salesWorkspaceBridge: Boolean(PosnicPro.saleExtensions) };
+                return request(base + "/entity-context", embedded.entityContext).then(function (context) {
+                  return { capabilities: values[0], namespace: values[1], entityContext: context, salesWorkspace: embedded.workspace || null, salesWorkspaceBridge: Boolean(PosnicPro.saleExtensions) };
+                });
               });
             if (method === "state") return request(base + "/state");
+            if (method === "productMeasurements") return request(base + "/product-measurements", input);
             if (method === "connector") return request(base + "/connector", input).then(function(value) {
               if (run !== generation || branch !== String(PosnicPro.local.get("branch_id_set") || ""))
                 throw Error('Workspace changed. Reopen the extension.');
               return value;
             });
-            if (method === "document") return PosnicExtensionFrame.showDocument(Object.assign({}, input, { printExtensionId: id, printProfileId: undefined }));
-            if (method === "download") return PosnicExtensionFrame.downloadDocument(input);
+            function hostAction(action, perform) {
+              return request(base + "/host-action", {action:action}).then(function (approval) {
+                if (!approval || approval.authorized !== true || run !== generation || branch !== String(PosnicPro.local.get("branch_id_set") || ""))
+                  throw Error('This action is unavailable. Reopen the extension.');
+                return perform();
+              });
+            }
+            if (method === "document") return hostAction(method, function () { return PosnicExtensionFrame.showDocument(Object.assign({}, input, { printExtensionId: id, printProfileId: undefined })); });
+            if (method === "invoiceDocument") return hostAction("document", function () {
+              if (input.printPurpose === 'order-invoice-settings') {
+                window.location.hash = '/settings/print';
+                return {opened:true};
+              }
+              if (input.printPurpose !== 'order-invoice') throw new Error('Invalid invoice document.');
+              return PosnicExtensionFrame.showDocument(Object.assign({}, input, { printExtensionId: id, printProfileId: undefined }));
+            });
+            if (method === "download") return hostAction(method, function () { return PosnicExtensionFrame.downloadDocument(input); });
             if (method === "sales")
               return request(
                 base + "/sales?after=" + encodeURIComponent(input.after || ""),
               );
-            if (method === "exportReport") return exportReport(input);
+            if (method === "exportReport") return hostAction(method, function () { return exportReport(input); });
             if (method === "salesReport")
               return request(
                 base +
@@ -704,7 +805,7 @@
               return request(base + "/recover", {}).then(afterCommand).then(function(result){commandBusy=false;if(embedded?.onBusy) embedded.onBusy(false);return result;},function(error){commandBusy=false;if(embedded?.onBusy) embedded.onBusy(false);if(embedded?.onError) embedded.onError(error);throw error;});
             }
             if (method === "receipt")
-              return request(base + "/receipt", input).then(
+              return hostAction("receipt", function () { return request(base + "/receipt", input); }).then(
                 async function (receipt) {
                   if (
                     run !== generation ||

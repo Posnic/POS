@@ -3,10 +3,15 @@
 // API startup. HTTP requests cannot register code or choose module paths.
 const installed = new Map();
 const capabilities = Object.freeze([
+  'desktop.connectors.v1',
   'namespace.commands.v1',
+  'access.consent.v1',
+  'namespace.clock.v1',
   'ui.contributions.v1',
+  'ui.entity-contributions.v1',
   'connector.requests.v1',
   'connector.context.v1',
+  'sales.external-posting.v1',
   'documents.preview.v1',
   'sales.workspace-contributions.v1',
   'stock.durable-debit.v1',

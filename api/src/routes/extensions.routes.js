@@ -7,6 +7,8 @@ const namespace = require('../services/extension-namespace');
 const runtime = require('../services/extension-runtime');
 const effects = require('../services/extension-effects');
 const catalogue = require('../services/extension-catalog');
+const extensionAccess = require('../services/extension-access');
+const accessPolicy = require('../../../src/extension-access-policy');
 
 function createRouter({ authenticate = protect, registry = runtime, executor = effects } = {}) {
   const router = express.Router();
@@ -120,22 +122,48 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
           req.body,
           options
         );
+        const installation = await req.db
+          .collection('extension_installations')
+          .findOne(extensionAccess.key(req.installScope, { id: staged.id }));
         res.json({
           id: staged.id,
           version: staged.version,
           packageDigest: staged.packageDigest,
           existing: staged.existing,
+          accessReview: staged.accessReview,
+          accessRevision: installation?.accessRevision || 0,
         });
       } catch (error) {
         respondError(res, error);
       }
     }
   );
-  installer.post('/activate', (req, res) => {
+  installer.post('/activate', async (req, res) => {
     try {
       const queue = require('../services/extension-install-queue');
+      const options = queue.configuration();
+      if (
+        !/^[a-z][a-z0-9.-]{2,99}$/.test(req.body?.id || '') ||
+        !/^\d+\.\d+\.\d+(?:-[a-z0-9.-]+)?$/.test(req.body?.version || '')
+      )
+        access.fail('Invalid extension identity.', 422);
+      const verified = require('../services/extension-package-loader').loadVerifiedDirectory(
+        require('node:path').join(options.root, req.body.id, 'versions', req.body.version),
+        options.publicKey
+      );
+      const descriptor = { ...verified.descriptor, packageDigest: verified.packageDigest };
+      // Legacy packages remain usable by existing provisioned installations, but
+      // cannot use the new customer installation flow without an access declaration.
+      await extensionAccess.save(
+        req.db,
+        req.installScope,
+        descriptor,
+        { userId: String(req.user._id || req.user.id), permissions: ['manage'] },
+        req.body?.approval,
+        { pending: true }
+      );
       const pending = queue.queue({
-        ...queue.configuration(),
+        ...options,
         id: req.body?.id,
         version: req.body?.version,
         scope: req.installScope,
@@ -145,16 +173,96 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
       respondError(res, error);
     }
   });
-  installer.post('/cancel', (req, res) => {
+  installer.post('/cancel', async (req, res) => {
     try {
       const queue = require('../services/extension-install-queue');
-      queue.cancel({ ...queue.configuration(), scope: req.installScope });
+      const options = queue.configuration(),
+        pending = queue.read(options.root);
+      if (
+        pending &&
+        (pending.license !== String(req.installScope.license) ||
+          pending.branchId !== String(req.installScope.branchId))
+      )
+        access.fail('Installation belongs to another shop.', 403);
+      if (pending)
+        await extensionAccess.cancelPending(
+          req.db,
+          req.installScope,
+          pending,
+          String(req.user._id || req.user.id)
+        );
+      queue.cancel({ ...options, scope: req.installScope });
       res.json({ cancelled: true });
     } catch (error) {
       respondError(res, error);
     }
   });
   router.use('/installation', installer);
+  router.post('/contributions', async (req, res) => {
+    try {
+      if (req.isApiKey) access.fail('Staff session required.', 403);
+      const scope = await access.context(req);
+      res
+        .set('Cache-Control', 'no-store')
+        .json(
+          await require('../services/extension-entity-contributions').list(
+            req.db,
+            scope,
+            req.user,
+            registry,
+            req.body
+          )
+        );
+    } catch (error) {
+      respondError(res, error);
+    }
+  });
+  router.get('/:extensionId/access', async (req, res) => {
+    try {
+      if (req.isApiKey || !access.allowed(req.user, 'extensions', 'manage'))
+        access.fail('Extension management permission required.', 403);
+      const descriptor = registry.get(req.params.extensionId);
+      if (!descriptor) access.fail('Verified extension unavailable.', 404);
+      const scope = await access.context(req);
+      const row = await req.db
+        .collection('extension_installations')
+        .findOne(extensionAccess.key(scope, descriptor));
+      if (!row || row.packageDigest !== descriptor.packageDigest)
+        access.fail('Extension is not installed for this shop.', 403);
+      res.set('Cache-Control', 'no-store').json({
+        packageDigest: descriptor.packageDigest,
+        review: accessPolicy.review(descriptor.accessPolicy),
+        revision: row.accessRevision || 0,
+        consent: row.accessConsent || null,
+        history: row.accessHistory || [],
+        legacy: !descriptor.accessPolicy,
+      });
+    } catch (error) {
+      respondError(res, error);
+    }
+  });
+  router.post('/:extensionId/access', async (req, res) => {
+    try {
+      if (req.isApiKey || !access.allowed(req.user, 'extensions', 'manage'))
+        access.fail('Extension management permission required.', 403);
+      const descriptor = registry.get(req.params.extensionId);
+      if (!descriptor) access.fail('Verified extension unavailable.', 404);
+      const scope = await access.context(req);
+      res
+        .set('Cache-Control', 'no-store')
+        .json(
+          await extensionAccess.save(
+            req.db,
+            scope,
+            descriptor,
+            { userId: String(req.user._id || req.user.id), permissions: ['manage'] },
+            req.body
+          )
+        );
+    } catch (error) {
+      respondError(res, error);
+    }
+  });
   router.get('/', async (req, res) => {
     try {
       if (req.isApiKey) access.fail('Extension staff session required.', 403);
@@ -307,9 +415,14 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
         enabled: true,
       });
       if (!approved) access.fail('Extension is not enabled for this shop.', 403);
+      const accessRequirements = extensionAccess.routeRequirements(descriptor, req);
+      extensionAccess.authorize(descriptor, approved, accessRequirements);
+      if (descriptor.accessPolicy && !req.isApiKey)
+        extensionAccess.authorizeStaff(req.user, accessRequirements);
       if (
         req.isApiKey &&
-        !require('../services/extension-connector-context').readerAllowed(req, approved)
+        !require('../services/extension-connector-context').readerAllowed(req, approved) &&
+        !require('../services/extension-external-sales').writerAllowed(req, approved)
       )
         access.fail('Scoped connector reader approval required.', 403);
       const state = await req.db.collection('extension_namespaces').findOne({
@@ -326,6 +439,9 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
       if (!permissions.includes('read')) access.fail('Extension read permission required.', 403);
       const actor = { userId: String(req.user._id || req.user.id), permissions };
       req.extension = { descriptor, scope, actor, orderStorage: state?.data?.orderStorage };
+      req.extensionApproval = approved;
+      req.extensionPostingAuthorized =
+        require('../services/extension-external-sales').writerAllowed(req, approved);
       res.set('Cache-Control', 'no-store');
       next();
     } catch (error) {
@@ -342,6 +458,39 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
       actor: req.extension.actor,
     })
   );
+  router.post('/:extensionId/product-measurements', async (req, res) => {
+    try {
+      await extensionAccess.assertCurrent(req.db, req.extension.scope, req.extension.descriptor, [
+        'products.metadata.write',
+      ]);
+      res.json(await require('../services/extension-product-measurements').request(req));
+    } catch (error) {
+      respondError(res, error);
+    }
+  });
+  router.post('/:extensionId/host-action', (req, res) => {
+    if (req.isApiKey)
+      return res.status(403).json({ error: { code: 'extension_staff_session_required' } });
+    const actions = ['exportReport', 'document', 'download', 'receipt'];
+    if (!actions.includes(req.body?.action))
+      return res.status(422).json({ error: { code: 'extension_host_action_invalid' } });
+    res.json({ authorized: true });
+  });
+  router.post('/:extensionId/entity-context', async (req, res) => {
+    try {
+      if (req.isApiKey) access.fail('Staff session required.', 403);
+      res.json(
+        await require('../services/extension-entity-contributions').context(
+          req.db,
+          req.extension.scope,
+          req.user,
+          req.body
+        )
+      );
+    } catch (error) {
+      respondError(res, error);
+    }
+  });
   router.get('/:extensionId/connector-context', async (req, res) => {
     try {
       if (!req.isApiKey) access.fail('Connector reader identity required.', 403);
@@ -350,6 +499,28 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
           db: req.db,
           ...req.extension,
           query: req.query,
+        })
+      );
+    } catch (error) {
+      respondError(res, error);
+    }
+  });
+  router.post('/:extensionId/external-sales', async (req, res) => {
+    try {
+      const service = require('../services/extension-external-sales');
+      if (req.extensionPostingAuthorized !== true)
+        access.fail('Dedicated sales posting approval required.', 403);
+      res.json(
+        await service.postExternalSale({
+          db: req.db,
+          ...req.extension,
+          approval: req.extensionApproval,
+          input: req.body,
+          notify: async (document) => {
+            const { enqueue, REASONS } = require('../sync/outbox');
+            await enqueue({ collection: 'sales', documentId: document._id, reason: REASONS.SALE });
+            require('../sync/nudge').nudgeSyncAgent();
+          },
         })
       );
     } catch (error) {
@@ -448,7 +619,7 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
             expectedRevision: req.body?.expectedRevision,
             command: req.body?.command,
           },
-          executor
+          extensionAccess.guardedExecutor(executor, req.db, e)
         )
       );
     } catch (error) {
@@ -458,7 +629,15 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
   router.post('/:extensionId/recover', async (req, res) => {
     try {
       const e = req.extension;
-      res.json(await namespace.recoverNamespace(req.db, e.scope, e.descriptor, e.actor, executor));
+      res.json(
+        await namespace.recoverNamespace(
+          req.db,
+          e.scope,
+          e.descriptor,
+          e.actor,
+          extensionAccess.guardedExecutor(executor, req.db, e)
+        )
+      );
     } catch (error) {
       respondError(res, error);
     }
@@ -506,11 +685,28 @@ function updateError(res, error) {
 }
 function respondError(res, error) {
   const status = error.status || error.statusCode;
+  const accessMessages = {
+    extension_access_approval_required:
+      'This extension needs administrator approval before it can run.',
+    extension_access_not_granted:
+      'This action needs access that has not been approved for this extension.',
+    extension_access_review_stale:
+      'The package or its permissions changed. Review the package again.',
+    extension_access_revision_conflict:
+      'Access changed while you were reviewing it. Reload and review again.',
+    extension_access_legacy_migration_required:
+      'This package needs a signed access declaration before installation.',
+    extension_access_downgrade_denied:
+      'This version would remove permission protection and cannot be activated.',
+    extension_resource_staff_permission_required: 'Your staff role does not allow this operation.',
+    extension_access_audit_archive_required:
+      'Access history needs administrative archival before another change.',
+  };
   res.status(status || 500).json({
     error: {
       code: status ? error.code || 'extension_access_denied' : 'extension_operation_unresolved',
       message: status
-        ? error.message
+        ? accessMessages[error.code] || error.message
         : 'The operation needs recovery. Do not submit another payment.',
     },
   });

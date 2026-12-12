@@ -5634,10 +5634,14 @@ function startServer() {
         const { ConnectorSupervisor } = require('./connector-runtime');
         const resourcesRoot = app.isPackaged ? process.resourcesPath : __dirname;
         const connectorKeyFile = path.join(resourcesRoot, 'asset-signing-key.pub');
+        const dedicatedConnectorKeyFile = path.join(resourcesRoot, 'connector-signing-key.pub');
         connectorSupervisor = new ConnectorSupervisor({
           root: path.join(app.getPath('userData'), 'connector-runtime'),
           publicKey: fs.existsSync(connectorKeyFile)
             ? fs.readFileSync(connectorKeyFile, 'utf8')
+            : null,
+          connectorPublicKey: fs.existsSync(dedicatedConnectorKeyFile)
+            ? fs.readFileSync(dedicatedConnectorKeyFile, 'utf8')
             : null,
           apiPort: () => apiPort(),
           appVersion: app.getVersion(),
@@ -5650,7 +5654,18 @@ function startServer() {
         const adopt = fs.existsSync(sevenZip)
           ? { extract: (zip, dest) => extractZip(sevenZip, zip, dest), loadTree: (d) => loadTree(d, d) }
           : {};
-        if (!fs.existsSync(path.join(app.getPath('userData'), '.setup-review'))) Promise.resolve(connectorSupervisor.startAll(adopt)).catch((e) =>
+        if (!fs.existsSync(path.join(app.getPath('userData'), '.setup-review'))) Promise.resolve((async () => {
+          const hostRoot = app.isPackaged ? process.resourcesPath : path.join(__dirname, '..');
+          const registry = require(path.join(hostRoot, 'api/src/services/extension-runtime'));
+          if (global.mongooseConnection?.db && fs.existsSync(dedicatedConnectorKeyFile)) {
+            const results = await require(path.join(hostRoot, 'src/extension-desktop-connector')).prepare({
+              profile: app.getPath('userData'), db: global.mongooseConnection.db,
+              descriptors: registry.list(), publicKey: fs.readFileSync(dedicatedConnectorKeyFile,'utf8'),
+            });
+            for (const result of results) console.log('[extension desktop]', result.id, result.state, result.code || '');
+          }
+          await connectorSupervisor.startAll(adopt);
+        })()).catch((e) =>
           console.warn('[connectors] failed to start:', e.message)
         );
       } catch (connErr) {

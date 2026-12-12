@@ -2436,6 +2436,9 @@
   "This API key has been deactivated.": [
     "src/middleware/api-key.js"
   ],
+  "This API key is restricted to its approved endpoint.": [
+    "src/middleware/api-key.js"
+  ],
   "This Branch details already exist in our system": [
     "src/models/branch.model.js"
   ],
@@ -2762,6 +2765,9 @@
   "Use 8-20 characters, without spaces at the beginning or end.": [
     "src/controllers/users.controller.js",
     "src/repositories/user.repository.js"
+  ],
+  "Use the marketplace extension to record the refund and physical return separately.": [
+    "src/repositories/sale.repository.js"
   ],
   "Use the normal return process for an allocated sale.": [
     "src/services/sale.service.js"

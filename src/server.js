@@ -358,6 +358,9 @@ module.exports = async function startServer(options = {}) {
     process.env.POSNIC_DESKTOP_VERSION = electronApp.getVersion();
     // Profile-local cloud credentials stay in the host, never in renderer data.
     process.env.POSNIC_EXTENSION_CLOUD_CONFIG = path.join(electronApp.getPath('userData'), 'posnic-cloud.json');
+    // The connector provisioner writes grants in this shop profile. The API
+    // must read that same file; never inherit another shop's transport path.
+    process.env.POSNIC_EXTENSION_CONNECTORS_FILE = path.join(electronApp.getPath('userData'), 'extension-connectors.json');
     process.env.POSNIC_EXTENSIONS_PUBLIC_KEY_FILE ||= electronApp.isPackaged
       ? path.join(process.resourcesPath, 'extension-signing-key.pub')
       : path.join(__dirname, 'extension-signing-key.pub');
