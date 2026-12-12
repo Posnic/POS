@@ -372,12 +372,8 @@ module.exports = async function startServer(options = {}) {
     }
 
     // Start Express server
-    const PORT = process.env.PORT || 5555;
-    const server = app.listen(PORT);
-    const serverReady = new Promise((resolve, reject) => {
-      server.once('listening', resolve);
-      server.once('error', reject);
-    });
+    let PORT = process.env.PORT || 5555;
+    const server = require('http').createServer(app);
     // Track mobile device requests via http.Server event interception
     const _origEmit = server.emit.bind(server);
     server.emit = function(event, req, res, ...rest) {
@@ -552,7 +548,10 @@ module.exports = async function startServer(options = {}) {
     global.mongooseConnection = mongoose.connection;
 
     // Do not redirect the Electron window until Express accepts requests.
-    await serverReady;
+    PORT = await require('./listen-local-api').listenLocalApi(server, {
+      port: PORT,
+      userDataPath: electronApp.getPath('userData'),
+    });
     if (process.env.POSNIC_BUSINESS_LOCAL_REPORTING === '1') {
       try {
         const stopNotifications = require(path.join(apiPath, 'src/services/business-notification-worker')).startNotifications({

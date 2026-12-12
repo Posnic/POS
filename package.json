@@ -305,6 +305,10 @@
         "to": "server.js"
       },
       {
+        "from": "src/listen-local-api.js",
+        "to": "listen-local-api.js"
+      },
+      {
         "from": "src/uploads-migration.js",
         "to": "uploads-migration.js"
       },
