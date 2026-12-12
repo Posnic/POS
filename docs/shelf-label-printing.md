@@ -91,3 +91,24 @@ Sync decision: batch, selection, preview zoom and printer layout remain transien
 or per-device preferences. No shared business fields, collections, print queues or
 sync protocols change. The frontend is shared by web and desktop; an existing
 installed EXE is not modified by this source change.
+
+## Movable content and discount layouts (2026-12-12)
+
+Inventory > Items > Print shelf / product labels > Design now offers Standard,
+Company first, Discount offer and QR label starting layouts. Move the company,
+product name, code, price and additional-details sections up/down with the arrow
+buttons. This changes section order, not free-position dragging. Existing paper
+sizes and custom dimensions remain independent. QR labels support product codes
+or custom content through the existing QR controls.
+
+Discount offer explicitly enables MRP and savings styling: MRP is struck through
+only when finite, positive and higher than the selling price. The selling price
+is emphasized and the currency-precision difference is shown as Save. Equal,
+lower, missing and invalid MRP never claim savings. Existing designs keep their
+order and do not enable discount styling automatically.
+
+The saved order and discount option use the existing per-device localStorage
+layout, shared by preview and print rendering. They are printer preferences, not
+shared business records; cloud/till synchronization, item prices, Gateway lanes
+and print queues are unchanged. Each till can choose its own printer layout.
+No installer release or physical printer/QR scanner verification is implied.

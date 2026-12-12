@@ -92,3 +92,20 @@ test('header search resolves action wording, settings and role changes through t
   assert.ok(!restricted.some(label => /Cloud Sync/i.test(label)), restricted.join(', '));
   dom.window.close();
 });
+
+test('label designer is discoverable from All and Inventory only with item read access', async()=>{
+  const root=path.resolve(__dirname,'../frontend');
+  const dom=new JSDOM(fs.readFileSync(path.join(root,'layouts/header.html'),'utf8')+'<div id="view_print_lable"></div>',{runScripts:'outside-only',url:'https://example.test/dashboard.html'});
+  const w=dom.window,d=w.document;let opened=0;
+  w.HTMLDialogElement.prototype.showModal=function(){this.setAttribute('open','');};
+  w.HTMLDialogElement.prototype.close=function(){this.removeAttribute('open');};
+  w.hasher={setHash:hash=>{w.location.hash='#/'+hash;}};
+  w.PosnicShelfLabels={open:()=>opened++};
+  w.PosnicPro={local:{get:()=>null},userACL:{item:{read:true}},i18n:{t:(_,fallback)=>fallback},get:()=>{},post:()=>{}};
+  w.eval(fs.readFileSync(path.join(root,'static/script/js/core/command-palette.js'),'utf8'));
+  const search=()=>{d.getElementById('posnic-header-search').click();const input=d.getElementById('cmdk-input');input.value='QR label';input.dispatchEvent(new w.Event('input'));return [...d.querySelectorAll('#cmdk-list [role=option]')];};
+  let rows=search();assert.equal(rows.length,1);assert.match(rows[0].textContent,/Print shelf/);
+  rows[0].click();await new Promise(r=>setTimeout(r,250));assert.equal(opened,1);assert.equal(w.location.hash,'#/items');
+  w.PosnicPro.userACL.item.read=false;rows=search();assert.equal(rows.length,0);
+  dom.window.close();
+});
