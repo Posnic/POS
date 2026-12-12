@@ -1,5 +1,17 @@
 # Shelf-label desktop printing
 
+## Printing MRP
+
+In Items, open Print labels, select products, then enable **MRP from item
+record** under Design > Additional information. Save the product's MRP first.
+The label shows MRP separately from the selling price, using the branch currency
+precision. Missing, zero, negative or non-finite MRP values are omitted. MRP is
+off by default; the selection is remembered in this device's label layout.
+The same renderer includes it in preview, A4, roll and desktop print output.
+The existing item `mrp_price` field and its sync path are unchanged; layout
+preferences remain local. Automated tests cover preview, print and reopening
+with MRP enabled and disabled. Physical output for this change is not verified.
+
 The shelf-label wizard now selects a local printer before submission. A missing selection is an error; it never borrows the receipt or kitchen printer. Printer choices are remembered separately for A4 and roll paper on this computer.
 
 - Initial batch: 5 labels. A single test always submits one label. The 2,000-label maximum remains available only when entered by the operator.
@@ -79,3 +91,24 @@ Sync decision: batch, selection, preview zoom and printer layout remain transien
 or per-device preferences. No shared business fields, collections, print queues or
 sync protocols change. The frontend is shared by web and desktop; an existing
 installed EXE is not modified by this source change.
+
+## Movable content and discount layouts (2026-12-12)
+
+Inventory > Items > Print shelf / product labels > Design now offers Standard,
+Company first, Discount offer and QR label starting layouts. Move the company,
+product name, code, price and additional-details sections up/down with the arrow
+buttons. This changes section order, not free-position dragging. Existing paper
+sizes and custom dimensions remain independent. QR labels support product codes
+or custom content through the existing QR controls.
+
+Discount offer explicitly enables MRP and savings styling: MRP is struck through
+only when finite, positive and higher than the selling price. The selling price
+is emphasized and the currency-precision difference is shown as Save. Equal,
+lower, missing and invalid MRP never claim savings. Existing designs keep their
+order and do not enable discount styling automatically.
+
+The saved order and discount option use the existing per-device localStorage
+layout, shared by preview and print rendering. They are printer preferences, not
+shared business records; cloud/till synchronization, item prices, Gateway lanes
+and print queues are unchanged. Each till can choose its own printer layout.
+No installer release or physical printer/QR scanner verification is implied.

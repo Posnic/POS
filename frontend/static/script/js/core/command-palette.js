@@ -49,6 +49,21 @@
 
   var ACTIONS = [
     {
+      name: 'Print shelf / product labels', nameKey: 'lang_print_shelf_labels', group: 'Inventory',
+      keywords: 'label design company name move layout MRP discount price barcode QR sticker',
+      visible: function () { return aclCan('item', 'read'); },
+      run: function () {
+        hasher.setHash('items');
+        let attempts = 0;
+        const timer = setInterval(function () {
+          if (location.hash !== '#/items' || ++attempts > 35) { clearInterval(timer); return; }
+          if (document.getElementById('view_print_lable') && window.PosnicShelfLabels) {
+            clearInterval(timer); window.PosnicShelfLabels.open();
+          }
+        }, 200);
+      },
+    },
+    {
       name: 'Add customer to current sale', keywords: 'new customer client birthday F3',
       visible: function () { return location.hash === '#/sales/new' && aclCan('sales', 'write') && aclCan('customer', 'write'); },
       run: function () { hasher.setHash('sales/customers/new'); },
@@ -375,7 +390,7 @@
     for (const action of ACTIONS)
       if (action.visible()) list.set(action.name, { ...action,
         name: action.nameKey ? PosnicPro.i18n.t(action.nameKey, action.name) : action.name,
-        group: 'Settings' });
+        group: action.group || 'Settings' });
     for (const label of document.querySelectorAll('#v-pills-tabContent label[for]')) {
       const pane = label.closest('[role=tabpanel][id^="v-pills-"]');
       const control = document.getElementById(label.htmlFor);
