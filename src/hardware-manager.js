@@ -377,10 +377,11 @@ class HardwareManager {
 
   async _sendPrintJob(printWindow, printOpts) {
     const submit = () => new Promise((resolve) => {
-      // The PDF driver waits for the operator to choose a filename.
-      // Closing its source window after five seconds can leave a blank PDF.
-      const timeoutMs = /^Microsoft Print to PDF$/i.test(String(printOpts.deviceName || '')) ? 120000 : 5000;
-      const timer = setTimeout(() => resolve({ success: false, error: 'Print callback timed out' }), timeoutMs);
+      // Allow time for large batches and the PDF driver's filename dialog.
+      // A timeout is ambiguous: never submit a duplicate automatically.
+      const timeoutMs = /^Microsoft Print to PDF$/i.test(String(printOpts.deviceName || '')) ? 120000 : 60000;
+      const timer = setTimeout(() => resolve({ success: false, retryable: false,
+        error: 'The printer has not confirmed this job yet. Check the Windows print queue before printing again.' }), timeoutMs);
       printWindow.webContents.print(printOpts, (success, errorType) => {
         clearTimeout(timer);
         resolve({ success, error: errorType || '' });

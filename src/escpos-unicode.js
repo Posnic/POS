@@ -219,9 +219,18 @@ async function rasterize(plan) {
         win.webContents.setZoomFactor(1);
         stage = 'loading fonts';
         const height = plan.document ? await win.webContents.executeJavaScript(`(async () => {
-          await (${require('./receipt-page-layout').prepareDocument.toString()})(document, true);
-          const receipt = document.querySelector('.rd-document[data-receipt-design]');
-          if (receipt.dataset.receiptDesign !== ${JSON.stringify(plan.paper)}) throw new Error('Receipt paper does not match the selected printer');
+          let receipt = document.querySelector('.rd-document[data-receipt-design]');
+          await (${require('./receipt-page-layout').prepareDocument.toString()})(document, !!receipt);
+          if (receipt && receipt.dataset.receiptDesign !== ${JSON.stringify(plan.paper)}) throw new Error('Receipt paper does not match the selected printer');
+          // Extension invoices are ordinary HTML, not receipt-designer output.
+          // Measure their full contents on the printable roll width before
+          // rasterising. Do not discard their footer, totals or product names.
+          if (!receipt) {
+            receipt = document.createElement('div');
+            receipt.style.cssText = 'display:flow-root;width:${{ '58': 48, '80': 72, '112': 104 }[plan.paper]}mm;';
+            while (document.body.firstChild) receipt.append(document.body.firstChild);
+            document.body.append(receipt);
+          }
           const width = receipt.getBoundingClientRect().width;
           if (!width) throw new Error('Receipt has no printable width');
           const wrapper = document.createElement('div'); wrapper.id = 'receipt';

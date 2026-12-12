@@ -146,11 +146,12 @@
   function sanitizeDocument(html) {
     if (typeof html !== 'string' || html.length > 2 * 1024 * 1024) throw Error('Document is too large.');
     var template=document.createElement('template');template.innerHTML=html;
-    var tags=new Set(['STYLE','DIV','SPAN','P','BR','B','STRONG','I','EM','TABLE','THEAD','TBODY','TFOOT','TR','TD','TH','COLGROUP','COL','IMG','H1','H2','H3','HR']);
+    var tags=new Set(['STYLE','ARTICLE','SECTION','DIV','SPAN','P','BR','B','STRONG','I','EM','TABLE','THEAD','TBODY','TFOOT','TR','TD','TH','COLGROUP','COL','IMG','H1','H2','H3','HR']);
     var attrs=new Set(['class','style','width','height','colspan','rowspan','align','valign','border','cellpadding','cellspacing','alt']);
     template.content.querySelectorAll('*').forEach(function(node){
       if(!tags.has(node.tagName)){node.remove();return;}
       Array.from(node.attributes).forEach(function(attr){
+        if(attr.name==='data-receipt-design'&&/^(58|80|112|a4|a5|letter)$/.test(attr.value))return;
         if(attr.name==='src'&&node.tagName==='IMG'&&/^data:image\/(?:png|jpeg|gif|webp);base64,[a-zA-Z0-9+/=\s]+$/.test(attr.value))return;
         if(!attrs.has(attr.name))node.removeAttribute(attr.name);
       });
