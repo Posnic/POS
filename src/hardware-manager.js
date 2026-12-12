@@ -377,7 +377,10 @@ class HardwareManager {
 
   async _sendPrintJob(printWindow, printOpts) {
     const submit = () => new Promise((resolve) => {
-      const timer = setTimeout(() => resolve({ success: false, error: 'Print callback timed out' }), 5000);
+      // Large label batches can take longer than five seconds to spool.
+      // A timeout is ambiguous: never trigger a second submission automatically.
+      const timer = setTimeout(() => resolve({ success: false, retryable: false,
+        error: 'The printer has not confirmed this job yet. Check the Windows print queue before printing again.' }), 60000);
       printWindow.webContents.print(printOpts, (success, errorType) => {
         clearTimeout(timer);
         resolve({ success, error: errorType || '' });
