@@ -87,7 +87,13 @@ async function printPdfDocument(bytes, { parent, printerName = '', paperSize = '
     }
     if (method === 'save-pdf') {
       const { dialog } = require('electron');
-      const result = await dialog.showSaveDialog({ title: 'Save PDF', defaultPath: 'Posnic-document.pdf',
+      // Use the till's local date, so late-night downloads are not dated in UTC.
+      // Include time for repeated exports on the same day. The native chooser
+      // still confirms overwriting if the operator selects an existing file.
+      const now = new Date();
+      const pad = (value, length = 2) => String(value).padStart(length, '0');
+      const stamp = `${pad(now.getDate())}-${pad(now.getMonth() + 1)}-${now.getFullYear()}_${pad(now.getHours())}-${pad(now.getMinutes())}-${pad(now.getSeconds())}-${pad(now.getMilliseconds(), 3)}`;
+      const result = await dialog.showSaveDialog({ title: 'Save PDF', defaultPath: `Posnic-document-${stamp}.pdf`,
         filters: [{ name: 'PDF document', extensions: ['pdf'] }] });
       if (result.canceled || !result.filePath) return { cancelled: true };
       fs.writeFileSync(result.filePath, pdf);
