@@ -622,7 +622,13 @@ class HardwareManager {
         diagnostics.record('print.result', { trace, diagnosticOnly: true, submitted: false, stage: 'captured' });
         return { success: false, diagnosticOnly: true, error: 'Receipt captured for diagnostics. Nothing was sent to the printer.' };
       }
-      if (['pdf', 'save-pdf'].includes(options.outputMethod)) {
+      // The Windows PDF driver can acknowledge a job while its filename dialog
+      // is still open. Spooler reconciliation then closes this source window
+      // before the file is rendered. Save the rendered PDF directly instead.
+      const outputPrinter = deviceName || (!options.outputMethod && (await this.getDefaultPrinter())?.name);
+      const outputMethod = options.outputMethod ||
+        (/^Microsoft Print to PDF$/i.test(String(outputPrinter || '')) ? 'save-pdf' : undefined);
+      if (['pdf', 'save-pdf'].includes(outputMethod)) {
         const pdf = await printWindow.webContents.printToPDF({
           // print() uses microns; printToPDF() uses inches.
           pageSize: { width: pageSize.width / 25400, height: pageSize.height / 25400 },
@@ -630,7 +636,7 @@ class HardwareManager {
           printBackground: true, margins: { top: 0, bottom: 0, left: 0, right: 0 }
         });
         return await require('./print-pdf').printPdfDocument(pdf, {
-          printerName: deviceName, copies: printOpts.copies, method: options.outputMethod,
+          printerName: deviceName, copies: printOpts.copies, method: outputMethod,
           paperSize: 'document', landscape: options.landscape === true
         });
       }

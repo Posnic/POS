@@ -3818,6 +3818,7 @@ PosnicPro = {
                     });
                 })
                 .then(function (result) {
+                    if (result && result.cancelled) return;
                     if (result && result.success) {
                     PosnicPro.afterPrint();
                     } else {
