@@ -87,7 +87,8 @@
             }
         }
         text(s.currency + ' ' + item.label_price.toFixed(item.label_currency_digits ?? 2), 'sl-price');
-        if (s.mrp && Number(item.mrp_price) > 0) text('MRP ' + s.currency + ' ' + Number(item.mrp_price).toFixed(item.label_currency_digits ?? 2), 'sl-foot');
+        var mrp = Number(item.mrp_price);
+        if (s.mrp && Number.isFinite(mrp) && mrp > 0) text('MRP ' + s.currency + ' ' + mrp.toFixed(item.label_currency_digits ?? 2), 'sl-foot');
         if (s.mfg && item.items_mfg_date) text('MFG ' + String(item.items_mfg_date).split(' ')[0], 'sl-foot');
         if (s.exp && item.items_expiry_date) text('EXP ' + String(item.items_expiry_date).split(' ')[0], 'sl-foot');
         if (s.shop) text(s.shop, 'sl-shop');
