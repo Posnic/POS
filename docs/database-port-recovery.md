@@ -6,6 +6,15 @@ using the local credentials verifies MongoDB getCmdLineOpts storage.dbPath again
 the real path of this installation's data directory. An unknown listener selects
 a free database port. Port choices are written by replacement, not truncation.
 
+The desktop also handles a port becoming occupied after that initial check,
+while its runtime and database are loading. Only an EADDRINUSE bind failure
+retries on an OS-assigned free port; other errors remain visible. The actual
+listener port is published to the desktop and saved without changing MongoDB
+settings. This covers simultaneous launches of separate local profiles. Request
+handlers and authentication stay on the same HTTP server; no second listener or
+firewall exception is created. These settings remain installation-local and are
+not business data to synchronize.
+
 Resolved local MongoDB ports are applied to loopback connection URIs, including
 credential-store reads and the cloud-local URI used by the separately delivered
 sync agent. Remote database URIs are not rewritten. Credentials and the data
