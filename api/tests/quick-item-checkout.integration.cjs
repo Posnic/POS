@@ -101,3 +101,45 @@ test('Add Item persists provenance and item details expose it', async () => {
   assert.equal(detail.status, true, JSON.stringify(detail));
   assert.equal(detail.data.creation_origin.request_id, stored.creation_origin.request_id);
 });
+
+test('two units of two distinct items snapshot both units of cost at checkout', async () => {
+  const records = [11.25, 17.50].map((cost, i) => ({
+    _id: new ObjectId(), license: new ObjectId(context.licenseId),
+    branch_id: new ObjectId(context.branchId), name: 'Multi-quantity ' + i,
+    unit: 'qty', selling_price: 45, company_price: cost, quantity: 12,
+    available_quantity: 12, item_status: 'active', status: 1, tax: 0, tax_type: 'inclusive',
+  }));
+  await db.collection('items').insertMany(records);
+  const cart = records.map(record => ({
+    item_id: String(record._id), item_quantity: '2', sale_inline_item_price: '45',
+    item_price_total: '90', company_price_total: String(record.company_price),
+  }));
+  const payment = { sales_total: '180', sales_total_company_price: '28',
+    customer_name: 'Walk-In-Customer', payment_mode: 'Cash', multi_payment: { Cash: 180 } };
+  const result = await sales.processSale({ ...payment, items: cart }, '', 'Add', context);
+  assert.equal(result.status, true, result.message);
+  const saved = await db.collection('sales').findOne({ 'items.item_id': cart[0].item_id });
+  assert.equal(saved.total_companyprice, 57.5);
+  assert.equal(Number(saved.sales_total), 180);
+  for (const record of records) {
+    const line = saved.items.find(row => row.item_id === String(record._id));
+    assert.equal(line.company_price_total, record.company_price * 2);
+  }
+  // An edit keeps the sale-time unit costs even if the catalogue changes.
+  await db.collection('items').updateMany({ _id: { $in: records.map(record => record._id) } },
+    { $set: { company_price: 80 } });
+  const changed = cart.map((line, i) => ({ ...line, item_quantity: i === 0 ? '3' : '2',
+    item_price_total: i === 0 ? '135' : '90', company_price_total: '80' }));
+  const { runWithRequestContext } = require('../src/utils/request-context');
+  const requestContext = {
+    license: new ObjectId(context.licenseId), currentBranch: new ObjectId(context.branchId),
+    loggedUser: new ObjectId(context.userId),
+  };
+  const edited = await runWithRequestContext(requestContext,
+    () => sales.processSale({ ...payment, sales_total: '225', multi_payment: { Cash: 225 },
+      items: changed }, String(saved._id), 'Edit', context));
+  assert.equal(edited.status, true, edited.message);
+  const updated = await db.collection('sales').findOne({ _id: saved._id });
+  assert.equal(updated.total_companyprice, 68.75);
+
+});
