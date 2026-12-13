@@ -97,6 +97,7 @@ test('desktop purchase print passes matching sheet or roll dimensions to Electro
             win.PosnicPro.printView('<p>Invoice</p>', '', layout);
             await flush();
             assert.equal(job.options.pageSize, size);
+            assert.equal(/^<!doctype html>/i.test(job.html), layout === 'a4');
             assert.ok(job.html.includes(layout === 'a4' ? '/a4print.css' : '/print.css'));
         } finally { dom.window.close(); }
     }

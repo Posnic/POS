@@ -3768,7 +3768,8 @@ PosnicPro = {
             let printUrl = PosnicPro.local.get('print_url');
             // margin-top on the body pushes the first line down the roll and is
             // wasted paper on a receipt; the page rule below owns the margins.
-            var html = '<html><head><title>.</title><base href="' + PosnicPro.escapeHtml(assetBase) + '"></head><body>';
+            // Quirks mode adds a blank trailing sheet to short A4 purchases.
+            var html = (layout === 'a4' ? '<!doctype html>' : '') + '<html><head><title>.</title><base href="' + PosnicPro.escapeHtml(assetBase) + '"></head><body>';
             if (data === 'a4') {
             html += '<link href="' + assetBase + 'static/pages/a4print.css" rel="stylesheet" type="text/css" />';
             } else {
@@ -3857,7 +3858,7 @@ PosnicPro = {
         var frameDoc = frame1[0].contentWindow ? frame1[0].contentWindow : frame1[0].contentDocument.document ? frame1[0].contentDocument.document : frame1[0].contentDocument;
         frameDoc.document.open();
         //Create a new HTML document.
-        frameDoc.document.write('<html><head><title>.</title><base href="' + PosnicPro.escapeHtml(assetBase) + '">');
+        frameDoc.document.write((layout === 'a4' ? '<!doctype html>' : '') + '<html><head><title>.</title><base href="' + PosnicPro.escapeHtml(assetBase) + '">');
         frameDoc.document.write('</head><body style="margin-top:15px;">');
         //Append the external CSS file.
         if (data === 'a4') {

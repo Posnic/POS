@@ -472,7 +472,18 @@ PosnicPro.receivings.view = {
         PosnicPro.get('receivings/' + id, function (response) {
             try {
             if (response.type === 'success') {
-                var data = response.data;
+                // Older purchases can store only tax_rate, without a split tax breakdown.
+                // Normalize a print copy so viewing an invoice never changes the record.
+                var data = Object.assign({}, response.data);
+                data.items_return = data.items_return || [];
+                data.items = data.items.map(function (line) {
+                    return Object.assign({}, line, {
+                        tax_fields: line.tax_fields || [],
+                        tax: Number(line.tax ?? line.tax_rate ?? 0),
+                        igst_tax: line.igst_tax ?? 0,
+                        cgst_tax: line.cgst_tax ?? 0
+                    });
+                });
                 $('#receipt_wrapper').removeClass('receipt_small receipt_medium receipt_large receipt_extra_large');
                 let print_size = PosnicPro.local.get('printing_size');
                 $('#receipt_wrapper').addClass(print_size);

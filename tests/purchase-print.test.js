@@ -13,6 +13,13 @@ function setup(format = 'standard', options = {}) {
   const calls = [], alerts = [], requests = [];
   const item = {item_name: 'Purchase rice', item_quantity: 2, item_unit: 'bag', item_price: 125, total_amount: 250, item_total_amount: 250, tax: 0, item_tax: 0, tax_type: 'exclusive', item_tax_type: 'exclusive', tax_fields: [], item_tax_fields: [], igst_tax: 0, cgst_tax: 0, item_igst_tax: 0, item_cgst_tax: 0, item_discount: 0, item_discount_percentage: 0};
   const data = {supplier_invoice_number: options.invoice || '', receiving_id: 'PUR-7', items_subtotal: 250, items_total: 250, tax: 0, return_tax: 0, items: [item], items_return: [], receipt_barcode: !!options.barcode, supplier_name: 'Supply shop', created_date: '01/10/2026'};
+  if (options.legacy) {
+    data.items = ['Rice', 'Tea'].map(item_name => Object.freeze({
+      item_name, item_price: 125, item_quantity: 1, total_amount: 125, tax_rate: 0, tax_amount: 0
+    }));
+    delete data.items_return;
+    Object.freeze(data);
+  }
   const p = w.PosnicPro = {
     receivings: {}, i18n: {t: (key, fallback) => fallback}, roundoff: false,
     local: {get: key => ({branch_id_set: 'branch-1', currencySign: 'Rs', receiving_title: 'Purchase Invoice', receiving_return_title: 'Purchase Return', printing_size: 'receipt_medium'})[key]},
@@ -36,6 +43,19 @@ function setup(format = 'standard', options = {}) {
   return {dom, p, calls, alerts, requests};
 }
 for (const format of ['standard', 'a4']) {
+  test(`${format} prints received purchases without split tax fields`, () => {
+    const s = setup(format, {legacy: true});
+    try {
+      s.p.receivings.view.printReceivings('id', 'receiving');
+      assert.deepEqual(s.alerts, []);
+      assert.equal(s.calls.length, 1);
+      const html = s.calls[0][0];
+      assert.match(html, /Rice/);
+      assert.match(html, /Tea/);
+      assert.match(html, /250.00/);
+      assert.doesNotMatch(html, /NaN|undefined/);
+    } finally { s.dom.window.close(); }
+  });
   for (const returns of [false, true]) {
     test(`${format} ${returns ? 'purchase return' : 'purchase'} prints on fresh page without opening Settings`, () => {
       const s = setup(format);
