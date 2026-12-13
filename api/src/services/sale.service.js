@@ -615,15 +615,19 @@ const processSale = async (
       // New Sale sends the unit cost in a field named company_price_total.
       // Snapshot the cost of the stock actually sold. On edits, retain the saved cost basis.
       const savedLineCost = parseLegacyNumber(previousLine?.company_price_total);
-      const savedQuantity = parseLegacyNumber(previousLine?.item_quantity ?? previousLine?.quantity);
+      const savedQuantity = parseLegacyNumber(
+        previousLine?.item_quantity ?? previousLine?.quantity
+      );
       let companyPrice;
       if (savedLineCost !== null && savedQuantity > 0) {
         companyPrice = savedLineCost * (itemQuantity / savedQuantity);
       } else {
         const unitCost = parseLegacyNumber(document.company_price);
-        companyPrice = unitCost !== null
-          ? stockQuantity * unitCost
-          : (unitConversion.factor === 1 ? parseLegacyNumber(item.company_price_total) : null) ?? 0;
+        companyPrice =
+          unitCost !== null
+            ? stockQuantity * unitCost
+            : ((unitConversion.factor === 1 ? parseLegacyNumber(item.company_price_total) : null) ??
+              0);
       }
 
       total_company_data.push({ company_amount: companyPrice });
@@ -2756,10 +2760,7 @@ const getDailySalesReportAggregates = async ({ match, cancellationMatch }, { Sal
 
   // Older imports stored a unit cost. Checkout stores the extended line cost.
   const legacyLineCost = {
-    $multiply: [
-      toNumberExpression('$items.quantity'),
-      toNumberExpression('$items.company_price'),
-    ],
+    $multiply: [toNumberExpression('$items.quantity'), toNumberExpression('$items.company_price')],
   };
 
   const productPipeline = [
