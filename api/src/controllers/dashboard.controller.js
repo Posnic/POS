@@ -1,3 +1,4 @@
+const accountAuthority = require('../utils/account-authority');
 const BaseController = require('./base.controller');
 const DashboardModel = require('../models/dashboard.model');
 const Branch = require('../models/branch.model');
@@ -125,8 +126,8 @@ class DashboardController extends BaseController {
     // ones - either way they own the shop and see its money. The role can live on
     // either field depending on how the account was made, so both are checked.
     // A manager or anyone else still needs the flag granted explicitly.
-    const OWNER_ROLES = ['admin', 'super_admin'];
-    const isOwner = OWNER_ROLES.includes(user.role) || OWNER_ROLES.includes(user.usertype);
+    const isOwner =
+      accountAuthority.adminType(user.role) || accountAuthority.adminType(user.usertype);
     return isOwner || user.access?.dashboard?.financials === true;
   }
 

@@ -1,4 +1,5 @@
 'use strict';
+const accountAuthority = require('../utils/account-authority');
 const inventoryEnabled = require('../utils/mobile-inventory-policy');
 
 // Inventory uses the existing item balance and stocklogs. The effect marker is
@@ -321,7 +322,7 @@ async function operation(req, write = false) {
 }
 async function get(req) {
   const { c, doc } = await operation(req);
-  const manager = ['owner', 'admin', 'super_admin'].includes(
+  const manager = accountAuthority.moduleAdminType(
     String(req.user.usertype || req.user.role).toLowerCase()
   );
   return {
@@ -402,7 +403,7 @@ async function list(req) {
 async function cancel(req) {
   const { c, doc } = await operation(req, true);
   if (doc.spoilageReference) mobile.fail('Use the spoilage approval workflow for this entry.', 403);
-  const manager = ['owner', 'admin', 'super_admin'].includes(
+  const manager = accountAuthority.moduleAdminType(
     String(req.user.usertype || req.user.role).toLowerCase()
   );
   if (String(doc.userId) !== String(c.userId) && !manager)
@@ -443,9 +444,7 @@ async function confirm(req, deps = {}) {
   if (
     requiresApproval &&
     !deps.spoilageApproval &&
-    !['owner', 'admin', 'super_admin'].includes(
-      String(req.user.usertype || req.user.role).toLowerCase()
-    )
+    !accountAuthority.moduleAdminType(String(req.user.usertype || req.user.role).toLowerCase())
   )
     mobile.fail('A manager must approve this operation.', 403);
   const claimed = await operations.updateOne(
@@ -573,7 +572,7 @@ async function confirm(req, deps = {}) {
 async function policy(req) {
   const c = await mobile.context(req, false);
   if (!mobile.allowed(req.user, 'item', 'read')) mobile.fail('Inventory access is required.', 403);
-  const canManage = ['owner', 'admin', 'super_admin'].includes(
+  const canManage = accountAuthority.moduleAdminType(
     String(req.user.usertype || req.user.role).toLowerCase()
   );
   if (req.method === 'POST') {

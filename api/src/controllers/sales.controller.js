@@ -1,3 +1,4 @@
+const accountAuthority = require('../utils/account-authority');
 const { reportableSales } = require('../helpers/reportable-sales');
 // src/controllers/sales_controller.js
 const BaseController = require('./base.controller');
@@ -3008,8 +3009,7 @@ class SalesController extends BaseController {
     try {
       const role = (req.user?.usertype || req.user?.role || '').toLowerCase();
       const hasPermission =
-        req.user?.access?.report?.read === true ||
-        ['super_admin', 'admin', 'manager', 'api'].includes(role);
+        req.user?.access?.report?.read === true || accountAuthority.salesOperatorType(role);
 
       if (!hasPermission) {
         return this.error(res, ERROR_MESSAGES.UNAUTHORIZED, 403);
@@ -3103,8 +3103,7 @@ class SalesController extends BaseController {
       const role = (req.user?.usertype || req.user?.role || '').toLowerCase();
 
       const hasPermission =
-        req.user?.access?.report?.read === true ||
-        ['super_admin', 'admin', 'manager', 'api'].includes(role);
+        req.user?.access?.report?.read === true || accountAuthority.salesOperatorType(role);
 
       if (!hasPermission) {
         return res.status(403).json({
@@ -3289,8 +3288,7 @@ class SalesController extends BaseController {
     try {
       const role = (req.user?.usertype || req.user?.role || '').toLowerCase();
       const hasPermission =
-        req.user?.access?.report?.read === true ||
-        ['super_admin', 'admin', 'manager', 'api'].includes(role);
+        req.user?.access?.report?.read === true || accountAuthority.salesOperatorType(role);
 
       if (!hasPermission) {
         return this.error(res, 'Unauthorized', 403);
@@ -3457,8 +3455,7 @@ class SalesController extends BaseController {
     try {
       const role = (req.user?.usertype || req.user?.role || '').toLowerCase();
       const hasPermission =
-        req.user?.access?.report?.read === true ||
-        ['super_admin', 'admin', 'manager', 'api'].includes(role);
+        req.user?.access?.report?.read === true || accountAuthority.salesOperatorType(role);
 
       if (!hasPermission) {
         return this.error(res, ERROR_MESSAGES.UNAUTHORIZED, 403);

@@ -1,3 +1,4 @@
+const accountAuthority = require('../utils/account-authority');
 const mongoose = require('mongoose');
 const { defineModel, getModel } = require('../db/model-registry');
 const { currentConnection } = require('../db/tenant-context');
@@ -1053,7 +1054,7 @@ userSchema.statics.userInsertUpdate = async function (data, id, context) {
     const isOwner = allowedBranches === null;
     if (
       !isOwner &&
-      (['super_admin', 'owner'].includes(data.usertype) ||
+      (accountAuthority.companyOwnerType(data.usertype) ||
         !(data.branch_data || []).every((row) =>
           includesBranch(allowedBranches, row.branch_id || row.id)
         ))
@@ -1066,7 +1067,7 @@ userSchema.statics.userInsertUpdate = async function (data, id, context) {
     if (
       id &&
       String(context.user._id) === String(id) &&
-      context.user.usertype === 'super_admin' &&
+      accountAuthority.installationOwnerType(context.user.usertype) &&
       data.user_status !== 'active'
     ) {
       return { status: false, message: 'The signed-in owner must remain active.' };
@@ -1187,7 +1188,7 @@ userSchema.statics.userInsertUpdate = async function (data, id, context) {
     const selfEdit = userType === id;
     const selfElevate =
       selfEdit &&
-      ['super_admin', 'owner'].includes(String(context.user.usertype || '').toLowerCase());
+      accountAuthority.companyOwnerType(String(context.user.usertype || '').toLowerCase());
     // PHP uses isset() which checks if key exists AND is not null
     // JavaScript equivalent: check if property exists and is truthy
     const constructAccess = (readKey, writeKey, deleteKey) => ({

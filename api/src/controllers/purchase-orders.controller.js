@@ -1,4 +1,5 @@
 'use strict';
+const accountAuthority = require('../utils/account-authority');
 
 /*
  * Purchase orders (PO_LIFECYCLE_DESIGN.md). ACL: the receiving permission -
@@ -30,9 +31,7 @@ function can(req, perm) {
   const user = req.user;
   if (perm === 'write' && Object.hasOwn(user?.access?.pos || {}, 'purchase_order_write')) {
     return (
-      ['owner', 'admin', 'super_admin'].includes(
-        String(user.usertype || user.role || '').toLowerCase()
-      ) ||
+      accountAuthority.moduleAdminType(String(user.usertype || user.role || '').toLowerCase()) ||
       (user.access.receiving?.write === true && user.access.pos.purchase_order_write === true)
     );
   }

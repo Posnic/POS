@@ -368,4 +368,12 @@ DEFAULT_ROLES.forEach((r) => {
   r.requires_manager_approval = ROLE_MGR_APPROVAL[r.key] || [];
 });
 
-module.exports = { ROLE_KEYS, DEFAULT_ROLES, POS_PERMISSIONS };
+// This role requires a branch-bound credential. Offering it as a general POS
+// template would also grant access through unrelated POS session endpoints.
+const BRANCH_ADMIN = Object.freeze({
+  key: 'branch_admin',
+  name: 'Branch Admin',
+  actions: Object.freeze(['view', 'settings', 'register', 'staff']),
+});
+
+module.exports = { BRANCH_ADMIN, ROLE_KEYS, DEFAULT_ROLES, POS_PERMISSIONS };

@@ -1,3 +1,4 @@
+const accountAuthority = require('../utils/account-authority');
 const { searchPattern } = require('../utils/safe-search');
 const { Schema, Types } = require('mongoose');
 const onlineOrdering = require('../utils/online-ordering');
@@ -709,8 +710,7 @@ class BranchModel {
       if (user && user._id) {
         try {
           const type = String(user.usertype || '').toLowerCase();
-          const unrestricted = ['owner', 'admin', 'super_admin', 'manager', 'store_manager'];
-          if (!unrestricted.includes(type)) {
+          if (!accountAuthority.storeManagerType(type)) {
             const userDoc = await this.model.db
               .collection('users')
               .findOne({ _id: new Types.ObjectId(user._id) }, { projection: { registers: 1 } });

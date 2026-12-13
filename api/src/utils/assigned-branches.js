@@ -1,8 +1,9 @@
 'use strict';
+const accountAuthority = require('./account-authority');
 const { toObjectId } = require('./tenant-context');
 
 function assignedBranches(user, activeBranch) {
-  if (['super_admin', 'owner'].includes(String(user?.usertype || user?.role || '').toLowerCase()))
+  if (accountAuthority.companyOwnerType(String(user?.usertype || user?.role || '').toLowerCase()))
     return null;
   const ids = (Array.isArray(user?.branch_access) ? user.branch_access : [])
     .map((row) => toObjectId(row?.branch_id || row))

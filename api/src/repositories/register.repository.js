@@ -1,3 +1,4 @@
+const accountAuthority = require('../utils/account-authority');
 const RegisterModel = require('../models/register.model');
 const BaseModel = require('../models/base.model');
 const baseRepository = require('../repositories/base.repository');
@@ -968,7 +969,7 @@ class RegisterRepository {
       const role = String(
         data.request_user_role || this.model.user?.usertype || this.model.user?.role || ''
       ).toLowerCase();
-      const managerOverride = ['manager', 'admin', 'super_admin'].includes(role);
+      const managerOverride = accountAuthority.managerType(role);
 
       const updateResult = await collection.updateOne(
         {

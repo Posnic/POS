@@ -1,3 +1,4 @@
+const accountAuthority = require('../utils/account-authority');
 const uploadsRoot = require('../utils/uploads-path');
 const { loginCookieDays } = require('../utils/token-lifetime');
 const { redact } = require('../utils/redact');
@@ -1388,7 +1389,7 @@ class UsersController extends BaseController {
 
       // Verify users to delete
       for (const id of ids) {
-        if (req.user.usertype === 'super_admin' || userType === id) {
+        if (accountAuthority.installationOwnerType(req.user.usertype) || userType === id) {
           if (id === userType) {
             return this.error(res, 'You cannot delete your own account', 400);
           }
@@ -2184,7 +2185,7 @@ class UsersController extends BaseController {
 
       const passwordValid = await passwordMatches(password, user.password);
 
-      if (passwordValid && user.usertype === 'super_admin') {
+      if (passwordValid && accountAuthority.installationOwnerType(user.usertype)) {
         return res.status(200).json({
           type: 'success',
           message: 'Valid Admin',

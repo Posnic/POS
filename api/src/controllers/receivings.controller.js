@@ -1,3 +1,4 @@
+const accountAuthority = require('../utils/account-authority');
 const uploadsRoot = require('../utils/uploads-path');
 // src/controllers/receivings_controller.js
 const mongoose = require('mongoose');
@@ -24,7 +25,7 @@ function permittedReportBranches(req) {
     const permitted = new Set(access.map((b) => String(b.branch_id || b)));
     if (ids.some((id) => !permitted.has(id))) return null;
   } else if (
-    !['owner', 'admin', 'super_admin', 'superadmin'].includes(
+    !accountAuthority.legacyAdminType(
       String(req.user?.usertype || req.user?.role || '').toLowerCase()
     )
   ) {

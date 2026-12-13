@@ -1,4 +1,5 @@
 'use strict';
+const accountAuthority = require('../utils/account-authority');
 const router = require('express').Router();
 const { protect } = require('../middleware/auth');
 const { loginLimiter } = require('../middleware/auth-rate-limit');
@@ -30,7 +31,9 @@ const handle = (fn) => async (req, res) => {
 router.get('/panel', (req, res) => res.sendFile('maintenance.html', { root: __dirname }));
 router.get('/panel.js', (req, res) => res.sendFile('maintenance-panel.js', { root: __dirname }));
 router.get('/owner', protect, (req, res) => {
-  res.json({ available: req.user?.usertype === 'super_admin' && !req.session?.shadow });
+  res.json({
+    available: accountAuthority.installationOwnerType(req.user?.usertype) && !req.session?.shadow,
+  });
 });
 
 router.post(

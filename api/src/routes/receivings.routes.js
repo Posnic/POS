@@ -1,3 +1,4 @@
+const accountAuthority = require('../utils/account-authority');
 const { requireActions: messagingPermission } = require('../utils/messaging-access');
 const express = require('express');
 const router = express.Router();
@@ -33,7 +34,7 @@ router.use((req, res, next) => {
   if (
     !readOnly &&
     receive === false &&
-    !['owner', 'admin', 'super_admin'].includes(user.usertype || user.role)
+    !accountAuthority.moduleAdminType(user.usertype || user.role)
   ) {
     return res
       .status(403)

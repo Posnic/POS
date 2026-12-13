@@ -1,3 +1,4 @@
+const accountAuthority = require('../utils/account-authority');
 // src/services/authorization.service.js
 //
 // Manager-approval elevation (Phase 2). A cashier's restricted till action
@@ -20,7 +21,6 @@ const { signApproval } = require('../utils/approval-token.util');
 
 const PIN_RE = /^\d{4,8}$/;
 // Legacy account types that may authorise regardless of a resolved pos matrix.
-const MANAGER_TYPES = ['owner', 'admin', 'super_admin', 'manager', 'store_manager'];
 
 // HID keyboard-emulation readers type the UID with assorted separators/case, so
 // normalise to bare uppercase alphanumerics before hashing/looking up.
@@ -215,7 +215,7 @@ class AuthorizationService {
   _canAuthorise(user, action) {
     const type = String(user.usertype || '').toLowerCase();
     if (require('../utils/account-authority').moduleAdministrator(user)) return true;
-    if (!user.access?.pos && MANAGER_TYPES.includes(type)) return true;
+    if (!user.access?.pos && accountAuthority.storeManagerType(type)) return true;
     const pos = (user.access && user.access.pos) || {};
     return pos[action] === true;
   }

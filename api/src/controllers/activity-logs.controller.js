@@ -1,3 +1,4 @@
+const accountAuthority = require('../utils/account-authority');
 const activityLogger = require('../utils/activityLogger');
 const { clientIp } = require('../utils/client-ip');
 const catchAsync = require('../utils/catchAsync');
@@ -43,7 +44,7 @@ exports.getActivityLogs = catchAsync(async (req, res, next) => {
 
 exports.getSalesAuditLogs = catchAsync(async (req, res, next) => {
   const role = String(req.user?.usertype || req.user?.role || '').toLowerCase();
-  if (!['manager', 'admin', 'super_admin'].includes(role)) {
+  if (!accountAuthority.managerType(role)) {
     return next(new AppError('Only managers can view sales audit logs', 403));
   }
 

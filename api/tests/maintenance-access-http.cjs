@@ -95,7 +95,10 @@ test('client owner controls a technical credential over the desktop API', async 
   assert.equal((await branchPost('owner/' + external + '/issue', owner, branchGrant)).status, 403);
   const issuedBranch = await branchPost(issue, owner, branchGrant);
   assert.equal(issuedBranch.status, 200);
-  const branchKey = (await issuedBranch.json()).credential;
+  const { credential: branchKey, role } = await issuedBranch.json();
+  assert.equal(role, 'branch_admin');
+  assert.equal((await branchPost('actions/owner', branchKey)).status, 403);
+  assert.equal((await branchPost('actions/view', owner)).status, 403);
   const ownerBranches = await fetch(origin + '/api/branches/getBranchList', { headers: { Authorization: 'Bearer ' + owner } });
   assert.deepEqual(new Set((await ownerBranches.json()).data.map(row => row.id)), new Set([String(branch), String(other)]));
   const view = await (await branchPost('actions/view', branchKey, { branch: other })).json();

@@ -1,5 +1,7 @@
 'use strict';
+const accountAuthority = require('../utils/account-authority');
 
+const { BRANCH_ADMIN } = require('../constants/roles.constants');
 const crypto = require('node:crypto');
 const { ObjectId } = require('mongodb');
 const denied = () => Object.assign(new Error('Branch access unavailable.'), { status: 403 });
@@ -14,7 +16,11 @@ function clean(value, limit, required = false) {
 }
 
 async function manage(db, owner, branchId, command, input) {
-  if (!ObjectId.isValid(branchId) || !owner.license || owner.usertype !== 'super_admin')
+  if (
+    !ObjectId.isValid(branchId) ||
+    !owner.license ||
+    !accountAuthority.installationOwnerType(owner.usertype)
+  )
     throw denied();
   const license = new ObjectId(String(owner.license));
   const branch = new ObjectId(branchId);
@@ -39,6 +45,7 @@ async function manage(db, owner, branchId, command, input) {
         license,
         branch,
         email,
+        role: BRANCH_ADMIN.key,
         hash: digest(credential),
         financials: input.financials === true,
         issuedBy: owner._id,
@@ -47,7 +54,7 @@ async function manage(db, owner, branchId, command, input) {
     },
     { upsert: true }
   );
-  return { credential };
+  return { credential, role: BRANCH_ADMIN.key };
 }
 
 async function run(db, credential, action, input) {
@@ -56,7 +63,13 @@ async function run(db, credential, action, input) {
   const grant = await db
     .collection('branch_admin_grants')
     .findOne({ _id: match[1], hash: digest(credential) });
-  if (!grant) throw denied();
+  // Grants issued before role names were stored have the same restricted scope.
+  if (!grant || (grant.role !== undefined && grant.role !== BRANCH_ADMIN.key)) throw denied();
+  if (
+    !BRANCH_ADMIN.actions.includes(action) &&
+    !(action === 'sales-summary' && grant.financials === true)
+  )
+    throw denied();
   const { branch, license } = grant;
   const target = { _id: branch, license };
   const branches = db.collection('branches');
@@ -94,7 +107,6 @@ async function run(db, credential, action, input) {
     };
   }
   if (action === 'sales-summary') {
-    if (grant.financials !== true) throw denied();
     const { reportableSales, reportSaleTotal } = require('../helpers/reportable-sales');
     const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
     const rows = await db

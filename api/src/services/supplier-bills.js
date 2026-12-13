@@ -1,4 +1,5 @@
 'use strict';
+const accountAuthority = require('../utils/account-authority');
 
 const { ObjectId } = require('mongodb');
 const { requestScope } = require('../utils/record-scope');
@@ -67,7 +68,7 @@ function invoiceAttachment(file) {
 }
 const summaryProjection = { 'attachment.content': 0 };
 function grants(user) {
-  const owner = ['owner', 'super_admin', 'admin'].includes(
+  const owner = accountAuthority.moduleAdminType(
     String(user?.usertype || user?.role || '').toLowerCase()
   );
   return {

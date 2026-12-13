@@ -1,3 +1,4 @@
+const accountAuthority = require('../utils/account-authority');
 const BaseController = require('./base.controller');
 const BranchModule = require('../models/branch.model');
 const BranchModel = BranchModule.BranchModel;
@@ -731,7 +732,7 @@ class BranchesController extends BaseController {
       (b) => String(b?.branch_id || b)
     );
     if (
-      !['owner', 'super_admin'].includes(role) &&
+      !accountAuthority.companyOwnerType(role) &&
       !(allowed.length ? allowed.includes(id) : String(current) === id)
     ) {
       this.error(res, 'Unauthorized', 403);
