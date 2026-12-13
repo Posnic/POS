@@ -112,3 +112,17 @@ test('starting the next purchase clears the previous supplier invoice', async ()
     assert.equal(w.document.querySelector('#receiving_supplier_invoice_number').value, '');
   } finally { await Promise.resolve(); dom.window.close(); }
 });
+
+test('A4 purchase and return use the sheet template when legacy print type is standard', () => {
+  for (const returns of [false, true]) {
+    const s = setup('standard', { invoice: '0007/HK-2026' });
+    try {
+      s.p.resolvePaperWidth = () => 'a4';
+      if (returns) s.p.receivings.view.returnPrintReceivings('id');
+      else s.p.receivings.view.printReceivings('id', 'receiving');
+      assert.equal(s.calls[0][2], 'a4');
+      assert.match(s.calls[0][0], /print-invoice-a4-table-content/);
+      assert.match(s.calls[0][0], /Purchase rice/);
+    } finally { s.dom.window.close(); }
+  }
+});
