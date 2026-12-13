@@ -102,9 +102,7 @@ PosnicPro.roles = {
     var esc = PosnicPro.roles._esc;
     var canWrite =
       PosnicPro.checkAccess("user", "write") ||
-      ["super_admin", "admin", "manager"].indexOf(
-        PosnicPro.local.get("usertype"),
-      ) !== -1;
+      PosnicPro.authority.manager(PosnicPro.local.get("usertype"));
     var html = "";
     (PosnicPro.roles.listCache || []).forEach(function (r) {
       var id = r._id && r._id.$oid ? r._id.$oid : r._id;
@@ -222,9 +220,7 @@ PosnicPro.roles = {
     );
     var canWrite =
       PosnicPro.checkAccess("user", "write") ||
-      ["super_admin", "admin", "manager"].indexOf(
-        PosnicPro.local.get("usertype"),
-      ) !== -1;
+      PosnicPro.authority.manager(PosnicPro.local.get("usertype"));
     var actions = canWrite
       ? '<button type="button" class="btn btn-sm btn-light" data-toggle="tooltip" title="Clone as custom role" data-t-title="lang_clone_as_custom_role" aria-label="Clone" data-t-aria-label="lang_clone"' +
         " onclick=\"PosnicPro.roles.openEditor('" +

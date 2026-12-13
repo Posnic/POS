@@ -189,7 +189,7 @@
     }
     async function checkMaintenanceOwner() {
         maintenanceOwner = false;
-        if (!api || !api.desktop || !PosnicPro.local || PosnicPro.local.get('usertype') !== 'super_admin') return false;
+        if (!api || !api.desktop || !PosnicPro.local || !PosnicPro.authority.installationOwner(PosnicPro.local.get('usertype'))) return false;
         try {
             maintenanceOwner = (await ownerRequest('')).available === true;
         } catch (_) { /* Hosted APIs may have no local desktop service. */ }
@@ -344,6 +344,6 @@
         });
     });
     PosnicPro.desktopSettings = { load: load, canManageMaintenance: function () {
-        return maintenanceOwner && PosnicPro.local.get('usertype') === 'super_admin';
+        return maintenanceOwner && PosnicPro.authority.installationOwner(PosnicPro.local.get('usertype'));
     } };
 }());

@@ -25,7 +25,7 @@ function fixture() {
     return this;
   };
   const calls = [];
-  w.PosnicPro = { validateEmail,
+  w.PosnicPro = { authority: require('./helpers/ui-authority'), validateEmail,
     i18n: { t: (key, text) => text }, local: { get: () => 'session-branch' },
     settings: { _refLoaded: {}, _refPending: {}, store_telephone: {
       setNumber: value => $('#store_telephone').val(value),

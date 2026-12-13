@@ -101,7 +101,7 @@ PosnicPro.messaging = {
 
   can: function (action) {
     return (
-      PosnicPro.local.get("usertype") === "super_admin" ||
+      PosnicPro.authority.installationOwner(PosnicPro.local.get("usertype")) ||
       !!(
         PosnicPro.userACL &&
         PosnicPro.userACL.messaging &&

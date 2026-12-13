@@ -2533,7 +2533,7 @@ PosnicPro.purchaseorders = {
             if (!po) { return; }
             PosnicPro.purchaseorders._detail = po;
             var purchasing = (PosnicPro.userACL || {}).pos || {};
-            var owner = ['owner','super_admin','admin'].includes(PosnicPro.local.get('usertype'));
+            var owner = PosnicPro.authority.moduleAdmin(PosnicPro.local.get('usertype'));
             $('#po_bill_panel').prop('open', false).toggle(owner || purchasing.supplier_bill_record === true || purchasing.supplier_bill_pay === true);
             $('#po_bill_content').empty();
             PosnicPro.purchaseorders.renderAttachments(po.attachments || []);

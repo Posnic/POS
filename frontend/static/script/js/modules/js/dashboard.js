@@ -712,7 +712,7 @@ function posnicLanguageStyling(code) {
 (function showAccountLink() {
     var item = document.getElementById('posnic_account_item');
     if (!item || typeof fetch !== 'function') return;
-    if (PosnicPro.local.get('usertype') !== 'super_admin') return;
+    if (!PosnicPro.authority.installationOwner(PosnicPro.local.get('usertype'))) return;
 
     /*
      * API_URL, not a relative path. This page is served from /public, so

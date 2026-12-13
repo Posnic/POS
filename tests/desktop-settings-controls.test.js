@@ -11,7 +11,7 @@ function page(t, changes = {}) {
   t.after(() => dom.window.close());
   const w = dom.window, $ = require('jquery')(w), calls = [];
   w.$ = w.jQuery = $;
-  w.PosnicPro = { escapeHtml: text => $('<i>').text(text).html(), i18n: { t: (_key, fallback) => fallback }, userACL: { branch: { write: true } } };
+  w.PosnicPro = { authority: require('./helpers/ui-authority'), escapeHtml: text => $('<i>').text(text).html(), i18n: { t: (_key, fallback) => fallback }, userACL: { branch: { write: true } } };
   const capture = name => async data => { calls.push([name, JSON.parse(JSON.stringify(data))]); return { success: true }; };
   w.electronAPI = {
     platform: 'linux', desktop: { capabilities: async () => ({ version: '1.8.0', backup: true }), open: capture('open'), getBehaviour: async () => ({ supported: false }), saveBehaviour: capture('behaviour') },

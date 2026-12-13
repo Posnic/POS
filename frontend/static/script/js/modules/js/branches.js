@@ -124,7 +124,7 @@ PosnicPro.branches = {
                     PosnicPro.alert('error', PosnicPro.i18n.t('lang_switch_to_this_branch_to_edit_its_settings', 'Switch to this branch to edit its settings.'));
                     return;
                 }
-                if (PosnicPro.local.get('usertype') === 'super_admin') {
+                if (PosnicPro.authority.installationOwner(PosnicPro.local.get('usertype'))) {
                     var base = new URL(typeof API_URL === 'string' ? API_URL : '/api/', location.href);
                     $('#branch-admin-panel').attr('href', new URL('/api/branch-administration/panel', base).href);
                     $('#branch-admin-card').prop('hidden', false);

@@ -955,7 +955,7 @@ PosnicPro.settings = {
                 $('#allow_payment_correction').prop('checked', data.allow_payment_correction === true || data.allow_payment_correction === 'true');
                 var saleHardDelete = data.allow_sale_hard_delete === true || data.allow_sale_hard_delete === 'true';
                 $('#allow_sale_hard_delete').prop('checked', saleHardDelete);
-                $('#sale_hard_delete_setting').toggle(PosnicPro.local.get('usertype') === 'super_admin');
+                $('#sale_hard_delete_setting').toggle(PosnicPro.authority.installationOwner(PosnicPro.local.get('usertype')));
                 PosnicPro.local.set('allow_sale_hard_delete', saleHardDelete ? 'true' : 'false');
                 PosnicPro.local.set('allow_sale_date_edit', (data.allow_sale_date_edit === 'false' || data.allow_sale_date_edit === false) ? 'false' : 'true');
                 const dbValue = data.sms_auto_send_time; // Replace with your actual database value
@@ -2287,7 +2287,7 @@ if ($wrapper.length) {
                 sales_return_days: $('#sales_return_days').val(),
                 allow_sale_date_edit: ($('#allow_sale_date_edit').is(":checked")) ? 'true' : 'false',
                 allow_payment_correction: $('#allow_payment_correction').is(':checked'),
-                allow_sale_hard_delete: PosnicPro.local.get('usertype') === 'super_admin' ? $('#allow_sale_hard_delete').is(':checked') : undefined,
+                allow_sale_hard_delete: PosnicPro.authority.installationOwner(PosnicPro.local.get('usertype')) ? $('#allow_sale_hard_delete').is(':checked') : undefined,
                 indian_gst: $('#indian_gst').val(),
                 branch_gstin_number: $('#branch_gstin_number').val(),
                 print_type: $('#print_type').val(),

@@ -389,7 +389,7 @@
     }
     if (aclCan('branch', 'write')) {
       const activeBranch = PosnicPro.local.get('branch_id_set');
-      if (PosnicPro.local.get('usertype') === 'super_admin' && /^[a-f0-9]{24}$/i.test(activeBranch)) {
+      if (PosnicPro.authority.installationOwner(PosnicPro.local.get('usertype')) && /^[a-f0-9]{24}$/i.test(activeBranch)) {
         list.set('branch-admin-grant', { hash: 'branches/' + activeBranch + '/edit', control: 'branch-admin-email',
           name: 'Branch Admin access', group: 'Settings', keywords: 'delegate administrator issue revoke branch credential' });
       }
