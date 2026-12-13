@@ -7,6 +7,7 @@
   'use strict';
   // Presentation labels mirror json/tax_profiles.json; regression tests keep them aligned.
   const countryLabels = {
+    KE: ['VAT', 'KRA PIN'],
     IN: ['GST', 'GSTIN'],
     US: ['Sales Tax', "Seller's Permit"],
     GB: ['VAT', 'VAT No.'],
@@ -27,6 +28,8 @@
   };
   const countryAliases = {
     australia: 'AU',
+    kenya: 'KE',
+    ken: 'KE',
     canada: 'CA',
     france: 'FR',
     germany: 'DE',
@@ -58,6 +61,11 @@
       data.branch_country || data.country || data.sortname || fallbackCountry || ''
     ).trim();
     return countryAliases[country.toLowerCase()] || country.toUpperCase();
+  }
+  function numberLocale(data, fallbackCountry) {
+    if (data.number_format === 'indian') return 'en-IN';
+    if (data.number_format === 'international' || countryCode(data, fallbackCountry) === 'KE')
+      return 'en-KE';
   }
   function taxLabel(data, fallbackCountry) {
     const labels = countryLabels[countryCode(data, fallbackCountry)];
@@ -362,6 +370,7 @@
     return out;
   }
   return {
+    numberLocale: numberLocale,
     countryCode: countryCode,
     taxLabel: taxLabel,
     taxRegistrationLabel: taxRegistrationLabel,

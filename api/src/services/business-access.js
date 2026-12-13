@@ -1,4 +1,5 @@
 'use strict';
+const accountAuthority = require('../utils/account-authority');
 
 const crypto = require('node:crypto');
 const { ObjectId } = require('mongodb');
@@ -30,7 +31,7 @@ function active(user, now) {
 }
 function capabilities(user) {
   const access = resolveAccess(user);
-  const owner = ['admin', 'super_admin'].includes(user.usertype || user.role);
+  const owner = accountAuthority.adminType(user.usertype || user.role);
   const financials =
     owner || (access.dashboard?.read === true && access.dashboard?.financials === true);
   return [

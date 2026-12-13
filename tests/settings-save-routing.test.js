@@ -16,7 +16,7 @@ function setup() {
     $.fn.valid = () => true;
     const requests = [];
     let receiptSaves = 0;
-    w.PosnicPro = {
+    w.PosnicPro = { authority: require('./helpers/ui-authority'),
         local: { get: () => 'super_admin' },
         settings: { _moduleToggleIds: ['module_demo_data_enable'], _printDocs: { header: '', footer: '' }, _modulesRemoteBranch: () => null, tableOrderLimitValue: () => 1 },
         receiptDesignerEditor: { save: () => { receiptSaves++; } },

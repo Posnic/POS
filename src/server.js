@@ -336,6 +336,7 @@ module.exports = async function startServer(options = {}) {
     
     // Add mongoClient to app.locals for session filter utility
     app.locals.mongoClient = mongoClient;
+    app.locals.maintenanceAccess = options.maintenanceAccess;
     console.log("✅ MongoDB Client added to app.locals for session management");
 
     reportProgress({ stage: 'database-health', text: 'Checking database health...', details: 'Validating indexes and settings', progress: 84 });

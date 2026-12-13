@@ -362,7 +362,7 @@ test('Core Settings exact numeric toggle survives reload and controls real Sales
   const settings = new SettingsRepository();
   const branchReader = new Branch.BranchModel();
   branchReader.model = {
-    findById: (id) => ({lean: () => db.collection('branches').findOne({_id: new ObjectId(String(id))})}),
+    findOne: ({_id, ...scope}) => ({lean: () => db.collection('branches').findOne({...scope, _id: new ObjectId(String(_id))})}),
   };
   await db.collection('branches').updateOne({_id:ctx.branchId}, {$set:{online_ordering:{store_id:'TEST'}}});
   for (const itemid of ['11','110','111']) {

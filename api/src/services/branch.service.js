@@ -19,9 +19,9 @@ class BranchesService {
   /**
    * Get branch statistics
    */
-  async getBranchStatistics() {
+  async getBranchStatistics(filter = {}) {
     try {
-      const stats = await this.repository.getBranchStats();
+      const stats = await this.repository.getBranchStats(filter);
 
       return {
         status: true,
@@ -40,7 +40,7 @@ class BranchesService {
   /**
    * Search branches
    */
-  async searchBranches(query, limit = 10) {
+  async searchBranches(query, limit = 10, filter = {}) {
     try {
       /*
        * The search term has to be a string, and it has to be inert.
@@ -74,7 +74,7 @@ class BranchesService {
        * is worse than the hole this was closing.
        */
 
-      const branches = await this.repository.searchBranches(term, limit);
+      const branches = await this.repository.searchBranches(term, limit, filter);
 
       return {
         status: true,
@@ -128,9 +128,9 @@ class BranchesService {
   /**
    * Get branch options for dropdown
    */
-  async getBranchOptions() {
+  async getBranchOptions(filter = {}) {
     try {
-      const options = await this.repository.getBranchOptions();
+      const options = await this.repository.getBranchOptions(filter);
 
       return {
         status: true,
@@ -149,9 +149,9 @@ class BranchesService {
   /**
    * Get first branch (fallback helper)
    */
-  async getFirstBranch() {
+  async getFirstBranch(filter = {}) {
     try {
-      const branch = await this.repository.getFirstBranch();
+      const branch = await this.repository.getFirstBranch(filter);
       return branch;
     } catch (error) {
       return null;

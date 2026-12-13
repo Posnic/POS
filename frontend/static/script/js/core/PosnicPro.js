@@ -116,6 +116,14 @@ if (!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches)) {
 }
 
 PosnicPro = {
+    // Visibility only. The server checks permissions and branch scope on every operation.
+    authority: Object.freeze({
+        installationOwner: function (type) { return type === 'super_admin'; },
+        admin: function (type) { return this.installationOwner(type) || type === 'admin'; },
+        moduleAdmin: function (type) { return this.admin(type) || type === 'owner'; },
+        manager: function (type) { return this.admin(type) || type === 'manager'; },
+        storeManager: function (type) { return this.manager(type) || type === 'owner' || type === 'store_manager'; }
+    }),
     /*
      * The address printed when a shop turns "Print URL" on.
      *
@@ -721,7 +729,7 @@ PosnicPro = {
         $('.display-current-branch').select2('val', [branch_id]);
 
         addNewBranch = '<option data-page="branches/new" class="page_url" value="true" data-t="lang_add_new_branch">Add New Branch</option>';
-        if (PosnicPro.local.get('usertype') === 'super_admin') {
+        if (PosnicPro.authority.installationOwner(PosnicPro.local.get('usertype'))) {
             var ChangeBranchOption = addNewBranch.concat(dashboardBranchOption);
         } else {
             var ChangeBranchOption = dashboardBranchOption;
@@ -2211,7 +2219,7 @@ PosnicPro = {
     posCan: function (action) {
         var usertype = PosnicPro.local.get('usertype');
         // Owner-class accounts always pass (also grandfathers pre-roles shops).
-        if (usertype === 'super_admin' || usertype === 'admin' || usertype === 'manager') {
+        if (PosnicPro.authority.moduleAdmin(usertype)) {
             return true;
         }
         var pos = PosnicPro.userACL && PosnicPro.userACL.pos;
@@ -2636,7 +2644,7 @@ PosnicPro = {
         },
     },
     getAllSelectedCollections: function () {
-        if (PosnicPro.local.get('usertype') === 'super_admin' || PosnicPro.local.get('usertype') === 'admin') {
+        if (PosnicPro.authority.admin(PosnicPro.local.get('usertype'))) {
             if ($('#checkall').is(':checked', true) || $('.dangerzone').is(':checked', true)) {
                 if ($('.dangerzone').is(':checked', true)) {
                     var checkedIds = $(".dangerzone:checked").map(function () {
@@ -2657,7 +2665,7 @@ PosnicPro = {
     },
     getSelectedDangerZoneCollection: function (param) {
         if (!$('.delete_single').is('[disabled=disabled]')) {
-            if (PosnicPro.local.get('usertype') === 'super_admin') {
+            if (PosnicPro.authority.installationOwner(PosnicPro.local.get('usertype'))) {
                 if (PosnicPro.deleteConfirmation) {
                     PosnicPro.callbackRegistry = {};
                     PosnicPro.delete('setting/deleteCollection?collection=' + param, function (response) {
@@ -2768,7 +2776,7 @@ PosnicPro = {
         // flag existed; anyone else needs it granted. Mirrors the server gate.
         if (access.indexOf('financials') !== -1) {
             var usertype = PosnicPro.local.get('usertype');
-            var okFin = usertype === 'admin' || usertype === 'super_admin' ||
+            var okFin = PosnicPro.authority.admin(usertype) ||
                 PosnicPro.checkAccess(module, 'financials');
             access = okFin ? access.replace('financials', 'true') : access.replace('financials', 'false');
         }
@@ -2786,7 +2794,7 @@ PosnicPro = {
         }
 
         if (access.indexOf('super') !== -1) {
-            access = PosnicPro.local.get('usertype') === 'super_admin' ? access.replace("super", "true") : access.replace("super", "false");
+            access = PosnicPro.authority.installationOwner(PosnicPro.local.get('usertype')) ? access.replace("super", "true") : access.replace("super", "false");
         }
         if (!eval(access)) {
             $(element).remove();

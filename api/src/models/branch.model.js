@@ -1,3 +1,4 @@
+const accountAuthority = require('../utils/account-authority');
 const { searchPattern } = require('../utils/safe-search');
 const { Schema, Types } = require('mongoose');
 const onlineOrdering = require('../utils/online-ordering');
@@ -57,6 +58,7 @@ const branchSchema = new Schema(
     currency_text: { type: String },
     currency_value: { type: Array, default: [] },
     currency: { type: String },
+    number_format: { type: String, enum: ['auto', 'international', 'indian'], default: 'auto' },
     time_zone: { type: String, default: 'Asia/Calcutta' },
     branch_gstin_number: { type: String },
     from_mail: { type: String },
@@ -422,6 +424,7 @@ class BranchModel {
       textlocal_sender: { type: 'String', select: true },
       theme: { type: 'String', select: true },
       time_format: { type: 'String', select: true, defaultValue: 'enable' },
+      number_format: { type: 'String', select: true, defaultValue: 'auto' },
       time_zone: { type: 'String', select: true, defaultValue: 'Asia/Calcutta' },
       timeIntervalSetting: { type: 'String', select: true },
       to_mail: { type: 'String', select: true },
@@ -489,7 +492,9 @@ class BranchModel {
 
       const extraFilter = {
         $and: [
-          { _id: { $in: branchIds } },
+          ...(require('../utils/account-authority').installationOwner(user)
+            ? []
+            : [{ _id: { $in: branchIds } }]),
           { license: context.license ? new Types.ObjectId(context.license) : null },
         ],
       };
@@ -626,7 +631,7 @@ class BranchModel {
       }
 
       // PHP lines 887-913: Get register list from branch
-      const branch = await this.model.findById(branchId).lean();
+      const branch = await this.model.findOne({ _id: branchId, license: user?.license }).lean();
       if (!branch) {
         return {
           status: false,
@@ -705,8 +710,7 @@ class BranchModel {
       if (user && user._id) {
         try {
           const type = String(user.usertype || '').toLowerCase();
-          const unrestricted = ['owner', 'admin', 'super_admin', 'manager', 'store_manager'];
-          if (!unrestricted.includes(type)) {
+          if (!accountAuthority.storeManagerType(type)) {
             const userDoc = await this.model.db
               .collection('users')
               .findOne({ _id: new Types.ObjectId(user._id) }, { projection: { registers: 1 } });
@@ -752,7 +756,7 @@ class BranchModel {
    * @param {string} id
    * @returns {Promise<Object>}
    */
-  async getBranchDetails(id) {
+  async getBranchDetails(id, companyScope) {
     try {
       if (!id || !Types.ObjectId.isValid(id)) {
         return {
@@ -762,7 +766,7 @@ class BranchModel {
         };
       }
 
-      const branch = await this.model.findById(id).lean();
+      const branch = await this.model.findOne({ _id: id, ...companyScope }).lean();
 
       if (!branch) {
         return {

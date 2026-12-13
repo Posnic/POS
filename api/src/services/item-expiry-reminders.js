@@ -1,4 +1,5 @@
 'use strict';
+const accountAuthority = require('../utils/account-authority');
 const moment = require('moment-timezone');
 const { context, allowed, fail } = require('../utils/branch-access');
 function preference(branch) {
@@ -10,7 +11,7 @@ function preference(branch) {
 }
 async function scoped(req, write = false) {
   if (!req.user || !allowed(req.user, 'item', 'read')) fail('Item permission is required.', 403);
-  if (write && !['owner', 'super_admin', 'admin'].includes(req.user.usertype))
+  if (write && !accountAuthority.moduleAdminType(req.user.usertype))
     fail('An administrator must configure expiry reminders.', 403);
   return context(req);
 }
@@ -61,7 +62,7 @@ async function list(req, now = new Date(), report = false) {
     return {
       ...settings,
       ...range,
-      canManage: ['owner', 'super_admin', 'admin'].includes(req.user.usertype),
+      canManage: accountAuthority.moduleAdminType(req.user.usertype),
       page,
       total: 0,
       rows: [],
@@ -142,7 +143,7 @@ async function list(req, now = new Date(), report = false) {
   return {
     ...settings,
     ...range,
-    canManage: ['owner', 'super_admin', 'admin'].includes(req.user.usertype),
+    canManage: accountAuthority.moduleAdminType(req.user.usertype),
     page,
     total: result?.count[0]?.total || 0,
     rows: (result?.rows || []).map((row) => ({

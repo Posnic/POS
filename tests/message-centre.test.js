@@ -19,7 +19,7 @@ function setup() {
     return this;
   };
   w.confirm = () => true;
-  w.PosnicPro = {
+  w.PosnicPro = { authority: require('./helpers/ui-authority'),
     local: { get: () => "super_admin" },
     i18n: { t: (k, t) => t },
     alert() {},

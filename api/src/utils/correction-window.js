@@ -1,4 +1,5 @@
 'use strict';
+const accountAuthority = require('./account-authority');
 
 const keys = ['purchase_edit_days', 'spoilage_edit_days', 'sales_return_days'];
 
@@ -50,9 +51,7 @@ function assertAllowed({ branch = {}, key, record, now = new Date(), bypass = fa
 function purchaseAdmin(user, desktop = process.env.POSNIC_DESKTOP === '1') {
   return (
     !desktop &&
-    ['owner', 'admin', 'super_admin'].includes(
-      String(user?.usertype || user?.role || '').toLowerCase()
-    )
+    accountAuthority.moduleAdminType(String(user?.usertype || user?.role || '').toLowerCase())
   );
 }
 
