@@ -3722,7 +3722,7 @@ PosnicPro = {
             }).then(function () { finish(); }, finish);
         });
     },
-    printView: function (contents, image) {
+    printView: function (contents, image, layout) {
         var designMatch = String(contents).match(/data-receipt-design="(58|80|112|a4|a5|letter)"/);
         if (designMatch && PosnicPro.receiptDesigner) return PosnicPro.receiptDesigner.print(contents, designMatch[1]);
         var assetBase = new URL(PosnicPro.baseUrl || '.', document.baseURI).href;
@@ -3735,7 +3735,7 @@ PosnicPro = {
             // there was no catch and no message: pressing Print did nothing at
             // all. The browser path below already guarded this; the desktop
             // path, the one that actually runs on a till, did not.
-            var data = PosnicPro.resolvePrintType();
+            var data = layout || PosnicPro.resolvePrintType();
 
             /*
              * Thermal receipts go as ESC/POS; A4 still goes as a page.
@@ -3780,7 +3780,7 @@ PosnicPro = {
              */
             html += '<link href="' + assetBase + 'static/pages/print.css" rel="stylesheet" type="text/css" />';
             }
-            html += '<style type="text/css" media="print">' + PosnicPro.paperCss() + '</style>';
+            html += '<style type="text/css" media="print">' + PosnicPro.paperCss(layout === 'a4' ? 'a4' : undefined) + '</style>';
             html += contents;
             html += '<div class="col-md-12 col-sm-12 col-xs-12"><div class="invoice-policy" style="text-align:center;">';
             if (image) {
@@ -3811,6 +3811,8 @@ PosnicPro = {
                     // undefined, not null: the main process treats undefined as
                     // "use the system default", where null is a bad argument.
                     printerName: printerName || undefined,
+                    // Match the HTML sheet. The desktop fallback is a metre-long roll.
+                    ...(layout ? { pageSize: layout === 'a4' ? 'a4' : PosnicPro.resolvePaperWidth() + 'mm' } : {}),
                     forceHtml: true,
                     silent: true,
                     printBackground: true,
@@ -3833,7 +3835,7 @@ PosnicPro = {
         }
         
             // Web: existing iframe print
-        var data = PosnicPro.resolvePrintType();
+        var data = layout || PosnicPro.resolvePrintType();
 
         var frame1 = $('<iframe />');
         frame1[0].name = "frame1";
@@ -3855,7 +3857,7 @@ PosnicPro = {
         } else {
             frameDoc.document.write('<link href="' + assetBase + 'static/pages/print.css" rel="stylesheet" type="text/css" />');
         }
-        frameDoc.document.write('<style type="text/css" media="print">' + PosnicPro.paperCss() + '</style>');
+        frameDoc.document.write('<style type="text/css" media="print">' + PosnicPro.paperCss(layout === 'a4' ? 'a4' : undefined) + '</style>');
         frameDoc.document.write(contents);
 
         // Center barcode image and, if enabled, the URL in the print footer
