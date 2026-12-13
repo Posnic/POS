@@ -2754,6 +2754,14 @@ const getLatestSales = async ({ branchId, licenseId, holdOnly }, { SaleModel } =
 const getDailySalesReportAggregates = async ({ match, cancellationMatch }, { SaleModel } = {}) => {
   const Model = getModel(SaleModel);
 
+  // Older imports stored a unit cost. Checkout stores the extended line cost.
+  const legacyLineCost = {
+    $multiply: [
+      toNumberExpression('$items.quantity'),
+      toNumberExpression('$items.company_price'),
+    ],
+  };
+
   const productPipeline = [
     { $match: match },
     { $unwind: '$items' },
@@ -2799,10 +2807,12 @@ const getDailySalesReportAggregates = async ({ match, cancellationMatch }, { Sal
         },
         totalCompanyPrice: {
           $sum: {
-            $multiply: [
-              { $toDouble: { $ifNull: ['$items.quantity', 0] } },
-              { $toDouble: { $ifNull: ['$items.company_price', 0] } },
-            ],
+            $convert: {
+              input: '$items.company_price_total',
+              to: 'double',
+              onNull: legacyLineCost,
+              onError: legacyLineCost,
+            },
           },
         },
         totalTax: {
