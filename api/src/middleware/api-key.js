@@ -61,10 +61,14 @@ function actionFor(method) {
 }
 
 function moduleFor(path) {
-  const first = String(path || '')
+  const segments = String(path || '')
     .split('?')[0]
     .split('/')
-    .filter(Boolean)[0];
+    .filter(Boolean);
+  // Express includes the outer /api mount in baseUrl. Strip only that
+  // known prefix; unknown endpoints must still fail closed.
+  if (segments[0]?.toLowerCase() === 'api') segments.shift();
+  const first = segments[0];
   if (!first) return null;
   return MODULE_BY_PREFIX[first.toLowerCase()] || null;
 }

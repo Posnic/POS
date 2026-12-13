@@ -135,7 +135,9 @@ class WhatsAppService extends EventEmitter {
       client = new Client({
         authTimeoutMs: 90000,
         webVersionCache: { type: 'none' },
-        deviceName: 'Posnic',
+        // Keep WhatsApp's native device label. Overriding it calls a private
+        // browser-info module that can be null before QR setup (wwebjs 1.34.7).
+        // Branding must never prevent authentication.
         authStrategy: new LocalAuth({
           clientId: clientKey,
           dataPath: this.sessionPath,
@@ -252,6 +254,25 @@ class WhatsAppService extends EventEmitter {
     client.inject = async (...args) => {
       for (let attempt = 0; ; attempt++) {
         try {
+          // Debug.VERSION can appear before WhatsApp's auth modules finish loading.
+          // The upstream injector dereferences Socket immediately; wait for it
+          // in this same browser rather than failing a first-time connection.
+          if (client.pupPage?.waitForFunction) {
+            await client.pupPage.waitForFunction(
+              () => {
+                try {
+                  // Runs in WhatsApp's page, not in Node.
+                  // eslint-disable-next-line no-undef
+                  const page = window;
+                  const loadWebModule = page.require?.bind(page);
+                  return !!(loadWebModule && loadWebModule('WAWebSocketModel')?.Socket);
+                } catch (_) {
+                  return false;
+                }
+              },
+              { timeout: 90000, polling: 250 }
+            );
+          }
           return await inject(...args);
         } catch (error) {
           if (

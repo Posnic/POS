@@ -925,3 +925,49 @@ test('authenticated session hides its QR and expires if ready never arrives', as
     jest.useRealTimers();
   }
 });
+
+test('QR setup does not depend on WhatsApp private device-branding modules', async () => {
+  await service.initializeClient('nativeLabel', 'branch');
+  const { Client } = require('whatsapp-web.js');
+  const options = Client.mock.calls[Client.mock.calls.length - 1][0];
+  expect(options.deviceName).toBeUndefined();
+  expect(options.browserName).toBeUndefined();
+});
+
+test('attachment waits for the auth socket before injection and fails closed on timeout', async () => {
+  const order = [];
+  let predicate;
+  const client = {
+    pupPage: {
+      waitForFunction: jest.fn(async (fn) => {
+        predicate = fn;
+        order.push('ready');
+      }),
+    },
+    inject: jest.fn(async () => {
+      order.push('inject');
+    }),
+  };
+  service._recoverNavigationDuringInjection(client);
+  await client.inject();
+  expect(order).toEqual(['ready', 'inject']);
+  // Keep the callback's coverage closure intact. Serializing instrumented code
+  // into another VM discards Istanbul's counters, unlike a production build.
+  const run = (window) => {
+    const previous = Object.getOwnPropertyDescriptor(global, 'window');
+    Object.defineProperty(global, 'window', { configurable: true, value: window });
+    try {
+      return predicate();
+    } finally {
+      if (previous) Object.defineProperty(global, 'window', previous);
+      else delete global.window;
+    }
+  };
+  expect(run({})).toBe(false);
+  expect(run({ require: () => null })).toBe(false);
+  expect(run({ require: () => ({ Socket: {} }) })).toBe(true);
+  order.length = 0;
+  client.pupPage.waitForFunction.mockRejectedValueOnce(new Error('Readiness timed out'));
+  await expect(client.inject()).rejects.toThrow('Readiness timed out');
+  expect(order).toEqual([]);
+});

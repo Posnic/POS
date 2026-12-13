@@ -985,5 +985,10 @@
   "Could not send your message. Your comment is kept; please retry.": "ඔබේ පණිවිඩය යැවීමට නොහැකි විය. ඔබේ අදහස තබා ඇත; කරුණාකර නැවත උත්සාහ කරන්න.",
   "Invalid item": "අවලංගු අයිතමය",
   "Please wait a minute before sending another message.": "තවත් පණිවිඩයක් යැවීමට පෙර විනාඩියක් බලා සිටින්න.",
-  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "ගිණුමක් මෙම විද්යුත් තැපැල් ලිපිනය භාවිතා කරන්නේ නම්, අපි මුරපදය යළි පිහිටුවීමේ සබැඳියක් එවනු ඇත. ඔබේ එන පෙට්ටිය සහ ස්පෑම් ෆෝල්ඩරය පරීක්ෂා කරන්න."
+  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "ගිණුමක් මෙම විද්යුත් තැපැල් ලිපිනය භාවිතා කරන්නේ නම්, අපි මුරපදය යළි පිහිටුවීමේ සබැඳියක් එවනු ඇත. ඔබේ එන පෙට්ටිය සහ ස්පෑම් ෆෝල්ඩරය පරීක්ෂා කරන්න.",
+  "Supplier invoice number must be text of at most 100 characters.": "සැපයුම්කරු ඉන්වොයිසි අංකය වැඩිම අක්ෂර 100 කින් යුත් පෙළ විය යුතුය.",
+  "Branch settings unavailable. Refresh before returning stock.": "ශාඛා සැකසුම් නොමැත. තොගය ආපසු ලබා දීමට පෙර නැවුම් කරන්න.",
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "මිශ්ර අලෙවිය ඇතුළුව ආදර්ශන නිෂ්පාදන සහ ඒ ආශ්රිත අලෙවියන් ඉවත් කර ඇත. ඔබට ඔබේම නිෂ්පාදන වලින් ආරම්භ කළ හැකිය.",
+  "Enter a valid non-negative purchase rate.": "වලංගු සෘණ නොවන මිලදී ගැනීමේ අනුපාතයක් ඇතුළත් කරන්න.",
+  "Purchase not found in this branch.": "මෙම ශාඛාවේ මිලදී ගැනීම සොයාගත නොමැත."
 }

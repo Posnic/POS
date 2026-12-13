@@ -579,9 +579,10 @@ $(document).on('click', '.mobile-inventory-close', function () {
         $('<p>').text('Estimated value at item cost: '+known.toFixed(2)+(unknown?' + '+unknown+' item(s) with unknown cost':'')+'. This is not sales revenue.').appendTo(root);
         var actions=$('<div class="d-flex flex-wrap" style="gap:8px">').appendTo(root);
         function button(id,text,css){$('<button>').attr('id',id).attr('class','btn '+(css||'btn-outline-primary')).text(text).appendTo(actions);}
+        if(d.correctionMessage)$('<p class="text-muted">').text(d.correctionMessage).appendTo(root);
         if(d.canEdit)button('sp_edit','Edit');
         if(d.canWrite&&['draft','pending','approving','conflict'].includes(d.state))button('sp_apply','Retry save','btn-primary');
-        if(d.canWrite&&d.kind!=='reversal'&&['accepted','conflict','reversal_pending'].includes(d.state)&&(d.applied||[]).length){
+        if(d.canWrite&&d.canCorrect!==false&&d.kind!=='reversal'&&['accepted','conflict','reversal_pending'].includes(d.state)&&(d.applied||[]).length){
             $('<span class="text-muted align-self-center">').text(PosnicPro.i18n.t('lang_made_a_mistake', 'Made a mistake?')).appendTo(actions);
             button('sp_reverse','Undo stock deduction','btn-link');
         }

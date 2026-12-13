@@ -159,6 +159,8 @@
       "src/download-mongodb.bat",
       "src/start-bundled-mongodb.bat",
       "src/mongodb-manager.js",
+      "src/local-mongo-ownership.js",
+      "src/database-restart.js",
       "src/local-ports.js",
       "src/backup-manager.html",
       "src/backup-manager.js",
@@ -302,6 +304,10 @@
       {
         "from": "src/server.js",
         "to": "server.js"
+      },
+      {
+        "from": "src/listen-local-api.js",
+        "to": "listen-local-api.js"
       },
       {
         "from": "src/uploads-migration.js",

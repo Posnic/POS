@@ -985,5 +985,10 @@
   "Could not send your message. Your comment is kept; please retry.": "Không thể gửi tin nhắn của bạn. Bình luận của bạn được giữ lại; vui lòng thử lại.",
   "Invalid item": "Mục không hợp lệ",
   "Please wait a minute before sending another message.": "Vui lòng đợi một phút trước khi gửi tin nhắn khác.",
-  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Nếu tài khoản sử dụng địa chỉ email này, chúng tôi sẽ gửi liên kết đặt lại mật khẩu. Kiểm tra hộp thư đến và thư mục thư rác của bạn."
+  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Nếu tài khoản sử dụng địa chỉ email này, chúng tôi sẽ gửi liên kết đặt lại mật khẩu. Kiểm tra hộp thư đến và thư mục thư rác của bạn.",
+  "Supplier invoice number must be text of at most 100 characters.": "Số hóa đơn nhà cung cấp phải là văn bản tối đa 100 ký tự.",
+  "Branch settings unavailable. Refresh before returning stock.": "Cài đặt chi nhánh không khả dụng. Làm mới trước khi trả lại cổ phiếu.",
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "Các sản phẩm demo và doanh số bán hàng liên quan đã bị loại bỏ, bao gồm cả bán hàng hỗn hợp. Bạn có thể bắt đầu với sản phẩm của riêng bạn.",
+  "Enter a valid non-negative purchase rate.": "Nhập tỷ lệ mua không âm hợp lệ.",
+  "Purchase not found in this branch.": "Mua hàng không tìm thấy trong chi nhánh này."
 }

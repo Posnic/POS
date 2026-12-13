@@ -985,5 +985,10 @@
   "Could not send your message. Your comment is kept; please retry.": "Не можев да ја испратите вашата порака. Вашиот коментар е задржан; ве молиме обидете се повторно.",
   "Invalid item": "Невалидна ставка",
   "Please wait a minute before sending another message.": "Ве молиме почекајте една минута пред да испратите друга порака.",
-  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Ако некоја сметка ја користи оваа адреса за е-пошта, ќе испратиме врска за ресетирање на лозинката. Проверете го вашето сандаче и папката за спам."
+  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Ако некоја сметка ја користи оваа адреса за е-пошта, ќе испратиме врска за ресетирање на лозинката. Проверете го вашето сандаче и папката за спам.",
+  "Supplier invoice number must be text of at most 100 characters.": "Бројот на фактурата на добавувачот мора да биде текст од најмногу 100 знаци.",
+  "Branch settings unavailable. Refresh before returning stock.": "Прилагодувањата на гранката недостапни. Освежете пред да ги вратите залихите.",
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "Демо производите и поврзаната продажба се отстранети, вклучувајќи мешана продажба. Можете да започнете со вашите сопствени производи.",
+  "Enter a valid non-negative purchase rate.": "Внесете валидна ненегативна стапка на купување.",
+  "Purchase not found in this branch.": "Купувањето не е пронајдено во оваа гранка."
 }

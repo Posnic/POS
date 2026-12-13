@@ -397,3 +397,23 @@ test('legacy desktop shipping printer migrates without borrowing the Windows def
   assert.equal(jobs[0].printerName,'Office');
   assert.equal(jobs[0].pageSize.width,148000);
 });
+
+for (const [printer, timeout] of [['Microsoft Print to PDF', 120000], ['Counter', 5000]]) {
+  test(`${printer} keeps the source window alive for its expected print callback`, async () => {
+    const source = read('src/hardware-manager.js');
+    const start = source.indexOf('  async _sendPrintJob('), end = source.indexOf('  async _printViaPdfFallback(', start);
+    let scheduled, callback;
+    const method = vm.runInNewContext('({' + source.slice(start, end) + '})._sendPrintJob', {
+      process: {platform: 'win32'}, require: () => ({randomUUID: () => 'test-job'}),
+      spooler: {submit: ({submit}) => submit()},
+      setTimeout: (_fn, ms) => { scheduled = ms; return 1; }, clearTimeout() {},
+    });
+    const pending = method.call({}, {webContents: {
+      executeJavaScript: async () => {}, print: (_opts, done) => { callback = done; },
+    }}, {deviceName: printer});
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(scheduled, timeout);
+    callback(true);
+    assert.equal((await pending).success, true);
+  });
+}

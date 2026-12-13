@@ -18,7 +18,7 @@ function setup(failBulk = false, noBarcode = false, delayedBulk = false, pages =
     w.eval(script('vendor/label-qr.js'));
     const $ = w.jQuery;
     $.fn.modal = function () { this.addClass('show'); return this; };
-    const items = Array.from({ length: pages ? 60 : 30 }, (_, i) => ({ _id: String(i), name: 'Product ' + i, barcode_id: noBarcode ? '' : '7622202828256', label_price: 1.75, label_currency_digits: 2 }));
+    const items = Array.from({ length: pages ? 60 : 30 }, (_, i) => ({ _id: String(i), name: 'Product ' + i, barcode_id: noBarcode ? '' : '7622202828256', label_price: 1.75, mrp_price: '2.50', label_currency_digits: 2 }));
     let releaseBulk;
     const requests = [];
     w.PosnicPro = {
@@ -46,6 +46,46 @@ function setup(failBulk = false, noBarcode = false, delayedBulk = false, pages =
     $('#bar-height').val(30); $('#bar-width').val(1);
     return { dom, w, $, requests, release: () => releaseBulk(), next: () => $('#sl-next-step').trigger('click'), selectAll: async () => { $('#sl-all').prop('checked', true).trigger('change'); await tick(); }, getPrint: () => printed };
 }
+
+for (const paper of ['a4', 'roll']) {
+    test('MRP is opt-in and survives preview, print and reopening on ' + paper, async () => {
+        const { dom, w, $, next, getPrint } = setup();
+        try {
+            await w.PosnicShelfLabels.open('0'); await tick(); next();
+            $('#sl-paper').val(paper).trigger('change');
+            assert.equal($('#sl-mrp').is(':checked'), false);
+            assert.doesNotMatch($('#sl-sample').text(), /MRP/);
+            $('#sl-mrp').prop('checked', true).trigger('change');
+            assert.match($('#sl-sample').text(), /MRP £ 2.50/);
+            next();
+            assert.match($('#sl-preview').text(), /MRP £ 2.50/);
+            next(); await w.PosnicShelfLabels.print(false);
+            const output = new JSDOM(getPrint().printable);
+            assert.match(output.window.document.querySelector('.sl-label').textContent, /MRP £ 2.50/);
+            assert.equal(output.window.document.querySelector('.sl-price').textContent, '£ 1.75');
+            output.window.close();
+            await w.PosnicShelfLabels.open('0'); await tick(); next();
+            assert.equal($('#sl-mrp').is(':checked'), true);
+            assert.match($('#sl-sample').text(), /MRP £ 2.50/);
+            $('#sl-mrp').prop('checked', false).trigger('change');
+            assert.doesNotMatch($('#sl-sample').text(), /MRP/);
+        } finally { dom.window.close(); }
+    });
+}
+
+test('MRP omits absent or invalid values and uses the item currency precision', () => {
+    const { dom, w } = setup();
+    try {
+        const s = { barcode: false, mrp: true, currency: '¥' };
+        const item = { name: 'Item', label_price: 100, label_currency_digits: 0 };
+        for (const mrp_price of [undefined, null, '', 'bad', 0, -1, Infinity, 'Infinity']) {
+            const node = w.PosnicShelfLabels.label(w.document, { ...item, mrp_price }, s, () => {});
+            assert.doesNotMatch(node.textContent, /MRP|Infinity|NaN/);
+        }
+        const node = w.PosnicShelfLabels.label(w.document, { ...item, mrp_price: '150' }, s, () => {});
+        assert.match(node.textContent, /MRP ¥ 150$/);
+    } finally { dom.window.close(); }
+});
 
 test('product row and name toggle selection once without interfering with copies', async () => {
     const { dom, w, $ } = setup();
@@ -473,5 +513,48 @@ test('central product-label settings apply custom media and PDF output without r
     assert.equal(sent[0].options.pageSize.width,60000);
     assert.equal(sent[0].options.copies,2);
     assert.equal($('#sl-status').text(),'PDF saved.');
+    dom.window.close();
+});
+
+test('offer template moves company first, preserves paper, and retains order in print and reopen', async () => {
+    const {dom,w,$,next,getPrint}=setup();
+    await w.PosnicShelfLabels.open('0'); await tick(); next();
+    $('[data-label-template="offer"]').trigger('click');
+    assert.equal($('#sl-sample .sl-label > :first-child').attr('class'),'sl-shop');
+    assert.equal($('#sl-width').val(),'72');
+    assert.equal($('#sl-discount').is(':checked'),true);
+    $('#sl-content-order [data-label-part="shop"] [data-move="1"]').trigger('click');
+    const order=$('#sl-content-order > div').map(function(){return this.dataset.labelPart;}).get();
+    assert.deepEqual(Array.from(order.slice(0,2)),['name','shop']);
+    next();next();await w.PosnicShelfLabels.print(false);
+    assert.match(getPrint().printable,/sl-shop/);
+    assert.ok(getPrint().printable.indexOf('Product 0') < getPrint().printable.indexOf('Test Shop'));
+    $('#view_print_lable').removeClass('show'); await w.PosnicShelfLabels.open('0');await tick();next();
+    assert.equal($('#sl-discount').is(':checked'),true);
+    assert.equal($('#sl-content-order > div').eq(1).attr('data-label-part'),'shop');
+    $('[data-label-template="qr"]').trigger('click');
+    assert.equal($('#sl-sample .sl-qr').length,1);
+    assert.equal($('#sl-discount').is(':checked'),false);
+    next();next();await w.PosnicShelfLabels.print(false);
+    assert.match(getPrint().printable,/class="sl-qr"/);
+    dom.window.close();
+});
+
+test('discount labels strike valid higher MRP only and print the precise savings',()=>{
+    const {dom,w}=setup();
+    const settings={barcode:false,mrp:true,discount:true,currency:'Rs',shop:'Company',contentOrder:['shop','price','name','code','details']};
+    const item={name:'Shirt',label_price:250,mrp_price:300,label_currency_digits:2};
+    const render=(data,options=settings)=>w.PosnicShelfLabels.label(w.document,data,options,()=>{});
+    let label=render(item);
+    assert.equal(label.firstChild.textContent,'Company');
+    assert.equal(label.querySelector('.sl-mrp').style.textDecoration,'line-through');
+    assert.equal(label.querySelector('.sl-saving').textContent,'Save Rs 50.00');
+    for(const mrp_price of [250,200,0,null,Infinity,'invalid']) {
+        label=render({...item,mrp_price});assert.equal(label.querySelector('.sl-saving'),null);
+        assert.ok(!label.querySelector('[style*="line-through"]'));
+    }
+    label=render(item,{...settings,discount:false});assert.equal(label.querySelector('.sl-saving'),null);
+    label=render(item,{...settings,mrp:false});assert.equal(label.querySelector('.sl-saving'),null);
+    label=render({...item,label_price:250.25,mrp_price:300.5});assert.equal(label.querySelector('.sl-saving').textContent,'Save Rs 50.25');
     dom.window.close();
 });

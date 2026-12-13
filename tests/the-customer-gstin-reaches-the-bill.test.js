@@ -201,7 +201,8 @@ test('the customer can be given one, and the controller accepts it', () => {
 
   /* And the form has the field, beside the GSTIN it belongs to. */
   const modal = fs.readFileSync(path.join(ROOT, 'frontend', 'modals', 'customer.html'), 'utf8');
-  const gstBlock = modal.slice(modal.indexOf('customer-gstr-number'));
+  const normalizedModal = modal.replace(/\r\n/g, '\n');
+  const gstBlock = normalizedModal.slice(normalizedModal.indexOf('customer-gstr-number'));
   assert.ok(
     gstBlock.indexOf('customer_company_name') > -1 &&
       gstBlock.indexOf('customer_company_name') < gstBlock.indexOf('</div>\n                            </div>'),

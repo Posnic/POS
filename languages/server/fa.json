@@ -985,5 +985,10 @@
   "Could not send your message. Your comment is kept; please retry.": "نتوانست پیام شما را ارسال کند. نظر شما حفظ شده است لطفا دوباره امتحان کنید.",
   "Invalid item": "آیتم نامعتبر",
   "Please wait a minute before sending another message.": "لطفاً قبل از ارسال پیام دیگر یک دقیقه صبر کنید.",
-  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "اگر حساب کاربری از این آدرس ایمیل استفاده کند، ما یک لینک تنظیم مجدد رمز عبور ارسال خواهیم کرد. صندوق ورودی و پوشه اسپم خود را بررسی کنید."
+  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "اگر حساب کاربری از این آدرس ایمیل استفاده کند، ما یک لینک تنظیم مجدد رمز عبور ارسال خواهیم کرد. صندوق ورودی و پوشه اسپم خود را بررسی کنید.",
+  "Supplier invoice number must be text of at most 100 characters.": "شماره فاکتور تامین کننده باید متن حداکثر 100 کاراکتر باشد.",
+  "Branch settings unavailable. Refresh before returning stock.": "تنظیمات شعبه در دسترس نیست قبل از بازگرداندن سهام، تازه کنید.",
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "محصولات آزمایشی و فروش مرتبط از جمله فروش مختلط حذف شده است. شما می توانید با محصولات خود شروع کنید.",
+  "Enter a valid non-negative purchase rate.": "نرخ خرید غیر منفی معتبر را وارد کنید.",
+  "Purchase not found in this branch.": "خرید در این شعبه یافت نشد."
 }

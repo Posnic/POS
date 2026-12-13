@@ -82,9 +82,46 @@ async function context(req, requireEnabled = true) {
     shopId: hash(id(t.licenseId)).slice(0, 24),
   };
 }
+// The handset sells one integer minor-unit price. Preserve the desktop rule and
+// its original inputs on the server grant so offline replay can book the discount.
+function catalogueDiscount(row, listPrice) {
+  const amount = Number(row.discount_amount || 0);
+  const percentage = Number(row.discount_percentage || 0);
+  if (!amount && !percentage && Number.isFinite(amount) && Number.isFinite(percentage)) return null;
+  if (
+    !Number.isFinite(amount) ||
+    !Number.isFinite(percentage) ||
+    amount < 0 ||
+    percentage < 0 ||
+    percentage > 100 ||
+    row.item_weight_machine_based
+  )
+    return { unsupported: true };
+  const unit = listPrice / 100;
+  const tax = Number(row.tax || 0);
+  const inclusive = row.tax_type === 'inclusive';
+  const result = computeLineTax({
+    sellingPrice: unit,
+    itemAmount: unit,
+    itemQuantity: 1,
+    itemTax: tax,
+    taxType: inclusive ? 'inclusive' : 'exclusive',
+    discountAmount: amount,
+    discountPercentage: percentage,
+  });
+  const exact = (inclusive ? result.total : result.total - result.tax) * 100;
+  const price = Math.round(exact);
+  if (!Number.isSafeInteger(price) || price < 0 || Math.abs(exact - price) > 1e-7) {
+    return { unsupported: true };
+  }
+  return { price, listPrice, amount, percentage, unitDiscount: result.discount };
+}
+
 function mapItem(row, options = {}) {
   const taxBps = Math.round(Number(row.tax || 0) * 100);
-  const price = minor(row.selling_price);
+  const listPrice = minor(row.selling_price);
+  const discount = catalogueDiscount(row, listPrice);
+  const price = discount?.price ?? listPrice;
   const code = String(row.plu_code || '');
   const rawImage =
     typeof row.image === 'string'
@@ -105,6 +142,7 @@ function mapItem(row, options = {}) {
         }
       : {}),
     price: Number.isSafeInteger(price) && price >= 0 && price <= 99999999999 ? price : 0,
+    ...(discount && !discount.unsupported ? { catalogueDiscount: discount } : {}),
     code: /^\d{1,6}$/.test(code) ? code : '',
     barcode: String(row.barcode_id || ''),
     barcodes: require('../utils/item-barcodes').codes(row),
@@ -138,8 +176,10 @@ function mapItem(row, options = {}) {
       price < 0 ||
       taxBps < 0 ||
       taxBps > 10000 ||
-      Number(row.discount_amount || 0) > 0 ||
-      Number(row.discount_percentage || 0) > 0 ||
+      !Number.isSafeInteger(listPrice) ||
+      listPrice < 0 ||
+      listPrice > 99999999999 ||
+      Boolean(discount?.unsupported) ||
       Boolean(
         row.open_price ||
         row.modifiers?.length ||
@@ -396,6 +436,7 @@ function validateSale(sale, grant, c, grants = new Map()) {
       unit: item?.unit || 'qty',
       amount,
       taxAmount: part,
+      catalogueDiscount: item?.catalogueDiscount || null,
       facts: lineGrant.facts?.[line.itemId] || {},
     };
   });
@@ -588,8 +629,16 @@ async function finish(db, intent, c, deps = {}) {
       item_name: line.name,
       item_status: line.itemId ? '' : 'instant',
       item_quantity: line.quantity,
-      item_price: line.price / 100,
-      sale_inline_item_price: line.price / 100,
+      item_price: (line.catalogueDiscount?.listPrice ?? line.price) / 100,
+      sale_inline_item_price: (line.catalogueDiscount?.listPrice ?? line.price) / 100,
+      ...(line.catalogueDiscount
+        ? {
+            item_discount: line.catalogueDiscount.amount,
+            item_discount_percentage: line.catalogueDiscount.percentage,
+            sale_inline_discount_value: line.catalogueDiscount.amount,
+            sale_inline_discount_pervalue: line.catalogueDiscount.percentage,
+          }
+        : {}),
       total_amount: line.amount / 100,
       item_unit: line.unit || 'qty',
       tax: line.taxBps / 100,
@@ -608,6 +657,13 @@ async function finish(db, intent, c, deps = {}) {
       cgst_tax: c.branch.indian_gst === 'gst_on' ? line.taxAmount / 200 : 0,
       sgst_tax: c.branch.indian_gst === 'gst_on' ? line.taxAmount / 200 : 0,
     }));
+    const discount =
+      minor(
+        intent.lines.reduce(
+          (sum, line) => sum + (line.catalogueDiscount?.unitDiscount || 0) * line.quantity,
+          0
+        )
+      ) / 100;
     const amount = sale.total / 100,
       tax = sale.tax / 100,
       at = new Date(sale.createdAt);
@@ -638,8 +694,8 @@ async function finish(db, intent, c, deps = {}) {
       customer_phone: customer?.phone || '',
       sales_total: amount,
       items_total: amount,
-      sales_sub_total: amount - tax,
-      items_subtotal: amount - tax,
+      sales_sub_total: amount - tax + discount,
+      items_subtotal: amount - tax + discount,
       tax,
       payment_status: 'Paid',
       payment_mode:
@@ -648,7 +704,7 @@ async function finish(db, intent, c, deps = {}) {
       payment_pending: 0,
       paid_amount: amount,
       balance: 0,
-      discount: 0,
+      discount,
       round_off: 0,
       sales_round_off: 0,
       gst: c.branch.indian_gst === 'gst_on' ? 'enable' : 'disable',

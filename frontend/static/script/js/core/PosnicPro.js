@@ -3818,6 +3818,7 @@ PosnicPro = {
                     });
                 })
                 .then(function (result) {
+                    if (result && result.cancelled) return;
                     if (result && result.success) {
                     PosnicPro.afterPrint();
                     } else {
@@ -6016,10 +6017,10 @@ PosnicPro.demoSamples = {
     remove: function (done) {
         swal({
             title: PosnicPro.i18n.t('lang_demoremove_q', 'Remove the sample data?'),
-            text: PosnicPro.i18n.t('lang_demoremove_text',
+            text: PosnicPro.i18n.t('lang_demo_clean_start_confirmation',
                 'The sample products, sales, purchases, quotes, customers and suppliers go. '
-                + 'Nothing you created yourself is removed, and a sample you have edited, sold '
-                + 'or received is kept - it is your record now.'),
+                + 'Every sale containing a demo product is also removed, including mixed sales with your own products. '
+                + 'Sales containing only your own products stay. This cannot be undone here.'),
             showCancelButton: true,
             confirmButtonClass: 'btn btn-danger',
             cancelButtonClass: 'btn btn-light m-l-10',
@@ -6037,17 +6038,15 @@ PosnicPro.demoSamples = {
                    that a later save there does not ask to remove them again. */
                 if (PosnicPro.settings) { PosnicPro.settings._demoWasOn = false; }
                 $('#module_demo_data_enable').prop('checked', false);
-                PosnicPro.delete({ url: 'items/demo', data: JSON.stringify({}) }, function (response) {
+                PosnicPro.delete({ url: 'items/demo', data: JSON.stringify({ clear_related_sales: true }) }, function (response) {
                     PosnicPro.demoSamples._done(response && response.message, response && response.type === 'success');
                     if (done) { done(true, response); }
                 }, function (xhr) {
                     var resp = {};
                     try { resp = JSON.parse(xhr.responseText); } catch (e) { /* plain */ }
                     var msg = resp.message || '';
-                    /* Nothing to remove is the outcome asked for, not a fault. */
-                    var harmless = /nothing|no sample|not found/i.test(msg);
-                    PosnicPro.demoSamples._done(harmless ? null : (msg || PosnicPro.i18n.t('lang_could_not_remove_the_sample_data', 'Could not remove the sample data')), harmless);
-                    if (done) { done(harmless, resp); }
+                    PosnicPro.demoSamples._done(msg || PosnicPro.i18n.t('lang_could_not_remove_the_sample_data', 'Could not remove the sample data'), false);
+                    if (done) { done(false, resp); }
                 });
             }, function () {
                 PosnicPro.alert('error', PosnicPro.i18n.t('lang_could_not_switch_sample_data_off', 'Could not switch sample data off'));
@@ -6060,8 +6059,10 @@ PosnicPro.demoSamples = {
     /* Gone: nothing left to say, anywhere, and the till forgets the samples
        it had cached. */
     _done: function (message, ok) {
-        PosnicPro.demoSamples._status = { on: false, total: 0, counts: {} };
-        $('#demo_data_bar,#demo_data_card').hide();
+        if (ok) {
+            PosnicPro.demoSamples._status = { on: false, total: 0, counts: {} };
+            $('#demo_data_bar,#demo_data_card').hide();
+        }
         $('#demo_remove_all,#demo_data_bar_remove,#demo_card_remove').prop('disabled', false);
         $('#demo_remove_status').text(message || '');
         if (PosnicPro.sales && PosnicPro.sales.itemCache) { PosnicPro.sales.itemCache.clear(); }
@@ -6977,7 +6978,7 @@ PosnicPro.taxpayable = {
         var three = PosnicPro.taxpayable._threeHead;
         var n = function (v) { return (Number(v) || 0).toFixed(2); };
         var esc = function (t) { return $('<i/>').text(t == null ? '' : t).html(); };
-        $('#taxpayable_register_head').html('<tr><th><lang class="lang_newpurchase_title">Purchase</lang></th><th><lang class="lang_date_title">Date</lang></th><th><lang class="lang_newsupplier_title">Supplier</lang></th><th><lang class="lang_tax_id">Tax ID</lang></th>'
+        $('#taxpayable_register_head').html('<tr><th><lang class="lang_newpurchase_title">Purchase</lang></th><th><lang class="lang_supplier_invoice_number">Supplier invoice number</lang></th><th><lang class="lang_date_title">Date</lang></th><th><lang class="lang_newsupplier_title">Supplier</lang></th><th><lang class="lang_tax_id">Tax ID</lang></th>'
             + (three ? '<th class="text-right"><lang class="lang_igst_tax_receiving">IGST</lang></th><th class="text-right"><lang class="lang_cgst_tax_receiving">CGST</lang></th><th class="text-right"><lang class="lang_sgst_tax_receiving">SGST</lang></th>' : '<th class="text-right"><lang class="lang_tax_paid">Tax paid</lang></th>')
             + '<th class="text-right"><lang class="lang_total_title">Total</lang></th><th class="text-center"><lang class="lang_credit_title">Credit</lang></th><th class="text-center"><lang class="lang_doc">Doc</lang></th></tr>');
         var rows = PosnicPro.taxpayable._register || [];
@@ -6988,7 +6989,7 @@ PosnicPro.taxpayable = {
         var html = '';
         rows.forEach(function (r) {
             var warn = r.invoice_total_mismatch ? ' <i class="feather icon-alert-triangle text-warning" title="Declared invoice total does not match the lines" data-t-title="lang_declared_invoice_total_does_not_match_the"></i>' : '';
-            html += '<tr><td>' + esc(r.receiving_id) + warn + '</td>'
+            html += '<tr><td>' + esc(r.receiving_id) + warn + '</td><td>' + esc(r.supplier_invoice_number || '-') + '</td>'
                 + '<td>' + (r.date ? new Date(r.date).toLocaleDateString('en-IN') : '-') + '</td>'
                 + '<td>' + esc(r.supplier_name) + '</td>'
                 + '<td>' + esc(r.supplier_gst_number || '-') + '</td>'
@@ -7003,7 +7004,7 @@ PosnicPro.taxpayable = {
         $('#taxpayable_register_body').html(html);
     },
     exportCsv: function () {
-        var rows = [['Period', 'Output IGST', 'Output CGST', 'Output SGST', 'Output Total',
+        var rows = [['GSTIN', PosnicPro.local.get('branchgstin') || ''], ['Branch', PosnicPro.local.get('branchname') || ''], [], ['Period', 'Output IGST', 'Output CGST', 'Output SGST', 'Output Total',
             'Input IGST', 'Input CGST', 'Input SGST', 'Input Total',
             'Net IGST', 'Net CGST', 'Net SGST', 'Net Total', 'Credit carried']];
         (PosnicPro.taxpayable._months || []).forEach(function (m) {
@@ -7012,9 +7013,9 @@ PosnicPro.taxpayable = {
                 m.net.igst, m.net.cgst, m.net.sgst, m.net.total, m.credit_carried]);
         });
         rows.push([]);
-        rows.push(['Purchase', 'Date', 'Supplier', 'Tax ID', 'IGST', 'CGST', 'SGST', 'Total', 'Credit claimable', 'Mismatch', 'Document']);
+        rows.push(['Purchase', 'Supplier invoice number', 'Date', 'Supplier', 'Tax ID', 'IGST', 'CGST', 'SGST', 'Total', 'Credit claimable', 'Mismatch', 'Document']);
         (PosnicPro.taxpayable._register || []).forEach(function (r) {
-            rows.push([r.receiving_id, r.date ? new Date(r.date).toISOString().slice(0, 10) : '',
+            rows.push([r.receiving_id, r.supplier_invoice_number || '', r.date ? new Date(r.date).toISOString().slice(0, 10) : '',
                 r.supplier_name, r.supplier_gst_number || '', r.igst, r.cgst, r.sgst,
                 r.total_amount, r.itc_eligible === false ? 'no' : 'yes',
                 r.invoice_total_mismatch ? 'yes' : '', r.has_document ? 'yes' : '']);

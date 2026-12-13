@@ -985,5 +985,10 @@
   "Could not send your message. Your comment is kept; please retry.": "無法傳送您的訊息。您的評論已保留，請重試。",
   "Invalid item": "無效的項目",
   "Please wait a minute before sending another message.": "請稍候一分鐘，然後再發送另一條消息。",
-  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "如果帳戶使用此電子郵件地址，我們將發送密碼重設鏈接。檢查您的收件箱和垃圾郵件文件夾。"
+  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "如果帳戶使用此電子郵件地址，我們將發送密碼重設鏈接。檢查您的收件箱和垃圾郵件文件夾。",
+  "Supplier invoice number must be text of at most 100 characters.": "供應商發票號碼必須為最多 100 個字元的文字。",
+  "Branch settings unavailable. Refresh before returning stock.": "分支設定無法使用。在退回庫存之前刷新。",
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "已移除示範產品和相關銷售，包括混合銷售。您可以從自己的產品開始。",
+  "Enter a valid non-negative purchase rate.": "輸入有效的非負購買率。",
+  "Purchase not found in this branch.": "在此分行中找不到購買項目。"
 }

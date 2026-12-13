@@ -59,6 +59,7 @@ const receivingItemSchema = new mongoose.Schema({
 
 const receivingSchema = new mongoose.Schema(
   {
+    supplier_invoice_number: { type: String, trim: true, maxlength: 100 },
     wording_snapshot: { type: mongoose.Schema.Types.Mixed, immutable: true },
     // PHP model exposes both an internal Mongo _id and a human-friendly
     // receiving_id that uses the branch's receiving_prefix (RID) plus a
@@ -151,12 +152,8 @@ for (const index of require('../database/migrations/receiving-number-indexes').n
 receivingSchema.plugin(toJSON);
 receivingSchema.plugin(paginate);
 
-// Generate receiving_id / receiving_number *before* validation so we mirror
-// the PHP behaviour:
-//   - Use branch.receiving_prefix (default "RID")
-//   - Take the last receiving_id for that branch, strip first 3 chars, then
-//     increment and zero‑pad to 6 digits.
-//
+// Generate both purchase aliases before validation using the branch prefix,
+// an atomic local counter and the till identity. Edits retain their numbers.
 // We rely on BaseModel.currentBranch / BaseModel.license being wired by the
 // controller layer (similar to other models that use plan/branch context).
 receivingSchema.pre('validate', async function () {
@@ -173,7 +170,7 @@ receivingSchema.pre('validate', async function () {
   }
 
   const branchId = BaseModel.currentBranch || this.branch_id;
-  const licenseId = BaseModel.license || this.license_id;
+  const licenseId = BaseModel.license || this.license || this.license_id;
 
   // Fallback prefix when branch/settings are not yet wired
   let prefix = 'RID';
@@ -214,7 +211,14 @@ receivingSchema.pre('validate', async function () {
     }
   }
 
-  const humanId = `${prefix}${increment}`;
+  const humanId = this.constructor.db?.db
+    ? await require('../services/purchase-number').nextPurchaseNumber(
+        this.constructor.db.db,
+        branchId,
+        licenseId,
+        prefix
+      )
+    : `${prefix}${increment}`;
 
   this.receiving_id = this.receiving_id || humanId;
   this.receiving_number = this.receiving_number || humanId;
@@ -1763,6 +1767,30 @@ receivingSchema.statics.voidReceiving = async function (id, reason, context = {}
       return { status: false, message: 'This purchase is already voided' };
     }
 
+    const policyBranch = await (
+      await baseModel.getCollection('branches')
+    ).findOne({
+      _id: new ObjectId(String(BaseModel.currentBranch)),
+      license: new ObjectId(String(license)),
+    });
+    if (!policyBranch || String(receiving.branch_id) !== String(BaseModel.currentBranch))
+      return { status: false, message: 'Purchase not found in this branch.' };
+    const actor = loggedUser
+      ? await (
+          await baseModel.getCollection('users')
+        ).findOne({
+          _id: new ObjectId(String(loggedUser)),
+          license: new ObjectId(String(license)),
+        })
+      : null;
+    const policy = require('../utils/correction-window');
+    policy.assertAllowed({
+      branch: policyBranch,
+      key: 'purchase_edit_days',
+      record: receiving,
+      bypass: policy.purchaseAdmin(actor),
+    });
+
     if (receiving.receiving_status === 'Received' || receiving.receiving_status === 'Partial') {
       for (const line of receiving.items || []) {
         if (!line.item_id || !ObjectId.isValid(String(line.item_id))) continue;
@@ -1815,6 +1843,7 @@ receivingSchema.statics.voidReceiving = async function (id, reason, context = {}
       {
         $set: {
           receiving_status: 'Cancelled',
+          status: 'cancelled',
           voided_by: loggedUserName,
           voided_by_id: loggedUser ? new ObjectId(String(loggedUser)) : null,
           voided_at: now,
@@ -2020,6 +2049,51 @@ receivingSchema.statics.receivingInsertUpdate = async function (data, id) {
     const timezone = BaseModel.currentTimeZone || 'Asia/Kolkata';
 
     let kenyaPurchase = false;
+    if (
+      data.supplier_invoice_number !== undefined &&
+      (typeof data.supplier_invoice_number !== 'string' ||
+        data.supplier_invoice_number.trim().length > 100)
+    ) {
+      return {
+        status: false,
+        data: null,
+        message: 'Supplier invoice number must be text of at most 100 characters.',
+      };
+    }
+
+    // Enforce before validation can create taxes or touch any stock records.
+    if (id) {
+      const original = await collection.findOne({
+        _id: new ObjectId(id),
+        license: new ObjectId(license),
+        branch_id: new ObjectId(currentBranch),
+      });
+      if (!original)
+        return { status: false, data: null, message: 'Purchase not found in this branch.' };
+      const policyBranch = await (
+        await baseModel.getCollection('branches')
+      ).findOne({
+        _id: new ObjectId(currentBranch),
+        license: new ObjectId(license),
+      });
+      if (!policyBranch) return { status: false, data: null, message: 'Branch not found.' };
+      const policy = require('../utils/correction-window');
+      const actor = loggedUser
+        ? await (
+            await baseModel.getCollection('users')
+          ).findOne({
+            _id: new ObjectId(loggedUser),
+            license: new ObjectId(license),
+          })
+        : null;
+      policy.assertAllowed({
+        branch: policyBranch,
+        key: 'purchase_edit_days',
+        record: original,
+        bypass: policy.purchaseAdmin(actor),
+      });
+    }
+
     if (currentBranch && license) {
       try {
         const branchesCollection = await baseModel.getCollection('branches');
@@ -2106,14 +2180,23 @@ receivingSchema.statics.receivingInsertUpdate = async function (data, id) {
 
       const itemQuantity = parseFloat(item.item_quantity) || 0;
 
-      const unitCost =
+      const rawRate =
         data.source_po_id && item.purchase_unit_cost != null
-          ? Number(item.purchase_unit_cost)
-          : Number(itemDoc.company_price || 0);
-      if (!Number.isFinite(unitCost) || unitCost < 0) {
-        return { status: false, data: null, message: 'Invalid purchase unit cost' };
+          ? item.purchase_unit_cost
+          : item.item_price === undefined
+            ? itemDoc.company_price || 0
+            : item.item_price;
+      const itemRate = Number(rawRate);
+      if (
+        typeof rawRate === 'boolean' ||
+        rawRate === null ||
+        String(rawRate).trim() === '' ||
+        !Number.isFinite(itemRate) ||
+        itemRate < 0
+      ) {
+        return { status: false, data: null, message: 'Enter a valid non-negative purchase rate.' };
       }
-      const itemAmount = unitCost * itemQuantity;
+      const itemAmount = itemRate * itemQuantity;
 
       // Handle tax
       let itemTax, taxFields, taxName;
@@ -2202,8 +2285,8 @@ receivingSchema.statics.receivingInsertUpdate = async function (data, id) {
         itemDiscountAmountTotalCalculation = itemAmount;
         totalData.push({ total_Amount: itemDiscountAmountTotalCalculation });
 
-        const taxPrice = ((itemDoc.company_price || 0) * itemTax) / (100 + itemTax);
-        const taxItemPrice = (itemDoc.company_price || 0) - taxPrice;
+        const taxPrice = (itemRate * itemTax) / (100 + itemTax);
+        const taxItemPrice = itemRate - taxPrice;
         const taxDiscountMultiple = taxItemPrice * itemQuantity;
         const taxQuantityMultiple = taxDiscountMultiple;
         itemSubTaxTotalCalculation = (taxQuantityMultiple / 100) * itemTax;
@@ -2245,7 +2328,7 @@ receivingSchema.statics.receivingInsertUpdate = async function (data, id) {
       receivingItems.push({
         item_name: itemDoc.name,
         item_sku: itemDoc.itemid,
-        item_price: unitCost,
+        item_price: itemRate,
         item_quantity: parseFloat(itemQuantity),
         item_unit: item.item_unit || 'qty',
         item_id: item.item_id,
@@ -2272,26 +2355,15 @@ receivingSchema.statics.receivingInsertUpdate = async function (data, id) {
     // Handle images
     const multiImage = (data.image || []).map((img) => ({ name: img.name }));
 
-    // Generate a globally unique human-readable ID. The production collection
-    // has a unique index on receiving_id (not a compound tenant index), so a
-    // branch-local sequence can generate RID000001 for multiple branches.
+    // Atomic per-installation sequence plus the same till identity used by sales.
     let prefixId;
     if (!id) {
-      const escapedPrefix = prefixValue.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const lastRecord = await collection.findOne(
-        { receiving_id: { $regex: `^${escapedPrefix}\\d+$` } },
-        { sort: { receiving_id: -1 } }
+      prefixId = await require('../services/purchase-number').nextPurchaseNumber(
+        await BaseModel.getDb(),
+        new ObjectId(currentBranch),
+        new ObjectId(license),
+        prefixValue
       );
-
-      let incrementVal;
-      if (lastRecord && lastRecord.receiving_id) {
-        const subStringValue = lastRecord.receiving_id.substring(prefixValue.length);
-        const countValue = parseInt(subStringValue) + 1;
-        incrementVal = String(countValue).padStart(6, '0');
-      } else {
-        incrementVal = '000001';
-      }
-      prefixId = prefixValue + incrementVal;
     }
 
     // Extract supplier_id - handle various formats
@@ -2351,6 +2423,12 @@ receivingSchema.statics.receivingInsertUpdate = async function (data, id) {
       supplier_gst_number: (data.supplier_gst_number || '').trim(),
       payment_mode: (data.payment_mode || '').trim(),
       receiving_status: (data.status || '').trim(),
+      status:
+        data.status === 'Received'
+          ? 'received'
+          : data.status === 'Cancelled'
+            ? 'cancelled'
+            : 'draft',
       tax: Math.round(receivingTaxAmount * 100) / 100,
       gst: 'enable', // Should check settings
       return_tax: 0.0,
@@ -2427,6 +2505,10 @@ receivingSchema.statics.receivingInsertUpdate = async function (data, id) {
       updateData.additional_charges_total = Math.round(chargesTotal * 100) / 100;
       updateData.total_amount = parseFloat((receivingTotalAmount + chargesTotal).toFixed(2));
     }
+    if (data.supplier_invoice_number !== undefined) {
+      updateData.supplier_invoice_number = data.supplier_invoice_number.trim();
+    }
+
     if (data.invoice_total_declared !== undefined && String(data.invoice_total_declared) !== '') {
       const declared = parseFloat(data.invoice_total_declared);
       if (!Number.isNaN(declared)) {
@@ -2588,6 +2670,7 @@ receivingSchema.statics.receivingInsertUpdate = async function (data, id) {
         data: {
           print: false, // Should come from settings
           receiving_id: insertResult.insertedId.toString(),
+          receiving_status: updateData.receiving_status,
         },
         message: 'Receiving added successfully',
       };
@@ -2599,6 +2682,7 @@ receivingSchema.statics.receivingInsertUpdate = async function (data, id) {
       const existingReceiving = await collection.findOne({
         _id: receivingId,
         license: new ObjectId(license),
+        branch_id: new ObjectId(currentBranch),
       });
 
       if (!existingReceiving) {

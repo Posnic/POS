@@ -465,6 +465,8 @@ PosnicPro.receiptLogo = function (paperWidth) {
          * laid its footer out over several lines gets those lines.
          */
         var footerLines = [];
+        var supplierInvoice = textOf($root.find('.purchase-supplier-invoice'));
+        if (supplierInvoice) footerLines.push(supplierInvoice);
         var notes = textOf($root.find('.print-sale-notes'));
         if (notes) footerLines.push(notes);
 

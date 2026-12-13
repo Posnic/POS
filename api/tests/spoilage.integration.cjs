@@ -82,6 +82,8 @@ test('real stock screen saves stock directly without approval controls',async()=
 const {JSDOM}=require('jsdom'),fs=require('fs');const dom=new JSDOM('<div id="inventory_count_detail"></div>',{runScripts:'outside-only',url:'http://localhost'}),w=dom.window;
 try{
 w.eval(fs.readFileSync(require('path').join(__dirname,'../../frontend/static/script/js/jquery.min.js'),'utf8'));
+w.moment=require('moment');
+w.eval(fs.readFileSync(require('path').join(__dirname,'../../frontend/static/script/js/daterangepicker.min.js'),'utf8'));
 w.scrollTo=()=>{}; w.HTMLElement.prototype.scrollIntoView=function(){}; w.crypto.randomUUID=require('crypto').randomUUID;w.confirm=()=>true;
 w.prompt=()=>{throw Error('prompt() is not supported.');};
 w.swal=async options=>options.preConfirm('Local test reversal');
@@ -154,4 +156,19 @@ assert.equal(await stock(),10);
 await assert.rejects(service.get({...req,params:{id:String(new ObjectId())},query:{view:'audit'}}),/not found/);
 await db.collection('spoilage_commands').deleteOne({_id:new ObjectId(req.params.id)});
 const shared=await service.get({...req,query:{view:'audit'}});assert.equal(shared.audit[0].action,'Created');
+});
+
+
+test('expired spoilage correction blocks undo without changing stock or history', async () => {
+  const saved = await service.record({...req, body:{clientId:'cutoff-record-test',occurredOn:'2026-10-30',lines:[{itemId:String(product._id),quantity:1000,reason:'Spoilage'}]}});
+  req.params={id:saved.id};
+  await db.collection('branches').updateOne({_id:product.branch_id},{$set:{spoilage_edit_days:0}});
+  await db.collection('spoilage_commands').updateOne({_id:new ObjectId(saved.id)},{$set:{created_date:new Date(Date.now()-3*86400000)}});
+  const before=await stock();
+  await assert.rejects(service.undo({...req,body:{note:'Correction'}}),/outside this branch/);
+  assert.equal(await stock(),before);
+  assert.equal(await db.collection('spoilage_commands').countDocuments(),1);
+  await db.collection('branches').updateOne({_id:product.branch_id},{$set:{spoilage_edit_days:''}});
+  await service.undo({...req,body:{note:'Correction'}});
+  assert.equal(await stock(),10);
 });

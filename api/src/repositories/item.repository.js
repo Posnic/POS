@@ -1419,7 +1419,16 @@ class ItemRepository extends BaseModel {
     return { counts, total };
   }
 
-  async purgeDemoData({ branchId, licenseId, user, replacing = false } = {}) {
+  async purgeDemoData({
+    branchId,
+    licenseId,
+    user,
+    replacing = false,
+    clearRelatedSales = false,
+  } = {}) {
+    if (clearRelatedSales) {
+      return require('../services/demo-clean-start').clear(this, { branchId, licenseId, user });
+    }
     const items = await this.getCollection(this.collectionName);
     const branch = this.toObjectId(branchId);
     const license = this.toObjectId(licenseId);

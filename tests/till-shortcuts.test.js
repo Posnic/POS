@@ -211,3 +211,56 @@ test('the keys the shell claims are not also claimed by the page', () => {
   assert.deepStrictEqual(clash, [],
     'these keys are claimed by both the menu and the page: ' + clash.join(', '));
 });
+
+
+test('F3 and F6 open existing create forms with both permissions and no sale submission', async () => {
+  const { JSDOM } = require('jsdom');
+  const dom = new JSDOM('<input id="search"><div id="cart">Unsaved sale</div>', {
+    url: 'https://shop.example/#/sales/new', runScripts: 'outside-only'
+  });
+  const w = dom.window;
+  w.$ = w.jQuery = require('jquery')(w);
+  const routes = [];
+  w.hasher = { setHash: value => routes.push(value) };
+  w.PosnicPro = { userACL: { sales: { write: true }, customer: { write: true }, item: { write: true } } };
+  w.Mousetrap = { bind() {}, stopCallback() {} };
+  w.eval(source);
+  w.document.dispatchEvent(new w.Event('DOMContentLoaded', { bubbles: true }));
+  await new Promise(resolve => w.setTimeout(resolve, 10));
+  try {
+    const press = (key, extra = {}) => w.$(w.document).trigger(w.$.Event('keydown', { key, ...extra }));
+    w.document.getElementById('search').focus();
+    press('F3'); press('F6');
+    assert.deepEqual(routes, ['sales/customers/new', 'items/new/sale']);
+    assert.equal(w.document.getElementById('cart').textContent, 'Unsaved sale');
+    routes.length = 0;
+    w.PosnicPro.userACL.customer.write = false; press('F3');
+    w.PosnicPro.userACL.item.write = false; press('F6');
+    w.PosnicPro.userACL.customer.write = true;
+    press('F3', { repeat: true }); press('F3', { ctrlKey: true });
+    w.document.body.insertAdjacentHTML('beforeend', '<div class="infobar-settings-sidebar sidebarshow"></div>');
+    press('F3');
+    assert.deepEqual(routes, []);
+  } finally { dom.window.close(); }
+});
+
+
+test('sale create shortcuts resolve through the real router to the intended module', async () => {
+  const { JSDOM } = require('jsdom');
+  const dom = new JSDOM('', { url: 'https://shop.example/#/sales/new', runScripts: 'outside-only' });
+  const w = dom.window;
+  w.$ = w.jQuery = require('jquery')(w);
+  const opened = [];
+  w.PosnicPro = { local: { get: () => '' }, items: { triggerAddNew: () => opened.push('item') }, customers: { triggerModules: () => opened.push('customer') } };
+  w.hasher = { initialized: { add() {} }, changed: { add() {} }, init() {}, getHash: () => 'sales/new' };
+  for (const file of ['signals.min.js', 'crossroads.min.js', 'routes.js']) {
+    w.eval(fs.readFileSync(path.join(__dirname, '../frontend/static/script/js', file), 'utf8'));
+  }
+  w.document.dispatchEvent(new w.Event('DOMContentLoaded', { bubbles: true }));
+  await new Promise(resolve => w.setTimeout(resolve, 10));
+  try {
+    w.crossroads.parse('sales/customers/new');
+    w.crossroads.parse('items/new/sale');
+    assert.deepEqual(opened, ['customer', 'item']);
+  } finally { dom.window.close(); }
+});

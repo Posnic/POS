@@ -328,6 +328,14 @@ $(document).ready(function () {
                 if (box) { box.focus(); box.select && box.select(); }
             }
         },
+        F3: {
+            label: 'Add customer', needs: 'write', module: 'customer',
+            run: function () { hasher.setHash('sales/customers/new'); }
+        },
+        F6: {
+            label: 'Add product', needs: 'write', module: 'item',
+            run: function () { hasher.setHash('items/new/sale'); }
+        },
         F4: {
             label: 'Hold sale',
             needs: 'write',
@@ -368,7 +376,7 @@ $(document).ready(function () {
         if (window.location.hash.slice(1) !== '/sales/new') return;
 
         var key = e.key || (e.originalEvent && e.originalEvent.key) ||
-            ({ 113: 'F2', 115: 'F4', 119: 'F8', 120: 'F9' })[e.which || e.keyCode];
+            ({ 113: 'F2', 114: 'F3', 115: 'F4', 117: 'F6', 119: 'F8', 120: 'F9' })[e.which || e.keyCode];
         var binding = TILL_KEYS[key];
         if (!binding) return;
 
@@ -378,11 +386,13 @@ $(document).ready(function () {
          * The payment dialog has its own buttons and its own Enter handling;
          * a stray F9 behind it is how one press becomes two sales.
          */
-        if (document.querySelector('.modal.show')) return;
+        if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.repeat) return;
+        if (document.querySelector('.modal.show, .infobar-settings-sidebar.sidebarshow, .select2-container--open')) return;
 
         try {
             var acl = PosnicPro['userACL'] && PosnicPro['userACL'].sales;
             if (binding.needs && !(acl && acl[binding.needs] === true)) return;
+            if (binding.module && !(PosnicPro.userACL[binding.module] && PosnicPro.userACL[binding.module].write === true)) return;
         } catch (err) {
             return;   // no ACL loaded yet: do nothing rather than guess
         }

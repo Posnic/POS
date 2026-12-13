@@ -985,5 +985,10 @@
   "Could not send your message. Your comment is kept; please retry.": "ನಿಮ್ಮ ಸಂದೇಶವನ್ನು ಕಳುಹಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ನಿಮ್ಮ ಕಾಮೆಂಟ್ ಅನ್ನು ಇರಿಸಲಾಗಿದೆ; ದಯವಿಟ್ಟು ಮರುಪ್ರಯತ್ನಿಸಿ.",
   "Invalid item": "ಅಮಾನ್ಯ ಐಟಂ",
   "Please wait a minute before sending another message.": "ಇನ್ನೊಂದು ಸಂದೇಶವನ್ನು ಕಳುಹಿಸುವ ಮೊದಲು ದಯವಿಟ್ಟು ಒಂದು ನಿಮಿಷ ಕಾಯಿರಿ.",
-  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "ಒಂದು ಖಾತೆ ಈ ಇಮೇಲ್ ವಿಳಾಸವನ್ನು ಬಳಸಿದರೆ, ನಾವು ಪಾಸ್ವರ್ಡ್ ಮರುಹೊಂದಿಸುವ ಲಿಂಕ್ ಅನ್ನು ಕಳುಹಿಸುತ್ತೇವೆ. ನಿಮ್ಮ ಇನ್ಬಾಕ್ಸ್ ಮತ್ತು ಸ್ಪ್ಯಾಮ್ ಫೋಲ್ಡರ್ ಪರಿಶೀಲಿಸಿ."
+  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "ಒಂದು ಖಾತೆ ಈ ಇಮೇಲ್ ವಿಳಾಸವನ್ನು ಬಳಸಿದರೆ, ನಾವು ಪಾಸ್ವರ್ಡ್ ಮರುಹೊಂದಿಸುವ ಲಿಂಕ್ ಅನ್ನು ಕಳುಹಿಸುತ್ತೇವೆ. ನಿಮ್ಮ ಇನ್ಬಾಕ್ಸ್ ಮತ್ತು ಸ್ಪ್ಯಾಮ್ ಫೋಲ್ಡರ್ ಪರಿಶೀಲಿಸಿ.",
+  "Supplier invoice number must be text of at most 100 characters.": "ಸರಬರಾಜುದಾರರ ಸರಕುಪಟ್ಟಿ ಸಂಖ್ಯೆಯು ಹೆಚ್ಚು 100 ಅಕ್ಷರಗಳ ಪಠ್ಯವಾಗಿರಬೇಕು.",
+  "Branch settings unavailable. Refresh before returning stock.": "ಶಾಖೆ ಸೆಟ್ಟಿಂಗ್ಗಳು ಲಭ್ಯವಿಲ್ಲ. ಸ್ಟಾಕ್ ಮರಳಿಸುವ ಮೊದಲು ರಿಫ್ರೆಶ್ ಮಾಡಿ.",
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "ಮಿಶ್ರ ಮಾರಾಟ ಸೇರಿದಂತೆ ಡೆಮೊ ಉತ್ಪನ್ನಗಳು ಮತ್ತು ಸಂಬಂಧಿತ ಮಾರಾಟಗಳನ್ನು ತೆಗೆದುಹಾಕಲಾಗಿದೆ. ನಿಮ್ಮ ಸ್ವಂತ ಉತ್ಪನ್ನಗಳೊಂದಿಗೆ ನೀವು ಪ್ರಾರಂಭಿಸಬಹುದು.",
+  "Enter a valid non-negative purchase rate.": "ಮಾನ್ಯ ನಕಾರಾತ್ಮಕವಲ್ಲದ ಖರೀದಿ ದರವನ್ನು ನಮೂದಿಸಿ.",
+  "Purchase not found in this branch.": "ಈ ಶಾಖೆಯಲ್ಲಿ ಖರೀದಿ ಕಂಡುಬಂದಿಲ್ಲ."
 }

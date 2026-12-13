@@ -985,5 +985,10 @@
   "Could not send your message. Your comment is kept; please retry.": "നിങ്ങളുടെ സന്ദേശം അയയ്ക്കാൻ കഴിഞ്ഞില്ല. നിങ്ങളുടെ അഭിപ്രായം സൂക്ഷിച്ചിരിക്കുന്നു; ദയവായി വീണ്ടും ശ്രമിക്കുക.",
   "Invalid item": "അസാധുവായ ഇനം",
   "Please wait a minute before sending another message.": "മറ്റൊരു സന്ദേശം അയയ്ക്കുന്നതിന് മുമ്പ് ഒരു മിനിറ്റ് കാത്തിരിക്കുക.",
-  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "ഒരു അക്കൗണ്ട് ഈ ഇമെയിൽ വിലാസം ഉപയോഗിക്കുകയാണെങ്കിൽ, ഞങ്ങൾ ഒരു പാസ്വേഡ് റീസെറ്റ് ലിങ്ക് അയയ്ക്കും. നിങ്ങളുടെ ഇൻബോക്സും സ്പാം ഫോൾഡറും പരിശോധിക്കുക."
+  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "ഒരു അക്കൗണ്ട് ഈ ഇമെയിൽ വിലാസം ഉപയോഗിക്കുകയാണെങ്കിൽ, ഞങ്ങൾ ഒരു പാസ്വേഡ് റീസെറ്റ് ലിങ്ക് അയയ്ക്കും. നിങ്ങളുടെ ഇൻബോക്സും സ്പാം ഫോൾഡറും പരിശോധിക്കുക.",
+  "Supplier invoice number must be text of at most 100 characters.": "വിതരണക്കാരന്റെ ഇൻവോയ്സ് നമ്പർ ഏറ്റവും കൂടുതൽ 100 പ്രതീകങ്ങളുടെ വാചകമായിരിക്കണം.",
+  "Branch settings unavailable. Refresh before returning stock.": "ബ്രാഞ്ച് ക്രമീകരണങ്ങൾ ലഭ്യമല്ല. സ്റ്റോക്ക് തിരികെ നൽകുന്നതിന് മുമ്പ് പുതുക്കുക.",
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "മിക്സഡ് സെയില്സ് ഉള്പ്പെടെ ഡെമോ ഉല്പ്പന്നങ്ങളും അനുബന്ധ വില്പ്പനയും നീക്കം ചെയ്തു. നിങ്ങളുടെ സ്വന്തം ഉൽപ്പന്നങ്ങൾ ഉപയോഗിച്ച് നിങ്ങൾക്ക് ആരംഭിക്കാം.",
+  "Enter a valid non-negative purchase rate.": "സാധുവായ നോൺ-നെഗറ്റീവ് വാങ്ങൽ നിരക്ക് നൽകുക.",
+  "Purchase not found in this branch.": "ഈ ബ്രാഞ്ചിൽ വാങ്ങൽ കണ്ടെത്തിയിട്ടില്ല."
 }

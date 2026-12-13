@@ -190,6 +190,7 @@ class CustomerController extends BaseController {
     const customerData = {
       name: req.body.name,
       email: req.body.email || '',
+      date_of_birth: req.body.date_of_birth || '',
       phone: req.body.phone || '',
       allow_shared_phone: normalizeBoolean(req.body.allow_shared_phone),
       alternatePhone: req.body.alternatePhone,

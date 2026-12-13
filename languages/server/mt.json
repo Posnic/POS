@@ -985,5 +985,10 @@
   "Could not send your message. Your comment is kept; please retry.": "Ma setax tibgħat il-messaġġ tiegħek. Il-kumment tiegħek jinżamm; jekk jogħġbok ipprova mill-ġdid.",
   "Invalid item": "Oġġett invalidu",
   "Please wait a minute before sending another message.": "Jekk jogħġbok stenna minuta qabel tibgħat messaġġ ieħor.",
-  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Jekk kont juża dan l-indirizz elettroniku, aħna nibagħtu link reset password. Iċċekkja l-inbox u l-folder tal-ispam tiegħek."
+  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Jekk kont juża dan l-indirizz elettroniku, aħna nibagħtu link reset password. Iċċekkja l-inbox u l-folder tal-ispam tiegħek.",
+  "Supplier invoice number must be text of at most 100 characters.": "In-numru tal-fattura tal-fornitur irid ikun test ta' l-iktar minn 100 karattru.",
+  "Branch settings unavailable. Refresh before returning stock.": "Is-settings tal-fergħa mhux disponibbli. Irrifreska qabel tirritorna l-istokk.",
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "Prodotti demo u bejgħ relatat tneħħew, inkluż bejgħ imħallat. Tista 'tibda bil-prodotti tiegħek stess.",
+  "Enter a valid non-negative purchase rate.": "Daħħal rata valida ta' xiri mhux negattiva.",
+  "Purchase not found in this branch.": "Xiri ma jinstabx f'din il-fergħa."
 }

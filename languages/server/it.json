@@ -985,5 +985,10 @@
   "Could not send your message. Your comment is kept; please retry.": "Impossibile inviare il tuo messaggio. Il tuo commento è stato conservato; riprova.",
   "Invalid item": "Articolo non valido",
   "Please wait a minute before sending another message.": "Attendi un minuto prima di inviare un altro messaggio.",
-  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Se un account utilizza questo indirizzo email, invieremo un link per reimpostare la password. Controlla la tua casella di posta e la cartella spam."
+  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Se un account utilizza questo indirizzo email, invieremo un link per reimpostare la password. Controlla la tua casella di posta e la cartella spam.",
+  "Supplier invoice number must be text of at most 100 characters.": "Il numero di fattura del fornitore deve essere composto da un massimo di 100 caratteri.",
+  "Branch settings unavailable. Refresh before returning stock.": "Le impostazioni della filiale non sono disponibili. Aggiorna prima di restituire le scorte.",
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "I prodotti dimostrativi e le vendite correlate sono stati rimossi, comprese le vendite miste. Puoi iniziare con i tuoi prodotti.",
+  "Enter a valid non-negative purchase rate.": "Inserisci un tasso di acquisto valido e non negativo.",
+  "Purchase not found in this branch.": "Acquisto non trovato in questa filiale."
 }

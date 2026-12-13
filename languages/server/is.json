@@ -985,5 +985,10 @@
   "Could not send your message. Your comment is kept; please retry.": "Gat ekki sent skilaboðin þín. Athugasemd þín er geymd; vinsamlegast reyndu aftur.",
   "Invalid item": "Ógilt atriði",
   "Please wait a minute before sending another message.": "Vinsamlegast bíddu í eina mínútu áður en þú sendir önnur skilaboð.",
-  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Ef reikningur notar þetta netfang munum við senda tengil fyrir endurstillingu lykilorðs. Athugaðu pósthólfið þitt og ruslpóstmöppuna."
+  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Ef reikningur notar þetta netfang munum við senda tengil fyrir endurstillingu lykilorðs. Athugaðu pósthólfið þitt og ruslpóstmöppuna.",
+  "Supplier invoice number must be text of at most 100 characters.": "Reikningsnúmer birgis verður að vera texti sem er í mesta lagi 100 stafi.",
+  "Branch settings unavailable. Refresh before returning stock.": "Útibú stillingar ekki aðgengilegar. Hressið áður en birgðir skilar.",
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "Kynningarvörur og tengd sala hefur verið fjarlægð, þar á meðal blönduð sala. Þú getur byrjað á eigin vörum.",
+  "Enter a valid non-negative purchase rate.": "Sláðu inn gilt kaupverð sem ekki er neikvætt.",
+  "Purchase not found in this branch.": "Kaup finnast ekki í þessu útibú."
 }

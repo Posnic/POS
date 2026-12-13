@@ -985,5 +985,10 @@
   "Could not send your message. Your comment is kept; please retry.": "Не вдалося надіслати повідомлення. Ваш коментар зберігається; будь ласка, повторіть спробу.",
   "Invalid item": "Невірний елемент",
   "Please wait a minute before sending another message.": "Будь ласка, зачекайте хвилину, перш ніж надіслати інше повідомлення.",
-  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Якщо обліковий запис використовує цю адресу електронної пошти, ми надішлемо посилання для скидання пароля. Перевірте папку «Вхідні» та спам."
+  "If an account uses this email address, we will send a password reset link. Check your inbox and spam folder.": "Якщо обліковий запис використовує цю адресу електронної пошти, ми надішлемо посилання для скидання пароля. Перевірте папку «Вхідні» та спам.",
+  "Supplier invoice number must be text of at most 100 characters.": "Номер рахунку-фактури постачальника повинен бути текстовим не більше 100 символів.",
+  "Branch settings unavailable. Refresh before returning stock.": "Налаштування гілок недоступні. Оновіть перед поверненням запасів.",
+  "Demo products and related sales have been removed, including mixed sales. You can start with your own products.": "Демо-продукти та пов'язані з цим продажі були видалені, включаючи змішані продажі. Почати можна з власних продуктів.",
+  "Enter a valid non-negative purchase rate.": "Введіть дійсну невід'ємну ставку покупки.",
+  "Purchase not found in this branch.": "Придбання не знайдено в цій філії."
 }
