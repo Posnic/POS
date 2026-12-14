@@ -96,16 +96,7 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
     try {
       const queue = require('../services/extension-install-queue'),
         config = queue.configuration();
-      const pending = queue.read(config.root);
-      const owned =
-        pending &&
-        pending.license === String(req.installScope.license) &&
-        pending.branchId === String(req.installScope.branchId);
-      res.json({
-        available: true,
-        pending: owned ? { id: pending.id, version: pending.version } : null,
-        busy: !!pending,
-      });
+      res.set('Cache-Control', 'no-store').json(queue.status(config.root, req.installScope));
     } catch {
       res.json({ available: false, pending: null, busy: false });
     }
@@ -206,7 +197,20 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
           enabled: !disabled.has(item.id),
           installed: !removed.has(item.id),
         }));
-      res.set('Cache-Control', 'no-store').json({ extensions, canManage });
+      let pending;
+      if (canManage && process.env.POSNIC_EXTENSIONS_ROOT) {
+        try {
+          pending = require('../services/extension-install-queue').status(
+            process.env.POSNIC_EXTENSIONS_ROOT,
+            scope
+          ).pending;
+        } catch {
+          /* A damaged queue must not hide installed packages. */
+        }
+      }
+      res
+        .set('Cache-Control', 'no-store')
+        .json({ extensions, canManage, ...(pending && { pending }) });
     } catch (error) {
       respondError(res, error);
     }

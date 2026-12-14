@@ -6,6 +6,14 @@
 async function applyQueued({ tenants, queue, options }) {
   const request = queue.read(options.root);
   if (!request) return;
+  try {
+    return await applyForTenant({ tenants, queue, options, request });
+  } catch (error) {
+    queue.recordFailure?.(options.root, request, error);
+    throw error;
+  }
+}
+async function applyForTenant({ tenants, queue, options, request }) {
   if (
     !/^[a-f0-9]{24}$/.test(request.license || '') ||
     !/^[a-f0-9]{24}$/.test(request.branchId || '')

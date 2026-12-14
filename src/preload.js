@@ -9,6 +9,7 @@ window.addEventListener('unhandledrejection', event => {
 
 // Expose hardware and printer APIs to renderer
 contextBridge.exposeInMainWorld('electronAPI', {
+  restartForExtension: request => ipcRenderer.invoke('extensions:restart', request),
   diagnostics: {
     state: () => ipcRenderer.invoke('diagnostics:state'),
     start: () => ipcRenderer.invoke('diagnostics:start'),

@@ -85,6 +85,53 @@ function queue({ root, publicKey, id, version, scope }) {
   }
   return request;
 }
+// Startup and the management routes share this process. Bind a failure to
+// the exact request so it cannot leak to another shop or a later install.
+const failures = new Map();
+function recordFailure(root, request, error) {
+  if (!request) return;
+  const reason = error.code || error.message;
+  const messages = {
+    extension_activation_operation_pending:
+      'An extension operation is unfinished. Resolve it before retrying.',
+    extension_state_version_incompatible:
+      'This version cannot read the saved extension data. Ask the publisher for a compatible upgrade.',
+    extension_activation_scope_invalid:
+      'The selected shop is unavailable. Check the shop before installing.',
+    extension_install_multi_tenant_upgrade_required:
+      'This update affects other businesses. Contact support to coordinate the upgrade.',
+    extension_activation_recovery_required:
+      'An interrupted activation needs recovery. Contact support before making changes.',
+    extension_hash_invalid:
+      'Package files failed verification. Contact support to repair the signed files.',
+    extension_page_contribution_invalid:
+      'This version uses an incompatible page layout. Ask the publisher for an updated package.',
+  };
+  const code = /^extension_[a-z0-9_-]{1,70}$/.test(reason) ? reason : 'extension_activation_failed';
+  failures.set(root, {
+    identity: JSON.stringify(request),
+    error: {
+      code,
+      message: Object.hasOwn(messages, code)
+        ? messages[code]
+        : 'Contact support with this installation code.',
+      retryable: code === 'extension_activation_operation_pending',
+    },
+  });
+}
+function status(root, scope) {
+  const request = read(root);
+  if (!request) return { available: true, pending: null, busy: false };
+  validate(request);
+  if (request.license !== String(scope.license) || request.branchId !== String(scope.branchId))
+    return { available: true, pending: null, busy: true };
+  const failure = failures.get(root);
+  const pending = { id: request.id, version: request.version };
+  if (failure?.identity === JSON.stringify(request)) pending.error = failure.error;
+  if (fs.existsSync(path.join(root, request.id, 'activation.pending.json')))
+    pending.recovering = true;
+  return { available: true, pending, busy: true };
+}
 function cancel({ root, scope }) {
   const request = read(root);
   if (!request) return;
@@ -94,11 +141,20 @@ function cancel({ root, scope }) {
   if (fs.existsSync(path.join(root, request.id, 'activation.pending.json')))
     throw Object.assign(new Error('extension_activation_recovery_required'), { status: 409 });
   fs.unlinkSync(file(root));
+  failures.delete(root);
 }
 async function apply({ root, publicKey, db }) {
   const request = read(root);
   if (!request) return null;
   validate(request);
+  try {
+    return await applyRequest(root, publicKey, db, request);
+  } catch (error) {
+    recordFailure(root, request, error);
+    throw error;
+  }
+}
+async function applyRequest(root, publicKey, db, request) {
   const verified = loadVerifiedDirectory(
     path.join(root, request.id, 'versions', request.version),
     publicKey
@@ -114,6 +170,7 @@ async function apply({ root, publicKey, db }) {
     enableScopes: [{ license: request.license, branchId: request.branchId }],
   });
   fs.unlinkSync(file(root));
+  failures.delete(root);
   return result;
 }
-module.exports = { configuration, read, queue, cancel, apply };
+module.exports = { configuration, read, queue, cancel, apply, status, recordFailure };

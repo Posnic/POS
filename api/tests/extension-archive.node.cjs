@@ -329,3 +329,35 @@ test('activation queue persists only a verified package identity and rejects par
     fs.rmSync(directory, { recursive: true, force: true });
   }
 });
+test('failed startup is visible only to the owning shop and clears on a successful retry', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'extension-retry-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const { id, version } = await stageExtensionArchive(zip(signedEntries()), { root, ...options });
+  const queue = require('../src/services/extension-install-queue');
+  const scope = { license: 'a'.repeat(24), branchId: 'b'.repeat(24) };
+  const input = { root, ...options, id, version, scope };
+  queue.queue(input);
+  let pending = true;
+  const db = { collection: () => ({
+    findOne: async () => ({}),
+    find: () => ({ toArray: async () => pending ? [{ pending: {} }] : [] }),
+    updateOne: async () => {},
+  }) };
+  await assert.rejects(queue.apply({ ...input, db }), /extension_activation_operation_pending/);
+  const error = queue.status(root, scope).pending.error;
+  assert.equal(error.code, 'extension_activation_operation_pending');
+  assert.equal(error.retryable, true);
+  assert.equal(queue.status(root, { ...scope, branchId: 'c'.repeat(24) }).pending, null);
+  assert.equal(queue.status(root, { ...scope, license: 'c'.repeat(24) }).pending, null);
+  queue.recordFailure(root, queue.read(root), new Error('private location/user'));
+  assert.equal(queue.status(root, scope).pending.error.retryable, false);
+  assert.doesNotMatch(JSON.stringify(queue.status(root, scope)), /private location/);
+  queue.cancel(input);
+  queue.queue(input);
+  assert.equal(queue.status(root, scope).pending.error, undefined);
+  await assert.rejects(queue.apply({ ...input, db }), /extension_activation_operation_pending/);
+  pending = false;
+  await queue.apply({ ...input, db });
+  assert.equal(queue.status(root, scope).busy, false);
+  assert.equal(fs.readFileSync(path.join(root, id, 'current'), 'utf8').trim(), version);
+});
