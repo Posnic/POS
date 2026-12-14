@@ -16,6 +16,7 @@
     // Plain HTML slips have no designer marker. Constrain their containing
     // block before measuring so auto margins cannot centre on the full roll.
     if (!receipt) {
+      if (format === '80' && options.rollDots === 512) width = 64;
       receipt = doc.body;
       var layout = doc.getElementById('posnic-roll-layout') || doc.createElement('style');
       layout.id = 'posnic-roll-layout';

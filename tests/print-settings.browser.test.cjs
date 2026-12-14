@@ -45,6 +45,20 @@ test('organized printing settings route samples, save PDF and fit narrow screens
     assert.equal(await page.evaluate(()=>PosnicPro.printSettings.documentProfile('posnic.hktvmall-gogox:shipping-label').widthMm),80);
     assert.equal(await page.evaluate(()=>PosnicPro.printSettings.documentProfile('posnic.hktvmall-gogox:shipping-label').heightMm),130);
     await page.getByRole('button',{name:'Close preview'}).click();
+    await page.locator('[data-print-tab="posnic.hktvmall-gogox:order-invoice"]').click();
+    const slip=page.locator('[data-doc-profile="posnic.hktvmall-gogox:order-invoice"]');
+    await slip.locator('[data-doc-setting=printerName]').selectOption('Invoice Printer_Retail');
+    await slip.locator('[data-doc-setting=paperSize]').selectOption('80mm-512');
+    await slip.locator('[data-doc-setting=method]').selectOption('exact');
+    await page.locator('[data-print-save]').click();
+    await page.evaluate(async()=>{
+      await PosnicPro.printSettings.ready();
+      await PosnicPro.printSettings.printDocument('posnic.hktvmall-gogox:order-invoice','<p>Order</p>',false);
+    });
+    const job=await page.evaluate(()=>jobs.at(-1).options);
+    assert.equal(job.rollDots,512);
+    assert.equal(job.thermalRaster,true);
+    assert.equal(job.pageSize,'80mm');
     await page.locator('[data-print-tab=sales]').click();
     await page.locator('[data-setting=mode]').selectOption('fast');
     await page.locator('[data-print-save]').click();

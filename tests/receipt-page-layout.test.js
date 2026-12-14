@@ -172,3 +172,11 @@ test('nested label separators keep internal page breaks and suppress the empty l
     assert.equal(end.style.breakAfter, 'auto');
     dom.window.close();
 });
+
+test('narrow print limits the page only on the selected 80 mm roll', () => {
+    const doc = new JSDOM('<p>Order slip</p>').window.document;
+    doc.body.getBoundingClientRect = () => ({height:300});
+    assert.equal(fitDocument(doc,{roll:'80', rollDots:512}).width,64000);
+    assert.equal(fitDocument(doc,{roll:'58', rollDots:512}).width,48000);
+    assert.equal(fitDocument(doc,{roll:'80'}).width,72000);
+});

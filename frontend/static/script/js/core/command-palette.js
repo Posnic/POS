@@ -358,7 +358,7 @@
       for (const button of document.querySelectorAll('#document-print-settings [data-print-tab]')) {
         if (button.hidden || !button.id) continue;
         list.set('settings/print@' + button.id, { hash: 'settings/print', control: button.id,
-          name: button.textContent.trim() + ' print settings', group: 'Settings', keywords: 'printer paper copies PDF HTML ESC/POS' });
+          name: button.textContent.trim() + ' print settings', group: 'Settings', keywords: 'printer paper copies PDF HTML ESC/POS narrow 512 dots' });
       }
     }
     for (const action of ACTIONS)

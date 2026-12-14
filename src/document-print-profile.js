@@ -3,7 +3,7 @@
 // Device routing only: never replicate printer names or print jobs between tills.
 const papers = Object.freeze({ a4: [210000, 297000], a5: [148000, 210000],
   letter: [215900, 279400], '100x150': [100000, 150000], '102x152': [102000, 152000],
-  '80mm': [80000, 1000000], '58mm': [58000, 1000000] });
+  '80mm-512': [64000, 1000000], '80mm': [80000, 1000000], '58mm': [58000, 1000000] });
 function normalize(value = {}) {
   return { printerName: '', paperSize: 'a4', copies: 1, method: 'html',
     landscape: false, scaling: 'shrink', ...value };
@@ -14,7 +14,7 @@ function validate(value) {
       (!papers[v.paperSize] && v.paperSize !== 'custom') || !Number.isInteger(v.copies) || v.copies < 1 || v.copies > 20 ||
       !['html', 'pdf', 'save-pdf', 'exact'].includes(v.method) || typeof v.landscape !== 'boolean' ||
       !['shrink', 'actual'].includes(v.scaling) ||
-      (v.method === 'exact' && !['58mm', '80mm'].includes(v.paperSize))) {
+      (v.method === 'exact' && !['58mm', '80mm', '80mm-512'].includes(v.paperSize))) {
     throw new Error('Choose valid printer, method, paper and copies. Exact thermal layout requires a receipt roll.');
   }
   if (v.paperSize === 'custom' && (!Number.isFinite(v.widthMm) || !Number.isFinite(v.heightMm) || v.widthMm < 15 || v.widthMm > 300 || v.heightMm < 15 || v.heightMm > 1000)) throw new Error('Custom paper must be 15–300 mm wide and 15–1000 mm high.');
@@ -33,9 +33,11 @@ function profiles(input = {}) {
 }
 function options(value) {
   const v = validate(value), size = v.paperSize === 'custom' ? [Math.round(v.widthMm*1000),Math.round(v.heightMm*1000)] : papers[v.paperSize];
+  const narrow = v.paperSize === '80mm-512';
   return { printerName: v.printerName, copies: v.copies, landscape: v.landscape,
-    pageSize: /mm$/.test(v.paperSize) ? v.paperSize : { width: size[0], height: size[1] },
-    thermalRaster: v.method === 'exact', fitReceipt: /mm$/.test(v.paperSize),
+    pageSize: narrow ? '80mm' : /mm$/.test(v.paperSize) ? v.paperSize : { width: size[0], height: size[1] },
+    thermalRaster: v.method === 'exact', fitReceipt: narrow || /mm$/.test(v.paperSize),
+    ...(narrow ? { rollDots: 512 } : {}),
     fitLabelWidth: v.scaling === 'shrink', exactPageSize: true, strictPrinter: true,
     outputMethod: v.method, silent: true, printBackground: true };
 }

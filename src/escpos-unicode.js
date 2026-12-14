@@ -323,7 +323,10 @@ async function renderDesignedReceipt(document, paper, render = rasterize, option
   // the same bundled Unicode coverage as legacy graphic receipts.
   const quoteFonts = fontsFor(document);
   document += `<style>${cssFor(quoteFonts)}\n.rd-document .rd-quote{font-family:${quoteFonts.map(family).join(',')},sans-serif!important;}</style>`;
-  const strips = await render({ document, body: '', pictures: [], paper, width: DOTS[paper] });
+  // Some 80 mm printers wrap the extra 64 dots to the opposite edge.
+  // Render at the selected width so the raster header and row bytes agree.
+  const width = paper === '80' && options.rollDots === 512 ? 512 : DOTS[paper];
+  const strips = await render({ document, body: '', pictures: [], paper, width });
   const receipt = new Receipt(paper, { glyphs: false });
   if (!strips.length) throw new Error('The rendered receipt is blank');
   for (const strip of strips) {

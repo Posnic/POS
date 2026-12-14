@@ -3,7 +3,7 @@
 (function () {
     'use strict';
     var state, featureState = {}, queues = [], loading, extensionProfiles = [], activeProfile = 'sales';
-    var documentPapers = { a4: 'A4', a5: 'A5', letter: 'US Letter', '100x150': '100 × 150 mm', '102x152': '102 × 152 mm (4 × 6 in)', '80mm': '80 mm roll', '58mm': '58 mm roll', custom: 'Custom size' };
+    var documentPapers = { a4: 'A4', a5: 'A5', letter: 'US Letter', '100x150': '100 × 150 mm', '102x152': '102 × 152 mm (4 × 6 in)', '80mm': '80 mm roll', '80mm-512': '80 mm roll · narrow print (512 dots)', '58mm': '58 mm roll', custom: 'Custom size' };
     var methods = { html: 'HTML · printer driver', pdf: 'PDF · printer driver', 'save-pdf': 'PDF · save to file', exact: 'Exact layout · thermal image (ESC/POS)' };
     function definitions() { return [{ id: 'report', label: PosnicPro.i18n.t('lang_report_title', 'Reports'), paperSize: 'a4', methods: ['pdf','save-pdf'] }, {id:'product-label',label:PosnicPro.i18n.t('lang_product_labels', 'Product labels'),paperSize:'custom',methods:['html','pdf','save-pdf']}].concat(extensionProfiles); }
     function documentValue(id) {
@@ -264,13 +264,14 @@
             var printers = await api.list();
             if (!value.printerName || !printers.some(function (p) { return p.name === value.printerName; })) throw Error('Choose an available printer in Settings → Print. No job was sent.');
         }
-        var sizes = { a4:[210000,297000],a5:[148000,210000],letter:[215900,279400],'100x150':[100000,150000],'102x152':[102000,152000],'80mm':[80000,1000000],'58mm':[58000,1000000] }, size = sizes[value.paperSize];
+        var sizes = { a4:[210000,297000],a5:[148000,210000],letter:[215900,279400],'100x150':[100000,150000],'102x152':[102000,152000],'80mm-512':[64000,1000000],'80mm':[80000,1000000],'58mm':[58000,1000000] }, size = sizes[value.paperSize];
         if (value.paperSize === 'custom' && Number.isFinite(value.widthMm) && value.widthMm >= 15 && value.widthMm <= 300 && Number.isFinite(value.heightMm) && value.heightMm >= 15 && value.heightMm <= 1000) size = [Math.round(value.widthMm*1000),Math.round(value.heightMm*1000)];
         if (!size) throw Error('Choose a paper size in Print settings.');
-        if (method === 'exact' && !['58mm','80mm'].includes(value.paperSize)) throw Error('Thermal image printing requires receipt roll paper.');
+        var narrow = value.paperSize === '80mm-512', paper = narrow ? '80mm' : value.paperSize;
+        if (method === 'exact' && !['58mm','80mm'].includes(paper)) throw Error('Thermal image printing requires receipt roll paper.');
         var policy = "default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'";
         var document = '<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="' + policy + '"></head><body>' + html + '<style>@page{size:' + size[0]/1000 + 'mm ' + size[1]/1000 + 'mm;margin:0}html,body{margin:0;padding:0}</style></body></html>';
-        return api.print(document, { printerName: value.printerName, copies: value.copies, pageSize: /mm$/.test(value.paperSize) ? value.paperSize : {width:size[0],height:size[1]}, outputMethod:method, thermalRaster:method==='exact', fitReceipt:/mm$/.test(value.paperSize), fitLabelWidth:value.scaling==='shrink', landscape:value.landscape, strictPrinter:true, exactPageSize:true, silent:true, printBackground:true });
+        return api.print(document, { printerName: value.printerName, copies: value.copies, ...(narrow ? {rollDots:512} : {}), pageSize: /mm$/.test(paper) ? paper : {width:size[0],height:size[1]}, outputMethod:method, thermalRaster:method==='exact', fitReceipt:/mm$/.test(paper), fitLabelWidth:value.scaling==='shrink', landscape:value.landscape, strictPrinter:true, exactPageSize:true, silent:true, printBackground:true });
     }
     PosnicPro.printSettings = { ready: ready, get: get, mount: mount, features: features, save: save,
         configureExtensions: configureExtensions, resolveDocument: resolveDocument, printDocument: printDocument,

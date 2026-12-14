@@ -397,3 +397,16 @@ test('legacy desktop shipping printer migrates without borrowing the Windows def
   assert.equal(jobs[0].printerName,'Office');
   assert.equal(jobs[0].pageSize.width,148000);
 });
+
+test('narrow roll keeps the device paper size and scopes raster width to one profile', () => {
+  const {options} = require('../src/document-print-profile');
+  const v = initial();
+  v.documents = {'sample.order:invoice': {printerName:'Till', paperSize:'80mm-512', method:'exact'}};
+  const saved = validateDocumentPrintSettings(v).documents['sample.order:invoice'];
+  const job = options(saved);
+  assert.equal(job.pageSize, '80mm');
+  assert.equal(job.rollDots, 512);
+  assert.equal(job.thermalRaster, true);
+  assert.equal(options({...saved, method:'save-pdf'}).fitReceipt, true);
+  assert.equal(options({...saved, paperSize:'80mm'}).rollDots, undefined);
+});
