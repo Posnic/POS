@@ -64,7 +64,9 @@ function previousPackageDigest(directory, publicKey, capabilities, id, version) 
 function loadVerifiedDirectory(directory, publicKey, capabilities = runtime.capabilities) {
   const { callWorker } = require('../../../src/extension-worker');
   const { root, metadata, contents, manifestBytes, safePath } = readSignedDirectory(
-    directory, publicKey, capabilities
+    directory,
+    publicKey,
+    capabilities
   );
   if (
     !safePath(metadata.initialState) ||
