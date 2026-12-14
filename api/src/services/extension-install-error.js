@@ -29,9 +29,7 @@ function installationError(error, operation) {
       error: {
         code: reason,
         message:
-          'Verification failed (' +
-          reason +
-          '). Check you selected the correct signed ZIP or send this code to support.',
+          'Verification failed. Check that you selected the correct signed ZIP or contact support.',
       },
     };
   }

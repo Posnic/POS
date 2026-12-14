@@ -302,12 +302,9 @@
             },
             resolve,
             function (xhr) {
-              reject(
-                new Error(
-                  xhr.responseJSON?.error?.message ||
-                    "Package verification failed.",
-                ),
-              );
+              const detail = xhr.responseJSON?.error;
+              const code = /^extension_[a-z0-9_-]{1,70}$/.test(detail?.code) ? " (" + detail.code + ")" : "";
+              reject(new Error((detail?.message || "Package verification failed.") + code));
             },
           );
         });
