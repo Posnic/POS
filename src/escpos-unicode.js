@@ -228,7 +228,7 @@ async function rasterize(plan) {
           const plain = !receipt;
           if (plain) {
             receipt = document.createElement('div');
-            receipt.style.cssText = 'display:flow-root;width:${{ '58': 48, '80': 72, '112': 104 }[plan.paper]}mm;';
+            receipt.style.cssText = 'display:flow-root;width:${plan.width === 512 ? 64 : { '58': 48, '80': 72, '112': 104 }[plan.paper]}mm;';
             while (document.body.firstChild) receipt.append(document.body.firstChild);
             document.body.append(receipt);
           }

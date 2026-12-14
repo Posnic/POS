@@ -253,6 +253,23 @@
         var id = value.printProfileId || (value.printExtensionId && value.printPurpose ? value.printExtensionId + ':' + value.printPurpose : '');
         return desktop() && definitions().some(function (d) { return d.id === id; }) ? id : null;
     }
+    // Reflow the provider's fixed 72 mm order slip before either the driver
+    // or the thermal rasterizer measures it. Keep a millimetre of clear
+    // space on each side of the head, including right-aligned amounts.
+    function orderSlipStyle(id, paper) {
+        if (!/:order-invoice$/.test(id)) return '';
+        var width = paper === '58mm' ? 48 : paper === '80mm' ? 72 : paper === '80mm-512' ? 64 : 0;
+        if (!width) return '';
+        return '<style>.invoice{width:' + width + 'mm!important;max-width:100%!important;' +
+            'box-sizing:border-box!important;padding-inline:1mm!important;overflow-wrap:anywhere!important}' +
+            '.invoice .amount,.invoice .invoice-total{font-variant-numeric:tabular-nums;word-break:normal}' +
+            (width <= 64 ? '.invoice{font-size:14px}.invoice h1,.invoice h2,.invoice .match,.invoice .waybill,' +
+                '.invoice .invoice-line strong,.invoice .invoice-total{font-size:16px}.invoice .invoice-quantity{font-size:20px}' : '') +
+            '</style>';
+    }
+    function documentPreview(id, html) {
+        return html + orderSlipStyle(id, documentValue(id).paperSize);
+    }
     async function printDocument(id, html, savePdf) {
         var def = definitions().find(function (d) { return d.id === id; });
         if (!def) throw Error('This document is no longer available. Reopen Print settings.');
@@ -270,11 +287,11 @@
         var narrow = value.paperSize === '80mm-512', paper = narrow ? '80mm' : value.paperSize;
         if (method === 'exact' && !['58mm','80mm'].includes(paper)) throw Error('Thermal image printing requires receipt roll paper.');
         var policy = "default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'";
-        var document = '<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="' + policy + '"></head><body>' + html + '<style>@page{size:' + size[0]/1000 + 'mm ' + size[1]/1000 + 'mm;margin:0}html,body{margin:0;padding:0}</style></body></html>';
+        var document = '<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="' + policy + '"></head><body>' + html + orderSlipStyle(id, value.paperSize) + '<style>@page{size:' + size[0]/1000 + 'mm ' + size[1]/1000 + 'mm;margin:0}html,body{margin:0;padding:0}</style></body></html>';
         return api.print(document, { printerName: value.printerName, copies: value.copies, ...(narrow ? {rollDots:512} : {}), pageSize: /mm$/.test(paper) ? paper : {width:size[0],height:size[1]}, outputMethod:method, thermalRaster:method==='exact', fitReceipt:/mm$/.test(paper), fitLabelWidth:value.scaling==='shrink', landscape:value.landscape, strictPrinter:true, exactPageSize:true, silent:true, printBackground:true });
     }
     PosnicPro.printSettings = { ready: ready, get: get, mount: mount, features: features, save: save,
-        configureExtensions: configureExtensions, resolveDocument: resolveDocument, printDocument: printDocument,
+        configureExtensions: configureExtensions, resolveDocument: resolveDocument, documentPreview: documentPreview, printDocument: printDocument,
         documentProfile: function (id) { var data = state || fromLocal(); return data.documents && data.documents[id] ? documentValue(id) : null; },
         saleFormat: function () { var value = get('sales')[0].pageSize; return ['58mm', '80mm', '112mm'].indexOf(value) !== -1 ? value.replace('mm', '') : value; } };
 }());

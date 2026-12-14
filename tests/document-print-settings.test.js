@@ -410,3 +410,33 @@ test('narrow roll keeps the device paper size and scopes raster width to one pro
   assert.equal(options({...saved, method:'save-pdf'}).fitReceipt, true);
   assert.equal(options({...saved, paperSize:'80mm'}).rollDots, undefined);
 });
+
+test('order slip preview and print use the same roll width without resizing shipping labels', async t => {
+  const { w, settings, store } = page(t);
+  const methods = ['exact', 'html', 'pdf', 'save-pdf'];
+  settings.configureExtensions([{ id: 'orders', printProfiles: [
+    { id: 'order-invoice', methods, paperSize: '80mm' },
+    { id: 'shipping-label', methods, paperSize: '100x150' },
+  ] }]);
+  w.eval(read('frontend/static/script/js/core/extension-frame.js'));
+  let job;
+  w.electronAPI.printer.print = async (html, options) => { job = { html, options }; return { success: true }; };
+  const html = '<style>.invoice{width:72mm}</style><div class="invoice">Qty: 123 <div class="amount">HKD 154319.89</div></div>';
+  for (const [purpose, paperSize, width] of [
+    ['order-invoice','58mm',48], ['order-invoice','80mm',72], ['order-invoice','80mm-512',64],
+    ['shipping-label','58mm',0], ['shipping-label','100x150',0], ['order-invoice','a4',0],
+  ]) {
+    const id = 'orders:' + purpose;
+    store.document_print_profiles = JSON.stringify({ documents: { [id]: { paperSize, printerName:'Counter', method:'html' } } });
+    w.PosnicDocumentPreview.show({ html, printPurpose:purpose, printExtensionId:'orders' });
+    const preview = w.document.querySelector('iframe').srcdoc;
+    await w.document.querySelector('[role=dialog] button').onclick();
+    assert.equal(job.options.printerName, 'Counter');
+    for (const doc of [preview,job.html]) {
+      assert.ok(doc.includes('HKD 154319.89'));
+      assert.equal(doc.includes('padding-inline:1mm'), !!width);
+      if (width) assert.ok(doc.includes('.invoice{width:' + width + 'mm!important'));
+    }
+    w.document.querySelector('[role=dialog]').remove();
+  }
+});
