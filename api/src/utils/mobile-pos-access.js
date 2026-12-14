@@ -6,8 +6,7 @@ const { resolveAccess } = require('./access-resolver');
 // legacy desktop compatibility checks, an unconfigured staff account fails closed.
 function allowed(user, module, action = 'write') {
   if (!user) return false;
-  const role = String(user.usertype || user.role || '').toLowerCase();
-  if (['owner', 'admin', 'super_admin'].includes(role)) return true;
+  if (require('./account-authority').moduleAdministrator(user)) return true;
   const access = resolveAccess(user);
   // Mobile setup changes branch configuration; use the existing editable
   // Branch permission rather than inventing an uneditable "settings" ACL.
@@ -24,9 +23,7 @@ function allowed(user, module, action = 'write') {
 }
 
 function canProvisionOtherStaff(user) {
-  return ['owner', 'admin', 'super_admin'].includes(
-    String(user?.usertype || user?.role || '').toLowerCase()
-  );
+  return require('./account-authority').moduleAdministrator(user);
 }
 
 module.exports = { allowed, canProvisionOtherStaff };

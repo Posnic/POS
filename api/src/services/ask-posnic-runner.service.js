@@ -1,4 +1,5 @@
 'use strict';
+const accountAuthority = require('../utils/account-authority');
 
 const { ObjectId } = require('mongodb');
 const moment = require('moment-timezone');
@@ -16,7 +17,7 @@ const idMatch = (value) => ({
 });
 const isOwner = (user) =>
   ['role', 'usertype'].some((key) =>
-    ['owner', 'admin', 'super_admin'].includes(String(user?.[key] || '').toLowerCase())
+    accountAuthority.moduleAdminType(String(user?.[key] || '').toLowerCase())
   );
 
 async function authorize(db, schedule) {

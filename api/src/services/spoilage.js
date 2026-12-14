@@ -1,4 +1,5 @@
 'use strict';
+const accountAuthority = require('../utils/account-authority');
 const { ObjectId } = require('mongodb');
 const crypto = require('crypto');
 const ExcelJS = require('exceljs');
@@ -13,7 +14,7 @@ const reasons = [
   'Other',
 ];
 const admin = (user) =>
-  ['owner', 'admin', 'super_admin'].includes(String(user.usertype || user.role).toLowerCase());
+  accountAuthority.moduleAdminType(String(user.usertype || user.role).toLowerCase());
 const fail = (message, status = 400) => {
   const e = new Error(message);
   e.status = status;

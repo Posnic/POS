@@ -165,7 +165,9 @@ async function attachTenantContext(req, user) {
           {
             _id: userId,
             license: licenseId,
-            'branch_access.branch_id': branchId,
+            ...(require('./account-authority').installationOwner(user)
+              ? { usertype: 'super_admin' }
+              : { 'branch_access.branch_id': branchId }),
           },
           { projection: { _id: 1 } }
         )

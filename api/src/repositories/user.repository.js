@@ -1,3 +1,4 @@
+const accountAuthority = require('../utils/account-authority');
 const User = require('../models/user.model');
 const { currentConnection } = require('../db/tenant-context');
 const Branch = require('../models/branch.model');
@@ -263,7 +264,7 @@ class UsersRepository {
 
       const isValid = await passwordMatches(password, user.password);
 
-      if (isValid && user.usertype === 'super_admin') {
+      if (isValid && accountAuthority.installationOwnerType(user.usertype)) {
         return {
           status: true,
           data: null,

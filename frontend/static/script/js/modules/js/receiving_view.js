@@ -406,10 +406,15 @@ PosnicPro.receivings.view = {
         $('#receving_returned_table tbody').html('');
         PosnicPro.receivings.loadEditReceivings(id);
     },
+    // Older profiles can have A4 paper selected with a legacy thermal template.
+    _purchaseUsesA4: function () {
+        return PosnicPro.resolvePrintType() === 'a4' ||
+            (typeof PosnicPro.resolvePaperWidth === 'function' && PosnicPro.resolvePaperWidth() === 'a4');
+    },
     // Purchase printing must work before Settings has populated the hidden templates.
     _preparePurchasePrint: function (render) {
         var view = PosnicPro.receivings.view;
-        var a4 = PosnicPro.resolvePrintType() === 'a4';
+        var a4 = PosnicPro.receivings.view._purchaseUsesA4();
         view._purchasePrintEvent('purchase-layout-load');
         var fail = function () {
             view._purchasePrintEvent('purchase-layout-failed');
@@ -542,7 +547,7 @@ PosnicPro.receivings.view = {
                 if (name === 'receiving') {
                     $('.print-title').html(PosnicPro.local.get('receiving_title'));
                     $('.print_date').text(data.created_date);
-                    if (PosnicPro.resolvePrintType() === 'a4') {
+                    if (PosnicPro.receivings.view._purchaseUsesA4()) {
                         var rowHTMLTaxLine;
                         var igst = 0;
                         var cgst = 0;
@@ -685,7 +690,7 @@ PosnicPro.receivings.view = {
                 } else {
                     $('.print-title').html(PosnicPro.local.get('receiving_return_title'));
                     $('.print_date').text(data.updated_date);
-                    if (PosnicPro.resolvePrintType() === 'a4') {
+                    if (PosnicPro.receivings.view._purchaseUsesA4()) {
                         var rowHTMLTaxLine;
                         var igst = 0;
                         var cgst = 0;
@@ -865,7 +870,7 @@ PosnicPro.receivings.view = {
                     }
                 } else {
                     $('.indian-gstr').hide();
-                    if (PosnicPro.resolvePrintType() === 'a4') {
+                    if (PosnicPro.receivings.view._purchaseUsesA4()) {
                         if (parseFloat(itemTotalTax) > 0) {
                             $('.tax_print_hide').show();
                             $('#tax_print_hide').show();
@@ -884,7 +889,8 @@ PosnicPro.receivings.view = {
                 var canvas = document.getElementById("canvasTarget");
                 var img = data.receipt_barcode === true ? canvas.toDataURL("image/png") : '';
                 PosnicPro.receivings.view._purchasePrintEvent('purchase-print-dispatch');
-                PosnicPro.printView(PosnicPro.resolvePrintType() === 'a4' ? contentone : contents, img);
+                var useA4 = PosnicPro.receivings.view._purchaseUsesA4();
+                PosnicPro.printView(useA4 ? contentone : contents, img, useA4 ? 'a4' : 'standard');
                 $('.invoice-table-content div').empty();
             } else {
                 PosnicPro.alert(response.type, response.message);
@@ -938,7 +944,7 @@ PosnicPro.receivings.view = {
                 var subTotal = 0;
                 var grandTotal = 0;
                 var length = response.data.return_data.length;
-                if (PosnicPro.resolvePrintType() === 'a4') {
+                if (PosnicPro.receivings.view._purchaseUsesA4()) {
                     var rowHTMLTaxLine;
                     var igst = 0;
                     var cgst = 0;
@@ -1136,7 +1142,7 @@ PosnicPro.receivings.view = {
                 } else {
                     $('.indian-gstr').hide();
 
-                    if (PosnicPro.resolvePrintType() === 'a4') {
+                    if (PosnicPro.receivings.view._purchaseUsesA4()) {
                         if (parseFloat(itemTotalTax) > 0) {
                             $('.tax_print_hide').show();
                             $('#tax_print_hide').show();
@@ -1157,7 +1163,8 @@ PosnicPro.receivings.view = {
                 var canvas = document.getElementById("canvasTarget");
                 var img = data.receipt_barcode === true ? canvas.toDataURL("image/png") : '';
                 PosnicPro.receivings.view._purchasePrintEvent('purchase-print-dispatch');
-                PosnicPro.printView(PosnicPro.resolvePrintType() === 'a4' ? contentone : contents, img);
+                var useA4 = PosnicPro.receivings.view._purchaseUsesA4();
+                PosnicPro.printView(useA4 ? contentone : contents, img, useA4 ? 'a4' : 'standard');
                 $('.invoice-table-content div').empty();
 
             } else {

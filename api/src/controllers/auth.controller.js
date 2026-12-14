@@ -1,3 +1,4 @@
+const accountAuthority = require('../utils/account-authority');
 const { emailMatch } = require('../utils/safe-search');
 const { redact } = require('../utils/redact');
 const crypto = require('crypto');
@@ -126,7 +127,7 @@ exports.restrictTo = (...roles) => {
     // The type may live on usertype (canonical) or the legacy role field;
     // super_admin always satisfies an 'admin' requirement.
     const type = String(req.user?.usertype || req.user?.role || '').toLowerCase();
-    const allowed = roles.includes(type) || (type === 'super_admin' && roles.includes('admin'));
+    const allowed = accountAuthority.matchesRole(type, roles);
     if (!allowed) {
       return next(new AppError('You do not have permission to perform this action', 403));
     }

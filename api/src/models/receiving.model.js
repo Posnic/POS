@@ -2048,6 +2048,7 @@ receivingSchema.statics.receivingInsertUpdate = async function (data, id) {
     const license = BaseModel.license;
     const timezone = BaseModel.currentTimeZone || 'Asia/Kolkata';
 
+    let kenyaPurchase = false;
     if (
       data.supplier_invoice_number !== undefined &&
       (typeof data.supplier_invoice_number !== 'string' ||
@@ -2101,6 +2102,9 @@ receivingSchema.statics.receivingInsertUpdate = async function (data, id) {
           license: new ObjectId(license),
         });
 
+        kenyaPurchase = Boolean(
+          data.source_po_id && branchDoc && require('../utils/branch-country')(branchDoc) === 'KE'
+        );
         if (branchDoc && typeof branchDoc.receiving_prefix === 'string') {
           const trimmed = branchDoc.receiving_prefix.trim();
           if (trimmed.length === 3) {
@@ -2176,7 +2180,12 @@ receivingSchema.statics.receivingInsertUpdate = async function (data, id) {
 
       const itemQuantity = parseFloat(item.item_quantity) || 0;
 
-      const rawRate = item.item_price === undefined ? itemDoc.company_price || 0 : item.item_price;
+      const rawRate =
+        data.source_po_id && item.purchase_unit_cost != null
+          ? item.purchase_unit_cost
+          : item.item_price === undefined
+            ? itemDoc.company_price || 0
+            : item.item_price;
       const itemRate = Number(rawRate);
       if (
         typeof rawRate === 'boolean' ||
@@ -2247,10 +2256,22 @@ receivingSchema.statics.receivingInsertUpdate = async function (data, id) {
         }
       }
 
-      const itemTaxType = 'exclusive';
+      const itemTaxType = kenyaPurchase && data.exclusive_tax !== 'on' ? 'inclusive' : 'exclusive';
       let itemDiscountAmountTotalCalculation, itemSubTaxTotalCalculation, subtotal;
 
-      if (itemTaxType === 'exclusive') {
+      if (kenyaPurchase) {
+        const entered = Math.round(itemAmount * 100);
+        const net =
+          itemTaxType === 'exclusive' ? entered : Math.round(entered / (1 + itemTax / 100));
+        const gross =
+          itemTaxType === 'exclusive' ? net + Math.round((net * itemTax) / 100) : entered;
+        itemDiscountAmountTotalCalculation = gross / 100;
+        itemSubTaxTotalCalculation = (gross - net) / 100;
+        totalData.push({ total_Amount: gross / 100 });
+        subtotalData.push({ subtotal_amount: net / 100 });
+        taxData.push({ tax_amount: itemSubTaxTotalCalculation });
+        discountData.push({ discount_amount: 0 });
+      } else if (itemTaxType === 'exclusive') {
         itemDiscountAmountTotalCalculation = itemAmount + (itemAmount / 100) * itemTax;
         totalData.push({ total_Amount: itemDiscountAmountTotalCalculation });
 
@@ -2437,6 +2458,9 @@ receivingSchema.statics.receivingInsertUpdate = async function (data, id) {
        AFTER this commit, recomputed from all linked receivings. */
     if (data.source_po_id && ObjectId.isValid(String(data.source_po_id))) {
       updateData.source_po_id = new ObjectId(String(data.source_po_id));
+      for (const field of ['delivery_note_ref', 'supplier_invoice_number']) {
+        if (data[field] !== undefined) updateData[field] = String(data[field]).trim().slice(0, 100);
+      }
     }
 
     /*
@@ -2492,7 +2516,7 @@ receivingSchema.statics.receivingInsertUpdate = async function (data, id) {
         const computedGrand =
           parseFloat(receivingTotalAmount) +
           chargesTotal +
-          ((data.exclusive_tax || '').trim() === 'on'
+          (!kenyaPurchase && (data.exclusive_tax || '').trim() === 'on'
             ? Math.round(receivingTaxAmount * 100) / 100
             : 0);
         updateData.invoice_total_declared = Math.round(declared * 100) / 100;

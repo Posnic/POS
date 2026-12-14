@@ -1,4 +1,5 @@
 'use strict';
+const accountAuthority = require('../utils/account-authority');
 
 const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
@@ -14,7 +15,10 @@ function failure(message, status = 400) {
 }
 function owner(user) {
   return (
-    user && user.usertype === 'super_admin' && user.activate === true && user.isActive !== false
+    user &&
+    accountAuthority.installationOwnerType(user.usertype) &&
+    user.activate === true &&
+    user.isActive !== false
   );
 }
 function guard() {

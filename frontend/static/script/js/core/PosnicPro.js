@@ -116,6 +116,14 @@ if (!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches)) {
 }
 
 PosnicPro = {
+    // Visibility only. The server checks permissions and branch scope on every operation.
+    authority: Object.freeze({
+        installationOwner: function (type) { return type === 'super_admin'; },
+        admin: function (type) { return this.installationOwner(type) || type === 'admin'; },
+        moduleAdmin: function (type) { return this.admin(type) || type === 'owner'; },
+        manager: function (type) { return this.admin(type) || type === 'manager'; },
+        storeManager: function (type) { return this.manager(type) || type === 'owner' || type === 'store_manager'; }
+    }),
     /*
      * The address printed when a shop turns "Print URL" on.
      *
@@ -721,7 +729,7 @@ PosnicPro = {
         $('.display-current-branch').select2('val', [branch_id]);
 
         addNewBranch = '<option data-page="branches/new" class="page_url" value="true" data-t="lang_add_new_branch">Add New Branch</option>';
-        if (PosnicPro.local.get('usertype') === 'super_admin') {
+        if (PosnicPro.authority.installationOwner(PosnicPro.local.get('usertype'))) {
             var ChangeBranchOption = addNewBranch.concat(dashboardBranchOption);
         } else {
             var ChangeBranchOption = dashboardBranchOption;
@@ -2211,7 +2219,7 @@ PosnicPro = {
     posCan: function (action) {
         var usertype = PosnicPro.local.get('usertype');
         // Owner-class accounts always pass (also grandfathers pre-roles shops).
-        if (usertype === 'super_admin' || usertype === 'admin' || usertype === 'manager') {
+        if (PosnicPro.authority.moduleAdmin(usertype)) {
             return true;
         }
         var pos = PosnicPro.userACL && PosnicPro.userACL.pos;
@@ -2636,7 +2644,7 @@ PosnicPro = {
         },
     },
     getAllSelectedCollections: function () {
-        if (PosnicPro.local.get('usertype') === 'super_admin' || PosnicPro.local.get('usertype') === 'admin') {
+        if (PosnicPro.authority.admin(PosnicPro.local.get('usertype'))) {
             if ($('#checkall').is(':checked', true) || $('.dangerzone').is(':checked', true)) {
                 if ($('.dangerzone').is(':checked', true)) {
                     var checkedIds = $(".dangerzone:checked").map(function () {
@@ -2657,7 +2665,7 @@ PosnicPro = {
     },
     getSelectedDangerZoneCollection: function (param) {
         if (!$('.delete_single').is('[disabled=disabled]')) {
-            if (PosnicPro.local.get('usertype') === 'super_admin') {
+            if (PosnicPro.authority.installationOwner(PosnicPro.local.get('usertype'))) {
                 if (PosnicPro.deleteConfirmation) {
                     PosnicPro.callbackRegistry = {};
                     PosnicPro.delete('setting/deleteCollection?collection=' + param, function (response) {
@@ -2768,7 +2776,7 @@ PosnicPro = {
         // flag existed; anyone else needs it granted. Mirrors the server gate.
         if (access.indexOf('financials') !== -1) {
             var usertype = PosnicPro.local.get('usertype');
-            var okFin = usertype === 'admin' || usertype === 'super_admin' ||
+            var okFin = PosnicPro.authority.admin(usertype) ||
                 PosnicPro.checkAccess(module, 'financials');
             access = okFin ? access.replace('financials', 'true') : access.replace('financials', 'false');
         }
@@ -2786,7 +2794,7 @@ PosnicPro = {
         }
 
         if (access.indexOf('super') !== -1) {
-            access = PosnicPro.local.get('usertype') === 'super_admin' ? access.replace("super", "true") : access.replace("super", "false");
+            access = PosnicPro.authority.installationOwner(PosnicPro.local.get('usertype')) ? access.replace("super", "true") : access.replace("super", "false");
         }
         if (!eval(access)) {
             $(element).remove();
@@ -3722,7 +3730,7 @@ PosnicPro = {
             }).then(function () { finish(); }, finish);
         });
     },
-    printView: function (contents, image) {
+    printView: function (contents, image, layout) {
         var designMatch = String(contents).match(/data-receipt-design="(58|80|112|a4|a5|letter)"/);
         if (designMatch && PosnicPro.receiptDesigner) return PosnicPro.receiptDesigner.print(contents, designMatch[1]);
         var assetBase = new URL(PosnicPro.baseUrl || '.', document.baseURI).href;
@@ -3735,7 +3743,7 @@ PosnicPro = {
             // there was no catch and no message: pressing Print did nothing at
             // all. The browser path below already guarded this; the desktop
             // path, the one that actually runs on a till, did not.
-            var data = PosnicPro.resolvePrintType();
+            var data = layout || PosnicPro.resolvePrintType();
 
             /*
              * Thermal receipts go as ESC/POS; A4 still goes as a page.
@@ -3780,7 +3788,7 @@ PosnicPro = {
              */
             html += '<link href="' + assetBase + 'static/pages/print.css" rel="stylesheet" type="text/css" />';
             }
-            html += '<style type="text/css" media="print">' + PosnicPro.paperCss() + '</style>';
+            html += '<style type="text/css" media="print">' + PosnicPro.paperCss(layout === 'a4' ? 'a4' : undefined) + '</style>';
             html += contents;
             html += '<div class="col-md-12 col-sm-12 col-xs-12"><div class="invoice-policy" style="text-align:center;">';
             if (image) {
@@ -3811,6 +3819,8 @@ PosnicPro = {
                     // undefined, not null: the main process treats undefined as
                     // "use the system default", where null is a bad argument.
                     printerName: printerName || undefined,
+                    // Match the HTML sheet. The desktop fallback is a metre-long roll.
+                    ...(layout ? { pageSize: layout === 'a4' ? 'a4' : PosnicPro.resolvePaperWidth() + 'mm' } : {}),
                     forceHtml: true,
                     silent: true,
                     printBackground: true,
@@ -3833,7 +3843,7 @@ PosnicPro = {
         }
         
             // Web: existing iframe print
-        var data = PosnicPro.resolvePrintType();
+        var data = layout || PosnicPro.resolvePrintType();
 
         var frame1 = $('<iframe />');
         frame1[0].name = "frame1";
@@ -3855,7 +3865,7 @@ PosnicPro = {
         } else {
             frameDoc.document.write('<link href="' + assetBase + 'static/pages/print.css" rel="stylesheet" type="text/css" />');
         }
-        frameDoc.document.write('<style type="text/css" media="print">' + PosnicPro.paperCss() + '</style>');
+        frameDoc.document.write('<style type="text/css" media="print">' + PosnicPro.paperCss(layout === 'a4' ? 'a4' : undefined) + '</style>');
         frameDoc.document.write(contents);
 
         // Center barcode image and, if enabled, the URL in the print footer

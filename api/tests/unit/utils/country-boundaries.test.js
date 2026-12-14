@@ -145,3 +145,39 @@ test('desktop payment list applies country availability using the scoped branch'
     (await Model.prototype.getPaymentAllModel.call(ctx)).data.map((r) => r.payment_value)
   ).toEqual(['Cash', 'Card', 'UPI']);
 });
+
+test('Kenyan sale keeps the inclusive price, net subtotal and recorded VAT on a reprint', () => {
+  const { buildBillPayload } = require('../../../src/helpers/bill-payload');
+  const sale = {
+    customer_gst_number: 'A123456789X',
+    sales_sub_total: 86.21,
+    sales_total: 100,
+    tax: 13.79,
+    items: [
+      {
+        item_name: 'Tile',
+        item_quantity: 1,
+        item_base_price: 86.21,
+        sale_inline_item_price: 100,
+        tax_type: 'inclusive',
+        item_tax: 13.79,
+      },
+    ],
+  };
+  const bill = buildBillPayload(sale, { country: 'Kenya', currency: 'KES' });
+  expect(bill.items[0]).toMatchObject({ qty: '1', rate: '100.00', amount: 100 });
+  expect(bill.subTotal).toBe(86.21);
+  expect(bill.total).toBe(100);
+  expect(bill.taxes).toEqual([{ label: 'VAT', amount: 13.79 }]);
+  expect(bill.customer).toContain('KRA PIN: A123456789X');
+  expect(bill.receiptDocument.receipt_line_rows).toEqual(bill.items);
+  expect(itemLines(sale, { country: 'India' })[0].amount).toBe(86.21);
+});
+
+test('Kenyan registration accepts the customer PIN and rejects malformed numbers', () => {
+  const check = require('../../../src/constants/customers.constants').validCustomerTaxNumber;
+  const profile = profiles.profileForBranch({ country: 'Kenya' }).profile;
+  expect(profiles.registrationValid(profile, 'A123456789X')).toBe(true);
+  expect(check('A123456789X')).toBe(true);
+  expect(check('A12345678X')).toBe(false);
+});

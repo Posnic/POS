@@ -22,8 +22,8 @@ test('header search resolves action wording, settings and role changes through t
     this.removeAttribute('open');
   };
   w.hasher = { setHash: (hash) => routes.push(hash) };
-  w.PosnicPro = {
-    local: { get: () => null },
+  w.PosnicPro = { authority: require('./helpers/ui-authority'),
+    local: { get: key => key === 'branch_id_set' ? '1234567890abcdef12345678' : null },
     userACL: {
       sales: { write: true },
       customer: { write: true },
@@ -55,10 +55,16 @@ test('header search resolves action wording, settings and role changes through t
       matches(verb + ' ' + noun)[0].click();
       assert.equal(routes.at(-1), 'sales/new');
     }
+  w.PosnicPro.desktopSettings = { canManageMaintenance: () => true };
+  matches('technician access')[0].click();
+  assert.equal(routes.at(-1), 'settings/systemstatus');
+  w.PosnicPro.desktopSettings.canManageMaintenance = () => false;
+  assert.ok(!matches('technician access').some(row => row.textContent.includes('Manage maintenance access')));
   for (const [q, route] of [
     ['sales create', 'sales/new'],
     ['create a client', 'customers/new'],
     ['new purchase', 'receivings/new'],
+    ['number format', 'branches/1234567890abcdef12345678/edit'],
     ['configure invoice', 'settings/invoices'],
     ['check cloud access', 'settings/cloudsync'],
   ]) {
@@ -88,6 +94,8 @@ test('header search resolves action wording, settings and role changes through t
   assert.equal(matches('new sales').length, 0);
   w.PosnicPro.userACL.branch.write = false;
   w.PosnicPro.palette.close();
+  assert.ok(!matches('number format').some(row => row.textContent.includes('Number format')));
+  w.PosnicPro.palette.close();
   const restricted = matches('check cloud access').map(row => row.textContent);
   assert.ok(!restricted.some(label => /Cloud Sync/i.test(label)), restricted.join(', '));
   dom.window.close();
@@ -101,7 +109,7 @@ test('label designer is discoverable from All and Inventory only with item read 
   w.HTMLDialogElement.prototype.close=function(){this.removeAttribute('open');};
   w.hasher={setHash:hash=>{w.location.hash='#/'+hash;}};
   w.PosnicShelfLabels={open:()=>opened++};
-  w.PosnicPro={local:{get:()=>null},userACL:{item:{read:true}},i18n:{t:(_,fallback)=>fallback},get:()=>{},post:()=>{}};
+  w.PosnicPro={ authority: require('./helpers/ui-authority'),local:{get:()=>null},userACL:{item:{read:true}},i18n:{t:(_,fallback)=>fallback},get:()=>{},post:()=>{}};
   w.eval(fs.readFileSync(path.join(root,'static/script/js/core/command-palette.js'),'utf8'));
   const search=()=>{d.getElementById('posnic-header-search').click();const input=d.getElementById('cmdk-input');input.value='QR label';input.dispatchEvent(new w.Event('input'));return [...d.querySelectorAll('#cmdk-list [role=option]')];};
   let rows=search();assert.equal(rows.length,1);assert.match(rows[0].textContent,/Print shelf/);
