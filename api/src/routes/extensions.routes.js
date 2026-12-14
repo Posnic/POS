@@ -127,7 +127,8 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
           existing: staged.existing,
         });
       } catch (error) {
-        respondError(res, error);
+        const result = require('../services/extension-install-error')(error, 'stage');
+        res.status(result.status).json({ error: result.error });
       }
     }
   );
@@ -142,7 +143,8 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
       });
       res.json({ id: pending.id, version: pending.version, restartRequired: true });
     } catch (error) {
-      respondError(res, error);
+      const result = require('../services/extension-install-error')(error, 'activate');
+      res.status(result.status).json({ error: result.error });
     }
   });
   installer.post('/cancel', (req, res) => {
@@ -151,7 +153,8 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
       queue.cancel({ ...queue.configuration(), scope: req.installScope });
       res.json({ cancelled: true });
     } catch (error) {
-      respondError(res, error);
+      const result = require('../services/extension-install-error')(error, 'cancel');
+      res.status(result.status).json({ error: result.error });
     }
   });
   router.use('/installation', installer);

@@ -4,7 +4,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { ObjectId } = require('mongodb');
 const { acquireRuntimeLock } = require('./extension-runtime-lock');
-const { loadVerifiedDirectory } = require('./extension-package-loader');
+const { loadVerifiedDirectory, previousPackageDigest } = require('./extension-package-loader');
 const runtime = require('./extension-runtime');
 const { readExtensionFile } = require('../../../src/extension-file');
 const fail = (code) => {
@@ -129,11 +129,13 @@ async function activateStagedVersion({
       const previous = pointer(directory, 'current');
       let previousDigest = null;
       if (previous)
-        previousDigest = loadVerifiedDirectory(
+        previousDigest = previousPackageDigest(
           path.join(directory, 'versions', previous),
           publicKey,
-          capabilities
-        ).packageDigest;
+          capabilities,
+          id,
+          previous
+        );
       journal = {
         id,
         version,
