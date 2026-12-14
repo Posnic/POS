@@ -34,7 +34,7 @@ function profiles(input = {}) {
 function options(value) {
   const v = validate(value), size = v.paperSize === 'custom' ? [Math.round(v.widthMm*1000),Math.round(v.heightMm*1000)] : papers[v.paperSize];
   return { printerName: v.printerName, copies: v.copies, landscape: v.landscape,
-    pageSize: v.method === 'exact' ? v.paperSize : { width: size[0], height: size[1] },
+    pageSize: /mm$/.test(v.paperSize) ? v.paperSize : { width: size[0], height: size[1] },
     thermalRaster: v.method === 'exact', fitReceipt: /mm$/.test(v.paperSize),
     fitLabelWidth: v.scaling === 'shrink', exactPageSize: true, strictPrinter: true,
     outputMethod: v.method, silent: true, printBackground: true };

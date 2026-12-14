@@ -591,14 +591,15 @@ class HardwareManager {
       }
       // Designed thermal receipts end at their content instead of feeding a
       // metre of paper (the fallback page size used by older HTML templates).
-      if (options.fitReceipt === true && ['58mm', '80mm', '112mm'].includes(sizeKey)) {
+      const roll = options.fitReceipt === true && ['58mm', '80mm', '112mm'].includes(sizeKey);
+      if (roll) {
         const fitted = await printWindow.webContents.executeJavaScript(
-          `(${fitDocument.toString()})(document)`
+          `(${fitDocument.toString()})(document, { roll: ${JSON.stringify(sizeKey.slice(0, -2))} })`
         );
         if (fitted) Object.assign(pageSize, fitted);
       }
 
-      if (options.fitLabelWidth === true) {
+      if (!roll && options.fitLabelWidth === true) {
         await printWindow.webContents.executeJavaScript(
           `(${fitLabelDocument.toString()})(document, ${pageSize.width})`
         );
