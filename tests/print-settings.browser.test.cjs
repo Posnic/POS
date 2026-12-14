@@ -28,6 +28,9 @@ test('organized printing settings route samples, save PDF and fit narrow screens
     const panel=page.locator('[data-doc-profile="posnic.hktvmall-gogox:shipping-label"]');
     await panel.locator('[data-doc-setting=printerName]').selectOption('HKTVMALL LABEL PRINTER');
     await panel.locator('[data-doc-setting=method]').selectOption('pdf');
+    await panel.locator('[data-doc-setting=paperSize]').selectOption('custom');
+    await panel.locator('[data-doc-setting=widthMm]').fill('80');
+    await panel.locator('[data-doc-setting=heightMm]').fill('130');
     await panel.locator('summary').click();
     await page.locator('[data-print-save]').click();
     await page.getByText('Print settings saved.',{exact:true}).waitFor();
@@ -36,6 +39,11 @@ test('organized printing settings route samples, save PDF and fit narrow screens
     await page.getByRole('button',{name:'Save PDF',exact:true}).click();
     await page.getByText('PDF saved.',{exact:true}).waitFor();
     assert.equal(await page.evaluate(()=>jobs[0].options.outputMethod),'save-pdf');
+    assert.deepEqual(await page.evaluate(()=>jobs[0].options.pageSize),{width:80000,height:130000});
+    assert.match(await page.evaluate(()=>jobs[0].html),/@page\{size:80mm 130mm/);
+    await page.evaluate(()=>PosnicPro.printSettings.ready());
+    assert.equal(await page.evaluate(()=>PosnicPro.printSettings.documentProfile('posnic.hktvmall-gogox:shipping-label').widthMm),80);
+    assert.equal(await page.evaluate(()=>PosnicPro.printSettings.documentProfile('posnic.hktvmall-gogox:shipping-label').heightMm),130);
     await page.getByRole('button',{name:'Close preview'}).click();
     await page.locator('[data-print-tab=sales]').click();
     await page.locator('[data-setting=mode]').selectOption('fast');

@@ -124,3 +124,29 @@ test('thermal capture waits for paint acknowledgement and cleans up on failure',
     assert.equal(contents.listenerCount('paint'), 0);
     assert.equal(contents.listenerCount('destroyed'), 0);
 });
+
+test('plain HTML roll profiles fit the printable head without changing sheet or custom media', () => {
+    const { options } = require('../src/document-print-profile');
+    for (const method of ['html', 'pdf', 'save-pdf']) {
+        for (const [roll, width] of [['80', 72000], ['58', 48000]]) {
+            const profile = options({ method, paperSize: roll + 'mm' });
+            assert.equal(profile.pageSize, roll + 'mm');
+            assert.equal(profile.fitReceipt, true);
+            const dom = new JSDOM('<div>Order and total</div>', { runScripts: 'outside-only' });
+            const doc = dom.window.document;
+            doc.body.getBoundingClientRect = () => ({ height: 400, width: width * 96 / 25400 });
+            assert.equal(fitDocument(doc), null);
+            const fit = dom.window.eval('(' + fitDocument.toString() + ')');
+            for (let i = 0; i < 2; i++) {
+                const paper = fit(doc, { roll });
+                assert.equal(paper.width, width);
+                assert.equal(paper.height, 106100);
+                assert.equal(doc.querySelectorAll('#posnic-roll-layout').length, 1);
+            }
+            dom.window.close();
+        }
+    }
+    assert.equal(options({ paperSize: 'a4' }).fitReceipt, false);
+    assert.deepEqual(options({ paperSize: 'custom', widthMm: 80, heightMm: 130 }).pageSize,
+        { width: 80000, height: 130000 });
+});

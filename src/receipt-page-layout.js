@@ -6,13 +6,31 @@
   // Call after fonts and images load, before opening the print dialog/spooler.
   function fitDocument(doc, options) {
     var receipt = doc.querySelector('.rd-document[data-receipt-design]');
-    var format = receipt && receipt.getAttribute('data-receipt-design');
+    var format = receipt ? receipt.getAttribute('data-receipt-design') : options && options.roll;
     if (!['58', '80', '112'].includes(format)) return null;
     // Thermal drivers address the print head, not the edge-to-edge roll.
     // Sending an 80 mm raster to a 72 mm (576-dot) head crops its right edge;
     // centring 72 mm content on that page adds another unwanted 4 mm offset.
     // The printer itself supplies the unprintable sides of the physical roll.
     var width = { '58': 48, '80': 72, '112': 104 }[format];
+    // Plain HTML slips have no designer marker. Constrain their containing
+    // block before measuring so auto margins cannot centre on the full roll.
+    if (!receipt) {
+      receipt = doc.body;
+      var layout = doc.getElementById('posnic-roll-layout') || doc.createElement('style');
+      layout.id = 'posnic-roll-layout';
+      layout.textContent = 'html,body{box-sizing:border-box!important;width:' + width +
+        'mm!important;margin:0!important;padding:0!important;min-height:0!important;height:auto!important}' +
+        'body{display:flow-root!important;zoom:1!important;overflow-wrap:anywhere}';
+      doc.body.appendChild(layout);
+      var available = receipt.getBoundingClientRect().width;
+      var required = receipt.scrollWidth;
+      if (available > 0 && required > Math.ceil(available)) {
+        // Keep fixed-width templates intact even on a smaller roll.
+        layout.textContent += 'body{width:' + required + 'px!important;zoom:' +
+          (available / required) + '!important}';
+      }
+    }
     // Never measure body.scrollHeight: it includes the preview/window height.
     var height = receipt.getBoundingClientRect().height;
     if (!Number.isFinite(height) || height <= 0) throw new Error('The receipt could not be measured.');
@@ -31,7 +49,8 @@
     // the measured dimensions to the driver and can fit the physical page.
     var pageSize = options && options.usePrinterPaper ? 'auto' : width + 'mm ' + heightMm + 'mm';
     style.textContent = '@page{size:' + pageSize + ';margin:0;}' +
-      '@media print{html,body{width:' + width + 'mm!important;height:auto!important;min-height:0!important;margin:0!important;padding:0!important;}.rd-document{margin:0!important;}}';
+      (receipt === doc.body ? '' :
+        '@media print{html,body{width:' + width + 'mm!important;height:auto!important;min-height:0!important;margin:0!important;padding:0!important;}.rd-document{margin:0!important;}}');
     // Rendered receipts carry their base style in the body. Keep the fitted
     // dimensions last so that the base @page size:auto cannot override them.
     (doc.body || doc.head).appendChild(style);

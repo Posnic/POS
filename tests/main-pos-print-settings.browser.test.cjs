@@ -27,6 +27,9 @@ test('main POS settings and print paths work with no installed extension', async
       await page.locator('[data-profile=sales] [data-setting=mode]').selectOption(mode);
       await page.locator('[data-profile=sales] [data-print-test]').click();
       assert.equal(await page.getByRole('dialog').count(),1,await page.locator('[data-print-status]').innerText());
+      const receiptPreview=page.frameLocator('iframe[title="Receipt print test"]');
+      await receiptPreview.getByText('Sample item',{exact:true}).waitFor({state:'visible'});
+      assert.match(await receiptPreview.locator('article').innerText(),/500\.00/);
       await page.getByRole('button',{name:'Print',exact:true}).click();
       await page.getByRole('status').filter({hasText:mode==='save-pdf'?'PDF saved.':'Submitted to the printer.'}).waitFor();
       const job=await page.evaluate(()=>jobs.at(-1));

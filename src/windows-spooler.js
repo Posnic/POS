@@ -122,7 +122,7 @@ function createSpooler({ inspect = inspectWindows, platform = process.platform,
       // Absence from a snapshot is not proof that a fast job never existed.
       // Fail closed: leave pending for reconciliation, never send another copy.
       return result(printerName, { state: 'unknown', submitted: !!submission?.success,
-        error: submission?.error || submission?.reason || 'No matching Windows spooler job was observed', retryable: false });
+        error: submission?.error || submission?.reason || 'Windows could not confirm printing. Check the paper and print queue before printing again.', retryable: false });
     } catch (error) {
       return result(printerName, { state: started ? 'unknown' : 'failed', error: error.message,
         retryable: !started });

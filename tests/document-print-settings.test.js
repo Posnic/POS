@@ -398,7 +398,7 @@ test('legacy desktop shipping printer migrates without borrowing the Windows def
   assert.equal(jobs[0].pageSize.width,148000);
 });
 
-for (const [printer, timeout] of [['Microsoft Print to PDF', 120000], ['Counter', 5000]]) {
+for (const [printer, timeout] of [['Microsoft Print to PDF', 120000], ['Counter', 60000]]) {
   test(`${printer} keeps the source window alive for its expected print callback`, async () => {
     const source = read('src/hardware-manager.js');
     const start = source.indexOf('  async _sendPrintJob('), end = source.indexOf('  async _printViaPdfFallback(', start);

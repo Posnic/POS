@@ -377,10 +377,11 @@ class HardwareManager {
 
   async _sendPrintJob(printWindow, printOpts) {
     const submit = () => new Promise((resolve) => {
-      // The PDF driver waits for the operator to choose a filename.
-      // Closing its source window after five seconds can leave a blank PDF.
-      const timeoutMs = /^Microsoft Print to PDF$/i.test(String(printOpts.deviceName || '')) ? 120000 : 5000;
-      const timer = setTimeout(() => resolve({ success: false, error: 'Print callback timed out' }), timeoutMs);
+      // Allow time for large batches and the PDF driver's filename dialog.
+      // A timeout is ambiguous: never submit a duplicate automatically.
+      const timeoutMs = /^Microsoft Print to PDF$/i.test(String(printOpts.deviceName || '')) ? 120000 : 60000;
+      const timer = setTimeout(() => resolve({ success: false, retryable: false,
+        error: 'The printer has not confirmed this job yet. Check the Windows print queue before printing again.' }), timeoutMs);
       printWindow.webContents.print(printOpts, (success, errorType) => {
         clearTimeout(timer);
         resolve({ success, error: errorType || '' });
@@ -590,14 +591,15 @@ class HardwareManager {
       }
       // Designed thermal receipts end at their content instead of feeding a
       // metre of paper (the fallback page size used by older HTML templates).
-      if (options.fitReceipt === true && ['58mm', '80mm', '112mm'].includes(sizeKey)) {
+      const roll = options.fitReceipt === true && ['58mm', '80mm', '112mm'].includes(sizeKey);
+      if (roll) {
         const fitted = await printWindow.webContents.executeJavaScript(
-          `(${fitDocument.toString()})(document)`
+          `(${fitDocument.toString()})(document, { roll: ${JSON.stringify(sizeKey.slice(0, -2))} })`
         );
         if (fitted) Object.assign(pageSize, fitted);
       }
 
-      if (options.fitLabelWidth === true) {
+      if (!roll && options.fitLabelWidth === true) {
         await printWindow.webContents.executeJavaScript(
           `(${fitLabelDocument.toString()})(document, ${pageSize.width})`
         );
