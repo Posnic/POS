@@ -33,6 +33,21 @@
     }
     // Never measure body.scrollHeight: it includes the preview/window height.
     var height = receipt.getBoundingClientRect().height;
+    // A roll batch has one fixed driver form. Measure the longest page,
+    // excluding the other slips, instead of feeding the whole batch per slip.
+    if (receipt === doc.body) {
+      var start = receipt.getBoundingClientRect().top;
+      var end = start + height, longest = 0;
+      for (var child of receipt.children) {
+        if (child.style.breakBefore !== 'page') continue;
+        var top = child.getBoundingClientRect().top;
+        if (top > start && top < end) {
+          longest = Math.max(longest, top - start);
+          start = top;
+        }
+      }
+      if (longest) height = Math.max(longest, end - start);
+    }
     if (!Number.isFinite(height) || height <= 0) throw new Error('The receipt could not be measured.');
     // One CSS pixel of rounding tolerance; the receipt includes its own small
     // top/bottom padding. Keep long receipts paginated instead of clipping them.
@@ -123,6 +138,21 @@
   function fitLabelDocument(doc, widthMicrons) {
     var width = widthMicrons / 25400 * 96;
     if (!Number.isFinite(width) || width <= 0 || !doc.body) throw new Error('Invalid label width.');
+    // Providers sometimes append a final empty page separator. The host
+    // adds stylesheet nodes after it, so :last-child cannot identify it.
+    var tail = doc.body.lastChild;
+    while (tail) {
+      if (tail.nodeType === 3 && tail.textContent.trim()) break;
+      if (tail.nodeType === 1 && tail.tagName !== 'STYLE') {
+        if (tail.lastChild) { tail = tail.lastChild; continue; }
+        if (tail.tagName !== 'DIV') break;
+        var rule = doc.defaultView.getComputedStyle(tail);
+        if (rule.breakAfter !== 'page' && rule.breakBefore !== 'page') break;
+        tail.style.setProperty('break-after', 'auto', 'important');
+        tail.style.setProperty('break-before', 'auto', 'important');
+      }
+      tail = tail.previousSibling;
+    }
     var previous = doc.getElementById('posnic-label-fit');
     if (previous) previous.remove();
     doc.body.style.zoom = '1';

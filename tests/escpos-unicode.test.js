@@ -219,3 +219,14 @@ test('designed receipt can suppress cutting without changing raster data',async(
  const noCut=await renderDesignedReceipt('<p>label</p>','80',render,{cut:false});
  assert.ok(cut.length>noCut.length);assert.deepEqual(cut.subarray(0,noCut.length),noCut);
 });
+
+test('designed batches cut between slips and at the end only when enabled', async () => {
+  const render = async () => [true, false, true, false].map(pageEnd => ({
+    width: 8, height: 1, data: '/w==', pageEnd
+  }));
+  const { renderDesignedReceipt } = require('../src/escpos-unicode');
+  for (const cut of [true, false]) {
+    const bytes = await renderDesignedReceipt('<p>Batch</p>', '80', render, {cut});
+    assert.equal(bytes.toString('hex').split('1d564200').length - 1, cut ? 3 : 0);
+  }
+});
