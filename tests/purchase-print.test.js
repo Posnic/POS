@@ -146,3 +146,51 @@ test('A4 purchase and return use the sheet template when legacy print type is st
     } finally { s.dom.window.close(); }
   }
 });
+
+for (const returns of [false,true]) {
+  for (const paperSize of ['58mm','80mm','112mm','a4']) {
+    test('independent purchase paper and content '+paperSize+' return='+returns, () => {
+      const shop=setup(paperSize==='a4'?'standard':'a4',{invoice:'SECRET-REF',barcode:true});
+      try {
+        const profile={printerName:'Office',copies:2,paperSize,method:'html',barcode:false,supplierReference:false};
+        shop.p.printSettings={purchase:()=>profile};
+        if (returns) shop.p.receivings.view.returnPrintReceivings('id');
+        else shop.p.receivings.view.printReceivings('id','receiving');
+        assert.deepEqual(shop.alerts,[]);
+        assert.equal(shop.calls.length,1);
+        const [html,image,layout,target]=shop.calls[0];
+        assert.match(html,/Purchase rice/);
+        assert.doesNotMatch(html,/SECRET-REF/);
+        assert.equal(image,'');
+        assert.equal(layout,paperSize==='a4'?'a4':'standard');
+        assert.equal(target,profile);
+        const {profiles}=require('../src/document-print-profile');
+        assert.equal(profiles({purchase:profile}).purchase.barcode,false);
+        assert.throws(()=>profiles({purchase:{...profile,copies:0}}));
+      } finally {shop.dom.window.close();}
+    });
+  }
+}
+
+test('a chosen purchase printer receives one driver job with the selected size and copies',async t=>{
+  const {dom,p,alerts}=setup();
+  t.after(()=>dom.window.close());
+  const w=dom.window, jobs=[]; w.setTimeout=fn=>fn();
+  Object.defineProperty(w.navigator,'userAgent',{value:'Electron'});
+  w.electronAPI={printer:{print:async(html,opts)=>{jobs.push({html,opts});return {success:true};},
+    printReceipt:()=>assert.fail('Unexpected raw output')}};
+  Object.assign(p,{baseUrl:'https://example.invalid/',escapeHtml:x=>x,receiptData:{},afterPrint:()=>{},
+    paperCss:width=>'paper-'+width,resolveReceiptPrinter:()=>assert.fail('Unexpected sales routing')});
+  const core=read('frontend/static/script/js/core/PosnicPro.js');
+  p.printView=w.eval('({'+core.slice(core.indexOf('    printView: function'),core.indexOf('    printBarcode: function'))+'}).printView');
+  p.printSettings={purchase:()=>({paperSize:'58mm',printerName:'Goods desk',copies:2})};
+  p.receivings.view.printReceivings('id','receiving');
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(alerts,[]);
+  assert.equal(jobs.length,1);
+  assert.match(jobs[0].html,/paper-58/);
+  assert.equal(jobs[0].opts.printerName,'Goods desk');
+  assert.equal(jobs[0].opts.pageSize,'58mm');
+  assert.equal(jobs[0].opts.copies,2);
+  assert.equal(jobs[0].opts.strictPrinter,true);
+});

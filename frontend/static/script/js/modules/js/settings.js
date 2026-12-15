@@ -1508,7 +1508,10 @@ if ($wrapper.length) {
                     footer_image_caption: data.footer_image_caption
                 });
                 if (PosnicPro.receiptDesignerEditor) PosnicPro.receiptDesignerEditor.load(data);
-                if (PosnicPro.printSettings) PosnicPro.printSettings.mount(data);
+                if (PosnicPro.printSettings) PosnicPro.printSettings.mount(Object.assign({},data,{
+                    invoices_enable: data.invoices_enable === undefined ? true : data.invoices_enable,
+                    quotes_enable: data.quotes_enable === undefined ? true : data.quotes_enable
+                }));
                 if (PosnicPro.kotPrint) PosnicPro.kotPrint.loadSettings();
 
                 $('.print_store_name').text(data.branch_name);
@@ -2644,7 +2647,10 @@ if ($("#sale_quick_edit").is(":checked")) {
         $('#v-pills-demodata-tab').toggle(on('module_demo_data_enable'));
         $('#v-pills-quotes-tab').toggle(on('quotes_enable'));
         $('#v-pills-invoices-tab').toggle(on('invoices_enable'));
-        if (PosnicPro.printSettings) PosnicPro.printSettings.features(s);
+        if (PosnicPro.printSettings) PosnicPro.printSettings.features(Object.assign({},s,{
+            invoices_enable: s.invoices_enable === undefined ? true : s.invoices_enable,
+            quotes_enable: s.quotes_enable === undefined ? true : s.quotes_enable
+        }));
         $('#v-pills-tillpin-tab').toggle(s.till_lock_enable === true);
         $('#v-pills-cashregister-tab').toggle(on('cash_register_enable'));
         $('#v-pills-cashbook-tab').toggle(on('module_cashbook_enable'));

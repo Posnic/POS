@@ -177,7 +177,7 @@ test('browser settings do not promise printer selection and preserve paper choic
   const p = page(t, false);
   await p.settings.mount({ invoices_enable: true });
   assert.equal(p.$('[data-setting="printer"]').length, 0);
-  assert.equal(p.$('[data-profile="invoice"] [data-setting="copies"]').prop('disabled'), true);
+  assert.equal(p.$('[data-profile="invoice"] [data-setting="copies"]').length, 0);
   p.$('[data-profile="invoice"] [data-setting="paper"]').val('a5');
   await p.settings.save();
   await p.settings.ready();
