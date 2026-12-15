@@ -453,7 +453,13 @@ test('Star receipt preview and sale use the driver once, with deliberate raw ove
   await p.settings.save();
   await engine.printSale(sale);
   assert.equal(jobs[2].thermalRaster,true);
-  row.find('[data-star-setup]').trigger('click');
+  const presets = row.find('[data-paper-preset]');
+  assert.equal(presets.find('option').first().val(), '');
+  assert.doesNotMatch(presets.text(), /star|tsp|bahadar/i);
+  assert.equal(presets.find('option[value="80/72"]').text(), '80 mm / 72 mm printable');
+  assert.equal(row.find('[data-star-setup]').length, 0);
+  row.find('[data-output="colour"]').val('mono');
+  presets.val('80/72').trigger('change');
   assert.equal(jobs.length,3);
   assert.equal(mode.val(),'driver');
   assert.equal(row.find('[data-setting=paper]').val(),'custom');

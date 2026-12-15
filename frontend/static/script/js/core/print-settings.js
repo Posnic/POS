@@ -110,17 +110,16 @@
             '<div class="d-flex align-items-center flex-wrap mb-2" style="gap:8px"><small data-driver-summary></small>' +
             '<button type="button" class="btn btn-sm btn-outline-primary" data-read-queue>Driver details</button></div>' +
             '<div role="status" style="overflow-wrap:anywhere" class="small my-2" data-driver-info></div>' +
-            '<button type="button" data-star-setup class="btn btn-sm btn-outline-primary mb-2">Use Star TSP100 settings · 80 mm</button>' +
             '<details data-receipt-advanced ' + (m.source?'open ':'') + 'data-search-aliases="orientation|margins|paper size|calibration|printer driver|custom roll">' +
             '<summary class="text-primary">Paper dimensions &amp; margins</summary>' +
             '<p class="small mt-2">Measurements are in mm. The design controls the receipt content.</p>' +
             '<label class="w-100">Receipt design' + select(papers,template,'data-receipt-template') + '</label>' +
-            '<label class="w-100">Apply a paper preset' + select({'':'Choose a preset…','80/72':'Star TSP100 · 80 mm / 72 mm printable','44':'44 mm','50':'50 mm','57':'57 mm','58/48':'58 mm / 48 mm printable','76':'76 mm','80':'80 mm','100':'100 mm','112':'112 mm','105/105/148':'A6','148/148/210':'A5','210/210/297':'A4','215.9/215.9/279.4':'Letter','215.9/215.9/355.6':'Legal'},'','data-paper-preset') + '</label>' +
+            '<label class="w-100">Apply a paper preset' + select({'':'Choose a preset…','44/44':'44 mm','50/50':'50 mm','57/57':'57 mm','58/48':'58 mm / 48 mm printable','76/76':'76 mm','80/80':'80 mm','80/72':'80 mm / 72 mm printable','100/100':'100 mm','112/112':'112 mm','105/105/148':'A6','148/148/210':'A5','210/210/297':'A4','215.9/215.9/279.4':'Letter','215.9/215.9/355.6':'Legal'},'','data-paper-preset') + '</label>' +
             '<div class="print-fields"><label>Output paper' + select({ design:'Match design',system:'System driver form',roll:'Custom roll · automatic length',sheet:'Fixed sheet or panel'},m.source || 'design','data-media="source"') + '</label>' +
             field('Paper width','width',dims[0],15,300) + field('Printable width','printable',dims[1],15,300) +
             field('Fixed height','height',dims[2] || 150,15,1000) +
             ['left','right','top','bottom'].map(function (k) {return field(k[0].toUpperCase()+k.slice(1)+' margin',k,0,0,250);}).join('') +
-            '</div><small>For landscape choose a fixed sheet. System form uses the installed driver’s page size. Match its printable width manually. For a Star TSP100 with 80 mm stock try 72 mm printable width.</small></details>' +
+            '</div><small>For landscape choose a fixed sheet. System form uses the installed driver’s page size. Match its printable width manually.</small></details>' +
             '<details class="mt-2" data-output-panel><summary>More print settings</summary><div class="print-fields mt-2">' +
             '<label>Scale (%)<input class="form-control" data-output="scale" type="number" min="50" max="100" step="1" value="' + (Number.isInteger(prefs.scale)?prefs.scale:100) + '"></label>' +
             '<label>Print dialogue' + select({silent:'Print silently',ask:'Ask each time'},prefs.ask?'ask':'silent','data-output="dialog"') + '</label></div>' +
@@ -205,7 +204,6 @@
         var star = receiptMode(queue) === 'driver';
         row.find('[data-read-queue]').prop('hidden',mode==='save-pdf' || !q || !window.electronAPI?.printer?.describeQueue);
         row.find('[data-driver-info]').prop('hidden',mode==='save-pdf');
-        row.find('[data-star-setup]').prop('hidden',!star);
         var mono = mode !== 'save-pdf' && (star || q?.supportsColour === false);
         var colour = row.find('[data-output="colour"]');
         if (mono && colour.val() === 'colour') colour.val('default');
@@ -223,10 +221,10 @@
             var m = readLayout(row).receiptLayout;
             var detail = m ? +((m.landscape?m.height:m.printable)-m.left-m.right).toFixed(1) + ' mm content · ' +
               (src === 'roll' ? 'automatic length' : src === 'system' ? 'driver form' : m.landscape?'landscape':'portrait') : 'Design size';
-            if (receiptMode(queue) === 'driver' && ['exact','fast'].includes(mode)) detail += ' · Verify Star ESC/POS routing before direct printing.';
+            if (receiptMode(queue) === 'driver' && ['exact','fast'].includes(mode)) detail += ' · Check that the printer supports direct ESC/POS printing.';
             if (output) detail += ' · ' + output.scale + '%';
             if (output?.ask) detail += ' · Manual dialogue. Queued bills require silent printing.';
-            if (star && m && (m.landscape ? m.height : m.printable)>72 && mode !== 'save-pdf') detail += ' · Check Star printable width before printing.';
+            if (star && m && (m.landscape ? m.height : m.printable)>72 && mode !== 'save-pdf') detail += ' · Check the printable width in the printer driver.';
             previewMedia(row,m,output);
             row.find('[data-roll-choice]').each(function(){ $(this).attr('aria-pressed',String(this.dataset.rollChoice===src)); });
             row.find('[data-custom-card]').prop('hidden',src==='design');
@@ -345,7 +343,7 @@
             var custom=$('<section data-custom-card><div class="receipt-header"><b>Custom size</b><small>Millimetres</small></div><div class="receipt-switch"><button type="button" data-roll-choice="roll">Roll · Auto length</button><button type="button" data-roll-choice="sheet">Fixed size</button></div><div class="print-fields"></div></section>').appendTo(setup);
             ['width','printable','height'].forEach(function(k){custom.find('.print-fields').append(row.find('[data-media="'+k+'"]').closest('label'));});
             custom.append(row.find('[data-media="orientation"]').closest('label'));
-            custom.append('<small>The receipt ends after the last line on a roll. On an 80 mm Star roll try 72 mm printable width.</small>');
+            custom.append('<small>The receipt ends after the last line on a roll. Use the printable width specified by your printer driver.</small>');
             var margins=$('<details><summary>Margins</summary><div class="print-fields"></div></details>').appendTo(setup);
             ['left','right','top','bottom'].forEach(function(k){margins.find('.print-fields').append(row.find('[data-media="'+k+'"]').closest('label'));});
             details.children('summary').text('Design & paper presets');
@@ -531,19 +529,6 @@
             .on('click.documentPrint','[data-roll-choice]',function(){
                 var row=$(this).closest('[data-profile]');
                 row.find('[data-media="source"]').val(this.dataset.rollChoice).trigger('change');
-            })
-            .on('click.documentPrint','[data-star-setup]',function () {
-                var row = $(this).closest('[data-profile]');
-                row.find('[data-output="dialog"]').val('silent');
-                row.find('[data-output="scale"]').val(100);
-                row.find('[data-output="background"]').prop('checked',true);
-                row.find('[data-output="colour"]').val('mono');
-                row.find('[data-setting="copies"]').val(1);
-                row.find('[data-receipt-template]').val('80mm');
-                row.find('[data-media="left"],[data-media="right"],[data-media="top"],[data-media="bottom"]').val(0);
-                row.find('[data-paper-preset]').val('80/72').trigger('change');
-                row.find('[data-receipt-advanced]').prop('open',true);
-                host.find('[data-print-status]').text('Star settings prepared. Check the queue, then preview one receipt before saving.');
             })
             .on('change.documentPrint', '[data-paper-preset]', function () {
                 if (!this.value) return;
