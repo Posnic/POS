@@ -3105,6 +3105,7 @@ class ItemRepository extends BaseModel {
               tile_shape: 1,
               plu_code: 1,
               icon: 1,
+              modifier_group_ids: 1,
             },
           },
         ])
@@ -3145,6 +3146,12 @@ class ItemRepository extends BaseModel {
         tile_shape: item.tile_shape || '',
         plu_code: item.plu_code || '',
         icon: item.icon || '',
+        /* Which option sets this dish carries. Ids only - the till resolves
+           them against setting/modifierGroups, the same two-step the sale
+           screen uses, so a stale catalogue never invents an option. */
+        modifier_group_ids: Array.isArray(item.modifier_group_ids)
+          ? item.modifier_group_ids.map(String)
+          : [],
       }));
 
       // Exact quick-code hits lead the list - Enter carts them instantly.

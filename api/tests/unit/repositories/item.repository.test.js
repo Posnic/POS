@@ -593,6 +593,19 @@ describe('ItemRepository', () => {
       expect(r.status).toBe(true);
       expect(r.data).toHaveLength(1);
     });
+    test('carries modifier group ids as strings for the option-set picker', async () => {
+      col.aggregate.mockReturnValue(
+        mkAgg([{ _id: FAKE_ID, name: 'A', modifier_group_ids: [FAKE_ID, 'g2'] }])
+      );
+      const r = await repo.getOnlineItemsAjaxList(
+        { query: 'a' },
+        { branchId: FAKE_BRANCH, licenseId: FAKE_LICENSE }
+      );
+      expect(r.status).toBe(true);
+      expect(r.data[0].modifier_group_ids).toEqual([FAKE_ID, 'g2']);
+      const project = col.aggregate.mock.calls.at(-1)[0].find((s) => s.$project);
+      expect(project.$project.modifier_group_ids).toBe(1);
+    });
     test('returns error without branch', async () => {
       const r = await repo.getOnlineItemsAjaxList({}, {});
       expect(r.status).toBe(false);
