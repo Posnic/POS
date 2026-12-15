@@ -118,7 +118,51 @@ try {
     }));
 }
 
-function createSpooler({ inspect = inspectWindows, platform = process.platform,
+// Small USB jobs can leave the queue before even one post-submit CIM
+// query finishes. Start observing first. Only trust the exact document
+// title and a positive job ID, never an aggregate page counter.
+function watchDocument(printerName, documentName) {
+  const input = Buffer.from(JSON.stringify([printerName, documentName])).toString('base64');
+  const script = `
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Printing
+$data = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${input}')) | ConvertFrom-Json
+$server = New-Object System.Printing.LocalPrintServer
+$queue = $server.GetPrintQueue($data[0])
+$watch = [Diagnostics.Stopwatch]::StartNew()
+[Console]::WriteLine('READY')
+while ($watch.ElapsedMilliseconds -lt 5000) {
+  foreach ($job in $queue.GetPrintJobInfoCollection()) {
+    if ($job.Name -ceq $data[1] -and $job.JobIdentifier -gt 0) {
+      [Console]::WriteLine(([string]$job.JobIdentifier + ':' + [string]$job.JobStatus))
+      exit
+    }
+  }
+  Start-Sleep -Milliseconds 20
+}`;
+  const child = require('child_process').spawn('powershell.exe',
+    ['-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(script,'utf16le').toString('base64')],
+    { windowsHide:true, stdio:['ignore','pipe','ignore'], timeout:8000 });
+  let ready, finish, buffer = '';
+  const started = new Promise(resolve => { ready = resolve; });
+  const observed = new Promise(resolve => { finish = resolve; });
+  const stop = () => { ready(); finish(null); };
+  child.once('error', stop);
+  child.once('close', stop);
+  child.stdout.setEncoding('utf8').on('data', chunk => {
+    buffer += chunk;
+    const lines = buffer.split('\n');
+    buffer = lines.pop();
+    for (const line of lines) {
+      if (line.trim() === 'READY') ready();
+      const match = line.trim().match(/^(\d+):(.*)$/);
+      if (match) finish({ id:Number(match[1]), document:documentName, status:match[2] });
+    }
+  });
+  return { started, observed, close: () => { if (child.exitCode === null) child.kill(); } };
+}
+
+function createSpooler({ inspect = inspectWindows, platform = process.platform, watch = watchDocument,
   timeoutMs = 5000, now = Date.now, delay = ms => new Promise(r => setTimeout(r, ms)) } = {}) {
   const active = new Map();
   function existing(snapshot, printerName, documentName) {
@@ -133,10 +177,10 @@ function createSpooler({ inspect = inspectWindows, platform = process.platform,
     if (platform !== 'win32') return null;
     return existing(await inspect(printerName), printerName, documentName);
   }
-  async function perform({ printerName, documentName, submit }) {
+  async function perform({ printerName, documentName, submit, observe = false }) {
     if (!printerName) return result('', { error: 'Select an exact printer name' });
     if (platform !== 'win32') return submit(documentName);
-    let started = false;
+    let started = false, watcher;
     try {
       const snapshot = await inspect(printerName);
       const found = existing(snapshot, printerName, documentName);
@@ -156,12 +200,23 @@ function createSpooler({ inspect = inspectWindows, platform = process.platform,
         11:'Printer output bin full.'
       }[snapshot.detectedError];
       if (fault) return result(printerName,{state:'blocked',retryable:false,error:fault+' No new job sent. Check earlier jobs before retrying.'});
+      if (observe) {
+        try {
+          watcher = watch(printerName, documentName);
+          await watcher.started;
+        } catch (_) { watcher = null; } // Keep the standard snapshot path.
+      }
       started = true;
       const submission = await submit(documentName);
       // StartDocPrinter's positive return is direct evidence of a spooler job.
       if (Number(submission?.jobId) > 0) return result(printerName, { ...submission,
         jobId: Number(submission.jobId), submitted: true, retryable: false,
         state: submission.success ? 'spooled' : 'blocked' });
+      if (watcher && submission?.success) {
+        const job = await Promise.race([watcher.observed, delay(300).then(() => null)]);
+        const match = job && existing({ jobs:[job] }, printerName, documentName);
+        if (match) return match;
+      }
       const deadline = now() + timeoutMs;
       do {
         const observed = existing(await inspect(printerName), printerName, documentName);
@@ -174,10 +229,12 @@ function createSpooler({ inspect = inspectWindows, platform = process.platform,
       // Absence from a snapshot is not proof that a fast job never existed.
       // Fail closed: leave pending for reconciliation, never send another copy.
       return result(printerName, { state: 'unknown', submitted: !!submission?.success,
-        error: submission?.error || submission?.reason || 'Windows could not confirm printing. Check the paper and print queue before printing again.', retryable: false });
+        error: submission?.error || submission?.reason || 'Windows could not confirm completion. Check the paper and print queue before printing again.', retryable: false });
     } catch (error) {
       return result(printerName, { state: started ? 'unknown' : 'failed', error: error.message,
         retryable: !started });
+    } finally {
+      watcher?.close();
     }
   }
   function submit(options) {

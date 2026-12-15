@@ -396,7 +396,7 @@ class HardwareManager {
     printOpts = { ...printOpts, deviceName: printerName };
     const documentName = 'Posnic-' + require('crypto').randomUUID();
     await printWindow.webContents.executeJavaScript(`document.title = ${JSON.stringify(documentName)}`);
-    return spooler.submit({ printerName, documentName, submit });
+    return spooler.submit({ printerName, documentName, submit, observe: true });
   }
 
   async _printViaPdfFallback(printWindow, deviceName, options = {}) {
@@ -663,8 +663,20 @@ class HardwareManager {
       // is still open. Spooler reconciliation then closes this source window
       // before the file is rendered. Save the rendered PDF directly instead.
       const outputPrinter = deviceName || (!options.outputMethod && (await this.getDefaultPrinter())?.name);
-      const outputMethod = options.outputMethod ||
+      let outputMethod = options.outputMethod ||
         (/^Microsoft Print to PDF$/i.test(String(outputPrinter || '')) ? 'save-pdf' : undefined);
+      // The Windows PDF helper uses the queue form at actual size. A
+      // shorter form cuts off the bottom. Route the original HTML with
+      // measured dimensions before any submission, never retry a PDF.
+      if (outputMethod === 'pdf' && roll && process.platform === 'win32' &&
+          (!media || media.source === 'roll') && deviceName) {
+        const form = await spooler.describeQueue(deviceName).catch(() => null);
+        if (require('./receipt-media').shortRollForm(form, pageSize)) {
+          console.info('[Print] PDF form too short. Using the measured Windows receipt page.');
+          diagnostics?.record('print.route', { trace, format: sizeKey, method:'driver', reason:'short-pdf-form' });
+          outputMethod = 'driver';
+        }
+      }
       if (['pdf', 'save-pdf'].includes(outputMethod)) {
         const pdf = await printWindow.webContents.printToPDF({
           // print() uses microns; printToPDF() uses inches.
@@ -728,6 +740,9 @@ class HardwareManager {
         return { success: true };
       }
 
+      if (result.state === 'unknown' && result.submitted) {
+        return { ...result, error: 'Receipt sent to Windows. Check the paper before printing another copy.' };
+      }
       console.error('Print failed:', result.error || 'Print job failed');
       return { success: false, error: result.error || 'Print job failed' };
     } catch (error) {

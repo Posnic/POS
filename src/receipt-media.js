@@ -102,7 +102,7 @@ function driverOptions(target, printerName) {
 // A legacy sale has no designer HTML. Reuse the internationalized sale
 // layout, including its already-escaped values and the original picture bits.
 function saleDocument(sale, paperWidth) {
-  const plan = require('./escpos-unicode').layout(sale, { paperWidth, openDrawer: false });
+  const plan = require('./escpos-unicode').layout(sale, { paperWidth, openDrawer: false, compactItems: true });
   const body = plan.body.replace(/<canvas data-picture="(\d+)"[^>]*><\/canvas>/g, (_, index) => {
     const { width, height, data } = plan.pictures[Number(index)];
     const bits = Buffer.from(data, 'base64');
@@ -114,7 +114,10 @@ function saleDocument(sale, paperWidth) {
     return '<img alt="" style="display:block;margin:auto;max-width:100%;width:' +
       width / 8 + 'mm" src="' + image.toDataURL() + '">';
   });
+  const wide = String(paperWidth) !== '58';
   return '<!doctype html><meta charset="utf-8"><style>body{margin:0;font:12px/1.35 sans-serif}' +
+    (wide ? '.rd-document{font:600 15px/1.45 Arial,sans-serif}.rd-document table{font-size:14px;border-collapse:collapse}' +
+      'th,td{vertical-align:top;padding:5px 0}th{border-bottom:1px solid}td.name{padding-right:4px}' : '') +
     '.rd-document{overflow-wrap:anywhere}.line,.pair>div{white-space:pre-wrap}' +
     '.pair{display:grid;grid-template-columns:1fr 1fr;gap:4px}.pair>div{min-width:0}' +
     '.pair>div:last-child,th,td{text-align:right}table{width:100%;table-layout:fixed;font:inherit}' +
@@ -122,4 +125,9 @@ function saleDocument(sale, paperWidth) {
     paperWidth + '">' + body.replace(/font-size:(\d+)px/g, (_, size) => 'font-size:' + Number(size)/2 + 'px') + '</article>';
 }
 
-module.exports = { validateOutput, applyOutput, validate, fitReceiptMedia, driverOptions, saleDocument };
+function shortRollForm(form, page) {
+  return Number.isFinite(form?.paperHeightMm) && form.paperHeightMm > 0 &&
+    form.paperHeightMm * 1000 < page.height;
+}
+
+module.exports = { shortRollForm, validateOutput, applyOutput, validate, fitReceiptMedia, driverOptions, saleDocument };
