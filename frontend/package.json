@@ -28,8 +28,8 @@
     "cross-env": "^10.1.0",
     "gulp": "^5.0.1",
     "gulp-cli": "^3.1.0",
-    "sass": "^1.105.0",
-    "terser": "^5.51.2",
+    "sass": "^1.108.2",
+    "terser": "^5.51.4",
     "@tesseract.js-data/ara": "^1.0.0",
     "@tesseract.js-data/eng": "^1.0.0",
     "@tesseract.js-data/fra": "^1.0.0",
@@ -40,8 +40,8 @@
     "@tesseract.js-data/tam": "^1.0.0",
     "@tesseract.js-data/tel": "^1.0.0",
     "jszip": "^3.10.1",
-    "pdfjs-dist": "^5.4.296",
-    "tesseract.js": "^6.0.1"
+    "pdfjs-dist": "^6.5.438",
+    "tesseract.js": "^7.0.0"
   },
   "private": true
 }
