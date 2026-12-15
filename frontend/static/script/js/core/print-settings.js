@@ -69,8 +69,15 @@
         featureState = data || featureState;
         $('#document-print-settings [data-profile="invoice"]').prop('hidden', !enabled(featureState.invoices_enable));
         $('#document-print-settings [data-profile="quotation"]').prop('hidden', !enabled(featureState.quotes_enable));
+        if ((activeProfile==='invoice' && !enabled(featureState.invoices_enable)) ||
+            (activeProfile==='quotation' && !enabled(featureState.quotes_enable))) selectPanel('sales');
         $('#document-print-settings [data-print-tab="invoice"]').prop('hidden', !enabled(featureState.invoices_enable));
         $('#document-print-settings [data-print-tab="quotation"]').prop('hidden', !enabled(featureState.quotes_enable));
+        var picker=$('#document-print-settings [data-document-picker]').empty();
+        $('#document-print-settings [data-print-tab]:not([hidden])').each(function(){
+            picker.append($('<option>').val(this.dataset.printTab).text($(this).text()));
+        });
+        picker.val(activeProfile);
     }
     function select(options, selected, attr) {
         return '<select class="form-control form-control-sm" ' + attr + '>' + Object.keys(options).map(function (key) {
@@ -135,7 +142,7 @@
             '<p class="small">Symbols or extra slips? Stop testing and check older jobs on both queues. Confirm the working driver and port. For blank output check paper, cover and preview. For slow output compare time to first mark and cut.</p></details></td>' +
             '<td class="receipt-live"><div><strong>Receipt preview</strong><div class="receipt-stage"><small data-width-guide></small>' +
             '<div data-paper-sample><div data-sample-body><b data-sample-shop></b><br>Sample receipt<hr><div class="receipt-header"><span>1 × Brush</span><span>3.50</span></div><div class="receipt-header"><span>2 × Tape</span><span>4.00</span></div><div class="receipt-header"><span>1 × Gloves</span><span>5.00</span></div><hr><b class="receipt-header"><span>Total</span><span>12.50</span></b><div class="receipt-bars"></div>Thank you for shopping!</div></div>' +
-            '<small data-cut-guide></small></div><small data-geometry></small><p class="small mt-2">Illustration only. Use Preview &amp; test to check your receipt design.</p></div></td>';
+            '<small data-cut-guide></small></div><small data-geometry></small><p class="small mt-2">Use Preview &amp; test to see your saved design.</p></div></td>';
     }
     function designKey(row) {
         var paper = row.find('[data-setting="paper"]').val();
@@ -360,6 +367,14 @@
         return {paperSize:size,printerName:control('printerName').val() || 'default',copies:copies,method:'html',
             supplierReference:control('supplierReference').prop('checked'),barcode:control('barcode').prop('checked')};
     }
+    function sheetPreview(fields) {
+        var size=fields.find('[data-setting="paper"]').val();
+        var dimensions={a4:[210,297],a5:[148,210],letter:[215.9,279.4]}[size];
+        if(!dimensions) return;
+        var panel=fields.closest('[data-print-panel]');
+        panel.find('[data-sheet-dimensions]').text(sheets[size]+' · '+dimensions.join(' × ')+' mm');
+        panel.find('.sheet-sample').css({width:dimensions[0]*0.82+'px',aspectRatio:dimensions.join(' / ')});
+    }
     function purchasePreview(host) {
         var size=host.find('[data-purchase="paperSize"]').val();
         host.find('[data-purchase-inherit]').prop('hidden',!!size);
@@ -392,9 +407,10 @@
     }
     function selectPanel(id) {
         activeProfile = id;
+        $('#document-print-settings [data-document-picker]').val(id);
         var host = $('#document-print-settings');
         var actions=host.find('.receipt-actions');
-        var destination=id==='purchase' ? host.find('.purchase-actions') :
+        var destination=['purchase','invoice','quotation'].includes(id) ? host.find('[data-print-panel="'+id+'"] .purchase-actions') :
             id==='sales' && actions.length===1 ? actions : host.find('.print-settings-footer');
         destination.prepend(host.find('[data-reset-print]'));
         destination.append(host.find('[data-print-save]'),host.find('[data-print-status]'));
@@ -432,7 +448,7 @@
             '<h4><lang class="lang_printing">Printing</lang></h4><p class="text-muted">' + (desktop() ? PosnicPro.i18n.t('lang_printer_and_paper_choices_are_saved_for_th', 'Printer and paper choices are saved for this shop on this computer.') : PosnicPro.i18n.t('lang_choose_printers_in_your_browser_print_dial', 'Choose printers in your browser print dialog.')) + '</p><div class="print-settings-layout"><nav class="print-settings-nav" aria-label="Document print settings" data-t-aria-label="lang_document_print_settings">' +
             ['sales','purchase','invoice','quotation'].map(function (id) { return '<button class="btn btn-light" type="button" id="print-tab-' + id + '" data-print-tab="' + id + '">' + labels[id] + '</button>'; }).join('') +
             docs.map(function (d) { return '<button class="btn btn-light" type="button" id="print-tab-' + esc(d.id.replace(/[^a-z0-9-]/g, '-')) + '" data-print-tab="' + esc(d.id) + '">' + esc(d.label) + '</button>'; }).join('') +
-            '</nav><div>' + pages + purchaseForm() + docs.map(documentForm).join('') + '<div class="print-settings-footer"><button type="button" class="btn btn-primary" data-print-save><lang class="lang_save_print_settings">Save print settings</lang></button><button type="button" class="btn btn-outline-primary" data-print-refresh><lang class="lang_print_refresh_printers">Refresh printers</lang></button><button type="button" class="btn btn-link" data-reset-print>Discard edits</button><span role="status" data-print-status></span></div></div></div>');
+            '</nav><div>' + pages + purchaseForm() + docs.map(documentForm).join('') + '<div class="print-settings-footer"><button type="button" class="btn btn-primary" data-print-save><lang class="lang_save_title">Save</lang></button><button type="button" class="btn btn-outline-primary" data-print-refresh><lang class="lang_print_refresh_printers">Refresh printers</lang></button><button type="button" class="btn btn-link" data-reset-print>Discard edits</button><span role="status" data-print-status></span></div></div></div>');
         if(desktop()){
             host.find('[data-profile="invoice"],[data-profile="quotation"]').each(function(){
                 $(this).find('[data-setting="paper"]').after('<small data-detection role="status"></small>');
@@ -442,17 +458,31 @@
             purchasePaper.before(host.find('[data-purchase="printerName"]').closest('label'));
             purchasePaper.after('<small data-detection role="status"></small>');
         }
+        host.find('.print-settings-nav').prepend('<select data-document-picker class="form-control" aria-label="Document type"></select>');
         purchasePreview(host);
-        if(!desktop()) {
-            ['invoice','quotation'].forEach(function(kind){
-                var panel=host.find('[data-print-panel="'+kind+'"]');
-                var paper=panel.find('[data-setting="paper"]').detach();
-                var row=panel.find('[data-profile]').detach();
-                row.empty().append($('<td></td>').append($('<label>Paper size</label>').append(paper)));
-                panel.empty().append($('<h5></h5>').text(labels[kind]), $('<table><tbody></tbody></table>').find('tbody').append(row).end(),
-                    $('<p class="text-muted"></p>').text('Sets the '+(kind==='invoice'?'invoice':'quotation')+' PDF size. Choose the printer and copies in your browser print dialogue.'));
-            });
-        }
+        ['invoice','quotation'].forEach(function(kind){
+            var panel=host.find('[data-print-panel="'+kind+'"]');
+            var original=panel.find('[data-profile]');
+            var fields=$('<div class="receipt-setup"></div>').attr('data-profile',kind);
+            fields.append($('<h5></h5>').text(labels[kind]));
+            function move(key,title){
+                var input=original.find('[data-setting="'+key+'"]').detach();
+                fields.append($('<label></label>').text(title).append(input));
+            }
+            if(desktop()) move('printer','Printer');
+            move('paper','Paper size');
+            fields.append(original.find('[data-detection]'));
+            if(desktop()){
+                move('output','Print method');
+                move('copies','Copies');
+            }
+            fields.append($('<small></small>').text(desktop()?'This PDF uses its own printer and paper settings.':'Choose the printer and copies in the browser print dialogue.'));
+            fields.append($('<div class="purchase-actions"></div>').append(original.find('[data-print-test]')));
+            var preview=$('<div class="receipt-live"><div><strong>Paper preview</strong><div class="receipt-stage"><small data-sheet-dimensions></small><div class="sheet-sample"><b></b><hr><span></span><span></span><span></span><hr><div>Total</div></div></div><p class="small">Sample page proportions for the selected PDF size.</p></div></div>');
+            preview.find('.sheet-sample b').text(kind==='invoice'?'Invoice':'Quotation');
+            panel.removeClass('print-document-card').addClass('purchase-grid').empty().append(fields,preview);
+            sheetPreview(fields);
+        });
         features(featureState);
         if (!host.find('[data-print-tab]').filter(function () { return $(this).attr('data-print-tab') === activeProfile && !$(this).prop('hidden'); }).length) activeProfile = 'sales';
         host.find('[data-profile="sales"]').each(function (index) {
@@ -487,7 +517,7 @@
             var custom=$('<section data-custom-card><div class="receipt-header"><b>Custom size</b><small>Millimetres</small></div><div class="receipt-switch"><button type="button" data-roll-choice="roll">Roll · Auto length</button><button type="button" data-roll-choice="sheet">Fixed size</button></div><div class="print-fields"></div></section>').appendTo(setup);
             ['width','printable','height'].forEach(function(k){custom.find('.print-fields').append(row.find('[data-media="'+k+'"]').closest('label'));});
             custom.append(row.find('[data-media="orientation"]').closest('label'));
-            custom.append('<small>The receipt ends after the last line on a roll. Use the printable width specified by your printer driver.</small>');
+            custom.append('<small>Use the printable width shown by your printer driver.</small>');
             var more=$('<details data-advanced><summary>Advanced settings</summary><div class="advanced-body"></div></details>').appendTo(setup).find('.advanced-body');
             more.append('<small data-custom-tip>Choose Custom size to adjust the printable area and margins.</small>');
             var lookup=$('<details><summary>Find paper by printer model</summary><label>Printer model<input class="form-control" maxlength="100" data-model placeholder="Enter the model number"></label><button class="btn btn-outline-primary btn-sm mt-2" type="button" data-find-model>Find roll sizes</button><small class="d-block mt-2">Local lookup only. Check the roll fitted to your printer.</small><a href="https://github.com/Posnic/POS/issues/new?template=hardware_test.yml" target="_blank" rel="noopener noreferrer">Suggest a printer on GitHub</a><small class="d-block">Public form. Leave out shop, customer and network details.</small></details>').appendTo(more);
@@ -527,19 +557,47 @@
             cell.remove();
             if (!desktop()) more.find('[data-driver-summary]').parent().remove();
             if ($('#print-design-tab').length && row.is(host.find('[data-profile="sales"]').first())) {
-                var content=$('<div class="receipt-header"><b>What to print</b><button type="button" class="btn btn-link" data-edit-receipt>Edit receipt design</button></div>');
-                setup.find('[data-advanced]').before(content);
+                var design=$('<button type="button" class="btn" data-edit-receipt><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M13 5H4v15h15v-9M10 14l1-4 8-8 3 3-8 8z"/></svg> <span></span></button>');
+                design.find('span').text($('#print-design-tab').text().trim() || 'Receipt design');
+                host.find('.print-settings-nav').append(design);
             }
             setup.append($('<div class="receipt-actions"></div>').append(tools));
             updateLayout(row);
         });
+        if (host.closest('#core-tab-print').length) {
+            host.children('h4').remove();
+            host.children('p.text-muted').addClass('paper-location').appendTo(host.find('.receipt-main').first());
+        }
         host.find('[data-print-add]').prop('hidden',!desktop());
         if (!desktop()) host.find('[data-print-refresh]').prop('hidden',true);
         host.append($('<style>').text(`#document-print-settings{container-type:inline-size;--ink:#162b47;--edge:#dbe3ef;color:var(--ink);font:15px/1.45 "Segoe UI",Arial,sans-serif;max-width:1200px;margin:auto}
 #document-print-settings .print-settings-layout{display:block}
-#document-print-settings .print-settings-nav{flex-direction:row;gap:22px;overflow:auto;white-space:nowrap;flex-wrap:nowrap;border-bottom:1px solid var(--edge);margin-bottom:20px}
-#document-print-settings .print-settings-nav button{border:0;border-bottom:3px solid transparent;border-radius:0;background:transparent;color:#536985;padding:12px 0;font-size:15px}
-#document-print-settings .print-settings-nav button.active{color:#0566d8;border-color:currentColor;font-weight:600}
+#core-tab-print:has(#print-printers.active [data-edit-receipt])>.print-settings-tabs{display:none}
+#document-print-settings .print-settings-nav{flex-direction:row;align-items:center;gap:4px;white-space:nowrap;flex-wrap:wrap;margin-bottom:16px}
+#document-print-settings .paper-location{grid-column:1/-1;grid-row:4;margin:-6px 0 0;font-size:13px;line-height:1.45;color:#506580!important}
+#document-print-settings .receipt-main.browser-only .paper-location{grid-row:auto}
+#document-print-settings .receipt-main.browser-only [data-receipt-field="1"]{grid-row:1}
+#document-print-settings .form-control:not(:disabled){color:#162b47;background-color:white;border-color:#bdcce0}
+#document-print-settings .form-control:focus{border-color:#136dea;box-shadow:0 0 0 3px #136dea21}
+#document-print-settings .receipt-setup h5,#document-print-settings .print-document-card h5{margin:0;font-weight:650;font-size:19px;line-height:1.35;color:var(--ink)}
+#document-print-settings .btn{line-height:1.45;font-size:14px;font-weight:600;border-radius:7px;letter-spacing:normal}
+#document-print-settings .btn-primary{background:#0865d6;border-color:#0865d6;color:white}
+#document-print-settings .btn-primary:hover{background:#004faa}
+#document-print-settings .btn-outline-primary,#document-print-settings .btn-link{color:#095dc2}
+#document-print-settings .btn-outline-primary{border-color:#a6c4eb;background:white}
+#document-print-settings .btn-outline-primary:hover{background:#f0f6ff}
+#document-print-settings .receipt-actions .btn,#document-print-settings .purchase-actions .btn{min-height:39px}
+#document-print-settings .receipt-setup .wallet-box small{color:#506580!important;font-size:13px!important}
+#document-print-settings .receipt-setup .wallet-box span{font-size:14px!important}
+#document-print-settings .receipt-setup .wallet-box{display:flex;align-items:flex-start;gap:8px}
+#document-print-settings .receipt-setup #printall{margin-top:3px}
+#document-print-settings .receipt-setup .wallet-box label{margin:0}
+#document-print-settings .receipt-setup [data-advanced]>summary{display:flex;align-items:center;justify-content:space-between;list-style:none;color:#145da9}
+#document-print-settings [data-advanced]>summary::after{content:"";width:8px;height:8px;border-right:2px solid;border-bottom:2px solid;transform:rotate(45deg);margin-right:5px}
+#document-print-settings [data-advanced][open]>summary::after{transform:rotate(225deg)}
+#document-print-settings [data-advanced]>summary::-webkit-details-marker{display:none}
+#document-print-settings .print-settings-nav button{border:1px solid transparent;background:transparent;color:#425a77;padding:8px 13px;font-size:14px}
+#document-print-settings .print-settings-nav button.active{color:#0759b9;background:#eaf3ff;border-color:#cde1fc;font-weight:650}
 #document-print-settings [data-print-panel="sales"]{border:0;padding:0}
 #document-print-settings [data-print-panel="sales"]>h5{display:none}
 #document-print-settings .print-document-card tr[data-profile="sales"]{display:grid;grid-template-columns:minmax(0,1.27fr) minmax(0,1fr);gap:22px;align-items:start}
@@ -553,11 +611,29 @@
 #document-print-settings .print-document-card td label:has([data-setting="paper"]){width:100%}
 #document-print-settings .purchase-grid:not(.print-panel-inactive){display:grid;grid-template-columns:minmax(0,1.27fr) minmax(0,1fr);gap:22px;align-items:start;margin-bottom:16px}
 #document-print-settings .purchase-grid .receipt-live{grid-column:auto}
+#document-print-settings .sheet-sample{background:white;padding:18px 14px;box-shadow:0 3px 12px #1d40701c;border-top:4px solid #2169ca;color:#203957;font-size:12px;max-width:100%}
+#document-print-settings .sheet-sample div{text-align:right;font-weight:600}
+#document-print-settings .sheet-sample span{display:block;height:5px;background:linear-gradient(to right,#c5d6e9 60%,transparent 60% 78%,#b9cde4 78%);margin:13px 0}
+#document-print-settings .purchase-grid .text-muted{color:#506580!important}
+#document-print-settings .receipt-setup [data-print-save]{min-width:78px}
+#document-print-settings .receipt-setup .btn{font-size:14px!important}
+#document-print-settings .receipt-setup .purchase-actions{gap:8px}
+#document-print-settings [data-print-save]{order:1}
+#document-print-settings [data-profile="invoice"] .purchase-actions,#document-print-settings [data-profile="quotation"] .purchase-actions{justify-content:flex-end}
+#document-print-settings .purchase-actions [data-reset-print]{margin-right:auto;padding-left:0}
 #document-print-settings .purchase-sample{font:13px/1.6 monospace;background:white;max-width:100%;margin:12px auto;padding:20px;text-align:center;box-shadow:0 3px 12px #1231}
 #document-print-settings [data-purchase-options] h6{margin:18px 0 6px}
 #document-print-settings [data-purchase-options] label{margin-bottom:12px}
-#document-print-settings .print-settings-nav{flex-wrap:wrap;row-gap:4px}
-@container(max-width:780px){#document-print-settings .purchase-grid:not(.print-panel-inactive){grid-template-columns:minmax(0,1fr)}}
+#document-print-settings .receipt-live>div{gap:12px}
+#document-print-settings .receipt-live .receipt-stage{color:#335785}
+#document-print-settings .receipt-live .receipt-stage small{font-size:12px}
+#document-print-settings .receipt-live .receipt-stage [data-paper-sample]{color:#162b47}
+#document-print-settings .receipt-live>div>p.small{margin-top:0!important;font-size:13px}
+#document-print-settings .print-document-card .table-responsive{overflow:visible}
+#document-print-settings .print-document-card .table{margin:0}
+#document-print-settings .print-document-card .table tr[data-profile="sales"]{gap:18px}
+#document-print-settings .receipt-setup,#document-print-settings .receipt-live{min-width:0}
+@container(max-width:695px){#document-print-settings .purchase-grid:not(.print-panel-inactive){grid-template-columns:minmax(0,1fr)}}
 #document-print-settings .receipt-main.browser-only{grid-template-columns:1fr}
 #document-print-settings .browser-only [data-receipt-field="1"]{grid-row:auto}
 #document-print-settings .advanced-body{display:grid;gap:14px;margin-top:14px;min-width:0}
@@ -594,21 +670,50 @@
 #document-print-settings .print-document-card tr .receipt-live{grid-column:2;grid-row:1;position:sticky;top:12px}
 #document-print-settings .receipt-live>div{padding:0;overflow:hidden}
 #document-print-settings .print-document-card td.receipt-live::before{display:none;content:none}
-#document-print-settings .print-settings-nav button.active{background:transparent}
+#document-print-settings [data-document-picker]{display:none}
+#document-print-settings .print-settings-nav button:hover{background:#f0f6ff;color:#074f9e}
+#document-print-settings .print-settings-nav [data-edit-receipt]{margin-left:auto;color:#0759b9;border-color:var(--edge);display:inline-flex;align-items:center;gap:7px}
+#document-print-settings .print-settings-nav button[hidden]{display:none!important}
 #document-print-settings .receipt-setup .receipt-actions{border-top:1px solid #dbe3ef;padding-top:14px}
 #document-print-settings .receipt-live>div>strong{font-size:19px;padding:18px 20px 0}
 #document-print-settings .receipt-live>div>strong:after{content:"●  Live preview";color:#06755c;float:right;font-size:13px;line-height:27px}
-#document-print-settings .receipt-stage{border-radius:0;margin:0;padding:24px 12px;min-height:384px;align-content:center}
+#document-print-settings .receipt-stage{border-radius:0;margin:0;padding:12px;min-height:280px;grid-template-columns:minmax(0,1fr);align-content:center}
 #document-print-settings .receipt-header,#document-print-settings .receipt-actions{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap}
-#document-print-settings .receipt-live [data-geometry]{display:grid;grid-template-columns:1fr 1fr;gap:14px;padding:0 19px;font-size:15px}
+#document-print-settings .receipt-live [data-geometry]{display:grid;grid-template-columns:1fr 1fr;gap:10px 16px;padding:0 19px;font-size:15px}
 #document-print-settings .receipt-live [data-geometry] small{display:block;color:#536985;font-size:13px}
 #document-print-settings .receipt-live p{padding:0 19px 16px;margin:0;color:#536985}
 #document-print-settings [data-sample-body]{padding:14px 6px}
 #document-print-settings [data-sample-body] .receipt-header{flex-wrap:nowrap;text-align:left}
 #document-print-settings .receipt-bars{width:72%;margin:12px auto 5px;height:25px;background:repeating-linear-gradient(90deg,#172331 0 2px,transparent 2px 4px,#172331 4px 5px,transparent 5px 7px,#172331 7px 11px,transparent 11px 13px)}
 #document-print-settings .receipt-setup .mb-2:empty,#document-print-settings [data-driver-info]:empty,#document-print-settings .receipt-setup .print-fields:empty{display:none}
-@container(max-width:780px){#document-print-settings .print-document-card tr[data-profile="sales"]{grid-template-columns:minmax(0,1fr)}#document-print-settings .print-document-card tr .receipt-live{grid-row:auto;grid-column:1;position:static}}
-@media(max-width:540px){#document-print-settings .receipt-setup{padding:12px}#document-print-settings .receipt-main{grid-template-columns:minmax(0,1fr)}#document-print-settings [data-receipt-field="1"]{grid-row:auto}}`));
+@container(max-width:695px){
+#document-print-settings .print-settings-nav [data-print-tab]{display:none}
+#document-print-settings .print-settings-nav [data-document-picker]{display:block;flex:1;min-width:0;width:100%;height:40px;border-radius:7px;font-weight:600;font-size:14px}
+#document-print-settings .print-settings-nav [data-edit-receipt]{padding:7px;font-size:13px!important}
+#document-print-settings .print-document-card tr[data-profile="sales"]>.receipt-setup{grid-row:1}
+#document-print-settings .print-document-card tr[data-profile="sales"]{grid-template-columns:minmax(0,1fr)}#document-print-settings .print-document-card tr .receipt-live{grid-row:auto;grid-column:1;position:static}}
+@container(max-width:880px){
+#document-print-settings .receipt-setup{gap:12px;padding:16px}
+#document-print-settings .print-settings-nav button{padding:7px 9px}
+#document-print-settings .receipt-actions{gap:6px}
+#document-print-settings .receipt-actions .btn,#document-print-settings .purchase-actions .btn{font-size:13px!important;padding:7px 9px}
+#document-print-settings .receipt-actions [data-reset-print]{padding-left:0}
+#document-print-settings .receipt-live>div>strong{font-size:16px;padding:14px 14px 0}
+#document-print-settings .receipt-live>div>strong:after{font-size:12px}
+#document-print-settings .receipt-setup .form-control{font-size:14px}
+}
+@container(max-width:540px){#document-print-settings .receipt-setup{padding:12px}#document-print-settings .receipt-main{grid-template-columns:minmax(0,1fr)}#document-print-settings [data-receipt-field="1"],#document-print-settings .paper-location{grid-row:auto}
+#document-print-settings .receipt-setup .print-fields{grid-template-columns:1fr}
+#document-print-settings .print-settings-nav [data-edit-receipt]{margin-left:0}
+#document-print-settings .receipt-actions [data-reset-print]{margin-right:0}
+#document-print-settings .receipt-actions{justify-content:space-between}}
+@container(max-width:360px){
+#document-print-settings .print-settings-nav [data-edit-receipt] svg{display:none}
+#document-print-settings .receipt-actions,#document-print-settings .receipt-setup .purchase-actions{display:grid;grid-template-columns:minmax(0,1fr) auto}
+#document-print-settings .receipt-setup [data-reset-print]{grid-column:1/-1;justify-self:start;padding:0;min-height:26px}
+#document-print-settings [data-print-status]{grid-column:1/-1}
+#document-print-settings .receipt-setup [data-print-save]{min-width:66px}
+}`));
         selectPanel(host.find('[data-print-tab]').filter(function(){return this.dataset.printTab===activeProfile && !this.hidden;}).length ? activeProfile : 'sales');
     }
     function collect() {
@@ -792,8 +897,12 @@
             .on('input.documentPrint change.documentPrint', '[data-profile="sales"] select,[data-profile="sales"] input', function () {
                 updateLayout($(this).closest('[data-profile]'));
             })
+            .on('change.documentPrint','[data-profile="invoice"] [data-setting="paper"],[data-profile="quotation"] [data-setting="paper"]',function(){
+                sheetPreview($(this).closest('[data-profile]'));
+            })
             .on('click.documentPrint','[data-edit-receipt]',function(){$('#print-design-tab').tab('show');})
             .on('change.documentPrint', '[data-purchase]',function(){purchasePreview(host);})
+            .on('change.documentPrint','[data-document-picker]',function(){selectPanel(this.value);})
             .on('click.documentPrint', '[data-print-tab]', function () { selectPanel($(this).attr('data-print-tab')); })
             .on('click.documentPrint', '[data-document-test]', async function () {
                 var id = $(this).attr('data-document-test');
@@ -848,7 +957,7 @@
                 } catch (error) { host.find('[data-print-status]').text(error.message); }
                 finally { button.prop('disabled', false); }
             })
-            .on('change.documentPrint', 'select,input', function () { if($(this).is('[data-model]')) return; $(this).closest('[data-doc-profile]').data('edited',true); host.find('[data-print-status]').text(PosnicPro.i18n.t('lang_rd_unsaved_changes', 'Unsaved changes')); })
+            .on('change.documentPrint', 'select,input', function () { if($(this).is('[data-model],[data-document-picker]')) return; $(this).closest('[data-doc-profile]').data('edited',true); host.find('[data-print-status]').text(PosnicPro.i18n.t('lang_rd_unsaved_changes', 'Unsaved changes')); })
             .on('change.documentPrint', '[data-doc-setting="paperSize"]', function () { $(this).closest('[data-doc-profile]').find('[data-custom-paper]').prop('hidden',this.value !== 'custom'); })
             .on('click.documentPrint', '[data-print-refresh]', async function () {
                 try { state = collect(); var api = window.electronAPI && window.electronAPI.printer; queues = api && api.list ? await api.list() : []; render(); }
