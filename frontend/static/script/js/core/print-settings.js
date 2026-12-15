@@ -262,6 +262,73 @@
         var policy = state.itemLanguages || {};
         return '<div class="form-row mb-2"><div class="col-sm-6"><label for="print-item-receipt">' + esc(PosnicPro.i18n.t('lang_item_receipt_language', 'Receipt item language')) + '</label>' + select(words, policy.receipt || '', 'id="print-item-receipt"') + '</div><div class="col-sm-6"><label for="print-item-kot">' + esc(PosnicPro.i18n.t('lang_item_kitchen_language', 'Kitchen item language')) + '</label>' + select(words, policy.kot || '', 'id="print-item-kot"') + '</div></div><label class="small"><input type="checkbox" id="print-item-bilingual"' + (policy.bilingual ? ' checked' : '') + '> ' + esc(PosnicPro.i18n.t('lang_item_bilingual_receipt', 'Also show original item names on receipts')) + '</label><p class="small text-muted">' + esc(PosnicPro.i18n.t('lang_item_print_language_help', 'Missing translations use the original name. Customer menu descriptions are never printed.')) + '</p>';
     }
+    function cancelDetection(row) {
+        row.removeData('lookup');
+        row.find('[data-detection]').empty();
+    }
+    function applyMedia(row, result) {
+        var paper=row.find('[data-setting="paper"],[data-purchase="paperSize"],[data-doc-profile="report"] [data-doc-setting="paperSize"]');
+        if (!result.key || !paper.find('option').toArray().some(function(o){return o.value===result.key;})) return false;
+        var sale=row.is('[data-profile="sales"]');
+        var mode=row.find('[data-setting="mode"]');
+        if (sale && !['pdf','save-pdf'].includes(mode.val())) mode.val('driver').attr('data-explicit','true');
+        var edited=row.data('paperEdited');
+        paper.val(result.key).trigger('change');
+        if(sale && result.width && Number(row.find('[data-media="printable"]').val())!==result.printable) {
+            paper.val('custom').trigger('change');
+            row.find('[data-media="printable"]').val(result.printable).trigger('change');
+        }
+        row.data('paperEdited',!!edited).data('autoCustom',paper.val()==='custom');
+        var label=sale ? result.label : paper.find(':selected').text();
+        row.find('[data-detection]').text(label+' selected. Check the preview before saving.');
+        return true;
+    }
+    function suggestMedia(row, info, manual) {
+        var catalog=window.PosnicPrinterCatalog;
+        if (!catalog) return;
+        var result=catalog.detect(info), note=row.find('[data-detection]').empty();
+        var paper=row.find('[data-setting="paper"],[data-purchase="paperSize"],[data-doc-profile="report"] [data-doc-setting="paperSize"]');
+        var rolls=row.is('[data-profile="sales"],[data-print-panel="purchase"]');
+        var protect=(paper.val()==='custom' && !row.data('autoCustom')) || row.data('paperEdited');
+        if (result.key && !protect && applyMedia(row,result)) return;
+        if ((!rolls && !result.key) || (result.key && !paper.find('option').toArray().some(function(o){return o.value===result.key;}))) {
+            note.text('Check the paper size for this document.'); return;
+        }
+        note.text(result.key ? 'Keep your paper settings or use ' :
+            manual && !result.known ? 'Model not listed. Choose a standard roll or enter a custom size.' :
+            'Which roll is loaded? You can also choose a sheet under Paper size.');
+        (result.key?[result]:result.choices.map(function(w){return catalog.detect(info,w);})).forEach(function(option){
+            $('<button type="button" class="btn btn-sm btn-outline-primary"></button>').text(result.key?option.label:option.width+' mm')
+                .on('click',function(){applyMedia(row,option);}).appendTo(note);
+        });
+    }
+    async function detectPrinter(row) {
+        cancelDetection(row);
+        var api=window.electronAPI?.printer, select=row.find('[data-setting="printer"],[data-purchase="printerName"],[data-doc-profile="report"] [data-doc-setting="printerName"]');
+        var selected=select.val(), note=row.find('[data-detection]');
+        if(!selected || !api || !window.PosnicPrinterCatalog) return;
+        var token={pending:true};
+        row.data('lookup',token);
+        note.text('Reading printer settings…');
+        function current(){return row[0].isConnected && row.data('lookup')===token && select.val()===selected;}
+        var device=queues.find(function(q){return selected==='default'?q.isDefault:q.name===selected;});
+        var details;
+        try {
+            if(selected==='default' && api.getDefault){
+                var resolved=await api.getDefault();
+                device=queues.find(function(q){return q.name===(resolved?.name || resolved);});
+            }
+            if(!current()) return;
+            if(!device){token.pending=false;note.text('Refresh printers or choose a paper size.');return;}
+            if(api.describeQueue) details=await api.describeQueue(device.name);
+        } catch (_) { /* Local queue metadata is still useful on other platforms. */ }
+        if(!current()) return;
+        token.pending=false;
+        if(!device){note.text('Choose a paper size manually.');return;}
+        if(details) Object.assign(device,{driver:details.driver, supportsColour:details.supportsColour});
+        if(row.is('[data-profile="sales"]')) updateLayout(row);
+        suggestMedia(row,Object.assign({},device,details));
+    }
     function purchaseForm() {
         var v=state.documents?.purchase || {}, printers={default:'System default'};
         queues.forEach(function(q){printers[q.name]=q.name;});
@@ -366,6 +433,15 @@
             ['sales','purchase','invoice','quotation'].map(function (id) { return '<button class="btn btn-light" type="button" id="print-tab-' + id + '" data-print-tab="' + id + '">' + labels[id] + '</button>'; }).join('') +
             docs.map(function (d) { return '<button class="btn btn-light" type="button" id="print-tab-' + esc(d.id.replace(/[^a-z0-9-]/g, '-')) + '" data-print-tab="' + esc(d.id) + '">' + esc(d.label) + '</button>'; }).join('') +
             '</nav><div>' + pages + purchaseForm() + docs.map(documentForm).join('') + '<div class="print-settings-footer"><button type="button" class="btn btn-primary" data-print-save><lang class="lang_save_print_settings">Save print settings</lang></button><button type="button" class="btn btn-outline-primary" data-print-refresh><lang class="lang_print_refresh_printers">Refresh printers</lang></button><button type="button" class="btn btn-link" data-reset-print>Discard edits</button><span role="status" data-print-status></span></div></div></div>');
+        if(desktop()){
+            host.find('[data-profile="invoice"],[data-profile="quotation"]').each(function(){
+                $(this).find('[data-setting="paper"]').after('<small data-detection role="status"></small>');
+            });
+            host.find('[data-doc-profile="report"] [data-doc-setting="paperSize"]').after('<small data-detection role="status"></small>');
+            var purchasePaper=host.find('[data-purchase="paperSize"]').closest('label');
+            purchasePaper.before(host.find('[data-purchase="printerName"]').closest('label'));
+            purchasePaper.after('<small data-detection role="status"></small>');
+        }
         purchasePreview(host);
         if(!desktop()) {
             ['invoice','quotation'].forEach(function(kind){
@@ -399,6 +475,12 @@
                 var label=$('<label></label>').text(title).attr('data-receipt-field',i).appendTo(fields);
                 label.append(controls.eq(i).contents());
             });
+            if(desktop()){
+                fields.after('<small data-detection role="status"></small>');
+                var detect=$('<button type="button" class="btn btn-link btn-sm p-0" data-detect>Detect paper</button>');
+                fields.find('[data-receipt-field="0"]').before(detect);
+                if(!host.find('#receipt-detect').length) detect.attr('id','receipt-detect');
+            }
             var tools=controls.eq(4).contents().detach();
             controls.remove();
             var details=cell.find('[data-receipt-advanced]');
@@ -408,6 +490,9 @@
             custom.append('<small>The receipt ends after the last line on a roll. Use the printable width specified by your printer driver.</small>');
             var more=$('<details data-advanced><summary>Advanced settings</summary><div class="advanced-body"></div></details>').appendTo(setup).find('.advanced-body');
             more.append('<small data-custom-tip>Choose Custom size to adjust the printable area and margins.</small>');
+            var lookup=$('<details><summary>Find paper by printer model</summary><label>Printer model<input class="form-control" maxlength="100" data-model placeholder="Enter the model number"></label><button class="btn btn-outline-primary btn-sm mt-2" type="button" data-find-model>Find roll sizes</button><small class="d-block mt-2">Local lookup only. Check the roll fitted to your printer.</small><a href="https://github.com/Posnic/POS/issues/new?template=hardware_test.yml" target="_blank" rel="noopener noreferrer">Suggest a printer on GitHub</a><small class="d-block">Public form. Leave out shop, customer and network details.</small></details>').appendTo(more);
+            if(!host.find('#receipt-model').length) lookup.find('input').attr('id','receipt-model');
+            if(!desktop()) lookup.find('button').after('<div data-detection role="status"></div>');
             var margins=$('<details><summary>Margins</summary><div class="print-fields"></div></details>').appendTo(more);
             ['left','right','top','bottom'].forEach(function(k){margins.find('.print-fields').append(row.find('[data-media="'+k+'"]').closest('label'));});
             details.children('summary').text('Receipt design and paper source');
@@ -492,6 +577,10 @@
 #document-print-settings .purchase-actions [data-print-status]{order:2;flex-basis:100%;font-size:14px}
 #document-print-settings .receipt-actions [data-reset-print]{margin-right:auto;padding-left:0}
 #document-print-settings [data-reset-print]{order:-1}
+#document-print-settings .receipt-main{position:relative}
+#document-print-settings [data-detect]{position:absolute;right:0;top:-4px;font-size:13px}
+#document-print-settings [data-detection]:empty{display:none}
+#document-print-settings [data-detection]:not(:empty){display:flex;flex-wrap:wrap;align-items:center;gap:8px;color:#365273;font-size:14px;margin:6px 0}
 #document-print-settings .receipt-main{display:grid;grid-template-columns:minmax(0,1fr) 100px;gap:16px}
 #document-print-settings [data-receipt-field="0"]{grid-column:1/-1}
 #document-print-settings [data-receipt-field="1"]{grid-column:1/-1;grid-row:3}
@@ -554,6 +643,10 @@
     }
     async function save() {
         var host = $('#document-print-settings'), button = host.find('[data-print-save]');
+        if (host.find('[data-profile],[data-print-panel="purchase"],[data-doc-profile="report"]').toArray().some(el=>$(el).data('lookup')?.pending)) {
+            host.find('[data-print-status]').text('Reading the printer. Wait for the size or choose it manually before saving.');
+            return false;
+        }
         button.prop('disabled', true);
         try {
             var next = collect(), api = window.electronAPI && window.electronAPI.printer;
@@ -564,6 +657,10 @@
                 next = result.settings;
             }
             mirror(next);
+            host.find('[data-profile],[data-print-panel="purchase"],[data-doc-profile="report"]').each(function(){
+                $(this).removeData('autoCustom').removeData('paperEdited');
+                cancelDetection($(this));
+            });
             host.find('[data-print-status]').text(PosnicPro.i18n.t('lang_print_settings_saved', 'Print settings saved.'));
             return true;
         } catch (error) { host.find('[data-print-status]').text(error.message); return false; }
@@ -596,6 +693,23 @@
                 if (mode.val() === 'exact' || mode.val() === 'fast' || mode.attr('data-explicit') !== 'true') {
                     mode.val('driver').attr('data-explicit', 'true');
                 }
+            })
+            .on('change.documentPrint','[data-setting="printer"],[data-purchase="printerName"],[data-doc-profile="report"] [data-doc-setting="printerName"]',function(){
+                var row=$(this).closest('[data-profile],[data-print-panel="purchase"],[data-doc-profile="report"]');
+                if(row.is('[data-print-panel="purchase"]') && !row.find('[data-purchase="paperSize"]').val()) row.removeData('paperEdited');
+                detectPrinter(row);
+            })
+            .on('click.documentPrint','[data-detect]',function(){detectPrinter($(this).closest('[data-profile]'));})
+            .on('click.documentPrint','[data-find-model]',function(){
+                var row=$(this).closest('[data-profile]'), name=row.find('[data-model]').val().trim();
+                cancelDetection(row);
+                if(!name){row.find('[data-detection]').text('Enter the printer model first.');return;}
+                suggestMedia(row,{name:name},true);
+            })
+            .on('input.documentPrint change.documentPrint','[data-setting="paper"],[data-purchase="paperSize"],[data-doc-profile="report"] [data-doc-setting="paperSize"],[data-media],[data-setting="mode"],[data-model],[data-output]',function(){
+                var row=$(this).closest('[data-profile],[data-print-panel="purchase"],[data-doc-profile="report"]');
+                cancelDetection(row);
+                if($(this).is('[data-setting="paper"],[data-purchase="paperSize"],[data-doc-profile="report"] [data-doc-setting="paperSize"],[data-media]')) row.data('paperEdited',true);
             })
             .on('click.documentPrint','[data-read-queue]',async function () {
                 var row = $(this).closest('[data-profile]'), panel = row.find('[data-driver-info]');
@@ -734,7 +848,7 @@
                 } catch (error) { host.find('[data-print-status]').text(error.message); }
                 finally { button.prop('disabled', false); }
             })
-            .on('change.documentPrint', 'select,input', function () { $(this).closest('[data-doc-profile]').data('edited',true); host.find('[data-print-status]').text(PosnicPro.i18n.t('lang_rd_unsaved_changes', 'Unsaved changes')); })
+            .on('change.documentPrint', 'select,input', function () { if($(this).is('[data-model]')) return; $(this).closest('[data-doc-profile]').data('edited',true); host.find('[data-print-status]').text(PosnicPro.i18n.t('lang_rd_unsaved_changes', 'Unsaved changes')); })
             .on('change.documentPrint', '[data-doc-setting="paperSize"]', function () { $(this).closest('[data-doc-profile]').find('[data-custom-paper]').prop('hidden',this.value !== 'custom'); })
             .on('click.documentPrint', '[data-print-refresh]', async function () {
                 try { state = collect(); var api = window.electronAPI && window.electronAPI.printer; queues = api && api.list ? await api.list() : []; render(); }

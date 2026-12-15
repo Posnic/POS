@@ -399,6 +399,7 @@
       }
       list.set('settings/print', { hash: 'settings/printers', name: 'Printing settings', group: 'Settings', keywords: 'printer paper receipt ESC/POS HTML PDF copies orientation landscape portrait custom size calibration default printer margins' });
       for (const [id,name] of Object.entries({
+        'receipt-detect':'Detect printer paper automatically','receipt-model':'Find paper by printer model',
         'receipt-paper':'Custom receipt paper size and margins','receipt-orientation':'Receipt orientation portrait landscape',
         'receipt-driver':'Windows printer driver details','receipt-output-colour':'Receipt colour or black and white',
         'receipt-output-scale':'Receipt print scale','receipt-output-dialog':'Print dialogue or silent printing',
@@ -636,7 +637,9 @@
         const trigger = Array.from(document.querySelectorAll('#document-print-settings [data-print-tab]')).find(button => button.dataset.printTab === printPanel.dataset.printPanel);
         if (trigger) trigger.click();
       }
-      if (printPanel && field.closest('details')) field.closest('details').open=true;
+      if (printPanel) {
+        for(let parent=field.closest('details');parent;parent=parent.parentElement.closest('details')) parent.open=true;
+      }
       const branchPanel = field && field.closest('#branchedit_new .record-form-panel');
       if (branchPanel && field.closest('#branchedit_new').getClientRects().length) {
         if (branchPanel.hidden) node(branchPanel.getAttribute('aria-labelledby')).click();

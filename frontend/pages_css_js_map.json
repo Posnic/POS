@@ -142,6 +142,7 @@
             "../src/receipt-page-layout.js",
             "static/script/js/core/receipt-design-labels.js",
             "static/script/js/core/receipt-designer.js",
+            "static/script/js/core/printer-catalog.js",
             "static/script/js/core/print-settings.js",
             "../api/src/helpers/printable-menu-design.js",
             "static/script/js/core/printable-menu-renderer.js",

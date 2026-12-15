@@ -40,6 +40,8 @@ try {
     $page = $settings.DefaultPageSettings
     $info.supportsColour = $settings.SupportsColor
     $info.form = $page.PaperSize.PaperName
+    $info.paperWidthMm = [Math]::Round($page.PaperSize.Width * 0.254,1)
+    $info.paperHeightMm = [Math]::Round($page.PaperSize.Height * 0.254,1)
     $info.orientation = if ($page.Landscape) { 'landscape' } else { 'portrait' }
     $info.printableMm = [Math]::Round($page.PrintableArea.Width * 0.254,1)
     $info.forms = @($settings.PaperSizes | ForEach-Object { $_.PaperName } | Select-Object -First 128)

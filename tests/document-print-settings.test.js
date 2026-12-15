@@ -126,6 +126,7 @@ function page(t, desktop = true) {
     saveDocumentSettings: async value => { saved = validateDocumentPrintSettings(value); return { success: true, settings: clone(saved) }; },
     list: async () => [{ name: 'Counter' }, { name: 'Office' }, { name: 'Estimates' }],
   } };
+  w.eval(read('frontend/static/script/js/core/printer-catalog.js'));
   w.eval(read('frontend/static/script/js/core/print-settings.js'));
   return { w, $, store, settings: w.PosnicPro.printSettings, saved: () => clone(saved) };
 }
@@ -587,4 +588,80 @@ test('native print cancellation is reported without a second submission', async(
     receiptOutput:{colour:'mono',scale:90,ask:true,background:false}});
   assert.equal(result.cancelled,true,result.error);
   assert.deepEqual(events,['show',false,'destroy']);
+});
+const catalog=require('../frontend/static/script/js/core/printer-catalog');
+test('only active driver forms and measured media identify loaded sizes',()=>{
+  for(const [info,key,printable] of [
+    [{driver:'Star TSP100 Cutter (TSP143)',form:'72mm x Receipt',paperWidthMm:72},'80mm',72],
+    [{driver:'Star TSP143IIIU',form:'51mm x Receipt',paperWidthMm:51},'58mm',50.8],
+    [{driver:'EPSON TM-T20III',paperWidthMm:57.9},'58mm',52.5],
+    [{driver:'EPSON TM-T88VI',paperWidthMm:79.8,printableMm:67.7},'80mm',67.7],
+    [{name:'Citizen CT-S310II',paperWidthMm:58},'58mm',48],
+    [{driver:'BIXOLON SRP-352V',paperWidthMm:80,printableMm:69},'80mm',69],
+    [{driver:'Unknown',form:'112mm roll',printableMm:102},'112mm',102],
+    [{form:'Letter'},'letter'],[{form:'A4'},'a4'],[{paperWidthMm:148,paperHeightMm:210},'a5']
+  ]) {
+    const result=catalog.detect(info);
+    assert.equal(result.key,key,JSON.stringify(info));
+    assert.equal(result.printable,printable);
+  }
+  for(const info of [{driver:'TSP100',forms:['72mm x Receipt']},{name:'TSP1000',form:'72mm x Receipt'},
+    {driver:'Receipt',form:'58mm',paperWidthMm:80},{form:'A4',paperWidthMm:58},{form:'80mm roll',orientation:'landscape'},
+    {form:'label',paperWidthMm:58,driver:'Receipt'},{name:'Office',printableMm:72},{driver:'TM-T20III',form:'A4'}])
+    assert.equal(catalog.detect(info).key,undefined,JSON.stringify(info));
+});
+test('detection changes only a draft, supports default queues and respects late manual edits',async t=>{
+  const p=page(t), api=p.w.electronAPI.printer;
+  api.getDefault=async()=>({name:'Office'});
+  api.describeQueue=async name=>name==='Office'?{driver:'EPSON TM-T20III',paperWidthMm:58,printableMm:52.5,supportsColour:false}:{form:'A4'};
+  await p.settings.mount({});
+  const row=p.$('[data-profile=sales]'), printer=row.find('[data-setting=printer]'), paper=row.find('[data-setting=paper]');
+  printer.val('default').trigger('change');
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(paper.val(),'custom');
+  assert.equal(row.find('[data-media=printable]').val(),'52.5');
+  assert.equal(row.find('[data-setting=mode]').val(),'driver');
+  assert.equal(p.saved().sales[0].pageSize,'80mm');
+  assert.equal(await p.settings.save(),true);
+  assert.equal(p.saved().sales[0].receiptLayout.printable,52.5);
+  let finish;
+  api.describeQueue=()=>new Promise(resolve=>{finish=resolve;});
+  printer.val('Counter').trigger('change');
+  assert.equal(await p.settings.save(),false);
+  paper.val('112mm').trigger('change');
+  finish({form:'A4'});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(paper.val(),'112mm');
+});
+test('a slower lookup cannot replace the second printer and a failed lookup offers manual size choices',async t=>{
+  const p=page(t),api=p.w.electronAPI.printer;
+  let first;
+  api.describeQueue=name=>name==='Office'?new Promise(resolve=>{first=resolve;}):Promise.resolve({form:'58mm receipt'});
+  await p.settings.mount({});
+  const row=p.$('[data-profile=sales]'), printer=row.find('[data-setting=printer]'), paper=row.find('[data-setting=paper]');
+  printer.val('Office').trigger('change');
+  printer.val('Estimates').trigger('change');
+  await new Promise(resolve=>setImmediate(resolve));
+  first({form:'A4'});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(paper.val(),'58mm');
+  api.describeQueue=async()=>{throw Error('offline');};
+  printer.val('Counter').trigger('change');
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(paper.val(),'58mm');
+  assert.equal(row.find('[data-detection] button').length,3);
+  row.find('[data-detection] button').last().trigger('click');
+  assert.equal(paper.val(),'112mm');
+});
+test('browser model lookup requires an explicit width and does not send queue details',async t=>{
+  const p=page(t,false);
+  await p.settings.mount({});
+  const row=p.$('[data-profile=sales]');
+  assert.equal(row.find('[data-detect]').length,0);
+  row.find('[data-model]').val('TM-T20III');
+  row.find('[data-find-model]').trigger('click');
+  assert.equal(row.find('[data-detection] button').length,2);
+  row.find('[data-detection] button').first().trigger('click');
+  assert.equal(row.find('[data-media=printable]').val(),'52.5');
+  assert.equal(row.find('a[href*="hardware_test"]').attr('href'),'https://github.com/Posnic/POS/issues/new?template=hardware_test.yml');
 });

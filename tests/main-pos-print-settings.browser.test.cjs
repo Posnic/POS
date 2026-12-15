@@ -21,15 +21,29 @@ test('main POS settings and print paths work with no installed extension', async
       window.electronAPI={preferences:{},printer:{getDocumentSettings:async()=>structuredClone(saved),saveDocumentSettings:async v=>{Object.assign(saved,v);return{success:true,settings:structuredClone(saved)};},list:async()=>[{name:'Counter receipt'},{name:'Office A4'}],print:async(html,options)=>{jobs.push({html,options});return{success:true,saved:options.outputMethod==='save-pdf'};}}};
     });
     // All scripts are shipped by core POS. No extension package or worker loaded.
-    for(const file of ['api/src/helpers/sale-payment-summary.js','api/src/helpers/receipt-design.js','frontend/static/script/js/core/receipt-designer.js','frontend/static/script/js/core/print-settings.js','frontend/static/script/js/core/extension-frame.js'])await page.addScriptTag({path:path.resolve(file)});
+    for(const file of ['api/src/helpers/sale-payment-summary.js','api/src/helpers/receipt-design.js','frontend/static/script/js/core/receipt-designer.js','frontend/static/script/js/core/printer-catalog.js','frontend/static/script/js/core/print-settings.js','frontend/static/script/js/core/extension-frame.js'])await page.addScriptTag({path:path.resolve(file)});
     await page.evaluate(async()=>{PosnicPro.printSettings.configureExtensions([]);await PosnicPro.printSettings.mount({invoices_enable:true,quotes_enable:true});});
     assert.deepEqual(await page.locator('[data-print-tab]').allTextContents(),['Sales receipts','Purchases','Invoices','Quotations','Reports','Product labels']);
     assert.equal(await page.getByRole('button',{name:/^Save/}).count(),1);
     assert.equal(await page.locator('#printall').isVisible(),true);
     assert.equal(await page.locator('[data-advanced]').evaluate(el=>el.open),false);
+    await page.evaluate(()=>{
+      window.electronAPI.printer.describeQueue=async name=>name==='Office A4'?{form:'A4',paperWidthMm:210,paperHeightMm:297}:{driver:'Thermal printer',form:'80mm receipt',printableMm:72};
+    });
+    const salesPrinter=page.locator('[data-profile=sales] [data-setting=printer]');
+    await salesPrinter.selectOption('Office A4');
+    await page.getByText('A4 selected.',{exact:false}).waitFor();
+    await salesPrinter.selectOption('Counter receipt');
+    await page.getByText('80 mm roll · 72 mm printable selected.',{exact:false}).waitFor();
+    assert.equal(await page.locator('[data-profile=sales] [data-setting=paper]').inputValue(),'80mm');
+    assert.equal(await page.evaluate(()=>jobs.length),0);
+    if(process.env.PRINT_EVIDENCE_DIR){
+      fs.mkdirSync(process.env.PRINT_EVIDENCE_DIR,{recursive:true});
+      await page.screenshot({path:path.join(process.env.PRINT_EVIDENCE_DIR,'auto-printer.png'),fullPage:true});
+    }
     await page.locator('[data-print-tab=purchase]').click();
-    await page.locator('[data-purchase=paperSize]').selectOption('a4');
     await page.locator('[data-purchase=printerName]').selectOption('Office A4');
+    assert.equal(await page.locator('[data-purchase=paperSize]').inputValue(),'a4');
     await page.locator('[data-purchase=copies]').fill('2');
     await page.locator('[data-purchase=barcode]').uncheck();
     assert.equal(await page.locator('[data-barcode-example]').isVisible(),false);
@@ -160,6 +174,13 @@ test('main POS settings and print paths work with no installed extension', async
     assert.equal(await page.locator('[data-purchase=paperSize]').inputValue(),'80mm');
     if(process.env.PRINT_EVIDENCE_DIR)await page.screenshot({path:path.join(process.env.PRINT_EVIDENCE_DIR,'purchases.png'),fullPage:true});
     await page.locator('[data-print-tab=sales]').click();
+    await page.locator('[data-advanced] > summary').click();
+    await page.getByText('Find paper by printer model',{exact:true}).click();
+    await page.locator('#receipt-model').fill('TM-T20III');
+    await page.locator('[data-find-model]').click();
+    await page.locator('[data-detection] button').filter({hasText:'58 mm'}).click();
+    assert.equal(await input('printable').inputValue(),'52.5');
+    await page.locator('[data-advanced] > summary').click();
     await paper.selectOption('105/105/148');
     assert.equal(await input('height').inputValue(),'148');
     assert.equal(await input('width').inputValue(),'105');
