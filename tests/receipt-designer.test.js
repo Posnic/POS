@@ -1733,3 +1733,27 @@ test('foreign saved receipt layouts suppress HSN while retaining normal country 
   assert.equal($('[data-prop="hsn"]').length,1);
   dom.window.close();
 });
+
+test('one print save keeps paper edits local and only submits changed shop options', async t => {
+    const {dom,w,$,branch}=setup();
+    t.after(()=>dom.window.close());
+    $('body').append('<div id="document-print-settings"></div><section hidden><div id="receipt-print-behaviour"></div></section>');
+    const sent=[];
+    w.PosnicPro.put=(request,done)=>{sent.push(JSON.parse(request.data));done({type:'success'});};
+    w.eval(read('frontend/static/script/js/core/print-settings.js'));
+    w.PosnicPro.receiptDesignerEditor.load(branch);
+    await w.PosnicPro.printSettings.mount({});
+    assert.equal($('#document-print-settings #printall').length,1);
+    const click=async selector=>{ $(selector).trigger('click'); await new Promise(resolve=>setImmediate(resolve)); };
+    $('[data-profile=sales] [data-setting=paper]').val('58mm').trigger('change');
+    await click('[data-print-save]');
+    assert.equal(sent.length,0);
+    assert.equal(w.PosnicPro.printSettings.get('sales')[0].pageSize,'58mm');
+    $('#printall').prop('checked',true).trigger('change');
+    await click('[data-reset-print]');
+    assert.equal($('#printall').prop('checked'),false);
+    $('#printall').prop('checked',true).trigger('change');
+    await click('[data-print-save]');
+    await click('[data-print-save]');
+    assert.deepEqual(sent,[{printall:'true',bill_print_copies:'1'}]);
+});

@@ -319,8 +319,19 @@
             status(xhr && xhr.responseJSON && xhr.responseJSON.message || t('Could not save designs. Your changes are still here.'), true);
         });
     }
+    function behaviourChanged() {
+        if (!savedOptions || !$('#receipt-print-behaviour #printall').length) return false;
+        var original=JSON.parse(savedOptions), current=printOptions();
+        return original.printall!==current.printall || original.bill_print_copies!==current.bill_print_copies;
+    }
+    function resetBehaviour() {
+        if (!savedOptions) return;
+        var original=JSON.parse(savedOptions);
+        $('#printall').prop('checked',original.printall==='true');
+        $('#bill_print_copies').val(original.bill_print_copies);
+    }
     async function saveBehaviour() {
-        var button = $('#save-print-behaviour'), note = $('#print-behaviour-status');
+        var button = $('#save-print-behaviour, [data-print-save]'), note = $('#print-behaviour-status, [data-print-status]');
         if (button.prop('disabled')) return;
         var values = printOptions(), payload = { printall: values.printall, bill_print_copies: values.bill_print_copies };
         button.prop('disabled', true);
@@ -328,6 +339,8 @@
             button.prop('disabled', false);
             return;
         }
+        button.prop('disabled', true);
+        note.text(t('Saving…'));
         PosnicPro.put({ url: 'setting/updateCommonSettings', data: JSON.stringify(payload) }, function (res) {
             button.prop('disabled', false);
             if (res.type !== 'success') { note.text(res.message || PosnicPro.i18n.t('lang_print_save_failed', 'Could not save print settings.')); return; }
@@ -491,5 +504,5 @@
         });
         renderEditor();
     }
-    PosnicPro.receiptDesignerEditor = { load: load, save: save, printSample: printSample };
+    PosnicPro.receiptDesignerEditor = { behaviourChanged, resetBehaviour, saveBehaviour, load: load, save: save, printSample: printSample };
 }());

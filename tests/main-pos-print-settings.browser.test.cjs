@@ -11,7 +11,7 @@ test('main POS settings and print paths work with no installed extension', async
     page.on('pageerror',e=>errors.push(e.message));
     page.setDefaultTimeout(4500);
     await page.goto('http://127.0.0.1:'+server.address().port);
-    await page.setContent('<main style="padding:24px;font:14px Arial;background:#f5f7fb;color:#19324e"><div id="document-print-settings"></div></main>');
+    await page.setContent('<main style="padding:24px;font:14px Arial;background:#f5f7fb;color:#19324e"><form id="tax_discount_add"><div id="core-tab-print" class="active"><div id="document-print-settings"></div><div id="receipt-print-behaviour"><label><input id="printall" type="checkbox"> Auto Print</label></div></div><div class="card-footer"><button id="settings_edit_reset">Reset</button><button>Save</button></div></form></main>');
     await page.addStyleTag({path:path.resolve('frontend/static/style/css/bootstrap.min.css')});
     await page.addScriptTag({path:require.resolve('jquery')});
     await page.evaluate(()=>{
@@ -24,6 +24,9 @@ test('main POS settings and print paths work with no installed extension', async
     for(const file of ['api/src/helpers/sale-payment-summary.js','api/src/helpers/receipt-design.js','frontend/static/script/js/core/receipt-designer.js','frontend/static/script/js/core/print-settings.js','frontend/static/script/js/core/extension-frame.js'])await page.addScriptTag({path:path.resolve(file)});
     await page.evaluate(async()=>{PosnicPro.printSettings.configureExtensions([]);await PosnicPro.printSettings.mount({invoices_enable:true,quotes_enable:true});});
     assert.deepEqual(await page.locator('[data-print-tab]').allTextContents(),['Sales receipts','Invoices','Quotations','Reports','Product labels']);
+    assert.equal(await page.getByRole('button',{name:/^Save/}).count(),1);
+    assert.equal(await page.locator('#printall').isVisible(),true);
+    assert.equal(await page.locator('[data-advanced]').evaluate(el=>el.open),false);
     for(const mode of ['exact','fast','driver','pdf','save-pdf']){
       await page.locator('[data-profile=sales] [data-setting=mode]').selectOption(mode);
       await page.locator('[data-profile=sales] [data-print-test]').click();
@@ -63,19 +66,25 @@ test('main POS settings and print paths work with no installed extension', async
     const paper = page.locator('[data-profile=sales] [data-setting=paper]');
     await paper.selectOption('custom');
     assert.ok(await page.locator('[data-custom-card]').isVisible());
+    assert.equal(await page.locator('[data-print-save]').count(),1);
+    assert.equal(await page.locator('[data-paper-preset]').count(),0);
+    assert.equal(await page.locator('[data-output=scale]').isVisible(),false);
+    await page.locator('[data-advanced] > summary').click();
     await details.locator('summary').click();
     await page.locator('[data-output-panel] summary').click();
     await page.locator('[data-output=colour]').selectOption('mono');
     await page.locator('[data-output=scale]').fill('95');
     await page.locator('[data-output=dialog]').selectOption('ask');
     await page.locator('[data-output=background]').uncheck();
-    await page.locator('[data-paper-preset]').selectOption('80/72');
+
     const input = key => page.locator('[data-media='+key+']');
     await page.getByText('Margins',{exact:true}).click();
     await input('left').fill('1.5');
     await page.locator('[data-print-save]').click();
     await page.evaluate(()=>PosnicPro.printSettings.mount({invoices_enable:true,quotes_enable:true}));
     assert.equal(await paper.inputValue(),'custom');
+    await page.locator('[data-advanced] > summary').click();
+    await page.getByText('Margins',{exact:true}).click();
     await details.locator('summary').click();
     assert.equal(await input('printable').inputValue(),'72');
     assert.equal(await input('left').inputValue(),'1.5');
@@ -119,9 +128,10 @@ test('main POS settings and print paths work with no installed extension', async
     });
     await page.locator('[data-reset-print]').click();
     await page.locator('[data-profile=sales] [data-setting=printer]').selectOption('default');
+    await page.locator('[data-advanced] > summary').click();
+    await page.getByText('Printer diagnostics',{exact:true}).click();
     await page.locator('[data-pin-queue]').click();
     assert.equal(await page.locator('[data-profile=sales] [data-setting=printer]').inputValue(),'Counter receipt');
-    await page.getByText('Printer diagnostics',{exact:true}).click();
     await page.locator('[data-read-queue]').click();
     await page.getByText(/Star test driver.*USB001.*72mm x Receipt/).waitFor({timeout:3000});
     await paper.selectOption('a4');
@@ -129,7 +139,11 @@ test('main POS settings and print paths work with no installed extension', async
     assert.equal(await input('height').inputValue(),'297');
     assert.equal(await input('source').inputValue(),'sheet');
     await page.evaluate(async()=>{delete window.electronAPI;await PosnicPro.printSettings.mount({invoices_enable:true,quotes_enable:true});});
+    await paper.selectOption('105/105/148');
+    assert.equal(await input('height').inputValue(),'148');
+    assert.equal(await input('width').inputValue(),'105');
     await paper.selectOption('80mm');
+    if(process.env.PRINT_EVIDENCE_DIR)await page.screenshot({path:path.join(process.env.PRINT_EVIDENCE_DIR,'web-basic.png'),fullPage:true});
     await paper.selectOption('custom');
     await page.locator('[data-roll-choice="sheet"]').click();
     await input('height').fill('155');

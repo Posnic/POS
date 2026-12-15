@@ -5063,7 +5063,8 @@ $("#tax_discount_add").submit(function (event) {
     // Only this form owns the selected Core Settings tab. Other pages share
     // updateCommonSetting, and the hidden Receipt Print tab stays active.
     if ($('#core-tab-print').hasClass('active') && PosnicPro.receiptDesignerEditor) {
-        PosnicPro.receiptDesignerEditor.save();
+        if ($('#print-printers').hasClass('active')) $('#document-print-settings [data-print-save]').trigger('click');
+        else PosnicPro.receiptDesignerEditor.save();
         return;
     }
     if ($('#tax_discount_add').valid()) {            // checks form for validity
