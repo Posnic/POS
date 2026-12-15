@@ -162,6 +162,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     },
     list:       () => ipcRenderer.invoke('printer:list'),
     getDefault: () => ipcRenderer.invoke('printer:get-default'),
+    describeQueue: name => ipcRenderer.invoke('printer:describe-queue', name),
     getPaperSizes: () => ipcRenderer.invoke('printer:get-paper-sizes'),
     setDefault: (name) => ipcRenderer.invoke('printer:set-default', name),
     print:      (htmlContent, options) => ipcRenderer.invoke('printer:print', htmlContent, options),

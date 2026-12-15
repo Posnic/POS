@@ -397,11 +397,19 @@
         list.set('branch-number-format', { hash: 'branches/' + activeBranch + '/edit', control: 'number_format',
           name: 'Number format', group: 'Settings', keywords: 'regional branch number grouping thousands separator receipt dashboard' });
       }
-      list.set('settings/print', { hash: 'settings/print', name: 'Printing settings', group: 'Settings', keywords: 'printer paper receipt ESC/POS HTML PDF copies' });
+      list.set('settings/print', { hash: 'settings/printers', name: 'Printing settings', group: 'Settings', keywords: 'printer paper receipt ESC/POS HTML PDF copies orientation landscape portrait custom size calibration default printer margins' });
+      for (const [id,name] of Object.entries({
+        'receipt-paper':'Custom receipt paper size and margins','receipt-orientation':'Receipt orientation portrait landscape',
+        'receipt-driver':'Windows printer driver details','receipt-output-colour':'Receipt colour or black and white',
+        'receipt-output-scale':'Receipt print scale','receipt-output-dialog':'Print dialogue or silent printing',
+        'receipt-output-background':'Print background colours and images'
+      })) {
+        if (document.getElementById(id)) list.set('settings/print@'+id,{hash:'settings/printers',control:id,name,group:'Settings',keywords:'printer receipt color settings'});
+      }
       for (const button of document.querySelectorAll('#document-print-settings [data-print-tab]')) {
         if (button.hidden || !button.id) continue;
-        list.set('settings/print@' + button.id, { hash: 'settings/print', control: button.id,
-          name: button.textContent.trim() + ' print settings', group: 'Settings', keywords: 'printer paper copies PDF HTML ESC/POS' });
+        list.set('settings/print@' + button.id, { hash: 'settings/printers', control: button.id,
+          name: button.textContent.trim() + ' print settings', group: 'Settings', keywords: 'printer paper copies PDF HTML ESC/POS orientation custom size roll calibration margins' });
       }
     }
     for (const action of ACTIONS)
@@ -628,6 +636,7 @@
         const trigger = Array.from(document.querySelectorAll('#document-print-settings [data-print-tab]')).find(button => button.dataset.printTab === printPanel.dataset.printPanel);
         if (trigger) trigger.click();
       }
+      if (printPanel && field.closest('details')) field.closest('details').open=true;
       const branchPanel = field && field.closest('#branchedit_new .record-form-panel');
       if (branchPanel && field.closest('#branchedit_new').getClientRects().length) {
         if (branchPanel.hidden) node(branchPanel.getAttribute('aria-labelledby')).click();

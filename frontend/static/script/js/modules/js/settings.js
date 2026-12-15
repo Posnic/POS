@@ -62,6 +62,8 @@ PosnicPro.settings = {
     openSection: function (key) {
         var openWording = key === 'wording';
         if (openWording) key = 'general';
+        var openPrinters = key === 'printers';
+        if (openPrinters) key = 'general';
         var openReceiptDesign = key === 'print';
         if (openReceiptDesign) key = 'general';
         if (!$('#settings').is(':visible')) {
@@ -125,6 +127,10 @@ PosnicPro.settings = {
         if (key === 'general') { PosnicPro.settings.restoreCoreTab(); }
         if (openWording) {
             $('#core-wording-tab').tab('show');
+        }
+        if (openPrinters) {
+            $('#core_settings_tabs a[href="#core-tab-print"]').tab('show');
+            $('#print-printers-tab').tab('show');
         }
         if (openReceiptDesign) {
             $('#core_settings_tabs a[href="#core-tab-print"]').tab('show');

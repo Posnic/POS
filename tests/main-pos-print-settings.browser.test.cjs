@@ -9,6 +9,7 @@ test('main POS settings and print paths work with no installed extension', async
   try{
     const page=await browser.newPage({viewport:{width:1100,height:850}}),errors=[];
     page.on('pageerror',e=>errors.push(e.message));
+    page.setDefaultTimeout(4500);
     await page.goto('http://127.0.0.1:'+server.address().port);
     await page.setContent('<main style="padding:24px;font:14px Arial;background:#f5f7fb;color:#19324e"><div id="document-print-settings"></div></main>');
     await page.addStyleTag({path:path.resolve('frontend/static/style/css/bootstrap.min.css')});
@@ -58,6 +59,89 @@ test('main POS settings and print paths work with no installed extension', async
     assert.equal(await page.locator('[data-profile=quotation] [data-setting=copies]').inputValue(),'2');
     await page.locator('[data-print-tab=sales]').click();
     if(process.env.PRINT_EVIDENCE_DIR){fs.mkdirSync(process.env.PRINT_EVIDENCE_DIR,{recursive:true});await page.screenshot({path:path.join(process.env.PRINT_EVIDENCE_DIR,'main-pos-settings.png'),fullPage:true,animations:'disabled'});}
+    const details = page.locator('[data-receipt-advanced]');
+    const paper = page.locator('[data-profile=sales] [data-setting=paper]');
+    await paper.selectOption('custom');
+    assert.ok(await page.locator('[data-custom-card]').isVisible());
+    await details.locator('summary').click();
+    await page.locator('[data-output-panel] summary').click();
+    await page.locator('[data-output=colour]').selectOption('mono');
+    await page.locator('[data-output=scale]').fill('95');
+    await page.locator('[data-output=dialog]').selectOption('ask');
+    await page.locator('[data-output=background]').uncheck();
+    await page.locator('[data-paper-preset]').selectOption('80/72');
+    const input = key => page.locator('[data-media='+key+']');
+    await page.getByText('Margins',{exact:true}).click();
+    await input('left').fill('1.5');
+    await page.locator('[data-print-save]').click();
+    await page.evaluate(()=>PosnicPro.printSettings.mount({invoices_enable:true,quotes_enable:true}));
+    assert.equal(await paper.inputValue(),'custom');
+    await details.locator('summary').click();
+    assert.equal(await input('printable').inputValue(),'72');
+    assert.equal(await input('left').inputValue(),'1.5');
+    assert.equal(await page.locator('[data-setting=mode]').inputValue(),'driver');
+    const media = require('../src/receipt-media');
+    const proof = await browser.newPage();
+    for (const source of ['roll','sheet','system']) {
+      await input('source').selectOption(source);
+      if (source === 'sheet') await input('orientation').selectOption('landscape');
+      if (source === 'roll' && process.env.PRINT_EVIDENCE_DIR)
+        await page.screenshot({path:path.join(process.env.PRINT_EVIDENCE_DIR,'advanced-paper.png'),fullPage:true});
+      await page.locator('[data-profile=sales] [data-print-test]').click();
+      assert.equal(await page.getByRole('dialog').count(),1,await page.locator('[data-print-status]').innerText());
+      await page.getByRole('button',{name:'Print',exact:true}).click();
+      await page.getByRole('status').filter({hasText:'Submitted to the printer.'}).waitFor();
+      const job=await page.evaluate(()=>jobs.at(-1));
+      assert.equal(job.options.salesReceipt,true);
+      assert.deepEqual(job.options.receiptOutput,{colour:'mono',scale:95,ask:true,background:false});
+      const layout=media.validate(job.options.receiptLayout,job.options.outputMethod);
+      assert.equal(layout.source,source);
+      assert.equal(job.options.thermalRaster,false);
+      await proof.setContent(job.html);
+      await proof.addScriptTag({content:'window.applyOutput='+media.applyOutput.toString()});
+      await proof.evaluate(settings=>window.applyOutput(document,settings),job.options.receiptOutput);
+      await proof.addScriptTag({content:'window.fitReceiptMedia='+media.fitReceiptMedia.toString()});
+      const size=await proof.evaluate(m=>window.fitReceiptMedia(document,m),layout);
+      assert.equal(size.width,source==='sheet'?150000:72000);
+      if(source==='sheet') assert.equal(size.height,80000);
+      if(source!=='system'){
+        const pdf=await proof.pdf({width:size.width/1000+'mm',height:size.height/1000+'mm',printBackground:true});
+        if(process.env.PRINT_EVIDENCE_DIR)fs.writeFileSync(path.join(process.env.PRINT_EVIDENCE_DIR,source+'.pdf'),pdf);
+        assert.equal((pdf.toString('latin1').match(/\/Type\s*\/Page\b/g)||[]).length,1,source);
+      }
+      await page.getByRole('button',{name:'Close preview'}).click();
+    }
+    await proof.close();
+    await page.evaluate(()=>{
+      const api=window.electronAPI.printer;
+      api.getDefault=async()=>({name:'Counter receipt'});
+      api.describeQueue=async name=>({driver:'Star test driver',port:'USB001',status:'Normal',jobs:0,forms:['72mm x Receipt']});
+    });
+    await page.locator('[data-reset-print]').click();
+    await page.locator('[data-profile=sales] [data-setting=printer]').selectOption('default');
+    await page.locator('[data-pin-queue]').click();
+    assert.equal(await page.locator('[data-profile=sales] [data-setting=printer]').inputValue(),'Counter receipt');
+    await page.getByText('Printer diagnostics',{exact:true}).click();
+    await page.locator('[data-read-queue]').click();
+    await page.getByText(/Star test driver.*USB001.*72mm x Receipt/).waitFor({timeout:3000});
+    await paper.selectOption('a4');
+    await input('orientation').selectOption('landscape');
+    assert.equal(await input('height').inputValue(),'297');
+    assert.equal(await input('source').inputValue(),'sheet');
+    await page.evaluate(async()=>{delete window.electronAPI;await PosnicPro.printSettings.mount({invoices_enable:true,quotes_enable:true});});
+    await paper.selectOption('80mm');
+    await paper.selectOption('custom');
+    await page.locator('[data-roll-choice="sheet"]').click();
+    await input('height').fill('155');
+    await input('orientation').selectOption('landscape');
+    await page.locator('[data-print-save]').click();
+    await page.evaluate(()=>PosnicPro.printSettings.mount({invoices_enable:true,quotes_enable:true}));
+    assert.equal(await input('height').inputValue(),'155');
+    assert.equal(await input('orientation').inputValue(),'landscape');
+    await page.locator('[data-roll-choice="roll"]').click();
+    await page.locator('[data-profile=sales] [data-print-test]').click();
+    await page.getByRole('button',{name:'Close preview'}).click();
+    if(process.env.PRINT_EVIDENCE_DIR)await page.screenshot({path:path.join(process.env.PRINT_EVIDENCE_DIR,'web-print.png'),fullPage:true});
     await page.setViewportSize({width:390,height:850});
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     await page.evaluate(()=>PosnicPro.printSettings.features({invoices_enable:false,quotes_enable:false}));

@@ -209,6 +209,13 @@ function setupHardwareIPC(hardwareManager, kotManager, billManager) {
     return await hardwareManager.listPrinters({ fresh: true });
   });
 
+  ipcMain.handle('printer:describe-queue', async (_event, name) => {
+    if (process.platform !== 'win32') throw Error('Check the printer details in your operating system.');
+    const queues = await hardwareManager.listPrinters({ fresh: true });
+    if (!queues.some(q => q.name === name)) throw Error('Refresh printers and choose an installed queue.');
+    return require('./windows-spooler').describeQueue(name);
+  });
+
   ipcMain.handle('printer:get-default', async () => {
     return await hardwareManager.getDefaultPrinter();
   });
@@ -368,6 +375,13 @@ function setupHardwareIPC(hardwareManager, kotManager, billManager) {
 
       const requestId = options.jobId || 'receipt:' + require('crypto').createHash('sha256').update(JSON.stringify(sale || {})).digest('hex');
       const results = [];
+      if (options.printers?.length && targets.some(t => !t.name)) {
+        const chosen = await hardwareManager.getDefaultPrinter?.();
+        const name = typeof chosen === 'string' ? chosen : chosen?.name;
+        if (!name) throw new Error('Choose a receipt printer in Hardware Manager.');
+        if (targets.some(t => t.name.toLowerCase() === name.toLowerCase())) throw new Error('Choose each sales printer once.');
+        for (const target of targets) if (!target.name) target.name = name;
+      }
       for (const target of targets) {
         /* Rendered per target: an 80mm roll is 48 columns and a 58mm roll is
            32, so the same bytes cannot serve both. Getting this wrong wraps the
@@ -378,6 +392,20 @@ function setupHardwareIPC(hardwareManager, kotManager, billManager) {
         const logo = await pictureDots('logo', paperWidth, true);
         /* eslint-disable-next-line no-await-in-loop -- cached per width. */
         const footerImage = await pictureDots('footerImage', paperWidth, false);
+        const media = require('./receipt-media');
+        const destination = target.name || (!options.printers?.length && options.printerName !== 'default' && options.printerName)
+          || (await hardwareManager.getDefaultPrinter?.())?.name;
+        const route = media.driverOptions(target, destination);
+        if (route) {
+          if (!destination || destination === 'default') throw new Error('Select a receipt printer.');
+          if (route.outputMethod === 'save-pdf') throw new Error('Use receipt preview to save a PDF.');
+          const html = media.saleDocument({ ...sale, logo, footerImage }, paperWidth);
+          const sent = await hardwareManager.printHTML(html, route);
+          for (let copy = 1; copy <= target.copies; copy++) {
+            results.push({ printer: destination, copy, ...sent });
+          }
+          continue;
+        }
         const bytes = await renderReceipt({ ...(sale || {}), logo, footerImage }, {
           paperWidth,
           /* A printer that cannot be taught a glyph spells the currency

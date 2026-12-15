@@ -246,6 +246,10 @@ test('an explicitly chosen sales printer never falls back to the system default'
   assert.equal(result.success, false);
   assert.equal(result.error, 'Offline');
   assert.deepEqual(names, ['Counter', 'Counter', 'Counter']);
+  names.length = 0;
+  const sale = await method.call(context, '<p>Sample</p>', { printerName: 'Counter', strictPrinter: true, salesReceipt: true });
+  assert.equal(sale.success, false);
+  assert.deepEqual(names, ['Counter']);
 });
 
 test('invoice and quotation PDFs use actual A4, A5 and Letter pages with content inside the paper', () => {
@@ -417,3 +421,164 @@ for (const [printer, timeout] of [['Microsoft Print to PDF', 120000], ['Counter'
     assert.equal((await pending).success, true);
   });
 }
+
+test('Star receipt preview and sale use the driver once, with deliberate raw overrides preserved', async t => {
+  const p = page(t), jobs = [], star = 'Star TSP100 Cutter (TSP143)';
+  const api = p.w.electronAPI.printer;
+  api.list = async () => [{name: 'Counter'}, {name: star}];
+  api.getDefault = async () => ({name:star});
+  api.print = async (_, opts) => { jobs.push(opts); return {success:true}; };
+  p.w.PosnicPro.alert = (_,msg) => assert.fail(msg);
+  p.w.PosnicPro.afterPrint = () => {};
+  p.w.eval(read('api/src/helpers/receipt-design.js'));
+  p.w.eval(read('frontend/static/script/js/core/receipt-designer.js'));
+  p.w.eval(read('api/src/helpers/sale-payment-summary.js'));
+  const engine = p.w.PosnicPro.receiptDesigner;
+  let preview;
+  p.w.PosnicDocumentPreview = {show: opts => { preview = opts; }};
+  await p.settings.mount({});
+  const row = p.$('[data-profile=sales]');
+  const mode = row.find('[data-setting=mode]');
+  row.find('[data-setting=printer]').val(star).trigger('change');
+  assert.equal(mode.val(), 'driver');
+  row.find('[data-print-test]').trigger('click');
+  assert.ok(preview,p.$('[data-print-status]').text());
+  await preview.onPrint(false);
+  await p.settings.save();
+  const sale = {branch_name:'Shop', items:[{item_name:'Tea',item_price:2,item_quantity:1}],items_total:2};
+  await engine.printSale(sale);
+  assert.deepEqual(jobs.map(o => [o.printerName,o.outputMethod,o.thermalRaster,o.copies]),
+    [[star,'driver',false,1],[star,'driver',false,1]]);
+  p.$('[data-profile=sales] [data-setting=mode]').val('exact').trigger('change');
+  await p.settings.save();
+  await engine.printSale(sale);
+  assert.equal(jobs[2].thermalRaster,true);
+  row.find('[data-star-setup]').trigger('click');
+  assert.equal(jobs.length,3);
+  assert.equal(mode.val(),'driver');
+  assert.equal(row.find('[data-setting=paper]').val(),'custom');
+  await p.settings.save();
+  assert.equal(p.saved().sales[0].receiptLayout.printable,72);
+  assert.equal(p.saved().sales[0].receiptOutput.colour,'mono');
+  await engine.print('<div>Test</div>', '80', {sample:true,target:{name:'default',copies:1}});
+  assert.equal(jobs[3].thermalRaster,false);
+  assert.equal(p.settings.receiptMode('TSP143III USB'),'driver');
+  assert.equal(p.settings.receiptMode('TSP1000'),'exact');
+  assert.equal(p.settings.receiptMode(star,'pdf'),'pdf');
+});
+
+test('Hardware Manager keeps the receipt method when editing copies', t => {
+  const p = page(t);
+  const html = read('src/hardware-manager.html');
+  p.$('body').append('<div id="rpPrinterList"></div>');
+  const render = p.w.eval('(function(){var _paperSizeCache = null;' +
+    html.slice(html.indexOf('function _sizeOptions('),html.indexOf('function _describeTargets(')) +
+    'return {render:_renderTargetRows, collect:_collectTargets};})()');
+  const target = {name:'printer', copies:1, pageSize:'80mm', printMode:'driver'};
+  render.render('rpPrinterList','rp',[{name:'printer'}],[target]);
+  p.$('#rpPrinterList input[type=number]').val('2');
+  assert.deepEqual(clone(render.collect('rpPrinterList')), [{...target,copies:2}]);
+});
+
+
+test('physical receipt layout survives a local settings reload and invalid geometry fails closed', () => {
+  const settings = initial(), target = settings.sales[0];
+  const m = { source:'roll', width:80, printable:72, height:0, left:1.5, right:1, top:0, bottom:2, landscape:false };
+  Object.assign(target,{printMode:'driver',receiptLayout:m});
+  const normalized = validateDocumentPrintSettings(settings);
+  assert.deepEqual(documentPrintSettings({receipt_printers:JSON.stringify(normalized.sales)}).sales,settings.sales);
+  for (const invalid of [{left:-1},{right:Infinity},{top:NaN},{printable:81},{width:0},{bottom:251},{left:65},{landscape:true},{height:200},{source:'unexpected'}]) {
+    target.receiptLayout = {...m,...invalid};
+    assert.throws(()=>validateDocumentPrintSettings(settings));
+  }
+  target.receiptLayout = m;
+  for (const mode of ['fast','exact',undefined]) {
+    target.printMode = mode;
+    assert.throws(()=>validateDocumentPrintSettings(settings));
+  }
+  target.printMode='pdf';
+  target.receiptLayout = {...m,source:'system'};
+  assert.throws(()=>validateDocumentPrintSettings(settings));
+});
+
+test('exact Windows queue wins over duplicate labels, ambiguous aliases and missing queues are refused', async () => {
+  const source=read('src/hardware-manager.js');
+  const resolve=vm.runInNewContext('({'+source.slice(source.indexOf('  async _resolvePrinterName('),source.indexOf('  async _waitForPrintPage('))+'})._resolvePrinterName');
+  const queues = [{name:'printer',displayName:'Star'}, {name:'Star TSP100',displayName:'Star'}];
+  const lookup = name=>resolve.call({listPrinters:async()=>queues},name);
+  await assert.rejects(lookup('Star'),/Several printers/);
+  await assert.rejects(lookup('Lost'),/not found/);
+  queues.push({name:'Star',displayName:'Other'});
+  assert.equal(await lookup('Star'),'Star');
+});
+
+test('a default that changed to a named receipt queue cannot send two copies', async t => {
+  const p=page(t), values=initial(), sent=[];
+  values.sales.push({name:'default',pageSize:'80mm',copies:1,printMode:'driver'});
+  p.w.electronAPI.printer.getDocumentSettings=async()=>clone(values);
+  p.w.electronAPI.printer.getDefault=async()=>({name:'Counter'});
+  p.w.electronAPI.printer.print=async html=>{ sent.push(html); return {success:true}; };
+  p.w.eval(read('api/src/helpers/receipt-design.js'));
+  p.w.eval(read('frontend/static/script/js/core/receipt-designer.js'));
+  await assert.rejects(p.w.PosnicPro.receiptDesigner.printSale({items:[]},'standard',false,{propagateFailure:true}),/same queue/);
+  assert.equal(sent.length,0);
+});
+
+test('manual driver lookup reports forms without issuing a print and handles missing queues',async()=>{
+  const {describeQueue}=require('../src/windows-spooler');
+  const data=await describeQueue('Counter',(cmd,args,opts,done)=>{
+    assert.equal(opts.windowsHide,true);
+    assert.equal(opts.timeout,10000);
+    done(null,JSON.stringify({driver:'Star',port:'USB001',jobs:1,forms:['72mm x Receipt']}));
+  });
+  assert.equal(data.port,'USB001');
+  assert.deepEqual(data.forms,['72mm x Receipt']);
+  await assert.rejects(describeQueue(''));
+  await assert.rejects(describeQueue('Missing',(_c,_a,_o,done)=>done(Error('unknown'))),/Windows could not read/);
+});
+
+
+test('driver output preferences round trip exactly and incompatible choices fail',()=>{
+  const settings=initial(), target=settings.sales[0];
+  const output={colour:'mono',background:false,scale:95,ask:true};
+  Object.assign(target,{printMode:'driver',receiptOutput:output});
+  const saved=validateDocumentPrintSettings(settings);
+  assert.deepEqual(documentPrintSettings({receipt_printers:JSON.stringify(saved.sales)}).sales,settings.sales);
+  for (const change of [{scale:49},{scale:101},{scale:NaN},{scale:85.5},{ask:1},{colour:'unsupported'},{background:null}]) {
+    target.receiptOutput={...output,...change};
+    assert.throws(()=>validateDocumentPrintSettings(settings));
+  }
+  target.receiptOutput=output;
+  for (const mode of ['exact','fast','save-pdf','pdf']) {
+    target.printMode=mode;
+    assert.throws(()=>validateDocumentPrintSettings(settings));
+  }
+  target.receiptOutput={...output,ask:false};
+  assert.deepEqual(validateDocumentPrintSettings(settings).sales[0].receiptOutput,target.receiptOutput);
+});
+
+test('native print cancellation is reported without a second submission', async()=>{
+  const source=read('src/hardware-manager.js');
+  const code=source.slice(source.indexOf('  async printHTML('),source.indexOf('\n  async getDefaultPrinter'));
+  const events=[];
+  class Window {
+    constructor(){ this.webContents={executeJavaScript:async()=>{}}; }
+    async loadURL() {}
+    setTitle(){}
+    show(){events.push('show');}
+    isDestroyed(){return false;}
+    destroy(){events.push('destroy');}
+  }
+  const print=vm.runInNewContext('({'+code+'}).printHTML',{
+    BrowserWindow:Window,prepareDocument:require('../src/receipt-page-layout').prepareDocument,
+    require:()=>require('../src/receipt-media'),hardenPrintWindow(){},console:{log(){},warn(){},error(){}}
+  });
+  const result=await print.call({
+    _resolvePrintRoute:()=>({url:'data:text/html,test',secure:false}),
+    _resolvePrinterName:async()=> 'Counter', _waitForPrintPage:async()=>{},
+    _sendPrintJob:async(win,opts)=>{events.push(opts.silent);return {success:false,error:'Print job canceled'};}
+  },'<p>Test</p>',{printerName:'Counter',pageSize:'a4',outputMethod:'driver',salesReceipt:true,
+    receiptOutput:{colour:'mono',scale:90,ask:true,background:false}});
+  assert.equal(result.cancelled,true,result.error);
+  assert.deepEqual(events,['show',false,'destroy']);
+});

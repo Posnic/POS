@@ -3595,6 +3595,8 @@ PosnicPro = {
                     if (saved) {
                         var list = JSON.parse(saved);
                         if (Array.isArray(list) && list.length) opts.printers = list;
+                    } else if (!PosnicPro.local.get('receipt_printer') && !PosnicPro.local.get('print_width')) {
+                        opts.printers = [{ name: printerName, pageSize: String(width).replace(/mm$/, '') + 'mm', copies: 1, printMode: 'driver' }];
                     }
                 } catch (e) {
                     console.warn('[Print] ignoring unreadable printer list:', e.message);

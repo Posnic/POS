@@ -21,6 +21,45 @@ $ErrorActionPreference = 'Stop'
     }));
 }
 
+// Manual setup only. Never wait on a driver or enumerate forms during a sale.
+async function describeQueue(printerName, run = execFile) {
+  if (typeof printerName !== 'string' || !printerName.trim() || printerName.length > 256) throw Error('Select a printer.');
+  const name = Buffer.from(printerName,'utf8').toString('base64');
+  const script = `
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+$name = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${name}'))
+$p = Get-Printer | Where-Object { $_.Name -eq $name } | Select-Object -First 1
+if (!$p) { throw 'Queue unavailable' }
+$info = [ordered]@{ driver=$p.DriverName; port=$p.PortName; status=[string]$p.PrinterStatus; jobs=$p.JobCount; forms=@() }
+try {
+  Add-Type -AssemblyName System.Drawing
+  $settings = New-Object System.Drawing.Printing.PrinterSettings
+  $settings.PrinterName = $name
+  if ($settings.IsValid) {
+    $page = $settings.DefaultPageSettings
+    $info.supportsColour = $settings.SupportsColor
+    $info.form = $page.PaperSize.PaperName
+    $info.orientation = if ($page.Landscape) { 'landscape' } else { 'portrait' }
+    $info.printableMm = [Math]::Round($page.PrintableArea.Width * 0.254,1)
+    $info.forms = @($settings.PaperSizes | ForEach-Object { $_.PaperName } | Select-Object -First 128)
+  }
+} catch { }
+$info | ConvertTo-Json -Compress
+`;
+  return new Promise((resolve,reject)=>run('powershell.exe',
+    ['-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(script,'utf16le').toString('base64')],
+    {windowsHide:true,timeout:10000,maxBuffer:128*1024,encoding:'utf8'}, (error,out)=>{
+      try {
+        if (error) throw error;
+        const data=JSON.parse(out.replace(/^\uFEFF/,'').trim());
+        if (!data.driver) throw Error('Missing driver');
+        if (/[\/@]/.test(data.port)) data.port='Network port';
+        resolve(data);
+      } catch (_) { reject(Error('Windows could not read printer details. Check the queue in Windows Settings.')); }
+    }));
+}
+
 function result(printerName, values = {}) {
   return { printerName, jobId: null, state: 'failed', submitted: false,
     error: '', retryable: true, success: false, ...values };
@@ -60,7 +99,7 @@ try {
     @{id=[int]$_.JobId;document=[string]$_.Document;status=([string]$_.JobStatus + ' ' + [string]$_.Status)}
   })
 }
-@{present=$true;workOffline=[bool]$p.WorkOffline;offline=($p.PrinterStatus -eq 7 -or $p.ExtendedPrinterStatus -eq 7);portPresent=$portPresent;devicePresent=$devicePresent;jobs=$jobs} | ConvertTo-Json -Depth 4 -Compress
+@{present=$true;detectedError=[int]$p.DetectedErrorState;workOffline=[bool]$p.WorkOffline;offline=($p.PrinterStatus -eq 7 -or $p.ExtendedPrinterStatus -eq 7);portPresent=$portPresent;devicePresent=$devicePresent;jobs=$jobs} | ConvertTo-Json -Depth 4 -Compress
 `;
   return new Promise((resolve, reject) => run('powershell.exe',
     ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')],
@@ -104,6 +143,17 @@ function createSpooler({ inspect = inspectWindows, platform = process.platform,
       if (snapshot.workOffline || snapshot.offline || snapshot.portPresent === false || snapshot.devicePresent === false) {
         return result(printerName, { state: 'offline', error: 'Printer offline/disconnected' });
       }
+      // Win32_Printer.DetectedErrorState. A low roll is still usable.
+      const fault = {
+        4:'No paper. Load the roll and close the cover.',
+        6:'Out of toner. Check the cartridge.',
+        7:'Printer cover open. Close it firmly and check the paper.',
+        8:'Paper jam. Clear the jam before printing.',
+        9:'Printer offline. Check the connection.',
+        10:'Printer needs service.',
+        11:'Printer output bin full.'
+      }[snapshot.detectedError];
+      if (fault) return result(printerName,{state:'blocked',retryable:false,error:fault+' No new job sent. Check earlier jobs before retrying.'});
       started = true;
       const submission = await submit(documentName);
       // StartDocPrinter's positive return is direct evidence of a spooler job.
@@ -139,5 +189,5 @@ function createSpooler({ inspect = inspectWindows, platform = process.platform,
 }
 
 const service = createSpooler();
-module.exports = { ...service, createSpooler, result, defaultPrinterName, inspectWindows,
+module.exports = { ...service, createSpooler, result, defaultPrinterName, inspectWindows, describeQueue,
   documentName: (key, index) => 'Posnic-KOT-' + crypto.createHash('sha256').update(`${key}:${index}`).digest('hex').slice(0, 32) };

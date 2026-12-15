@@ -2508,6 +2508,10 @@
                         + '<select class="' + idPrefix + '-size" style="padding:5px 6px;border:1px solid #d1d5db;border-radius:6px;font-size:13px;">'
                             + _sizeOptions(mine && mine.pageSize) + '</select>'
                     + '</span>';
+                // This panel edits copies and paper only. Preserve the receipt method.
+                if (containerId === 'rpPrinterList' && (!mine || mine.printMode)) row.dataset.printMode = mine ? mine.printMode : 'driver';
+                if (containerId === 'rpPrinterList' && mine && mine.receiptOutput) row.receiptOutput = mine.receiptOutput;
+                if (containerId === 'rpPrinterList' && mine && mine.receiptLayout) row.receiptLayout = mine.receiptLayout;
                 container.appendChild(row);
             });
         }
@@ -2522,6 +2526,9 @@
                 const copiesEl = row.querySelector('input[type=number]');
                 const sizeEl = row.querySelector('select');
                 out.push({
+                    ...(row.receiptOutput ? { receiptOutput: row.receiptOutput } : {}),
+                    ...(row.receiptLayout ? { receiptLayout: row.receiptLayout } : {}),
+                    ...(row.dataset.printMode ? { printMode: row.dataset.printMode } : {}),
                     name: cb.getAttribute('data-printer-name') || '',
                     copies: Math.max(1, parseInt(copiesEl && copiesEl.value, 10) || 1),
                     pageSize: (sizeEl && sizeEl.value) || '80mm'
