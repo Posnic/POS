@@ -4,14 +4,13 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const runtime = require('./extension-runtime');
 const { readExtensionFile } = require('../../../src/extension-file');
-function loadVerifiedDirectory(directory, publicKey, capabilities = runtime.capabilities) {
+function readSignedDirectory(directory, publicKey, capabilities = runtime.capabilities) {
   const {
     verifyExtensionPackage,
     safePath,
     MAX_BYTES,
     MAX_FILES,
   } = require('../../../src/extension-package');
-  const { callWorker } = require('../../../src/extension-worker');
   const root = path.resolve(directory);
   if (fs.lstatSync(root).isSymbolicLink()) throw new Error('extension_directory_link_forbidden');
   const read = (relative, limit) => {
@@ -50,6 +49,25 @@ function loadVerifiedDirectory(directory, publicKey, capabilities = runtime.capa
     }
   };
   walk();
+  return { root, metadata, contents, manifestBytes, safePath };
+}
+
+// Upgrade bookkeeping needs the signed identity of the old files, even when
+// their UI contract predates this host. Never register or run them here.
+function previousPackageDigest(directory, publicKey, capabilities, id, version) {
+  const { metadata, manifestBytes } = readSignedDirectory(directory, publicKey, capabilities);
+  if (metadata.id !== id || metadata.version !== version)
+    throw new Error('extension_identity_mismatch');
+  return crypto.createHash('sha256').update(manifestBytes).digest('hex');
+}
+
+function loadVerifiedDirectory(directory, publicKey, capabilities = runtime.capabilities) {
+  const { callWorker } = require('../../../src/extension-worker');
+  const { root, metadata, contents, manifestBytes, safePath } = readSignedDirectory(
+    directory,
+    publicKey,
+    capabilities
+  );
   if (
     !safePath(metadata.initialState) ||
     !contents.has(metadata.initialState) ||
@@ -218,4 +236,4 @@ async function loadInstalled({ root, db, publicKey, lock, queueFailures }) {
   }
   return { loaded, failures, release: lock.release };
 }
-module.exports = { loadVerifiedDirectory, initializeInstalledExtensions };
+module.exports = { loadVerifiedDirectory, initializeInstalledExtensions, previousPackageDigest };

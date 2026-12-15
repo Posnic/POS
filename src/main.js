@@ -4360,6 +4360,13 @@ async function currentShopName() {
   }
   return profiles.state.shops.find(shop => shop.id === runningProfile).name;
 }
+ipcMain.handle('extensions:restart', require('./extension-restart')({
+  window: () => mainWindow,
+  root: () => process.env.POSNIC_EXTENSIONS_ROOT || path.join(app.getPath('userData'), 'extensions'),
+  busy: () => shutdownInProgress || nextProfile || cloudConnectionBusy || relaunchAfterQuit,
+  dialog,
+  restart: () => { relaunchAfterQuit = true; app.quit(); },
+}));
 ipcMain.handle('shops:current', async event => {
   if (event.sender !== mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame) throw new Error('Open the main shop window.');
   return { name: await currentShopName(), multiple: profiles.state.shops.length > 1 };

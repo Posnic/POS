@@ -75,6 +75,26 @@
   function status(value) {
     document.getElementById("extensions_status").textContent = value;
   }
+  function desktopInstall() {
+    return typeof window.electronAPI?.restartForExtension === "function";
+  }
+  async function restartInstall(pending, branch, run, note) {
+    if (run !== generation || branch !== String(PosnicPro.local.get("branch_id_set") || "")) return;
+    try {
+      const restarting = await window.electronAPI.restartForExtension({
+        id: pending.id, version: pending.version, branchId: branch
+      });
+      if (restarting) note.textContent = "Restarting Posnic to finish installation…";
+      return restarting;
+    } catch (_) {
+      note.textContent = "Restart unavailable. Reopen Extensions to check the queued package on this till.";
+      return false;
+    }
+  }
+  function failureText(pending) {
+    return pending.id + " " + pending.version + " could not be installed. " +
+      pending.error.message + " (" + pending.error.code + ")";
+  }
   async function installationControls(run) {
     var openingBranch = String(PosnicPro.local.get("branch_id_set") || "");
     var state = await request("/installation/status");
@@ -110,6 +130,29 @@
           " is queued. Finish pending transactions, close Posnic and reopen it to apply the package."
         : "An installation is queued for another shop on this host.";
       if (state.pending) {
+        const pending = state.pending;
+        if (pending.error) {
+          note.textContent = failureText(pending);
+          note.className = "alert alert-danger";
+          status("Installation needs attention.");
+        } else {
+          status("Finish installation on this till.");
+          if (desktopInstall()) note.textContent = pending.id + " " + pending.version +
+            " is ready. Finish all sales and payments before restarting Posnic.";
+        }
+        if (desktopInstall() && (!pending.error || pending.error.retryable)) {
+          const restart = document.createElement("button");
+          restart.type = "button";
+          restart.className = "btn btn-primary mr-2";
+          restart.textContent = pending.error ? "Retry after resolving" : "Restart Posnic";
+          restart.onclick = async function () {
+            if (restart.disabled) return;
+            restart.disabled = true;
+            if (!await restartInstall(pending, openingBranch, run, note)) restart.disabled = false;
+          };
+          body.append(restart);
+        }
+        if (pending.recovering) return;
         var cancel = document.createElement("button");
         cancel.className = "btn btn-light";
         cancel.textContent = "Cancel queued installation";
@@ -181,7 +224,8 @@
     checkUpdates.onclick();
     var manual = document.createElement('details');
     var manualTitle = document.createElement('summary');
-    manualTitle.textContent = 'Advanced: install a package from a file';
+    manual.open = true;
+    manualTitle.textContent = 'Install a signed ZIP file';
     manual.append(manualTitle);
     body.append(manual);
     var upload = document.createElement("div");
@@ -209,7 +253,10 @@
     review.className = "btn btn-primary";
     review.textContent = "Verify package";
     review.disabled = true;
-    manual.append(review);
+    var feedback = document.createElement("p");
+    feedback.setAttribute("role", "status");
+    manual.append(feedback, review);
+
     var help = document.createElement("small");
     help.textContent = "Verification does not enable the extension. You’ll review the package before applying it.";
     help.style.cssText = "display:block;color:#66758a;margin-top:12px;line-height:1.5";
@@ -220,7 +267,7 @@
     }
     file.onchange = function () {
       review.disabled = !validSelection();
-      note.textContent = !file.files.length ? "Choose a signed ZIP package to continue." : validSelection() ? "Package selected. Ready to verify." : "Choose a non-empty ZIP file no larger than 24 MB.";
+      feedback.textContent = !file.files.length ? "Choose a signed ZIP package to continue." : validSelection() ? "Package selected. Ready to verify." : "Choose a non-empty ZIP file no larger than 24 MB.";
     };
     var pinnedBranch = String(PosnicPro.local.get("branch_id_set") || "");
     function current() {
@@ -243,7 +290,7 @@
         review.disabled = true;
         review.textContent = "Verifying…";
         file.disabled = true;
-        note.textContent = "Verifying package…";
+        feedback.textContent = "Verifying package…";
         var staged = await new Promise(function (resolve, reject) {
           PosnicPro.request(
             {
@@ -255,40 +302,43 @@
             },
             resolve,
             function (xhr) {
-              reject(
-                new Error(
-                  xhr.responseJSON?.error?.message ||
-                    "Package verification failed.",
-                ),
-              );
+              const detail = xhr.responseJSON?.error;
+              const code = /^extension_[a-z0-9_-]{1,70}$/.test(detail?.code) ? " (" + detail.code + ")" : "";
+              reject(new Error((detail?.message || "Package verification failed.") + code));
             },
           );
         });
         current();
-        note.textContent =
+        feedback.textContent =
           "Verified: " +
           staged.id +
           " · " +
           staged.version +
-          ". Apply this version to the current shop on the next restart?";
-        review.textContent = "Apply on next restart";
+          (desktopInstall() ? ". Finish all sales and payments first. You can choose Later when prompted." : ". Apply this version to the current shop on the next restart?");
+        help.hidden = true;
+        review.textContent = desktopInstall() ? "Install and restart…" : "Apply on next restart";
         review.disabled = false;
         review.onclick = async function () {
           try {
             current();
+            if (review.disabled) return;
             review.disabled = true;
+            review.textContent = "Installing…";
             await request("/installation/activate", {
               id: staged.id,
               version: staged.version,
             });
+            current();
+            if (desktopInstall() && await restartInstall(staged, pinnedBranch, run, feedback)) return;
             if (run === generation) await PosnicPro.extensions.showDataTablePage("installation");
           } catch (error) {
-            note.textContent = error.message;
+            feedback.textContent = error.message;
+            review.textContent = desktopInstall() ? "Install and restart…" : "Apply on next restart";
             review.disabled = false;
           }
         };
       } catch (error) {
-        note.textContent = error.message;
+        feedback.textContent = error.message;
         review.textContent = "Verify package";
         review.disabled = !validSelection();
         file.disabled = false;
@@ -358,6 +408,19 @@
         tab("Your extensions (" + data.extensions.length + ")", "installed", !installing);
         if (data.canManage) tab("Install or update", "installation", installing);
         content.append(tabs);
+        if (!installing && data.canManage && data.pending) {
+          const notice = document.createElement("div");
+          notice.className = data.pending.error ? "alert alert-danger" : "alert alert-info";
+          notice.setAttribute("role", "status");
+          notice.textContent = data.pending.error ? failureText(data.pending) : "An installation is waiting to finish.";
+          const action = document.createElement("button");
+          action.type = "button";
+          action.className = "btn btn-link";
+          action.textContent = "Review installation";
+          action.onclick = () => PosnicPro.extensions.showDataTablePage("installation");
+          notice.append(action);
+          content.append(notice);
+        }
         if (installing) {
           status("Check for updates to your installed extensions.");
           await installationControls(run);
@@ -536,7 +599,7 @@
         state.onchange = renderInstalled;
         search.oninput = renderInstalled;
         renderInstalled();
-        if (data.canManage) {
+        if (data.canManage && !data.pending) {
           var updateNotice = document.createElement('div');
           updateNotice.className = 'alert alert-light border';
           updateNotice.setAttribute('role', 'status');

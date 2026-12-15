@@ -51,7 +51,7 @@ function zip(entries) {
   end.writeUInt32LE(offset, 16);
   return Buffer.concat([...local, directory, end]);
 }
-function signedEntries(extra = []) {
+function signedEntries(extra = [], overrides = {}) {
   const metadata = {
     id: 'posnic.example',
     version: '1.0.0',
@@ -61,6 +61,7 @@ function signedEntries(extra = []) {
     initialState: 'state.json',
     commands: { 'payment.confirmCash': ['write'] },
     requiredCapabilities: ['namespace.commands.v1'],
+    ...overrides,
   };
   const entries = [
     { name: 'extension.json', body: Buffer.from(JSON.stringify(metadata)) },
@@ -70,7 +71,7 @@ function signedEntries(extra = []) {
   ];
   const manifest = {
     kind: 'extension:posnic.example',
-    version: '1.0.0',
+    version: metadata.version,
     files: entries.map((entry) => ({ path: entry.name, sha256: AssetUpdater.hash(entry.body) })),
   };
   manifest.signature = crypto
@@ -78,6 +79,33 @@ function signedEntries(extra = []) {
     .toString('base64');
   return [...entries, { name: 'manifest.json', body: Buffer.from(JSON.stringify(manifest)) }];
 }
+test('a verified upgrade can replace an obsolete page contract but refuses tampered files', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'extension-upgrade-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const { id, version, packageDigest } = await stageExtensionArchive(zip(signedEntries()), { root, ...options });
+  const old = signedEntries([], { version: '0.9.0', contributes: { page: 'legacy' } });
+  const directory = path.join(root, id, 'versions', '0.9.0');
+  fs.mkdirSync(directory);
+  for (const entry of old) fs.writeFileSync(path.join(directory, entry.name), entry.body);
+  const current = path.join(root, id, 'current');
+  fs.writeFileSync(current, '0.9.0');
+  const { activateStagedVersion } = require('../src/services/extension-activation');
+  let migration;
+  const db = { collection: () => ({
+    find: () => ({ toArray: async () => [] }),
+    updateMany: async (filter, update) => { migration = { filter, update }; }
+  }) };
+  const apply = () => activateStagedVersion({ root, id, version, db, ...options });
+  await assert.rejects(stageExtensionArchive(zip(old), { root, ...options }), /extension_page_contribution_invalid/);
+  fs.writeFileSync(path.join(directory, 'worker.cjs'), 'changed');
+  await assert.rejects(apply(), /extension_hash_invalid/);
+  assert.equal(fs.readFileSync(current, 'utf8'), '0.9.0');
+  fs.writeFileSync(path.join(directory, 'worker.cjs'), old.find(e => e.name === 'worker.cjs').body);
+  await apply();
+  assert.equal(migration.filter.packageDigest, AssetUpdater.hash(old.at(-1).body));
+  assert.equal(migration.update.$set.packageDigest, packageDigest);
+  assert.equal(fs.readFileSync(current, 'utf8').trim(), version);
+});
 test('a signed compressed ZIP verifies completely without extracting or executing it', async () => {
   const result = await readExtensionArchive(zip(signedEntries()), options);
   assert.equal(result.metadata.id, 'posnic.example');
@@ -300,4 +328,36 @@ test('activation queue persists only a verified package identity and rejects par
     );
     fs.rmSync(directory, { recursive: true, force: true });
   }
+});
+test('failed startup is visible only to the owning shop and clears on a successful retry', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'extension-retry-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const { id, version } = await stageExtensionArchive(zip(signedEntries()), { root, ...options });
+  const queue = require('../src/services/extension-install-queue');
+  const scope = { license: 'a'.repeat(24), branchId: 'b'.repeat(24) };
+  const input = { root, ...options, id, version, scope };
+  queue.queue(input);
+  let pending = true;
+  const db = { collection: () => ({
+    findOne: async () => ({}),
+    find: () => ({ toArray: async () => pending ? [{ pending: {} }] : [] }),
+    updateOne: async () => {},
+  }) };
+  await assert.rejects(queue.apply({ ...input, db }), /extension_activation_operation_pending/);
+  const error = queue.status(root, scope).pending.error;
+  assert.equal(error.code, 'extension_activation_operation_pending');
+  assert.equal(error.retryable, true);
+  assert.equal(queue.status(root, { ...scope, branchId: 'c'.repeat(24) }).pending, null);
+  assert.equal(queue.status(root, { ...scope, license: 'c'.repeat(24) }).pending, null);
+  queue.recordFailure(root, queue.read(root), new Error('private location/user'));
+  assert.equal(queue.status(root, scope).pending.error.retryable, false);
+  assert.doesNotMatch(JSON.stringify(queue.status(root, scope)), /private location/);
+  queue.cancel(input);
+  queue.queue(input);
+  assert.equal(queue.status(root, scope).pending.error, undefined);
+  await assert.rejects(queue.apply({ ...input, db }), /extension_activation_operation_pending/);
+  pending = false;
+  await queue.apply({ ...input, db });
+  assert.equal(queue.status(root, scope).busy, false);
+  assert.equal(fs.readFileSync(path.join(root, id, 'current'), 'utf8').trim(), version);
 });

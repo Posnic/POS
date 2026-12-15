@@ -2885,6 +2885,9 @@
   "Venue pricing is unavailable. Refresh the menu or contact the restaurant.": [
     "src/repositories/sale.repository.js"
   ],
+  "Verification failed. Check that you selected the correct signed ZIP or contact support.": [
+    "src/services/extension-install-error.js"
+  ],
   "Voice ordering is not set up for this shop": [
     "src/services/transcribe.service.js"
   ],

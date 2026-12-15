@@ -169,6 +169,7 @@
       "src/update-service.js",
       "src/extension-update-policy.js",
       "src/extension-file.js",
+      "src/extension-restart.js",
       "src/extension-update-feed.js",
       "src/extension-update-channel.json",
       "src/update-manager.html",

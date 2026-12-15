@@ -96,16 +96,7 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
     try {
       const queue = require('../services/extension-install-queue'),
         config = queue.configuration();
-      const pending = queue.read(config.root);
-      const owned =
-        pending &&
-        pending.license === String(req.installScope.license) &&
-        pending.branchId === String(req.installScope.branchId);
-      res.json({
-        available: true,
-        pending: owned ? { id: pending.id, version: pending.version } : null,
-        busy: !!pending,
-      });
+      res.set('Cache-Control', 'no-store').json(queue.status(config.root, req.installScope));
     } catch {
       res.json({ available: false, pending: null, busy: false });
     }
@@ -127,7 +118,8 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
           existing: staged.existing,
         });
       } catch (error) {
-        respondError(res, error);
+        const result = require('../services/extension-install-error')(error, 'stage');
+        res.status(result.status).json({ error: result.error });
       }
     }
   );
@@ -142,7 +134,8 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
       });
       res.json({ id: pending.id, version: pending.version, restartRequired: true });
     } catch (error) {
-      respondError(res, error);
+      const result = require('../services/extension-install-error')(error, 'activate');
+      res.status(result.status).json({ error: result.error });
     }
   });
   installer.post('/cancel', (req, res) => {
@@ -151,7 +144,8 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
       queue.cancel({ ...queue.configuration(), scope: req.installScope });
       res.json({ cancelled: true });
     } catch (error) {
-      respondError(res, error);
+      const result = require('../services/extension-install-error')(error, 'cancel');
+      res.status(result.status).json({ error: result.error });
     }
   });
   router.use('/installation', installer);
@@ -211,6 +205,18 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
           .map((row) => ({ id: row.extensionId, version: row.version }));
         if (unavailable.length) response.unavailable = unavailable;
       }
+      let pending;
+      if (canManage && process.env.POSNIC_EXTENSIONS_ROOT) {
+        try {
+          pending = require('../services/extension-install-queue').status(
+            process.env.POSNIC_EXTENSIONS_ROOT,
+            scope
+          ).pending;
+        } catch {
+          /* A damaged queue must not hide installed packages. */
+        }
+      }
+      if (pending) response.pending = pending;
       res.set('Cache-Control', 'no-store').json(response);
     } catch (error) {
       respondError(res, error);
