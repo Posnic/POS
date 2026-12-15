@@ -109,6 +109,7 @@ async function apply({ root, publicKey, db }) {
     root,
     publicKey,
     db,
+    startup: true,
     id: request.id,
     version: request.version,
     enableScopes: [{ license: request.license, branchId: request.branchId }],

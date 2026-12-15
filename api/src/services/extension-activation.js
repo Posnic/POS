@@ -52,6 +52,7 @@ async function activateStagedVersion({
   enableScopes = [],
   capabilities = runtime.capabilities,
   afterPointer,
+  startup = false,
 } = {}) {
   if (
     !path.isAbsolute(root || '') ||
@@ -61,7 +62,9 @@ async function activateStagedVersion({
     enableScopes.length > 100
   )
     fail('extension_activation_invalid');
-  const lock = await acquireRuntimeLock(root);
+  const lock = startup
+    ? await require('./extension-runtime-lock').startupLock(root)
+    : await acquireRuntimeLock(root);
   try {
     const directory = path.join(root, id),
       target = path.join(directory, 'versions', version);

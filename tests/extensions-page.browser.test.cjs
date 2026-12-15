@@ -79,6 +79,7 @@ test("extension page transports idempotent commands and closes access when branc
           else if (params.url === "extensions/v1")
             done({
               canManage: !!window.canManage,
+              unavailable: [{ id: "posnic.missing", version: "2.0.0" }],
               extensions: [
                 {
                   id: "posnic.example",
@@ -121,7 +122,9 @@ test("extension page transports idempotent commands and closes access when branc
     await page.locator('input[type="search"]').fill("EXAMPLE");
     assert.equal(await page.locator("#extensions_content article").count(), 1);
     assert.equal(await page.getByRole("button", { name: "Install or update", exact: true }).count(), 0);
+    assert.doesNotMatch(await page.locator("#extensions_content").innerText(), /posnic.missing/);
     await page.evaluate(() => { window.canManage = true; return PosnicPro.extensions.showDataTablePage(); });
+    assert.match(await page.locator("#extensions_content").innerText(), /posnic.missing 2.0.0/);
     await page.getByRole('button', { name: 'Activity for <script>Example</script>', exact: true }).click();
     assert.match(await page.locator('#extensions_content').innerText(), /Staff ID: <script>staff<\/script>/);
     assert.equal(await page.locator('#extensions_content script').count(), 0);

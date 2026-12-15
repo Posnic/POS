@@ -244,3 +244,106 @@ test('only managers change lifecycle and disabled packages are hidden from staff
   assert.equal((await request('/enabled', { body: { enabled: true } })).status, 200);
   assert.equal((await request('/state')).status, 200);
 });
+
+test('only managers see unavailable approvals from their own shop', async () => {
+  const collection = db.collection('extension_installations');
+  const row = { license, branch_id: branchId, enabled: true, extensionId: 'posnic.missing',
+    version: '1.0.0', packageDigest: 'b'.repeat(64) };
+  const { insertedIds } = await collection.insertMany([row,
+    { ...row, branch_id: new ObjectId(), extensionId: 'posnic.other' }]);
+  try {
+    const list = async (token) => (await fetch(url.replace('/posnic.example', ''), {
+      headers: { Authorization: 'Bearer ' + token },
+    })).json();
+    assert.deepEqual((await list('owner')).unavailable, [{ id: row.extensionId, version: row.version }]);
+    assert.equal((await list('reader')).unavailable, undefined);
+  } finally {
+    await collection.deleteMany({ _id: { $in: Object.values(insertedIds) } });
+  }
+});
+
+test('desktop upgrade reloads the same signed extension and retains each branch state', async (t) => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const crypto = require('node:crypto');
+  const { AssetUpdater } = require('../../src/asset-updater');
+  const { initializeInstalledExtensions } = require('../src/services/extension-package-loader');
+  const runtime = require('../src/services/extension-runtime');
+  const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'posnic-upgrade-'));
+  const store = client.db('upgrade_test');
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
+  const id = 'posnic.sample', version = '1.2.3-rc.4';
+  const directory = path.join(root, id);
+  const target = path.join(directory, 'versions', version);
+  const current = path.join(directory, 'current');
+  const journal = path.join(directory, 'activation.pending.json');
+  fs.mkdirSync(target, { recursive: true });
+  t.after(() => {
+    runtime.clear();
+    assert.equal(path.dirname(root), path.resolve(require('node:os').tmpdir()));
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  const files = {
+    'extension.json': JSON.stringify({ id, version, manifestVersion: 1, apiVersion: 1,
+      requiredCapabilities: ['namespace.commands.v1'], entrypoint: 'worker.cjs',
+      initialState: 'state.json', commands: { add: ['write'] },
+      ui: { html: 'page.html', css: 'page.css', script: 'page.js' } }),
+    'worker.cjs': 'module.exports = {};', 'state.json': '{}',
+    'page.html': '<main>Sample</main>', 'page.css': 'main {}', 'page.js': 'void 0;',
+  };
+  const manifest = { kind: 'extension:' + id, version, files: [] };
+  for (const [name, value] of Object.entries(files)) {
+    fs.writeFileSync(path.join(target, name), value);
+    manifest.files.push({ path: name, sha256: AssetUpdater.hash(Buffer.from(value)) });
+  }
+  manifest.signature = crypto.sign(null, Buffer.from(AssetUpdater.signedPayload(manifest)), privateKey).toString('base64');
+  fs.writeFileSync(path.join(target, 'manifest.json'), JSON.stringify(manifest));
+  const boot = async (expected) => {
+    runtime.clear();
+    const result = await initializeInstalledExtensions({ db: store, root, publicKey });
+    try {
+      assert.deepEqual(result.loaded, expected ? [id] : [], JSON.stringify(result.failures));
+      if (expected) assert.equal(runtime.get(id).view.html, files['page.html']);
+      assert.equal(fs.existsSync(current), expected);
+    } finally {
+      await result.release();
+    }
+  };
+  await boot(false); // staging alone grants nothing
+  const other = new ObjectId();
+  await store.collection('branches').insertMany([{ _id: branchId, license }, { _id: other, license }]);
+  require('../src/services/extension-install-queue').queue({
+    root, publicKey, id, version, scope: { license, branchId },
+  });
+  const closing = await require('../src/services/extension-runtime-lock').acquireRuntimeLock(root);
+  setTimeout(() => closing.release(), 60);
+  await boot(true);
+  const approvals = store.collection('extension_installations');
+  const approval = await approvals.findOne({ extensionId: id });
+  await approvals.insertOne({ ...approval, _id: 'other', branch_id: other });
+  const states = store.collection('extension_namespaces');
+  await states.insertMany([branchId, other].map((branch, index) => ({
+    license, branch_id: branch, extensionId: id, revision: 8,
+    lifecycle: { enabled: index === 0 }, data: { copies: index + 1 },
+  })));
+  const before = await states.find().toArray();
+  const old = await require('../src/services/extension-runtime-lock').acquireRuntimeLock(root);
+  setTimeout(() => old.release(), 60);
+  await boot(true);
+  fs.unlinkSync(current);
+  await boot(true);
+  assert.equal(fs.readFileSync(current, 'utf8').trim(), version);
+  await boot(true);
+  fs.unlinkSync(current);
+  await approvals.updateOne({ _id: 'other' }, { $set: { version: '2.0.0' } });
+  await boot(false);
+  await approvals.updateMany({}, { $set: { version, packageDigest: '0'.repeat(64) } });
+  await boot(false);
+  await approvals.updateMany({}, { $set: { packageDigest: approval.packageDigest } });
+  fs.writeFileSync(journal, '{}');
+  await boot(false);
+  fs.unlinkSync(journal);
+  fs.appendFileSync(path.join(target, 'worker.cjs'), '// changed');
+  await boot(false);
+  assert.deepEqual(await states.find().toArray(), before);
+});

@@ -42,7 +42,19 @@ test('post-pack preserves archive modules and copies standalone server dependenc
       const resources=platform==='darwin'?path.join(out,'Posnic.app/Contents/Resources'):path.join(out,'resources');
       fs.mkdirSync(resources,{recursive:true});
       await asar.createPackage(source,path.join(resources,'app.asar'));
-      await verifyPackagedRuntime({appOutDir:out,electronPlatformName:platform,packager:{appInfo:{productFilename:'Posnic'}}});
+      const context = {appOutDir:out,electronPlatformName:platform,packager:{appInfo:{productFilename:'Posnic'}}};
+      await assert.rejects(verifyPackagedRuntime(context), /extension-signing-key/);
+      for (const {from, to} of pkg.build.extraResources.filter(r => r.from?.startsWith('src/extension-'))) {
+        fs.copyFileSync(path.join(__dirname, '..', from), path.join(resources, to));
+      }
+      const services = 'api/src/services';
+      fs.mkdirSync(path.join(resources, services), {recursive:true});
+      for (const file of fs.readdirSync(path.join(__dirname, '..', services)).filter(f => f.startsWith('extension-'))) {
+        fs.copyFileSync(path.join(__dirname, '..', services, file), path.join(resources, services, file));
+      }
+      await verifyPackagedRuntime(context);
+      fs.writeFileSync(path.join(resources, services, 'extension-package-loader.js'), 'stale');
+      await assert.rejects(verifyPackagedRuntime(context), /stale.*extension-package-loader/);
       for(const [src,dest] of [['src/asset-updater.js','src/asset-updater.js'],['src/handset-slots.js','handset-slots.js'],['src/extension-file.js','src/extension-file.js'],['src/extension-update-feed.js','src/extension-update-feed.js'],['src/extension-update-channel.json','src/extension-update-channel.json']])
         assert.deepEqual(fs.readFileSync(path.join(resources,dest)),fs.readFileSync(path.join(source,src)));
     }

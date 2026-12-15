@@ -363,11 +363,22 @@
           await installationControls(run);
           return;
         }
-        status(
-          data.extensions.length
-            ? "Extensions available to you in this shop."
-            : "No extensions are enabled for this shop.",
-        );
+        if (data.canManage && data.unavailable?.length) {
+          status("Some installed extensions could not be loaded.");
+          var warning = document.createElement("div");
+          warning.className = "alert alert-warning";
+          warning.setAttribute("role", "alert");
+          warning.textContent = data.unavailable.map(function (item) {
+            return item.id + (item.version ? " " + item.version : "");
+          }).join(", ") + " — This till could not load the approved package. Keep your existing data and contact support with the extension name and version.";
+          content.append(warning);
+        } else {
+          status(
+            data.extensions.length
+              ? "Extensions available to you in this shop."
+              : "No extensions are enabled for this shop.",
+          );
+        }
         var search = document.createElement("input");
         search.type = "search";
         search.className = "form-control mb-3";

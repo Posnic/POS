@@ -128,6 +128,24 @@ function loadVerifiedDirectory(directory, publicKey, capabilities = runtime.capa
   };
 }
 
+// A staged ZIP is not approval. Only the local profile's unanimous activation
+// records can reconstruct a missing pointer. Never choose the newest version.
+async function approvedPackage(db, extensionId) {
+  const rows = await db
+    .collection('extension_installations')
+    .find({ extensionId, enabled: true }, { projection: { version: 1, packageDigest: 1 } })
+    .toArray();
+  const first = rows[0];
+  if (
+    !first ||
+    typeof first.version !== 'string' ||
+    !/^[a-f0-9]{64}$/.test(first.packageDigest || '') ||
+    rows.some((r) => r.version !== first.version || r.packageDigest !== first.packageDigest)
+  )
+    throw new Error('extension_activation_recovery_required');
+  return first;
+}
+
 async function initializeInstalledExtensions({
   db,
   root = process.env.POSNIC_EXTENSIONS_ROOT,
@@ -145,7 +163,16 @@ async function initializeInstalledExtensions({
       queueFailures.push({ code: error.code || error.message });
     }
   }
-  const lock = await require('./extension-runtime-lock').acquireRuntimeLock(root);
+  const lock = await require('./extension-runtime-lock').startupLock(root);
+  try {
+    return await loadInstalled({ root, db, publicKey, lock, queueFailures });
+  } catch (error) {
+    await lock.release();
+    throw error;
+  }
+}
+
+async function loadInstalled({ root, db, publicKey, lock, queueFailures }) {
   runtime.clear();
   const loaded = [],
     failures = queueFailures;
@@ -156,12 +183,33 @@ async function initializeInstalledExtensions({
       if (fs.existsSync(path.join(directory, 'activation.pending.json')))
         throw new Error('extension_activation_recovery_required');
       const pointer = path.join(directory, 'current');
-      const version = readExtensionFile(pointer, 100).toString('utf8').trim();
+      let version, approval;
+      try {
+        version = readExtensionFile(pointer, 100).toString('utf8').trim();
+      } catch (error) {
+        if (!db || error.code !== 'ENOENT') throw error;
+        approval = await approvedPackage(db, entry.name);
+        version = approval.version;
+      }
       if (!/^\d+\.\d+\.\d+(?:-[a-z0-9.-]+)?$/.test(version))
         throw new Error('extension_version_invalid');
-      const verified = loadVerifiedDirectory(path.join(directory, 'versions', version), publicKey);
+      const versions = path.join(directory, 'versions');
+      if (fs.lstatSync(versions).isSymbolicLink()) throw new Error('extension_directory_link_forbidden');
+      const verified = loadVerifiedDirectory(path.join(versions, version), publicKey);
       if (verified.descriptor.id !== entry.name || verified.descriptor.version !== version)
         throw new Error('extension_identity_mismatch');
+      if (approval) {
+        if (verified.packageDigest !== approval.packageDigest)
+          throw new Error('extension_install_digest_changed');
+        // Publish a complete pointer without overwriting a concurrent repair.
+        const temp = pointer + '.' + crypto.randomUUID() + '.tmp';
+        fs.writeFileSync(temp, version + '\n', { flag: 'wx', mode: 0o600, flush: true });
+        try {
+          fs.linkSync(temp, pointer);
+        } finally {
+          fs.unlinkSync(temp);
+        }
+      }
       runtime.registerVerified(verified.descriptor, verified.packageDigest);
       loaded.push(entry.name);
     } catch (error) {

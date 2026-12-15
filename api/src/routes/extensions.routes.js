@@ -203,7 +203,15 @@ function createRouter({ authenticate = protect, registry = runtime, executor = e
           enabled: !disabled.has(item.id),
           installed: !removed.has(item.id),
         }));
-      res.set('Cache-Control', 'no-store').json({ extensions, canManage });
+      const response = { extensions, canManage };
+      if (canManage && access.allowed(req.user, 'extensions', 'read')) {
+        const unavailable = rows
+          .filter((row) => !removed.has(row.extensionId) &&
+            registry.get(row.extensionId)?.packageDigest !== row.packageDigest)
+          .map((row) => ({ id: row.extensionId, version: row.version }));
+        if (unavailable.length) response.unavailable = unavailable;
+      }
+      res.set('Cache-Control', 'no-store').json(response);
     } catch (error) {
       respondError(res, error);
     }

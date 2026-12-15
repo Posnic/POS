@@ -44,4 +44,19 @@ async function acquireRuntimeLock(root) {
     },
   };
 }
-module.exports = { acquireRuntimeLock };
+// A manual upgrade may restart the API while the old process is releasing
+// its profile lock. Retry only contention, never verification or DB writes.
+async function startupLock(root) {
+  for (const delay of [100, 250, 500, 1000, 2000]) {
+    try {
+      return await acquireRuntimeLock(root);
+    } catch (error) {
+      if (error.code !== 'extension_runtime_in_use' || error.cause?.code !== 'EADDRINUSE')
+        throw error;
+      await new Promise((resolve) => setTimeout(resolve, delay));
+    }
+  }
+  return acquireRuntimeLock(root);
+}
+
+module.exports = { acquireRuntimeLock, startupLock };

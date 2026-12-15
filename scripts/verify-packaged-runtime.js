@@ -34,6 +34,24 @@ async function verifyPackagedRuntime(context) {
     fs.mkdirSync(path.dirname(target), { recursive: true });
     fs.copyFileSync(path.join(root, source), target);
   }
+  // The API loads these outside app.asar. A missing loader or wrong public
+  // key can otherwise leave a working till with every extension unavailable.
+  const required = [
+    ['src/extension-signing-key.pub', 'extension-signing-key.pub'],
+    ['src/extension-package.js', 'src/extension-package.js'],
+    ['src/extension-worker.js', 'src/extension-worker.js'],
+    ...['package-loader', 'activation', 'install-queue', 'runtime', 'runtime-lock'].map(name => {
+      const file = 'api/src/services/extension-' + name + '.js';
+      return [file, file];
+    }),
+  ];
+  for (const [source, destination] of required) {
+    const packaged = path.join(resources, destination);
+    if (!fs.existsSync(packaged) ||
+        !fs.readFileSync(packaged).equals(fs.readFileSync(path.join(root, source)))) {
+      throw new Error('Missing or stale extension runtime file: ' + destination);
+    }
+  }
   console.log('[package] Verified ' + files.length + ' runtime modules in app.asar');
 }
 module.exports = { verifyArchive, verifyPackagedRuntime, runtimeCopies };
