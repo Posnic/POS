@@ -205,6 +205,43 @@ test('real password login registers phone and downloads live branch catalogue', 
   assert.deepEqual(snapshot.shop.historyPolicy, { days: 90, maxReceipts: 10000 });
 });
 
+test('trusted local till proves its own branch without receiving a bearer on discovery', async () => {
+  assert.equal(snapshot.shop.capabilities.tillProof, true);
+  assert.equal((await call('/mobile/v1/till-trust', {}, null)).status, 401);
+  assert.equal((await call('/mobile/v1/till-trust', { branchId: 'foreign' })).status, 403);
+  const response = await call('/mobile/v1/till-trust', {});
+  assert.equal(response.status, 200, JSON.stringify(response.data.error));
+  const { handle, secret, shopId, branchId, staffId } = response.data;
+  assert.equal(branchId, snapshot.shop.branchId);
+  const nonce = crypto.randomBytes(32).toString('hex');
+  const url = '/mobile/v1/till-proof?handle=' + handle + '&nonce=' + nonce;
+  const proof = await call(url, undefined, null);
+  const mac = (status) =>
+    crypto
+      .createHmac('sha256', Buffer.from(secret, 'hex'))
+      .update(['posnic-till-v1', handle, nonce, shopId, branchId, staffId, status].join(':'))
+      .digest('hex');
+  assert.deepEqual(proof.data, { status: 'active', proof: mac('active') });
+  assert.equal((await call(url.replace(nonce, 'bad'), undefined, null)).status, 400);
+  await db
+    .collection('handsets')
+    .updateOne({ device_id: device.device_id }, { $set: { revoked: true } });
+  try {
+    assert.deepEqual((await call(url, undefined, null)).data, {
+      status: 'denied',
+      proof: mac('denied'),
+    });
+  } finally {
+    await db
+      .collection('handsets')
+      .updateOne({ device_id: device.device_id }, { $set: { revoked: false } });
+  }
+  await db
+    .collection('mobile_pair_codes')
+    .updateOne({ _id: 'travel:' + handle }, { $set: { expires: new Date(0) } });
+  assert.equal((await call(url, undefined, null)).status, 404);
+});
+
 test('mobile wording resolves the signed-in branch and refuses caller-selected tenants', async () => {
   const { WordingProfiles } = require('../src/services/wording-profiles');
   const service = new WordingProfiles(db.collection('settings'), branch.license);
