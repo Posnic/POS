@@ -712,6 +712,7 @@
   },
   "overrides": {
     "sharp": "$sharp",
+    "tar": "^8.0.2",
     "js-yaml": "^4.3.2"
   },
   "repository": {
