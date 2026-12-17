@@ -897,8 +897,11 @@ class AskPosnicController {
           question,
         });
         const data = { conversation_id, answer, intent: 'settings_action' };
-        await platform.saveMessage(req, conversation_id, 'assistant', data);
-        return res.json({ type: 'success', data: { ...data, setting_review: review } });
+        await platform.saveMessage(req, conversation_id, 'assistant', {...data, setting_route:review.route});
+        const review_token = await require('../services/ai-assist-feature-review')
+          .issueSetting(req,review,conversation_id,preferences);
+        return res.json({ type: 'success', data: { ...data, setting_review:review,
+          setting_approval:{review_token,review_outlet:platform.scope(req).branch_id,conversation_id:conversation_id || ''} } });
       }
       const physical = await require('../services/ai-assist-physical-stock').fromChat(req,question,preferences);
       if (physical) return res.json({type:'success',data:physical});

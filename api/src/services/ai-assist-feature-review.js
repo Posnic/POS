@@ -23,19 +23,49 @@ function deny(statusCode=409) {
 
 // Keep only the latest proposal for this feature and login. Chat storage is
 // optional and never holds the confirmation credential.
-async function issue(req, feature, conversation, remember) {
+async function issue(req, feature, conversation, remember, value='') {
   const token = randomBytes(32).toString('hex');
   await (await reviews()).updateOne(binding(req,feature), {$set:{
-    digest:digest(token), conversation, remember, expires:new Date(Date.now()+5*60*1000),
+    digest:digest(token+value), conversation, remember, expires:new Date(Date.now()+5*60*1000),
   }}, {upsert:true});
   return token;
 }
 
-async function consumeRestaurant(req) {
+function approval(req, feature) {
   const {review_outlet, review_token, conversation_id=''} = req.body || {};
-  const key = binding(req,'restaurant');
+  const key = binding(req,feature);
   if (review_outlet!==key.branch_id || typeof conversation_id!=='string' ||
       typeof review_token!=='string' || !/^[a-f0-9]{64}$/.test(review_token)) deny(400);
+  return {key,review_token,conversation_id};
+}
+
+function settingValue(route, payload) {
+  const field = {'receipt-footer':'footer','receipt-auto-print':'enabled','response-language':'language'}[route];
+  return JSON.stringify([route,payload[field]]);
+}
+
+function issueSetting(req, review, conversation, prefs) {
+  return issue(req,review.route,conversation || '',prefs.store_conversations!==false,
+    settingValue(review.route,review.payload));
+}
+
+async function consumeSetting(req,route) {
+  const proof = approval(req,route);
+  const [prefs,user] = await Promise.all([
+    platform.getPreferences(req), require('../middleware/auth').revalidateOperator(req),
+  ]);
+  if (!activeOperator(user)) deny(403);
+  await require('./ai-assist-settings').authorize(req,route,prefs,user);
+  const remember = prefs.store_conversations!==false;
+  if (remember) {
+    const last = await platform.previousAnswer(req,proof.conversation_id,{requireLastMessage:true});
+    if (last?.setting_route!==route) deny();
+  }
+  await claim(proof,remember,settingValue(route,req.body));
+}
+
+async function consumeRestaurant(req) {
+  const {key,review_token,conversation_id} = approval(req,'restaurant');
   const previous = await platform.previousAnswer(req,conversation_id,{requireLastMessage:true});
   const [prefs,user,state] = await Promise.all([
     platform.getPreferences(req), require('../middleware/auth').revalidateOperator(req),
@@ -48,11 +78,15 @@ async function consumeRestaurant(req) {
   await access.requireMode(req,'settings');
   const remember = prefs.store_conversations!==false;
   if (remember && previous?.restaurant_enable!==key.branch_id) deny();
+  await claim({key,review_token,conversation_id},remember);
+}
+
+async function claim({key,review_token,conversation_id},remember,value='') {
   // Atomic claim before the settings write. A failed write requires a fresh
   // review too. The TTL index is cleanup only, never the expiry check.
-  const claim = await (await reviews()).deleteOne({...key, digest:digest(review_token),
+  const claim = await (await reviews()).deleteOne({...key, digest:digest(review_token+value),
     conversation:conversation_id, remember, expires:{$gt:new Date()}});
   if (claim.deletedCount!==1) deny();
 }
 
-module.exports = {issue,consumeRestaurant};
+module.exports = {issue,consumeRestaurant,issueSetting,consumeSetting};

@@ -685,6 +685,28 @@ def report_guard_checks(data, raw):
                 "Unverified report test")
 
 
+def setting_authority(record, remember):
+    require(record["remember"] is remember and record["before"] == "Original"
+            and record["route"] == "PATCH receipt-footer", "Settings baseline")
+    rejected = [("missing proof", 400), ("superseded", 409), ("altered value", 409),
+                ("different outlet", 400), ("different conversation", 409),
+                ("different login", 409), ("different route", 409), ("expired", 409)]
+    require(record["checks"] == [dict(reason=name, status=status, after="Original")
+                                  for name, status in rejected], "Settings authorization")
+    require(record["parallel"] == [200, 409, 409] and record["replay"] == 409 and
+            record["after"] == "See you soon", "Settings replay")
+
+
+def setting_screens(runs, raw, images):
+    require([(r["width"], r["remember"]) for r in runs] ==
+            [(320, False), (390, True), (768, False), (1440, True)], "Settings screens")
+    for run in runs:
+        require(run["before"] == "auto" and [(step["status"], step["actual"]) for step in run["steps"]]
+                == [(409, "auto"), (200, "ta")], "Settings readback")
+        require(run["captures"] == [f"language-{run['width']}-{n}.png" for n in ("expired", "review", "saved")]
+                and all(hashlib.sha256(raw(file)).hexdigest() in images for file in run["captures"]), "Settings images")
+
+
 def feature_authority(record, remember):
     before = dict(restaurant=False, kiosk=False, events=0)
     require(record["remember"] is remember and record["before"] == before, "Feature baseline")
@@ -1069,6 +1091,24 @@ def verify(archive):
                 data["races"]["outlet"] = False
             return data
         reject("Receipt isolation", lambda: responsive_matrix(stale_sale, archive.read))
+    prefix = "Retest/setting-approval/"
+    if any(k.startswith(prefix) for k in names) or 'id="proof83"' in page:
+        for remember in (False, True):
+            record = read(prefix + f"settings-{str(remember).lower()}.json")
+            setting_authority(record, remember)
+        changed = copy.deepcopy(record)
+        changed["parallel"][1] = 200
+        reject("Settings replay", lambda: setting_authority(changed, True))
+        changed = copy.deepcopy(record)
+        changed["checks"][2]["after"] = "Changed"
+        reject("Settings authorization", lambda: setting_authority(changed, True))
+        screens = read(prefix + "screens.json")
+        def setting_asset(name):
+            return archive.read(prefix + name)
+        setting_screens(screens, setting_asset, images)
+        changed = copy.deepcopy(screens)
+        changed[0]["steps"][0]["actual"] = "ta"
+        reject("Settings readback", lambda: setting_screens(changed, setting_asset, images))
     prefix = "Retest/feature-approval/"
     if any(k.startswith(prefix) for k in names) or 'id="proof82"' in page:
         for remember in (False, True):

@@ -79,12 +79,12 @@ async function quotedFooter(req, question, preferences) {
   return { route: 'receipt-footer', payload: { footer: (quoted[1] || quoted[2]).trim() } };
 }
 
-async function authorize(req, route, preferences) {
+async function authorize(req, route, preferences, user=req.user) {
   await access.requireMode(req, 'settings');
-  const owner = isShopAdmin(req.user);
-  const write = req.user.access?.setting?.write;
+  const owner = isShopAdmin(user);
+  const write = user.access?.setting?.write;
   const allowed = route === 'response-language' ? owner : owner || write === true;
-  if (!allowed || write === false || !platform.capabilityAllowed(preferences, 'actions', req.user))
+  if (!allowed || write === false || !platform.capabilityAllowed(preferences, 'actions', user))
     throw Object.assign(
       new Error(
         route === 'response-language'

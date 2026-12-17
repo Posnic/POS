@@ -109,6 +109,12 @@ and database execution plans. Use `ASSIST_SCALE_BASELINE=1` only with the test
 files copied onto the earlier revision without the code indexes. That flag
 changes the assertions and sample count. It does not disable indexes.
 
+## Settings approvals
+
+For response language, receipt footer and automatic receipt printing, show the returned question before offering Apply change. Only on confirmation, PATCH the allowlisted route from `setting_review` with its exact payload and the three fields of `setting_approval` at the top level. Use the original login and outlet. Keep this proof in memory only. Exclude it from transcripts, connector responses to models, logs and analytics.
+
+A new proposal for the same setting replaces the prior one for this login. The server checks the value, operator, outlet, conversation, current access and five-minute expiry, then claims the approval once. History can be disabled. If the request fails or delivery is uncertain, check the current setting before requesting a fresh approval. Never retry the same credential. Run the workflow tests matching `setting approval` with `ASSIST_SETTING_PROOF` and `ASSIST_SETTING_WEB` pointing to a private evidence directory for API and browser checks.
+
 ## Restaurant activation
 
 An authorised Cloud operator can request activation through chat. A review includes the active outlet, conversation and a single-use `restaurant_review` value. Show the change and require explicit approval. Submit that value as `review_token` with `review_outlet` and `conversation_id` to `POST /api/ask-posnic/restaurant/enable` under the same login. Keep the value out of prompts, logs and saved history.

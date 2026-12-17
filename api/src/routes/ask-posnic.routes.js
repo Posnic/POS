@@ -289,6 +289,7 @@ function changeSetting(route) {
     const platform = require('../services/ask-posnic-platform.service');
     await assistSettings.authorize(req, route, await platform.getPreferences(req));
     assistSettings.validate(route, req.body);
+    await require('../services/ai-assist-feature-review').consumeSetting(req,route);
     if (route === 'receipt-footer' || route === 'receipt-auto-print') {
       req.params.group = 'preferences';
       req.body =

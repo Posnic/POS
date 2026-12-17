@@ -51,7 +51,7 @@ before(async()=>{
   app.use('/api/quotes',require('../../src/routes/quotes.routes'));
   app.use('/api/invoices',require('../../src/routes/invoices.routes'));
   if(process.env.EXCEL_REVIEW_DIR)app.get('/script/lazy/assist-jszip.js',(_,res)=>res.sendFile(path.resolve(__dirname,'../../../frontend/node_modules/jszip/dist/jszip.min.js'),{dotfiles:'allow'}));
-  if(process.env.ASSIST_FEATURE_WEB||process.env.ASSIST_PICKER_WEB||process.env.RECEIPT_BROWSER_DIR||process.env.ASSIST_SESSION_WEB||process.env.TAX_DESKTOP||process.env.BUSY_AUDIT_UI||process.env.BUNDLE_BROWSER||process.env.RESTORE_UI||process.env.DUPLICATE_UI_DIR||process.env.MERGE_GUARD_DIR||process.env.ASSIST_MANAGER_WEB||process.env.ASSIST_SHOP_PROOF||process.env.LINK_TAX_WEB||process.env.NET_MARGIN_WEB||process.env.VAL_DETAIL_DIR||process.env.ASSIST_RANK_DIR||process.env.ASSIST_LIMIT_DIR||process.env.COUPON_BROWSER||process.env.PROMO_SCREENS||process.env.ASSIST_SHEET_UX||process.env.EXCEL_REVIEW_DIR||process.env.CSV_REVIEW||process.env.EXPENSE_WEB||process.env.ACCOUNT_WEB||process.env.TAX_WEB||process.env.REGISTER_WEB||process.env.SCHEDULE_LIMIT_WEB||process.env.SCHEDULE_PREVIEW_WEB||process.env.OPS_WEB||process.env.REC_WEB||process.env.PERSONAL_WEB||process.env.PRICE_WEB||process.env.PRODUCT_WEB||process.env.SETTLEMENT_WEB||process.env.FLOW_WEB||process.env.PROFIT_WEB||process.env.EARNINGS_WEB||process.env.HEALTH_WEB||process.env.OUTLOOK_WEB||process.env.BUSINESS_WEB||process.env.ASSIST_PROFILE_UI||process.env.ASSIST_TRENDS_UI||process.env.ASSIST_EDIT_FOCUS||process.env.ASSIST_WALLET_UI||process.env.ASSIST_MATCH_UI||process.env.ASSIST_INACTIVE_UI||process.env.ASSIST_VISIT_UI||process.env.VISIT_WEB||process.env.DAY_PDF_UI||process.env.RECEIPT_UI||process.env.DASH_BENCH||process.env.CART_TIMINGS||process.env.SHARE_UI||process.env.CUSTOMER_UI||process.env.ASSIST_TENDER_GUARD||process.env.TENDER_WEB||process.env.DEAL_WEB||process.env.HISTORY_LOSS_DIR||process.env.ASSIST_HISTORY_DIR||process.env.ASSIST_TILL_DIR||process.env.ASSIST_DESKTOP_DIR||process.env.ASSIST_FIELD_UI||process.env.ASSIST_RECHECK_DIR)app.get('/_till',(_,res)=>res.type('html').send(
+  if(process.env.ASSIST_SETTING_WEB||process.env.ASSIST_FEATURE_WEB||process.env.ASSIST_PICKER_WEB||process.env.RECEIPT_BROWSER_DIR||process.env.ASSIST_SESSION_WEB||process.env.TAX_DESKTOP||process.env.BUSY_AUDIT_UI||process.env.BUNDLE_BROWSER||process.env.RESTORE_UI||process.env.DUPLICATE_UI_DIR||process.env.MERGE_GUARD_DIR||process.env.ASSIST_MANAGER_WEB||process.env.ASSIST_SHOP_PROOF||process.env.LINK_TAX_WEB||process.env.NET_MARGIN_WEB||process.env.VAL_DETAIL_DIR||process.env.ASSIST_RANK_DIR||process.env.ASSIST_LIMIT_DIR||process.env.COUPON_BROWSER||process.env.PROMO_SCREENS||process.env.ASSIST_SHEET_UX||process.env.EXCEL_REVIEW_DIR||process.env.CSV_REVIEW||process.env.EXPENSE_WEB||process.env.ACCOUNT_WEB||process.env.TAX_WEB||process.env.REGISTER_WEB||process.env.SCHEDULE_LIMIT_WEB||process.env.SCHEDULE_PREVIEW_WEB||process.env.OPS_WEB||process.env.REC_WEB||process.env.PERSONAL_WEB||process.env.PRICE_WEB||process.env.PRODUCT_WEB||process.env.SETTLEMENT_WEB||process.env.FLOW_WEB||process.env.PROFIT_WEB||process.env.EARNINGS_WEB||process.env.HEALTH_WEB||process.env.OUTLOOK_WEB||process.env.BUSINESS_WEB||process.env.ASSIST_PROFILE_UI||process.env.ASSIST_TRENDS_UI||process.env.ASSIST_EDIT_FOCUS||process.env.ASSIST_WALLET_UI||process.env.ASSIST_MATCH_UI||process.env.ASSIST_INACTIVE_UI||process.env.ASSIST_VISIT_UI||process.env.VISIT_WEB||process.env.DAY_PDF_UI||process.env.RECEIPT_UI||process.env.DASH_BENCH||process.env.CART_TIMINGS||process.env.SHARE_UI||process.env.CUSTOMER_UI||process.env.ASSIST_TENDER_GUARD||process.env.TENDER_WEB||process.env.DEAL_WEB||process.env.HISTORY_LOSS_DIR||process.env.ASSIST_HISTORY_DIR||process.env.ASSIST_TILL_DIR||process.env.ASSIST_DESKTOP_DIR||process.env.ASSIST_FIELD_UI||process.env.ASSIST_RECHECK_DIR)app.get('/_till',(_,res)=>res.type('html').send(
     '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><body></body>'));
   if(process.env.INVOICE_BROWSER_DIR){
     const frontend=path.resolve(__dirname,'../../../frontend');
@@ -2588,10 +2588,119 @@ test('sales chat creates a quotation; native checkout records a cash payment, st
   await call('/api/quotes/'+quoteId+'/transition',{method:'POST',body:{action:'convert',sale_id:String(sales[0]._id)}});
   assert.equal((await call('/api/quotes/'+quoteId)).status,'converted');
 });
+for(const remember of [true,false])test('setting approval binds the exact request with history '+remember,async t=>{
+  const reviews=db.collection('assist_feature_reviews'),prefs=db.collection('ask_posnic_preferences');
+  const key={license:String(license)},branches=db.collection('branches');
+  const target={_id:branch},filter={...key,branch_id:String(branch),user_id:String(owner),feature:'receipt-footer'};
+  await prefs.updateOne(key,{$set:{store_conversations:remember}},{upsert:true});
+  await branches.updateOne(target,{$set:{footer_print:'Original'}});
+  t.after(async()=>{
+    await prefs.deleteOne(key);
+    await branches.updateOne(target,{$unset:{footer_print:1}});
+    await reviews.deleteMany(filter);
+  });
+  const question='Set receipt footer to See you soon';
+  const propose=async()=>{
+    const reply=await ask(question);
+    assert.equal(reply.setting_review.payload.footer,'See you soon');
+    const body={...reply.setting_approval,...reply.setting_review.payload};
+    assert.match(body.review_token,/^[a-f0-9]{64}$/);
+    assert.ok(!JSON.stringify(await reviews.findOne(filter)).includes(body.review_token));
+    return {body,answer:reply.answer};
+  };
+  const state=async()=>(await branches.findOne(target)).footer_print;
+  const before=await state(),checks=[];
+  const denied=async(reason,body,status=409,bearer=token,route='receipt-footer')=>{
+    await call(assistant+route,{method:'PATCH',body,status,bearer});
+    const after=await state();
+    assert.equal(after,before);
+    checks.push({reason,status,after});
+  };
+  const old=await propose(),{body,answer}=await propose();
+  await denied('missing proof',{footer:body.footer},400);
+  await denied('superseded',old.body);
+  await denied('altered value',{...body,footer:'Different'});
+  await denied('different outlet',{...body,review_outlet:String(otherBranch)},400);
+  await denied('different conversation',{...body,conversation_id:String(new ObjectId())});
+  await denied('different login',body,409,jwt.sign({id:String(owner),jti:'other-login'},secret,{expiresIn:'1h'}));
+  await denied('different route',{...body,language:'ta'},409,token,'response-language');
+  assert.notEqual((await prefs.findOne(key)).response_language,'ta');
+  await reviews.updateOne(filter,{$set:{expires:new Date(0)}});
+  await denied('expired',body);
+  const current=(await propose()).body;
+  const send=async()=>(await nativeFetch(url+assistant+'receipt-footer',{method:'PATCH',redirect:'error',
+    headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'},
+    body:JSON.stringify(current)})).status;
+  const parallel=(await Promise.all([send(),send(),send()])).sort();
+  assert.deepEqual(parallel,[200,409,409]);
+  const replay=await send();
+  assert.equal(replay,409);
+  const after=await state();
+  assert.equal(after,'See you soon');
+  if(process.env.ASSIST_SETTING_PROOF)require('node:fs').writeFileSync(require('node:path').join(
+    process.env.ASSIST_SETTING_PROOF,'settings-'+remember+'.json'),
+    JSON.stringify({remember,question,answer,route:'PATCH receipt-footer',before,checks,parallel,replay,after},null,2));
+});
+
+if(process.env.ASSIST_SETTING_WEB)test('setting approval in the widget reflects only verified settings',async t=>{
+  const {openTill}=require('./responsive-checkout.cjs');
+  const fs=require('node:fs'),path=require('node:path'),dir=process.env.ASSIST_SETTING_WEB;
+  const browser=await require('puppeteer').launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN||undefined});
+  t.after(()=>browser.close());
+  const prefs=db.collection('ask_posnic_preferences'),key={license:String(license)};
+  const state=async()=>(await prefs.findOne(key))?.response_language;
+  t.after(()=>prefs.deleteOne(key));
+  const runs=[];
+  for(const [width,height,remember] of [[320,568,false],[390,844,true],[768,1024,false],[1440,900,true]]){
+    await prefs.updateOne(key,{$set:{store_conversations:remember,response_language:'auto'}},{upsert:true});
+    const page=await browser.newPage();
+    page.setDefaultTimeout(8000);
+    const errors=await openTill(page,url,{width,height,isMobile:width<1024,hasTouch:width<1024},
+      {headers:{authorization:'Bearer '+token,'x-branch-id':String(branch)}});
+    const panel=await page.$('#ai-assist-chat'),question='Change response language to Tamil';
+    const box='textarea[aria-label="Message AI Assist"]';
+    const captures=[];
+    async function capture(name){
+      const file='language-'+width+'-'+name+'.png';
+      await panel.screenshot({path:path.join(dir,file)});
+      captures.push(file);
+    }
+    const before=await state(),steps=[];
+    for(const expired of [true,false]){
+      await page.type(box,question);
+      await page.keyboard.press('Enter');
+      const button=await page.waitForSelector('button[data-pending-setting]:enabled',{visible:true});
+      assert.equal(await button.evaluate(el=>el.innerText),'Apply change');
+      const prompt=await page.evaluate(()=>window.evidenceResult.json.data.answer);
+      assert.match(prompt,/Tamil/);
+      await button.focus();
+      assert.ok(await button.evaluate(el=>el.getBoundingClientRect().right<=innerWidth && el.offsetHeight>=32));
+      if(!expired)await capture('review');
+      assert.equal(await state(),before);
+      if(expired)await db.collection('assist_feature_reviews').updateOne({...key,feature:'response-language'},{$set:{expires:new Date(0)}});
+      const response=page.waitForResponse(r=>r.url().endsWith('/response-language'));
+      await page.keyboard.press('Enter');
+      const status=(await response).status();
+      assert.equal(status,expired?409:200);
+      await page.waitForFunction(expired=>document.querySelector('.assist-feed').innerText.includes(
+        expired?'Change unconfirmed':'Setting saved'),{},expired);
+      const actual=await state();
+      assert.equal(actual,expired?before:'ta');
+      assert.equal(await page.$('button[data-pending-setting]'),null);
+      await capture(expired?'expired':'saved');
+      steps.push({prompt,status,actual});
+    }
+    assert.deepEqual(errors,[]);
+    runs.push({width,height,remember,question,before,steps,captures});
+    await page.close();
+  }
+  fs.writeFileSync(path.join(dir,'screens.json'),JSON.stringify(runs,null,2));
+});
+
 test('settings review checks access at execution and saves the reply language',async()=>{
   await post('ask',{question:'Change response language to Tamil'},{bearer:staffToken,status:403});
   const proposal=await ask('Change response language to Tamil');assert.equal(proposal.setting_review.route,'response-language');
-  const patch=opts=>call(assistant+proposal.setting_review.route,{method:'PATCH',body:proposal.setting_review.payload,...opts});
+  const patch=opts=>call(assistant+proposal.setting_review.route,{method:'PATCH',body:{...proposal.setting_review.payload,...proposal.setting_approval},...opts});
   await setMode('read');await patch({status:403});await setMode('ask');await patch({bearer:staffToken,status:403});await patch({});
   assert.equal((await db.collection('ask_posnic_preferences').findOne({license:String(license)})).response_language,'ta');
 });
@@ -2616,7 +2725,7 @@ test('receipt footer reviews preserve literal wording and check the outlet permi
   await call(route,{method:'PATCH',body:{footer},status:403});
   await setMode('ask');
   await call(route,{method:'PATCH',body:{footer},bearer:staffToken,status:403});
-  await call(route,{method:'PATCH',body:{footer}});
+  await call(route,{method:'PATCH',body:{footer,...review.setting_approval}});
   assert.equal((await db.collection('branches').findOne({_id:branch})).footer_print,footer);
   const prefs=db.collection('ask_posnic_preferences');
   await prefs.updateOne({license:String(license)},{$set:{store_conversations:false}},{upsert:true});
@@ -5776,8 +5885,9 @@ test('auto print for sales reviews the branch preference and enforces permission
   assert.equal((await branches.findOne({_id:branch})).printall,before.printall);
   await setMode('read');await apply({enabled:true},{status:403});await setMode('ask');
   await apply({enabled:true},{bearer:staffToken,status:403});await apply({enabled:'true'},{status:400});
-  await apply(review.setting_review.payload);assert.equal((await branches.findOne({_id:branch})).printall,true);
-  await apply((await ask('turn off automatic receipt printing')).setting_review.payload);
+  await apply({...review.setting_review.payload,...review.setting_approval});assert.equal((await branches.findOne({_id:branch})).printall,true);
+  const off=await ask('turn off automatic receipt printing');
+  await apply({...off.setting_review.payload,...off.setting_approval});
   assert.equal((await branches.findOne({_id:branch})).printall,false);
   cloud=false;assert.equal((await ask(q)).cloud_offer,'signup');await apply({enabled:true},{status:403});
 });
