@@ -61,6 +61,54 @@ describe('Search across published cloud and shop sources', () => {
     expect(find).toHaveBeenCalledWith({ license: 'shop', status: 'published', visibility: 'customer' });
   });
 
+  test.each([
+    ['Who can change cashier privileges?', 'Manage employee permissions and staff access.'],
+    ['Why is the till printer silent?', 'Select a receipt printer and print a test receipt.'],
+    ['What merchandise is running low?', 'Review stock on hand and reorder levels for products.'],
+    ['Can I give money back for a defective purchase?', 'Return sold goods and refund the customer from a paid invoice.'],
+    ['How do I see vendor dues?', 'Review outstanding supplier balances.'],
+    ['Where are client rewards?', 'Check customer loyalty points.'],
+    ['How do I print SKU stickers?', 'Print labels for each barcode.'],
+    ['Move goods between stores', 'Transfer inventory between outlets.'],
+  ])('retrieves approved wording for %s without asserting an exact answer', async (question, content) => {
+    async function* find() {
+      yield { _id: 'other', title: 'Security', content: 'A supervisor can change the till password.' };
+      yield { _id: 'guide', title: 'Manual', content };
+    }
+    BaseModel.prototype.getCollection = jest.fn().mockResolvedValue({ find });
+    const [result] = await platform.retrieve(req, question);
+    expect(result).toMatchObject({ document_id: 'guide', text: content });
+    expect(result.exact).toBeFalsy();
+    expect(result.manual).toBeFalsy();
+  });
+
+  test('unrelated paragraphs and separate documents cannot form one match', () => {
+    const search = require('../../../src/services/ai-assist-help-concepts').conceptSearch('cashier privileges');
+    expect(search([
+      { content: 'Employee scheduling.\n\nDevice permissions.' },
+      { content: 'Employee scheduling.' }, { content: 'Device permissions.' },
+    ], 3)).toEqual([]);
+  });
+
+  test('topic search cannot displace a later exact FAQ', async () => {
+    async function* find() {
+      yield { _id: 'guide', title: 'Access', content: 'Review employee permissions.' };
+      for (let i = 0; i < 500; i++) yield { _id: i, title: 'Accounting', content: 'Close a register.' };
+      yield { _id: 'policy', title: 'Cashier privileges', kind: 'faq', content: 'The shop owner assigns access.' };
+    }
+    BaseModel.prototype.getCollection = jest.fn().mockResolvedValue({ find });
+    expect(await platform.retrieve(req, 'Cashier privileges')).toEqual([
+      expect.objectContaining({ document_id: 'policy', exact: true }),
+    ]);
+  });
+
+  test.each(['cashier privileges for satellite weather', 'vendor dues and customer rewards',
+    'employee', 'print', 'customer loyalty 9000', 'cashier privileges for cryptocurrency'])(
+    'does not drop unsupported subjects or combine unrelated sources for %s', question => {
+      expect(require('../../../src/services/ai-assist-help-concepts').conceptSearch(question)).toBeNull();
+    }
+  );
+
   test('retains earlier relevant passages after scanning a later batch', async () => {
     async function* find() {
       yield { _id: 'need', title: 'Receipt', content: 'Align receipt printer paper.' };

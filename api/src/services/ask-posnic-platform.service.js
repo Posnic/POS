@@ -297,19 +297,29 @@ async function retrieve(req, question, limit = 3) {
   // between batches. Rerank together because batch-local IDFs differ.
   const docs = await collection('ask_posnic_documents');
   const cursor = docs.find({ license: s.license, status: 'published', visibility: 'customer' });
+  const concepts = require('./ai-assist-help-concepts').conceptSearch(question);
+  const maxRelated = Math.max(1, Math.min(10, limit));
+  const related = [];
   let batch = [];
   let lexical = [];
+  function rankBatch() {
+    lexical = rank(batch, question, limit);
+    if (!lexical.length && concepts && related.length < maxRelated) {
+      related.push(...concepts(batch, maxRelated - related.length));
+    }
+  }
   let added = 0;
   for await (const doc of cursor) {
     batch.push(doc);
     if (++added < 500) continue;
-    lexical = rank(batch, question, limit);
+    rankBatch();
     if (lexical[0]?.exact) return lexical.slice(0, 1);
     const keep = new Set(lexical.map(match => match.document_id));
     batch = batch.filter(source => keep.has(String(source._id)));
     added = 0;
   }
-  if (added) lexical = rank(batch, question, limit);
+  if (added) rankBatch();
+  if (!lexical.length) lexical = related;
   if (lexical[0]?.exact || lexical[0]?.manual) return lexical.slice(0, 1);
   try {
     const database = await BaseModel.getDb(),
