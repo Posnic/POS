@@ -5,6 +5,64 @@
   var generation = 0,
     menuGeneration = 0,
     mounted = null;
+  // Only host sale lines may supply identity and price. Never use extension HTML
+  // or the receipt queue for a product ticket.
+  async function productLabel(workspace, input, stillCurrent) {
+    const line = workspace?.presentation === 'compact' &&
+      workspace.lines?.find(row => row.productId === input?.productId);
+    if (!line || !/^[a-f0-9]{24}$/i.test(line.productId) || !Number.isFinite(line.sellingPrice) || line.sellingPrice < 0)
+      throw Error('Select a product with a valid price in the current sale.');
+    const item = await new Promise((resolve, reject) => {
+      PosnicPro.get('items/' + line.productId, result => resolve(result?.type === 'success' ? result.data : null),
+        () => reject(Error('Cannot load this product. Check the shop connection.')));
+    });
+    const code = String(item?.barcode_id ?? '').trim();
+    if (!item) throw Error('This product is unavailable in the current shop.');
+    if (!code) throw Error('Add a barcode to this item in Inventory before printing a ticket.');
+    if (!/^[ -~]{1,80}$/.test(code)) throw Error('This barcode cannot be printed as Code 128.');
+    const settings = PosnicPro.printSettings;
+    if (!settings) throw Error('Print settings are unavailable.');
+    await settings.ready();
+    if (!stillCurrent()) throw Error('The sale or shop changed. Reopen the ticket.');
+    const profile = settings.documentProfile('product-label');
+    const desktop = Boolean(window.electronAPI?.printer);
+    if (desktop && (!profile || profile.paperSize !== 'custom' || profile.landscape))
+      throw Error('In Devices & Printing → Product labels, choose a printer and the custom width and height of one label. Use portrait orientation.');
+    const width = desktop ? profile.widthMm : 50;
+    const height = desktop ? profile.heightMm : 30;
+    if (!Number.isFinite(width) || !Number.isFinite(height) || width < 30 || height < 22 || width > 150 || height > 150)
+      throw Error('Choose a single label between 30 × 22 mm and 150 × 150 mm.');
+    const canvas = document.createElement('canvas');
+    const format = /^\d{13}$/.test(code) ? 'EAN13' : /^\d{8}$/.test(code) ? 'EAN8' : 'CODE128';
+    const draw = type => window.JsBarcode(canvas, code, {format:type, width:3, height:100, displayValue:false, margin:0, marginLeft:36, marginRight:36});
+    try { draw(format); } catch (_) { draw('CODE128'); }
+    if (canvas.width / 3 > (width - 4) * 4) throw Error('This barcode needs a wider label to scan reliably.');
+    const label = document.createElement('article');
+    label.style.cssText = 'box-sizing:border-box;width:'+ width +'mm;height:'+ height +'mm;padding:1mm 2mm;display:grid;grid-template-rows:24% 26% 35% 15%;align-items:center;text-align:center;font-family:Arial,sans-serif;color:black;background:white;break-inside:avoid';
+    function text(value, size, bold) {
+      const el = document.createElement('div');
+      el.style.cssText = 'white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;line-height:1;font-size:'+size+'mm;font-weight:'+(bold?'bold':'normal');
+      el.textContent = value;
+      label.appendChild(el);
+    }
+    text(item.name || line.description, Math.min(3.6, height * .14), true);
+    const price = (PosnicPro.local.get('currencySign') || '') + line.sellingPrice.toFixed(2);
+    const size = Math.min(4.6, height * .18, (width - 4) / price.length);
+    if (size < 2.4) throw Error('Choose a wider label for this price.');
+    text(price, size, true);
+    const img = document.createElement('img');
+    img.src = canvas.toDataURL('image/png');
+    img.style.cssText = 'display:block;width:100%;height:100%;min-width:0;min-height:0;image-rendering:pixelated';
+    label.appendChild(img);
+    text(code, Math.min(2.8, height * .11, (width-4)/code.length), false);
+    const html = '<style>@page{size:'+width+'mm '+height+'mm;margin:0}html,body{margin:0;padding:0}</style>' + label.outerHTML;
+    const target = {...profile, copies:1};
+    return PosnicExtensionFrame.showDocument({title:'Product ticket', orderId:width+' × '+height+' mm', html,
+      onPrint: desktop ? async save => {
+        if (!stillCurrent()) throw Error('The sale or shop changed. Reopen the ticket.');
+        return settings.printDocument('product-label', html, save, target);
+      } : undefined});
+  }
   async function exportReport(input) {
     if (!['csv','xls','pdf','print'].includes(input.format) || !Array.isArray(input.rows) || input.rows.length > 30 || typeof input.range !== 'string' || input.range.length > 120)
       throw Error('Invalid extension report.');
@@ -642,6 +700,11 @@
               throw new Error(
                 "The shop or page changed. Reopen the extension before continuing.",
               );
+            if (method === "productLabel") {
+              if (commandBusy) throw Error('Finish the current operation first.');
+              return productLabel(embedded?.workspace, input, () => run === generation &&
+                branch === String(PosnicPro.local.get('branch_id_set') || '') && !commandBusy);
+            }
             if (method === "closeWorkspace") {
               if (!embedded?.onClose || embedded.workspace?.presentation !== 'compact' || commandBusy) throw new Error('This workspace cannot close yet.');
               const message = typeof input?.message === 'string' ? input.message.slice(0,300) : '';
@@ -657,7 +720,7 @@
                 request(base + "/capabilities"),
                 request(base + "/state"),
               ]).then(function (values) {
-                return { capabilities: values[0], namespace: values[1], salesWorkspace: embedded ? embedded.workspace : null, salesWorkspaceBridge: Boolean(PosnicPro.saleExtensions) };
+                return { productLabelPreview: true, capabilities: values[0], namespace: values[1], salesWorkspace: embedded ? embedded.workspace : null, salesWorkspaceBridge: Boolean(PosnicPro.saleExtensions) };
               });
             if (method === "state") return request(base + "/state");
             if (method === "connector") return request(base + "/connector", input).then(function(value) {
