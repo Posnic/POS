@@ -15,8 +15,8 @@ behind the tenant hostname.
 Postman, Insomnia or Bruno, point Swagger UI or Redoc at it, or generate a
 client from it. It is OpenAPI 3.0.3.
 
-**111 of 1038 endpoints carry a request schema** (11%), recovered from
-their `express-validator` middleware. The remaining 927 are listed with
+**112 of 1038 endpoints carry a request schema** (11%), recovered from
+their `express-validator` middleware. The remaining 926 are listed with
 path, method and handler but no body, because inventing a schema is worse than
 admitting the gap.
 
@@ -90,7 +90,7 @@ Mounted at `/ask-posnic`. Source: `api/src/routes/ask-posnic.routes.js`.
 | POST | `/ask-posnic/reports/purchase-orders` | — | `orders` |
 | POST | `/ask-posnic/reports/settlements` | — | `settlements` |
 | POST | `/ask-posnic/reports/catalog` | — | `review` |
-| POST | `/ask-posnic/reports/sales` | — | `data` |
+| POST | `/ask-posnic/reports/sales` | yes | `data` |
 | PUT | `/ask-posnic/access` | — | `access.set` |
 | GET | `/ask-posnic/orders/status` | — | `prefs` |
 | POST | `/ask-posnic/files/preview` | — | `files.preview` |

@@ -131,8 +131,9 @@ function buildSpec(groups, validators) {
       const scheduleAction=scheduleOperation(r.method,g.primary+r.path);
       const calculateCart = r.method === 'POST' && g.primary+r.path === '/ask-posnic/cash-sales/calculate';
       const customerExport = r.method === 'POST' && g.primary+r.path === '/ask-posnic/reports/customer-profile';
+      const salesExport = r.method === 'POST' && g.primary+r.path === '/ask-posnic/reports/sales';
       const purchaseExport = r.method === 'POST' && g.primary+r.path === '/ask-posnic/reports/purchase-review';
-      if (fields.length || scheduleAction || calculateCart || customerExport || purchaseExport) documented++;
+      if (fields.length || scheduleAction || calculateCart || customerExport || purchaseExport || salesExport) documented++;
       else undocumented++;
 
       const inPath = [...full.matchAll(/\{(\w+)\}/g)].map((m) => m[1]);
@@ -229,6 +230,18 @@ function buildSpec(groups, validators) {
           'Adding validation improves both runtime safety and this document.';
       }
 
+
+      if (salesExport) {
+        op.summary='Read sales for export or recheck the latest receipts';
+        op.description='Use the original report scope. For recent sales send recent_sales.latest to get scope and rows ordered by date and receipt ID descending. Check the outlet, dates, timezone, tender and every row against the displayed report before saving. Omit latest for a paginated export.';
+        op.requestBody={required:true,content:{'application/json':{schema:{
+          type:'object',required:['report_branch','from','to'],properties:{
+            report_branch:{type:'string'},from:{type:'string',format:'date-time',nullable:true},
+            to:{type:'string',format:'date-time'},tender:{type:'string',enum:['cash','card','credit card','debit card','upi']},
+            latest:{type:'integer',minimum:1,maximum:100},after:{type:'string',pattern:'^[a-fA-F0-9]{24}$'}
+          },not:{required:['latest','after']}
+        }}}};
+      }
 
       if (purchaseExport) {
         op.summary='Verify purchase order and supplier delivery reports before CSV export';
@@ -424,7 +437,7 @@ function main() {
     s += '| Method | Path | Body documented | Handler |\n|---|---|---|---|\n';
     for (const r of routes) {
       const full = (primary + r.path).replace(/\/+$/, '') || '/';
-      const has = (r.method==='POST' && ['/ask-posnic/reports/customer-profile','/ask-posnic/reports/purchase-review','/ask-posnic/cash-sales/calculate'].includes(full)) ||
+      const has = (r.method==='POST' && ['/ask-posnic/reports/sales','/ask-posnic/reports/customer-profile','/ask-posnic/reports/purchase-review','/ask-posnic/cash-sales/calculate'].includes(full)) ||
         scheduleOperation(r.method,full) || r.middleware.some((m) => validators[m.split('.').pop()]);
       s += `| ${r.method} | \`${full}\` | ${has ? 'yes' : '—'} | ${r.handler ? `\`${r.handler}\`` : '—'} |\n`;
     }

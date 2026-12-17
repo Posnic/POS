@@ -884,6 +884,8 @@ async function read(
         entries,
         ...(unpaid ? {outstanding:true} : {}),
         periodList: !!list.periodList,
+        ...(!list.single && !list.periodList && !customerList && !invoiceSelector && !employee && entries.length
+          ? { latest: count } : {}),
         ...(list.periodList && !customerList && !invoiceSelector && !tender &&
           ['today','yesterday'].includes(range.period) && entries.length &&
           entries.every(row=>row.currency===currency && row.currencyDigits===precision)

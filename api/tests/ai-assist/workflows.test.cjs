@@ -4522,6 +4522,56 @@ test('mobile chat preserves receipt lines, payment status and ordered sales acro
     JSON.stringify({rows,single,list,history:history.messages},null,2));
 });
 
+if(process.env.ASSIST_RECENT_CHECK)for(const width of [320,390,768,1440])test('recent receipt download checks the signed session and original rows at '+width,async t=>{
+  const dir=process.env.ASSIST_RECENT_CHECK;
+  const sales=db.collection('sales'),at=Date.now()-3600000;
+  await sales.insertMany(Array.from({length:6},(_,i)=>({...scope,sale_process:'Add',sales_id:'BILL-'+i,
+    items_total:115+i,date:new Date(at+i*60000),...(i===5?{branch_id:otherBranch}:{})})));
+  const snapshot=()=>sales.find(scope).sort({_id:1}).toArray();
+  const before=await snapshot(),question='Give last 4 sales';
+  const {page,panel,clickText,audit}=await openReviewWidget(t,width,dir,question,null);
+  if(width>390)await page.click('#ai-assist-chat [data-do="expand"]');
+  const status='.assist-sale-review [role=status]';
+  const wait=async()=>page.waitForFunction(s=>document.querySelector(s)?.textContent && !document.querySelector('.assist-sale-review button').disabled,{},status);
+  await clickText('Download CSV');
+  await page.waitForFunction(()=>window.exported);
+  const csv=await page.evaluate(()=>window.exported);
+  assert.deepEqual(csv.match(/BILL-\d/g),['BILL-4','BILL-3','BILL-2','BILL-1']);
+  for(const [i,line] of csv.trim().split(/\r?\n/).slice(1).entries())assert.ok(line.includes((119-i).toFixed(2)));
+  await audit('recent-saved');
+  await panel.screenshot({path:path.join(dir,'Recent-'+width+'-saved.png')});
+  assert.deepEqual(await snapshot(),before);
+  await page.evaluate(()=>{window.exported=null;});
+  await sales.updateOne({...scope,sales_id:'BILL-3'},{$set:{items_total:215}});
+  const corrected=await snapshot();
+  await clickText('Download CSV');
+  await wait();
+  assert.match(await page.$eval(status,e=>e.innerText),/receipts or report scope changed/i);
+  await panel.screenshot({path:path.join(dir,'Recent-'+width+'-changed.png')});
+  assert.equal(await page.evaluate(()=>window.exported),null);
+  await audit('recent-changed');
+  assert.deepEqual(await snapshot(),corrected);
+  await sales.updateOne({...scope,sales_id:'BILL-3'},{$set:{items_total:118}});
+  await page.evaluate(()=>{
+    const original=PosnicPro.request;
+    PosnicPro.request=(o,ok,fail)=>original(o,data=>{
+      if(o.url==='ask-posnic/reports/sales')PosnicPro.local.get=()=> 'different';
+      ok(data);
+    },fail);
+  });
+  await clickText('Download CSV');
+  await wait();
+  assert.equal(await page.evaluate(()=>window.exported),null);
+  assert.match(await page.$eval(status,e=>e.innerText),/session or outlet changed/i);
+  await audit('recent-switched');
+  await panel.screenshot({path:path.join(dir,'Recent-'+width+'-switched.png')});
+  const requests=await page.evaluate(()=>window.events.filter(e=>e.route==='ask-posnic/reports/sales'));
+  assert.equal(requests.length,3);
+  assert.deepEqual(requests.map(r=>r.response.rows[1].amount.split(' ').pop()),['118.00','215.00','118.00']);
+  assert.deepEqual(await snapshot(),before);
+  require('node:fs').writeFileSync(path.join(dir,'Recent-'+width+'.json'),JSON.stringify({question,before,corrected,after:await snapshot(),requests,csv}));
+});
+
 test('give last 4 sales follows yesterday and orders receipts by time instead of value',async()=>{
   const yesterday=require('moment-timezone').tz('Asia/Kolkata').subtract(1,'day').hour(12).toDate();
   const sale={...scope,sale_process:'Add'};
@@ -4543,6 +4593,19 @@ test('give last 4 sales follows yesterday and orders receipts by time instead of
   assert.ok(first.sales_export);
   const list=await post('ask',{question:'give last 4 sales',conversation_id:first.conversation_id});
   assert.equal(list.period,'yesterday');
+  assert.equal(list.recent_sales.latest,4);
+  const {branch_id:report_branch,from,to}=list.scope;
+  const body={report_branch,from,to,latest:list.recent_sales.latest};
+  const checked=await post('reports/sales',body);
+  assert.deepEqual(checked.scope,list.scope);
+  assert.deepEqual(checked.rows,list.recent_sales.entries.map(({id,receipt,date,amount})=>({id,receipt,date,amount})));
+  for(const latest of [null,0,-1,2.5,'4',101])await post('reports/sales',{...body,latest},{status:400});
+  await post('reports/sales',{...body,after:checked.rows[0].id},{status:400});
+  await post('reports/sales',{...body,report_branch:String(otherBranch)},{status:400});
+  await post('reports/sales',body,{bearer:staffToken,status:403});
+  await db.collection('sales').updateOne({...scope,sales_id:'Y5'},{$set:{items_total:555}});
+  const revised=await post('reports/sales',body);
+  assert.notEqual(revised.rows[0].amount,checked.rows[0].amount);
   assert.deepEqual(list.recent_sales.entries.map(row=>row.receipt),['Y5','Y4','Y3','Y2']);
   assert.equal((await ask('show the latest two receipts')).recent_sales.entries[0].receipt,'TODAY');
   assert.equal((await post('ask',{question:'last four sales today',conversation_id:first.conversation_id})).recent_sales.entries.length,1);
@@ -13703,7 +13766,7 @@ async function openReviewWidget(t,width,dir,prompt,buttonLabel='Preview full ref
     window.PosnicPro={i18n:{t:(_,fallback)=>fallback},local:{get:k=>k==='branch_id_set'?outlet:null},
       request:async(o,ok,fail)=>{
         const delivery=o.url.startsWith('ask-posnic/deliveries/');
-        if(!delivery && !o.url.startsWith('ask-posnic/cash-sales/') && !o.url.startsWith('ask-posnic/catalog/') && !o.url.startsWith('ask-posnic/history') && !o.url.startsWith('ask-posnic/reviews/') && !o.url.startsWith('ask-posnic/receipts/') && !['ask-posnic/expenses/decision','ask-posnic/reports/payment-reminders/verify','ask-posnic/reports/purchase-review','ask-posnic/reports/supplier-prices','ask-posnic/access','ask-posnic/ask','ask-posnic/invoices/payment','ask-posnic/quotes/invoice','ask-posnic/actions/draft','ask-posnic/actions/confirm'].includes(o.url))
+        if(!delivery && !o.url.startsWith('ask-posnic/cash-sales/') && !o.url.startsWith('ask-posnic/catalog/') && !o.url.startsWith('ask-posnic/history') && !o.url.startsWith('ask-posnic/reviews/') && !o.url.startsWith('ask-posnic/receipts/') && !['ask-posnic/expenses/decision','ask-posnic/reports/payment-reminders/verify','ask-posnic/reports/purchase-review','ask-posnic/reports/sales','ask-posnic/reports/supplier-prices','ask-posnic/access','ask-posnic/ask','ask-posnic/invoices/payment','ask-posnic/quotes/invoice','ask-posnic/actions/draft','ask-posnic/actions/confirm'].includes(o.url))
           return ok({type:'success',data:{}});
         const res=await fetch('/api/'+o.url,{method:o.method,body:o.data,headers:{authorization:'Bearer '+token,'x-branch-id':outlet,'content-type':'application/json'}});
         const json=await res.json();

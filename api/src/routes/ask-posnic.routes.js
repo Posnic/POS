@@ -238,7 +238,7 @@ router.post(
       !require('../services/ai-assist-operator').allowed(req.user, 'sales', 'read')
     )
       return res.status(403).json({ type: 'error', message: 'Sales report access is required.' });
-    const { report_branch, from, to, tender, after } = req.body || {};
+    const { report_branch, from, to, tender, after, latest } = req.body || {};
     const start = from === null ? null : new Date(from),
       end = new Date(to);
     if (
@@ -247,6 +247,7 @@ router.post(
       typeof to !== 'string' ||
       !Number.isFinite(+end) ||
       (start && start > end) ||
+      (latest !== undefined && (!Number.isInteger(latest) || latest < 1 || latest > 100 || after != null)) ||
       (after != null && (typeof after !== 'string' || !/^[a-f\d]{24}$/i.test(after))) ||
       (tender != null && !['cash', 'card', 'credit card', 'debit card', 'upi'].includes(tender))
     )
@@ -259,9 +260,16 @@ router.post(
       model,
       'custom',
       tender || '',
-      'export_sales',
-      { start_date: start, end_date: end, label: 'selected dates', after }
+      latest ? 'recent_sales' : 'export_sales',
+      { start_date: start, end_date: end, label: 'selected dates', after },
+      undefined,
+      undefined,
+      latest ? { count: latest } : undefined
     );
+    if (latest) {
+      const rows = data.recent_sales.entries.map(({ id, receipt, date, amount }) => ({ id, receipt, date, amount }));
+      return res.json({ type: 'success', data: { scope: data.scope, rows } });
+    }
     return res.json({ type: 'success', data });
   })
 );

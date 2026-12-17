@@ -4040,6 +4040,8 @@ $(function () {
                     status[0].scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
                 }
             }finally{
+                if(!current() && button[0].isConnected)
+                    status.attr('data-error','true').text('The session or outlet changed. Run the report again.');
                 if(sharedStatus)setDownloadBusy(actions,false);
                 else button.prop('disabled',false);
                 if(current() && button[0]===document.activeElement && sharedStatus)
@@ -4105,7 +4107,7 @@ $(function () {
         }
         return card[0];
     }
-    function recentSales(report){
+    function recentSales(report,scope){
         if(!report.entries.length){line(report.heading);return;}
         const card=$('<section class="assist-sale-review">').appendTo(feed);
         $('<strong>').text(report.heading).appendTo(card);
@@ -4155,9 +4157,28 @@ $(function () {
             return;
         }
         const actions=$('<div class="assist-record-actions">').appendTo(card);
-        $('<button type="button">').text(i18n.t('lang_download_csv','Download CSV')).appendTo(actions).on('click',()=>{
-            saveCsv(['\uFEFF',csvRow(['Receipt','Date (outlet time)','Total']),...report.entries.map(row=>csvRow([row.receipt,row.date,row.amount]))],'recent-sales-'+report.entries[0].date.slice(0,10));
-        });
+        const {latest,entries}=report;
+        const project=rows=>rows.map(({id,receipt,date,amount})=>[id,receipt,date,amount]);
+        if(!scope?.branch_id || !scope.timezone || !scope.to || scope.from===undefined ||
+           !Number.isInteger(latest) || latest<entries.length || latest>100 ||
+           new Set(entries.map(row=>row.id)).size!==entries.length ||
+           entries.some(row=>!/^[a-f0-9]{24}$/i.test(row.id) ||
+               ![row.receipt,row.date,row.amount].every(value=>typeof value==='string' && value.trim()))){
+            $('<small role="status">').text('Run the sales report again to download verified receipts.').appendTo(actions);
+            return;
+        }
+        const shown=JSON.stringify(project(entries));
+        const {branch_id:branch,from,to,tender,timezone}=scope;
+        downloadButton(actions,branch,async current=>{
+            const fresh=await request('reports/sales',{report_branch:branch,from,to,tender,latest});
+            if(!current())return 0;
+            if(fresh?.scope?.branch_id!==branch || fresh.scope.from!==from || fresh.scope.to!==to ||
+               fresh.scope.timezone!==timezone || fresh.scope.tender!==tender || !Array.isArray(fresh.rows) ||
+               fresh.rows.some(row=>!row) || JSON.stringify(project(fresh.rows))!==shown)
+                throw Error('The receipts or report scope changed. Run the sales report again.');
+            saveCsv(['\uFEFF',csvRow(['Receipt','Date (outlet time)','Total']),...fresh.rows.map(row=>csvRow([row.receipt,row.date,row.amount]))],'recent-sales-'+fresh.rows[0].date.slice(0,10));
+            return fresh.rows.length;
+        },i18n.t('lang_download_csv','Download CSV'));
     }
     function salesSummary(summary){
         const card=$('<section class="assist-report-summary">').appendTo(feed);
@@ -4748,7 +4769,7 @@ $(function () {
                                 saleActions(payload.receipt_context,payload.sale_number,card);
                             }
                         }else if(message.role==='assistant' && (payload.invoice_list || payload.intent==='cancelled_invoices'))cancelledInvoiceList(payload,true);
-                        else if(payload.recent_sales)recentSales(payload.recent_sales);
+                        else if(payload.recent_sales)recentSales(payload.recent_sales,payload.scope);
                         else if(payload.sales_summary)salesSummary(payload.sales_summary);
                         else if(message.role==='user')line(payload.question,true);
                         else answerLine(payload);
@@ -7391,7 +7412,7 @@ $(function () {
                 return;
             }
             if(!approvalView && !r.invoice_payment_review) {
-                if(r.cash_review)receiptReview(feed,r);else if(r.recent_sales)recentSales(r.recent_sales);else if(r.sales_summary)salesSummary(r.sales_summary);else answerLine(r);
+                if(r.cash_review)receiptReview(feed,r);else if(r.recent_sales)recentSales(r.recent_sales,r.scope);else if(r.sales_summary)salesSummary(r.sales_summary);else answerLine(r);
             }
             if(r.pricingSetup && r.catalog_kind==='group_pricing' && !r.proposal)pricingSetup(r);
             receiptContext=r.receipt_print?.id||r.receipt_context||receiptContext;
