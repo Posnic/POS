@@ -22,12 +22,12 @@ async function authorized(req, { directory = false } = {}) {
       _id: { $in: variants(scope.user_id) },
       license: { $in: variants(scope.license) },
       isActive: { $ne: false },
-      status: { $nin: ['inactive', 'suspended', 'pending', 'deleted'] },
+      status: { $in: ['active', null] },
     },
-    { projection: { role: 1, usertype: 1, access: 1, branch_access: 1 } }
+    { projection: { status: 1, role: 1, usertype: 1, access: 1, branch_access: 1 } }
   );
   const financials = canSeeFinancials(user);
-  if (!user || (!directory && (!financials || user.access?.sales?.session_filter === true)))
+  if (!require('./ai-assist-operator').activeOperator(user) || (!directory && (!financials || user.access?.sales?.session_filter === true)))
     throw forbidden(
       'Outlet comparison requires financial access without a single-session restriction.'
     );

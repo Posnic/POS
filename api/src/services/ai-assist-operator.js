@@ -11,10 +11,24 @@ function operatorScope(req) {
   return [shopId, branchId, req.user._id].join('.');
 }
 
+// A signed-in account can be suspended without changing its JWT version or
+// soft-delete flag. Older active accounts may not have a status field yet.
+function activeOperator(user) {
+  return !!user && user.isActive !== false &&
+    (user.status == null || user.status === 'active');
+}
+
 // Mounted after protect, which verifies the JWT or restores the signed-in POS session.
 function requireOperator(req, res, next) {
   if (!req.user || req.isApiKey || req.isScopedApiToken || keyFromRequest(req)) {
     return res.status(403).json({ type: 'error', message: 'Sign in to POS to use AI Assist.' });
+  }
+  if (!activeOperator(req.user)) {
+    return res.status(403).json({
+      type: 'error',
+      code: 'ASSIST_OPERATOR_INACTIVE',
+      message: 'AI Assist requires an active employee account. Contact your shop administrator.',
+    });
   }
   const expected = req.headers?.['x-posnic-assist-scope'];
   if (expected !== undefined && expected !== operatorScope(req)) {
@@ -27,4 +41,4 @@ function requireOperator(req, res, next) {
   return next();
 }
 
-module.exports = { requireOperator, allowed, operatorScope };
+module.exports = { activeOperator, requireOperator, allowed, operatorScope };

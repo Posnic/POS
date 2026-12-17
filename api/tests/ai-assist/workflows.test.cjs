@@ -237,6 +237,37 @@ test('current account type overrides a stale admin role across Assist and schedu
     'role-precedence.json'),JSON.stringify(rules,null,2));
 });
 
+test('inactive account states stop prepared schedules and outlet reads even with a still-valid login',async t=>{
+  const users=db.collection('users');
+  const flags=db.collection('branch_features');
+  const prior=await flags.findOne(scope);
+  await flags.updateOne(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true}},{upsert:true});
+  t.after(()=>prior?flags.replaceOne(scope,prior):flags.deleteOne(scope));
+  const runner=require('../../src/services/ask-posnic-runner.service');
+  const outlets=require('../../src/services/ask-posnic-outlet-insights.service');
+  const schedule={license:String(license),branch_id:String(branch),user_id:String(owner),report:'low_stock'};
+  const req={tenantContext:{licenseId:license,branchId:branch},user:{_id:owner}};
+  const records=[];
+  for(const state of ['active','inactive','pending','suspended','deleted',null,'active']){
+    await users.updateOne({_id:owner},state?{$set:{status:state}}:{$unset:{status:''}});
+    if(state==='active'||state===null){
+      await call(assistant+'audit');
+      await runner.authorize(db,schedule);
+      await outlets.authorized(req);
+      records.push({state,login:200,schedule:true,outlet:true});
+    }else{
+      const denial=await call(assistant+'audit',{status:403,envelope:true});
+      assert.equal(denial.code,'ASSIST_OPERATOR_INACTIVE');
+      await assert.rejects(runner.authorize(db,schedule),/no longer has access/);
+      await assert.rejects(outlets.authorized(req),{statusCode:403});
+      await assert.rejects(outlets.authorized(req,{directory:true}),{statusCode:403});
+      records.push({state,login:403,schedule:false,outlet:false,directory:false});
+    }
+  }
+  if(process.env.ASSIST_ROLE_DIR)fs.writeFileSync(require('node:path').join(process.env.ASSIST_ROLE_DIR,
+    'account-states.json'),JSON.stringify(records,null,2));
+});
+
 test('demoted operator cannot edit shop configuration or submit knowledge uploads with an existing login',async()=>{
   await setMode('ask');
   const users=db.collection('users');
@@ -496,13 +527,25 @@ test('operator changes revoke access across every registered AI Assist operation
     ['changedOutlet',linked,[shop,otherBranch,current],403],
     ['changedEmployee',linked,[shop,branch,cashier],403]
   ];
+  const statusIds=[];
+  t.after(()=>users.deleteMany({_id:{$in:[current,...statusIds]}}));
+  for(const status of ['inactive','suspended','pending','deleted']){
+    const id=new ObjectId();
+    statusIds.push(id);
+    await users.insertOne({...copy,_id:id,username:'status-'+id,authVersion:0,status:'active'});
+    const bearer=jwt.sign({id:String(id)},secret,{expiresIn:'1h'});
+    assert.equal((await send('GET','/status',bearer,[shop,branch,id])).status,200);
+    await users.updateOne({_id:id},{$set:{status}});
+    checks.push([status,bearer,[shop,branch,id],403]);
+  }
+  dispatches=0;
   const results=[];
   for(const {method,pattern} of operations){
     const row={method,pattern};
     for(const [name,bearer,pairing,expected] of checks){
       const {status,json}=await send(method,pattern,bearer,pairing);
       assert.equal(status,expected,name+' '+method+' '+pattern);
-      if(expected===403)assert.equal(json.code,'ASSIST_PAIRING_CHANGED');
+      if(expected===403)assert.equal(json.code,name.startsWith('changed')?'ASSIST_PAIRING_CHANGED':'ASSIST_OPERATOR_INACTIVE');
       assert.equal(json.data,undefined);
       assert.equal(dispatches,0);
       row[name]=status;
@@ -7030,6 +7073,7 @@ test('shop model connections recheck the signed-in operator after external waits
     ['role',update({role:'cashier',usertype:'cashier'})],
     ['outlet',update({branch_access:[{branch_id:otherBranch}]})],
     ['shop',update({license:new ObjectId()})],
+    ['suspended',update({status:'suspended'})],
     ['disabled',update({isActive:false})],
     ['session',update({authVersion:1})],
     ['cloud',()=>{cloud=false;}],

@@ -41,9 +41,10 @@ async function authorize(db, schedule, preparedReport) {
     _id: idMatch(schedule.user_id),
     license: idMatch(schedule.license),
     isActive: { $ne: false },
-    status: { $nin: ['inactive', 'suspended', 'pending'] },
+    status: { $in: ['active', null] },
   });
   if (
+    !require('./ai-assist-operator').activeOperator(user) ||
     (schedule.source === 'messaging'
       ? !require('../utils/messaging-access').allowed(user, 'manage_reports') ||
         !require('../utils/messaging-access').allowed(

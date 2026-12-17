@@ -1,5 +1,7 @@
 'use strict';
 const crypto = require('node:crypto');
+const { activeOperator, allowed } = require('./ai-assist-operator');
+const { isShopAdmin } = require('../utils/access-resolver');
 const { currentSecret } = require('../db/tenant-context');
 const Base = require('../models/base.model');
 const { scope } = require('./ask-posnic-platform.service');
@@ -10,10 +12,9 @@ function fail(statusCode, message) {
 function owner(req) {
   return (
     req.assistAccess?.cloud &&
-    require('./ai-assist-operator').allowed(req.user, 'branch', 'write') &&
-    ['owner', 'admin', 'super_admin'].includes(
-      String(req.user?.usertype || req.user?.role).toLowerCase()
-    )
+    activeOperator(req.user) &&
+    allowed(req.user, 'branch', 'write') &&
+    isShopAdmin(req.user)
   );
 }
 function endpoints() {

@@ -232,6 +232,10 @@ test('messaging reports still require an active owner with outlet access', async
   }));
   const db = { collection: () => ({ findOne: lookup }) };
   await expect(runner.authorize(db, schedule)).rejects.toThrow(/owner no longer/);
+  for (const status of ['pending', 'inactive', 'suspended', 'deleted']) {
+    lookup.mockResolvedValueOnce({ role: 'super_admin', status, branch_access: [{ branch_id: 'outlet' }] });
+    await expect(runner.authorize(db, schedule)).rejects.toThrow(/owner no longer/);
+  }
   lookup.mockResolvedValue({ role: 'super_admin', branch_access: [{ branch_id: 'other' }] });
   await expect(runner.authorize(db, schedule)).rejects.toThrow(/owner no longer/);
   lookup
@@ -242,7 +246,7 @@ test('messaging reports still require an active owner with outlet access', async
     'Test'
   );
   expect(lookup.mock.calls[0][0]).toHaveProperty('status', {
-    $nin: ['inactive', 'suspended', 'pending'],
+    $in: ['active', null],
   });
 });
 

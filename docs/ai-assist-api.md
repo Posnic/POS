@@ -8,6 +8,21 @@ Send the current operator's POS JWT in the HTTP Authorization header using the B
 
 Paired Mobile POS clients send `X-Posnic-Assist-Scope` on every AI Assist request, including status lookups. Join the bootstrap shop's `id`, `branchId` and `staffId` with literal dots in that order. The server compares the value with the authenticated context before dispatch. The header grants no permissions. On HTTP 403 with `ASSIST_PAIRING_CHANGED`, reconnect to the original account and outlet and check the pending receipt before attempting another payment. Older clients can omit the header and still require their normal signed session. Deploy the API and its CORS configuration before upgrading paired clients.
 
+### When access changes
+
+| Response | What the client should do |
+| --- | --- |
+| HTTP 401 | Stop the operation and sign in again. Verify any pending transaction before retrying. |
+| HTTP 403 with `ASSIST_OPERATOR_INACTIVE` | Stop submitting requests. Ask the shop administrator to check the employee account. |
+| HTTP 403 with `ASSIST_PAIRING_CHANGED` | Reconnect to the original shop, outlet and employee. Check the original operation's status before resubmitting. |
+| Other HTTP 403 | Show the returned permission message. Refresh access and available capabilities before offering another action. |
+
+The current POS account type determines role access. A legacy role applies only when the account lacks a current type. The server checks employee status again after model provider calls and before authorising scheduled reports. Discard stale setup forms when access changes.
+
+New AI Assist write routes require write mode by default. Register exceptions for an exact method and path only after checking the operation's effects. Keep module permissions, outlet checks and approval validation in the service. The same rules apply to future connectors.
+
+### Start a conversation
+
 1. Call `GET /ask-posnic/access` relative to the API root. Read the edition, Cloud entitlement, access mode, and visible model choices from `data`.
 2. For a shop-connected model, use the exact `id` from `data.models.shop`. Staff-assigned models appear in `data.models.assigned`. Send the selected ID as `assist_model`. Use `standard` for the included model.
 3. Send a JSON question to `POST /ask-posnic/ask`. The question is limited to 1,000 characters. Carry the returned `data.conversation_id` into the next question when present.
