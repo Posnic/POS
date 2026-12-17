@@ -55,6 +55,13 @@ A new session must discover its own list. Do not share cached results by custome
   idempotency and reversal instructions.
 - A report can include one `presentation` or an ordered list of `presentations`.
   Each version 1 table needs a title, column labels and rows of the same width.
+  Keep checkout controls separate from reports. Reject any report carrying
+  a cash review or split payment request, including a restored message.
+  A table can include up to eight summary pairs in `stats`. Each pair has
+  a nonblank label and a finite number or nonblank text value. Preserve zero.
+  Use a boolean for `paginate`. A non-null `chartColumn` must identify an
+  existing numeric series after the first column. Check the actual column
+  count at runtime, since the schema only specifies the maximum index.
   Cells can be strings, finite numbers or null. Empty tables need a note. An
   empty list can accompany a text answer when no records matched. Check all
   sections before rendering. A valid headline alone cannot establish that the

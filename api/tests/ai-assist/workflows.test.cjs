@@ -30727,12 +30727,17 @@ test('invalid comparison tables are withheld from both HTTP replies and conversa
   const count=await history();
   const view={version:1,title:'Profit',columns:['Metric','Value'],rows:[['Sales',12]]};
   const attempts=[];
-  for (const [failure,rows] of [
-    ['non-finite',[['Sales',NaN]]],['missing amount',[['Sales']]],
-    ['object cell',[['Sales',{amount:12}]]],['excess rows',Array(101).fill(['Sales',1])],
+  for (const [failure,patch,extra] of [
+    ['non-finite',{rows:[['Sales',NaN]]}],['missing amount',{rows:[['Sales']]}],
+    ['object cell',{rows:[['Sales',{amount:12}]]}],['excess rows',{rows:Array(101).fill(['Sales',1])}],
+    ['invalid metric',{stats:[['Sales',null]]}],['missing column',{chartColumn:2}],
+    ['hidden metrics',{stats:Array(9).fill(['Sales',2])}],['invalid note',{note:12}],
+    ['invalid pagination',{paginate:'no'}],
+    ['checkout in report',{}, {split_amounts:{total:12,methods:['Cash','Card'],digits:2,
+      currency:'INR',review:'abcdefabcdefabcdefabcdef:0'}}],
   ]) {
     const stub=t.mock.method(earnings,'read',async()=>({
-      answer:'Unverified totals',presentations:[view,{...view,rows}]
+      answer:'Unverified totals',presentations:[view,{...view,...patch}],...extra
     }));
     try {
       const question='Compare profit last month';
@@ -30742,6 +30747,7 @@ test('invalid comparison tables are withheld from both HTTP replies and conversa
       assert.doesNotMatch(JSON.stringify(reply),/Unverified totals/);
       const after=await history();
       assert.equal(after,count);
+      assert.equal(view.note,undefined,'The report handler must retain its original view');
       attempts.push({failure,question,reply,before:count,after});
     } finally {stub.mock.restore();}
   }

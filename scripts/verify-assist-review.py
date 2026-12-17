@@ -685,6 +685,62 @@ def report_guard_checks(data, raw):
                 "Unverified report test")
 
 
+def composed_reports(groups, guard, contracts, raw, images):
+    reports = contracts["reports"]
+    require(len({r["id"] for r in reports}) == len(reports) >= 127, "Report contracts")
+    for report in reports:
+        props = report["outputSchema"]["properties"]
+        view = props["presentation"]
+        require(props["presentations"]["items"] == view and
+                props["split_amounts"] == props["cash_review"] == {"type": "null"} and
+                view["properties"]["stats"]["maxItems"] == 8 and
+                view["properties"]["chartColumn"]["minimum"] == 1, "Report schema")
+    failures = ["non-finite", "missing amount", "object cell", "excess rows", "invalid metric",
+                "missing column", "hidden metrics", "invalid note", "invalid pagination",
+                "checkout in report", "infinite value with history off"]
+    require([a["failure"] for a in guard["attempts"]] == failures and
+            "Net profit" in guard["recovered"], "Comparison recovery")
+    for attempt in guard["attempts"]:
+        reply = attempt["reply"]
+        require(attempt["question"] == "Compare profit last month" and
+                attempt["before"] == attempt["after"] == 1 and reply["type"] == "error" and
+                reply["data"] is None and "Unverified totals" not in str(reply), "Comparison refusal")
+    reasons = ["unsupported version", "missing title", "short row", "invalid column",
+               "nested object", "unpaged overflow", "missing section", "invalid empty message",
+               "missing metric", "blank metric", "hidden metric", "invalid chart source",
+               "invalid pagination", "invalid note", "conflicting copies", "wrong container",
+               "different supplier copies", "payment with reports", "cash review with reports",
+               "payment with one report"]
+    require([f["reason"] for f in groups["failures"]] == reasons and all(
+        f["reply"]["answer"] == "Unverified amount" for f in groups["failures"]), "Composition inputs")
+    chart, table, empty = groups["valid"]["presentations"]
+    require(chart["rows"] == [["2026-12-01", 0], ["2026-12-02", 3]] and
+            chart["stats"] == [["Transactions", 3], ["Quiet days", 0]] and
+            table["rows"] == [[f"Pack {i}", i] for i in range(12)] and not empty["rows"] and
+            groups["split"]["total"] == 42.5, "Composition sources")
+    require([(r["theme"], r["width"]) for r in groups["runs"]] ==
+            [(t, w) for t in ("light", "dark") for w in (320, 390, 768, 1440)], "Composition screens")
+    for r in groups["runs"]:
+        require(r["rejections"] == [dict(reason=reason, cards=0, forms=0, errors=i,
+                leaked=False, overflow=0) for i, reason in enumerate(reasons, 1)] and
+                r["history"] == dict(cards=3, forms=0, errors=1, leaked=False, overflow=0),
+                "Composition refusal")
+        require(r["days"] == [f"{d}\t{n}" for d, n in chart["rows"]] and
+                r["metrics"] == ["3", "0"] and r["points"] == 2 and r["keyboard"]["focus"] and
+                r["keyboard"]["scroll"] > 0 and r["filtered"] == ["Pack 11\t11"] and
+                r["last"] == ["Pack 10\t10", "Pack 11\t11"], "Composition controls")
+        require(r["payments"] == [dict(cash="20", card=f"{n}.50", enabled=2000+n*100+50 == 4250)
+                                  for n in (21, 22, 23)] and
+                r["submitted"] == [["Split 20.00 Cash and 22.50 Card", groups["split"]["review"]]],
+                "Split review request")
+        stages = ["rejected", "filtered", "restored", "overpayment", "history"]
+        require([a["name"] for a in r["audits"]] == stages and
+                all(a["version"] and a["passed"] and not a["violations"] and a["controls"]
+                    for a in r["audits"]), "Composition scans")
+        require(r["captures"] == [f"group-{r['theme']}-{r['width']}-{stage}.png" for stage in stages]
+                and all(digest(raw(file)) in images for file in r["captures"]), "Composition screenshots")
+
+
 def approval_readback(rows, raw):
     cases = {
         "sale_draft": ("Quotation saved.", dict(quotes=1)),
@@ -1227,6 +1283,21 @@ def verify(archive):
                 data["races"]["outlet"] = False
             return data
         reject("Receipt isolation", lambda: responsive_matrix(stale_sale, archive.read))
+    prefix = "Retest/composed-reports/"
+    if any(k.startswith(prefix) for k in names) or 'id="proof90"' in page:
+        suite = [read(prefix + f + ".json") for f in ("groups", "guard", "contracts")]
+        def verify_composition(values):
+            composed_reports(*values, lambda name: archive.read(prefix + name), images)
+        verify_composition(suite)
+        for reason, mutate in [
+            ("Comparison refusal", lambda s: s[1]["attempts"][0].update(after=2)),
+            ("Composition refusal", lambda s: s[0]["runs"][0]["history"].update(forms=1)),
+            ("Split review request", lambda s: s[0]["runs"][1]["payments"][2].update(enabled=True)),
+            ("Composition controls", lambda s: s[0]["runs"][2].update(metrics=["3"])),
+        ]:
+            changed = copy.deepcopy(suite)
+            mutate(changed)
+            reject(reason, lambda: verify_composition(changed))
     prefix = "Retest/approval-readback/"
     if any(k.startswith(prefix) for k in names) or 'id="proof89"' in page:
         recovery = read(prefix + "readback.json")

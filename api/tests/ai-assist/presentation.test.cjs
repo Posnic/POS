@@ -44,21 +44,29 @@ test('grouped components reconcile before rendering, restoring or enabling a pay
  const table={version:1,title:'Outlet items',columns:['Product','Stock'],layout:'visitHistory',paginate:true,
   rows:Array.from({length:12},(_,i)=>['Pack '+i,i])};
  const empty={...table,title:'Unresolved orders',rows:[],note:'No rows to display.'};
+ chart.stats=[['Transactions',3],['Quiet days',0]];
  const valid={intent:'comparison',answer:'Outlet review',presentations:[chart,table,empty]};
  const split={methods:['Cash','Card'],review:'abcdefabcdefabcdefabcdef:0',total:42.5,currency:'INR',digits:2};
  const malformed={
   'unsupported version':{...table,version:2},'missing title':{...table,title:' '},'short row':{...table,rows:[['Pack']]},
   'invalid column':{...table,columns:['Item',{}]},'nested object':{...table,rows:[['Pack',{count:15}]]},
   'unpaged overflow':{...table,paginate:false,rows:Array(101).fill(['Pack',1])},
-  'missing section':null,'invalid empty message':{...empty,note:42}
+  'missing section':null,'invalid empty message':{...empty,note:42},
+  'missing metric':{...chart,stats:[['Transactions']]},'blank metric':{...chart,stats:[['Transactions',' ']]},
+  'hidden metric':{...chart,stats:Array(9).fill(['Orders',1])},
+  'invalid chart source':{...chart,chartColumn:2},'invalid pagination':{...table,paginate:'false'},
+  'invalid note':{...table,note:{text:'not checked'}}
  };
  const bad=Object.entries(malformed).map(([reason,view])=>[reason,{presentations:[chart,view]}]);
  bad.push(['conflicting copies',{presentations:[chart],presentation:table}],['wrong container',{presentations:'untrusted'}],
-  ['different supplier copies',{intent:'supplier_balances',presentations:[chart,table],presentation:table}]);
+  ['different supplier copies',{intent:'supplier_balances',presentations:[chart,table],presentation:table}],
+  ['payment with reports',{split_amounts:split}],
+  ['cash review with reports',{cash_review:{}}],
+  ['payment with one report',{intent:'split_payment_amounts',presentation:table,presentations:undefined,split_amounts:split}]);
  const supplier={intent:'supplier_balances',presentation:table,presentations:[structuredClone(table),empty]};
  checkReportViews(supplier);
  checkReportViews(valid);
- const result={valid,failures:bad.map(([reason,patch])=>({reason,patch})),runs:[]};
+ const result={valid,split,failures:bad.map(([reason,patch])=>({reason,reply:{...valid,...patch,answer:'Unverified amount'}})),runs:[]};
  for(const theme of process.env.ASSIST_THEME_WEB?['light','dark']:['default'])
  for(const width of process.env.ASSIST_GROUP_WEB?[320,390,768,1440]:[390]){
   const {page,ask,panel,form}=await presentationFixture(browser,{width,height:width===320?568:840});
@@ -113,7 +121,7 @@ test('grouped components reconcile before rendering, restoring or enabling a pay
     leaked:panel.innerText.includes('Unverified amount'),overflow:panel.scrollWidth-panel.clientWidth};
   });
   for(const [reason,patch] of bad){
-   const reply={...valid,...patch,answer:'Unverified amount',split_amounts:split};
+   const reply={...valid,...patch,answer:'Unverified amount'};
    assert.throws(()=>checkReportViews(reply),{statusCode:409,code:'ASSIST_INVALID_REPORT'},reason);
    await ask('Check '+reason,reply);
    const observed=await state();
@@ -134,7 +142,10 @@ test('grouped components reconcile before rendering, restoring or enabling a pay
   await ask('Show the outlet review',valid);
   const cards=await page.$$('.assist-business-report');
   assert.equal(cards.length,3);
-  assert.equal((await cards[0].$$('circle')).length,2);
+  run.metrics=await cards[0].$$eval('dl dd',nodes=>nodes.map(el=>el.innerText));
+  assert.deepEqual(run.metrics,['3','0']);
+  run.points=(await cards[0].$$('circle')).length;
+  assert.equal(run.points,2);
   await cards[0].$eval('[data-display=table]',b=>b.click());
   run.days=await cards[0].$$eval('tbody tr',rows=>rows.map(r=>r.innerText));
   assert.deepEqual(run.days,['2026-12-01\t0','2026-12-02\t3']);
@@ -158,6 +169,16 @@ test('grouped components reconcile before rendering, restoring or enabling a pay
    run.payments.push({cash:'20',card:amount,enabled});
   }
   await snap('overpayment');
+  await page.$$eval(form+' input',inputs=>{
+   inputs[1].value='22.50';inputs[1].dispatchEvent(new Event('input',{bubbles:true}));inputs[1].focus();
+   window.reply={answer:'Submitted for review.'};
+  });
+  await page.keyboard.press('Tab');
+  assert.ok(await page.$eval(form+' button',el=>el===document.activeElement));
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(()=>window.prompts.at(-1)?.question==='Split 20.00 Cash and 22.50 Card');
+  run.submitted=await page.evaluate(()=>window.prompts.filter(p=>p.cart_review).map(p=>[p.question,p.cart_review]));
+  assert.deepEqual(run.submitted,[['Split 20.00 Cash and 22.50 Card',split.review]]);
   await page.evaluate(({valid,corrupt})=>{
    const prior=window.PosnicPro.request;
    window.PosnicPro.request=(o,ok,...args)=>{
@@ -168,7 +189,7 @@ test('grouped components reconcile before rendering, restoring or enabling a pay
     ]}});
     return prior(o,ok,...args);
    };
-  },{valid,corrupt:{...valid,...bad[0][1],answer:'Unverified amount'}});
+  },{valid,corrupt:{...valid,split_amounts:split,answer:'Unverified amount'}});
   await page.click(panel+' [data-do=history]');
   await (await page.waitForSelector('[data-chat=prior]',{visible:true})).click();
   await page.waitForFunction(()=>document.querySelectorAll('.assist-business-report').length===3&&!document.querySelector('.assist-split-payment'));

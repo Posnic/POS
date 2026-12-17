@@ -2355,11 +2355,17 @@ class AskPosnicController {
           comparison = await earnings.read(req,model,metric,period,
             {starting_date:currentStart,ending_date:currentEnd},{starting_date:previousStart,ending_date:previousEnd},explainProfit);
         }
-        for (const comparisonView of comparison.presentations || [comparison.presentation]) {
-          if (!comparisonView) continue;
-          const format = date => local(date).format('YYYY-MM-DD HH:mm');
-          comparisonView.note = (comparisonView.note?comparisonView.note+' ':'')+'Previous: ' + format(previousStart) + ' to ' + format(previousEnd) +
-            '. Current: ' + format(currentStart) + ' to ' + format(currentEnd) + ' (' + model.timeZone + ').';
+        // Validate before appending dates. Concatenation would turn malformed metadata into trusted text.
+        const decorate = view => view && {...view};
+        comparison = {...comparison,
+          ...(comparison.presentation!==undefined && {presentation:decorate(comparison.presentation)}),
+          ...(Array.isArray(comparison.presentations) && {presentations:comparison.presentations.map(decorate)})};
+        require('../services/ai-assist-capability-contract').checkReportViews({...comparison,intent});
+        const format = date => local(date).format('YYYY-MM-DD HH:mm');
+        const dates = 'Previous: ' + format(previousStart) + ' to ' + format(previousEnd) +
+          '. Current: ' + format(currentStart) + ' to ' + format(currentEnd) + ' (' + model.timeZone + ').';
+        for (const view of [comparison.presentation,...(comparison.presentations || [])]) {
+          if (view) view.note = view.note ? view.note + ' ' + dates : dates;
         }
         const data = {
           intent,

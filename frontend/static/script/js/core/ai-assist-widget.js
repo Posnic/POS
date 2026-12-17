@@ -1680,6 +1680,16 @@ $(function () {
     }
     // A grouped report is one decision. Never expose the first card or its
     // controls when another section cannot be rendered.
+    function reportMetadata(view) {
+      if (!view || (view.note!==undefined && typeof view.note!=='string') ||
+          (view.paginate!==undefined && typeof view.paginate!=='boolean')) return false;
+      if (view.chartColumn!=null && (!Number.isInteger(view.chartColumn) ||
+          view.chartColumn<1 || !(view.chartColumn<view.columns?.length))) return false;
+      return view.stats===undefined || (Array.isArray(view.stats) && view.stats.length<=8 &&
+        view.stats.every(pair=>Array.isArray(pair) && pair.length===2 &&
+          typeof pair[0]==='string' && !!pair[0].trim() &&
+          (typeof pair[1]==='string' ? !!pair[1].trim() : Number.isFinite(pair[1]))));
+    }
     function reportShape(view, report, paginate) {
         const intent=report?.intent;
         const employee=['employee_performance','employee_ranking'].includes(intent);
@@ -1688,7 +1698,7 @@ $(function () {
         const adjustments=intent==='stock_movements' && report.stock_direction==='outliers' && view?.layout==='visitHistory';
         const width=adjustments ? (report.employee_ids?.length ? 11 : 9) : 8;
         const text=value=>typeof value==='string' && !!value.trim();
-        return view?.version===1 && text(view.title) && Array.isArray(view.columns) &&
+        return reportMetadata(view) && view.version===1 && text(view.title) && Array.isArray(view.columns) &&
             view.columns.length>=2 && view.columns.length<=width && view.columns.every(label=>typeof label==='string') &&
             Array.isArray(view.rows) && view.rows.length<=limit && (view.rows.length>0 || text(view.note)) &&
             view.rows.every(row=>Array.isArray(row) && row.length===view.columns.length &&
@@ -1696,6 +1706,10 @@ $(function () {
     }
     function completeReportGroup(reply){
         const views=reply.presentations;
+        const hasReport=views!==undefined || reply.presentation!==undefined ||
+            (reply.intent==='stock_valuation' && reply.breakdown!==undefined);
+        if(hasReport && (reply.split_amounts!=null || reply.cash_review!=null))return false;
+        if(reply.presentation!=null && !reportMetadata(reply.presentation))return false;
         if(views===undefined)return true;
         if(!Array.isArray(views))return false;
         if(reply.presentation!==undefined && !(views.length &&

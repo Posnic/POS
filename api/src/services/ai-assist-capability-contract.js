@@ -26,7 +26,10 @@ const text = {type:'string',pattern:'\\S'};
 const view = {
   type:'object', required:['version','title','columns','rows'],
   properties:{
-    version:{const:1}, title:text,
+    version:{const:1}, title:text, note:{type:'string'}, paginate:{type:'boolean'},
+    chartColumn:{type:['integer','null'],minimum:1,maximum:10},
+    stats:{type:'array',maxItems:8,items:{type:'array',minItems:2,maxItems:2,
+      items:[text,{anyOf:[text,{type:'number'}]}]}},
     columns:{type:'array',minItems:2,maxItems:11,items:{type:'string'}},
     rows:{type:'array',maxItems:10000,items:{type:'array',minItems:2,maxItems:11,
       items:{type:['string','number','null']}}},
@@ -35,7 +38,8 @@ const view = {
 };
 const outputSchema = {
   type:'object', required:['intent'],
-  properties:{presentation:view,presentations:{type:'array',items:view}},
+  properties:{presentation:view,presentations:{type:'array',items:view},
+    split_amounts:{type:'null'},cash_review:{type:'null'}},
   anyOf:[
     ...['answer','summary'].map(field=>({required:[field],properties:{[field]:text}})),
     {required:['presentation']},{required:['presentations'],properties:{presentations:{minItems:1}}},
@@ -81,6 +85,17 @@ function action(entry) {
 
 // Enforce the POS table renderer's limits before JSON turns non-finite values
 // into nulls. Uniform row widths depend on the actual headings in this reply.
+function reportMetadata(view) {
+  if (!view || (view.note!==undefined && typeof view.note!=='string') ||
+      (view.paginate!==undefined && typeof view.paginate!=='boolean')) return false;
+  if (view.chartColumn!=null && (!Number.isInteger(view.chartColumn) ||
+      view.chartColumn<1 || !(view.chartColumn<view.columns?.length))) return false;
+  return view.stats===undefined || (Array.isArray(view.stats) && view.stats.length<=8 &&
+    view.stats.every(pair=>Array.isArray(pair) && pair.length===2 &&
+      typeof pair[0]==='string' && !!pair[0].trim() &&
+      (typeof pair[1]==='string' ? !!pair[1].trim() : Number.isFinite(pair[1]))));
+}
+
 function validView(view, data) {
   const {intent} = data;
   const paged = view?.paginate === true || Array.isArray(view?.orderIds);
@@ -90,7 +105,7 @@ function validView(view, data) {
     ['supplier_performance','late_suppliers'].includes(intent) ? 1000 : 500;
   const width = intent==='stock_movements' && data.stock_direction==='outliers' &&
     view?.layout==='visitHistory' ? (data.employee_ids?.length ? 11 : 9) : 8;
-  if (view?.version!==1 || !nonempty(view.title) || !Array.isArray(view.columns) ||
+  if (!reportMetadata(view) || view.version!==1 || !nonempty(view.title) || !Array.isArray(view.columns) ||
       view.columns.length<2 || view.columns.length>width || !Array.isArray(view.rows) ||
       view.rows.length>limit || (!view.rows.length && !nonempty(view.note))) return false;
   for (const label of view.columns) if (typeof label!=='string') return false;
@@ -107,6 +122,7 @@ function nonempty(value) {
 }
 
 function validBody(data) {
+  if (data.split_amounts!=null || data.cash_review!=null) return false;
   if (data.presentation!==undefined && !validView(data.presentation,data)) return false;
   if (data.presentations!==undefined) {
     if (!Array.isArray(data.presentations)) return false;
@@ -135,7 +151,8 @@ function checkReportViews(data) {
       !(data.intent==='stock_valuation' && data.breakdown!==undefined))) return;
   const name = reportsByIntent.get(data.intent);
   // Comparisons and stock adjustment reviews have a shared response intent.
-  if (!name && !['comparison','stock_movements'].includes(data.intent)) return;
+  const checkout = data.split_amounts!=null || data.cash_review!=null;
+  if (!checkout && !name && !['comparison','stock_movements'].includes(data.intent)) return;
   // Older report builders retain column metadata for empty results. Give
   // these tables an explicit empty state so the widget can render them.
   if (nonempty(data.answer) || nonempty(data.summary)) {

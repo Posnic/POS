@@ -59,6 +59,13 @@ for (const item of [...reports,...actions]) {
       [{summary:'Result',presentation:{...view,rows:[['Profit',{}]]}},false],
       [{presentation:{...view,columns:['Only']}},false],[{presentations:[]},false],
       [{answer:'No records',presentations:[]},true],
+      [{presentation:{...view,chartColumn:1,stats:[['Sales',0],['Gross','INR 12.00']]}},true],
+      [{presentation:{...view,chartColumn:null,stats:[],paginate:false}},true],
+      [{presentation:view,split_amounts:{methods:['Cash','Card']}},false],
+      [{presentations:[view],cash_review:{}},false],
+      ...[{note:1},{paginate:'true'},{chartColumn:0},{chartColumn:1.5},{chartColumn:11},
+          {stats:[['Profit']]},{stats:[['Profit',null]]},{stats:[[' ',0]]},{stats:[['Profit',' ']]},
+          {stats:Array(9).fill(['Profit',1])}].map(patch=>[{presentations:[view,{...view,...patch}]},false]),
       [{intent:'different',answer:'Done'},false],[{answer:' '},false],[{presentation:{}},false],[{},false],
     ]) {
       const reply = {intent:item.intent,...body};
