@@ -573,7 +573,15 @@ def consistency_matrix(read, raw, page, names, points):
     require(len(titles) == len(canonical) and set(previous["passed"]) <= titles and
             len(previous["passed"]) == previous["summary"]["pass"] and
             re.fullmatch("[0-9a-f]{40}", output["revision"]), "Incomplete release replay")
-    require(page.count(f'Latest workflow checks<b>{len(canonical)} / {len(canonical)}</b>') == 1,
+    latest = canonical
+    prefix = "Retest/composed-reports/"
+    if any(k.startswith(prefix) for k in names) or 'id="proof90"' in page:
+        latest = workflow_rows(raw(prefix + "workflow.tap").decode())
+        latest_titles = {r["title"] for r in latest}
+        require(len(latest_titles) == len(latest) and titles <= latest_titles and
+                re.fullmatch("[0-9a-f]{40}", raw(prefix + "revision.txt").decode()),
+                "Incomplete workflow replay")
+    require(page.count(f'Latest workflow checks<b>{len(latest)} / {len(latest)}</b>') == 1,
             "Workflow headline")
     actual = dict(run=output, requirements=lookup["requirements"], cases=case_index(page),
                   available=names, anchors=set(re.findall(r"""[\s]id=["']([^"']+)""", page)),
