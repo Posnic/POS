@@ -685,6 +685,37 @@ def report_guard_checks(data, raw):
                 "Unverified report test")
 
 
+def catalog_scale_checks(record):
+    import math
+    fields = {"itemid", "sku", "barcode_id", "barcodes", "short_code", "item_code", "plu_code"}
+    require(record["completed"] and record["operators"] == 32, "Incomplete picker run")
+    require([s["size"] for s in record["stages"]] == [100, 1000, 10000, 100000],
+            "Incomplete picker sizes")
+    if not record["baseline"]:
+        require(len(record["codeIndexes"]) == len(fields) and
+                set(record["codeIndexes"]) == set(record["indexBytes"]) and
+                all(size > 0 for size in record["indexBytes"].values()), "Missing picker indexes")
+    for stage in record["stages"]:
+        rows = stage["searches"]
+        require(len(rows) == len(fields) and {r["key"] for r in rows} == fields,
+                "Missing picker code")
+        for entry in rows:
+            if not record["baseline"]:
+                require(entry["warm"]["rank"] == 1 and entry["warm"]["names"][0].startswith("Zinc "),
+                        "Inexact picker result")
+                require(entry["plans"] and all(
+                    1 <= p["documents"] <= 10 and p["keys"] > 0 and p["indexes"]
+                    for p in entry["plans"]), "Unindexed picker")
+            require([run["concurrency"] for run in entry["runs"]] == [1, 4], "Missing picker load")
+            for run in entry["runs"]:
+                times = sorted(run["times"])
+                require(len(times) == (4 if record["baseline"] else 32) and
+                        all(math.isfinite(x) and x > 0 for x in times), "Picker timings")
+                for p in (50, 95, 99):
+                    require(times[math.ceil(len(times) * p / 100) - 1] == run["p" + str(p)],
+                            "Picker percentile")
+
+
 def verify(archive):
     names = archive.namelist()
     require(len(names) == len(set(k.casefold() for k in names)), "Duplicate path")
@@ -891,6 +922,18 @@ def verify(archive):
                 data["races"]["outlet"] = False
             return data
         reject("Receipt isolation", lambda: responsive_matrix(stale_sale, archive.read))
+    prefix = "Retest/picker-scale/"
+    if any(k.startswith(prefix) for k in names):
+        old, current = (read(prefix + k + ".json") for k in ("old", "current"))
+        require(old["baseline"] and not current["baseline"], "Mismatched catalog runs")
+        for record in (old, current):
+            catalog_scale_checks(record)
+        altered = copy.deepcopy(current)
+        altered["stages"][-1]["searches"][0]["runs"][1]["p95"] = 0
+        reject("Picker percentile", lambda: catalog_scale_checks(altered))
+        altered = copy.deepcopy(current)
+        altered["stages"][-1]["searches"][0]["warm"]["rank"] = 0
+        reject("Inexact picker result", lambda: catalog_scale_checks(altered))
     prefix = "Retest/report-guard/"
     if any(k.startswith(prefix) for k in names):
         guard = read(prefix + "checks.json")

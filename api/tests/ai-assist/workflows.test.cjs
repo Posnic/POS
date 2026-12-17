@@ -20,7 +20,7 @@ before(async()=>{
     : await MongoMemoryServer.create({...mongoOptions,instance:{launchTimeout:60000}});
   Object.assign(process.env,{NODE_ENV:'test',MONGODB_URI:mongo.getUri('assist_workflows'),JWT_SECRET:secret,SESSION_SECRET:secret,
     ASK_POSNIC_BILLING_TOKEN:'fixture',AI_ASSIST_WEBSITE_ORIGIN:'https://assist.invalid',POSNIC_MANAGED_AI_PROVIDER:'off',ASK_POSNIC_BILLING_URL:''});
-  await mongoose.connect(process.env.MONGODB_URI,{monitorCommands:!!process.env.ASSIST_RECEIPT_SCALE});db=mongoose.connection.db;
+  await mongoose.connect(process.env.MONGODB_URI,{monitorCommands:!!(process.env.ASSIST_RECEIPT_SCALE || process.env.ASSIST_CATALOG_SCALE)});db=mongoose.connection.db;
   const Base=require('../../src/models/base.model');Base.mongoClient=mongoose.connection.getClient();Base.database=db;
   await db.collection('branches').insertOne({_id:branch,license,branch_name:'Test outlet',currency:'INR'});
   global.fetch=async (target,options)=>{
@@ -760,6 +760,44 @@ if(process.env.ASSIST_LIMIT_DIR)test('operator can recover a refused request aft
   assert.deepEqual(errors,[]);
   assert.deepEqual(statuses,[429,200]);
   require('node:fs').writeFileSync(out+'.json',JSON.stringify({question,line,before,body,retry,statuses,elapsed:times[1]-times[0],total,after,peerAccess:true},null,2));
+});
+test('picker prioritises full product codes over partial names without crossing outlet or channel',async()=>{
+  const query='004201';
+  for(let n=0;n<16;n++)await item('A'+n,{name:'Amber '+query+' pack '+n});
+  const a=await item(query,{name:'Zinc tablet'});
+  const b=await item('ZB',{name:'Zinc syrup',barcode_id:query});
+  const c=await item('ZC',{name:'Zinc powder',sku:query});
+  for(const extra of [{license:new ObjectId()},{branch_id:otherBranch},{is_deleted:true},
+    {channel_off:['pos']},{available_for_sale:false},{is_active:false}])
+    await item(query,{name:'Hidden item',...extra});
+  const legacy=await item(4201,{name:'Legacy code'});
+  const {choices}=await post('cash-sales/search',{query});
+  assert.deepEqual(choices.map(row=>row.id),[c,b,a].map(String));
+  const alternate=await item('OTHER',{name:'Zinc alternate',barcodes:['OTHER',query]});
+  const overlap=await post('cash-sales/search',{query});
+  assert.deepEqual(overlap.choices.map(row=>row.id),[alternate,c,b,a].map(String));
+  const numeric=await post('cash-sales/search',{query:'4201'});
+  assert.deepEqual(numeric.choices.map(row=>row.id),[String(legacy)]);
+  const purchase=await post('purchases/search',{query});
+  assert.ok(purchase.choices.some(row=>row.id===String(alternate)));
+  assert.ok(purchase.choices.every(row=>!Object.hasOwn(row,'selling_price')));
+  await post('purchases/search',{query},{bearer:staffToken,status:403});
+  const partial=await post('cash-sales/search',{query:'Amber'});
+  assert.equal(partial.choices.length,8);
+  await post('cash-sales/search',{query},{bearer:staffToken,status:403});
+  assert.equal(await db.collection('sales').countDocuments({}),0);
+});
+if(process.env.ASSIST_CATALOG_SCALE)test('outlet catalog scale with concurrent picker searches',async()=>{
+  const admin=await db.collection('users').findOne({_id:owner});
+  const operators=[token];
+  // Distribute the 1,820 measured and warm-up requests across 32 operators
+  // so the normal 60 requests per operator per minute policy stays active.
+  for(let i=1;i<32;i++){
+    const _id=new ObjectId();
+    await db.collection('users').insertOne({...admin,_id,username:'picker'+i});
+    operators.push(jwt.sign({id:String(_id)},secret,{expiresIn:'1h'}));
+  }
+  await require('./catalog-scale.cjs')({db,scope,otherBranch,post,operators});
 });
 if(process.env.ASSIST_RECEIPT_SCALE)test('indexed receipt scale with concurrent outlet users',async()=>{
   const admin=await db.collection('users').findOne({_id:owner});

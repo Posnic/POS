@@ -101,13 +101,21 @@ async function searchChoices(model, items, text, channel) {
       ...(/^\d+$/.test(term) ? salesSearch.exactNumericCodes(term) : []),
     ],
   };
-  const cursor = items
-    .find(model.getContextMatch(condition), {
+  const find = filter => catalogMatches(items
+    .find(model.getContextMatch(filter), {
       projection: { name: 1, ...(channel === 'pos' ? {selling_price: 1, open_price: 1} : {}), channel_hours: 1, variant_value: 1, itemid: 1, sku: 1, barcode_id: 1 },
     })
     .sort({ name: 1, _id: 1 })
-    .maxTimeMS(2000);
-  const rows = await catalogMatches(cursor, 8, channel, model.timeZone);
+    .maxTimeMS(2000), 8, channel, model.timeZone);
+  // Resolve complete item codes before the partial-name result limit.
+  // Keep leading zeroes significant and preserve duplicate choices for review.
+  const code = text.trim();
+  const values = [code];
+  if (/^\d+$/.test(code) && Number.isSafeInteger(Number(code)) && String(Number(code)) === code)
+    values.push(Number(code));
+  const exact = await find({...sellableCatalog(channel),
+    $or: salesSearch.pickerCodeFields.map(field => ({[field]:{$in:values}}))});
+  const rows = exact.length ? exact : await find(condition);
   return rows.map(row => choice(row, channel));
 }
 async function matchItem(model, items, query, { allowMissing = false, forSale = false, channel } = {}) {

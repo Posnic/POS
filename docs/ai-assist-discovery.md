@@ -80,6 +80,32 @@ Check the original POS record first. The failure does not imply a rollback.
 3. Show the returned report, clarification or review. Use the existing POS confirmation flow. Recheck authorization at execution. A successful preview is not evidence of a completed payment or sale.
 4. If a payment outcome is uncertain, check the original request in POS. Do not create a second request to resolve a timeout.
 
+## Catalog search in sale and purchase drafts
+
+Use the authenticated POST endpoints `/api/ask-posnic/cash-sales/search` and
+`/api/ask-posnic/purchases/search` with a JSON body such as `{"query":"004201"}`.
+The picker searches exact item IDs, SKU fields, primary and alternate barcodes,
+short codes and PLUs before partial names and variants. Exact string matching
+preserves leading zeroes. A canonical integer can also match a legacy numeric
+code. When an exact code matches, results are limited to eligible exact matches.
+Up to eight choices are returned. Never interpret a result as a completed sale
+or automatically pick the first of several matches. Use the current outlet and
+revalidate the selection and price through the normal draft and approval flow.
+
+The Item model declares seven non-unique partial indexes for exact codes.
+Verify their creation in each target database before relying on indexed latency.
+Partial text matching can still scan the catalog. Index storage and write costs
+vary with the proportion of products that have each field.
+
+To reproduce the catalog benchmark from the API directory, set
+`ASSIST_CATALOG_SCALE` to a private JSON output path and run
+`node --test --test-name-pattern="outlet catalog scale" tests/ai-assist/workflows.test.cjs`.
+The suite uses a disposable local database. It includes 32 operators, one and
+four simultaneous requests, 100 through 100,000 products, real HTTP middleware
+and database execution plans. Use `ASSIST_SCALE_BASELINE=1` only with the test
+files copied onto the earlier revision without the code indexes. That flag
+changes the assertions and sample count. It does not disable indexes.
+
 ## Future connector
 
 An MCP adapter can use this catalog for discovery after delegated authorization is implemented. The parameters describe planner input, not a generic execution API. The adapter must keep credentials outside prompts, validate inputs on the server, respect signed reviews, and independently verify mutations. External MCP and OAuth access are not enabled by this endpoint.
