@@ -17934,6 +17934,67 @@ test('customer invoice filters survive a date change and can be cleared independ
   if(process.env.ASSIST_INVOICE_FILTERS)fs.writeFileSync(process.env.ASSIST_INVOICE_FILTERS,JSON.stringify({first,today,card,all},null,2));
 });
 
+test('confirmation checks the actual quotation before reporting success or permitting recovery',async t=>{
+  const quotes=db.collection('quotes'),drafts=db.collection('ask_posnic_action_drafts');
+  const repo=require('../../src/repositories/quote.repository').prototype;
+  const original=repo.upsertQuote;
+  const sku=await item('VERIFY-Q',{available_quantity:10});
+  const question='Create a quotation for 2 x VERIFY-Q';
+  const proof=[];
+  for(const fault of ['missing','wrong outlet','wrong number','wrong id','none']){
+    const snapshot=async()=>({
+      stock:(await db.collection('items').findOne({_id:sku})).available_quantity,
+      sales:await db.collection('sales').countDocuments(scope),
+      transactions:await db.collection('transaction').countDocuments(scope),
+      movements:await db.collection('stocklogs').countDocuments(scope),
+    });
+    const before=await snapshot();
+    const review=await ask(question);
+    assert.ok(review.sale_review,review.answer);
+    const id=review.quotation_draft_id;
+    const selector={ask_posnic_action_id:id};
+    const hook=t.mock.method(repo,'upsertQuote',async function(...args){
+      if(fault==='missing')return {status:true,data:{id:String(new ObjectId()),quote_id:'Q-NOT-SAVED'}};
+      const result=await original.apply(this,args);
+      if(fault==='wrong outlet')await quotes.updateOne(selector,{$set:{branch_id:otherBranch}});
+      if(fault==='wrong number')result.data.quote_id='Q-WRONG';
+      if(fault==='wrong id')result.data.id=String(new ObjectId());
+      return result;
+    });
+    const status=fault==='none'?200:400;
+    const response=await post('actions/confirm',{token:review.sale_review},{status,envelope:true});
+    hook.mock.restore();
+    assert.equal(hook.mock.callCount(),1);
+    const draft=await drafts.findOne({_id:new ObjectId(id)});
+    const count=await quotes.countDocuments(selector);
+    assert.equal(count,fault==='missing'?0:1);
+    assert.equal(draft.status,fault==='none'?'completed':'needs_review');
+    if(fault==='none'){
+      const record=await quotes.findOne({...scope,...selector});
+      assert.equal(response.data.output.quotation.id,String(record._id));
+      assert.equal(response.data.output.quotation.quote_id,record.quote_id);
+      await quotes.deleteOne(selector);
+      const outcome=await call(assistant+'actions/'+id);
+      assert.equal(outcome.status,'needs_review');
+      assert.equal(outcome.resumable,false);
+    }else{
+      assert.match(response.message,/could not be verified/);
+      assert.equal(response.data,null);
+      assert.equal(draft.output,undefined);
+    }
+    const rejected=await post('actions/confirm',{token:review.sale_review},{status:400,envelope:true});
+    assert.equal(rejected.type,'error');
+    assert.equal(await quotes.countDocuments(selector),fault==='none'?0:count);
+    const after=await snapshot();
+    assert.equal(before.stock,10);
+    assert.deepEqual(after,before);
+    proof.push({question,fault,status,action:draft.status,records:count,before,after,stock:after.stock,replay:400,
+      message:response.message,review:review.answer});
+    await quotes.deleteMany(selector);
+  }
+  if(process.env.DRAFT_PROOF)fs.writeFileSync(process.env.DRAFT_PROOF,JSON.stringify(proof,null,2));
+});
+
 test('quote funnel follows native draft, issue, partial cash and final settlement without duplicate sales',async t=>{
   const quotes=db.collection('quotes'),invoices=db.collection('invoices'),sales=db.collection('sales');
   const sku=await item('QFUN',{available_quantity:10});

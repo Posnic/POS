@@ -6,21 +6,21 @@ const puppeteer=require(require.resolve('puppeteer',{paths:[path.join(root,'api'
 async function capture(element, name){
  if(process.env.ASSIST_CAPTURE_DIR) await element.screenshot({path:path.join(process.env.ASSIST_CAPTURE_DIR,name)});
 }
-async function presentationFixture(browser,viewport={width:860,height:840}){
+async function presentationFixture(browser,viewport={width:860,height:840},mode='ask'){
   const page=await browser.newPage();page.setDefaultTimeout(3500);
   await page.setViewport(viewport);
   await page.goto('about:blank');
   const asset=(file)=>path.join(root,'frontend/static',file);
   await page.addStyleTag({path:asset('style/css/modules/ask-posnic.css')});
   await page.addScriptTag({path:asset('script/js/jquery.min.js')});
-  await page.evaluate(()=>{
+  await page.evaluate(mode=>{
     window.prompts=[];window.PosnicPro={i18n:{t:(k,v)=>v},local:{get:k=>k==='branch_id_set'?'test-outlet':null},request:(o,ok)=>{
-      if(o.url==='ask-posnic/access')return ok({type:'success',data:{cloud:true,mode:'ask',models:{},voice:false}});
+      if(o.url==='ask-posnic/access')return ok({type:'success',data:{cloud:true,mode,models:{},voice:false}});
       if(o.url!=='ask-posnic/ask')return ok({type:'success',data:{}});
       const data=JSON.parse(o.data);window.prompts.push(data);
       ok({type:'success',data:window.reply});
     }};
-  });
+  },mode);
   await page.addScriptTag({path:asset('script/js/core/ai-assist-widget.js')});
   await page.click('#ai-assist-launch');
   const panel='#ai-assist-chat',form='form[aria-label="Split payment"]';
@@ -1039,11 +1039,11 @@ test('purchase review displays the signed draft amount before saving',async()=>{
    PosnicPro.request=(o,ok)=>{
     if(!o.url.includes('actions/'))return original(o,ok);
     window.actions.push(o.url);
-    if(o.url.endsWith('/draft'))return ok({type:'success',data:{token:'fixture',payload:{
+    if(o.url.endsWith('/draft'))return ok({type:'success',data:{id:'a'.repeat(24),token:'fixture',payload:{
      skipped_without_supplier:[],orders:[{supplier_name:'Bulk Foods',order_total_cents:302,line_totals_cents:[101,101,100],
       items:[1.005,1.005,1.004].map((qty_ordered,i)=>({item_name:['Rice','Wheat','Barley'][i],unit:'kg',qty_ordered,unit_cost:1}))}]
     }}});
-    return ok({type:'success',data:{output:{purchase_orders:[{id:'123',po_id:'PO-001'}]}}});
+    return ok({type:'success',data:{id:'a'.repeat(24),type:'purchase_order',status:'completed',output:{purchase_orders:[{id:'123456789012345678901234',po_id:'PO-001'}]}}});
    };
   });
   await ask('Prepare the replenishment order',{answer:'Review your quantities.',scope:{branch_id:'test-outlet'},
@@ -1056,7 +1056,7 @@ test('purchase review displays the signed draft amount before saving',async()=>{
   assert.deepEqual(await page.evaluate(()=>window.actions),['ask-posnic/actions/draft']);
   if(process.env.ASSIST_ORDER_SCREEN)await (await page.$(panel)).screenshot({path:process.env.ASSIST_ORDER_SCREEN});
   await page.click(panel+' [data-pending-change]');
-  await page.waitForSelector('a[href="#/purchaseorders/123"]');
+  await page.waitForSelector('a[href="#/purchaseorders/123456789012345678901234"]');
   assert.deepEqual(await page.evaluate(()=>window.actions),['ask-posnic/actions/draft','ask-posnic/actions/confirm']);
  }finally{await browser.close()}
 });
@@ -1981,5 +1981,87 @@ test('purchase exports reject missing contracts, malformed views and a mismatche
   assert.equal(await page.evaluate(()=>window.downloads),0);
   assert.match(await page.$eval('.assist-record-actions [data-error=true]',el=>el.innerText),/could not be verified/);
   assert.deepEqual(errors,[]);
+ }finally{await browser.close();}
+});
+test('draft approvals withhold uncertain outcomes and route the operator to the correct records',async()=>{
+ const browser=await puppeteer.launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN||undefined});
+ const id='a'.repeat(24),record='b'.repeat(24),other='c'.repeat(24);
+ const cases=[
+  ['quotation','Approve quotation',{intent:'sale_draft_action',quotation_draft_id:id,sale_review:'preview'},
+   {type:'sale_draft',output:{quotation:{id:record,quote_id:'Q-009'}}},'#/quotes','Quotation saved.'],
+  ['order','Save purchase order draft',{intent:'purchase_line',purchase_action_id:id,purchase_order_count:1,purchase_review:'preview'},
+   {type:'purchase_order',output:{purchase_orders:[{id:record,po_id:'PO-010'}]}},'#/purchaseorders','Purchase order draft saved.'],
+  ['return','Confirm supplier return',{intent:'purchase_return_review',purchase_action_id:id,purchase_return_token:'preview',link:'#/receivings/'+record+'/return'},
+   {type:'purchase_return',output:{purchase_id:record,return_id:other}},'#/receivings','Supplier return recorded.'],
+ ];
+ const results=[];
+ try{
+  for(const [name,label,review,completion,href,success] of cases){
+   for(const fault of ['valid','empty','different draft','different type','pending','missing record','network','mixed controls','read only',
+     ...(name==='order'?['recovered','wrong recovery','duplicate records']:[])]){
+    const width=fault==='valid'?768:fault==='missing record'?320:fault==='read only'?1280:440;
+    const {page,ask,panel}=await presentationFixture(browser,{width,height:800},fault==='read only'?'read':'ask');
+    const errors=[];
+    page.on('pageerror',err=>errors.push(err.message));
+    const saved={...completion,id,status:'completed'};
+    if(fault==='different draft')saved.id=other;
+    if(fault==='different type')saved.type='campaign';
+    if(fault==='pending')saved.status='executing';
+    if(fault==='missing record')saved.output=name==='order'?{purchase_orders:[]}:name==='return'?{purchase_id:other,return_id:record}:{quotation:{quote_id:'Q-009'}};
+    if(fault==='duplicate records')saved.output={purchase_orders:[...completion.output.purchase_orders,...completion.output.purchase_orders]};
+    await page.evaluate(({saved,fault,id,other})=>{
+     document.body.style.cssText='font:15px system-ui';
+     const original=PosnicPro.request;
+     window.attempts=0;
+     PosnicPro.request=(o,ok,fail)=>{
+       if(o.url==='ask-posnic/actions/'+id && ['recovered','wrong recovery'].includes(fault))
+         return ok({type:'success',data:{id:fault==='recovered'?id:other,type:'purchase_order',status:'completed',
+           remaining:0,expected:1,saved:saved.output.purchase_orders}});
+       if(o.url!=='ask-posnic/actions/confirm')return original(o,ok,fail);
+       window.attempts++;
+       if(['network','recovered','wrong recovery'].includes(fault))return fail({status:504});
+       ok({type:'success',data:fault==='empty'?{}:saved});
+     };
+    },{saved,fault,id,other});
+    const payload={...review,answer:'Review the '+name+' before confirming.'};
+    if(fault==='duplicate records')payload.purchase_order_count=2;
+    if(fault==='mixed controls')payload.setting_review={route:'receipt-auto-print',payload:{enabled:true}};
+    await ask('Prepare a '+name,payload);
+    if(fault==='mixed controls'){
+      assert.equal((await page.$$(panel+' [data-pending-change], [data-pending-setting]')).length,0);
+      assert.match(await page.$eval(panel,x=>x.innerText),/could not verify this review/);
+    }else if(fault==='read only'){
+      const control=await page.waitForSelector(panel+' [data-pending-change]');
+      assert.ok(await control.evaluate(x=>x.disabled));
+      await control.evaluate(x=>x.click());
+      assert.ok(!await page.$eval(panel,(x,text)=>x.innerText.includes(text),success));
+    }else{
+      const button=await page.waitForSelector(panel+' [data-pending-change]');
+      assert.equal(await button.evaluate(x=>x.innerText),fault==='duplicate records'?'Save 2 purchase order drafts':label);
+      await button.evaluate(x=>{ x.click(); x.click(); });
+      if(fault==='recovered'){
+        await page.waitForSelector('a[href="#/purchaseorders/'+record+'"]');
+        assert.equal(await page.$('.assist-draft-warning'),null);
+      }else if(fault==='valid'){
+        await page.waitForFunction(text=>document.querySelector('#ai-assist-chat').innerText.includes(text),{},success);
+        assert.equal(await page.$('.assist-draft-warning'),null);
+      }else{
+        const warning=await page.waitForSelector('.assist-draft-warning');
+        assert.equal(await warning.$eval('a',el=>el.getAttribute('href')),href);
+        assert.ok(await warning.evaluate(el=>el===document.activeElement && el.scrollWidth<=el.clientWidth+1));
+        assert.ok(!await page.$eval(panel,(x,text)=>x.innerText.includes(text),success));
+      }
+      assert.equal((await page.$$(panel+' [data-pending-change]')).length,0);
+    }
+    const attempts=await page.evaluate(()=>window.attempts);
+    assert.equal(attempts,['mixed controls','read only'].includes(fault)?0:1);
+    assert.deepEqual(errors,[]);
+    const file='Draft-'+name+'-'+fault.replaceAll(' ','-')+'.png';
+    await capture(await page.$(panel),file);
+    results.push({name,fault,width,attempts,file,text:await page.$eval(panel,x=>x.innerText)});
+    await page.close();
+   }
+  }
+  if(process.env.ASSIST_CAPTURE_DIR)require('node:fs').writeFileSync(path.join(process.env.ASSIST_CAPTURE_DIR,'drafts.json'),JSON.stringify(results,null,2));
  }finally{await browser.close();}
 });

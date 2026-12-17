@@ -71,7 +71,8 @@ test('an interrupted action with no saved output gets a new review but keeps the
   assert.equal(validated, true);
   const outcomes = await Promise.allSettled([1, 2].map(() => platform.confirmDraft(request, review.token, async (_type, payload, savedDraft) => {
     const col = db.collection('inventory_counts');
-    return identity.insertOnce(col, { license, branch_id: branch, items: payload.items }, { askPosnicAction: { id: String(savedDraft._id), step: 0 } });
+    const record = await identity.insertOnce(col, { license, branch_id: branch, items: payload.items }, { askPosnicAction: { id: String(savedDraft._id), step: 0 } });
+    return {stock_count:{id:String(record.insertedId),item_count:record.document.items.length}};
   })));
   assert.equal(outcomes.filter((result) => result.status === 'fulfilled').length, 1);
   const saved = await db.collection('inventory_counts').findOne({});

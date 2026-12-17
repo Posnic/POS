@@ -863,10 +863,15 @@ async function confirmDraft(req, token, execute) {
     }
     const output =
       typeof execute === 'function' ? await execute(result.type, payload, result) : null;
-    await drafts.updateOne(
-      { _id: result._id, status: 'executing' },
+    await verifyActionOutput(result, s, payload, output);
+    const completed = await drafts.updateOne(
+      { _id: result._id, ...s, status: 'executing' },
       { $set: { status: 'completed', completed_at: now(), output } }
     );
+    // A concurrent status check may already have recovered this exact action.
+    if (completed.matchedCount !== 1 && !(await drafts.findOne(
+      { _id:result._id, ...s, status:'completed' }, { projection:{_id:1} }
+    ))) throw new Error('Check the action status before continuing.');
     // The durable action row remains authoritative if the audit projection fails.
     await projectCompletedAction(req, result, output).catch(() => {});
     return { id: String(result._id), type: result.type, status: 'completed', payload, output };
@@ -883,6 +888,38 @@ async function confirmDraft(req, token, execute) {
       error: clean(error.message, 300),
     }).catch(() => {});
     throw error;
+  }
+}
+
+// A successful repository response alone cannot prove a business write.
+// Verify the exact records in this shop and outlet before projecting completion.
+async function verifyActionOutput(draft, s, payload, output) {
+  const mismatch = () => { throw new Error('The saved record could not be verified. Check the action before continuing.'); };
+  if (draft.type === 'purchase_return') {
+    if (output?.purchase_id !== payload.id || typeof output.return_id !== 'string' ||
+        !/^[a-f0-9]{24}$/.test(output.return_id)) mismatch();
+    const receipt = await (await collection('receivings')).findOne({
+      _id: new ObjectId(payload.id), license: new ObjectId(s.license), branch_id: new ObjectId(s.branch_id),
+      'items_return.returnArray.returnObjId': new ObjectId(output.return_id),
+    }, { projection:{_id:1} });
+    if (!receipt) mismatch();
+    return;
+  }
+
+  const saved = await savedActionRecords(draft, s);
+  const refs = require('./ask-posnic-action-identity').records(draft);
+  if (saved.length !== refs.length) mismatch();
+  // Resumed purchase batches return only the steps covered by this approval.
+  const steps = draft.resume_steps || refs.map(ref => ref.step);
+  const results = draft.type === 'purchase_order' ? output?.purchase_orders :
+    [output?.[draft.type === 'sale_draft' ? 'quotation' : draft.type]];
+  if (!Array.isArray(results) || !results.length || results.length !== steps.length) mismatch();
+  for (const [index, step] of steps.entries()) {
+    const row = saved[step], result = results[index];
+    if (!row || row.step !== step || String(result?.id ?? result?._id) !== row.id) mismatch();
+    if (draft.type === 'purchase_order' && (!row.po_id || result.po_id !== row.po_id)) mismatch();
+    if (draft.type === 'sale_draft' && (!row.quote_id || result.quote_id !== row.quote_id)) mismatch();
+    if (draft.type === 'stock_count' && result.item_count !== payload.items.length) mismatch();
   }
 }
 
@@ -978,6 +1015,9 @@ async function actionOutcome(req, id) {
   const saved = await savedActionRecords(draft, s);
   const allSaved = saved.length === refs.length;
   let status = draft.status;
+  // Missing records on an already completed action require investigation.
+  // Never release a second write for a record that may have been removed.
+  if (!allSaved && status === 'completed') status = 'needs_review';
   if (allSaved && ['executing', 'needs_review'].includes(status)) {
     status = 'completed';
     await drafts.updateOne(

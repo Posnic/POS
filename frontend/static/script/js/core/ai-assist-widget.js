@@ -5777,6 +5777,45 @@ $(function () {
         });
     }
 
+    const draftId=value=>typeof value==='string' && /^[a-f0-9]{24}$/.test(value);
+    const draftText=value=>typeof value==='string' && !!value.trim();
+    const orderCount=n=>Number.isSafeInteger(n) && n>0 && n<=1000;
+    function savedOrders(rows,count){
+        return orderCount(count) && Array.isArray(rows) && rows.length===count &&
+            rows.every(row=>draftId(row?.id) && draftText(row.po_id)) &&
+            new Set(rows.map(row=>row.id)).size===count;
+    }
+    function verifyDraftReply(saved,type,id,expected){
+        const out=saved?.output;
+        if(!draftId(id)||saved?.id!==id||saved.status!=='completed'||saved.type!==type||!out)return false;
+        if(type==='purchase_order')return savedOrders(out.purchase_orders,expected);
+        if(type==='sale_draft')return draftId(out.quotation?.id) && draftText(out.quotation.quote_id);
+        if(type==='purchase_return')return draftId(expected) && out.purchase_id===expected && draftId(out.return_id);
+        return type==='stock_count' && draftId(out.stock_count?.id) && Number.isSafeInteger(expected) &&
+            expected>0 && out.stock_count.item_count===expected;
+    }
+    function uncertainDraft(button,type){
+        const pages={sale_draft:['#/quotes','Quotations'],purchase_order:['#/purchaseorders','Purchase Orders'],
+            purchase_return:['#/receivings','Purchases'],stock_count:['#/inventorycounts','Stock Counts']};
+        const [href,title]=pages[type];
+        const box=$('<div class="assist-draft-warning" role="alert" tabindex="-1">').insertAfter(button);
+        button.remove();
+        $('<strong>').text('Save not verified').appendTo(box);
+        $('<div>').text('Check '+title+' before trying again. The record may already exist.').appendTo(box);
+        recordLink($('<div class="assist-record-actions">').appendTo(box),href,'Open '+title);
+        box.trigger('focus');
+    }
+    function draftControlValid(r){
+        const fields=['sale_review','purchase_review','purchase_return_token'].filter(k=>Object.hasOwn(r,k));
+        if(!fields.length)return true;
+        if(fields.length!==1 || !draftText(r[fields[0]]) ||
+            ['cash_review','proposal','expense_review','stock_review','transfer_review','invoice_review','invoice_payment_review',
+                'setting_review','kitchen_review','receipt_print','refund_request','restaurant_enable'].some(k=>Object.hasOwn(r,k)))return false;
+        if(r.sale_review)return r.intent==='sale_draft_action' && draftId(r.quotation_draft_id);
+        if(!draftId(r.purchase_action_id))return false;
+        if(r.purchase_review)return r.intent==='purchase_line' && orderCount(r.purchase_order_count);
+        return r.intent==='purchase_return_review' && /^#\/receivings\/[a-f0-9]{24}\/return$/.test(r.link);
+    }
     function approvalButton(host,label,revision,submit){
         const button=$('<button type="button" data-pending-change>').text(label).appendTo(host);
         refreshApprovalButtons();
@@ -5867,21 +5906,28 @@ $(function () {
     function purchaseApproval(host,reply,revision){
         const count=reply.purchase_order_count;
         const label=count>1?'Save '+count+' purchase order drafts':'Save purchase order draft';
-        async function confirmOrder(token,button){
+        async function confirmOrder(token,button,expected=count){
             try{
                 const saved=await request('actions/confirm',{token});
                 if(revision===turn){
+                    if(!verifyDraftReply(saved,'purchase_order',reply.purchase_action_id,expected))
+                        return uncertainDraft(button,'purchase_order');
                     button.remove();
                     line(saved.output.purchase_orders.length===1?'Purchase order draft saved.':'Purchase order drafts saved.');
-                    draftLinks(host,saved.output);
+                    draftLinks(host,{purchase_orders:saved.output.purchase_orders});
                     feed.scrollTop(feed[0].scrollHeight);
                 }
             }catch(error){
                 if(revision!==turn || !reply.purchase_action_id)throw error;
                 const path='actions/'+encodeURIComponent(reply.purchase_action_id);
-                const outcome=await request(path);
+                const outcome=await request(path).catch(()=>null);
                 if(revision!==turn)return;
-                if(outcome.status!=='completed' && !outcome.resumable)throw error;
+                const complete=outcome?.status==='completed';
+                if(outcome?.id!==reply.purchase_action_id || outcome.type!=='purchase_order' || outcome.expected!==count ||
+                    !Array.isArray(outcome.saved) || outcome.remaining!==count-outcome.saved.length ||
+                    (outcome.saved.length && !savedOrders(outcome.saved,outcome.saved.length)) ||
+                    (complete ? outcome.remaining!==0 : outcome.resumable!==true || !orderCount(outcome.remaining)))
+                    return uncertainDraft(button,'purchase_order');
                 if(outcome.saved.length)draftLinks(host,{purchase_orders:outcome.saved});
                 if(outcome.status==='completed'){
                     button.remove();
@@ -5889,13 +5935,17 @@ $(function () {
                     return;
                 }
                 line(outcome.saved.length+' of '+outcome.expected+' purchase order drafts saved.');
-                approvalButton(host,'Review remaining orders',revision,async()=>{
+                approvalButton(host,'Review remaining orders',revision,async reviewButton=>{
                     const review=await request(path+'/resume',{});
                     if(revision!==turn)return;
+                    if(review?.id!==reply.purchase_action_id || !draftText(review.token) ||
+                        !Array.isArray(review.payload?.orders) || review.payload.orders.length!==outcome.remaining)
+                        return uncertainDraft(reviewButton,'purchase_order');
+                    reviewButton.remove();
                     for(const order of review.payload.orders){
                         line(order.supplier_name+' · '+order.items.map(item=>[item.item_name,item.barcode_id].filter(Boolean).join(' · ')+' × '+item.qty_ordered+' at '+item.unit_cost).join(', '));
                     }
-                    approvalButton(host,'Save remaining orders',revision,button=>confirmOrder(review.token,button)).trigger('focus');
+                    approvalButton(host,'Save remaining orders',revision,button=>confirmOrder(review.token,button,outcome.remaining)).trigger('focus');
                 });
             }
         }
@@ -7020,12 +7070,14 @@ $(function () {
                             for(const row of payload.lines)$('<div>').text(row.qty+' × '+row.item_name+' @ '+row.unit_price).appendTo(result);
                             $('<strong>').text('Total: '+payload.total).appendTo(result);
                         }
-                        approvalButton(result,purchase?'Save purchase order draft':'Save sales quotation',revision,async()=>{
+                        approvalButton(result,purchase?'Save purchase order draft':'Save sales quotation',revision,async button=>{
                             preview.prop('disabled',true);field.prop('disabled',true);actions.find('button').prop('disabled',true);
                             try{
-                                extra.prop('hidden',true);const saved=await request('actions/confirm',{token:draft.token});if(!current())return;
+                                extra.prop('hidden',true);const saved=await request('actions/confirm',{token:draft.token}).catch(()=>null);if(!current())return;
+                                const type=purchase?'purchase_order':'sale_draft';
+                                if(!verifyDraftReply(saved,type,draft.id,payload.orders?.length))return uncertainDraft(button,type);
                                 result.empty().text(purchase?'Purchase order draft saved. Open Purchase Orders to review and receive it.':'Quotation saved. Open Quotations to continue to checkout.');
-                                draftLinks(result,saved.output);
+                                draftLinks(result,purchase?{purchase_orders:saved.output.purchase_orders}:{quotation:saved.output.quotation});
                             }catch(error){if(current()){result.empty().text(error.message);preview.prop('disabled',false);field.prop('disabled',false);actions.find('button').prop('disabled',false);}}
                         });
                     }catch(error){if(current())result.text(error.message);}
@@ -7412,7 +7464,12 @@ $(function () {
                 try{client.local_backup=(await window.electronAPI.desktop.capabilities()).backup===true;}catch{ /* Older desktop shells may lack capabilities. */ }
             }
             if(!pendingRefund)feed.find('.assist-refund-review').trigger('retireRefund');
-            const r=await request('ask',{question,conversation_id:conversation,pricing_group_id:groupId,client,cart_review:cashReview,invoice_context:/^#\/?invoices\/([a-f0-9]{24})$/i.exec(location.hash)?.[1],receipt_context:receiptContext,customer_context:/^#\/?customers\/([a-f0-9]{24})$/i.exec(location.hash)?.[1],quote_context:/^#\/?quotes\/([a-f0-9]{24})$/i.exec(location.hash)?.[1],...modelRequest()});if(revision!==turn)return;conversation=r.conversation_id;
+            const r=await request('ask',{question,conversation_id:conversation,pricing_group_id:groupId,client,cart_review:cashReview,invoice_context:/^#\/?invoices\/([a-f0-9]{24})$/i.exec(location.hash)?.[1],receipt_context:receiptContext,customer_context:/^#\/?customers\/([a-f0-9]{24})$/i.exec(location.hash)?.[1],quote_context:/^#\/?quotes\/([a-f0-9]{24})$/i.exec(location.hash)?.[1],...modelRequest()});if(revision!==turn)return;
+            if(!r || !draftControlValid(r)){
+                line('I could not verify this review. Open the original record in POS to check it.');
+                return;
+            }
+            conversation=r.conversation_id;
             if(r.invoice_list || r.intent==='cancelled_invoices'){
                 feed.find('.assist-invoice-list .assist-record-actions button').remove();
                 const newest=cancelledInvoiceList(r);
@@ -7997,9 +8054,12 @@ $(function () {
             }
             if(r.purchase_review)purchaseApproval(feed,r,revision);
             if(r.purchase_return_token){
-                approvalButton(feed,'Confirm supplier return',revision,async()=>{
-                    const saved=await request('actions/confirm',{token:r.purchase_return_token});
+                approvalButton(feed,'Confirm supplier return',revision,async button=>{
+                    const saved=await request('actions/confirm',{token:r.purchase_return_token}).catch(()=>null);
                     if(revision!==turn)return;
+                    if(!verifyDraftReply(saved,'purchase_return',r.purchase_action_id,r.link.split('/')[2]))
+                        return uncertainDraft(button,'purchase_return');
+                    button.remove();
                     line('Supplier return recorded.');
                     if(/^[a-f0-9]{24}$/i.test(saved.output?.purchase_id))
                         recordLink($('<div class="assist-record-actions">').appendTo(feed),'#/returnreceivingreport/'+saved.output.purchase_id+'/details','View return details');
@@ -8102,12 +8162,13 @@ $(function () {
             if(r.invoice_id && r.intent==='invoice_lookup')
                 recordLink(feed,'#/invoices/'+encodeURIComponent(r.invoice_id),'Open invoice');
             if(r.sale_review){
-                approvalButton(feed,'Approve quotation',revision,async()=>{
-                    const saved=await request('actions/confirm',{token:r.sale_review});
+                approvalButton(feed,'Approve quotation',revision,async button=>{
+                    const saved=await request('actions/confirm',{token:r.sale_review}).catch(()=>null);
                     if(revision!==turn)return;
+                    if(!verifyDraftReply(saved,'sale_draft',r.quotation_draft_id))return uncertainDraft(button,'sale_draft');
+                    button.remove();
                     line('Quotation saved. Open Quotations to review and convert it at checkout.');
-                    if(saved.output?.quotation?.id)draftLinks(feed,saved.output);
-                    else recordLink(feed,'#/quotes',i18n.t('lang_open_quotations','Open Quotations'));
+                    draftLinks(feed,{quotation:saved.output.quotation});
                 });
             }
             if(r.setting_review){
@@ -8141,9 +8202,11 @@ $(function () {
                         rows:draft.payload.items.map(p=>[p.item_name,p.barcode_id,p.expected_quantity,p.unit]),
                         note:'Saving creates a worksheet. Stock levels stay unchanged.'},r.scope,true);
                     const actions=$('<div class="assist-record-actions">').appendTo(feed);
-                    approvalButton(actions,'Save worksheet',revision,async()=>{
-                        const saved=await request('actions/confirm',{token:draft.token});
+                    approvalButton(actions,'Save worksheet',revision,async button=>{
+                        const saved=await request('actions/confirm',{token:draft.token}).catch(()=>null);
                         if(revision!==turn)return;
+                        if(!verifyDraftReply(saved,'stock_count',draft.id,draft.payload.items.length))
+                            return uncertainDraft(button,'stock_count');
                         actions.remove();
                         const count=saved.output.stock_count.item_count;
                         line('Worksheet saved for '+count+(count===1?' product.':' products.'));

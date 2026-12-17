@@ -2583,3 +2583,30 @@
     overflow-wrap: anywhere;
     scroll-margin-block: 8px;
 }
+
+#ai-assist-chat .assist-draft-warning {
+    display: grid;
+    gap: 8px;
+    margin: 10px 0;
+    padding: 14px;
+    border: 1px solid #b78230;
+    border-inline-start-width: 4px;
+    border-radius: 12px;
+    background: rgba(229, 159, 46, .09);
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+#ai-assist-chat .assist-draft-warning:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+#ai-assist-chat .assist-draft-warning .assist-record-actions { margin: 0; }
+#ai-assist-chat .assist-draft-warning .assist-inline-action {
+    display: inline-flex;
+    align-items: center;
+    min-height: 40px;
+    padding: 0 14px;
+    border-radius: 9px;
+    color: #fff;
+    background: #1459b8;
+    text-decoration: none;
+    font-weight: 600;
+}
+#ai-assist-chat .assist-draft-warning .assist-inline-action:hover { background: #104891; }

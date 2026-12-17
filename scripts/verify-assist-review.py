@@ -309,6 +309,43 @@ def reply_checks(read):
             require(all(row in matrix[kind] for row in profile[kind]), "Contract drift")
 
 
+DRAFT_PATH = 'Retest/draft-integrity/'
+
+
+def draft_checks(read, raw):
+    for fixture in ('api.json', 'replica.json'):
+        cases = read(DRAFT_PATH+fixture)
+        require([row['fault'] for row in cases] == ['missing', 'wrong outlet', 'wrong number', 'wrong id', 'none'],
+                'Quotation scenario coverage')
+        for row in cases:
+            valid = row['fault'] == 'none'
+            require(row['status'] == (200 if valid else 400) and
+                    row['action'] == ('completed' if valid else 'needs_review') and
+                    row['records'] == int(row['fault'] != 'missing') and
+                    row['before'] == row['after'] and row['stock'] == row['before']['stock'] == 10 and
+                    row['replay'] == 400, 'Quotation persistence')
+    views = read(DRAFT_PATH+'drafts.json')
+    labels = {'quotation':'Quotation saved.', 'return':'Supplier return recorded.', 'order':'Purchase order draft saved.'}
+    expected = {(name, fault) for name in labels for fault in (
+        'valid', 'empty', 'different draft', 'different type', 'pending', 'missing record', 'network',
+        'mixed controls', 'read only')}
+    expected.update(('order', fault) for fault in ('recovered', 'wrong recovery', 'duplicate records'))
+    require(len(views) == len(expected) and {(v['name'], v['fault']) for v in views} == expected, 'Approval coverage')
+    for v in views:
+        name, fault, text = v['name'], v['fault'], v['text']
+        require(v['attempts'] == int(fault not in ('mixed controls', 'read only')), 'Approval replay')
+        if fault in ('valid', 'recovered'):
+            require((labels[name] if fault == 'valid' else 'Purchase order drafts saved.') in text and
+                    'Save not verified' not in text, 'Missing approval result')
+        else:
+            require(not any(label in text for label in [*labels.values(), 'Purchase order drafts saved.']) and
+                    (fault == 'read only' or ('could not verify this review' if fault == 'mixed controls'
+                     else 'Save not verified') in text), 'False approval success')
+        expected_file = 'Draft-'+name+'-'+fault.replace(' ', '-')+'.png'
+        require(v['file'] == expected_file and raw(DRAFT_PATH+expected_file).startswith(b'\x89PNG\r\n\x1a\n'),
+                'Approval screenshot')
+
+
 def verify(archive):
     names = archive.namelist()
     require(len(names) == len(set(k.casefold() for k in names)), "Duplicate path")
@@ -387,6 +424,21 @@ def verify(archive):
             rejected.append(reason)
         else:
             raise ValueError("Accepted invalid control: " + reason)
+
+    if DRAFT_PATH+'drafts.json' in names:
+        draft_checks(read, archive.read)
+
+        def altered_draft(file, index, **values):
+            def altered(key):
+                data = read(key)
+                if key == DRAFT_PATH+file:
+                    data[index].update(values)
+                return data
+            return lambda: draft_checks(altered, archive.read)
+
+        reject('Quotation persistence', altered_draft('replica.json', 1, action='completed'))
+        reject('Approval replay', altered_draft('drafts.json', 0, attempts=2))
+        reject('False approval success', altered_draft('drafts.json', 1, text='Quotation saved.'))
 
     prefix = "Retest/discovery-v3/"
     if prefix+"case.json" in names:

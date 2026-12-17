@@ -83,6 +83,7 @@ async function prepareReturn(req,request,receipt,preferences,data) {
   }
   if (lines.length) {
     const draft = await platform.createDraft(req,'purchase_return',{id:String(receipt._id),revision:returns.reviewRevision(receipt),lines});
+    data.purchase_action_id = draft.id;
     data.purchase_return_token = draft.token;
     data.presentation = {version:1,title:'Return purchase '+name,stats:[['Total return credit',(totalMinor/currency.factor).toFixed(currency.currencyDigits)]],columns:['Item','Return quantity','Return amount'],rows};
     data.answer = 'Confirm the goods going back to '+(receipt.supplier_name || 'the supplier')+' for purchase '+name+'.';
