@@ -1247,7 +1247,7 @@ describe('SalesRepository', () => {
       collections.sales = mkCol();
       collections.sales.find.mockReturnValue({ toArray: jest.fn().mockResolvedValue([saleDoc]) });
       collections.items = mkCol();
-      collections.items.findOne.mockResolvedValue({
+      collections.items.findOneAndUpdate.mockResolvedValue({
         available_quantity: 10,
         track_inventory: true,
       });
@@ -1255,12 +1255,19 @@ describe('SalesRepository', () => {
       collections.branches.findOne.mockResolvedValue({ stock_management_log: logging });
       const result = await salesRepository.deleteSales([FAKE_ID]);
       expect(result.status).toBe(true);
-      expect(collections.items.updateOne).toHaveBeenCalledWith(expect.any(Object), {
-        $inc: { available_quantity: 2.5 },
-        $set: { updated_date: expect.any(Date) },
-      });
+      expect(collections.items.findOneAndUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({ track_inventory: { $in: [true, 'true'] } }),
+        [{ $set: {
+          available_quantity: { $round: [{ $add: [{ $ifNull: ['$available_quantity', 0] }, 2.5] }, 9] },
+          updated_date: expect.any(Date),
+        } }],
+        { returnDocument: 'before', includeResultMetadata: false }
+      );
       const logger = StockLogsRepository.mock.results.at(-1).value;
       expect(logger.createStockLog).toHaveBeenCalledTimes(logging ? 1 : 0);
+      if (logging) expect(logger.createStockLog).toHaveBeenCalledWith(expect.objectContaining({
+        opening_balance: 10, closing_balance: 12.5,
+      }));
     });
 
     test('held sales never restore stock', async () => {
@@ -1278,6 +1285,7 @@ describe('SalesRepository', () => {
       const result = await salesRepository.deleteSales([FAKE_ID]);
       expect(result.status).toBe(true);
       expect(collections.items.updateOne).not.toHaveBeenCalled();
+      expect(collections.items.findOneAndUpdate).not.toHaveBeenCalled();
     });
 
     test('deletes sales successfully', async () => {

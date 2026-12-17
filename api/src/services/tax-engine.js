@@ -13,7 +13,7 @@
  * them: (discount-amount|discount-percent|none) x (exclusive|inclusive),
  * plus the legacy fallback where a rate-less line carries a GST amount.
  * The one deliberate asymmetry is preserved too: the per-line stored tax
- * is rounded to 2dp while the header sum keeps full precision - the
+ * is rounded to receipt precision while the header sum keeps full precision - the
  * research doc documents why changing that is a per-shop opt-in (T4),
  * never a side effect of refactoring.
  */
@@ -44,16 +44,17 @@ function computeLineTax(line) {
   const discountAmount = Number(line.discountAmount) || 0;
   const discountPercentage = Number(line.discountPercentage) || 0;
   const gstAmount = Number(line.gstAmount) || 0;
+  const currencyFactor = Number(line.currencyFactor) || 100;
   // Retail gross-unit pricing is opt-in; normal exclusive pricing is unchanged.
   if (line.roundGrossUnit === true && taxType === 'exclusive' && itemTax > 0) {
-    const factor = Number(line.currencyFactor) || 100;
     sellingPrice =
-      Math.round((sellingPrice * (1 + itemTax / 100) + Number.EPSILON) * factor) /
-      factor /
+      Math.round((sellingPrice * (1 + itemTax / 100) + Number.EPSILON) * currencyFactor) /
+      currencyFactor /
       (1 + itemTax / 100);
     itemAmount = sellingPrice * itemQuantity;
   }
 
+  const roundTax = amount => Math.round((amount + Number.EPSILON) * currencyFactor) / currencyFactor;
   let total;
   let tax;
   let taxForItem;
@@ -70,7 +71,7 @@ function computeLineTax(line) {
       total = subTotal + tax;
       discount = itemDiscountAmountMultiple;
       subtotal = subTotal + itemDiscountAmountMultiple;
-      taxForItem = round2(tax);
+      taxForItem = roundTax(tax);
     } else {
       const tax_price = (sellingPrice * itemTax) / (100 + itemTax);
       const tax_itemprice = sellingPrice - tax_price;
@@ -81,7 +82,7 @@ function computeLineTax(line) {
       tax = (subTotal / 100) * itemTax;
       discount = itemDiscountAmountMultiple;
       subtotal = subTotal + itemDiscountAmountMultiple;
-      taxForItem = round2(tax);
+      taxForItem = roundTax(tax);
     }
   } else if (discountPercentage > 0 && itemTax > 0) {
     const itemTaxTotalCalculation = itemAmount - itemAmount * (discountPercentage / 100);
@@ -90,7 +91,7 @@ function computeLineTax(line) {
       tax = (itemTaxTotalCalculation / 100) * itemTax;
       discount = itemAmount * (discountPercentage / 100);
       subtotal = itemTaxTotalCalculation + discount;
-      taxForItem = round2(tax);
+      taxForItem = roundTax(tax);
     } else {
       total = itemTaxTotalCalculation;
       const tax_price = (sellingPrice * itemTax) / (100 + itemTax);
@@ -100,7 +101,7 @@ function computeLineTax(line) {
       const tax_quantity_multiple = tax_discount_multiple - discount;
       tax = (tax_quantity_multiple / 100) * itemTax;
       subtotal = tax_quantity_multiple + discount;
-      taxForItem = round2(tax);
+      taxForItem = roundTax(tax);
     }
   } else if (itemTax > 0) {
     if (taxType === 'exclusive') {
@@ -108,7 +109,7 @@ function computeLineTax(line) {
       tax = (itemAmount / 100) * itemTax;
       discount = 0;
       subtotal = itemAmount;
-      taxForItem = round2(tax);
+      taxForItem = roundTax(tax);
     } else {
       total = itemAmount;
       const tax_price = (sellingPrice * itemTax) / (100 + itemTax);
@@ -117,7 +118,7 @@ function computeLineTax(line) {
       tax = (tax_quantity_multiple / 100) * itemTax;
       discount = 0;
       subtotal = tax_quantity_multiple;
-      taxForItem = round2(tax);
+      taxForItem = roundTax(tax);
     }
   } else if (discountAmount > 0) {
     const itemDiscountAmountMultiple = discountAmount * itemQuantity;
@@ -139,7 +140,7 @@ function computeLineTax(line) {
         baseBeforeDiscount = afterDiscountBeforeTax / (1 - discountFactor);
       }
       tax = gstAmount;
-      taxForItem = round2(gstAmount);
+      taxForItem = roundTax(gstAmount);
       discount = baseBeforeDiscount * discountFactor;
       subtotal = baseBeforeDiscount;
       if (afterDiscountBeforeTax !== 0) {

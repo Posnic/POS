@@ -81,4 +81,9 @@ function currencyCode(label) {
   return parseCurrencyLabel(label).code;
 }
 
-module.exports = { parseCurrencyLabel, currencySymbol, currencyCode };
+function currencyFractionDigits(label) {
+  const code = currencyCode(label);
+  return code ? new Intl.NumberFormat('en', {style:'currency', currency:code}).resolvedOptions().maximumFractionDigits : 2;
+}
+
+module.exports = { parseCurrencyLabel, currencySymbol, currencyCode, currencyFractionDigits };

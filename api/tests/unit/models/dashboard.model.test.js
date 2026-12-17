@@ -419,7 +419,7 @@ describe('DashboardModel — getDashboardTopPerformersModel()', () => {
 
   test('returns top performer from primary path (legacy sales)', async () => {
     const userId = newId();
-    const salesAgg = [{ _id: { user_id: userId }, sales_amount: 8000, sales_count: 10 }];
+    const salesAgg = [{ _id: String(userId), sales_amount: 8000, sales_count: 10 }];
     const userData = { _id: userId, username: 'alice', usertype: 'admin', email: 'alice@test.com' };
 
     const salesCol = makeCollection({ aggregate: makeAggregateMock(salesAgg) });
@@ -439,7 +439,7 @@ describe('DashboardModel — getDashboardTopPerformersModel()', () => {
 
   test('returns "Unknown" and defaults when user record not found', async () => {
     const userId = newId();
-    const salesAgg = [{ _id: { user_id: userId }, sales_amount: 5000, sales_count: 5 }];
+    const salesAgg = [{ _id: String(userId), sales_amount: 5000, sales_count: 5 }];
 
     const salesCol = makeCollection({ aggregate: makeAggregateMock(salesAgg) });
     const usersCol = makeCollection({ findOne: jest.fn().mockResolvedValue(null) });
@@ -456,33 +456,19 @@ describe('DashboardModel — getDashboardTopPerformersModel()', () => {
     expect(r.data.email).toBe('');
   });
 
-  test('uses fallback alt aggregation when primary path returns empty', async () => {
-    const salesAggEmpty = makeAggregateMock([]);
-    const altAgg = [{ _id: { user_id: 'user1' }, sales_amount: 3000, sales_count: 4 }];
-    let callCount = 0;
-    const salesCol = {
-      aggregate: jest.fn().mockImplementation(() => {
-        callCount++;
-        if (callCount === 1) return makeCursor([]);
-        return makeCursor(altAgg);
-      }),
-      findOne: jest.fn().mockResolvedValue(null),
-      countDocuments: jest.fn().mockResolvedValue(0),
-      find: jest.fn().mockReturnValue(makeCursor([])),
-    };
-    const usersCol = makeCollection({ findOne: jest.fn().mockResolvedValue(null) });
-
-    jest.spyOn(dm, 'getCollection').mockImplementation(async (name) => {
-      if (name === 'users') return usersCol;
-      return salesCol;
-    });
-
-    const r = await dm.getDashboardTopPerformersModel(dateData);
-    expect(r.status).toBe(true);
-    expect(r.data.sales_amount).toBe(3000);
+  test('uses the request license for both the ranking and employee lookup', async () => {
+    dm.licenseId = newId();
+    const id = newId();
+    const sales = makeCollection({ aggregate: makeAggregateMock([{ _id: String(id), sales_amount: 15, sales_count: 1 }]) });
+    const users = makeCollection();
+    jest.spyOn(dm, 'getCollection').mockImplementation(async name => name === 'users' ? users : sales);
+    await dm.getDashboardTopPerformersModel(dateData);
+    const scope = { $in: [dm.licenseId, String(dm.licenseId)] };
+    expect(sales.aggregate.mock.calls[0][0][0].$match.license).toEqual(scope);
+    expect(users.findOne).toHaveBeenCalledWith({ _id: { $in: [String(id), id] }, license: scope });
   });
 
-  test('returns status:true with empty data when both paths return no results', async () => {
+  test('returns status:true with empty data when no attributed sales are found', async () => {
     const salesCol = makeCollection({ aggregate: makeAggregateMock([]) });
     jest.spyOn(dm, 'getCollection').mockResolvedValue(salesCol);
 
@@ -845,7 +831,7 @@ describe('DashboardModel — getOverviewModel()', () => {
     // The only real sumCollectionField call left is the KPI tax total.
     jest.spyOn(dm, 'sumCollectionField').mockResolvedValue(50);
 
-    const r = await dm.getOverviewModel(range, { financials: true });
+    const r = await dm.getOverviewModel(range, { financials: true, inventory: true });
     expect(r.status).toBe(true);
     expect(r.data.totals.sales_count).toBe(12);
     expect(r.data.totals.sales_amount).toBe(300);
@@ -889,5 +875,7 @@ describe('DashboardModel — getOverviewModel()', () => {
     expect(r.data.paymentMix[0].pct).toBe(100);
     expect(r.data.paymentMix[0].amount).toBeUndefined();
     expect(profitSpy).not.toHaveBeenCalled();
+    expect(dm.getLowStockSummary).not.toHaveBeenCalled();
+    expect(r.data).not.toHaveProperty('lowStock');
   });
 });

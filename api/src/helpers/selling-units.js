@@ -60,4 +60,15 @@ function stockQuantity(line, quantity = line.item_quantity ?? line.quantity) {
   return Math.round(qty * factor * 1e9) / 1e9;
 }
 
-module.exports = { normalize, resolve, stockQuantity };
+// Match the nine decimal places used by stockQuantity and reportable-sales.
+// Round at each movement, before a subsequent checkout tests the stored balance.
+function stockBalance(opening, change) {
+  return Number((Number(opening) + Number(change)).toFixed(9));
+}
+
+function stockBalanceExpression(opening, change) {
+  if (!Number.isFinite(change)) throw new Error('Invalid stock movement.');
+  return { $round: [{ $add: [opening, change] }, 9] };
+}
+
+module.exports = { normalize, resolve, stockQuantity, stockBalance, stockBalanceExpression };

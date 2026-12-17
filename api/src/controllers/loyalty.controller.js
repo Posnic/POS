@@ -25,6 +25,11 @@ class LoyaltyController extends BaseController {
     };
   }
 
+  _customerAccess(req, action) {
+    return req.user?.access?.customer?.[action] !== false &&
+      this.checkPermission('customers', action, req.user);
+  }
+
   /** GET /loyalty/config - the branch's loyalty rules (or defaults). */
   async getConfig(req, res) {
     try {
@@ -40,7 +45,7 @@ class LoyaltyController extends BaseController {
   /** PUT /loyalty/config - save the branch's loyalty rules. */
   async saveConfig(req, res) {
     try {
-      if (req.user?.access?.customer?.write === false) {
+      if (!this._customerAccess(req, 'write')) {
         return this.error(res, 'Unauthorized', 403);
       }
       const ctx = this._ctx(req);
@@ -55,6 +60,7 @@ class LoyaltyController extends BaseController {
   /** GET /loyalty/customer/:id - balance, tier, progress + ledger. */
   async summary(req, res) {
     try {
+      if (!this._customerAccess(req, 'read')) return this.error(res, 'Unauthorized', 403);
       const ctx = this._ctx(req);
       const r = await this.service.summary(req.params.id, ctx.branchId, { limit: req.query.limit });
       if (r.status) return this.success(res, r.data, r.message);
@@ -68,7 +74,7 @@ class LoyaltyController extends BaseController {
   /** GET /loyalty/report/liability - outstanding points and what they are worth. */
   async liability(req, res) {
     try {
-      if (req.user?.access?.customer?.read === false) {
+      if (!this._customerAccess(req, 'read')) {
         return this.error(res, 'Unauthorized', 403);
       }
       const ctx = this._ctx(req);
@@ -87,7 +93,7 @@ class LoyaltyController extends BaseController {
    */
   async preview(req, res) {
     try {
-      if (req.user?.access?.customer?.read === false) {
+      if (!this._customerAccess(req, 'read')) {
         return this.error(res, 'Unauthorized', 403);
       }
       const ctx = this._ctx(req);

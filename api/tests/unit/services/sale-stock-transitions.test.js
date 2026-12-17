@@ -52,11 +52,15 @@ describe('sales stock moves on transitions (source contract)', () => {
 
   test('a return increases stock and leaves a Return Sale log', () => {
     const ret = repoSrc.slice(repoSrc.indexOf("process: 'Return Sale'") - 2000);
-    expect(ret).toMatch(/closingBalance = openingBalance \+ itemQty/);
+    expect(ret.slice(0, 2000)).toContain('stockBalanceExpression(openingQuantity, itemQty)');
+    expect(ret.slice(0, 2000)).toContain('closingBalance = stockBalance(openingBalance, itemQty)');
     expect(ret.slice(0, 4000)).toMatch(/process: 'Return Sale'/);
     expect(ret.slice(0, 4000)).toMatch(/action: 'Add'/);
-    /* only tracked items move, same gate as every other door */
-    expect(ret).toMatch(/track_inventory === true \|\| itemDoc\.track_inventory === 'true'/);
+    // The atomic update itself must exclude untracked products.
+    const movement = ret.slice(0, ret.indexOf("process: 'Return Sale'"));
+    expect(movement).toMatch(/itemsCollection\.findOneAndUpdate\(\s*\{\s*\.\.\.itemFilter,\s*track_inventory: \{ \$in: \[true, 'true'\] \}/);
+    expect(movement).toContain("returnDocument: 'before'");
+    expect(movement).toContain('if (!itemDoc) continue;');
   });
 
   test('quantities move even when detailed logging is off - only the LOG is optional', () => {

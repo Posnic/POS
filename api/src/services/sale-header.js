@@ -17,6 +17,8 @@ function roundSaleTotal(value, enabled, decimals = 2) {
 
 /** Canonical sale header calculation. Coupons and loyalty must already be validated by the controller. */
 function calculateSaleHeader(data, sale_tot_amount, context) {
+  const {currencyDigits} = require('../utils/currency').policy(context.branchSettings);
+  const money = value => round2(value,currencyDigits);
   // Extra Discount & Round Off
   const extraDiscountRaw =
     data.extra_discount == null || data.extra_discount === '' ? 0 : Number(data.extra_discount);
@@ -30,7 +32,7 @@ function calculateSaleHeader(data, sale_tot_amount, context) {
     throw new BadRequestError(
       'Additional discount must be between zero and the bill amount (or 100%).'
     );
-  const extraDiscount = round2(extraDiscountRaw, 2);
+  const extraDiscount = round2(extraDiscountRaw, data.extra_discount_type === 'percent' ? 2 : currencyDigits);
   let itemsTotAmount = sale_tot_amount - extraDiscount;
   let salesExtraDiscount = extraDiscount;
 
@@ -50,7 +52,7 @@ function calculateSaleHeader(data, sale_tot_amount, context) {
   const couponCode = (data.coupon_code || '').toString().trim().toUpperCase();
   const couponDiscountValue = round2(
     Math.min(Math.abs(parseFloat(data.coupon_discount_value) || 0), itemsTotAmount),
-    2
+    currencyDigits
   );
   if (couponDiscountValue > 0) {
     itemsTotAmount = itemsTotAmount - couponDiscountValue;
@@ -67,11 +69,17 @@ function calculateSaleHeader(data, sale_tot_amount, context) {
    * own currency, so it carries no assumption about symbol or country. Clamped
    * so a redemption can never push a bill below zero.
    */
-  const loyaltyRedeemValue = round2(
-    Math.min(Math.abs(parseFloat(data.loyalty_redeem_value) || 0), itemsTotAmount),
-    2
-  );
-  const loyaltyRedeemPoints = Math.max(0, parseInt(data.loyalty_redeem_points, 10) || 0);
+  const requestedValue = money(Math.abs(parseFloat(data.loyalty_redeem_value) || 0));
+  const remaining = money(itemsTotAmount);
+  let loyaltyRedeemValue = Math.min(requestedValue, remaining);
+  let loyaltyRedeemPoints = Math.max(0, parseInt(data.loyalty_redeem_points, 10) || 0);
+  if (loyaltyRedeemPoints && requestedValue > remaining) {
+    // Spend only whole points that fit after both preceding discounts.
+    const rate = Number(data.loyalty_point_rate) || requestedValue / loyaltyRedeemPoints;
+    loyaltyRedeemPoints = Math.min(loyaltyRedeemPoints, Math.floor((remaining + 1e-9) / rate));
+    loyaltyRedeemValue = money(loyaltyRedeemPoints * rate);
+  }
+  if (!loyaltyRedeemValue) loyaltyRedeemPoints = 0;
   if (loyaltyRedeemValue > 0) {
     itemsTotAmount = itemsTotAmount - loyaltyRedeemValue;
   }
@@ -83,15 +91,15 @@ function calculateSaleHeader(data, sale_tot_amount, context) {
 
   const { total: finalSaleTotAmount, roundOff: roundOffValue } = roundSaleTotal(
     itemsTotAmount,
-    roundOffSetting
+    roundOffSetting, currencyDigits
   );
 
-  const salesTotalForDoc = round2(finalSaleTotAmount, 2);
-  const roundOffForDoc = round2(roundOffValue, 2);
+  const salesTotalForDoc = money(finalSaleTotAmount);
+  const roundOffForDoc = money(roundOffValue);
   const itemsTotalForDoc = salesTotalForDoc;
 
   return {
-    beforeManualDiscountForDoc: round2(sale_tot_amount, 2),
+    beforeManualDiscountForDoc: money(sale_tot_amount),
     extraDiscount,
     salesExtraDiscount,
     couponCode,

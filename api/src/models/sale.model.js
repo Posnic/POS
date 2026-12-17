@@ -286,6 +286,9 @@ const saleSchema = new mongoose.Schema(
       trim: true,
       index: true,
     },
+    parked_checkout_attempt: String,
+    // Inserted with the bill, cleared only after checkout side effects finish.
+    assist_posting_pending: Boolean,
     billing_transaction_id: {
       type: String,
       trim: true,
@@ -473,6 +476,9 @@ const saleSchema = new mongoose.Schema(
       trim: true,
     },
 
+    cash_received: Number,
+    change_due: Number,
+
     // PHP-style payment/sales descriptions
     payment_description: {
       type: String,
@@ -495,6 +501,8 @@ const saleSchema = new mongoose.Schema(
     },
 
     // Totals and aggregates
+    currencyCode: String,
+    currencyDigits: { type: Number, min: 0, max: 4 },
     sales_total: {
       type: Number,
       default: 0,
@@ -600,6 +608,12 @@ const saleSchema = new mongoose.Schema(
       type: String,
       trim: true,
     },
+
+    single_use_coupon: String,
+    coupon_code: String,
+    coupon_discount_value: Number,
+    loyalty_redeem_points: Number,
+    loyalty_redeem_value: Number,
 
     // Extra discount fields
     extra_discount: {
@@ -1122,9 +1136,12 @@ saleSchema.pre('save', async function () {
  * Sales History's whitelisted sorts (bill total, item count, business date)
  * each walk one of these; created_date already rides the default listing.
  */
+saleSchema.index({ source_invoice_id: 1, license: 1, branch_id: 1 }, { partialFilterExpression: { source_invoice_id: { $exists: true } } });
 saleSchema.index({ license: 1, branch_id: 1, sales_total: -1 });
 saleSchema.index({ license: 1, branch_id: 1, number_of_items: -1 });
 saleSchema.index({ license: 1, branch_id: 1, date: -1 });
+// Recent receipts use the id as a stable tie-breaker when timestamps coincide.
+saleSchema.index({ license: 1, branch_id: 1, date: -1, _id: -1 });
 
 saleSchema.index(
   { license: 1, billing_transaction_id: 1 },
@@ -1203,6 +1220,10 @@ class LegacySaleModel {
     wallet_amount: { type: 'Number', select: true },
     sale_extra_discount: { type: 'Number', select: true },
     extra_discount: { type: 'Number', select: true },
+    coupon_code: { type: 'String', select: true },
+    coupon_discount_value: { type: 'Number', select: true },
+    loyalty_redeem_points: { type: 'Number', select: true },
+    loyalty_redeem_value: { type: 'Number', select: true },
     tip_amount: { type: 'Number', select: true },
     tip_in_total: { type: 'Boolean', select: true },
     source_quote_id: { type: 'ObjectId', select: true },

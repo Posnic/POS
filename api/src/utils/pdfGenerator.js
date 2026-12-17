@@ -86,7 +86,14 @@ function generateInvoicePDF(options) {
   const hasDejavu = registerDejaVuSansCondensed(doc);
 
   // Get data
-  const currency = branch?.currency_type || '₹';
+  // Reprints must retain the sale's currency even after the outlet changes settings.
+  const Money = require('./currency');
+  const saved = Money.policy(data);
+  const outlet = Money.policy(branch || {});
+  const currency = saved.currencyCode || branch?.currency_type || outlet.currencySymbol || outlet.currencyCode || '₹';
+  const digits = saved.currencyCode || Number.isInteger(data.currencyDigits ?? data.currency_digits)
+    ? saved.currencyDigits
+    : outlet.currencyDigits;
   const storeName = branch?.branch_name || 'Store';
   const storeAddress = branch?.store_address || '';
   const storeEmail = branch?.store_email || '';
@@ -174,8 +181,8 @@ function generateInvoicePDF(options) {
     hasDejavu && fs.existsSync(dejavuBoldPath) ? 'DejaVuSansCondensed-Bold' : 'Helvetica-Bold';
   // Helvetica has no rupee glyph - without DejaVu a non-ASCII currency
   // renders as garbage, and "Rs." beats garbage on a customer's bill.
-  const cur = hasDejavu || /^[\x20-\x7E]*$/.test(currency) ? currency : 'Rs.';
-  const money = (n) => `${cur} ${(Number(n) || 0).toFixed(2)}`;
+  const cur = hasDejavu || /^[\x20-\x7E]*$/.test(currency) ? currency : (outlet.currencyCode || 'Rs.');
+  const money = (n) => `${cur} ${(Number(n) || 0).toFixed(digits)}`;
 
   const INK = '#1f2328';
   const MUTED = '#57606a';

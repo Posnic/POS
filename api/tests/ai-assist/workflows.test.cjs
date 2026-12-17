@@ -14574,6 +14574,41 @@ test('historical checkout with missing coupon fields limits refunds to the confi
   assert.equal(first.return_amount,12.5);
   assert.equal((await post(route)).return_amount,12.5);
 });
+// The wallet uses MongoDB update pipelines. Exercise the actual ledger and wallet together.
+test('full loyalty reversal restores a wallet once and ignores unrelated receipts', async t => {
+  const Base = require('../../src/models/base.model');
+  const LoyaltyService = require('../../src/services/loyalty.service');
+  const { LEDGER_TYPE } = require('../../src/constants/loyalty.constants');
+  const previous = Base.license;
+  Base.license = license;
+  t.after(() => { Base.license = previous; });
+  const service = new LoyaltyService();
+  const customer = new ObjectId(), sale = new ObjectId();
+  const customers = db.collection('customers'), ledger = db.collection('loyalty_ledger');
+  await customers.insertOne({ ...scope, _id: customer, name: 'Test member',
+    loyalty: { points: 80, pointsEarned: 10, pointsRedeemed: 30 } });
+  const source = { ...scope, sale_id: sale, customer_id: customer, currency: 'INR' };
+  await ledger.insertMany([
+    { ...source, type: LEDGER_TYPE.EARN, points: 10, value: 0 },
+    { ...source, type: LEDGER_TYPE.REDEEM, points: -30, value: 30 },
+  ]);
+  const reverse = async (id, count) => {
+    const result = await service.reverse(String(id));
+    assert.equal(result.status, true);
+    assert.equal(result.data.reversed, count);
+  };
+  const wallet = async () => (await customers.findOne({ _id: customer })).loyalty;
+  await reverse(new ObjectId(), 0);
+  assert.equal((await wallet()).points, 80);
+  await reverse(sale, 2);
+  const restored = await wallet();
+  assert.deepEqual([restored.points, restored.pointsEarned, restored.pointsRedeemed], [100, 0, 0]);
+  await reverse(sale, 0);
+  assert.deepEqual(await wallet(), restored);
+  const entries = await ledger.find({ ...scope, sale_id: sale, type: LEDGER_TYPE.REVERSE }).toArray();
+  assert.deepEqual(entries.map(e => e.points).sort((a,b) => a-b), [-10, 30]);
+});
+
 test('signed-in partial returns reconcile earned and spent loyalty points across three visits and retries',async t=>{
   const customer=new ObjectId(), customers=db.collection('customers');
   await customers.insertOne({...scope,_id:customer,name:'Returns member',

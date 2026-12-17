@@ -867,7 +867,11 @@ describe('RegisterRepository', () => {
       expect(r.message).toBe(SUCCESS_MESSAGES.CHANGES_RETRIEVED);
       expect(col.updateOne).toHaveBeenCalledWith(
         expect.objectContaining({
-          'register_sales.sale_id': expect.anything(),
+          register_status: 'Opened',
+          register_sales: { $elemMatch: { $or: [
+            { sales_id: { $in: [expect.anything(), String(FAKE_ID)] } },
+            { sale_id: { $in: [expect.anything(), String(FAKE_ID)] } },
+          ] } },
           license: FAKE_LICENSE,
         }),
         expect.objectContaining({ $set: expect.any(Object) })

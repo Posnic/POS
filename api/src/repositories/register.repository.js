@@ -9,6 +9,8 @@ const {
   REGISTER_STATUS,
 } = require('../constants/registers.constants');
 
+const PARKED_TIMEOUT_MS = 120000;
+
 class RegisterRepository {
   constructor(model) {
     this.model = model || new RegisterModel();
@@ -938,6 +940,15 @@ class RegisterRepository {
           register_status: REGISTER_STATUS.OPENED,
         });
         if (session) {
+          for (const marker of session.parked_stock_cleanup || [])
+            await this.clearParkedReceipts(session, marker);
+          if (session.parked_checkout_locks?.length) {
+            for (const lock of session.parked_checkout_locks)
+              await this.recoverParkedCheckout(session, lock);
+            // Close from a fresh count after recovery. Never use the earlier snapshot.
+            return { status: false, statusCode: 409,
+              message: 'Check the parked payment and refresh the register totals before closing.' };
+          }
           if (session.payment_correction_locks?.length)
             return {
               status: false,
@@ -976,6 +987,7 @@ class RegisterRepository {
           branch_id: branchIdToMatch,
           license: licenseToMatch,
           register_status: REGISTER_STATUS.OPENED,
+          'parked_checkout_locks.0': { $exists: false },
           'payment_correction_locks.0': { $exists: false },
           payment_correction_revision:
             correctionRevision === undefined ? { $exists: false } : correctionRevision,
@@ -1850,6 +1862,152 @@ class RegisterRepository {
     }
   }
 
+  // Keep a close from reading a half-finished settlement. There is no
+  // register income until the cashier actually collects the payment.
+  async beginParkedCheckout({ registerId, branchId, licenseId, userId, deviceId, saleId, entry, previous, stock, editToken }) {
+    const sale = new ObjectId(saleId);
+    const collection = await this.model.getCollection(registerId ? 'cashregister' : 'sales');
+    const scope = {
+      branch_id: branchId, license: licenseId,
+      ...(registerId ? {
+        _id: new ObjectId(registerId), register_status: REGISTER_STATUS.OPENED, current_user_id: userId,
+        lock_device_id: String(deviceId || 'unknown'),
+      } : { _id: sale, sale_process: 'Hold', payment_status: 'Unpaid' }),
+    };
+    const attempt = new ObjectId().toHexString();
+    if (stock) Object.assign(stock.audit, { attempt, document: scope._id, register: Boolean(registerId) });
+    const lock = { sale, attempt, entry, stock, previous: previous || null, started: new Date() };
+    if (editToken) lock.editToken = editToken;
+    const claimed = await collection.updateOne({
+      ...scope, 'parked_checkout_locks.sale': { $ne: sale },
+      'register_sales.sales_id': { $nin: [sale, String(sale)] },
+      'register_sales.sale_id': { $nin: [sale, String(sale)] },
+    }, {
+      $push: { parked_checkout_locks: lock },
+      $inc: { payment_correction_revision: 1 },
+    });
+    if (!claimed.modifiedCount) throw new Error('Check the open register and payment status before resuming this sale.');
+    if (stock?.lines.length && !await require('../services/parked-sale-stock').reserve(
+      await BaseModel.getDb(), { license: licenseId, branch_id: branchId }, stock
+    )) {
+      await this.finishParkedCheckout(scope, lock, false);
+      throw new Error('Not enough stock for this change. The original sale is still on hold.');
+    }
+    return { attempt, finish: () => this.finishParkedCheckout(scope, lock, true) };
+  }
+
+  async clearParkedReceipts(session, marker) {
+    const collection = await this.model.getCollection(session.register_status ? 'cashregister' : 'sales');
+    const scope = { license: session.license, branch_id: session.branch_id };
+    await require('../services/parked-sale-stock').retire(await BaseModel.getDb(), scope, marker);
+    await collection.updateOne({ ...scope, _id: session._id },
+      { $pull: { parked_stock_cleanup: { attempt: marker.attempt } } });
+  }
+
+  // Never collect on the request that clears a stale claim. The cashier
+  // must check the refreshed basket before submitting a new payment.
+  async checkParkedAttempt({ saleId, registerId, branchId, licenseId, userId, deviceId, readOnly }) {
+    const collection = await this.model.getCollection(registerId ? 'cashregister' : 'sales');
+    const sale = new ObjectId(saleId);
+    const session = await collection.findOne({
+      license: licenseId, branch_id: branchId, 'parked_checkout_locks.sale': sale,
+      ...(registerId ? {
+        _id: new ObjectId(registerId), register_status: REGISTER_STATUS.OPENED,
+        current_user_id: userId, lock_device_id: String(deviceId || 'unknown'),
+      } : { _id: sale }),
+    }, { projection: { license: 1, branch_id: 1, register_status: 1, parked_checkout_locks: 1 } });
+    if (!session) return;
+    const lock = session.parked_checkout_locks.find(row => sale.equals(row.sale));
+    const wait = Math.ceil((lock.started.getTime() + PARKED_TIMEOUT_MS - Date.now()) / 1000);
+    if (wait > 0)
+      return `Checkout is in progress. Do not collect again. Check the receipt in ${wait} seconds.`;
+    if (!readOnly && await this.recoverParkedCheckout(session, lock))
+      return 'Checkout was interrupted. Refresh the receipt and verify payment before continuing.';
+    return 'Check the current receipt and register before continuing.';
+  }
+
+  // A retry after a lost connection must use the original settlement, never
+  // the amount, lines or payment method from the resubmission.
+  async reconcileParkedPayment({ saleId, attempt, registerId, branchId, licenseId, userId, deviceId }) {
+    const collection = await this.model.getCollection(registerId ? 'cashregister' : 'sales');
+    const session = await collection.findOne({
+      license: licenseId, branch_id: branchId,
+      ...(registerId ? {
+        _id: new ObjectId(registerId), register_status: REGISTER_STATUS.OPENED,
+        current_user_id: userId, lock_device_id: String(deviceId || 'unknown'),
+      } : { _id: new ObjectId(saleId), parked_checkout_attempt: attempt }),
+    }, { projection: { license: 1, branch_id: 1, register_status: 1, parked_checkout_locks: 1, parked_stock_cleanup: 1 } });
+    if (!session) return;
+    const matches = row => row.attempt === attempt && String(row.sale) === String(saleId);
+    const lock = session.parked_checkout_locks?.find(matches);
+    if (lock) await this.recoverParkedCheckout(session, lock);
+    const marker = session.parked_stock_cleanup?.find(matches);
+    if (marker) await this.clearParkedReceipts(session, marker);
+  }
+
+  async finishParkedCheckout(session, lock, committed) {
+    const registered = Boolean(session.register_status);
+    const collection = await this.model.getCollection(registered ? 'cashregister' : 'sales');
+    if (lock.stock?.lines.length)
+      await require('../services/parked-sale-stock').finish(await BaseModel.getDb(),
+        { license: session.license, branch_id: session.branch_id }, lock.stock, committed);
+    const marker = lock.stock?.lines.length ? {
+      sale: lock.sale, attempt: lock.attempt, lines: lock.stock.lines.map(({ id, forward }) => ({ id, forward })),
+    } : null;
+    const push = {};
+    if (committed && registered) push.register_sales = lock.entry;
+    if (marker) push.parked_stock_cleanup = marker;
+    const result = await collection.updateOne({
+      _id: session._id, branch_id: session.branch_id, license: session.license,
+      ...(registered ? { register_status: REGISTER_STATUS.OPENED } : {}),
+      'parked_checkout_locks.attempt': lock.attempt,
+    }, {
+      $pull: { parked_checkout_locks: { attempt: lock.attempt } },
+      $inc: { payment_correction_revision: 1 },
+      ...(Object.keys(push).length ? { $push: push } : {}),
+    });
+    if (!result.modifiedCount) throw new Error('Check the saved payment and register before retrying.');
+    if (marker) {
+      try {
+        await this.clearParkedReceipts(session, marker);
+      } catch {
+        // Leftover receipts are harmless. Never report a failed payment after commit.
+        console.warn('Parked stock receipt cleanup pending.');
+      }
+    }
+  }
+
+  async recoverParkedCheckout(session, lock) {
+    const sales = await this.model.getCollection('sales');
+    const key = { _id: lock.sale, branch_id: session.branch_id, license: session.license };
+    const saved = await sales.findOne(key);
+    if (!saved) return;
+    if (saved.parked_checkout_attempt === lock.attempt) {
+      if (saved.payment_status !== 'Paid' || (session.register_status && saved.cashregister_id !== String(session._id)) ||
+          saved.sales_total !== lock.entry.register_amount ||
+          saved.payment_mode !== lock.entry.register_paymentmode) return;
+      await this.finishParkedCheckout(session, lock, true);
+      return true;
+    } else if (Date.now() - lock.started.getTime() >= PARKED_TIMEOUT_MS) {
+      // Fence a stalled writer before releasing its reservation. Any delayed
+      // save still requires the original attempt value in its write predicate.
+      if (saved.sale_process === 'Hold') {
+        const fenced = await sales.updateOne({
+          ...key, sale_process: 'Hold', payment_status: 'Unpaid',
+          parked_checkout_attempt: lock.previous,
+        }, { $set: { parked_checkout_attempt: new ObjectId().toHexString() } });
+        if (!fenced.modifiedCount && (saved.parked_checkout_attempt || null) === lock.previous) return;
+      }
+      // Only after fencing the stalled writer may its edit lease be retired.
+      // An intervening edit has a different token and must keep its lease.
+      if (lock.editToken) await sales.updateOne({
+        ...key, sale_process: 'Hold', payment_status: 'Unpaid', captain_edit_token: lock.editToken,
+      }, { $unset: { captain_edit_token: '', captain_edit_until: '' } });
+      await this.finishParkedCheckout(session, lock, false);
+      return true;
+    }
+  }
+
   async addSaleRegisterEntry({ registerId, licenseId, registerData }) {
     try {
       const collection = await this.model.getCollection('cashregister');
@@ -1875,13 +2033,22 @@ class RegisterRepository {
     }
   }
 
-  async updateSaleRegisterEntry({ saleId, licenseId, registerData }) {
+  async updateSaleRegisterEntry({ saleId, licenseId, registerData, registerId, branchId }) {
     try {
       const collection = await this.model.getCollection('cashregister');
       const saleObjectId = new ObjectId(saleId);
 
-      await collection.updateOne(
-        { 'register_sales.sale_id': saleObjectId, license: licenseId },
+      const ids = [saleObjectId, String(saleObjectId)];
+      const updated = await collection.updateOne(
+        {
+          license: licenseId,
+          ...(registerId ? { _id: new ObjectId(registerId) } : {}),
+          ...(branchId ? { branch_id: branchId } : {}),
+          register_status: REGISTER_STATUS.OPENED,
+          register_sales: { $elemMatch: { $or: [
+            { sales_id: { $in: ids } }, { sale_id: { $in: ids } },
+          ] } },
+        },
         {
           $set: {
             'register_sales.$.sales_id': saleObjectId,
@@ -1892,8 +2059,11 @@ class RegisterRepository {
             'register_sales.$.register_paymentmode': registerData.register_paymentmode,
             'register_sales.$.multi_payment': registerData.multi_payment || [],
           },
+          $inc: { payment_correction_revision: 1 },
         }
       );
+      if (updated.matchedCount === 0)
+        return { status: false, message: 'No matching sale in this open register.' };
 
       return {
         status: true,

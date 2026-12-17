@@ -82,4 +82,4 @@ function stockFact(item, branch) {
     low: availableMilli <= thresholdMilli,
   };
 }
-module.exports = { stockFact };
+module.exports = { stockFact, quantity };

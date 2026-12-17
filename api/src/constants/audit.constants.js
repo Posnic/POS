@@ -32,6 +32,7 @@ const AUDIT_EVENTS = {
   REGISTER_OPEN: 'register_open',
   REGISTER_CLOSE: 'register_close',
   // Authorization
+  ACCESS_DENIED: 'access_denied',
   MANAGER_APPROVAL: 'manager_approval',
   ROLE_CHANGE: 'role_change',
   PERMISSION_CHANGE: 'permission_change',
