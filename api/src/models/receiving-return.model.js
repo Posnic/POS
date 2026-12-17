@@ -17,7 +17,7 @@ function allocate(value, returned, units, currency) {
 }
 
 const reviewProjection = { items:1, receiving_status:1, stock_movement_pending:1, source_po_id:1, currencyDigits:1,
-  balance:1, due_amount:1, payment_status:1, receiving_id:1, supplier_id:1, supplier_name:1 };
+  balance:1, due_amount:1, payment_status:1, receiving_id:1, receiving_number:1, supplier_id:1, supplier_name:1 };
 
 function reviewRevision(receipt) {
   const values = Object.keys(reviewProjection).map(field => receipt[field] ?? null);
@@ -316,7 +316,7 @@ async function applyReturn(data, options, reviewedRevision) {
 
   // Reduce outstanding amounts when the receipt explicitly tracks them. Keep
   // payment history intact even when the goods returned exceed the amount due.
-  const dueFields = ['balance', 'due_amount'].filter(key => receipt[key] != null && String(receipt[key]).trim() !== '' && Number.isFinite(Number(receipt[key])));
+  const dueFields = trackedDues(receipt);
   const paidInFull = String(receipt.payment_status || '').toLowerCase() === 'paid';
   if (dueFields.length || paidInFull) {
     const credit = itemsReturn.reduce((sum, line) => sum + money.toMinor(line.total_amount, currency), 0) / currency.factor;
@@ -393,4 +393,34 @@ async function applyReturn(data, options, reviewedRevision) {
   };
 }
 
-module.exports = { returnReceivingOrder, reviewProjection, reviewRevision, allocate, lineGross };
+function trackedDues(receipt) {
+  return ['balance', 'due_amount'].filter(key => receipt[key] != null &&
+    String(receipt[key]).trim() !== '' && Number.isFinite(Number(receipt[key])));
+}
+
+// Only project completion for the exact quantities and credit approved in chat.
+function matchesReview(receipt, returnId, payload) {
+  const matches = (receipt?.items_return || []).filter(r=>String(r.returnArray?.returnObjId) === returnId);
+  if (matches.length !== 1 || !payload.expected) return false;
+  const event = matches[0].returnArray;
+  const lines = event.returnValue;
+  if (!Array.isArray(lines) || lines.length !== payload.lines.length || !lines.length) return false;
+  const currency = money.snapshot(receipt);
+  if (currency.currencyDigits !== payload.expected.digits) return false;
+  const byItem = new Map(lines.map(line=>[String(line.item_id),line]));
+  if (byItem.size !== lines.length) return false;
+  for (const [i, approved] of payload.lines.entries()) {
+    const saved = byItem.get(approved.item_id);
+    if (!saved || saved.total_amount == null ||
+        quantity(saved.item_quantity) !== quantity(approved.return_quantity) ||
+        money.toMinor(saved.total_amount,currency) !== payload.expected.credits[i]) return false;
+    byItem.delete(approved.item_id);
+  }
+  const split = payload.expected.split;
+  return split == null ? event.applied_to_balance == null && event.excess_credit == null :
+    event.applied_to_balance != null && event.excess_credit != null &&
+    money.toMinor(event.applied_to_balance,currency) === split.applied &&
+    money.toMinor(event.excess_credit,currency) === split.excess;
+}
+
+module.exports = { matchesReview, dueFields:trackedDues, returnReceivingOrder, reviewProjection, reviewRevision, allocate, lineGross };

@@ -117,6 +117,14 @@ and database execution plans. Use `ASSIST_SCALE_BASELINE=1` only with the test
 files copied onto the earlier revision without the code indexes. That flag
 changes the assertions and sample count. It does not disable indexes.
 
+## Supplier returns by receipt number
+
+Use the signed-in Assist question endpoint to review a return. For example, “Return two filter coffee from purchase receipt #GRN-00320” looks up the recorded purchase ID or receipt number in the current outlet. Matching ignores case and preserves leading zeros. Ambiguous or missing numbers lead to Purchases. They never select the latest delivery automatically.
+
+The approval covers the reviewed quantities, recorded line credits and any known balance allocation. Excess credit is separate from a cash refund. On confirmation, the normal POS return service records the movement. Assist checks the saved return lines and credit split before reporting completion. If confirmation is interrupted, check Purchases before creating another return.
+
+For requirement 5.16, set `SUPPLIER_RETURN_WEB` to an existing output directory and `ASSIST_BROWSER_BIN` to Chrome. From `api`, run `node --test --test-name-pattern="supplier return|purchase return|returns on different purchase" tests/ai-assist/workflows.test.cjs`. The test uses isolated records, checks the report behind View return details and captures review, approval and saved states.
+
 ## Receipt printing and interrupted jobs
 
 AI Assist checks the current receipt through the signed-in print endpoint and loads the sale again through the POS API. Only the POS receipt designer sends the job. A change to read-only mode during preparation stops pending dispatch. “Print requested” acknowledges the software handoff. Verify paper output at the printer. When some printers accepted a job, check those devices individually before requesting a new copy.

@@ -691,32 +691,13 @@ receivingSchema.statics.returnReceivingProductReportPage = async function (
       }
     }
 
-    if (BaseModel.license) {
-      filters.push({ license: BaseModel.license });
-    }
-
+    const license = value.license || BaseModel.license;
+    if (!ObjectId.isValid(license) || !branchIds.length || typeof value.receiving_id !== 'string' || !value.receiving_id)
+      return {status:false,message:'Select an outlet and purchase.'};
+    filters.push({license:new ObjectId(license),is_deleted:{$ne:true}});
     const collection = await baseModel.getCollection('receivings');
-
-    // Debug: Check the filter being used
-    console.log('DEBUG - Filters:', JSON.stringify(filters, null, 2));
-    console.log('DEBUG - Looking for returnId:', value.receiving_id);
-
-    // Debug: Check if document exists with this returnId
-    const testDoc = await collection.findOne({
-      'items_return.returnArray.returnValue.return_id': value.receiving_id,
-    });
-    console.log('DEBUG - Document found:', testDoc ? 'YES' : 'NO');
-    if (testDoc) {
-      console.log('DEBUG - Document structure:', {
-        _id: testDoc._id,
-        receiving_id: testDoc.receiving_id,
-        items_return_count: testDoc.items_return?.length || 0,
-        first_return_returnId: testDoc.items_return?.[0]?.returnArray?.returnId,
-        first_returnValue_return_id:
-          testDoc.items_return?.[0]?.returnArray?.returnValue?.[0]?.return_id,
-      });
-    }
-
+    const page = Math.max(1, Number(options.page) || 1);
+    const limit = Math.max(1, Number(options.limit) || 5);
     const pipeline = [
       ...(filters.length ? [{ $match: { $and: filters } }] : []),
       { $unwind: '$items_return' },
@@ -724,9 +705,11 @@ receivingSchema.statics.returnReceivingProductReportPage = async function (
       {
         $unwind: {
           path: '$items_return.returnArray.returnValue',
-          preserveNullAndEmptyArrays: true,
+          preserveNullAndEmptyArrays: false,
         },
       },
+      ...(ObjectId.isValid(value.receiving_id) ? [] :
+        [{ $match: { 'items_return.returnArray.returnValue.return_id': value.receiving_id } }]),
       {
         $addFields: {
           temp_return_date: '$items_return.returnArray.returnDate',
@@ -738,6 +721,7 @@ receivingSchema.statics.returnReceivingProductReportPage = async function (
             $mergeObjects: [
               { $ifNull: ['$items_return.returnArray.returnValue', {}] },
               {
+                currencyDigits: '$currencyDigits',
                 supplier_name: '$supplier_name',
                 supplier_phone: '$supplier_phone',
                 supplier_email: '$supplier_email',
@@ -750,29 +734,18 @@ receivingSchema.statics.returnReceivingProductReportPage = async function (
           },
         },
       },
+      { $facet: {
+        rows: [{ $skip:(page-1)*limit },{ $limit:limit }],
+        counts: [{ $count:'total' }],
+      } },
     ];
 
-    const docs = await collection.aggregate(pipeline).toArray();
-
-    // Debug: Check what fields are available in the results
-    console.log('DEBUG - Aggregated docs count:', docs.length);
-    if (docs.length > 0) {
-      console.log('DEBUG - First doc keys:', Object.keys(docs[0]));
-      console.log('DEBUG - First doc sample:', JSON.stringify(docs[0], null, 2));
-    }
-
-    // Get receiving details for custom_details
+    const [result] = await collection.aggregate(pipeline).toArray();
+    const docs = result.rows;
+    const total = result.counts[0]?.total || 0;
     let customDetails = {};
-    if (docs.length > 0) {
-      let receivingDoc = null;
-      if (value.receiving_id && ObjectId.isValid(value.receiving_id)) {
-        receivingDoc = await collection.findOne({ _id: new ObjectId(value.receiving_id) });
-      } else if (value.receiving_id) {
-        receivingDoc = await collection.findOne({
-          'items_return.returnArray.returnValue.return_id': value.receiving_id,
-        });
-      }
-
+    if (total) {
+      const receivingDoc = await collection.findOne({$and:filters});
       if (receivingDoc) {
         customDetails = {
           receiving_id: receivingDoc.receiving_id || '',
@@ -811,6 +784,10 @@ receivingSchema.statics.returnReceivingProductReportPage = async function (
       const taxAmount =
         taxType === 'exclusive' ? (subtotal * taxRate) / 100 : itemPrice * qty - baseSubtotal;
 
+      const digits = require('../utils/currency').snapshot(row).currencyDigits;
+      const gross = row.total_amount != null && String(row.total_amount).trim() && Number.isFinite(Number(row.total_amount))
+        ? Number(row.total_amount) : subtotal + taxAmount;
+      const credited = Number(gross.toFixed(digits));
       // Convert return_date to MongoDB extended JSON format
       let returnDateObj = {};
       if (row.return_date) {
@@ -826,7 +803,8 @@ receivingSchema.statics.returnReceivingProductReportPage = async function (
         item_name: row.item_name || '',
         // Alias used by legacy frontend tables (it reads row.name)
         name: row.item_name || '',
-        total_amount: parseFloat((subtotal + taxAmount).toFixed(2)),
+        total_amount: credited,
+        currencyDigits: digits,
         item_quantity: qty,
         item_price: itemPrice,
         item_code: row.item_code || '',
@@ -837,7 +815,7 @@ receivingSchema.statics.returnReceivingProductReportPage = async function (
         subtotal: parseFloat(subtotal.toFixed(2)),
         receiving_discount: parseFloat(discountAmount.toFixed(2)),
         receiving_tax: parseFloat(taxAmount.toFixed(2)),
-        finaltotal: parseFloat((subtotal + taxAmount).toFixed(2)),
+        finaltotal: credited,
         supplier_name: row.supplier_name || '',
         supplier_phone: row.supplier_phone || '',
         supplier_email: row.supplier_email || '',
@@ -851,6 +829,7 @@ receivingSchema.statics.returnReceivingProductReportPage = async function (
     return {
       status: true,
       data: list,
+      total,
       custom_details: customDetails,
       message: 'Return receiving product details fetched successfully',
     };

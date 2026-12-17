@@ -14,10 +14,10 @@ const { chatLines } = require('./ai-assist-order-lines');
 const { parse } = require('./ask-posnic-sale-draft.service');
 
 function requestDetails(question) {
-  const match = /^(?:please\s+)?(?:(?:i (?:want|need) to|can you|could you)\s+)?(?:return|send back)\s+(?:(.+?)\s+(?:from|on)\s+)?(?:(all)\s+)?(?:(?:the|my|our)\s+)?(?:last|latest|most recent)\s+(?:purchase(?: receipt)?|supplier delivery)(?:\s+to (?:the |my )?supplier)?[?.!]*$/i.exec(question.trim());
+  const match = /^(?:please\s+)?(?:(?:i (?:want|need) to|can you|could you)\s+)?(?:return|send back)\s+(?:(.+?)\s+(?:from|on)\s+)?(?:(all)\s+)?(?:(?:the|my|our)\s+)?(?:(?:last|latest|most recent)\s+(?:purchase(?: receipt)?|supplier delivery)|(?:purchase(?: receipt)?|supplier delivery)\s+(?:(?:no\.?|number|id)\s+)?#?([\w][\w./-]{0,78}[\w-]|[\w]))(?:\s+to (?:the |my )?supplier)?[?.!]*$/i.exec(question.trim());
   if (!match) return null;
   const description = match[1];
-  return { all: (!description && Boolean(match[2])) || /^all(?: items| goods)?$/i.test(description || ''), description };
+  return { reference:match[3], all: (!description && Boolean(match[2])) || /^all(?: items| goods)?$/i.test(description || ''), description };
 }
 
 function candidates(items, query, exactOnly=false) {
@@ -32,7 +32,7 @@ async function prepareReturn(req,request,receipt,preferences,data) {
   const name = receipt.receiving_id || String(receipt._id);
   const status = receipt.receiving_status;
   const currency = money.snapshot(receipt);
-  const lines = [], rows = [];
+  const lines = [], rows = [], credits = [];
   let totalMinor = 0;
   let parts = request.parts;
   if (!request.all && !parts) {
@@ -77,16 +77,30 @@ async function prepareReturn(req,request,receipt,preferences,data) {
     }
     if (!delivered) continue;
     const credit = returns.allocate(returns.lineGross(item),delivered,ordered,currency).returned;
-    totalMinor += money.toMinor(credit,currency);
+    credits.push(money.toMinor(credit,currency));
+    totalMinor += credits.at(-1);
     lines.push({item_id:String(item.item_id),return_quantity:delivered/1000,item_quantity:(ordered-delivered)/1000});
     rows.push([item.item_name || String(item.item_id),delivered/1000,credit.toFixed(currency.currencyDigits)]);
   }
   if (lines.length) {
-    const draft = await platform.createDraft(req,'purchase_return',{id:String(receipt._id),revision:returns.reviewRevision(receipt),lines});
+    const format = minor => (minor / currency.factor).toFixed(currency.currencyDigits);
+    const stats = [['Total return credit',format(totalMinor)]];
+    const due = returns.dueFields(receipt)[0];
+    let split = null;
+    if (due || String(receipt.payment_status).toLowerCase() === 'paid') {
+      const outstanding = due ? Math.max(0,money.toMinor(receipt[due],currency)) : 0;
+      const applied = Math.min(totalMinor,outstanding);
+      split = {applied,excess:totalMinor-applied};
+      stats.push(['Applied to balance',format(applied)],['Excess credit',format(split.excess)],
+        ['Remaining due',format(outstanding-applied)]);
+    }
+    const expected = {digits:currency.currencyDigits,credits,split};
+    const draft = await platform.createDraft(req,'purchase_return',{id:String(receipt._id),revision:returns.reviewRevision(receipt),lines,expected});
     data.purchase_action_id = draft.id;
     data.purchase_return_token = draft.token;
-    data.presentation = {version:1,title:'Return purchase '+name,stats:[['Total return credit',(totalMinor/currency.factor).toFixed(currency.currencyDigits)]],columns:['Item','Return quantity','Return amount'],rows};
-    data.answer = 'Confirm the goods going back to '+(receipt.supplier_name || 'the supplier')+' for purchase '+name+'.';
+    data.presentation = {version:1,title:'Return purchase '+name,stats,columns:['Item','Return quantity','Return amount'],rows};
+    const reference = receipt.receiving_number && receipt.receiving_number !== name ? ' ('+receipt.receiving_number+')' : '';
+    data.answer = 'Confirm the goods going back to '+(receipt.supplier_name || 'the supplier')+' for purchase '+name+reference+'.';
   }
 }
 
@@ -95,11 +109,22 @@ async function review(req, question, preferences, request) {
     throw Object.assign(new Error('Purchase read and write access and AI Assist actions are required.'),{statusCode:403});
   const {branchId,licenseId} = req.tenantContext;
   const db = await BaseModel.getDb();
-  const receipt = await db.collection('receivings').findOne(
-    {branch_id:branchId,license:licenseId,is_deleted:{$ne:true},...(request.receipt && {_id:new ObjectId(request.receipt)})},
-    {sort:{date:-1,_id:-1},projection:returns.reviewProjection}
-  );
+  const filter = {branch_id:branchId,license:licenseId,is_deleted:{$ne:true}};
+  if (request.receipt) filter._id = new ObjectId(request.receipt);
+  const purchases = db.collection('receivings');
+  let receipt;
+  if (request.reference) {
+    // Never substitute the newest purchase for a missing or ambiguous number.
+    filter.$or = [{receiving_id:request.reference},{receiving_number:request.reference}];
+    const matches = await purchases.find(filter,{projection:returns.reviewProjection})
+      .collation({locale:'en',strength:2}).limit(2).toArray();
+    if (matches.length === 1) receipt = matches[0];
+  } else {
+    receipt = await purchases.findOne(filter,{sort:{date:-1,_id:-1},projection:returns.reviewProjection});
+  }
   const data = {intent:'purchase_return_review',link:'#/receivings',answer:request.receipt ? 'The selected purchase is no longer available in this outlet.' : 'There are no purchase receipts in this outlet.'};
+  if (request.reference && !receipt)
+    data.answer = 'I could not identify a single purchase for '+request.reference+' in this outlet. Check the number in Purchases.';
   if (receipt) {
     const name = receipt.receiving_id || String(receipt._id);
     const status = receipt.receiving_status;

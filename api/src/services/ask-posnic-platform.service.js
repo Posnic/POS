@@ -939,8 +939,8 @@ async function verifyActionOutput(draft, s, payload, output) {
     const receipt = await (await collection('receivings')).findOne({
       _id: new ObjectId(payload.id), license: new ObjectId(s.license), branch_id: new ObjectId(s.branch_id),
       'items_return.returnArray.returnObjId': new ObjectId(output.return_id),
-    }, { projection:{_id:1} });
-    if (!receipt) mismatch();
+    }, { projection:{currencyDigits:1,items_return:1} });
+    if (!require('../models/receiving-return.model').matchesReview(receipt,output.return_id,payload)) mismatch();
     return;
   }
 

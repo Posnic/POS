@@ -3475,11 +3475,11 @@ $(function () {
     }
     // Release the modal before navigating to a POS record or report.
     // Keep the conversation and leave modified clicks to the browser.
-    feed.on('click','a[href="#/quotes"],a[href="#/stocklogs"],a[href="#/sales"],a[href^="#/sales/"],.assist-business-report a[href^="#/"]',function(event){
+    feed.on('click','a[href^="#/returnreceivingreport/"],a[href="#/quotes"],a[href="#/stocklogs"],a[href="#/sales"],a[href^="#/sales/"],.assist-business-report a[href^="#/"]',function(event){
         if(event.isDefaultPrevented() || event.ctrlKey || event.metaKey || event.altKey ||
             event.shiftKey || event.button > 0 || this.target || this.hasAttribute('download'))return;
         if(this.closest('.assist-business-report') ||
-            /^#\/(?:quotes|stocklogs|sales(?:\/[a-f0-9]{24})?)$/i.test(this.getAttribute('href')))setOpen(false);
+            /^#\/(?:quotes|stocklogs|returnreceivingreport\/[a-f0-9]{24}\/details|sales(?:\/[a-f0-9]{24})?)$/i.test(this.getAttribute('href')))setOpen(false);
     });
     function recordLink(host,href,label){
         return $('<a class="assist-inline-action">').attr('href',href).text(label).appendTo(host);
@@ -8441,15 +8441,18 @@ $(function () {
             }
             if(r.purchase_review)purchaseApproval(feed,r,revision);
             if(r.purchase_return_token){
+                const editLink=feed.find('a').filter(function(){return this.getAttribute('href')===r.link;}).last();
                 approvalButton(feed,'Confirm supplier return',revision,async button=>{
+                    editLink.remove();
                     const saved=await request('actions/confirm',{token:r.purchase_return_token}).catch(()=>null);
                     if(revision!==turn)return;
                     if(!verifyDraftReply(saved,'purchase_return',r.purchase_action_id,r.link.split('/')[2]))
                         return uncertainDraft(button,'purchase_return');
                     button.remove();
                     line('Supplier return recorded.');
-                    if(/^[a-f0-9]{24}$/i.test(saved.output?.purchase_id))
-                        recordLink($('<div class="assist-record-actions">').appendTo(feed),'#/returnreceivingreport/'+saved.output.purchase_id+'/details','View return details');
+                    const link=recordLink($('<div class="assist-record-actions">').appendTo(feed),
+                        '#/returnreceivingreport/'+saved.output.purchase_id+'/details','View return details');
+                    revealReceiptAction(link[0]);
                 });
             }
             if(r.expense_review){

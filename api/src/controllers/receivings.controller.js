@@ -1224,10 +1224,13 @@ class ReceivingsController extends BaseController {
       const page = parseInt(req.query.page) > 0 ? parseInt(req.query.page) : 1;
       const options = { limit, page };
 
-      // Handle both 'branch' and 'branch[]' query params
-      const branches = req.query['branch[]'] || req.query.branch || [];
+      const requested = req.query['branch[]'] || req.query.branch;
+      const active = req.tenantContext?.branchId || req.user?.branch_id || BaseModel.currentBranch;
+      const branches = requested ? permittedReportBranches(req) : (active ? [String(active)] : []);
+      if (!branches) return this.error(res, 'Unauthorized', 403);
       const data = {
-        branchid: Array.isArray(branches) ? branches : [branches],
+        branchid: branches,
+        license: req.tenantContext?.licenseId || BaseModel.license,
         receiving_id: req.query.receiving_id || '',
       };
 
@@ -1237,10 +1240,10 @@ class ReceivingsController extends BaseController {
           res,
           {
             status: result.status,
-            custom_details: result.custom_details || Receiving.custom_details,
+            custom_details: result.custom_details || {},
             total: result.total || (result.data ? result.data.length : 0),
             current_page: page,
-            total_pages: Math.ceil((result.data ? result.data.length : 0) / limit),
+            total_pages: Math.ceil((result.total ?? result.data?.length ?? 0) / limit),
             per_page: limit,
             list: this.mongoIDFilter(result.data || []),
           },

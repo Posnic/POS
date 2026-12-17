@@ -685,6 +685,30 @@ def report_guard_checks(data, raw):
                 "Unverified report test")
 
 
+def supplier_returns(rows, raw):
+    require([r["width"] for r in rows] == [320, 390, 768, 1440], "Supplier screens")
+    # Three units cost 1,000 minor units in total. Round once for two returned units.
+    credit = (1000 * 2 + 1) // 3
+    for r in rows:
+        w = str(r["width"])
+        require(r["question"].endswith("#grn-00" + w) and "RCV-" + w in r["answer"] and
+                "GRN-00" + w in r["answer"], "Supplier selection")
+        require(r["before"] == dict(stock=12, units=3, balance=3.15, due=3.15, returns=0, credit=0, logs=[]),
+                "Initial supplier state")
+        require(r["after"] == dict(stock=10, units=1, balance=0, due=0, returns=1, credit=credit / 100,
+                                    logs=[[12, 10, "Return Receiving"]]), "Supplier stock and balance")
+        require(r["rendered"] == ["1", "Filter coffee", "2", "6.67"], "Supplier details")
+        require(r["applied"] == 3.15 and r["excess"] == (credit - 315) / 100 and
+                r["reported"] == credit / 100, "Supplier credit")
+        require(r["preview"]["rows"] == [["Filter coffee", 2, "6.67"]] and
+                r["preview"]["stats"] == [["Total return credit", "6.67"], ["Applied to balance", "3.15"],
+                                           ["Excess credit", "3.52"], ["Remaining due", "0.00"]], "Supplier preview")
+        require(r["audit"] == "action_confirmed" and r["action"] == "purchase_return" and
+                r["replay"] == 400 and r["othersUnchanged"] is True, "Supplier replay")
+        for stage in ["review", "approve", "saved"]:
+            require(raw(f"supplier-{w}-{stage}.png").startswith(b"\x89PNG\r\n\x1a\n"), "Supplier capture")
+
+
 def receipt_dispatch(rows, raw):
     require([r["width"] for r in rows] == [320, 390, 768, 1440], "Print widths")
     for row in rows:
@@ -1181,6 +1205,18 @@ def verify(archive):
                 data["races"]["outlet"] = False
             return data
         reject("Receipt isolation", lambda: responsive_matrix(stale_sale, archive.read))
+    prefix = "Retest/supplier-returns/"
+    if any(k.startswith(prefix) for k in names) or 'id="proof88"' in page:
+        supplier = read(prefix + "supplier.json")
+        def supplier_image(name):
+            return archive.read(prefix + name)
+        supplier_returns(supplier, supplier_image)
+        changed = copy.deepcopy(supplier)
+        changed[0]["reported"] = 6.66
+        reject("Supplier credit", lambda: supplier_returns(changed, supplier_image))
+        changed = copy.deepcopy(supplier)
+        changed[1]["after"]["returns"] = 2
+        reject("Supplier stock and balance", lambda: supplier_returns(changed, supplier_image))
     prefix = "Retest/receipt-dispatch/"
     if any(k.startswith(prefix) for k in names) or 'id="proof87"' in page:
         dispatch = read(prefix + "dispatch.json")

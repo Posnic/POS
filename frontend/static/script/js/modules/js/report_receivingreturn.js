@@ -388,12 +388,16 @@ PosnicPro.returnreceivingproductdetails = {
                 for (var i = 0; i < response.data.list.length; i++) {
                     var row = response.data.list[i];
                     var row_no = (table.data('current_page') - 1) * table.data('per_page') + i + 1;
-                    var trow = '<tr> <td scope="row">' + row_no + '</td> <td>' + row.name + '</td> <td class="export-date">' + row.item_quantity + '</td> <td class="text-right">' + currency + '&nbsp;<span class="number">' + row.total_amount + '</span></td></tr>';
-                    $('#view_returnreceivingproductdetails').children('tbody').append(trow);
-                    $('span.number').number(true, 2);
+                    var line = $('<tr>').appendTo(table.children('tbody'));
+                    $('<td scope="row">').text(row_no).appendTo(line);
+                    $('<td>').text(row.name).appendTo(line);
+                    $('<td class="export-date">').text(row.item_quantity).appendTo(line);
+                    var amount = $('<td class="text-right">').text((currency || '') + ' ').appendTo(line);
+                    $('<span class="number">').text(row.total_amount).appendTo(amount)
+                        .number(true, Number.isInteger(row.currencyDigits) ? row.currencyDigits : 2);
                 }
 
-                $('.return_receiving_product_view_name').html(response.data.custom_details.receiving_id);
+                $('.return_receiving_product_view_name').text(response.data.custom_details.receiving_id);
                 $('.branch_view_name_return_receiving').text(response.data.custom_details.branch_name);
                 $('.user_view_name_return_receiving').text(response.data.custom_details.user_name);
                 $('.supplier_view_name_return_receiving').text(response.data.custom_details.supplier_name);
