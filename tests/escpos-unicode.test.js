@@ -219,3 +219,27 @@ test('designed receipt can suppress cutting without changing raster data',async(
  const noCut=await renderDesignedReceipt('<p>label</p>','80',render,{cut:false});
  assert.ok(cut.length>noCut.length);assert.deepEqual(cut.subarray(0,noCut.length),noCut);
 });
+
+test('designed batches cut between slips and at the end only when enabled', async () => {
+  const render = async () => [true, false, true, false].map(pageEnd => ({
+    width: 8, height: 1, data: '/w==', pageEnd
+  }));
+  const { renderDesignedReceipt } = require('../src/escpos-unicode');
+  for (const cut of [true, false]) {
+    const bytes = await renderDesignedReceipt('<p>Batch</p>', '80', render, {cut});
+    assert.equal(bytes.toString('hex').split('1d564200').length - 1, cut ? 3 : 0);
+  }
+});
+
+test('80 mm narrow raster uses 64 bytes per line without changing other defaults', async () => {
+  const { renderDesignedReceipt } = require('../src/escpos-unicode');
+  for (const [paper, rollDots, expected] of [['80',512,64], ['80',undefined,72], ['58',512,48]]) {
+    const render = async ({width}) => [{
+      width, height:1, data:Buffer.alloc(width/8,255).toString('base64')
+    }];
+    const bytes = await renderDesignedReceipt('<p>Slip</p>',paper,render,{rollDots});
+    const start = bytes.indexOf(Buffer.from([29,118,48]));
+    assert.ok(start >= 0);
+    assert.equal(bytes.readUInt16LE(start+4),expected);
+  }
+});

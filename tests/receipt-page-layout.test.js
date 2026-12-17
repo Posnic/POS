@@ -150,3 +150,33 @@ test('plain HTML roll profiles fit the printable head without changing sheet or 
     assert.deepEqual(options({ paperSize: 'custom', widthMm: 80, heightMm: 130 }).pageSize,
         { width: 80000, height: 130000 });
 });
+
+test('thermal batches use the longest slip, not the combined length', () => {
+    const dom = new JSDOM('<p>A</p><div style="break-before:page"></div><p>B</p><div style="break-before:page"></div><p>C</p>', { runScripts: 'outside-only' });
+    const doc = dom.window.document;
+    doc.body.getBoundingClientRect = () => ({ top: 5, width: 272, height: 900 });
+    doc.querySelectorAll('div').forEach((el, i) => { el.getBoundingClientRect = () => ({ top: [305,705][i] }); });
+    const fit = dom.window.eval('(' + fitDocument.toString() + ')');
+    assert.equal(fit(doc, { roll: '80' }).height, 106100);
+    dom.window.close();
+});
+
+test('nested label separators keep internal page breaks and suppress the empty last page', () => {
+    const { fitLabelDocument } = require('../src/receipt-page-layout');
+    const dom = new JSDOM('<table><tr><td>A<div style="break-after:page"></div>B<div style="break-after:page"></div></td></tr></table><style>body{margin:0}</style>', { runScripts: 'outside-only' });
+    const doc = dom.window.document;
+    const fit = dom.window.eval('(' + fitLabelDocument.toString() + ')');
+    fit(doc, 80000);
+    const [middle, end] = doc.querySelectorAll('div');
+    assert.equal(middle.style.breakAfter, 'page');
+    assert.equal(end.style.breakAfter, 'auto');
+    dom.window.close();
+});
+
+test('narrow print limits the page only on the selected 80 mm roll', () => {
+    const doc = new JSDOM('<p>Order slip</p>').window.document;
+    doc.body.getBoundingClientRect = () => ({height:300});
+    assert.equal(fitDocument(doc,{roll:'80', rollDots:512}).width,64000);
+    assert.equal(fitDocument(doc,{roll:'58', rollDots:512}).width,48000);
+    assert.equal(fitDocument(doc,{roll:'80'}).width,72000);
+});
