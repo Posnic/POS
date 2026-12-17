@@ -56,45 +56,35 @@ const handlers = {
     }
     return receipts.propose(req,question,ref,preferences);
   },
-  supplier_order: async ({req,question,command,preferences,requirePurchaseAccess,inventoryChat,dashboardController,platform})=>{
+  supplier_order: async ({req,question,command,preferences,requirePurchaseAccess,inventoryChat,dashboardController,platform},check)=>{
     await requirePurchaseAccess(req,preferences);
     const supplier=inventoryChat.supplierOrder(command);
     if(!supplier||supplier.lines)return null;
     const data=await inventoryChat.startSupplierOrder(await dashboardController.ensureContext(req),supplier,preferences);
+    check(data);
     data.conversation_id=await platform.saveMessage(req,req.body.conversation_id,'user',{question});
     await platform.saveMessage(req,data.conversation_id,'assistant',data);
     return data;
   },
-  discount_items: async ({req,question,command,catalog,platform})=>{
+  discount_items: async ({req,question,command,catalog,platform},check)=>{
     const rate=/^Apply (\d+(?:\.\d+)?)% discount to all items$/.exec(command);
     if(!rate)return null;
     const chat=await platform.saveMessage(req,req.body.conversation_id,'user',{question});
     const data=await catalog.reviewDiscount(req,Number(rate[1]),chat);
+    check(data);
     await platform.saveMessage(req,chat,'assistant',data);
     return data;
   }
 };
 
-const outputSchema={
-  type:'object',required:['intent'],
-  properties:{intent:{type:'string',pattern:'\\S'}},
-  anyOf:[
-    ...['answer','summary'].map(key=>({required:[key],properties:{[key]:{type:'string',pattern:'\\S'}}})),
-    {required:['presentation'],properties:{presentation:{type:'object',required:['version','rows'],properties:{version:{const:1},rows:{type:'array'}}}}}
-  ]
-};
-
-function verifyReply(data){
-  return typeof data?.intent==='string' && !!data.intent.trim() &&
-    ([data.answer,data.summary].some(value=>typeof value==='string' && value.trim()) ||
-     (data.presentation?.version===1 && Array.isArray(data.presentation.rows)));
-}
+const {bindReply}=require('./ai-assist-action-reply');
 
 function bind(entry){
   const name=entry.tool.toolSpec.name;
   const kind=entry.catalogKind;
-  const execute=kind ? ctx=>catalogReview(ctx,kind) : handlers[name];
-  if(!Object.hasOwn(policies,name)||typeof execute!=='function')
+  const {schema:outputSchema,verifyReply}=bindReply(name,kind);
+  const handler=kind ? ctx=>catalogReview(ctx,kind) : handlers[name];
+  if(!Object.hasOwn(policies,name)||typeof handler!=='function')
     throw new Error('Missing action contract for '+name);
   const [category,validation,component]=policies[name];
   const routine=name==='add_customer';
@@ -116,6 +106,15 @@ function bind(entry){
     testReferences:['api/tests/unit/services/ai-assist-action-registry.test.js','api/tests/unit/services/ai-assist-dispatch.test.js'],
     status:'registered'
   };
+  async function execute(ctx){
+    const check=data=>{
+      if(!verifyReply(data,ctx))
+        throw Object.assign(new Error('The POS response could not be verified. Check the record before trying again.'), {statusCode:502,code:'ASSIST_UNVERIFIED_REPLY'});
+    };
+    const data=await handler(ctx,check);
+    if(data!=null)check(data);
+    return data;
+  }
   return {contract,execute,verify:verifyReply};
 }
 module.exports={bind};

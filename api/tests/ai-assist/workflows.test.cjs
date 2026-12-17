@@ -1700,6 +1700,35 @@ if(process.env.DISCOUNT_LANG_DIR)for(const [width,question,guide] of [
   fs.writeFileSync(path.join(dir,'Discount-'+width+'.json'),JSON.stringify({question,width,guide,trace,before,after,review:review.presentation},null,2));
 });
 
+test('mismatched action results never reach the operator as a successful change',async t=>{
+  const id=await item('TEA-VERIFY',{name:'Green Tea',available_quantity:8});
+  const question='Take Green Tea off the menu';
+  const model=t.mock.method(require('../../src/services/ai.service'),'ask',async()=>({
+    status:true,data:{text:JSON.stringify({toolUse:{name:'withdraw_product',input:{product:'Green Tea'}}})},
+  }));
+  const wrong={intent:'catalog_review',catalog_kind:'restore',answer:'Wrong operation',proposal:String(id)};
+  const handler=t.mock.method(require('../../src/services/ai-assist-catalog'),'propose',async()=>wrong);
+  const snapshot=async()=>({
+    item:await db.collection('items').findOne({_id:id}),
+    counts:await Promise.all(['assist_proposals','sales','transaction','stocklogs'].map(name=>db.collection(name).countDocuments())),
+  });
+  const before=await snapshot();
+  const result=await post('ask',{question},{envelope:true,status:409});
+  assert.deepEqual(result,{type:'error',code:'ASSIST_UNVERIFIED_REPLY',data:null,
+    message:'I could not verify the POS result. Check the record in POS before trying again.'});
+  assert.equal(handler.mock.callCount(),1);
+  assert.equal(handler.mock.calls[0].arguments[2].kind,'archive');
+  assert.equal(model.mock.callCount(),1);
+  const after=await snapshot();
+  assert.deepEqual(after,before);
+  if(process.env.REPLY_PROOF)fs.writeFileSync(process.env.REPLY_PROOF,JSON.stringify({
+    question,tool:'withdraw_product',requested:handler.mock.calls[0].arguments[2].kind,
+    injected:wrong.catalog_kind,result,status:409,submissions:handler.mock.callCount(),
+    before:{stock:before.item.available_quantity,counts:before.counts},
+    after:{stock:after.item.available_quantity,counts:after.counts},
+  },null,2));
+});
+
 test('menu withdrawal respects timing, direction and percentage discounts',async t=>{
   const id=await item('TEA-45',{name:'Green Tea',available_quantity:8});
   const service=require('../../src/services/ai.service');

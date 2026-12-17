@@ -57,6 +57,15 @@ executor in `ai-assist-action-dispatch.js`. Run
 `node api/tests/ai-assist/capability-contracts.cjs` and the authenticated discovery
 test in `workflows.test.cjs`. Regenerate OpenAPI if the wire contract changes.
 
+## Unverified responses
+
+An action response must match its selected operation. A receipt editor cannot stand in
+for a return, and a proposal cannot carry unrelated approval or print controls.
+The server checks references and direction in addition to the published schema.
+An HTTP 409 with code `ASSIST_UNVERIFIED_REPLY` means the outcome is uncertain.
+Do not show success, execute controls, or automatically resubmit the question.
+Check the original POS record first. The failure does not imply a rollback.
+
 ## Safe client flow
 
 1. Retrieve the directory. Show only tasks returned for this session. Handle empty lists and deny access on authentication or scope errors.

@@ -26,8 +26,19 @@ module.exports = function discoveryContract(spec) {
         assert.ok(entry.permissions.length && entry.validation.length);
         const check=ajv.compile(entry.outputSchema);
         assert.ok(!check({}) && !check({intent:entry.intent||entry.name,presentation:{}}));
-        assert.ok(check({intent:entry.intent||entry.name,answer:'Example'}));
-        if(entry.intent)assert.ok(!check({intent:'different',answer:'Example'}));
+        assert.ok(!check({intent:'different',answer:'Example'}));
+        if(entry.intent)assert.ok(check({intent:entry.intent,answer:'Example'}));
+        else for(const variant of entry.outputSchema.oneOf){
+          const sample={answer:'Review'};
+          for(const key of variant.required){
+            const field=variant.properties[key];
+            sample[key]=field.const??(field.type==='object'?{value:1}:'a'.repeat(24));
+          }
+          assert.ok(check(sample),ajv.errorsText(check.errors));
+          for(const key of variant.required)assert.ok(!check({...sample,[key]:undefined}));
+          for(const [key,field] of Object.entries(variant.properties))
+            if(field===false)assert.ok(!check({...sample,[key]:'unexpected'}));
+        }
       }
     }
     if(response.data.version>=2)for(const report of reports){

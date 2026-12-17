@@ -276,6 +276,39 @@ def history(case):
                     set(saved) == {"answer", "intent", "metrics", "mode"}, "Restricted payload")
 
 
+def reply_checks(read):
+    prefix = "Retest/discovery-v3/"
+    case = read(prefix+"case.json")
+    require(case["requested"] == "archive" and case["injected"] == "restore" and
+            case["tool"] == "withdraw_product" and case["status"] == 409 and
+            case["result"]["type"] == "error" and case["result"]["data"] is None and
+            case["result"]["code"] == "ASSIST_UNVERIFIED_REPLY", "Unverified action accepted")
+    require(case["submissions"] == 1 and case["before"] == case["after"] and
+            case["before"]["stock"] == 8 and len(case["before"]["counts"]) == 4, "Action replay or mutation")
+    matrix = read(prefix+"matrix.json")
+    tests = set(read(prefix+"services.json"))
+    names = {item["name"] for item in matrix["actions"]}
+    require(len(names) == len(matrix["actions"]) >= 26, "Missing action")
+    for entry in matrix["actions"]:
+        name = entry["name"]
+        for suffix in ["dispatches once to the designated service", "withheld action has no effects",
+                       "propagates failure without retry", "rejects incomplete replies",
+                       "rejects unrelated replies and mixed approval controls before saving an answer"]:
+            require(name+" "+suffix in tests, "Missing dispatch test")
+        for variant in entry["outputSchema"]["oneOf"]:
+            fields = variant["properties"]
+            require("intent" in variant["required"] and fields["intent"]["const"] and all(
+                fields.get(k) is False for k in ("invoice_review", "kitchen_review", "purchase_review",
+                    "sale_review", "setting_review", "purchase_return_token", "receipt_print",
+                    "restaurant_enable")), "Unexpected action control")
+    profiles = read(prefix+"release.json")["profiles"]
+    require(len(profiles) == 4 and profiles[-1]["mode"] == "read" and
+            not profiles[-1]["actions"] and not profiles[1]["actions"], "Action grant drift")
+    for profile in profiles:
+        for kind in ("reports", "actions"):
+            require(all(row in matrix[kind] for row in profile[kind]), "Contract drift")
+
+
 def verify(archive):
     names = archive.namelist()
     require(len(names) == len(set(k.casefold() for k in names)), "Duplicate path")
@@ -354,6 +387,25 @@ def verify(archive):
             rejected.append(reason)
         else:
             raise ValueError("Accepted invalid control: " + reason)
+
+    prefix = "Retest/discovery-v3/"
+    if prefix+"case.json" in names:
+        reply_checks(read)
+
+        def fault(file, mutate):
+            def altered(key):
+                data = read(key)
+                if key == prefix+file:
+                    mutate(data)
+                return data
+            return lambda: reply_checks(altered)
+
+        reject("Unverified action accepted", fault("case.json", lambda x: x.update(status=200)))
+        reject("Action replay or mutation", fault("case.json", lambda x: x.update(submissions=2)))
+        reject("Unexpected action control", fault("matrix.json", lambda x:
+            x["actions"][0]["outputSchema"]["oneOf"][0]["properties"].update(receipt_print={})))
+        reject("Action grant drift", fault("release.json", lambda x:
+            x["profiles"][-1].update(actions=x["profiles"][0]["actions"])))
 
     if update in names:
         def altered_chart(key):

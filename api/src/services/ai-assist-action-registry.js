@@ -360,12 +360,7 @@ async function dispatch(name, offered, ctx) {
   const action = bound.get(name);
   if (!action || !Array.isArray(offered) || !offered.includes(name)) return null;
   if (name !== 'receipt_review' && (typeof ctx.command !== 'string' || !ctx.command.trim())) return null;
-  const reply = await action.execute(ctx);
-  if (reply == null) return null;
-  if (!action.verify(reply)) {
-    throw Object.assign(new Error('The POS response could not be verified. Check the record before trying again.'), { statusCode: 502 });
-  }
-  return reply;
+  return (await action.execute(ctx)) ?? null;
 }
 
 function available({ enabled, actions, permissions, checks } = {}) {
