@@ -187,8 +187,10 @@ $(function () {
             ...(access.models?.premium ? [['premium',access.models?.premiumLabel||'Advanced',i18n.t('lang_assist_paid_desc','Enabled for this shop.')]] : [])
         ];
     }
-    function effortLevels(){
-        return modelChoice==='standard'?access.models?.standardEfforts||[]:(access.models?.assigned||[]).find(m=>m.id===modelChoice)?.efforts||[];
+    function effortLevels(id=modelChoice,catalog){
+        const levels=id==='standard'?access.models?.standardEfforts:
+            catalog?catalog.get(id):(access.models?.assigned||[]).find(m=>m.id===id)?.efforts;
+        return ['low','medium','high'].filter(level=>Array.isArray(levels)&&levels.includes(level));
     }
     function currentEffort(){
         const saved=readChoice(modelPreferenceKey()+'.effort.'+modelChoice);
@@ -241,6 +243,50 @@ $(function () {
                 });
             }
         }
+        const catalog=new Map((isModel?access.models?.assigned||[]:[]).map(m=>[m.id,m.efforts]));
+        function chooseModel(id,effort){
+            if(effort!==undefined)rememberChoice(modelPreferenceKey()+'.effort.'+id,effort);
+            modelChoice=id;
+            rememberChoice(modelPreferenceKey(),id);
+            updatePickers();
+            closePicker(true);
+        }
+        function selectEffort(id,label,description,levels,origin){
+            const editor=$('<section class="assist-effort-editor">').appendTo(picker);
+            const title=i18n.t('lang_reasoning_effort','Reasoning effort');
+            picker.attr('aria-label',title+' · '+label);
+            const back=$('<button type="button" class="assist-inline-action">').text('‹ '+heading).appendTo(editor);
+            $('<strong>').text(label).appendTo(editor);
+            $('<small>').text(description).appendTo(editor);
+            $('<p>').text(i18n.t('lang_assist_select_effort','Choose a reasoning level to use this model.')).appendTo(editor);
+            const saved=readChoice(modelPreferenceKey()+'.effort.'+id);
+            const active=levels.includes(saved)?saved:'default';
+            const choices=$('<div role="group">').attr('aria-label',title).appendTo(editor);
+            for(const level of ['default',...levels]){
+                $('<button type="button">').text(level[0].toUpperCase()+level.slice(1))
+                    .attr('aria-pressed',String(level===active)).appendTo(choices)
+                    .on('click',()=>chooseModel(id,level));
+            }
+            function cancel(){
+                editor.remove();
+                picker.attr('aria-label',heading);
+                origin.trigger('focus');
+            }
+            back.on('click',cancel);
+            editor.on('keydown',e=>{
+                if(e.originalEvent?.isComposing)return;
+                if(['Escape','ArrowLeft'].includes(e.key)){
+                    e.preventDefault();e.stopPropagation();
+                    if(!e.originalEvent?.repeat)cancel();
+                }
+                if(['ArrowDown','ArrowUp'].includes(e.key)){
+                    e.preventDefault();e.stopPropagation();
+                    const buttons=choices.children(),i=buttons.index(e.target);
+                    buttons.eq(e.key==='ArrowDown'?(i+1)%buttons.length:(i<=0?-1:i-1)).trigger('focus');
+                }
+            });
+            choices.find('[aria-pressed=true]').trigger('focus');
+        }
         const search=isModel?$('<input type="search">').attr({'aria-label':heading,placeholder:i18n.t('lang_assist_search_models','Search models')}).appendTo(picker):null;
         const rows=$('<div>').appendTo(picker);
         const status=isModel?$('<small class="assist-model-status" role="status">').appendTo(picker):null;
@@ -250,6 +296,7 @@ $(function () {
             rows.empty().scrollTop(0);
             const needle=searchText(String(search?.val()||''));
             const words=needle.split(' ');
+            picker.children('.assist-effort').prop('hidden',!!needle);
             const choices=isModel?modelOptions():modes;
             for(const [id,label,description] of choices){
                 if(needle){
@@ -257,24 +304,35 @@ $(function () {
                     if(!words.every(word=>terms.includes(word)))continue;
                 }
                 const selected=id===(isModel?modelChoice:access.mode);
-                const row=$('<button type="button" class="assist-picker-row">').attr('aria-pressed',String(selected)).appendTo(rows);
+                const levels=isModel?effortLevels(id,catalog):[];
+                const host=levels.length&&(!selected||needle)?$('<div class="assist-model-option">').appendTo(rows):rows;
+                const row=$('<button type="button" class="assist-picker-row">').attr('aria-pressed',String(selected)).appendTo(host);
+                if(host!==rows){
+                    const action=i18n.t('lang_assist_effort_action','Effort');
+                    const option=$('<button type="button" class="assist-model-effort" tabindex="-1">').text(action)
+                        .attr('aria-label',[action,label,description].join(' · ')).appendTo(host);
+                    option.on('click',()=>selectEffort(id,label,description,levels,option));
+                    row.on('keydown',e=>{
+                        if(e.key==='ArrowRight'&&!e.originalEvent?.isComposing){e.preventDefault();option.trigger('click');}
+                    });
+                }
                 const glyph=isModel?'spark':({read:'search',ask:'check',auto:'steer'})[id];
                 $('<span class="assist-choice-icon">').html(icon(glyph)).appendTo(row);
                 const text=$('<span class="assist-choice-text">').appendTo(row);
                 $('<b>').text(label).appendTo(text);$('<small>').text(description).appendTo(text);
                 if(selected)row.append(icon('check'));
                 row.on('click',()=>{
+                    if(isModel)return chooseModel(id);
                     closePicker(true);
-                    if(isModel){modelChoice=id;rememberChoice(modelPreferenceKey(),id);updatePickers();}
-                    else if(id!==access.mode)changeAccess(id);
+                    if(id!==access.mode)changeAccess(id);
                 });
             }
             if(status){
                 // Keep the catalog a single Tab stop even with hundreds of models.
-                const buttons=rows.children('button');
+                const buttons=rows.find('button.assist-picker-row');
                 const selected=buttons.filter('[aria-pressed=true]');
                 buttons.attr('tabindex','-1');
-                (selected.length?selected:buttons.first()).attr('tabindex','0');
+                (selected.length?selected:buttons.first()).attr('tabindex','0').siblings('.assist-model-effort').attr('tabindex','0');
                 const count=buttons.length;
                 status.text(!count?i18n.t('lang_assist_no_models','No matching models'):
                     !needle?'':count===1?i18n.t('lang_assist_one_match','1 match'):count+' '+i18n.t('lang_assist_models_found','matches'));
@@ -283,8 +341,9 @@ $(function () {
         render();
         if(search){
             rows.on('focusin','button',function(){
-                rows.children('[tabindex=0]').attr('tabindex','-1');
-                this.tabIndex=0;
+                rows.find('[tabindex=0]').attr('tabindex','-1');
+                $(this).attr('tabindex','0').siblings('.assist-model-effort').attr('tabindex','0');
+                if(this.matches('.assist-model-effort'))$(this).siblings('.assist-picker-row').attr('tabindex','0');
             });
             if(access.models?.canConfigure)$('<a class="assist-picker-row" href="#/settings/ai">').text('＋ Add your model').appendTo(picker).on('click',()=>{PosnicPro.openAssistModelEditor = true;
                 closePicker();
@@ -316,7 +375,7 @@ $(function () {
             return;
         }
         if(!$(e.target).closest('.assist-effort').length&&['ArrowDown','ArrowUp'].includes(e.key)){
-            e.preventDefault();const buttons=picker.find('.assist-picker-row:enabled'),i=buttons.index(document.activeElement);
+            e.preventDefault();const buttons=picker.find('.assist-picker-row:enabled'),i=buttons.index($(e.target).closest('.assist-model-option').find('.assist-picker-row').get(0)||document.activeElement);
             if(buttons.length){
                 const next=e.key==='ArrowDown'?(i+1)%buttons.length:(i<=0?buttons.length-1:i-1);
                 buttons.eq(next).trigger('focus');

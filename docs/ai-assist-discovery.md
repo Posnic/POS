@@ -333,6 +333,21 @@ For `pricing_version: 1`, each `line_total` already includes line tax and line d
 
 Keep pricing fields read-only. When amounts conflict, show the operator a warning and request a fresh review before confirmation. Never post a browser-calculated replacement amount. Older unversioned responses may omit line amounts and show only unit prices.
 
+## Choose a model and reasoning level
+
+Search the model menu by name, provider or account. The account description
+distinguishes shop models from models managed by Posnic. Selecting a result
+uses the last supported level for that model. To choose both together, use
+**Effort** on a search result, or focus the result and press Right Arrow.
+Only levels supported by the selected model are shown. Choose **Default**
+to omit the effort parameter. Use Escape or the back button to return to the
+filtered results without changing your selection.
+
+Preferences belong to the current user and outlet in this tab. They do not
+grant access. The API checks the current assignment and allowed effort on
+every request. When browser storage is unavailable, choices can still be
+used until the page reloads.
+
 ## Gross profit in business performance
 
 Choose **Show profit calculation** beneath the daily sales figures. The calculation

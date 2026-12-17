@@ -1625,6 +1625,33 @@
 }
 #ai-assist-chat .assist-model-status { display:block; flex:none; padding:4px 9px; font-size:12px; }
 #ai-assist-chat .assist-model-status:empty { padding:0; }
+#ai-assist-chat .assist-picker > .assist-effort[hidden],
+#ai-assist-chat .assist-picker:has(> .assist-effort-editor) > :not(.assist-effort-editor) { display:none; }
+#ai-assist-chat .assist-model-option { display:flex; align-items:center; gap:4px; }
+#ai-assist-chat .assist-model-option .assist-picker-row { min-width:0; flex:1; }
+#ai-assist-chat .assist-model-option .assist-model-effort,
+#ai-assist-chat .assist-effort-editor button {
+    min-height:44px; padding:5px 10px; font-size:13px; font-weight:600; border:1px solid var(--assist-border,#bac6d6);
+    background:var(--theme-card-bg,Canvas); color:inherit; border-radius:9px; white-space:normal; overflow-wrap:anywhere;
+}
+#ai-assist-chat .assist-model-option .assist-model-effort { max-width:35%; font-size:12px; padding-inline:7px; }
+#ai-assist-chat .assist-effort-editor { min-height:0; overflow:auto; padding:4px; overflow-wrap:anywhere; }
+#ai-assist-chat .assist-effort-editor strong { display:block; font-size:15px; margin-top:10px; }
+#ai-assist-chat .assist-effort-editor small { display:block; font-size:12px; }
+#ai-assist-chat .assist-effort-editor p { margin:10px 0; font-size:13px; }
+#ai-assist-chat .assist-effort-editor [role=group] { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+#ai-assist-chat .assist-effort-editor [role=group]:has(> button:nth-child(3):last-child) { grid-template-columns:repeat(3,minmax(0,1fr)); }
+#ai-assist-chat .assist-effort-editor [role=group] button { padding-inline:3px; font-size:12px; }
+@container (max-height:360px) {
+    #ai-assist-chat .assist-effort-editor p { display:none; }
+    #ai-assist-chat .assist-effort-editor [role=group] { margin-top:8px; }
+    #ai-assist-chat .assist-effort-editor strong { margin-top:4px; }
+}
+#ai-assist-chat .assist-effort-editor button[aria-pressed=true] { background:#16499e; color:#fff; border-color:#16499e; }
+#ai-assist-chat .assist-effort-editor button:hover,
+#ai-assist-chat .assist-model-option .assist-model-effort:hover { border-color:currentColor; }
+#ai-assist-chat .assist-model-option .assist-model-effort:focus-visible { outline-offset:-3px; }
+
 #ai-assist-chat .assist-model-picker .assist-picker-row:focus-visible { outline:2px solid currentColor; outline-offset:-3px; }
 #ai-assist-chat .assist-picker-row :is(b,small) { overflow-wrap:anywhere; }
 #ai-assist-chat .assist-effort { flex-wrap:wrap; }

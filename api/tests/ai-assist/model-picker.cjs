@@ -2,7 +2,7 @@
 // Exercise the shipped widget with an isolated catalog. No provider requests are made.
 const path=require('node:path'),fs=require('node:fs'),assert=require('node:assert/strict');
 const root=path.resolve(__dirname,'../../..');
-const puppeteer=require(path.join(root,'api/node_modules/puppeteer'));
+const puppeteer=require('puppeteer');
 const output=process.env.ASSIST_EVIDENCE_DIR||fs.mkdtempSync(path.join(require('node:os').tmpdir(),'assist-picker-'));
 fs.mkdirSync(output,{recursive:true});
 const results=[];
@@ -27,9 +27,10 @@ const results=[];
     if(blocked)Object.defineProperty(window,'sessionStorage',{get(){throw Error('Local storage unavailable');}});
     window.sent=[];
     const assigned=Array.from({length:24},(_,i)=>({id:String(i+1).padStart(32,'0'),label:'Catalog model '+i,provider:'bedrock'}));
+    assigned[0].efforts=['low','medium','high'];
     assigned.push({id:'a'.repeat(32),label:'Atlas Mini',provider:'openai',efforts:['low','medium']});
     window.models={standardLabel:'Nova 2 Lite',standardEfforts:['low','medium'],assigned,canConfigure:true,
-     shop:[{id:'shop-'+'b'.repeat(24),label:'Atlas Mini',provider:'openai'}]};
+     shop:[{id:'shop-'+'b'.repeat(32),label:'Atlas Mini',provider:'openai'}]};
     window.PosnicPro={local:{get:k=>k==='branch_id_set'?'test':null},i18n:{t:(_,v)=>v},request:(obj,ok)=>{
      if(obj.url==='ask-posnic/ask'){
       const {question,assist_model,assist_effort}=JSON.parse(obj.data);
@@ -132,6 +133,54 @@ const results=[];
    });
    await review('effort');
    await press('Escape');await send();
+   await task('Inspect another model without committing it',async()=>{
+    await page.click(trigger);await page.keyboard.sendCharacter('nova');
+    assert.ok(await page.$eval('.assist-effort',el=>!el.offsetHeight));
+    await press('ArrowDown');await press('Tab');
+    assert.ok(await page.$eval('.assist-model-effort',el=>el===document.activeElement));
+    await press('Enter');
+    assert.deepEqual(await page.$$eval('.assist-effort-editor [role=group] button',els=>els.map(el=>el.textContent)),['Default','Low','Medium']);
+    await review('choose');
+    await press('ArrowDown');await press('Escape');
+    assert.ok(await page.$eval('.assist-model-effort',el=>el===document.activeElement));
+    assert.equal(await page.$eval(search,e=>e.value),'nova');
+    assert.match(await label(),/^Posnic · Atlas Mini · medium$/);
+    await press('Escape');await press('Escape');
+   });
+   await task('Choose a model and its effort together',async()=>{
+    await page.click(trigger);await page.keyboard.sendCharacter('nova');await press('ArrowDown');
+    await press('ArrowRight');await press('ArrowDown');await press('Enter');
+    assert.equal(await label(),'Nova 2 Lite · low');
+    assert.ok(await page.$eval(trigger,el=>el===document.activeElement));
+    await send();
+    await page.click(trigger);await page.keyboard.sendCharacter('atlas');
+    assert.equal(await page.$$eval('.assist-model-effort',els=>els.length),1);
+    await page.tap('.assist-model-effort');
+    assert.equal(await page.$eval('.assist-effort-editor [aria-pressed=true]',e=>e.textContent),'Medium');
+    await page.tap('.assist-effort-editor [aria-pressed=true]');
+    assert.match(await label(),/^Posnic · Atlas Mini · medium$/);
+    await send();
+   });
+   await task('Select high effort on a supported model',async()=>{
+    await page.click(trigger);await page.keyboard.sendCharacter('catalog model 0');
+    await page.tap('.assist-model-effort');
+    await review('high');
+    assert.ok(await page.$eval('.assist-effort-editor',box=>box.scrollHeight<=box.clientHeight+1));
+    await page.tap('.assist-effort-editor [role=group] button:last-child');
+    assert.equal(await label(),'Catalog model 0 · high');
+    await send();
+   });
+   await task('Back out and reset the selected model to default',async()=>{
+    await page.click(trigger);await page.keyboard.sendCharacter('catalog model 0');
+    await page.tap('.assist-model-effort');
+    await page.tap('.assist-effort-editor > button');
+    assert.equal(await label(),'Catalog model 0 · high');
+    assert.equal(await page.$eval(search,e=>e.value),'catalog model 0');
+    await page.tap('.assist-model-effort');
+    await page.tap('.assist-effort-editor [role=group] button:first-child');
+    assert.equal(await label(),'Catalog model 0');
+    await send();
+   });
    await task('Reopen after catalog change',async()=>{
     await page.evaluate(()=>{window.models.assigned=[];window.models.defaultModel=window.models.shop[0].id;});
     await page.click('#ai-assist-chat [data-do=close]');await page.click('#ai-assist-launch');
@@ -139,7 +188,7 @@ const results=[];
    });
    await send();
    row.sent=await page.evaluate(()=>window.sent);
-   assert.deepEqual(row.sent.map(r=>[r.assist_model,r.assist_effort]),[['shop-'+'b'.repeat(24),undefined],['a'.repeat(32),'medium'],['shop-'+'b'.repeat(24),undefined]]);
+   assert.deepEqual(row.sent.map(r=>[r.assist_model,r.assist_effort]),[['shop-'+'b'.repeat(32),undefined],['a'.repeat(32),'medium'],['standard','low'],['a'.repeat(32),'medium'],['1'.padStart(32,'0'),'high'],['1'.padStart(32,'0'),undefined],['shop-'+'b'.repeat(32),undefined]]);
    assert.deepEqual(row.errors,[]);await page.close();
   }
  }finally{fs.writeFileSync(path.join(output,'Model-tasks.json'),JSON.stringify(results,null,2));await browser.close();}

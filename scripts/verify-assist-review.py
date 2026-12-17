@@ -2142,6 +2142,42 @@ def verify(archive):
                         require(digest(raw(stem+suffix+".png")) in images, "Profit screenshot")
             check_gross_profit()
 
+        effort_root = "Retest/model-effort/"
+        if 'id="proof108"' in page or any(k.startswith(effort_root) for k in names):
+            def check_model_effort():
+                def raw(name):
+                    return archive.read(effort_root + name)
+                require('id="proof108"' in page and raw("revision.txt").decode() in page and
+                        [t["title"] for t in workflow_rows(raw("route.tap").decode())] == [
+                            "assigned inference isolates concurrent effort and projects only public catalog fields",
+                            "paid model selection is licensed per Cloud shop and enforced on each request"
+                        ], "Model picker API tests")
+                route = read(effort_root + "route.json")
+                require([route[k] for k in ("unsupported","malformed","revoked")] == [400,400,403] and
+                        route["requests"] == [
+                            {"profile":"a"*32,"effort":"high","period":"week"},
+                            {"profile":"b"*32,"effort":"medium","period":"month"}
+                        ], "Concurrent model selection")
+                tasks = read(effort_root + "final/Model-tasks.json")
+                require([(r["width"], r["height"]) for r in tasks] ==
+                        [(320,568),(667,320),(768,1024),(1440,900)], "Model screen sizes")
+                shop = ("shop-"+"b"*32, None)
+                managed = ("a"*32, "medium")
+                high = "1".zfill(32)
+                for row in tasks:
+                    require(not row["errors"] and len(row["tasks"]) == 9 and
+                            len({task["name"] for task in row["tasks"]}) == 9 and
+                            all(t["completed"] and t["steps"] for t in row["tasks"]), "Picker interactions")
+                    require([(r["assist_model"],r.get("assist_effort")) for r in row["sent"]] ==
+                            [shop, managed, ("standard","low"), managed, (high,"high"), (high,None), shop],
+                            "Committed model requests")
+                    require([r["name"] for r in row["reviews"]] == ["accounts","empty","effort","choose","high"] and
+                            all(r["axe"] and r["passes"] and not r["violations"] and r["visible"] and
+                                not r["overflow"] for r in row["reviews"]), "Picker accessibility")
+                    for stage, state in [("before","accounts")] + [("final",r["name"]) for r in row["reviews"]]:
+                        require(digest(raw(f'{stage}/Model-{row["width"]}-{state}.png')) in images, "Picker screenshot")
+            check_model_effort()
+
         for name, start, stop, step in (("Cash previews", 0, 100, 2), ("Receipts", 1, 100, 2), ("Combined", 0, 100, 1)):
             row = f"<tr><td>{name}</td>"
             for records in (attempts, replay):
