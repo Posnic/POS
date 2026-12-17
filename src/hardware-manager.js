@@ -488,7 +488,7 @@ class HardwareManager {
         receiptPrinter = deviceName;
         const bytes = options.fastReceiptLines
           ? require('./receipt-fast').renderFastReceipt(options.fastReceiptLines, options.pageSize.replace('mm', ''))
-          : await require('./escpos-unicode').renderDesignedReceipt(htmlContent, options.pageSize.replace('mm', ''), undefined, { cut: options.cut !== false });
+          : await require('./escpos-unicode').renderDesignedReceipt(htmlContent, options.pageSize.replace('mm', ''), undefined, { cut: options.cut !== false, rollDots: options.rollDots });
         diagnostics?.record('print.rendered', { trace, bytes: bytes.length, durationMs: Date.now() - started });
         if (diagnostics?.holdPrint()) {
           capturedOnly = true;
@@ -594,7 +594,7 @@ class HardwareManager {
       const roll = options.fitReceipt === true && ['58mm', '80mm', '112mm'].includes(sizeKey);
       if (roll) {
         const fitted = await printWindow.webContents.executeJavaScript(
-          `(${fitDocument.toString()})(document, { roll: ${JSON.stringify(sizeKey.slice(0, -2))} })`
+          `(${fitDocument.toString()})(document, { roll: ${JSON.stringify(sizeKey.slice(0, -2))}, rollDots: ${options.rollDots === 512 ? 512 : 'null'} })`
         );
         if (fitted) Object.assign(pageSize, fitted);
       }
