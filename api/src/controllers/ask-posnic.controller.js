@@ -2543,10 +2543,12 @@ class AskPosnicController {
     }
     const allowedOutlets = hasOutletHistory ? await outletInsights.historyAccess(req) : new Set();
     const receipts = require('../services/ai-assist-receipts');
-    const [visibleReceipts, visiblePeople, currentDirectory] = await Promise.all([
+    const catalogHistory = require('../services/ai-assist-catalog');
+    const [visibleReceipts, visiblePeople, currentDirectory, destinations] = await Promise.all([
       receipts.visibleSavedReceipts(req, rows),
       require('../services/ai-assist-largest-bill').visibleSavedPeople(req,rows),
       employeeDirectory.currentDirectoryForHistory(req,preferences,rows),
+      catalogHistory.historyDestinations(req,rows),
     ]);
     const sessionRestricted = req.user.access?.sales?.session_filter === true;
     const session = sessionRestricted && id
@@ -2566,13 +2568,9 @@ class AskPosnicController {
           ['help', 'receipt_help', 'offline_help', 'refund_help'].includes(intent) ||
           (intent === 'guided_help' && !message.payload.page && !message.payload.refresh);
         const action = intent.endsWith('_action');
-        const catalogRead = require('../services/ai-assist-catalog').canReadHistory(
-          req,
-          message.payload
-        );
+        const catalogRead = catalogHistory.canReadHistory(req, message.payload, preferences, destinations);
         const capability = help ? 'help' : action || intent === 'purchase_receive' || intent === 'purchase_line' || catalogRead !== null ? 'actions' : 'insights';
         const allowed =
-          (!['clearance_coupon','cost','category_prices','margin_prices','cost_prices'].includes(message.payload.catalog_kind) || platform.capabilityAllowed(preferences,'insights',req.user)) &&
           (intent!==quoteFunnel.intent || (quoteFunnel.canRead(req,preferences) && message.payload.scope?.branch_id===platform.scope(req).branch_id)) &&
           (intent!==stockAgeing.intent || (stockAgeing.canRead(req,preferences) && message.payload.scope?.branch_id===platform.scope(req).branch_id)) &&
           (intent!=='expiry_pricing' || (canReadReorderReport(req,preferences) && message.payload.scope?.branch_id===platform.scope(req).branch_id)) &&

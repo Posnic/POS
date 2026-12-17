@@ -346,6 +346,68 @@ def draft_checks(read, raw):
                 'Approval screenshot')
 
 
+CATALOG_PATH = "Retest/catalog-access/"
+
+
+def catalog_checks(read):
+    """Reconcile signed replay results independently of the test's policy table."""
+    get = lambda name: read(CATALOG_PATH + name + ".json")
+    data = get("matrix")
+    kinds = set(data["matrix"])
+    sensitive = "cost category_prices margin_prices merge_items cost_prices clearance_coupon".split()
+    coupons = "budget_coupon seasonal_coupon coupon_retire customer_coupon quantity_coupon weekend_coupon clearance_coupon".split()
+    rules = {
+        "none": [],
+        "item": sensitive + "create price discount bundle archive restore variants barcodes categorise branch_share quantity_coupon weekend_coupon".split(),
+        "setting": coupons + ["tax", "group_pricing", "loyalty_program"],
+        "customer": "customer customer_group customer_contact group_pricing loyalty_program customer_coupon".split(),
+        "category": ["category", "categorise", "weekend_coupon"],
+        "branch": coupons, "financials": sensitive, "insights": sensitive,
+        "receiving": ["cost_prices"], "sharing": ["branch_share"],
+        "legacy destination": ["branch_share"],
+        "sales": ["clearance_coupon"], "session": ["clearance_coupon"],
+    }
+    require(kinds == set().union(*rules.values()), "Catalog operations")
+    rules.update(dict.fromkeys(["actions", "wrong outlet", "unknown operation"], kinds))
+    require(len(data["results"]) == len(rules) and
+            {r["missing"] for r in data["results"]} == set(rules), "Catalog profiles")
+    for row in data["results"]:
+        expected = {(kind, intent) for kind in rules[row["missing"]]
+                    for intent in ("catalog_review", "catalog_saved")}
+        require(row["checked"] == 2 * len(kinds) and len(row["hidden"]) == len(expected) and
+                set(map(tuple, row["hidden"])) == expected, "Catalog access mismatch")
+
+    for kind, denied in [
+        ("branch_share", ["membership revoked", "outlet removed", "outlet outside company"]),
+        ("quantity_coupon", ["item read revoked"]), ("merge_items", ["insights disabled"])
+    ]:
+        case = get(kind)
+        review = case["review"]
+        require(review["catalog_kind"] == kind and review["proposal"] and case["stock"] == [3, 3],
+                "Catalog review stock")
+        visible = ["initial"]
+        types = ["catalog_review"]
+        if kind == "branch_share":
+            saved = case["saved"]
+            require(review["destinationId"] == saved["destinationId"] != review["catalog_branch"] and
+                    review["catalog_branch"] == saved["catalog_branch"], "Catalog destination")
+            visible.append("membership restored")
+            types.append("catalog_saved")
+        expected = {(label, view): types if label in visible else ["restricted"] * len(types)
+                    for label in visible + denied for view in ("detail", "list")}
+        observed = {(r["label"], r["view"]): r["intents"] for r in case["results"]}
+        require(len(case["results"]) == len(expected) and observed == expected, "Catalog replay")
+    for kind in ("price", "discount"):
+        case = get(kind)
+        require(case["review"]["catalog_kind"] == case["result"]["catalog_kind"] == kind and
+                case["result"]["intent"] == "catalog_saved" and
+                case["rejected"]["type"] == case["replay"]["type"] == "error", "Catalog decision")
+        require(case["before"] == dict(price=50, discount=0, quantity=20) and
+                case["after"] == dict(price=75 if kind == "price" else 50,
+                                      discount=10 if kind == "discount" else 0, quantity=20),
+                "Catalog balances")
+
+
 def verify(archive):
     names = archive.namelist()
     require(len(names) == len(set(k.casefold() for k in names)), "Duplicate path")
@@ -424,6 +486,21 @@ def verify(archive):
             rejected.append(reason)
         else:
             raise ValueError("Accepted invalid control: " + reason)
+
+    if any(k.startswith(CATALOG_PATH) for k in names):
+        catalog_checks(read)
+
+        def catalog_fault(file, mutate):
+            def altered(key):
+                data = read(key)
+                if key == CATALOG_PATH + file + ".json":
+                    mutate(data)
+                return data
+            return lambda: catalog_checks(altered)
+
+        reject("Catalog access mismatch", catalog_fault("matrix", lambda d: d["results"][1]["hidden"].pop()))
+        reject("Catalog replay", catalog_fault("branch_share", lambda d: d["results"][2].update(intents=["catalog_review"])))
+        reject("Catalog balances", catalog_fault("price", lambda d: d["after"].update(quantity=19)))
 
     if DRAFT_PATH+'drafts.json' in names:
         draft_checks(read, archive.read)

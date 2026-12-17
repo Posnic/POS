@@ -1966,7 +1966,7 @@ test('discount command asks for scope and carries its percentage into the select
   assert.equal((await records.findOne({_id:included})).discount_percentage,undefined);
   await records.updateOne({_id:changed},{$set:{discount_amount:3}});
   const route='reviews/'+review.proposal+'/confirm';
-  const saved=await post(route);assert.match(saved.answer,/Applied 10% to 1 items.*Skipped 1/);
+  const saved=await post(route);assert.match(saved.answer,/Applied 10% to 1 item\. Skipped 1 item that changed after review\./);
   assert.equal((await post(route)).answer,saved.answer);
   assert.equal((await records.findOne({_id:included})).discount_percentage,10);
   assert.equal((await records.findOne({_id:fixed})).discount_amount,8);
@@ -19134,6 +19134,168 @@ test('catalog export retrieves the full scoped result across pages',async()=>{
   if(process.env.CATALOG_EXPORT_REPORT) fs.writeFileSync(process.env.CATALOG_EXPORT_REPORT,JSON.stringify({params,first,second},null,2));
 });
 
+for(const kind of ['branch_share','quantity_coupon','merge_items'])test('catalog history rechecks current rights for '+kind,async t=>{
+  const destination=new ObjectId(),users=db.collection('users'),branches=db.collection('branches');
+  const destinationAccess={branch_id:destination};
+  await branches.insertOne({_id:destination,license,branch_name:'South Market'});
+  t.after(()=>branches.deleteOne({_id:destination}));
+  await users.updateOne({_id:owner},{$push:{branch_access:destinationAccess},$set:{'access.branch.write':true}});
+  const product={name:'Green Tea',available_quantity:3,tax_type:'inclusive',selling_price:40};
+  await item('TEA',product);
+  await item('GREEN',product);
+  const question={branch_share:'Copy SKU TEA to branch South Market',
+    quantity_coupon:'Create coupon BULK10 for 10% off 5 or more of SKU TEA',
+    merge_items:'Merge SKU TEA into SKU GREEN'}[kind];
+  const review=await ask(question);
+  assert.equal(review.catalog_kind,kind,review.answer);
+  assert.ok(review.proposal);
+  const confirm='reviews/'+review.proposal+'/confirm';
+  const saved=kind==='branch_share'?await post(confirm,{}):null;
+  const count=saved?2:1;
+  const history=assistant+'history/'+review.conversation_id;
+  const results=[];
+  async function inspect(label,visible){
+    for(const route of [history,assistant+'history?page=1']){
+      const data=await call(route);
+      const chat=route===history?data:data.chats.find(c=>String(c._id)===review.conversation_id);
+      const replies=chat.messages.filter(m=>m.role==='assistant').map(m=>m.payload);
+      const intents=replies.map(r=>r.intent);
+      assert.equal(replies.length,count);
+      assert.deepEqual(intents,visible?[review.intent,...(saved?[saved.intent]:[])]:Array(count).fill('restricted'),label);
+      if(visible)assert.equal(replies[0].answer,review.answer);
+      else for(const reply of replies)assert.deepEqual(Object.keys(reply).sort(),['answer','intent','metrics','mode']);
+      results.push({label,view:route===history?'detail':'list',intents});
+    }
+  }
+  await inspect('initial',true);
+  if(saved){
+    await users.updateOne({_id:owner},{$pull:{branch_access:destinationAccess}});
+    await inspect('membership revoked',false);
+    await post(confirm,{},{status:403});
+    await users.updateOne({_id:owner},{$push:{branch_access:destinationAccess}});
+    await inspect('membership restored',true);
+    await branches.updateOne({_id:destination},{$set:{del_status:1}});
+    await inspect('outlet removed',false);
+    await branches.updateOne({_id:destination},{$unset:{del_status:1},$set:{license:new ObjectId()}});
+    await inspect('outlet outside company',false);
+    assert.equal(await db.collection('items').countDocuments({license,branch_id:destination,itemid:'TEA'}),1);
+  }else if(kind==='merge_items'){
+    await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$set:{insights_enabled:false}},{upsert:true});
+    await inspect('insights disabled',false);
+    await post(confirm,reviewedMerge(review),{status:403});
+  }else{
+    await users.updateOne({_id:owner},{$set:{'access.item.read':false}});
+    await inspect('item read revoked',false);
+    await post(confirm,{},{status:403});
+    assert.equal(await db.collection('coupons').countDocuments({...scope,code:'BULK10'}),0);
+  }
+  const products=await db.collection('items').find(scope).toArray();
+  assert.deepEqual(products.map(p=>p.available_quantity),[3,3]);
+  if(process.env.CATALOG_HISTORY_DIR)fs.writeFileSync(path.join(process.env.CATALOG_HISTORY_DIR,kind+'.json'),
+    JSON.stringify({question,review,saved,results,stock:products.map(p=>p.available_quantity)},null,2));
+});
+
+for(const [kind,question] of [['price','Edit SKU TEA to Rs75'],['discount','Add 10% discount to all items']]){
+  test('catalog history and approval require current item visibility for '+kind,async()=>{
+    const id=await item('TEA',{name:'Tea',selling_price:50,available_quantity:20});
+    const records=db.collection('items');
+    const snapshot=async()=>{
+      const row=await records.findOne({_id:id});
+      return {price:row.selling_price,discount:row.discount_percentage??0,quantity:row.available_quantity};
+    };
+    const review=await ask(question);
+    assert.equal(review.catalog_kind,kind);
+    const route='reviews/'+review.proposal+'/confirm';
+    const read=enabled=>db.collection('users').updateOne({_id:owner},{$set:{'access.item.read':enabled}});
+    const before=await snapshot();
+    await read(false);
+    const rejected=await post(route,{},{status:403,envelope:true});
+    assert.deepEqual(await snapshot(),before);
+    await post('ask',{question},{status:403});
+    await read(true);
+    const result=await post(route);
+    assert.equal(result.intent,'catalog_saved');
+    if(kind==='discount'){
+      assert.match(review.answer,/on 1 active item at this outlet/);
+      assert.equal(result.answer,'Applied 10% to 1 item.');
+    }
+    const after=await snapshot();
+    assert.deepEqual(after,{price:kind==='price'?75:50,discount:kind==='discount'?10:0,quantity:20});
+    await read(false);
+    const replay=await post(route,{},{status:403,envelope:true});
+    const history=await call(assistant+'history/'+review.conversation_id);
+    assert.deepEqual(history.messages.filter(m=>m.role==='assistant').map(m=>m.payload.intent),['restricted','restricted']);
+    assert.deepEqual(await snapshot(),after);
+    await read(true);
+    assert.deepEqual(await post(route),result);
+    assert.deepEqual(await snapshot(),after);
+    if(process.env.CATALOG_HISTORY_DIR)fs.writeFileSync(path.join(process.env.CATALOG_HISTORY_DIR,kind+'.json'),
+      JSON.stringify({question,review,before,rejected,result,after,replay},null,2));
+  });
+}
+
+test('catalog history access matrix checks each saved operation independently',async t=>{
+  // Seed only historical envelopes. The signed history endpoint must evaluate
+  // today's rights for each row, even when it shares a chat with allowed rows.
+  const matrix={
+    create:['item'],price:['item'],discount:['item'],bundle:['item'],archive:['item'],restore:['item'],
+    variants:['item'],barcodes:['item'],categorise:['item','category'],category:['category'],
+    cost:['item','financials','insights'],category_prices:['item','financials','insights'],
+    margin_prices:['item','financials','insights'],merge_items:['item','financials','insights'],
+    cost_prices:['item','financials','insights','receiving'],
+    branch_share:['item','sharing'],customer:['customer'],customer_group:['customer'],
+    customer_contact:['customer'],group_pricing:['customer','setting'],loyalty_program:['customer','setting'],
+    tax:['setting'],budget_coupon:['setting','branch'],seasonal_coupon:['setting','branch'],
+    coupon_retire:['setting','branch'],customer_coupon:['setting','branch','customer'],
+    quantity_coupon:['setting','branch','item'],weekend_coupon:['setting','branch','item','category'],
+    clearance_coupon:['setting','branch','item','financials','insights','sales','session']
+  };
+  const registered=require('../../src/services/ai-assist-action-registry').catalogKinds;
+  for(const kind of Object.values(registered))assert.ok(Object.hasOwn(matrix,kind),'Add history coverage for '+kind);
+  const destination=new ObjectId(),id=new ObjectId(),users=db.collection('users');
+  const chats=db.collection('ask_posnic_conversations'),prefs=db.collection('ask_posnic_preferences');
+  const branches=db.collection('branches');
+  await branches.insertOne({_id:destination,license,branch_name:'Second store'});
+  t.after(async()=>{await branches.deleteOne({_id:destination});await chats.deleteOne({_id:id});});
+  const messages=Object.keys(matrix).flatMap(catalog_kind=>['catalog_review','catalog_saved'].map(intent=>({
+    role:'assistant',at:new Date(),payload:{intent,catalog_kind,catalog_branch:String(branch),
+      ...(catalog_kind==='branch_share'?{destinationId:String(destination)}:{}),
+      answer:'Protected '+catalog_kind,proposal:String(new ObjectId())}
+  })));
+  await chats.insertOne({_id:id,user_id:String(cashier),license:String(license),branch_id:String(branch),messages});
+  const results=[];
+  for(const missing of ['none','item','customer','category','setting','receiving','sales','session','financials',
+      'branch','sharing','insights','actions','wrong outlet','unknown operation','legacy destination']){
+    const access=Object.fromEntries(['item','setting','customer','category','receiving','sales','branch']
+      .map(module=>[module,{read:module!==missing,write:module!=='branch'||missing!=='branch'}]));
+    access.item.write=missing!=='sharing';
+    access.dashboard={financials:missing!=='financials'};
+    access.sales.session_filter=missing==='session';
+    await users.updateOne({_id:cashier},{$set:{access,branch_access:[{branch_id:branch},{branch_id:destination}]}});
+    await prefs.updateOne({license:String(license)},{$set:{actions_enabled:missing!=='actions',insights_enabled:missing!=='insights'}},{upsert:true});
+    await chats.updateOne({_id:id},{$set:{messages:messages.map(m=>({...m,payload:{...m.payload,
+      ...(missing==='wrong outlet'?{catalog_branch:String(destination)}:{}),
+      ...(missing==='unknown operation'?{catalog_kind:'future_operation'}:{}),
+      ...(missing==='legacy destination'?{destinationId:null}:{})}}))}});
+    const chat=await call(assistant+'history/'+id,{bearer:staffToken});
+    assert.equal(chat.messages.length,messages.length);
+    const hidden=[];
+    for(const [i,m] of messages.entries()){
+      const kind=m.payload.catalog_kind,actual=chat.messages[i].payload;
+      const blocked=matrix[kind].includes(missing)||['wrong outlet','unknown operation','actions'].includes(missing)||
+        (missing==='legacy destination'&&kind==='branch_share');
+      assert.equal(actual.intent,blocked?'restricted':m.payload.intent,missing+' / '+kind+' / '+m.payload.intent);
+      if(blocked){
+        assert.deepEqual(Object.keys(actual).sort(),['answer','intent','metrics','mode']);
+        hidden.push([kind,m.payload.intent]);
+      }else assert.equal(actual.answer,m.payload.answer);
+    }
+    results.push({missing,checked:messages.length,hidden});
+  }
+  if(process.env.CATALOG_HISTORY_DIR)fs.writeFileSync(path.join(process.env.CATALOG_HISTORY_DIR,'matrix.json'),
+    JSON.stringify({matrix,results},null,2));
+});
+
 test('branch catalogue assignment reviews one product, preserves stock and rejects stale copies',async()=>{
   const destination=new ObjectId();
   await db.collection('branches').insertOne({_id:destination,license,branch_name:'South Market'});
@@ -34688,7 +34850,7 @@ test('product merge checks both stock journals and transfer legs again at approv
   assert.ok(first.proposal);
   const history=require('../../src/services/ai-assist-catalog').canReadHistory;
   const user=await db.collection('users').findOne({_id:owner});
-  const visible=(payload,branchId,actor=user)=>history({user:actor,tenantContext:{branchId}},payload);
+  const visible=(payload,branchId,actor=user)=>history({user:actor,tenantContext:{branchId}},payload,{insights_enabled:true});
   assert.equal(visible(first,branch),true);
   assert.equal(visible(first,otherBranch),false);
   assert.equal(visible(first,branch,{access:{item:{read:false}}}),false);
