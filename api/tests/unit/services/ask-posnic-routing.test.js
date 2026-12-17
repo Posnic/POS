@@ -772,3 +772,58 @@ test.each(['action','interpret'])('contextual receipt %s uses a scoped plan with
     expect((await run('latest')).receiptReview).toBeUndefined();
   }
 });
+
+test.each([
+  ['Riverdale','River',false],
+  ['river.k','river',false],
+  ['river-12','river',false],
+  ['River_23','River',false],
+  ['O’Neil','Neil',false],
+  ['River@example.org','River',false],
+  ['River@example.org','example.org',false],
+  ['அருண்','அரு',false],
+  ['River','RIVER',true],
+  ['River’s','River',true],
+  ['River.K','River.K',true],
+  ['river+pos@example.org','river+pos@example.org',true],
+  ['李明','李明',true],
+  ['அருண்','அருண்',true],
+])('employee name %s must support the whole proposed identity %s',async (operator,proposed,accepted)=>{
+  const result=await clarify('What did '+operator+' ring up at the till today?', 'interpret',
+    {reportAllowed:true,employeeReportAllowed:true},
+    async()=>({status:true,data:{text:JSON.stringify({report:'employee',employeeName:proposed,period:'today'})}}));
+  if(accepted)expect(result.tool).toMatchObject({intent:'employee_sales',employeeName:operator.replace(/’s$/,''),period:'today'});
+  else expect(result.tool).toBeUndefined();
+});
+
+test.each(['Mira','Amy','Mira-A','Mira-Amy@shop'])('loyalty cannot use part of the requested account (%s)',async customerName=>{
+  const result=await clarify('How is Mira-Amy@shop.example doing with rewards?', 'interpret',
+    {loyaltyReportAllowed:true},async()=>({status:true,data:{text:JSON.stringify({
+      toolUse:{name:'report',input:{report:'loyaltyPoints',customerName,period:null}}
+    })}}));
+  expect(result.tool).toBeUndefined();
+});
+
+test('report identity preserves the operator text and removes the correct occurrence from filters',()=>{
+  const {reportIdentity}=require('../../../src/services/ai-assist-report-capabilities');
+  expect(reportIdentity('Cashier Cash took card today.', 'cash')).toEqual({
+    name:'Cash',filters:'Cashier   took card today.',
+  });
+  expect(reportIdentity("Show sales by O'Neil.", "O'Neil").name).toBe("O'Neil");
+  expect(reportIdentity('Show sales by r.k.', 'r.k').name).toBe('r.k');
+  expect(reportIdentity('Show sales by rak.', 'r.k')).toBeUndefined();
+  expect(reportIdentity('Show sales by Alice.', ' Alice')).toBeUndefined();
+});
+
+test('employee plan with no optional period uses the question and never substitutes a store total',async()=>{
+  const proposal={report:'employee',employeeName:'alex.s'};
+  const result=await clarify('What did Alex.S ring up at the till yesterday?', 'interpret',
+    {reportAllowed:true,employeeReportAllowed:true},
+    async()=>({status:true,data:{text:JSON.stringify(proposal)}}));
+  expect(result.tool).toMatchObject({intent:'employee_sales',employeeName:'Alex.S',period:'yesterday'});
+});
+
+test('direct cashier queries retain the full tagged email address',()=>{
+  const {salesRequest}=require('../../../src/services/ai-assist-employees');
+  expect(salesRequest('Sales by river+pos@example.org today').name).toBe('river+pos@example.org');
+});

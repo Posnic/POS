@@ -103,6 +103,15 @@ test('capability discovery follows the authenticated shop, role and approval mod
   const before=await snapshot();
   const ownerView=await get();
   assert.equal(ownerView.version,1);
+  const detailed=await get({},'?version=2');
+  assert.equal(detailed.version,2);
+  const withoutSchemas=view=>view.reports.map(({parameters,...rest})=>rest);
+  assert.deepEqual(withoutSchemas(detailed),ownerView.reports);
+  assert.deepEqual(detailed.actions,ownerView.actions);
+  assert.ok(!detailed.reports.some(r=>r.name==='employee'));
+  await get({status:400},'?version=3');
+  await get({status:400},'?version=1&version=2');
+  await get({outlet:otherBranch,status:403},'?version=2');
   for(const overrides of [{session_secret:'unexpected'},{mode:'unrestricted'},{mode:'read'},
     {reports:[ownerView.reports[0],ownerView.reports[0]]}]){
     assert.throws(()=>validate({type:'success',data:{...ownerView,...overrides}}),assert.AssertionError);
@@ -112,11 +121,17 @@ test('capability discovery follows the authenticated shop, role and approval mod
   assert.ok(ownerView.reports.some(x=>x.name==='total'),ownerView.reports.map(x=>x.name).join(','));
   const staff=await get({bearer:staffToken});
   assert.ok(!staff.reports.some(x=>x.name==='total'||x.name==='tax'));
+  const staffDetailed=await get({bearer:staffToken},'?version=2&mode=auto');
+  assert.deepEqual(withoutSchemas(staffDetailed),staff.reports);
+  assert.deepEqual(staffDetailed.actions,staff.actions);
   const info=await call(assistant+'status',{bearer:staffToken});
   assert.ok(!info.capabilities.includes('tax_payable')&&!info.capabilities.includes('sales'));
   const users=db.collection('users');
   await users.updateOne({_id:owner},{$set:{'access.report.read':true}});
   assert.ok((await get()).reports.some(x=>x.name==='tax'));
+  const granted=await get({},'?version=2');
+  assert.deepEqual(granted.reports.find(r=>r.name==='employee').parameters.required,['report','employeeName']);
+  assert.deepEqual(granted.reports.find(r=>r.name==='customer').parameters.required,['report','customerName']);
   await users.updateOne({_id:owner},{$set:{'access.sales.session_filter':true}});
   assert.ok(!(await get()).reports.some(x=>x.name==='tax'));
   await users.updateOne({_id:owner},{$unset:{'access.report':'','access.sales.session_filter':''}});
@@ -135,6 +150,9 @@ test('capability discovery follows the authenticated shop, role and approval mod
   assert.equal(read.mode,'read');
   assert.deepEqual(read.actions,[]);
   assert.deepEqual(read.reports,ownerView.reports);
+  const readDetailed=await get({},'?version=2');
+  assert.deepEqual(readDetailed.actions,[]);
+  assert.deepEqual(readDetailed.reports,detailed.reports);
   await mode('ask');
   assert.deepEqual(await get(),ownerView);
   assert.deepEqual(await snapshot(),before);
@@ -147,13 +165,14 @@ test('capability discovery follows the authenticated shop, role and approval mod
   assert.ok(readonly.presentation.rows.every(row=>row[0]==='Report'));
   await mode('ask');
   if(process.env.CAPABILITY_PROOF)fs.writeFileSync(process.env.CAPABILITY_PROOF,JSON.stringify({
-    ownerView,staff,read,directory:{intent:directory.intent,answer:directory.answer,presentation:directory.presentation},
+    detailed,staffDetailed,readDetailed,granted,ownerView,staff,read,directory:{intent:directory.intent,answer:directory.answer,presentation:directory.presentation},
     readonly:{intent:readonly.intent,answer:readonly.answer,presentation:readonly.presentation}
   },null,2));
   cloud=false;
   try{
     const community=await get();
     assert.deepEqual(community,{version:1,mode:'read',actions:[],reports:[]});
+    assert.deepEqual(await get({},'?version=2'),{...community,version:2});
   }finally{cloud=true;}
   assert.equal(inference.mock.callCount(),0);
   assert.deepEqual((await snapshot()).slice(0,4),before.slice(0,4));

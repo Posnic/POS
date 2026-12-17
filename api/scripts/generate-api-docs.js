@@ -186,18 +186,20 @@ function buildSpec(groups, validators) {
       if (full === '/ask-posnic/capabilities' && r.method === 'GET') {
         op.summary = 'Discover AI Assist reports and actions for the current operator';
         op.description = 'Use the signed-in JWT and selected outlet. Refresh after changes to role, outlet or approval mode. These schemas describe planner arguments only. Submit natural language to POST /ask-posnic/ask. All execution and confirmation checks remain server-side.';
+        op.parameters=[{in:'query',name:'version',required:false,schema:{type:'integer',enum:[1,2],default:1},
+          description:'Version 2 includes a JSON Schema for each report. Omit optional fields when unspecified.'}];
         const text = { type: 'string' };
         const record = properties => ({type:'object',additionalProperties:false,required:Object.keys(properties),properties});
         const list = properties => ({type:'array',items:record(properties)});
         op.responses[200] = {description:'Current operator capabilities. Read-only mode returns no actions.',
           content:{'application/json':{schema:record({
             type:{type:'string',enum:['success']},
-            data:record({
-              version:{type:'integer',enum:[1]},mode:{type:'string',enum:['read','ask','auto']},
-              reports:list({name:text,intent:text,description:text}),
+            data:{oneOf:[1,2].map(version=>record({
+              version:{type:'integer',enum:[version]},mode:{type:'string',enum:['read','ask','auto']},
+              reports:list({name:text,intent:text,description:text,...(version===2?{parameters:{type:'object',additionalProperties:true}}:{})}),
               actions:list({name:text,category:text,description:text,parameters:{type:'object',additionalProperties:true},
                 risk:text,approval:text,outletScope:text,review:text}),
-            }),
+            }))},
           })}}};
         op.responses[403] = {description:'Outlet or AI Assist access denied'};
         op.responses[429] = {description:'Request limit reached'};

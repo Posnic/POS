@@ -17,7 +17,7 @@ const reportCapabilities = {
     description:'Group recorded sales by each customer at this outlet in the requested period. Include bill counts and separate currencies. No top limit, name or payment filter.'},
   customerRanking: {intent:'customer_ranking',permission:'customerRankingAllowed',
     description:'Rank top customers by actual recorded sales or historical lifetime spend. Default all time. No name or payment filter. Never forecasts future value.'},
-  loyaltyPoints: {intent:'loyalty_points',permission:'loyaltyReportAllowed',
+  loyaltyPoints: {person:'customerName',intent:'loyalty_points',permission:'loyaltyReportAllowed',
     description:'Current rewards wallet and membership tier for one named customer. Supply customerName exactly. No period, spend or adjustment.'},
   customerMatches: {intent:'customer_matches',permission:'visitReportAllowed',
     description:'Review client directory records with shared or overlapping contact information, duplicate accounts or repeat registrations. Email or phone review only. No merge, deletion, transactions or dates.'},
@@ -139,14 +139,14 @@ const reportCapabilities = {
   cashierComparison: {intent:'cashier_comparison', permission:'employeeReportAllowed', description:'Compare checkout operators, cashiers or staff on ticket size (average bill), transaction counts, revenue or productivity. Use bills per clocked hour where completed shifts are available, otherwise bills per selling day. Group by employee and currency, never by hour of day.'},
   teamSales: {calendarActivity:true, intent:'employee_performance', permission:'employeeReportAllowed', description:'Show attributed revenue and bill counts for every assigned outlet employee in the period, including those with no recorded sales. Each receipt currency is reported separately.'},
   employeeLeader: {calendarActivity:true, intent:'employee_ranking', permission:'employeeReportAllowed', description:'Find the highest revenue salesperson in the current outlet for a period. Rank attributed sales by receipt currency, including ties. No tender or item filter.'},
-  employee: {additionalPermission:'employeeReportAllowed',calendarActivity:true, intent: 'employee_sales', description: 'Sales rung up by one named cashier or staff member. Supply employeeName. May be filtered by payment method.' },
-  customerStatement:{intent:'customer_revenue',profile:'statement',permission:'statementAllowed',
+  employee: {person:'employeeName',additionalPermission:'employeeReportAllowed',calendarActivity:true, intent: 'employee_sales', description: 'Sales rung up by one named cashier or staff member. Supply employeeName. May be filtered by payment method.' },
+  customerStatement:{person:'customerName',intent:'customer_revenue',profile:'statement',permission:'statementAllowed',
     description:'Account statement for one customer showing bills issued, returned amounts, net settled and outstanding. Copy customerName exactly. Omit period for all time.'},
-  customerPurchases:{intent:'customer_revenue',profile:'history',permission:'customerProductsAllowed',
+  customerPurchases:{person:'customerName',intent:'customer_revenue',profile:'history',permission:'customerProductsAllowed',
     description:'Purchase history grouped by product for a named customer. Include customerName exactly. Use null period for lifetime.'},
-  customerSuggestions:{intent:'customer_revenue',profile:'recommend',permission:'customerProductsAllowed',
+  customerSuggestions:{person:'customerName',intent:'customer_revenue',profile:'recommend',permission:'customerProductsAllowed',
     description:'Suggest in-stock repeat purchases for one named shopper based on their previous receipts. Copy customerName exactly. Use null period for lifetime.'},
-  customer: {calendarActivity:true,
+  customer: {person:'customerName',calendarActivity:true,
     intent: 'customer_revenue',
     description: 'Total recorded sales for one named customer',
   },
@@ -233,6 +233,68 @@ const reportGates = Object.freeze(Object.fromEntries(
   })
 ));
 Object.freeze(reportCapabilities);
+
+const periods = Object.freeze([
+  'today',
+  'yesterday',
+  'this week',
+  'last week',
+  'this month',
+  'last month',
+  'this year',
+  'last year',
+]);
+const futureDeliveryPeriods = Object.freeze(['tomorrow', 'next week', 'next month', 'next year']);
+const deliveryPeriods = Object.freeze([...periods, ...futureDeliveryPeriods]);
+
+// Share the parameter vocabulary between discovery and planner validation.
+// Business handlers still check the original question and outlet permissions.
+const currentReports = new Set([
+  'compareBranchStock','suggestTransfers','salesForecast',
+  'supplierBalances','marginReview','loyaltyPoints','negativeStock','zeroStock','depletedStock',
+  'missingSellingPrices','belowPurchaseCost','missingPurchaseCosts','missingProductImages',
+  'incompleteCatalog','duplicateProducts','catalogNameReview',
+]);
+const currentPermissions = new Set([
+  'visitReportAllowed','receivableReportAllowed','openAccountsAllowed','payableAgeingAllowed',
+]);
+function reportParameters(key) {
+  if (!Object.hasOwn(reportCapabilities,key)) throw new Error('Unknown report');
+  const entry=reportCapabilities[key];
+  const properties={report:{type:'string',enum:[key]}};
+  const required=['report'];
+  if (entry.person) {
+    properties[entry.person]={type:'string',minLength:1,maxLength:100,pattern:'\\S',
+      description:'Copy the complete name or username from the operator request.'};
+    required.push(entry.person);
+  }
+  if (!currentReports.has(key) && !currentPermissions.has(entry.permission) &&
+      !planningIntents.includes(entry.intent) && !entry.trendWindow && entry.permission!=='registerAllowed') {
+    const values=key==='outstandingOrders' ? deliveryPeriods :
+      ['stockAgeing','stockValuation'].includes(key) ? ['today'] : periods;
+    properties.period={type:'string',enum:[...values]};
+  }
+  return {type:'object',additionalProperties:false,properties,required};
+}
+
+// Preserve combining marks, joined names, email addresses and user IDs.
+// A sentence-ending dot and the possessive suffix are outside the name.
+function reportIdentity(question,value) {
+  if (typeof value!=='string' || !value.trim() || value.length>100 || value!==value.trim()) return;
+  // Treat an identifier as a literal even when it contains regex punctuation.
+  const escaped=value.replace(/[.*+?^{}$()|[\]\\]/g,'\\$&');
+  const word=/[\p{L}\p{M}\p{N}_@\u200c\u200d]/u;
+  const join=/[.+’'\p{Pd}]/u;
+  const attached=chars=>word.test(chars[0] || '') ||
+    (join.test(chars[0] || '') && word.test(chars[1] || ''));
+  for (const match of question.matchAll(new RegExp(escaped,'giu'))) {
+    const before=question.slice(0,match.index);
+    const after=question.slice(match.index+match[0].length);
+    const left=Array.from(before).reverse(), right=Array.from(after);
+    if (attached(left) || (attached(right) && !/^['’]s(?![\p{L}\p{M}\p{N}_@])/iu.test(after))) continue;
+    return {name:match[0],filters:before+' '+after};
+  }
+}
 
 function availableReports(context) {
   if (!context) return {};
@@ -331,4 +393,4 @@ function salesGrouping(question) {
   return 'outlet_comparison';
 }
 
-module.exports = { expiryPricing, salesGrouping, employeeReportIntents, customerReportIntents, receivableIntents, customerTrendIntents, planningIntents, reportCapabilities, reportGates, availableReports, commerceReports, offeredCommerce, explicitCommerce, commercePlan, stockExpiry, expiryQuery };
+module.exports = { periods, deliveryPeriods, futureDeliveryPeriods, reportParameters, reportIdentity, expiryPricing, salesGrouping, employeeReportIntents, customerReportIntents, receivableIntents, customerTrendIntents, planningIntents, reportCapabilities, reportGates, availableReports, commerceReports, offeredCommerce, explicitCommerce, commercePlan, stockExpiry, expiryQuery };

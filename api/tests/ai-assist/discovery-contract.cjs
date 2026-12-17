@@ -18,6 +18,16 @@ module.exports = function discoveryContract(spec) {
       assert.ok(names.every(Boolean), 'Missing capability name');
       assert.equal(new Set(names).size, names.length, 'Duplicate capability name');
     }
+    if(response.data.version===2)for(const report of reports){
+      assert.deepEqual(report.parameters.properties.report.enum,[report.name]);
+      assert.equal(report.parameters.additionalProperties,false);
+      const accepts=ajv.compile(report.parameters);
+      const input={report:report.name};
+      for(const field of report.parameters.required)if(field!=='report')input[field]='River';
+      assert.ok(accepts(input),ajv.errorsText(accepts.errors));
+      assert.ok(!accepts({...input,branch_id:'override'}));
+      assert.ok(!accepts({...input,report:'other'}));
+    }
     for (const action of actions) {
       assert.equal(action.parameters.type, 'object');
       ajv.compile(action.parameters);

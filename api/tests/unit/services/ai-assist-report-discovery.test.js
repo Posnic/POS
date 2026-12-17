@@ -52,3 +52,33 @@ test.each([{},Object.create(grants),{reportAllowed:'false'},{reportAllowed:1}])(
       }
     }
   });
+
+test('every registered report exposes a closed, independently usable planner schema',()=>{
+  const {reportParameters}=require('../../../src/services/ai-assist-report-capabilities');
+  const ajv=new (require('ajv'))();
+  const namedCustomers=['customer','loyaltyPoints','customerSuggestions','customerPurchases','customerStatement'];
+  for(const key of keys){
+    const schema=reportParameters(key);
+    const validate=ajv.compile(schema);
+    const input={report:key};
+    const person=key==='employee'?'employeeName':namedCustomers.includes(key)?'customerName':null;
+    if(person){
+      expect(validate(input)).toBe(false);
+      for(const bad of ['','   ','a'.repeat(101),{},true])expect(validate({...input,[person]:bad})).toBe(false);
+      input[person]='River';
+    }
+    expect(validate(input)).toBe(true);
+    expect(validate({...input,report:'unknown'})).toBe(false);
+    expect(validate({...input,period:'tomorrow'})).toBe(key==='outstandingOrders');
+    for(const field of ['employeeName','customerName','branch_id','user','query','action','license']){
+      if(field!==person)expect(validate({...input,[field]:'other'})).toBe(false);
+    }
+    if(['compareBranchStock','suggestTransfers','salesForecast','loyaltyPoints','supplierBalances'].includes(key))
+      expect(validate({...input,period:'today'})).toBe(false);
+    if(schema.properties.period){
+      schema.properties.period.enum.push('unexpected');
+      expect(reportParameters(key).properties.period.enum).not.toContain('unexpected');
+    }
+  }
+  for (const key of ['constructor','__proto__','unknown'])expect(()=>reportParameters(key)).toThrow();
+});

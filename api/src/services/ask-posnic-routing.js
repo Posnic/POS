@@ -2,25 +2,13 @@
 
 const ai = require('./ai.service');
 const {
-  availableReports, planningIntents,
+  availableReports, periods, deliveryPeriods, futureDeliveryPeriods, reportParameters, reportIdentity,
   stockExpiry, expiryQuery, expiryPricing,
   reportCapabilities,
   commerceReports,
   commercePlan,
   offeredCommerce,
 } = require('./ai-assist-report-capabilities');
-const periods = [
-  'today',
-  'yesterday',
-  'this week',
-  'last week',
-  'this month',
-  'last month',
-  'this year',
-  'last year',
-];
-const futureDeliveryPeriods = ['tomorrow', 'next week', 'next month', 'next year'];
-const deliveryPeriods = [...periods, ...futureDeliveryPeriods];
 const metricWords =
   /\b(?:sales?|sold|selling|revenue|takings|turnover|grossed|moved|bestseller|receipts?|transactions?)\b/i;
 const guide =
@@ -457,6 +445,7 @@ const checkoutWords = new Set(('please show me us pull up bring find fetch open 
 
 function providerTools(reports, operation, targets) {
   const actions = registry.tools(operation, targets);
+  const people = new Set(Object.keys(reports).map(key=>reportCapabilities[key]?.person).filter(Boolean));
   return [
     ...['cashier','customer'].map(subject => toolSpec('continue_' + subject + '_report',
       'Continue the current sales report for the same ' + subject + '. Supply only the changed period or payment method. Unspecified filters stay unchanged. Use all to explicitly remove the payment filter.',
@@ -485,8 +474,7 @@ function providerTools(reports, operation, targets) {
       {
         report: { type: 'string', enum: Object.keys(reports) },
         period: { type: 'string', enum: periods },
-        customerName: literal,
-        ...(reports.employee ? { employeeName: literal } : {}),
+        ...Object.fromEntries([...people].map(field=>[field,literal])),
       },
       ['report']
     ),
@@ -554,9 +542,8 @@ function chooseWindow(question, pending) {
 
 // Financial summaries use the question or a verified prior report. A valid
 // provider enum alone is not evidence that the operator chose those dates.
-function reportWindow(question, previous, { ledger=false, name }={}) {
+function reportWindow(question, previous, { ledger=false }={}) {
   let text=question.normalize('NFC').toLowerCase();
-  if(typeof name==='string' && name.trim())text=text.replace(name.normalize('NFC').toLowerCase(),' ');
   text=text.replace(/\b(?:the )?(?:previous day|day before today)\b/g,'yesterday')
     .replace(/\b(?:the )?(?:prior|preceding) (week|month|year)\b/g,'last $1')
     .replace(/\b(?:week|month|year)[ -]to[ -]date\b/g,word=>'this '+word.split(/[ -]/)[0])
@@ -937,22 +924,21 @@ async function clarify(question, kind, context, ask = ai.ask) {
       if(period===undefined)return chooseWindow(question,{pending_reports:components});
       return { tool: { intent: 'commerce_review', components, period } };
     }
-    if (
-      !plan ||
-      typeof plan.report !== 'string' ||
-      Object.keys(plan).some((key) => !['report', 'period', 'customerName', 'employeeName'].includes(key)) ||
-      !Object.hasOwn(reports, plan.report) ||
-      !(plan.period === null || (plan.report === 'outstandingOrders' ? deliveryPeriods : periods).includes(plan.period))
-    )
-      return fallback;
+    if (!plan || typeof plan.report!=='string' || !Object.hasOwn(reports,plan.report)) return fallback;
     const capability=reportCapabilities[plan.report];
-    // Rolling counts and inclusion of partial periods are validated by
-    // the dedicated trend service against the original operator text.
-    if (capability.trendWindow) plan.period=null;
+    // A model may default a rolling chart to a single period. The trend
+    // service reads the full count and inclusion rules from the user text.
+    if (plan.period===undefined || (capability.trendWindow && periods.includes(plan.period))) plan.period=null;
+    const {properties}=reportParameters(plan.report);
+    if (Object.keys(plan).some(key=>!Object.hasOwn(properties,key) &&
+        !(plan[key]===null && ['period','customerName','employeeName'].includes(key)))) return fallback;
+    const identity=capability.person && reportIdentity(question,plan[capability.person]);
+    if (capability.person && !identity) return fallback;
+    if (identity) plan[capability.person]=identity.name;
+    if (plan.period!==null && !properties.period?.enum.includes(plan.period)) return fallback;
     if (capability.calendarActivity || capability.combine) {
-      const period=reportWindow(question,context.lastReport,{
+      const period=reportWindow(identity?.filters ?? question,context.lastReport,{
         ledger:capability.allDatesByDefault,
-        name:plan.report==='employee'?plan.employeeName:plan.report==='customer'?plan.customerName:undefined,
       });
       if(period===undefined){
         if(plan.customerName!=null || plan.employeeName!=null ||
@@ -961,32 +947,19 @@ async function clarify(question, kind, context, ask = ai.ask) {
       }
       plan.period=period;
     }
-    if (plan.period && (planningIntents.includes(reportCapabilities[plan.report].intent) ||
-        ['visitReportAllowed','receivableReportAllowed','openAccountsAllowed','payableAgeingAllowed'].includes(reportCapabilities[plan.report].permission))) return fallback;
+    if (plan.period && !properties.period) return fallback;
     if (plan.report==='businessReview' && !require('./ai-assist-business-review').supported(question))return fallback;
     if (plan.report==='profitDrivers' && !require('./ai-assist-profit-drivers').supported(question)) return fallback;
     if (plan.report==='supplierBalances' && (plan.period ||
         /\b(?:overdue|late|yesterday|today|tomorrow|last|before|after|except|excluding|record|transfer|pay|send|named|between|month|week|year|from|for|only|above|below|over|under)\b/i.test(question))) return fallback;
-    if(plan.report==='marginReview' && (plan.period || !require('./ai-assist-margin-review').target(question)))return fallback;
+    if(plan.report==='marginReview' && !require('./ai-assist-margin-review').target(question))return fallback;
     if (plan.report==='quoteFunnel' && (!require('./ai-assist-quote-funnel').supported(question) ||
         (plan.period && plan.period!==require('./ask-posnic.service').periodFrom(question,null,'month')))) return fallback;
-    if (plan.report==='stockAgeing' && ((plan.period && plan.period!=='today') ||
-        !require('./ai-assist-stock-ageing').supported(question)))return fallback;
-    if (plan.report==='stockValuation' && ((plan.period && plan.period!=='today') ||
-        require('./ai-assist-stock-value').unsupported(question)))return fallback;
+    if (plan.report==='stockAgeing' && !require('./ai-assist-stock-ageing').supported(question))return fallback;
+    if (plan.report==='stockValuation' && require('./ai-assist-stock-value').unsupported(question))return fallback;
     if (['negativeStock','zeroStock','depletedStock','missingSellingPrices','belowPurchaseCost','missingPurchaseCosts','missingProductImages','incompleteCatalog','duplicateProducts','catalogNameReview'].includes(plan.report) &&
         (plan.period || /\b(?:yesterday|last|between|except|excluding|category|supplier named)\b/i.test(question))) return fallback;
-    if (plan.report === 'loyaltyPoints' && (plan.period || require('./ai-assist-loyalty').unsupported.test(question))) return fallback;
-    for (const [report, field] of [[plan.report === 'loyaltyPoints' || reportCapabilities[plan.report].profile ? plan.report : 'customer', 'customerName'], ['employee', 'employeeName']]) {
-      const value = plan[field];
-      if (plan.report !== report) {
-        if (value != null) return fallback;
-      } else if (typeof value !== 'string' || !value.trim() || value.length > 100 ||
-                 !question.toLowerCase().includes(value.toLowerCase())) {
-        return fallback;
-      }
-    }
-
+    if (plan.report === 'loyaltyPoints' && require('./ai-assist-loyalty').unsupported.test(question)) return fallback;
     return {
       tool: {
         ...(plan.report === 'latest'
@@ -995,7 +968,7 @@ async function clarify(question, kind, context, ask = ai.ask) {
         intent: reportCapabilities[plan.report].intent,
         // Do not apply dates invented by the provider to a customer's history.
         period: reportCapabilities[plan.report].profile
-          ? question.replace(plan.customerName,'').match(/\b(?:today|yesterday|(?:this|last|previous) (?:week|month|year))\b/i)?.[0] || null
+          ? identity.filters.match(/\b(?:today|yesterday|(?:this|last|previous) (?:week|month|year))\b/i)?.[0] || null
           : reportCapabilities[plan.report].permission==='registerAllowed' ? null : plan.period,
         customerName: plan.customerName,
         ...(reportCapabilities[plan.report].profile?{profile:reportCapabilities[plan.report].profile}:{}),

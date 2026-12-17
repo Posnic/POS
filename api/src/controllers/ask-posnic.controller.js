@@ -198,12 +198,12 @@ function featureCatalog(req,preferences,mode) {
   );
 }
 
-async function discovery(req, preferences) {
+async function discovery(req, preferences, version=1) {
     const mode = await require('../services/ai-assist-access').get(req);
     const cloud = req.assistAccess.cloud === true;
     const insights = cloud && platform.capabilityAllowed(preferences,'insights',req.user);
     const offered = cloud && mode !== 'read' ? plannerCommands(req,preferences) : [];
-    const {availableReports} = require('../services/ai-assist-report-capabilities');
+    const {availableReports,reportParameters} = require('../services/ai-assist-report-capabilities');
     const reports = insights ? availableReports(plannerReports(req,preferences)) : {};
     const registry = require('../services/ai-assist-action-registry');
     // Describe the planner's vocabulary only. A manifest is never an execution grant.
@@ -212,9 +212,10 @@ async function discovery(req, preferences) {
         name,category,description,parameters:inputSchema.json,risk,approval,outletScope,review:validation[0],
       }));
     return {
-      version:1, mode,
+      version, mode,
       reports:Object.entries(reports).map(([name,description])=>({
         name,description,intent:reportCapabilities[name].intent,
+        ...(version===2 ? {parameters:reportParameters(name)} : {}),
       })),
       actions,
     };
@@ -223,7 +224,10 @@ async function discovery(req, preferences) {
 class AskPosnicController {
   async capabilities(req,res) {
     res.set('Cache-Control','private, no-store');
-    return res.json({type:'success',data:await discovery(req,await platform.getPreferences(req))});
+    const version=req.query?.version ?? '1';
+    if (!['1','2'].includes(version))
+      return res.status(400).json({type:'error',message:'Choose capability version 1 or 2.'});
+    return res.json({type:'success',data:await discovery(req,await platform.getPreferences(req),Number(version))});
   }
 
 
@@ -1293,8 +1297,8 @@ class AskPosnicController {
           }
           if (clarification.tool.employeeName) {
             const name = clarification.tool.employeeName;
-            const start = question.toLowerCase().indexOf(name.toLowerCase());
-            employee = { name, filters: question.slice(0, start) + question.slice(start + name.length) };
+            employee = require('../services/ai-assist-report-capabilities').reportIdentity(question,name);
+            if (!employee) return res.status(400).json({type:'error',message:'Include the full employee username.'});
           }
           const spokenPeriod = assistant.localPeriod(question);
           modelPeriod = spokenPeriod || clarification.tool.period;

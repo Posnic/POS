@@ -2285,6 +2285,22 @@
         "tags": [
           "AI Assist"
         ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "version",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "enum": [
+                1,
+                2
+              ],
+              "default": 1
+            },
+            "description": "Version 2 includes a JSON Schema for each report. Omit optional fields when unspecified."
+          }
+        ],
         "responses": {
           "200": {
             "description": "Current operator capabilities. Read-only mode returns no actions.",
@@ -2305,97 +2321,199 @@
                       ]
                     },
                     "data": {
-                      "type": "object",
-                      "additionalProperties": false,
-                      "required": [
-                        "version",
-                        "mode",
-                        "reports",
-                        "actions"
-                      ],
-                      "properties": {
-                        "version": {
-                          "type": "integer",
-                          "enum": [
-                            1
-                          ]
-                        },
-                        "mode": {
-                          "type": "string",
-                          "enum": [
-                            "read",
-                            "ask",
-                            "auto"
-                          ]
-                        },
-                        "reports": {
-                          "type": "array",
-                          "items": {
-                            "type": "object",
-                            "additionalProperties": false,
-                            "required": [
-                              "name",
-                              "intent",
-                              "description"
-                            ],
-                            "properties": {
-                              "name": {
-                                "type": "string"
-                              },
-                              "intent": {
-                                "type": "string"
-                              },
-                              "description": {
-                                "type": "string"
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "version",
+                            "mode",
+                            "reports",
+                            "actions"
+                          ],
+                          "properties": {
+                            "version": {
+                              "type": "integer",
+                              "enum": [
+                                1
+                              ]
+                            },
+                            "mode": {
+                              "type": "string",
+                              "enum": [
+                                "read",
+                                "ask",
+                                "auto"
+                              ]
+                            },
+                            "reports": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": [
+                                  "name",
+                                  "intent",
+                                  "description"
+                                ],
+                                "properties": {
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "intent": {
+                                    "type": "string"
+                                  },
+                                  "description": {
+                                    "type": "string"
+                                  }
+                                }
+                              }
+                            },
+                            "actions": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": [
+                                  "name",
+                                  "category",
+                                  "description",
+                                  "parameters",
+                                  "risk",
+                                  "approval",
+                                  "outletScope",
+                                  "review"
+                                ],
+                                "properties": {
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "category": {
+                                    "type": "string"
+                                  },
+                                  "description": {
+                                    "type": "string"
+                                  },
+                                  "parameters": {
+                                    "type": "object",
+                                    "additionalProperties": true
+                                  },
+                                  "risk": {
+                                    "type": "string"
+                                  },
+                                  "approval": {
+                                    "type": "string"
+                                  },
+                                  "outletScope": {
+                                    "type": "string"
+                                  },
+                                  "review": {
+                                    "type": "string"
+                                  }
+                                }
                               }
                             }
                           }
                         },
-                        "actions": {
-                          "type": "array",
-                          "items": {
-                            "type": "object",
-                            "additionalProperties": false,
-                            "required": [
-                              "name",
-                              "category",
-                              "description",
-                              "parameters",
-                              "risk",
-                              "approval",
-                              "outletScope",
-                              "review"
-                            ],
-                            "properties": {
-                              "name": {
-                                "type": "string"
-                              },
-                              "category": {
-                                "type": "string"
-                              },
-                              "description": {
-                                "type": "string"
-                              },
-                              "parameters": {
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "version",
+                            "mode",
+                            "reports",
+                            "actions"
+                          ],
+                          "properties": {
+                            "version": {
+                              "type": "integer",
+                              "enum": [
+                                2
+                              ]
+                            },
+                            "mode": {
+                              "type": "string",
+                              "enum": [
+                                "read",
+                                "ask",
+                                "auto"
+                              ]
+                            },
+                            "reports": {
+                              "type": "array",
+                              "items": {
                                 "type": "object",
-                                "additionalProperties": true
-                              },
-                              "risk": {
-                                "type": "string"
-                              },
-                              "approval": {
-                                "type": "string"
-                              },
-                              "outletScope": {
-                                "type": "string"
-                              },
-                              "review": {
-                                "type": "string"
+                                "additionalProperties": false,
+                                "required": [
+                                  "name",
+                                  "intent",
+                                  "description",
+                                  "parameters"
+                                ],
+                                "properties": {
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "intent": {
+                                    "type": "string"
+                                  },
+                                  "description": {
+                                    "type": "string"
+                                  },
+                                  "parameters": {
+                                    "type": "object",
+                                    "additionalProperties": true
+                                  }
+                                }
+                              }
+                            },
+                            "actions": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": [
+                                  "name",
+                                  "category",
+                                  "description",
+                                  "parameters",
+                                  "risk",
+                                  "approval",
+                                  "outletScope",
+                                  "review"
+                                ],
+                                "properties": {
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "category": {
+                                    "type": "string"
+                                  },
+                                  "description": {
+                                    "type": "string"
+                                  },
+                                  "parameters": {
+                                    "type": "object",
+                                    "additionalProperties": true
+                                  },
+                                  "risk": {
+                                    "type": "string"
+                                  },
+                                  "approval": {
+                                    "type": "string"
+                                  },
+                                  "outletScope": {
+                                    "type": "string"
+                                  },
+                                  "review": {
+                                    "type": "string"
+                                  }
+                                }
                               }
                             }
                           }
                         }
-                      }
+                      ]
                     }
                   }
                 }

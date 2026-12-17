@@ -39,7 +39,7 @@ function salesRequest(question) {
   const [start, end] = match.indices.slice(1).find(Boolean);
   const name = text.slice(start, end).replace(/^(?:employee|cashier|staff member)\s+/i, '').trim();
   return name &&
-    /^[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N} ._@'’-]{0,99}$/u.test(name) &&
+    /^[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N} ._@+'’-]{0,99}$/u.test(name) &&
     !/^(?:we|i|the shop|this outlet|day|hour|week|month|year|outlet|branch|employee|cashier|payment method|item|product|customer|category|staff|date)$/i.test(
       name
     )
