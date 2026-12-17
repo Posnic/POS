@@ -36,42 +36,41 @@ const beta = require('../services/ai-assist-beta');
 const models = require('../services/ai-assist-models');
 router.use(beta.guard);
 const access = require('../services/ai-assist-access');
-// Match the same paths as Express, including optional trailing slashes.
-// Register these before any handlers so new actions inherit the mode check.
-function guardChanges(kind) {
-  const guard = access.guard(kind);
-  return (req, res, next) => {
-    if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
-    return guard(req, res, next);
-  };
-}
-router.use(['/schedules', '/shop-models'], guardChanges('settings'));
-router.use(['/actions', '/checkout', '/preferences', '/documents'], guardChanges('write'));
-// Block read-only sessions before a business handler can start work.
-// Keep the service checks too, including the final authorization on confirmation.
-// Status and recovery reads remain available after a mode change.
-router.use([
-  '/restaurant/enable',
-  '/restaurant/tickets/:id/confirm',
-  '/printer/sample',
-  '/receipts/:id/refund-confirm',
-  '/receipts/:id/print',
-  '/cash-sales/:id/repair-stock',
-  '/cash-sales/:id/hold',
-  '/cash-sales/:id/confirm',
-  '/files/:id/confirm',
-  '/physical-stock/:id/confirm',
-  '/transfers/:id/confirm',
-  '/reviews/:id/confirm',
-  '/receipt-auto-print',
-  '/receipt-footer',
-  '/response-language',
-  '/deliveries/confirm',
-  '/supplier-payments/confirm',
-  '/expenses/decision',
-  '/invoices/payment',
-  '/quotes/invoice',
-], guardChanges('write'));
+// New non-read operations, including extension routes, require write mode
+// unless deliberately exempted here. Use Express's own exact route matching
+// so a status endpoint never grants access to a child action or another verb.
+// Exemption only skips the mode check. Authentication, tenant, feature and
+// service permissions (including final authorization at commit) still apply.
+const modePolicy = express.Router();
+const continueToHandler = (_req, _res, next) => next('router');
+modePolicy.put('/access', continueToHandler);
+modePolicy.delete(['/history', '/history/:id'], continueToHandler);
+modePolicy.post([
+  // Chat, support, and personal feedback.
+  '/ask', '/dictate', '/support', '/feedback', '/exchanges/:id/rating',
+  // Lookups, previews and recovery. Services can require stricter access.
+  '/cash-sales/search', '/cash-sales/calculate', '/cash-sales/preview',
+  '/cash-sales/:id/status', '/cash-sales/:id/cancel',
+  '/receipts/:id/refund-status', '/receipts/:id/refund-preview',
+  '/restaurant/tickets/preview', '/restaurant/review-lines', '/restaurant/cart-line',
+  '/purchases/search', '/physical-stock/search', '/reviews/:id/cancel', '/files/preview',
+  '/deliveries/review', '/deliveries/status', '/supplier-payments/review', '/supplier-payments/status',
+  // Report verification and export. Do not grant a wildcard under /reports.
+  '/reports/purchase-review', '/reports/expenses', '/reports/accounts', '/reports/tax',
+  '/reports/cash-flow', '/reports/registers', '/reports/earnings', '/reports/business-health',
+  '/reports/customer-profile', '/reports/payment-reminders/verify', '/reports/supplier-balances',
+  '/reports/supplier-prices', '/reports/purchase-orders', '/reports/settlements',
+  '/reports/catalog', '/reports/sales',
+], continueToHandler);
+const settingsGuard = access.guard('settings');
+modePolicy.use(['/schedules', '/shop-models'], (req, res, next) =>
+  settingsGuard(req, res, error => error ? next(error) : next('router'))
+);
+modePolicy.use(access.guard('write'));
+router.use((req, res, next) => {
+  if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
+  return modePolicy(req, res, next);
+});
 const catalog = require('../services/ai-assist-catalog');
 const files = require('../services/ai-assist-files');
 const endpoint = (fn) => (req, res, next) => Promise.resolve(fn(req, res)).catch(next);

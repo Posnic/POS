@@ -198,6 +198,88 @@ test('capability discovery follows the authenticated shop, role and approval mod
   assert.deepEqual((await snapshot()).slice(0,4),before.slice(0,4));
 });
 
+// Exercise the actual signed-in router with inert handlers. A new module must
+// be protected even when nobody has yet added it to a list of known writes.
+test('new Assist routes default to protected writes and exceptions match by method and complete path',async t=>{
+  const router=require('../../src/routes/ask-posnic.routes');
+  const added=[];
+  t.after(()=>{for(const layer of added)router.stack.splice(router.stack.indexOf(layer),1);});
+  let hits=0;
+  const results=[];
+  const id=String(new ObjectId());
+  const paths=[
+    ['POST','/extension/apply'],['POST','/reports/new-export/send'],
+    ['POST','/reports/tax/publish'],['POST','/cash-sales/'+id+'/status/retry'],
+    ['PATCH','/ask'],['DELETE','/reports/sales'],['PUT','/cash-sales/'+id+'/status'],
+    ['POST','/access'],['PATCH','/history/'+id],['POST','/preferences/import'],
+  ];
+  for(const [verb,path] of paths){
+    router[verb.toLowerCase()](path,(_req,res)=>{hits++;res.json({data:{reached:true}});});
+    added.push(router.stack.at(-1));
+  }
+  await setMode('read');
+  for(const [method,path] of paths){
+    const response=await call(assistant+path.slice(1),{method,status:403,body:{},envelope:true});
+    assert.match(response.message,/Read only is on/);
+    assert.equal(hits,0);
+    results.push({method,path:path.replace(id,':id'),denied:403});
+  }
+  await setMode('ask');
+  for(const [i,[method,path]] of paths.entries()){
+    assert.equal((await call(assistant+path.slice(1),{method,body:{}})).reached,true);
+    results[i].ask=200;
+  }
+  assert.equal(hits,paths.length);
+  if(process.env.ASSIST_POLICY_PROOF)fs.writeFileSync(process.env.ASSIST_POLICY_PROOF,JSON.stringify(results,null,2));
+});
+
+// Keep expected business effects separate from the implementation's exceptions.
+// Use fresh signed-in operators for each batch to stay within the real rate limit.
+for(const mode of ['read','ask'])for(const batch of [0,1,2]){
+  test('registered Assist mode boundary '+mode+' batch '+batch,async t=>{
+    const router=require('../../src/routes/ask-posnic.routes');
+    const operations=[];
+    for(const {route} of router.stack){
+      if(!route)continue;
+      for(const verb of Object.keys(route.methods)){
+        for(const action of route.path.includes(':action')?['confirm','cancel']:['']){
+          operations.push({method:verb.toUpperCase(),pattern:route.path.replace(':action',action),route});
+        }
+      }
+    }
+    assert.ok(operations.length>=105);
+    await setMode(mode);
+    const batchRows=operations.filter((_,i)=>i%3===batch);
+    const dispatches=[];
+    for(const route of new Set(batchRows.map(row=>row.route))){
+      t.mock.method(route.stack[0],'handle',(req,res)=>{
+        dispatches.push(req.method+' '+req.route.path);
+        res.json({data:{reached:true}});
+      });
+    }
+    const results=[];
+    for(const {method,pattern,route} of batchRows){
+      const module=pattern.split('/')[1];
+      const guarded=method!=='GET' && (
+        ['actions','checkout','documents','preferences','schedules','shop-models','physical-stock','transfers',
+          'receipt-auto-print','receipt-footer','response-language','printer','expenses','invoices','quotes'].includes(module)
+          && pattern!=='/physical-stock/search' ||
+        /\/(confirm|enable|refund-confirm|print|repair-stock|hold)$/.test(pattern)
+      );
+      const denied=mode==='read' && guarded;
+      const path=pattern.slice(1).replace(/:\w+/g,()=>String(new ObjectId()));
+      const status=denied?403:200;
+      const response=await call(assistant+path,{method,status,envelope:true,body:method==='GET'?undefined:{}});
+      if(denied)assert.match(response.message,/Read only is on/,pattern);
+      else assert.equal(response.data.reached,true,pattern);
+      assert.deepEqual(dispatches.splice(0),denied?[]:[method+' '+route.path],pattern);
+      results.push({method,pattern,mode,status,handlerReached:!denied});
+    }
+    if(process.env.ASSIST_MODE_DIR)fs.writeFileSync(require('node:path').join(process.env.ASSIST_MODE_DIR,
+      'policy-'+mode+'-'+batch+'.json'),JSON.stringify(results,null,2));
+  });
+}
+
 test('business commits enforce read only before service dispatch and reopen after mode change',async t=>{
   const router=require('../../src/routes/ask-posnic.routes');
   const paths=[
