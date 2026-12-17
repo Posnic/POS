@@ -48,7 +48,7 @@ async function answer(req, question, extensions = visibleExtensions) {
       ? null
       : supportGuide;
   const asking =
-    /^(?:please\s+)?(?:what|which|where|how|list|show|find|are there|is there|tell me)\b/i.test(
+    /^(?:please\s+)?(?:why|what|which|where|how|list|show|find|are there|is there|tell me)\b/i.test(
       question
     );
   if (!asking) return null;
@@ -75,20 +75,24 @@ async function answer(req, question, extensions = visibleExtensions) {
     );
   const navigate =
     /\b(where (?:do i find|can i find|is)|how (?:do i|to) (?:reach|open|access))\b/i.test(question);
+  if (!fields && !filter) {
+    const topic = words(question);
+    const target = topic
+      .replace(/^please /, '')
+      .replace(/^(?:what is (?:the use of |the purpose of )?|where (?:is|do i find|can i find) |(?:how (?:do i|can i|to)|where can i) (?:add |create |open |use |access )?)(?:an? |the |new )*/, '')
+      .replace(/^what does (?:the )?(.+) do$/, '$1');
+    const workflow = workflows.find(w => w.aliases.includes(topic)) ||
+      workflows.find(w => w.aliases.includes(target));
+    if (workflow) return workflow.guide;
+  }
   const report = /\breports?\b/i.test(question);
   const topic = ' ' + words(question) + ' ';
   const workflow = workflows.find(
     (w) =>
-      (!report || /report/i.test(w.page)) &&
+      (!report || /report/i.test(w.page) ||
+        w.aliases.some(alias => alias.includes('report') && topic.includes(' ' + alias + ' '))) &&
       w.aliases.some((alias) => topic.includes(' ' + alias + ' '))
   );
-  if (workflow && !fields && !filter) {
-    const target = words(question).replace(
-      /^(?:how (?:do i|can i|to)|where can i) (?:add|create|open|use) (?:an? |the |new )*/,
-      ''
-    );
-    if (workflow.aliases.includes(target)) return workflow.guide;
-  }
   if (!fields && !filter && !routes && !navigate) return null;
   const terms = tokens(question);
   if (filter || fields) {
