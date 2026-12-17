@@ -338,6 +338,10 @@ async function retrieve(req, question, limit = 3) {
 }
 
 async function saveMessage(req, conversationId, role, payload, session) {
+  // Apply the same report boundary even when the shop disables history.
+  if (role==='assistant' && (payload?.presentation!==undefined ||
+      payload?.presentations!==undefined || payload?.breakdown!==undefined))
+    require('./ai-assist-capability-contract').checkReportViews(payload);
   const s = scope(req);
   const preferences = await getPreferences(req);
   if (preferences.store_conversations === false) return String(conversationId || '');

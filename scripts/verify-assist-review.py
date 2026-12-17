@@ -651,6 +651,40 @@ def consistency_matrix(read, raw, page, names, points):
                 records=len(pinned), captures=len(expected), revision=output["revision"])
 
 
+def report_guard_checks(data, raw):
+    prefix = "Retest/report-guard/"
+    require(re.fullmatch("[a-f0-9]{40}", data["revision"]), "Missing report revision")
+    attempts = data["attempts"]
+    expected = {"non-finite", "missing amount", "object cell", "excess rows",
+                "infinite value with history off"}
+    require(len(attempts) == len(expected) and {x["failure"] for x in attempts} == expected,
+            "Missing report failure")
+    for row in attempts:
+        reply = row["reply"]
+        require(row["question"] == "Compare profit last month" and
+                reply["type"] == "error" and reply["data"] is None and
+                "Unverified totals" not in json.dumps(reply) and
+                row["before"] == row["after"] == 1, "Invalid report was accepted or stored")
+    require(data["recovered"].strip(), "No report after recovery")
+    require(len(set(data["reports"])) == len(data["reports"]) >= 127, "Incomplete report matrix")
+    limits = {"teamSales": 10000, "employeeLeader": 10000, "reconcileTenders": 1500,
+              "supplierPerformance": 1000, "lateSuppliers": 1000, "stockValuation": 500}
+    require(len(data["boundaries"]) == len(limits) and
+            {r["name"]: r["limit"] for r in data["boundaries"]} == limits and
+            all(r["rejected"] == r["limit"] + 1 for r in data["boundaries"]),
+            "Report boundaries disagree")
+    for width in (320, 390, 768, 1440):
+        image = raw(prefix + f"EmptyOrders-{width}.png")
+        require(image.startswith(b"\x89PNG\r\n\x1a\n") and
+                0 < int.from_bytes(image[16:20], "big") <= width, "Missing report screenshot")
+    for file, name in [("complete", "invalid comparison tables are withheld"),
+                       ("presentation", "verified empty purchase order reports")]:
+        tap = raw(prefix + file + ".txt").decode()
+        require(re.search(r"^ok \d+ - " + name, tap, re.M) and
+                all("# " + key + " 0" in tap.splitlines() for key in ("fail", "skipped", "cancelled")),
+                "Unverified report test")
+
+
 def verify(archive):
     names = archive.namelist()
     require(len(names) == len(set(k.casefold() for k in names)), "Duplicate path")
@@ -857,6 +891,16 @@ def verify(archive):
                 data["races"]["outlet"] = False
             return data
         reject("Receipt isolation", lambda: responsive_matrix(stale_sale, archive.read))
+    prefix = "Retest/report-guard/"
+    if any(k.startswith(prefix) for k in names):
+        guard = read(prefix + "checks.json")
+        report_guard_checks(guard, archive.read)
+        altered = copy.deepcopy(guard)
+        altered["attempts"][0]["after"] += 1
+        reject("Stored invalid report", lambda: report_guard_checks(altered, archive.read))
+        altered = copy.deepcopy(guard)
+        altered["attempts"][1]["reply"]["data"] = {"answer": "Unverified totals"}
+        reject("Exposed invalid report", lambda: report_guard_checks(altered, archive.read))
     prefix = "Retest/receipt-validation/"
     if any(k.startswith(prefix) for k in names):
         before, after = (read(prefix + k + ".json") for k in ("expandedBefore", "expanded"))

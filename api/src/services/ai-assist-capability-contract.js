@@ -22,12 +22,26 @@ for (const [domain, names] of Object.entries(groups)) {
   }
 }
 const multiple = new Set(['compareBranchStock','suggestTransfers','fewestOutletBills','weakestOutlet']);
-const outputSchema = {
-  type:'object', required:['intent'], properties:{intent:{type:'string',pattern:'\\S'}},
-  anyOf:['answer','summary','presentation'].map(field=>({
-    required:[field],properties:{[field]:field==='presentation'?{type:'object',required:['version','rows'],properties:{version:{const:1},rows:{type:'array'}}}:{type:'string',pattern:'\\S'}},
-  })),
+const text = {type:'string',pattern:'\\S'};
+const view = {
+  type:'object', required:['version','title','columns','rows'],
+  properties:{
+    version:{const:1}, title:text,
+    columns:{type:'array',minItems:2,maxItems:11,items:{type:'string'}},
+    rows:{type:'array',maxItems:10000,items:{type:'array',minItems:2,maxItems:11,
+      items:{type:['string','number','null']}}},
+  },
+  anyOf:[{properties:{rows:{minItems:1}}},{required:['note'],properties:{note:text}}],
 };
+const outputSchema = {
+  type:'object', required:['intent'],
+  properties:{presentation:view,presentations:{type:'array',items:view}},
+  anyOf:[
+    ...['answer','summary'].map(field=>({required:[field],properties:{[field]:text}})),
+    {required:['presentation']},{required:['presentations'],properties:{presentations:{minItems:1}}},
+  ],
+};
+const reportsByIntent = new Map([...domains.keys()].map(name=>[reportCapabilities[name].intent,name]));
 
 function report(name) {
   if (!domains.has(name)) throw Error('Unclassified report '+name);
@@ -38,7 +52,7 @@ function report(name) {
   if (parameters.properties.period) validation.push('Validate the supplied period');
   return structuredClone({
     id:'report.'+name, name, intent, description, category:domains.get(name), parameters,
-    outputSchema:{...outputSchema,properties:{intent:{const:intent}}}, operations:['read'], permissions:reportGates[name], subscription:'Cloud',
+    outputSchema:{...outputSchema,properties:{...outputSchema.properties,intent:{const:intent}}}, operations:['read'], permissions:reportGates[name], subscription:'Cloud',
     tenantScope:'Signed-in company', outletScope:multiple.has(name)?'Authorised outlets':'Current outlet',
     risk:'read', access:'read', approval:'No write approval', validation,
     executionHandler:'ask.'+intent, verificationHandler:'verifyReport',
@@ -65,11 +79,74 @@ function action(entry) {
   });
 }
 
-// Validate only the reply shape and intent. This cannot establish business correctness.
-function verifyReport(name, data) {
-  return domains.has(name) && data?.intent===reportCapabilities[name].intent &&
-    ([data.answer,data.summary].some(x=>typeof x==='string' && x.trim()) ||
-      (data.presentation?.version===1 && Array.isArray(data.presentation.rows)));
+// Enforce the POS table renderer's limits before JSON turns non-finite values
+// into nulls. Uniform row widths depend on the actual headings in this reply.
+function validView(view, data) {
+  const {intent} = data;
+  const paged = view?.paginate === true || Array.isArray(view?.orderIds);
+  const limit = !paged ? 100 :
+    ['employee_performance','employee_ranking'].includes(intent) ? 10000 :
+    intent==='tender_reconciliation' ? 1500 :
+    ['supplier_performance','late_suppliers'].includes(intent) ? 1000 : 500;
+  const width = intent==='stock_movements' && data.stock_direction==='outliers' &&
+    view?.layout==='visitHistory' ? (data.employee_ids?.length ? 11 : 9) : 8;
+  if (view?.version!==1 || !nonempty(view.title) || !Array.isArray(view.columns) ||
+      view.columns.length<2 || view.columns.length>width || !Array.isArray(view.rows) ||
+      view.rows.length>limit || (!view.rows.length && !nonempty(view.note))) return false;
+  for (const label of view.columns) if (typeof label!=='string') return false;
+  for (const row of view.rows) {
+    if (!Array.isArray(row) || row.length!==view.columns.length) return false;
+    for (const value of row)
+      if (value!==null && typeof value!=='string' && !Number.isFinite(value)) return false;
+  }
+  return true;
 }
 
-module.exports = {report, action, verifyReport};
+function nonempty(value) {
+  return typeof value==='string' && !!value.trim();
+}
+
+function validBody(data) {
+  if (data.presentation!==undefined && !validView(data.presentation,data)) return false;
+  if (data.presentations!==undefined) {
+    if (!Array.isArray(data.presentations)) return false;
+    // Existing no-record responses send an explicit empty list alongside the answer.
+    if (!data.presentations.length) return data.presentation===undefined &&
+      (nonempty(data.answer) || nonempty(data.summary));
+    for (const part of data.presentations) if (!validView(part,data)) return false;
+  }
+  if (data.intent==='stock_valuation' && data.breakdown!==undefined &&
+      !validView(data.breakdown,data)) return false;
+  return nonempty(data.answer) || nonempty(data.summary) ||
+    data.presentation!==undefined || data.presentations!==undefined;
+}
+
+// Shape and identity checks complement the handler's business reconciliation.
+function verifyReport(name, data) {
+  return domains.has(name) && data?.intent===reportCapabilities[name].intent && validBody(data);
+}
+
+function checkReportViews(data) {
+  if (!data || (data.presentation===undefined && data.presentations===undefined &&
+      !(data.intent==='stock_valuation' && data.breakdown!==undefined))) return;
+  const name = reportsByIntent.get(data.intent);
+  // Comparisons and stock adjustment reviews have a shared response intent.
+  if (!name && !['comparison','stock_movements'].includes(data.intent)) return;
+  // Older report builders retain column metadata for empty results. Give
+  // these tables an explicit empty state so the widget can render them.
+  if (nonempty(data.answer) || nonempty(data.summary)) {
+    const annotate = part => {
+      if (Array.isArray(part?.rows) && !part.rows.length && part.note===undefined)
+        part.note='No rows to display.';
+    };
+    annotate(data.presentation);
+    if (Array.isArray(data.presentations)) data.presentations.forEach(annotate);
+    if (data.intent==='stock_valuation') annotate(data.breakdown);
+  }
+  const valid = name ? verifyReport(name,data) : validBody(data);
+  if (!valid)
+    throw Object.assign(new Error('I could not verify the report table. Open the POS report to check the figures.'),
+      {statusCode:409,code:'ASSIST_INVALID_REPORT'});
+}
+
+module.exports = {report, action, verifyReport, checkReportViews};

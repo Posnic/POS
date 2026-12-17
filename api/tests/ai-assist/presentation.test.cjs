@@ -35,6 +35,31 @@ async function presentationFixture(browser,viewport={width:860,height:840},mode=
   return {page,ask,panel,form,asset};
 }
 
+test('verified empty purchase order reports explain the result at all panel widths',async t=>{
+ const browser=await puppeteer.launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN||undefined});
+ t.after(()=>browser.close());
+ const {checkReportViews}=require('../../src/services/ai-assist-capability-contract');
+ const example=process.env.EMPTY_ORDER_CAPTURE ? JSON.parse(require('node:fs').readFileSync(process.env.EMPTY_ORDER_CAPTURE,'utf8')) : {
+   question:'Show outstanding purchase orders',
+   empty:{intent:'outstanding_orders',answer:'No purchase orders are awaiting delivery in this outlet.',
+     presentation:{version:1,title:'Outstanding purchase orders',columns:['Order','Status'],rows:[],orderIds:[]}}
+ };
+ checkReportViews(example.empty);
+ for (const width of [320,390,768,1440]) {
+   const {page,ask,panel}=await presentationFixture(browser,{width,height:760});
+   await ask(example.question,example.empty);
+   const card=await page.waitForSelector(panel+' .assist-business-report',{visible:true});
+   const state=await card.evaluate(el=>({text:el.innerText,overflow:el.scrollWidth-el.clientWidth,
+     controls:el.querySelectorAll('a,button,input').length}));
+   assert.ok(state.text.includes(example.empty.presentation.note));
+   assert.match(state.text,/No rows to display\.|Open Purchase orders/);
+   assert.ok(state.overflow<=1);
+   assert.equal(state.controls,0);
+   await capture(await page.$(panel),'EmptyOrders-'+width+'.png');
+   await page.close();
+ }
+});
+
 test('Assist distinguishes resource denial, changed pairing and a late error from a prior login',async t=>{
  const browser=await puppeteer.launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN||undefined});
  t.after(()=>browser.close());

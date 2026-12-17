@@ -20902,6 +20902,7 @@ test('outstanding purchases reconcile unreceived lines, exclude closed orders an
   await orders.updateMany({...scope,status:{$in:['ordered','partial']}},{$set:{status:'closed'}});
   const empty=await ask(question);
   assert.equal(empty.presentation.rows.length,0);
+  assert.match(empty.presentation.note,/Open Purchase orders/);
   if(process.env.OPEN_ORDER_PROOF)fs.writeFileSync(process.env.OPEN_ORDER_PROOF,JSON.stringify({question,expected,report,exported,empty},null,2));
 });
 
@@ -29597,6 +29598,61 @@ test('monthly trends honour calendar boundaries, leap days, restricted sessions 
   assert.match(limited.presentation.warning,/current session/);
   const history=await call(assistant+'history/'+original.conversation_id);
   assert.ok(!JSON.stringify(history).includes('709.00'));
+});
+
+test('invalid comparison tables are withheld from both HTTP replies and conversation history',async t=>{
+  const earnings=require('../../src/services/ai-assist-earnings');
+  const initial=await ask('Compare profit last month');
+  const conversation_id=initial.conversation_id;
+  const history=async()=> (await db.collection('ask_posnic_conversations').findOne({
+    _id:new ObjectId(conversation_id)
+  })).messages.filter(row=>row.role==='assistant').length;
+  const count=await history();
+  const view={version:1,title:'Profit',columns:['Metric','Value'],rows:[['Sales',12]]};
+  const attempts=[];
+  for (const [failure,rows] of [
+    ['non-finite',[['Sales',NaN]]],['missing amount',[['Sales']]],
+    ['object cell',[['Sales',{amount:12}]]],['excess rows',Array(101).fill(['Sales',1])],
+  ]) {
+    const stub=t.mock.method(earnings,'read',async()=>({
+      answer:'Unverified totals',presentations:[view,{...view,rows}]
+    }));
+    try {
+      const question='Compare profit last month';
+      const reply=await post('ask',{conversation_id,question},{status:409,envelope:true});
+      assert.equal(stub.mock.callCount(),1);
+      assert.equal(reply.data,null);
+      assert.doesNotMatch(JSON.stringify(reply),/Unverified totals/);
+      const after=await history();
+      assert.equal(after,count);
+      attempts.push({failure,question,reply,before:count,after});
+    } finally {stub.mock.restore();}
+  }
+  const prefs=db.collection('ask_posnic_preferences'),key={license:String(license)};
+  const prior=await prefs.findOne(key);
+  const stub=t.mock.method(earnings,'read',async()=>({
+    answer:'Unverified totals',presentation:{...view,rows:[['Sales',Infinity]]}
+  }));
+  try {
+    await prefs.updateOne(key,{$set:{store_conversations:false}},{upsert:true});
+    const question='Compare profit last month';
+    const reply=await post('ask',{conversation_id,question},{status:409,envelope:true});
+    assert.equal(stub.mock.callCount(),1);
+    assert.equal(reply.data,null);
+    assert.doesNotMatch(JSON.stringify(reply),/Unverified totals/);
+    const after=await history();
+    assert.equal(after,count);
+    attempts.push({failure:'infinite value with history off',question,reply,before:count,after});
+  } finally {
+    stub.mock.restore();
+    if (!prior) await prefs.deleteOne(key);
+    else await prefs.updateOne(key,prior.store_conversations===undefined ?
+      {$unset:{store_conversations:1}} : {$set:{store_conversations:prior.store_conversations}});
+  }
+  const recovered=await post('ask',{conversation_id,question:'Compare profit last month'});
+  assert.equal(recovered.comparison_metric,'profit');
+  assert.equal(await history(),count+1);
+  if(process.env.REPORT_GUARD)fs.writeFileSync(process.env.REPORT_GUARD,JSON.stringify({attempts,recovered:recovered.answer}));
 });
 
 test('profit drivers reconcile rising revenue, returns and higher costs without assuming a decline',async t=>{

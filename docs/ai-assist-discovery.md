@@ -45,6 +45,13 @@ A new session must discover its own list. Do not share cached results by custome
   a valid reply can be an empty result, a review or a refusal. For a write, confirm
   the authoritative POS record before showing success. Follow the returned approval,
   idempotency and reversal instructions.
+- A report can include one `presentation` or an ordered list of `presentations`.
+  Each version 1 table needs a title, column labels and rows of the same width.
+  Cells can be strings, finite numbers or null. Empty tables need a note. An
+  empty list can accompany a text answer when no records matched. Check all
+  sections before rendering. A valid headline alone cannot establish that the
+  accompanying figures are usable. If the server returns HTTP 409 for an
+  invalid table, withhold the figures and direct the operator to the POS report.
 - `registered` identifies a planner entry. It does not certify release readiness.
   Components and user actions describe possible interactions. Render only controls
   supported by the current POS response.

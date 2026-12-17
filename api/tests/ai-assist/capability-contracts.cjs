@@ -50,13 +50,25 @@ for (const item of [...reports,...actions]) {
       omitted.push(gate);
     }
     const accepts = ajv.compile(item.outputSchema);
+    const view={version:1,title:'Totals',columns:['Metric','Value'],rows:[['Profit',12]]};
     for (const [body,expected] of [
-      [{answer:'Done'},true],[{summary:'Result'},true],[{presentation:{version:1,rows:[]}},true],
+      [{answer:'Done'},true],[{summary:'Result'},true],[{presentation:view},true],
+      [{presentations:[view,view]},true],[{presentation:{...view,rows:[],note:'No records'}},true],
+      [{answer:'Done',presentation:{...view,rows:[]}},false],
+      [{answer:'Done',presentations:[view,{...view,version:2}]},false],
+      [{summary:'Result',presentation:{...view,rows:[['Profit',{}]]}},false],
+      [{presentation:{...view,columns:['Only']}},false],[{presentations:[]},false],
+      [{answer:'No records',presentations:[]},true],
       [{intent:'different',answer:'Done'},false],[{answer:' '},false],[{presentation:{}},false],[{},false],
     ]) {
       const reply = {intent:item.intent,...body};
       assert.equal(accepts(reply),expected,id);
       assert.equal(contract.verifyReport(name,reply),expected,id);
+    }
+    for (const rows of [[['Profit',NaN]],[['Profit',Infinity]],[['Profit',1,2]],Array(101).fill(['Profit',1])]) {
+      const data={intent:item.intent,answer:'Done',presentation:{...view,rows}};
+      assert.equal(contract.verifyReport(name,data),false,id);
+      assert.throws(()=>contract.checkReportViews(data),{code:'ASSIST_INVALID_REPORT'});
     }
     item.permissions.length=0;
     assert.deepEqual(contract.report(name).permissions,reportGates[name]);
@@ -77,4 +89,34 @@ for (const item of [...reports,...actions]) {
   }
   cases.push({id,omitted,rejected,required:parameters.required});
 }
-process.stdout.write(JSON.stringify({reports,actions,cases},null,2));
+const boundaries=[];
+for (const [name,limit] of [
+  ['teamSales',10000],['employeeLeader',10000],['supplierPerformance',1000],
+  ['lateSuppliers',1000],['reconcileTenders',1500],['stockValuation',500],
+]) {
+  const intent=reportCapabilities[name].intent;
+  const presentation={version:1,title:'Report',columns:['Name','Amount'],paginate:true,
+    rows:Array(limit).fill(['Product',2])};
+  const reply={intent,presentation};
+  contract.checkReportViews(reply);
+  presentation.rows.push(['Excess',1]);
+  assert.throws(()=>contract.checkReportViews(reply),{code:'ASSIST_INVALID_REPORT'});
+  presentation.rows=[];
+  reply.answer='No records';
+  contract.checkReportViews(reply);
+  assert.equal(presentation.note,'No rows to display.');
+  if (intent==='stock_valuation')
+    assert.throws(()=>contract.checkReportViews({...reply,breakdown:{...presentation,rows:[[1]]}}),
+      {code:'ASSIST_INVALID_REPORT'});
+  boundaries.push({name,limit,rejected:limit+1});
+}
+for (const width of [9,11]) {
+  const reply={intent:'stock_movements',stock_direction:'outliers',employee_ids:width===11?['test']:[],
+    presentation:{version:1,title:'Adjustments',layout:'visitHistory',columns:Array(width).fill('Column'),
+      rows:[Array(width).fill(1)]}};
+  contract.checkReportViews(reply);
+  reply.presentation.columns.push('Excess');
+  reply.presentation.rows[0].push(1);
+  assert.throws(()=>contract.checkReportViews(reply),{code:'ASSIST_INVALID_REPORT'});
+}
+process.stdout.write(JSON.stringify({reports,actions,cases,boundaries},null,2));

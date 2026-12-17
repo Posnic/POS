@@ -82,7 +82,8 @@ async function fromChat(req, question, preferences, period) {
   const data={intent:'outstanding_orders',mode:'direct',answer:summary,summary,period:period || null,
     scope:{branch_id:String(req.tenantContext.branchId),delivery_window:window},link:'#/purchaseorders',
     presentation:{version:1,title:'Outstanding purchase orders',columns,rows:page.rows,orderIds:page.orderIds,
-      note:page.total>page.rows.length?'Showing the first 50 orders. Download the CSV for the full list.':undefined}};
+      note:!count ? 'Open Purchase orders to review delivery dates and check what has already arrived.' :
+        page.total>page.rows.length?'Showing the first 50 orders. Download the CSV for the full list.':undefined}};
   data.conversation_id=await platform.saveMessage(req,req.body.conversation_id,'user',{question});
   await platform.saveMessage(req,data.conversation_id,'assistant',data);
   return data;
