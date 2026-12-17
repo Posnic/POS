@@ -30,6 +30,18 @@ function requireOperator(req, res, next) {
       message: 'AI Assist requires an active employee account. Contact your shop administrator.',
     });
   }
+  // Authentication can succeed without an outlet (for example during
+  // startup). Never dispatch Assist against an unvalidated tenant.
+  const context = req.tenantContext;
+  const license = req.user.license || req.user.license_id;
+  if (context?.validated !== true || !context.branchId || !context.licenseId ||
+      !req.user._id || !license || String(context.licenseId) !== String(license._id || license)) {
+    return res.status(403).json({
+      type: 'error',
+      code: 'ASSIST_OUTLET_REQUIRED',
+      message: 'Select an outlet available to your account and try again.',
+    });
+  }
   const expected = req.headers?.['x-posnic-assist-scope'];
   if (expected !== undefined && expected !== operatorScope(req)) {
     return res.status(403).json({

@@ -335,6 +335,63 @@ test('new Assist routes default to protected writes and exceptions match by meth
   if(process.env.ASSIST_POLICY_PROOF)fs.writeFileSync(process.env.ASSIST_POLICY_PROOF,JSON.stringify(results,null,2));
 });
 
+test('Assist requires a validated outlet and the authenticated operator license',()=>{
+  const {requireOperator}=require('../../src/services/ai-assist-operator');
+  const valid={licenseId:license,branchId:branch,validated:true};
+  const user={_id:owner,license,status:'active'};
+  for(const context of [undefined,null,{}, {...valid,validated:false},{...valid,validated:'true'},
+    {...valid,branchId:null},{...valid,licenseId:new ObjectId()},valid]){
+    let accepted=false,denial;
+    const response={status(code){assert.equal(code,403);return this;},json(value){denial=value.code;}};
+    requireOperator({user,tenantContext:context,headers:{}},response,()=>{accepted=true;});
+    assert.equal(accepted,context===valid);
+    assert.equal(denial,accepted?undefined:'ASSIST_OUTLET_REQUIRED');
+  }
+});
+
+// Exercise real authentication and outlet resolution on loopback. Stop at
+// the handler boundary so the positive controls cannot execute POS actions.
+for(const batch of [0,1,2])test('registered Assist outlet boundary batch '+batch,async t=>{
+  const other=new ObjectId(),foreign=new ObjectId();
+  const branches=db.collection('branches');
+  await branches.insertMany([{_id:other,license},{_id:foreign,license:new ObjectId()}]);
+  t.after(()=>branches.deleteMany({_id:{$in:[other,foreign]}}));
+  await setMode('ask');
+  const router=require('../../src/routes/ask-posnic.routes');
+  const routes=router.stack.filter(layer=>layer.route).map(layer=>layer.route);
+  const operations=routes.flatMap(route=>Object.keys(route.methods).flatMap(verb=>
+    (route.path.includes(':action')?['confirm','cancel']:['']).map(action=>({
+      method:verb.toUpperCase(),pattern:route.path.replace(':action',action),route
+    }))));
+  assert.ok(operations.length>=105);
+  const rows=operations.filter((_,index)=>index%3===batch);
+  const dispatches=[];
+  for(const route of new Set(rows.map(row=>row.route))){
+    t.mock.method(route.stack[0],'handle',(req,res)=>{
+      const ctx=req.tenantContext;
+      dispatches.push([req.method,req.route.path,ctx?.validated,String(ctx?.licenseId),String(ctx?.branchId),String(req.user._id)]);
+      res.json({data:{reached:true}});
+    });
+  }
+  const results=[];
+  for(const {method,pattern,route} of rows){
+    const path=assistant+pattern.slice(1).replace(/:\w+/g,()=>String(new ObjectId()));
+    const record={method,pattern};
+    for(const [name,outlet] of [['foreign',foreign],['unassigned',other],['invalid','invalid'],['assigned',branch]]){
+      const allowed=name==='assigned',status=allowed?200:403;
+      const reply=await call(path,{method,outlet,status,envelope:true,body:method==='GET'?undefined:{}});
+      assert.deepEqual(dispatches.splice(0),allowed?[[method,route.path,true,String(license),String(branch),String(owner)]]:[],method+' '+pattern);
+      if(allowed)assert.equal(reply.data.reached,true);
+      else if(name==='invalid')assert.equal(reply.code,'ASSIST_OUTLET_REQUIRED');
+      else assert.match(reply.message,/branch is not available/);
+      record[name]={status,handlerReached:allowed};
+    }
+    results.push(record);
+  }
+  if(process.env.ASSIST_SCOPE_DIR)fs.writeFileSync(path.join(process.env.ASSIST_SCOPE_DIR,
+    'outlets-'+batch+'.json'),JSON.stringify(results,null,2));
+});
+
 // Keep expected business effects separate from the implementation's exceptions.
 // Use fresh signed-in operators for each batch to stay within the real rate limit.
 for(const mode of ['read','ask'])for(const batch of [0,1,2]){
@@ -1266,6 +1323,87 @@ test('paired mobile identity must match the JWT on reads, checkout and recovery'
   assert.equal((await send(path+'/confirm',pairing,payment)).sales_id,paid.sales_id);
   assert.deepEqual(await snapshot(),after);
   if(process.env.PAIRING_EVIDENCE)fs.writeFileSync(process.env.PAIRING_EVIDENCE,JSON.stringify({question,review,trace,before,refused,after,recovered},null,2));
+});
+
+if(process.env.ASSIST_SCOPE_DIR)test('cash checkout scope survives valid alternate identities before and after settlement',async t=>{
+  const customer=new ObjectId();
+  await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,register:[],roundOff:false,stock_management:true}});
+  const sku=await item('TEA-25',{name:'Tea',selling_price:25});
+  const identities=[],outlets=[],users=[];
+  t.after(async()=>{
+    await db.collection('users').updateOne({_id:owner},{$pull:{branch_access:{branch_id:{$in:outlets}}}});
+    await db.collection('branches').deleteMany({_id:{$in:outlets}});
+    await db.collection('users').deleteMany({_id:{$in:users}});
+  });
+  for(const name of ['employee','outlet','company']){
+    const outlet=name==='employee'?branch:new ObjectId();
+    const company=name==='company'?new ObjectId():license;
+    const actor=name==='outlet'?owner:new ObjectId();
+    if(outlet!==branch){
+      outlets.push(outlet);
+      await db.collection('branches').insertOne({_id:outlet,license:company,branch_name:'Second till',currency:'INR'});
+    }
+    if(actor===owner)await db.collection('users').updateOne({_id:owner},{$push:{branch_access:{branch_id:outlet}}});
+    else{
+      users.push(actor);
+      const template=await db.collection('users').findOne({_id:owner});
+      await db.collection('users').insertOne({...template,_id:actor,username:'other-'+name,license:company,branch_access:[{branch_id:outlet}]});
+    }
+    const bearer=actor===owner?token:jwt.sign({id:String(actor)},secret,{expiresIn:'1h'});
+    await call(assistant+'access',{method:'PUT',body:{mode:'ask'},bearer,outlet});
+    identities.push({name,bearer,outlet});
+  }
+  const question='Sell two Tea for cash';
+  const review=await ask(question);
+  const id=review.cash_review;
+  assert.equal(review.receipt_summary.total,50);
+  const snapshot=async()=>({
+    review:await db.collection('assist_cash_reviews').findOne({_id:new ObjectId(id)}),
+    stock:await db.collection('items').find({}).toArray(),
+    sales:await db.collection('sales').find({}).toArray(),
+    movements:await db.collection('stocklogs').find({}).toArray(),
+    ledger:await db.collection('transaction').find({}).toArray()
+  });
+  const trace=[];
+  const verify=async phase=>{
+    const before=await snapshot();
+    assert.ok(before.review);
+    for(const {name,bearer,outlet} of identities){
+      for(const operation of ['calculate','preview','status','repair-stock','hold','cancel','confirm']){
+        const edit=['calculate','preview'].includes(operation);
+        const route='cash-sales/'+(edit?'':id+'/')+operation;
+        const body={revision:0,...(edit?{review_id:id,lines_text:'3 x '+sku}:{}),
+          ...(operation==='confirm'?{cash_received:'100'}:{})};
+        const status=edit||operation==='cancel'?409:403;
+        const result=await post(route,body,{status,bearer,outlet,envelope:true});
+        assert.ok(!result.data);
+        assert.doesNotMatch(JSON.stringify(result),/TEA-25|Walk-in|INV-|assist-cash-/i);
+        assert.deepEqual(await snapshot(),before);
+        trace.push({phase,name,operation,status,unchanged:true});
+      }
+    }
+    return before;
+  };
+  const draft=await verify('draft');
+  assert.equal(draft.sales.length,0);
+  assert.equal(draft.stock[0].available_quantity,10);
+  await post('cash-sales/'+id+'/confirm',{revision:0,cash_received:'100'});
+  const paid=await verify('settled');
+  assert.equal(paid.sales.length,1);
+  assert.equal(paid.sales[0].sales_total,50);
+  assert.equal(paid.sales[0].change_due,50);
+  assert.equal(paid.sales[0].cash_received,100);
+  assert.equal(paid.sales[0].payment_status,'Paid');
+  assert.equal(paid.movements[0].opening_balance,10);
+  assert.equal(paid.movements[0].closing_balance,8);
+  assert.equal(paid.stock[0].available_quantity,8);
+  assert.equal(paid.movements.length,1);
+  const summarize=state=>({sales:state.sales.length,stock:state.stock[0].available_quantity,
+    movements:state.movements.length,ledgerRows:state.ledger.length,total:state.sales[0]?.sales_total,change:state.sales[0]?.change_due,
+    received:state.sales[0]?.cash_received,status:state.sales[0]?.payment_status,method:state.sales[0]?.payment_mode});
+  fs.writeFileSync(path.join(process.env.ASSIST_SCOPE_DIR,'settlement.json'),JSON.stringify({question,trace,
+    draft:summarize(draft),paid:summarize(paid)},null,2));
 });
 
 test('draft calculation limit leaves approved checkout and retry available',async()=>{
