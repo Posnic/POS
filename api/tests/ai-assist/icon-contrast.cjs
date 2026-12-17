@@ -1,6 +1,6 @@
 'use strict';
 // A standalone browser callback for both Playwright and Puppeteer.
-module.exports=function iconContrast(root=document.body,selectors){
+module.exports=function iconContrast(root=document.body,selectors,part='text'){
   // Also support explicit elements for unresolved color-contrast checks.
   // Puppeteer serializes an omitted root argument as null.
   root ||= document.body;
@@ -29,12 +29,19 @@ module.exports=function iconContrast(root=document.body,selectors){
     if(!el.getClientRects().length)continue;
     const style=getComputedStyle(el);
     if(style.visibility!=='visible')continue;
-    let front=rgba(style.color),back=[0,0,0,0];
+    const placeholder=part==='placeholder'?getComputedStyle(el,'::placeholder'):null;
+    const ink=placeholder?.color ?? ({border:style.borderTopColor,outline:style.outlineColor,
+      fill:style.backgroundColor}[part] || style.color);
+    if(part==='border' && !parseFloat(style.borderTopWidth))throw new Error('Missing border');
+    if(part==='outline' && !parseFloat(style.outlineWidth))throw new Error('Missing outline');
+    let front=rgba(ink).map(c=>c*Number(placeholder?.opacity??1)),back=[0,0,0,0];
     const layers=[];
     for(let node=el;node;node=node.parentElement){
       const s=getComputedStyle(node);
       if(s.backgroundImage!=='none'||s.filter!=='none'||s.mixBlendMode!=='normal')throw new Error('Complex icon backdrop');
-      const fill=rgba(s.backgroundColor),opacity=Number(s.opacity);
+      // Outlines and filled buttons contrast against the surrounding surface.
+      const fill=node===el && ['fill','outline'].includes(part)?[0,0,0,0]:rgba(s.backgroundColor);
+      const opacity=Number(s.opacity);
       if(fill[3] || opacity!==1)layers.push([s.backgroundColor,opacity]);
       const composite=pixel=>over(pixel,fill).map(c=>c*opacity);
       front=composite(front);
@@ -48,7 +55,7 @@ module.exports=function iconContrast(root=document.body,selectors){
     const identity=selectors?{selector:selectors[candidates.indexOf(el)]}:
       {glyph:el.textContent.codePointAt(0).toString(16),label:owner?.getAttribute('aria-label')||owner?.innerText.slice(0,50)};
     icons.push({...identity,
-      disabled:!!el.closest('[disabled],[aria-disabled="true"]'),ink:style.color,layers,
+      disabled:!!el.closest('[disabled],[aria-disabled="true"]'),ink,layers,
       ratio:(hi+0.05)/(lo+0.05)});
   }
   return icons;

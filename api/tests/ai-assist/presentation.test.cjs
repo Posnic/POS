@@ -11,6 +11,7 @@ async function presentationFixture(browser,viewport={width:860,height:840},mode=
   await page.setViewport(viewport);
   await page.goto('about:blank');
   const asset=(file)=>path.join(root,'frontend/static',file);
+  if(process.env.ASSIST_THEME_WEB)await page.addStyleTag({path:asset('style/css/theme-variables.css')});
   await page.addStyleTag({path:asset('style/css/modules/ask-posnic.css')});
   await page.addScriptTag({path:asset('script/js/jquery.min.js')});
   await page.evaluate(mode=>{
@@ -58,15 +59,17 @@ test('grouped components reconcile before rendering, restoring or enabling a pay
  checkReportViews(supplier);
  checkReportViews(valid);
  const result={valid,failures:bad.map(([reason,patch])=>({reason,patch})),runs:[]};
+ for(const theme of process.env.ASSIST_THEME_WEB?['light','dark']:['default'])
  for(const width of process.env.ASSIST_GROUP_WEB?[320,390,768,1440]:[390]){
   const {page,ask,panel,form}=await presentationFixture(browser,{width,height:width===320?568:840});
   const errors=[];
   page.on('pageerror',e=>errors.push(e.message));
-  const run={width,rejections:[],captures:[],audits:[]};
+  if(process.env.ASSIST_THEME_WEB)await page.evaluate(value=>document.documentElement.dataset.theme=value,theme);
+  const run={width,theme,rejections:[],captures:[],audits:[]};
   if(process.env.ASSIST_GROUP_WEB)await page.addScriptTag({path:process.env.AXE_CORE_PATH});
   const snap=async name=>{
    if(!process.env.ASSIST_GROUP_WEB)return;
-   const file='group-'+width+'-'+name+'.png';
+   const file='group-'+(theme==='default'?'':theme+'-')+width+'-'+name+'.png';
    await (await page.$(panel)).screenshot({path:path.join(process.env.ASSIST_GROUP_WEB,file)});
    run.captures.push(file);
    const audit=await page.$eval(panel,async root=>{
@@ -74,6 +77,31 @@ test('grouped components reconcile before rendering, restoring or enabling a pay
     const details=rules=>rules.map(rule=>({id:rule.id,nodes:rule.nodes.map(node=>node.target)}));
     return {version:axe.version,passed:scan.passes.map(rule=>rule.id),incomplete:details(scan.incomplete),violations:details(scan.violations)};
    });
+   if(process.env.ASSIST_THEME_WEB){
+    const targets=audit.incomplete.flatMap(rule=>rule.nodes).map(([selector])=>selector);
+    const measured=await page.evaluate(require('./icon-contrast.cjs'),null,targets);
+    audit.contrast=measured;
+    audit.controls=[];
+    const check=async(selector,part)=>{
+     const [result]=await page.evaluate(require('./icon-contrast.cjs'),null,[panel+' '+selector],part);
+     audit.controls.push({...result,part});
+    };
+    await check('> form > textarea','placeholder');
+    await check('> form','border');
+    await check('.assist-tools [type=submit]','fill');
+    await check('.assist-tools [type=submit]','text');
+    if(name==='filtered'){
+     await check('.assist-open-report','border');
+     await check('.assist-report-filter input','outline');
+    }
+    require('node:fs').writeFileSync(path.join(process.env.ASSIST_THEME_WEB,file+'.json'),JSON.stringify(audit));
+    assert.equal(measured.length,targets.length);
+    assert.deepEqual(audit.incomplete.filter(rule=>rule.id!=='color-contrast'),[]);
+    for(const item of [...measured,...audit.controls]){
+     const minimum=['border','fill','outline'].includes(item.part)?3:4.5;
+     assert.ok(item.ratio>=minimum,JSON.stringify({width,theme,name,item}));
+    }
+   }
    run.audits.push({name,...audit});
    assert.deepEqual(audit.violations,[],name+' '+JSON.stringify(audit.violations));
   };

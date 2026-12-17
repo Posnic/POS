@@ -685,6 +685,53 @@ def report_guard_checks(data, raw):
                 "Unverified report test")
 
 
+def contrast_ratio(sample):
+    def rgba(css):
+        require(css.startswith(("rgb(", "rgba(", "color(srgb ")), "Theme palette")
+        values = [float(v) for v in re.findall(r"\d+(?:\.\d+)?", css)]
+        require(len(values) in (3, 4), "Theme channels")
+        scale = 1 if css.startswith("color(") else 255
+        alpha = values[3] if len(values) == 4 else 1
+        return [v / scale * alpha for v in values[:3]] + [alpha]
+
+    def luminance(pixel):
+        for css, opacity in sample["layers"]:
+            base = rgba(css)
+            pixel = [opacity * (x + y * (1 - pixel[3])) for x, y in zip(pixel, base)]
+        require(abs(pixel[3] - 1) < 1e-6, "Theme background")
+        def linear(v):
+            return v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4
+        return sum(k * linear(v) for k, v in zip((.2126, .7152, .0722), pixel))
+
+    a = luminance(rgba(sample["ink"]))
+    b = luminance([0, 0, 0, 0])
+    ratio = (max(a, b) + .05) / (min(a, b) + .05)
+    require(abs(ratio - sample["ratio"]) < 1e-6, "Theme ratio")
+    return ratio
+
+
+def theme_checks(data, baseline=False):
+    require([(r["theme"], r["width"]) for r in data["runs"]] ==
+            [(t, w) for t in ("light", "dark") for w in (320, 390, 768, 1440)], "Theme widths")
+    failed = 0
+    for run in data["runs"]:
+        require([a["name"] for a in run["audits"]] ==
+                ["rejected", "filtered", "restored", "overpayment", "history"], "Theme states")
+        for audit in run["audits"]:
+            require(not audit["violations"] and audit["passed"], "Theme violations")
+            controls = ["placeholder", "border", "fill", "text"]
+            if audit["name"] == "filtered":
+                controls.extend(["border", "outline"])
+            require([m["part"] for m in audit["controls"]] == controls, "Theme controls")
+            targets = [node[0] for rule in audit["incomplete"] for node in rule["nodes"]]
+            require(all(rule["id"] == "color-contrast" for rule in audit["incomplete"]) and
+                    targets == [m["selector"] for m in audit["contrast"]], "Theme targets")
+            for sample in audit["controls"] + audit["contrast"]:
+                minimum = 3 if sample.get("part") in ("border", "fill", "outline") else 4.5
+                failed += contrast_ratio(sample) < minimum
+    require(failed > 0 if baseline else failed == 0, "Theme minimum")
+
+
 def grouped_components(data, raw, images):
     reasons = ["unsupported version", "missing title", "short row", "invalid column",
                "nested object", "unpaged overflow", "missing section", "invalid empty message",
@@ -988,6 +1035,21 @@ def verify(archive):
                 data["races"]["outlet"] = False
             return data
         reject("Receipt isolation", lambda: responsive_matrix(stale_sale, archive.read))
+    prefix = "Retest/theme-contrast/"
+    if any(k.startswith(prefix) for k in names) or 'id="proof81"' in page:
+        for stage in ("before", "after"):
+            state = read(prefix + stage + ".json")
+            theme_checks(state, stage == "before")
+            for run in state["runs"]:
+                for file in run["captures"]:
+                    require(hashlib.sha256(archive.read(prefix + stage + "/" + file)).hexdigest() in images,
+                            "Theme screenshot")
+        altered = copy.deepcopy(state)
+        altered["runs"][0]["audits"][0]["controls"][0]["ratio"] = 21
+        reject("Theme ratio", lambda: theme_checks(altered))
+        altered = copy.deepcopy(state)
+        altered["runs"][0]["audits"][0]["contrast"].pop()
+        reject("Theme targets", lambda: theme_checks(altered))
     prefix = "Retest/grouped-components/"
     if any(k.startswith(prefix) for k in names) or 'id="proof80"' in page:
         groups = read(prefix + "groups.json")

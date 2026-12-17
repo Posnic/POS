@@ -145,7 +145,7 @@
   max-width: 100%;
   min-height: 34px;
   padding: 6px 12px;
-  border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+  border: 1px solid color-mix(in srgb, currentColor 58%, transparent);
   border-radius: 8px;
   background: var(--theme-card-bg, #fff);
   color: var(--theme-heading-color, #282928);
@@ -356,6 +356,15 @@
 .assist-user{width:fit-content;max-width:88%;margin-left:auto;background:#8881;border-radius:14px;padding:8px 12px}
 #ai-assist-chat form{flex:none;background:inherit;margin:5px 10px 10px;padding:8px;border:1px solid #8885;border-radius:18px;box-shadow:0 2px 7px #00000008}
 #ai-assist-chat form:focus-within{border-color:#8889}
+#ai-assist-chat > form { border-color:color-mix(in srgb,currentColor 60%,transparent); }
+#ai-assist-chat > form:focus-within {
+    border-color:var(--assist-focus);
+    box-shadow:0 0 0 1px var(--assist-focus);
+}
+#ai-assist-chat > form > textarea::placeholder {
+    color:color-mix(in srgb,currentColor 76%,var(--theme-card-bg,#fff));
+    opacity:1;
+}
 #ai-assist-chat textarea{display:block;box-sizing:border-box;width:100%;background:transparent;color:inherit;min-height:52px;max-height:120px;border:0;outline:none!important;box-shadow:none;resize:none;padding:5px 7px;font:inherit}
 .assist-tools{padding:0 1px;gap:3px}
 .assist-tools select{appearance:none;border:0;border-radius:6px;padding:5px;background:transparent;color:inherit;font:12px system-ui;cursor:pointer}
@@ -667,7 +676,10 @@
 }
 
 /* Use the same foreground and native form palette as the selected POS theme. */
+#ai-assist-chat { --assist-focus:#205db0; }
+[data-theme="dark"] #ai-assist-chat .assist-tools [type=submit] { background:#f1f5f9; color:#182130; }
 [data-theme="dark"] #ai-assist-chat {
+    --assist-focus:#93c5fd;
     color-scheme: dark;
     --theme-text-color: var(--theme-text-primary, #fff);
     --theme-heading-color: var(--theme-text-primary, #fff);
@@ -1850,7 +1862,7 @@
 #ai-assist-chat .assist-late-count:focus-visible,
 #ai-assist-chat .assist-view-supplier:focus-visible,
 #ai-assist-chat .assist-report-filter input:focus-visible {
-    outline: 2px solid var(--bs-primary, #2563b3);
+    outline: 2px solid var(--assist-focus);
     outline-offset: 2px;
 }
 #ai-assist-chat .assist-table-pages { justify-content: space-between; margin-bottom: 0; }
@@ -1878,7 +1890,7 @@
 #ai-assist-chat .assist-draft-text .assist-record-actions { align-items: center; margin-bottom: 2px; }
 #ai-assist-chat .assist-draft-text [role=status] { font-size: .9em; }
 
-#ai-assist-chat .assist-data-pane:focus-visible { outline: 2px solid var(--bs-primary, #2563b3); outline-offset: 2px; }
+#ai-assist-chat .assist-data-pane:focus-visible { outline: 2px solid var(--assist-focus); outline-offset: 2px; }
 @container (min-width: 521px) {
     #ai-assist-chat .assist-draft-table { table-layout: fixed; }
     #ai-assist-chat .assist-draft-table :is(th,td) {
