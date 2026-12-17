@@ -6,7 +6,7 @@ The success envelope contains `type: success` and a `data` object.
 
 | Field | Meaning |
 | --- | --- |
-| version | Contract version, 1 by default or 2 with report schemas |
+| version | Contract version, 1 by default 2 with report schemas, or 3 with operating contracts |
 | mode | Effective approval mode for this session, one of read, ask or auto |
 | reports | Planner report names, descriptions and corresponding POS intents |
 | actions | Planner action names, JSON Schema parameters, risk, outlet scope, review and approval guidance |
@@ -16,7 +16,7 @@ Read-only sessions have an empty action array. Community sessions have no Cloud 
 ## Report parameters
 
 Use GET /api/ask-posnic/capabilities?version=2 for a JSON Schema in each report's parameters field.
-Version 1 keeps its original response. Both versions use the same session and permission checks.
+Version 1 keeps its original response. All versions use the same session and permission checks.
 
 For example, the employee report requires the report identifier and employeeName.
 Copy the full username, including punctuation and domain when supplied. The customer
@@ -25,6 +25,37 @@ Omit optional fields when the operator gives no value. Only offer dates in the r
 list. Rolling trend counts stay in the original question. Do not send planner objects as
 commands. Submit the operator's question to the existing ask endpoint. The server validates
 names, dates, permissions and the report's business rules again.
+
+## Operating contracts for client developers
+
+Request `GET /api/ask-posnic/capabilities?version=3` to build a tool picker. The response
+contains the same operator-specific names as version 2. Match by the stable `id` such
+as `report.total` or `action.cash_sale`. Use the category and description for display.
+A new session must discover its own list. Do not share cached results by customer.
+
+- `parameters` rejects additional properties, including company and outlet overrides.
+  It describes planner arguments. The public ask route still takes a question.
+- `permissions` contains required server predicates. Report gates and action checks
+  prefixed with `policy.` can each involve several permissions and business rules.
+  Dependencies include workflow and feature checks. Clients cannot grant these.
+- `executionHandler` and `verificationHandler` are diagnostic labels. Never turn
+  these strings into URLs or invoke them as functions.
+- Validate the candidate reply's data against `outputSchema`. A different report
+  intent, clarification, or unrecognised response requires separate handling. Even
+  a valid reply can be an empty result, a review or a refusal. For a write, confirm
+  the authoritative POS record before showing success. Follow the returned approval,
+  idempotency and reversal instructions.
+- `registered` identifies a planner entry. It does not certify release readiness.
+  Components and user actions describe possible interactions. Render only controls
+  supported by the current POS response.
+
+For a new report, register the input and permission gates in
+`ai-assist-report-capabilities.js`, declare the category and review multi-outlet
+scope in `ai-assist-capability-contract.js`, and exercise the scoped ask handler.
+For an action, register the planner definition and bind its server policy and
+executor in `ai-assist-action-dispatch.js`. Run
+`node api/tests/ai-assist/capability-contracts.cjs` and the authenticated discovery
+test in `workflows.test.cjs`. Regenerate OpenAPI if the wire contract changes.
 
 ## Safe client flow
 

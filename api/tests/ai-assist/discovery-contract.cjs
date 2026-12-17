@@ -18,7 +18,19 @@ module.exports = function discoveryContract(spec) {
       assert.ok(names.every(Boolean), 'Missing capability name');
       assert.equal(new Set(names).size, names.length, 'Duplicate capability name');
     }
-    if(response.data.version===2)for(const report of reports){
+    if(response.data.version===3){
+      const entries=[...reports,...actions];
+      assert.equal(new Set(entries.map(e=>e.id)).size,entries.length);
+      for(const entry of entries){
+        assert.equal(entry.parameters.additionalProperties,false);
+        assert.ok(entry.permissions.length && entry.validation.length);
+        const check=ajv.compile(entry.outputSchema);
+        assert.ok(!check({}) && !check({intent:entry.intent||entry.name,presentation:{}}));
+        assert.ok(check({intent:entry.intent||entry.name,answer:'Example'}));
+        if(entry.intent)assert.ok(!check({intent:'different',answer:'Example'}));
+      }
+    }
+    if(response.data.version>=2)for(const report of reports){
       assert.deepEqual(report.parameters.properties.report.enum,[report.name]);
       assert.equal(report.parameters.additionalProperties,false);
       const accepts=ajv.compile(report.parameters);

@@ -2294,11 +2294,12 @@
               "type": "integer",
               "enum": [
                 1,
-                2
+                2,
+                3
               ],
               "default": 1
             },
-            "description": "Version 2 includes a JSON Schema for each report. Omit optional fields when unspecified."
+            "description": "Version 2 adds report schemas. Version 3 adds scoped operating contracts. Omit optional fields when unspecified."
           }
         ],
         "responses": {
@@ -2506,6 +2507,314 @@
                                     "type": "string"
                                   },
                                   "review": {
+                                    "type": "string"
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "version",
+                            "mode",
+                            "reports",
+                            "actions"
+                          ],
+                          "properties": {
+                            "version": {
+                              "type": "integer",
+                              "enum": [
+                                3
+                              ]
+                            },
+                            "mode": {
+                              "type": "string",
+                              "enum": [
+                                "read",
+                                "ask",
+                                "auto"
+                              ]
+                            },
+                            "reports": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": [
+                                  "name",
+                                  "intent",
+                                  "description",
+                                  "id",
+                                  "category",
+                                  "outputSchema",
+                                  "operations",
+                                  "permissions",
+                                  "subscription",
+                                  "tenantScope",
+                                  "outletScope",
+                                  "risk",
+                                  "access",
+                                  "approval",
+                                  "validation",
+                                  "executionHandler",
+                                  "verificationHandler",
+                                  "idempotency",
+                                  "reversal",
+                                  "dependencies",
+                                  "components",
+                                  "userActions",
+                                  "errors",
+                                  "testReferences",
+                                  "status",
+                                  "parameters"
+                                ],
+                                "properties": {
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "intent": {
+                                    "type": "string"
+                                  },
+                                  "description": {
+                                    "type": "string"
+                                  },
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "category": {
+                                    "type": "string"
+                                  },
+                                  "outputSchema": {
+                                    "type": "object",
+                                    "additionalProperties": true
+                                  },
+                                  "operations": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "permissions": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "subscription": {
+                                    "type": "string"
+                                  },
+                                  "tenantScope": {
+                                    "type": "string"
+                                  },
+                                  "outletScope": {
+                                    "type": "string"
+                                  },
+                                  "risk": {
+                                    "type": "string"
+                                  },
+                                  "access": {
+                                    "type": "string"
+                                  },
+                                  "approval": {
+                                    "type": "string"
+                                  },
+                                  "validation": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "executionHandler": {
+                                    "type": "string"
+                                  },
+                                  "verificationHandler": {
+                                    "type": "string"
+                                  },
+                                  "idempotency": {
+                                    "type": "string"
+                                  },
+                                  "reversal": {
+                                    "type": "string"
+                                  },
+                                  "dependencies": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "components": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "userActions": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "errors": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "testReferences": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "status": {
+                                    "type": "string"
+                                  },
+                                  "parameters": {
+                                    "type": "object",
+                                    "additionalProperties": true
+                                  }
+                                }
+                              }
+                            },
+                            "actions": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": [
+                                  "name",
+                                  "category",
+                                  "description",
+                                  "parameters",
+                                  "risk",
+                                  "approval",
+                                  "outletScope",
+                                  "review",
+                                  "id",
+                                  "outputSchema",
+                                  "operations",
+                                  "permissions",
+                                  "subscription",
+                                  "tenantScope",
+                                  "access",
+                                  "validation",
+                                  "executionHandler",
+                                  "verificationHandler",
+                                  "idempotency",
+                                  "reversal",
+                                  "dependencies",
+                                  "components",
+                                  "userActions",
+                                  "errors",
+                                  "testReferences",
+                                  "status"
+                                ],
+                                "properties": {
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "category": {
+                                    "type": "string"
+                                  },
+                                  "description": {
+                                    "type": "string"
+                                  },
+                                  "parameters": {
+                                    "type": "object",
+                                    "additionalProperties": true
+                                  },
+                                  "risk": {
+                                    "type": "string"
+                                  },
+                                  "approval": {
+                                    "type": "string"
+                                  },
+                                  "outletScope": {
+                                    "type": "string"
+                                  },
+                                  "review": {
+                                    "type": "string"
+                                  },
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "outputSchema": {
+                                    "type": "object",
+                                    "additionalProperties": true
+                                  },
+                                  "operations": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "permissions": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "subscription": {
+                                    "type": "string"
+                                  },
+                                  "tenantScope": {
+                                    "type": "string"
+                                  },
+                                  "access": {
+                                    "type": "string"
+                                  },
+                                  "validation": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "executionHandler": {
+                                    "type": "string"
+                                  },
+                                  "verificationHandler": {
+                                    "type": "string"
+                                  },
+                                  "idempotency": {
+                                    "type": "string"
+                                  },
+                                  "reversal": {
+                                    "type": "string"
+                                  },
+                                  "dependencies": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "components": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "userActions": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "errors": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "testReferences": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "status": {
                                     "type": "string"
                                   }
                                 }

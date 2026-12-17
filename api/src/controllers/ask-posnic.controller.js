@@ -207,7 +207,12 @@ async function discovery(req, preferences, version=1) {
     const reports = insights ? availableReports(plannerReports(req,preferences)) : {};
     const registry = require('../services/ai-assist-action-registry');
     // Describe the planner's vocabulary only. A manifest is never an execution grant.
-    const actions = registry.manifest().filter(entry=>offered.includes(entry.name))
+    const allowedActions = registry.manifest().filter(entry=>offered.includes(entry.name));
+    if (version===3) {
+      const contract = require('../services/ai-assist-capability-contract');
+      return {version, mode, reports:Object.keys(reports).map(contract.report), actions:allowedActions.map(contract.action)};
+    }
+    const actions = allowedActions
       .map(({name,category,description,inputSchema,risk,approval,outletScope,validation})=>({
         name,category,description,parameters:inputSchema.json,risk,approval,outletScope,review:validation[0],
       }));
@@ -225,8 +230,8 @@ class AskPosnicController {
   async capabilities(req,res) {
     res.set('Cache-Control','private, no-store');
     const version=req.query?.version ?? '1';
-    if (!['1','2'].includes(version))
-      return res.status(400).json({type:'error',message:'Choose capability version 1 or 2.'});
+    if (!['1','2','3'].includes(version))
+      return res.status(400).json({type:'error',message:'Choose capability version 1, 2 or 3.'});
     return res.json({type:'success',data:await discovery(req,await platform.getPreferences(req),Number(version))});
   }
 

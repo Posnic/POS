@@ -186,19 +186,27 @@ function buildSpec(groups, validators) {
       if (full === '/ask-posnic/capabilities' && r.method === 'GET') {
         op.summary = 'Discover AI Assist reports and actions for the current operator';
         op.description = 'Use the signed-in JWT and selected outlet. Refresh after changes to role, outlet or approval mode. These schemas describe planner arguments only. Submit natural language to POST /ask-posnic/ask. All execution and confirmation checks remain server-side.';
-        op.parameters=[{in:'query',name:'version',required:false,schema:{type:'integer',enum:[1,2],default:1},
-          description:'Version 2 includes a JSON Schema for each report. Omit optional fields when unspecified.'}];
+        op.parameters=[{in:'query',name:'version',required:false,schema:{type:'integer',enum:[1,2,3],default:1},
+          description:'Version 2 adds report schemas. Version 3 adds scoped operating contracts. Omit optional fields when unspecified.'}];
         const text = { type: 'string' };
         const record = properties => ({type:'object',additionalProperties:false,required:Object.keys(properties),properties});
         const list = properties => ({type:'array',items:record(properties)});
+        const strings = {type:'array',items:text};
+        const contract = {
+          id:text,category:text,outputSchema:{type:'object',additionalProperties:true},operations:strings,
+          permissions:strings,subscription:text,tenantScope:text,outletScope:text,risk:text,access:text,
+          approval:text,validation:strings,executionHandler:text,verificationHandler:text,idempotency:text,
+          reversal:text,dependencies:strings,components:strings,userActions:strings,errors:strings,
+          testReferences:strings,status:text,
+        };
         op.responses[200] = {description:'Current operator capabilities. Read-only mode returns no actions.',
           content:{'application/json':{schema:record({
             type:{type:'string',enum:['success']},
-            data:{oneOf:[1,2].map(version=>record({
+            data:{oneOf:[1,2,3].map(version=>record({
               version:{type:'integer',enum:[version]},mode:{type:'string',enum:['read','ask','auto']},
-              reports:list({name:text,intent:text,description:text,...(version===2?{parameters:{type:'object',additionalProperties:true}}:{})}),
+              reports:list({name:text,intent:text,description:text,...(version===3?contract:{}),...(version>=2?{parameters:{type:'object',additionalProperties:true}}:{})}),
               actions:list({name:text,category:text,description:text,parameters:{type:'object',additionalProperties:true},
-                risk:text,approval:text,outletScope:text,review:text}),
+                risk:text,approval:text,outletScope:text,review:text,...(version===3?contract:{})}),
             }))},
           })}}};
         op.responses[403] = {description:'Outlet or AI Assist access denied'};
