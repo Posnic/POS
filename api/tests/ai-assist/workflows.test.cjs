@@ -53,7 +53,7 @@ before(async()=>{
   app.use('/api/quotes',require('../../src/routes/quotes.routes'));
   app.use('/api/invoices',require('../../src/routes/invoices.routes'));
   if(process.env.EXCEL_REVIEW_DIR)app.get('/script/lazy/assist-jszip.js',(_,res)=>res.sendFile(path.resolve(__dirname,'../../../frontend/node_modules/jszip/dist/jszip.min.js'),{dotfiles:'allow'}));
-  if(process.env.ASSIST_SETTING_WEB||process.env.ASSIST_FEATURE_WEB||process.env.ASSIST_PICKER_WEB||process.env.RECEIPT_BROWSER_DIR||process.env.ASSIST_SESSION_WEB||process.env.TAX_DESKTOP||process.env.BUSY_AUDIT_UI||process.env.BUNDLE_BROWSER||process.env.RESTORE_UI||process.env.DUPLICATE_UI_DIR||process.env.MERGE_GUARD_DIR||process.env.ASSIST_MANAGER_WEB||process.env.ASSIST_SHOP_PROOF||process.env.LINK_TAX_WEB||process.env.NET_MARGIN_WEB||process.env.VAL_DETAIL_DIR||process.env.ASSIST_RANK_DIR||process.env.ASSIST_LIMIT_DIR||process.env.COUPON_BROWSER||process.env.PROMO_SCREENS||process.env.ASSIST_SHEET_UX||process.env.EXCEL_REVIEW_DIR||process.env.CSV_REVIEW||process.env.EXPENSE_WEB||process.env.ACCOUNT_WEB||process.env.TAX_WEB||process.env.REGISTER_WEB||process.env.SCHEDULE_LIMIT_WEB||process.env.SCHEDULE_PREVIEW_WEB||process.env.OPS_WEB||process.env.REC_WEB||process.env.PERSONAL_WEB||process.env.PRICE_WEB||process.env.PRODUCT_WEB||process.env.SETTLEMENT_WEB||process.env.FLOW_WEB||process.env.PROFIT_WEB||process.env.EARNINGS_WEB||process.env.HEALTH_WEB||process.env.OUTLOOK_WEB||process.env.BUSINESS_WEB||process.env.ASSIST_PROFILE_UI||process.env.ASSIST_TRENDS_UI||process.env.ASSIST_EDIT_FOCUS||process.env.ASSIST_WALLET_UI||process.env.ASSIST_MATCH_UI||process.env.ASSIST_INACTIVE_UI||process.env.ASSIST_VISIT_UI||process.env.VISIT_WEB||process.env.DAY_PDF_UI||process.env.RECEIPT_UI||process.env.DASH_BENCH||process.env.CART_TIMINGS||process.env.SHARE_UI||process.env.CUSTOMER_UI||process.env.ASSIST_TENDER_GUARD||process.env.TENDER_WEB||process.env.DEAL_WEB||process.env.HISTORY_LOSS_DIR||process.env.ASSIST_HISTORY_DIR||process.env.ASSIST_TILL_DIR||process.env.ASSIST_DESKTOP_DIR||process.env.ASSIST_FIELD_UI||process.env.ASSIST_RECHECK_DIR||process.env.ASSIST_PRINT_WEB||process.env.SUPPLIER_RETURN_WEB||process.env.ASSIST_REPLY_WEB||process.env.ASSIST_VARIANCE_WEB)app.get('/_till',(_,res)=>res.type('html').send(
+  if(process.env.ASSIST_SETTING_WEB||process.env.ASSIST_FEATURE_WEB||process.env.ASSIST_PICKER_WEB||process.env.RECEIPT_BROWSER_DIR||process.env.ASSIST_SESSION_WEB||process.env.TAX_DESKTOP||process.env.BUSY_AUDIT_UI||process.env.BUNDLE_BROWSER||process.env.RESTORE_UI||process.env.DUPLICATE_UI_DIR||process.env.MERGE_GUARD_DIR||process.env.ASSIST_MANAGER_WEB||process.env.ASSIST_SHOP_PROOF||process.env.LINK_TAX_WEB||process.env.NET_MARGIN_WEB||process.env.VAL_DETAIL_DIR||process.env.ASSIST_RANK_DIR||process.env.ASSIST_LIMIT_DIR||process.env.COUPON_BROWSER||process.env.PROMO_SCREENS||process.env.ASSIST_SHEET_UX||process.env.EXCEL_REVIEW_DIR||process.env.CSV_REVIEW||process.env.EXPENSE_WEB||process.env.ACCOUNT_WEB||process.env.TAX_WEB||process.env.REGISTER_WEB||process.env.SCHEDULE_LIMIT_WEB||process.env.SCHEDULE_PREVIEW_WEB||process.env.OPS_WEB||process.env.REC_WEB||process.env.PERSONAL_WEB||process.env.PRICE_WEB||process.env.PRODUCT_WEB||process.env.SETTLEMENT_WEB||process.env.FLOW_WEB||process.env.PROFIT_WEB||process.env.EARNINGS_WEB||process.env.HEALTH_WEB||process.env.OUTLOOK_WEB||process.env.BUSINESS_WEB||process.env.ASSIST_PROFILE_UI||process.env.ASSIST_TRENDS_UI||process.env.ASSIST_EDIT_FOCUS||process.env.ASSIST_WALLET_UI||process.env.ASSIST_MATCH_UI||process.env.ASSIST_INACTIVE_UI||process.env.ASSIST_VISIT_UI||process.env.VISIT_WEB||process.env.DAY_PDF_UI||process.env.RECEIPT_UI||process.env.DASH_BENCH||process.env.CART_TIMINGS||process.env.SHARE_UI||process.env.CUSTOMER_UI||process.env.ASSIST_TENDER_GUARD||process.env.TENDER_WEB||process.env.DEAL_WEB||process.env.HISTORY_LOSS_DIR||process.env.ASSIST_HISTORY_DIR||process.env.ASSIST_TILL_DIR||process.env.ASSIST_DESKTOP_DIR||process.env.ASSIST_FIELD_UI||process.env.ASSIST_RECHECK_DIR||process.env.ASSIST_PRINT_WEB||process.env.SUPPLIER_RETURN_WEB||process.env.ASSIST_REPLY_WEB||process.env.ASSIST_VARIANCE_WEB||process.env.ASSIST_CONTEXT_WEB)app.get('/_till',(_,res)=>res.type('html').send(
     '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><body></body>'));
   if(process.env.INVOICE_BROWSER_DIR){
     const frontend=path.resolve(__dirname,'../../../frontend');
@@ -28631,6 +28631,80 @@ test('spoken damage reports reduce stock once without withdrawing the item',asyn
     cases.push({question,review,route,receipt,log});
   }
   if(process.env.ASSIST_DAMAGE_PROOF)fs.writeFileSync(process.env.ASSIST_DAMAGE_PROOF,JSON.stringify(cases,null,2));
+});
+
+test('count context retains only supported filters and refreshes permissions and quantities',async t=>{
+  const ops=db.collection('inventory_operations'),dir=process.env.ASSIST_CONTEXT_WEB;
+  await setMode('read');
+  const add=async(day,name,end,extra={})=>{
+    const itemId=String(new ObjectId());
+    await ops.insertOne({...scope,state:'complete',mode:'count',updatedAt:new Date('2026-01-0'+day),
+      lines:[{name,itemId,quantity:end}],results:{[itemId]:{actualOpening:2000,actualClosing:end}},...extra});
+  };
+  await add(1,'Tea',1750);
+  await add(2,'Milk',3000);
+  await add(4,'Elsewhere',500,{branch_id:otherBranch});
+  const first='Show stock count discrepancies';
+  const steps=[],browserRuns=[];
+  let conversation_id;
+  const turn=async(question,kind,limit,values)=>{
+    const data=await post('ask',{question,conversation_id,count_filter:{kind:'over',limit:1}});
+    assert.equal(data.intent,'inventory_variance',JSON.stringify(data));
+    assert.deepEqual(data.count_filter,{kind,limit});
+    if(conversation_id)assert.equal(data.conversation_id,conversation_id);
+    conversation_id=data.conversation_id;
+    const rows=data.presentation.rows;
+    assert.deepEqual(rows.map(row=>[row[1],row[4]]),values);
+    steps.push({question,answer:data.answer,filter:data.count_filter,rows});
+  };
+  const tea=['Tea',-0.25],milk=['Milk',1],rice=['Rice',-1.5];
+  await turn(first,'all',100,[milk,tea]);
+  await add(3,'Rice',500);
+  await turn('Only shortages','short',100,[rice,tea]);
+  await turn('What about the last count?','short',1,[rice]);
+  await turn('Show surpluses','over',1,[]);
+  await turn('Last 2 counts','over',2,[milk]);
+  await turn('Both','all',2,[rice,milk]);
+  await turn('Clear filters','all',100,[rice,milk,tea]);
+  const stock=require('../../src/services/ai-assist-physical-stock');
+  for(const q of ['Show all sales','record a shortage','last 101 counts','last count for tea','only shortages at branch 2'])
+    assert.equal(stock.varianceChange(q),null);
+  assert.equal(stock.refineVariance({kind:'short',limit:0},{kind:'all'}),null);
+  if(dir){
+    const {openTill}=require('./responsive-checkout.cjs');
+    const browser=await require('puppeteer').launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN});
+    t.after(()=>browser.close());
+    for(const width of [320,390,768,1440]){
+      const page=await browser.newPage();
+      const errors=await openTill(page,url,{width,height:width===320?640:860,isMobile:width<1024,hasTouch:width<1024},
+        {headers:{authorization:'Bearer '+token,'x-branch-id':String(branch)}});
+      const captures=[];
+      for(const [index,step] of steps.slice(0,3).entries()){
+        await page.type('textarea[aria-label="Message AI Assist"]',step.question);
+        await page.keyboard.press('Enter');
+        await page.waitForFunction(n=>document.querySelectorAll('.assist-business-report').length>=n,{timeout:7000},index+1);
+        if(!index)continue;
+        const card=(await page.$$('.assist-business-report')).at(-1);
+        const rows=await card.$$eval('tbody tr',rs=>rs.map(row=>Array.from(row.cells,c=>c.textContent)));
+        assert.deepEqual(rows,step.rows.map(row=>row.map(String)));
+        await card.$eval('.assist-open-report',button=>button.click());
+        const dialog=await page.waitForSelector('dialog.assist-report-workspace[open]',{visible:true});
+        const image=(index===1?'filtered-':'latest-')+width+'.png';
+        const overflow=await dialog.evaluate(el=>el.scrollWidth-el.clientWidth);
+        assert.ok(overflow<=1);
+        await dialog.screenshot({path:require('path').join(dir,image)});
+        captures.push({image,rows,overflow});
+        await dialog.$eval('.assist-report-back',button=>button.click());
+        await page.waitForSelector('dialog.assist-report-workspace[open]',{hidden:true});
+      }
+      assert.deepEqual(errors,[]);
+      browserRuns.push({width,captures});
+      await page.close();
+    }
+  }
+  await db.collection('users').updateOne({_id:owner},{$set:{role:'cashier',usertype:'cashier','access.item.read':false}});
+  await post('ask',{question:'Only shortages',conversation_id},{status:403});
+  if(dir)fs.writeFileSync(require('path').join(dir,'context.json'),JSON.stringify({steps,browserRuns,denied:403},null,2));
 });
 
 test('count variance discovery, signed requests and saved reports use the same outlet permissions',async t=>{

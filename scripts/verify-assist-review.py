@@ -587,6 +587,14 @@ def consistency_matrix(read, raw, page, names, points):
         require(len(new_titles) == len(updated) and {r["title"] for r in latest} < new_titles,
                 "Lost workflow coverage")
         latest = updated
+    if any(k.startswith(COUNT_CONTEXT) for k in names):
+        replay = workflow_rows(raw(COUNT_CONTEXT + "workflow.tap").decode())
+        titles = {r["title"] for r in replay}
+        require(len(titles) == len(replay) == 674 and {r["title"] for r in latest} < titles
+                and any(t.startswith("count context retains") for t in titles)
+                and re.fullmatch("[0-9a-f]{40}", raw(COUNT_CONTEXT + "revision.txt").decode()),
+                "Incomplete count context run")
+        latest = replay
     require(page.count(f'Latest workflow checks<b>{len(latest)} / {len(latest)}</b>') == 1,
             "Workflow headline")
     actual = dict(run=output, requirements=lookup["requirements"], cases=case_index(page),
@@ -697,6 +705,35 @@ def report_guard_checks(data, raw):
         require(re.search(r"^ok \d+ - " + name, tap, re.M) and
                 all("# " + key + " 0" in tap.splitlines() for key in ("fail", "skipped", "cancelled")),
                 "Unverified report test")
+
+
+COUNT_CONTEXT = "Retest/count-context/"
+
+
+def count_context(data, raw, images):
+    tea = ["2026-01-01", "Tea", 2, 1.75, -0.25]
+    milk = ["2026-01-02", "Milk", 2, 3, 1]
+    rice = ["2026-01-03", "Rice", 2, 0.5, -1.5]
+    expected = [
+        ("Show stock count discrepancies", "all", 100, [milk, tea]),
+        ("Only shortages", "short", 100, [rice, tea]),
+        ("What about the last count?", "short", 1, [rice]),
+        ("Show surpluses", "over", 1, []),
+        ("Last 2 counts", "over", 2, [milk]),
+        ("Both", "all", 2, [rice, milk]),
+        ("Clear filters", "all", 100, [rice, milk, tea]),
+    ]
+    require(data["denied"] == 403 and len(data["steps"]) == len(expected), "Count access")
+    for step, (question, kind, limit, rows) in zip(data["steps"], expected):
+        require(step["question"] == question and step["filter"] == dict(kind=kind, limit=limit)
+                and step["rows"] == rows and f"· {len(rows)} matching " in step["answer"], "Count refinement")
+    require([r["width"] for r in data["browserRuns"]] == [320, 390, 768, 1440], "Count widths")
+    for run in data["browserRuns"]:
+        require(len(run["captures"]) == 2, "Count captures")
+        for capture, stem, rows in zip(run["captures"], ["filtered", "latest"], [[rice, tea], [rice]]):
+            name = f"{stem}-{run['width']}.png"
+            require(capture["rows"] == [list(map(str, row)) for row in rows] and capture["overflow"] <= 1
+                    and capture["image"] == name and digest(raw(name)) in images, "Count rendering")
 
 
 OUTLET_REGISTRY = "Retest/outlet-registry/"
@@ -1372,6 +1409,20 @@ def verify(archive):
                 data["races"]["outlet"] = False
             return data
         reject("Receipt isolation", lambda: responsive_matrix(stale_sale, archive.read))
+    if any(k.startswith(COUNT_CONTEXT) for k in names) or 'id="proof92"' in page:
+        record = read(COUNT_CONTEXT + "context.json")
+
+        def verify_count(values):
+            count_context(values, lambda name: archive.read(COUNT_CONTEXT + name), images)
+
+        verify_count(record)
+        reject("Count access", lambda: verify_count(dict(record, denied=200)))
+        changed = copy.deepcopy(record)
+        changed["steps"][2]["filter"]["kind"] = "all"
+        reject("Count refinement", lambda: verify_count(changed))
+        changed = copy.deepcopy(record)
+        changed["browserRuns"][0]["captures"][1]["rows"] = []
+        reject("Count rendering", lambda: verify_count(changed))
     if any(k.startswith(OUTLET_REGISTRY) for k in names) or 'id="proof91"' in page:
         suite = [read(OUTLET_REGISTRY + f + ".json") for f in
                  ("contracts", "matrix", "extension", "profiles", "counts")]

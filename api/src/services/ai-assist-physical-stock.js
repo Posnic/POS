@@ -84,8 +84,26 @@ function varianceKind(q){
   return null;
 }
 
-async function discrepancies(req,question,prefs){
-  const selection=varianceQuery(question);
+function varianceChange(text){
+  const q=text.trim().toLowerCase().replace(/[?.!]+$/,'').replace(/\s+/g,' ')
+    .replace(/^(?:please )?(?:show (?:me )?|what about |how about |and )?(?:the )?(?:only |just )?/,'')
+    .replace(/ (?:only|please)$/,'');
+  if (/^(?:reset|clear) (?:all )?filters$/.test(q))return {kind:'all',limit:100};
+  if (/^shortages?$/.test(q))return {kind:'short'};
+  if (/^(?:overages?|surplus(?:es)?)$/.test(q))return {kind:'over'};
+  if (/^(?:both|all (?:differences|variances|discrepancies))$/.test(q))return {kind:'all'};
+  if (/^all (?:physical |stock )?counts$/.test(q))return {limit:100};
+  const match=/^(?:last|latest) (?:(?:([1-9]\d?|100) )?(?:physical |stock )?counts?|stocktake)$/.exec(q);
+  return match?{limit:Number(match[1]||1)}:null;
+}
+function refineVariance(previous,change){
+  if(!previous || !['all','short','over'].includes(previous.kind) ||
+     !Number.isInteger(previous.limit) || previous.limit<1 || previous.limit>100)return null;
+  return {kind:previous.kind,limit:previous.limit,...change};
+}
+
+async function discrepancies(req,question,prefs,filter){
+  const selection=filter || varianceQuery(question);
   if(!selection)fail('Specify a physical count variance report.',400);
   const c=await authorize(req,prefs,false);
   const {kind,limit}=selection;
@@ -115,7 +133,7 @@ async function discrepancies(req,question,prefs){
   const title=kind==='short'?'Count shortages':kind==='over'?'Count surpluses':'Inventory discrepancies';
   const window=ops.length===1?'the latest completed physical count':'the latest '+ops.length+' completed physical counts';
   const total=short+over;
-  return {intent:'inventory_variance',answer:ops.length?title+' · '+total+' matching '+(total===1?'line':'lines')+' in '+window+'.':'No completed physical counts at this outlet.',
+  return {intent:'inventory_variance',count_filter:selection,answer:ops.length?title+' · '+total+' matching '+(total===1?'line':'lines')+' in '+window+'.':'No completed physical counts at this outlet.',
     presentation:{version:1,title,layout:'visitHistory',paginate:true,
       stats:[['Counts reviewed',ops.length],...(kind==='over'?[]:[['Shortage lines',short]]),...(kind==='short'?[]:[['Surplus lines',over]])],
       columns:['Date (UTC)','Product','Expected','Counted','Difference'],rows,
@@ -201,4 +219,4 @@ async function search(req,res){
     return res.status(status||503).json({type:'error',message:status?e.message:'Could not search stock.'});
   }
 }
-module.exports={fromChat,decide,search,parse,varianceQuery,discrepancies};
+module.exports={fromChat,decide,search,parse,varianceQuery,varianceChange,refineVariance,discrepancies};

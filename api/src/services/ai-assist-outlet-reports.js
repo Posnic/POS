@@ -16,6 +16,8 @@ const definitions = [
     description:'Review differences between recorded inventory and completed physical counts at this outlet. Includes shortages and surpluses. Latest 100 counts only, no product or date filters. Does not change stock.',
     components:['Answer','Metrics','Table'],
     currentOnly:true,
+    change:q=>require('./ai-assist-physical-stock').varianceChange(q),
+    refine:(prior,change)=>require('./ai-assist-physical-stock').refineVariance(prior.count_filter,change),
     matches:q=>require('./ai-assist-physical-stock').varianceQuery(q)!==null,
     supports:q=>require('./ai-assist-physical-stock').varianceQuery(q)!==null,
     read:(...args)=>require('./ai-assist-physical-stock').discrepancies(...args),
@@ -35,14 +37,26 @@ for (const definition of definitions) {
 }
 Object.freeze(metadata);
 
-async function execute(req,question,preferences,entry,grants) {
+async function resume(req,question,preferences,grants) {
+  if (!req.assistAccess.cloud || !req.body.conversation_id || !preferences.store_conversations)return null;
+  const candidates=definitions.filter(entry=>entry.change?.(question));
+  if(!candidates.length)return null;
+  const platform=require('./ask-posnic-platform.service');
+  const prior=await platform.previousAnswer(req,req.body.conversation_id,{requireLastMessage:true});
+  const entry=candidates.find(item=>item.intent===prior?.intent);
+  if (!entry || prior.scope?.branch_id!==platform.scope(req).branch_id)return null;
+  const filter=entry.refine(prior,entry.change(question));
+  return filter?execute(req,question,preferences,entry,grants,filter):null;
+}
+
+async function execute(req,question,preferences,entry,grants,filter) {
   if (!entry || byIntent.get(entry.intent)!==entry || !req.assistAccess.cloud ||
       !Object.hasOwn(grants,entry.permission) || grants[entry.permission]!==true)
     throw Object.assign(Error('This report requires access to the current outlet.'),{statusCode:403});
   const platform=require('./ask-posnic-platform.service');
   const contract=require('./ai-assist-capability-contract');
   const {branch_id}=platform.scope(req);
-  const result=await entry.read(req,question,preferences);
+  const result=await entry.read(req,question,preferences,filter);
   if (result?.intent==='clarification' && !entry.supports(question) && typeof result.answer==='string')
     return {intent:'clarification',answer:result.answer,suggestions:result.suggestions};
   if (!branch_id || !contract.verifyReport(entry.name,result) ||
@@ -55,7 +69,7 @@ async function execute(req,question,preferences,entry,grants) {
 }
 
 module.exports=Object.freeze({
-  metadata, execute,
+  metadata, execute, resume,
   find:intent=>byIntent.get(intent),
   match:question=>definitions.find(entry=>entry.matches(question)),
 });

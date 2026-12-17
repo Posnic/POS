@@ -88,7 +88,10 @@ reports shortage and surplus lines separately. A request for the last count
 uses one operation. Unchanged lines, drafts, cancellations and damage entries
 are excluded. Up to 500 differing lines appear in the table. Each quantity is
 stored in thousandths, so subtract before converting to display units.
-The report never adjusts stock.
+The report never adjusts stock. In a saved conversation, follow up with
+“only shortages”, “the last 2 counts”, “show surpluses” or “clear filters”.
+Each turn rechecks access and reads fresh records. Filters apply only after
+a count report in the same conversation and outlet.
 
 From `api`, run `node tests/ai-assist/outlet-contracts.cjs` to exercise schema
 omissions, planner selections and rejected reader outputs. For signed browser
