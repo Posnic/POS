@@ -448,6 +448,50 @@ def receipt_access_checks(read):
             and export["denied"]["type"] == export["refused"]["type"] == "error", "CSV access")
 
 
+HISTORY_PATH = "Retest/chat-drawer/"
+HISTORY_SIZES = {320: 568, 375: 667, 390: 844, 414: 896, 568: 320, 768: 1024,
+                 844: 390, 1024: 768, 1280: 720, 1440: 900, 1920: 1080}
+
+
+def history_review(read, raw):
+    for width, height in HISTORY_SIZES.items():
+        prefix = HISTORY_PATH + "ChatDrawer-" + str(width) + "-"
+        row = read(prefix + "result.json")
+        require((row["width"], row["height"]) == (width, height)
+                and row["expanded"] is (width in (414, 844, 1024, 1920)), "Drawer viewport")
+        require(row["guard"] == dict(exposed=False, blocked=True, focused=True, behind=0)
+                and row["requests"] == [] and row["errors"] == [], "Draft protection")
+        require(row["records"] == 43 and row["question"] == "Which bill contains peppermint 6?"
+                and row["bounds"][0] >= row["bounds"][1] and row["bounds"][2] > 50, "History search")
+        audits = row["audits"]
+        require(set(audits) == {"recent", "retry", "empty", "matches"}, "Drawer states")
+        for stage, audit in audits.items():
+            image = raw(prefix + stage + ".png")
+            require(image.startswith(b"\x89PNG\r\n\x1a\n")
+                    and int.from_bytes(image[16:20], "big") == width
+                    and int.from_bytes(image[20:24], "big") == height, "Drawer capture")
+            require(audit["passes"] and not audit["violations"], "Drawer accessibility")
+            for check in audit["incomplete"]:
+                require(stage == "empty" and check["id"] == "color-contrast" and check["nodes"]
+                        and all('class="assist-history-hint"' in n[1] for n in check["nodes"]),
+                        "Unresolved drawer scan")
+        hint = row["hint"]
+        require(hint["visible"] and all(hint["visible"]) and hint["contrast"] >= 4.5, "History hint")
+    checks = read(HISTORY_PATH + "Access-check.json")
+    require([c["width"] for c in checks] == [320, 667, 768, 1440], "Widget widths")
+    for c in checks:
+        require(not c["errors"] and len(c["states"]) == 8 and len(c["checks"]) == 14
+                and all(c["checks"].values()) and all(not r["violations"] and not r["overflow"]
+                for r in c["states"]), "Widget keyboard checks")
+    tasks = read(HISTORY_PATH + "Model-tasks.json")
+    require([c["width"] for c in tasks] == [320, 667, 768, 1440], "Picker widths")
+    for c in tasks:
+        require(not c["errors"] and len(c["tasks"]) == 5 and all(
+            t["completed"] and t["steps"] for t in c["tasks"]) and len(c["reviews"]) == 3
+            and all(r["visible"] and not r["overflow"] and not r["violations"] for r in c["reviews"]),
+            "Picker usability")
+
+
 def verify(archive):
     names = archive.namelist()
     require(len(names) == len(set(k.casefold() for k in names)), "Duplicate path")
@@ -526,6 +570,21 @@ def verify(archive):
             rejected.append(reason)
         else:
             raise ValueError("Accepted invalid control: " + reason)
+
+    if any(k.startswith(HISTORY_PATH) for k in names):
+        history_review(read, archive.read)
+
+        def drawer_fault(mutate):
+            def altered(key):
+                data = read(key)
+                if key == HISTORY_PATH + "ChatDrawer-320-result.json":
+                    mutate(data)
+                return data
+            return lambda: history_review(altered, archive.read)
+
+        reject("Draft protection", drawer_fault(lambda r: r["guard"].update(exposed=True)))
+        reject("History search", drawer_fault(lambda r: r.update(records=20)))
+        reject("Drawer accessibility", drawer_fault(lambda r: r["audits"]["retry"]["violations"].append("focus")))
 
     if any(k.startswith(RECEIPT_PATH) for k in names):
         receipt_access_checks(read)

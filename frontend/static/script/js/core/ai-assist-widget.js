@@ -48,7 +48,7 @@ $(function () {
     const launcher=$('<button type="button" id="ai-assist-launch" aria-controls="ai-assist-chat" aria-expanded="false" aria-label="Open AI Assist" data-t-aria-label="lang_open_ai_assist" title="AI Assist" data-t-title="lang_ai_assist">').html(icon('spark')).appendTo('body');
     const panel=$(`<section id="ai-assist-chat" aria-label="AI Assist" data-t-aria-label="lang_ai_assist" hidden>
 <header><button type="button" data-do="history" aria-label="Chat history" data-t-aria-label="lang_chat_history" title="Chat history" data-t-title="lang_chat_history" aria-expanded="false" aria-controls="assist-drawer">${icon('history')}</button><div class="assist-heading"><strong><lang class="lang_ai_assist">AI Assist</lang> <span class="assist-beta-badge"><lang class="lang_assist_beta">Beta</lang></span></strong><span class="assist-thread-title" hidden></span></div><button type="button" data-do="search" aria-label="Search recent chats" data-t-aria-label="lang_search_recent_chats" title="Search recent chats (Ctrl/⌘ K)" data-t-title="lang_search_recent_chats_ctrl_k">${icon('search')}</button><button type="button" data-do="fresh" aria-label="New chat" data-t-aria-label="lang_new_chat" title="New chat" data-t-title="lang_new_chat">${icon('compose')}</button><button type="button" data-do="capture" hidden aria-label="Save chat screenshot" title="Save chat screenshot" data-t-title="lang_save_chat_screenshot" data-t-aria-label="lang_save_chat_screenshot">${icon('camera')}</button><button type="button" data-do="expand" aria-pressed="false" aria-label="Full screen" title="Full screen" data-t-title="lang_rd_full_screen" data-t-aria-label="lang_rd_full_screen">${icon('expand')}</button><button type="button" data-do="close" aria-label="Close chat" data-t-aria-label="lang_close_chat" title="Close chat" data-t-title="lang_close_chat">${icon('close')}</button></header>
-<aside id="assist-drawer" aria-label="Chat history" data-t-aria-label="lang_chat_history" hidden><div class="assist-drawer-top"><strong><lang class="lang_recent_chats">Recent chats</lang></strong><button type="button" data-do="history" aria-label="Close chat history" data-t-aria-label="lang_close_chat_history">${icon('close')}</button></div><label class="assist-search">${icon('search')}<input type="search" aria-label="Search recent chats" data-t-aria-label="lang_search_recent_chats" placeholder="Search recent chats" data-t-placeholder="lang_search_recent_chats" maxlength="120"></label><div class="assist-history-status" role="status" aria-atomic="true"></div><div class="assist-history"></div></aside>
+<div class="assist-history-shade" hidden aria-hidden="true"></div><aside id="assist-drawer" aria-label="Chat history" data-t-aria-label="lang_chat_history" hidden><div class="assist-drawer-top"><strong><lang class="lang_recent_chats">Recent chats</lang></strong><button type="button" data-do="history" aria-label="Close chat history" data-t-aria-label="lang_close_chat_history">${icon('close')}</button></div><label class="assist-search">${icon('search')}<input type="search" aria-label="Search recent chats" data-t-aria-label="lang_search_recent_chats" placeholder="Search recent chats" data-t-placeholder="lang_search_recent_chats" maxlength="120"></label><div class="assist-history-status" role="status" aria-atomic="true"></div><div class="assist-history"></div></aside>
 <section class="assist-start" aria-label="Start a conversation" data-t-aria-label="lang_start_a_conversation"><h2><lang class="lang_how_can_i_help">How can I help?</lang></h2><button type="button" data-prompt="How do I get started with AI Assist?"><lang class="lang_getting_started">Getting started</lang></button><button type="button" data-prompt="How do I import items?"><lang class="lang_how_do_i_import_items">How do I import items?</lang></button><button type="button" data-prompt="How do I record a cash sale?"><lang class="lang_how_do_i_record_a_cash_sale">How do I record a cash sale?</lang></button></section>
 <div class="assist-feed" role="log" aria-live="polite"></div><div class="assist-queue" aria-label="Queued messages" data-t-aria-label="lang_queued_messages" hidden></div>
 <form><small class="assist-voice-status" role="status" hidden></small><textarea rows="2" aria-label="Message AI Assist" data-t-aria-label="lang_message_ai_assist" maxlength="1000" placeholder="Message AI Assist…" data-t-placeholder="lang_message_ai_assist_2"></textarea><div class="assist-file-popover" hidden></div><div class="assist-tools">
@@ -3281,9 +3281,16 @@ $(function () {
     launcher.on('click',()=>setOpen(panel.prop('hidden')));
     function drawer(open){
         if(!open){resetSearch();historyRevision++;}
-        panel.find('#assist-drawer').prop('hidden',!open);
-        panel.find('header [data-do=history]').attr('aria-expanded',String(open));
+        // A partial drawer must shield the checkout and composer underneath it.
+        // Keep the header available for closing and resizing the workspace.
+        if(open)closePicker();
+        panel.children('.assist-start,.assist-feed,.assist-queue,form').prop('inert',open);
+        panel.children('#assist-drawer,.assist-history-shade').prop('hidden',!open);
+        panel.find('header [data-do=history],header [data-do=search]').attr({
+            'aria-expanded':String(open),'aria-controls':'assist-drawer'
+        });
     }
+    panel.on('click','.assist-history-shade',()=>{drawer(false);input.trigger('focus');});
     function revealReceiptAction(node){
         if(!node?.isConnected || !feed[0].contains(node))return;
         const gap=node.getBoundingClientRect().bottom-feed[0].getBoundingClientRect().bottom;
@@ -4951,7 +4958,15 @@ $(function () {
         if(['ArrowDown','Enter'].includes(e.key)){e.preventDefault();historyList.find(e.key==='Enter'?'button[data-chat]':'button:enabled').first().trigger(e.key==='Enter'?'click':'focus');}
     });
     historyList.on('keydown','button',function(e){
-        if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();const next=e.key==='ArrowDown'?$(this).next(':enabled'):$(this).prev(':enabled');(next.length?next:e.key==='ArrowUp'?search:$(this)).trigger('focus');}
+        if(e.originalEvent?.isComposing||e.ctrlKey||e.metaKey||e.altKey)return;
+        if(e.key==='Home'||e.key==='End'){
+            e.preventDefault();
+            historyList.find('button:enabled').eq(e.key==='Home'?0:-1).trigger('focus');
+        }else if(e.key==='ArrowDown'||e.key==='ArrowUp'){
+            e.preventDefault();
+            const next=e.key==='ArrowDown'?$(this).next(':enabled'):$(this).prev(':enabled');
+            (next.length?next:e.key==='ArrowUp'?search:$(this)).trigger('focus');
+        }
     });
     // Keep Tab inside the foremost overlay. The floating chat itself is non-modal.
     panel.on('keydown',e=>{

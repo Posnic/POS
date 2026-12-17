@@ -7,17 +7,28 @@ module.exports=async function({url,token,branch,expected}){
   const dir=process.env.ASSIST_HISTORY_DIR;
   fs.mkdirSync(dir,{recursive:true});
   try{
-    for(const [width,height] of [[320,568],[568,320],[768,1024],[1440,900]]){
+    for(const [width,height] of [[568,320],[320,568],[375,667],[390,844],[414,896],[844,390],[768,1024],[1024,768],[1280,720],[1440,900],[1920,1080]]){
       const page=await browser.newPage();
       page.setDefaultTimeout(5500);
+      let remaining=Infinity,resetAt=0;
+      page.on('response',response=>{
+        if(!response.url().includes('/api/ask-posnic/'))return;
+        const headers=response.headers();
+        const left=Number(headers['ratelimit-remaining']),seconds=Number(headers['ratelimit-reset']);
+        if(Number.isFinite(left)&&Number.isFinite(seconds)){
+          remaining=left;resetAt=Date.now()+1000*seconds;
+        }
+      });
       const errors=await openTill(page,url,{width,height,isMobile:width<768},{headers:{authorization:'Bearer '+token,'x-branch-id':String(branch)}});
+      const expanded=[414,844,1024,1920].includes(width);
+      if(expanded)await page.click('[data-do=expand]');
       const file=name=>path.join(dir,'ChatDrawer-'+width+'-'+name);
       const audits={};
       const photo=async name=>{
         await page.screenshot({path:file(name+'.png')});
         if(process.env.AXE_CORE_PATH){
           audits[name]=await page.evaluate(async()=>{
-            const audit=await axe.run('#assist-drawer',{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa']}});
+            const audit=await axe.run('#assist-drawer',{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']}});
             return {version:axe.version,passes:audit.passes.map(x=>x.id),incomplete:audit.incomplete.map(x=>({id:x.id,nodes:x.nodes.map(n=>[n.target,n.html,n.failureSummary])})),
               violations:audit.violations.map(v=>[v.id,v.nodes.slice(0,2).map(n=>n.target)])};
           });
@@ -39,6 +50,34 @@ module.exports=async function({url,token,branch,expected}){
           return r.continue();
         });
       };
+      const draft='Keep this unsent sale';
+      const composer='#ai-assist-chat form textarea';
+      const requests=[];
+      page.on('request',r=>{if(r.url().endsWith('/ask-posnic/ask'))requests.push(r.method());});
+      await page.type(composer,draft);
+      const started=Date.now();
+      await page.click('header [data-do=history]');
+      await wait(20).catch(async error=>{
+        throw Error(JSON.stringify({width,remaining,status:await page.$eval('.assist-history-status',s=>s.innerText),reason:error.message}));
+      });
+      const guard=await page.evaluate(()=>{
+        const panel=document.querySelector('#ai-assist-chat');
+        const send=panel.querySelector('[type=submit]'),box=send.getBoundingClientRect();
+        const hit=document.elementFromPoint(box.left+box.width/2,box.top+box.height/2);
+        return {exposed:send.contains(hit),blocked:!!send.closest('[inert]'),
+          focused:document.activeElement.matches('#assist-drawer input'),
+          behind:[...panel.querySelectorAll(':scope > form,:scope > .assist-feed,:scope > .assist-queue,:scope > .assist-start')].filter(el=>!el.inert).length};
+      });
+      assert.deepEqual(guard,{exposed:false,blocked:true,focused:true,behind:0});
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(()=>document.querySelector('.assist-history-status').textContent.includes('draft'));
+      await page.keyboard.press('Escape');
+      assert.ok(await page.$eval(composer,(el,draft)=>el===document.activeElement&&el.value===draft&&!el.closest('[inert]'),draft));
+      assert.deepEqual(requests,[]);
+      const recoveryMs=Date.now()-started;
+      await page.keyboard.down('Control');await page.keyboard.press('a');await page.keyboard.up('Control');
+      await page.keyboard.press('Backspace');
       await page.click('header [data-do=history]');
       await wait(20);
       assert.deepEqual(await results(),expected.slice(0,20));
@@ -109,6 +148,10 @@ module.exports=async function({url,token,branch,expected}){
       assert.equal(selected,expected[0]);
       const question=await page.evaluate(()=>document.activeElement.getAttribute('aria-label'));
       assert.equal(question,'Which bill contains peppermint 6?');
+      await page.keyboard.press('End');
+      assert.equal(await focus(),expected.at(-1));
+      await page.keyboard.press('Home');
+      assert.equal(await focus(),expected[0]);
       await photo('matches');
       const bounds=await page.$eval('.assist-history',list=>[list.clientWidth,list.scrollWidth,list.clientHeight]);
       assert.ok(bounds[0]>=bounds[1]&&bounds[2]>50,JSON.stringify(bounds));
@@ -116,8 +159,11 @@ module.exports=async function({url,token,branch,expected}){
       await page.waitForSelector('#assist-drawer',{hidden:true});
       await page.waitForFunction(q=>document.querySelector('#ai-assist-chat').innerText.includes(q),{},question);
       assert.deepEqual(errors,[]);
-      fs.writeFileSync(file('result.json'),JSON.stringify({width,height,bounds,selected,question,hint,records:expected.length,errors,audits},null,2));
+      fs.writeFileSync(file('result.json'),JSON.stringify({width,height,bounds,selected,question,expanded,guard,recoveryMs,requests,hint,records:expected.length,errors,audits},null,2));
       await page.close();
+      // All viewports use the same operator. Reserve a full run plus the
+      // final two API assertions rather than disabling the production limit.
+      if(remaining<16)await new Promise(resolve=>setTimeout(resolve,Math.max(0,resetAt-Date.now()+250)));
     }
   }finally{await browser.close()}
 };

@@ -1506,10 +1506,17 @@
 #ai-assist-chat .assist-search input:focus-visible { outline:none; }
 
 /* Chat history keeps navigation and search in view while paging. */
+#ai-assist-chat .assist-history-shade {
+    position:absolute; inset:53px 0 0; background:rgba(20,35,55,.22); z-index:2;
+}
 #ai-assist-chat #assist-drawer:not([hidden]) {
-    display:flex; flex-direction:column; width:min(354px,96%); overflow:hidden;
+    display:flex; flex-direction:column; width:min(394px,100%); overflow:hidden; z-index:3;
+    inset-inline:0 auto;
     background:var(--theme-card-bg,Canvas); color:var(--theme-text-color,CanvasText);
     box-shadow:6px 0 22px #13253a14;
+}
+@container (max-width: 540px) {
+    #ai-assist-chat #assist-drawer:not([hidden]) { width:100%; border:0; box-shadow:none; }
 }
 #assist-drawer .assist-search { flex:none; margin:10px 0; min-height:38px; box-sizing:border-box; }
 #assist-drawer .assist-history-status { flex:none; font-size:12px; line-height:1.4; max-height:4.2em; overflow:auto; }
@@ -1522,7 +1529,15 @@
     margin:0 0 10px; padding:8px; line-height:1.5; font-size:13px; border-radius:8px;
     color:var(--theme-text-color,CanvasText); background:var(--theme-card-bg,Canvas);
 }
-#assist-drawer .assist-history time { display:block; font-size:11px; opacity:.82; margin-bottom:4px; font-variant-numeric:tabular-nums; }
+#ai-assist-chat #assist-drawer button[data-chat] {
+    display:flex; flex-direction:column-reverse; align-items:stretch; gap:4px;
+    background:var(--theme-card-bg,Canvas); color:inherit;
+}
+#ai-assist-chat #assist-drawer button[data-chat]:is(:hover,:focus-visible,[aria-current=true]) {
+    background:color-mix(in srgb,currentColor 6%,transparent);
+    border-color:currentColor;
+}
+#assist-drawer .assist-history time { display:block; font-size:12px; opacity:.84; font-variant-numeric:tabular-nums; }
 #assist-drawer .assist-history span { display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; font-size:13px; font-weight:550; }
 #assist-drawer .assist-history mark { background:#ffedab; color:#442f00; }
 #ai-assist-chat #assist-drawer .assist-history .assist-history-more { background:#135abd; color:white; font-weight:600; text-align:center; }
