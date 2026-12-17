@@ -54,7 +54,7 @@ test('power guidance covers AC/DC and preserves unknowns without claiming settin
   assert.match(bad,/separate Posnic printer keep-alive/);
 });
 test('power parser accepts localized labels and reports command failure as unknown', {skip:!windows}, () => {
-  const fn=script.slice(script.indexOf('function Read-PowerSetting'),script.indexOf('try {\n    $request'));
+  const fn=script.slice(script.indexOf('function Read-PowerSetting'),script.indexOf('function Invoke-QueueInspection'));
   const got=ps(`function powercfg.exe { $global:LASTEXITCODE=0; 'Minimum: 0x00000000'; 'Maximum: 0xffffffff'; 'Netzbetrieb: 0x00000000'; 'Batterie: 0x00000001' };
 `+fn+"\nRead-PowerSetting 'a' 'b' | ConvertTo-Json -Compress",{});
   assert.deepEqual(got,{ac:0,dc:1});
