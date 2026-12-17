@@ -11418,16 +11418,76 @@ test('single method checkout rechecks Card and UPI availability, changes method 
   if(process.env.SINGLE_PROOF)fs.writeFileSync(process.env.SINGLE_PROOF,JSON.stringify(records,null,2));
 });
 
+if(process.env.EVEN_API_PROOF)for(const [currency,currencyDigits,minor] of [
+  ['JPY',0,98],['INR',2,9001],['KWD',3,29009],['CLF',4,380005]
+])test('equal payment previews persist exact minor units and stock for '+currency,async()=>{
+  const customer=new ObjectId(), price=minor/10**currencyDigits;
+  await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,country:'India',
+    currency,currencyCode:currency,currencyDigits,roundOff:false,register:[],stock_movement_log:true}});
+  const sku=await item('CHAI',{selling_price:price});
+  const question='Sell 1 CHAI split equally between card, UPI and cash';
+  const snapshot=async()=>({
+    stock:(await db.collection('items').findOne({_id:sku})).available_quantity,
+    sales:await db.collection('sales').find(scope,{projection:{sales_total:1,multi_payment:1,payment_status:1,currencyCode:1,currencyDigits:1}}).toArray(),
+    movements:await db.collection('stocklogs').find({view_item_id:sku},{projection:{opening_balance:1,closing_balance:1,count:1}}).toArray()
+  });
+  const before=await snapshot();
+  const reply=await ask(question);
+  const expected={};
+  let rest=minor;
+  for(const [index,key] of ['Card','Upi','Cash'].entries()){
+    const share=Math.ceil(rest/(3-index));
+    expected[key]=share/10**currencyDigits;rest-=share;
+  }
+  assert.deepEqual(reply.receipt_summary?.allocation,expected,JSON.stringify(reply));
+  assert.deepEqual(await snapshot(),before);
+  const route='cash-sales/'+reply.cash_review+'/confirm',payload={revision:reply.revision};
+  const saved=await post(route,payload);
+  const after=await snapshot();
+  assert.equal(after.sales.length,1);
+  const [sale]=after.sales;
+  assert.equal(String(sale._id),saved.sales_id);
+  assert.deepEqual(sale.multi_payment,expected);
+  assert.equal(sale.payment_status,'Paid');
+  assert.equal(sale.sales_total,price);
+  assert.equal(sale.currencyCode,currency);
+  assert.equal(sale.currencyDigits,currencyDigits);
+  assert.equal(after.stock,before.stock-1);
+  assert.equal(after.movements.length,1);
+  assert.equal(after.movements[0].closing_balance,after.stock);
+  const repeat=await post(route,payload);
+  assert.equal(repeat.duplicate,true);
+  assert.deepEqual(await snapshot(),after);
+  fs.writeFileSync(path.join(process.env.EVEN_API_PROOF,currency+'.json'),JSON.stringify({
+    currency,currencyDigits,minor,question,before,reply,expected,route,payload,after,repeat:{duplicate:repeat.duplicate,sales_id:repeat.sales_id}
+  },null,2));
+});
+
 test('an open bill can be split between cash, card and UPI before approval',async()=>{
   const customer=new ObjectId();
   await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
   await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,country:'India',currency:'INR',roundOff:false,register:[]}});
   const sku=await item('TEA',{selling_price:45});
+  const penny=await item('MINT',{selling_price:0.01});
+  await post('ask',{question:'Sell 1 MINT split evenly between cash and card'},{status:400});
+  await post('ask',{question:'Sell 1 TEA split equally between card and debit card'},{status:400});
+  const prompt='Sell 1 TEA and 1 MINT split evenly between UPI, cash and card';
+  const direct=await ask(prompt);
+  assert.deepEqual(direct.receipt_summary?.allocation,{Upi:15.01,Cash:15,Card:15},JSON.stringify(direct));
+  const pending=await db.collection('assist_cash_reviews').findOne({_id:new ObjectId(direct.cash_review)});
+  assert.equal(pending.tender.even,undefined);
+  assert.deepEqual(pending.tender.split.map(p=>p.amount),['15.01','15.00','15.00']);
+  assert.equal((await db.collection('items').findOne({_id:penny})).available_quantity,10);
   const draft=await ask('Sell 2 TEA for cash');
   const conversation_id=draft.conversation_id;
   const follow=question=>post('ask',{question,conversation_id});
   const form=await follow('Split payment between cash, card and UPI.');
   assert.deepEqual(form.split_amounts,{methods:['Cash','Card','Upi'],total:90,review:draft.cash_review+':0',currency:'INR',digits:2});
+  const even=await follow('Split payment evenly between cash, card and UPI.');
+  assert.deepEqual(even.receipt_summary?.allocation,{Cash:30,Card:30,Upi:30},JSON.stringify(even));
+  assert.equal(even.cash_review,draft.cash_review);
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
   const wrong={question:'Split cash 20, card 30 and UPI 39',conversation_id};
   await post('ask',wrong,{status:400});
   const revised=await follow('Split cash 20.25, card 30 and UPI 39.75');
@@ -16092,12 +16152,14 @@ if(process.env.METHOD_WEB_PROOF)for(const width of [320,390,768,1440])test('meth
   fs.writeFileSync(require('path').join(dir,'MethodProof-'+width+'.json'),JSON.stringify({width,before,events,geometry,blocked:blocked.message,after,repeat:{duplicate:repeat.duplicate,sales_id:repeat.sales_id}},null,2));
 });
 
-if(process.env.SPLIT_WEB_PROOF)for(const width of [320,390,768,1440])test('split review reconciles three tenders against a persisted bill at '+width,async t=>{
-  const dir=process.env.SPLIT_WEB_PROOF;
+for(const even of [false,true]){
+const dir=even?process.env.EVEN_WEB_PROOF:process.env.SPLIT_WEB_PROOF;
+if(dir)for(const width of [320,390,768,1440])test((even?'even ':'')+'split review reconciles three tenders against a persisted bill at '+width,async t=>{
+  const stem=(even?'Even-':'TenderProof-')+width;
   const customer=new ObjectId();
   await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
   await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,country:'India',currency:'INR',roundOff:false,register:[],stock_movement_log:true}});
-  const sku=await item('TEA',{selling_price:45});
+  const sku=await item('TEA',{selling_price:even?45.01:45});
   const snapshot=async()=>({
     stock:(await db.collection('items').findOne({_id:sku})).available_quantity,
     sales:await db.collection('sales').find(scope,{projection:{sales_total:1,multi_payment:1,payment_status:1}}).toArray(),
@@ -16105,18 +16167,37 @@ if(process.env.SPLIT_WEB_PROOF)for(const width of [320,390,768,1440])test('split
   });
   const before=await snapshot();
   const {page}=await openReviewWidget(t,width,dir,'Sell 2 TEA for cash',false);
-  const capture=stage=>page.screenshot({path:require('path').join(dir,'TenderProof-'+width+'-'+stage+'.png')});
+  const capture=stage=>page.screenshot({path:require('path').join(dir,stem+'-'+stage+'.png')});
   const form='form.assist-split-payment',confirm='button[aria-label="Confirm split payments"]';
   await page.waitForSelector('.assist-cash-tender input',{visible:true});
   await page.type('#ai-assist-chat textarea','Split payment between cash, card and UPI.');
   await page.keyboard.press('Enter');
   await page.waitForSelector(form+' input',{visible:true});
-  await page.keyboard.type('20.25');await page.keyboard.press('Tab');await page.keyboard.type('30');
-  await page.waitForSelector(form+' [data-allocate]',{visible:true});
-  await capture('remaining');
-  await page.click(form+' [data-allocate]');
-  assert.equal(await page.evaluate(()=>document.activeElement.value),'39.75');
-  await page.keyboard.press('Tab');await page.keyboard.press('Enter');
+  if(even){
+    const fill=form+' [data-allocate]';
+    const values=()=>page.$$eval(form+' input',els=>els.map(n=>n.value));
+    await page.waitForSelector(fill,{visible:true});
+    assert.equal(await page.$eval(fill,n=>n.textContent),'Split evenly');
+    await page.focus(fill);await page.keyboard.press('Enter');
+    assert.deepEqual(await values(),['30.01','30.01','30.00']);
+    assert.match(await page.$eval(form+' [role=status]',n=>n.textContent),/Extra INR 0.01 each for Cash, Card/);
+    await capture('even');
+    await page.$$eval(form+' input',els=>els.forEach((n,i)=>{
+      n.value=i?'':'20.25';n.dispatchEvent(new Event('input',{bubbles:true}));
+    }));
+    assert.match(await page.$eval(fill,n=>n.textContent),/69.77/);
+    await page.click(fill);
+    assert.deepEqual(await values(),['20.25','34.89','34.88']);
+    await capture('remaining');
+    await page.click(form+' button[type=submit]');
+  }else{
+    await page.keyboard.type('20.25');await page.keyboard.press('Tab');await page.keyboard.type('30');
+    await page.waitForSelector(form+' [data-allocate]',{visible:true});
+    await capture('remaining');
+    await page.click(form+' [data-allocate]');
+    assert.equal(await page.evaluate(()=>document.activeElement.value),'39.75');
+    await page.keyboard.press('Tab');await page.keyboard.press('Enter');
+  }
   await page.waitForSelector(confirm,{visible:true});
   assert.deepEqual(await snapshot(),before);
   await capture('review');
@@ -16128,17 +16209,18 @@ if(process.env.SPLIT_WEB_PROOF)for(const width of [320,390,768,1440])test('split
   const last=events.find(e=>e.route.endsWith('/confirm'));
   const after=await snapshot();
   assert.equal(after.sales.length,1);
-  assert.deepEqual(after.sales[0].multi_payment,{Cash:20.25,Card:30,Upi:39.75});
+  assert.deepEqual(after.sales[0].multi_payment,even?{Cash:20.25,Card:34.89,Upi:34.88}:{Cash:20.25,Card:30,Upi:39.75});
   assert.equal(after.sales[0].payment_status,'Paid');
-  assert.equal(after.sales[0].sales_total,90);
+  assert.equal(after.sales[0].sales_total,even?90.02:90);
   assert.equal(after.stock,before.stock-2);
   assert.equal(after.movements.length,1);
   assert.equal(after.movements[0].closing_balance,after.stock);
   const repeat=await post(last.route.slice('ask-posnic/'.length),last.body);
   assert.equal(repeat.duplicate,true);
   assert.deepEqual(await snapshot(),after);
-  fs.writeFileSync(require('path').join(dir,'TenderProof-'+width+'.json'),JSON.stringify({width,before,events,after,repeat:{duplicate:repeat.duplicate,sales_id:repeat.sales_id}},null,2));
+  fs.writeFileSync(require('path').join(dir,stem+'.json'),JSON.stringify({width,before,events,after,repeat:{duplicate:repeat.duplicate,sales_id:repeat.sales_id}},null,2));
 });
+}
 
 if(process.env.DELIVERY_WEB_PROOF)for(const width of [320,390,768,1440])test('web delivery resolves a lost response without receiving the omitted SKU at '+width,async t=>{
   const dir=process.env.DELIVERY_WEB_PROOF,question='Record goods received from a supplier.';

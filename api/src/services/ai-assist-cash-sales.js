@@ -29,6 +29,14 @@ function splitParts(text) {
   return text.trim().replace(/[.!?]$/, '').split(/\s*,\s*(?:and\s+)?|\s+and\s+/i);
 }
 function splitTender(text) {
+  const raw=text.trim().replace(/[.!?]$/, '');
+  const equal=/^(?:equally|evenly)\s+(?:(?:between|across|among)\s+)?(.+)$/i.exec(raw) ||
+    /^(?:(?:between|across|among)\s+)?(.+?)\s+(?:equally|evenly)$/i.exec(raw);
+  if(equal){
+    const names=splitParts(equal[1]);
+    if(names.length<2 || names.some(name=>!/^[\p{L}][\p{L}\d -]*$/u.test(name)))return null;
+    return {even:true,split:names.map(method=>({method}))};
+  }
   const parts = splitParts(text);
   if (parts.length < 2) return null;
   const split = [];
@@ -371,19 +379,23 @@ async function snapshot(req, linesText, discountPercent = 0, tender, discounts =
   if (tender?.split) {
     allocation = {};
     let paidMinor = 0;
-    for (const part of tender.split) {
+    const due=money.toMinor(total,currency);
+    const count=tender.split.length;
+    if(tender.even && (count<2 || due<count))fail('Each payment must receive at least one minor currency unit.');
+    for (const [index,part] of tender.split.entries()) {
       const key = methods.canonical(part.method) || part.method;
       const name = availableSplit.find(val => val.toLowerCase() === key.toLowerCase());
       if (!name) fail('Payment method unavailable at this outlet: ' + part.method);
       if (Object.hasOwn(allocation, name)) fail('Enter one amount per payment method.');
       if (part.rupees && !/^(?:INR|Rs\.?|₹)$/iu.test(branch.currency || '')) fail('Check the currency of this outlet.');
-      const minor = tenderMinor(part.amount,currency);
+      // Distribute any indivisible minor units in the operator's method order.
+      const minor = tender.even ? Math.floor(due/count) + (index<due%count ? 1 : 0) : tenderMinor(part.amount,currency);
       if (!Number.isSafeInteger(minor) || minor <= 0) fail('Each payment must have a positive amount.');
       allocation[name] = minor / currency.factor;
       paidMinor += minor;
       if (!Number.isSafeInteger(paidMinor)) fail('Payment total exceeds supported precision.');
     }
-    if (paidMinor !== money.toMinor(total,currency)) {
+    if (paidMinor !== due) {
       // Only an existing allocation inherited during a cart edit can become a draft.
       // Newly entered amounts and final checkout always require an exact match.
       if (!previousSplit) fail('Split payments must add up to ' + branch.currency + ' ' + total.toFixed(currency.currencyDigits) + '.');
@@ -526,6 +538,15 @@ async function prepareReview(req, linesText, quotedRupees, reviewId, discountPer
   const inheritedSplit=original && tender===original.tender && tender?.split && !offer ? original.bill : undefined;
   const pricing = calculateOnly && edit.line_pricing_version === 1 ? {} : null;
   const bill = await snapshot(req, linesText, discountPercent, tender, discounts, choices, splitChoices, inheritedSplit, pricing);
+  // Freeze actual amounts for approval and subsequent cart edits. Never
+  // redistribute an existing split when the basket or a catalogue price changes.
+  if(tender?.even){
+    if(original && (original.bill.currency!==bill.currency || original.bill.total!==bill.total ||
+        original.bill.currencyDigits!==bill.currencyDigits))fail('The sale changed. Review the new total before splitting.',409);
+    tender={split:Object.entries(bill.allocation).map(([method,value])=>({
+      method,amount:value.toFixed(bill.currencyDigits??2)
+    }))};
+  }
   if (edit?.split_payments && (bill.currency!==original.bill.currency || bill.total!==original.bill.total ||
       bill.currencyDigits!==original.bill.currencyDigits)) fail('The sale changed. Review the new total before splitting.',409);
   if (edit?.line_discounts?.some(change=>change.percent && !bill.lines.some(line=>line.item_id===change.item_id)))

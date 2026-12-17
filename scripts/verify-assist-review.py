@@ -1984,6 +1984,62 @@ def verify(archive):
                             require(digest(file(stem + "-" + stage + ".png")) in images, "Expense capture")
             expense_evidence()
 
+        split_root = "Retest/equal-splits/"
+        if 'id="proof105"' in page or any(k.startswith(split_root) for k in names):
+            def verify_even_payments():
+                from decimal import Decimal
+                def raw(key):
+                    return archive.read(split_root + key)
+                require(raw("revision.txt").decode() in page and 'id="proof105"' in page and
+                        workflow_rows(raw("full.tap").decode()) == rows101, "Equal split revision")
+                devices = (320,390,768,1440)
+                units = {"JPY":(0,98), "INR":(2,9001), "KWD":(3,29009), "CLF":(4,380005)}
+                tests = workflow_rows(raw("browser.tap").decode())
+                require(len(tests)==10 and [t["title"] for t in tests[2:]] ==
+                        [f"{p}split review reconciles three tenders against a persisted bill at {w}"
+                         for p in ("","even ") for w in devices], "Tender workflow runs")
+                require(len(workflow_rows(raw("ui.tap").decode())) == 2 and
+                        [t["title"] for t in workflow_rows(raw("currency.tap").decode())] ==
+                        ["equal payment previews persist exact minor units and stock for "+code for code in units],
+                        "Tender currency runs")
+                def ledger(case, expected, count):
+                    before, after = case["before"], case["after"]
+                    sale, = after["sales"]
+                    movement, = after["movements"]
+                    require(before == {"stock":10,"sales":[],"movements":[]} and
+                            movement["opening_balance"] == 10 and int(movement["count"]) == -count and
+                            movement["closing_balance"] == after["stock"] == 10-count and
+                            case["repeat"] == {"duplicate":True,"sales_id":sale["_id"]} and sale["_id"] in page and
+                            sale["payment_status"] == "Paid" and sale["multi_payment"] == expected and
+                            sale["sales_total"] == sum(expected.values()), "Tender, stock and retry")
+                    return sale
+                for code,(digits,amount) in units.items():
+                    data = json.loads(raw(code+".json"),parse_float=Decimal)
+                    expected = {k:Decimal((amount+2-i)//3).scaleb(-digits) for i,k in enumerate(("Card","Upi","Cash"))}
+                    sale = ledger(data, expected, 1)
+                    require(sale["currencyCode"] == code and sale["currencyDigits"] == digits and
+                            data["reply"]["receipt_summary"]["allocation"] == expected and
+                            data["route"] == "cash-sales/"+data["reply"]["cash_review"]+"/confirm" and
+                            data["question"] in page, "Currency allocation")
+                for w in devices:
+                    for even in (False,True):
+                        stem = ("Even-" if even else "TenderProof-")+str(w)
+                        case = json.loads(raw(stem+".json"),parse_float=Decimal)
+                        amounts = (2025,3489,3488) if even else (2025,3000,3975)
+                        expected = {k:Decimal(n)/100 for k,n in zip(("Cash","Card","Upi"),amounts)}
+                        sale = ledger(case,expected,2)
+                        events = case["events"]
+                        revision = events[-2]["response"]
+                        require(case["width"] == w and events[-3]["question"] == "Split payment between cash, card and UPI." and
+                                revision["receipt_summary"]["allocation"] == expected and
+                                events[-1]["body"]["revision"] == revision["revision"] and
+                                events[-1]["route"] == "ask-posnic/cash-sales/"+revision["cash_review"]+"/confirm" and
+                                events[-1]["response"]["sales_id"] == sale["_id"], "Tender approval")
+                        for stage in (["even"] if even else [])+["remaining","review","saved"]:
+                            image = raw(stem+"-"+stage+".png")
+                            require(digest(image) in images and int.from_bytes(image[16:20],"big")==w,"Tender image")
+            verify_even_payments()
+
         for name, start, stop, step in (("Cash previews", 0, 100, 2), ("Receipts", 1, 100, 2), ("Combined", 0, 100, 1)):
             row = f"<tr><td>{name}</td>"
             for records in (attempts, replay):

@@ -333,6 +333,12 @@ For `pricing_version: 1`, each `line_total` already includes line tax and line d
 
 Keep pricing fields read-only. When amounts conflict, show the operator a warning and request a fresh review before confirmation. Never post a browser-calculated replacement amount. Older unversioned responses may omit line amounts and show only unit prices.
 
+## Split payments
+
+An operator can specify each amount or ask to split a sale evenly across enabled methods. The outlet total is divided in minor units. Leftover units go to the first methods in the requested order. A sale too small to fund every method requires a different selection. Repeated aliases for the same payment method are rejected.
+
+In the split editor, **Split evenly** fills empty amounts. If a cashier has entered part of the payment, the button divides only the balance among the remaining empty rows. Review the amounts before confirming. The server checks pricing, currency, payment methods and the receipt revision again. Editing the basket keeps the reviewed amounts and requires reconciliation if the total changes.
+
 ## Cash Book expense corrections
 
 Use `POST /ask-posnic/expenses/decision` in the current signed-in outlet. For a correction, submit `decision: "revise"`, the pending `review`, its complete unchanged `preview`, and the new `category` and decimal `amount` as strings. The API applies the same currency, category, access and expiry checks as the original expense. Only a pending review can be replaced.

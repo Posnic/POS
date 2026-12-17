@@ -6586,7 +6586,19 @@ $(function () {
                 const remaining=split.currency+' '+display(Math.abs(left));
                 status.text((left<0?'Over by ':'Remaining ')+remaining);
                 const blank=fields.filter(field=>!field.val());
-                if(left>0 && blank.length===1){
+                if(blank.length>=2 && left>=blank.length){
+                    const label=blank.length===fields.length?'Split evenly':'Split remaining '+remaining+' evenly';
+                    allocate.prop('hidden',false).text(label).on('click',()=>{
+                        if(busy || revision!==turn || !form[0].isConnected)return;
+                        const each=Math.floor(left/blank.length);
+                        const extra=left%blank.length;
+                        blank.forEach((target,i)=>target.val(display(each+(i<extra?1:0))));
+                        update();
+                        if(extra)status.append(document.createTextNode(' · Extra '+split.currency+' '+display(1)+' each for '+
+                            blank.slice(0,extra).map(target=>split.methods[fields.indexOf(target)]).join(', ')));
+                        blank[0].trigger('focus');
+                    });
+                }else if(left>0 && blank.length===1){
                     const target=blank[0],method=split.methods[fields.indexOf(target)];
                     allocate.prop('hidden',false).text(i18n.t('lang_assist_allocate_balance','Apply {balance} to {method}')
                         .replace('{balance}',remaining).replace('{method}',method==='Upi'?'UPI':method))
@@ -7869,7 +7881,7 @@ $(function () {
             lines[picker.line]=picker.quantity+' x '+item.id;
             const suffix=picker.quoted!=null?' at INR '+picker.quoted+' each':'';
             const discount=picker.discountPercent?' with '+picker.discountPercent+'% off':'';
-            const payment=picker.tender?.method?' by '+picker.tender.method:picker.tender?.creditCustomer?' on credit to customer #'+picker.tender.creditCustomer:picker.tender?.split?' split '+picker.tender.split.map(p=>(p.rupees?'INR ':'')+p.amount+' '+p.method).join(' and '):picker.tender?' and receive '+(picker.tender.rupees?'INR ':'')+picker.tender.amount+' cash':' for cash';
+            const payment=picker.tender?.method?' by '+picker.tender.method:picker.tender?.creditCustomer?' on credit to customer #'+picker.tender.creditCustomer:picker.tender?.even?' split evenly between '+picker.tender.split.map(p=>p.method).join(' and '):picker.tender?.split?' split '+picker.tender.split.map(p=>(p.rupees?'INR ':'')+p.amount+' '+p.method).join(' and '):picker.tender?' and receive '+(picker.tender.rupees?'INR ':'')+picker.tender.amount+' cash':' for cash';
             host.remove();
             const command=picker.cart_review?'Add '+lines.join('\n')+' to this bill'+suffix:'Sell '+lines.join('\n')+suffix+discount+payment;
             queue.unshift({text:command,label:picker.quantity+' × '+item.name,cashReview:picker.cart_review,keyboardChoice,selection:state});
