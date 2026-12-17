@@ -1160,13 +1160,15 @@ class AskPosnicController {
         });
       if (op) return res.json({ type: 'success', data: await catalog.propose(req, question, op) });
       const namedQuote = require('../services/ai-assist-named-quote').parse(question);
-      const guided = !namedQuote && await workflows.answer(req, question, preferences);
+      // A sort instruction such as "descending order" is not an online order.
+      const recentLookup = assistant.recentRequest(question);
+      const guided = !namedQuote && !recentLookup?.count && await workflows.answer(req, question, preferences);
       if (guided) return res.json({ type: 'success', data: guided });
       // An explicit till command uses the current catalog and the normal quotation review.
       const saleLines = question.match(
         /^(?:sell|(?:add|create|make|prepare) (?:a |one )?sale (?:for|of))\s+(?:(\d+(?:\.\d{1,3})?)\s*[x×]\s+)?(.{1,200})$/i
       );
-      let recent = assistant.recentRequest(question);
+      let recent = recentLookup;
       let previous =
         !contextNeeded && recent && !recent.period
           ? await platform.previousAnswer(req, req.body?.conversation_id)

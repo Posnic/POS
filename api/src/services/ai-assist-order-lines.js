@@ -109,6 +109,24 @@ async function chatLines(req, text, { deferChoices = false, forSale = false, cha
     cache.set(query, item);
     return item;
   }
+  // A spoken plural may differ from the catalog label. Never singularize
+  // codes, resolve package conversions, or displace an exact/ambiguous match.
+  async function countedProduct(query, qty) {
+    if (packageSize.test(query)) return lookup(query);
+    if (!forSale || channel !== 'pos' || Number(qty) <= 1 ||
+        !/^[a-z][a-z -]*[a-z]{3}s$/i.test(query) || /(?:ss|us|is)$/i.test(query)) return;
+    if (await lookup(query)) return;
+    const candidates = [query.slice(0,-1)];
+    if (/(?:ches|shes|xes|zes|sses)$/i.test(query)) candidates.push(query.slice(0,-2));
+    if (/[^aeiou]ies$/i.test(query)) candidates.push(query.slice(0,-3)+'y');
+    const matches = [];
+    for (const name of candidates) {
+      const item = await lookup(name);
+      if (item && !item.name) return; // Deferred choice or unresolved variant.
+      if (item && item.name.toLowerCase() === name.toLowerCase()) matches.push(item);
+    }
+    if (matches.length === 1) return matches[0];
+  }
   const lines = [];
   async function catalogLine(text) {
     const count = text.match(counted) || text.match(compact);
@@ -174,7 +192,6 @@ async function chatLines(req, text, { deferChoices = false, forSale = false, cha
       const suffix = tail && !exact && !match?.[2] && (!match || await lookup(tail[1])) ? tail : null;
       const hasCount = match && !suffix && !exact;
       const query = hasCount ? match[3] : suffix ? suffix[1] : name;
-      const matched = packageSize.test(query) ? await lookup(query) : null;
       const qty = hasCount
         ? /^an?$/i.test(match[1])
           ? 1
@@ -182,6 +199,7 @@ async function chatLines(req, text, { deferChoices = false, forSale = false, cha
         : suffix
           ? normalizedNumber(suffix[2])
           : 1;
+      const matched = await countedProduct(query, qty);
       lines.push(qty + ' x ' + (matched ? String(matched._id) : query));
     }
   }

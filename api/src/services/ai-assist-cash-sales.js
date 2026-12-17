@@ -60,13 +60,30 @@ function pricedBasket(question) {
 // resolution and pricing, including quantities, variants and quoted prices.
 // Counter shorthand requires an explicit cash tender and a quantity on
 // every line. Keep product spelling intact for outlet catalog resolution.
+function counterLanguage(command) {
+  // Only interpret transliterated counts with an explicit cash ending.
+  // Preserve units, product names and alternatives for the catalog picker.
+  const payment = /(?:,\s*|\s+|—)(?:sab(?:hi)? )?cash (?:mein(?: (?:lelo|add karo|denge))?|se(?: katega)?|dena(?: hai)?|ah)[?!.]*$/i.exec(command);
+  if (!payment) return command;
+  const counts = new Map();
+  for (const words of ['ek do teen chaar paanch chhe saat aath nau das','oru rendu moonru naalu anju aaru ezhu ettu onbadhu pathu'])
+    words.split(' ').forEach((word,index)=>counts.set(word,index+1));
+  const order = command.slice(0,payment.index).replace(/^jaldi karo,\s*/i,'')
+    .replace(/ (?:le lo|lelo|ke liye bill bana dijiye)$/i,'');
+  const parts = order.split(/,\s*(?:aur )?|\s+aur\s+/i).map(part =>
+    part.replace(/^(\S+)(?=\s)/,word => counts.get(word.toLowerCase()) || word));
+  if (parts.some(part=>!startsWithQuantity(part))) return command;
+  return parts.join(', ') + ', cash';
+}
+
 function countedCashOrder(command) {
+  command = counterLanguage(command);
   if (/^(?:(?:please|can you|could you|would you)\s+)*(?:sell|(?:add|create|record|make|do|process)\s+(?:(?:a|one|new)\s+)?sales?)\b/i.test(command)) return;
   const text = command.trim().replace(/[.!?]+$/, '')
     .replace(/^(?:(?:can you|could you|please) )+/i, '')
     .replace(/^(?:ring up |(?:next|new) sale\s*[:—-]\s*|add |process |can i get )/i, '')
     .replace(/^(?:a )?new sale with cash for (.+)$/i, '$1, cash');
-  const suffix = /(?:\s*[,—?!]\s*|\s+)(?:please[,—]?\s*)?(?:i['’]ll\s+)?(?:(?:quick )?(?:pay(?:ing)?|charge)(?: by| with| to)? |with |for )?cash(?: payment| transaction| sale)?(?:,? please|, now)?$/i.exec(text);
+  const suffix = /(?:\s*[,—?!]\s*|\s+)(?:please[,—]?\s*)?(?:i['’]ll\s+)?(?:(?:please )?(?:ring up and |process )?(?:quick )?(?:pay(?:ing)?|charge)(?: by| with| to)? |(?:please )?(?:process )?with |for |ring up and )?cash(?: payment| transaction| sale)?(?:,? please|, now)?$/i.exec(text);
   if (!suffix) return;
   const order = text.slice(0, suffix.index).replace(/(?:,? please|,|[?!])$/i, '').trim();
   if (/[;?!:%₹$]|\b(?:not|no|never|if|or|without|except|instead|cancel|refund|return|paid|credit|upi|card|discount|change|split|cash|purchase|sales?|report|yesterday|today|receipt|bills?|expense|balance)\b/i.test(order)) return;

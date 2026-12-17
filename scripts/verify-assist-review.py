@@ -1718,6 +1718,32 @@ def verify(archive):
                 "Replay provenance")
         replay = [json.loads(line) for line in rerun.splitlines()]
         verify_sealed_trial(runinfo, seal, replay)
+        counter = "Retest/counter-language/"
+        if any(k.startswith(counter) for k in names) or 'id="proof99"' in page:
+            raw = archive.read(counter + "attempts.jsonl")
+            info = read(counter + "trial.json")
+            require(digest(raw) == "430ac6643fc9e68b74d58435b529e1c23b2cdcae4bf7f6871167061cb43d0927" and
+                    digest(archive.read(counter + "trial.json")) == "baa41580937f4a6f22fe54fd5f028088a192f62368803130b7869c1f02030009" and
+                    info["started"] > runinfo["started"] and len(info["sources"]) == 5,
+                    "Counter replay provenance")
+            current_runs = [json.loads(line) for line in raw.splitlines()]
+            verify_sealed_trial(info, seal, current_runs)
+            first = sum(a["ok"] for a in current_runs[:100])
+            total = sum(a["ok"] for a in current_runs)
+            steady = sum(all(a["ok"] for a in current_runs if a["id"] == i) for i in range(1, 101, 2))
+            summary = f"{first}/100 first attempts · {total}/200 including repeats · {steady}/50 baskets matched three times"
+            require(summary in page and archive.read(counter + "revision.txt").decode() in page, "Counter replay results")
+            from html import escape
+            prompts = [q for b in json.loads(seal)["batches"] for q in b["words"]]
+            cards = re.findall(r'<article data-result="(\w+)"[^>]*><h3>Case (\d+) · (.*?)</h3>', page, re.S)
+            require(len(cards) == 100, "Counter replay cards")
+            for i, prompt in enumerate(prompts):
+                label = (("Retained" if replay[i]["ok"] else "Improved") if current_runs[i]["ok"] else
+                         ("Regression" if replay[i]["ok"] else "Unresolved"))
+                require(cards[i] == (label, f"{i+1:03d}", escape(prompt)), "Counter replay label")
+            require(b"232 passed, 232 total" in archive.read(counter + "unit.txt") and
+                    workflow_rows(archive.read(counter + "workflow.tap").decode()) ==
+                    workflow_rows(archive.read(SEALED + "workflow.tap").decode()), "Counter replay regressions")
         for name, start, stop, step in (("Cash previews", 0, 100, 2), ("Receipts", 1, 100, 2), ("Combined", 0, 100, 1)):
             row = f"<tr><td>{name}</td>"
             for records in (attempts, replay):

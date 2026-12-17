@@ -4,6 +4,8 @@
 
 A counted basket with an explicit cash tender can enter the usual sales review even without a leading verb. Each line needs a quantity. The catalog still resolves names, prices and availability in the signed-in outlet. Use the returned item picker for unresolved products. A review token is a proposal. Never treat it as a payment or a completed sale. The model's single-item tool rejects compound commands.
 
+For a counted POS sale, an exact product or code takes precedence. If the quantity exceeds one and the plural has no match, a single matching English singular name may be used. This fallback does not change the unit of sale. Package quantities, ambiguous names and unmatched codes require explicit resolution. A spoken count with a Hindi or Tamil cash ending can be read as a quantity. Review the resulting lines before accepting payment.
+
 Recent receipt lists support a count on either side of the recency phrase, compound nouns such as sales receipts, a leading or trailing reporting period, and explicit newest-first sorting. Unrecognized restrictions must not be stripped to produce an unfiltered lookup. A connector should render returned entries in order and preserve the branch, reporting window and limit when following up.
 
 ### Opt-in evaluation

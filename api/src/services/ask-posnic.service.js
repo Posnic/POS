@@ -144,7 +144,7 @@ function receiptListText(question) {
     .replace(/[?!.]+$/, '')
     .replace(/^(?:(?:please|can you|could you|would you|can i|could i|let me|see|check|pull up|bring up|fetch|view|display|show(?: me)?|give(?: me)?|list|get|the) )+/, '')
     .replace(/,? please$/, '')
-    .replace(/,? (?:(?:sorted )?(?:newest|latest|most recent) (?:first|on top|pehle)|(?:sorted )?(?:from )?newest to oldest|(?:in )?(?:reverse chronological|descending) order|starting (?:with|from) the latest|show me now|sabse naye pehle dikhao)$/, '')
+    .replace(/,? (?:(?:sorted )?(?:newest|latest|most recent) (?:first|on top|pehle)|(?:sorted )?(?:from )?newest to oldest|(?:in )?(?:reverse chronological|descending) order|starting (?:with|from) (?:the )?(?:latest|newest)|show me now|sabse naye pehle dikhao)$/, '')
     .replace(/,? (?:dikha do|dikhao|dikhayiye|kattudungal|show panna)$/, '')
     .replace(/^kal ke (?:sabse )?/, 'yesterday ')
     .replace(/\bpichle /, 'last ')

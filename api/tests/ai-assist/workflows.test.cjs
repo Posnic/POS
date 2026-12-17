@@ -4546,6 +4546,18 @@ test('cash sale chat recognizes spoken quantities and preserves exact numbered i
     assert.deepEqual(draft.receipt_summary.lines.map(l=>[l.item_name,l.qty]),[['Water',2],['Up',3],...(question.startsWith('New')?[['Phone',1]]:[])]);
     assert.equal(draft.receipt_summary.total,question.startsWith('New')?105:60);
   }
+  await item('BERRY',{name:'Berry',selling_price:20});
+  await item('BRUSH',{name:'Brush',selling_price:8});
+  await item('BRUSHES',{name:'Brushes',selling_price:12});
+  for(const question of ['Two berries and three phones, cash.', 'Do Berry aur teen Phone, cash mein.', 'Rendu Berry, moonru Phone, cash ah.', '2 Berry, 3 Phone, please ring up and cash payment.']){
+    const draft=await ask(question);
+    assert.ok(draft.cash_review,question);
+    assert.deepEqual(draft.receipt_summary.lines.map(l=>[l.item_name,l.qty]),[['Berry',2],['Phone',3]]);
+    assert.equal(draft.receipt_summary.total,175);
+  }
+  const exactPlural=await ask('Sell two Brushes for cash');
+  assert.equal(exactPlural.receipt_summary.total,24);
+  assert.equal(exactPlural.receipt_summary.lines[0].item_name,'Brushes');
   let firstReview;
   for(const [question,expected] of [
     ['create sales Coke 300 ml and cash payment over','1 × Coke 300 ml @ 70.00'],
@@ -5873,7 +5885,7 @@ test('give last 4 sales follows yesterday and orders receipts by time instead of
     const print=await post('ask',{question:'print it',conversation_id:latest.conversation_id,receipt_context:latest.receipt_context});
     assert.equal(print.receipt_print.id,latest.receipt_context);
   }
-  for(const question of ["Could I see yesterday's latest 3 sales receipts, newest first?", 'Kal ke last 3 receipts dikhao', 'Pull up the three most recent bills from yesterday, please.']){
+  for(const question of ["Could I see yesterday's latest 3 sales receipts, newest first?", 'Kal ke last 3 receipts dikhao', 'Latest 3 receipts from yesterday, descending order.', "Yesterday's last three receipts, starting from the newest.", 'Pull up the three most recent bills from yesterday, please.']){
     const result=await ask(question);
     assert.deepEqual(result.recent_sales?.entries.map(e=>e.receipt),['Y5','Y4','Y3'],question);
   }
@@ -6094,7 +6106,7 @@ if(process.env.ASSIST_SEALED_TRIAL)test('sealed checkout and receipt tasks exerc
   const started=new Date().toISOString();
   fs.writeFileSync(dest,'',{flag:'wx'});
   fs.writeFileSync(path.join(dir,'trial.json'),JSON.stringify({started,build:dataset.build,seal:digest(raw),fixtures,rates,
-    sources:Object.fromEntries(['services/ask-posnic.service','services/ai-assist-cash-sales','services/ask-posnic-routing','controllers/ask-posnic.controller'].map(f=>[f,digest(fs.readFileSync(require.resolve('../../src/'+f)))])),
+    sources:Object.fromEntries(['services/ask-posnic.service','services/ai-assist-cash-sales','services/ai-assist-order-lines','services/ask-posnic-routing','controllers/ask-posnic.controller'].map(f=>[f,digest(fs.readFileSync(require.resolve('../../src/'+f)))])),
     test:digest(fs.readFileSync(__filename)),route:'POST /api/ask-posnic/ask',mode:'ask'}));
   let last=0;
   for(let pass=1;pass<=3;pass++)for(const task of tasks){

@@ -34,6 +34,27 @@ test.each(['report','interpret'])('a read-only %s excludes stale commands and re
   }
 });
 
+test('spoken product plurals require a unique matching name in a counted POS sale', async () => {
+  const {chatLines} = require('../../../src/services/ai-assist-order-lines');
+  const resolve = (line,catalog,options={}) => chatLines({},line,{
+    forSale:true, channel:'pos',lookupItem:async name=>catalog[name],...options,
+  });
+  const berry = {_id:'b1',name:'Berry'};
+  const catalog = {Berry:berry};
+  expect(await resolve('3 Berries',catalog)).toBe('3 x b1');
+  for(const choices of [
+    {...catalog,Berries:{_id:'b2',name:'Berries'}},
+    {...catalog,Berrie:{_id:'b3',name:'Berrie'}},
+    {...catalog,Berries:{_id:'Berries'}},
+    {Berry:{_id:'b4',name:'Berry syrup'}},
+  ]) expect(await resolve('3 Berries',choices)).toBe('3 x Berries');
+  for(const options of [{forSale:false},{channel:'online'}])
+    expect(await resolve('3 Berries',catalog,options)).toBe('3 x Berries');
+  expect(await resolve('1 Berries',catalog)).toBe('1 x Berries');
+  expect(await resolve('3 Berry cartons',catalog)).toBe('3 x Berry cartons');
+  expect(await resolve('3 ABC123s',{ABC123:berry})).toBe('3 x ABC123s');
+});
+
 test('a single-line provider command cannot select just part of a basket', async () => {
   const command = {command:'cash_sale', arguments:{item:'Tea', quantity:'2'}};
   for (const response of [command, {toolUse:{name:'cash_sale',input:command.arguments}}]) {
