@@ -33072,7 +33072,33 @@ async function assistAccessibility(page,dir,width) {
         review:scan.incomplete.flatMap(x=>x.nodes.map(n=>({rule:x.id,target:n.target,reason:n.failureSummary}))),
         violations:scan.violations.map(x=>({id:x.id,impact:x.impact,nodes:x.nodes.map(n=>({target:n.target,reason:n.failureSummary}))}))};
     });
+    // A clipped transcript contains earlier answers outside the visible feed.
+    // Preserve axe's original findings and check those targets again in view.
+    if(process.env.ASSIST_CHECK_SCROLLED_CONTRAST && result.incomplete.includes('color-contrast')){
+      result.inView=await page.evaluate(async targets=>{
+        const positions=[...document.querySelectorAll('#ai-assist-chat, #ai-assist-chat *')]
+          .filter(el=>el.scrollHeight>el.clientHeight || el.scrollWidth>el.clientWidth)
+          .map(el=>[el,el.scrollTop,el.scrollLeft]);
+        const checks=[];
+        try{
+          for(const selector of new Set(targets)){
+            const element=document.querySelector(selector);
+            if(!element)throw Error('Missing contrast target '+selector);
+            element.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
+            await new Promise(resolve=>requestAnimationFrame(resolve));
+            const scan=await axe.run(element,{runOnly:['color-contrast']});
+            checks.push({selector,passed:scan.passes.some(rule=>rule.id==='color-contrast'),
+              unresolved:scan.incomplete.flatMap(rule=>rule.nodes.map(n=>n.failureSummary)),
+              violations:scan.violations.flatMap(rule=>rule.nodes.map(n=>n.failureSummary))});
+          }
+        }finally{
+          for(const [el,top,left] of positions)el.scrollTo({top,left,behavior:'instant'});
+        }
+        return checks;
+      },result.review.filter(entry=>entry.rule==='color-contrast').map(entry=>entry.target[0]));
+    }
     fs.writeFileSync(path.join(dir,'Audit-'+width+'-'+name+'.json'),JSON.stringify(result,null,2));
+    for(const check of result.inView||[])assert.deepEqual(check.violations,[],name+' '+check.selector);
     assert.deepEqual(result.violations,[],name+' failed accessibility checks');
   };
 }
@@ -34573,6 +34599,13 @@ for(const [dir,title,conversation] of [
     const button=await page.evaluateHandle(text=>Array.from(document.querySelectorAll('#ai-assist-chat button')).find(n=>n.innerText===text),choice);
     await button.evaluate(e=>e.scrollIntoView({block:'center',behavior:'instant'}));
     await page.screenshot({path:path.join(dir,width+'-choose.png')});
+    const layout=await page.$eval(panel,chat=>{
+      const bounds=chat.getBoundingClientRect(),header=chat.querySelector('header').getBoundingClientRect();
+      return {offset:chat.scrollTop,headerTop:header.top-bounds.top,headerBottom:header.bottom-bounds.bottom};
+    });
+    assert.equal(layout.offset,0,'Only the conversation should scroll');
+    assert.ok(layout.headerTop>=0 && layout.headerBottom<=0,'The chat header must stay visible');
+    fs.writeFileSync(path.join(dir,width+'-layout.json'),JSON.stringify(layout));
     await audit('choose');
     const review=await send(choice,button);
     assert.deepEqual(review.presentation.rows,[['TEA-A','Retire',4,0],['TEA-B','Keep',7,11]]);

@@ -670,6 +670,9 @@
 }
 #ai-assist-chat {
     box-sizing: border-box;
+    /* Keep focus and scrollIntoView inside the feed. A scrollable shell can
+       move the header and composer outside the panel on short screens. */
+    overflow: clip;
     width: min(var(--assist-width, 480px), calc(100vw - 24px));
     height: min(var(--assist-height, 550px), calc(100dvh - 94px));
 }
