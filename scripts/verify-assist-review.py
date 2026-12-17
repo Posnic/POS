@@ -685,6 +685,44 @@ def report_guard_checks(data, raw):
                 "Unverified report test")
 
 
+def grouped_components(data, raw, images):
+    reasons = ["unsupported version", "missing title", "short row", "invalid column",
+               "nested object", "unpaged overflow", "missing section", "invalid empty message",
+               "conflicting copies", "wrong container", "different supplier copies"]
+    require([f["reason"] for f in data["failures"]] == reasons, "Grouped invalid inputs")
+    require([r["width"] for r in data["runs"]] == [320, 390, 768, 1440], "Grouped screens")
+    chart, table, empty = data["valid"]["presentations"]
+    require(chart["rows"] == [["2026-12-01", 0], ["2026-12-02", 3]] and
+            table["rows"] == [[f"Pack {i}", i] for i in range(12)] and not empty["rows"], "Grouped source")
+    for run in data["runs"]:
+        key = run["keyboard"]
+        require(key["tabIndex"] == 0 and key["focus"] and key["scroll"] > 0, "Transcript keyboard")
+        require([a["name"] for a in run["audits"]] ==
+                ["rejected", "filtered", "restored", "overpayment", "history"] and
+                all(a["version"] and a["passed"] and not a["violations"] and isinstance(a["incomplete"], list)
+                    for a in run["audits"]) and
+                "scrollable-region-focusable" in run["audits"][0]["passed"], "Grouped accessibility")
+        require(run["rejections"] == [
+            dict(reason=reason, cards=0, forms=0, errors=i, leaked=False, overflow=0)
+            for i, reason in enumerate(reasons, 1)], "Grouped invalid state")
+        require(run["days"] == [f"{d}\t{v}" for d, v in chart["rows"]] and
+                run["last"] == ["Pack 10\t10", "Pack 11\t11"] and
+                run["filtered"] == ["Pack 11\t11"], "Grouped data controls")
+        require(run["payments"] == [dict(cash="20", card=f"{n}.50", enabled=n == 22)
+                                    for n in (21, 22, 23)], "Grouped tender controls")
+        require(run["history"] == dict(cards=3, forms=0, errors=1, leaked=False, overflow=0),
+                "Grouped history")
+        require(run["captures"] == [f"group-{run['width']}-{name}.png"
+                                    for name in ("rejected", "filtered", "restored", "overpayment", "history")] and
+                all(hashlib.sha256(raw(name)).hexdigest() in images for name in run["captures"]),
+                "Grouped captures")
+    for name, count in (("presentation", 33), ("full", 661)):
+        lines = raw(name + ".txt").decode().splitlines()
+        require(sum(line.startswith("ok ") for line in lines) == count and
+                {f"# pass {count}", "# fail 0", "# cancelled 0", "# skipped 0"} <= set(lines),
+                "Grouped test totals")
+
+
 def product_page_checks(rows, read_bytes, images):
     require([row["width"] for row in rows] == [320, 390, 768, 1440], "Picker screen coverage")
     visible = [f"ZA-{i}" for i in range(19) if i != 7]
@@ -950,6 +988,23 @@ def verify(archive):
                 data["races"]["outlet"] = False
             return data
         reject("Receipt isolation", lambda: responsive_matrix(stale_sale, archive.read))
+    prefix = "Retest/grouped-components/"
+    if any(k.startswith(prefix) for k in names) or 'id="proof80"' in page:
+        groups = read(prefix + "groups.json")
+        def group_file(name):
+            return archive.read(prefix + name)
+        grouped_components(groups, group_file, images)
+        for reason, mutate in [
+            ("Grouped invalid state", lambda r: r["rejections"][0].update(forms=1)),
+            ("Grouped tender controls", lambda r: r["payments"][0].update(enabled=True)),
+            ("Grouped history", lambda r: r["history"].update(leaked=True)),
+            ("Grouped data controls", lambda r: r["last"].pop()),
+            ("Transcript keyboard", lambda r: r["keyboard"].update(scroll=0)),
+            ("Grouped accessibility", lambda r: r["audits"][0].update(violations=["focus"])),
+        ]:
+            altered = copy.deepcopy(groups)
+            mutate(altered["runs"][0])
+            reject(reason, lambda: grouped_components(altered, group_file, images))
     prefix = "Retest/product-pages/"
     if any(k.startswith(prefix) for k in names) or 'id="proof79"' in page:
         rows = read(prefix + "pages.json")

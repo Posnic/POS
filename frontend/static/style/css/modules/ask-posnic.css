@@ -350,6 +350,7 @@
 #ai-assist-chat .assist-print-error{display:block;margin:6px 0 12px;padding:8px 12px;line-height:1.45;border-inline-start:3px solid var(--theme-danger,#c14135);background:color-mix(in srgb,var(--theme-danger,#c14135) 8%,transparent);overflow-wrap:anywhere}
 #ai-assist-chat .assist-print-requested:disabled{border-style:solid;background:color-mix(in srgb,currentColor 4%,var(--theme-card-bg,#fff))}
 #ai-assist-chat header button,.assist-tools button,.assist-queued-row button{display:inline-flex;align-items:center;justify-content:center}
+#ai-assist-chat .assist-feed:focus-visible{outline:2px solid currentColor;outline-offset:-3px;border-radius:6px}
 #ai-assist-chat .assist-feed{overflow-anchor:none;padding:12px 18px;min-height:0;flex:1;overflow:auto;overscroll-behavior:contain}
 .assist-user,.assist-answer{white-space:pre-wrap;overflow-wrap:anywhere;margin-bottom:14px}
 .assist-user{width:fit-content;max-width:88%;margin-left:auto;background:#8881;border-radius:14px;padding:8px 12px}

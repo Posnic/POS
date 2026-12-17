@@ -35,6 +35,125 @@ async function presentationFixture(browser,viewport={width:860,height:840},mode=
   return {page,ask,panel,form,asset};
 }
 
+test('grouped components reconcile before rendering, restoring or enabling a payment form',async t=>{
+ const browser=await puppeteer.launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN||undefined});
+ t.after(()=>browser.close());
+ const {checkReportViews}=require('../../src/services/ai-assist-capability-contract');
+ const chart={version:1,title:'Daily activity',columns:['Date','Transactions'],rows:[['2026-12-01',0],['2026-12-02',3]],timeAxis:'day',chartColumn:1};
+ const table={version:1,title:'Outlet items',columns:['Product','Stock'],layout:'visitHistory',paginate:true,
+  rows:Array.from({length:12},(_,i)=>['Pack '+i,i])};
+ const empty={...table,title:'Unresolved orders',rows:[],note:'No rows to display.'};
+ const valid={intent:'comparison',answer:'Outlet review',presentations:[chart,table,empty]};
+ const split={methods:['Cash','Card'],review:'abcdefabcdefabcdefabcdef:0',total:42.5,currency:'INR',digits:2};
+ const malformed={
+  'unsupported version':{...table,version:2},'missing title':{...table,title:' '},'short row':{...table,rows:[['Pack']]},
+  'invalid column':{...table,columns:['Item',{}]},'nested object':{...table,rows:[['Pack',{count:15}]]},
+  'unpaged overflow':{...table,paginate:false,rows:Array(101).fill(['Pack',1])},
+  'missing section':null,'invalid empty message':{...empty,note:42}
+ };
+ const bad=Object.entries(malformed).map(([reason,view])=>[reason,{presentations:[chart,view]}]);
+ bad.push(['conflicting copies',{presentations:[chart],presentation:table}],['wrong container',{presentations:'untrusted'}],
+  ['different supplier copies',{intent:'supplier_balances',presentations:[chart,table],presentation:table}]);
+ const supplier={intent:'supplier_balances',presentation:table,presentations:[structuredClone(table),empty]};
+ checkReportViews(supplier);
+ checkReportViews(valid);
+ const result={valid,failures:bad.map(([reason,patch])=>({reason,patch})),runs:[]};
+ for(const width of process.env.ASSIST_GROUP_WEB?[320,390,768,1440]:[390]){
+  const {page,ask,panel,form}=await presentationFixture(browser,{width,height:width===320?568:840});
+  const errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  const run={width,rejections:[],captures:[],audits:[]};
+  if(process.env.ASSIST_GROUP_WEB)await page.addScriptTag({path:process.env.AXE_CORE_PATH});
+  const snap=async name=>{
+   if(!process.env.ASSIST_GROUP_WEB)return;
+   const file='group-'+width+'-'+name+'.png';
+   await (await page.$(panel)).screenshot({path:path.join(process.env.ASSIST_GROUP_WEB,file)});
+   run.captures.push(file);
+   const audit=await page.$eval(panel,async root=>{
+    const scan=await axe.run(root,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']}});
+    const details=rules=>rules.map(rule=>({id:rule.id,nodes:rule.nodes.map(node=>node.target)}));
+    return {version:axe.version,passed:scan.passes.map(rule=>rule.id),incomplete:details(scan.incomplete),violations:details(scan.violations)};
+   });
+   run.audits.push({name,...audit});
+   assert.deepEqual(audit.violations,[],name+' '+JSON.stringify(audit.violations));
+  };
+  const state=()=>page.evaluate(()=>{
+   const panel=document.querySelector('#ai-assist-chat');
+   return {cards:panel.querySelectorAll('.assist-business-report').length,
+    forms:panel.querySelectorAll('.assist-split-payment').length,
+    errors:Array.from(panel.querySelectorAll('.assist-answer')).filter(e=>e.innerText.includes('Some report sections')).length,
+    leaked:panel.innerText.includes('Unverified amount'),overflow:panel.scrollWidth-panel.clientWidth};
+  });
+  for(const [reason,patch] of bad){
+   const reply={...valid,...patch,answer:'Unverified amount',split_amounts:split};
+   assert.throws(()=>checkReportViews(reply),{statusCode:409,code:'ASSIST_INVALID_REPORT'},reason);
+   await ask('Check '+reason,reply);
+   const observed=await state();
+   assert.deepEqual(observed,{cards:0,forms:0,errors:run.rejections.length+1,leaked:false,overflow:0},reason);
+   run.rejections.push({reason,...observed});
+  }
+  const log=await page.$(panel+' [role=log]');
+  await log.focus();
+  await page.keyboard.press('Home');
+  await page.waitForFunction(()=>document.querySelector('.assist-feed').scrollTop===0);
+  assert.ok(await log.evaluate(el=>el===document.activeElement && el.scrollHeight>el.clientHeight),
+    await log.evaluate(el=>JSON.stringify([document.activeElement.className,el.scrollHeight,el.clientHeight])));
+  await page.keyboard.press('PageDown');
+  await page.waitForFunction(()=>document.querySelector('.assist-feed').scrollTop>0);
+  run.keyboard=await log.evaluate(el=>({focus:el===document.activeElement,tabIndex:el.tabIndex,scroll:el.scrollTop}));
+  assert.ok(run.keyboard.focus && run.keyboard.tabIndex===0);
+  await snap('rejected');
+  await ask('Show the outlet review',valid);
+  const cards=await page.$$('.assist-business-report');
+  assert.equal(cards.length,3);
+  assert.equal((await cards[0].$$('circle')).length,2);
+  await cards[0].$eval('[data-display=table]',b=>b.click());
+  run.days=await cards[0].$$eval('tbody tr',rows=>rows.map(r=>r.innerText));
+  assert.deepEqual(run.days,['2026-12-01\t0','2026-12-02\t3']);
+  assert.match(await cards[2].evaluate(el=>el.innerText),/No rows to display/);
+  const input=await cards[1].$('input[type=search]');
+  await input.type('Pack 11');
+  run.filtered=await cards[1].$$eval('tbody tr',rows=>rows.map(r=>Array.from(r.cells,c=>c.textContent).join('\t')));
+  assert.deepEqual(run.filtered,['Pack 11\t11']);
+  await snap('filtered');
+  await page.keyboard.press('Escape');
+  await cards[1].$eval('[aria-label="Outlet items pages"] button:last-child',el=>el.click());
+  run.last=await cards[1].$$eval('tbody tr',rows=>rows.map(r=>Array.from(r.cells,c=>c.textContent).join('\t')));
+  assert.deepEqual(run.last,['Pack 10\t10','Pack 11\t11']);
+  await snap('restored');
+  await ask('Split payment',{answer:'Enter the amounts.',split_amounts:split});
+  run.payments=[];
+  for(const amount of ['21.50','22.50','23.50']){
+   await page.$$eval(form+' input',(inputs,v)=>inputs.forEach((el,i)=>{el.value=i?v:'20';el.dispatchEvent(new Event('input',{bubbles:true}));}),amount);
+   const enabled=await page.$eval(form+' button',el=>!el.disabled);
+   assert.equal(enabled,amount==='22.50');
+   run.payments.push({cash:'20',card:amount,enabled});
+  }
+  await snap('overpayment');
+  await page.evaluate(({valid,corrupt})=>{
+   const prior=window.PosnicPro.request;
+   window.PosnicPro.request=(o,ok,...args)=>{
+    if(o.url==='ask-posnic/history?page=1')return ok({type:'success',data:[{id:'prior',title:'Saved review'}]});
+    if(o.url==='ask-posnic/history/prior')return ok({type:'success',data:{_id:'prior',messages:[
+     {role:'user',payload:{question:'Show activity'}},{role:'assistant',payload:corrupt},
+     {role:'user',payload:{question:'Try again'}},{role:'assistant',payload:valid}
+    ]}});
+    return prior(o,ok,...args);
+   };
+  },{valid,corrupt:{...valid,...bad[0][1],answer:'Unverified amount'}});
+  await page.click(panel+' [data-do=history]');
+  await (await page.waitForSelector('[data-chat=prior]',{visible:true})).click();
+  await page.waitForFunction(()=>document.querySelectorAll('.assist-business-report').length===3&&!document.querySelector('.assist-split-payment'));
+  run.history=await state();
+  assert.deepEqual(run.history,{cards:3,forms:0,errors:1,leaked:false,overflow:0});
+  await snap('history');
+  assert.deepEqual(errors,[]);
+  result.runs.push(run);
+  await page.close();
+ }
+ if(process.env.ASSIST_GROUP_WEB)require('node:fs').writeFileSync(path.join(process.env.ASSIST_GROUP_WEB,'groups.json'),JSON.stringify(result,null,2));
+});
+
 test('verified empty purchase order reports explain the result at all panel widths',async t=>{
  const browser=await puppeteer.launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN||undefined});
  t.after(()=>browser.close());

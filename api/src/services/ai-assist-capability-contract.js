@@ -110,6 +110,10 @@ function validBody(data) {
   if (data.presentation!==undefined && !validView(data.presentation,data)) return false;
   if (data.presentations!==undefined) {
     if (!Array.isArray(data.presentations)) return false;
+    // Supplier price and payment controls retain a reference to the primary
+    // table. Exports and the screen must consume the same version of it.
+    if (data.presentation!==undefined &&
+        !require('node:util').isDeepStrictEqual(data.presentation,data.presentations[0])) return false;
     // Existing no-record responses send an explicit empty list alongside the answer.
     if (!data.presentations.length) return data.presentation===undefined &&
       (nonempty(data.answer) || nonempty(data.summary));

@@ -50,7 +50,7 @@ $(function () {
 <header><button type="button" data-do="history" aria-label="Chat history" data-t-aria-label="lang_chat_history" title="Chat history" data-t-title="lang_chat_history" aria-expanded="false" aria-controls="assist-drawer">${icon('history')}</button><div class="assist-heading"><strong><lang class="lang_ai_assist">AI Assist</lang> <span class="assist-beta-badge"><lang class="lang_assist_beta">Beta</lang></span></strong><span class="assist-thread-title" hidden></span></div><button type="button" data-do="search" aria-label="Search recent chats" data-t-aria-label="lang_search_recent_chats" title="Search recent chats (Ctrl/⌘ K)" data-t-title="lang_search_recent_chats_ctrl_k">${icon('search')}</button><button type="button" data-do="fresh" aria-label="New chat" data-t-aria-label="lang_new_chat" title="New chat" data-t-title="lang_new_chat">${icon('compose')}</button><button type="button" data-do="capture" hidden aria-label="Save chat screenshot" title="Save chat screenshot" data-t-title="lang_save_chat_screenshot" data-t-aria-label="lang_save_chat_screenshot">${icon('camera')}</button><button type="button" data-do="expand" aria-pressed="false" aria-label="Full screen" title="Full screen" data-t-title="lang_rd_full_screen" data-t-aria-label="lang_rd_full_screen">${icon('expand')}</button><button type="button" data-do="close" aria-label="Close chat" data-t-aria-label="lang_close_chat" title="Close chat" data-t-title="lang_close_chat">${icon('close')}</button></header>
 <div class="assist-history-shade" hidden aria-hidden="true"></div><aside id="assist-drawer" aria-label="Chat history" data-t-aria-label="lang_chat_history" hidden><div class="assist-drawer-top"><strong><lang class="lang_recent_chats">Recent chats</lang></strong><button type="button" data-do="history" aria-label="Close chat history" data-t-aria-label="lang_close_chat_history">${icon('close')}</button></div><label class="assist-search">${icon('search')}<input type="search" aria-label="Search recent chats" data-t-aria-label="lang_search_recent_chats" placeholder="Search recent chats" data-t-placeholder="lang_search_recent_chats" maxlength="120"></label><div class="assist-history-status" role="status" aria-atomic="true"></div><div class="assist-history"></div></aside>
 <section class="assist-start" aria-label="Start a conversation" data-t-aria-label="lang_start_a_conversation"><h2><lang class="lang_how_can_i_help">How can I help?</lang></h2><button type="button" data-prompt="How do I get started with AI Assist?"><lang class="lang_getting_started">Getting started</lang></button><button type="button" data-prompt="How do I import items?"><lang class="lang_how_do_i_import_items">How do I import items?</lang></button><button type="button" data-prompt="How do I record a cash sale?"><lang class="lang_how_do_i_record_a_cash_sale">How do I record a cash sale?</lang></button></section>
-<div class="assist-feed" role="log" aria-live="polite"></div><div class="assist-queue" aria-label="Queued messages" data-t-aria-label="lang_queued_messages" hidden></div>
+<div class="assist-feed" role="log" tabindex="0" aria-label="Conversation" data-t-aria-label="lang_assist_conversation" aria-live="polite"></div><div class="assist-queue" aria-label="Queued messages" data-t-aria-label="lang_queued_messages" hidden></div>
 <form><small class="assist-voice-status" role="status" hidden></small><textarea rows="2" aria-label="Message AI Assist" data-t-aria-label="lang_message_ai_assist" maxlength="1000" placeholder="Message AI Assist…" data-t-placeholder="lang_message_ai_assist_2"></textarea><div class="assist-file-popover" hidden></div><div class="assist-tools">
 <button disabled type="button" data-do="attach" aria-label="Add a file or photo" data-t-aria-label="lang_add_a_file_or_photo">${icon('plus')}</button>
 <button type="button" class="assist-picker-trigger" data-picker="access" aria-haspopup="dialog" aria-expanded="false" disabled></button>
@@ -1678,21 +1678,47 @@ $(function () {
                 (typeof row[1]==='string' || Number.isSafeInteger(row[1])) && typeof row[2]==='string';
         });
     }
+    // A grouped report is one decision. Never expose the first card or its
+    // controls when another section cannot be rendered.
+    function reportShape(view, report, paginate) {
+        const intent=report?.intent;
+        const employee=['employee_performance','employee_ranking'].includes(intent);
+        const limit=!paginate ? 100 : employee ? 10000 : intent==='tender_reconciliation' ? 1500 :
+            ['supplier_performance','late_suppliers'].includes(intent) ? 1000 : 500;
+        const adjustments=intent==='stock_movements' && report.stock_direction==='outliers' && view?.layout==='visitHistory';
+        const width=adjustments ? (report.employee_ids?.length ? 11 : 9) : 8;
+        const text=value=>typeof value==='string' && !!value.trim();
+        return view?.version===1 && text(view.title) && Array.isArray(view.columns) &&
+            view.columns.length>=2 && view.columns.length<=width && view.columns.every(label=>typeof label==='string') &&
+            Array.isArray(view.rows) && view.rows.length<=limit && (view.rows.length>0 || text(view.note)) &&
+            view.rows.every(row=>Array.isArray(row) && row.length===view.columns.length &&
+                row.every(value=>value===null || typeof value==='string' || Number.isFinite(value)));
+    }
+    function completeReportGroup(reply){
+        const views=reply.presentations;
+        if(views===undefined)return true;
+        if(!Array.isArray(views))return false;
+        if(reply.presentation!==undefined && !(views.length &&
+            JSON.stringify(reply.presentation)===JSON.stringify(views[0])))return false;
+        if(!views.length)return [reply.answer,reply.summary].some(v=>typeof v==='string' && v.trim());
+        return views.every(view=>reportShape(view,reply,view?.paginate===true || Array.isArray(view?.orderIds)));
+    }
+    function reportProblem(reply){
+        if(reply.intent==='sales_forecast' || reply.presentation?.projection ||
+            (Array.isArray(reply.presentations) && reply.presentations.some(v=>v?.projection)))
+            return i18n.t('lang_assist_forecast_inconsistent','Forecast unavailable because the report data is inconsistent. Run the report again.');
+        return i18n.t('lang_assist_incomplete_group','Some report sections could not be verified. Run the report again before using these figures.');
+    }
     function businessReport(view, scope, paginate = false, intent, views=[view], report) {
         const employeeTable=['employee_performance','employee_ranking'].includes(intent);
-        const limit = paginate ? (employeeTable ? 10000 : intent==='tender_reconciliation' ? 1500 : ['supplier_performance','late_suppliers'].includes(intent) ? 1000 : 500) : 100;
+        if(!reportShape(view,report,paginate))return;
         const adjustmentReview=intent==='stock_movements' && report?.stock_direction==='outliers' && view?.layout==='visitHistory';
-        const columnLimit=adjustmentReview ? (report.employee_ids?.length ? 11 : 9) : 8;
-        if (view?.version !== 1 || typeof view.title !== 'string' || !Array.isArray(view.columns) ||
-            view.columns.length < 2 || view.columns.length > columnLimit || !view.columns.every(v => typeof v === 'string') ||
-            !Array.isArray(view.rows) || view.rows.length > limit || (!view.rows.length && !view.note)) return;
         const productEarnings = ['product_profit','product_margin','product_loss'].includes(intent);
         const moneyCell=(value,column)=>Number.isFinite(value)&&(view.currencyColumn===column||
             (productEarnings && column>=2 && column!==view.percentageColumn))&&
             Number.isInteger(view.currencyDigits)&&view.currencyDigits>=0&&view.currencyDigits<=4
             ?value.toLocaleString(reportLocale(),{minimumFractionDigits:view.currencyDigits,maximumFractionDigits:view.currencyDigits}):null;
         const scalar = v => typeof v === 'string' || Number.isFinite(v);
-        if (!view.rows.every(row => Array.isArray(row) && row.length === view.columns.length && row.every(value => value === null || scalar(value)))) return;
         if(view.composition && view.columns[0]==='Payment method'){
             view={...view,rows:view.rows.map(([label,...values])=>[paymentLabel(label),...values])};
         }
@@ -3129,7 +3155,7 @@ $(function () {
             return;
         }
         if(!consistentForecast(reply)){
-            line(i18n.t('lang_assist_forecast_inconsistent','Forecast unavailable because the report data is inconsistent. Run the report again.'));
+            line(reportProblem(reply));
             return;
         }
         if(!consistentStockAge(reply)){
@@ -4855,6 +4881,10 @@ $(function () {
                         }
                         // Historical editor availability belongs to a previous access check.
                         let payload=message.payload;
+                        if(message.role==='assistant' && !completeReportGroup(payload)){
+                            line(reportProblem(payload));
+                            continue;
+                        }
                         if(message.role==='assistant' && nameReports.has(payload.intent)){
                             payload={...payload,presentation:{...payload.presentation,itemEditor:false,
                                 note:'Saved preview. Refresh to check current products and available actions.'}};
@@ -4969,6 +4999,16 @@ $(function () {
         }
     });
     // Keep Tab inside the foremost overlay. The floating chat itself is non-modal.
+    // Keep page navigation inside a focused transcript, without taking
+    // keyboard shortcuts from the report, editor or payment controls.
+    feed.on('keydown',e=>{
+        if(e.target!==feed[0] || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.originalEvent?.isComposing)return;
+        const log=feed[0],step=Math.max(1,log.clientHeight-32);
+        const offsets={Home:0,End:log.scrollHeight,PageUp:log.scrollTop-step,PageDown:log.scrollTop+step};
+        if(!Object.hasOwn(offsets,e.key))return;
+        e.preventDefault();
+        log.scrollTop=offsets[e.key];
+    });
     panel.on('keydown',e=>{
         if(e.originalEvent?.isComposing)return;
         if(e.key==='Tab'){
@@ -7664,6 +7704,10 @@ $(function () {
             const r=await request('ask',{question,conversation_id:conversation,pricing_group_id:groupId,client,cart_review:cashReview,invoice_context:/^#\/?invoices\/([a-f0-9]{24})$/i.exec(location.hash)?.[1],receipt_context:receiptContext,customer_context:/^#\/?customers\/([a-f0-9]{24})$/i.exec(location.hash)?.[1],quote_context:/^#\/?quotes\/([a-f0-9]{24})$/i.exec(location.hash)?.[1],...modelRequest()});if(revision!==turn)return;
             if(!r || !validNameReport(r) || !draftControlValid(r)){
                 line('I could not verify this review. Open the original record in POS to check it.');
+                return;
+            }
+            if(!completeReportGroup(r)){
+                line(reportProblem(r));
                 return;
             }
             conversation=r.conversation_id;
