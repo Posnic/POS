@@ -64,7 +64,7 @@ test('organized printing settings route samples, save PDF and fit narrow screens
     await slip.getByRole('button',{name:'Preview & test'}).click();
     const preview=await page.locator('[role=dialog] iframe').getAttribute('srcdoc');
     assert.match(preview,/width:48mm!important/);
-    assert.match(preview,/RIGHT/);
+    assert.match(preview,/>Left<.*>Right</);
     await page.getByRole('button',{name:'Print',exact:true}).click();
     await page.getByText(/Submitted to the printer/).waitFor();
     const trial=await page.evaluate(()=>jobs.at(-1));

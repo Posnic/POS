@@ -202,12 +202,13 @@
                 try {
                     if (!window.PosnicDocumentPreview) throw Error('Document preview is unavailable.');
                     var draft = collect().documents[id];
+                    function word(key, fallback) { return esc(PosnicPro.i18n.t(key, fallback)); }
                     var sample = /:order-invoice$/.test(id) ?
-                        '<article class="invoice" style="width:72mm;margin:0 auto;font:16px Arial"><h2>ORDER INVOICE · TEST</h2>' +
-                        '<div class="match"><b>Order: TEST-0123456789</b><br><b class="waybill">Waybill: 0123456789</b></div><hr>' +
-                        '<div class="invoice-line"><strong>Sample product with a long name · 100 g · Blue</strong></div>' +
-                        '<p>Qty: 1</p><div class="invoice-total" style="text-align:right">Total: 123.45</div><hr>' +
-                        '<div style="display:flex;justify-content:space-between"><b>LEFT</b><b>RIGHT</b></div></article>' :
+                        '<article class="invoice" style="width:72mm;margin:0 auto;font:16px Arial"><h2>' + word('lang_invoice_print_test', 'Invoice print test') + '</h2>' +
+                        '<div class="match"><b>' + word('lang_order', 'Order') + ' #0123456789</b><br><b class="waybill">' + word('lang_reference_title', 'Reference') + ' #0123456789</b></div><hr>' +
+                        '<div class="invoice-line"><strong>' + word('lang_product_name_2', 'Product name') + ' · 100 g · ' + word('lang_variant', 'Variant') + ' 0123456789</strong></div>' +
+                        '<p>' + word('lang_qty_title', 'Qty') + ' 1</p><div class="invoice-total" style="text-align:right">' + word('lang_total_title', 'Total') + ' 123.45</div><hr>' +
+                        '<div style="display:flex;justify-content:space-between"><b>' + word('lang_left', 'Left') + '</b><b>' + word('lang_right', 'Right') + '</b></div></article>' :
                         '<h2><lang class="lang_posnic_print_test">POSNIC PRINT TEST</lang></h2><p><lang class="lang_sample_document_not_a_sale">Sample document - not a sale.</lang></p><p>Full product name · Quantity 1</p><p>Reference ending <b>7890</b></p>';
                     // Test one copy using the form values without changing live print routing.
                     var target = Object.assign({}, draft, { copies: 1 });
