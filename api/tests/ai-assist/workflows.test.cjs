@@ -21349,7 +21349,7 @@ if(process.env.SCHEDULE_LIMIT_WEB)test('inventory schedule cap survives approval
 });
 
 if(process.env.SCHEDULE_PREVIEW_WEB)test('automation preview and scoped handoff',async t=>{
-  await db.collection('users').updateOne({_id:owner},{$set:{email:'review@example.invalid','settings.time_zone':'Asia/Kolkata',
+  await db.collection('users').updateOne({_id:owner},{$set:{email:'preview@example.invalid','settings.time_zone':'Asia/Kolkata',
     'access.report.read':true,'access.item.read':true,'access.receiving.read':true,'access.receiving.write':true,
     'access.customer.read':true,'access.sales.read':true,'access.register.read':true,'access.sales.session_filter':false,
     'access.branch.write':true}});

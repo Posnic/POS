@@ -122,6 +122,21 @@ module.exports=async function checkLimit(t,{url,token,branch,db,owner,license}){
     const removed=await submit();
     assert.equal(removed.successes,3,JSON.stringify(removed));
     assert.equal((await col.findOne({_id:row._id})).proposal_limit,undefined);
+    await page.waitForFunction(()=>!$('#ask_posnic_schedule_form').data('editing'));
+    const cleared=await page.evaluate(async()=>{
+      const dialog=document.getElementById('ask_schedule_editor');
+      const form=$('#ask_posnic_schedule_form');
+      const closed=new Promise(resolve=>dialog.addEventListener('close',resolve,{once:true}));
+      dialog.showModal();
+      $('#ask_schedule_report').val('sales').trigger('change');
+      $('#ask_schedule_destination').val('previous@example.invalid');
+      form.data('schedule-request','old-request').data('schedule-input','old-input');
+      document.getElementById('ask_schedule_cancel').click();
+      await closed;
+      return !$('#ask_schedule_destination').val() && !form.data('schedule-request') &&
+        !form.data('schedule-input') && !form.data('schedule-scope');
+    });
+    assert.equal(cleared,true);
     const calls=await page.evaluate(()=>events);
     const writes=calls.filter(c=>c.method==='POST');
     assert.equal(writes[0].status,403);
@@ -130,7 +145,7 @@ module.exports=async function checkLimit(t,{url,token,branch,db,owner,license}){
     assert.equal(await col.countDocuments({}),1);
     assert.deepEqual(errors,[]);
     cases.push({question,width,height,answer,fields,denied,failures,saved,edited,removed,calls,images,
-      original:row.proposal_limit,updated:after.proposal_limit,recipient:row.destination,count:1,cleared:true});
+      original:row.proposal_limit,updated:after.proposal_limit,recipient:row.destination,count:1,cleared:true,cancelClearsRecipient:cleared});
     await page.close();
     await col.deleteOne({_id:row._id});
   }

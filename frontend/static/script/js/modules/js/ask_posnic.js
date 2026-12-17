@@ -157,7 +157,22 @@ PosnicPro.askposnic = {
                 data.own_key_search ? { label: PosnicPro.i18n.t('lang_own_key_search_budget_remaining_estimate', 'Own-key search budget remaining (estimate)'), value: data.own_key_search.currency + ' ' + (Number(data.own_key_search.remaining_minor || 0) / 100).toFixed(4) } : null,
                 data.own_key_search && data.own_key_search.pending_calls ? { label: PosnicPro.i18n.t('lang_search_calls_pending_settlement_or_review', 'Search calls pending settlement or review'), value: data.own_key_search.pending_calls } : null
             ].filter(Boolean).map(function (item) { return '<span class="ask-posnic-metric"><strong>' + self.esc(item.value) + '</strong>' + self.esc(item.label) + '</span>'; }).join(''));
-            if (self.settingsOpen) self.showAdminTabs(self.admin && self.enabled);
+            if (self.settingsOpen) {
+                self.showAdminTabs(self.admin && self.enabled);
+                var manager = PosnicPro.pendingScheduleOwner;
+                delete PosnicPro.pendingScheduleOwner;
+                if (manager && self.enabled && self.admin && location.hash === '#/settings/ai' &&
+                    data.scope && data.scope.branch_id === manager.branch_id && data.scope.user_id === manager.user_id) {
+                    self.settingsTab('schedules', true);
+                }
+                var draft = PosnicPro.pendingAssistSchedule;
+                delete PosnicPro.pendingAssistSchedule;
+                if (draft && self.enabled && self.admin && location.hash === '#/settings/ai' &&
+                    [draft.license, draft.branch_id, draft.user_id].join(':') === scope) {
+                    self.settingsTab('schedules', true);
+                    self.openScheduleDraft(draft);
+                }
+            }
         }, function () {
             self.settingsLoading = false;
             $('#ask_posnic_admin').hide();
@@ -276,11 +291,210 @@ PosnicPro.askposnic = {
             $('#ask_posnic_shared_documents').html(render(docs.filter(function (doc) { return doc.origin === 'posnic-intranet'; })));
         });
     },
-    loadSchedules: function () {
+    openScheduleDraft: function (draft) {
+        var self=this, form=$('#ask_posnic_schedule_form');
+        if (!form.length || $('#ask_schedule_editor')[0].open ||
+            [draft.license,draft.branch_id,draft.user_id].join(':')!==self.scope) return;
+        form.data('schedule-scope',self.scope).removeData('schedule-request schedule-input editing schedule-seed');
+        if (draft.schedule_request_id) form.data('schedule-seed',draft.schedule_request_id);
+        document.getElementById('ask_posnic_schedule_form').reset();
+        $('#ask_schedule_exceptions').prop('checked',draft.exceptions_only===true);
+        $('#ask_schedule_stock_alert').prop('checked',draft.stock_alert===true);
+        $('#ask_schedule_expiry_alert').prop('checked',draft.expiry_alert===true);
+        if (draft.hour != null) $('#ask_schedule_time').val(self.scheduleTime(draft));
+        ['report','frequency','channel','weekday','timezone','expiry_days','decline_percent','proposal_limit'].forEach(function (key) {
+            if (draft[key] != null) $('#ask_schedule_' + key).val(draft[key]);
+        });
+        $('#ask_schedule_report, #ask_schedule_frequency').trigger('change');
+        document.getElementById('ask_schedule_editor').showModal();
+        document.getElementById('ask_schedule_report').focus({preventScroll:true});
+        document.querySelector('#ask_schedule_editor .assist-dialog-body').scrollTop=0;
+    },
+    // The API stores a currency code and fixed precision. Compare decimal
+    // strings exactly so a rounded value or a different currency cannot pass.
+    scheduleLimitMatches: function (input, saved) {
+        if (input == null) return saved == null;
+        if (typeof input !== 'string' || typeof saved !== 'string') return false;
+        var requested=/^(?:([a-z]{3}|rs\.?|[₹$€£])\s*)?(\d+(?:\.\d+)?)$/i.exec(input.trim());
+        var actual=/^([A-Z]{3}) (\d+(?:\.\d+)?)$/.exec(saved);
+        if (!requested || !actual) return false;
+        var prefix=(requested[1]||'').toUpperCase();
+        var code=({'₹':'INR',RS:'INR','RS.':'INR','$':'USD','€':'EUR','£':'GBP'})[prefix] || prefix;
+        function decimal(value) {
+            var parts=value.split('.');
+            return parts[0].replace(/^0+(?=\d)/,'')+'.'+(parts[1]||'').replace(/0+$/,'');
+        }
+        return (!code || code===actual[1]) && /[1-9]/.test(actual[2]) && decimal(requested[2])===decimal(actual[2]);
+    },
+    scheduleTime: function (row) {
+        return String(row.hour).padStart(2, '0') + ':' + String(row.minute || 0).padStart(2, '0');
+    },
+    loadSchedules: function (savedId) {
         var self = this;
+        var scope=self.scope, request={};
+        self.scheduleRequest=request;
         PosnicPro.get('ask-posnic/schedules', function (response) {
+            if(self.scheduleRequest!==request || self.scope!==scope)return;
             var rows = response && response.data || [];
-            $('#ask_posnic_schedules').html(rows.map(function (row) { return '<div class="ask-posnic-document"><div><strong>' + self.esc(row.report.replace('_', ' ')) + '</strong><small>' + self.esc(row.frequency + ' at ' + row.hour + ':00 · ' + row.timezone + ' · ' + (row.channel || 'email') + ' · ' + row.destination) + '</small><small>' + self.esc((row.enabled ? PosnicPro.i18n.t('lang_enabled', 'Enabled') : PosnicPro.i18n.t('lang_paused', 'Paused')) + ' · ' + (row.last_status || 'Waiting for first run') + (row.last_error ? ' · ' + row.last_error : '')) + '</small></div><div>' + (!row.enabled && row.last_status === 'reviewed' ? '<button class="btn btn-sm btn-outline-primary ask-schedule-resume" data-id="' + self.esc(row._id) + '">Resume future deliveries</button> ' : '') + '<button class="btn btn-sm btn-outline-danger ask-schedule-delete" data-id="' + self.esc(row._id) + '"' + (row.running_at || row.last_status === 'needs_review' ? ' disabled' : '') + '>Delete</button></div></div>'; }).join(''));
+            var list = $('#ask_posnic_schedules');
+            // A refresh may finish after the operator moved on to a different task.
+            if (list.find('dialog[open]').length) return;
+            var current = $(document.activeElement);
+            var restore = current.closest(list).length || (savedId && current.is('[data-assist-dialog="ask_schedule_editor"]'));
+            var targetId = savedId || current.closest('.assist-schedule-row').data('scheduleId');
+            var targetAction = savedId ? 'History' : current.data('scheduleAction');
+            list.empty();
+            $('<button type="button" class="btn btn-outline-primary assist-refresh-schedules">Refresh schedules</button>')
+                .on('click',function(){ self.loadSchedules(); }).appendTo(list);
+            if(!Array.isArray(response?.data)){
+                if (restore) list.find('.assist-refresh-schedules').trigger('focus');
+                $('<p role="alert">').text('Could not load schedules. Refresh to try again.').appendTo(list);
+                return;
+            }
+            var labels = {business_alerts:'Unusual business activity',business_health:'Business health check',refund_patterns:'Unusual returns',cancellation_patterns:'Repeated invoice cancellations',reversal_review:'Returns and invoice cancellations',staff_signals:'Employee activity review',business_review:'Business performance review',replenishment:'Low-stock purchase proposals',branch_performance:'Branch performance',stockout_alert:'Stockout alert',sales_drop:'Sales decline alert',dormant_stock:'Potential dead stock',clearance_review:'Clearance recommendations',purchase_increases:'Supplier price increases',customer_balances:'Outstanding customer payments',payment_reminders:'Payment reminder drafts',sales:'Sales',profit:'Profit and loss',low_stock:'Low stock',
+                product_loss:'Products sold at a loss',register_outliers:'Unusual cash differences',register_variance:'Cash register discrepancies'};
+            var days = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+            if (!rows.length) $('<p class="assist-no-schedules">').text('No schedules yet. Add a report and choose when to receive it.').appendTo(list);
+            rows.forEach(function (row) {
+                var title = row.report === 'stock_expiry' ? 'Stock approaching expiry · ' +
+                    (row.expiry_days === 0 ? 'today' : 'within ' + row.expiry_days + ' days') + (row.expiry_alert?' · Changes only':'') :
+                    row.report === 'sales_drop' ? 'Sales decline of at least ' + row.decline_percent + '%' : labels[row.report] || row.report.replace(/_/g,' ');
+                var cadence = row.frequency === 'weekly' ? 'Every ' + days[row.weekday ?? 1] :
+                    row.frequency === 'monthly' ? 'First day of each month' : 'Every day';
+                var card = $('<article class="ask-posnic-document assist-schedule-row">').data('scheduleId',row._id).appendTo(list);
+                var body = $('<div>').appendTo(card);
+                var heading = $('<div class="assist-schedule-heading">').appendTo(body);
+                if(row.exceptions_only)title+=' · Alerts only';
+                if(row.report==='low_stock' && row.stock_alert)title+=' · Changes only';
+                if(row.report==='replenishment' && row.proposal_limit)title+=' · '+row.proposal_limit+' per review';
+                $('<strong>').text(title).appendTo(heading);
+                var uncertain=row.last_status==='needs_review';
+                $('<span>').toggleClass('is-enabled', !!row.enabled).toggleClass('is-uncertain',uncertain).text(uncertain?'Review required':row.enabled ?
+                    PosnicPro.i18n.t('lang_enabled','Enabled') : PosnicPro.i18n.t('lang_paused','Paused')).appendTo(heading);
+                $('<div>').text((row.frequency === 'watch' ? 'Every check (about 1 minute)' : cadence + ' at ' + self.scheduleTime(row)) + ' · ' + row.timezone).appendTo(body);
+                $('<div>').text(({email:'Email',whatsapp:'WhatsApp',sms:'SMS'}[row.channel] || 'Email') + ' · ' + row.destination).appendTo(body);
+                var actions = $('<div class="assist-schedule-actions">').appendTo(card);
+                if (row.report==='replenishment' && row.enabled)
+                    $('<button type="button" class="btn btn-outline-primary" data-review-replenishment>')
+                        .attr('data-outlet',row.branch_id).attr('data-schedule-id',row._id).text('Review current orders').appendTo(actions);
+                var editable = self.scope === [row.license,row.branch_id,row.user_id].join(':') && row.source!=='messaging';
+                var busy = row.running_at || ['queued','needs_review','requested'].includes(row.last_status);
+                var labelsByStatus = {sent:'Sent',queued:'Queued for delivery',requested:'Run requested',no_changes:'No changes',
+                    interrupted:'Preparation interrupted',suspended:'Retries exhausted',needs_review:'Review required',failed:'Preparation failed',paused:'Paused',resumed:'Resumed',edited:'Schedule edited',reviewed:'Reviewed'};
+                function when(value){
+                    return new Date(value).toLocaleString(undefined,{timeZone:row.timezone||'UTC',dateStyle:'medium',timeStyle:'short'});
+                }
+                if(row.enabled && row.next_run_at && !busy)
+                    $('<div class="assist-next-run">').text((row.preparation_failures?'Retry '+row.preparation_failures+' of '+(row.retry_limit??2):'Next check')+' · '+when(row.next_run_at)).appendTo(body);
+                var status=row.last_status==='needs_review'?labelsByStatus.needs_review:
+                    row.running_at?(row.run_phase==='preparing'?'Preparing report':'Processing'):labelsByStatus[row.last_status]||'Waiting for first run';
+                if(uncertain){
+                    $('<div class="assist-delivery-warning">').text('Delivery paused. The recipient may already have this report. Check delivery history with support before resuming.').appendTo(body);
+                }else $('<small>').text(status+(row.last_error?' · '+row.last_error:'')).appendTo(body);
+                function action(label,handler,danger){
+                    return $('<button type="button" class="btn">').addClass(danger?'btn-outline-danger':'btn-outline-primary')
+                        .data('scheduleAction',label).attr('aria-label',label+' · '+title).text(label).on('click',handler).appendTo(actions);
+                }
+                function dialog(label){
+                    var modal=$('<dialog class="assist-settings-dialog assist-run-dialog">').attr('aria-label',label+' · '+title).appendTo(list);
+                    var header=$('<header>').appendTo(modal);
+                    $('<h5>').text(label+' · '+title).appendTo(header);
+                    $('<button type="button" aria-label="Close">×</button>').on('click',function(){modal[0].close();}).appendTo(header);
+                    modal.one('close',function(){modal.remove();});
+                    return modal;
+                }
+                function showDialog(modal){
+                    var descriptions=[];
+                    modal.find('.assist-dialog-body > p:not([role=alert])').each(function(index){
+                        this.id='assist-schedule-message-'+row._id+'-'+index;
+                        descriptions.push(this.id);
+                    });
+                    modal.attr('aria-describedby',descriptions.join(' '));
+                    modal[0].showModal();
+                }
+                function send(operation,modal){
+                    if(modal.attr('aria-busy')==='true')return;
+                    modal.attr('aria-busy','true');
+                    var buttons=modal.find('button').prop('disabled',true);
+                    function failed(msg){
+                        modal.removeAttr('aria-busy');
+                        buttons.prop('disabled',false);
+                        if(!modal[0].open)return PosnicPro.alert('error',msg||'Refresh the schedule and check its status before retrying.');
+                        modal.find('[role=alert]').text(msg||'Refresh the schedule and check its status before retrying.').attr('tabindex','-1').trigger('focus');
+                    }
+                    PosnicPro.request({url:'ask-posnic/schedules/'+encodeURIComponent(row._id)+(operation?'/'+operation:''),
+                        method:operation?'POST':'DELETE',data:JSON.stringify({revision:row.updated_at})},function(response){
+                        if(!response || response.type!=='success')return failed(response && response.message);
+                        modal[0].close();
+                        self.loadSchedules();
+                        PosnicPro.alert('success',response.message);
+                    },function(xhr){failed(xhr?.responseJSON?.message);});
+                }
+                function confirmAction(label,operation,description){
+                    action(label,function(){
+                        var modal=dialog(label);
+                        var content=$('<div class="assist-dialog-body">').appendTo(modal);
+                        $('<p>').text(description).appendTo(content);
+                        $('<p role="alert">').appendTo(content);
+                        var footer=$('<div class="assist-schedule-actions">').appendTo(content);
+                        $('<button type="button" class="btn btn-outline-secondary">Cancel</button>').on('click',function(){modal[0].close();}).appendTo(footer);
+                        $('<button type="button" class="btn">').addClass(operation?'btn-primary':'btn-danger').text(label)
+                            .on('click',function(){send(operation,modal);}).appendTo(footer);
+                        showDialog(modal);
+                    },!operation);
+                }
+                action('History',function(){
+                    var modal=dialog('Schedule history');
+                    var content=$('<div class="assist-dialog-body">').appendTo(modal);
+                    var history=(row.activity||[]).slice().reverse();
+                    if(!history.length && row.last_run_at)history.push({at:row.last_run_at,status:row.last_status});
+                    $('<p>').text(history.length?(history.length===1?'1 event':'Latest '+history.length+' events')+' · '+row.timezone:'No recorded runs or changes yet.').appendTo(content);
+                    if(uncertain)$('<p class="assist-delivery-warning">').text('This report will not be resent automatically. Ask support to check the delivery to '+row.destination+' before restoring future runs.').appendTo(content);
+                    var events=$('<ol>').appendTo(content);
+                    history.forEach(function(entry){
+                        var item=$('<li>').appendTo(events);
+                        $('<strong>').text(labelsByStatus[entry.status]||entry.status).appendTo(item);
+                        $('<time>').text(when(entry.at)).appendTo(item);
+                    });
+                    showDialog(modal);
+                });
+                var canResume=!row.enabled && ['paused','reviewed','suspended'].includes(row.last_status);
+                if(editable && !busy && (row.enabled || canResume)){
+                    action('Edit',function(){
+                        var form=$('#ask_posnic_schedule_form');
+                        form[0].reset();
+                        $('#ask_schedule_exceptions').prop('checked',row.exceptions_only===true);
+                        $('#ask_schedule_stock_alert').prop('checked',row.stock_alert===true);
+                        $('#ask_schedule_expiry_alert').prop('checked',row.expiry_alert===true);
+                        form.data('editing',row).data('schedule-scope',scope);
+                        form.find('[name="assist-retries"]').val([String(row.retry_limit??2)]);
+                        $('#ask_schedule_editor-title').text(row.enabled?'Edit schedule':'Edit paused schedule');
+                        $('#ask_schedule_report').val(row.report).trigger('change');
+                        ['frequency','weekday','timezone','channel','destination','proposal_limit','expiry_days','decline_percent'].forEach(function(key){
+                            if(row[key]!=null)$('#ask_schedule_'+key).val(row[key]);
+                        });
+                        $('#ask_schedule_time').val(self.scheduleTime(row));
+                        $('#ask_schedule_frequency').trigger('change');
+                        $('#ask_schedule_editor')[0].showModal();
+                    });
+                }
+                if(editable && !busy && row.enabled){
+                    confirmAction('Run now','run','Request a check now using the saved settings. Any resulting message will go to '+row.destination+'. Regular delivery continues at the scheduled time.');
+                    confirmAction('Pause','pause','Stop future checks until you resume this schedule.');
+                }
+                if(editable && !busy && canResume)
+                    confirmAction('Resume','resume','Resume future checks for '+row.destination+'. Missed runs will not be sent.');
+                if(editable && !busy)confirmAction('Delete','','Remove this schedule and its history? This cannot be undone.');
+            });
+            if(restore){
+                var card=list.find('.assist-schedule-row').filter(function(){return $(this).data('scheduleId')===targetId;});
+                var actions=card.find('button');
+                var preferred=actions.filter(function(){return $(this).data('scheduleAction')===targetAction;});
+                if(!preferred.length && (targetAction==='Pause' || targetAction==='Resume')){
+                    preferred=actions.filter(function(){return ['Pause','Resume'].includes($(this).data('scheduleAction'));});
+                }
+                (preferred.length?preferred:actions.length?actions.first():list.find('.assist-refresh-schedules')).trigger('focus');
+            }
         });
     },
     loadAudit: function () {
@@ -524,11 +738,177 @@ PosnicPro.askposnic = {
                 if (response && response.type === 'success') { self.resetConversation(); PosnicPro.alert('success', PosnicPro.i18n.t('lang_ask_personal_deleted', 'Conversations and feedback deleted.')); }
             });
         });
-        $('#ask_posnic_schedule_form').on('submit', function (event) {
+        var scheduleTitle=$('#ask_schedule_editor-title').html();
+        var scheduleError=$('#ask_schedule_error');
+        $('[data-assist-dialog="ask_schedule_editor"]').on('click',function(){
+            $('#ask_posnic_schedule_form').data('schedule-scope',self.scope);
+        });
+        $('#ask_schedule_editor').on('cancel',function(e){
+            if ($(this).attr('aria-busy')==='true') e.preventDefault();
+        }).on('close',function(){
+            if (this.open) return;
+            // A closed manual draft must not pass a recipient or retry key to another operator.
+            var editorForm=$('#ask_posnic_schedule_form');
+            editorForm.removeData('schedule-scope schedule-seed schedule-input schedule-request editing');
+            editorForm[0].reset();
+            $('#ask_schedule_editor-title').html(scheduleTitle);
+            scheduleError.prop('hidden',true).empty();
+            $('#ask_schedule_editor .assist-dialog-body').scrollTop(0);
+        });
+        $('#ask_schedule_cancel').on('click', function () { document.getElementById('ask_schedule_editor').close(); });
+        $('#ask_schedule_frequency').on('change', function () {
+            $('#ask_schedule_time').prop('disabled',this.value === 'watch').closest('.form-group').prop('hidden',this.value === 'watch');
+            $('#ask_schedule_weekday_field').prop('hidden', this.value !== 'weekly');
+        }).trigger('change');
+        $('#ask_schedule_report').on('change', function () {
+            var expiry = this.value === 'stock_expiry';
+            var reversal = ['refund_patterns', 'cancellation_patterns', 'reversal_review'].includes(this.value);
+            var privateReview = reversal || ['business_alerts','business_health','staff_signals','business_review','replenishment','branch_performance','customer_balances','payment_reminders'].includes(this.value);
+            var channel = $('#ask_schedule_channel'), destination = $('#ask_schedule_destination');
+            if (privateReview) channel.val('email');
+            channel.prop('disabled',privateReview);
+            channel.add(destination).closest('.form-group').prop('hidden',privateReview);
+            if (privateReview || destination.prop('disabled')) destination.val('');
+            destination.prop('disabled',privateReview).attr('placeholder',privateReview ? 'Your account email' : '');
+            var note = this.value === 'product_loss' ? 'Shows products with negative gross profit by currency, up to 500 per currency.' :
+                this.value === 'register_outliers' ? 'Compares shortages and overages against 8 to 30 verified closes per till from the preceding 90 days.' :
+                this.value === 'register_variance' ? 'Compares expected cash with closing counts for up to 500 closed registers.' : '';
+            var canFilter=['product_loss','register_variance'].includes(this.value);
+            $('#ask_schedule_findings').prop('hidden',!canFilter);
+            $('#ask_schedule_exceptions').prop('disabled',!canFilter);
+            $('#ask_schedule_monitor_note').prop('hidden', !note).text(note ? note + ' Covers the previous complete day, seven days or month.'+
+                (canFilter?'':' Delivered even when no issues are found.') : '');
+            if (this.value === 'dormant_stock') $('#ask_schedule_monitor_note').prop('hidden',false).text(
+                'Checks stock without sales in the previous month or seven days. Daily reports review the last 30 complete days.');
+            if (this.value === 'clearance_review') $('#ask_schedule_monitor_note').prop('hidden',false).text(
+                'Reviews 30 complete days of demand. Recommendations never change prices or activate promotions.');
+            var stockout = this.value === 'stockout_alert';
+            var frequency = $('#ask_schedule_frequency');
+            frequency.find('[value="watch"]').prop('hidden',!stockout).prop('disabled',!stockout);
+            if (!stockout && !frequency.val()) frequency.val('daily');
+            frequency.trigger('change');
+            if (stockout) $('#ask_schedule_monitor_note').prop('hidden',false).text(
+                'Alerts when a tracked item drops from positive stock to zero or below. Enable stock management first. Late or missing stock logs can leave gaps.');
+            if (this.value === 'branch_performance') $('#ask_schedule_monitor_note').prop('hidden',false).text(
+                'Compares sales across all assigned branches with the previous period. Bills and average bill are grouped by currency. Sent only to your account email.');
+            var decline = this.value === 'sales_drop';
+            $('#ask_schedule_decline_window').prop('hidden', !decline);
+            $('#ask_schedule_decline_percent').prop('disabled', !decline);
+            if (decline) $('#ask_schedule_monitor_note').prop('hidden',false).text(
+                'Compares the last two completed periods by currency. Sends only for declines at or above this threshold or if totals need review.');
+            if (this.value === 'purchase_increases') $('#ask_schedule_monitor_note').prop('hidden',false).text(
+                'Checks received prices for the previous complete period. Sends only increases or incomplete price records.');
+            $('#ask_schedule_limit_window').prop('hidden',this.value!=='replenishment');
+            $('#ask_schedule_proposal_limit').prop('disabled',this.value!=='replenishment');
+            if (this.value === 'replenishment') $('#ask_schedule_monitor_note').prop('hidden',false).text(
+                'When stock falls below its reorder level, receive a PDF grouped by supplier at your account email. Incoming orders reduce the proposed quantities. Review before saving. Suppliers are never contacted.');
+            if (this.value === 'business_alerts') $('#ask_schedule_monitor_note').prop('hidden',false).text('Checks sales declines of at least 20%, supplier price increases and unusual till differences for the last complete period. Only findings and incomplete records go to your account email.');
+            if (this.value === 'business_health') $('#ask_schedule_monitor_note').prop('hidden',false).text('Completed period results and current inventory and balances go only to your account email.');
+            if (this.value === 'business_review') $('#ask_schedule_monitor_note').prop('hidden',false).text(
+                'Compare completed periods and review suggested improvements. Only your account email receives the report.');
+            if (this.value === 'staff_signals') $('#ask_schedule_monitor_note').prop('hidden',false).text(
+                'Review repeated price overrides, voids, refunds and denied actions, plus role and permission changes. Sent only to your account email.');
+            if (reversal) $('#ask_schedule_monitor_note').prop('hidden',false).text(
+                'Only your account receives an email when two events of the same type occur on one outlet day or a receipt has multiple returns in the period. Review flagged records before taking action.');
+            if (privateReview && !reversal && !['business_alerts','business_health','staff_signals','business_review','replenishment','branch_performance'].includes(this.value)) $('#ask_schedule_monitor_note').prop('hidden',false).text(
+                (this.value === 'payment_reminders' ? 'Review drafts for overdue balances.' : 'Review open invoices and past-due amounts by customer.') +
+                ' Uses current balances at run time. Sent only to your account email. No customers are contacted.');
+            $('#ask_schedule_stock_mode').prop('hidden',this.value!=='low_stock');
+            $('#ask_schedule_stock_alert').prop('disabled',this.value!=='low_stock');
+            $('#ask_schedule_expiry_window').prop('hidden', !expiry);
+            $('#ask_schedule_expiry_days, #ask_schedule_expiry_alert').prop('disabled', !expiry);
+        }).trigger('change');
+        $('#ask_posnic_schedule_form').on('reset', function () {
+            setTimeout(function () { $('#ask_schedule_report, #ask_schedule_frequency').trigger('change'); }, 0);
+        }).on('submit', function (event) {
             event.preventDefault();
-            PosnicPro.request({ url: 'ask-posnic/schedules', method: 'POST', data: JSON.stringify({ report: $('#ask_schedule_report').val(), frequency: $('#ask_schedule_frequency').val(), hour: Number($('#ask_schedule_hour').val()), weekday: Number($('#ask_schedule_weekday').val()), timezone: $('#ask_schedule_timezone').val(), channel: $('#ask_schedule_channel').val(), destination: $('#ask_schedule_destination').val() }) }, function (response) {
-                if (response && response.type === 'success') { $('#ask_schedule_editor')[0].close(); self.loadSchedules(); PosnicPro.alert('success', response.message); }
-                else PosnicPro.alert('error', response.message || 'Could not save the schedule.');
+            var form = $(this), save = form.find('[type="submit"]');
+            if (save.prop('disabled')) return;
+            scheduleError.prop('hidden',true).empty();
+            var time = $('#ask_schedule_time').val().split(':');
+            var data = {
+                report: $('#ask_schedule_report').val(), frequency: $('#ask_schedule_frequency').val(),
+                hour: Number(time[0]), minute: Number(time[1]), weekday: Number($('#ask_schedule_weekday').val()),
+                timezone: $('#ask_schedule_timezone').val(), channel: $('#ask_schedule_channel').val(),
+                destination: $('#ask_schedule_destination').val()
+            };
+            if (data.report === 'replenishment' && $('#ask_schedule_proposal_limit').val().trim())
+                data.proposal_limit=$('#ask_schedule_proposal_limit').val().trim();
+            if (data.report === 'sales_drop') data.decline_percent = $('#ask_schedule_decline_percent')[0].valueAsNumber;
+            if (data.report === 'stock_expiry') data.expiry_days = $('#ask_schedule_expiry_days')[0].valueAsNumber;
+            if ($('#ask_schedule_exceptions').is(':enabled:checked')) data.exceptions_only=true;
+            if (data.report==='low_stock' && $('#ask_schedule_stock_alert').is(':checked')) data.stock_alert=true;
+            if (data.report==='stock_expiry' && $('#ask_schedule_expiry_alert').is(':checked')) data.expiry_alert=true;
+            var retries=form.find('[name="assist-retries"]:checked').val();
+            if(retries!==undefined)data.retry_limit=Number(retries);
+            var editing=form.data('editing');
+            if(editing){
+                data.id=editing._id;
+                data.enabled=editing.enabled;
+                data.revision=editing.updated_at;
+            }
+            var scope=form.data('schedule-scope'), parts=(scope||'').split(':');
+            var dialog=$('#ask_schedule_editor'), controls=dialog.find(':input:enabled');
+            var changed='The outlet or operator changed. Close this form and review the schedule again.';
+            if (!dialog[0].open || scope!==self.scope || parts.length!==3 || !parts.every(Boolean)) return failed(changed);
+            data.review_scope={outlet:parts[1],operator:parts[2]};
+            var signature=JSON.stringify(data);
+            if (form.data('schedule-input')!==signature) {
+                var key=form.data('schedule-seed') || Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2,'0')).join('');
+                form.data('schedule-input',signature).data('schedule-request',key);
+            }
+            data.request_id=form.data('schedule-request');
+            dialog.attr('aria-busy','true');
+            controls.prop('disabled',true);
+            function unlock(){
+                controls.prop('disabled',false);
+                dialog.removeAttr('aria-busy');
+            }
+            function failed(message) {
+                unlock();
+                var explanation=message || (editing ? 'Edit unconfirmed. Refresh your schedules to check the saved time and delivery settings.' : 'Save unconfirmed. Retry without changing the details to check this request safely.');
+                if (!dialog[0].open) return PosnicPro.alert('error',explanation);
+                scheduleError.text(explanation).prop('hidden',false).trigger('focus');
+                scheduleError[0].scrollIntoView({block:'center'});
+            }
+            function matches(row){
+                if (!row || !row._id || [row.license,row.branch_id,row.user_id].join(':')!==scope ||
+                    row.enabled!==(data.enabled!==false) || !Number.isFinite(Date.parse(row.updated_at)) ||
+                    !Number.isFinite(Date.parse(row.next_run_at))) return false;
+                if (!!data.exceptions_only!==!!row.exceptions_only) return false;
+                if (!!data.stock_alert!==!!row.stock_alert) return false;
+                if (!!data.expiry_alert!==!!row.expiry_alert) return false;
+                if (editing && (row._id!==data.id || Date.parse(row.updated_at)<=Date.parse(data.revision))) return false;
+                var recipient=data.destination.trim().toLowerCase();
+                if(data.channel!=='email') recipient=recipient.replace(/[\s()-]/g,'');
+                if(!row.destination || (recipient && row.destination!==recipient)) return false;
+                if(!self.scheduleLimitMatches(data.proposal_limit,row.proposal_limit))return false;
+                return ['report','frequency','channel','timezone','hour','minute','weekday','retry_limit','expiry_days','decline_percent']
+                    .every(function(k){return data[k]===undefined || data[k]===row[k];});
+            }
+            function verify(receipt){
+                if(self.scope!==scope)return failed(changed);
+                PosnicPro.request({url:'ask-posnic/schedules?mine=1'},function(result){
+                    if(self.scope!==scope)return failed(changed);
+                    var rows=result && result.type==='success' && result.data;
+                    var saved=Array.isArray(rows) && rows.find(function(row){return row._id===(receipt?receipt._id:data.id);});
+                    if(!matches(saved) || (receipt && (saved.updated_at!==receipt.updated_at || saved.destination!==receipt.destination ||
+                        saved.proposal_limit!==receipt.proposal_limit)))
+                        return failed();
+                    form.removeData('schedule-request schedule-input');
+                    unlock();
+                    dialog[0].close();
+                    self.loadSchedules(editing?undefined:saved._id);
+                    PosnicPro.alert('success','Schedule verified in your saved reports.');
+                },function(){failed();});
+            }
+            PosnicPro.request({url:'ask-posnic/schedules',method:'POST',data:JSON.stringify(data)},function(response){
+                if(!response || response.type!=='success')return failed(response && response.message);
+                if(!matches(response.data))return failed();
+                verify(response.data);
+            },function(xhr){
+                if(!xhr?.responseJSON && editing)return verify();
+                failed(xhr?.responseJSON?.message);
             });
         });
         $('#ask_posnic_preferences_form').on('submit', function (event) {
@@ -539,15 +919,6 @@ PosnicPro.askposnic = {
             }); }
             if (self.activeSettingsTab === 'usage') PosnicPro.settings.ai.save(savePreferences);
             else savePreferences();
-        });
-        $('#ask_posnic_schedules').on('click', '.ask-schedule-delete', function () {
-            PosnicPro.request({ url: 'ask-posnic/schedules/' + encodeURIComponent($(this).data('id')), method: 'DELETE' }, function (response) { if (response && response.type === 'success') self.loadSchedules(); });
-        });
-        $('#ask_posnic_schedules').on('click', '.ask-schedule-resume', function () {
-            PosnicPro.request({ url: 'ask-posnic/schedules/' + encodeURIComponent($(this).data('id')) + '/resume', method: 'POST', data: '{}' }, function (response) {
-                if (response && response.type === 'success') self.loadSchedules();
-                else PosnicPro.alert('error', response && response.message || 'Could not resume the schedule.');
-            });
         });
         $('#ask_posnic_recovery').on('click', '.ask-recovery-action', function () { self.checkActionOutcome({ id: $(this).data('id'), type: $(this).data('type') }); });
     }
