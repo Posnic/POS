@@ -1749,13 +1749,14 @@ $(function () {
         if(hasReport && (reply.split_amounts!=null || reply.cash_review!=null))return false;
         const valid=view=>reportShape(view,reply,view?.paginate===true || Array.isArray(view?.orderIds));
         if(reply.intent==='stock_valuation' && reply.breakdown!==undefined && !valid(reply.breakdown))return false;
-        if(views===undefined && reply.presentation!==undefined)return valid(reply.presentation);
+        if(views===undefined && reply.presentation!==undefined)return valid(reply.presentation) &&
+            (reply.intent!=='business_performance' || consistentPerformance(reply));
         if(views===undefined)return true;
         if(!Array.isArray(views))return false;
         if(reply.presentation!==undefined && !(views.length &&
             JSON.stringify(reply.presentation)===JSON.stringify(views[0])))return false;
         if(!views.length)return [reply.answer,reply.summary].some(v=>typeof v==='string' && v.trim());
-        return views.every(valid);
+        return views.every(valid) && (reply.intent!=='business_performance' || consistentPerformance(reply));
     }
     function showReportProblem(reply){
         line(reportProblem(reply));
@@ -1837,6 +1838,7 @@ $(function () {
                 if(column>0 && !view.projection) statTrend(value,view,column,statTicks);
             }
         }
+        if(intent==='business_performance' && view.timeAxis==='day' && view.profitBasis)profitCalculation(card,view);
         if (!view.rows.length) {
             $('<p>').text(view.note).appendTo(card);
             return;
@@ -2874,6 +2876,58 @@ $(function () {
             return JSON.stringify(stats)===JSON.stringify(expected);
         });
     }
+    function consistentPerformance(reply){
+        const views=reply.presentations ?? [reply.presentation];
+        if(!Array.isArray(views))return false;
+        const daily=views.filter(v=>v?.timeAxis==='day');
+        if(views.some(v=>v?.timeAxis!=='day' && (v?.profitBasis!==undefined ||
+            v?.stats?.some(p=>p[0]==='Gross profit'))))return false;
+        if(!daily.length)return true;
+        const series=[];
+        for(const view of daily){
+            const {stats,profitBasis:b,currencyDigits:digits}=view;
+            if(!Array.isArray(stats) || !Number.isInteger(digits) || digits<0 || digits>4)return false;
+            if(b===undefined){
+                if(view.rows.length && !(typeof view.warning==='string' && view.warning.trim()))return false;
+                series.push(view);
+                continue;
+            }
+            if(!b || b.version!==1 || Object.keys(b).length!==5 || view.warning || stats.length!==4 || stats[3][0]!=='Gross profit' ||
+               b.sales!==stats[0][1] || (view.currency && view.columns[1]!=='Sales ('+view.currency+')'))return false;
+            const amounts=[b.sales,b.tax,b.revenue,b.cogs,stats[3][1]];
+            const fixed=new RegExp('^-?(0|[1-9][0-9]{0,15})'+(digits?'[.][0-9]{'+digits+'}':'')+'$');
+            if(!amounts.every(v=>typeof v==='string' && fixed.test(v)))return false;
+            const [sales,tax,revenue,cost,gross]=amounts.map(v=>BigInt(v.replace('.','')));
+            if(sales-tax!==revenue || revenue-cost!==gross)return false;
+            series.push({...view,stats:stats.slice(0,3)});
+        }
+        return consistentSalesTrend({intent:'daily_sales',presentations:series});
+    }
+
+    let calculationId=0;
+    function profitCalculation(card,view){
+        const b=view.profitBasis;
+        const id='assist-gross-'+(++calculationId);
+        const show=i18n.t('lang_assist_gross_show','Show profit calculation');
+        const hide=i18n.t('lang_assist_gross_hide','Hide profit calculation');
+        const button=$('<button type="button" class="assist-inline-action assist-gross-toggle" aria-expanded="false">')
+            .attr('aria-controls',id).text(show).appendTo(card);
+        const box=$('<div class="assist-gross-calculation" hidden>').attr('id',id).appendTo(card);
+        for(const [label,value] of [[view.columns[1],b.sales],['Less tax',b.tax],['Net of tax',b.revenue],
+            ['Less item costs',b.cogs],['Gross profit',view.stats[3][1]]]){
+            const row=$('<div>').appendTo(box);
+            $('<span>').text(label).appendTo(row);
+            const [whole,fraction]=value.split('.');
+            const formatted=BigInt(whole).toLocaleString(reportLocale());
+            $('<strong>').text((whole==='-0'?'-0':formatted)+(fraction?'.'+fraction:'')).appendTo(row);
+        }
+        button.on('click',()=>{
+            const open=box.prop('hidden');
+            box.prop('hidden',!open);
+            button.attr('aria-expanded',String(open)).text(open?hide:show);
+        });
+    }
+
     function consistentSalesTrend(reply) {
         if (['weekly_sales','monthly_sales'].includes(reply.intent)) {
             if (!reply.presentation && !reply.presentations) return true;

@@ -28,6 +28,8 @@ const view = {
   type:'object', required:['version','title','columns','rows'],
   properties:{
     version:{const:1}, title:text, note:{type:'string'}, paginate:{type:'boolean'},
+    profitBasis:{type:'object',additionalProperties:false,required:['version','sales','tax','revenue','cogs'],
+      properties:{version:{const:1},sales:text,tax:text,revenue:text,cogs:text}},
     chartColumn:{type:['integer','null'],minimum:1,maximum:10},
     stats:{type:'array',maxItems:8,items:{type:'array',minItems:2,maxItems:2,
       items:[text,{anyOf:[text,{type:'number'}]}]}},
@@ -181,6 +183,31 @@ function catalogPreview(view, report) {
     (pricing?[2]:[4,5,6]).every(i=>typeof view.columns[i]==='string' && view.columns[i].endsWith('('+currency+')')) &&
     catalogRows(view,digits,pricing);
 }
+function validProfitBasis(view, intent) {
+  const {profitBasis:b, stats, currencyDigits:digits} = view;
+  if (intent!=='business_performance') return b===undefined;
+  const gross = stats?.some(pair=>pair[0]==='Gross profit');
+  if (view.timeAxis!=='day') return b===undefined && !gross;
+  if (b===undefined) return !gross && (!view.rows.length || nonempty(view.warning));
+  if (!b || b.version!==1 || Object.keys(b).length!==5 || view.warning ||
+      !Number.isInteger(digits) || digits<0 || digits>4 || stats?.length!==4 ||
+      stats[3][0]!=='Gross profit' || stats[0][1]!==b.sales || stats[0][0]!==view.columns[1] ||
+      (view.currency && view.columns[1]!=='Sales ('+view.currency+')')) return false;
+  const fixed=new RegExp('^-?(0|[1-9][0-9]{0,15})'+(digits?'[.][0-9]{'+digits+'}':'')+'$');
+  const amounts=[b.sales,b.tax,b.revenue,b.cogs,stats[3][1]];
+  if (!amounts.every(v=>typeof v==='string' && fixed.test(v))) return false;
+  const [sales,tax,revenue,cost,profit]=amounts.map(v=>BigInt(v.replace('.','')));
+  let total=0n, bills=0;
+  for (const [,value,count] of view.rows) {
+    if (!Number.isFinite(value) || value<0 || value>=1e21 || Number(value.toFixed(digits))!==value ||
+        !Number.isSafeInteger(count) || count<=0) return false;
+    total+=BigInt(value.toFixed(digits).replace('.',''));
+    bills+=count;
+  }
+  return Number.isSafeInteger(bills) && bills>0 && stats[1][1]===bills &&
+    total===sales && sales-tax===revenue && revenue-cost===profit;
+}
+
 function validView(view, data) {
   const {intent} = data;
   const paged = view?.paginate === true || Array.isArray(view?.orderIds);
@@ -199,7 +226,7 @@ function validView(view, data) {
     for (const value of row)
       if (value!==null && typeof value!=='string' && !Number.isFinite(value)) return false;
   }
-  return true;
+  return validProfitBasis(view,intent);
 }
 
 function nonempty(value) {

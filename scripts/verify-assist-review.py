@@ -2086,6 +2086,62 @@ def verify(archive):
                         require(digest(raw(f"{stage}/{frame}-{size}.png")) in images, prefix + " image")
             check_cart_scale()
 
+        gross_root = "Retest/profit-basis/"
+        if 'id="proof107"' in page or any(k.startswith(gross_root) for k in names):
+            def check_gross_profit():
+                from decimal import Decimal
+                def raw(name):
+                    return archive.read(gross_root + name)
+                require('id="proof107"' in page and raw("revision.txt").decode() in page and
+                        workflow_rows(raw("full.tap").decode()) == rows101, "Gross profit revision")
+                for suite, title in [
+                    ("presentation","gross profit calculation reconciles every currency before rendering a dashboard"),
+                    ("screen","indexed weekly dashboard from signed-in chat to interactive tables"),
+                    ("data","dashboard keeps payment, category, daily totals and gross profit on the same posted receipts per currency"),
+                ]:
+                    require(title in [t["title"] for t in workflow_rows(raw(suite+".tap").decode())], title)
+
+                def check_basis(view, amounts, digits):
+                    basis = view["profitBasis"]
+                    sales, tax, cost = map(Decimal, amounts)
+                    revenue = sales - tax
+                    expected = [f"{n:.{digits}f}" for n in (sales,tax,revenue,cost,revenue-cost)]
+                    require(view["currencyDigits"] == digits and basis["version"] == 1 and
+                            [basis[k] for k in ("sales","tax","revenue","cogs")] == expected[:4] and
+                            view["stats"][-1] == ["Gross profit",expected[-1]] and
+                            view["stats"][0][1] == expected[0] and
+                            sum(Decimal(str(row[1])) for row in view["rows"]) == sales, "Gross profit source")
+                    return expected
+
+                evidence = read(gross_root + "dashboard.json")
+                require(digest(raw("loss.png")) in images, "KWD loss")
+                for key in ("single","mixed","incomplete","loss"):
+                    daily = [v for v in evidence[key]["presentations"] if v.get("timeAxis") == "day"]
+                    require(len(daily) == (1 if key == "single" else 2), "Daily currency groups")
+                    for view in daily:
+                        if view["columns"][1] == "Sales (INR)":
+                            check_basis(view, (200,10,60), 2)
+                        else:
+                            require(view["currency"] == "KWD", "Recorded currency")
+                            if key == "incomplete":
+                                require("profitBasis" not in view and "purchase cost" in view["warning"] and
+                                        all(k!="Gross profit" for k,v in view["stats"]), "Missing purchase cost")
+                            else:
+                                check_basis(view, ("42.125",1,50 if key=="loss" else "12.101"), 3)
+                for w in (320,390,768,1440):
+                    stem = f"Dashboard-{w}"
+                    obj = read(gross_root+stem+".json")
+                    view = obj["reply"]["presentations"][0]
+                    expected = check_basis(view, (2100*sum(range(50,71,5)),10500*5,10500*20), 2)
+                    button = obj["samples"][0]["calculation"]
+                    require(obj["width"] == w and not obj["errors"] and obj["size"] == 10500 and
+                            view["stats"][1][1] == 10500 and button["visible"] and button["open"]=="true" and
+                            button["overflow"]<=1 and [v.replace(",","") for v in button["values"]]==expected,
+                            "Profit breakdown screen")
+                    for suffix in ("","-profit"):
+                        require(digest(raw(stem+suffix+".png")) in images, "Profit screenshot")
+            check_gross_profit()
+
         for name, start, stop, step in (("Cash previews", 0, 100, 2), ("Receipts", 1, 100, 2), ("Combined", 0, 100, 1)):
             row = f"<tr><td>{name}</td>"
             for records in (attempts, replay):

@@ -333,6 +333,20 @@ For `pricing_version: 1`, each `line_total` already includes line tax and line d
 
 Keep pricing fields read-only. When amounts conflict, show the operator a warning and request a fresh review before confirmation. Never post a browser-calculated replacement amount. Older unversioned responses may omit line amounts and show only unit prices.
 
+## Gross profit in business performance
+
+Choose **Show profit calculation** beneath the daily sales figures. The calculation
+uses the recorded sales less their tax, then subtracts the recorded cost of the
+goods sold. Operating expenses are excluded. A negative result represents a loss.
+Missing purchase costs leave the calculation unavailable for that currency.
+Check the affected receipts and run the report again.
+
+The read-only daily presentation includes `profitBasis` version 1 when the cost
+is reliable. The fields `sales`, `tax`, `revenue` and `cogs` are decimal strings
+at the recorded currency precision. Both the API and widget reconcile the basis
+to daily amounts, receipt counts and gross profit before showing the result.
+Older profit cards without a basis require a fresh report.
+
 ## Repricing selected items
 
 For an existing cash sale review, send each selected line in `lines_text` as

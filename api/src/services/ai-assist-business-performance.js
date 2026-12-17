@@ -66,7 +66,17 @@ async function read(req,model,range,period,question) {
         (profit.cost_missing_sales===1?' receipt.':' receipts.');
       return;
     }
-    const value = profit.gross_profit.toFixed(profit.currency.currencyDigits);
+    const digits = profit.currency.currencyDigits;
+    const value = profit.gross_profit.toFixed(digits);
+    // Use the same receipt snapshot as the displayed KPI. Never fill missing
+    // costs from today's catalogue or combine different currency groups.
+    view.profitBasis = {
+      version: 1,
+      sales: view.stats[0][1],
+      tax: profit.tax.toFixed(digits),
+      revenue: profit.revenue.toFixed(digits),
+      cogs: profit.cogs.toFixed(digits),
+    };
     view.stats.push(['Gross profit',value]);
     daily.metrics.push({label:'Gross profit' + (code?' · '+code:''),value});
   });

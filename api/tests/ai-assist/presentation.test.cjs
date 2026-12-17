@@ -36,6 +36,50 @@ async function presentationFixture(browser,viewport={width:860,height:840},mode=
   return {page,ask,panel,form,asset};
 }
 
+test('gross profit calculation reconciles every currency before rendering a dashboard',async t=>{
+ const {checkReportViews}=require('../../src/services/ai-assist-capability-contract');
+ const browser=await puppeteer.launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN});
+ t.after(()=>browser.close());
+ const {page,ask,panel}=await presentationFixture(browser,{width:390,height:840});
+ const view={version:1,title:'Daily sales',columns:['Day','Sales (KWD)','Transactions'],
+   timeAxis:'day',currencyColumn:1,chartColumn:1,currencyDigits:3,currency:'KWD',
+   rows:[['2026-01-01',42.125,1]],stats:[['Sales (KWD)','42.125'],['Transactions',1],['Average bill','42.125'],['Gross profit','-8.875']],
+   profitBasis:{version:1,sales:'42.125',tax:'1.000',revenue:'41.125',cogs:'50.000'}};
+ const packet={intent:'business_performance',answer:'Weekly dashboard',presentations:[view]};
+ const cases=[
+   v=>v.profitBasis.tax='0.999',v=>v.profitBasis.cogs='50.00',v=>v.profitBasis.sales='42.126',
+   v=>v.profitBasis.revenue='41.124',v=>v.profitBasis.version=2,v=>v.stats[3][1]='8.875',
+   v=>v.rows[0][1]=42.124,v=>v.rows[0][2]=2,v=>delete v.profitBasis,v=>v.currency='INR',
+   v=>v.profitBasis.cogs=null,v=>v.profitBasis=null
+ ];
+ for(const [i,change] of cases.entries()){
+   const bad=structuredClone(packet);
+   change(bad.presentations[0]);
+   if(i%2){bad.presentation=bad.presentations[0];delete bad.presentations;}
+   assert.throws(()=>checkReportViews(bad),{code:'ASSIST_INVALID_REPORT'});
+   await ask('Check dashboard '+i,bad);
+ }
+ assert.equal(await page.$$eval(panel+' .assist-answer',els=>els.filter(e=>e.textContent.includes('Some report sections')).length),cases.length);
+ assert.equal(await page.$(panel+' .assist-business-report'),null);
+ assert.doesNotMatch(await page.$eval(panel,n=>n.innerText),/Weekly dashboard/);
+ checkReportViews(packet);
+ await ask('Weekly review',packet);
+ await page.click('.assist-gross-toggle');
+ assert.deepEqual(await page.$$eval('.assist-gross-calculation strong',els=>els.map(e=>e.textContent)),
+   ['42.125','1.000','41.125','50.000','-8.875']);
+ await capture(await page.$('.assist-gross-calculation'),'loss.png');
+ const missing=structuredClone(view);
+ delete missing.profitBasis;
+ missing.stats.pop();
+ missing.warning='Gross profit unavailable. Check purchase cost.';
+ const warning={...packet,presentations:[missing]};
+ checkReportViews(warning);
+ await ask('Review missing costs',warning);
+ const card=(await page.$$('.assist-business-report')).at(-1);
+ assert.equal(await card.$('.assist-gross-toggle'),null);
+ assert.equal(await card.$eval('.assist-report-warning',e=>e.textContent),missing.warning);
+});
+
 test('pricing previews reconcile decimal increases and refuse inconsistent targets before display',async t=>{
  const {checkReportViews}=require('../../src/services/ai-assist-capability-contract');
  const browser=await puppeteer.launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN});

@@ -9294,6 +9294,7 @@ test('dashboard keeps payment, category, daily totals and gross profit on the sa
   const sum=v=>v.rows.reduce((s,r)=>s+Number(r[1]),0);
   assert.equal(sum(daily),200);assert.equal(sum(category),200);assert.equal(sum(payment),200);
   assert.deepEqual(daily.stats.at(-1),['Gross profit','130.00']);
+  assert.deepEqual(daily.profitBasis,{version:1,sales:'200.00',tax:'10.00',revenue:'190.00',cogs:'60.00'});
   const extra=sale(42.125,{currency_code:'KWD',currency_digits:3,total_companyprice:12.101,tax:1});
   await sales.insertOne(extra);
   const mixed=await ask(question);
@@ -9303,6 +9304,8 @@ test('dashboard keeps payment, category, daily totals and gross profit on the sa
     const view=days.find(v=>v.title.endsWith(code));
     assert.equal(sum(view),amount);
     assert.deepEqual(view.stats.at(-1),['Gross profit',gross]);
+    assert.deepEqual(view.profitBasis,code==='INR'?daily.profitBasis:
+      {version:1,sales:'42.125',tax:'1.000',revenue:'41.125',cogs:'12.101'});
     for(const v of mixed.presentations.filter(v=>v.currency===code))assert.equal(sum(v),amount);
   }
   await sales.updateOne({_id:extra._id},{$unset:{total_companyprice:''}});
@@ -9310,8 +9313,14 @@ test('dashboard keeps payment, category, daily totals and gross profit on the sa
   const missing=incomplete.presentations.find(v=>v.timeAxis==='day'&&v.title.endsWith('KWD'));
   assert.match(missing.warning,/purchase cost/i);
   assert.ok(!missing.stats.some(r=>r[0]==='Gross profit'));
+  assert.equal(missing.profitBasis,undefined);
+  await sales.updateOne({_id:extra._id},{$set:{total_companyprice:50}});
+  const loss=await ask(question);
+  const negative=loss.presentations.find(v=>v.timeAxis==='day'&&v.title.endsWith('KWD'));
+  assert.equal(negative.profitBasis.cogs,'50.000');
+  assert.deepEqual(negative.stats.at(-1),['Gross profit','-8.875']);
   await post('ask',{question},{bearer:staffToken,status:403});
-  if(process.env.DASH_CHECK)fs.writeFileSync(process.env.DASH_CHECK+'.json',JSON.stringify({question,records,extra,single,mixed,incomplete},null,2));
+  if(process.env.DASH_CHECK)fs.writeFileSync(process.env.DASH_CHECK+'.json',JSON.stringify({question,records,extra,single,mixed,incomplete,loss},null,2));
 });
 
 if(process.env.DASH_BENCH)test('indexed weekly dashboard from signed-in chat to interactive tables',async t=>{
@@ -9405,6 +9414,24 @@ if(process.env.DASH_BENCH)test('indexed weekly dashboard from signed-in chat to 
       if(i===0){
         await page.$eval('.assist-business-report',el=>el.scrollIntoView({block:'start'}));
         await page.screenshot({path:prefix+'.png'});
+        const toggle='.assist-gross-toggle';
+        await page.focus(toggle);
+        await page.keyboard.press('Enter');
+        const calc=await page.$eval(toggle,button=>{
+          const el=document.getElementById(button.getAttribute('aria-controls'));
+          el.scrollIntoView({block:'center'});
+          return {visible:!!el.offsetHeight,open:button.getAttribute('aria-expanded'),
+            overflow:el.scrollWidth-el.clientWidth,values:[...el.querySelectorAll('strong')].map(n=>n.textContent)};
+        });
+        assert.equal(calc.visible,true);
+        assert.equal(calc.open,'true');
+        assert.ok(calc.overflow<=1);
+        assert.deepEqual(calc.values.map(v=>v.replaceAll(',','')),['630000.00','52500.00','577500.00','210000.00','367500.00']);
+        await page.screenshot({path:prefix+'-profit.png'});
+        await page.keyboard.press('Space');
+        assert.equal(await page.$eval(toggle,b=>document.activeElement===b && b.getAttribute('aria-expanded')==='false' &&
+          document.getElementById(b.getAttribute('aria-controls')).hidden),true);
+        sample.calculation=calc;
       }
     }
     assert.deepEqual(errors,[]);

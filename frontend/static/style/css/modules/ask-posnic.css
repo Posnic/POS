@@ -1239,6 +1239,11 @@
     font-weight: 600;
 }
 .assist-business-report h3 { margin: 0 0 4px; font-size: 1.05rem; }
+#ai-assist-chat .assist-gross-toggle { margin:0 0 12px; min-height:44px; white-space:normal; }
+.assist-gross-calculation { margin-bottom:14px; padding:4px 12px; border:1px solid var(--bs-border-color,#cbd5e1); border-radius:10px; }
+.assist-gross-calculation > div { display:flex; align-items:baseline; justify-content:space-between; gap:6px 12px; flex-wrap:wrap; padding:8px 0; overflow-wrap:anywhere; }
+.assist-gross-calculation strong { margin-inline-start:auto; font-variant-numeric:tabular-nums; }
+.assist-gross-calculation > div:last-child { border-top:1px solid var(--bs-border-color,#cbd5e1); font-weight:650; }
 .assist-business-report dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; margin: 12px 0; }
 @container (max-width: 600px) {
     .assist-business-report dl:has(> div:nth-child(4):last-child) {
