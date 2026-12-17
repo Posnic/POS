@@ -132,6 +132,9 @@
     "glob": "$glob",
     "minimatch": "^11.0.12",
     "unzipper": "$unzipper",
-    "ws": "^8.23.1"
+    "ws": "^8.23.1",
+    "mongodb-memory-server-core": {
+      "mongodb": "7.9.0"
+    }
   }
 }
