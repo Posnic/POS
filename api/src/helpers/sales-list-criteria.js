@@ -20,6 +20,23 @@ module.exports = function salesListCriteria(query, user) {
       });
     }
   }
+  if (query.itemLookup) {
+    if (typeof query.itemLookup !== 'string' || !/^[a-f0-9]{24}$/i.test(query.itemLookup))
+      throw new BadRequestError('Invalid filter ID');
+    const ids = [query.itemLookup, new (require('mongodb').ObjectId)(query.itemLookup)];
+    clauses.push({ $or: [{ 'items.item_id': { $in: ids } }, { 'items.item': { $in: ids } }] });
+  }
+  if (query.discounted === 'true') {
+    clauses.push({
+      $or: ['discount', 'sale_extra_discount', 'extra_discount']
+        .map((field) => ({
+          $expr: {
+            $gt: [{ $convert: { input: '$' + field, to: 'double', onError: 0, onNull: 0 } }, 0],
+          },
+        }))
+        .concat([{ 'items.item_discount': { $gt: 0 } }]),
+    });
+  }
   if (query.tender) {
     const methods = {
       Cash: ['Cash', 'cash'],

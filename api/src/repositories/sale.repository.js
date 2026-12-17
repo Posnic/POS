@@ -8158,11 +8158,14 @@ class SalesRepository {
    * Tracked kitchen orders remain until served or cancelled, independently of
    * billing. Legacy receipts retain their historical billing boundary.
    */
-  async serveKitchenItems({ saleId, branchId, items, actor, all }) {
+  async serveKitchenItems({ saleId, branchId, items, actor, all, batch, undoBatch }) {
+    const undo = undoBatch !== undefined;
+    if (undo && (typeof undoBatch !== 'string' || !/^[a-f0-9-]{36}$/.test(undoBatch)))
+      return { status: false, message: 'Invalid service request' };
     if (
       !mongoose.Types.ObjectId.isValid(String(saleId)) ||
       !mongoose.Types.ObjectId.isValid(String(branchId)) ||
-      (all !== true && (!Array.isArray(items) || !items.length || items.length > 200))
+      (!undo && all !== true && (!Array.isArray(items) || !items.length || items.length > 200))
     ) {
       return { status: false, message: 'Invalid service request' };
     }
@@ -8183,6 +8186,43 @@ class SalesRepository {
         .filter((line) => !line.held && line.remaining > 0)
         .map((line) => ({ id: line.id, quantity: line.quantity }));
     const service = { ...(sale.kitchen_service || {}) };
+    // A repeated Serve All tap must not erase the original undo record.
+    if (batch && !undo && all === true && !items.length) {
+      const saved = sale.last_serve_batch;
+      const batchId =
+        saved?.by === String(actor || '') && Date.now() - new Date(saved.at).getTime() <= 300000
+          ? saved.id
+          : null;
+      return {
+        status: true,
+        message: 'Items marked served',
+        data: { batchId, rounds: rounds(sale) },
+      };
+    }
+    const batchId = batch && !undo ? crypto.randomUUID() : null;
+    const previous = {};
+    if (undo) {
+      const saved = sale.last_serve_batch;
+      if (
+        !saved ||
+        saved.id !== undoBatch ||
+        saved.by !== String(actor || '') ||
+        sale.floor_closed_at ||
+        sale.payment_status !== 'Unpaid' ||
+        new Date(sale.updated_date).getTime() !== new Date(saved.at).getTime() ||
+        Date.now() - new Date(saved.at).getTime() > 300000
+      ) {
+        return { status: false, message: 'Order changed. Refresh before undoing service.' };
+      }
+      for (const [key, value] of Object.entries(saved.previous)) {
+        if (!lines.some((line) => line.id === key) || service[key]?.batch !== saved.id)
+          return { status: false, message: 'Order changed. Refresh before undoing service.' };
+        if (value) service[key] = value;
+        else delete service[key];
+      }
+      items = [];
+    }
+    const at = new Date();
     for (const requested of items) {
       const line = lines.find((row) => row.id === requested.id);
       const quantity = Number(requested.quantity);
@@ -8196,8 +8236,15 @@ class SalesRepository {
         return { status: false, message: 'Order changed. Refresh before marking items served.' };
       }
       // Absolute totals make retrying the same tap safe on slow connections.
-      if (quantity > line.served)
-        service[line.id] = { quantity, at: new Date(), by: String(actor || '') };
+      if (quantity > line.served) {
+        previous[line.id] = service[line.id] || null;
+        service[line.id] = {
+          quantity,
+          at,
+          by: String(actor || ''),
+          ...(batchId ? { batch: batchId } : {}),
+        };
+      }
     }
     const result = await collection.updateOne(
       {
@@ -8207,11 +8254,23 @@ class SalesRepository {
         items: sale.items,
         kitchen_service:
           sale.kitchen_service === undefined ? { $exists: false } : sale.kitchen_service,
+        ...(undo
+          ? {
+              'last_serve_batch.id': undoBatch,
+              payment_status: 'Unpaid',
+              floor_closed_at: null,
+              updated_date: sale.updated_date,
+            }
+          : {}),
       },
       {
         $set: {
           kitchen_service: service,
-          updated_date: new Date(),
+          last_serve_batch:
+            batchId && Object.keys(previous).length && sale.payment_status === 'Unpaid'
+              ? { id: batchId, by: String(actor || ''), at, previous }
+              : null,
+          updated_date: at,
           kitchen_closed: !rounds({ ...sale, kitchen_service: service }).some((r) =>
             r.items.some((i) => i.remaining > 0)
           ),
@@ -8233,8 +8292,10 @@ class SalesRepository {
     }
     return {
       status: true,
-      message: 'Items marked served',
-      data: rounds({ ...sale, kitchen_service: service }),
+      message: undo ? 'Service restored' : 'Items marked served',
+      data: batchId
+        ? { batchId, rounds: rounds({ ...sale, kitchen_service: service }) }
+        : rounds({ ...sale, kitchen_service: service }),
     };
   }
 

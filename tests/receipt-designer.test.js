@@ -1744,3 +1744,18 @@ test('saved bill-level discount prints as Discount in thermal and sheet layouts'
     }
     dom.window.close();
 });
+
+test('KOT bill renders repeated portions once on 58mm, 80mm and A4 with the right count', () => {
+    const { dom, engine, sale, $ } = setup();
+    const first = { item_id:'milk', item_name:'Buttermilk', item_quantity:1, item_base_price:40, tax:5, tax_type:'exclusive' };
+    sale.items = [first, {...first, item_unit:'qty', item_status:'Add', modifiers:[], line_id:'second'}];
+    sale.receipt_line_rows = require('../api/src/helpers/bill-payload').itemLines(sale, {});
+    for (const format of ['58','80','a4']) {
+        sale.receipt_designs.layouts[format].blocks = [{type:'items',itemLayout:'columns'}, {type:'field',field:'total_quantity'}];
+        const output = $('<div>').html(engine.render(sale,format,true));
+        assert.equal((output.text().match(/Buttermilk/g)||[]).length,1);
+        assert.equal(output.find('.rd-total-quantity .rd-number').text(),'2');
+        assert.match(output.text(),/80\.00/);
+    }
+    dom.window.close();
+});

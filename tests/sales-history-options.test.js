@@ -20,6 +20,18 @@ describe('recorded history filter choices', () => {
     ]);
   });
   afterAll(async () => { if (client) await client.close(); if (server) await server.stop(); });
+  test('item filter finds discounted receipts across both sale formats in the selected shop', async () => {
+    const item = new ObjectId(), other = new ObjectId();
+    await sales.insertMany([
+      {license:licenseId, branch_id:branchId, items:[{item_id:String(item),item_name:'Tea'}],discount:'5'},
+      {license:licenseId, branch_id:branchId, items:[{item, name:'Tea',item_discount:2}]},
+      {license:licenseId, branch_id:branchId, items:[{item, name:'Tea'}]},
+      {license:licenseId, branch_id:other, items:[{item:other,name:'Tea'}],discount:5}
+    ]);
+    assert.deepEqual(await options('item','Tea'),[{value:String(item),label:'Tea'}]);
+    const clauses = require('../api/src/helpers/sales-list-criteria')({itemLookup:String(item),discounted:'true'},{});
+    assert.equal(await sales.countDocuments({license:licenseId,branch_id:branchId,$and:clauses}),2);
+  });
   const options = (field, query='') => sales.aggregate(pipeline({branchId,licenseId,field,query})).toArray();
   test('initial choices are capped, tenant scoped and use original order taker', async () => {
     const rows = await options('staff');
@@ -47,4 +59,16 @@ describe('recorded history filter choices', () => {
     for (const extra of [{field:'password'}, {query:{$ne:''}}, {branchId:'invalid'}])
       assert.throws(()=>pipeline({branchId,licenseId,field:'staff',...extra}));
   });
+});
+
+test('discount and exact item history apply branch-scoped filters for both ID representations', () => {
+ const criteria = require('../api/src/helpers/sales-list-criteria');
+ const id = '123456789012345678901234';
+ const filters = criteria({ itemLookup:id, discounted:'true' }, {});
+ assert.equal(filters.length,2);
+ assert.deepEqual(filters[0].$or[0]['items.item_id'].$in.map(String),[id,id]);
+ assert.throws(()=>criteria({itemLookup:{$ne:null}},{}));
+ const options = require('../api/src/helpers/sales-history-options')({branchId:id,licenseId:id,field:'item',query:'Tea'});
+ assert.equal(String(options[0].$match.branch_id),id);
+ assert.equal(options[1].$unwind,'$items');
 });

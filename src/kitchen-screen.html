@@ -194,6 +194,10 @@
   .items > * { flex-shrink: 0; }
   .cancelled-section { border-top: 2px solid #ff737b; padding-top: .3em; margin-top: .3em; }
   .cancelled-section .item { text-decoration: line-through; text-decoration-thickness: 3px; color: #ffb4b9; }
+  .ticket .items .item.added-round .name, .ticket .items .item.added-round .qty { color: #ffda61; }
+  [data-theme="light"] .ticket .items .item.added-round .name,
+  [data-theme="light"] .ticket .items .item.added-round .qty { color: #824000; }
+  .item.added-round { border-left: .14em dashed currentColor; padding-left: .25em; }
   .round-arrival { color: var(--muted); font-size: .55em; border-top: 1px solid var(--rule); padding-top: .4em; }
   .preparation-amount { font-weight: 800; color: inherit; }
   .item { display: flex; gap: calc(var(--gap) * 0.5); align-items: baseline; }
@@ -502,6 +506,8 @@
         }
         lastRound = item.roundId;
         var row = el('div', 'item');
+        if (!ticket.cancelled && /:c[1-9]\d*$/.test(item.roundId || ticket.id))
+          row.classList.add('added-round');
         if (item.preparing === 0) row.classList.add(item.readyToCollect > 0 ? 'line-ready' : 'line-picked');
         row.appendChild(el('span', 'qty', (item.qty || 1) + ' - '));
         row.appendChild(el('span', 'name', item.name || ''));

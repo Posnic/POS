@@ -3650,7 +3650,15 @@ module.exports = {
           normalizedQuantity: normalizedQuantityExpr,
           normalizedCompanyPrice: normalizedCompanyPriceExpr,
           normalizedItemName: normalizedNameExpr,
-          normalizedItemId: normalizedItemIdExpr,
+          // Counter sales use ObjectIds, while KOT edits can store the same ID as text.
+          normalizedItemId: {
+            $convert: {
+              input: normalizedItemIdExpr,
+              to: 'objectId',
+              onError: normalizedItemIdExpr,
+              onNull: null,
+            },
+          },
           tax_amount: normalizedTaxAmountExpr,
         },
       },

@@ -375,3 +375,31 @@ test('legacy edited receipt with stale kitchen flag is not an active kitchen ord
   );
   expect((await repository.kitchenScreenTickets(String(branch))).data).toHaveLength(2);
 });
+
+test('undo serve all restores only the previously pending portions and only once', async () => {
+  await repository.serveKitchenItems(request());
+  const served = await repository.serveKitchenItems({
+    ...request(),
+    actor: 'alice',
+    all: true,
+    batch: true,
+  });
+  expect((await repository.kitchenScreenTickets(String(branch))).data).toHaveLength(0);
+  const repeat = await repository.serveKitchenItems({
+    ...request(),
+    actor: 'alice',
+    all: true,
+    batch: true,
+  });
+  expect(repeat.data.batchId).toBe(served.data.batchId);
+  const undo = {
+    saleId: String(id),
+    branchId: String(branch),
+    actor: 'alice',
+    undoBatch: served.data.batchId,
+  };
+  expect((await repository.serveKitchenItems({ ...undo, actor: 'bob' })).status).toBe(false);
+  expect((await repository.serveKitchenItems(undo)).status).toBe(true);
+  expect((await repository.kitchenScreenTickets(String(branch))).data[0].items[0].qty).toBe(1);
+  expect((await repository.serveKitchenItems(undo)).status).toBe(false);
+});

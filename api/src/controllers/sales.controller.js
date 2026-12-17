@@ -7565,6 +7565,8 @@ class SalesController extends BaseController {
         branchId: req.body.branchId,
         items: req.body.items,
         all: req.body.all === true,
+        batch: req.body.batch === true,
+        undoBatch: req.body.undoBatch,
         actor: req.user?.id || req.user?._id || 'Captain',
       });
       return out.status

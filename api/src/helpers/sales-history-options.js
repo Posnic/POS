@@ -7,7 +7,7 @@ const sellerIdentity = { $cond: [hasSeller, '$user_id', '$created_by_id'] };
 
 module.exports = function historyOptions({ branchId, licenseId, field, query = '' }) {
   if (
-    !['staff', 'device', 'seller', 'customer'].includes(field) ||
+    !['staff', 'device', 'seller', 'customer', 'item'].includes(field) ||
     typeof query !== 'string' ||
     query.length > 120
   )
@@ -38,21 +38,35 @@ module.exports = function historyOptions({ branchId, licenseId, field, query = '
         branch_id: new ObjectId(String(branchId)),
       },
     },
+    ...(field === 'item' ? [{ $unwind: '$items' }] : []),
     {
       $project: {
-        value: party
-          ? { $convert: { input: identity, to: 'string', onError: '', onNull: '' } }
-          : value,
-        label: party
-          ? label
-          : field === 'device'
-            ? first(['client.device_model', 'client.device_id'])
-            : value,
+        value:
+          field === 'item'
+            ? {
+                $convert: {
+                  input: { $ifNull: ['$items.item_id', '$items.item'] },
+                  to: 'string',
+                  onError: '',
+                  onNull: '',
+                },
+              }
+            : party
+              ? { $convert: { input: identity, to: 'string', onError: '', onNull: '' } }
+              : value,
+        label:
+          field === 'item'
+            ? first(['items.item_name', 'items.name'])
+            : party
+              ? label
+              : field === 'device'
+                ? first(['client.device_model', 'client.device_id'])
+                : value,
       },
     },
     {
       $match: {
-        value: { $type: 'string', $ne: '' },
+        value: field === 'item' ? { $regex: '^[a-fA-F0-9]{24}$' } : { $type: 'string', $ne: '' },
         ...(literal
           ? {
               $or: [

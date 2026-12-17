@@ -592,10 +592,10 @@ PosnicPro.sales = {
                 }
                 $(dialog).off('.salesControls').on('salesOpen.salesControls close.salesControls', placeControls);
                 placeControls();
-                ['seller', 'customer'].forEach(function (key) {
-                    var label = key === 'seller' ? PosnicPro.i18n.t('lang_sold_by', 'Sold by') : PosnicPro.i18n.t('lang_newcustomer_title', 'Customer');
+                ['seller', 'customer', 'item'].forEach(function (key) {
+                    var label = key === 'item' ? PosnicPro.i18n.t('lang_item', 'Item') : key === 'seller' ? PosnicPro.i18n.t('lang_sold_by', 'Sold by') : PosnicPro.i18n.t('lang_newcustomer_title', 'Customer');
                     var input = $('<input type="text" autocomplete="off" class="form-control form-control-sm">')
-                        .attr('placeholder', key === 'seller' ? PosnicPro.i18n.t('lang_all_sellers', 'All sellers') : PosnicPro.i18n.t('lang_all_customers', 'All customers'))
+                        .attr('placeholder', key === 'item' ? PosnicPro.i18n.t('lang_all_items', 'All items') : key === 'seller' ? PosnicPro.i18n.t('lang_all_sellers', 'All sellers') : PosnicPro.i18n.t('lang_all_customers', 'All customers'))
                         .val(facets[key]?.label || '').appendTo(row);
                     var box = group(key, label, input);
                     var clear = $('<button type="button" class="sales-facet-clear">&times;</button>')
@@ -628,6 +628,9 @@ PosnicPro.sales = {
                 ['', 'Cash', 'Card', 'UPI'].forEach(function(v){tender.append($('<option>').val(v).text(v || 'All payment methods'));});
                 tender.val(facets.tender || '').on('change',function(){facets.tender=this.value;self.loadHistory(1);});
                 group('tender', 'Payment method', tender);
+                var discounts = $('<input type="checkbox">').prop('checked', !!facets.discounted)
+                    .on('change', function(){ facets.discounted = this.checked; self.loadHistory(1); }).appendTo(row);
+                group('discounted', PosnicPro.i18n.t('lang_discount_history','Discount history'), discounts);
             },
             defaultPreset: 'today',
             rows: '#sales_list_rows',
@@ -855,6 +858,8 @@ PosnicPro.sales = {
                 if(facets.seller) d.seller = facets.seller.id;
                 if(facets.customer) d.customerLookup = facets.customer.id;
                 if(facets.tender) d.tender = facets.tender;
+                if(facets.item) d.itemLookup = facets.item.id;
+                if(facets.discounted) d.discounted = 'true';
                 var sv = PosnicPro.listSort.value('sales');
                 if (sv) { d.sort = sv; }
                 [['ordered_by','#sales_history_staff'],['order_device','#sales_history_device'],['order_source','#sales_history_source']].forEach(function (field) {

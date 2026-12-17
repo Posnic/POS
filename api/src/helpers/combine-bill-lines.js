@@ -29,6 +29,14 @@ const fields = [
   'modifiers',
   'addons',
   'note',
+  'item_description',
+  'item_note',
+  'seat',
+  'course',
+  'spice_level',
+  'allergies',
+  'parcel_charge',
+  'item_discount_percentage',
   'kitchen_note',
   'allergy_note',
   'hsncode',
@@ -51,13 +59,31 @@ const fields = [
   'seat_id',
 ];
 const zeroDefaults = new Set([
-  'discount', 'item_discount', 'sale_inline_item_price',
-  'sale_inline_discount_value', 'sale_inline_discount_pervalue',
+  'discount',
+  'item_discount',
+  'sale_inline_item_price',
+  'sale_inline_discount_value',
+  'sale_inline_discount_pervalue',
 ]);
 const numericFields = new Set([
-  ...zeroDefaults, 'tax', 'tax_rate', 'item_price', 'item_base_price', 'unit_price',
+  ...zeroDefaults,
+  'tax',
+  'tax_rate',
+  'item_price',
+  'item_base_price',
+  'unit_price',
 ]);
 function term(field, value) {
+  // Initial QR orders omit the default unit. updateOrder fills it in.
+  if (field === 'item_unit' || field === 'unit')
+    return !value || /^qty$/i.test(value) ? null : value;
+  if (
+    ['seat', 'spice_level', 'parcel_charge', 'item_discount_percentage', 'hsncode'].includes(
+      field
+    ) &&
+    (value === 0 || value === '0')
+  )
+    return null;
   // Older writers omit empty metadata; later kitchen additions persist [] or ''.
   // These describe the same unmodified dish, not a different receipt line.
   if (value == null || value === '' || (Array.isArray(value) && value.length === 0))

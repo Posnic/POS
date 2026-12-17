@@ -44,10 +44,24 @@ test('a later kitchen addition combines with the original on the customer receip
 });
 
 test('butter milk ordered again combines despite empty metadata from different writers', () => {
-  const first = { ...source(1), item_id: 'butter-milk', item_name: 'Butter milk', item_base_price: '40' };
-  const added = { ...first, item_base_price: 40, item_status: 'Add', modifiers: [],
-    note: '', kitchen_note: '', discount: 0, sale_inline_item_price: 0,
-    sale_inline_discount_value: 0, sale_inline_discount_pervalue: 0 };
+  const first = {
+    ...source(1),
+    item_id: 'butter-milk',
+    item_name: 'Butter milk',
+    item_base_price: '40',
+  };
+  const added = {
+    ...first,
+    item_base_price: 40,
+    item_status: 'Add',
+    modifiers: [],
+    note: '',
+    kitchen_note: '',
+    discount: 0,
+    sale_inline_item_price: 0,
+    sale_inline_discount_value: 0,
+    sale_inline_discount_pervalue: 0,
+  };
   const sale = { items: [first, added], sales_sub_total: 80, sales_total: 84, tax: 4 };
   const before = JSON.stringify(sale);
   const bill = buildBillPayload(sale, {});
@@ -58,7 +72,10 @@ test('butter milk ordered again combines despite empty metadata from different w
 });
 
 test('a real modifier or preparation note still prevents combining with a plain item', () => {
-  for (const extra of [{ modifiers: [{ name: 'Extra salt', price: 5 }] }, { kitchen_note: 'No salt' }]) {
+  for (const extra of [
+    { modifiers: [{ name: 'Extra salt', price: 5 }] },
+    { kitchen_note: 'No salt' },
+  ]) {
     expect(itemLines({ items: [source(1), { ...source(1), ...extra }] }, {})).toHaveLength(2);
   }
 });
@@ -143,4 +160,29 @@ test('guest allocation retains each original line even when customer bill rows c
   expect(bill.items).toHaveLength(1);
   expect(bill.items[0]).toMatchObject({ qty: '8', amount: 200 });
   expect(snapshot.lines).toHaveLength(3);
+});
+
+test('desktop KOT first order and later qty additions share one printed row', () => {
+  const first = { ...source(1), item_name: 'Buttermilk', item_id: 'milk' };
+  const extra = {
+    ...first,
+    item_status: 'Add',
+    item_unit: 'qty',
+    item_description: '',
+    seat: 0,
+    modifiers: [],
+  };
+  const sale = { items: [first, extra], sales_total: 52.5 };
+  const bill = buildBillPayload(sale, {});
+  expect(bill.receiptDocument.receipt_line_rows).toEqual([
+    expect.objectContaining({ qty: '2', amount: 50 }),
+  ]);
+  expect(sale.items).toHaveLength(2);
+  for (const change of [
+    { item_description: 'No salt' },
+    { seat: 2 },
+    { allergies: ['milk'] },
+    { spice_level: 3 },
+  ])
+    expect(itemLines({ items: [extra, { ...extra, ...change }] }, {})).toHaveLength(2);
 });

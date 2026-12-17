@@ -397,3 +397,34 @@ test('cancellation reason shortcut fills the reason without submitting the order
  assert.equal(d.querySelector('[name=reason]').value,'Item unavailable');assert.equal(h.calls.filter(c=>c.method==='post').length,0);
  }finally{h.close();}
 });
+
+test('open dish price can be corrected before holding the new KOT round',async()=>{
+ const h=setup();h.app.showDataTablePage();await flush();h.app.state.selected=h.sale._id;await h.app.refresh();
+ await h.click('add');await h.click('offmenu');
+ const input=n=>h.w.document.querySelector('dialog [name='+n+']');
+ const submit=async()=>{h.w.document.querySelector('dialog form').dispatchEvent(new h.w.Event('submit',{cancelable:true}));await flush();};
+ input('name').value='Soup';input('price').value='25';await submit();
+ await h.click('editPrice');input('price').value='45';await submit();
+ assert.equal(h.app.state.draft.items[0].price,45);
+ await h.click('holdRound');
+ const rows=h.calls.find(c=>c.url==='sales/updateOrder').body.items;
+ assert.equal(rows[0].held,undefined);assert.equal(rows[1].held,true);
+ assert.equal(rows[1].price,45);assert.equal(rows[1].editablePrice,undefined);
+ h.close();
+});
+
+test('explicit revision conflict retries a rejected append once on the same open table',async()=>{
+ const h=setup();try{
+ h.app.showDataTablePage();await flush();h.app.state.selected=h.sale._id;await h.app.refresh();await h.click('add');
+ h.search()({item_id:'new',selling_price:10,item_name:'Naan'},1,()=>{});
+ const post=h.w.PosnicPro.post;let attempts=0;
+ h.w.PosnicPro.post=(o,done,fail)=>{
+  if(o.url==='sales/updateOrder'&& ++attempts===1){
+   h.sale.updated_date=h.sale.order_revision='2026-10-05T06:01:00Z';
+   return fail({responseJSON:{message:'order_changed'}});
+  }
+  return post(o,done,fail);
+ };
+ await h.click('send');assert.equal(attempts,2);assert.equal(h.app.state.draft,null);
+ }finally{h.close();}
+});
