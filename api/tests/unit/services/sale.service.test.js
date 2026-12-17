@@ -1,3 +1,6 @@
+/** @jest-environment ./tests/native-mongo-environment.cjs */
+jest.mock('mongodb', () => global.nativeMongoDriver);
+
 jest.mock('../../../src/services/desktop-submission', () => ({
   prepare: jest.fn(async () => null),
   lookup: jest.fn(async () => null),

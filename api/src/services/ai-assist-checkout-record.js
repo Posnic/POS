@@ -6,6 +6,7 @@ const projection = {
   assist_posting_pending: 1, sales_id: 1, customer_id: 1, created_by_id: 1, sale_process: 1, payment_status: 1,
   currencyCode:1, currencyDigits:1, partial_balance:1, payment_pending:1,
   'items.item_price':1, 'items.item_discount':1, 'items.item_discount_percentage':1,
+  tax: 1, items_total: 1, extra_discount: 1, extra_discount_type: 1, sale_extra_discount: 1,
   sales_total: 1, payment_mode: 1, payment_correction_pending: 1,
   refund_reconciliation_pending: 1, 'items.item_id': 1, 'items.item_quantity': 1,
   cash_received: 1, change_due: 1, multi_payment: 1, items_return_total: 1,
@@ -18,7 +19,23 @@ function matches(sale, bill, actor, hold = false) {
       sale.payment_mode !== (hold ? '' : bill.credit ? 'Credit' : bill.allocation ? 'Mixed' : bill.payment_method || 'Cash') ||
       sale.sales_total !== bill.total || !Array.isArray(bill.lines) ||
       !bill.lines.length || bill.lines.length !== sale.items?.length) return false;
-  const currency = require('../utils/currency').policy(bill);
+  // The service stores the sum of line taxes before display rounding.
+  // Compare at the approved currency precision, never coerce missing money
+  // to zero. Reviews and saved chat summaries use different field names.
+  const money = require('../utils/currency');
+  const currency = money.policy(bill);
+  const percent = bill.discountPercent ?? bill.discount_percent ?? 0;
+  const discount = bill.discountValue ?? bill.discount_value ?? 0;
+  if (!Number.isFinite(sale.tax) || !Number.isFinite(bill.tax) ||
+      sale.tax < 0 || bill.tax < 0 ||
+      sale.items_total !== bill.total || sale.extra_discount !== percent ||
+      sale.sale_extra_discount !== discount ||
+      (percent !== 0 && sale.extra_discount_type !== 'percent')) return false;
+  try {
+    if (money.toMinor(sale.tax, currency) !== money.toMinor(bill.tax, currency)) return false;
+  } catch {
+    return false;
+  }
   if ((currency.currencyCode && sale.currencyCode !== currency.currencyCode) ||
       sale.currencyDigits !== currency.currencyDigits ||
       sale.partial_balance !== (hold || bill.credit ? 0 : bill.total) ||

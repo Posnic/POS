@@ -9937,6 +9937,93 @@ test('parked checkout and cash confirmation share one atomic claim',async()=>{
   assert.equal(await db.collection('stocklogs').countDocuments({view_item_id:sku}),1);
 });
 
+test('percentage discount reconciles to paid money at the half-paisa boundary',async()=>{
+  const customer=new ObjectId();
+  await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
+  await db.collection('branches').updateOne({_id:branch},{$set:{currency:'INR',default_customer:customer,register:[],roundOff:false,stock_management:true}});
+  const sku=await item('TEATIE',{selling_price:10.35,tax:0});
+  const question='Sell 1 TEATIE with 10% off for cash';
+  const review=await ask(question);
+  const route='cash-sales/'+review.cash_review+'/';
+  const quote=await post('cash-sales/calculate',{revision:0,review_id:review.cash_review,lines_text:'1 x '+sku,line_pricing_version:1});
+  const invoice=await post(route+'confirm',{revision:0,cash_received:'20'});
+  const sale=await db.collection('sales').findOne({...scope,_id:new ObjectId(invoice.sales_id)});
+  const {discount,subtotal,rounding}=quote.line_pricing;
+  assert.deepEqual([subtotal,discount,rounding,quote.total],[10.35,1.03,0,9.32]);
+  assert.deepEqual([review.receipt_summary.discount_value,sale.sale_extra_discount,sale.sales_total,sale.change_due],[1.03,1.03,9.32,10.68]);
+  const receipt=await post(route+'status',{revision:0});
+  assert.equal(receipt.receipt.sales_id,invoice.sales_id);
+  const retry=await post(route+'confirm',{revision:0,cash_received:'20'});
+  assert.equal(retry.duplicate,true);
+  assert.equal(await db.collection('sales').countDocuments(scope),1);
+  const stock=(await db.collection('items').findOne({_id:sku})).available_quantity;
+  assert.equal(stock,9);
+  if(process.env.RECONCILE_PROOF)fs.writeFileSync(process.env.RECONCILE_PROOF+'.tie',JSON.stringify({
+    question,answer:review.answer,subtotal,discount,rounding,quoteTotal:quote.total,storedDiscount:sale.sale_extra_discount,
+    total:sale.sales_total,received:sale.cash_received,change:sale.change_due,stock,duplicate:retry.duplicate
+  },null,2));
+});
+
+test('recovery reconciles tax and bill discount even when the paid total has not changed',async()=>{
+  const customer=new ObjectId();
+  await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,register:[],roundOff:false,stock_management:true}});
+  const sku=await item('TAXTEA',{selling_price:25,tax:10,tax_type:'exclusive'});
+  const question='Sell 2 TAXTEA with 10% off for cash';
+  const review=await ask(question);
+  const expected={tax:5,extra_discount:10,extra_discount_type:'percent',sale_extra_discount:5.5,
+    sales_total:49.5,cash_received:60,change_due:10.5};
+  assert.equal(review.receipt_summary?.total,expected.sales_total,JSON.stringify(review));
+  const route='cash-sales/'+review.cash_review+'/';
+  const saved=await post(route+'confirm',{revision:0,cash_received:'60'});
+  const sales=db.collection('sales');
+  const key={...scope,_id:new ObjectId(saved.sales_id)};
+  const original=await sales.findOne(key);
+  const amounts=sale=>Object.fromEntries(Object.keys(expected).map(k=>[k,sale[k]]));
+  assert.deepEqual(amounts(original),expected);
+  const history=async()=>(await call(assistant+'history/'+review.conversation_id)).messages.at(-1).payload;
+  assert.equal((await history()).sale_number,original.sales_id);
+  const state=async()=>({
+    sales:await sales.countDocuments(scope),
+    stock:(await db.collection('items').findOne({_id:sku})).available_quantity,
+    movements:await db.collection('stocklogs').find({view_item_id:sku},{projection:{_id:0,opening_balance:1,closing_balance:1}}).toArray(),
+    transactions:await db.collection('transaction').countDocuments(scope)
+  });
+  const before=await state(),checks=[];
+  assert.equal(before.sales,1);
+  assert.equal(before.stock,8);
+  assert.deepEqual(before.movements,[{opening_balance:10,closing_balance:8}]);
+  for(const change of [{tax:4.99},{tax:null},{tax:'5'},{extra_discount:11},{extra_discount_type:'amount'},
+    {sale_extra_discount:5.49},{sale_extra_discount:null},{items_total:50}]){
+    await sales.updateOne(key,{$set:change});
+    try{
+      for(const path of ['status','confirm']){
+        const reply=await post(route+path,{revision:0},{status:409,envelope:true});
+        assert.match(reply.message,/Sales History/);
+        assert.ok(!reply.data);
+      }
+      const entry=await history();
+      assert.equal(entry.checkout_status,'unverified');
+      assert.equal(entry.sale_number,undefined);
+      assert.equal(entry.receipt_context,undefined);
+      assert.deepEqual(await state(),before);
+      assert.deepEqual(await sales.findOne(key),{...original,...change});
+      checks.push({change,status:409,retry:409,history:entry.checkout_status,unchanged:true});
+    }finally{
+      await sales.replaceOne(key,original);
+    }
+  }
+  const retry=await post(route+'confirm',{revision:0,cash_received:'60'});
+  assert.equal(retry.duplicate,true);
+  assert.equal(retry.sales_id,saved.sales_id);
+  assert.equal((await history()).sale_number,original.sales_id);
+  const after=await state();
+  assert.deepEqual(after,before);
+  if(process.env.RECONCILE_PROOF)fs.writeFileSync(process.env.RECONCILE_PROOF,JSON.stringify({
+    question,answer:review.answer,expected,persisted:amounts(original),before,checks,after,duplicate:retry.duplicate
+  },null,2));
+});
+
 test('checkout recovery rejects mismatched receipts without a second stock or payment effect',async()=>{
   const customer=new ObjectId();
   await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});

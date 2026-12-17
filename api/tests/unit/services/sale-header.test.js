@@ -2,6 +2,19 @@
 const { calculateSaleHeader } = require('../../../src/services/sale-header');
 
 describe('canonical sale header used by checkout and decision previews', () => {
+  test.each([
+    [0, 105, 10, 95],
+    [2, 10.35, 1.03, 9.32],
+    [3, 1.035, 0.103, 0.932],
+    [4, 0.1035, 0.0103, 0.0932],
+  ])('posted discount reconciles with the checkout total at %i decimals', (currencyDigits, subtotal, discount, total) => {
+    const header = calculateSaleHeader({ extra_discount: 10, extra_discount_type: 'percent' },
+      subtotal, { roundOff: false, branchSettings: { currencyDigits } });
+    expect(header.salesTotalForDoc).toBe(total);
+    expect(header.salesExtraDiscount).toBe(discount);
+    const factor = 10 ** currencyDigits;
+    expect(Math.round(discount * factor) + Math.round(total * factor)).toBe(Math.round(subtotal * factor));
+  });
   test('manual, coupon and loyalty discounts reduce the same running amount in order', () => {
     const result = calculateSaleHeader(
       {
