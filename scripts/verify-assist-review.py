@@ -1844,29 +1844,70 @@ def verify(archive):
             for width in widths:
                 for state in ("Package", "Basket"):
                     require(digest(pack_file(f"{state}-{width}.png")) in images, "Basket screenshots")
-        payment_review = "Retest/payment-review/"
-        if any(k.startswith(payment_review) for k in names) or 'id="proof102"' in page:
+        for payment_review, panel_id, ui_count in (("Retest/payment-review/", "proof102", 39),
+                                                   ("Retest/receipt-rounding/", "proof103", 40)):
+            if not any(k.startswith(payment_review) for k in names) and f'id="{panel_id}"' not in page:
+                continue
             def checkout_file(file):
                 return archive.read(payment_review + file)
 
-            require(checkout_file("revision.txt").decode() in page and 'id="proof102"' in page and
+            require(checkout_file("revision.txt").decode() in page and f'id="{panel_id}"' in page and
                     workflow_rows(checkout_file("full.tap").decode()) == rows101, "Checkout review revision")
-            for suite, count in (("ui", 39), ("till", 15)):
+            for suite, count in (("ui", ui_count), ("till", 15)):
                 events = workflow_rows(checkout_file(suite + ".tap").decode())
                 require(len(events) == count, "Checkout suite size")
                 if suite == "ui":
                     require({"review priced items and resume a partially entered cash payment without submitting",
                              "cash previews use reconciled line totals and fall back to unit prices for incomplete amounts"}
                             <= {r["title"] for r in events}, "Receipt amount tests")
-            keyboard = read(payment_review + "payment.json")
-            require([r["width"] for r in keyboard] == [320, 390, 768, 1440], "Keyboard layouts")
-            for r in keyboard:
-                require(r["violations"] == [] and r["exact"] == "69.00" and
-                        r["state"] == dict(focus=True, visible=True, overflow=0, prices=["INR 24.00", "INR 45.00"],
-                                           unit=["INR 12.00 each", "INR 15.00 each"]) and
-                        r["resumed"] == dict(focused=True, visible=True, value="60", requests=1), "Cash focus and totals")
-                for stage in ("Items", "Short", "Exact"):
-                    require(digest(checkout_file(f'{stage}-{r["width"]}.png')) in images, "Keyboard shots")
+            if panel_id == "proof103":
+                from decimal import Decimal, ROUND_HALF_UP
+                require(b"476 passed, 476 total" in checkout_file("math.txt") and
+                        b"1387 passed, 1387 total" in checkout_file("sales.txt"), "Sale arithmetic checks")
+                require("signed receipt pricing separates rounding adjustments and blocks contradictory checkout figures"
+                        in checkout_file("ui.tap").decode(), "Rounding UI check")
+                fixture = read(payment_review + "rounded.json")
+                require(fixture["stored"] == {"total":72,"tax":6.285,"rounding":-0.14}, "Stored mixed-tax sale")
+                captures = read(payment_review + "rounding.json")
+                require(len(captures) == 20, "Rounding screen count")
+                screens = {(c["width"],c["name"]): c for c in captures}
+                # Independently price the test products using exact decimal rates.
+                cent = lambda x: x.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+                snack = Decimal("19.95") * Decimal("1.10")
+                cases = [("Down","review",[3*snack,Decimal("5.25")],"6.24"),
+                         ("Updated","current",[3*snack,Decimal("6.30")],"6.29"),
+                         ("Up","up",[2*snack],"3.99"),
+                         ("Fractions","fractions",[Decimal("1.155"),Decimal("2.255")],"0.31")]
+                for stage, source, parts, tax in cases:
+                    summary = fixture[source]["receipt_summary"]
+                    subtotal = cent(sum(parts))
+                    total = subtotal.quantize(Decimal(1), rounding=ROUND_HALF_UP)
+                    delta = subtotal - sum(map(cent, parts))
+                    require(summary["pricing_version"] == 1 and
+                            [Decimal(str(row["line_total"])) for row in summary["lines"]] == list(map(cent,parts)) and
+                            [Decimal(str(summary[k])) for k in ("line_adjustment","rounding","total","tax")] ==
+                            [delta,total-subtotal,total,Decimal(tax)], "Decimal pricing")
+                    expected = ["Line rounding","−INR 0.01"] if delta else []
+                    expected += ["Outlet rounding", ("+" if total>subtotal else "−")+f"INR {abs(total-subtotal):.2f}",
+                                 "Tax :", "INR "+tax, "Total",f"INR {total:.2f}"]
+                    for w in (320,390,768,1440):
+                        row = screens[w,stage]
+                        require(row["overflow"] <= 1 and row["values"] == expected and
+                                digest(checkout_file(f"{stage}-{w}.png")) in images, "Displayed rounding")
+                for w in (320,390,768,1440):
+                    refused = screens[w,"Refused"]
+                    require(refused["blocked"] == 9 and refused["recovered"] is True and
+                            digest(checkout_file(f"Refused-{w}.png")) in images, "Refused pricing")
+            else:
+                keyboard = read(payment_review + "payment.json")
+                require([r["width"] for r in keyboard] == [320, 390, 768, 1440], "Keyboard layouts")
+                for r in keyboard:
+                    require(r["violations"] == [] and r["exact"] == "69.00" and
+                            r["state"] == dict(focus=True, visible=True, overflow=0, prices=["INR 24.00", "INR 45.00"],
+                                               unit=["INR 12.00 each", "INR 15.00 each"]) and
+                            r["resumed"] == dict(focused=True, visible=True, value="60", requests=1), "Cash focus and totals")
+                    for stage in ("Items", "Short", "Exact"):
+                        require(digest(checkout_file(f'{stage}-{r["width"]}.png')) in images, "Keyboard shots")
             for width, height in ((320,568),(375,667),(390,844),(414,896),(568,320),(844,390),
                                   (768,1024),(1024,768),(1280,720),(1440,900),(1920,1080)):
                 for mode in (("mini","full") if width in (320,568,768,1440) else ("mini",)):

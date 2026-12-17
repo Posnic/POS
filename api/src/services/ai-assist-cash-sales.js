@@ -203,8 +203,7 @@ function priceBasket(branch, lines, discountPercent = 0) {
 }
 
 function pricedLines(currency, lines) {
-  let amount = 0,
-    tax = 0;
+  const { sumSaleLines } = require('./sale-header');
   const rows = [];
   for (const line of lines) {
     const sellingPrice = money.fromMinor(money.toMinor(line.unit_price,currency),currency);
@@ -221,10 +220,8 @@ function pricedLines(currency, lines) {
     });
     if (priced.total < 0) fail('Check the discounted price for ' + line.item_name + '.');
     rows.push({name:line.item_name, quantity:line.qty, total:priced.total, tax:priced.tax});
-    amount += priced.total;
-    tax += priced.tax;
   }
-  return { amount, tax, rows };
+  return { amount:sumSaleLines(rows,'total'), tax:sumSaleLines(rows,'tax'), rows };
 }
 
 async function currentRegister(req, db, branch) {
@@ -408,6 +405,7 @@ async function snapshot(req, linesText, discountPercent = 0, tender, discounts =
       discountValue: money.fromMinor(money.toMinor(header.salesExtraDiscount,currency),currency)
     } : {}),
     lines: draft.lines,
+    ...(header.roundOffForDoc ? {rounding:header.roundOffForDoc} : {}),
     total,
     tax: money.fromMinor(money.toMinor(tax,currency),currency),
     ...(currency.currencyDigits === 2 && money.policy(branch.currency).currencyDigits === 2 ? {} : {currencyDigits:currency.currencyDigits}),
@@ -444,9 +442,19 @@ function checkoutSummary(bill, offer) {
   // Derive line amounts from the approved snapshot. Do not persist display
   // fields on sale lines or let the browser supply tax or price arithmetic.
   const currency = money.policy(bill);
-  const { rows } = pricedLines(currency, bill.lines);
+  const { rows, amount } = pricedLines(currency, bill.lines);
+  // Keep the difference between rounding the basket and rounding each
+  // displayed line separate from a shop's whole-unit rounding policy.
+  const lineMinor = rows.reduce((sum,row) => sum + money.toMinor(row.total,currency),0);
+  const subtotal = bill.subtotal ?? require('./sale-header').calculateSaleHeader(
+    {}, amount, {branchSettings:bill}
+  ).beforeManualDiscountForDoc;
+  const difference = money.toMinor(subtotal,currency) - lineMinor;
   const rounded = value => money.fromMinor(money.toMinor(value, currency), currency);
   return {
+    pricing_version: 1,
+    rounding: bill.rounding ?? 0,
+    line_adjustment: money.fromMinor(difference,currency),
     ...(offer ? {bundle_offer:true} : {}),
     ...(offer?.name && offer.count ? {bundle_name:offer.name, bundle_count:offer.count} : {}),
     ...(bill.payment_method ? {payment_method:bill.payment_method} : {}),
@@ -554,11 +562,12 @@ async function prepareReview(req, linesText, quotedRupees, reviewId, discountPer
     }
   }
   // A keystroke must never save the cart, extend its lifetime or revise the conversation.
+  const summary = checkoutSummary(bill,offer);
   if (calculateOnly) return {
     revision: edit.revision, currency: bill.currency, currencyDigits: bill.currencyDigits ?? 2,
     total: bill.total, tax: bill.tax,
     ...(pricing ? {
-      line_pricing: { version: 1, ...pricing, lines: checkoutSummary(bill, offer).lines }
+      line_pricing: { version: 1, ...pricing, lines: summary.lines, line_adjustment:summary.line_adjustment }
     } : {})
   };
   const db = await Base.getDb(),
@@ -608,7 +617,7 @@ async function prepareReview(req, linesText, quotedRupees, reviewId, discountPer
       customer_id: String(bill.customerId),
       ...(bill.credit ? {credit:true} : {}),
       ...(tender?.amount !== undefined ? { proposed_cash: tender.amount } : {}),
-      ...checkoutSummary(bill,offer),
+      ...summary,
     },
     answer:
       (bill.split_draft ? 'The total changed. Update the payment split or choose one payment method before confirming.\nCustomer: ' :
@@ -617,6 +626,8 @@ async function prepareReview(req, linesText, quotedRupees, reviewId, discountPer
       (bill.split_draft ? '\n' : '?\n') +
       items +
       (discountPercent ? '\nBill discount: ' + discountPercent + '%' : '') +
+      (summary.line_adjustment ? '\nLine rounding: '+summary.line_adjustment.toFixed(summary.currencyDigits) : '') +
+      (summary.rounding ? '\nOutlet rounding: '+summary.rounding.toFixed(summary.currencyDigits) : '') +
       '\nTotal ' +
       bill.currency +
       ' ' +

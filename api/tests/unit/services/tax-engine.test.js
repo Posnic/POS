@@ -107,6 +107,57 @@ describe('computeLineTax - the six branches, hand-computed', () => {
     expect(r.effectiveTaxType).toBe('inclusive');
   });
 
+  test('exclusive tax uses exact unit multiplication while preserving raw tax for the basket', () => {
+    const input = {sellingPrice:19.95,itemAmount:19.95*3,itemQuantity:3,itemTax:10,taxType:'exclusive'};
+    const r = computeLineTax(input);
+    expect(r.total).toBe(65.835);
+    expect(r.tax).toBe(5.985);
+    expect(r.taxForItem).toBe(5.99);
+    expect(computeLineTax({...input,itemAmount:50}).total).toBe(55);
+    expect(computeLineTax({...input,currencyFactor:1000}).taxForItem).toBe(5.985);
+  });
+
+  test('exclusive lines, payable and whole-unit rounding agree with an independent integer calculation', () => {
+    const {calculateSaleHeader, sumSaleLines} = require('../../../src/services/sale-header');
+    const halfUp = (value, divisor) => Math.floor((value + divisor/2)/divisor);
+    let count = 0;
+    const errors = [];
+    for (const currencyDigits of [0,2,3,4]) {
+      const factor = 10**currencyDigits;
+      const settings = {currencyDigits};
+      for (const cents of [1,5,15,25,35,99,105,145,1995,3105,9999,10005,11015,99055,99999,123456]) {
+        for (const itemQuantity of [1,2,3,7,13]) {
+          for (const bp of [100,250,500,750,1000,1250,1800,2800]) {
+            const sellingPrice = cents/factor;
+            const line = computeLineTax({sellingPrice,itemQuantity,itemTax:bp/100,taxType:'exclusive',
+              currencyFactor:factor,itemAmount:sellingPrice*itemQuantity});
+            const taxUnits = cents*itemQuantity*bp;
+            const amount = sumSaleLines([line,{total:525/factor}], 'total');
+            const gross = (cents*itemQuantity+525)*10000+taxUnits;
+            for (const discount of [0,500,1000,2500]) {
+              const due = halfUp(gross*(10000-discount),100000000);
+              for (const roundOff of [false,true]) {
+                const bill = calculateSaleHeader({extra_discount_type:'percent',extra_discount:discount/100},
+                  amount,{branchSettings:settings,roundOff});
+                const expected = roundOff ? halfUp(due,factor)*factor : due;
+                count++;
+                if (line.taxForItem!==halfUp(taxUnits,10000)/factor ||
+                    bill.salesTotalForDoc!==expected/factor ||
+                    bill.roundOffForDoc!==(expected-due)/factor ||
+                    bill.beforeManualDiscountForDoc!==halfUp(gross,10000)/factor) {
+                  errors.push({currencyDigits,cents,itemQuantity,bp,discount,roundOff,amount,expected,
+                    actual:bill.salesTotalForDoc,rounding:bill.roundOffForDoc});
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    expect(count).toBe(20480);
+    expect(errors.slice(0,5)).toEqual([]);
+  });
+
   test('the deliberate asymmetry: stored line tax rounds, raw tax does not', () => {
     const r = computeLineTax(line({ itemTax: 18, taxType: 'inclusive' }));
     expect(r.taxForItem).toBe(30.51);

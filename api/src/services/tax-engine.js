@@ -9,8 +9,9 @@
  * tests in tests/unit/services/tax-engine.test.js: the vectors pin this
  * exact behaviour, and a swapped site must keep the full suite green.
  *
- * NOTHING here is new math. Six branches, exactly as the field has proven
- * them: (discount-amount|discount-percent|none) x (exclusive|inclusive),
+ * Preserve the six tax policies while avoiding binary drift on exact
+ * minor-unit prices with whole quantities and no exclusive-line discount.
+ * Branches: (discount-amount|discount-percent|none) x (exclusive|inclusive),
  * plus the legacy fallback where a rate-less line carries a GST amount.
  * The one deliberate asymmetry is preserved too: the per-line stored tax
  * is rounded to receipt precision while the header sum keeps full precision - the
@@ -105,11 +106,28 @@ function computeLineTax(line) {
     }
   } else if (itemTax > 0) {
     if (taxType === 'exclusive') {
-      total = itemAmount + (itemAmount / 100) * itemTax;
-      tax = (itemAmount / 100) * itemTax;
+      // Keep exact minor units through multiplication for whole quantities
+      // and currency-aligned prices. Preserve custom and weighed amounts.
+      const priceMinor = Math.round(sellingPrice * currencyFactor);
+      const rate = Math.round(itemTax * 100);
+      const baseMinor = priceMinor * itemQuantity;
+      const taxNumerator = baseMinor * rate;
+      const denominator = currencyFactor * 10000;
+      const gross = baseMinor * 10000 + taxNumerator;
+      if (!line.roundGrossUnit && Number.isSafeInteger(itemQuantity) && sellingPrice > 0 &&
+          priceMinor / currencyFactor === sellingPrice && rate / 100 === itemTax &&
+          itemAmount === sellingPrice * itemQuantity &&
+          [priceMinor,rate,baseMinor,taxNumerator,denominator,gross].every(Number.isSafeInteger)) {
+        tax = taxNumerator / denominator;
+        total = gross / denominator;
+        taxForItem = Math.round(taxNumerator / 10000) / currencyFactor;
+      } else {
+        tax = (itemAmount / 100) * itemTax;
+        total = itemAmount + tax;
+        taxForItem = roundTax(tax);
+      }
       discount = 0;
       subtotal = itemAmount;
-      taxForItem = roundTax(tax);
     } else {
       total = itemAmount;
       const tax_price = (sellingPrice * itemTax) / (100 + itemTax);

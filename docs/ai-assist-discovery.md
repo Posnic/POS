@@ -327,6 +327,12 @@ For POS cash previews, the catalog resolves exact product names before using a s
 
 If the outlet has the product but cannot supply the requested unit, the clarification response can include `item_picker.requestedUnit` and a `unit` on each choice. Display both. A replacement keeps the numeric count and all other lines. Never infer a conversion ratio. Submit the selected ID for a new preview, display `receipt_summary.lines[].unit` when present and confirm only the reviewed basket. A changed catalog unit invalidates confirmation. Retry the same review ID if the outcome is uncertain.
 
+## Receipt pricing
+
+For `pricing_version: 1`, each `line_total` already includes line tax and line discounts. Sum the displayed lines in minor currency units, add the signed `line_adjustment`, subtract `discount_value` if present and add signed outlet `rounding`. The result must equal `total`. Tax is informational and must never be added again. A rounded total may differ from the sum of displayed lines even when whole-unit rounding is disabled.
+
+Keep pricing fields read-only. When amounts conflict, show the operator a warning and request a fresh review before confirmation. Never post a browser-calculated replacement amount. Older unversioned responses may omit line amounts and show only unit prices.
+
 ## Future connector
 
 An MCP adapter can use this catalog for discovery after delegated authorization is implemented. The parameters describe planner input, not a generic execution API. The adapter must keep credentials outside prompts, validate inputs on the server, respect signed reviews, and independently verify mutations. External MCP and OAuth access are not enabled by this endpoint.

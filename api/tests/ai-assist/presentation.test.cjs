@@ -340,6 +340,47 @@ test('grouped components reconcile before rendering, restoring or enabling a pay
  if(process.env.ASSIST_GROUP_WEB)require('node:fs').writeFileSync(path.join(process.env.ASSIST_GROUP_WEB,'groups.json'),JSON.stringify(result,null,2));
 });
 
+if(process.env.ASSIST_ROUND_PROOF)test('signed receipt pricing separates rounding adjustments and blocks contradictory checkout figures',async t=>{
+ const fs=require('node:fs');
+ const {review,current,up,fractions,prompt}=JSON.parse(fs.readFileSync(process.env.ASSIST_ROUND_PROOF,'utf8'));
+ const browser=await puppeteer.launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN||undefined});
+ t.after(()=>browser.close());
+ const checks=[];
+ for(const width of [320,390,768,1440]){
+  for(const [name,source,round,total] of [['Down',review,'−INR 0.09','INR 71.00'],['Fractions',fractions,'−INR 0.41','INR 3.00'],['Updated',current,'−INR 0.14','INR 72.00'],['Up',up,'+INR 0.11','INR 44.00']]){
+   const {page,ask,panel}=await presentationFixture(browser,{width,height:800});
+   await ask(name==='Up'?'Sell two CRISPS for cash':name==='Fractions'?'One each of ONE and TWO':prompt,source);
+   await page.click(panel+' [data-review-items]');
+   const area=await page.waitForSelector(panel+' .assist-receipt-totals');
+   const values=await area.evaluate(el=>[...el.children].map(e=>e.textContent));
+   assert.equal(values.at(-1),total);
+   assert.equal(values[values.indexOf('Outlet rounding')+1],round);
+   if(name==='Fractions')assert.deepEqual(values.slice(0,2),['Line rounding','−INR 0.01']);
+   assert.equal(await page.$$eval(panel+' .assist-priced-lines td b',a=>a.length),source.receipt_summary.lines.length);
+   const overflow=await area.evaluate(el=>el.scrollWidth-el.clientWidth);
+   assert.ok(overflow<=1);
+   await area.evaluate(el=>el.scrollIntoView({block:'center'}));
+   await capture(await page.$(panel),name+'-'+width+'.png');
+   checks.push({width,name,values,overflow});
+   await page.close();
+  }
+  const {page,ask,panel}=await presentationFixture(browser,{width,height:800});
+  const mutations=[{total:70},{tax:22},{rounding:0},{pricing_version:2},{line_adjustment:0.01},{rounding:-0.091},
+    {discount_value:1},{rounding:-1.08,total:70},{lines:review.receipt_summary.lines.map(l=>({...l,line_total:null}))}];
+  for(const [i,change] of mutations.entries()){
+   await ask('Review basket '+i,{...review,receipt_summary:{...review.receipt_summary,...change}});
+   assert.equal(await page.$$eval(panel+' .assist-unit-warning',els=>els.length),i+1);
+   assert.equal(await page.$(panel+' .assist-cash-choices,'+panel+' .assist-sale-review'),null);
+   if(!i)await capture(await page.$(panel),'Refused-'+width+'.png');
+  }
+  await ask(prompt,review);
+  await page.waitForSelector(panel+' [data-review-items]');
+  checks.push({width,name:'Refused',blocked:mutations.length,recovered:true});
+  await page.close();
+ }
+ if(process.env.ASSIST_CAPTURE_DIR)fs.writeFileSync(path.join(process.env.ASSIST_CAPTURE_DIR,'rounding.json'),JSON.stringify(checks));
+});
+
 test('cash previews use reconciled line totals and fall back to unit prices for incomplete amounts',async t=>{
  const browser=await puppeteer.launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN||undefined});
  t.after(()=>browser.close());

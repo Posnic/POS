@@ -4556,6 +4556,41 @@ $(function () {
         return $('<div class="assist-sale-saved" role="status" tabindex="-1">')
             .text(message || recordedLabel(bill)+' Receipt '+saved.sale_number+'.').appendTo(card);
     }
+    function reconcileReceiptAmounts(bill,digits){
+        const factor=10**digits;
+        const minor=value=>{
+            if(!Number.isFinite(value))return null;
+            const scaled=value*factor,rounded=Math.round(scaled);
+            return Number.isSafeInteger(rounded)&&Math.abs(scaled-rounded)<1e-6 ? rounded : null;
+        };
+        const versioned=bill.pricing_version!==undefined;
+        if(versioned && bill.pricing_version!==1)return false;
+        const adjustment=minor(versioned?bill.line_adjustment:0);
+        const rounding=minor(versioned?bill.rounding:0);
+        const payable=minor(bill.total),tax=minor(bill.tax);
+        if([adjustment,rounding,payable,tax].includes(null)||payable<0||tax<0||
+            Math.abs(adjustment)>Math.floor(bill.lines.length/2)||Math.abs(rounding)>factor/2)return false;
+        let lineSum=0,taxSum=0;
+        for(const item of bill.lines){
+            if(!item || !Number.isFinite(item.qty) || item.qty<=0)return false;
+            const total=minor(item.line_total),lineTax=minor(item.line_tax);
+            if(total===null||lineTax===null||lineTax<0||lineTax>total||!Number.isFinite(item.unit_price)||item.unit_price<0)return false;
+            lineSum+=total;
+            taxSum+=lineTax;
+            if(!Number.isSafeInteger(lineSum))return false;
+        }
+        const subtotal=lineSum+adjustment;
+        if(!Number.isSafeInteger(subtotal)||subtotal<0||Math.abs(taxSum-tax)>Math.floor(bill.lines.length/2))return false;
+        const discount=minor(bill.discount_value??0);
+        if(discount===null||discount<0||discount>subtotal)return false;
+        if(bill.discount_percent){
+            if(!Number.isFinite(bill.discount_percent)||bill.discount_percent<=0||bill.discount_percent>100||
+                minor(bill.subtotal)!==subtotal||bill.discount_value==null||
+                Math.abs(subtotal*(bill.discount_percent/100)-discount)>1.000001)return false;
+        }else if(discount || (bill.subtotal!==undefined && minor(bill.subtotal)!==subtotal))return false;
+        const due=subtotal-discount;
+        return due+rounding===payable && (!rounding || Math.round(due/factor)*factor===payable);
+    }
     function receiptReview(host,result,question=true){
         const bill=result.receipt_summary;
         const amount = value => (typeof value === 'number' || typeof value === 'string' && value.trim() !== '') && Number.isFinite(Number(value));
@@ -4564,6 +4599,13 @@ $(function () {
             !amount(bill.total) || !amount(bill.tax) || !consistentAllocation(bill,digits) ||
             !bill.lines.every(item => typeof item?.item_name === 'string' && amount(item.qty) && Number(item.qty) > 0 && amount(item.unit_price))) {
             $('<div class="assist-answer">').text(i18n.t('lang_assist_receipt_incomplete','The receipt details are incomplete. Reopen the sale to review the items and total.')).appendTo(host);
+            return;
+        }
+        const showAmounts=reconcileReceiptAmounts(bill,digits);
+        if(bill.pricing_version!==undefined && !showAmounts){
+            $('<div class="assist-answer assist-unit-warning" role="alert">')
+                .text('The receipt amounts could not be verified. Reopen the sale to check the items, discounts and rounding.')
+                .appendTo(host);
             return;
         }
         const card=$('<section class="assist-sale-review">').data('bill',bill).data('review',result.cash_review).data('version',result.revision||0).appendTo(host);
@@ -4583,23 +4625,6 @@ $(function () {
         if(bill.bundle_offer && bill.bundle_name && Number.isSafeInteger(bill.bundle_count)){
             $('<div class="assist-bundle-label">').text(bill.bundle_count+' × '+bill.bundle_name).appendTo(card);
         }
-        // The server includes tax and line discounts in each line amount.
-        // Only show these figures when they reconcile before any bill discount.
-        const minor=value=>{
-            if(!Number.isFinite(value)||value<0)return null;
-            const scaled=value*10**digits,rounded=Math.round(scaled);
-            return Number.isSafeInteger(rounded)&&Math.abs(scaled-rounded)<1e-6 ? rounded : null;
-        };
-        let lineSum=0;
-        const showAmounts=bill.lines.every(item=>{
-            const total=minor(item.line_total),tax=minor(item.line_tax);
-            if(total===null||tax===null||tax>total)return false;
-            lineSum+=total;
-            return Number.isSafeInteger(lineSum);
-        }) && minor(bill.total)!==null && (bill.discount_percent ?
-            minor(bill.subtotal)===lineSum && minor(bill.discount_value)!==null &&
-                lineSum-minor(bill.discount_value)===minor(bill.total) :
-            lineSum===minor(bill.total));
         const table=$('<table>').toggleClass('assist-priced-lines',showAmounts).appendTo(card);
         const head=$('<tr>').appendTo($('<thead>').appendTo(table));
         const headingAmount=showAmounts?i18n.t('lang_line_total','Line total'):i18n.t('lang_unit_price','Unit price');
@@ -4624,6 +4649,12 @@ $(function () {
             }else price.text(money(item.unit_price));
         }
         const totals=$('<div class="assist-receipt-totals">').appendTo(card);
+        const adjustment=(label,value)=>{
+            if(!showAmounts || bill.pricing_version!==1 || !value)return;
+            $('<span>').text(label).appendTo(totals);
+            $('<span>').text((value<0?'−':'+')+money(Math.abs(value))).appendTo(totals);
+        };
+        adjustment('Line rounding',bill.line_adjustment);
         if (bill.discount_percent) {
             const full=Number.isFinite(bill.subtotal)&&Number.isFinite(bill.discount_value);
             if(full){
@@ -4634,6 +4665,7 @@ $(function () {
             $('<span>').text(full?label+' ('+rate+')':label).appendTo(totals);
             $('<span>').text(full?'−'+money(bill.discount_value):rate).appendTo(totals);
         }
+        adjustment('Outlet rounding',bill.rounding);
         $('<span>').text(i18n.t('lang_tax','Tax :')).appendTo(totals);
         $('<span>').text(money(bill.tax)).appendTo(totals);
         $('<strong>').text(bill.credit?'Amount owed':i18n.t('lang_total','Total')).appendTo(totals);
@@ -6707,8 +6739,13 @@ $(function () {
                 if(pricing?.version!==1||![pricing.subtotal,pricing.discount,pricing.rounding,quote.total].every(valid)||
                     pricing.subtotal<0||pricing.discount<0||pricing.discount>pricing.subtotal||Math.abs(pricing.rounding)>0.5||
                     minor(pricing.subtotal)-minor(pricing.discount)+minor(pricing.rounding)!==minor(quote.total)||
+                    (pricing.line_adjustment!==undefined && (!Array.isArray(pricing.lines) ||
+                        !reconcileReceiptAmounts({...quote,lines:pricing.lines,pricing_version:1,subtotal:pricing.subtotal,
+                            discount_value:pricing.discount,discount_percent:Number(billRate.val()),
+                            line_adjustment:pricing.line_adjustment,rounding:pricing.rounding},digits)))||
                     !showPrices(pricing.lines))return false;
                 const parts=[];
+                if(pricing.line_adjustment)parts.push('Line rounding '+(pricing.line_adjustment>0?'+':'')+pricing.line_adjustment.toFixed(digits));
                 if(pricing.discount)parts.push('Bill discount −'+bill.currency+' '+pricing.discount.toFixed(digits));
                 if(pricing.rounding)parts.push('Rounding '+(pricing.rounding>0?'+':'')+pricing.rounding.toFixed(digits));
                 adjustment.text(parts.join(' · '));
@@ -7222,6 +7259,7 @@ $(function () {
                 const previous=refreshing ? null : tenderForRevision();
                 dismiss(); card.remove();
                 const updatedCard=receiptReview(host,updated);
+                if(!updatedCard)return;
                 cashConfirmation(host,id,revision,onStart,onFinish,previous);
                 if(refreshing){
                     const next=updated.receipt_summary;
@@ -8016,7 +8054,13 @@ $(function () {
                 }
                 settingCard(r,revision,question);
             }else if(!approvalView && !r.invoice_payment_review) {
-                if(r.cash_review)receiptReview(feed,r);else if(r.recent_sales)recentSales(r.recent_sales,r.scope);else if(r.sales_summary)salesSummary(r.sales_summary);else answerLine(r);
+                if(r.cash_review){
+                    if(!receiptReview(feed,r)){
+                        pendingCash?.dismiss();
+                        feed.scrollTop(feed[0].scrollHeight);
+                        return;
+                    }
+                }else if(r.recent_sales)recentSales(r.recent_sales,r.scope);else if(r.sales_summary)salesSummary(r.sales_summary);else answerLine(r);
             }
             if(r.pricingSetup && r.catalog_kind==='group_pricing' && !r.proposal)pricingSetup(r);
             receiptContext=r.receipt_print?.id||r.receipt_context||receiptContext;

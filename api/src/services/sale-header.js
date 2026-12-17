@@ -6,8 +6,36 @@ const round2 = (value, decimals = 2) => {
   const num = typeof value === 'number' ? value : Number(value);
   if (!Number.isFinite(num)) return 0;
   const factor = Math.pow(10, decimals);
-  return Math.round(num * factor) / factor;
+  // Multiplication can turn 71.085 into 7108.499999999999. Resolve
+  // positive half-unit boundaries using the decimal currency helper.
+  const scaled = num * factor;
+  if (num > 0 && Number.isInteger(decimals) && decimals >= 0 && decimals <= 4 &&
+      Number.isSafeInteger(Math.round(scaled)) &&
+      Math.abs(scaled - Math.floor(scaled) - 0.5) <= Number.EPSILON * Math.max(1, scaled)) {
+    return require('../utils/currency').toMinor(num, { currencyDigits: decimals }) / factor;
+  }
+  return Math.round(scaled) / factor;
 };
+
+// Add unrounded line values in decimal before applying the receipt policy.
+// For example, binary addition of 65.835 and 6.30 loses the half-paisa.
+function sumSaleLines(rows, field) {
+  let units = 0n, scale = 0;
+  for (const row of rows) {
+    const value = row[field];
+    if (!Number.isFinite(value)) return NaN;
+    if (value === 0) continue;
+    const [coefficient, exponent = '0'] = String(value).split('e');
+    const [whole, fraction = ''] = coefficient.split('.');
+    const places = fraction.length - Number(exponent);
+    if (places > scale) {
+      units *= 10n ** BigInt(places - scale);
+      scale = places;
+    }
+    units += BigInt(whole + fraction) * 10n ** BigInt(scale - places);
+  }
+  return Number(units + 'e-' + scale);
+}
 
 function roundSaleTotal(value, enabled, decimals = 2) {
   const amount = round2(value, decimals);
@@ -125,4 +153,4 @@ function calculateSaleHeader(data, sale_tot_amount, context) {
     itemsTotalForDoc,
   };
 }
-module.exports = { calculateSaleHeader, round2, roundSaleTotal };
+module.exports = { calculateSaleHeader, round2, roundSaleTotal, sumSaleLines };

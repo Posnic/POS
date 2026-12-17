@@ -81,6 +81,26 @@ test('full discount leaves additional charges payable and never discounts them',
   expect(() => calculateSaleHeader({ extra_discount: 101 }, 100, {})).toThrow();
 });
 
+test('line aggregation preserves decimal ties, signs, tiny quantities and item order', () => {
+  const { sumSaleLines } = require('../../../src/services/sale-header');
+  const sum = values => sumSaleLines(values.map(total=>({total})), 'total');
+  expect(sum([65.835,6.30])).toBe(72.135);
+  expect(sum([6.30,65.835])).toBe(72.135);
+  expect(sum([0.1,0.2,-0.3])).toBe(0);
+  expect(sum([1e-7,1e-7])).toBe(2e-7);
+  expect(sum([1e21,-1e21,0.01])).toBe(0.01);
+  expect(sum([1,NaN])).toBeNaN();
+});
+
+test('decimal half units survive binary multiplication without moving nearby amounts', () => {
+  const { roundSaleTotal } = require('../../../src/services/sale-header');
+  expect(roundSaleTotal(71.085, false)).toEqual({ total: 71.09, roundOff: 0 });
+  expect(roundSaleTotal(71.085, true)).toEqual({ total: 71, roundOff: -0.09 });
+  expect(roundSaleTotal(71.08499999999998, false).total).toBe(71.08);
+  expect(roundSaleTotal(1.005, false).total).toBe(1.01);
+  expect(roundSaleTotal(1.0005, false, 3).total).toBe(1.001);
+});
+
 test('rounding normalizes currency precision before nearest-unit rounding', () => {
   const { roundSaleTotal } = require('../../../src/services/sale-header');
   expect(roundSaleTotal(100.499999999, true)).toEqual({ total: 101, roundOff: 0.5 });

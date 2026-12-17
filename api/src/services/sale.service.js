@@ -22,7 +22,7 @@ const { reportSaleTotal } = require('../helpers/reportable-sales');
 const getModel = (SaleModel) => SaleModel || Sale;
 
 const { computeLineTax } = require('./tax-engine');
-const { calculateSaleHeader, round2 } = require('./sale-header');
+const { calculateSaleHeader, round2, sumSaleLines } = require('./sale-header');
 const { normalizeSaleCharges } = require('./sale-charges');
 
 // Shared aggregation pipeline for daily payment/tender breakdown.
@@ -910,7 +910,7 @@ const processSale = async (
     } // End Item Loop
 
     // Summing Totals (base on PHP-style item calculations)
-    let sale_tot_amount = total_data.reduce((acc, i) => acc + i.totalsales_Amount, 0);
+    let sale_tot_amount = sumSaleLines(total_data, 'totalsales_Amount');
     if (context.quantityCoupon) {
       const {code,id:couponId,expected}=context.quantityCoupon;
       const CouponService=require('./coupon.service');
@@ -924,7 +924,7 @@ const processSale = async (
     }
     let sale_subtotal_amount = subtotal_data.reduce((acc, i) => acc + i.subtotal_amount, 0);
     let sale_discount_amount = discount_data.reduce((acc, i) => acc + i.discount_amount, 0);
-    let sale_tax_amount = tax_data.reduce((acc, i) => acc + i.tax_amount, 0);
+    let sale_tax_amount = sumSaleLines(tax_data, 'tax_amount');
     let sale_company_amount = total_company_data.reduce((acc, i) => acc + i.company_amount, 0);
 
     // The legacy frontend also sends aggregate totals

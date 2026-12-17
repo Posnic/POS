@@ -4667,6 +4667,27 @@ test('mixed-tax basket merges repeated SKUs, uses outlet rounding and rejects st
   await submit(route);await submit(route);
   const sales=await db.collection('sales').find(scope).toArray();assert.equal(sales.length,1);
   assert.equal(sales[0].sales_total,72);assert.equal(sales[0].payment_status,'Paid');
+  const pricing=s=>[s.pricing_version,s.line_adjustment,s.rounding,s.total];
+  assert.deepEqual(pricing(review.receipt_summary),[1,0,-0.09,71]);
+  assert.deepEqual(pricing(current.receipt_summary),[1,0,-0.14,72]);
+  assert.equal(sales[0].sales_round_off,-0.14);
+  const status=await submit('cash-sales/'+current.cash_review+'/status',{revision:0});
+  assert.deepEqual(pricing(status.receipt_summary),pricing(current.receipt_summary));
+  assert.deepEqual(review.receipt_summary.lines.map(l=>l.line_total),[65.84,5.25]);
+  const up=await submit('cash-sales/preview',{lines_text:'2 x CRISPS'});
+  assert.equal(up.receipt_summary.rounding,0.11);
+  assert.equal(up.receipt_summary.total,44);
+  assert.equal(review.receipt_summary.tax,6.24);
+  assert.equal(current.receipt_summary.tax,6.29);
+  assert.equal(sales[0].tax,6.285);
+  await item('ONE',{selling_price:1.05,tax:10,tax_type:'exclusive'});
+  await item('TWO',{selling_price:2.05,tax:10,tax_type:'exclusive'});
+  const fractions=await submit('cash-sales/preview',{lines_text:'1 x ONE\n1 x TWO'});
+  assert.deepEqual(pricing(fractions.receipt_summary),[1,-0.01,-0.41,3]);
+  assert.deepEqual(fractions.receipt_summary.lines.map(l=>l.line_total),[1.16,2.26]);
+  if(process.env.ASSIST_ROUND_PROOF)fs.writeFileSync(process.env.ASSIST_ROUND_PROOF,JSON.stringify({
+    prompt,review,current,up,fractions,stored:{total:sales[0].sales_total,tax:sales[0].tax,rounding:sales[0].sales_round_off}
+  }));
   for(const [id,left] of [[snack,7],[water,9]])assert.equal((await db.collection('items').findOne({_id:id})).available_quantity,left);
 });
 test('cash checkout carries catalog discounts through confirmation and rechecks stock and market prices',async()=>{
@@ -5436,7 +5457,7 @@ test('cash checkout status observes a claimed review without creating or resubmi
   });
   const before=await snapshot();
   assert.deepEqual(before,{count:0,movements:0,stock:10});
-  const summary = {currency:'INR',currencyDigits:2,total:80,tax:0,lines:initial.receipt_summary.lines};
+  const summary = {pricing_version:1,rounding:0,line_adjustment:0,currency:'INR',currencyDigits:2,total:80,tax:0,lines:initial.receipt_summary.lines};
   assert.deepEqual(await status(),{state:'ready',receipt_summary:summary});
   assert.deepEqual(await snapshot(),before);
   const sales=require('../../src/controllers/sales.controller'),create=sales.create;
