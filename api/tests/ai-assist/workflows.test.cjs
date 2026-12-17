@@ -53,7 +53,7 @@ before(async()=>{
   app.use('/api/quotes',require('../../src/routes/quotes.routes'));
   app.use('/api/invoices',require('../../src/routes/invoices.routes'));
   if(process.env.EXCEL_REVIEW_DIR)app.get('/script/lazy/assist-jszip.js',(_,res)=>res.sendFile(path.resolve(__dirname,'../../../frontend/node_modules/jszip/dist/jszip.min.js'),{dotfiles:'allow'}));
-  if(process.env.ASSIST_SETTING_WEB||process.env.ASSIST_FEATURE_WEB||process.env.ASSIST_PICKER_WEB||process.env.RECEIPT_BROWSER_DIR||process.env.ASSIST_SESSION_WEB||process.env.TAX_DESKTOP||process.env.BUSY_AUDIT_UI||process.env.BUNDLE_BROWSER||process.env.RESTORE_UI||process.env.DUPLICATE_UI_DIR||process.env.MERGE_GUARD_DIR||process.env.ASSIST_MANAGER_WEB||process.env.ASSIST_SHOP_PROOF||process.env.LINK_TAX_WEB||process.env.NET_MARGIN_WEB||process.env.VAL_DETAIL_DIR||process.env.ASSIST_RANK_DIR||process.env.ASSIST_LIMIT_DIR||process.env.COUPON_BROWSER||process.env.PROMO_SCREENS||process.env.ASSIST_SHEET_UX||process.env.EXCEL_REVIEW_DIR||process.env.CSV_REVIEW||process.env.EXPENSE_WEB||process.env.ACCOUNT_WEB||process.env.TAX_WEB||process.env.REGISTER_WEB||process.env.SCHEDULE_LIMIT_WEB||process.env.SCHEDULE_PREVIEW_WEB||process.env.OPS_WEB||process.env.REC_WEB||process.env.PERSONAL_WEB||process.env.PRICE_WEB||process.env.PRODUCT_WEB||process.env.SETTLEMENT_WEB||process.env.FLOW_WEB||process.env.PROFIT_WEB||process.env.EARNINGS_WEB||process.env.HEALTH_WEB||process.env.OUTLOOK_WEB||process.env.BUSINESS_WEB||process.env.ASSIST_PROFILE_UI||process.env.ASSIST_TRENDS_UI||process.env.ASSIST_EDIT_FOCUS||process.env.ASSIST_WALLET_UI||process.env.ASSIST_MATCH_UI||process.env.ASSIST_INACTIVE_UI||process.env.ASSIST_VISIT_UI||process.env.VISIT_WEB||process.env.DAY_PDF_UI||process.env.RECEIPT_UI||process.env.DASH_BENCH||process.env.CART_TIMINGS||process.env.SHARE_UI||process.env.CUSTOMER_UI||process.env.ASSIST_TENDER_GUARD||process.env.TENDER_WEB||process.env.DEAL_WEB||process.env.HISTORY_LOSS_DIR||process.env.ASSIST_HISTORY_DIR||process.env.ASSIST_TILL_DIR||process.env.ASSIST_DESKTOP_DIR||process.env.ASSIST_FIELD_UI||process.env.ASSIST_RECHECK_DIR)app.get('/_till',(_,res)=>res.type('html').send(
+  if(process.env.ASSIST_SETTING_WEB||process.env.ASSIST_FEATURE_WEB||process.env.ASSIST_PICKER_WEB||process.env.RECEIPT_BROWSER_DIR||process.env.ASSIST_SESSION_WEB||process.env.TAX_DESKTOP||process.env.BUSY_AUDIT_UI||process.env.BUNDLE_BROWSER||process.env.RESTORE_UI||process.env.DUPLICATE_UI_DIR||process.env.MERGE_GUARD_DIR||process.env.ASSIST_MANAGER_WEB||process.env.ASSIST_SHOP_PROOF||process.env.LINK_TAX_WEB||process.env.NET_MARGIN_WEB||process.env.VAL_DETAIL_DIR||process.env.ASSIST_RANK_DIR||process.env.ASSIST_LIMIT_DIR||process.env.COUPON_BROWSER||process.env.PROMO_SCREENS||process.env.ASSIST_SHEET_UX||process.env.EXCEL_REVIEW_DIR||process.env.CSV_REVIEW||process.env.EXPENSE_WEB||process.env.ACCOUNT_WEB||process.env.TAX_WEB||process.env.REGISTER_WEB||process.env.SCHEDULE_LIMIT_WEB||process.env.SCHEDULE_PREVIEW_WEB||process.env.OPS_WEB||process.env.REC_WEB||process.env.PERSONAL_WEB||process.env.PRICE_WEB||process.env.PRODUCT_WEB||process.env.SETTLEMENT_WEB||process.env.FLOW_WEB||process.env.PROFIT_WEB||process.env.EARNINGS_WEB||process.env.HEALTH_WEB||process.env.OUTLOOK_WEB||process.env.BUSINESS_WEB||process.env.ASSIST_PROFILE_UI||process.env.ASSIST_TRENDS_UI||process.env.ASSIST_EDIT_FOCUS||process.env.ASSIST_WALLET_UI||process.env.ASSIST_MATCH_UI||process.env.ASSIST_INACTIVE_UI||process.env.ASSIST_VISIT_UI||process.env.VISIT_WEB||process.env.DAY_PDF_UI||process.env.RECEIPT_UI||process.env.DASH_BENCH||process.env.CART_TIMINGS||process.env.SHARE_UI||process.env.CUSTOMER_UI||process.env.ASSIST_TENDER_GUARD||process.env.TENDER_WEB||process.env.DEAL_WEB||process.env.HISTORY_LOSS_DIR||process.env.ASSIST_HISTORY_DIR||process.env.ASSIST_TILL_DIR||process.env.ASSIST_DESKTOP_DIR||process.env.ASSIST_FIELD_UI||process.env.ASSIST_RECHECK_DIR||process.env.ASSIST_PRINT_WEB)app.get('/_till',(_,res)=>res.type('html').send(
     '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><body></body>'));
   if(process.env.INVOICE_BROWSER_DIR){
     const frontend=path.resolve(__dirname,'../../../frontend');
@@ -4119,6 +4119,119 @@ test('dated largest bill includes the full DST day and uses the configured date 
   const manual=await ask(peakQuestion);
   assert.equal(manual.cloud_offer,'signup');assert.equal(manual.metrics,undefined);
 });
+if(process.env.ASSIST_PRINT_WEB)test('receipt dispatch checks access at device handoff and waits for acknowledgement',async t=>{
+  const {openTill}=require('./responsive-checkout.cjs');
+  const dir=process.env.ASSIST_PRINT_WEB;
+  const browser=await require('puppeteer').launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN||undefined});
+  t.after(()=>browser.close());
+  const sales=db.collection('sales');
+  const receipt={...scope,_id:new ObjectId(),sales_id:'REG-8742',date:new Date(),sale_process:'Add',
+    payment_status:'Paid',payment_mode:'Cash',sales_total:52,items_total:52,sales_sub_total:52,
+    items:[{item_name:'Notebook',item_quantity:1,item_price_total:52,total_amount:52}]};
+  await sales.insertOne(receipt);
+  t.after(async()=>{await setMode('ask');await sales.deleteOne({_id:receipt._id});});
+  const read=()=>sales.find({}).sort({_id:1}).toArray(),before=await read(),rows=[];
+  for(const [width,height] of [[320,568],[390,844],[768,1024],[1440,900]]){
+    await setMode('auto');
+    const page=await browser.newPage();
+    page.setDefaultTimeout(6500);
+    await page.setCacheEnabled(false);
+    const errors=await openTill(page,url,{width,height,isMobile:width<1024,hasTouch:width<1024},
+      {headers:{authorization:'Bearer '+token,'x-branch-id':String(branch)}});
+    for(const script of ['api/src/helpers/sale-payment-summary.js','src/receipt-page-layout.js',
+      'api/src/helpers/receipt-design.js','frontend/static/script/js/core/receipt-designer.js',
+      'frontend/static/script/js/modules/js/sales_view.js'])
+      await page.addScriptTag({path:require('path').resolve(__dirname,'../../..',script)});
+    const calls=[];
+    page.on('response',r=>{
+      if(r.url().endsWith('/print')||r.url().endsWith('/sales/'+receipt._id))
+        calls.push({method:r.request().method(),status:r.status(),confirmed:JSON.parse(r.request().postData()||'{}').confirmed});
+    });
+    await page.evaluate(()=>{
+      PosnicPro.record_id='cart-in-progress';
+      PosnicPro.escapeHtml=v=>$('<span>').text(v).html();
+      PosnicPro.resolveReceiptPrinter=()=>'Test device';
+      PosnicPro.afterPrint=()=>{throw Error('Unexpected checkout reset');};
+      window.gate=Promise.withResolvers();
+      window.jobs=[];
+      window.electronAPI={printer:{print:async(html,config)=>{
+        jobs.push({receipt:config.receiptLog.saleId,rendered:html.includes('Notebook')});
+        return jobs.length===1?{success:false,error:'Test printer offline'}:{success:true};
+      }}};
+      PosnicPro.syncPrinterPreferences=()=>{window.waiting=true;return gate.promise;};
+    });
+    const question='Reprint receipt '+receipt.sales_id;
+    await page.type('textarea[aria-label="Message AI Assist"]',question);
+    await page.keyboard.press('Enter');
+    const button='.assist-print-action',panel=await page.$('#ai-assist-chat');
+    const states=[];
+    async function capture(name){
+      const image='print-'+width+'-'+name+'.png';
+      const state=await page.evaluate(()=>({
+        text:[...document.querySelectorAll('.assist-print-action')].at(-1)?.innerText,
+        error:document.querySelector('.assist-print-error')?.innerText,
+        disabled:[...document.querySelectorAll('.assist-print-action')].at(-1)?.disabled,
+        cart:PosnicPro.record_id,jobs:window.jobs
+      }));
+      await panel.screenshot({path:require('path').join(dir,image)});
+      states.push({name,image,...state});
+      assert.equal(state.cart,'cart-in-progress');
+      return state;
+    }
+    async function mode(label){
+      await page.click('button[data-picker=access]');
+      await page.evaluate(label=>[...document.querySelectorAll('.assist-picker-row')].find(el=>el.innerText.includes(label)).click(),label);
+      await page.waitForFunction(label=>document.querySelector('button[data-picker=access]').textContent===label,{},label);
+    }
+    try{
+      await page.waitForFunction(()=>window.waiting);
+      await mode('Read only');
+      await page.evaluate(()=>gate.resolve());
+      await page.waitForSelector('.assist-print-error');
+      const stopped=await capture('stopped');
+      assert.ok(stopped.disabled && !stopped.jobs.length && stopped.error.includes('Printing stopped'));
+      await mode('Ask before changes');
+      await page.click(button);
+      await page.waitForFunction(()=>document.querySelector('.assist-print-error')?.innerText.includes('offline'));
+      const offline=await capture('offline');
+      assert.ok(!offline.disabled && offline.jobs.length===1 && offline.text.includes('Retry print'));
+      await page.click(button);
+      await page.waitForSelector('.assist-print-requested');
+      const done=await capture('requested');
+      assert.ok(done.disabled && done.text.includes('Print requested'));
+      assert.deepEqual(done.jobs,[1,2].map(()=>({receipt:receipt.sales_id,rendered:true})));
+      await page.evaluate(()=>{
+        PosnicPro.printSettings={ready:async()=>{},get:()=>['Counter','Office'].map(name=>({name,pageSize:'80mm',copies:1}))};
+        window.targets=[];
+        electronAPI.printer.print=async(html,config)=>{
+          targets.push(config.printerName);
+          return targets.length===1?{success:true}:{success:false,error:'Office offline'};
+        };
+      });
+      await page.type('textarea[aria-label="Message AI Assist"]',question);
+      await page.keyboard.press('Enter');
+      await page.waitForSelector('[data-pending-receipt]:enabled');
+      await page.click('[data-pending-receipt]:enabled');
+      await page.waitForSelector('.assist-print-partial');
+      const partial=await capture('partial');
+      assert.ok(partial.disabled && partial.error.includes('1 of 2') && partial.text.includes('Check printers'));
+      await page.$eval('.assist-print-partial',el=>el.click());
+      const targets=await page.evaluate(()=>window.targets);
+      assert.deepEqual(targets,['Counter','Office']);
+      assert.deepEqual(calls.map(({method,confirmed})=>[method,confirmed]),
+        [false,true,true,true].flatMap(confirmed=>[['POST',confirmed],['GET',undefined]]));
+      calls.forEach(({status})=>assert.equal(status,200));
+      assert.deepEqual(errors,[]);
+      assert.deepEqual(await read(),before);
+      rows.push({width,height,question,calls,states,targets,salesUnchanged:true});
+    }catch(e){
+      console.log(errors,calls,await page.evaluate(()=>document.querySelector('#ai-assist-chat').innerText.slice(-500)));
+      throw e;
+    }finally{await page.close();}
+  }
+  fs.writeFileSync(require('path').join(dir,'dispatch.json'),JSON.stringify(rows,null,2));
+});
+
 test('reprint the last invoice resolves the latest recorded sale in the permitted outlet',async()=>{
   const sales=db.collection('sales'), now=Date.now();
   const receipt=(number,offset,extra={})=>({...scope,sales_id:number,date:new Date(now+offset),sale_process:'Add',...extra});

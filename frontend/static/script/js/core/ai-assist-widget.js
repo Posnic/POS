@@ -3441,16 +3441,29 @@ $(function () {
                 if(data.confirmationRequired||!access.cloud||access.mode==='read'||(!confirmed&&access.mode!=='auto')){pending();return;}
                 if(!/^[a-f\d]{24}$/i.test(data.id) || data.id.toLowerCase()!==String(receipt.id).toLowerCase())
                     throw Error('Invalid receipt reference.');
-                if(typeof PosnicPro.sales?.view?.printSale==='function')await PosnicPro.sales.view.printSale(data.id,'sale',false,undefined,{propagateFailure:true,preserveWorkspace:true});
-                else location.hash='/sales/'+data.id+'/print';
+                if(typeof PosnicPro.sales?.view?.printSale!=='function')
+                    throw Error('Open Sales History to print this receipt.');
+                const beforeDispatch=()=>{
+                    if(revision!==turn || !button[0].isConnected || panel.prop('hidden') || changingAccess ||
+                       !access.cloud || access.mode==='read' || (!confirmed && access.mode!=='auto'))
+                        throw Error('Printing stopped. Check your access before trying again.');
+                };
+                const result=await PosnicPro.sales.view.printSale(data.id,'sale',false,undefined,
+                    {propagateFailure:true,preserveWorkspace:true,beforeDispatch});
+                if(result?.success!==true)throw Error('Print request unconfirmed. Check the printer before trying again.');
                 button.addClass('assist-print-requested');
                 glyph.html(icon('check'));
                 label.text(i18n.t('lang_print_requested','Print requested'));
                 if(confirmed)revealReceiptAction(button[0]);
             }catch(error){
                 if(revision!==turn)return;
-                pending();
-                label.text(i18n.t('lang_retry_print','Retry print'));
+                if(error?.code==='PARTIAL_RECEIPT'){
+                    button.addClass('assist-print-partial');
+                    label.text(i18n.t('lang_check_printers','Check printers'));
+                }else{
+                    pending();
+                    label.text(i18n.t('lang_retry_print','Retry print'));
+                }
                 printError=$('<small class="assist-print-error" role="alert">')
                     .text(error?.message || i18n.t('lang_print_failed','Print failed'))
                     .insertAfter(compact?host:button);

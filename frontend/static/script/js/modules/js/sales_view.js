@@ -976,7 +976,23 @@ PosnicPro.sales.view = {
             done();
         }, function () { done(); /* print what we have rather than nothing */ });
     },
-    printSale: function (id, name, isKotHistoryPrint, layoutOverride) {
+    printSale: function (id, name, isKotHistoryPrint, layoutOverride, options) {
+        // Assist reprints must leave the active checkout and its paper choice untouched.
+        if (options?.propagateFailure && options.preserveWorkspace && name === 'sale') {
+            return new Promise(function (resolve, reject) {
+                PosnicPro.get('sales/' + id, function (response) {
+                    try {
+                        const sale = response?.data;
+                        if (response?.type !== 'success' || !sale || String(sale._id) !== String(id))
+                            throw new Error('Could not verify this receipt. Reopen the sale before printing.');
+                        if (!PosnicPro.receiptDesigner?.printSale || /Return/.test(sale.sale_process || ''))
+                            throw new Error('Open the sale to print this document.');
+                        options.beforeDispatch?.();
+                        resolve(PosnicPro.receiptDesigner.printSale(sale, layoutOverride, !!isKotHistoryPrint, options));
+                    } catch (error) { reject(error); }
+                }, function () { reject(new Error('Could not load this receipt. Check your connection.')); });
+            });
+        }
         PosnicPro.sales.view._layoutOverride =
             (layoutOverride === 'a4' || layoutOverride === 'standard') ? layoutOverride : null;
         /* The PAPER has to follow the same choice. printView resolves the page

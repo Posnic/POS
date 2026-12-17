@@ -685,6 +685,28 @@ def report_guard_checks(data, raw):
                 "Unverified report test")
 
 
+def receipt_dispatch(rows, raw):
+    require([r["width"] for r in rows] == [320, 390, 768, 1440], "Print widths")
+    for row in rows:
+        require(row["question"] == "Reprint receipt REG-8742" and row["salesUnchanged"] is True, "Reprint integrity")
+        require(row["targets"] == ["Counter", "Office"], "Duplicate dispatch")
+        expected = []
+        for confirmed in (False, True, True, True):
+            expected.extend([{"method": "POST", "status": 200, "confirmed": confirmed}, {"method": "GET", "status": 200}])
+        require(row["calls"] == expected, "Receipt authorizations")
+        states = row["states"]
+        require([s["name"] for s in states] == ["stopped", "offline", "requested", "partial"], "Dispatch sequence")
+        for state, count, label, error in zip(states, [0, 1, 2, 2],
+                ["Retry print", "Retry print", "Print requested", "Check printers"],
+                ["Printing stopped", "offline", "", "1 of 2"]):
+            require(state["cart"] == "cart-in-progress", "Checkout replaced")
+            require(state["jobs"] == [{"receipt": "REG-8742", "rendered": True}] * count, "Printer requests")
+            require(state["disabled"] is (count != 1) and label in state["text"] and
+                    "REG-8742" in state["text"] and error in state.get("error", ""), "Print feedback")
+            name = f"print-{row['width']}-{state['name']}.png"
+            require(state["image"] == name and raw(name).startswith(b"\x89PNG\r\n\x1a\n"), "Dispatch capture")
+
+
 def recovery_cards(rows, raw):
     require([row["width"] for row in rows] == [320, 390, 768, 1440], "Recovery widths")
     for row in rows:
@@ -1159,6 +1181,18 @@ def verify(archive):
                 data["races"]["outlet"] = False
             return data
         reject("Receipt isolation", lambda: responsive_matrix(stale_sale, archive.read))
+    prefix = "Retest/receipt-dispatch/"
+    if any(k.startswith(prefix) for k in names) or 'id="proof87"' in page:
+        dispatch = read(prefix + "dispatch.json")
+        def receipt_image(name):
+            return archive.read(prefix + name)
+        receipt_dispatch(dispatch, receipt_image)
+        changed = copy.deepcopy(dispatch)
+        changed[0]["targets"].append("Counter")
+        reject("Duplicate dispatch", lambda: receipt_dispatch(changed, receipt_image))
+        changed = copy.deepcopy(dispatch)
+        changed[1]["states"][0]["jobs"] = changed[1]["states"][1]["jobs"]
+        reject("Printer requests", lambda: receipt_dispatch(changed, receipt_image))
     prefix = "Retest/setting-recovery/"
     if any(k.startswith(prefix) for k in names) or 'id="proof86"' in page:
         recovery = read(prefix + "recovery.json")

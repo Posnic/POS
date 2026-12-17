@@ -117,6 +117,12 @@ and database execution plans. Use `ASSIST_SCALE_BASELINE=1` only with the test
 files copied onto the earlier revision without the code indexes. That flag
 changes the assertions and sample count. It does not disable indexes.
 
+## Receipt printing and interrupted jobs
+
+AI Assist checks the current receipt through the signed-in print endpoint and loads the sale again through the POS API. Only the POS receipt designer sends the job. A change to read-only mode during preparation stops pending dispatch. “Print requested” acknowledges the software handoff. Verify paper output at the printer. When some printers accepted a job, check those devices individually before requesting a new copy.
+
+Run the browser check from `api` with `ASSIST_PRINT_WEB` set to an existing evidence directory and `ASSIST_BROWSER_BIN` pointing to Chrome. Run `node --test --test-name-pattern="receipt dispatch|receipt printing scopes|sale view and invoice" tests/ai-assist/workflows.test.cjs`. This uses disposable records and a simulated desktop print bridge. No physical print is sent.
+
 ## Checking a setting after an interrupted save
 
 Use the authenticated Assist question endpoint with “Check receipt footer”, “Is auto print on?” or “Show the current response language”. A `setting_status` response reports the effective value and scope. It grants no approval. If the connection drops after submission, check the current value before requesting a fresh review. A matching value confirms current state only. It cannot identify who made a change. The receipt settings apply to the current outlet and the response language applies across the account.

@@ -29,6 +29,7 @@ async function openTill(page,target,viewport,options) {
       window.receiptRequests=[];
       PosnicPro.sales={view:{printSale:async(id,kind,kot,layout,settings)=>{
         window.receiptRequests.push({id,kind,preserve:settings.preserveWorkspace});
+        return {success:true};
       }}};
     },{options});
     await page.addScriptTag({path:path.join(root,'frontend/static/script/js/core/ajax.js')});
