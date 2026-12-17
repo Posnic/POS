@@ -28054,6 +28054,66 @@ test('multilingual Cash Book requests converge on a single approved debit',async
   if(process.env.LOCAL_EXPENSE_PROOF)fs.writeFileSync(process.env.LOCAL_EXPENSE_PROOF,JSON.stringify({denied,cases,entries},null,2));
 });
 
+if(process.env.ASSIST_EXPENSE_EDIT)for(const width of [320,390,768,1440])test('Cash Book editor verifies a corrected debit at '+width,async t=>{
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.expense':{read:true,write:true}}});
+  await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$set:{allowed_actions:['expense_create']}},{upsert:true});
+  await setMode('ask');
+  const dir=process.env.ASSIST_EXPENSE_EDIT,prefix=path.join(dir,'Edit-'+width);
+  const question='Record INR 250 as an electricity expense.';
+  const {page,panel,audit,waitText}=await openReviewWidget(t,width,dir,question,null);
+  const root='.assist-expense-card',edit='.assist-expense-review button:nth-child(2)',editor='.assist-expense-editor';
+  const ledger=db.collection('expenses');
+  const capture=async step=>{
+    await audit('edit-'+step);
+    assert.ok(await page.$eval(root,n=>n.scrollWidth<=n.clientWidth+1));
+    await panel.screenshot({path:prefix+'-'+step+'.png'});
+  };
+  await page.waitForSelector(edit);
+  await page.click(edit);
+  assert.ok(await page.$eval(editor+' input',n=>n===document.activeElement));
+  await page.keyboard.type('Courier');
+  await page.click(editor+' button:last-child');
+  assert.equal(await page.$eval(root+' .assist-expense-summary span',n=>n.textContent),'electricity');
+  await page.click(edit);
+  await page.keyboard.type('Delivery');
+  await page.keyboard.press('Tab');
+  await page.keyboard.down('Control');await page.keyboard.press('a');await page.keyboard.up('Control');
+  await page.keyboard.type('48.755');
+  await page.keyboard.press('Enter');
+  await waitText(editor,'decimal places');
+  await capture('invalid');
+  await page.focus(editor+' label:nth-child(2) input');
+  await page.keyboard.press('End');await page.keyboard.press('Backspace');
+  await page.keyboard.press('Enter');
+  await waitText(root+' .assist-expense-summary','INR 48.75');
+  assert.ok(await page.$eval(root,n=>{
+    const viewport=n.closest('.assist-feed').getBoundingClientRect();
+    return n.querySelector('strong').getBoundingClientRect().top>=viewport.top &&
+      [...n.querySelectorAll('button')].every(b=>b.getBoundingClientRect().bottom<=viewport.bottom);
+  }));
+  await capture('revised');
+  const before=await ledger.find(scope).toArray();
+  assert.equal(before.length,0);
+  assert.equal(await page.evaluate(()=>document.activeElement.innerText),'Record expense');
+  await page.keyboard.press('Enter');
+  await waitText('#ai-assist-chat','Expense recorded in Cash Book');
+  const after=await ledger.find(scope).toArray();
+  assert.equal(after.length,1);
+  assert.equal(after[0].amount,48.75);
+  assert.equal(after[0].category,'Delivery');
+  assert.equal(after[0].type,'debit');
+  assert.equal(after[0].currencyCode,'INR');
+  assert.equal(await page.$eval(root+' .assist-expense-summary span',n=>n.textContent),'Delivery');
+  const calls=await page.evaluate(()=>window.events.filter(e=>e.route.endsWith('/ask')||e.route.endsWith('/expenses/decision')));
+  assert.deepEqual(calls.map(e=>e.body.decision||'ask'),['ask','revise','approve']);
+  assert.equal(calls[1].body.review,calls[0].response.expense_review);
+  assert.equal(calls[2].body.review,calls[1].response.expense_review);
+  assert.notEqual(calls[1].body.review,calls[2].body.review);
+  assert.deepEqual(calls[2].body.preview,calls[1].response.presentation);
+  await capture('posted');
+  fs.writeFileSync(prefix+'.json',JSON.stringify({width,question,before,after,calls},null,2));
+});
+
 if(process.env.ASSIST_EXPENSE_WEB)for(const width of [320,768,1440])test('expense verification in Edge at '+width,async t=>{
   await db.collection('users').updateOne({_id:owner},{$set:{'access.expense':{read:true,write:true}}});
   await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$set:{allowed_actions:['expense_create']}},{upsert:true});
@@ -28149,7 +28209,38 @@ test('Cash Book expense review enforces approval, cancellation and exactly one d
   assert.equal(await ledger.countDocuments(scope),0);
   const history=await call(assistant+'history/'+draft.conversation_id);
   assert.ok(!JSON.stringify(history).includes(id));
-  const cancel=await act(id,'cancel');
+  const change={decision:'revise',review:id,preview:draft.presentation,category:'Courier',amount:'18.75'};
+  for(const invalid of [{amount:'1.005'},{amount:'-1'},{category:'expenses and rent'},{amount:2},{category:''}]){
+    await post(route,{...change,...invalid},{status:400});
+  }
+  await post(route,{...change,preview:{}},{status:409});
+  await setMode('read');
+  await post(route,change,{status:403});
+  await setMode('ask');
+  const race=await Promise.all(['18.75','19.25'].map(async amount=>{
+    const response=await nativeFetch(new URL(assistant+route,url),{method:'POST',redirect:'error',
+      headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'},
+      body:JSON.stringify({...change,amount})});
+    return {amount,status:response.status,data:(await response.json()).data};
+  }));
+  assert.deepEqual(race.map(r=>r.status).sort(),[200,409]);
+  const winner=race.find(r=>r.status===200);
+  const updated=winner.data.expense_review;
+  assert.notEqual(updated,id);
+  assert.deepEqual(winner.data.presentation.stats,[['Expense','Courier'],['Amount','INR '+winner.amount]]);
+  const records=db.collection('assist_expense_reviews');
+  const prior=await records.findOne({_id:new ObjectId(id)});
+  const current=await records.findOne({_id:new ObjectId(updated)});
+  assert.equal(prior.state,'superseded');
+  assert.deepEqual(prior.expires,current.expires);
+  await act(id,'approve',{status:409});
+  await act(id,'cancel',{status:409});
+  previews.set(updated,draft.presentation);
+  await act(updated,'approve',{status:409});
+  assert.equal(await ledger.countDocuments(scope),0);
+  const cancel=await act(updated,'cancel');
+  previews.set(updated,winner.data.presentation);
+  await act(updated,'approve',{status:409});
   assert.equal(cancel.cancelled,true);
   await act(id,'approve',{status:409});
   const next=await ask('Log an expense of 5000 for electricity');

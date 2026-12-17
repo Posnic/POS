@@ -333,6 +333,12 @@ For `pricing_version: 1`, each `line_total` already includes line tax and line d
 
 Keep pricing fields read-only. When amounts conflict, show the operator a warning and request a fresh review before confirmation. Never post a browser-calculated replacement amount. Older unversioned responses may omit line amounts and show only unit prices.
 
+## Cash Book expense corrections
+
+Use `POST /ask-posnic/expenses/decision` in the current signed-in outlet. For a correction, submit `decision: "revise"`, the pending `review`, its complete unchanged `preview`, and the new `category` and decimal `amount` as strings. The API applies the same currency, category, access and expiry checks as the original expense. Only a pending review can be replaced.
+
+Use the returned `expense_review` and `presentation` for a fresh operator approval. The previous review is superseded. A correction never posts a debit. If the replacement cannot be verified, check Cash Book and request a fresh review. After an uncertain approval, use `verify` with the approved review and its exact preview. Never submit a replacement to resolve an uncertain posting.
+
 ## Future connector
 
 An MCP adapter can use this catalog for discovery after delegated authorization is implemented. The parameters describe planner input, not a generic execution API. The adapter must keep credentials outside prompts, validate inputs on the server, respect signed reviews, and independently verify mutations. External MCP and OAuth access are not enabled by this endpoint.

@@ -96,7 +96,7 @@ async function decide(req,res) {
   await require('./ai-assist-access').requireMode(req,'write');
   if (!permitted(req,await platform.getPreferences(req))) fail(403,'Expense permission is required.');
   const {review,decision}=req.body||{};
-  if (typeof review!=='string'||!/^[a-f\d]{24}$/.test(review)||!['approve','cancel','verify'].includes(decision))
+  if (typeof review!=='string'||!/^[a-f\d]{24}$/.test(review)||!['approve','cancel','verify','revise'].includes(decision))
     fail(400,'Review the expense again.');
   const scope=platform.scope(req);
   const filter={_id:new ObjectId(review),...scope,expires:{$gt:new Date()}};
@@ -114,6 +114,26 @@ async function decide(req,res) {
   if(!pending)fail(409,'This review expired, was cancelled or the outlet changed. Check Cash Book.');
   if(!require('node:util').isDeepStrictEqual(req.body.preview,postingPreview(pending)))
     fail(409,'The displayed expense does not match this review. Request a new preview.');
+  if(decision==='revise'){
+    const {amount,category}=req.body;
+    if(typeof amount!=='string' || !/^\d{1,15}(?:\.\d{1,4})?$/.test(amount) ||
+       typeof category!=='string' || category.length>80 || !category.trim())
+      fail(400,'Enter a category and a positive amount in '+money.currencyCode+'.');
+    const draft=parse('Record '+amount+' for '+category.trim()+' expense',money);
+    if(!draft || draft.category!==category.trim())
+      fail(400,'Check the expense category and the number of decimal places for '+money.currencyCode+'.');
+    // Only one revision, approval or cancellation may consume this preview.
+    // Keep the original expiry. A failure after supersession cannot post money.
+    const previous=await reviews.findOneAndUpdate({...eligible,state:'pending',expires:{$gt:new Date()},
+      units:pending.units,category:pending.category},{$set:{state:'superseded'}},
+      {returnDocument:'before',includeResultMetadata:false});
+    if(!previous)fail(409,'This expense is no longer awaiting review. Check Cash Book.');
+    const replacement={...scope,...draft,currencyCode:money.currencyCode,currencyDigits:money.currencyDigits,
+      day,name,state:'pending',expires:previous.expires};
+    const {insertedId}=await reviews.insertOne(replacement);
+    await platform.audit(req,'expense_revised',{review,replacement:String(insertedId)});
+    return res.json({type:'success',data:{review,expense_review:String(insertedId),presentation:postingPreview(replacement)}});
+  }
   // Keep the posting bound to the checked values even across a concurrent decision.
   const verifyOnly=decision==='verify';
   if(verifyOnly && pending.state!=='approved')

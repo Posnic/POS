@@ -2779,3 +2779,28 @@
     padding:10px 12px; margin:0 0 12px; border-radius:6px; line-height:1.5;
 }
 #ai-assist-chat .assist-feed .assist-answer[tabindex="-1"]:focus-visible { outline:2px solid currentColor; outline-offset:-2px; border-radius:6px; }
+
+#ai-assist-chat .assist-expense-card {
+    padding:14px; margin:0 0 14px; border:1px solid #cbd5e1; border-radius:14px;
+    display:grid; gap:10px; overflow-wrap:anywhere; line-height:1.5;
+}
+#ai-assist-chat .assist-expense-card small {font-size:12px; line-height:1.5;}
+#ai-assist-chat .assist-expense-summary {
+    display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap;
+    gap:6px; background:rgba(65,122,201,.09); border-radius:9px; padding:12px;
+}
+#ai-assist-chat .assist-expense-summary strong {font-size:17px; font-variant-numeric:tabular-nums;}
+#ai-assist-chat .assist-expense-editor {display:grid; gap:10px;}
+#ai-assist-chat .assist-expense-editor label {display:grid; gap:4px; font-weight:600; margin:0;}
+#ai-assist-chat .assist-expense-editor input {
+    width:100%; min-width:0; box-sizing:border-box; padding:8px 10px; border-radius:8px;
+    min-height:44px; border:1px solid #8997a9; color:inherit; background:transparent; font:inherit;
+}
+#ai-assist-chat .assist-expense-editor [role="alert"]:empty {display:none;}
+#ai-assist-chat .assist-expense-card .assist-record-actions {margin:0; flex-wrap:wrap; gap:8px;}
+#ai-assist-chat .assist-feed .assist-expense-card button {min-height:44px; padding:8px 12px;}
+#ai-assist-chat .assist-feed .assist-expense-card button:first-child:enabled {color:white; background:#095ac8; border-color:#095ac8;}
+#ai-assist-chat .assist-feed .assist-expense-card button:not(:first-child):enabled {
+    color:inherit; border:1px solid #8997a9; background:transparent;
+}
+#ai-assist-chat .assist-expense-card :is(input,button):focus-visible {outline:2px solid #2172d4; outline-offset:2px;}

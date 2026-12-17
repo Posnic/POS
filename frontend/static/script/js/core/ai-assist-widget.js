@@ -6100,6 +6100,131 @@ $(function () {
         });
         return tools;
     }
+    function expenseFields(view){
+        const stats=view?.stats, row=view?.rows?.[0];
+        const match=/^([A-Z]{3}) (\d+(?:\.\d{1,4})?)$/.exec(stats?.[1]?.[1]);
+        if(view?.version!==1 || view.layout!=='visitHistory' || !/^Money out · .+/.test(view.title) ||
+           !Array.isArray(stats) || stats.length!==2 || stats[0]?.[0]!=='Expense' || stats[1]?.[0]!=='Amount' ||
+           typeof stats[0][1]!=='string' || !stats[0][1].trim() || !match || !(Number(match[2])>0) ||
+           !Array.isArray(view.rows) || view.rows.length!==1 || !/^\d{4}-\d{2}-\d{2}$/.test(row?.[0]) ||
+           row[1]!=='Cash Book' || typeof view.note!=='string')return;
+        return {category:stats[0][1],currency:match[1],amount:match[2],day:row[0]};
+    }
+    function expenseCard(r,revision,previous){
+        const view=r.presentation, fields=expenseFields(view);
+        if(!fields || !/^[a-f\d]{24}$/.test(r.expense_review)){
+            line('The expense preview is incomplete. Request a new review.');
+            return;
+        }
+        const card=$('<section class="assist-expense-card" aria-label="Cash Book expense">').appendTo(feed);
+        $('<strong>').text(view.title).appendTo(card);
+        const state=$('<small>').text(fields.day+' · Cash Book · Awaiting approval').appendTo(card);
+        const summary=$('<div class="assist-expense-summary">').appendTo(card);
+        $('<span>').text(fields.category).appendTo(summary);
+        $('<strong>').text(fields.currency+' '+fields.amount).appendTo(summary);
+        if(previous){
+            card.insertBefore(previous.card);
+            previous.card.remove();
+            $('<small>').text('Changed from '+previous.category+' · '+previous.currency+' '+previous.amount).appendTo(card);
+        }
+        const note=$('<small>').text(view.note).appendTo(card);
+        const controls=$('<div class="assist-record-actions assist-expense-review">').appendTo(card);
+        function edit(){
+            const editor=$('<div class="assist-expense-editor">').insertBefore(controls);
+            controls.hide();
+            const field=(title,value)=>{
+                const label=$('<label>').text(title).appendTo(editor);
+                return $('<input type="text" autocomplete="off">').val(value).appendTo(label);
+            };
+            const category=field('Category',fields.category).attr('maxlength',80);
+            const amount=field('Amount · '+fields.currency,fields.amount).attr({inputmode:'decimal',maxlength:15});
+            const error=$('<small role="alert">').appendTo(editor);
+            const actions=$('<div class="assist-record-actions">').appendTo(editor);
+            const review=approvalButton(actions,'Review changes',revision,async button=>{
+                const text=amount.val().trim(), name=category.val().trim();
+                error.empty();
+                const digits=fields.amount.split('.')[1]?.length||0;
+                const restore=message=>{
+                    error.text(message);
+                    editor.find('input,button').prop('disabled',false);
+                    button.attr('data-pending-change','');
+                    refreshApprovalButtons();
+                    revealReceiptAction(button[0]);
+                };
+                if(!name || !/^\d+(?:\.\d+)?$/.test(text) || Number(text)<=0 || (text.split('.')[1]?.length||0)>digits)
+                    return restore('Enter a category and a positive amount with up to '+digits+' decimal places.');
+                editor.find('input,button').prop('disabled',true);
+                try{
+                    const saved=await request('expenses/decision',{review:r.expense_review,decision:'revise',
+                        preview:view,category:name,amount:text});
+                    if(revision!==turn)return;
+                    const next=expenseFields(saved?.presentation);
+                    if(!next || saved.review!==r.expense_review || saved.expense_review===saved.review ||
+                       !/^[a-f\d]{24}$/.test(saved.expense_review) || saved.presentation.title!==view.title ||
+                       next.day!==fields.day || next.category!==name || next.currency!==fields.currency ||
+                       next.amount!==Number(text).toFixed(digits))throw Error('Invalid replacement');
+                    const approve=expenseCard({expense_review:saved.expense_review,presentation:saved.presentation},revision,{card,...fields});
+                    approve[0].focus({preventScroll:true});
+                    const panel=approve.closest('.assist-expense-card')[0];
+                    feed[0].scrollTop+=panel.getBoundingClientRect().top-feed[0].getBoundingClientRect().top-8;
+                    revealReceiptAction(approve[0]);
+                }catch(e){
+                    if(revision!==turn)return;
+                    if(e.status===400)return restore(e.message);
+                    controls.remove();
+                    editor.remove();
+                    state.text('Review unavailable. Check Cash Book before starting again.');
+                    recordLink(card,'#/expenses','Open Cash Book');
+                }
+            });
+            $('<button type="button">').text('Discard edits').appendTo(actions).on('click',()=>{
+                editor.remove();controls.show();editButton.trigger('focus');
+            });
+            editor.on('keydown',e=>{
+                if(e.key==='Enter' && e.target.tagName==='INPUT'){e.preventDefault();review.trigger('click');}
+            });
+            category.trigger('focus').trigger('select');
+            revealReceiptAction(review[0]);
+        }
+        let uncertain=false;
+        const decide=action=>async button=>{
+            const decision=uncertain?'verify':action;
+            controls.find('button').attr('aria-busy','true').prop('disabled',true);
+            try{
+                const saved=await request('expenses/decision',{review:r.expense_review,decision,
+                    ...(decision!=='cancel'?{preview:r.presentation}:{})});
+                if(revision!==turn)return;
+                if(saved?.review!==r.expense_review || (decision==='cancel'
+                    ?saved.cancelled!==true || saved.expense_id
+                    :saved.cancelled || !/^[a-f\d]{24}$/i.test(saved.expense_id) || typeof saved.already!=='boolean' ||
+                        saved.verified!==(decision==='verify') || (saved.verified && !saved.already)))
+                    throw Error('Could not verify the expense decision. Check Cash Book before retrying.');
+                controls.remove();note.remove();state.text(fields.day+' · Cash Book · '+(saved.cancelled?'Cancelled':'Recorded'));
+                line(saved.cancelled?'Expense cancelled.':saved.already?'This expense is already in Cash Book.':'Expense recorded in Cash Book.');
+                if(!saved.cancelled){
+                    const link=recordLink($('<div class="assist-record-actions">').appendTo(feed),'#/expenses','Open Cash Book');
+                    feed.scrollTop(feed[0].scrollHeight);
+                    link[0].focus({preventScroll:true});
+                }
+            }catch(error){
+                if(decision==='approve' && (!error.status || error.status>=500 || error.status===408)){
+                    uncertain=true;
+                    button.text('Check posting');
+                    button.siblings('button').remove();
+                    recordLink(controls,'#/expenses','Open Cash Book');
+                }
+                throw error;
+            }finally{controls.find('button').removeAttr('aria-busy');refreshApprovalButtons();}
+        };
+        const approve=approvalButton(controls,'Record expense',revision,decide('approve'));
+        const editButton=approvalButton(controls,'Edit expense',revision,button=>{
+            button.attr('data-pending-change','');
+            refreshApprovalButtons();
+            edit();
+        });
+        approvalButton(controls,'Cancel',revision,decide('cancel'));
+        return approve;
+    }
     function invoicePaymentCard(reply,revision){
         const c=reply.collection, outlet=()=>String(PosnicPro.local.get('branch_id_set'));
         // Format integer hundredths without losing the last digit on large invoices.
@@ -8060,7 +8185,8 @@ $(function () {
                         feed.scrollTop(feed[0].scrollHeight);
                         return;
                     }
-                }else if(r.recent_sales)recentSales(r.recent_sales,r.scope);else if(r.sales_summary)salesSummary(r.sales_summary);else answerLine(r);
+                }else if(r.expense_review)expenseCard(r,revision);
+                else if(r.recent_sales)recentSales(r.recent_sales,r.scope);else if(r.sales_summary)salesSummary(r.sales_summary);else answerLine(r);
             }
             if(r.pricingSetup && r.catalog_kind==='group_pricing' && !r.proposal)pricingSetup(r);
             receiptContext=r.receipt_print?.id||r.receipt_context||receiptContext;
@@ -8686,41 +8812,6 @@ $(function () {
                     revealReceiptAction(link[0]);
                 });
             }
-            if(r.expense_review){
-                const controls=$('<div class="assist-record-actions assist-expense-review">').appendTo(feed);
-                let uncertain=false;
-                const decide=action=>async button=>{
-                    const decision=uncertain?'verify':action;
-                    controls.find('button').prop('disabled',true);
-                    try{
-                        const saved=await request('expenses/decision',{review:r.expense_review,decision,
-                            ...(decision!=='cancel'?{preview:r.presentation}:{})});
-                        if(revision!==turn)return;
-                        if(saved?.review!==r.expense_review || (decision==='cancel'
-                            ?saved.cancelled!==true || saved.expense_id
-                            :saved.cancelled || !/^[a-f\d]{24}$/i.test(saved.expense_id) || typeof saved.already!=='boolean' ||
-                                saved.verified!==(decision==='verify') || (saved.verified && !saved.already)))
-                            throw Error('Could not verify the expense decision. Check Cash Book before retrying.');
-                        controls.remove();
-                        line(saved.cancelled?'Expense cancelled.':saved.already?'This expense is already in Cash Book.':'Expense recorded in Cash Book.');
-                        if(!saved.cancelled){
-                            const link=recordLink($('<div class="assist-record-actions">').appendTo(feed),'#/expenses','Open Cash Book');
-                            feed.scrollTop(feed[0].scrollHeight);
-                            link[0].focus({preventScroll:true});
-                        }
-                    }catch(error){
-                        if(decision==='approve' && (!error.status || error.status>=500 || error.status===408)){
-                            uncertain=true;
-                            button.text('Check posting');
-                            button.siblings('button').remove();
-                            recordLink(controls,'#/expenses','Open Cash Book');
-                        }
-                        throw error;
-                    }finally{refreshApprovalButtons();}
-                };
-                approvalButton(controls,'Record expense',revision,decide('approve'));
-                approvalButton(controls,'Cancel',revision,decide('cancel'));
-            }
             if(r.invoice_payment_review)invoicePaymentCard(r,revision);
             if(r.invoice_review){
                 const booked=r.intent==='order_invoice_review';
@@ -8850,6 +8941,14 @@ $(function () {
             }
             feedback(r.exchange_id);
             feed.scrollTop(feed[0].scrollHeight);
+            if(r.expense_review){
+                const expense=pending.nextAll('.assist-expense-card').first()[0];
+                if(expense){
+                    pending.remove();
+                    const gap=expense.getBoundingClientRect().top-feed[0].getBoundingClientRect().top;
+                    if(gap<10)feed[0].scrollTop+=gap-10;
+                }
+            }
             if(r.invoice_payment_review){
                 const card=pending.nextAll('.assist-collection').first()[0];
                 pending.remove();

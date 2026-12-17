@@ -1934,6 +1934,56 @@ def verify(archive):
                             [bill[k] for k in ("subtotal","discount","total","cash","change")] ==
                             [gross,gross//10,net,250,250-net] and run["stock"] == [["BULK",10],["C3",7],["P5",5]] and
                             digest(checkout_file(key + "invoice.pdf")) == run["pdf"]["hash"], "Till payment and stock")
+        expense_root = "Retest/expense-editor/"
+        if any(k.startswith(expense_root) for k in names) or 'id="proof104"' in page:
+            def expense_evidence():
+                def file(key):
+                    return archive.read(expense_root + key)
+                require(file("revision.txt").decode() in page and 'id="proof104"' in page, "Expense revision")
+                require(workflow_rows(file("full.tap").decode()) == rows101, "Expense workflows")
+                widths = (320, 390, 768, 1440)
+                tests = workflow_rows(file("browser.tap").decode())
+                require([t["title"] for t in tests] ==
+                        [f"Cash Book editor verifies a corrected debit at {w}" for w in widths] +
+                        [f"expense verification in Edge at {w}" for w in widths if w != 390] +
+                        ["Cash Book expense review enforces approval, cancellation and exactly one debit on retry"],
+                        "Expense tasks")
+                for width in widths:
+                    for edit in (True, False):
+                        if not edit and width == 390:
+                            continue
+                        stem = ("Edit-" if edit else "ExpenseWeb-") + str(width)
+                        data = read(expense_root + stem + ".json")
+                        calls = data["calls"]
+                        require(data["width"] == width and data["before"] == [] and len(data["after"]) == 1 and
+                                calls[0]["question"] == data["question"] and data["question"] in page and
+                                all(c["route"] == "ask-posnic/expenses/decision" for c in calls[1:]), "Expense scope")
+                        row = data["after"][0]
+                        require(row["type"] == "debit" and row["currencyCode"] == "INR" and row["_id"] in page and
+                                row["_id"] == calls[-1]["response"]["expense_id"], "Expense ledger identity")
+                        initial = calls[0]["response"]
+                        if edit:
+                            new = calls[1]["response"]
+                            require([c["status"] for c in calls] == [200]*3 and
+                                    [c["body"]["decision"] for c in calls[1:]] == ["revise","approve"] and
+                                    initial["expense_review"] == calls[1]["body"]["review"] == new["review"] and
+                                    new["expense_review"] != new["review"] and new["expense_review"] == calls[2]["body"]["review"] and
+                                    initial["presentation"] == calls[1]["body"]["preview"] and
+                                    initial["presentation"]["stats"] == [["Expense","electricity"],["Amount","INR 250.00"]] and
+                                    new["presentation"] == calls[2]["body"]["preview"] and
+                                    new["presentation"]["stats"] == [["Expense","Delivery"],["Amount","INR 48.75"]] and
+                                    row["amount"] == 4875/100 and row["category"] == "Delivery", "Corrected expense")
+                            stages = ("invalid","revised","posted")
+                        else:
+                            require([c["status"] for c in calls] == [200,409,200,200] and data["refused"] == [] and
+                                    data["after"] == data["posted"] and row["amount"] == 5000 and
+                                    calls[-1]["body"]["decision"] == "verify" and calls[-1]["response"]["verified"] and
+                                    data["visible"] and data["href"] == "#/expenses", "Expense recovery")
+                            stages = ("review","uncertain","verified")
+                        for stage in stages:
+                            require(digest(file(stem + "-" + stage + ".png")) in images, "Expense capture")
+            expense_evidence()
+
         for name, start, stop, step in (("Cash previews", 0, 100, 2), ("Receipts", 1, 100, 2), ("Combined", 0, 100, 1)):
             row = f"<tr><td>{name}</td>"
             for records in (attempts, replay):
