@@ -34,7 +34,7 @@ function lineGross(line) {
  * @param {Object} data - Return data including id, items, items_return
  * @returns {Promise<Object>}
  */
-async function returnReceivingOrder(data, reviewedRevision) {
+async function returnReceivingOrder(data, reviewedRevision, actionId) {
   try {
     if (!data || !data.id) {
       return {
@@ -44,7 +44,7 @@ async function returnReceivingOrder(data, reviewedRevision) {
       };
     }
 
-    return await writeStockMovement(options => applyReturn(data, options, reviewedRevision));
+    return await writeStockMovement(options => applyReturn(data, options, reviewedRevision, actionId));
   } catch (error) {
     console.error('Error in returnReceivingOrder:', error);
     return {
@@ -55,7 +55,7 @@ async function returnReceivingOrder(data, reviewedRevision) {
   }
 }
 
-async function applyReturn(data, options, reviewedRevision) {
+async function applyReturn(data, options, reviewedRevision, actionId) {
   const baseModel = new BaseModel('receivings');
   const collection = await baseModel.getCollection('receivings');
   const itemsCollection = await baseModel.getCollection('items');
@@ -381,7 +381,16 @@ async function applyReturn(data, options, reviewedRevision) {
     updated_date: new Date(),
   };
 
-  await collection.updateOne(receiptFilter, { $set: updateData },options);
+  // Mark the exact event only with the final totals write. A similar manual
+  // return or an interrupted calculation cannot prove an Assist approval.
+  if (actionId) {
+    const final = await collection.updateOne(
+      {...receiptFilter, 'items_return.returnArray.returnObjId':returnObjId},
+      {$set:{...updateData, 'items_return.$.returnArray.assist_action_id':String(actionId)}},options);
+    if (final.matchedCount!==1) throw new Error('Could not verify the return event.');
+  } else {
+    await collection.updateOne(receiptFilter, { $set: updateData },options);
+  }
 
   return {
     status: true,

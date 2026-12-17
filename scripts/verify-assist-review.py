@@ -685,6 +685,28 @@ def report_guard_checks(data, raw):
                 "Unverified report test")
 
 
+def approval_readback(rows, raw):
+    cases = {
+        "sale_draft": ("Quotation saved.", dict(quotes=1)),
+        "stock_count": ("Worksheet saved for 1 product.", dict(counts=1)),
+        "purchase_return": ("Supplier return recorded.", dict(stock=-2, movements=1)),
+    }
+    require([(r["width"], r["type"]) for r in rows] ==
+            [(w, kind) for w in (320, 390, 768, 1440) for kind in cases], "Recovery coverage")
+    # The mismatch controls leave one quotation and one count in the isolated shop.
+    state = dict(stock=20, quotes=1, counts=1, movements=0, sales=0, payments=0)
+    for r in rows:
+        message, delta = cases[r["type"]]
+        require(r["before"] == state, "Recovery opening state")
+        for key, amount in delta.items():
+            state[key] += amount
+        require(r["after"] == state, "Recovery effects")
+        require(r["methods"] == ["POST", "GET"] and r["audit"] == 1, "Recovery replay")
+        require(r["question"].strip() and r["success"] == message, "Recovery result")
+        require(r["image"] == f"{r['type']}-{r['width']}.png" and
+                raw(r["image"]).startswith(b"\x89PNG\r\n\x1a\n"), "Recovery capture")
+
+
 def supplier_returns(rows, raw):
     require([r["width"] for r in rows] == [320, 390, 768, 1440], "Supplier screens")
     # Three units cost 1,000 minor units in total. Round once for two returned units.
@@ -1205,6 +1227,18 @@ def verify(archive):
                 data["races"]["outlet"] = False
             return data
         reject("Receipt isolation", lambda: responsive_matrix(stale_sale, archive.read))
+    prefix = "Retest/approval-readback/"
+    if any(k.startswith(prefix) for k in names) or 'id="proof89"' in page:
+        recovery = read(prefix + "readback.json")
+        def recovery_image(name):
+            return archive.read(prefix + name)
+        approval_readback(recovery, recovery_image)
+        changed = copy.deepcopy(recovery)
+        changed[0]["methods"].insert(1, "POST")
+        reject("Recovery replay", lambda: approval_readback(changed, recovery_image))
+        changed = copy.deepcopy(recovery)
+        changed[2]["after"]["stock"] -= 2
+        reject("Recovery effects", lambda: approval_readback(changed, recovery_image))
     prefix = "Retest/supplier-returns/"
     if any(k.startswith(prefix) for k in names) or 'id="proof88"' in page:
         supplier = read(prefix + "supplier.json")

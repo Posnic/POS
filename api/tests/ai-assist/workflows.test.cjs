@@ -53,7 +53,7 @@ before(async()=>{
   app.use('/api/quotes',require('../../src/routes/quotes.routes'));
   app.use('/api/invoices',require('../../src/routes/invoices.routes'));
   if(process.env.EXCEL_REVIEW_DIR)app.get('/script/lazy/assist-jszip.js',(_,res)=>res.sendFile(path.resolve(__dirname,'../../../frontend/node_modules/jszip/dist/jszip.min.js'),{dotfiles:'allow'}));
-  if(process.env.ASSIST_SETTING_WEB||process.env.ASSIST_FEATURE_WEB||process.env.ASSIST_PICKER_WEB||process.env.RECEIPT_BROWSER_DIR||process.env.ASSIST_SESSION_WEB||process.env.TAX_DESKTOP||process.env.BUSY_AUDIT_UI||process.env.BUNDLE_BROWSER||process.env.RESTORE_UI||process.env.DUPLICATE_UI_DIR||process.env.MERGE_GUARD_DIR||process.env.ASSIST_MANAGER_WEB||process.env.ASSIST_SHOP_PROOF||process.env.LINK_TAX_WEB||process.env.NET_MARGIN_WEB||process.env.VAL_DETAIL_DIR||process.env.ASSIST_RANK_DIR||process.env.ASSIST_LIMIT_DIR||process.env.COUPON_BROWSER||process.env.PROMO_SCREENS||process.env.ASSIST_SHEET_UX||process.env.EXCEL_REVIEW_DIR||process.env.CSV_REVIEW||process.env.EXPENSE_WEB||process.env.ACCOUNT_WEB||process.env.TAX_WEB||process.env.REGISTER_WEB||process.env.SCHEDULE_LIMIT_WEB||process.env.SCHEDULE_PREVIEW_WEB||process.env.OPS_WEB||process.env.REC_WEB||process.env.PERSONAL_WEB||process.env.PRICE_WEB||process.env.PRODUCT_WEB||process.env.SETTLEMENT_WEB||process.env.FLOW_WEB||process.env.PROFIT_WEB||process.env.EARNINGS_WEB||process.env.HEALTH_WEB||process.env.OUTLOOK_WEB||process.env.BUSINESS_WEB||process.env.ASSIST_PROFILE_UI||process.env.ASSIST_TRENDS_UI||process.env.ASSIST_EDIT_FOCUS||process.env.ASSIST_WALLET_UI||process.env.ASSIST_MATCH_UI||process.env.ASSIST_INACTIVE_UI||process.env.ASSIST_VISIT_UI||process.env.VISIT_WEB||process.env.DAY_PDF_UI||process.env.RECEIPT_UI||process.env.DASH_BENCH||process.env.CART_TIMINGS||process.env.SHARE_UI||process.env.CUSTOMER_UI||process.env.ASSIST_TENDER_GUARD||process.env.TENDER_WEB||process.env.DEAL_WEB||process.env.HISTORY_LOSS_DIR||process.env.ASSIST_HISTORY_DIR||process.env.ASSIST_TILL_DIR||process.env.ASSIST_DESKTOP_DIR||process.env.ASSIST_FIELD_UI||process.env.ASSIST_RECHECK_DIR||process.env.ASSIST_PRINT_WEB||process.env.SUPPLIER_RETURN_WEB)app.get('/_till',(_,res)=>res.type('html').send(
+  if(process.env.ASSIST_SETTING_WEB||process.env.ASSIST_FEATURE_WEB||process.env.ASSIST_PICKER_WEB||process.env.RECEIPT_BROWSER_DIR||process.env.ASSIST_SESSION_WEB||process.env.TAX_DESKTOP||process.env.BUSY_AUDIT_UI||process.env.BUNDLE_BROWSER||process.env.RESTORE_UI||process.env.DUPLICATE_UI_DIR||process.env.MERGE_GUARD_DIR||process.env.ASSIST_MANAGER_WEB||process.env.ASSIST_SHOP_PROOF||process.env.LINK_TAX_WEB||process.env.NET_MARGIN_WEB||process.env.VAL_DETAIL_DIR||process.env.ASSIST_RANK_DIR||process.env.ASSIST_LIMIT_DIR||process.env.COUPON_BROWSER||process.env.PROMO_SCREENS||process.env.ASSIST_SHEET_UX||process.env.EXCEL_REVIEW_DIR||process.env.CSV_REVIEW||process.env.EXPENSE_WEB||process.env.ACCOUNT_WEB||process.env.TAX_WEB||process.env.REGISTER_WEB||process.env.SCHEDULE_LIMIT_WEB||process.env.SCHEDULE_PREVIEW_WEB||process.env.OPS_WEB||process.env.REC_WEB||process.env.PERSONAL_WEB||process.env.PRICE_WEB||process.env.PRODUCT_WEB||process.env.SETTLEMENT_WEB||process.env.FLOW_WEB||process.env.PROFIT_WEB||process.env.EARNINGS_WEB||process.env.HEALTH_WEB||process.env.OUTLOOK_WEB||process.env.BUSINESS_WEB||process.env.ASSIST_PROFILE_UI||process.env.ASSIST_TRENDS_UI||process.env.ASSIST_EDIT_FOCUS||process.env.ASSIST_WALLET_UI||process.env.ASSIST_MATCH_UI||process.env.ASSIST_INACTIVE_UI||process.env.ASSIST_VISIT_UI||process.env.VISIT_WEB||process.env.DAY_PDF_UI||process.env.RECEIPT_UI||process.env.DASH_BENCH||process.env.CART_TIMINGS||process.env.SHARE_UI||process.env.CUSTOMER_UI||process.env.ASSIST_TENDER_GUARD||process.env.TENDER_WEB||process.env.DEAL_WEB||process.env.HISTORY_LOSS_DIR||process.env.ASSIST_HISTORY_DIR||process.env.ASSIST_TILL_DIR||process.env.ASSIST_DESKTOP_DIR||process.env.ASSIST_FIELD_UI||process.env.ASSIST_RECHECK_DIR||process.env.ASSIST_PRINT_WEB||process.env.SUPPLIER_RETURN_WEB||process.env.ASSIST_REPLY_WEB)app.get('/_till',(_,res)=>res.type('html').send(
     '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><body></body>'));
   if(process.env.INVOICE_BROWSER_DIR){
     const frontend=path.resolve(__dirname,'../../../frontend');
@@ -22123,6 +22123,177 @@ test('supplier return details page the saved credits and separate return numbers
   assert.equal(last.total,3);
   assert.equal(last.list[0].total_amount,2.003);
   assert.equal((await read('SECOND-88')).total,1);
+});
+
+test('approval readback refuses altered worksheets and quotes and checks current permission before recovery',async()=>{
+  const drafts=db.collection('ask_posnic_action_drafts'),audit=db.collection('ask_posnic_audit');
+  await item('RECON-TEA');
+  for(const type of ['stock_count','sale_draft']){
+    const count=type==='stock_count';
+    const review=count?await post('actions/draft',{type},{status:201}):await ask('Create a quotation for 2 x RECON-TEA');
+    const saved=await post('actions/confirm',{token:count?review.token:review.sale_review});
+    const id=saved.id,path=assistant+'actions/'+id;
+    const records=db.collection(count?'inventory_counts':'quotes');
+    const selector={...scope,ask_posnic_action_id:id};
+    const original=await records.findOne(selector);
+    const draft={_id:new ObjectId(id)};
+    await drafts.updateOne(draft,{$set:{status:'needs_review'},$unset:{output:''}});
+    await audit.deleteOne({_id:'action_confirmed:'+id});
+    const permission=count?'access.item.write':'access.sales.write';
+    await db.collection('users').updateOne({_id:owner},{$set:{[permission]:false}});
+    try{
+      await call(path,{status:403});
+      assert.equal((await drafts.findOne(draft)).status,'needs_review');
+      assert.equal(await audit.countDocuments({_id:'action_confirmed:'+id}),0);
+    }finally{
+      await db.collection('users').updateOne({_id:owner},{$set:{[permission]:true}});
+    }
+    for(const field of ['items.0.item_id','is_deleted',...(count?['items.0.expected_quantity']:['items.0.qty','items.0.unit_price','total','tax_total','customer_id'])]){
+      await records.updateOne(selector,{$set:{[field]:field==='is_deleted'?true:field.endsWith('_id')?new ObjectId():9341}});
+      const state=await call(path);
+      assert.equal(state.status,'needs_review',field);
+      assert.deepEqual(state.saved,[]);
+      assert.equal(state.resumable,false);
+      await post('actions/'+id+'/resume',{},{status:400});
+      assert.equal(await audit.countDocuments({_id:'action_confirmed:'+id}),0);
+      await records.replaceOne(selector,original);
+    }
+    assert.equal((await call(path)).status,'completed');
+    assert.equal(await audit.countDocuments({_id:'action_confirmed:'+id}),1);
+    assert.equal(await records.countDocuments(selector),1);
+  }
+});
+
+test('approval readback recovers the exact committed supplier event without approving again',async t=>{
+  await call(assistant+'preferences',{method:'PUT',body:{allowed_actions:['purchase_return']}});
+  const receipts=db.collection('receivings'),audit=db.collection('ask_posnic_audit');
+  const sku=await item('LOST-RETURN',{available_quantity:9});
+  const {insertedId}=await receipts.insertOne({...scope,date:new Date(),receiving_id:'GRN-242',
+    receiving_status:'Received',balance:6,items:[{item_id:String(sku),item_name:'Tea',item_quantity:3,item_price:4,total_amount:12}]});
+  const review=await ask('Return two tea from purchase GRN-242');
+  const model=require('../../src/models/receiving-return.model'),save=model.returnReceivingOrder;
+  const hook=t.mock.method(model,'returnReceivingOrder',async(...args)=>{
+    const result=await save(...args);
+    assert.ok(result.status);
+    throw Error('Lost acknowledgement after commit');
+  });
+  const id=review.purchase_action_id,url=assistant+'actions/'+id;
+  const body={token:review.purchase_return_token};
+  await post('actions/confirm',body,{status:400});
+  const read=()=>receipts.findOne({_id:insertedId});
+  const stored=await read();
+  const event=stored.items_return[0].returnArray;
+  assert.equal(event.assist_action_id,id);
+  assert.equal(stored.items_return_total,8);
+  assert.equal(stored.balance,0);
+  assert.equal(event.excess_credit,2);
+  assert.equal(await audit.countDocuments({_id:'action_confirmed:'+id}),0);
+  await call(url,{bearer:staffToken,status:404});
+  await post('actions/'+id+'/resume',{},{status:400});
+  const field='items_return.0.returnArray.';
+  for(const [key,bad] of [['assist_action_id','unrelated'],['excess_credit',3]]){
+    await receipts.updateOne({_id:insertedId},{$set:{[field+key]:bad}});
+    const unresolved=await call(url);
+    assert.equal(unresolved.status,'needs_review');
+    assert.equal(unresolved.resumable,false);
+    assert.deepEqual(unresolved.saved,[]);
+    await receipts.updateOne({_id:insertedId},{$set:{[field+key]:event[key]}});
+  }
+  await setMode('read');
+  const recovered=await call(url);
+  assert.deepEqual(recovered,{id,type:'purchase_return',status:'completed',expected:1,remaining:0,resumable:false,
+    saved:[{step:0,purchase_id:String(insertedId),return_id:String(event.returnObjId)}]});
+  assert.deepEqual(await call(url),recovered);
+  await setMode('ask');
+  await post('actions/confirm',body,{status:400});
+  assert.equal(hook.mock.callCount(),1);
+  assert.equal(await audit.countDocuments({_id:'action_confirmed:'+id}),1);
+  assert.equal((await db.collection('items').findOne({_id:sku})).available_quantity,7);
+  assert.deepEqual(await read(),stored);
+});
+
+if(process.env.ASSIST_REPLY_WEB)test('approval readback in Chrome checks status without a second submission',async t=>{
+  const {openTill}=require('./responsive-checkout.cjs');
+  const dir=process.env.ASSIST_REPLY_WEB;
+  const browser=await require('puppeteer').launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN||undefined});
+  t.after(()=>browser.close());
+  await call(assistant+'preferences',{method:'PUT',body:{allowed_actions:['sale_draft','purchase_return','stock_count']}});
+  const sku=await item('REPLY-TEA',{name:'Tea',available_quantity:20});
+  const receipts=db.collection('receivings'),rows=[];
+  await db.collection('branches').updateOne({_id:branch},{$set:{stock_management:true}});
+  const snapshot=async()=>({
+    stock:(await db.collection('items').findOne({_id:sku})).available_quantity,
+    quotes:await db.collection('quotes').countDocuments(scope),
+    counts:await db.collection('inventory_counts').countDocuments(scope),
+    movements:await db.collection('stocklogs').countDocuments({...scope,view_item_id:sku}),
+    sales:await db.collection('sales').countDocuments(scope),
+    payments:await db.collection('transaction').countDocuments(scope),
+  });
+  for(const [width,height] of [[320,568],[390,844],[768,1024],[1440,900]]){
+    const number='INV-'+width;
+    const {insertedId}=await receipts.insertOne({...scope,date:new Date(),receiving_id:number,receiving_status:'Received',
+      balance:5,items:[{item_id:String(sku),item_name:'Tea',item_quantity:3,item_price:4,total_amount:12}]});
+    for(const [type,question,buttons,success] of [
+      ['sale_draft','Create a quotation for 2 x REPLY-TEA',['Approve quotation'],'Quotation saved.'],
+      ['stock_count','Create a stocktaking session.',[null,'Save worksheet'],'Worksheet saved for 1 product.'],
+      ['purchase_return','Return two tea from purchase '+number,['Confirm supplier return'],'Supplier return recorded.'],
+    ]){
+      const before=await snapshot();
+      const page=await browser.newPage();
+      page.setDefaultTimeout(8000);
+      const errors=await openTill(page,url,{width,height,isMobile:width<1024,hasTouch:width<1024},
+        {headers:{authorization:'Bearer '+token,'x-branch-id':String(branch)}});
+      const methods=[];
+      page.on('request',req=>{
+        if(/\/actions\/(confirm|[a-f0-9]{24})$/.test(req.url()))methods.push(req.method());
+      });
+      await page.evaluate(()=>{
+        const send=PosnicPro.request;
+        PosnicPro.request=function(options,ok,fail){
+          if(options.url!=='ask-posnic/actions/confirm')return send.call(this,options,ok,fail);
+          return send.call(this,options,result=>{
+            window.committed=result.data.id;
+            fail({status:504});
+          },fail);
+        };
+      });
+      const panel=await page.$('#ai-assist-chat');
+      const image=type+'-'+width+'.png';
+      try{
+        await page.type('textarea[aria-label="Message AI Assist"]',question);
+        await page.keyboard.press('Enter');
+        for(const label of buttons){
+          const button=await page.waitForSelector('[data-pending-change]:enabled');
+          if(label)assert.equal(await button.evaluate(b=>b.innerText),label);
+          await button.evaluate(b=>{b.click();b.click();});
+        }
+        await page.waitForFunction(text=>document.body.innerText.includes(text),{},success);
+        await panel.screenshot({path:require('path').join(dir,image)});
+        const id=await page.evaluate(()=>window.committed);
+        const draft=await db.collection('ask_posnic_action_drafts').findOne({_id:new ObjectId(id)});
+        assert.equal(draft.status,'completed');
+        assert.equal(draft.type,type);
+        assert.equal(await db.collection('ask_posnic_audit').countDocuments({_id:'action_confirmed:'+id}),1);
+        assert.deepEqual(methods,['POST','GET']);
+        const after=await snapshot(),expected={...before};
+        if(type==='purchase_return'){
+          expected.stock-=2;expected.movements++;
+          const receipt=await receipts.findOne({_id:insertedId});
+          assert.equal(receipt.items_return.length,1);
+          assert.equal(receipt.balance,0);
+          assert.equal(receipt.items_return_total,8);
+        }else if(type==='stock_count')expected.counts++;
+        else expected.quotes++;
+        assert.deepEqual(after,expected);
+        assert.deepEqual(errors,[]);
+        rows.push({width,type,question,image,methods,success,before,after,audit:1});
+      }catch(e){
+        console.log(type,width,methods,errors,await panel.evaluate(el=>el.innerText.slice(-450)));
+        throw e;
+      }finally{await page.close();}
+    }
+  }
+  fs.writeFileSync(require('path').join(dir,'readback.json'),JSON.stringify(rows,null,2));
 });
 
 test('numbered supplier returns refuse ambiguous, deleted and foreign purchase numbers',async()=>{

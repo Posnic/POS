@@ -117,6 +117,14 @@ and database execution plans. Use `ASSIST_SCALE_BASELINE=1` only with the test
 files copied onto the earlier revision without the code indexes. That flag
 changes the assertions and sample count. It does not disable indexes.
 
+## Verifying interrupted approvals
+
+If a confirmation response is lost, the widget reads the action status with the current session. It never automatically repeats the confirmation. Check the returned action against the approved draft and the stored record before showing success. A missing or conflicting result requires review. Check the original record before starting another action.
+
+For a supplier return, the receiving service records a server-supplied action ID with the final totals. Recovery checks the receipt, quantities and credit before acknowledging the action. For quotations and stock counts, recovery checks the stored lines against the reviewed lines. Keep these checks inside the authenticated POS service for future clients.
+
+From `api`, set `ASSIST_REPLY_WEB` to a private evidence directory and run `node --test --test-name-pattern="approval readback" tests/ai-assist/workflows.test.cjs`. The browser test drops the successful response and checks that a double click produces one confirmation, one status read and one recorded effect.
+
 ## Supplier returns by receipt number
 
 Use the signed-in Assist question endpoint to review a return. For example, “Return two filter coffee from purchase receipt #GRN-00320” looks up the recorded purchase ID or receipt number in the current outlet. Matching ignores case and preserves leading zeros. Ambiguous or missing numbers lead to Purchases. They never select the latest delivery automatically.

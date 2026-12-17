@@ -625,7 +625,7 @@ test('altered, cross-shop, cross-outlet and cross-user confirmations never execu
   const identity = require('../../src/services/ask-posnic-action-identity');
   const license = new ObjectId(), branch = new ObjectId(), user = new ObjectId();
   const request = req(String(license), String(branch), String(user));
-  const draft = await platform.createDraft(request, 'stock_count', { items: [{name:'Tea'}] });
+  const draft = await platform.createDraft(request, 'stock_count', { items: [{item_id:String(new ObjectId()),name:'Tea',expected_quantity:3}] });
   const execute = jest.fn(async (_type,payload,row) => {
     const saved = await identity.insertOnce(mockDb.collection('inventory_counts'),
       {license,branch_id:branch,items:payload.items}, {askPosnicAction:{id:String(row._id),step:0}});
@@ -953,7 +953,7 @@ test('stored business records recover a failed action settlement without replayi
   const identity = require('../../src/services/ask-posnic-action-identity');
   const license = new ObjectId(), branch = new ObjectId(), user = new ObjectId();
   const request = req(String(license), String(branch), String(user));
-  const draft = await platform.createDraft(request, 'stock_count', { items: [] });
+  const draft = await platform.createDraft(request, 'stock_count', { items: [{item_id:String(new ObjectId()),expected_quantity:7}] });
   const update = Collection.prototype.updateOne;
   const failure = jest.spyOn(Collection.prototype, 'updateOne').mockImplementation(function (...args) {
     if (this.collectionName === 'ask_posnic_action_drafts' && args[1].$set?.status === 'completed') throw new Error('Lost settlement write');
@@ -961,7 +961,7 @@ test('stored business records recover a failed action settlement without replayi
   });
   try {
     await expect(platform.confirmDraft(request, draft.token, async (_type, _payload, row) => {
-      const saved = await identity.insertOnce(mockDb.collection('inventory_counts'), { license, branch_id: branch, status: 'draft', items: [] }, { askPosnicAction: { id: String(row._id), step: 0 } });
+      const saved = await identity.insertOnce(mockDb.collection('inventory_counts'), { license, branch_id: branch, status: 'draft', items: _payload.items }, { askPosnicAction: { id: String(row._id), step: 0 } });
       return { stock_count: { id: String(saved.insertedId), item_count:saved.document.items.length } };
     })).rejects.toThrow('Lost settlement');
   } finally { failure.mockRestore(); }

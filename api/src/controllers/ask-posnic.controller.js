@@ -3027,7 +3027,7 @@ class AskPosnicController {
           if (!canPrepare(req, type)) throw new Error('Your role cannot confirm that action.');
           if (type === 'purchase_return') {
             await require('../services/ai-assist-access').requireMode(req,'write');
-            const result = await require('../models/receiving-return.model').returnReceivingOrder({id:payload.id,items_return:payload.lines},payload.revision);
+            const result = await require('../models/receiving-return.model').returnReceivingOrder({id:payload.id,items_return:payload.lines},payload.revision,draft._id);
             if (!result.status) throw new Error(result.message);
             return {purchase_id:payload.id,return_id:result.data.receiving_id};
           }
@@ -3125,7 +3125,7 @@ class AskPosnicController {
         message: 'AI Assist actions are not enabled for your role.',
         data: null,
       });
-    const data = await platform.actionOutcome(req, req.params.id);
+    const data = await platform.actionOutcome(req, req.params.id, type => canPrepare(req,type));
     if (!data)
       return res.status(404).json({ type: 'error', message: 'Action not found.', data: null });
     if (!canPrepare(req, data.type))

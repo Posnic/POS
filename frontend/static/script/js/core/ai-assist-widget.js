@@ -6035,6 +6035,26 @@ $(function () {
         return type==='stock_count' && draftId(out.stock_count?.id) && Number.isSafeInteger(expected) &&
             expected>0 && out.stock_count.item_count===expected;
     }
+    // A lost acknowledgement must never turn into a second approval.
+    async function confirmOnce(token,type,id,expected,current){
+        const scope=scopeRevision;
+        try{
+            return await request('actions/confirm',{token});
+        }catch(error){
+            if(scope!==scopeRevision || !current() || !draftId(id) || [401,403].includes(error.status))return null;
+            const state=await request('actions/'+encodeURIComponent(id)).catch(()=>null);
+            if(scope!==scopeRevision || !current() || state?.id!==id || state.type!==type ||
+               state.status!=='completed' || state.remaining!==0 || state.resumable!==false ||
+               !Array.isArray(state.saved) || state.expected!==state.saved.length ||
+               state.expected!==(type==='purchase_order'?expected:1) ||
+               !state.saved.every((row,i)=>row?.step===i))return null;
+            const [row]=state.saved;
+            const output=type==='purchase_order'?{purchase_orders:state.saved}:
+                type==='sale_draft'?{quotation:row}:type==='stock_count'?{stock_count:row}:row;
+            const result={id,type,status:'completed',output};
+            return verifyDraftReply(result,type,id,expected)?result:null;
+        }
+    }
     function uncertainDraft(button,type){
         const pages={sale_draft:['#/quotes','Quotations'],purchase_order:['#/purchaseorders','Purchase Orders'],
             purchase_return:['#/receivings','Purchases'],stock_count:['#/inventorycounts','Stock Counts']};
@@ -7385,8 +7405,10 @@ $(function () {
                         approvalButton(result,purchase?'Save purchase order draft':'Save sales quotation',revision,async button=>{
                             preview.prop('disabled',true);field.prop('disabled',true);actions.find('button').prop('disabled',true);
                             try{
-                                extra.prop('hidden',true);const saved=await request('actions/confirm',{token:draft.token}).catch(()=>null);if(!current())return;
+                                extra.prop('hidden',true);
                                 const type=purchase?'purchase_order':'sale_draft';
+                                const saved=await confirmOnce(draft.token,type,draft.id,payload.orders?.length,current);
+                                if(!current())return;
                                 if(!verifyDraftReply(saved,type,draft.id,payload.orders?.length))return uncertainDraft(button,type);
                                 result.empty().text(purchase?'Purchase order draft saved. Open Purchase Orders to review and receive it.':'Quotation saved. Open Quotations to continue to checkout.');
                                 draftLinks(result,purchase?{purchase_orders:saved.output.purchase_orders}:{quotation:saved.output.quotation});
@@ -8444,7 +8466,8 @@ $(function () {
                 const editLink=feed.find('a').filter(function(){return this.getAttribute('href')===r.link;}).last();
                 approvalButton(feed,'Confirm supplier return',revision,async button=>{
                     editLink.remove();
-                    const saved=await request('actions/confirm',{token:r.purchase_return_token}).catch(()=>null);
+                    const saved=await confirmOnce(r.purchase_return_token,'purchase_return',r.purchase_action_id,
+                        r.link.split('/')[2],()=>revision===turn);
                     if(revision!==turn)return;
                     if(!verifyDraftReply(saved,'purchase_return',r.purchase_action_id,r.link.split('/')[2]))
                         return uncertainDraft(button,'purchase_return');
@@ -8553,7 +8576,7 @@ $(function () {
                 recordLink(feed,'#/invoices/'+encodeURIComponent(r.invoice_id),'Open invoice');
             if(r.sale_review){
                 approvalButton(feed,'Approve quotation',revision,async button=>{
-                    const saved=await request('actions/confirm',{token:r.sale_review}).catch(()=>null);
+                    const saved=await confirmOnce(r.sale_review,'sale_draft',r.quotation_draft_id,undefined,()=>revision===turn);
                     if(revision!==turn)return;
                     if(!verifyDraftReply(saved,'sale_draft',r.quotation_draft_id))return uncertainDraft(button,'sale_draft');
                     button.remove();
@@ -8571,7 +8594,7 @@ $(function () {
                         note:'Saving creates a worksheet. Stock levels stay unchanged.'},r.scope,true);
                     const actions=$('<div class="assist-record-actions">').appendTo(feed);
                     approvalButton(actions,'Save worksheet',revision,async button=>{
-                        const saved=await request('actions/confirm',{token:draft.token}).catch(()=>null);
+                        const saved=await confirmOnce(draft.token,'stock_count',draft.id,draft.payload.items.length,()=>revision===turn);
                         if(revision!==turn)return;
                         if(!verifyDraftReply(saved,'stock_count',draft.id,draft.payload.items.length))
                             return uncertainDraft(button,'stock_count');

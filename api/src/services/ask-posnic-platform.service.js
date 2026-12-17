@@ -936,11 +936,8 @@ async function verifyActionOutput(draft, s, payload, output) {
   if (draft.type === 'purchase_return') {
     if (output?.purchase_id !== payload.id || typeof output.return_id !== 'string' ||
         !/^[a-f0-9]{24}$/.test(output.return_id)) mismatch();
-    const receipt = await (await collection('receivings')).findOne({
-      _id: new ObjectId(payload.id), license: new ObjectId(s.license), branch_id: new ObjectId(s.branch_id),
-      'items_return.returnArray.returnObjId': new ObjectId(output.return_id),
-    }, { projection:{currencyDigits:1,items_return:1} });
-    if (!require('../models/receiving-return.model').matchesReview(receipt,output.return_id,payload)) mismatch();
+    const saved = await savedSupplierReturn(draft,s);
+    if (!saved || saved.return_id !== output.return_id) mismatch();
     return;
   }
 
@@ -961,7 +958,23 @@ async function verifyActionOutput(draft, s, payload, output) {
   }
 }
 
-async function savedActionRecords(draft, s) {
+function matchesApprovedRows(draft,row) {
+  if (row.is_deleted === true) return false;
+  if (!['sale_draft','stock_count'].includes(draft.type)) return true;
+  const quote = draft.type === 'sale_draft';
+  const approved = quote ? draft.payload.lines : draft.payload.items;
+  if (!Array.isArray(row.items) || !row.items.length || row.items.length !== approved?.length) return false;
+  if (quote && (!row.quote_id || row.total !== draft.payload.total ||
+      row.tax_total !== draft.payload.tax_total || String(row.customer_id || '') !== String(draft.payload.customer_id || ''))) return false;
+  return row.items.every((item,i)=>{
+    const line = approved[i];
+    if (!item.item_id || String(item.item_id)!==String(line.item_id)) return false;
+    return quote ? item.qty===Number(line.qty) && item.unit_price===Number(line.unit_price) :
+      item.expected_quantity===Number(line.expected_quantity);
+  });
+}
+
+async function savedActionRecords(draft, s, conflicts=[]) {
   const refs = require('./ask-posnic-action-identity').records(draft);
   const wall = {
     license: new ObjectId(s.license),
@@ -974,14 +987,21 @@ async function savedActionRecords(draft, s) {
       await collection(ref.collection)
     ).findOne(
       { _id: ref.id, ...wall, ask_posnic_step: ref.step },
-      { projection: { _id: 1, po_id: 1, quote_id: 1 } }
+      { projection: { _id: 1, po_id: 1, quote_id: 1, is_deleted:1,
+        ...(draft.type==='sale_draft' && {total:1,tax_total:1,customer_id:1,'items.item_id':1,'items.qty':1,'items.unit_price':1}),
+        ...(draft.type==='stock_count' && {'items.item_id':1,'items.expected_quantity':1}) } }
     );
+    if (row && !matchesApprovedRows(draft,row)) {
+      conflicts.push(ref.step);
+      continue;
+    }
     if (row)
       saved.push({
         id: String(row._id),
         step: ref.step,
         ...(row.po_id ? { po_id: row.po_id } : {}),
         ...(row.quote_id ? { quote_id: row.quote_id } : {}),
+        ...(draft.type==='stock_count' && {item_count:row.items.length}),
       });
   }
   return saved;
@@ -995,11 +1015,13 @@ async function resumeDraft(req, id, validate) {
   // Executing workers may still write. Elapsed time alone cannot prove they
   // stopped, so only a recorded failure can release a batch for another review.
   if (
-    !draft ||
+    !draft || draft.type === 'purchase_return' ||
     !(draft.status === 'needs_review' || (draft.status === 'pending' && draft.resume_steps))
   )
     throw new Error('This action is not available for recovery review.');
-  const saved = await savedActionRecords(draft, s);
+  const conflicts = [];
+  const saved = await savedActionRecords(draft, s, conflicts);
+  if (conflicts.length) throw new Error('A saved record changed. Review it before continuing.');
   const remaining = require('./ask-posnic-action-identity')
     .records(draft)
     .filter((ref) => !saved.some((row) => row.step === ref.step))
@@ -1043,14 +1065,55 @@ async function resumeDraft(req, id, validate) {
   };
 }
 
-async function actionOutcome(req, id) {
+async function savedSupplierReturn(draft, s) {
+  const payload = draft.payload;
+  if (!payload?.expected || !ObjectId.isValid(payload.id)) return null;
+  const receipt = await (await collection('receivings')).findOne({
+    _id:new ObjectId(payload.id), branch_id:new ObjectId(s.branch_id), license:new ObjectId(s.license),
+    is_deleted:{$ne:true}, 'items_return.returnArray.assist_action_id':String(draft._id),
+  },{projection:{currencyDigits:1,items_return:1}});
+  const events = receipt?.items_return?.filter(r=>r.returnArray?.assist_action_id===String(draft._id));
+  if (events?.length !== 1) return null;
+  const returnId = String(events[0].returnArray.returnObjId);
+  if (!/^[a-f0-9]{24}$/.test(returnId) ||
+      !require('../models/receiving-return.model').matchesReview(receipt,returnId,payload)) return null;
+  return {purchase_id:payload.id,return_id:returnId};
+}
+
+async function supplierReturnOutcome(req, draft, s, drafts) {
+  const id=String(draft._id);
+  const result={id,type:draft.type,expected:1,remaining:1,saved:[],resumable:false,status:draft.status};
+  if (!['executing','needs_review','completed'].includes(draft.status)) return result;
+  const output=await savedSupplierReturn(draft,s);
+  if (!output || (draft.output && (draft.output.purchase_id!==output.purchase_id ||
+      draft.output.return_id!==output.return_id))) {
+    if (draft.status!=='executing' || Date.now()-new Date(draft.confirmed_at).getTime()>120000)
+      result.status='needs_review';
+    return result;
+  }
+  if (draft.status!=='completed') {
+    const recovered=await drafts.updateOne({_id:draft._id,...s,status:draft.status},
+      {$set:{status:'completed',completed_at:now(),output}});
+    if (recovered.matchedCount!==1) return result;
+    await audit(req,'action_recovered',{draft_id:id,type:draft.type,output}).catch(()=>{});
+  }
+  await projectCompletedAction(req,draft,output).catch(()=>{});
+  return {...result,status:'completed',remaining:0,saved:[{step:0,...output}]};
+}
+
+async function actionOutcome(req, id, permitted) {
   if (!/^[a-f0-9]{24}$/i.test(String(id || ''))) return null;
   const s = scope(req);
   const drafts = await collection('ask_posnic_action_drafts');
   const draft = await drafts.findOne({ _id: new ObjectId(id), ...s });
   if (!draft) return null;
+  if (permitted && !permitted(draft.type)) return {type:draft.type};
+  if (draft.type==='purchase_return') return supplierReturnOutcome(req,draft,s,drafts);
   const refs = require('./ask-posnic-action-identity').records(draft);
-  const saved = await savedActionRecords(draft, s);
+  const conflicts = [];
+  const saved = await savedActionRecords(draft, s, conflicts);
+  if (conflicts.length) return {id,type:draft.type,status:'needs_review',saved,expected:refs.length,
+    remaining:refs.length-saved.length,resumable:false};
   const allSaved = saved.length === refs.length;
   let status = draft.status;
   // Missing records on an already completed action require investigation.
