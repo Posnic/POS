@@ -85,4 +85,24 @@ function conceptSearch(question) {
   };
 }
 
-module.exports = { conceptSearch };
+// Supply only term pairs actually present on both sides of a topic match.
+// These are search hints, never evidence about business rules or permissions.
+function relatedTerms(question, passages) {
+  const query = normalizeQuestion(question);
+  const hints = new Set();
+  for (const keys of groups) {
+    if (!keys.every(key => concepts[key].test(query))) continue;
+    for (const text of passages) {
+      const passage = String(text).normalize('NFKC').toLowerCase();
+      if (!keys.every(key => concepts[key].test(passage))) continue;
+      for (const key of keys) {
+        const left = query.match(concepts[key])[0];
+        const right = passage.match(concepts[key])[0];
+        if (left !== right) hints.add(left + ' / ' + right);
+      }
+    }
+  }
+  return hints.size ? [...hints].slice(0, 8) : undefined;
+}
+
+module.exports = { conceptSearch, relatedTerms };

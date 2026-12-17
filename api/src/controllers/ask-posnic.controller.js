@@ -1556,6 +1556,7 @@ class AskPosnicController {
         let matches = await platform.retrieve(req, question);
         let answer;
         let reason;
+        let cited;
         let mode = 'retrieval';
         if (
           (matches[0]?.exact || matches[0]?.manual) &&
@@ -1586,16 +1587,21 @@ class AskPosnicController {
                 policy
               );
             reason = generated.reason;
+            cited = generated.cited;
             answer = generated.mode === 'refusal' ? null : generated.text;
             mode = generated.mode || 'retrieval';
           }
         }
         const current = await platform.currentMatches(req, matches);
         if (current.length !== matches.length) {
+          // A changed source invalidates the answer. Do not present an
+          // unrelated runner-up as a verified answer in its place.
           answer = null;
           mode = 'retrieval';
+          matches = [];
+        } else {
+          matches = cited ? cited.map(number => current[number - 1]) : current;
         }
-        matches = current;
         // An explicitly irrelevant source must not become an answer just because
         // retrieval found a keyword match. Keep the evidence checks intact.
         if (reason === 'unsupported') matches = [];

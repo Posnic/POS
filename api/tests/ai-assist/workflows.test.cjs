@@ -1440,6 +1440,51 @@ test('removing a local chat only affects that operator and leaves feedback evide
   const feedback=await db.collection('ai_assist_feedback_receipts').findOne({_id:reply.exchange_id});
   assert.equal(feedback.vote.rating,'helpful');
 });
+test('grounded chat lists only verified sources and invalidates a retired passage',async t=>{
+  const ai=require('../../src/services/ai.service');
+  const docs=db.collection('ask_posnic_documents');
+  const question='How do I prepare a winter catalogue?';
+  const common={license:String(license),status:'published',visibility:'customer',kind:'markdown',revision:'1'};
+  const text='Prepare a winter catalogue by selecting seasonal goods.';
+  const {insertedIds}=await docs.insertMany([
+    {...common,title:'Prepare winter catalogue',content:'Winter catalogue printing is optional. Prepare a winter catalogue preview.'},
+    {...common,title:'Seasonal products',content:text},
+  ]);
+  t.after(()=>docs.deleteMany({_id:{$in:Object.values(insertedIds)}}));
+  t.mock.method(ai,'available',async()=>true);
+  let retire=false;
+  const calls=[];
+  t.mock.method(ai,'ask',async({feature,prompt})=>{
+    if(!['ask_posnic_help','ask_posnic_grounding_check'].includes(feature))return {status:false};
+    calls.push(feature);
+    if(feature==='ask_posnic_help'){
+      const {sources}=JSON.parse(prompt);
+      assert.equal(sources.length,2);
+      assert.equal(sources[1].passage,text);
+      return {status:true,data:{text:JSON.stringify({cannot_answer:false,statements:[
+        {text,evidence:[{source:2,quote:text}]}
+      ]})}};
+    }
+    if(retire)await docs.updateOne({_id:insertedIds[1]},{$set:{status:'retired'}});
+    return {status:true,data:{text:JSON.stringify({verdicts:[
+      {statement:1,supported:true,relevant:true,conditions_preserved:true,modality_preserved:true}
+    ]})}};
+  });
+  for(const mode of ['rag','verified_cache']){
+    const reply=await ask(question);
+    assert.equal(reply.mode,mode,JSON.stringify(reply));
+    assert.equal(reply.source,'Seasonal products');
+    assert.equal(reply.answer,text+' [1]');
+    assert.deepEqual(reply.citations.map(c=>c.document_id),[String(insertedIds[1])]);
+    assert.equal(calls.length,2);
+  }
+  retire=true;
+  const changed=await ask(question.replace('How do I','How should I'));
+  assert.equal(calls.length,4);
+  assert.equal(changed.verified,false);
+  assert.deepEqual(changed.citations,[]);
+  assert.ok(!changed.answer.includes(text));
+});
 test('Community receives the published FAQ answer inside chat', async()=>{
   cloud=false;
   const response=await ask('What is a winter catalogue?');

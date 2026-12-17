@@ -15,6 +15,31 @@ const valid = () => ({
 });
 const response = (value) => ({ status: true, data: { text: JSON.stringify(value) } });
 
+test('live and cached references skip unused guides and follow first mention', async () => {
+  const other = { title: 'Payments', text: 'Refund the original payment method.' };
+  const sources = [{ title: 'Catalog', text: 'Choose an item.' }, other, source];
+  const draft = valid();
+  draft.statements[0].evidence[0].source = 3;
+  draft.statements.push({
+    text: other.text,
+    evidence: [{ source: 2, quote: other.text }, { source: 3, quote: source.text }],
+  });
+  const verdicts = [1, 2].map(statement => ({
+    statement, supported: true, relevant: true, conditions_preserved: true, modality_preserved: true,
+  }));
+  const ask = jest.fn().mockResolvedValueOnce(response(draft)).mockResolvedValueOnce(response({ verdicts }));
+  const run = () => grounding.answerWithCache('How are approved returns paid?', sources, {},
+    { licenseId: 'citation-test', branchId: 'outlet' }, { operator: 'staff' }, { ask });
+  for (const mode of ['rag', 'verified_cache']) {
+    const result = await run();
+    expect(result.mode).toBe(mode);
+    expect(result.cited).toEqual([3, 2]);
+    expect(result.text).toBe(draft.statements[0].text + ' [1]\n\n' + other.text + ' [2] [1]');
+    expect(Object.isFrozen(result.cited)).toBe(true);
+  }
+  expect(ask).toHaveBeenCalledTimes(2);
+});
+
 test('constructs citation markers from validated evidence and meters a separate full-context claim check', async () => {
   const ask = jest
     .fn()
