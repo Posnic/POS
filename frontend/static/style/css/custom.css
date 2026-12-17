@@ -6942,6 +6942,9 @@ tr.s-doc-purchase-row:hover td { background: rgba(9, 105, 218, 0.05); }
  * What the month has cost, feature by feature, in the shop's own currency,
  * with the limit as a bar. Theme variables only, as for the block above.
  */
+#v-pills-ai #ai_spend_row {
+    overflow-wrap: anywhere;
+}
 #v-pills-ai table.ai-spend {
     width: 100%;
     border-collapse: collapse;
@@ -6963,7 +6966,7 @@ tr.s-doc-purchase-row:hover td { background: rgba(9, 105, 218, 0.05); }
 }
 #v-pills-ai table.ai-spend .num {
     text-align: right;
-    white-space: nowrap;
+    white-space: normal;
     font-variant-numeric: tabular-nums;
 }
 #v-pills-ai .ai-spend-total {

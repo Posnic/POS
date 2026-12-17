@@ -321,20 +321,35 @@ async function spentThisMonth(context, window = scope(context)) {
   const rows = await db.collection(usageCollection).find(filter).toArray();
   const byFeature = {};
   const details = {};
-  let total = 0;
+  let total = 0, managedCalls = 0, legacyCalls = 0;
   for (const row of rows) {
-    const minor =
-      (Number(row.cost_minor) || 0) + (Number(row.cost_microminor_adjustment) || 0) / 1e6;
+    // Old rows only identify the most recent payer. Deduct exclusively
+    // the managed portion recorded atomically alongside the gross counter.
+    const gross = (Number(row.cost_minor) || 0) * 1e6 + (Number(row.cost_microminor_adjustment) || 0);
+    const sponsored = row.managed_cost_microminor ?? 0;
+    const calls = Number(row.calls) || 0;
+    const tracked = row.attributed_calls ?? 0;
+    const managed = row.managed_calls ?? 0;
+    const seconds = Number(row.seconds) || 0;
+    const managedSeconds = row.managed_seconds ?? 0;
+    if (![gross, sponsored, calls, tracked, managed].every(n => Number.isSafeInteger(n) && n >= 0) ||
+        sponsored > gross || managed > tracked || tracked > calls ||
+        !Number.isFinite(managedSeconds) || managedSeconds < 0 || managedSeconds > seconds)
+      throw new Error('Invalid AI usage counters');
+    managedCalls += managed;
+    legacyCalls += calls - tracked;
+    if (calls === managed && seconds === managedSeconds && gross === sponsored) continue;
+    const minor = (gross - sponsored) / 1e6;
     total += minor;
     byFeature[row.feature] = (byFeature[row.feature] || 0) + minor;
     const d = details[row.feature] || { minor: 0, calls: 0, seconds: 0, model: '' };
     d.minor += minor;
-    d.calls += Number(row.calls) || 0;
-    d.seconds += Number(row.seconds) || 0;
+    d.calls += calls - managed;
+    d.seconds += seconds - managedSeconds;
     d.model = row.last_model || d.model;
     details[row.feature] = d;
   }
-  return { total, byFeature, details };
+  return { total, byFeature, details, managedCalls, legacyCalls };
 }
 
 /**
@@ -428,19 +443,26 @@ async function record({ feature, model, tokensIn, tokensOut, payer, seconds, cal
   const db = await BaseModel.getDb();
   const currency = hold?.currency || await currencyOf(context);
   const minor = costMinor({ model, tokensIn, tokensOut, rate: currency.rate });
+  const precise = costMicrominor({ model, tokensIn, tokensOut, rate: currency.rate });
+  const callCount = calls == null ? 1 : Number(calls) || 0;
   await db.collection(usageCollection).updateOne(
     { ...(hold?.window || scope(context)), feature: String(feature || 'unknown') },
     {
       $inc: {
-        calls: calls == null ? 1 : Number(calls) || 0,
+        calls: callCount,
+        attributed_calls: callCount,
+        ...(payer === 'posnic' ? {
+          managed_calls: callCount,
+          managed_seconds: Number(seconds) || 0,
+          managed_cost_microminor: precise,
+        } : {}),
         tokens_in: Number(tokensIn) || 0,
         tokens_out: Number(tokensOut) || 0,
         seconds: Number(seconds) || 0,
         cost_minor: minor,
         // Retain the fraction that legacy per-call rounding discarded. This
         // additive correction preserves old rows and concurrent atomic writes.
-        cost_microminor_adjustment:
-          costMicrominor({ model, tokensIn, tokensOut, rate: currency.rate }) - minor * 1e6,
+        cost_microminor_adjustment: precise - minor * 1e6,
       },
       $set: {
         last_at: new Date(),
@@ -459,7 +481,7 @@ async function record({ feature, model, tokensIn, tokensOut, payer, seconds, cal
         calls: calls == null ? 1 : Number(calls) || 0,
         tokens_in: Number(tokensIn) || 0,
         tokens_out: Number(tokensOut) || 0,
-        cost_microminor: costMicrominor({ model, tokensIn, tokensOut, rate: currency.rate }),
+        cost_microminor: precise,
       },
       { currency: currency.code, payer }
     );

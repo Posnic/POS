@@ -191,6 +191,27 @@ An authorised Cloud operator can request activation through chat. A review inclu
 
 The latest review expires after five minutes even with chat history disabled. After an expired review, interrupted request or change of access, check Features before requesting a fresh review. The response must confirm the same `enabled_outlet` before enabling local navigation. To repeat the browser checks set `ASSIST_FEATURE_WEB` to a private output folder and run the workflow tests matching `Restaurant activation`.
 
+## AI usage and shop limits
+
+The outlet's monthly limit covers use of its own key. Managed calls share
+the same feature ledger. Each write increments gross and attributed usage
+atomically, with separate counters for managed calls, time and precise cost.
+The budget check subtracts only that managed portion. A historical row's
+last payer cannot identify who paid for each call. Unattributed usage
+continues to count until the monthly window rolls over.
+
+The existing authenticated `items/aiSpend` response reports shop spending
+and adds `managed_calls` and `legacy_calls` for the current outlet. Settings
+discards responses after an outlet change. Provider estimates are separate
+from actual invoices.
+
+From api, run `node --test --test-name-pattern="shop cap separates|AI usage meter renders" tests/ai-assist/workflows.test.cjs`
+with ASSIST_PAYER_DIR set to an empty evidence directory and ASSIST_BROWSER_BIN
+pointing to Chrome to include the responsive Settings replay. The replay uses
+the signed test response with an example cap and a separate managed-only fixture.
+The optional concurrent receipt test writes ASSIST_LOAD_PROOF. It uses controlled
+responses unless ASSIST_LOAD_PROVIDER is bedrock, which incurs provider charges.
+
 ## Schedule activity
 
 On Cloud, owners with settings access can ask “Show my schedules” for the

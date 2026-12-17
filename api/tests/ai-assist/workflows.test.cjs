@@ -5930,6 +5930,112 @@ test('free-form requests use the model receipt tool and real item details',async
   }
 });
 
+test('shop cap separates concurrent managed and own-key calls on the same feature',async t=>{
+ const budget=require('../../src/services/ai-budget');
+ const context={licenseId:String(license),branchId:String(branch)};
+ const usage=db.collection('ai_usage');
+ const scopeKey={license:String(license),branch_id:String(branch),month:budget.monthKey()};
+ const feature='assist_report_routing';
+ const other={...context,branchId:String(otherBranch)};
+ const shop={feature,model:'gpt-4o-mini',tokensIn:10000,tokensOut:1000,payer:'shop'};
+ const managed={...shop,model:'gpt-4o',payer:'posnic'};
+ const filter={...scopeKey,feature};
+ // Prior builds kept only the last payer. Earlier use must not be written off.
+ await usage.insertOne({...filter,calls:1,cost_minor:5,payer:'posnic'});
+ t.after(()=>usage.deleteMany({feature,month:scopeKey.month,branch_id:{$in:[context.branchId,other.branchId]},license:context.licenseId}));
+ await Promise.all([...Array.from({length:10},(_,i)=>budget.record(i%2?shop:managed,context)),budget.record(shop,other)]);
+ const row=await usage.findOne(filter);
+ assert.equal(row.calls,11);
+ assert.equal(row.tokens_in,100000);
+ assert.equal(row.tokens_out,10000);
+ const result=await budget.spentThisMonth(context);
+ assert.equal(result.total,97.4);
+ assert.equal(result.details[feature].calls,6);
+ assert.equal(result.managedCalls,5);
+ assert.equal(result.legacyCalls,1);
+ assert.equal((await budget.spentThisMonth(other)).total,18.48);
+ const attempts=await Promise.all(Array.from({length:8},()=>budget.withinCap(context,1.16,shop)));
+ const admitted=attempts.filter(a=>a.ok);
+ assert.equal(admitted.length,1);
+ assert.equal(admitted[0].hold.amount,18480000);
+ await budget.releaseHold(admitted[0].hold);
+ const meter=await call('/api/items/aiSpend');
+ assert.equal(meter.total,'0.97',JSON.stringify(meter));
+ assert.deepEqual(meter.features.find(r=>r.feature===feature),{feature,spent:'0.97',calls:6,seconds:0});
+ assert.equal(meter.managed_calls,5);
+ assert.equal(meter.legacy_calls,1);
+ assert.doesNotMatch(JSON.stringify(meter),/gpt-|tokens_|last_model|license|branch_id/);
+ await usage.updateOne(filter,{$set:{managed_cost_microminor:2e9}});
+ await assert.rejects(budget.withinCap(context,1.16,shop),/Invalid AI usage/);
+ if(process.env.ASSIST_PAYER_DIR)fs.writeFileSync(path.join(process.env.ASSIST_PAYER_DIR,'mixed.json'),
+   JSON.stringify({meter,admitted:admitted.length,attempts:attempts.length,shopMinor:result.total,
+     recorded:{calls:row.calls,input:row.tokens_in,output:row.tokens_out,managed:row.managed_cost_microminor,
+     gross:row.cost_minor*1e6+row.cost_microminor_adjustment}}));
+});
+
+if(process.env.ASSIST_PAYER_DIR)test('AI usage meter renders managed and mixed bills without stale outlet totals',async t=>{
+ const dir=process.env.ASSIST_PAYER_DIR;
+ const {meter}=JSON.parse(fs.readFileSync(path.join(dir,'mixed.json')));
+ const root=path.resolve(__dirname,'../../../frontend');
+ const source=fs.readFileSync(path.join(root,'static/script/js/modules/js/settings.js'),'utf8');
+ const start=source.indexOf('PosnicPro.settings.ai = {');
+ assert.ok(start>0);
+ const script=source.slice(start,source.indexOf('\n};',start)+3);
+ const html=fs.readFileSync(path.join(root,'modules/settings_write.html'),'utf8');
+ const markup=html.match(/<div class="form-group" id="ai_spend_row"[\s\S]*?<\/small>\s*<\/div>/)[0];
+ const browser=await require('puppeteer').launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN});
+ t.after(()=>browser.close());
+ const runs=[];
+ for(const width of [320,390,768,1440]){
+  const page=await browser.newPage();
+  const errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  await page.setViewport({width,height:850});
+  await page.setContent('<div id="v-pills-ai" style="padding:12px">'+markup+'</div>');
+  for(const name of ['bootstrap.min.css','custom.css'])await page.addStyleTag({path:path.join(root,'static/style/css',name)});
+  await page.addScriptTag({path:path.join(root,'static/script/js/jquery.min.js')});
+  await page.evaluate(()=>{
+    window.outlet='one';
+    window.PosnicPro={settings:{},local:{get:()=>window.outlet},i18n:{t:(key,value)=>value},
+      escapeHtml:v=>$('<span>').text(v).html(),get:(url,query,next)=>{window.receive=next;}};
+  });
+  await page.addScriptTag({content:script});
+  const stages=[];
+  for(const [state,data] of [['mixed',{...meter,cap:'1.16'}],['managed',{...meter,total:'0.00',features:[],legacy_calls:0}]]){
+   const observed=await page.evaluate(data=>{
+    PosnicPro.settings.ai.loadSpend();
+    window.receive({data});
+    const panel=document.querySelector('#ai_spend_row');
+    return {text:panel.innerText,overflow:panel.scrollWidth-panel.clientWidth,visible:panel.clientWidth>0 && panel.getBoundingClientRect().top>=0 && panel.getBoundingClientRect().right<=innerWidth};
+   },data);
+   assert.ok(observed.visible && observed.overflow<=1,JSON.stringify(observed));
+   assert.match(observed.text,/Posnic-managed calls · 5/);
+   if(state==='mixed'){
+    assert.match(observed.text,/84%/);
+    assert.match(observed.text,/Report selection/);
+    assert.match(observed.text,/Older calls/);
+   }else{
+    assert.doesNotMatch(observed.text,/Older calls|0\.97|Report selection|84%/);
+    assert.match(observed.text,/0\.00/);
+   }
+   const image=state+'-'+width+'.png';
+   await (await page.$('#ai_spend_row')).screenshot({path:path.join(dir,image)});
+   stages.push({...observed,image});
+  }
+  const hidden=await page.evaluate(data=>{
+   PosnicPro.settings.ai.loadSpend();
+   window.outlet='two';
+   window.receive({data});
+   return !$('#ai_spend_row').is(':visible') && !$('#ai_spend_table').text();
+  },meter);
+  assert.equal(hidden,true);
+  assert.deepEqual(errors,[]);
+  runs.push({width,stages,hidden});
+  await page.close();
+ }
+ fs.writeFileSync(path.join(dir,'browser.json'),JSON.stringify(runs));
+});
+
 if(process.env.ASSIST_LOAD_PROOF)test('concurrent receipt lookups reconcile provider attempts, usage and empty replies',async t=>{
   const ai=require('../../src/services/ai.service');
   const env=['POSNIC_MANAGED_AI_PROVIDER','POSNIC_AI_ASSIST_INCLUDED_BEDROCK','POSNIC_MANAGED_AI_MODEL'];
@@ -5995,6 +6101,12 @@ if(process.env.ASSIST_LOAD_PROOF)test('concurrent receipt lookups reconcile prov
   assert.deepEqual([provider.calls,provider.succeeded,provider.failed??0],[calls,completed,calls-completed]);
   assert.deepEqual([cost.calls,cost.tokens_in,cost.tokens_out],[calls,sum('input'),sum('output')]);
   assert.equal(usage.reduce((sum,row)=>sum+row.calls,0),calls);
+  const billed=await call('/api/items/aiSpend');
+  assert.equal(billed.total,'0.00');
+  assert.equal(billed.managed_calls,calls);
+  assert.equal(billed.legacy_calls,0);
+  assert.deepEqual(billed.features,[]);
+  assert.equal(usage.reduce((sum,row)=>sum+row.managed_cost_microminor,0),cost.cost_microminor);
   assert.equal(await db.collection('sales').countDocuments(scope),1);
   const stages={};
   for(const [kind,row] of Object.entries({provider,request})){
@@ -6010,7 +6122,7 @@ if(process.env.ASSIST_LOAD_PROOF)test('concurrent receipt lookups reconcile prov
   assert.ok(usd>0&&completed>0);
   fs.writeFileSync(process.env.ASSIST_LOAD_PROOF,JSON.stringify({question,requests,peak,percentiles:distribution(requests),
     completedPercentiles:distribution(requests.filter(r=>r.receipt==='LOOKUP')),providerPercentiles:distribution(observations),
-    stages,observations,live,pricing,usd,usdPerCompletion:usd/completed,
+    stages,observations,live,pricing,usd,usdPerCompletion:usd/completed,billed,
     provider:{calls:provider.calls,succeeded:provider.succeeded,failed:provider.failed??0},
     usage:{calls:cost.calls,input:cost.tokens_in,output:cost.tokens_out,currency:cost.currency,
       estimateMicrominor:cost.cost_microminor}},null,2));

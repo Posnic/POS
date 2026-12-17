@@ -3081,6 +3081,8 @@ class ItemsController extends BaseController {
       return this.success(res, {
         features,
         total: (spend.total / 100).toFixed(2),
+        managed_calls: spend.managedCalls,
+        legacy_calls: spend.legacyCalls,
         currency: { code: currency.code, symbol: currency.symbol },
         cap: settings.cap ? Number(settings.cap).toFixed(2) : null,
         voice: {

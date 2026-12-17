@@ -602,6 +602,12 @@ def consistency_matrix(read, raw, page, names, points):
                 any(t.startswith("schedule activity shows only personal") for t in titles),
                 "Incomplete schedule activity run")
         latest = replay
+    if any(k.startswith(PAYER_METER) for k in names):
+        replay = workflow_rows(raw(PAYER_METER + "workflow.tap").decode())
+        titles = {row["title"] for row in replay}
+        require(len(titles) == len(replay) == 676 and {row["title"] for row in latest} < titles and
+                any(t.startswith("shop cap separates concurrent") for t in titles), "Incomplete meter run")
+        latest = replay
     require(page.count(f'Latest workflow checks<b>{len(latest)} / {len(latest)}</b>') == 1,
             "Workflow headline")
     actual = dict(run=output, requirements=lookup["requirements"], cases=case_index(page),
@@ -712,6 +718,57 @@ def report_guard_checks(data, raw):
         require(re.search(r"^ok \d+ - " + name, tap, re.M) and
                 all("# " + key + " 0" in tap.splitlines() for key in ("fail", "skipped", "cancelled")),
                 "Unverified report test")
+
+
+PAYER_METER = "Retest/payer-meter/"
+
+
+def verify_meter(mixed, browser, raw, images):
+    meter = mixed["meter"]
+    require(mixed["admitted"] == 1 and mixed["attempts"] == 8 and mixed["shopMinor"] == 97.4 and
+            mixed["recorded"] == dict(calls=11, input=100000, output=10000, managed=1540000000, gross=1637400000)
+            and meter["managed_calls"] == 5 and meter["legacy_calls"] == 1 and meter["total"] == "0.97"
+            and meter["features"] == [dict(feature="assist_report_routing", spent="0.97", calls=6, seconds=0)],
+            "Shop cap reconciliation")
+    require([r["width"] for r in browser] == [320, 390, 768, 1440], "Meter widths")
+    for run in browser:
+        require(run["hidden"] and len(run["stages"]) == 2, "Outlet changed")
+        for state, stage in zip(("mixed", "managed"), run["stages"]):
+            text = stage["text"]
+            require(stage["visible"] and stage["overflow"] <= 1 and
+                    stage["image"] == f'{state}-{run["width"]}.png' and digest(raw(stage["image"])) in images and
+                    "Posnic-managed calls · 5" in text and
+                    (("84%" in text and "INR 0.97" in text and "Older calls" in text) if state == "mixed" else
+                     ("INR 0.00" in text and "0.97" not in text and "Older calls" not in text)), "Meter display")
+    require(re.fullmatch("[0-9a-f]{40}", raw("revision.txt").decode()) and
+            {"  expected: 97.4", "  actual: 1637.4"} <= set(raw("before.txt").decode().splitlines()),
+            "Meter baseline")
+    for suite, count in (("focus", 4), ("live", 1), ("empty", 1), ("full", 676)):
+        require({f"# pass {count}", "# fail 0", "# skipped 0"} <= set(raw(suite + ".txt").decode().splitlines()),
+                "Meter checks")
+
+
+def verify_meter_load(record, live):
+    batch, failures = (4, 0) if live else (8, 8)
+    count = batch * 6
+    attempts, calls = record["requests"], record["observations"]
+    meter = record["billed"]
+    require(record["live"] is live and record["peak"] == batch and len(calls) == len(attempts) == count and
+            record["provider"] == dict(calls=count, succeeded=count-failures, failed=failures) and
+            collections.Counter(r["wave"] for r in attempts) == {i: batch for i in range(6)} and
+            all((r["intent"] == "help" and not r.get("receipt")) if not live and r["wave"] == 5 else
+                (r["intent"] == "recent_sales" and r["receipt"] == "LOOKUP") for r in attempts) and
+            meter["managed_calls"] == count and meter["legacy_calls"] == 0 and not meter["features"]
+            and meter["total"] == "0.00", "Managed load")
+    inputs, outputs = (sum(r[k] for r in calls) for k in ("input", "output"))
+    cost = inputs * 35 + outputs * 295
+    require(record["usage"] == dict(calls=count, input=inputs, output=outputs, currency="INR",
+                                    estimateMicrominor=cost*88) and record["usd"] == cost / 100000000,
+            "Provider estimate")
+    for rows, field in ((attempts, "percentiles"), (calls, "providerPercentiles")):
+        times = sorted(r["duration"] for r in rows)
+        require(times[0] >= 0 and record[field] == [times[(count*q-1)//100] for q in (50, 95, 99)],
+                "Meter latency")
 
 
 SCHEDULE_ACTIVITY = "Retest/schedule-activity/"
@@ -1514,6 +1571,16 @@ def verify(archive):
                 data["races"]["outlet"] = False
             return data
         reject("Receipt isolation", lambda: responsive_matrix(stale_sale, archive.read))
+    if any(k.startswith(PAYER_METER) for k in names) or 'id="proof95"' in page:
+        mixed = read(PAYER_METER + "mixed.json")
+        browser = read(PAYER_METER + "browser.json")
+        meter_raw = lambda k: archive.read(PAYER_METER + k)
+        verify_meter(mixed, browser, meter_raw, images)
+        reject("Shop cap reconciliation", lambda: verify_meter(dict(mixed, admitted=2), browser, meter_raw, images))
+        for mode in ("live", "empty"):
+            run = read(PAYER_METER + mode + ".json")
+            verify_meter_load(run, mode == "live")
+            reject("Provider estimate", lambda: verify_meter_load(dict(run, usd=0), mode == "live"))
     if any(k.startswith(SCHEDULE_ACTIVITY) for k in names) or 'id="proof94"' in page:
         timeline = read(SCHEDULE_ACTIVITY + "activity.json")
         filters = read(SCHEDULE_ACTIVITY + "filters.json")

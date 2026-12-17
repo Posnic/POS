@@ -10113,7 +10113,7 @@ PosnicPro.settings.ai = {
         $('#ai_key_status').toggle(on && saved && !replacing);
         $('#ai_api_key').toggle(on && (!saved || replacing));
         $('#ai_key_cancel').toggle(on && saved && replacing);
-        $('#ai_spend_row').toggle(on && $('#ai_spend_table').children().length > 0);
+        $('#ai_spend_row').toggle($('#ai_spend_table').children().length > 0);
         /*
          * SET UP: with a key saved, the provider, the key, the how-to and the
          * limit are answered questions, and the form folds to one line that
@@ -10177,6 +10177,10 @@ PosnicPro.settings.ai = {
             dish_facts: PosnicPro.i18n.t('lang_ai_dish_details', 'Dish details'),
             item_translation: PosnicPro.i18n.t('lang_item_translations', 'Translations'),
             item_description: PosnicPro.i18n.t('lang_ai_feature_item_description', 'Item descriptions'),
+            assist_report_routing: PosnicPro.i18n.t('lang_ai_feature_report_routing', 'Report selection'),
+            assist_feature_discovery: PosnicPro.i18n.t('lang_ai_feature_discovery', 'Feature lookup'),
+            assist_pdf_lines: PosnicPro.i18n.t('lang_ai_feature_pdf_lines', 'Document review'),
+            assist_ocr_text: PosnicPro.i18n.t('lang_ai_feature_ocr_text', 'Text recognition'),
             ask_posnic_help: PosnicPro.i18n.t('lang_ai_feature_ask_posnic_help', 'AI Assist answers'),
             ask_posnic_grounding_check: PosnicPro.i18n.t('lang_ai_feature_ask_posnic_grounding_check', 'AI Assist source checks'),
             ask_posnic_document_embedding: PosnicPro.i18n.t('lang_ai_feature_ask_posnic_document_embedding', 'Knowledge indexing'),
@@ -10205,7 +10209,15 @@ PosnicPro.settings.ai = {
      * a shop that set up and left still sees the month at a glance.
      */
     loadSpend: function () {
+        var panel = $('#ai_spend_table')[0];
+        var outlet = PosnicPro.local.get('branch_id_set');
+        var current = function () {
+            return panel && panel === $('#ai_spend_table')[0] && outlet === PosnicPro.local.get('branch_id_set');
+        };
+        $('#ai_spend_table').empty();
+        $('#ai_spend_row,#ai_configured_spent_wrap').hide();
         PosnicPro.get('items/aiSpend', {}, function (response) {
+            if (!current()) return;
             var data = (response && response.data) || {};
             var rows = data.features || [];
             var host = $('#ai_spend_table').empty();
@@ -10215,15 +10227,17 @@ PosnicPro.settings.ai = {
                 $('#ai_live_voice_rate').text(PosnicPro.i18n.t('lang_ai_live_voice_rate', 'About {amount} for each minute of conversation, counted against the monthly limit while the call is on.')
                     .replace('{amount}', sym + ' ' + data.voice.per_minute));
             }
-            if (!rows.length) {
+            var managed = Number(data.managed_calls) || 0;
+            if (!rows.length && !managed) {
                 $('#ai_configured_spent_wrap').hide();
                 PosnicPro.settings.ai.syncRows();
                 return;
             }
+            var showMinutes = rows.some(function (row) { return row.seconds > 0; });
             var html = '<table class="ai-spend"><thead><tr>'
                 + '<th>' + esc(PosnicPro.i18n.t('lang_ai_spend_feature', 'What')) + '</th>'
                 + '<th class="num">' + esc(PosnicPro.i18n.t('lang_ai_spend_calls', 'Calls')) + '</th>'
-                + '<th class="num">' + esc(PosnicPro.i18n.t('lang_ai_spend_minutes', 'Minutes')) + '</th>'
+                + (showMinutes ? '<th class="num">' + esc(PosnicPro.i18n.t('lang_ai_spend_minutes', 'Minutes')) + '</th>' : '')
                 + '<th class="num">' + esc(PosnicPro.i18n.t('lang_ai_spend_cost', 'About')) + '</th>'
                 + '</tr></thead><tbody>';
             for (var i = 0; i < rows.length; i += 1) {
@@ -10231,11 +10245,21 @@ PosnicPro.settings.ai = {
                 var minutes = row.seconds > 0 ? (row.seconds / 60).toFixed(1) : '';
                 html += '<tr><td>' + esc(PosnicPro.settings.ai.featureLabel(row.feature)) + '</td>'
                     + '<td class="num">' + esc(row.calls != null ? String(row.calls) : '') + '</td>'
-                    + '<td class="num">' + esc(minutes) + '</td>'
+                    + (showMinutes ? '<td class="num">' + esc(minutes) + '</td>' : '')
                     + '<td class="num">' + esc(sym + ' ' + row.spent) + '</td></tr>';
             }
             html += '</tbody></table>';
-            host.html(html);
+            if (rows.length) host.html(html);
+            if (managed) {
+                $('<div class="border rounded p-2 mt-2 mb-2">').append(
+                    $('<strong>').text(PosnicPro.i18n.t('lang_ai_managed_calls', 'Posnic-managed calls') + ' · ' + managed),
+                    $('<small class="d-block mt-1">').text(PosnicPro.i18n.t('lang_ai_managed_limit', 'These calls are tracked separately from your own API key limit.'))
+                ).appendTo(host);
+            }
+            if (data.legacy_calls > 0) {
+                $('<small class="d-block my-2">').text(PosnicPro.i18n.t('lang_ai_legacy_calls',
+                    'Older calls with no payer breakdown still count toward the limit ({count}).').replace('{count}', String(data.legacy_calls))).appendTo(host);
+            }
             $('#ai_spend_total').text(sym + ' ' + (data.total || '0.00'));
             var cap = Number(data.cap) || 0;
             var total = Number(data.total) || 0;
