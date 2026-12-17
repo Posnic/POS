@@ -24110,6 +24110,12 @@ function measureReportText(dialog){
   return rows;
 }
 
+function reportDevices(){
+  if (!process.env.REPORT_ALL_SIZES) return [[320,568],[390,850],[768,850],[1440,850]];
+  return require('./responsive-checkout.cjs').sizes.filter(size=>size.endsWith('-mini'))
+    .map(size=>size.split('-').slice(0,2).map(Number));
+}
+
 async function verifyReportWorkspace(page,width,type){
   const dialog='.assist-report-workspace[open]',button='.assist-open-report';
   const prefix=process.env.REPORT_SPACE+'/Workspace-'+type+'-'+width;
@@ -24161,6 +24167,12 @@ async function verifyReportWorkspace(page,width,type){
         currencyTabs:nav && [...nav.children].map(b=>b.textContent),
         tabOverflow:nav && nav.scrollWidth-nav.clientWidth,
         pagerVisible:actions && document.elementFromPoint(actions.left+actions.width/2,actions.top+actions.height/2)===page,
+        firstResultVisible:(()=>{
+          const link=body.querySelector('tbody td a');
+          if(!link)return false;
+          const r=link.getBoundingClientRect();
+          return link.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+        })(),
         width:box.width,height:box.height,viewport:[innerWidth,innerHeight],
         overflow:[document.documentElement,d,body,pane].map(el=>el.scrollWidth-el.clientWidth),
         closeHit:!!top.closest('.assist-report-back'),modal:d.matches(':modal'),
@@ -24209,6 +24221,7 @@ async function verifyReportWorkspace(page,width,type){
     assert.equal(await page.$eval(field,el=>el.value),'');
     await click(dialog+' .assist-table-pages button:last-child');
     changed=await snapshot('next');
+    assert.ok(changed.firstResultVisible,'Pagination must reveal the first customer link');
     assert.ok(changed.pagerVisible);
     assert.equal(changed.range,'11–20 of 101');
     await click(dialog+' .assist-report-back');
@@ -24235,11 +24248,11 @@ async function verifyReportWorkspace(page,width,type){
 async function verifyCustomerSalesUI(t,top,accounts){
   const browser=await require('puppeteer').launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN||undefined});
   t.after(()=>browser.close());
-  for(const width of [320,390,768,1440]){
+  for(const [width,height] of reportDevices()){
     const prefix=process.env.CUSTOMER_UI+'/CustomerTotals-'+width;
     const page=await browser.newPage(),touch=width<1024;
     page.setDefaultTimeout(8000);
-    const errors=await require('./responsive-checkout.cjs').openTill(page,url,{width,height:width===320?568:850,isMobile:touch,hasTouch:touch},
+    const errors=await require('./responsive-checkout.cjs').openTill(page,url,{width,height,isMobile:touch,hasTouch:touch},
       {headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'}});
     const question=process.env.ASSIST_LIFETIME_UI?'Top 100 customers by lifetime value':'Who are my top 100 customers?';
     await page.type('#ai-assist-chat form textarea',question);
@@ -28159,10 +28172,10 @@ if(process.env.SHARE_UI)test('payment chart retains selected method, currency an
   const browser=await require('puppeteer').launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN||undefined});
   t.after(()=>browser.close());
   const runs=[];
-  for(const width of [320,390,768,1440]){
+  for(const [width,height] of reportDevices()){
     const page=await browser.newPage(),touch=width<1024;
     page.setDefaultTimeout(6000);
-    const errors=await require('./responsive-checkout.cjs').openTill(page,url,{width,height:width===320?568:850,isMobile:touch,hasTouch:touch},
+    const errors=await require('./responsive-checkout.cjs').openTill(page,url,{width,height,isMobile:touch,hasTouch:touch},
       {headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'}});
     await page.emulateTimezone('America/Los_Angeles');
     await page.type('#ai-assist-chat form textarea',question);

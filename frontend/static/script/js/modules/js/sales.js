@@ -1001,6 +1001,14 @@ PosnicPro.sales = {
             $('#sales_detail_card').show();
         }
         self._openDocId = String(id);
+        // A late answer must not overwrite a newer receipt or a closed pane,
+        // even when the operator has reopened the same sale in another outlet.
+        var requestKey = self._receiptRequest = {};
+        var outlet = PosnicPro.local.get('branch_id_set');
+        var isCurrent = function () {
+            return self._receiptRequest === requestKey && self._openDocId === String(id) &&
+                outlet === PosnicPro.local.get('branch_id_set');
+        };
         $('#sales_list_rows tr.sales-row').removeClass('is-active');
         $('#sales_list_rows tr.sales-row[data-id="' + id + '"]').addClass('is-active');
         if (window.location.hash.slice(2) !== 'sales/' + id) {
@@ -1008,13 +1016,28 @@ PosnicPro.sales = {
         }
         $('#sales_doc').html('<div class="text-center text-muted" style="padding:60px;"><lang class="lang_loading_4">Loading ...</lang></div>');
         PosnicPro.get('sales/' + id, function (response) {
-            if (response.type !== 'success' || !response.data) {
+            if (!isCurrent()) { return; }
+            if (!response || response.type !== 'success' || !response.data ||
+                String(response.data._id) !== String(id) ||
+                (response.data.branch_id && outlet && String(response.data.branch_id) !== String(outlet))) {
                 $('#sales_doc').html('<div class="text-danger p-4"><lang class="lang_could_not_open_this_sale">Could not open this sale.</lang></div>');
                 return;
             }
             PosnicPro.sales.renderSaleDoc(response.data);
             PosnicPro.ACLForModule('sales');
+            // In the stacked layout the list precedes the receipt. Bring the
+            // selected document into view without scrolling a newer selection.
+            if (window.matchMedia && window.matchMedia('(max-width: 1100px)').matches) {
+                window.requestAnimationFrame(function () {
+                    if (!isCurrent()) { return; }
+                    var panel = document.getElementById('sales_detail_card');
+                    if (panel && panel.scrollIntoView && panel.getBoundingClientRect().bottom > window.innerHeight - 72) {
+                        panel.scrollIntoView({block:'start',behavior:'instant'});
+                    }
+                });
+            }
         }, function () {
+            if (!isCurrent()) { return; }
             $('#sales_doc').html('<div class="text-danger p-4"><lang class="lang_could_not_open_this_sale">Could not open this sale.</lang></div>');
         });
     },

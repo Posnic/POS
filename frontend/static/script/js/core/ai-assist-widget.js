@@ -2425,8 +2425,17 @@ $(function () {
                 if (pagerFocused === previous[0] && previous[0].disabled && !next[0].disabled) next[0].focus();
             }
             showPage=go;
-            previous.on('click', () => go(offset - pageSize));
-            next.on('click', () => go(offset + pageSize));
+            function turnPage(start) {
+                go(start);
+                // Scroll only the workspace, preserving the chat and pager focus.
+                const body = pane.closest('.assist-report-body')[0];
+                const table = pane.find('table')[0];
+                if (body && table) {
+                    body.scrollTop += table.getBoundingClientRect().top - body.getBoundingClientRect().top;
+                }
+            }
+            previous.on('click', () => turnPage(offset - pageSize));
+            next.on('click', () => turnPage(offset + pageSize));
             go(0);
         } else {
             draw(hourly?'hourly':chartable);
@@ -2872,9 +2881,14 @@ $(function () {
                 const slots=cards.map(c=>$('<div aria-hidden="true" class="assist-report-slot">').hide().insertBefore(c));
                 let active=-1;
                 const positions=[];
+                let pagerSlot;
                 function restore(){
                     if(active<0)return;
                     positions[active]=body.scrollTop();
+                    if(pagerSlot){
+                        pagerSlot.replaceWith(dialog.children('.assist-table-pages'));
+                        pagerSlot=null;
+                    }
                     cards[active].insertAfter(slots[active].hide());
                     cards[active].find('.assist-data-pane[role="region"]').attr('tabindex',0);
                 }
@@ -2885,7 +2899,14 @@ $(function () {
                     slots[i].height(cards[i].outerHeight(true)).show();
                     current.text(i18n.t('lang_ai_assist','AI Assist')+(cards.length>1?' · '+(i+1)+' / '+cards.length:''));
                     dialog.attr('aria-label',titles[i]);
-                    body.attr('aria-label',titles[i]).append(cards[i]).scrollTop(positions[i]||0);
+                    body.attr('aria-label',titles[i]).append(cards[i]);
+                    // Reserve space outside the scroll area so pagination never covers a row.
+                    const pager=cards[i].children('.assist-table-pages');
+                    if(pager.length){
+                        pagerSlot=$('<span hidden>').insertBefore(pager);
+                        pager.appendTo(dialog);
+                    }
+                    body.scrollTop(positions[i]||0);
                     // Only the outer body scrolls when the entire table is visible.
                     cards[i].find('.assist-data-pane[role="region"]').attr('tabindex',-1);
                     nav?.children().each(function(n){$(this).attr('aria-pressed',String(n===i));});

@@ -709,6 +709,7 @@ body.customer-display .contentbar {
 /* Keep restaurant receipts readable when the navigation and list consume a tablet width. */
 @media(max-width:1100px){
     #sales_split.saleshist-split{flex-direction:column}
+    #sales_detail_card{scroll-margin-top:calc(76px + env(safe-area-inset-top, 0px))}
     #sales_split.saleshist-split>.md-rail{flex:0 0 auto;max-width:100%;max-height:28vh}
 }
 

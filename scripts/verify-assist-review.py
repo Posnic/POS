@@ -54,6 +54,113 @@ def employee_receipts(before, after):
                     not new.get("metrics") and not new.get("answer"), "Unverified employee total")
 
 
+LAYOUT_PREFIX = "Retest/responsive/"
+VIEWPORTS = {320:568, 375:667, 390:844, 414:896, 568:320, 844:390, 768:1024,
+             1024:768, 1280:720, 1440:900, 1920:1080}
+
+
+def responsive_matrix(read, raw):
+    """Verify browser evidence separately from native-device and holdout credit."""
+    def get(name):
+        return read(LAYOUT_PREFIX + name + ".json")
+
+    def screenshot(name, width, height):
+        data = raw(LAYOUT_PREFIX + name + ".png")
+        require(data.startswith(b"\x89PNG\r\n\x1a\n") and
+                int.from_bytes(data[16:20], "big") == width and
+                int.from_bytes(data[20:24], "big") == height, "Viewport capture")
+
+    composer = get("composer/results")
+    require(not composer["errors"] and composer["browser"].startswith("Chrome/"), "Composer browser")
+    rows = composer["results"]
+    phases = {(w, h, m, p) for w, h in VIEWPORTS.items() for m in ("compact", "expanded")
+              for p in ("normal", "keyboard", "restored")}
+    require(len(rows) == len(phases) and
+            {(r["width"], r["height"], r["mode"], r["phase"]) for r in rows} == phases, "Keyboard coverage")
+    for row in rows:
+        require(all(row[k] is True for k in ("header", "field", "send", "focus", "draft")) and
+                not row["overflow"] and row["top"] >= 0, "Composer reachability")
+        if row["phase"] == "keyboard":
+            require(0 < row["visible"] < row["height"], "Keyboard resize")
+            screenshot(f"composer/{row['width']}-{row['mode']}", row["width"], row["visible"])
+    files = get("documents/Attachment-workspace")
+    require(len(files) == len(VIEWPORTS) and {r["width"]:r["height"] for r in files} == VIEWPORTS and
+            {r["theme"] for r in files} == {"dark","light"}, "Document coverage")
+    for r in files:
+        require(not r["errors"] and all(r["checks"][k] for k in
+                ("headerVisible","keyboard","retainedItem","removed","invalidImageRecovered","pdfControls")),
+                "Document recovery")
+        require([v["name"] for v in r["states"]] == ["scan","photo","draft","pdf"] and
+                all(not v["overflow"] and not v["violations"] and v["panels"] == [v["selected"]]
+                    for v in r["states"]), "Document panels")
+        for step in ("scan","photo","draft","error","pdf"):
+            screenshot(f"documents/Attachment-{r['width']}-{step}",r["width"],r["height"])
+    for width, height in VIEWPORTS.items():
+        for kind, last in (("customers","next"),("payments","second")):
+            prefix = f"reports/Workspace-{kind}-{width}"
+            report = get(prefix)
+            require(report["expandedRestored"] and report["restored"]["focus"] and
+                    report["restored"]["visible"], "Workspace focus")
+            for state, shot in (("initial","open"),("changed",last)):
+                card = report[state]
+                require(card["viewport"] == [width,height] == [card["width"],card["height"]] and
+                        card["modal"] and card["closeHit"] and not card["covered"] and
+                        max(card["overflow"]) <= 1, "Report layout")
+                screenshot(prefix + "-" + shot,width,height)
+                audit = get(f"reports/Audit-{width}-space-{kind}-{shot}")
+                require(audit["passes"] and not audit["violations"], "Workspace accessibility")
+            steps = get(prefix + "-tab")
+            require(len(steps) >= 3 and all(step["inside"] and step["visible"] for step in steps),
+                    "Keyboard traversal")
+            first, changed = report["initial"], report["changed"]
+            if kind == "customers":
+                require(first["pagerVisible"] and changed["firstResultVisible"] and
+                        changed["range"].startswith("11") and changed["first"] != first["first"] and
+                        report["restored"]["first"] == changed["first"], "Customer pagination")
+                links = [step for step in steps if step["tag"] == "A"]
+                require(len(links) == 10 and min(min(link["width"],link["height"]) for link in links) >= 44,
+                        "Customer targets")
+            else:
+                require(first["currencyTabs"] == ["INR","KWD"] and first["tabOverflow"] == 0 and
+                        "15.00 INR" in first["text"] and "1.235 KWD" in changed["text"] and
+                        report["restored"]["text"] == first["text"], "Chart switching")
+        for mode in (("mini","full") if width in (320,568,768,1440) else ("mini",)):
+            key = f"till/Till-{width}-{height}-{mode}-"
+            t = get(key + "records")
+            require(t["viewport"]["width"] == width and t["viewport"]["height"] == height and
+                    t["browser"] == composer["browser"], "Checkout viewport")
+            for step in ("review","short","cash","receipt","denied","actions","editing","interrupted"):
+                screenshot(key+step,width,height)
+            for step in ("review","short","cash"):
+                frame = t[step]
+                require(not frame["panelOverflow"] and not frame["feedOverflow"] and
+                        not frame["audit"]["violations"] and frame["disabled"] == (step == "short"),
+                        "Checkout layout")
+                for target in ("total","cash","action"):
+                    box = frame["geometry"][target]
+                    require(box["visible"] and box["inside"] and
+                            (target == "total" or not t["viewport"]["hasTouch"] or box["height"] >= 44),
+                            "Checkout hit target")
+            require(t["denied"] == 403 and t["clearance"]["visible"] and t["printVisible"] and
+                    all(t["races"][k] is True for k in
+                        ("oldSuccess","oldFailure","wrongId","wrongBranch","missingId","outlet","closed")),
+                    "Receipt isolation")
+            pay = t["payment"]
+            snapshot = pay["committed"]
+            require(t["beforeConfirmation"]["bills"] == t["interruption"]["before"] == 0 and
+                    snapshot == pay["replay"] and len(snapshot["sales"]) == 1 and
+                    pay["retry"]["saleId"] == pay["receiptId"] == snapshot["sales"][0]["_id"],
+                    "Payment replay")
+            bill = snapshot["sales"][0]
+            subtotal = 5*40 + 3*20
+            total = subtotal - subtotal//10
+            require(bill["sales_total"] == total and bill["cash_received"] == 250 and
+                    bill["change_due"] == 250-total and bill["payment_status"] == "Paid" and
+                    sorted((log["opening_balance"],log["closing_balance"]) for log in snapshot["logs"]) ==
+                    [(10,5),(10,7)] and t["stock"] == [["BULK",10],["C3",7],["P5",5]], "Checkout reconciliation")
+            require(digest(raw(LAYOUT_PREFIX + key + "invoice.pdf")) == t["pdf"]["hash"], "Invoice digest")
+
+
 def chart_matrix(read, raw):
     prefix = "Retest/chart-matrix/"
     get = lambda name: read(prefix + name)
@@ -203,6 +310,14 @@ def verify(archive):
         require(criterion["awarded"] == 0 and criterion["weight"] == 4, "Chart baseline")
         criterion.update(awarded=4, artifacts=sorted(k for k in extra if k.startswith("Retest/chart-matrix/")))
         dimension["awarded"] += 4
+        if any(k.startswith(LAYOUT_PREFIX) for k in extra):
+            responsive_matrix(read, archive.read)
+            dimension = expected[18]
+            criterion = dimension["criteria"][1]
+            require(dimension["id"] == "Q19" and criterion["awarded"] == 0 and
+                    criterion["weight"] == 4, "Responsive baseline")
+            criterion.update(awarded=4, artifacts=sorted(k for k in extra if k.startswith(LAYOUT_PREFIX)))
+            dimension["awarded"] += 4
         current = read(update)
         require(current == expected, "Unsupported score change")
         points, credited, sources = reconcile(current, rubric, names, tests)
@@ -247,6 +362,19 @@ def verify(archive):
                 data["scale"][1][1] = "100%"
             return data
         reject("Signed scale", lambda: chart_matrix(altered_chart, archive.read))
+    if any(k.startswith(LAYOUT_PREFIX) for k in names):
+        def hidden_send(key):
+            data = read(key)
+            if key.endswith("composer/results.json"):
+                data["results"][1]["send"] = False
+            return data
+        reject("Composer reachability", lambda: responsive_matrix(hidden_send, archive.read))
+        def stale_sale(key):
+            data = read(key)
+            if key.endswith("320-568-mini-records.json"):
+                data["races"]["outlet"] = False
+            return data
+        reject("Receipt isolation", lambda: responsive_matrix(stale_sale, archive.read))
     prefix = "Retest/receipt-validation/"
     if any(k.startswith(prefix) for k in names):
         before, after = (read(prefix + k + ".json") for k in ("expandedBefore", "expanded"))

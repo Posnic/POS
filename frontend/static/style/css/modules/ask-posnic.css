@@ -662,6 +662,12 @@
     outline-offset: 2px;
 }
 
+/* Use the same foreground and native form palette as the selected POS theme. */
+[data-theme="dark"] #ai-assist-chat {
+    color-scheme: dark;
+    --theme-text-color: var(--theme-text-primary, #fff);
+    --theme-heading-color: var(--theme-text-primary, #fff);
+}
 #ai-assist-chat {
     box-sizing: border-box;
     width: min(var(--assist-width, 480px), calc(100vw - 24px));
@@ -872,7 +878,7 @@
 #ai-assist-chat .assist-local-file {
     --file-surface: var(--theme-card-bg, #fff);
     --file-border: color-mix(in srgb, currentColor 24%, var(--file-surface));
-    --file-accent: var(--theme-btn-primary-bg, var(--theme-primary-color, #395bc2));
+    --file-accent: color-mix(in srgb, var(--theme-btn-primary-bg, var(--theme-primary-color, #395bc2)) 86%, black);
     background: var(--file-surface);
     padding: 12px;
 }
@@ -1046,7 +1052,7 @@
 #ai-assist-chat .assist-report-body .assist-data-pane:has(table) { overflow:visible; }
 #ai-assist-chat .assist-report-body table th { position:sticky; top:0; background:var(--theme-card-bg,#fff); z-index:1; }
 #ai-assist-chat .assist-report-body .assist-report-filter input { min-height:44px; }
-#ai-assist-chat .assist-report-body .assist-table-pages button { min-height:44px; }
+#ai-assist-chat .assist-report-workspace > .assist-table-pages button { min-height:44px; }
 @media (max-height:440px) {
     #ai-assist-chat .assist-report-top,#ai-assist-chat .assist-report-switch { padding-block:3px; }
 }
@@ -1056,11 +1062,12 @@
 #ai-assist-chat .assist-report-switch button[aria-pressed=true]:hover { color:white; background:#234fa5; }
 #ai-assist-chat .assist-report-body h3 { margin-block:0 6px; font-size:1.2rem; line-height:1.3; }
 #ai-assist-chat .assist-report-body .assist-display-options:not(:empty) { margin-top:14px; }
-#ai-assist-chat .assist-report-body .assist-table-pages {
-    position:sticky; bottom:-16px; background:var(--theme-card-bg,#fff);
-    padding-block:8px; border-top:1px solid var(--bs-border-color,#d4dce6); z-index:2;
+#ai-assist-chat .assist-report-workspace > .assist-table-pages {
+    flex:none; margin:0; padding:8px max(12px,calc((100% - 1200px)/2));
+    padding-bottom:max(8px,env(safe-area-inset-bottom,0px));
+    border-top:1px solid var(--bs-border-color,#d4dce6);
 }
-#ai-assist-chat .assist-report-body:has(.assist-table-pages) { scroll-padding-block:44px 70px; }
+#ai-assist-chat .assist-report-body:has(table) { scroll-padding-block:44px 8px; }
 #ai-assist-chat .assist-report-body .assist-share-keys button:not([aria-pressed=true]) {
     border-block-color:var(--bs-border-color,#cbd5e1); border-inline-end-color:var(--bs-border-color,#cbd5e1);
 }

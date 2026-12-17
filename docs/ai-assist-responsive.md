@@ -1,0 +1,40 @@
+# Reproduce AI Assist browser acceptance
+
+Run from a clean POS checkout with the API and frontend dependencies installed. Use a local Chrome binary, MongoDB for mongodb-memory-server and a local axe-core distribution. The evidence run used Chrome 159, MongoDB 8.2.6 and axe-core 4.10.3 on Windows. Set ASSIST_BROWSER_BIN, MONGOMS_SYSTEM_BINARY and AXE_CORE_PATH to those files before running the commands below. Use a new PowerShell session with no other test flags.
+
+The harness starts a loopback API with temporary signing keys and disposable MongoDB data. It records simulated shop activity. It does not require customer credentials or live provider access. Printing stops at the POS print adapter. Keep the output outside the repository.
+
+~~~powershell
+$dest = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
+foreach ($folder in 'till','reports','documents','composer') {
+    New-Item -ItemType Directory -Path (Join-Path $dest $folder) | Out-Null
+}
+$env:ASSIST_AXE_PATH = $env:AXE_CORE_PATH
+$env:ASSIST_TILL_DIR = Join-Path $dest 'till'
+$env:ASSIST_TILL_INTERRUPT = '1'
+node --test --test-reporter=tap --test-name-pattern='viewport checkout reconciles' api/tests/ai-assist/workflows.test.cjs
+if ($LASTEXITCODE) { throw 'Checkout failed' }
+Remove-Item Env:ASSIST_TILL_DIR
+$env:REPORT_SPACE = Join-Path $dest 'reports'
+$env:SHARE_UI = $env:CUSTOMER_UI = $env:REPORT_SPACE
+$env:REPORT_ALL_SIZES = '1'
+node --test --test-reporter=tap --test-name-pattern='ranked customers reconcile|payment chart retains' api/tests/ai-assist/workflows.test.cjs
+if ($LASTEXITCODE) { throw 'Report workspace failed' }
+$env:ASSIST_EVIDENCE_DIR = Join-Path $dest 'documents'
+node api/tests/ai-assist/attachment-workspace.cjs
+if ($LASTEXITCODE) { throw 'Attachment review failed' }
+$env:ASSIST_LAYOUT_DIR = Join-Path $dest 'composer'
+node --test api/tests/ai-assist/composer-layout.test.cjs
+if ($LASTEXITCODE) { throw 'Composer failed' }
+Write-Output $dest
+~~~
+
+Expect 15 checkouts, 22 report workspaces, 11 document reviews and 66 composer states. The report suite checks a paginated customer table and payment charts in two currencies. The attachment suite covers both theme palettes, keyboard navigation, invalid image recovery and PDF controls. The composer test simulates a reduced visual viewport. These results cover the web widget in Chrome. Native keyboards, physical devices, installed desktop builds and independent holdouts require separate verification.
+
+To audit a delivered evidence archive, run the following command with an independently obtained digest.
+
+~~~text
+python scripts/verify-assist-review.py Acceptance-review.zip --sha256 EXPECTED_SHA256
+~~~
+
+The verifier checks the sealed baseline separately and recomputes provisional credit. Older bundles without the responsive matrix retain their earlier score.

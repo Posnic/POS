@@ -291,9 +291,14 @@ async function widget(target,options,body,event) {
       PosnicPro.local.get=local;
       open();PosnicPro.sales.closeDoc();pending[4].ok(reply);
       const closed=doc.innerHTML===loading;
+      open();pending[5].ok({type:'success',data:{sales_id:'Missing ID'}});
+      const missingId=doc.innerText.includes('Could not open this sale');
+      open();pending[6].ok({type:'success',data:{_id:id,branch_id:'other-outlet'}});
+      const wrongBranch=doc.innerText.includes('Could not open this sale');
+      PosnicPro.sales.closeDoc();
       PosnicPro.get=get;
       document.querySelector('#sales_split').remove();
-      return {oldSuccess,oldFailure,wrongId,outlet,closed};
+      return {oldSuccess,oldFailure,wrongId,outlet,closed,missingId,wrongBranch};
     },saleId);
     rawAssert.ok(Object.values(event.races).every(Boolean),JSON.stringify(event.races));
     for(const style of styles)await style.evaluate(node=>node.remove());

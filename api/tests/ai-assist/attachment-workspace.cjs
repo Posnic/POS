@@ -2,26 +2,30 @@
 // Run from the POS root with AXE_CORE_PATH pointing to axe-core 4.14.1 axe.min.js.
 // Isolated widget fixture. No real provider, user, or shop requests are made.
 const path=require('node:path'), fs=require('node:fs'),assert=require('node:assert/strict');
-const root=process.cwd(), puppeteer=require(path.join(root,'api/node_modules/puppeteer'));
+const root=process.cwd(), puppeteer=require('puppeteer');
 const axe=process.env.AXE_CORE_PATH || require.resolve('axe-core/axe.min.js');
 const output=process.env.ASSIST_EVIDENCE_DIR || fs.mkdtempSync(path.join(require('node:os').tmpdir(),'attachment-access-'));
 fs.mkdirSync(output,{recursive:true});
 const results=[];
 (async()=>{
- const browser=await puppeteer.launch({headless:'shell',pipe:true});
+ const browser=await puppeteer.launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN || undefined});
  try{
  const paper=await browser.newPage();
  await paper.setContent('<h1>Lotus Market</h1><p>Invoice 500</p>');
  const pdf=Array.from(await paper.pdf());
  await paper.close();
- for(const [width,height] of [[320,568],[667,320],[768,1024],[1440,900]]){
+ for(const [width,height] of [[320,568],[375,667],[390,844],[414,896],[568,320],[844,390],[768,1024],
+   [1024,768],[1280,720],[1440,900],[1920,1080]]){
  const p=await browser.newPage();
- await p.setViewport({width,height,hasTouch:width<=768});
+ await p.setViewport({width,height,hasTouch:width<=1024});
  p.setDefaultTimeout(4000);
  await p.setRequestInterception(true);
  p.on('request',r=>r.respond({contentType:'text/html',body:'<!doctype html><html lang="en"><title>Widget check</title><body><main><button id="outside">New sale</button></main></body></html>'}));
  await p.goto('http://localhost/');
- const row={browser:await browser.version(),width,height,errors:[],states:[],checks:{}};
+ const theme=width===320||width===844||width===1024||width===1440?'dark':'light';
+ await p.addStyleTag({path:path.join(root,'frontend/static/style/css/theme-variables.css')});
+ await p.evaluate(theme=>{document.documentElement.dataset.theme=theme;},theme);
+ const row={theme,browser:await browser.version(),width,height,errors:[],states:[],checks:{}};
  results.push(row);
  p.on('pageerror',e=>row.errors.push(e.message));
  await p.addScriptTag({path:path.join(root,'frontend/static/script/js/jquery.min.js')});
