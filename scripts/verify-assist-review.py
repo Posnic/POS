@@ -492,6 +492,165 @@ def history_review(read, raw):
             "Picker usability")
 
 
+CONSISTENCY = "Retest/consistency/"
+FAULTS = (
+    "Incorrect totals", "Missing test records", "Missing requirement references",
+    "Missing screenshots", "Missing evidence files", "Broken report links",
+    "Duplicate test IDs", "Unexplained skipped tests", "Contradictory statuses",
+    "Mismatched screenshot scenarios", "Invalid score calculations",
+)
+
+
+def workflow_rows(tap):
+    """Read only TAP events, never diagnostic output, identifiers or request bodies."""
+    rows = []
+    parent = 0
+    child = 0
+    for indent, status, number, title in re.findall(r"^( *)(not ok|ok) (\d+) - (.+)$", tap, re.M):
+        number = int(number)
+        if indent:
+            child += 1
+            identity = f"{parent+1}.{number}"
+        else:
+            parent += 1
+            child = 0
+            identity = str(number)
+        require(number == (child or parent), FAULTS[6])
+        require(not re.search(r"#\s*(skip|todo)\b", title, re.I), FAULTS[7])
+        require(status == "ok", FAULTS[8])
+        rows.append(dict(id=identity, title=title, status=status))
+    require(rows and not child, FAULTS[1])
+    for key in ("tests", "pass", "fail", "skipped", "cancelled", "todo"):
+        value = re.findall(r"^# " + key + r" (\d+)$", tap, re.M)
+        require(value == [str(len(rows) if key in ("tests", "pass") else 0)],
+                FAULTS[7] if key in ("skipped", "cancelled", "todo") else FAULTS[0])
+    return rows
+
+
+def case_index(page):
+    require(page.count('id="caseData">') == 1, FAULTS[3])
+    cases = json.loads(page.split('id="caseData">', 1)[1].split('</script>', 1)[0],
+                       object_pairs_hook=unique)
+    result = []
+    for case in cases:
+        png = case.get("image", "")
+        require(png.startswith("data:image/png;base64,"), FAULTS[3])
+        image = base64.b64decode(png.split(",", 1)[1], validate=True)
+        require(image.startswith(b"\x89PNG\r\n\x1a\n"), FAULTS[3])
+        result.append(dict(id=case["id"], question=case["question"], answer=case["answer"],
+                           intent=case["intent"], http=case["http"], sha256=digest(image),
+                           width=int.from_bytes(image[16:20], "big"),
+                           height=int.from_bytes(image[20:24], "big")))
+    return result
+
+
+def consistency_matrix(read, raw, page, names, points):
+    # Compare the rendered cases with the frozen capture set, not a manifest
+    # generated from the same page. Retain the original run's claim boundaries.
+    original = raw("Readiness.html")
+    require(digest(original) == "7ab2d112dfb0d2f4ad35d5a1d9c47f72eb808f85940757b52557cd4e4afe1573",
+            "Unexpected capture baseline")
+    expected = case_index(original.decode())
+    shots = read("Evidence-controls.json")["screenshots"]
+    require(len(expected) == len(shots) == 100 and all(
+        a["id"] == b["id"] == i and all(a[k] == b[k] for k in ("sha256", "width", "height"))
+        for i, (a, b) in enumerate(zip(expected, shots), 1)), "Original capture mismatch")
+    coverage = read("Requirement-coverage.json")["requirements"]
+    required = [(x["Requirement ID"], x["Original instruction"]) for x in coverage]
+    require([k for k, _ in required] == [f"{a}.{b}" for a in range(1, 11) for b in range(1, 21)],
+            FAULTS[2])
+    lookup = read("Requirement-index.json")
+    pinned = lookup["records"]
+    require(pinned and all(k in names and digest(raw(k)) == v for k, v in pinned.items()), FAULTS[4])
+    output = read(CONSISTENCY + "run.json")
+    dimensions = re.findall(r"(Q\d\d) &nbsp; [^<]+</span><b>(\d+) / 10</b>", page)
+    require(dimensions == [(q["id"], str(q["awarded"])) for q in read("Retest/current-scores.json")]
+            and f"Current provisional credit · {points} / 250" in page, "Rendered score mismatch")
+    tap = raw(CONSISTENCY + "workflow.tap").decode().replace("\r", "")
+    canonical = workflow_rows(tap)
+    previous = read("Retest/workflow-results.json")
+    titles = {row["title"] for row in canonical}
+    require(len(titles) == len(canonical) and set(previous["passed"]) <= titles and
+            len(previous["passed"]) == previous["summary"]["pass"] and
+            re.fullmatch("[0-9a-f]{40}", output["revision"]), "Incomplete release replay")
+    require(page.count(f'Latest workflow checks<b>{len(canonical)} / {len(canonical)}</b>') == 1,
+            "Workflow headline")
+    actual = dict(run=output, requirements=lookup["requirements"], cases=case_index(page),
+                  available=names, anchors=set(re.findall(r"""[\s]id=["']([^"']+)""", page)),
+                  links=set(re.findall(r"""href=["']([^"']+)""", page)),
+                  scores=read("Retest/current-scores.json"))
+    rubric = read("Rubric.json")
+    tests = collections.Counter(re.findall(r"^ok \d+ - (.+)$",
+        raw("Test-summary.tap").decode().replace("\r", ""), re.M))
+
+    def check(record):
+        run = record["run"]
+        rows = run["records"]
+        require(len(rows) == len(canonical), FAULTS[1])
+        require(len(set(row["id"] for row in rows)) == len(rows), FAULTS[6])
+        require(all(row["status"] not in ("skip", "todo", "cancelled") for row in rows), FAULTS[7])
+        require(rows == canonical, FAULTS[8])
+        require(run["summary"] == dict(tests=len(rows), passed=len(rows), failed=0, skipped=0),
+                FAULTS[0])
+        reqs = record["requirements"]
+        require([(r["id"], r["request"]) for r in reqs] == required and
+                all(r["links"] for r in reqs), FAULTS[2])
+        files = record["available"]
+        require(set(pinned) <= files and all(
+            ref in files for r in reqs for ref in r["links"] if not ref.startswith("#")), FAULTS[4])
+        links = record["links"]
+        require(all(set(r["links"]) <= links for r in reqs) and all(
+            ref[1:] in record["anchors"] if ref.startswith("#") else
+            ref.startswith(("https:", "data:")) or ref in files for ref in links), FAULTS[5])
+        require(len(record["cases"]) == len(expected) and
+                all(c.get("sha256") for c in record["cases"]), FAULTS[3])
+        require(record["cases"] == expected, FAULTS[9])
+        try:
+            verified = reconcile(record["scores"], rubric, files, tests)[0]
+        except ValueError as error:
+            raise ValueError(FAULTS[10]) from error
+        require(verified == points, FAULTS[10])
+
+    check(actual)
+    results = []
+    for i, reason in enumerate(FAULTS):
+        sample = copy.deepcopy(actual)
+        run = sample["run"]
+        rows = run["records"]
+        if i == 0:
+            run["summary"]["passed"] += 1
+        elif i == 1:
+            rows.pop()
+        elif i == 2:
+            sample["requirements"][19]["links"] = []
+        elif i == 3:
+            sample["cases"][32].pop("sha256")
+        elif i == 4:
+            sample["available"].remove(sorted(pinned)[0])
+        elif i == 5:
+            sample["links"].add("#missing-workflow-reference")
+        elif i == 6:
+            rows[1]["id"] = rows[0]["id"]
+        elif i == 7:
+            rows[1]["status"] = "skip"
+        elif i == 8:
+            rows[2]["status"] = "not ok"
+        elif i == 9:
+            a, b = sample["cases"][:2]
+            a["sha256"], b["sha256"] = b["sha256"], a["sha256"]
+        elif i == 10:
+            sample["scores"][0]["awarded"] += 1
+        try:
+            check(sample)
+        except ValueError as error:
+            require(str(error) == reason, "Wrong rejection reason: " + str(error))
+            results.append(dict(condition=reason, normal="Passed", altered="Rejected"))
+        else:
+            raise ValueError("Missed evidence fault: " + reason)
+    return dict(checks=results, workflows=len(canonical), requirements=len(coverage),
+                records=len(pinned), captures=len(expected), revision=output["revision"])
+
+
 def verify(archive):
     names = archive.namelist()
     require(len(names) == len(set(k.casefold() for k in names)), "Duplicate path")
@@ -534,6 +693,13 @@ def verify(archive):
                     criterion["weight"] == 4, "Responsive baseline")
             criterion.update(awarded=4, artifacts=sorted(k for k in extra if k.startswith(LAYOUT_PREFIX)))
             dimension["awarded"] += 4
+        if any(k.startswith(CONSISTENCY) for k in extra):
+            dimension = expected[23]
+            criterion = dimension["criteria"][1]
+            require(dimension["id"] == "Q24" and criterion["awarded"] == 0 and
+                    criterion["weight"] == 4, "Evidence baseline")
+            criterion.update(awarded=4, artifacts=sorted(k for k in extra if k.startswith(CONSISTENCY)))
+            dimension["awarded"] += 4
         current = read(update)
         require(current == expected, "Unsupported score change")
         points, credited, sources = reconcile(current, rubric, names, tests)
@@ -570,6 +736,12 @@ def verify(archive):
             rejected.append(reason)
         else:
             raise ValueError("Accepted invalid control: " + reason)
+
+    if any(k.startswith(CONSISTENCY) for k in names):
+        require(CONSISTENCY + "verify_review.py" in extra, "Missing offline verifier")
+        matrix = consistency_matrix(read, archive.read, page, names, points)
+        require(read(CONSISTENCY + "matrix.json") == matrix, "Evidence control results")
+        rejected.extend(row["condition"] for row in matrix["checks"])
 
     if any(k.startswith(HISTORY_PATH) for k in names):
         history_review(read, archive.read)
