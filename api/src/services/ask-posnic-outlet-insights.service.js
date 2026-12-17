@@ -1,4 +1,5 @@
 'use strict';
+const { canSeeFinancials } = require('../utils/access-resolver');
 const { postedSales, reportSaleValue } = require('../helpers/reportable-sales');
 
 const { ObjectId } = require('mongodb');
@@ -25,10 +26,7 @@ async function authorized(req, { directory = false } = {}) {
     },
     { projection: { role: 1, usertype: 1, access: 1, branch_access: 1 } }
   );
-  const financials =
-    user &&
-    (['role', 'usertype'].some((key) => ['admin', 'super_admin'].includes(user[key])) ||
-      user.access?.dashboard?.financials === true);
+  const financials = canSeeFinancials(user);
   if (!user || (!directory && (!financials || user.access?.sales?.session_filter === true)))
     throw forbidden(
       'Outlet comparison requires financial access without a single-session restriction.'

@@ -1,4 +1,5 @@
 'use strict';
+const { isShopAdmin } = require('../utils/access-resolver');
 
 const { names } = require('./ai-assist-languages');
 const platform = require('./ask-posnic-platform.service');
@@ -80,9 +81,7 @@ async function quotedFooter(req, question, preferences) {
 
 async function authorize(req, route, preferences) {
   await access.requireMode(req, 'settings');
-  const owner = ['admin', 'owner', 'super_admin'].includes(
-    String(req.user.role || req.user.usertype).toLowerCase()
-  );
+  const owner = isShopAdmin(req.user);
   const write = req.user.access?.setting?.write;
   const allowed = route === 'response-language' ? owner : owner || write === true;
   if (!allowed || write === false || !platform.capabilityAllowed(preferences, 'actions', req.user))

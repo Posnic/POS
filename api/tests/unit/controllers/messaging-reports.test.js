@@ -6,6 +6,7 @@ jest.mock('../../../src/services/ask-posnic-schedule.service', () => ({
 }));
 jest.mock('../../../src/services/ask-posnic-runner.service', () => ({
   buildReport: jest.fn(),
+  authorize: jest.fn().mockResolvedValue(undefined),
   deliver: jest.fn(),
 }));
 const schedules = require('../../../src/services/ask-posnic-schedule.service');
@@ -65,13 +66,15 @@ test('report test checks scope and does not enable or save a schedule', async ()
   const request = req();
   request.params = { id: 'test' };
   schedules.list.mockResolvedValue([
-    { _id: 'test', source: 'messaging', channel: 'email', enabled: false },
+    { _id: 'test', user_id: 'owner', report: 'sales', source: 'messaging', channel: 'email', enabled: false },
   ]);
   require('../../../src/models/base.model').getDb = jest.fn().mockResolvedValue({});
   const runner = require('../../../src/services/ask-posnic-runner.service');
   runner.buildReport.mockResolvedValue({ answer: 'Sales summary' });
   runner.deliver.mockResolvedValue({ status: 'sent' });
   await controller.testReport(request, {});
+  expect(runner.authorize).toHaveBeenCalledTimes(1);
+  expect(runner.authorize.mock.invocationCallOrder[0]).toBeLessThan(runner.deliver.mock.invocationCallOrder[0]);
   expect(runner.deliver).toHaveBeenCalledWith(
     expect.objectContaining({ test: true, enabled: false }),
     expect.objectContaining({ answer: expect.stringContaining('POSNIC TEST') })
@@ -91,4 +94,22 @@ test('SMS report configuration remains off until explicitly enabled', async () =
     expect.objectContaining({ branchId: 'branch', licenseId: 'shop' }),
     expect.objectContaining({ channel: 'sms', enabled: false })
   );
+});
+
+test.each(['creator', 'requester'])('delivery stops when %s loses access after preparation', async denied => {
+  const request = req();
+  request.params = { id: 'monthly' };
+  const row = { _id: 'monthly', user_id: 'creator', report: 'sales', source: 'messaging', channel: 'email' };
+  schedules.list.mockResolvedValue([row]);
+  require('../../../src/models/base.model').getDb = jest.fn().mockResolvedValue({});
+  const runner = require('../../../src/services/ask-posnic-runner.service');
+  runner.buildReport.mockResolvedValue({ answer: 'Prepared' });
+  if (denied === 'requester') runner.authorize.mockResolvedValueOnce(undefined);
+  runner.authorize.mockRejectedValueOnce(Object.assign(new Error('Revoked'), { status: 403 }));
+  expect((await controller.testReport(request, {})).status).toBe(403);
+  expect(runner.authorize.mock.calls.map(([, job]) => job.user_id)).toEqual(
+    denied === 'creator' ? ['creator'] : ['creator', request.user._id]
+  );
+  expect(runner.deliver).not.toHaveBeenCalled();
+  expect(schedules.save).not.toHaveBeenCalled();
 });

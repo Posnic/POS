@@ -198,6 +198,77 @@ test('capability discovery follows the authenticated shop, role and approval mod
   assert.deepEqual((await snapshot()).slice(0,4),before.slice(0,4));
 });
 
+test('current account type overrides a stale admin role across Assist and scheduled work',async t=>{
+  const flags=db.collection('branch_features');
+  const prior=await flags.findOne(scope);
+  await flags.updateOne(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true}},{upsert:true});
+  t.after(()=>prior?flags.replaceOne(scope,prior):flags.deleteOne(scope));
+  const users=db.collection('users');
+  const platform=require('../../src/services/ask-posnic-platform.service');
+  const resolver=require('../../src/utils/access-resolver');
+  const outlets=require('../../src/services/ask-posnic-outlet-insights.service');
+  const runner=require('../../src/services/ask-posnic-runner.service');
+  const schedule={license:String(license),branch_id:String(branch),user_id:String(owner),report:'low_stock'};
+  const req={tenantContext:{licenseId:license,branchId:branch},user:{_id:owner}};
+  const restricted={roles:{actions:['admin']}};
+  await setMode('ask');
+  await call(assistant+'audit');
+  const rules=[];
+  for(const [usertype,role,expected] of [['cashier','admin',false],['staff','super_admin',false],
+      ['admin','cashier',true],[null,'admin',true]]){
+    await users.updateOne({_id:owner},usertype?{$set:{usertype,role}}:{$set:{role},$unset:{usertype:''}});
+    const user=await users.findOne({_id:owner});
+    const status=expected?200:403;
+    await call(assistant+'audit',{status});
+    await call(assistant+'schedules',{status});
+    assert.equal(resolver.canSeeFinancials(user),expected);
+    assert.equal(platform.capabilityAllowed(restricted,'actions',user),expected);
+    if(expected){
+      await outlets.authorized(req);
+      await runner.authorize(db,schedule);
+    }else{
+      await assert.rejects(outlets.authorized(req),/financial access/);
+      await assert.rejects(runner.authorize(db,schedule),/no longer has access/);
+    }
+    rules.push({usertype,role,audit:status,schedules:status,financials:expected,adminActions:expected,
+      outletComparison:expected,scheduleRun:expected});
+  }
+  if(process.env.ASSIST_ROLE_DIR)fs.writeFileSync(require('node:path').join(process.env.ASSIST_ROLE_DIR,
+    'role-precedence.json'),JSON.stringify(rules,null,2));
+});
+
+test('demoted operator cannot edit shop configuration or submit knowledge uploads with an existing login',async()=>{
+  await setMode('ask');
+  const users=db.collection('users');
+  const id=String(new ObjectId());
+  const before=async()=>Promise.all(['ask_posnic_preferences','ask_posnic_schedules','assist_shop_models',
+    'assist_shop_model_preferences','ask_posnic_documents'].map(name=>db.collection(name).find({}).toArray()));
+  const previous=await before();
+  await users.updateOne({_id:owner},{$set:{usertype:'cashier'}});
+  const results=[];
+  const paths=[
+    ['PATCH','response-language',{language:'ta'}],['PUT','preferences',{response_language:'ta'}],
+    ['POST','documents'],['PATCH','documents/:id/status'],['POST','documents/import-bundle'],
+    ['POST','schedules'],['DELETE','schedules/:id'],['POST','schedules/:id/run'],
+    ['POST','schedules/:id/pause'],['POST','schedules/:id/resume'],['POST','schedules/run-due'],
+    ['POST','shop-models'],['POST','shop-models/catalog'],['PATCH','shop-models/:id'],['DELETE','shop-models/:id']
+  ];
+  for(const [method,path,body={}] of paths){
+    await call(assistant+path.replace(':id',id),{method,status:403,body});
+    results.push({method,path,status:403});
+  }
+  const form=new FormData();
+  form.append('file',new Blob(['Invalid attachment'],{type:'image/png'}),'bad.png');
+  const response=await nativeFetch(url+assistant+'documents/upload',{method:'POST',body:form,
+    headers:{authorization:'Bearer '+token,'x-branch-id':String(branch)}});
+  assert.equal(response.status,403);
+  assert.match((await response.json()).message,/owner/i);
+  results.push({method:'POST',path:'documents/upload',status:response.status});
+  assert.deepEqual(await before(),previous);
+  if(process.env.ASSIST_ROLE_DIR)fs.writeFileSync(require('node:path').join(process.env.ASSIST_ROLE_DIR,
+    'role-denials.json'),JSON.stringify({results,unchanged:true},null,2));
+});
+
 // Exercise the actual signed-in router with inert handlers. A new module must
 // be protected even when nobody has yet added it to a list of known writes.
 test('new Assist routes default to protected writes and exceptions match by method and complete path',async t=>{

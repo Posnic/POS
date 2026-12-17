@@ -659,9 +659,7 @@ const optionalProtect = async (req, res, next) => {
   }
 };
 
-// The account's type may live on `usertype` (canonical) or the legacy `role`
-// field depending on how the account was made - every role check reads both.
-const effectiveType = (user) => String(user?.usertype || user?.role || '').toLowerCase();
+const { effectiveType } = require('../utils/access-resolver');
 
 // Restrict to certain roles. super_admin always satisfies an 'admin'
 // requirement - it is the higher rank of the same owner.

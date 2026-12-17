@@ -1,4 +1,5 @@
 'use strict';
+const { isShopAdmin } = require('../utils/access-resolver');
 
 const ai = require('./ai.service');
 const { allowed } = require('./ai-assist-operator');
@@ -174,10 +175,7 @@ function guidance(id, values, user) {
     .filter(Boolean)
     .map((k) => features[k])
     .filter((f) => !isOn(f, values));
-  const admin =
-    ['admin', 'owner', 'super_admin'].includes(
-      String(user?.role || user?.usertype).toLowerCase()
-    ) || user?.access?.setting?.write === true;
+  const admin = isShopAdmin(user) || user?.access?.setting?.write === true;
   const steps = [feature.label + ' is ' + (on ? 'on' : 'off') + ' for this outlet.'];
   if (required.length)
     steps.push(

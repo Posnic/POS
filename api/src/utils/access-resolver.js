@@ -77,21 +77,32 @@ function sanitizePosInput(input) {
   return out;
 }
 
+// A legacy role can survive a change to usertype. It must never grant a
+// second set of permissions after a demotion.
+function effectiveType(user) {
+  // Mongoose supplies a synthetic 'staff' default when a legacy account has
+  // no usertype. Treat that like the raw Mongo document used by the scheduler.
+  const type = typeof user?.$isDefault === 'function' && user.$isDefault('usertype')
+    ? undefined : user?.usertype;
+  return String(type || user?.role || '').toLowerCase();
+}
+
+function isShopAdmin(user) {
+  return ['admin', 'owner', 'super_admin'].includes(effectiveType(user));
+}
+
 function moduleAccessAllowed(user, module, verb) {
   if (!user) return false;
   const acl = resolveAccess(user);
   const values = module === 'sales' ? [acl.sales?.[verb], acl.sale?.[verb]] : [acl[module]?.[verb]];
   if (values.includes(false)) return false;
   if (module === 'pos' && acl.pos_manager_approval?.includes(verb)) return false;
-  const owner = ['admin', 'owner', 'super_admin'].includes(
-    String(user.usertype || user.role).toLowerCase()
-  );
-  return owner || values.includes(true);
+  return isShopAdmin(user) || values.includes(true);
 }
 
 function canSeeFinancials(user) {
   if (!user) return false;
-  const ownsShop = ['admin', 'super_admin'].some(role => role === user.role || role === user.usertype);
+  const ownsShop = ['admin', 'super_admin'].includes(effectiveType(user));
   return ownsShop || user.access?.dashboard?.financials === true;
 }
 
@@ -138,4 +149,4 @@ function reportPermissionError(user, report) {
   return null;
 }
 
-module.exports = { canSeeFinancials, reportPermissionError, moduleAccessAllowed, resolveAccess, mergeAccess, sanitizePosInput };
+module.exports = { effectiveType, isShopAdmin, canSeeFinancials, reportPermissionError, moduleAccessAllowed, resolveAccess, mergeAccess, sanitizePosInput };

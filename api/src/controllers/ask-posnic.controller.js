@@ -15,7 +15,7 @@ const knowledgeDocument = require('../services/knowledge-document.service');
 const managedCredits = require('../services/managed-ai-credits.service');
 const schedules = require('../services/ask-posnic-schedule.service');
 const CampaignService = require('../services/campaign.service');
-const { reportPermissionError } = require('../utils/access-resolver');
+const { reportPermissionError, isShopAdmin } = require('../utils/access-resolver');
 const scheduleRunner = require('../services/ask-posnic-runner.service');
 const loyaltyReport = require('../services/ai-assist-loyalty');
 const visits = require('../services/ai-assist-customer-visits');
@@ -74,9 +74,7 @@ function requireReorderAccess(req, preferences) {
 }
 
 function isOwner(req) {
-  return [req.user?.role, req.user?.usertype].some((role) =>
-    ['owner', 'admin', 'super_admin'].includes(String(role || '').toLowerCase())
-  );
+  return isShopAdmin(req.user);
 }
 
 function canPrepare(req, type) {

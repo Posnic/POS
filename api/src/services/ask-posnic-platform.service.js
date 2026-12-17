@@ -1,4 +1,5 @@
 'use strict';
+const { effectiveType } = require('../utils/access-resolver');
 
 const { ensureIndexOnce } = require('../db/ensure-index');
 const { receiptSessionDates } = require('./ai-assist-recorded-sales');
@@ -494,7 +495,7 @@ function capabilityAllowed(preferences, capability, user) {
   if (preferences[`${capability}_enabled`] === false) return false;
   const configured = preferences.roles?.[capability];
   if (!Array.isArray(configured) || !configured.length) return true;
-  const role = String(user?.role || user?.usertype || '').toLowerCase();
+  const role = effectiveType(user);
   return configured.map((entry) => String(entry).toLowerCase()).includes(role);
 }
 

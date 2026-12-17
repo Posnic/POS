@@ -388,6 +388,10 @@ router.get('/documents/:id', controller.document.bind(controller));
 router.post('/documents', controller.addDocument.bind(controller));
 router.post(
   '/documents/upload',
+  // Authorize before buffering an upload or inspecting its content type.
+  (req, res, next) => require('../utils/access-resolver').isShopAdmin(req.user)
+    ? next()
+    : res.status(403).json({ type: 'error', message: 'Owner access is required.', data: null }),
   knowledgeUpload.single('file'),
   controller.uploadDocument.bind(controller)
 );

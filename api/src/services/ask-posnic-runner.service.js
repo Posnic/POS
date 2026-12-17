@@ -1,6 +1,6 @@
 'use strict';
 
-const { reportPermissionError } = require('../utils/access-resolver');
+const { reportPermissionError, isShopAdmin } = require('../utils/access-resolver');
 const { ObjectId } = require('mongodb');
 const moment = require('moment-timezone');
 const BaseModel = require('../models/base.model');
@@ -17,10 +17,6 @@ const idMatch = (value) => ({
     ? [String(value), new ObjectId(String(value))]
     : [String(value)],
 });
-const isOwner = (user) =>
-  ['role', 'usertype'].some((key) =>
-    ['owner', 'admin', 'super_admin'].includes(String(user?.[key] || '').toLowerCase())
-  );
 
 async function customerReview(req,branch,at,report) {
   const timeZone=require('../utils/date-preference').branchTimezone(branch);
@@ -54,7 +50,7 @@ async function authorize(db, schedule, preparedReport) {
           user,
           require('../utils/messaging-access').channelAction(schedule.channel)
         )
-      : !isOwner(user)) ||
+      : !isShopAdmin(user)) ||
     !(user.branch_access || []).some((entry) => String(entry.branch_id) === schedule.branch_id)
   )
     throw new Error('Schedule owner no longer has access to this outlet.');
