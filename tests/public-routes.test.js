@@ -89,6 +89,10 @@ const ALLOWED_ANONYMOUS = {
     // Discovery proof returns only a nonce MAC for an unexpired random grant,
     // never account, catalogue or device data. All selling routes use protect.
     '/pair', '/enrolment-proof',
+    // A returning phone must verify the till before sending its session.
+    // Rate-limited random handle and nonce, with only a signed status in reply.
+    // The authenticated /till-trust route issues the handle and key.
+    '/till-proof',
   ],
   'recovery.routes.js': [
     // Installation-wide capability only, without account lookup; reset proves
