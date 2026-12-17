@@ -2922,15 +2922,11 @@ PosnicPro = {
          * the day per device once somebody has read it - the line is there to
          * be noticed once, not to be argued with every time a page loads.
          */
-        var samplesOn = on('module_demo_data_enable');
-        if (!samplesOn) {
-            PosnicPro.demoSamples._status = { on: false, total: 0, counts: {} };
-            $('#demo_data_bar,#demo_data_card').hide();
-        } else {
-            /* How many, before anything is said: a shop whose samples are all
-               gone but whose switch is still on is told nothing. */
-            PosnicPro.demoSamples.load();
+        var sampleStatus = PosnicPro.demoSamples._status;
+        if (sampleStatus && sampleStatus.on !== on('module_demo_data_enable')) {
+            PosnicPro.demoSamples._asked = false;
         }
+        PosnicPro.demoSamples.load();
         $('#manage_li_quotes').toggle(on('quotes_enable'));
         $('#manage_li_invoices').toggle(on('invoices_enable'));
         $('#manage_li_tillpin').toggle(s.till_lock_enable === true);
@@ -5716,10 +5712,19 @@ PosnicPro.demoSamples = {
         });
     },
 
+    hasSamplesToRemove: function (status) {
+        if (!status || !(Number(status.total) > 0)) { return false; }
+        if (status.on) { return true; }
+        // Sold or edited products may remain by design. Seeded bills should
+        // always be removable, even after the switch is already off.
+        var counts = status.counts || {};
+        return counts.sales > 0 || counts.receivings > 0 || counts.quotes > 0;
+    },
+
     /** Is there anything to say, and has it been quietened? */
     showable: function () {
         var s = PosnicPro.demoSamples._status;
-        if (!s || !s.on || !(Number(s.total) > 0)) { return false; }
+        if (!PosnicPro.demoSamples.hasSamplesToRemove(s)) { return false; }
         try {
             if (PosnicPro.local.get('demo_bar_hidden') === new Date().toDateString()) { return false; }
         } catch (e) { /* private window: say it */ }
@@ -5772,15 +5777,13 @@ PosnicPro.demoSamples = {
                 $('#module_demo_data_enable').prop('checked', false);
                 PosnicPro.delete({ url: 'items/demo', data: JSON.stringify({}) }, function (response) {
                     PosnicPro.demoSamples._done(response && response.message, response && response.type === 'success');
-                    if (done) { done(true, response); }
+                    if (done) { done(response && response.type === 'success', response); }
                 }, function (xhr) {
                     var resp = {};
                     try { resp = JSON.parse(xhr.responseText); } catch (e) { /* plain */ }
                     var msg = resp.message || '';
-                    /* Nothing to remove is the outcome asked for, not a fault. */
-                    var harmless = /nothing|no sample|not found/i.test(msg);
-                    PosnicPro.demoSamples._done(harmless ? null : (msg || PosnicPro.i18n.t('lang_could_not_remove_the_sample_data', 'Could not remove the sample data')), harmless);
-                    if (done) { done(harmless, resp); }
+                    PosnicPro.demoSamples._done(msg || PosnicPro.i18n.t('lang_could_not_remove_the_sample_data', 'Could not remove the sample data'), false);
+                    if (done) { done(false, resp); }
                 });
             }, function () {
                 PosnicPro.alert('error', PosnicPro.i18n.t('lang_could_not_switch_sample_data_off', 'Could not switch sample data off'));
@@ -5793,8 +5796,13 @@ PosnicPro.demoSamples = {
     /* Gone: nothing left to say, anywhere, and the till forgets the samples
        it had cached. */
     _done: function (message, ok) {
-        PosnicPro.demoSamples._status = { on: false, total: 0, counts: {} };
-        $('#demo_data_bar,#demo_data_card').hide();
+        if (ok) {
+            PosnicPro.demoSamples._status = { on: false, total: 0, counts: {} };
+            $('#demo_data_bar,#demo_data_card').hide();
+        } else {
+            PosnicPro.demoSamples._asked = false;
+            PosnicPro.demoSamples.load();
+        }
         $('#demo_remove_all,#demo_data_bar_remove,#demo_card_remove').prop('disabled', false);
         $('#demo_remove_status').text(message || '');
         if (PosnicPro.sales && PosnicPro.sales.itemCache) { PosnicPro.sales.itemCache.clear(); }

@@ -148,8 +148,8 @@ describe('the removal', () => {
      */
     const src = read('repositories', 'item.repository.js');
     expect(src).toMatch(/\.\.\.demoData\.seededClause\(collection\)/);
-    expect(src).toMatch(/branch_id: \{ \$in: \[branch, String\(branch\)\] \}/);
-    expect(src).toMatch(/license: \{ \$in: \[license, String\(license\)\] \}/);
+    expect(src).toMatch(/branchIds = \{ \$in: \[branch, String\(branch\)\] \}/);
+    expect(src).toMatch(/licenseIds = \{ \$in: \[license, String\(license\)\] \}/);
     for (const c of ['sales', 'quotes', 'receivings', 'customers', 'suppliers']) {
       expect(src).toContain(`demoScopeFor('${c}')`);
     }

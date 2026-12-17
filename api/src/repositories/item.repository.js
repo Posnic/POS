@@ -1362,73 +1362,53 @@ class ItemRepository extends BaseModel {
      * of anything that happened, so keeping it in the Recycle Bin would only
      * put invented money somewhere a shop can restore it from by accident.
      */
-    let salesRemoved = 0;
-    let quotesRemoved = 0;
-    let purchasesRemoved = 0;
-    let peopleRemoved = 0;
-    try {
-      /*
-       * Tagged, or shaped like a sample.
-       *
-       * Sales, purchases and quotes only started carrying demo_pack in
-       * August 2026. A shop seeded before that has samples no tag can find,
-       * and they were the ones still sitting in the Purchase History after
-       * the switch promised to remove them. The seeder's own numbering -
-       * R-DEMO-000001 beside the shop's own R-000001 - finds them, and no
-       * real document is ever numbered that way.
-       *
-       * Both id shapes are matched as well: a branch that reached a seeder
-       * as a string wrote strings, and an ObjectId-only filter would delete
-       * nothing while reporting success.
-       */
-      const demoScopeFor = (collection) => ({
-        ...demoData.seededClause(collection),
-        branch_id: { $in: [branch, String(branch)] },
-        license: { $in: [license, String(license)] },
-      });
-      const salesCol = await this.getCollection('sales');
-      salesRemoved = (await salesCol.deleteMany(demoScopeFor('sales'))).deletedCount || 0;
-      const quotesCol = await this.getCollection('quotes');
-      quotesRemoved = (await quotesCol.deleteMany(demoScopeFor('quotes'))).deletedCount || 0;
-      /* The sample purchases leave with the sample sales, or a Purchase
-         History full of DEMO rows survives the switch that promised to
-         remove them. */
-      const receivingsCol = await this.getCollection('receivings');
-      purchasesRemoved =
-        (await receivingsCol.deleteMany(demoScopeFor('receivings'))).deletedCount || 0;
-      /* The sample people go with them. A demo customer left behind after the
-         samples are cleared is a stranger in the shop's own list, and nothing
-         on the row says where they came from. */
-      const customersCol = await this.getCollection('customers');
-      peopleRemoved += (await customersCol.deleteMany(demoScopeFor('customers'))).deletedCount || 0;
-      const suppliersCol = await this.getCollection('suppliers');
-      peopleRemoved += (await suppliersCol.deleteMany(demoScopeFor('suppliers'))).deletedCount || 0;
-    } catch (e) {
-      /* Leaving the products behind is the safe half. Reported rather than
-         thrown, because a shop asking to clear samples should not be told the
-         whole thing failed when most of it worked. */
-      console.error('purgeDemoData: sample sales/quotes:', e.message);
-    }
+    const branchIds = { $in: [branch, String(branch)] };
+    const licenseIds = { $in: [license, String(license)] };
+    /*
+     * Tagged, or shaped like a sample.
+     *
+     * Sales, purchases and quotes only started carrying demo_pack in
+     * August 2026. A shop seeded before that has samples no tag can find,
+     * and they were the ones still sitting in the Purchase History after
+     * the switch promised to remove them. The seeder's own numbering -
+     * R-DEMO-000001 beside the shop's own R-000001 - finds them, and no
+     * real document is ever numbered that way.
+     *
+     * Both id shapes are matched as well: a branch that reached a seeder
+     * as a string wrote strings, and an ObjectId-only filter would delete
+     * nothing while reporting success.
+     */
+    const demoScopeFor = (collection) => ({
+      ...demoData.seededClause(collection),
+      branch_id: branchIds,
+      license: licenseIds,
+    });
+    const salesCol = await this.getCollection('sales');
+    const salesRemoved = (await salesCol.deleteMany(demoScopeFor('sales'))).deletedCount || 0;
+    const quotesCol = await this.getCollection('quotes');
+    const quotesRemoved = (await quotesCol.deleteMany(demoScopeFor('quotes'))).deletedCount || 0;
+    /* The sample purchases leave with the sample sales, or a Purchase
+       History full of DEMO rows survives the switch that promised to
+       remove them. */
+    const receivingsCol = await this.getCollection('receivings');
+    const purchasesRemoved =
+      (await receivingsCol.deleteMany(demoScopeFor('receivings'))).deletedCount || 0;
+    /* The sample people go with them. A demo customer left behind after the
+       samples are cleared is a stranger in the shop's own list, and nothing
+       on the row says where they came from. */
+    const customersCol = await this.getCollection('customers');
+    let peopleRemoved = (await customersCol.deleteMany(demoScopeFor('customers'))).deletedCount || 0;
+    const suppliersCol = await this.getCollection('suppliers');
+    peopleRemoved += (await suppliersCol.deleteMany(demoScopeFor('suppliers'))).deletedCount || 0;
 
-    const scope = { demo_pack: { $exists: true }, 'branch_access.branch_id': branch, license };
+    const scope = {
+      demo_pack: { $exists: true },
+      'branch_access.branch_id': branchIds,
+      license: licenseIds,
+    };
     const candidates = await items
       .find(scope, { projection: { _id: 1, name: 1, demo_seeded_at: 1, updated_date: 1 } })
       .toArray();
-
-    if (!candidates.length) {
-      return {
-        status: true,
-        removed: 0,
-        salesRemoved,
-        quotesRemoved,
-        purchasesRemoved,
-        kept: [],
-        message:
-          salesRemoved || quotesRemoved || purchasesRemoved
-            ? `Removed ${salesRemoved} sample sale(s), ${quotesRemoved} sample quote(s) and ${purchasesRemoved} sample purchase(s).`
-            : 'There is no demo data to remove.',
-      };
-    }
 
     /* Both shapes, because item_id is stored as a string in some collections
        and an ObjectId in others. Matching only one silently finds nothing,
@@ -1460,7 +1440,7 @@ class ItemRepository extends BaseModel {
         status: false,
         removed: 0,
         kept: [],
-        message: 'Could not check the sales history, so nothing was removed.',
+        message: 'Could not check the sales history. No sample products were removed.',
       };
     }
 
@@ -1478,7 +1458,7 @@ class ItemRepository extends BaseModel {
         status: false,
         removed: 0,
         kept: [],
-        message: 'Could not check the purchase history, so nothing was removed.',
+        message: 'Could not check the purchase history. No sample products were removed.',
       };
     }
 
@@ -1528,7 +1508,7 @@ class ItemRepository extends BaseModel {
     if (removable.length) {
       const now = new Date();
       const r = await items.updateMany(
-        { _id: { $in: removable }, license },
+        { ...scope, _id: { $in: removable } },
         {
           $set: {
             del_status: 1,
@@ -1551,15 +1531,15 @@ class ItemRepository extends BaseModel {
       const cats = await this.getCollection('categories');
       const demoCats = await cats
         .find(
-          { demo_pack: { $exists: true }, branch_id: branch, license },
+          { demo_pack: { $exists: true }, branch_id: branchIds, license: licenseIds },
           { projection: { _id: 1 } }
         )
         .toArray();
       for (const cat of demoCats) {
         const remaining = await items.countDocuments({
-          category_id: cat._id,
-          'branch_access.branch_id': branch,
-          license,
+          category_id: { $in: [cat._id, String(cat._id)] },
+          'branch_access.branch_id': branchIds,
+          license: licenseIds,
           /* LIVE products only. The purge itself soft-deletes the samples
              into the Recycle Bin, so counting binned rows meant every demo
              category was held in place by the very products this purge had
@@ -1568,14 +1548,12 @@ class ItemRepository extends BaseModel {
           del_status: { $nin: [1, '1', true] },
         });
         if (remaining === 0) {
-          await cats.deleteOne({ _id: cat._id, license });
+          await cats.deleteOne({ _id: cat._id, license: licenseIds });
           categoriesRemoved++;
         }
       }
     } catch (e) {
-      /* The products are gone either way; a leftover empty category is untidy,
-         not harmful, and must not turn a successful removal into a failure. */
-      console.error('purgeDemoData: category cleanup:', e.message);
+      throw new Error('Could not finish removing sample categories.', { cause: e });
     }
 
     /*
@@ -1591,7 +1569,7 @@ class ItemRepository extends BaseModel {
       const unitsCol = await this.getCollection('unit');
       const demoUnits = await unitsCol
         .find(
-          { demo_pack: { $exists: true }, branch_id: branch, license },
+          { demo_pack: { $exists: true }, branch_id: branchIds, license: licenseIds },
           { projection: { _id: 1 } }
         )
         .toArray();
@@ -1601,17 +1579,17 @@ class ItemRepository extends BaseModel {
              rows some editors write; matching one shape silently keeps or
              orphans the other. */
           unit_id: { $in: [u._id, String(u._id)] },
-          'branch_access.branch_id': branch,
-          license,
+          'branch_access.branch_id': branchIds,
+          license: licenseIds,
           del_status: { $nin: [1, '1', true] },
         });
         if (remaining === 0) {
-          await unitsCol.deleteOne({ _id: u._id, license });
+          await unitsCol.deleteOne({ _id: u._id, license: licenseIds });
           unitsRemoved++;
         }
       }
     } catch (e) {
-      console.error('purgeDemoData: unit cleanup:', e.message);
+      throw new Error('Could not finish removing sample units.', { cause: e });
     }
 
     return {
@@ -1632,7 +1610,7 @@ class ItemRepository extends BaseModel {
             .join(', ') +
           (kept.length > 6 ? ` and ${kept.length - 6} more` : '') +
           '.'
-        : `Removed ${removed} sample product${removed === 1 ? '' : 's'}.`,
+        : `Removed ${removed} sample product(s), ${salesRemoved} sample sale(s), ${purchasesRemoved} sample purchase(s) and ${quotesRemoved} sample quote(s).`,
     };
   }
 

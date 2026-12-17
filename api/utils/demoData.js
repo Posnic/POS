@@ -706,63 +706,29 @@ const hardwareDemoData = {
   ],
 };
 
-/*
- * Which pack a shop gets, from whatever word describes it.
- *
- * THE VOCABULARY IS NOT OURS ALONE. The word arrives from the cloud signup,
- * where the list is: retail, supermarket, restaurant, cafe, bakery, pharmacy,
- * hardware, electronics, textile, other. This file was written against a
- * different list, and the two disagreed in a way nothing reported:
- *
- *   - "electronics" matched no case, so the ELECTRICAL pack was unreachable
- *     and an electronics shop was handed groceries
- *   - "icecream" could not be sent at all, so that pack was unreachable too
- *   - "restaurant" fell to the default, so a restaurant was handed groceries
- *     when the cafe pack - prepared food and drink - is what it wanted
- *
- * Two of the seven packs could not be reached by any real signup. The failure
- * was silent because the default returns something plausible: every shop got a
- * supermarket, which looks like a decision rather than a miss.
- *
- * So both vocabularies are accepted, and the input is normalised, because
- * "Cafe" and "ice cream" are the same answers as "cafe" and "icecream" and a
- * switch on a raw string does not think so.
- */
-const DEMO_PACK_BY_TYPE = {
-  icecream: 'iceCream',
-  'ice cream': 'iceCream',
+const tradeCatalogues = require('./demo-trades.json');
 
-  cafe: 'cafe',
-  coffee: 'cafe',
-  /*
-   * A restaurant gets a restaurant now.
-   *
-   * This pointed at the cafe pack - coffee, smoothies and a croissant -
-   * because that was the closest catalogue that existed, and the note here
-   * said so: "Closer than groceries, which is where it landed before."
-   * Closer is not right. A restaurant that signed up was shown a coffee
-   * shop and had to delete the whole thing before it could start.
-   */
-  restaurant: 'restaurant',
+function catalogueForTrade(trade) {
+  const categories = Object.keys(trade.categories).map((name) => ({ name, description: name }));
+  const products = Object.entries(trade.categories).flatMap(([category, prices]) =>
+    Object.entries(prices).map(([name, price]) => ({ name, category, price, unit: 'piece', stock: 30 }))
+  );
+  for (const [category, services] of Object.entries(trade.services || {})) {
+    categories.push({ name: category, description: category });
+    for (const [name, price] of Object.entries(services)) {
+      products.push({ name, category, price, unit: 'visit', stock: 0, item_kind: 'service', track_inventory: false });
+    }
+  }
+  return { categories, products };
+}
 
-  bakery: 'bakery',
-
-  supermarket: 'supermarket',
-  kirana: 'supermarket',
-  grocery: 'supermarket',
-  groceries: 'supermarket',
-  retail: 'supermarket',
-
-  textile: 'textile',
-  textiles: 'textile',
-  apparel: 'textile',
-  clothing: 'textile',
-
-  electrical: 'electrical',
-  electronics: 'electronics',
-
-  hardware: 'hardware',
-};
+const aliases = new Map(Object.entries({
+  icecream: 'iceCream', 'ice cream': 'iceCream', coffee: 'cafe', coffee_shop: 'cafe',
+  super_market: 'supermarket', kirana: 'supermarket', grocery: 'supermarket', groceries: 'supermarket',
+  general: 'retail', textiles: 'textile', apparel: 'textile', clothing: 'textile',
+  electronics_store: 'electronics', 'auto parts': 'auto_parts', autoparts: 'auto_parts',
+  automobile: 'auto_parts', garage: 'auto_parts', chemist: 'pharmacy', medical: 'pharmacy',
+}));
 
 const DEMO_PACKS = {
   iceCream: iceCreamDemoData,
@@ -772,24 +738,10 @@ const DEMO_PACKS = {
   supermarket: supermarketDemoData,
   textile: textileDemoData,
   electrical: electricalDemoData,
-  electronics: electricalDemoData,
+  ...Object.fromEntries(Object.entries(tradeCatalogues).map(([key, trade]) => [key, catalogueForTrade(trade)])),
   hardware: hardwareDemoData,
 };
 
-/*
- * The packs a shop can be offered, in the order a chooser should list them.
- *
- * SEPARATE FROM DEMO_PACK_BY_TYPE on purpose. That map is an INPUT vocabulary -
- * every word a signup form, an onboarding answer or a Gateway payload might use
- * for a trade, and several of them point at the same pack ("kirana", "grocery"
- * and "retail" are all the supermarket set). Showing that map to somebody
- * choosing an industry would offer them the same catalogue five times under
- * five names.
- *
- * This is the OUTPUT list: one entry per distinct catalogue, with the words a
- * shopkeeper would use for their own trade. A pack added to DEMO_PACKS without
- * a line here fails the test rather than quietly never being offered.
- */
 const DEMO_PACK_LABELS = {
   supermarket: 'Supermarket, kirana & grocery',
   restaurant: 'Restaurant',
@@ -800,7 +752,8 @@ const DEMO_PACK_LABELS = {
   bakery: 'Bakery',
   iceCream: 'Ice cream parlour',
   textile: 'Clothing & textiles',
-  electrical: 'Electronics & electrical',
+  electrical: 'Electrical supplies',
+  ...Object.fromEntries(Object.entries(tradeCatalogues).map(([key, trade]) => [key, trade.label])),
   hardware: 'Hardware & tools',
 };
 
@@ -827,33 +780,20 @@ function listDemoPacks() {
   });
 }
 
-/*
- * Is this a pack a caller may ask for by name?
- *
- * getDemoDataByType falls back to supermarket for anything it does not know,
- * which is right when the input is a trade somebody typed - but wrong when it
- * is a deliberate choice from a list. Silently installing groceries into a
- * bakery because a key was misspelt is a bad answer delivered confidently.
- */
+// Explicit choices must resolve to a known catalogue. Free-text signup uses the general fallback.
 function isDemoPack(key) {
   if (Object.prototype.hasOwnProperty.call(DEMO_PACK_LABELS, String(key || ''))) return true;
-  /* Dataset trades are packs too - the website's per-currency zips. Resolved
-     through the same normaliser the installer uses, so the chooser and the
-     validator can never disagree about what a key means. */
-  // eslint-disable-next-line global-require
-  const { datasetKeyFor } = require('../src/services/demo-dataset');
-  return datasetKeyFor(key) !== null;
+  return aliases.has(String(key || '').trim().toLowerCase());
+}
+
+function packKeyFor(businessType) {
+  const key = String(businessType || '').trim().toLowerCase();
+  const canonical = aliases.get(key) || key;
+  return Object.hasOwn(DEMO_PACKS, canonical) ? canonical : 'other';
 }
 
 function getDemoDataByType(businessType) {
-  const key = String(businessType == null ? '' : businessType)
-    .trim()
-    .toLowerCase();
-  const pack = DEMO_PACK_BY_TYPE[key];
-  /* Generic retail default: a kirana/supermarket set fits most shops, and is
-     the right answer for "retail", "pharmacy" and "other", which have no pack
-     of their own yet. */
-  return DEMO_PACKS[pack] || supermarketDemoData;
+  return DEMO_PACKS[packKeyFor(businessType)];
 }
 
 /*
@@ -918,6 +858,7 @@ function attachImages() {
 attachImages();
 
 module.exports = {
+  packKeyFor,
   getDemoDataByType,
   listDemoPacks,
   isDemoPack,

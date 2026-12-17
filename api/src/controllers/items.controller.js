@@ -1384,6 +1384,9 @@ class ItemsController extends BaseController {
       if (req.user?.access?.item?.write === false) {
         return this.sendError(res, ERROR_MESSAGES.UNAUTHORIZED, 403);
       }
+      if (req.body?.businessType && req.user?.access?.item?.delete === false) {
+        return this.sendError(res, ERROR_MESSAGES.UNAUTHORIZED, 403);
+      }
       await this.ensureContext(req);
       const InstallService = require('../services/install.service');
       const installer = new InstallService();
@@ -1448,7 +1451,8 @@ class ItemsController extends BaseController {
         if (cur) {
           const extra = await demoDatasetSvc.listDatasetPacks(cur);
           for (const row of extra) {
-            if (!packs.some((x) => x.key === row.key)) packs.push(row);
+            const existing = packs.find((pack) => pack.key === row.key);
+            if (existing) Object.assign(existing, row);
           }
         }
       } catch (e) {
@@ -1465,11 +1469,13 @@ class ItemsController extends BaseController {
         const row = await db.collection('items').findOne(
           {
             demo_pack: { $exists: true },
-            license: new ObjectId(String(this.model.licenseId)),
+            'branch_access.branch_id': { $in: [new ObjectId(String(this.model.branchId)), String(this.model.branchId)] },
+            license: { $in: [new ObjectId(String(this.model.licenseId)), String(this.model.licenseId)] },
+            del_status: { $nin: [1, '1', true] },
           },
-          { projection: { demo_pack: 1 } }
+          { projection: { demo_pack: 1 }, sort: { demo_seeded_at: -1, _id: -1 } }
         );
-        current = (row && row.demo_pack) || null;
+        current = row ? require('../../utils/demoData').packKeyFor(row.demo_pack) : null;
       } catch (e) {
         /* A shop with no samples has no current pack, which is a fact about
            the shop and not a failure to report. */

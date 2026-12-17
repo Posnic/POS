@@ -47,48 +47,25 @@ const MAX_ZIP_BYTES = 25 * 1024 * 1024;
  * plus one entry here makes it installable everywhere; the entry without the
  * upload fails the availability probe and is simply not offered.
  */
-const DATASET_TRADES = {
-  auto_parts: 'Auto parts & garage',
-  restaurant: 'Restaurant & cafe',
-  bakery: 'Bakery',
-  textile: 'Clothing & textiles',
-  hardware: 'Hardware & tools',
-  pharmacy: 'Pharmacy',
-  retail: 'Supermarket & general retail',
-};
+const { packKeyFor, DEMO_PACK_LABELS, isDemoPack } = require('../../utils/demoData');
 
-/* Input vocabulary -> dataset key, same idea as DEMO_PACK_BY_TYPE. */
-const DATASET_KEY_BY_TYPE = {
-  auto_parts: 'auto_parts',
-  'auto parts': 'auto_parts',
-  autoparts: 'auto_parts',
-  automobile: 'auto_parts',
-  garage: 'auto_parts',
-  restaurant: 'restaurant',
-  cafe: 'restaurant',
-  coffee: 'restaurant',
-  bakery: 'bakery',
-  textile: 'textile',
-  textiles: 'textile',
-  apparel: 'textile',
-  clothing: 'textile',
-  hardware: 'hardware',
-  pharmacy: 'pharmacy',
-  chemist: 'pharmacy',
-  medical: 'pharmacy',
-  retail: 'retail',
-  supermarket: 'retail',
-  kirana: 'retail',
-  grocery: 'retail',
-  groceries: 'retail',
-  general: 'retail',
+// The public archive names differ from the signup keys for these three trades.
+const archives = {
+  cafe: 'coffee_shop', electronics: 'electronics_store', supermarket: 'super_market',
 };
+const datasetTrades = [
+  'agriculture_store', 'auto_parts', 'bakery', 'cafe', 'construction_materials',
+  'convenience_store', 'cosmetics_store', 'electronics', 'furniture_store', 'hardware',
+  'other', 'pet_store', 'pharmacy', 'restaurant', 'retail', 'sports_store', 'stationery_bookshop',
+  'steel_manufacturing', 'supermarket', 'textile', 'toy_store',
+];
+const DATASET_TRADES = Object.fromEntries(datasetTrades.map(key => [key, DEMO_PACK_LABELS[key]]));
 
 function datasetKeyFor(businessType) {
-  const key = String(businessType == null ? '' : businessType)
-    .trim()
-    .toLowerCase();
-  return DATASET_KEY_BY_TYPE[key] || null;
+  const input = String(businessType || '').trim().toLowerCase();
+  if (!isDemoPack(input)) return null;
+  const key = packKeyFor(input);
+  return Object.hasOwn(DATASET_TRADES, key) ? (archives[key] || key) : null;
 }
 
 function datasetUrl(currency, trade) {
@@ -383,20 +360,11 @@ async function datasetAvailable(currency, trade) {
 
 /* The chooser rows for the website trades this currency actually has. */
 async function listDatasetPacks(currency) {
-  const rows = [];
-  for (const [trade, label] of Object.entries(DATASET_TRADES)) {
-    if (await datasetAvailable(currency, trade)) {
-      rows.push({
-        key: trade,
-        label,
-        categories: null,
-        products: null,
-        photos: null,
-        dataset: true,
-      });
-    }
-  }
-  return rows;
+  const rows = await Promise.all(Object.entries(DATASET_TRADES).map(async ([key, label]) => {
+    if (!(await datasetAvailable(currency, datasetKeyFor(key)))) return null;
+    return { key, label, categories: null, products: null, photos: null, dataset: true };
+  }));
+  return rows.filter(Boolean);
 }
 
 module.exports = {

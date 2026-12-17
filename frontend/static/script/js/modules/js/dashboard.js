@@ -1052,7 +1052,7 @@ PosnicPro.dashboard.loadDemoCard = function () {
     var quiet = PosnicPro.local.get('demo_card_kept');
     if (quiet && (Date.now() - Number(quiet)) < 30 * 24 * 60 * 60 * 1000) { return; }
     PosnicPro.demoSamples.load(function (status) {
-        if (!status || !status.on || !(Number(status.total) > 0)) {
+        if (!PosnicPro.demoSamples.hasSamplesToRemove(status)) {
             $('#demo_data_card').hide();
             PosnicPro.demoSamples.paint();
             return;

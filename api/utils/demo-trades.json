@@ -1,0 +1,384 @@
+{
+  "auto_parts": {
+    "label": "Auto parts & garage",
+    "categories": {
+      "Filters": {
+        "Oil filter": 8,
+        "Air filter": 14
+      },
+      "Car care": {
+        "Coolant concentrate": 12,
+        "Microfibre detailing mitt": 6
+      }
+    }
+  },
+  "bar_pub": {
+    "label": "Bar & pub",
+    "categories": {
+      "Bar menu": {
+        "Draft lager": 5,
+        "Ginger highball": 8
+      },
+      "Bar snacks": {
+        "Salted pretzels": 4,
+        "Spiced peanuts": 3
+      }
+    }
+  },
+  "clinic_medical": {
+    "label": "Medical clinic",
+    "categories": {
+      "Clinical supplies": {
+        "Gauze roll": 3,
+        "Examination gloves (box)": 9
+      },
+      "Patient supplies": {
+        "Paper tape": 2,
+        "Digital thermometer": 10
+      }
+    },
+    "services": {
+      "Consultations": {
+        "Clinic consultation": 35,
+        "Follow-up visit": 20
+      }
+    }
+  },
+  "construction_materials": {
+    "label": "Construction materials",
+    "categories": {
+      "Masonry": {
+        "Concrete block": 3,
+        "Cement bag": 12
+      },
+      "Finishing": {
+        "Grout bag": 8,
+        "Wall putty tub": 11
+      }
+    }
+  },
+  "convenience_store": {
+    "label": "Convenience store",
+    "categories": {
+      "Ready to eat": {
+        "Trail mix pouch": 2,
+        "Instant noodle cup": 3
+      },
+      "Travel essentials": {
+        "Pocket tissues": 1,
+        "Travel toothbrush": 2
+      }
+    }
+  },
+  "cosmetics_store": {
+    "label": "Cosmetics",
+    "categories": {
+      "Makeup": {
+        "Coral lipstick": 9,
+        "Brow pencil": 6
+      },
+      "Skin care": {
+        "Cleansing balm": 12,
+        "Face mist": 8
+      }
+    }
+  },
+  "electronics": {
+    "label": "Consumer electronics",
+    "categories": {
+      "Audio": {
+        "Bluetooth speaker": 35,
+        "Wired headphones": 18
+      },
+      "Computer accessories": {
+        "Wireless keyboard": 32,
+        "USB webcam": 28
+      }
+    }
+  },
+  "fashion_boutique": {
+    "label": "Fashion boutique",
+    "categories": {
+      "Collection": {
+        "Wrap dress": 59,
+        "Linen jumpsuit": 65
+      },
+      "Accessories": {
+        "Silk headband": 12,
+        "Woven clutch": 28
+      }
+    }
+  },
+  "florist": {
+    "label": "Florist",
+    "categories": {
+      "Cut flowers": {
+        "Rose bouquet": 24,
+        "Lily stem": 4
+      },
+      "Arrangements": {
+        "Seasonal posy": 18,
+        "Table centrepiece": 32
+      }
+    }
+  },
+  "food_truck": {
+    "label": "Food truck",
+    "categories": {
+      "Street food": {
+        "Bean taco": 4,
+        "Grilled corn cup": 3
+      },
+      "Truck specials": {
+        "Rice burrito": 7,
+        "Loaded nachos": 6
+      }
+    }
+  },
+  "footwear_store": {
+    "label": "Footwear",
+    "categories": {
+      "Shoes": {
+        "Canvas trainers": 35,
+        "Leather loafers": 55
+      },
+      "Shoe care": {
+        "Suede brush": 6,
+        "Replacement laces": 3
+      }
+    }
+  },
+  "furniture_store": {
+    "label": "Furniture",
+    "categories": {
+      "Seating": {
+        "Oak dining chair": 85,
+        "Upholstered stool": 55
+      },
+      "Tables": {
+        "Bedside table": 75,
+        "Coffee table": 120
+      }
+    }
+  },
+  "gift_shop": {
+    "label": "Gift shop",
+    "categories": {
+      "Keepsakes": {
+        "Photo frame": 12,
+        "Ceramic keepsake box": 15
+      },
+      "Gift wrapping": {
+        "Ribbon spool": 3,
+        "Patterned gift bag": 2
+      }
+    }
+  },
+  "home_goods_store": {
+    "label": "Home goods",
+    "categories": {
+      "Kitchen linen": {
+        "Cotton apron": 12,
+        "Linen tea towel": 7
+      },
+      "Home storage": {
+        "Woven basket": 20,
+        "Drawer organiser": 9
+      }
+    }
+  },
+  "jewelry_store": {
+    "label": "Jewellery",
+    "categories": {
+      "Jewellery": {
+        "Silver pendant": 38,
+        "Stud earrings": 22
+      },
+      "Jewellery care": {
+        "Polishing cloth": 5,
+        "Ring case": 8
+      }
+    }
+  },
+  "mobile_phone_shop": {
+    "label": "Mobile phones",
+    "categories": {
+      "Phones": {
+        "Dual SIM handset": 110,
+        "Flip phone": 55
+      },
+      "Phone accessories": {
+        "Tempered screen protector": 8,
+        "Silicone phone case": 12
+      }
+    }
+  },
+  "optical_store": {
+    "label": "Optical shop",
+    "categories": {
+      "Frames": {
+        "Acetate frame": 50,
+        "Metal frame": 45
+      },
+      "Lens care": {
+        "Lens spray": 6,
+        "Hard glasses case": 8
+      }
+    }
+  },
+  "pet_store": {
+    "label": "Pet supplies",
+    "categories": {
+      "Pet food": {
+        "Cat kibble pouch": 4,
+        "Dog biscuit bag": 6
+      },
+      "Pet accessories": {
+        "Adjustable collar": 10,
+        "Cat teaser wand": 7
+      }
+    }
+  },
+  "pharmacy": {
+    "label": "Pharmacy",
+    "categories": {
+      "First aid": {
+        "Adhesive bandages": 3,
+        "Sterile dressing pads": 4
+      },
+      "Health supplies": {
+        "Tablet organiser": 5,
+        "Instant cold pack": 3
+      }
+    }
+  },
+  "retail": {
+    "label": "General retail",
+    "categories": {
+      "Household essentials": {
+        "Pocket comb": 2,
+        "Clothes pegs": 3
+      },
+      "Everyday goods": {
+        "Refillable water bottle": 8,
+        "Canvas shopping bag": 5
+      }
+    }
+  },
+  "salon_spa": {
+    "label": "Salon & spa",
+    "categories": {
+      "Hair care": {
+        "Conditioning mask": 16,
+        "Styling mousse": 10
+      },
+      "Spa supplies": {
+        "Massage oil": 14,
+        "Facial headband": 6
+      }
+    },
+    "services": {
+      "Salon services": {
+        "Haircut and finish": 24,
+        "Express manicure": 16
+      }
+    }
+  },
+  "service_repair": {
+    "label": "Service & repair",
+    "categories": {
+      "Repair supplies": {
+        "Precision bit set": 12,
+        "Solder wire spool": 8
+      },
+      "Replacement parts": {
+        "Fan assembly": 18,
+        "Power socket module": 9
+      }
+    },
+    "services": {
+      "Workshop services": {
+        "Diagnostic inspection": 25,
+        "Component replacement labour": 35
+      }
+    }
+  },
+  "sports_store": {
+    "label": "Sporting goods",
+    "categories": {
+      "Training gear": {
+        "Resistance band": 8,
+        "Skipping rope": 7
+      },
+      "Team sports": {
+        "Football": 18,
+        "Batting gloves": 22
+      }
+    }
+  },
+  "stationery_bookshop": {
+    "label": "Stationery & books",
+    "categories": {
+      "Paper goods": {
+        "Sketchbook": 6,
+        "Index cards": 3
+      },
+      "Books": {
+        "Pocket dictionary": 9,
+        "Travel journal": 12
+      }
+    }
+  },
+  "toy_store": {
+    "label": "Toys",
+    "categories": {
+      "Puzzles": {
+        "Wooden shape puzzle": 12,
+        "Jigsaw set": 14
+      },
+      "Play sets": {
+        "Building bricks": 20,
+        "Model train": 18
+      }
+    }
+  },
+  "steel_manufacturing": {
+    "label": "Steel manufacturing",
+    "categories": {
+      "Steel stock": {
+        "Mild steel flat bar": 18,
+        "Galvanised sheet": 30
+      },
+      "Sections": {
+        "Steel angle section": 22,
+        "Square hollow section": 26
+      }
+    }
+  },
+  "agriculture_store": {
+    "label": "Agricultural supplies",
+    "categories": {
+      "Growing supplies": {
+        "Seedling tray": 4,
+        "Potting mix bag": 8
+      },
+      "Irrigation": {
+        "Drip emitter set": 6,
+        "Hose connector": 3
+      }
+    }
+  },
+  "other": {
+    "label": "Other business",
+    "categories": {
+      "Office supplies": {
+        "Document wallet": 3,
+        "Desk calendar": 6
+      },
+      "Counter supplies": {
+        "Display stand": 8,
+        "Counter organiser": 10
+      }
+    }
+  }
+}

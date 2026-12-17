@@ -102,7 +102,7 @@ describe('the availability rule: posnic.com is optional', () => {
     expect(after).toMatch(/getDemoDataByType\(businessType\)/);
     /* and rows are tagged with the CANONICAL key, which the purge and the
        chooser's current-pack read back */
-    expect(after).toMatch(/packTag = demoDatasetSvc\.datasetKeyFor\(businessType\)/);
+    expect(svc).toMatch(/packTag = packKeyFor\(businessType\)/);
   });
 
   test('the chooser can only gain rows from the probe, never lose the page', () => {

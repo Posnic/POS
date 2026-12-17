@@ -87,7 +87,9 @@ describe('purgeDemoData', () => {
           return { deletedCount: 1 };
         },
       },
-      receivings: { find: () => ({ toArray: async () => receivings }) },
+      receivings: { deleteMany: async () => ({ deletedCount: 0 }), find: () => ({ toArray: async () => receivings }) },
+      customers: { deleteMany: async () => ({ deletedCount: 0 }) },
+      suppliers: { deleteMany: async () => ({ deletedCount: 0 }) },
       quotes: {
         deleteMany: async (f) => {
           deleted.push(['quotes', f]);
@@ -122,6 +124,21 @@ describe('purgeDemoData', () => {
     const r = await run();
     expect(r.status).toBe(true);
     expect(r.removed).toBe(0);
+    expect(updateMany).not.toHaveBeenCalled();
+  });
+
+  test('retries remove leftover sales and masters after the products are already gone', async () => {
+    setup({ categories: [{ _id: 'c1' }], units: [{ _id: 'u1' }] });
+    const result = await run();
+    expect(result.salesRemoved).toBe(1);
+    expect(deletedCategories).toEqual(['c1']);
+    expect(deletedUnits).toEqual(['u1']);
+  });
+
+  test('a failed sale deletion is reported to the caller', async () => {
+    setup();
+    collections.sales.deleteMany = jest.fn().mockRejectedValue(new Error('write failed'));
+    await expect(run()).rejects.toThrow('write failed');
     expect(updateMany).not.toHaveBeenCalled();
   });
 
@@ -207,7 +224,7 @@ describe('purgeDemoData', () => {
       expect(r.status).toBe(false);
       expect(r.removed).toBe(0);
       expect(updateMany).not.toHaveBeenCalled();
-      expect(r.message).toMatch(/nothing was removed/i);
+      expect(r.message).toMatch(/no sample products were removed/i);
       jest.restoreAllMocks();
     });
   });

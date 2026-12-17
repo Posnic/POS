@@ -875,13 +875,42 @@
                     <div class="form-group">
                         <label>Business Type</label>
                         <select id="qBusinessType">
-                            <option value="supermarket" selected>🛒 Supermarket / Kirana Store</option>
-                            <option value="textile">🧵 Textile / Garment Shop</option>
-                            <option value="electrical">💡 Electrical Shop</option>
-                            <option value="hardware">🔧 Hardware Shop</option>
-                            <option value="cafe">☕ Cafe / Restaurant</option>
-                            <option value="bakery">🥐 Bakery</option>
-                            <option value="icecream">🍦 Ice Cream Parlour</option>
+                            <option value="supermarket">Supermarket / Kirana store</option>
+                            <option value="restaurant">Restaurant</option>
+                            <option value="cafe">Cafe / Coffee shop</option>
+                            <option value="bakery">Bakery</option>
+                            <option value="iceCream">Ice cream parlour</option>
+                            <option value="textile">Clothing &amp; textiles</option>
+                            <option value="electrical">Electrical supplies</option>
+                            <option value="hardware">Hardware &amp; tools</option>
+                            <option value="auto_parts">Auto parts &amp; garage</option>
+                            <option value="bar_pub">Bar &amp; pub</option>
+                            <option value="clinic_medical">Medical clinic</option>
+                            <option value="construction_materials">Construction materials</option>
+                            <option value="convenience_store">Convenience store</option>
+                            <option value="cosmetics_store">Cosmetics</option>
+                            <option value="electronics">Consumer electronics</option>
+                            <option value="fashion_boutique">Fashion boutique</option>
+                            <option value="florist">Florist</option>
+                            <option value="food_truck">Food truck</option>
+                            <option value="footwear_store">Footwear</option>
+                            <option value="furniture_store">Furniture</option>
+                            <option value="gift_shop">Gift shop</option>
+                            <option value="home_goods_store">Home goods</option>
+                            <option value="jewelry_store">Jewellery</option>
+                            <option value="mobile_phone_shop">Mobile phones</option>
+                            <option value="optical_store">Optical shop</option>
+                            <option value="pet_store">Pet supplies</option>
+                            <option value="pharmacy">Pharmacy</option>
+                            <option value="retail">General retail</option>
+                            <option value="salon_spa">Salon &amp; spa</option>
+                            <option value="service_repair">Service &amp; repair</option>
+                            <option value="sports_store">Sporting goods</option>
+                            <option value="stationery_bookshop">Stationery &amp; books</option>
+                            <option value="toy_store">Toys</option>
+                            <option value="steel_manufacturing">Steel manufacturing</option>
+                            <option value="agriculture_store">Agricultural supplies</option>
+                            <option value="other">Other business</option>
                         </select>
                     </div>
                     <div class="form-group" style="display:flex;align-items:end;">
@@ -1049,31 +1078,7 @@
                         <div id="businessTypeSection" style="display: none; margin-left: 30px; margin-top: 15px;">
                             <label style="font-weight: 600; margin-bottom: 10px; display: block;">Select Your Business Type:</label>
                             
-                            <div style="display: flex; flex-direction: column; gap: 12px;">
-                                <label class="business-type-option" style="display: flex; align-items: center; padding: 12px; background: white; border: 2px solid #dee2e6; border-radius: 6px; cursor: pointer; transition: all 0.3s;">
-                                    <input type="radio" name="businessType" value="icecream" style="width: 18px; height: 18px; margin-right: 12px; cursor: pointer;">
-                                    <div>
-                                        <div style="font-weight: 600; color: #3D85C6;">🍦 Ice Cream Shop</div>
-                                        <div style="font-size: 13px; color: #6c757d; margin-top: 3px;">Ice cream flavors, toppings, cones, sundaes (15 products)</div>
-                                    </div>
-                                </label>
-                                
-                                <label class="business-type-option" style="display: flex; align-items: center; padding: 12px; background: white; border: 2px solid #dee2e6; border-radius: 6px; cursor: pointer; transition: all 0.3s;">
-                                    <input type="radio" name="businessType" value="cafe" style="width: 18px; height: 18px; margin-right: 12px; cursor: pointer;">
-                                    <div>
-                                        <div style="font-weight: 600; color: #3D85C6;">☕ Cafe & Supermarket</div>
-                                        <div style="font-size: 13px; color: #6c757d; margin-top: 3px;">Coffee, beverages, snacks, groceries (15 products)</div>
-                                    </div>
-                                </label>
-                                
-                                <label class="business-type-option" style="display: flex; align-items: center; padding: 12px; background: white; border: 2px solid #dee2e6; border-radius: 6px; cursor: pointer; transition: all 0.3s;">
-                                    <input type="radio" name="businessType" value="bakery" style="width: 18px; height: 18px; margin-right: 12px; cursor: pointer;">
-                                    <div>
-                                        <div style="font-weight: 600; color: #3D85C6;">🥖 Bakery & Others</div>
-                                        <div style="font-size: 13px; color: #6c757d; margin-top: 3px;">Bread, pastries, cakes, baked goods (15 products)</div>
-                                    </div>
-                                </label>
-                            </div>
+                            <select id="fullBusinessType" aria-label="Business type"></select>
                         </div>
                     </div>
 
@@ -1962,15 +1967,16 @@ const form = document.getElementById('installForm');
         const loadDemoDataCheckbox = document.getElementById('loadDemoData');
         const businessTypeSection = document.getElementById('businessTypeSection');
         
+        const fullBusinessType = document.getElementById('fullBusinessType');
+        for (const option of document.getElementById('qBusinessType').options) {
+            fullBusinessType.add(option.cloneNode(true));
+        }
         loadDemoDataCheckbox.addEventListener('change', (e) => {
             if (e.target.checked) {
                 businessTypeSection.style.display = 'block';
             } else {
                 businessTypeSection.style.display = 'none';
-                // Uncheck all business type radios
-                document.querySelectorAll('input[name="businessType"]').forEach(radio => {
-                    radio.checked = false;
-                });
+
             }
         });
 
@@ -2252,7 +2258,7 @@ const form = document.getElementById('installForm');
             
             // Get demo data settings
             const loadDemoData = document.getElementById('loadDemoData').checked;
-            const businessType = loadDemoData ? document.querySelector('input[name="businessType"]:checked')?.value : null;
+            const businessType = loadDemoData ? fullBusinessType.value : null;
             
             // Get database credentials
             const dbUsername = document.getElementById('dbUsername').value;

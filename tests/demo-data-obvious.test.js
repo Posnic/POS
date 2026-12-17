@@ -52,8 +52,10 @@ test('every page says so while there are samples, once and not twice', () => {
 test('nothing is said until the server says there is something to say', () => {
   /* A shop whose samples are all gone but whose switch is still on used to be
      told it had samples. The count is what decides now, not the switch. */
-  assert.match(samples, /if \(!s \|\| !s\.on \|\| !\(Number\(s\.total\) > 0\)\) \{ return false; \}/,
-    'the bar is shown without knowing whether any samples remain');
+  const hasSamples = Function('return (' + samples.match(/hasSamplesToRemove: (function [\s\S]*?\n    })/)[1] + ')')();
+  assert.equal(hasSamples({ on: false, total: 14, counts: { sales: 14 } }), true);
+  assert.equal(hasSamples({ on: false, total: 2, counts: { items: 2 } }), false);
+  assert.equal(hasSamples({ on: true, total: 0 }), false);
   assert.match(samples, /url: 'items\/demo\/status'/, 'nothing reads the count');
   assert.match(samples, /self\._status = \{ on: false, total: 0, counts: \{\} \};[\s\S]{0,200}\}\);\s*\},/,
     'a failed count is treated as "there are samples"');
@@ -74,7 +76,7 @@ test('the dashboard says how many of each kind, and removes them from there', ()
   }
   assert.ok(DASH_HTML.includes('lang_demo_card_help'), 'the card does not say the figures on the page include the samples');
   assert.match(DASH_JS, /PosnicPro\.demoSamples\.load\(function \(status\) \{/, 'the card does not read the count');
-  assert.match(DASH_JS, /if \(!status \|\| !status\.on \|\| !\(Number\(status\.total\) > 0\)\)/, 'the card shows with nothing to show');
+  assert.match(DASH_JS, /if \(!PosnicPro\.demoSamples\.hasSamplesToRemove\(status\)\)/);
   assert.match(DASH_JS, /on\('click', '#demo_card_remove', function \(\) \{\s*PosnicPro\.demoSamples\.remove\(\);/);
   /* Kept for a month, not for ever: somebody interrupted at the counter
      should be asked again. */
@@ -103,7 +105,7 @@ test('one removal, reached from all three doors', () => {
     'the samples are removed before the switch is off');
   assert.match(remove, /module_demo_data_enable: false/);
   assert.match(remove, /PosnicPro\.settings\._demoWasOn = false;/, 'the next settings save would ask to remove them again');
-  assert.match(remove, /harmless = \/nothing\|no sample\|not found\/i\.test\(msg\)/, 'nothing to remove is reported as a failure');
+  assert.match(remove, /done\(false, resp\)/, 'a failed cleanup must be retryable');
   /* All three doors, one implementation. */
   assert.match(JS, /removeAll: function \(\) \{\s*PosnicPro\.demoSamples\.remove\(\);\s*\},/, 'the settings page keeps its own copy of the deletion');
   assert.match(SHELL, /on\('click', '#demo_data_bar_remove', function \(\) \{\s*PosnicPro\.demoSamples\.remove\(\);/);

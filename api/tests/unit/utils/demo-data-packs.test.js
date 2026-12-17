@@ -2,51 +2,15 @@
 
 const demo = require('../../../utils/demoData');
 
-/*
- * Which demo pack a new shop receives.
- *
- * THE BUG THIS EXISTS FOR: the vocabulary is not ours alone. The business type
- * arrives from the cloud signup, whose list is retail, supermarket, restaurant,
- * cafe, bakery, pharmacy, hardware, electronics, textile, other. This file was
- * written against a different list, and the two disagreed silently -
- * "electronics" matched nothing, so the electrical pack was unreachable and an
- * electronics shop was handed groceries.
- *
- * Silent because the default returns something plausible. Every shop got a
- * supermarket, which reads as a decision rather than a miss, and two of the
- * seven packs could not be reached by any real signup at all.
- *
- * So these tests are written against the SIGNUP's words, not this module's.
- */
-
-const packName = (() => {
-  const byRef = new Map([
-    [demo.iceCreamDemoData, 'iceCream'],
-    [demo.restaurantDemoData, 'restaurant'],
-    [demo.cafeDemoData, 'cafe'],
-    [demo.bakeryDemoData, 'bakery'],
-    [demo.supermarketDemoData, 'supermarket'],
-    [demo.textileDemoData, 'textile'],
-    [demo.electricalDemoData, 'electrical'],
-    [demo.hardwareDemoData, 'hardware'],
-  ]);
-  return (t) => byRef.get(demo.getDemoDataByType(t)) || 'UNKNOWN';
-})();
-
-/* The exact list in web-api's BUSINESS_TYPES. If that list changes, this one
-   must too - which is the point of writing it out rather than importing it. */
 const SIGNUP_TYPES = [
-  'retail',
-  'supermarket',
-  'restaurant',
-  'cafe',
-  'bakery',
-  'pharmacy',
-  'hardware',
-  'electronics',
-  'textile',
-  'other',
+  'auto_parts', 'bakery', 'bar_pub', 'cafe', 'clinic_medical', 'construction_materials',
+  'convenience_store', 'cosmetics_store', 'electronics', 'fashion_boutique', 'florist', 'food_truck',
+  'footwear_store', 'furniture_store', 'gift_shop', 'hardware', 'home_goods_store', 'jewelry_store',
+  'mobile_phone_shop', 'optical_store', 'pet_store', 'pharmacy', 'restaurant', 'retail', 'salon_spa',
+  'service_repair', 'sports_store', 'stationery_bookshop', 'supermarket', 'textile', 'toy_store',
+  'steel_manufacturing', 'agriculture_store', 'other',
 ];
+const packName = demo.packKeyFor;
 
 describe('getDemoDataByType', () => {
   describe('every word the signup can send', () => {
@@ -59,30 +23,22 @@ describe('getDemoDataByType', () => {
       expect(pack.products.length).toBeGreaterThan(0);
     });
 
-    test('an electronics shop gets the electrical pack, not groceries', () => {
-      /* The original bug, named. */
-      expect(packName('electronics')).toBe('electrical');
-    });
-
-    test('a restaurant gets a restaurant', () => {
-      /*
-       * It got the CAFE pack for a while - espresso, a smoothie, a croissant
-       * and a litre of milk - because that was the closest catalogue that
-       * existed and the note in demoData.js said so: "Closer than groceries,
-       * which is where it landed before." Closer is not right; a restaurant
-       * had to delete fifteen coffee-shop products before typing its first
-       * dish. It has its own pack now.
-       */
-      expect(packName('restaurant')).toBe('restaurant');
-      expect(packName('cafe')).toBe('cafe');
-    });
-
-    test('trades with no pack of their own fall back, and say so by behaviour', () => {
-      /* retail, pharmacy and other have no pack yet. A supermarket set fits a
-         general shop, so the fallback is a real answer rather than an error. */
-      for (const t of ['retail', 'pharmacy', 'other']) {
-        expect(packName(t)).toBe('supermarket');
+    test('every signup trade has its own purchasable catalogue and desktop choice', () => {
+      const wizard = require('fs').readFileSync(require('path').join(__dirname, '../../../../src/install-wizard.html'), 'utf8');
+      const choices = wizard.match(/<select id="qBusinessType">([\s\S]*?)<\/select>/)[1];
+      const signatures = new Set();
+      for (const key of SIGNUP_TYPES) {
+        expect(packName(key)).toBe(key);
+        expect(choices).toContain('value="' + key + '"');
+        const pack = demo.getDemoDataByType(key);
+        const categories = new Set(pack.categories.map(row => row.name));
+        for (const product of pack.products) {
+          expect(categories.has(product.category)).toBe(true);
+          expect(product.price).toBeGreaterThan(0);
+        }
+        signatures.add(pack.products.map(row => row.name).sort().join('|'));
       }
+      expect(signatures.size).toBe(SIGNUP_TYPES.length);
     });
   });
 
@@ -94,7 +50,7 @@ describe('getDemoDataByType', () => {
 
     test('the electrical pack can be selected by either word', () => {
       expect(packName('electrical')).toBe('electrical');
-      expect(packName('electronics')).toBe('electrical');
+      expect(packName('electronics')).toBe('electronics');
     });
   });
 
@@ -102,7 +58,7 @@ describe('getDemoDataByType', () => {
     test('case and surrounding space do not change the answer', () => {
       expect(packName('Cafe')).toBe('cafe');
       expect(packName('  BAKERY  ')).toBe('bakery');
-      expect(packName(' Electronics ')).toBe('electrical');
+      expect(packName(' Electronics ')).toBe('electronics');
     });
 
     test('nothing at all still returns a usable pack', () => {
@@ -114,7 +70,7 @@ describe('getDemoDataByType', () => {
     });
 
     test('an unknown trade does not throw or return nothing', () => {
-      expect(packName('locksmith')).toBe('supermarket');
+      expect(packName('locksmith')).toBe('other');
     });
   });
 
@@ -260,7 +216,7 @@ describe('the trades a shop can choose from', () => {
      * it should get pictures.
      */
     for (const p of demo.listDemoPacks()) {
-      if (p.key === 'restaurant') continue;
+      if (!['supermarket', 'textile', 'iceCream', 'electrical', 'hardware', 'cafe', 'bakery'].includes(p.key)) continue;
       expect(p.photos).toBeGreaterThan(0);
     }
   });

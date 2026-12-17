@@ -72,7 +72,7 @@ test('the trade list is served, never typed into the page', () => {
 test('the chooser opens on the trade the shop is actually on', () => {
   /* Otherwise it opens on the first row of the list and reads as though the
      shop is set to something it is not. */
-  assert.match(itemsCtrl, /current = \(row && row\.demo_pack\) \|\| null/);
+  assert.match(itemsCtrl, /current = row \? [^;]*packKeyFor\(row\.demo_pack\) : null/);
   assert.match(demoPacks, /_current/);
   assert.match(demoPacks, /p\.key === \w+\._current \? ' selected' : ''/);
 });
@@ -149,23 +149,12 @@ test('the switch is left agreeing with what is on screen', () => {
   assert.match(demoPacks, /prop\('checked', true\)\.trigger\('change'\)/);
 });
 
-test('a swap removes before it seeds', () => {
-  /* The server refuses to seed on top of existing samples, so the other order
-     reports a failure that is really the guard doing its job. */
+test('a swap asks the server once and stops if cleanup fails', () => {
   const run = between(demoPacks, '_run: function', '_seed: function');
-  assert.match(run, /PosnicPro\.delete\(\{ url: 'items\/demo'/);
+  assert.doesNotMatch(run, /PosnicPro\.delete/);
   assert.match(run, /self\._seed\(key\)/);
-});
-
-test('"nothing to remove" is not treated as a failure', () => {
-  /*
-   * It is the ordinary state of a shop that already cleared its samples, and
-   * the install it just asked for can go ahead. Stopping there would refuse
-   * the one shop most likely to want a different trade.
-   */
-  const run = between(demoPacks, '_run: function', '_seed: function');
-  assert.match(run, /nothing\|no sample\|not found/);
-  assert.match(run, /self\._seed\(key\);/);
+  const reseed = between(installSvc, 'async reseedDemoData(', 'async _insertBusinessTypeDemoData');
+  assert.ok(reseed.indexOf('if (!purge || !purge.status) return') < reseed.indexOf('await this._insertBusinessTypeDemoData'));
 });
 
 test('nothing is replaced without being asked', () => {

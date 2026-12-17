@@ -7966,26 +7966,7 @@ PosnicPro.settings.demoPacks = {
         var self = PosnicPro.settings.demoPacks;
         $('#demo_pack_install').prop('disabled', true);
         PosnicPro.settings.demoProgress.open('Changing the sample data');
-        PosnicPro.settings.demoProgress.step('Removing the old samples…');
-
-        PosnicPro.delete({ url: 'items/demo', data: JSON.stringify({}) }, function () {
-            self._seed(key);
-        }, function (xhr) {
-            var resp = {};
-            try { resp = JSON.parse(xhr.responseText); } catch (e) { /* plain */ }
-            /*
-             * "Nothing to remove" is not a failure - it is the ordinary state
-             * of a shop that already cleared its samples, and the install it
-             * asked for can go ahead.
-             */
-            if (/nothing|no sample|not found/i.test(resp.message || '')) {
-                self._seed(key);
-                return;
-            }
-            PosnicPro.settings.demoProgress.close(
-                resp.message || 'Could not remove the old sample data', false);
-            $('#demo_pack_install').prop('disabled', false);
-        });
+        self._seed(key);
     },
 
     _seed: function (key) {
@@ -8160,9 +8141,9 @@ PosnicPro.settings.syncDemoDataAfterSave = function (nowOnArg, options) {
             var resp = {};
             try { resp = JSON.parse(xhr.responseText); } catch (e) { /* plain */ }
             var msg = resp.message || '';
-            /* Nothing there to remove is the outcome asked for, not a fault. */
-            var harmless = /nothing|no sample|not found/i.test(msg);
-            PosnicPro.settings.demoProgress.close(harmless ? null : (msg || 'Could not remove the sample data'), harmless);
+            PosnicPro.settings.demoProgress.close(msg || 'Could not remove the sample data', false);
+            PosnicPro.demoSamples._asked = false;
+            PosnicPro.demoSamples.load();
         });
         return;
     }

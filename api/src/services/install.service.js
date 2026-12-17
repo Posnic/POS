@@ -13,6 +13,7 @@ const {
   REGISTER_STATUS,
 } = require('../constants/install.constants');
 const { ObjectId } = require('mongodb');
+const { packKeyFor } = require('../../utils/demoData');
 const bcrypt = require('bcryptjs');
 const fs = require('fs');
 const path = require('path');
@@ -111,12 +112,12 @@ class InstallService {
        */
       data = {
         ...data,
-        register_demo: ['yes', 'on', 'true', '1', 'y', 'true'].includes(
+        register_demo: ['yes', 'on', 'true', '1', 'y'].includes(
           String(data.register_demo == null ? '' : data.register_demo)
             .trim()
             .toLowerCase()
         ),
-        businessType: String(data.businessType || data.business || '').trim(),
+        businessType: String(data.businessType || data.business || data.business_type || '').trim(),
       };
       console.log('📦 Installation data received:', {
         register_demo: data.register_demo,
@@ -255,7 +256,7 @@ class InstallService {
         },
       ];
 
-      if (data.register_demo === true || data.register_demo === 'on') {
+      if (data.register_demo === true) {
         // Load business-type specific demo data
         await this._insertBusinessTypeDemoData({
           branchId,
@@ -552,6 +553,7 @@ class InstallService {
     const branchData = {
       theme: DEFAULTS.THEME,
       branch_name: data.register_companyname.trim(),
+      business_type: packKeyFor(data.businessType || 'supermarket'),
       store_address: (data.register_address || '').trim(),
       store_email: data.register_useremail.trim(),
       store_telephone: (data.register_fullnumber || '').trim(),
@@ -1044,6 +1046,7 @@ class InstallService {
           user,
           replacing: true,
         });
+        if (!purge || !purge.status) return purge || { status: false, message: 'Sample cleanup failed.' };
         const kept = (purge && purge.data && purge.data.kept) || (purge && purge.kept) || [];
         if (kept.length) {
           keptNote =
@@ -1082,11 +1085,12 @@ class InstallService {
       const previous = await db
         .collection('items')
         .findOne(
-          { demo_pack: { $exists: true }, license: licenseOid },
-          { projection: { demo_pack: 1 } }
+          { demo_pack: { $exists: true }, 'branch_access.branch_id': { $in: [branchOid, String(branchOid)] }, license: { $in: [licenseOid, String(licenseOid)] } },
+          { projection: { demo_pack: 1 }, sort: { demo_seeded_at: -1, _id: -1 } }
         );
       const businessType =
         asked ||
+        branch.last_demo_pack ||
         (previous && previous.demo_pack) ||
         branch.business_type ||
         branch.businessType ||
@@ -1111,7 +1115,7 @@ class InstallService {
           ? branch.currency_value[0].currency_text
           : null) ||
         (this._currencyForCountry(branch.country).currency_value[0] || {}).currency_text;
-      await this._insertBusinessTypeDemoData({
+      const counts = await this._insertBusinessTypeDemoData({
         branchId: branchOid,
         branchName: String(branch.branch_name || '').trim(),
         userId: (user && (user._id || user.userId)) || null,
@@ -1140,63 +1144,24 @@ class InstallService {
         currencyCode,
       });
 
-      const counts = await Promise.all([
-        db.collection('items').countDocuments({
-          demo_pack: { $exists: true },
-          'branch_access.branch_id': branchOid,
-          license: licenseOid,
-        }),
-        db.collection('sales').countDocuments({
-          demo_pack: { $exists: true },
-          branch_id: branchOid,
-          license: licenseOid,
-        }),
-        db.collection('quotes').countDocuments({
-          demo_pack: { $exists: true },
-          branch_id: branchOid,
-          license: licenseOid,
-        }),
-        db.collection('receivings').countDocuments({
-          demo_pack: { $exists: true },
-          branch_id: branchOid,
-          license: licenseOid,
-        }),
-      ]);
-
-      /*
-       * Turn the switch the CATALOGUE reads.
-       *
-       * Sample products are hidden from the item list whenever the Demo Data
-       * feature is off, and that flag lives in the branch_features group -
-       * not on the branch document. Seeding without setting it produced the
-       * exact report this fixes: "item available but item list not showing.
-       * when i do purchase with supplier all item its coming" - the products
-       * were there, the list was told to hide them, and the purchase picker
-       * (which never applied the rule) showed them anyway. Restoring sample
-       * data plainly means the shop wants to see it.
-       */
-      try {
-        const demo = require('./demo-data');
-        await demo
-          ._repo()
-          .saveGroup('features', { module_demo_data_enable: true }, { licenseId, branchId });
-        demo.invalidate(licenseId);
-      } catch (e) {
-        console.error('reseedDemoData: could not enable the Demo Data switch:', e.message);
-      }
+      if (!counts) throw new Error('Sample data installation did not finish. Retry from the Demo Data page.');
+      const demo = require('./demo-data');
+      const saved = await demo._repo().saveGroup('features', { module_demo_data_enable: true }, { licenseId, branchId });
+      if (!saved.status) throw new Error(saved.message || 'Could not enable Demo Data.');
+      demo.invalidate(licenseId);
+      await db.collection('branches').updateOne(
+        { _id: branchOid, license: licenseOid }, { $set: { last_demo_pack: packKeyFor(businessType), updated_date: new Date() } }
+      );
 
       return {
         status: true,
         data: {
-          pack: businessType,
-          items: counts[0],
-          sales: counts[1],
-          quotes: counts[2],
-          purchases: counts[3],
+          pack: packKeyFor(businessType),
+          ...counts,
         },
         message:
-          `Sample data restored: ${counts[0]} products, ${counts[1]} sales, ` +
-          `${counts[2]} quotes, ${counts[3]} purchases.` +
+          `Sample data restored: ${counts.items} products, ${counts.sales} sales, ` +
+          `${counts.quotes} quotes and ${counts.purchases} purchases.` +
           keptNote,
       };
     } catch (error) {
@@ -1237,7 +1202,7 @@ class InstallService {
        */
       const demoDatasetSvc = require('./demo-dataset');
       let demoData = null;
-      let packTag = businessType;
+      const packTag = packKeyFor(businessType);
       const datasetPack = await demoDatasetSvc.loadDatasetPack({
         currency: params.currencyCode,
         businessType,
@@ -1245,9 +1210,6 @@ class InstallService {
       });
       if (datasetPack) {
         demoData = datasetPack;
-        /* Tag rows with the CANONICAL trade key, not the typed-in vocabulary:
-           the purge and the chooser's "current pack" both read this tag back. */
-        packTag = demoDatasetSvc.datasetKeyFor(businessType) || businessType;
         console.log(
           `📦 Demo data from dataset ${datasetPack.datasetId} (${demoData.products.length} products)`
         );
@@ -1392,6 +1354,7 @@ class InstallService {
         if (category) {
           const price = parseFloat(product.price);
           itemMultiData.push({
+            _id: new ObjectId(),
             /*
              * Tagged as demo, so the Demo Data switch can hide it later. The
              * tag travels with the record because a list of what was seeded
@@ -1509,6 +1472,7 @@ class InstallService {
             nutrition: dishFacts.cleanNutrition(product.nutrition),
             food_tags: dishFacts.cleanTags(product.food_tags, dishFacts.FOOD_TAGS),
             menu_marks: dishFacts.cleanTags(product.menu_marks, dishFacts.MENU_MARKS),
+            ...(product.item_kind === 'service' ? { item_kind: 'service', service_unit: 'fixed' } : {}),
             track_inventory: product.track_inventory !== false,
             ecommerce: false,
             updated_date: now,
@@ -1547,7 +1511,7 @@ class InstallService {
        * be the wrong trade.
        */
       try {
-        await this._insertDemoActivity({
+        const activity = await this._insertDemoActivity({
           branchId,
           branchName,
           licenseId,
@@ -1563,6 +1527,7 @@ class InstallService {
             : null,
           location: location || {},
         });
+        return { items: itemMultiData.length, ...activity };
       } catch (e) {
         console.error('Demo sales and quotes skipped:', e.message);
       }
@@ -1599,20 +1564,8 @@ class InstallService {
     const demoSeed = require('./demo-seed');
     const BaseModel = require('../models/base.model');
 
-    /* insertItems does not hand back ids, so the rows are read again - the
-       sale lines need a real item_id or every report that joins back to the
-       catalogue drops them. */
     const db = await BaseModel.getDb();
-    const stored = await db
-      .collection('items')
-      .find(
-        { demo_pack: pack, 'branch_access.branch_id': branchId, license: licenseId },
-        { projection: { _id: 1, name: 1, selling_price: 1, unit: 1 } }
-      )
-      .limit(60)
-      .toArray();
-
-    if (!stored.length) return;
+    if (!items.length) throw new Error('Sample catalogue has no items.');
 
     const branch = { branch_id: branchId, branch_name: branchName, license: licenseId };
     const customer = await db
@@ -1663,7 +1616,7 @@ class InstallService {
        a shop that never takes a counter sale is not a shop. */
     const buyers = customer ? [customer].concat(seededCustomers) : seededCustomers;
     const sales = demoSeed.buildSales({
-      items: stored,
+      items,
       customers: buyers,
       customer,
       branch,
@@ -1671,12 +1624,12 @@ class InstallService {
       now,
       userName: userName,
     });
-    const quotes = demoSeed.buildQuotes({ items: stored, branch, pack, now });
+    const quotes = demoSeed.buildQuotes({ items, branch, pack, now });
     /* Both sides of the counter: a Purchase History that opens empty says
        the product does not do purchasing. From the sample suppliers, over
        the same week, no stock movement - same rules as the sales. */
     const purchases = demoSeed.buildPurchases({
-      items: stored,
+      items: items.filter(item => item.item_kind !== 'service'),
       suppliers: seededSuppliers,
       branch,
       pack,
@@ -1689,6 +1642,7 @@ class InstallService {
     console.log(
       `📈 Demo activity: ${sales.length} sales, ${quotes.length} quotes, ${purchases.length} purchases`
     );
+    return { sales: sales.length, quotes: quotes.length, purchases: purchases.length };
   }
 
   async _insertDemoData(params) {
