@@ -6365,18 +6365,34 @@ $(function () {
                 else draft.push({id:item.id,name:item.name,qty:'1'});
                 draw();recalculate();field.val('').trigger('input').trigger('focus');
             });
-            const actions=$('<div class="assist-record-actions">').appendTo(editor);
-            const status=$('<div class="assist-cart-error" role="alert" tabindex="-1" hidden>').insertBefore(actions);
+            field.attr({'data-t-placeholder':'lang_item_name_or_sku',placeholder:i18n.t('lang_item_name_or_sku','Item name or SKU')});
+            const status=$('<div class="assist-cart-error" role="alert" tabindex="-1" hidden>').appendTo(editor);
+            const footer=$('<div class="assist-cart-footer">').appendTo(editor);
+            const actions=$('<div class="assist-record-actions">').appendTo(footer);
+            // Native focus scrolling does not account for a sticky footer.
+            // Move only the transcript and leave the document position alone.
+            editor.on('focusin',event=>{
+                const target=event.target;
+                if(footer[0].contains(target))return;
+                requestAnimationFrame(()=>{
+                    if(document.activeElement!==target||!footer[0].isConnected)return;
+                    const bounds=feed[0].getBoundingClientRect();
+                    const rect=target.getBoundingClientRect();
+                    const bottom=Math.min(bounds.bottom,footer[0].getBoundingClientRect().top)-10;
+                    if(rect.bottom>bottom)feed[0].scrollTop+=rect.bottom-bottom;
+                    else if(rect.top<bounds.top+8)feed[0].scrollTop+=rect.top-bounds.top-8;
+                });
+            });
             const billLabel=$('<label class="assist-bill-discount">').text('Bill discount (%)').insertBefore(lookup);
             const billRate=$('<input type="number" min="0" max="100" step="0.01" inputmode="decimal" placeholder="0">')
                 .val(bill.discount_percent||'').appendTo(billLabel).on('input',recalculate);
             const adjustment=$('<div class="assist-bill-adjustment">').insertBefore(lookup);
-            const panel=$('<div class="assist-draft-total" role="status" aria-atomic="true">').insertBefore(lookup);
+            const panel=$('<div class="assist-draft-total" role="status" aria-atomic="true">').insertBefore(actions);
             const label=$('<span>').appendTo(panel);
             const amount=$('<strong>').appendTo(panel);
             const outlet=scopeRevision;
             let sequence=0,timer;
-            const current=()=>editor?.[0]===panel.parent()[0] && panel[0].isConnected && !busy && turn===revision && outlet===scopeRevision;
+            const current=()=>editor?.[0]===footer.parent()[0] && panel[0].isConnected && !busy && turn===revision && outlet===scopeRevision;
             function payload(){
                 const changes=draft.filter(row=>row.original!==undefined&&Number(row.percent)!==row.original)
                     .map(row=>({item_id:row.id,percent:Number(row.percent)}));
@@ -7421,8 +7437,13 @@ $(function () {
             if(document.activeElement!==search[0])return;
             const first=list[0].firstElementChild||(list.text()?list[0]:null);
             if(!first)return;
-            const overflow=first.getBoundingClientRect().bottom-feed[0].getBoundingClientRect().bottom;
-            if(overflow>0)feed[0].scrollTop+=overflow+8;
+            const bounds=feed[0].getBoundingClientRect();
+            const footer=host.closest('.assist-cart-editor').find('.assist-cart-footer')[0];
+            const bottom=footer?Math.min(bounds.bottom,footer.getBoundingClientRect().top):bounds.bottom;
+            const overflow=first.getBoundingClientRect().bottom-bottom;
+            // Keep the query visible, even if a long result occupies several lines.
+            const room=search[0].getBoundingClientRect().top-bounds.top-6;
+            if(overflow>0&&room>0)feed[0].scrollTop+=Math.min(overflow+8,room);
         }
         search.on('focus',()=>requestAnimationFrame(revealFirstChoice));
         function show(choices){

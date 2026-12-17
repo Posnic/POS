@@ -48,8 +48,12 @@ const results=[];
       const a=await axe.run(panel,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']},resultTypes:['violations']});
       const el=document.activeElement,r=el.getBoundingClientRect();
       const message=panel.querySelector('.assist-item-options'),feed=panel.querySelector('.assist-feed').getBoundingClientRect();
+      const box=message?.getBoundingClientRect();
       const errorVisible=!message?.innerText.includes('Search unavailable')||
-        (message.getBoundingClientRect().bottom<=feed.bottom+1&&message.getBoundingClientRect().top>=feed.top);
+        (box.bottom<=feed.bottom+1&&box.top>=feed.top&&
+          [box.top+2,box.bottom-2].every(y=>message.contains(document.elementFromPoint(box.left+box.width/2,y))));
+      const targets=[...panel.querySelectorAll('.assist-cart-editor .assist-item-options button')];
+      if(targets.some(b=>b.getBoundingClientRect().height<44))throw Error('Cart result below 44 px');
       return {errorVisible,axe:axe.version,violations:a.violations.map(v=>[v.id,v.nodes.map(n=>n.target)]),
         focus:el.getAttribute('aria-label')||el.innerText,visible:el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)),
         overflow:panel.scrollWidth>panel.clientWidth+2||[...panel.querySelectorAll('.assist-cart-editor,.assist-item-options')].some(e=>e.scrollWidth>e.clientWidth+2)};

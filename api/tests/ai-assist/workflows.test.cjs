@@ -1237,8 +1237,29 @@ test('receipt editor '+(billDiscount?'combines item and bill discounts at ':'lim
   const payable=billDiscount?81:90;
   await page.waitForFunction(total=>document.querySelector('.assist-draft-total strong')?.textContent==='INR '+total,{},payable.toFixed(2));
   assert.equal(await page.$eval(discount,el=>el.getAttribute('aria-label')),'Item discount (%) Tea');
+  const controls=await page.evaluate(()=>{
+    const editor=document.querySelector('.assist-cart-editor');
+    const visible=el=>{
+      const r=el.getBoundingClientRect();
+      return [r.top+2,r.bottom-2].every(y=>el.contains(document.elementFromPoint(r.left+r.width/2,y)));
+    };
+    const buttons=[...editor.querySelectorAll('.assist-record-actions button')];
+    return {
+      active:visible(document.activeElement),
+      total:visible(editor.querySelector('.assist-draft-total strong')),
+      actions:buttons.map(b=>({label:b.innerText,visible:visible(b),height:b.getBoundingClientRect().height})),
+      overflow:editor.scrollWidth-editor.clientWidth
+    };
+  });
   await page.screenshot({path:prefix+'-edit.png'});
-  await click('Review changes');
+  assert.ok(controls.active&&controls.total&&controls.overflow<=1&&controls.actions.length===2&&
+    controls.actions.every(a=>a.visible&&a.height>=44),JSON.stringify(controls));
+  // Use viewport coordinates so browser automation cannot scroll a hidden action into view.
+  const button=await page.$eval('.assist-cart-editor .assist-record-actions button',el=>{
+    const r=el.getBoundingClientRect();
+    return [r.left+r.width/2,r.top+r.height/2];
+  });
+  if(width<1024)await page.touchscreen.tap(...button);else await page.mouse.click(...button);
   await page.waitForFunction(total=>document.querySelector('.assist-receipt-totals')?.innerText.includes(total),{},payable.toFixed(2));
   const summary=await page.$eval('.assist-sale-review',el=>{
     const row=el.querySelector('tbody tr small'),rect=row.getBoundingClientRect();
@@ -1265,7 +1286,7 @@ test('receipt editor '+(billDiscount?'combines item and bill discounts at ':'lim
   assert.deepEqual(movements,[{opening_balance:10,closing_balance:8},{opening_balance:10,closing_balance:9}]);
   assert.deepEqual(errors,[]);
   await page.screenshot({path:prefix+'-saved.png'});
-  fs.writeFileSync(prefix+'.json',JSON.stringify({question,width,summary,sales,stock,movements,errors},null,2));
+  fs.writeFileSync(prefix+'.json',JSON.stringify({question,width,summary,sales,stock,movements,errors,controls},null,2));
 });
 
 test('paired mobile identity must match the JWT on reads, checkout and recovery',async()=>{

@@ -781,6 +781,48 @@
 }
 #ai-assist-chat .assist-item-search:focus-within input { outline:2px solid var(--theme-primary-color,#506fe4); outline-offset:1px; }
 .assist-cart-editor { margin-top:12px; }
+#ai-assist-chat .assist-cart-footer {
+    background:var(--theme-card-bg,#fff);
+    padding:9px 0 12px; margin:12px 0 -14px;
+    border-block-start:1px solid #8796a45c;
+    border-radius:0 0 12px 12px;
+}
+#ai-assist-chat .assist-cart-footer .assist-draft-total {
+    background:transparent; border:none; padding:0; margin:0; min-height:24px;
+}
+#ai-assist-chat .assist-cart-footer .assist-record-actions {
+    margin:8px 0 0; gap:8px;
+}
+#ai-assist-chat .assist-cart-footer .assist-record-actions > button:not(.assist-inline-action) {
+    min-height:44px; margin:0; padding:8px 12px; text-align:center;
+    flex:1 1 auto; border-radius:9px;
+}
+#ai-assist-chat .assist-cart-footer .assist-record-actions > button:first-child:not(.assist-inline-action) {
+    flex-grow:3; color:var(--theme-btn-primary-text,#fff);
+    background:var(--theme-btn-primary-bg,#174e91); border-color:transparent;
+}
+#ai-assist-chat .assist-cart-footer button:first-child:enabled:hover { filter:brightness(.92); }
+#ai-assist-chat .assist-cart-editor .assist-item-search input[type=search] {
+    min-height:44px; text-align:start;
+}
+#ai-assist-chat .assist-cart-editor .assist-item-options:not(:empty) {
+    display:grid; grid-template-columns:minmax(0,1fr); gap:8px; margin-block-start:8px;
+}
+#ai-assist-chat .assist-cart-editor .assist-item-options button.assist-inline-action {
+    width:100%; min-height:44px; padding:9px 12px; margin:0; justify-content:space-between;
+    text-align:start; overflow-wrap:anywhere; white-space:normal; flex-wrap:wrap;
+}
+#ai-assist-chat .assist-cart-editor .assist-cart-error:not([hidden]) {
+    display:block; text-align:start; padding-inline:12px;
+}
+/* Keep the review step in reach, but let it scroll on very short displays. */
+@container (min-height:380px) {
+    #ai-assist-chat .assist-cart-footer {
+        position:sticky; bottom:0; z-index:2; box-shadow:0 -6px 12px -10px #34465b66;
+    }
+    #ai-assist-chat .assist-cart-editor :is(input,button,[role=alert]) { scroll-margin-block:8px 120px; }
+    #ai-assist-chat .assist-cart-footer button { scroll-margin-block:8px; }
+}
 .assist-quantity-choice { display:grid;gap:10px;margin-top:12px; }
 #ai-assist-chat .assist-quantity-choice button { min-height:44px;min-width:0; }
 #ai-assist-chat .assist-quantity-choice button[data-line] {
@@ -1590,7 +1632,7 @@
 @container (max-height: 505px) {
     #ai-assist-chat .assist-picker:not([hidden]) { max-height:calc(100cqh - 64px); }
 }
-@container (max-height: 360px) {
+@container (max-height: 600px) {
     #ai-assist-chat .assist-feed:has(.assist-cart-editor) ~ form { display:none; }
 }
 @container (max-height: 280px) {

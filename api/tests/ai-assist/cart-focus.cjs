@@ -44,6 +44,15 @@ module.exports=async function checkCart(t,{url,token,branch,scope,pepsi,db}){
           status:feed.querySelector('.assist-cart-editor [role=alert]')?.innerText,
           text:feed.innerText,violations:audit.violations.map(v=>[v.id,v.nodes.map(n=>n.target)]),incomplete:audit.incomplete.map(v=>[v.id,v.nodes.map(n=>n.target)])};
       },selector);
+      const selectors=new Set(result.incomplete.filter(([rule])=>rule==='color-contrast')
+        .flatMap(([,targets])=>targets.map(target=>target[0])));
+      if(stage!=='reviewed'){
+        selectors.add('.assist-cart-footer button:first-child');
+        selectors.add('.assist-cart-footer button:last-child');
+      }
+      result.contrast=await page.evaluate(require('./icon-contrast.cjs'),null,[...selectors]);
+      assert.equal(result.contrast.length,selectors.size);
+      for(const check of result.contrast)assert.ok(check.disabled||check.ratio>=4.5,JSON.stringify(check));
       const image='CartFocus-'+width+'-'+stage+'.png';
       await page.screenshot({path:path.join(path.dirname(output),image)});
       record.steps.push({stage,image,...result});
