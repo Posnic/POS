@@ -79,7 +79,7 @@ async function context(req, requireEnabled = true) {
     license: oid(t.licenseId),
     branchId: oid(t.branchId),
     userId: oid(req.user._id),
-    shopId: hash(id(t.licenseId)).slice(0, 24),
+    shopId: require('../utils/mobile-shop-id')(t.licenseId),
   };
 }
 // The handset sells one integer minor-unit price. Preserve the desktop rule and

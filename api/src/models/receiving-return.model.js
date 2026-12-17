@@ -1,4 +1,32 @@
 const { ObjectId } = require('mongodb');
+const moveTrackedPurchaseStock = require('../utils/move-tracked-purchase-stock');
+const { stockBalance } = require('../helpers/selling-units');
+const writeStockMovement = require('../utils/write-stock-movement');
+const money = require('../utils/currency');
+const BaseModel = require('./base.model');
+const { quantity } = require('../services/business-stock-facts');
+
+// Allocate each recorded amount in minor units. Repeated returns consume the
+// remaining value, so the final return also consumes any rounding remainder.
+function allocate(value, returned, units, currency) {
+  const minor = money.toMinor(value, currency);
+  if (minor < 0) throw new Error('The purchase line requires a valid recorded value.');
+  const denominator = BigInt(units);
+  const credit = Number((BigInt(minor) * BigInt(returned) + denominator / 2n) / denominator);
+  return { retained: (minor - credit) / currency.factor, returned: credit / currency.factor };
+}
+
+const reviewProjection = { items:1, receiving_status:1, stock_movement_pending:1, source_po_id:1, currencyDigits:1,
+  balance:1, due_amount:1, payment_status:1, receiving_id:1, supplier_id:1, supplier_name:1 };
+
+function reviewRevision(receipt) {
+  const values = Object.keys(reviewProjection).map(field => receipt[field] ?? null);
+  return require('node:crypto').createHash('sha256').update(JSON.stringify(values)).digest('hex');
+}
+
+function lineGross(line) {
+  return line.total_amount ?? Number(line.item_price) * Number(line.item_quantity) * (1 + Number(line.tax || 0) / 100);
+}
 
 /**
  * PHP: returnReceivingOrder()
@@ -6,10 +34,8 @@ const { ObjectId } = require('mongodb');
  * @param {Object} data - Return data including id, items, items_return
  * @returns {Promise<Object>}
  */
-async function returnReceivingOrder(data) {
+async function returnReceivingOrder(data, reviewedRevision) {
   try {
-    const BaseModel = require('./base.model');
-
     if (!data || !data.id) {
       return {
         status: false,
@@ -18,279 +44,7 @@ async function returnReceivingOrder(data) {
       };
     }
 
-    const baseModel = new BaseModel('receivings');
-    const collection = await baseModel.getCollection('receivings');
-    const itemsCollection = await baseModel.getCollection('items');
-    const taxCollection = await baseModel.getCollection('grouptax');
-
-    const license = BaseModel.license;
-    const loggedUser = BaseModel.loggedUser;
-    const loggedUserName = BaseModel.loggedUserName || '';
-    const currentBranch = BaseModel.currentBranch;
-    const currentBranchName = BaseModel.currentBranchName || '';
-    const currentBranchState = BaseModel.currentBranchState || '';
-
-    const receivingId = new ObjectId(data.id);
-    const returnItems = data.items_return || [];
-    const itemsReturn = [];
-
-    // Get branch to check stock_management setting (PHP line 562)
-    const branchesCollection = await baseModel.getCollection('branches');
-    const branchDoc = await branchesCollection.findOne({
-      _id: new ObjectId(currentBranch),
-    });
-
-    const stockManagement = branchDoc?.stock_management === true;
-    const stockLogStatus = branchDoc?.stock_management_log !== false;
-
-    console.log('[RETURN RECEIVING DEBUG] Stock log context:', {
-      stockManagement: stockManagement,
-      stockLogStatus: stockLogStatus,
-      returnItemCount: returnItems.length,
-    });
-
-    // Process each return item
-    for (const item of returnItems) {
-      const returnPrefixId =
-        'RFP' +
-        new Date().toISOString().slice(0, 10).replace(/-/g, '') +
-        Math.floor(Math.random() * 10000);
-
-      const itemDoc = await itemsCollection.findOne({
-        _id: new ObjectId(item.item_id),
-        license: new ObjectId(license),
-      });
-
-      if (!itemDoc) continue;
-
-      let igstValue = 0.0;
-      let csgstValue = 0.0;
-      let returnIgstValue = 0.0;
-      let returnCsgstValue = 0.0;
-
-      if (data.supplier_state !== currentBranchState) {
-        igstValue = parseFloat(item.gst || 0);
-        returnIgstValue = parseFloat(item.return_gst || 0);
-      } else {
-        csgstValue = parseFloat(item.gst || 0) / 2;
-        returnCsgstValue = parseFloat(item.return_gst || 0) / 2;
-      }
-
-      // Update or remove item from receiving based on remaining quantity
-      if (parseFloat(item.item_quantity) > 0) {
-        await collection.updateOne(
-          { _id: receivingId, 'items.item_id': item.item_id, license: new ObjectId(license) },
-          {
-            $set: {
-              'items.$.item_quantity': parseFloat(item.item_quantity),
-              'items.$.total_amount': parseFloat(item.total_amount),
-              'items.$.igst_tax': parseFloat(igstValue),
-              'items.$.cgst_tax': parseFloat(csgstValue),
-              'items.$.sgst_tax': parseFloat(csgstValue),
-            },
-          }
-        );
-      } else {
-        await collection.updateOne(
-          { _id: receivingId, 'items.item_id': item.item_id, license: new ObjectId(license) },
-          { $pull: { items: { item_id: item.item_id } } }
-        );
-      }
-
-      // Update inventory - reduce quantity
-      const returnQuantity = parseFloat(item.return_quantity || 0);
-
-      console.log('[RETURN RECEIVING DEBUG] Item check:', {
-        item_id: item.item_id,
-        track_inventory: itemDoc?.track_inventory,
-        track_inventory_type: typeof itemDoc?.track_inventory,
-      });
-
-      if (itemDoc.track_inventory === true || itemDoc.track_inventory === 'true') {
-        const openingBalance = parseFloat(itemDoc.available_quantity || 0);
-        const newQuantity = openingBalance - returnQuantity;
-
-        // Create stock log for RETURN Receiving (PHP line 562-564)
-        // Only if stock_management is enabled
-        if (stockManagement) {
-          console.log('[RETURN RECEIVING DEBUG] Creating stock log for item:', item.item_id);
-
-          const stockLogData = {
-            stocklog: stockLogStatus,
-            branch_id: new ObjectId(currentBranch),
-            view_item_id: new ObjectId(item.item_id),
-            item_barcode_id: itemDoc.barcode_id || '',
-            item_name: item.item_name || itemDoc.name || '',
-            item_quantity: returnQuantity,
-            process: 'Return Receiving',
-            reference: data.id,
-            opening_balance: openingBalance,
-            closing_balance: newQuantity,
-            count: '-' + returnQuantity,
-            date: new Date(),
-            action: 'Subtract',
-            changed_by_userid: new ObjectId(loggedUser),
-            changed_by: loggedUserName,
-            license: new ObjectId(license),
-            created_date: new Date(),
-            updated_date: new Date(),
-          };
-
-          const stockLogsCollection = await baseModel.getCollection('stocklogs');
-          await stockLogsCollection.insertOne(stockLogData);
-          console.log('[RETURN RECEIVING] Stock log created successfully');
-        } else {
-          console.log('[RETURN RECEIVING DEBUG] Stock management disabled, skipping stock log');
-        }
-
-        await itemsCollection.updateOne(
-          { _id: new ObjectId(item.item_id), license: new ObjectId(license) },
-          { $set: { available_quantity: newQuantity } }
-        );
-      }
-
-      // Get or create tax
-      let taxFields, itemTax, taxName;
-      const taxDoc = await taxCollection.findOne({
-        branch_id: new ObjectId(currentBranch),
-        rate: parseFloat(item.item_tax || 0),
-        license: new ObjectId(license),
-      });
-
-      if (taxDoc) {
-        taxFields = taxDoc.tax_fields || [];
-        itemTax = taxDoc.rate;
-        taxName = taxDoc.name;
-      } else {
-        const newTaxData = {
-          branch_id: new ObjectId(currentBranch),
-          branch_name: currentBranchName,
-          name: `${item.item_tax}% Tax`,
-          rate: parseFloat(item.item_tax || 0),
-          tax_fields: [],
-          tax_group: 'no',
-          created_date: new Date(),
-          created_by: loggedUserName,
-          created_by_id: new ObjectId(loggedUser),
-          updated_date: new Date(),
-          updated_by: loggedUserName,
-          updated_by_id: new ObjectId(loggedUser),
-          license: new ObjectId(license),
-        };
-
-        const insertResult = await taxCollection.insertOne(newTaxData);
-        const taxArrayData = {
-          tax_id: insertResult.insertedId,
-          tax_name: `${item.item_tax}% Tax`,
-          tax_value: parseFloat(item.item_tax || 0),
-        };
-
-        await taxCollection.updateOne(
-          { _id: insertResult.insertedId, license: new ObjectId(license) },
-          { $push: { tax_fields: taxArrayData } }
-        );
-
-        taxFields = [taxArrayData];
-        itemTax = item.item_tax;
-        taxName = `${item.item_tax}% Tax`;
-      }
-
-      itemsReturn.push({
-        item_name: item.item_name,
-        item_sku: itemDoc.itemid,
-        item_price: parseFloat(itemDoc.company_price || 0),
-        item_quantity: parseFloat(returnQuantity),
-        item_unit: item.item_unit || 'qty',
-        item_id: item.item_id,
-        total_amount: parseFloat(item.return_total_amount || 0),
-        tax: parseFloat(itemTax),
-        tax_type: 'exclusive',
-        tax_name: taxName,
-        igst_tax: parseFloat(returnIgstValue),
-        cgst_tax: parseFloat(returnCsgstValue),
-        sgst_tax: parseFloat(returnCsgstValue),
-        return_id: returnPrefixId,
-        return_date: new Date(),
-        tax_fields: taxFields,
-      });
-    }
-
-    // Create return record
-    const returnObjId = new ObjectId();
-    const itemsReturnData = {
-      returnArray: {
-        returnObjId: returnObjId,
-        returnId:
-          'RFP' +
-          new Date().toISOString().slice(0, 10).replace(/-/g, '') +
-          Math.floor(Math.random() * 10000),
-        returnDate: new Date(),
-        returnValue: itemsReturn,
-      },
-    };
-
-    await collection.updateOne(
-      { _id: receivingId, license: new ObjectId(license) },
-      { $push: { items_return: itemsReturnData } }
-    );
-
-    // Recalculate totals
-    const receivingDoc = await collection.findOne({
-      _id: receivingId,
-      license: new ObjectId(license),
-    });
-
-    let receivingTotalAmount = 0;
-    let receivingTaxAmount = 0;
-    let receivingSubtotalAmount = 0;
-
-    for (const item of receivingDoc.items || []) {
-      receivingTotalAmount += parseFloat(item.total_amount || 0);
-      const itemQuantity = parseFloat(item.item_quantity || 0);
-      const itemAmount = parseFloat(item.item_price || 0) * itemQuantity;
-      const itemTax = parseFloat(item.tax || 0);
-      const itemSubTaxTotal = (itemAmount / 100) * itemTax;
-      receivingTaxAmount += itemSubTaxTotal;
-      receivingSubtotalAmount += itemAmount;
-    }
-
-    let returnTotalAmount = 0;
-    let returnTaxAmount = 0;
-    let returnSubtotalAmount = 0;
-
-    for (const returnRecord of receivingDoc.items_return || []) {
-      for (const item of returnRecord.returnArray?.returnValue || []) {
-        returnTotalAmount += parseFloat(item.total_amount || 0);
-        const itemQuantity = parseFloat(item.item_quantity || 0);
-        const itemAmount = parseFloat(item.item_price || 0) * itemQuantity;
-        const itemTax = parseFloat(item.tax || 0);
-        const itemSubTaxTotal = (itemAmount / 100) * itemTax;
-        returnTaxAmount += itemSubTaxTotal;
-        returnSubtotalAmount += itemAmount;
-      }
-    }
-
-    const updateData = {
-      receiving_status: receivingTotalAmount === 0 ? 'FullReturn' : 'PartialReturn',
-      tax: Math.round(receivingTaxAmount * 100) / 100,
-      items_subtotal: receivingSubtotalAmount,
-      items_total: receivingTotalAmount,
-      return_tax: Math.round(returnTaxAmount * 100) / 100,
-      items_return_subtotal: returnSubtotalAmount,
-      items_return_total: returnTotalAmount,
-      updated_date: new Date(),
-    };
-
-    await collection.updateOne({ _id: receivingId }, { $set: updateData });
-
-    return {
-      status: true,
-      data: {
-        print: false,
-        receiving_id: returnObjId.toString(),
-      },
-      message: 'Return receiving updated successfully',
-    };
+    return await writeStockMovement(options => applyReturn(data, options, reviewedRevision));
   } catch (error) {
     console.error('Error in returnReceivingOrder:', error);
     return {
@@ -301,4 +55,342 @@ async function returnReceivingOrder(data) {
   }
 }
 
-module.exports = { returnReceivingOrder };
+async function applyReturn(data, options, reviewedRevision) {
+  const baseModel = new BaseModel('receivings');
+  const collection = await baseModel.getCollection('receivings');
+  const itemsCollection = await baseModel.getCollection('items');
+  const taxCollection = await baseModel.getCollection('grouptax');
+
+  const license = BaseModel.license;
+  const loggedUser = BaseModel.loggedUser;
+  const loggedUserName = BaseModel.loggedUserName || '';
+  const currentBranch = BaseModel.currentBranch;
+  const currentBranchName = BaseModel.currentBranchName || '';
+
+  const receivingId = new ObjectId(data.id);
+  const returnItems = data.items_return;
+  if (!Array.isArray(returnItems) || !returnItems.length)
+    throw new Error('Select at least one purchase line to return.');
+  const itemsReturn = [];
+  const receiptFilter = { _id: receivingId, license: new ObjectId(license), branch_id: new ObjectId(currentBranch) };
+  const receipt = await collection.findOne(receiptFilter, { projection: reviewProjection, ...options });
+  if (!receipt) throw new Error('Choose a purchase receipt in the current outlet.');
+  if (reviewedRevision && reviewRevision(receipt) !== reviewedRevision)
+    throw new Error('This purchase changed after review. Review the latest quantities and amounts again.');
+  if (receipt.stock_movement_pending || !['Received','Partial','PartialReturn'].includes(receipt.receiving_status))
+    throw new Error('Only goods on a received or partially received purchase can be returned.');
+  const originals = new Map();
+  for (const line of receipt.items || []) {
+    const key = String(line.item_id);
+    originals.set(key, originals.has(key) ? null : line);
+  }
+  const currency = money.snapshot(receipt);
+  const amounts = new Map();
+  const catalogItems = new Map();
+  for (const item of returnItems) {
+    const key = String(item.item_id);
+    const line = originals.get(key);
+    if (!line || line.item_price == null || String(line.item_price).trim() === '' ||
+        !Number.isFinite(Number(line.item_price)))
+      throw new Error('The return requires a matching receipt line with a recorded unit cost.');
+    const returned = quantity(item.return_quantity);
+    const delivered = line.qty_received ?? (receipt.receiving_status === 'Partial' ? 0 : line.item_quantity);
+    if (returned > quantity(delivered))
+      throw new Error('Return quantity exceeds the units delivered on this purchase line.');
+    if (catalogItems.has(key) || returned <= 0 || quantity(line.item_quantity) - returned !== quantity(item.item_quantity))
+      throw new Error('Return quantities have changed. Reopen the purchase receipt and review the remaining units.');
+    const units = quantity(line.item_quantity);
+    const gross = lineGross(line);
+    amounts.set(key, {
+      gross: allocate(gross, returned, units, currency),
+      igst: allocate(line.igst_tax ?? 0, returned, units, currency),
+      cgst: allocate(line.cgst_tax ?? 0, returned, units, currency),
+      sgst: allocate(line.sgst_tax ?? 0, returned, units, currency),
+    });
+    const itemDoc = await itemsCollection.findOne({_id:new ObjectId(key),license:new ObjectId(license)},options);
+    if (!itemDoc) throw new Error('A selected purchase item is missing from this shop. Review the catalog before returning stock.');
+    catalogItems.set(key,itemDoc);
+  }
+
+  // Get branch to check stock_management setting (PHP line 562)
+  const branchesCollection = await baseModel.getCollection('branches');
+  const branchDoc = await branchesCollection.findOne({
+    _id: new ObjectId(currentBranch),
+  },options);
+
+  const stockManagement = branchDoc?.stock_management === true;
+  const stockLogStatus = branchDoc?.stock_management_log !== false;
+
+  console.log('[RETURN RECEIVING DEBUG] Stock log context:', {
+    stockManagement: stockManagement,
+    stockLogStatus: stockLogStatus,
+    returnItemCount: returnItems.length,
+  });
+
+  // Process each return item
+  for (const item of returnItems) {
+    const original = originals.get(String(item.item_id));
+    const amount = amounts.get(String(item.item_id));
+    const returnPrefixId =
+      'RFP' +
+      new Date().toISOString().slice(0, 10).replace(/-/g, '') +
+      Math.floor(Math.random() * 10000);
+
+    const itemDoc = catalogItems.get(String(item.item_id));
+
+    const taxRate = Number(original.tax ?? 0);
+
+    // Update or remove item from receiving based on remaining quantity
+    const lineFilter = {
+      ...receiptFilter,
+      stock_movement_pending: { $exists: false },
+      receiving_status: receipt.receiving_status,
+      items: { $elemMatch: { item_id: original.item_id, item_quantity: original.item_quantity, qty_received: original.qty_received ?? null } },
+    };
+    if (reviewedRevision) {
+      // The first write must still see the whole receipt the operator reviewed.
+      // Later lines retain their original line-level compare-and-set guards.
+      if (item === returnItems[0]) {
+        lineFilter.$and = Object.keys(reviewProjection).map(field => ({ [field]: receipt[field] ?? null }));
+      } else {
+        lineFilter.items = { $elemMatch: original };
+      }
+    }
+    let changed;
+    if (parseFloat(item.item_quantity) > 0) {
+      changed = await collection.updateOne(
+        lineFilter,
+        {
+          $set: {
+            'items.$.item_quantity': parseFloat(item.item_quantity),
+            ...(original.qty_received != null && {
+              'items.$.qty_received': (quantity(original.qty_received) - quantity(item.return_quantity)) / 1000,
+            }),
+            'items.$.total_amount': amount.gross.retained,
+            'items.$.igst_tax': amount.igst.retained,
+            'items.$.cgst_tax': amount.cgst.retained,
+            'items.$.sgst_tax': amount.sgst.retained,
+          },
+        }, options
+      );
+    } else {
+      changed = await collection.updateOne(
+        lineFilter,
+        { $pull: { items: { item_id: original.item_id } } }, options
+      );
+    }
+
+    if (changed.modifiedCount !== 1)
+      throw new Error('This purchase receipt changed during the return. Reopen it to review the current quantities.');
+
+    // Update inventory - reduce quantity
+    const returnQuantity = parseFloat(item.return_quantity || 0);
+
+    console.log('[RETURN RECEIVING DEBUG] Item check:', {
+      item_id: item.item_id,
+      track_inventory: itemDoc?.track_inventory,
+      track_inventory_type: typeof itemDoc?.track_inventory,
+    });
+
+    if (itemDoc.track_inventory === true || itemDoc.track_inventory === 'true') {
+      const before = await moveTrackedPurchaseStock(itemsCollection,item.item_id,license,-returnQuantity,options);
+      if (!before) throw new Error('Stock tracking changed during the return. Review the receipt and stock log.');
+      const openingBalance = Number(before.available_quantity || 0);
+      const newQuantity = stockBalance(openingBalance, -returnQuantity);
+
+      // Create stock log for RETURN Receiving (PHP line 562-564)
+      // Only if stock_management is enabled
+      if (stockManagement) {
+        console.log('[RETURN RECEIVING DEBUG] Creating stock log for item:', item.item_id);
+
+        const stockLogData = {
+          stocklog: stockLogStatus,
+          branch_id: new ObjectId(currentBranch),
+          view_item_id: new ObjectId(item.item_id),
+          item_barcode_id: itemDoc.barcode_id || '',
+          item_name: item.item_name || itemDoc.name || '',
+          item_quantity: returnQuantity,
+          process: 'Return Receiving',
+          reference: data.id,
+          opening_balance: openingBalance,
+          closing_balance: newQuantity,
+          count: '-' + returnQuantity,
+          date: new Date(),
+          action: 'Subtract',
+          changed_by_userid: new ObjectId(loggedUser),
+          changed_by: loggedUserName,
+          license: new ObjectId(license),
+          created_date: new Date(),
+          updated_date: new Date(),
+        };
+
+        const stockLogsCollection = await baseModel.getCollection('stocklogs');
+        await stockLogsCollection.insertOne(stockLogData,options);
+        console.log('[RETURN RECEIVING] Stock log created successfully');
+      } else {
+        console.log('[RETURN RECEIVING DEBUG] Stock management disabled, skipping stock log');
+      }
+
+    }
+
+    // Get or create tax
+    let taxFields, itemTax, taxName;
+    const taxDoc = await taxCollection.findOne({
+      branch_id: new ObjectId(currentBranch),
+      rate: taxRate,
+      license: new ObjectId(license),
+    },options);
+
+    if (taxDoc) {
+      taxFields = taxDoc.tax_fields || [];
+      itemTax = taxDoc.rate;
+      taxName = taxDoc.name;
+    } else {
+      const newTaxData = {
+        branch_id: new ObjectId(currentBranch),
+        branch_name: currentBranchName,
+        name: `${taxRate}% Tax`,
+        rate: taxRate,
+        tax_fields: [],
+        tax_group: 'no',
+        created_date: new Date(),
+        created_by: loggedUserName,
+        created_by_id: new ObjectId(loggedUser),
+        updated_date: new Date(),
+        updated_by: loggedUserName,
+        updated_by_id: new ObjectId(loggedUser),
+        license: new ObjectId(license),
+      };
+
+      const insertResult = await taxCollection.insertOne(newTaxData,options);
+      const taxArrayData = {
+        tax_id: insertResult.insertedId,
+        tax_name: `${taxRate}% Tax`,
+        tax_value: taxRate,
+      };
+
+      await taxCollection.updateOne(
+        { _id: insertResult.insertedId, license: new ObjectId(license) },
+        { $push: { tax_fields: taxArrayData } }, options
+      );
+
+      taxFields = [taxArrayData];
+      itemTax = taxRate;
+      taxName = `${taxRate}% Tax`;
+    }
+
+    itemsReturn.push({
+      item_name: original.item_name || itemDoc.name,
+      item_sku: itemDoc.itemid,
+      item_price: Number(original.item_price),
+      item_quantity: parseFloat(returnQuantity),
+      ...(receipt.source_po_id && { reduces_received_balance: true }),
+      item_unit: original.item_unit || item.item_unit || 'qty',
+      item_id: item.item_id,
+      total_amount: amount.gross.returned,
+      tax: parseFloat(itemTax),
+      tax_type: 'exclusive',
+      tax_name: taxName,
+      igst_tax: amount.igst.returned,
+      cgst_tax: amount.cgst.returned,
+      sgst_tax: amount.sgst.returned,
+      return_id: returnPrefixId,
+      return_date: new Date(),
+      tax_fields: taxFields,
+    });
+  }
+
+  // Create return record
+  const returnObjId = new ObjectId();
+  const itemsReturnData = {
+    returnArray: {
+      returnObjId: returnObjId,
+      returnId:
+        'RFP' +
+        new Date().toISOString().slice(0, 10).replace(/-/g, '') +
+        Math.floor(Math.random() * 10000),
+      returnDate: new Date(),
+      returnValue: itemsReturn,
+    },
+  };
+
+  // Reduce outstanding amounts when the receipt explicitly tracks them. Keep
+  // payment history intact even when the goods returned exceed the amount due.
+  const dueFields = ['balance', 'due_amount'].filter(key => receipt[key] != null && String(receipt[key]).trim() !== '' && Number.isFinite(Number(receipt[key])));
+  const paidInFull = String(receipt.payment_status || '').toLowerCase() === 'paid';
+  if (dueFields.length || paidInFull) {
+    const credit = itemsReturn.reduce((sum, line) => sum + money.toMinor(line.total_amount, currency), 0) / currency.factor;
+    const due = dueFields.length ? { $max: [0, { $toDouble: '$'+dueFields[0] }] } : 0;
+    const applied = { $min: [credit, due] };
+    const event = { $mergeObjects: [
+      { $literal: itemsReturnData.returnArray },
+      { applied_to_balance: applied, excess_credit: { $round: [{ $subtract: [credit, applied] }, currency.currencyDigits] } },
+    ] };
+    const update = { items_return: { $concatArrays: [{ $ifNull: ['$items_return', []] }, [{ returnArray: event }]] } };
+    for (const field of dueFields) {
+      const outstanding = { $toDouble: '$'+field };
+      const deduction = { $min: [credit, { $max: [0, outstanding] }] };
+      update[field] = { $round: [{ $subtract: [outstanding, deduction] }, currency.currencyDigits] };
+    }
+    await collection.updateOne(receiptFilter, [{ $set: update }], options);
+  } else {
+    await collection.updateOne(receiptFilter, { $push: { items_return: itemsReturnData } }, options);
+  }
+
+  // Recalculate totals
+  const receivingDoc = await collection.findOne(receiptFilter,options);
+
+  let receivingTotalAmount = 0;
+  let receivingTaxAmount = 0;
+  let receivingSubtotalAmount = 0;
+
+  for (const item of receivingDoc.items || []) {
+    receivingTotalAmount += parseFloat(item.total_amount || 0);
+    const itemQuantity = parseFloat(item.item_quantity || 0);
+    const itemAmount = parseFloat(item.item_price || 0) * itemQuantity;
+    const itemTax = parseFloat(item.tax || 0);
+    const itemSubTaxTotal = (itemAmount / 100) * itemTax;
+    receivingTaxAmount += itemSubTaxTotal;
+    receivingSubtotalAmount += itemAmount;
+  }
+
+  let returnTotalAmount = 0;
+  let returnTaxAmount = 0;
+  let returnSubtotalAmount = 0;
+
+  for (const returnRecord of receivingDoc.items_return || []) {
+    for (const item of returnRecord.returnArray?.returnValue || []) {
+      returnTotalAmount += parseFloat(item.total_amount || 0);
+      const itemQuantity = parseFloat(item.item_quantity || 0);
+      const itemAmount = parseFloat(item.item_price || 0) * itemQuantity;
+      const itemTax = parseFloat(item.tax || 0);
+      const itemSubTaxTotal = (itemAmount / 100) * itemTax;
+      returnTaxAmount += itemSubTaxTotal;
+      returnSubtotalAmount += itemAmount;
+    }
+  }
+
+  const updateData = {
+    receiving_status: (receivingDoc.items || []).some(line => Number(line.item_quantity) > 0) ? 'PartialReturn' : 'FullReturn',
+    tax: money.toMinor(receivingTaxAmount, currency) / currency.factor,
+    items_subtotal: receivingSubtotalAmount,
+    items_total: receivingTotalAmount,
+    return_tax: money.toMinor(returnTaxAmount, currency) / currency.factor,
+    items_return_subtotal: returnSubtotalAmount,
+    items_return_total: returnTotalAmount,
+    updated_date: new Date(),
+  };
+
+  await collection.updateOne(receiptFilter, { $set: updateData },options);
+
+  return {
+    status: true,
+    data: {
+      print: false,
+      receiving_id: returnObjId.toString(),
+    },
+    message: 'Return receiving updated successfully',
+  };
+}
+
+module.exports = { returnReceivingOrder, reviewProjection, reviewRevision, allocate, lineGross };

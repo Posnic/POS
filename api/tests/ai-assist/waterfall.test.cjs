@@ -6,9 +6,10 @@ const path=require('node:path');
 const vm=require('node:vm');
 const source=fs.readFileSync(path.resolve(__dirname,'../../../frontend/static/script/js/core/ai-assist-widget.js'),'utf8');
 const start=source.indexOf('function waterfallSteps(');
-const end=source.indexOf('function drawWaterfall(',start);
+// Stop at this helper's own closing brace. Other chart helpers can follow it.
+const end=source.indexOf('\n    }',start);
 assert.ok(start>=0 && end>start);
-const steps=vm.runInNewContext('('+source.slice(start,end)+')');
+const steps=vm.runInNewContext('('+source.slice(start,end+6)+')');
 const build=(start,end,values,currencyDigits=2)=>steps({
   rows:values.map((value,i)=>['Line '+i,value]),currencyDigits,waterfall:{unit:'local',start,end}
 },1);

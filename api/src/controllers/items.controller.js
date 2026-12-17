@@ -1,4 +1,5 @@
 // src/controllers/items_controller.js
+const { moduleAccessAllowed } = require('../utils/access-resolver');
 const BaseController = require('./base.controller');
 const { currentSecret } = require('../db/tenant-context');
 const ItemService = require('../services/item.service');
@@ -350,8 +351,7 @@ class ItemsController extends BaseController {
     try {
       await this.ensureContext(req);
 
-      const userAccess = req.user?.access?.item?.read;
-      if (userAccess === false) {
+      if (!moduleAccessAllowed(req.user, 'item', 'read')) {
         return this.sendError(res, ERROR_MESSAGES.UNAUTHORIZED, 403);
       }
 
@@ -452,7 +452,10 @@ class ItemsController extends BaseController {
   async getFamily(req, res) {
     try {
       await this.ensureContext(req);
+      if (!this.checkPermission('item','read',req.user) || !this.model?.branchId || !this.model?.licenseId)
+        return this.error(res, ERROR_MESSAGES.UNAUTHORIZED, 403);
       const result = await this.service.repository.getFamily(req.query.group_id, {
+        branchId:this.model.branchId,
         licenseId: this.model?.licenseId || null,
       });
       if (result && result.status) return this.success(res, result.data, result.message);
@@ -546,6 +549,7 @@ class ItemsController extends BaseController {
    */
   async edit(req, res) {
     try {
+      if (!this.checkPermission('item', 'write', req.user)) return this.error(res, 'Item write permission is required.', 403);
       await this.ensureContext(req);
 
       const id = req.params.id;
@@ -2053,7 +2057,7 @@ class ItemsController extends BaseController {
    */
   async bulkUpdateStock(req, res) {
     try {
-      if (req.user?.access?.item?.write === false) {
+      if (req.user?.access?.item?.write === false || !this.checkPermission('item', 'write', req.user)) {
         return this.error(res, ERROR_MESSAGES.UNAUTHORIZED, 403);
       }
       await this.ensureContext(req);
@@ -2372,9 +2376,23 @@ class ItemsController extends BaseController {
    * sets, Loss/Damage subtract; every change lands in stocklogs with the
    * reason as its process.
    */
+  async repairStockJournal(req,res){
+    if(req.user?.access?.item?.write===false || !this.checkPermission('item','write',req.user))
+      return this.error(res,ERROR_MESSAGES.UNAUTHORIZED,403);
+    try{
+      await this.setRequestContext(req);
+      const {branchId,licenseId}=req.tenantContext;
+      const {recoverAdjustmentJournals}=require('../repositories/stock-adjustment-journal');
+      const recovered=await recoverAdjustmentJournals(req.db,{branch_id:branchId,license:licenseId});
+      return this.success(res,{recovered},'Stock journal is up to date.');
+    }catch{
+      return this.error(res,'Stock journal repair could not finish. Retry the repair when the journal is available.',503);
+    }
+  }
+
   async stockAdjustment(req, res) {
     try {
-      if (req.user?.access?.item?.write === false) {
+      if (req.user?.access?.item?.write === false || !this.checkPermission('item', 'write', req.user)) {
         return this.error(res, ERROR_MESSAGES.UNAUTHORIZED, 403);
       }
       await this.setRequestContext(req);
@@ -2392,7 +2410,7 @@ class ItemsController extends BaseController {
           userName: req.user?.username || req.user?.email || '',
         }
       );
-      if (!result.status) return this.error(res, result.message || 'Adjustment failed', 400);
+      if (!result.status) return this.error(res, result.message || 'Adjustment failed', result.statusCode || 400);
       return this.success(res, result.data, result.message);
     } catch (error) {
       console.error('Error in stockAdjustment:', error);
@@ -3041,10 +3059,11 @@ class ItemsController extends BaseController {
       };
       if (!context.branchId) return this.success(res, { features: [] });
 
-      const [spend, currency, settings] = await Promise.all([
+      const [spend, currency, settings, exposure] = await Promise.all([
         budget.spentThisMonth(context),
         budget.currencyOf(context),
         ai.settingsFor(context, 'voice_order_live'),
+        budget.voiceExposure(context),
       ]);
       const features = Object.entries(spend.byFeature || {})
         .sort((a, b) => b[1] - a[1])
@@ -3065,6 +3084,7 @@ class ItemsController extends BaseController {
         currency: { code: currency.code, symbol: currency.symbol },
         cap: settings.cap ? Number(settings.cap).toFixed(2) : null,
         voice: {
+          unconfirmed: exposure,
           per_minute: (budget.voiceMinuteMinor(settings.model, currency.rate) / 100).toFixed(2),
         },
         approximate: true,

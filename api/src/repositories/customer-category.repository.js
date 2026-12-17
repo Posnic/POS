@@ -112,7 +112,7 @@ class CustomerCategoryRepository extends BaseModel {
   /**
    * Create new customer category
    */
-  async create(categoryData) {
+  async create(categoryData, { reviewed = false } = {}) {
     const collection = await this.getCollection(this.collectionName);
 
     const mongoDate = new Date();
@@ -126,6 +126,15 @@ class CustomerCategoryRepository extends BaseModel {
       is_deleted: false,
     };
 
+    if (reviewed) {
+      if (!categoryData.license || !categoryData.branch_id ||
+          String(categoryData.license) !== String(insertData.license) ||
+          String(categoryData.branch_id) !== String(insertData.branch_id)) return null;
+      await collection.createIndex({ license: 1, branch_id: 1, name: 1 }, {
+        name: 'unique_active_customer_category', unique: true, collation: { locale: 'en', strength: 2 },
+        partialFilterExpression: { is_deleted: false, name: { $type: 'string' } },
+      });
+    }
     const result = await collection.insertOne(insertData);
     return await collection.findOne({
       _id: result.insertedId,

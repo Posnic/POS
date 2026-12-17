@@ -151,6 +151,7 @@ router.get(
 // G8: void keeps the record, reverses stock, withdraws the credit
 // Partial receiving: goods arrive in steps; close_short cancels the rest
 router.post('/:id/receive', bindController(receivingsController.receive));
+router.post('/:id/paid-total', bindController(receivingsController.recordPaidTotal));
 router.post('/:id/void', bindController(receivingsController.void));
 router.delete('/delete', bindController(receivingsController.delete));
 

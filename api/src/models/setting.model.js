@@ -3826,7 +3826,9 @@ class SettingModel extends BaseModel {
    */
   static normalizePriceList(data = {}) {
     const categoryId = String(data.customer_category_id || '').trim();
-    if (!categoryId) return { error: 'Pick the customer category this list prices for.' };
+    const customerId = String(data.customer_id || '').trim();
+    if(customerId && (categoryId || !/^[a-f0-9]{24}$/.test(customerId)))return {error:'Choose one customer or one category.'};
+    if (!categoryId && !customerId) return { error: 'Pick the customer category this list prices for.' };
     let percent = Number(data.percent_off);
     if (!Number.isFinite(percent)) percent = 0;
     if (percent <= -1000 || percent >= 100) {
@@ -3852,8 +3854,10 @@ class SettingModel extends BaseModel {
     }
     return {
       value: {
-        customer_category_id: categoryId,
-        customer_category_name: String(data.customer_category_name || '').trim(),
+        ...(customerId ? {customer_id:customerId} : {
+          customer_category_id: categoryId,
+          customer_category_name: String(data.customer_category_name || '').trim(),
+        }),
         percent_off: percent,
         item_overrides: overrides,
       },
@@ -3861,6 +3865,7 @@ class SettingModel extends BaseModel {
   }
 
   async getPriceListsModel() {
+    if (!this.licenseId || !this.branchId) return {status:false,data:null,message:'Choose an outlet.'};
     try {
       const collection = await this.getCollection('price_lists');
       const list = await collection
@@ -3871,6 +3876,7 @@ class SettingModel extends BaseModel {
         status: true,
         data: list.map((doc) => ({
           id: doc._id.toString(),
+          ...(doc.customer_id?{customer_id:doc.customer_id,customer_name:doc.customer_name}:{}),
           customer_category_id: String(doc.customer_category_id || ''),
           customer_category_name: doc.customer_category_name || '',
           percent_off: doc.percent_off || 0,
@@ -3888,16 +3894,40 @@ class SettingModel extends BaseModel {
     }
   }
 
-  async savePriceListModel(data) {
+  async savePriceListModel(data, { createOnly = false } = {}) {
+    if (!this.licenseId || !this.branchId) return {status:false,data:null,message:'Choose an outlet.'};
     try {
       const norm = SettingModel.normalizePriceList(data);
       if (norm.error) return { status: false, data: null, message: norm.error };
       const collection = await this.getCollection('price_lists');
       const now = new Date();
+      const individual=norm.value.customer_id;
+      if(individual){
+        const scope=this.buildFilter();
+        if(!scope.license||!scope.branch_id)return {status:false,message:'Choose an outlet.'};
+        const customer=await (await this.getCollection('customers')).findOne({...scope,_id:new ObjectId(individual),
+          is_deleted:{$ne:true},del_status:{$nin:[true,1,'1']},status:{$nin:['inactive','disabled','deleted']},is_active:{$ne:false}});
+        if(!customer || (createOnly && customer.name!==data.customer_name))
+          return {status:false,message:'Check the selected customer.'};
+        norm.value.customer_name=customer.name;
+        await collection.createIndex({license:1,branch_id:1,customer_id:1},
+          {unique:true,partialFilterExpression:{customer_id:{$type:'string'}}});
+      }
+      if (createOnly) {
+        const scope = this.buildFilter();
+        if (!scope.license || !scope.branch_id) return { status: false };
+        // Include the normal settings editor in the same uniqueness constraint.
+        if(!individual)await collection.createIndex({ license: 1, branch_id: 1, customer_category_id: 1 },
+          { unique: true, partialFilterExpression: { customer_category_id: { $type: 'string' } } });
+        const by = this.user?.username || 'system';
+        const result = await collection.insertOne({ ...scope, ...norm.value,
+          created_date: now, updated_date: now, created_by: by, updated_by: by });
+        return { status: result.acknowledged, data: result.insertedId };
+      }
       /* One list per category per branch - saving again replaces it, which
          is what a shopkeeper editing "Wholesale prices" means. */
       await collection.updateOne(
-        { ...this.buildFilter(), customer_category_id: norm.value.customer_category_id },
+        { ...this.buildFilter(), ...(individual?{customer_id:individual}:{customer_category_id:norm.value.customer_category_id}) },
         {
           $set: {
             ...norm.value,
@@ -3918,17 +3948,18 @@ class SettingModel extends BaseModel {
   }
 
   async deletePriceListModel(id) {
+    if (!this.licenseId || !this.branchId) return {status:false,data:null,message:'Choose an outlet.'};
     try {
       if (!id) return { status: false, data: null, message: 'List id required' };
       const collection = await this.getCollection('price_lists');
       const removed = await collection.findOne({
         _id: new ObjectId(String(id)),
-        license: this.normalizeId(this.licenseId),
+        ...this.buildFilter(),
       });
       if (removed) await BaseModel.deletedDocumentBackup('price_lists', removed);
       const r = await collection.deleteOne({
         _id: new ObjectId(String(id)),
-        license: this.normalizeId(this.licenseId),
+        ...this.buildFilter(),
       });
       if (!r.deletedCount) return { status: false, data: null, message: 'No such price list' };
       return { status: true, data: null, message: 'Price list deleted' };

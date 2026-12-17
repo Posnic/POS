@@ -3,7 +3,7 @@
 /**
  * Price list validation (variant roadmap V4, normalizePriceList).
  *
- * What must hold: a list is keyed to a customer category; it needs a
+ * What must hold: a list is keyed to one customer or category; it needs a
  * percentage or at least one item price to exist; percent stays below 100
  * (negative = markup, allowed); overrides dedupe by item and refuse
  * negative or non-numeric prices silently rather than storing garbage.
@@ -47,5 +47,22 @@ describe('normalizePriceList', () => {
       ],
     });
     expect(r.value.item_overrides).toEqual([{ item_id: 'I1', item_name: '', price: 10 }]);
+  });
+});
+
+describe('personal pricing scope', () => {
+  const customer_id = '65aa00000000000000000001';
+  test('rejects ambiguous category and individual lists', () => {
+    expect(norm({customer_id, customer_category_id:'VIP', percent_off:10}).error).toBeTruthy();
+    expect(norm({customer_id, percent_off:10}).value).toEqual({customer_id,percent_off:10,item_overrides:[]});
+  });
+  test.each([{licenseId:customer_id}, {branchId:customer_id}])('fails closed with incomplete scope %j', async context => {
+    const model = new SettingModel();
+    model.setContext(context);
+    model.getCollection = jest.fn();
+    expect((await model.getPriceListsModel()).status).toBe(false);
+    expect((await model.savePriceListModel({customer_id,percent_off:10})).status).toBe(false);
+    expect((await model.deletePriceListModel(customer_id)).status).toBe(false);
+    expect(model.getCollection).not.toHaveBeenCalled();
   });
 });

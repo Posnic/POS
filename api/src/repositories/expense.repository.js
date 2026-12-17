@@ -81,8 +81,8 @@ class ExpenseRepository extends BaseModel {
   /**
    * Create new expense
    */
-  async create(expenseData) {
-    const collection = await this.getCollection(this.collectionName);
+  async create(expenseData, review) {
+    const collection = review ? review.db.collection(this.collectionName) : await this.getCollection(this.collectionName);
 
     const now = new Date();
 
@@ -113,6 +113,32 @@ class ExpenseRepository extends BaseModel {
       is_deleted: false,
     };
 
+    // Only the internal service can supply a reviewed posting identity.
+    // The ordinary expense form cannot set the ID or override tenant scope.
+    if (review) {
+      const { license, id, currencyCode, currencyDigits } = review;
+      const ledger = collection;
+      Object.assign(document, { _id: id, license, currencyCode, currencyDigits, source: 'ai_assist' });
+      let inserted = false;
+      if (!review.verifyOnly) {
+        try {
+          await ledger.insertOne(document);
+          inserted = true;
+        } catch (error) {
+          if (error.code !== 11000) throw error;
+        }
+      }
+      const saved = await ledger.findOne({ _id: id, license, branch_id: document.branch_id });
+      // Use the same category equivalence as the daily review ID. Retain
+      // the original spelling and reject changes to the actual posting.
+      if (!saved || saved.is_deleted || saved.source !== document.source ||
+          typeof saved.category !== 'string' || typeof document.category !== 'string' ||
+          saved.category.toLowerCase() !== document.category.toLowerCase() || saved.amount !== document.amount ||
+          saved.currencyCode !== currencyCode || saved.currencyDigits !== currencyDigits ||
+          saved.type !== document.type || String(saved.created_by_id) !== String(document.created_by_id))
+        throw Object.assign(new Error('Check the existing Cash Book entry before retrying.'), {statusCode:409});
+      return { ...saved, already: !inserted };
+    }
     const result = await collection.insertOne(document);
     return await this.findById(result.insertedId);
   }

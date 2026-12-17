@@ -1278,6 +1278,8 @@ class SettingController extends BaseController {
     try {
       const settingModel = this.createModelWithContext(req);
       const result = await settingModel.getPriceListsModel();
+      if (result.status && !require('../utils/access-resolver').moduleAccessAllowed(req.user,'customer','read'))
+        result.data = result.data.filter(list => !list.customer_id);
       const code = result.status ? 200 : 400;
       return res.status(code).json({
         type: result.status ? 'success' : 'error',
@@ -1291,6 +1293,9 @@ class SettingController extends BaseController {
   }
 
   async savePriceList(req, res) {
+    const { moduleAccessAllowed } = require('../utils/access-resolver');
+    if (!moduleAccessAllowed(req.user,'setting','write') || !moduleAccessAllowed(req.user,'customer','read'))
+      return res.status(403).json({type:'error', message:'Customer pricing access required.'});
     try {
       const settingModel = this.createModelWithContext(req);
       const result = await settingModel.savePriceListModel(req.body || {});
@@ -1307,6 +1312,9 @@ class SettingController extends BaseController {
   }
 
   async deletePriceList(req, res) {
+    const { moduleAccessAllowed } = require('../utils/access-resolver');
+    if (!moduleAccessAllowed(req.user,'setting','write') || !moduleAccessAllowed(req.user,'customer','read'))
+      return res.status(403).json({type:'error', message:'Customer pricing access required.'});
     try {
       const settingModel = this.createModelWithContext(req);
       const result = await settingModel.deletePriceListModel(req.params.id || req.query.id);

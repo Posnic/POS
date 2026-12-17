@@ -349,6 +349,7 @@ router.get('/getReceivingItemsAjaxList', bindController(itemsController.getRecei
 router.get('/bySupplier', bindController(itemsController.getItemsBySupplier));
 
 // Reasoned per-item stock adjustment: count sets, loss/damage subtract.
+router.post('/repairStockJournal', bindController(itemsController.repairStockJournal));
 router.post('/stockAdjustment', bindController(itemsController.stockAdjustment));
 
 // PHP: updateKioskStatus() - Update kiosk status

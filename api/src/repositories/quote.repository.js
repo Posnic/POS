@@ -485,6 +485,24 @@ class QuoteRepository extends BaseModel {
       const doc = await collection.findOne({ _id: new ObjectId(String(id)), ...wall });
       if (!doc) return { status: false, data: null, message: 'Quote not found' };
 
+      // Another operator can close or edit the quote after this read.
+      // Match the reviewed revision in the write, including on standalone tills.
+      const transitionIfCurrent = async (fields, message) => {
+        const changed = await collection.updateOne(
+          { _id: doc._id, ...wall, status: doc.status, updated_date: doc.updated_date ?? null },
+          { $set: { ...fields, updated_date: new Date() } }
+        );
+        if (!changed.matchedCount) {
+          const current = await collection.findOne({ _id: doc._id, ...wall });
+          const sameSale = fields.converted_sale_id &&
+            String(current?.converted_sale_id) === String(fields.converted_sale_id);
+          if (current?.status !== fields.status || (action === 'convert' && !sameSale)) {
+            return { status: false, data: null, message: 'The quotation changed. Review it before continuing.' };
+          }
+        }
+        return { status: true, data: { id: String(doc._id) }, message };
+      };
+
       if (action === 'cancel') {
         if (doc.status === 'converted' || doc.status === 'cancelled') {
           return { status: false, data: null, message: 'This quote is already closed' };
@@ -496,11 +514,7 @@ class QuoteRepository extends BaseModel {
             message: 'This quote became an invoice - cancel the invoice instead',
           };
         }
-        await collection.updateOne(
-          { _id: doc._id },
-          { $set: { status: 'cancelled', updated_date: new Date() } }
-        );
-        return { status: true, data: { id: String(doc._id) }, message: 'Quote cancelled' };
+        return await transitionIfCurrent({ status: 'cancelled' }, 'Quote cancelled');
       }
 
       /*
@@ -515,11 +529,7 @@ class QuoteRepository extends BaseModel {
         if (!EDITABLE.includes(doc.status)) {
           return { status: false, data: null, message: 'This quote is closed - nothing to send' };
         }
-        await collection.updateOne(
-          { _id: doc._id },
-          { $set: { status: 'sent', sent_date: new Date(), updated_date: new Date() } }
-        );
-        return { status: true, data: { id: String(doc._id) }, message: 'Quote marked sent' };
+        return await transitionIfCurrent({ status: 'sent', sent_date: new Date() }, 'Quote marked sent');
       }
 
       /* The customer said yes / no. Accepting freezes edits - the numbers
@@ -533,11 +543,7 @@ class QuoteRepository extends BaseModel {
           };
         }
         const status = action === 'accept' ? 'accepted' : 'declined';
-        await collection.updateOne(
-          { _id: doc._id },
-          { $set: { status, [action + 'ed_date']: new Date(), updated_date: new Date() } }
-        );
-        return { status: true, data: { id: String(doc._id) }, message: 'Quote ' + status };
+        return await transitionIfCurrent({ status, [action + 'ed_date']: new Date() }, 'Quote ' + status);
       }
 
       /*
@@ -565,8 +571,9 @@ class QuoteRepository extends BaseModel {
             message: 'Only an open or accepted quote can become an invoice',
           };
         }
-        await collection.updateOne(
-          { _id: doc._id },
+        const change = await collection.updateOne(
+          { _id: doc._id, ...wall, status: doc.status,
+            ...(data.quote_version !== undefined ? {updated_date:data.quote_version} : {}) },
           {
             $set: {
               status: 'invoiced',
@@ -577,6 +584,10 @@ class QuoteRepository extends BaseModel {
             },
           }
         );
+        if (!change.matchedCount) {
+          const linked = await collection.findOne({_id: doc._id, ...wall, status:'invoiced', invoice_id:invoiceId});
+          if (!linked) return {status:false,data:null,message:'The quotation changed. Review it before converting.'};
+        }
         return { status: true, data: { id: String(doc._id) }, message: 'Quote invoiced' };
       }
 
@@ -605,18 +616,10 @@ class QuoteRepository extends BaseModel {
             message: 'Only an open or accepted quote can be converted',
           };
         }
-        await collection.updateOne(
-          { _id: doc._id },
-          {
-            $set: {
-              status: 'converted',
-              converted_sale_id: saleId,
-              converted_date: new Date(),
-              updated_date: new Date(),
-            },
-          }
+        return await transitionIfCurrent(
+          { status: 'converted', converted_sale_id: saleId, converted_date: new Date() },
+          'Quote converted'
         );
-        return { status: true, data: { id: String(doc._id) }, message: 'Quote converted' };
       }
 
       return { status: false, data: null, message: 'Unknown action' };

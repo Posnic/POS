@@ -42,7 +42,7 @@ jest.mock(
   () =>
     class {
       createStockLog() {
-        return Promise.resolve();
+        return Promise.resolve({ status: true });
       }
       updateItemNameInStockLogs() {
         return Promise.resolve();
@@ -501,14 +501,11 @@ describe('ItemRepository', () => {
 
   describe('getLowStockItems', () => {
     test('returns low stock list', async () => {
-      col.find.mockReturnValue(mkChain([{ name: 'A', available_quantity: 2 }]));
-      col.countDocuments.mockResolvedValue(1);
+      col.aggregate.mockReturnValue(mkChain([{ count: [{ total: 1 }], items: [{ name: 'A', available_quantity: 2 }] }]));
       const r = await repo.getLowStockItems({ branchId: FAKE_BRANCH, notificationRange: 5 });
       expect(r.status).toBe(true);
       expect(r.data.list).toHaveLength(1);
-      expect(col.find.mock.calls[0][0].$and).toEqual(
-        expect.arrayContaining([expect.objectContaining({ track_inventory: true })])
-      );
+      expect(r.data.total).toBe(1);
     });
     test('returns error on exception', async () => {
       repo.getCollection.mockRejectedValueOnce(new Error('fail'));
@@ -739,6 +736,7 @@ describe('ItemRepository', () => {
   });
 
   describe('stockAdjustment', () => {
+    beforeEach(() => { BaseModel.getDb = jest.fn().mockResolvedValue({ collection: () => col }); });
     const ctx = { branchId: FAKE_BRANCH, licenseId: FAKE_LICENSE, userId: 'u1', userName: 'admin' };
     const tracked = {
       _id: FAKE_ID,

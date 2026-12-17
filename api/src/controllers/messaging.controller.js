@@ -3,6 +3,7 @@
 const BaseController = require('./base.controller');
 const MessagingService = require('../services/messaging.service');
 const BaseModel = require('../models/base.model');
+const { reportPermissionError } = require('../utils/access-resolver');
 const messagingAccess = require('../utils/messaging-access');
 
 class MessagingController extends BaseController {
@@ -138,6 +139,8 @@ class MessagingController extends BaseController {
         return this.error(res, 'Choose Email, WhatsApp or SMS.', 400);
       if (!messagingAccess.allowed(req.user, messagingAccess.channelAction(input.channel)))
         return this._denied(res);
+      const denied = reportPermissionError(req.user, input.report);
+      if (denied) return this.error(res, denied, 403);
       const moment = require('moment-timezone');
       if (!moment.tz.zone(input.timezone)) return this.error(res, 'Choose a valid time zone.', 400);
       const result = await schedules.save(context, { ...input, enabled: input.enabled === true });
@@ -147,7 +150,7 @@ class MessagingController extends BaseController {
         input.enabled === true ? 'Report delivery enabled.' : 'Report delivery saved, switched off.'
       );
     } catch (error) {
-      return this.error(res, error.message, 400);
+      return this.error(res, error.message, error.status === 409 ? 409 : 400);
     }
   }
 
@@ -164,7 +167,13 @@ class MessagingController extends BaseController {
       if (!messagingAccess.allowed(req.user, messagingAccess.channelAction(row.channel)))
         return this._denied(res);
       const runner = require('../services/ask-posnic-runner.service');
-      const report = await runner.buildReport(row, new Date(), await BaseModel.getDb());
+      const denied = reportPermissionError(req.user, row.report);
+      if (denied) return this.error(res, denied, 403);
+      const db = await BaseModel.getDb();
+      const report = await runner.buildReport(row, new Date(), db);
+      await runner.authorize(db, row, report);
+      if (String(row.user_id) !== String(req.user._id))
+        await runner.authorize(db, { ...row, user_id: String(req.user._id) }, report);
       report.answer = 'POSNIC TEST - report delivery check.\n' + report.answer;
       const result = await runner.deliver({ ...row, test: true }, report);
       return this.success(
@@ -173,7 +182,7 @@ class MessagingController extends BaseController {
         'Test accepted by sender. Check the recipient before sending again.'
       );
     } catch (error) {
-      return this.error(res, error.message, 400);
+      return this.error(res, error.message, error.status === 403 ? 403 : 400);
     }
   }
 

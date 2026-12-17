@@ -273,8 +273,14 @@ async function prepare(req, deps = {}) {
       mobile.fail('Stock changed. Refresh and recount this item.', 409);
     if (![true, 'true', 1, '1'].includes(row.item_weight_machine_based) && line.quantity % 1000)
       mobile.fail('This item requires a whole quantity.', 400);
+    if (deps.review && await operations.findOne({...wall(c),state:'applying','lines.itemId':line.itemId},
+      {projection:{_id:1}}))
+      mobile.fail('A stock change is unfinished. Resume it in Stock Counts before starting another.',409);
+    if (deps.review && (deps.review.revision !== revision(row) || deps.review.itemId !== line.itemId))
+      mobile.fail('Inventory changed. Review the new balance.', 409);
     lines.push({
       ...line,
+      ...(deps.review ? {sku:row.itemid,unit:row.unit,branchAccess:row.branch_access ?? null} : {}),
       name: String(row.name || ''),
       expected,
       original: row.available_quantity ?? 0,
@@ -296,6 +302,7 @@ async function prepare(req, deps = {}) {
     lines,
     approvalRequired:
       deps.requireApproval === true || permissions(req, c).approvalActions.includes(body.mode),
+    ...(deps.review ? {assistReview:{session:deps.review.session,expires:new Date(Date.now()+600000)}} : {}),
     ...(deps.spoilageReference ? { spoilageReference: deps.spoilageReference } : {}),
     state: 'prepared',
     applied: [],
@@ -438,6 +445,13 @@ async function confirm(req, deps = {}) {
     mobile.fail('Use the spoilage approval workflow for this entry.', 403);
   const operations = req.db.collection('inventory_operations');
   if (['complete', 'cancelled'].includes(doc.state)) return result(doc);
+  if (doc.assistReview && !['owner','admin','super_admin'].includes(String(req.user.usertype||req.user.role).toLowerCase()) &&
+      String(doc.userId)!==String(c.userId))
+    mobile.fail('Only the operator or an administrator can confirm this review.',403);
+  if (doc.assistReview && doc.state==='conflict')
+    mobile.fail('Inventory changed. Prepare a new review.',409);
+  if (doc.assistReview && doc.state==='prepared' && doc.assistReview.expires <= new Date())
+    mobile.fail('This inventory review expired. Request a fresh balance.',409);
   const requiresApproval =
     doc.approvalRequired || permissions(req, c).approvalActions.includes(doc.mode);
   if (
@@ -449,7 +463,7 @@ async function confirm(req, deps = {}) {
   )
     mobile.fail('A manager must approve this operation.', 403);
   const claimed = await operations.updateOne(
-    { _id: doc._id, state: { $in: ['prepared', 'applying', 'conflict'] } },
+    { _id: doc._id, state: { $in: doc.assistReview ? ['prepared','applying'] : ['prepared', 'applying', 'conflict'] } },
     { $set: { state: 'applying', confirmedBy: c.userId } }
   );
   if (!claimed.matchedCount) return get(req);
@@ -464,7 +478,11 @@ async function confirm(req, deps = {}) {
       del_status: { $nin: [1, '1', true] },
       [marker]: { $exists: false },
     };
-    if (doc.mode === 'count')
+    if (doc.assistReview) Object.assign(filter, {
+      ...require('./ask-posnic-catalog').activeCatalog(),name:line.name,itemid:line.sku,unit:line.unit,
+      branch_access:line.branchAccess,demo_pack:{$exists:false},
+    });
+    if (doc.mode === 'count' || doc.assistReview)
       Object.assign(filter, {
         available_quantity: line.originalMissing ? { $exists: false } : line.original,
         updated_date: line.updated,
@@ -513,7 +531,7 @@ async function confirm(req, deps = {}) {
     // Explicit tenant ownership, independent of process-global model context.
     const logId = new ObjectId(mobile.hash(doc._id + ':' + line.itemId).slice(0, 24));
     await req.db.collection('stocklogs').updateOne(
-      { _id: logId },
+      { _id: logId, ...wall(c), reference:doc._id, view_item_id:row._id },
       {
         $setOnInsert: {
           ...wall(c),
@@ -526,7 +544,7 @@ async function confirm(req, deps = {}) {
           note: line.reason || doc.reason,
           opening_balance: effect.opening,
           closing_balance: effect.closing,
-          count: String(effect.closing - effect.opening),
+          count: String((milli(effect.closing) - milli(effect.opening)) / 1000),
           action: doc.mode,
           stocklog: true,
           date: effect.at,

@@ -1,3 +1,5 @@
+const {saveAdjustmentJournal} = require('./stock-adjustment-journal');
+const writeStockMovement = require('../utils/write-stock-movement');
 const pricingAuthority = require('../services/pricing-authority');
 const itemCreationOrigin = require('../utils/item-creation-origin');
 const sellingPriceHold = require('../utils/selling-price-hold');
@@ -105,6 +107,35 @@ const TRACKED_FIELDS = [
  * Handles all database operations for items
  * Separates data access logic from business logic
  */
+
+// A count sets an absolute value. Relative adjustments must rebase on the
+// current balance if another till changed it after the read.
+async function applyQuantityAdjustment(collection, filter, mode, qty, context, options, journalFields) {
+  for (;;) {
+    const item = await collection.findOne(filter, {
+      ...options, projection: { available_quantity: 1, name: 1, barcode_id: 1, track_inventory: 1, branch_id: 1 },
+    });
+    if (!item) return null;
+    const oldV = Number(item.available_quantity) || 0;
+    const newV = mode === 'set' ? qty : mode === 'add' ? oldV + qty : Math.max(0, oldV - qty);
+    if (newV === oldV) return null;
+    const changedAt = new Date();
+    const journal = item.track_inventory === true ? {
+      ...journalFields, operationId:new ObjectId(), view_item_id:item._id,
+      item_barcode_id:item.barcode_id, item_name:item.name, reference:item.barcode_id,
+      item_quantity:String(newV), date:changedAt, opening_balance:String(oldV), closing_balance:String(newV),
+      count:String(newV-oldV)
+    } : null;
+    const update = { $set: { available_quantity:newV, updated_date:changedAt,
+      updated_by:context.userName || '', updated_by_id:context.userId || null } };
+    if(journal && !options.session)update.$push={pending_stock_journals:journal};
+    const write = await collection.updateOne(
+      { ...filter, available_quantity:item.available_quantity ?? null }, update, options
+    );
+    if(write.matchedCount)return {item,journal};
+
+  }
+}
 
 class ItemRepository extends BaseModel {
   constructor() {
@@ -387,16 +418,16 @@ class ItemRepository extends BaseModel {
    * one past the highest numeric itemid the branch has. Not a global counter,
    * but per branch and enough to stop the form's default "1" from stacking up.
    */
-  async resolveUniqueItemId(collection, branchId, provided, selfId) {
+  async resolveUniqueItemId(collection, branchId, provided, selfId, session) {
     const filter = { branch_id: branchId };
     if (provided) {
       const clash = { ...filter, itemid: provided };
       if (selfId && ObjectId.isValid(String(selfId)))
         clash._id = { $ne: new ObjectId(String(selfId)) };
-      const exists = await collection.findOne(clash, { projection: { _id: 1 } });
+      const exists = await collection.findOne(clash, { session, projection: { _id: 1 } });
       if (!exists) return provided; // genuinely unique - honour it
     }
-    const rows = await collection.find(filter, { projection: { itemid: 1 } }).toArray();
+    const rows = await collection.find(filter, { session, projection: { itemid: 1 } }).toArray();
     let max = 0;
     for (const r of rows) {
       const n = Number(r && r.itemid);
@@ -428,7 +459,7 @@ class ItemRepository extends BaseModel {
    * user would see. The label and value_type on each row are what the History
    * view reads.
    */
-  async logItemChanges(itemRef, oldDoc = {}, newDoc = {}, context = {}, process = 'Edit') {
+  async logItemChanges(itemRef, oldDoc = {}, newDoc = {}, context = {}, process = 'Edit', session, review) {
     await require('../services/catalogue-sharing').automatic([itemRef._id]);
     const textVal = (v) => (v === undefined || v === null ? '' : String(v).trim());
     const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
@@ -467,7 +498,31 @@ class ItemRepository extends BaseModel {
       updated_date: now,
       license: BaseModel.license || null,
     }));
-    await db.collection('price_history').insertMany(rows);
+    if (review?.importStamp) {
+      // A previous attempt may have persisted any prefix of the history.
+      // Use a stable id per field and verify the original change on replay.
+      for (const row of rows) {
+        const key = require('node:crypto').createHash('sha256')
+          .update(String(review.importStamp) + ':' + row.field).digest('hex').slice(0, 24);
+        const entry = { ...row, _id: new ObjectId(key), date: review.at, created_date: review.at, updated_date: review.at };
+        await db.collection('price_history').updateOne(entry, { $setOnInsert: entry }, { upsert: true });
+      }
+      return rows.length;
+    }
+    if (review) {
+      // A single-price confirmation can be resumed after the ledger write.
+      // Match the original effect as well as the ID so conflicting data cannot be reused.
+      if (rows.length !== 1 || !(review.id instanceof ObjectId) || !(review.at instanceof Date))
+        throw new Error('Expected one reviewed price');
+      const record = { ...rows[0], _id:review.id, date:review.at, created_date:review.at, updated_date:review.at };
+      await db.collection('price_history').updateOne({
+        _id:record._id, item_id:record.item_id, license:record.license, branch_id:record.branch_id,
+        field:record.field, old_value:record.old_value, new_value:record.new_value,
+        changed_by_id:record.changed_by_id, date:record.date,
+      }, { $setOnInsert:record }, {upsert:true,session});
+      return 1;
+    }
+    await db.collection('price_history').insertMany(rows, {session});
     return rows.length;
   }
 
@@ -1735,6 +1790,7 @@ class ItemRepository extends BaseModel {
       return { status: false, data: null, message: 'Not a valid family id' };
     }
     const filter = { variant_group_id: new ObjectId(String(groupId)) };
+    if (context.branchId) Object.assign(filter,itemBarcodes.branchScope(new ObjectId(String(context.branchId))));
     if (context.licenseId && ObjectId.isValid(String(context.licenseId))) {
       filter.license = new ObjectId(String(context.licenseId));
     }
@@ -1772,10 +1828,14 @@ class ItemRepository extends BaseModel {
   }
 
   async upsertItem(data, id = '', context = {}) {
+    // The caller holds the shop lock through transaction commit, including all SKU allocations.
+    if (!id && context.familyTransaction?.session?.inTransaction())
+      return this._upsertItem(data, id, context);
     return itemBarcodes.withWriteLock(context, () => this._upsertItem(data, id, context));
   }
 
   async _upsertItem(data, id = '', context = {}) {
+    const session = context.familyTransaction?.session;
     try {
       const collection = await this.getCollection(this.collectionName);
 
@@ -1820,7 +1880,7 @@ class ItemRepository extends BaseModel {
         selling_price: parseFloat(data.selling_price),
       };
 
-      const existing = await collection.findOne(existingFilter);
+      const existing = await collection.findOne(existingFilter, {session});
       if (existing && existing._id.toString() !== id) {
         const duplicateCode = itemBarcodes
           .codes(data)
@@ -1897,7 +1957,8 @@ class ItemRepository extends BaseModel {
         collection,
         branchObjectId,
         (data.sku_id || '').trim(),
-        id
+        id,
+        session
       );
 
       const updateData = {
@@ -2216,14 +2277,14 @@ class ItemRepository extends BaseModel {
           item_status: ITEM_STATUS.REGULAR,
         };
 
-        const result = await collection.insertOne(insertData);
+        const result = await collection.insertOne(insertData, {session});
         const insertedId = result.insertedId;
 
         // Get branch to check stock_management setting (PHP line 256)
         const branchesCollection = await this.getCollection('branches');
         const branchDoc = await branchesCollection.findOne({
           _id: branchObjectId,
-        });
+        }, {session});
 
         const stockLogStatus = branchDoc?.stock_management_log !== false;
 
@@ -2245,7 +2306,7 @@ class ItemRepository extends BaseModel {
             insertedId.toString()
           );
 
-          await stockLogsRepository.createStockLog({
+          const logged = await stockLogsRepository.createStockLog({
             stocklog: stockLogStatus,
             branch_id: branchObjectId,
             view_item_id: insertedId,
@@ -2261,7 +2322,8 @@ class ItemRepository extends BaseModel {
             count: String(count),
             changed_by_userid: loggedUserId,
             changed_by: loggedUserName,
-          });
+          }, context.familyTransaction);
+          if (session && !logged?.status) throw new Error('Could not record opening stock.');
 
           console.log('[ITEM CREATE] Stock log created successfully');
         } else {
@@ -2271,7 +2333,7 @@ class ItemRepository extends BaseModel {
         }
 
         try {
-          require('../sync/nudge').nudgeSyncAgent();
+          if (!session) require('../sync/nudge').nudgeSyncAgent();
         } catch (e) {
           /* latency hint only */
         }
@@ -2280,7 +2342,7 @@ class ItemRepository extends BaseModel {
           data: {
             id: result.insertedId.toString(),
             ...updateData,
-            branchSharing: await require('../services/catalogue-sharing').automatic([
+            branchSharing: session ? undefined : await require('../services/catalogue-sharing').automatic([
               result.insertedId,
             ]),
           },
@@ -2296,10 +2358,12 @@ class ItemRepository extends BaseModel {
       const itemObjectId = new ObjectId(id);
 
       // Get existing item for stock log calculation (mirrors PHP line 260-268)
-      const existingItem = await collection.findOne({
-        _id: itemObjectId,
-        license: licenseObjectId,
-      });
+      const editScope = { _id: itemObjectId, license: licenseObjectId, branch_id: branchObjectId };
+      const reviewedName = typeof context.expectedName === 'string';
+      const nameChanged = {status:'exist', message:'The item changed. Reopen it and review the current name before saving.'};
+      const existingItem = await collection.findOne(editScope);
+      if (existingItem && reviewedName && existingItem.name !== context.expectedName) return nameChanged;
+      if (!existingItem) return { status: false, message: 'Item unavailable at the selected outlet.' };
       if (sellingPriceHold.active(existingItem, updateData.selling_price))
         return { status: false, message: sellingPriceHold.message };
 
@@ -2320,13 +2384,13 @@ class ItemRepository extends BaseModel {
 
       const itemWrite = await collection.updateOne(
         {
-          _id: itemObjectId,
-          license: licenseObjectId,
+          ...editScope,
+          ...(reviewedName ? {name:context.expectedName} : {}),
           ...sellingPriceHold.writable(updateData.selling_price),
         },
         { $set: updateData }
       );
-      if (!itemWrite.matchedCount) return { status: false, message: sellingPriceHold.message };
+      if (!itemWrite.matchedCount) return reviewedName ? nameChanged : { status: false, message: sellingPriceHold.message };
 
       // Record any tracked change against the item's history. Best effort.
       await this.logItemChanges(
@@ -2758,41 +2822,35 @@ class ItemRepository extends BaseModel {
 
       const conditions = [];
 
-      const parsedNotification =
-        notificationRange !== undefined && notificationRange !== null
-          ? parseInt(notificationRange, 10)
-          : null;
-
-      if (!Number.isNaN(parsedNotification)) {
-        /* LS1: an item's own reorder point overrides the shop-wide
-           notification range where set; absent falls back as before. */
-        conditions.push({
-          $expr: {
-            $lte: [
-              { $convert: { input: '$available_quantity', to: 'double', onError: 0, onNull: 0 } },
-              { $ifNull: ['$reorder_point', parsedNotification] },
-            ],
-          },
-        });
-      }
-
-      conditions.push({ item_status: { $ne: 'instant' }, track_inventory: true });
-
       const resolvedBranch =
         branchId || filters.branch_id || filters.branchId || context.branchId || null;
-
-      // Only filter by branch if branch context is available
-      if (resolvedBranch && ObjectId.isValid(String(resolvedBranch))) {
-        const branchObjectId = new ObjectId(String(resolvedBranch));
-        conditions.push({
-          $or: [{ 'branch_access.branch_id': branchObjectId }, { branch_id: branchObjectId }],
-        });
-      }
-
       const resolvedLicense = context.licenseId || filters.license_id || null;
-      // Only filter by license if license context is available
-      if (resolvedLicense && ObjectId.isValid(String(resolvedLicense))) {
-        conditions.push({ license: new ObjectId(String(resolvedLicense)) });
+      let range = notificationRange;
+      if (range == null || range === '' || !Number.isFinite(Number(range)) || Number(range) < 0) {
+        const branch = resolvedBranch && resolvedLicense && await (await this.getCollection('branches')).findOne(
+          { _id: new ObjectId(String(resolvedBranch)), license: new ObjectId(String(resolvedLicense)) },
+          { projection: { notification_range: 1 } }
+        );
+        range = branch?.notification_range;
+      }
+      const fallback = range != null && String(range).trim() && Number.isFinite(Number(range)) && Number(range) >= 0 ? Number(range) : 10;
+      conditions.push({
+        ...require('../services/ask-posnic-catalog').activeCatalog(),
+        track_inventory: { $in: [true, 'true'] },
+        available_quantity: { $type: ['number', 'string'] },
+      });
+      if (resolvedBranch) {
+        const ids = [String(resolvedBranch)];
+        if (ObjectId.isValid(String(resolvedBranch))) ids.push(new ObjectId(String(resolvedBranch)));
+        conditions.push({ $or: [
+          { 'branch_access.branch_id': { $in: ids } },
+          { 'branch_access.0': { $exists: false }, branch_id: { $in: ids } },
+        ] });
+      }
+      if (resolvedLicense) {
+        const ids = [String(resolvedLicense)];
+        if (ObjectId.isValid(String(resolvedLicense))) ids.push(new ObjectId(String(resolvedLicense)));
+        conditions.push({ license: { $in: ids } });
       }
 
       const isString = (v) => typeof v === 'string' && v.trim().length > 0;
@@ -2867,15 +2925,35 @@ class ItemRepository extends BaseModel {
 
       const match = conditions.length > 1 ? { $and: conditions } : conditions[0] || {};
 
-      const [total, items] = await Promise.all([
-        collection.countDocuments(match),
-        collection
-          .find(match)
-          .sort({ available_quantity: 1, name: 1 })
-          .skip(skip)
-          .limit(parsedLimit)
-          .toArray(),
-      ]);
+      const watchlist = [
+        { $match: match },
+        { $set: {
+          available_quantity: { $convert: { input: '$available_quantity', to: 'double', onError: null, onNull: null } },
+        } },
+        { $match: {
+          available_quantity: { $gte: -Number.MAX_VALUE, $lte: Number.MAX_VALUE },
+          $expr: { $lte: ['$available_quantity',
+            { $convert: { input: '$reorder_point', to: 'double', onError: fallback, onNull: fallback } },
+          ] },
+        } },
+      ];
+      // Internal report consumers need every matching item. Avoid the single-document
+      // size limit of a facet and expose only the stock fields used by the report.
+      if (context.watchlistCursor === true && resolvedBranch && resolvedLicense) {
+        return {status:true,data:collection.aggregate([...watchlist,
+          {$project:{name:1,itemid:1,available_quantity:1,unit:1,
+            threshold:{$convert:{input:'$reorder_point',to:'double',onError:fallback,onNull:fallback}}}},
+          {$sort:{available_quantity:1,name:1,_id:1}},
+        ],{allowDiskUse:true})};
+      }
+      const [pageResult] = await collection.aggregate([...watchlist,
+        { $facet: {
+          count: [{ $count: 'total' }],
+          items: [{ $sort: { available_quantity: 1, name: 1, _id: 1 } }, { $skip: skip }, { $limit: parsedLimit }],
+        } },
+      ]).toArray();
+      const total = pageResult.count[0]?.total || 0;
+      const items = pageResult.items;
 
       const list = items.map((item) => {
         const simplified = BaseModel.simplifyFields(item);
@@ -3354,7 +3432,7 @@ class ItemRepository extends BaseModel {
     }
   }
 
-  async createInstantItem(data = {}, context = {}) {
+  async createInstantItem(data = {}, context = {}, invoiceLineIdentity) {
     try {
       const branchId = context.branchId;
       if (!branchId) {
@@ -3411,7 +3489,7 @@ class ItemRepository extends BaseModel {
       }
 
       const now = new Date();
-      const sku = (data.items_sku || '').trim() || `INST-${Date.now()}`;
+      const sku = (data.items_sku || '').trim() || `INST-${invoiceLineIdentity ? invoiceLineIdentity.slice(0,24) : Date.now()}`;
       const categoryId =
         data.items_category_id && ObjectId.isValid(data.items_category_id)
           ? new ObjectId(data.items_category_id)
@@ -3471,11 +3549,24 @@ class ItemRepository extends BaseModel {
       const collection = await this.getCollection(this.collectionName);
       document.createdAt = now;
       document.updatedAt = now;
-      const insertResult = await collection.insertOne(document);
-      const inserted = { ...document, _id: insertResult.insertedId };
+      if (invoiceLineIdentity) {
+        document._id = new ObjectId(invoiceLineIdentity.slice(0, 24));
+        document.invoice_line_identity = invoiceLineIdentity;
+      }
+      let inserted;
+      try {
+        const result = await collection.insertOne(document);
+        inserted = { ...document, _id: result.insertedId };
+      } catch (error) {
+        if (!invoiceLineIdentity || error.code !== 11000) throw error;
+        inserted = await collection.findOne({
+          _id: document._id, license: licenseObjectId, invoice_line_identity: invoiceLineIdentity
+        });
+        if (!inserted) throw error;
+      }
       const simplified = BaseModel.simplifyFields(inserted);
       simplified.branchSharing = await require('../services/catalogue-sharing').automatic([
-        insertResult.insertedId,
+        inserted._id,
       ]);
 
       return {
@@ -3749,6 +3840,29 @@ class ItemRepository extends BaseModel {
    * movement with an audit trail, never a silent overwrite. Receiving stock
    * is deliberately not a reason here: that is the receiving screen's job.
    */
+  // A transfer must never fall back to two standalone adjustments.
+  async transferStock(db, plan, id, context, options) {
+    if (!options.session?.inTransaction()) throw new Error('A stock transfer requires a transaction.');
+    const items = db.collection('items');
+    for (const leg of [plan.source, plan.destination]) {
+      const outgoing = leg === plan.source;
+      const filter = { _id: new ObjectId(leg.item), license: context.license, available_quantity: leg.before };
+      const movement = await applyQuantityAdjustment(items, filter, outgoing ? 'subtract' : 'add',
+        plan.quantity, context, options, {
+          stocklog: true, branch_id: new ObjectId(leg.branch), process: outgoing ? 'Transfer Out' : 'Transfer In',
+          note: 'Transfer ' + id, action: 'Add', changed_by_userid: context.userId, changed_by: context.userName,
+        });
+      if (!movement?.journal || Number(movement.journal.closing_balance) !== leg.after)
+        throw Object.assign(new Error('Stock changed. Review the transfer again.'), {statusCode:409});
+      movement.journal.reference = String(id);
+      await saveAdjustmentJournal(db, items, filter, movement.journal, options);
+      const updated = await items.findOne({...filter, available_quantity: leg.after}, options);
+      const entry = await db.collection('stocklogs').findOne({license:context.license, branch_id:movement.journal.branch_id,
+        view_item_id:filter._id, reference:String(id), closing_balance:String(leg.after)}, options);
+      if (!updated || !entry) throw Object.assign(new Error('Transfer verification failed.'), {statusCode:409});
+    }
+  }
+
   async stockAdjustment(params = {}, context = {}) {
     const { reason, note, rows } = params;
     try {
@@ -3796,96 +3910,52 @@ class ItemRepository extends BaseModel {
       const branchesCollection = await this.getCollection('branches');
       const branchDoc = await branchesCollection.findOne({ _id: branchObjectId });
       const stockLogStatus = branchDoc?.stock_management_log !== false;
-      const stockLogsRepository = new StockLogsRepository();
       const cleanNote = String(note || '')
         .trim()
         .slice(0, 500);
-      const now = new Date();
 
-      const updatedItemIds = [];
-      let updated = 0;
-      let skipped = 0;
-      for (const row of rows) {
-        const qty = Number(row && row.qty);
-        if (!row || !ObjectId.isValid(String(row.item_id)) || !Number.isFinite(qty) || qty < 0) {
-          skipped += 1;
-          continue;
-        }
-        const filter = {
-          _id: new ObjectId(String(row.item_id)),
-          'branch_access.branch_id': branchObjectId,
-        };
-        if (licenseObjectId) filter.license = licenseObjectId;
-        const item = await collection.findOne(filter, {
-          projection: {
-            available_quantity: 1,
-            name: 1,
-            barcode_id: 1,
-            track_inventory: 1,
-            branch_id: 1,
-          },
-        });
-        if (!item) {
-          skipped += 1;
-          continue;
-        }
-        const oldV = Number(item.available_quantity) || 0;
-        const newV = mode === 'set' ? qty : mode === 'add' ? oldV + qty : Math.max(0, oldV - qty);
-        if (newV === oldV) {
-          skipped += 1;
-          continue;
-        }
-        await collection.updateOne(
-          { _id: item._id },
-          {
-            $set: {
-              available_quantity: newV,
-              updated_date: now,
-              updated_by: context.userName || '',
-              updated_by_id: context.userId || null,
-            },
+      const db = await BaseModel.getDb();
+      return await writeStockMovement(async options => {
+        const updatedItemIds = [];
+        let updated = 0;
+        let skipped = 0;
+        for (const row of rows) {
+          const qty = Number(row && row.qty);
+          if (!row || !ObjectId.isValid(String(row.item_id)) || !Number.isFinite(qty) || qty < 0) {
+            skipped += 1;
+            continue;
           }
-        );
-        updated += 1;
-        updatedItemIds.push(String(item._id));
-
-        if (item.track_inventory === true) {
-          // Same count convention as every other stock writer: old - new,
-          // negated when stock went up.
-          const diff = oldV - newV;
-          const count = diff < 0 ? String(Math.abs(diff)) : '-' + String(diff);
-          await stockLogsRepository
-            .createStockLog({
-              stocklog: stockLogStatus,
-              branch_id: branchObjectId || item.branch_id || null,
-              view_item_id: item._id,
-              item_barcode_id: item.barcode_id,
-              item_name: item.name,
-              item_quantity: String(newV),
-              process: cleanReason,
-              reference: item.barcode_id,
-              note: cleanNote,
-              date: now,
-              action: 'Add',
-              opening_balance: String(oldV),
-              closing_balance: String(newV),
-              count: count,
-              changed_by_userid: context.userId,
-              changed_by: context.userName,
-            })
-            .catch(() => {});
+          const filter = {
+            _id: new ObjectId(String(row.item_id)),
+            'branch_access.branch_id': branchObjectId,
+          };
+          if (licenseObjectId) filter.license = licenseObjectId;
+          const movement = await applyQuantityAdjustment(collection, filter, mode, qty, context, options, {
+            stocklog:stockLogStatus, adjustment_mode:mode, branch_id:branchObjectId, process:cleanReason, note:cleanNote,
+            action:'Add', changed_by_userid:context.userId, changed_by:context.userName
+          });
+          if (!movement) {
+            skipped += 1;
+            continue;
+          }
+          const {item,journal}=movement;
+          updated++;
+          updatedItemIds.push(String(item._id));
+          if(journal){
+            await saveAdjustmentJournal(db,collection,{_id:item._id,license:licenseObjectId},journal,options);
+          }
         }
-      }
 
-      return {
-        status: true,
-        data: { updated, skipped, updatedItemIds },
-        message:
-          updated > 0 ? `Adjusted ${updated} item(s)` : 'Nothing changed - stock already matched',
-      };
+        return {
+          status: true,
+          data: { updated, skipped, updatedItemIds },
+          message:
+            updated > 0 ? `Adjusted ${updated} item(s)` : 'Nothing changed - stock already matched',
+        };
+      });
     } catch (error) {
       console.error('Error in ItemRepository.stockAdjustment:', error);
-      return { status: false, data: null, message: error.message };
+      return { status: false, data: null, statusCode:error.statusCode,message: error.message };
     }
   }
 
@@ -5915,11 +5985,27 @@ class ItemRepository extends BaseModel {
       .toArray();
   }
 
-  async quickPatch(id, fields, context, conditions) {
+  // Only the internal reviewed price workflow supplies a revision. The marker
+  // is written atomically with the price and contains no user or proposal data.
+  async reviewedPriceVersion(id,context,revision,amount,writtenAt,field='selling_price') {
+    if (!['company_price','selling_price'].includes(field) || !revision || !(writtenAt instanceof Date)) return null;
+    const collection=await this.getCollection(this.collectionName);
+    return collection.findOne({_id:id,...require('../utils/record-scope').scope(context),
+      [field+'_revision']:revision,[field]:amount,updated_date:writtenAt},{projection:{updated_date:1},maxTimeMS:3000});
+  }
+
+  async quickPatch(id, fields, context, conditions, session, revision, writtenAt) {
     try {
       const collection = await this.getCollection(this.collectionName);
       const objectId = ObjectId.isValid(id) ? new ObjectId(id) : id;
       const set = {};
+      // Only internal, conditional reviews can patch cost. Public quick edits cannot supply conditions.
+      if (conditions && Object.hasOwn(conditions, 'company_price') && fields.company_price !== undefined) {
+        const cost = fields.company_price;
+        if (!Number.isFinite(cost) || cost < 0 || this._priceRuleViolation(conditions,'company_price',cost))
+          return { status:false, message:'Invalid purchase cost.' };
+        set.company_price = cost;
+      }
       if (fields.selling_price !== undefined) {
         const v = parseFloat(fields.selling_price);
         if (Number.isFinite(v) && v >= 0) set.selling_price = Math.round(v * 100) / 100;
@@ -5945,7 +6031,15 @@ class ItemRepository extends BaseModel {
       if (!Object.keys(set).length) {
         return { status: false, message: 'Nothing to update' };
       }
-      set.updated_date = new Date();
+      // Bind a reviewed price to its receiving in the same conditional write.
+      if (conditions && Object.hasOwn(conditions, 'cost_receipt_id') &&
+          Object.hasOwn(fields, 'cost_receipt_id') && set.selling_price !== undefined)
+        set.cost_receipt_id = fields.cost_receipt_id;
+      if (revision && conditions && !session && set.selling_price !== undefined)
+        set.selling_price_revision=revision;
+      if (revision && conditions && !session && set.company_price !== undefined)
+        set.company_price_revision=revision;
+      set.updated_date = writtenAt || new Date();
       const result = await collection.updateOne(
         {
           _id: objectId,
@@ -5953,16 +6047,17 @@ class ItemRepository extends BaseModel {
           ...require('../utils/record-scope').scope(context),
           ...(set.selling_price !== undefined ? sellingPriceHold.writable(set.selling_price) : {}),
         },
-        { $set: set }
+        { $set: set },
+        { session }
       );
       if (!result.matchedCount)
         return {
           status: false,
           message: 'Item not found or selling price is held. Review it in Edit prices.',
         };
-      return { status: true, message: 'Item updated' };
+      return { status: true, message: 'Item updated', ...(revision && !session ? {writtenAt:set.updated_date} : {}) };
     } catch (error) {
-      console.error('Error in ItemRepository.quickPatch:', error);
+      if (!session) console.error('Error in ItemRepository.quickPatch:', error);
       throw error;
     }
   }
@@ -6907,11 +7002,26 @@ class ItemRepository extends BaseModel {
   }
 
   async importItems(data, context = {}) {
-    return itemBarcodes.withWriteLock(context, () => this._importItems(data, context));
+    return this.withImportLock(data, context, (apply) => apply());
+  }
+
+  // The write lock must cover commit and driver retries, not only the row loop.
+  withImportLock(data, context, operation) {
+    return itemBarcodes.withWriteLock(context, () =>
+      operation((session, journal) => this._importItems(data, { ...context, session, journal }))
+    );
   }
 
   async _importItems(data, context = {}) {
     context = { ...context, creationBatchId: require('node:crypto').randomUUID() };
+    const options = context.session ? { session: context.session } : {};
+    const journal = context.journal;
+    const resumed = new Map();
+    const signature = record => record
+      ? [record._id, record.updated_date ?? null, record.selling_price ?? null, record.available_quantity ?? null]
+      : null;
+    const tracked = value => Object.fromEntries(TRACKED_FIELDS
+      .filter(({ field }) => value[field] !== undefined).map(({ field }) => [field, value[field]]));
     const insertedIds = [],
       updatedIds = [];
     try {
@@ -7074,17 +7184,47 @@ class ItemRepository extends BaseModel {
         const name = item.name || '';
         const itemId = item.itemid || '';
 
-        const existing = await collection.findOne({
-          $and: [
-            { name },
-            { itemid: itemId },
-            {
-              $or: [{ 'branch_access.branch_id': branchObjectId }, { branch_id: branchObjectId }],
-            },
-            { license: licenseObjectId },
-          ],
-        });
+        const outletFilter = {
+          $or: [{ 'branch_access.branch_id': branchObjectId }, { branch_id: branchObjectId }],
+          license: licenseObjectId,
+          itemid: itemId,
+        };
+        let existing;
+        if (itemId && (context.includeImportPreview || context.expectedCatalog)) {
+          const matches = await collection.find(outletFilter, options).limit(2).toArray();
+          if (matches.length > 1 || (matches.length === 1 && matches[0].name !== name)) {
+            return {
+              status: false,
+              code: 'stale_catalog_review',
+              data: [{ row: rowNumbers.get(item), status: 'Check the product name and SKU.' }],
+              message: 'SKU ' + itemId + ' already identifies a different or ambiguous product in this outlet.',
+            };
+          }
+          existing = matches[0];
+        } else {
+          existing = await collection.findOne({ ...outletFilter, name }, options);
+        }
 
+        const index = documentsToInsert.length;
+        const checkpoint = journal?.writes[index];
+        if (checkpoint) {
+          if (existing?._id?.equals(checkpoint.id) && existing.last_import_write?.equals?.(checkpoint.stamp)) {
+            resumed.set(item, checkpoint);
+            // The only history that can be incomplete belongs to the last
+            // started row. Never reconstruct it from a later checkout or edit.
+            if (checkpoint.before && index === journal.writes.length - 1) {
+              const { oldValues, newValues } = journal.history;
+              await this.logItemChanges(
+                { _id: checkpoint.id, name, branch_id: branchObjectId },
+                oldValues, newValues, context, 'Import', undefined,
+                { importStamp: checkpoint.stamp, at: checkpoint.at }
+              );
+            }
+          } else if (index < journal.writes.length - 1 ||
+                     JSON.stringify(signature(existing)) !== JSON.stringify(checkpoint.before)) {
+            return { status: false, code: 'stale_catalog_review', message: 'The saved product changed.' };
+          }
+        }
         if (existing) {
           alreadyData.push({ name, itemid: itemId });
           existingByRow.set(item, existing);
@@ -7107,6 +7247,7 @@ class ItemRepository extends BaseModel {
       const barcodeErrors = [];
       const seenCodes = new Map();
       for (const item of documentsToInsert) {
+        if (resumed.has(item)) continue;
         const matched = existingByRow.get(item);
         const candidateCodes = itemBarcodes.codes({
           ...matched,
@@ -7133,6 +7274,7 @@ class ItemRepository extends BaseModel {
           branchId: branchObjectId,
           licenseId: licenseObjectId,
           selfId: matched?._id,
+          ...options,
         });
         if (clash)
           addError(`CSV row ${row} ("${itemBarcodes.display(item.name)}"): ${clash.message}`);
@@ -7147,12 +7289,9 @@ class ItemRepository extends BaseModel {
 
       const now = new Date();
       if (context.validateOnly || context.expectedCatalog) {
-        const snapshot = documentsToInsert.map((item) => {
-          const record = existingByRow.get(item);
-          return record
-            ? [record._id, record.updated_date, record.selling_price, record.available_quantity]
-            : null;
-        });
+        const snapshot = documentsToInsert.map((item) =>
+          resumed.has(item) ? resumed.get(item).before : signature(existingByRow.get(item))
+        );
         const fingerprint = require('node:crypto')
           .createHash('sha256')
           .update(JSON.stringify(snapshot))
@@ -7164,11 +7303,27 @@ class ItemRepository extends BaseModel {
               create: documentsToInsert.length - alreadyData.length,
               update: alreadyData.length,
               fingerprint,
+              ...(context.includeImportPreview && {
+                changes: documentsToInsert.map((item) => {
+                  const previous = existingByRow.get(item);
+                  return {
+                    row: rowNumbers.get(item),
+                    name: item.name,
+                    sku: item.itemid,
+                    action: previous ? 'update' : 'create',
+                    priceBefore: previous?.selling_price ?? null,
+                    priceAfter: Number(item.selling_price),
+                    stockBefore: previous?.available_quantity ?? null,
+                    stockAfter: Number(item.available_quantity),
+                  };
+                }),
+              }),
             },
           };
         if (context.expectedCatalog !== fingerprint)
           return {
             status: false,
+            code: 'stale_catalog_review',
             message: 'The catalog changed. Validate and review the file again.',
           };
       }
@@ -7191,7 +7346,13 @@ class ItemRepository extends BaseModel {
       const writtenByName = new Map();
       const pairingRequests = [];
 
-      for (const items of documentsToInsert) {
+      for (const [index, items] of documentsToInsert.entries()) {
+        if (resumed.has(items)) {
+          const checkpoint = resumed.get(items);
+          (checkpoint.before ? updatedIds : insertedIds).push(checkpoint.id);
+          writtenByName.set(items.name.toLowerCase(), String(checkpoint.id));
+          continue;
+        }
         const availableQuantity = items.available_quantity ? Number(items.available_quantity) : 0;
         const barcodeId = (items.barcode_id || '').trim();
         const taxValue = items.tax ? Number(items.tax) : 0;
@@ -7207,7 +7368,7 @@ class ItemRepository extends BaseModel {
             name: items.supplier_name,
             license: licenseObjectId,
             branch_id: branchObjectId,
-          });
+          }, options);
 
           if (!supplierDocument) {
             const insertSupplierData = {
@@ -7231,12 +7392,12 @@ class ItemRepository extends BaseModel {
               updated_by_id: userId,
               license: licenseObjectId,
             };
-            const insertSupplierResult = await supplierCollection.insertOne(insertSupplierData);
+            const insertSupplierResult = await supplierCollection.insertOne(insertSupplierData, options);
             supplierDocument = await supplierCollection.findOne({
               _id: insertSupplierResult.insertedId,
               license: licenseObjectId,
               branch_id: branchObjectId,
-            });
+            }, options);
           }
         }
 
@@ -7251,7 +7412,7 @@ class ItemRepository extends BaseModel {
             name: items.category_name,
             license: licenseObjectId,
             branch_id: branchObjectId,
-          });
+          }, options);
 
           if (!categoryDocument) {
             const insertCategoryData = {
@@ -7273,12 +7434,12 @@ class ItemRepository extends BaseModel {
               updated_by_id: userId,
               license: licenseObjectId,
             };
-            const insertCategoryResult = await categoryCollection.insertOne(insertCategoryData);
+            const insertCategoryResult = await categoryCollection.insertOne(insertCategoryData, options);
             categoryDocument = await categoryCollection.findOne({
               _id: insertCategoryResult.insertedId,
               license: licenseObjectId,
               branch_id: branchObjectId,
-            });
+            }, options);
           }
         }
 
@@ -7351,7 +7512,7 @@ class ItemRepository extends BaseModel {
               name: importTaxName,
               tax_group: 'yes',
               license: licenseObjectId,
-            });
+            }, options);
 
             if (!taxDocuments) {
               // 2) Ensure a base single-rate tax (tax_group = "no") exists
@@ -7362,7 +7523,7 @@ class ItemRepository extends BaseModel {
                 rate: taxRate,
                 tax_group: 'no',
                 license: licenseObjectId,
-              });
+              }, options);
 
               if (!baseTaxDoc) {
                 const baseTaxData = {
@@ -7380,7 +7541,7 @@ class ItemRepository extends BaseModel {
                   updated_by_id: userId,
                   license: licenseObjectId,
                 };
-                const insertBaseResult = await taxCollection.insertOne(baseTaxData);
+                const insertBaseResult = await taxCollection.insertOne(baseTaxData, options);
                 const baseId = insertBaseResult.insertedId;
                 const baseTaxField = {
                   tax_id: baseId,
@@ -7393,12 +7554,12 @@ class ItemRepository extends BaseModel {
                     branch_id: branchObjectId,
                     license: licenseObjectId,
                   },
-                  { $push: { tax_fields: baseTaxField } }
+                  { $push: { tax_fields: baseTaxField } }, options
                 );
                 baseTaxDoc = await taxCollection.findOne({
                   _id: baseId,
                   license: licenseObjectId,
-                });
+                }, options);
               }
 
               // 3) Create the tax group document that wraps the base tax
@@ -7426,11 +7587,11 @@ class ItemRepository extends BaseModel {
                 license: licenseObjectId,
               };
 
-              const insertGroupResult = await taxCollection.insertOne(groupData);
+              const insertGroupResult = await taxCollection.insertOne(groupData, options);
               taxDocuments = await taxCollection.findOne({
                 _id: insertGroupResult.insertedId,
                 license: licenseObjectId,
-              });
+              }, options);
             }
           } else {
             // HSN-based item or no explicit tax_name: use simple rate-only
@@ -7439,7 +7600,7 @@ class ItemRepository extends BaseModel {
               branch_id: branchObjectId,
               rate: taxRate,
               license: licenseObjectId,
-            });
+            }, options);
 
             if (!taxDocuments) {
               const taxData = {
@@ -7457,7 +7618,7 @@ class ItemRepository extends BaseModel {
                 updated_by_id: userId,
                 license: licenseObjectId,
               };
-              const insertTaxResult = await taxCollection.insertOne(taxData);
+              const insertTaxResult = await taxCollection.insertOne(taxData, options);
               const lastInsertedId = insertTaxResult.insertedId;
               const taxArrayData = {
                 tax_id: lastInsertedId,
@@ -7470,12 +7631,12 @@ class ItemRepository extends BaseModel {
                   branch_id: branchObjectId,
                   license: licenseObjectId,
                 },
-                { $push: { tax_fields: taxArrayData } }
+                { $push: { tax_fields: taxArrayData } }, options
               );
               taxDocuments = await taxCollection.findOne({
                 _id: lastInsertedId,
                 license: licenseObjectId,
-              });
+              }, options);
             }
           }
         }
@@ -7548,7 +7709,7 @@ class ItemRepository extends BaseModel {
             value: items.unit,
             license: licenseObjectId,
             branch_id: branchObjectId,
-          });
+          }, options);
 
           if (!unitDocument) {
             const insertUnitData = {
@@ -7564,12 +7725,12 @@ class ItemRepository extends BaseModel {
               updated_by_id: userId,
               license: licenseObjectId,
             };
-            const insertUnitResult = await unitCollection.insertOne(insertUnitData);
+            const insertUnitResult = await unitCollection.insertOne(insertUnitData, options);
             unitDocument = await unitCollection.findOne({
               _id: insertUnitResult.insertedId,
               license: licenseObjectId,
               branch_id: branchObjectId,
-            });
+            }, options);
           }
         }
 
@@ -7713,27 +7874,66 @@ class ItemRepository extends BaseModel {
             updated_by: userName,
             updated_by_id: userId,
           };
+          // A checkout can change stock after preview validation, even while
+          // the catalogue write lock is held. Compare at the actual write.
+          const expected = context.expectedCatalog ? {
+            license: licenseObjectId,
+            itemid: matched.itemid,
+            name: matched.name,
+            available_quantity: matched.available_quantity ?? null,
+            selling_price: matched.selling_price ?? null,
+            updated_date: matched.updated_date ?? null,
+            $and: [{ $or: [{ 'branch_access.branch_id': branchObjectId }, { branch_id: branchObjectId }] }],
+          } : {};
+          const write = await journal?.prepare(index, signature(matched), {
+            oldValues: tracked(matched), newValues: tracked(setFields),
+          });
+          if (write) {
+            setFields.last_import_write = write.stamp;
+            expected.last_import_write = { $ne: write.stamp };
+          }
           const itemWrite = await collection.updateOne(
-            { _id: matched._id, ...sellingPriceHold.writable(setFields.selling_price) },
-            { $set: setFields }
+            { _id: matched._id, ...expected, ...sellingPriceHold.writable(setFields.selling_price) },
+            { $set: setFields },
+            options
           );
           if (!itemWrite.matchedCount) {
+            if (context.expectedCatalog) {
+              const written = insertedIds.length + updatedIds.length;
+              if (options.session) throw Object.assign(new Error('The catalog changed. Review the file again.'), { statusCode: 409 });
+              return {
+                status: false,
+                code: 'stale_catalog_review',
+                message: 'The catalog changed during import. ' +
+                  (written ? 'Products already saved: ' + written + '. Check Items and review the remaining rows.' :
+                    'No products were saved. Check Items and review the file again.'),
+              };
+            }
             importNotes.push(`${updateData.name}: ${sellingPriceHold.message}`);
             continue;
           }
           updatedIds.push(matched._id);
           writtenId = matched._id;
           // A re-import that changed any tracked field is history like any other.
-          await this.logItemChanges(
+          const history = this.logItemChanges(
             { _id: matched._id, name: setFields.name, branch_id: branchObjectId },
             matched,
             setFields,
             { userName, userId },
-            'Import'
-          ).catch(() => {});
+            'Import',
+            options.session,
+            write && { importStamp: write.stamp, at: write.at }
+          );
+          if (options.session || journal) await history;
+          else await history.catch(() => {});
         } else {
           const itemDocument = { ...insertData, ...updateData };
-          const insertOneResult = await collection.insertOne(itemDocument);
+          const write = await journal?.prepare(index, null, null);
+          if (write) {
+            itemDocument._id = write.id;
+            itemDocument.last_import_write = write.stamp;
+          }
+          const insertOneResult = await collection.insertOne(itemDocument, options);
           insertedIds.push(insertOneResult.insertedId);
           writtenId = insertOneResult.insertedId;
         }
@@ -7749,12 +7949,13 @@ class ItemRepository extends BaseModel {
         collection,
         branchObjectId,
         licenseObjectId,
+        options,
       });
 
       if (insertedIds.length > 0 || updatedIds.length > 0) {
         await require('../services/catalogue-sharing').automatic([...insertedIds, ...updatedIds]);
         const touched = await collection
-          .find({ _id: { $in: [...insertedIds, ...updatedIds] }, license: licenseObjectId })
+          .find({ _id: { $in: [...insertedIds, ...updatedIds] }, license: licenseObjectId }, options)
           .toArray();
         const parts = [];
         if (insertedIds.length) parts.push(`${insertedIds.length} added`);
@@ -7772,6 +7973,7 @@ class ItemRepository extends BaseModel {
         message: 'No rows to import',
       };
     } catch (error) {
+      if (options.session || journal) throw error;
       console.error('Error in ItemRepository.importItems:', error);
       const progress =
         insertedIds.length || updatedIds.length
@@ -7809,7 +8011,7 @@ class ItemRepository extends BaseModel {
    */
   async _resolveImportedPairings(requests, writtenByName, notes, ctx) {
     if (!Array.isArray(requests) || !requests.length) return;
-    const { collection, branchObjectId, licenseObjectId } = ctx;
+    const { collection, branchObjectId, licenseObjectId, options = {} } = ctx;
 
     const wanted = [];
     for (const req of requests) {
@@ -7833,7 +8035,7 @@ class ItemRepository extends BaseModel {
             license: licenseObjectId,
             $or: [{ 'branch_access.branch_id': branchObjectId }, { branch_id: branchObjectId }],
           },
-          { projection: { name: 1 } }
+          { projection: { name: 1 }, ...options }
         )
         .toArray();
       for (const doc of found || []) {
@@ -7855,7 +8057,8 @@ class ItemRepository extends BaseModel {
       }
       await collection.updateOne(
         { _id: req.id, license: licenseObjectId },
-        { $set: { goes_with: ids.slice(0, 6) } }
+        { $set: { goes_with: ids.slice(0, 6) } },
+        options
       );
     }
   }
@@ -8225,10 +8428,15 @@ class ItemRepository extends BaseModel {
     const collection = await this.getCollection(this.collectionName);
     const objectId = this.toObjectId(itemId);
 
+    // Keep the update atomic. Missing inventory starts at zero, while corrupt
+    // balances must not be silently replaced by a new opening quantity.
     const result = await collection.updateOne(
-      { _id: objectId },
-      { $inc: { available_quantity: quantityChange } }
+      { _id: objectId, $or: [{ available_quantity: { $exists: false } }, { $expr: { $isNumber: '$available_quantity' } }] },
+      [{ $set: { available_quantity: require('../helpers/selling-units').stockBalanceExpression(
+        { $ifNull: ['$available_quantity', 0] }, quantityChange
+      ) } }]
     );
+    if (result.matchedCount === 0) throw new Error('Item missing or invalid inventory balance.');
 
     /*
      * Mark the row for priority sync, after the write and never before.
@@ -8250,24 +8458,73 @@ class ItemRepository extends BaseModel {
    * Atomically deduct stock only when the requested quantity is available.
    * This prevents two billing counters from both passing a stale read check.
    */
-  async deductStockIfAvailable(itemId, quantity) {
+  async deductStockIfAvailable(itemId, quantity, checkoutScope) {
     const collection = await this.getCollection(this.collectionName);
     const objectId = this.toObjectId(itemId);
     const qty = Number(quantity);
     if (!Number.isFinite(qty) || qty <= 0) return null;
 
-    const result = await collection.findOneAndUpdate(
-      {
-        _id: objectId,
-        available_quantity: { $gte: qty },
+    // Older imports can store decimal stock as text. Evaluate the current
+    // balance inside the atomic reservation, preserving numeric BSON types.
+    const balance = {
+      $cond: [
+        { $isNumber: '$available_quantity' },
+        '$available_quantity',
+        { $cond: [
+          { $eq: [{ $type: '$available_quantity' }, 'string'] },
+          { $let: {
+            vars: { text: { $trim: { input: '$available_quantity' } } },
+            in: { $cond: [
+              { $regexMatch: { input: '$$text', regex: /^(?:\d+(?:\.\d*)?|\.\d+)$/ } },
+              { $convert: { input: '$$text', to: 'double', onError: null } },
+              null,
+            ] },
+          } },
+          null,
+        ] },
+      ],
+    };
+    const closing = require('../helpers/selling-units').stockBalanceExpression(balance, -qty);
+    const marker = checkoutScope ? new ObjectId() : null;
+    const identity = marker
+      ? { _id: objectId, license: checkoutScope.license, branch_id: checkoutScope.branch_id }
+      : { _id: objectId };
+    const fields = { available_quantity: closing };
+    if (marker) {
+      // Keep a bounded set of recent writes so an overlapping checkout cannot
+      // hide this attempt's closing balance. Never infer it from current stock.
+      fields.stock_deduction_proofs = { $slice: [{ $concatArrays: [
+        { $ifNull: ['$stock_deduction_proofs', []] },
+        [{ id: marker, quantity: qty, closing }],
+      ] }, -8] };
+    }
+    const filter = {
+        ...identity,
+        $expr: { $let: { vars: { stock: balance }, in: { $and: [
+          { $gte: ['$$stock', qty] }, { $lte: ['$$stock', Number.MAX_SAFE_INTEGER] },
+        ] } } },
         track_inventory: { $in: [true, 'true'] },
         negative_stock: { $ne: true },
-      },
-      { $inc: { available_quantity: -qty } },
-      { returnDocument: 'after' }
-    );
-
-    const deducted = result?.value || result || null;
+    };
+    let deducted;
+    try {
+      const result = await collection.findOneAndUpdate(filter, [{ $set: fields }], { returnDocument: 'after' });
+      deducted = result?.value || result || null;
+    } catch (error) {
+      if (!marker) throw error;
+      // Read from the primary only after a lost reply. Never issue a second
+      // decrement, even if the original request is still in flight.
+      const proof = await collection.findOne({
+        ...identity, stock_deduction_proofs: { $elemMatch: { id: marker, quantity: qty } },
+      }, {
+        projection: { 'stock_deduction_proofs.$': 1 },
+        readPreference: 'primary', readConcern: { level: 'majority' },
+      });
+      const write = proof?.stock_deduction_proofs?.[0];
+      if (!marker.equals(write?.id) || write.quantity !== qty ||
+          !Number.isFinite(Number(write.closing)) || write.closing == null) throw error;
+      deducted = { _id: objectId, available_quantity: write.closing };
+    }
     /* Only when stock actually moved. The filter above can match nothing -
        insufficient stock, or an item that does not track it - and marking a row
        that did not change would push an unchanged document for no reason. */
@@ -8295,6 +8552,66 @@ class ItemRepository extends BaseModel {
     const delta = typeof quantityChange === 'number' ? quantityChange : Number(quantityChange) || 0;
 
     return collection.updateOne({ _id: objectId }, { $inc: { quantity: delta } });
+  }
+
+  /**
+   * Undo one confirmed reservation after a rejected checkout. The marker
+   * changes atomically with the balance. Both attempts use the same previous
+   * marker, so a delayed first write and its retry cannot both add stock.
+   */
+  async restoreReservation(itemId, quantity) {
+    const collection = await this.getCollection(this.collectionName);
+    const _id = this.toObjectId(itemId);
+    if (!Number.isFinite(quantity) || quantity <= 0) throw new Error('Invalid reservation amount.');
+    const marker = new ObjectId();
+    const read = () => collection.findOne({ _id }, {
+      projection: { stock_release_id: 1 }, readPreference: 'primary',
+    });
+    const opening = await read();
+    if (!opening) return false;
+    const finish = async () => {
+      await require('../sync/outbox').enqueueInventory(_id, 'sale_inventory');
+      return true;
+    };
+    let previous = opening.stock_release_id;
+    if (previous !== undefined && !(previous instanceof ObjectId)) return false;
+    const filter = {
+      _id,
+      stock_release_id: previous === undefined ? { $exists: false } : previous,
+      $expr: { $isNumber: '$available_quantity' },
+    };
+    const update = [{ $set: {
+      stock_release_id: marker,
+      available_quantity: require('../helpers/selling-units').stockBalanceExpression(
+        '$available_quantity', quantity
+      ),
+    } }];
+    let ambiguous = false;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const result = await collection.updateOne(filter, update);
+        if (result.modifiedCount === 1) return finish();
+        if (result.matchedCount !== 0) return false;
+      } catch (error) {
+        ambiguous = true;
+        // The server may have committed even though no reply arrived.
+        if (attempt) console.error('Stock release acknowledgement failed', _id, error);
+      }
+      const current = await read();
+      if (!current) return false;
+      if (marker.equals(current.stock_release_id)) return finish();
+      if (!ambiguous && current.stock_release_id instanceof ObjectId) {
+        // A confirmed non-match made no change. Another checkout released first.
+        previous = current.stock_release_id;
+        filter.stock_release_id = previous;
+        continue;
+      }
+      // A different restoration intervened. Never rebase an ambiguous
+      // write onto a new marker, even if the quantity looks unchanged.
+      if (previous ? !previous.equals(current.stock_release_id) : current.stock_release_id !== undefined)
+        return false;
+    }
+    return false;
   }
 
   /**
