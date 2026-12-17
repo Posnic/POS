@@ -200,9 +200,20 @@
             .on('click.documentPrint', '[data-document-test]', async function () {
                 var id = $(this).attr('data-document-test');
                 try {
-                    state = collect();
                     if (!window.PosnicDocumentPreview) throw Error('Document preview is unavailable.');
-                    window.PosnicDocumentPreview.show({ title: 'Print test · ' + id, printProfileId: id, html: '<h2><lang class="lang_posnic_print_test">POSNIC PRINT TEST</lang></h2><p><lang class="lang_sample_document_not_a_sale">Sample document - not a sale.</lang></p><p>Full product name · Quantity 1</p><p>Reference ending <b>7890</b></p>' });
+                    var draft = collect().documents[id];
+                    var sample = /:order-invoice$/.test(id) ?
+                        '<article class="invoice" style="width:72mm;margin:0 auto;font:16px Arial"><h2>ORDER INVOICE · TEST</h2>' +
+                        '<div class="match"><b>Order: TEST-0123456789</b><br><b class="waybill">Waybill: 0123456789</b></div><hr>' +
+                        '<div class="invoice-line"><strong>Sample product with a long name · 100 g · Blue</strong></div>' +
+                        '<p>Qty: 1</p><div class="invoice-total" style="text-align:right">Total: 123.45</div><hr>' +
+                        '<div style="display:flex;justify-content:space-between"><b>LEFT</b><b>RIGHT</b></div></article>' :
+                        '<h2><lang class="lang_posnic_print_test">POSNIC PRINT TEST</lang></h2><p><lang class="lang_sample_document_not_a_sale">Sample document - not a sale.</lang></p><p>Full product name · Quantity 1</p><p>Reference ending <b>7890</b></p>';
+                    // Test one copy using the form values without changing live print routing.
+                    var target = Object.assign({}, draft, { copies: 1 });
+                    window.PosnicDocumentPreview.show({ title: 'Print test · ' + id,
+                        html: sample + orderSlipStyle(id, target.paperSize),
+                        onPrint: function (savePdf) { return printDocument(id, sample, savePdf, target); } });
                 } catch (error) { host.find('[data-print-status]').text(error.message); }
             })
             .on('click.documentPrint', '[data-print-test]', async function () {
@@ -270,10 +281,10 @@
     function documentPreview(id, html) {
         return html + orderSlipStyle(id, documentValue(id).paperSize);
     }
-    async function printDocument(id, html, savePdf) {
+    async function printDocument(id, html, savePdf, testTarget) {
         var def = definitions().find(function (d) { return d.id === id; });
         if (!def) throw Error('This document is no longer available. Reopen Print settings.');
-        var value = documentValue(id), api = window.electronAPI && window.electronAPI.printer;
+        var value = testTarget || documentValue(id), api = window.electronAPI && window.electronAPI.printer;
         var method = savePdf ? 'save-pdf' : value.method;
         if (!def.methods.includes(method)) throw Error('This print method is not supported for this document.');
         if (!Number.isInteger(value.copies) || value.copies < 1 || value.copies > 20) throw Error('Choose between 1 and 20 copies.');
