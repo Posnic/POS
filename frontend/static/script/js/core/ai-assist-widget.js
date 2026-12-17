@@ -310,7 +310,27 @@ $(function () {
         queue.length=0;queuePaused=false;editing=null;renderQueue();drawer(false);panel.find('.assist-file-popover').prop('hidden',true);panel.find('form').removeAttr('aria-busy');
     }
     let accessRevision=0, openingAccess=null;
+    // Some mobile browsers resize only the visual viewport when the keyboard opens.
+    function fitVisibleArea(){
+        const view=window.visualViewport;
+        const reduced=view && view.scale===1 && view.height>0 && view.height<window.innerHeight-1;
+        panel.toggleClass('assist-reduced-viewport',Boolean(reduced));
+        if(!reduced)return;
+        panel[0].style.setProperty('--assist-visible-height',Math.floor(view.height)+'px');
+        panel[0].style.setProperty('--assist-bottom-gap',Math.max(0,Math.ceil(window.innerHeight-view.height-view.offsetTop))+'px');
+        const field=document.activeElement;
+        if(field?.matches('input,textarea,select') && panel[0].contains(field)){
+            const group=field.closest('.assist-cash-tender');
+            const area=field.closest('.assist-feed');
+            const target=group && area && group.offsetHeight<=area.clientHeight ? group : field;
+            target.scrollIntoView({block:'nearest',inline:'nearest'});
+        }
+    }
     function setOpen(open) {
+        for(const event of ['resize','scroll']){
+            window.visualViewport?.[open?'addEventListener':'removeEventListener'](event,fitVisibleArea);
+        }
+        if(open)fitVisibleArea();
         const revision=++accessRevision;
         panel.prop('hidden',!open); launcher.attr('aria-expanded',String(open));
         if (!open) {closePicker();panel.find('.assist-file-popover').prop('hidden',true);drawer(false);stopWatch();cancelVoice();return;}

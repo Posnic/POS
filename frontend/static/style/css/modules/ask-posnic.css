@@ -308,6 +308,11 @@
     border: 0;
     border-radius: 0;
 }
+#ai-assist-chat.assist-reduced-viewport {
+    top:auto;
+    bottom:var(--assist-bottom-gap);
+    max-height:var(--assist-visible-height);
+}
 #ai-assist-chat.assist-expanded .assist-resize-grip { display: none; }
 #ai-assist-chat.assist-expanded .assist-feed,
 #ai-assist-chat.assist-expanded .assist-start { padding-inline: max(18px, calc((100% - 1040px) / 2)); }
@@ -498,3 +503,17 @@
 .assist-effort legend{font-size:.8rem;margin:0 0 4px}
 .assist-effort button{flex:1;border:1px solid transparent;border-radius:5px;padding:4px;background:transparent;color:inherit}
 .assist-effort button[aria-pressed=true]{background:Canvas;color:CanvasText;border-color:GrayText}
+
+/* A resized chat may be shorter than the viewport, especially in landscape. */
+#ai-assist-chat { container-type:size; }
+/* The keyboard can shrink the panel without changing the layout viewport. */
+@container (max-height: 460px) {
+    #ai-assist-chat .assist-start { min-height:0; overflow:auto; padding-block:8px; }
+    #ai-assist-chat .assist-start button { flex-shrink:0; }
+    #ai-assist-chat > form > textarea { max-height:clamp(52px, 24cqh, 110px); }
+}
+@container (max-height: 210px) {
+    #ai-assist-chat .assist-start { display:none; }
+    #ai-assist-chat > form { margin-block:4px; padding:4px; }
+    #ai-assist-chat > form > textarea { min-height:32px; max-height:38px; }
+}
