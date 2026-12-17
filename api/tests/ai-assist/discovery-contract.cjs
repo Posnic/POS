@@ -1,0 +1,27 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const Ajv = require('ajv');
+
+// Validate recorded wire responses against the same contract a client consumes.
+// Never execute model-supplied JSON or fetch remote schema references.
+module.exports = function discoveryContract(spec) {
+  const ajv = new Ajv();
+  const operation = spec.paths['/ask-posnic/capabilities'].get;
+  const validate = ajv.compile(operation.responses[200].content['application/json'].schema);
+  return response => {
+    assert.ok(validate(response), ajv.errorsText(validate.errors));
+    const { mode, reports, actions } = response.data;
+    if (mode === 'read') assert.equal(actions.length, 0, 'Read-only mode advertised a write');
+    for (const entries of [reports, actions]) {
+      const names = entries.map(entry => entry.name.trim());
+      assert.ok(names.every(Boolean), 'Missing capability name');
+      assert.equal(new Set(names).size, names.length, 'Duplicate capability name');
+    }
+    for (const action of actions) {
+      assert.equal(action.parameters.type, 'object');
+      ajv.compile(action.parameters);
+    }
+    return response.data;
+  };
+};
