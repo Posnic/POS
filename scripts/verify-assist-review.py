@@ -663,8 +663,8 @@ def report_guard_checks(data, raw):
         reply = row["reply"]
         require(row["question"] == "Compare profit last month" and
                 reply["type"] == "error" and reply["data"] is None and
-                "Unverified totals" not in json.dumps(reply) and
-                row["before"] == row["after"] == 1, "Invalid report was accepted or stored")
+                "Unverified totals" not in json.dumps(reply), "Exposed invalid report")
+        require(row["before"] == row["after"] == 1, "Stored invalid report")
     require(data["recovered"].strip(), "No report after recovery")
     require(len(set(data["reports"])) == len(data["reports"]) >= 127, "Incomplete report matrix")
     limits = {"teamSales": 10000, "employeeLeader": 10000, "reconcileTenders": 1500,
