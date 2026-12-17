@@ -720,10 +720,8 @@
   },
   "overrides": {
     "sharp": "$sharp",
-    "js-yaml": "^4.3.2",
-    "electron-updater": {
-      "semver": "$semver"
-    }
+    "electron-updater": { "semver": "$semver" },
+    "js-yaml": "^4.3.2"
   },
   "repository": {
     "type": "git",
