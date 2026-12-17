@@ -333,6 +333,21 @@ For `pricing_version: 1`, each `line_total` already includes line tax and line d
 
 Keep pricing fields read-only. When amounts conflict, show the operator a warning and request a fresh review before confirmation. Never post a browser-calculated replacement amount. Older unversioned responses may omit line amounts and show only unit prices.
 
+## Repricing selected items
+
+For an existing cash sale review, send each selected line in `lines_text` as
+`2 x @item:<24 hex digits>` with the current review ID and revision. Keep typed
+names and SKUs as text until resolved. The server loads the selected IDs together
+under the current company, outlet and selling channel and prices them again.
+Repeated IDs merge in first appearance order. The selection never authorizes
+a sale or reserves inventory.
+
+On an unavailable selected product, `POST /ask-posnic/cash-sales/calculate`
+and `POST /ask-posnic/cash-sales/preview` can return `unavailable_line` in the
+error envelope. This is a one-based position in the submitted lines, from 1
+through 30. Discard stale responses after edits. Clear the previous total and
+offer to focus that line so the cashier can correct it before continuing.
+
 ## Split payments
 
 An operator can specify each amount or ask to split a sale evenly across enabled methods. The outlet total is divided in minor units. Leftover units go to the first methods in the requested order. A sale too small to fund every method requires a different selection. Repeated aliases for the same payment method are rejected.

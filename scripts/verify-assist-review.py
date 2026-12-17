@@ -2040,6 +2040,52 @@ def verify(archive):
                             require(digest(image) in images and int.from_bytes(image[16:20],"big")==w,"Tender image")
             verify_even_payments()
 
+        cart_root = "Retest/cart-latency/"
+        if 'id="proof106"' in page or any(k.startswith(cart_root) for k in names):
+            def check_cart_scale():
+                def raw(key):
+                    return archive.read(cart_root + key)
+                require(raw("revision.txt").decode() in page and 'id="proof106"' in page and
+                        workflow_rows(raw("full.tap").decode()) == rows101, "Cart regression suite")
+                require(len(workflow_rows(raw("combined.tap").decode())) == 5, "Cart and dashboard browsers")
+                for width in (320,390,768,1440):
+                    obj = read(cart_root + f"Dashboard-{width}.json")
+                    require(obj["width"] == width and not obj["errors"] and len(obj["samples"]) == 25 and
+                            len(obj["plans"]) == 4 and all(p["used"] and p["indexes"] and p["docs"] == 10500
+                            and 10500 <= p["keys"] <= 10504 for p in obj["plans"]), "Weekly plans")
+                    for k in ("apiMs", "renderMs"):
+                        require(f'{sorted(s[k] for s in obj["samples"])[23]:.1f} ms' in page, "Weekly timings")
+                for stage, size in [('before', 10000)] + [('final', n) for n in (100, 1000, 10000, 100000)]:
+                    prefix = stage + "/Cart-" + str(size)
+                    case = read(cart_root + prefix + ".json")
+                    suite = "cart.tap" if stage == "before" else f"cart-{size}.tap"
+                    require([t["title"] for t in workflow_rows(raw(suite).decode())] ==
+                            ["cart price latency and availability under catalogue load"], prefix)
+                    runs = case["runs"]
+                    require(case["products"] == size and len(runs) == 30 and case["sales"] == 0 and
+                            case["unchanged"] == len(case["names"]) == 10, prefix)
+                    for i, row in enumerate(runs):
+                        qty = 2 + i % 8
+                        total = 135 + 10 * qty
+                        require(row["qty"] == qty and row["total"] == total and row["text"] == f"INR {total:.2f}"
+                                and row["cleared"] and row["status"] == 200 and row["requests"] == 1 and
+                                row["route"] == "ask-posnic/cash-sales/calculate" and
+                                row["finds"] == (10 if stage == "before" else 1) and
+                                0 <= row["feedback"] <= row["elapsed"], prefix + " quote")
+                    denied = case["denied"]
+                    require(denied["status"] == 400 and not denied["text"] and denied["cleared"] and
+                            case["restored"]["total"] == 167 and case["restored"]["status"] == 200, prefix)
+                    times = sorted(row["elapsed"] for row in runs)
+                    feedback = sorted(row["feedback"] for row in runs)[28]
+                    if stage == "final":
+                        require(case["highlight"] == {"focused": True, "name": "Drink Rice"} and
+                                "line 6" in denied["label"] and feedback < 100 and times[28] < 300, prefix)
+                    expected = "".join(f"<td>{n:.1f} ms</td>" for n in (feedback, times[14], times[28], times[29]))
+                    require(expected in page.split(f'data-cart="{stage}-{size}"')[1].split("</tr>")[0], prefix)
+                    for frame in ("Cart", "Rejected"):
+                        require(digest(raw(f"{stage}/{frame}-{size}.png")) in images, prefix + " image")
+            check_cart_scale()
+
         for name, start, stop, step in (("Cash previews", 0, 100, 2), ("Receipts", 1, 100, 2), ("Combined", 0, 100, 1)):
             row = f"<tr><td>{name}</td>"
             for records in (attempts, replay):

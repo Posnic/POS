@@ -755,7 +755,7 @@ async function cartKeys(req,lines) {
 
 async function editCartLines(req, bill, change) {
   const lines = bill.lines.map(line => ({...line}));
-  const encode = rows => rows.map(line => line.qty+' x '+line.item_id).join('\n');
+  const encode = rows => rows.map(line => line.qty+' x @item:'+line.item_id).join('\n');
   if (change.adding) {
     const extra = change.resolved || await chatLines(req, change.text, {deferChoices:true,forSale:true,channel:'pos'});
     return encode(lines)+'\n'+extra;

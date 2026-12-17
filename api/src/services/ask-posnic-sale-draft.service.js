@@ -163,6 +163,30 @@ function packageQuery(query) {
   return {label,units};
 }
 
+const saleProjection = {
+    name: 1,
+    variant_value: 1,
+    variant_group_id: 1,
+    variant_parent_name: 1,
+    channel_hours: 1,
+    itemid: 1,
+    sku: 1,
+    barcode_id: 1,
+    supplier_id: 1,
+    supplier_name: 1,
+    selling_price: 1,
+    tax: 1,
+    tax_type: 1,
+    unit: 1,
+    open_price: 1,
+    discount_amount: 1,
+    discount_percentage: 1,
+    track_inventory: 1,
+    negative_stock: 1,
+    available_quantity: 1,
+    items_expiry_date: 1,
+};
+const savedItem = /^@item:([a-f0-9]{24})$/i;
 async function matchItem(model, items, query, { allowMissing = false, forSale = false, channel } = {}) {
   const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const exact = new RegExp('^' + escaped + '$', 'i');
@@ -177,32 +201,10 @@ async function matchItem(model, items, query, { allowMissing = false, forSale = 
     .find(
       model.getContextMatch({ ...filter, $or: conditions }),
       {
-        projection: {
-          name: 1,
-          variant_value: 1,
-          variant_group_id: 1,
-          variant_parent_name: 1,
-          channel_hours: 1,
-          itemid: 1,
-          sku: 1,
-          barcode_id: 1,
-          supplier_id: 1,
-          supplier_name: 1,
-          selling_price: 1,
-          tax: 1,
-          tax_type: 1,
-          unit: 1,
-          open_price: 1,
-          discount_amount: 1,
-          discount_percentage: 1,
-          track_inventory: 1,
-          negative_stock: 1,
-          available_quantity: 1,
-          items_expiry_date: 1,
-        },
+        projection: saleProjection,
       }
     ), 4, channel, model.timeZone);
-  const savedId = /^@item:([a-f0-9]{24})$/i.exec(query);
+  const savedId = savedItem.exec(query);
   if (savedId) {
     const [item] = await findMatches([{ _id: new ObjectId(savedId[1]) }]);
     if (!item) throw new Error('A saved component is unavailable in this outlet. Review the bundle before checkout.');
@@ -265,10 +267,32 @@ async function resolveItems(model, linesText, channel, picker = false) {
   const rows = parse(linesText),
     items = await model.getCollection('items'),
     selected = new Map();
-  for (const row of rows) {
+  // UI selections carry explicit IDs. Resolve those once per request without
+  // caching price, stock or availability across revisions. Typed names and
+  // codes still go through normal disambiguation, even 24-character codes.
+  const ids = rows.map(row => savedItem.exec(row.query)?.[1]?.toLowerCase());
+  const distinct = [...new Set(ids.filter(Boolean))];
+  const resolved = new Map();
+  if (distinct.length) {
+    const filter = model.getContextMatch({
+      ...sellableCatalog(channel), _id: { $in: distinct.map(id => new ObjectId(id)) },
+    });
+    const matches = await catalogMatches(items.find(filter, { projection: saleProjection }),
+      distinct.length, channel, model.timeZone);
+    for (const item of matches) resolved.set(String(item._id), item);
+  }
+  for (const [index, row] of rows.entries()) {
     let item;
     try {
-      item = await matchItem(model, items, row.query, { forSale: true, channel });
+      if (ids[index]) {
+        item = resolved.get(ids[index]);
+        if (!item) throw Object.assign(
+          new Error('Item on line ' + (index + 1) + ' is unavailable in this outlet.'),
+          { unavailableLine: index + 1 }
+        );
+      } else {
+        item = await matchItem(model, items, row.query, { forSale: true, channel });
+      }
     } catch (error) {
       if (picker && error.itemChoices) {
         if (!error.itemChoices.length) {

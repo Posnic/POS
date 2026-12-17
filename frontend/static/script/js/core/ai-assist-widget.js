@@ -346,7 +346,7 @@ $(function () {
         return new Promise((resolve,reject) => PosnicPro.request({ url:'ask-posnic/'+url, method:method||(data?'POST':'GET'), ...(['receipt-footer','receipt-auto-print','response-language','restaurant/enable','cash-sales/preview','cash-sales/calculate'].includes(url)||/^cash-sales\/[^/]+\/(?:confirm|hold|repair-stock)$/.test(url)||/^reviews\/[a-f0-9]{24}\/confirm$/i.test(url)?{quietStatuses:[400,409,422,429,500,502,503,504]}:url.startsWith('files/')?{quietStatuses:[400,409,503]}:url==='ask'?{quietStatuses:[400,409,429]}:['reports/sales','reports/earnings','reports/tax','reports/expenses','reports/purchase-review','reports/accounts','reports/registers','reports/settlements','reports/cash-flow','reports/business-health','reports/customer-profile','reports/payment-reminders/verify','expenses/decision'].includes(url)?{quietStatuses:[400,403,409,429,500,502,503,504]}:url.startsWith('history')?{quietStatuses:[400,403,404,429,500,502,503,504]}:{}), ...(data?{data:JSON.stringify(data)}:{}) },
             r => r?.type==='success'?resolve(r.data):reject(Object.assign(new Error(r?.message || 'Request failed.'),{code:r?.code})),
             xhr => {
-                const error=Object.assign(new Error(xhr?.responseJSON?.message || 'AI Assist is unavailable.'),{code:xhr?.responseJSON?.code,status:xhr?.status,retrySeconds:xhr?.responseJSON?.retry_after_seconds,requestRoute:url,canRepairStock:xhr?.responseJSON?.can_repair_stock===true,reviewNumber:xhr?.responseJSON?.review_number,itemPicker:xhr?.responseJSON?.item_picker});
+                const error=Object.assign(new Error(xhr?.responseJSON?.message || 'AI Assist is unavailable.'),{code:xhr?.responseJSON?.code,status:xhr?.status,retrySeconds:xhr?.responseJSON?.retry_after_seconds,requestRoute:url,unavailableLine:xhr?.responseJSON?.unavailable_line,canRepairStock:xhr?.responseJSON?.can_repair_stock===true,reviewNumber:xhr?.responseJSON?.review_number,itemPicker:xhr?.responseJSON?.item_picker});
                 if(issuedScope===scopeRevision && error.status===403 &&
                     ['ASSIST_OPERATOR_INACTIVE','ASSIST_PAIRING_CHANGED'].includes(error.code)){
                     // Invalidate the current turn before a failed approval can offer
@@ -6867,7 +6867,7 @@ $(function () {
                     .map(row=>({item_id:row.id,percent:Number(row.percent)}));
                 const rate=Number(billRate.val());
                 return {review_id:id,revision:version,...(rate!==(bill.discount_percent||0)?{discount_percent:rate}:{}),
-                    ...(changes.length?{line_discounts:changes}:{}),lines_text:draft.map(row=>row.qty+' x '+row.id).join('\n')};
+                    ...(changes.length?{line_discounts:changes}:{}),lines_text:draft.map(row=>row.qty+' x @item:'+row.id).join('\n')};
             }
             function showBreakdown(quote){
                 const pricing=quote.line_pricing;
@@ -6907,7 +6907,19 @@ $(function () {
                 }
                 return true;
             }
+            const locate=$('<button type="button" class="assist-inline-action" hidden>').insertBefore(actions);
+            function locateUnavailable(error){
+                const line=error.unavailableLine;
+                if(!Number.isInteger(line) || line<1 || line>draft.length)return;
+                const row=rows.children().eq(line-1).addClass('assist-unavailable-row');
+                locate.text('Show line '+line+' · '+draft[line-1].name).prop('hidden',false).off('click').on('click',()=>{
+                    if(!current())return;
+                    row.find('.assist-cart-stepper input').trigger('focus');
+                });
+            }
             function invalidate(){
+                locate.prop('hidden',true).off('click');
+                rows.children().removeClass('assist-unavailable-row');
                 clearTimeout(timer);
                 sequence++;
                 adjustment.empty();
@@ -6934,7 +6946,10 @@ $(function () {
                         label.text((bill.allocation||bill.split_draft)&&quote.total!==bill.total?'Draft total · Check split payments':'Draft total');
                         amount.text(quote.currency+' '+quote.total.toFixed(digits));
                     }catch(error){
-                        if(current()&&ticket===sequence)label.text(error.message||'Review changes to check the total.');
+                        if(current()&&ticket===sequence){
+                            label.text(error.message||'Review changes to check the total.');
+                            locateUnavailable(error);
+                        }
                     }
                 },80);
             }
@@ -6975,6 +6990,7 @@ $(function () {
                     enabled.prop('disabled',false);
                     invalidate();
                     label.text('Total pending review');
+                    locateUnavailable(error);
                     const temporary=[429,502,503,504].includes(error.status);
                     status.text(temporary?'Review unavailable. Your edits are still here. Select Review changes to retry.':
                         error.message||'Unable to review changes. Try again.').prop('hidden',false);

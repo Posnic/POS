@@ -20,7 +20,7 @@ before(async()=>{
     : await MongoMemoryServer.create({...mongoOptions,instance:{launchTimeout:60000}});
   Object.assign(process.env,{NODE_ENV:'test',MONGODB_URI:mongo.getUri('assist_workflows'),JWT_SECRET:secret,SESSION_SECRET:secret,
     ASK_POSNIC_BILLING_TOKEN:'fixture',AI_ASSIST_WEBSITE_ORIGIN:'https://assist.invalid',POSNIC_MANAGED_AI_PROVIDER:'off',ASK_POSNIC_BILLING_URL:''});
-  await mongoose.connect(process.env.MONGODB_URI,{monitorCommands:!!(process.env.ASSIST_RECEIPT_SCALE || process.env.ASSIST_CATALOG_SCALE)});db=mongoose.connection.db;
+  await mongoose.connect(process.env.MONGODB_URI,{monitorCommands:!!(process.env.ASSIST_CART_SCALE || process.env.ASSIST_RECEIPT_SCALE || process.env.ASSIST_CATALOG_SCALE)});db=mongoose.connection.db;
   const Base=require('../../src/models/base.model');Base.mongoClient=mongoose.connection.getClient();Base.database=db;
   await db.collection('branches').insertOne({_id:branch,license,branch_name:'Test outlet',currency:'INR'});
   global.fetch=async (target,options)=>{
@@ -908,6 +908,97 @@ test('paged picker follows live outlet visibility and every duplicate across bot
   assert.equal(await db.collection('sales').countDocuments(scope),0);
   if(process.env.ASSIST_PICKER_WEB)
     await require('./picker-pages.cjs')(t,{db,scope,branch,url,token});
+});
+
+if(process.env.ASSIST_CART_SCALE)test('cart price latency and availability under catalogue load',async t=>{
+  const dir=process.env.ASSIST_CART_SCALE;
+  const products=Number(process.env.ASSIST_CART_PRODUCTS||10000);
+  assert.ok([100,1000,10000,100000].includes(products));
+  const customer=new ObjectId();
+  await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,currency:'INR',roundOff:false,register:[]}});
+  const names=['Bread','Butter','Milk','Tea','Sugar','Rice','Salt','Jam','Flour','Soap'];
+  const ids=[];
+  for(const [i,name] of names.entries())ids.push(await item(name,{selling_price:10+i,negative_stock:'false'}));
+  const question='Sell '+names.map(name=>'1 '+name).join(', ')+' for cash';
+  const {page,panel}=await openReviewWidget(t,390,dir,question,false);
+  const entries=db.collection('items');
+  await page.waitForSelector('.assist-cash-tender input',{visible:true,timeout:5000}).catch(async e=>{
+    throw Error(e.message+' '+await panel.evaluate(n=>n.innerText));
+  });
+  await page.evaluate(()=>[...document.querySelectorAll('.assist-record-actions button')].find(b=>b.textContent==='Edit').click());
+  await page.waitForSelector('.assist-cart-stepper input');
+  const data={question,products,names,initial:await page.evaluate(()=>window.events.find(e=>e.question).response.receipt_summary),
+    browser:await page.browser().version(),node:process.version,mongo:(await db.admin().serverInfo()).version,
+    cpu:require('node:os').cpus()[0].model,runs:[]};
+  assert.equal(data.initial.total,145);
+  for(let i=10;i<products;i+=1000){
+    await entries.insertMany(Array.from({length:Math.min(1000,products-i)},(_,j)=>({...scope,
+      name:names[(i+j)%10]+' pack '+(i+j),itemid:'SHOP-'+(i+j),selling_price:12,available_quantity:8,track_inventory:true})));
+  }
+  assert.equal(await entries.countDocuments(scope),products);
+  const client=db.client;
+  let finds=0;
+  function count(e){if(e.command.find==='items')finds++;}
+  client.on('commandStarted',count);
+  t.after(()=>client.off('commandStarted',count));
+  const step=async qty=>{
+    finds=0;
+    const measure=await page.evaluate(async qty=>{
+      const frame=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+      const el=document.querySelector('.assist-cart-stepper input'),amount=document.querySelector('.assist-draft-total strong');
+      const prev=window.events.length;
+      el.value=qty;
+      const start=performance.now();
+      el.dispatchEvent(new Event('input',{bubbles:true}));
+      const cleared=!amount.textContent;
+      await frame();
+      const feedback=performance.now()-start;
+      while(!amount.textContent && window.events.length===prev && performance.now()-start<10000)await new Promise(r=>setTimeout(r,5));
+      await frame();
+      const event=window.events.at(-1);
+      return {qty,cleared,feedback,elapsed:performance.now()-start,requests:window.events.length-prev,
+        status:event.status,route:event.route,text:amount.textContent,label:amount.previousElementSibling.textContent,
+        total:event.response?.total};
+    },qty);
+    assert.equal(measure.route,'ask-posnic/cash-sales/calculate');
+    assert.ok(measure.cleared);
+    assert.equal(measure.requests,1);
+    return {...measure,finds};
+  };
+  const target=path.join(dir,'Cart-'+products+'.json');
+  const save=()=>fs.writeFileSync(target,JSON.stringify(data,null,2));
+  data.startHeap=(await page.metrics()).JSHeapUsedSize;
+  for(let i=0;i<30;i++){
+    const qty=2+i%8;
+    const run=await step(qty);
+    assert.equal(run.status,200,JSON.stringify(run));
+    assert.equal(run.total,135+10*qty);
+    assert.equal(run.text,'INR '+run.total.toFixed(2));
+    data.runs.push(run);save();
+  }
+  data.endHeap=(await page.metrics()).JSHeapUsedSize;
+  await panel.screenshot({path:path.join(dir,'Cart-'+products+'.png')});
+  await entries.updateOne({_id:ids[5]},{$set:{is_active:false}});
+  data.denied=await step(2);
+  assert.ok(data.denied.status>=400 && !data.denied.text && data.denied.label,JSON.stringify(data.denied));
+  const locate='.assist-cart-footer > button.assist-inline-action';
+  await page.click(locate);
+  data.highlight=await page.$eval('.assist-unavailable-row',n=>({
+    name:n.querySelector('strong').textContent,focused:n.contains(document.activeElement)
+  }));
+  assert.deepEqual(data.highlight,{name:'Drink Rice',focused:true});
+  await panel.screenshot({path:path.join(dir,'Rejected-'+products+'.png')});
+  await entries.updateOne({_id:ids[5]},{$set:{is_active:true,selling_price:17}});
+  data.restored=await step(3);
+  assert.equal(data.restored.total,167);
+  assert.equal(await page.$('.assist-unavailable-row'),null);
+  assert.ok(await page.$eval(locate,n=>n.hidden));
+  assert.ok(data.runs.every(r=>r.finds===1));
+  data.sales=await db.collection('sales').countDocuments(scope);
+  data.unchanged=await entries.countDocuments({...scope,_id:{$in:ids},available_quantity:10});
+  assert.equal(data.sales,0);assert.equal(data.unchanged,10);
+  save();
 });
 
 if(process.env.ASSIST_CATALOG_SCALE)test('outlet catalog scale with concurrent picker searches',async()=>{
@@ -9241,7 +9332,7 @@ if(process.env.DASH_BENCH)test('indexed weekly dashboard from signed-in chat to 
   const aggregate=sales.constructor.prototype.aggregate;
   const seen=[];
   sales.constructor.prototype.aggregate=function(pipeline,...options){
-    if(this.collectionName==='sales' && pipeline[0]?.$match && seen.length<4)seen.push(pipeline);
+    if(this.collectionName==='sales' && pipeline[0]?.$match && seen.length<4)seen.push({pipeline,options});
     return aggregate.call(this,pipeline,...options);
   };
   t.after(()=>{sales.constructor.prototype.aggregate=aggregate});
@@ -9317,15 +9408,25 @@ if(process.env.DASH_BENCH)test('indexed weekly dashboard from signed-in chat to 
       }
     }
     assert.deepEqual(errors,[]);
-    if(!plans.length)for(const pipeline of seen){
-      const plan=await sales.aggregate(pipeline).explain('executionStats');
+    if(!plans.length)for(const {pipeline,options} of seen){
+      const plan=await sales.aggregate(pipeline,...options).explain('executionStats');
       const cursor=plan.stages?.[0]?.$cursor||plan;
-      const used=JSON.stringify(cursor.queryPlanner.winningPlan).includes('business_sales_day');
+      // Checkout also registers descending sales-history indexes on the same prefix.
+      const indexes=[];
+      function visit(node){
+        if(!node||typeof node!=='object')return;
+        if(node.stage==='IXSCAN')indexes.push(node.indexName);
+        for(const child of Object.values(node))visit(child);
+      }
+      visit(cursor.queryPlanner.winningPlan);
+      const used=indexes.length>0&&indexes.every(name=>[
+        'business_sales_day','license_1_branch_id_1_date_-1','license_1_branch_id_1_date_-1__id_-1'
+      ].includes(name));
       const stats=cursor.executionStats;
-      plans.push({used,keys:stats.totalKeysExamined,docs:stats.totalDocsExamined,ms:stats.executionTimeMillis,match:pipeline[0].$match});
+      plans.push({used,indexes,keys:stats.totalKeysExamined,docs:stats.totalDocsExamined,ms:stats.executionTimeMillis,match:pipeline[0].$match});
     }
     assert.equal(plans.length,4);
-    assert.ok(plans.every(p=>p.used&&p.docs===size),JSON.stringify(plans));
+    assert.ok(plans.every(p=>p.used&&p.docs===size&&p.keys>=size&&p.keys<=size+4),JSON.stringify(plans));
     fs.writeFileSync(prefix+'.json',JSON.stringify({question,width,locale,operator,size,plans,reply,samples,errors,browser:await browser.version(),node:process.version},null,2));
     await page.close();
   }
@@ -11046,6 +11147,19 @@ test('percentage discount reconciles to paid money at the half-paisa boundary',a
   const review=await ask(question);
   const route='cash-sales/'+review.cash_review+'/';
   const quote=await post('cash-sales/calculate',{revision:0,review_id:review.cash_review,lines_text:'1 x '+sku,line_pricing_version:1});
+  const calculate=(lines_text,opts)=>post('cash-sales/calculate',{
+    revision:0,review_id:review.cash_review,lines_text,line_pricing_version:1
+  },opts);
+  await item('COFFEE');
+  const mixed=await calculate(`1 x @item:${sku}\n1 x COFFEE\n2 x @item:${sku}`);
+  assert.equal(mixed.line_pricing.lines.length,2);
+  assert.equal(mixed.line_pricing.subtotal,81.05);
+  for(const extra of [{branch_id:otherBranch},{license:new ObjectId()},{is_deleted:true}]){
+    const hidden=await item('HIDDEN',extra);
+    const blocked=await calculate(`1 x @item:${sku}\n1 x @item:${hidden}`,{status:400,envelope:true});
+    assert.equal(blocked.unavailable_line,2);
+    assert.doesNotMatch(JSON.stringify(blocked),/HIDDEN/);
+  }
   const invoice=await post(route+'confirm',{revision:0,cash_received:'20'});
   const sale=await db.collection('sales').findOne({...scope,_id:new ObjectId(invoice.sales_id)});
   const {discount,subtotal,rounding}=quote.line_pricing;

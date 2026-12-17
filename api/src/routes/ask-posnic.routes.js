@@ -414,6 +414,9 @@ router.use((error, req, res, next) => {
   return res.status(error.statusCode || 500).json({
     type: 'error',
     message: error.statusCode ? error.message : 'AI Assist could not complete the request.',
+    ...(['/cash-sales/calculate','/cash-sales/preview'].includes(req.path) &&
+      Number.isInteger(error.unavailableLine) && error.unavailableLine>=1 && error.unavailableLine<=30
+      ? {unavailable_line:error.unavailableLine} : {}),
   });
 });
 module.exports = router;
