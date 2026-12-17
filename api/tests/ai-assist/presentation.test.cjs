@@ -15,7 +15,10 @@ async function presentationFixture(browser,viewport={width:860,height:840},mode=
   await page.addScriptTag({path:asset('script/js/jquery.min.js')});
   await page.evaluate(mode=>{
     window.prompts=[];window.PosnicPro={i18n:{t:(k,v)=>v},local:{get:k=>k==='branch_id_set'?'test-outlet':null},request:(o,ok)=>{
-      if(o.url==='ask-posnic/access')return ok({type:'success',data:{cloud:true,mode,models:{},voice:false}});
+      if(o.url==='ask-posnic/access'){
+        if(o.type==='PUT'||o.method==='PUT')mode=JSON.parse(o.data).mode;
+        return ok({type:'success',data:{cloud:true,mode,models:{},voice:false}});
+      }
       if(o.url!=='ask-posnic/ask')return ok({type:'success',data:{}});
       const data=JSON.parse(o.data);window.prompts.push(data);
       ok({type:'success',data:window.reply});
@@ -908,15 +911,81 @@ test('catalogue widgets withhold approval and rows for incomplete batch reviews'
   }finally{await browser.close();}
 });
 
+function catalogReply(edit=true){
+  return {intent:'catalog_name_review',catalog_branch:'test-outlet',link:'#/items',answer:'One result',
+    presentation:{version:1,title:'Review items',columns:['Current name','SKU','Reason'],
+      rows:[['Tea','TEA','Extra or irregular spacing']],itemIds:['123456789012345678901234'],itemEditor:edit}};
+}
+
+test('catalog action controls reject mismatched records and stale account access',async t=>{
+  const browser=await puppeteer.launch({headless:true,executablePath:process.env.ASSIST_BROWSER_BIN});
+  t.after(()=>browser.close());
+  const {page,ask,panel}=await presentationFixture(browser);
+  const cases={
+    'different outlet':r=>r.catalog_branch='other',
+    'duplicate identity':r=>{r.presentation.rows.push(['More tea','TEA2','Spacing']);r.presentation.itemIds.push(r.presentation.itemIds[0]);},
+    'missing mapping':r=>r.presentation.itemIds=[],
+    'invalid mapping':r=>r.presentation.itemIds[0]='malformed',
+    'different version':r=>r.presentation.version=2,
+    'different fields':r=>r.presentation.columns[1]='Cost',
+    'ambiguous views':r=>r.presentations=[r.presentation],
+    'unexpected action':r=>r.presentation.orderIds=r.presentation.itemIds,
+    'unexpected approval':r=>r.proposal=r.presentation.itemIds[0],
+    'unexpected printer':r=>r.receipt_print={id:r.presentation.itemIds[0]},
+    'missing SKU':r=>r.presentation.rows[0][1]=null,
+    'incorrect action type':r=>r.presentation.itemEditor='yes',
+  };
+  for(const [label,change] of Object.entries(cases)){
+    const r=catalogReply();change(r);
+    await ask(label,r);
+    assert.equal(await page.$$eval(panel+' .assist-business-report',els=>els.length),0,label);
+    assert.doesNotMatch(await page.$eval(panel,n=>n.innerText),/One result|Download full CSV|Edit item/);
+  }
+  const injected=catalogReply();
+  injected.intent='other_report';
+  await ask('Other report',injected);
+  const editSelector=panel+' a[href$="/edit"]';
+  assert.equal(await page.$(editSelector),null);
+  await ask('Names',catalogReply());
+  assert.equal((await page.$$(editSelector)).length,1);
+  await page.click(panel+' [data-picker=access]');
+  await page.click(panel+' .assist-picker-row');
+  await page.waitForSelector(editSelector,{hidden:true});
+  const read=await presentationFixture(browser,undefined,'read');
+  await read.ask('Names',catalogReply());
+  assert.equal(await read.page.$(editSelector),null);
+  assert.ok(await read.page.$(panel+' .assist-business-report'));
+  await read.page.close();
+  await page.bringToFront();
+  await page.evaluate(reply=>{
+    const old=window.PosnicPro.request;
+    window.PosnicPro.request=(o,ok,...args)=>{
+      if(o.url==='ask-posnic/history?page=1')return ok({type:'success',data:[{id:'prior',title:'Old review'}]});
+      if(o.url==='ask-posnic/history/prior')return ok({type:'success',data:{_id:'prior',messages:[
+        {role:'user',payload:{question:'Review names'}},{role:'assistant',payload:reply}
+      ]}});
+      return old(o,ok,...args);
+    };
+  },catalogReply());
+  await page.click(panel+' [data-picker=access]');
+  await page.click(panel+' .assist-picker-row:nth-child(2)');
+  await page.waitForFunction(()=>document.querySelector('[data-picker=access]').innerText.includes('Ask before changes'));
+  await page.click(panel+' [data-do=history]');
+  await (await page.waitForSelector('[data-chat=prior]',{visible:true})).click();
+  await page.waitForFunction(()=>!document.querySelector('#ai-assist-chat a[href$="/edit"]') &&
+    document.querySelectorAll('#ai-assist-chat .assist-business-report').length===1);
+  assert.ok(await page.$(panel+' a[href="#/items/123456789012345678901234"]'));
+  if(process.env.CATALOG_GUARD_DIR)require('node:fs').writeFileSync(path.join(process.env.CATALOG_GUARD_DIR,'controls.json'),
+    JSON.stringify({rejected:Object.keys(cases),editLinks:{other:0,live:1,read:0,history:0}}));
+});
+
 test('full-screen product reports hand off view and edit navigation to the POS',async()=>{
   const browser=await puppeteer.launch({headless:true,executablePath:process.env.ASSIST_BROWSER_BIN});
   try{
     const id='123456789012345678901234';
     for(const edit of [false,true]){
       const {page,ask,panel}=await presentationFixture(browser);
-      await ask('Show products without prices',{answer:'One result',scope:{branch_id:'test-outlet'},
-        presentation:{version:1,title:'Review items',columns:['Product','SKU','Stock','Price'],
-          rows:[['Tea','TEA',13,0]],itemIds:[id],itemEditor:edit}});
+      await ask('Review product names',catalogReply(edit));
       await page.click('.assist-open-report');
       const href='#/items/'+id+(edit?'/edit':'');
       const link='dialog[open] a[href="'+href+'"]';

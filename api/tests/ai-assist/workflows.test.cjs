@@ -34543,6 +34543,29 @@ for(const [dir,title,conversation] of [
     assert.match(records[0],/Current name.*SKU.*Reason/);
     assert.match(records[1],/Green tea.*TEA-A.*Shared name across 2/);
     assert.match(records[2],/Green tea.*TEA-B.*Shared name across 2/);
+    const editors=panel+' .assist-business-report a[href$="/edit"]';
+    assert.equal((await page.$$(editors)).length,2);
+    const press=async selector=>{
+      const control=await page.waitForSelector(selector,{visible:true});
+      if(touch)await control.tap();else await control.click();
+    };
+    await press(panel+' [data-do=history]');
+    const restored=page.waitForResponse(r=>r.url().endsWith('/history/'+found.conversation_id));
+    await press(panel+' [data-chat="'+found.conversation_id+'"]');
+    assert.equal((await restored).status(),200);
+    await page.waitForFunction(selector=>!document.querySelector(selector) &&
+      document.querySelectorAll('#ai-assist-chat .assist-business-report tbody tr').length===2,{},editors);
+    assert.deepEqual(await page.$$eval(panel+' .assist-business-report tbody a',links=>links.map(n=>n.getAttribute('href')).sort()),
+      ['#/items/'+a,'#/items/'+b].sort());
+    const historyText=await page.$eval(panel,el=>el.innerText);
+    assert.match(historyText,/Saved preview/);
+    assert.doesNotMatch(historyText,/Download full CSV|Merge SKU OLD/);
+    const refresh=panel+' button::-p-text(Refresh product review)';
+    await snap('history',refresh);
+    const current=await send('Show duplicate products',await page.waitForSelector(refresh,{visible:true}));
+    assert.equal(current.intent,'duplicate_products');
+    await page.waitForFunction(selector=>document.querySelectorAll(selector).length===2,{},editors);
+    assert.equal((await page.$$(panel+' button::-p-text(Download full CSV)')).length,1);
     const clarify=await send('Merge both');
     assert.ok(!clarify.proposal);
     const choice='Keep SKU TEA-B';

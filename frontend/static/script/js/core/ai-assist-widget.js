@@ -1648,6 +1648,36 @@ $(function () {
             }
         };
     }
+    // Only these two outlet reports have a server-authorized item editor.
+    // Keep the row-to-record mapping intact before rendering links or exports.
+    const nameReports=new Set(['catalog_name_review','duplicate_products']);
+    const nameFields=new Set(['version','title','columns','itemIds','itemEditor','rows','note']);
+    const nameEnvelope=new Set(['intent','source','link','answer','presentation','catalog_branch',
+        'conversation_id','exchange_id','feedback_state','suggestions','citations','cloud_offer']);
+    function validNameReport(reply){
+        if(!nameReports.has(reply.intent))return true;
+        const view=reply.presentation;
+        if(!Object.keys(reply).every(key=>nameEnvelope.has(key)) ||
+            typeof reply.catalog_branch!=='string' || !reply.catalog_branch ||
+            reply.catalog_branch!==String(PosnicPro.local.get('branch_id_set')??'') ||
+            reply.link!=='#/items' || view?.version!==1 ||
+            !Object.keys(view).every(key=>nameFields.has(key)) ||
+            typeof view.title!=='string' || !view.title.trim() ||
+            (view.note!==undefined && typeof view.note!=='string') ||
+            (view.itemEditor!==undefined && typeof view.itemEditor!=='boolean') ||
+            !Array.isArray(view.columns) || view.columns.length!==3 ||
+            !view.columns.every((label,i)=>label===['Current name','SKU','Reason'][i]) ||
+            !Array.isArray(view.rows) || view.rows.length>50 || !Array.isArray(view.itemIds) ||
+            view.itemIds.length!==view.rows.length)return false;
+        const ids=new Set();
+        return view.rows.every((row,i)=>{
+            const id=view.itemIds[i];
+            if(typeof id!=='string' || !/^[0-9a-f]{24}$/i.test(id) || ids.has(id.toLowerCase()))return false;
+            ids.add(id.toLowerCase());
+            return Array.isArray(row) && row.length===3 && typeof row[0]==='string' &&
+                (typeof row[1]==='string' || Number.isSafeInteger(row[1])) && typeof row[2]==='string';
+        });
+    }
     function businessReport(view, scope, paginate = false, intent, views=[view], report) {
         const employeeTable=['employee_performance','employee_ranking'].includes(intent);
         const limit = paginate ? (employeeTable ? 10000 : intent==='tender_reconciliation' ? 1500 : ['supplier_performance','late_suppliers'].includes(intent) ? 1000 : 500) : 100;
@@ -2116,9 +2146,9 @@ $(function () {
                         if(view.paymentRows?.[index]===true)supplierPayment(cell,orderId,scope,card,view);
                     } else if (column === 0 && typeof itemId === 'string' && /^[a-f0-9]{24}$/i.test(itemId)) {
                         $('<a>').attr('href', '#/items/' + itemId).text(value).appendTo(cell);
-                        if (view.itemEditor === true) {
+                        if (nameReports.has(intent) && view.itemEditor === true && access.cloud && !changingAccess && ['ask','auto'].includes(access.mode)) {
                             const actions = $('<div class="assist-record-actions">').appendTo(cell);
-                            recordLink(actions, '#/items/' + itemId + '/edit', i18n.t('lang_edit_item', 'Edit item'));
+                            recordLink(actions, '#/items/' + itemId + '/edit', i18n.t('lang_edit_item', 'Edit item')).attr('data-catalog-edit','');
                         }
                     } else if (column===view.percentageColumn && Number.isFinite(value)) {
                         cell.text(column===view.chartColumn ? shareLabel(index,value) : value+'%');
@@ -3141,7 +3171,7 @@ $(function () {
             else if(table && !view.orderIds && !view.draftColumn && !reply.proposal && !reply.purchase_review)cards.push(table);
         }
         const reports=cards.filter(Boolean);
-        if(reports.length>1 || reports.some(c=>c.find('[data-display],.assist-report-filter,tbody tr:nth-child(4),thead th:nth-child(4)').length))
+        if((nameReports.has(reply.intent) && reply.presentation.rows.length) || reports.length>1 || reports.some(c=>c.find('[data-display],.assist-report-filter,tbody tr:nth-child(4),thead th:nth-child(4)').length))
             reportWorkspaceButtons(reports);
         const titles=new Map();
         for(const [index,citation] of citations.entries()){
@@ -3611,7 +3641,7 @@ $(function () {
         const rows=verified.views[index].rows;
         return selected?selected.map(i=>rows[i]):rows;
     }
-    function reportActions(report){
+    function reportActions(report,saved=false){
         if(report.intent==='purchase_receive' || !consistentStockAge(report) || !consistentQuoteFunnel(report) || !consistentProfit(report) || !consistentForecast(report) || !consistentSalesTrend(report))return;
         if(report.intent==='settlement_review' && report.scope?.branch_id)return settlementActions(report);
         if(report.intent==='schedule_management' && report.schedule_owner && report.link==='#/settings/ai'){
@@ -3845,6 +3875,23 @@ $(function () {
         if(['margin_review','stock_valuation','out_of_stock','negative_stock','zero_stock','missing_selling_prices','below_purchase_cost','missing_purchase_costs','missing_product_images','incomplete_catalog','catalog_name_review','duplicate_products'].includes(report.intent) && report.link==='#/items'){
             const actions=$('<div class="assist-record-actions">').appendTo(feed);
             recordLink(actions,report.link,i18n.t('lang_items','Items'));
+            if(saved && nameReports.has(report.intent)){
+                // CSV fetches current rows. Never label those as the saved snapshot.
+                const generation=scopeRevision;
+                const text=report.intent==='duplicate_products'?'Show duplicate products':'Review product names';
+                $('<button type="button" class="assist-inline-action">').text('Refresh product review').appendTo(actions).on('click',function(){
+                    if(generation!==scopeRevision || !validNameReport(report) || !this.isConnected){
+                        actions.empty().text('The outlet changed. Run this review again.');
+                        return;
+                    }
+                    if(!sending && !queue.some(task=>task.text===text)){
+                        queue.push({text});
+                        renderQueue();
+                        drain();
+                    }
+                });
+                return;
+            }
             if(report.catalog_branch && report.presentation?.rows?.length)
                 downloadButton(actions,report.catalog_branch,current=>exportCatalog(report,current));
             return;
@@ -4795,8 +4842,17 @@ $(function () {
                     reset();conversation=chat._id;
                     let lastReceipt,question='';
                     for(const message of chat.messages){
-                        if(message.role==='assistant' && message.payload.receipt_context)receiptContext=message.payload.receipt_context;
-                        const payload=message.payload;
+                        if(message.role==='assistant' && !validNameReport(message.payload)){
+                            line('Run the product review again in this outlet to see current results.');
+                            continue;
+                        }
+                        // Historical editor availability belongs to a previous access check.
+                        let payload=message.payload;
+                        if(message.role==='assistant' && nameReports.has(payload.intent)){
+                            payload={...payload,presentation:{...payload.presentation,itemEditor:false,
+                                note:'Saved preview. Refresh to check current products and available actions.'}};
+                        }
+                        if(message.role==='assistant' && payload.receipt_context)receiptContext=payload.receipt_context;
                         if(message.role==='assistant' && (payload.presentation||payload.presentations?.length||payload.recent_sales||payload.sales_summary||payload.invoice_list))
                             savedReportHeader(message.at,question);
                         if(message.role==='assistant' && payload.receipt_summary){
@@ -4815,7 +4871,7 @@ $(function () {
                         if(!payload.receipt_summary && payload.intent==='cash_sale_action' && payload.sale_number)saleActions(payload.receipt_context,payload.sale_number);
                         if(message.role==='user')question=message.payload.question||'';
                         else if(message.role==='assistant'){
-                            reportActions(payload);
+                            reportActions(payload,true);
                             if(message===chat.messages.at(-1))stockChoices(payload,turn,conversation);
                             viewSavedRecord(message.payload);
                             refreshKitchenStatus(message.payload.kot_lookup);
@@ -5034,6 +5090,7 @@ $(function () {
     });
     function refreshApprovalButtons(){
         const readOnly=access.mode==='read'||!access.cloud;
+        if(changingAccess || readOnly)feed.find('[data-catalog-edit]').parent().remove();
         feed.find('[data-pending-setting]').each(function(){
             this.disabled=Boolean(changingAccess)||readOnly||this.getAttribute('aria-busy')==='true';
             this.title=readOnly?'Choose an access mode that permits settings changes.':'';
@@ -7493,7 +7550,7 @@ $(function () {
             }
             if(!pendingRefund)feed.find('.assist-refund-review').trigger('retireRefund');
             const r=await request('ask',{question,conversation_id:conversation,pricing_group_id:groupId,client,cart_review:cashReview,invoice_context:/^#\/?invoices\/([a-f0-9]{24})$/i.exec(location.hash)?.[1],receipt_context:receiptContext,customer_context:/^#\/?customers\/([a-f0-9]{24})$/i.exec(location.hash)?.[1],quote_context:/^#\/?quotes\/([a-f0-9]{24})$/i.exec(location.hash)?.[1],...modelRequest()});if(revision!==turn)return;
-            if(!r || !draftControlValid(r)){
+            if(!r || !validNameReport(r) || !draftControlValid(r)){
                 line('I could not verify this review. Open the original record in POS to check it.');
                 return;
             }
