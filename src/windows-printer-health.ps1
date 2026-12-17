@@ -30,8 +30,9 @@ function Read-PowerSetting($subgroup, $setting) {
         return @{ ac = [Convert]::ToInt64($values[-2].Value.Substring(2), 16); dc = [Convert]::ToInt64($values[-1].Value.Substring(2), 16) }
     } catch { return @{ ac = $null; dc = $null } }
 }
+function Invoke-QueueInspection([string]$probeLine) {
 try {
-    $request = [Console]::In.ReadToEnd() | ConvertFrom-Json
+    $request = $probeLine | ConvertFrom-Json
     if ($request.action -eq 'power') {
         $external = $null
         try {
@@ -113,4 +114,12 @@ try {
 } catch {
     @{ error = $_.Exception.Message } | ConvertTo-Json -Compress
     exit 1
+}
+}
+if ($persistentProbe) {
+    while ($null -ne ($line = [Console]::In.ReadLine())) {
+        Invoke-QueueInspection $line
+    }
+} else {
+    Invoke-QueueInspection ([Console]::In.ReadToEnd())
 }

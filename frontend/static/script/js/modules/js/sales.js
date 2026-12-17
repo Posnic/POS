@@ -11327,7 +11327,8 @@ if (!PosnicPro.sales._sharedBarcodeEnterBound) {
         var input = event.target;
         // A separate Enter in Tender confirms the displayed payment through the
         // same Save button (and validation) as a mouse click. Held keys cannot save.
-        if (input && input.id === 'tendered_amount' && event.key === 'Enter') {
+        if (input && event.key === 'Enter' && (input.id === 'tendered_amount' ||
+            $(input).is('#payment_id .payment-amount-input:enabled, #payment_id .btn-payment-method.active, #payment_id .payment_mode:checked'))) {
             if (event.isComposing || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) { return; }
             event.preventDefault();
             event.stopImmediatePropagation();
@@ -12639,6 +12640,11 @@ $(document).on('change', '.payment_mode', function () {
     var value = this.id;
     $('.payment_mode').val(value);
     $('#tendered_payment_method').html(value);
+    // Touching a label with a hidden radio leaves focus on the document.
+    if (value !== 'Qrpay' && $(this).closest('#payment_id .payment_detail').length &&
+        $('#infobar-settings-sidebar-tender-details').hasClass('sidebarview')) {
+        $('#tendered_amount').trigger('focus');
+    }
     if (value === 'Qrpay') {
         PosnicPro.sales.qr.generate();
     }

@@ -67,3 +67,25 @@ test('both Windows query failures remain failures, never an empty queue', { skip
   assert.match(snapshot.error, /CIM unavailable/);
   assert.equal(snapshot.jobs, undefined);
 });
+
+test('warm Windows checks isolate queued jobs across consecutive inspections', { skip: process.platform !== 'win32' }, () => {
+  const script = fs.readFileSync(path.join(__dirname, '../src/windows-printer-health.ps1'), 'utf8');
+  const mocks = `
+$persistentProbe = $true
+function Get-CimInstance { [pscustomobject]@{Name='Till';PortName='LPT1:';PrinterStatus=3} }
+function Get-PrintJob {
+  if (!$global:seen) {
+    $global:seen = $true
+    [pscustomobject]@{ID=9;DocumentName='Receipt';JobStatus='Paused'}
+  }
+}
+`;
+  const input = (JSON.stringify({ printer: 'Till' }) + '\n').repeat(2);
+  const result = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', mocks + script],
+    { input, encoding: 'utf8', windowsHide: true, timeout: 15000 });
+  assert.equal(result.status, 0, result.stderr);
+  const snapshots = result.stdout.trim().split(/\r?\n/).map(line => JSON.parse(line));
+  assert.equal(snapshots.length, 2);
+  assert.equal(snapshots[0].jobs[0].error, true);
+  assert.deepEqual(snapshots[1].jobs, []);
+});

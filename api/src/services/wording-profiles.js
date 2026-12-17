@@ -60,7 +60,14 @@ function registry() {
         .sort()
         .map((x) => JSON.parse(fs.readFileSync(path.join(dir, x), 'utf8')))
     : [];
-  return createRegistry(core, manifests);
+  // Form-specific wording is optional. Keep document and tax labels independent.
+  return createRegistry(
+    {
+      ...core,
+      lang_receive_stock_supplier_invoice_number: 'Supplier invoice number',
+    },
+    manifests
+  );
 }
 function supportedLocales() {
   return require('../catalogs/wording-core.json').locales;

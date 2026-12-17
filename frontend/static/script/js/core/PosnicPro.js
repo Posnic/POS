@@ -5192,7 +5192,8 @@ PosnicPro.i18n = {
         var scope = root || document;
         var set = function (el, key) {
             if (!key) return;
-            var value = dict[key];
+            var scoped = custom && el.getAttribute('data-wording-key');
+            var value = scoped && Object.prototype.hasOwnProperty.call(custom, scoped) ? custom[scoped] : dict[key];
             /* Missing or blank leaves the English that is already there. */
             if (typeof value !== 'string' || value.trim() === '') return;
             /* The English is in no pack - it is what the page shipped with.
