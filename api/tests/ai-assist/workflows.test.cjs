@@ -6141,6 +6141,62 @@ test('employee sales and date follow-ups keep cashier identity separate from out
   await post('ask',{question:'how much did admin sell today?'},{bearer:staffToken,status:403});
 });
 
+test('employee sales reject incomplete posted amounts only within the requested scope', async () => {
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true,'access.user.read':true}});
+  const sales=db.collection('sales');
+  const base={...scope,date:new Date(),sale_process:'Add',payment_status:'Paid',user_id:owner,payment_mode:'Cash'};
+  const valid=[
+    {...base,sales_total:'10.005',items_total:999},
+    {...base,sales_total:0,items_total:777},
+    {...base,sale_process:'PartialReturn',sales_total:120,items_total:'4.125'},
+    {...base,branch_id:otherBranch,sales_total:'unknown'},
+    {...base,license:new ObjectId(),sales_total:false},
+    {...base,training:true,sales_total:-1},
+    {...base,payment_status:'Cancelled',items_total:'bad'},
+  ];
+  await sales.insertMany(valid);
+  const question='Show cash sales by cashier admin today';
+  const shift={...scope,user_id:owner,clock_in:new Date(+base.date-60000),clock_out:new Date(+base.date+60000)};
+  await db.collection('shifts').insertOne(shift);
+  const evidence={valid,checks:[]};
+  const faults=[];
+  async function check(prompt,expected) {
+    const response=await nativeFetch(new URL(assistant+'ask',url),{method:'POST',redirect:'error',
+      headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'},
+      body:JSON.stringify({question:prompt})});
+    const {data,message}=await response.json();
+    evidence.checks.push({prompt,expected,status:response.status,message,answer:data?.answer,metrics:data?.metrics});
+    if (response.status!==expected || (expected===409 ? !/receipt totals/i.test(message) || data?.metrics?.length
+      : !/INR 14\.14 across 3 bills/.test(data?.answer))) faults.push(evidence.checks.length);
+  }
+  await check(question,200);
+  const malformed=[{}, {sales_total:'unknown',items_total:22}, {items_total:false}, {total:-1},
+    {sale_process:'PartialReturn',sales_total:120}, {items_total:'NaN'}, {items_total:'Infinity'},
+    {sales_total:100,refund_reconciliation_pending:true}];
+  evidence.malformed=malformed;
+  for(const fields of malformed){
+    const {insertedId:_id}=await sales.insertOne({...base,...fields});
+    const original=await sales.findOne({_id});
+    for(const prompt of [question,'Show employee sales performance.','Who is my best-performing salesperson?'])
+      await check(prompt,409);
+    for(const prompt of ['Compare cashier performance today','Analyse employee discount patterns today'])
+      await check(prompt,409);
+    if(!fields.refund_reconciliation_pending) {
+      await check('Calculate staff commissions at 2.5% today',409);
+      await check('Compare performance across shifts today',409);
+    }
+    assert.deepEqual(await sales.findOne({_id}),original);
+    await sales.deleteOne({_id});
+  }
+  await sales.insertMany([{...base,user_id:cashier,items_total:'bad'},{...base,payment_mode:'Card',items_total:'bad'}]);
+  await check(question,200);
+  await check('Show sales by cashier admin today',409);
+  await db.collection('shifts').deleteOne({_id:shift._id});
+  if(process.env.ASSIST_AMOUNT_PROOF)
+    fs.writeFileSync(process.env.ASSIST_AMOUNT_PROOF,JSON.stringify(evidence,null,2),{flag:'wx'});
+  assert.deepEqual(faults,[]);
+});
+
 test('employee cash sales preserve the cashier and tender across periods', async () => {
   const employeeId = new ObjectId();
   await db.collection('users').updateOne({_id:owner}, {$set:{'access.report.read':true}});

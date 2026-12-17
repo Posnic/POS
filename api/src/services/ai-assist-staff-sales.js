@@ -76,8 +76,9 @@ async function read(req,model,scope,intent,period,question,followup){
     }
   }
   const cursor=req.db.collection('sales').aggregate([
-    ...model.employeeSalesStages({$gte:start,$lte:end}),
-    {$project:{date:1,seller:1,amount:1,currencyCode:1,currencyDigits:1,refund_reconciliation_pending:1}}
+    ...model.employeeReceiptStages({$gte:start,$lte:end}),
+    ...require('./ai-assist-employee-amounts').employeeAmounts(branch),
+    {$project:{date:1,seller:1,amount:1,invalidReceipt:1,currencyCode:1,currencyDigits:1,refund_reconciliation_pending:1}}
   ],{maxTimeMS:15000});
   let unmatched=0,overlaps=0,count=0;
   for await(const sale of cursor){
@@ -88,6 +89,7 @@ async function read(req,model,scope,intent,period,question,followup){
       if(matches.length!==1){if(matches.length)overlaps++;else unmatched++;continue;}
       key=String(matches[0]._id);
     }
+    if(sale.invalidReceipt && !sale.refund_reconciliation_pending)throw require('./ai-assist-recorded-sales').receiptError();
     if(sale.refund_reconciliation_pending)return stop('A return is pending reconciliation. Finish reconciliation before using these totals.');
     const code=sale.currencyCode||home.currencyCode;
     if(!/^[A-Z]{3}$/.test(code))return stop('Check receipt currency before calculating totals.');

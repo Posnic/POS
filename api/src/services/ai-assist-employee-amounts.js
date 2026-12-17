@@ -2,8 +2,10 @@
 
 const {policy} = require('../utils/currency');
 
-// employeeSalesStages has already filtered out negative and non-finite
-// amounts. Match toMinor's half-up rounding before summing in MongoDB.
+const {receiptValueStages, invalidReceiptValue} = require('./ai-assist-recorded-sales');
+
+// Keep invalid receipts until the report has applied seller and tender filters.
+// Match toMinor's half-up rounding before summing in MongoDB.
 // Group in decimal so two equivalent totals rank equally across precisions.
 let defaults;
 function employeeAmounts(branch) {
@@ -24,10 +26,16 @@ function employeeAmounts(branch) {
     ...defaults
   ],default:2}};
   const factor={$pow:[10,'$currencyDigits']};
-  const decimal={$toDecimal:{$toString:'$amount'}};
+  const decimal='$receiptAmount';
   return [
+    ...receiptValueStages(),
+    {$set:{
+      invalidReceipt:{$or:[invalidReceiptValue(),{$eq:['$refund_reconciliation_pending',true]}]},
+      currencyCode:{$cond:[{$eq:[{$ifNull:['$currencyCode','']},'']},'$currency_code','$currencyCode']},
+    }},
     {$set:{currencyDigits:{$cond:[{$in:[digits,[0,1,2,3,4]]},digits,fallback]}}},
-    {$set:{amount:{$divide:[{$floor:{$add:[{$multiply:[decimal,factor]},0.5]}},factor]}}}
+    {$set:{amount:{$cond:['$invalidReceipt',null,
+      {$divide:[{$floor:{$add:[{$multiply:[decimal,factor]},0.5]}},factor]}]}}}
   ];
 }
 

@@ -740,7 +740,7 @@ async function read(
   }
   const pipeline = [
     ...(resolvedEmployeeId
-      ? [...model.employeeSalesStages(match.date), { $match: {seller: resolvedEmployeeId} },
+      ? [...model.employeeReceiptStages(match.date), { $match: {seller: resolvedEmployeeId} },
         ...require('./ai-assist-employee-amounts').employeeAmounts(branch)]
       : verifyReceipts ? [{ $match: match }, ...validatedStages]
       : [{ $match: match }, ...recordedAmounts({invoiceTotal:unpaid || (collections && !net), grossCollections:collections && !net})]),
@@ -795,7 +795,7 @@ async function read(
     $project: {
       sales_id: 1,
       ...(unpaid ? {balance:1} : {}),
-      ...(verifyReceipts && { invalidReceipt: 1, receiptAmount: 1 }),
+      ...((verifyReceipts || resolvedEmployeeId) && { invalidReceipt: 1, receiptAmount: 1 }),
       ...(net && { uncertain: 1 }),
       currencyCode: 1,
       currencyDigits: 1,
@@ -943,7 +943,7 @@ async function read(
             $group: {
               _id: receiptCurrency,
               digits: { $max: '$currencyDigits' },
-              ...(verifyReceipts && { invalidReceipt: { $max: '$invalidReceipt' } }),
+              ...((verifyReceipts || resolvedEmployeeId) && { invalidReceipt: { $max: '$invalidReceipt' } }),
               amount: { $sum: verifyReceipts ? '$receiptAmount' : '$amount' },
               count: { $sum: 1 },
               ...(net && { uncertain: { $max: '$uncertain' } }),
@@ -963,11 +963,10 @@ async function read(
       const code = summary?._id || outletCurrency;
       const digits = Number.isInteger(summary?.digits) && summary.digits >= 0 && summary.digits <= 4
         ? summary.digits : code === outletCurrency ? precision : currencyFractionDigits(code);
-      if (verifyReceipts && summary) {
+      if ((verifyReceipts || resolvedEmployeeId) && summary) {
         if (summary.invalidReceipt) throw receiptError();
         summary.amount = checkedAmount(summary.amount, digits);
       }
-      if (resolvedEmployeeId && summary) summary.amount = checkedAmount(summary.amount, digits);
       const formatAmount = (value) =>
         [code, value.toFixed(digits)]
           .filter(Boolean)

@@ -299,7 +299,7 @@ class DashboardModel extends BaseModel {
     }
   }
 
-  employeeSalesStages(dateRange) {
+  employeeReceiptStages(dateRange) {
     const { branch_id: outlet, ...context } = this.getContextMatch({ date: dateRange });
     // Use the saved branch_id when present. Older Node receipts used branch.
     const { $and, ...flags } = postedSales();
@@ -316,6 +316,12 @@ class DashboardModel extends BaseModel {
       { $set: { seller: { $convert: { input: { $ifNull: ['$user_id', '$created_by'] },
         to: 'string', onError: null, onNull: null } } } },
       { $match: { seller: { $nin: [null, ''] } } },
+    ];
+  }
+
+  employeeSalesStages(dateRange) {
+    return [
+      ...this.employeeReceiptStages(dateRange),
       { $set: { amount: { $convert: { input: reportSaleValue(), to: 'double', onError: null, onNull: null } } } },
       { $match: { amount: { $gte: 0, $lte: Number.MAX_VALUE } } },
     ];

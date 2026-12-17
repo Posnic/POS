@@ -153,15 +153,16 @@ async function salesPerformance(req, model, range, period, intent, question, sel
     return require('./ai-assist-team-metrics').read({req,model,range,period,intent,question,names,branch,home,selection});
   }
   const totals = await req.db.collection('sales').aggregate([
-    ...model.employeeSalesStages({...(range.start_date ? {$gte:new Date(range.start_date)} : {}), $lte:new Date(range.end_date)}),
+    ...model.employeeReceiptStages({...(range.start_date ? {$gte:new Date(range.start_date)} : {}), $lte:new Date(range.end_date)}),
     {$match: {seller: {$in: Array.from(names.keys())}}},
     ...employeeAmounts(branch),
     {$group: {_id: {seller: '$seller', currency: {$cond: [
       {$eq: [{$ifNull: ['$currencyCode', '']}, '']}, {$literal: currency}, '$currencyCode',
     ]}}, amount: {$sum: '$amount'}, bills: {$sum: 1},
-      digits: {$max: '$currencyDigits'}}},
+      digits: {$max: '$currencyDigits'}, invalidReceipt: {$max:'$invalidReceipt'}}},
     {$sort: {'_id.currency': 1, amount: -1, '_id.seller': 1}},
   ]).toArray();
+  if (totals.some(row=>row.invalidReceipt)) throw require('./ai-assist-recorded-sales').receiptError();
   // Use one precision for every employee compared within the same currency.
   const precision = new Map();
   for (const row of totals) {

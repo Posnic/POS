@@ -59,14 +59,16 @@ async function read({req,model,range,period,intent,question,names,branch,home,se
     ?await clockedTime(req,names,dates):{staff:new Map(),note:'Selling days count days with recorded bills, not time worked.'};
   if(filters!==question && !time.staff.size)return clarify(time.note+' A reliable hourly rate is unavailable.');
   const sales=req.db.collection('sales').aggregate([
-    ...model.employeeSalesStages(dates),
+    ...model.employeeReceiptStages(dates),
+    ...require('./ai-assist-employee-amounts').employeeAmounts(branch),
     {$match:{seller:{$in:[...names.keys()]}}},
-    {$project:{date:1,seller:1,amount:1,currencyCode:1,currencyDigits:1,currency_code:1,currency_digits:1,discount:1,sale_extra_discount:1,extra_discount:1,
+    {$project:{date:1,seller:1,amount:1,invalidReceipt:1,currencyCode:1,currencyDigits:1,currency_code:1,currency_digits:1,discount:1,sale_extra_discount:1,extra_discount:1,
       day:{$dateToString:{format:'%Y-%m-%d',date:'$date',timezone:model.timeZone}}}},
   ],{maxTimeMS:15000});
   const currencies=new Map();
   let skipped=0;
   for await (const sale of sales) {
+    if(sale.invalidReceipt)throw require('./ai-assist-recorded-sales').receiptError();
     const code=sale.currencyCode || sale.currency_code || home.currencyCode;
     if (!/^[A-Z]{3}$/.test(code)) { skipped++;continue; }
     const setting=policy({currencyCode:code,currencyDigits:sale.currencyDigits ?? sale.currency_digits ?? (code===home.currencyCode?home.currencyDigits:undefined)});
