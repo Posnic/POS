@@ -1,6 +1,9 @@
 'use strict';
-const { reportableSales } = require('../helpers/reportable-sales');
 
+const { orderQuantity, pendingLine } = require('./ai-assist-order-quantities');
+const { reportableSales, reportStockUnits } = require('../helpers/reportable-sales');
+
+const { activeCatalog, purchaseCost } = require('./ask-posnic-catalog');
 const moment = require('moment-timezone');
 const crypto = require('crypto');
 const numeric = (field) => ({ $convert: { input: field, to: 'double', onError: null, onNull: 0 } });
@@ -27,21 +30,30 @@ function options(input = {}, question = '') {
       });
     return number;
   };
+  const daysFor = (pattern) => {
+    const match = question.toLowerCase().match(pattern);
+    if (!match) return undefined;
+    const words = { one: 1, two: 2, three: 3, four: 4 };
+    const amount = words[match[1]] ?? Number(match[1] || 1);
+    return amount * (match[2].startsWith('week') ? 7 : 1);
+  };
   return {
-    lookback_days: bounded(
-      input.lookback_days ?? question.match(/(?:last|previous)\s+(\d+)\s+days/i)?.[1],
-      30,
-      7
-    ),
-    coverage_days: bounded(
-      input.coverage_days ?? question.match(/next\s+(\d+)\s+days/i)?.[1],
-      7,
-      1
-    ),
+    lookback_days: bounded(input.lookback_days ?? daysFor(/\b(?:last|previous|past)\s+(?:(\d+|one|two|three|four)\s+)?(days?|weeks?)\b/i), 30, 7),
+    coverage_days: bounded(input.coverage_days ?? daysFor(/\bnext\s+(?:(\d+|one|two|three|four)\s+)?(days?|weeks?)\b/i), 7, 1),
   };
 }
 
-async function read(model, input, at = new Date()) {
+const reportFilters = {
+  reorder_suggestions: { suggested: { $gt: 0 } },
+  stock_cover: {},
+  stock_excess: { excess: { $gt: 0 } },
+  stock_velocity: { sold: { $gt: 0 } },
+  dormant_stock: { stock: { $gt: 0 }, sold: 0 },
+  clearance_review: { stock: { $gt: 0 }, excess: { $gte: 1 } },
+};
+const intents = Object.keys(reportFilters);
+async function read(model, input, at = new Date(), intent = 'reorder_suggestions', {transfer=false}={}) {
+  if (!intents.includes(intent)) throw new Error('Unknown demand report.');
   if (!model?.branchId || !model?.licenseId)
     throw new Error('An authenticated shop and outlet are required.');
   const settings = options(input),
@@ -50,6 +62,24 @@ async function read(model, input, at = new Date()) {
     start = end.clone().subtract(settings.lookback_days, 'days');
   if (!end.isValid()) throw new Error('A valid planning date is required.');
   const sales = await model.getCollection('sales');
+  const { branch_id, ...catalog } = model.getContextMatch({
+    ...activeCatalog(), track_inventory: { $in: [true, 'true'] },
+  });
+  Object.assign(catalog, require('../utils/item-barcodes').branchScope(branch_id));
+  const branch = await (await model.getCollection('branches')).findOne(
+    { _id: branch_id, license: catalog.license }, { projection: { notification_range: 1 } });
+  const floor = Number(branch?.notification_range ?? 0);
+  const threshold = Number.isFinite(floor) && floor >= 0 ? floor : 0;
+  const transferScope=transfer ? await require('./demo-data').filter({branchId:model.branchId,licenseId:model.licenseId}) : {};
+  if (transfer) Object.assign(catalog,transferScope);
+  const order = {
+    reorder_suggestions: { suggested: -1 }, stock_cover: { days: 1 },
+    stock_excess: { excess: -1 }, stock_velocity: { unit: 1, sold: -1 },
+    dormant_stock: { stock: -1 }, clearance_review: { excess: -1 },
+  };
+  const soldQuantity = reportStockUnits();
+  const factor = numeric({ $ifNull: ['$items.unit_conversion.factor', 1] });
+  const fullHistory = transfer || ['dormant_stock','clearance_review'].includes(intent);
   // One bounded aggregation reads all three independently scoped sources. An
   // unavailable incoming-order source fails the plan instead of assuming zero.
   const [data = {}] = await sales
@@ -58,16 +88,20 @@ async function read(model, input, at = new Date()) {
         {
           $match: model.getContextMatch({
             date: { $gte: start.toDate(), $lt: end.toDate() },
-            ...reportableSales(),
+            ...reportableSales(), ...transferScope, training:{$ne:true}, is_training:{$ne:true}, deleted:{$ne:true}, is_deleted:{$ne:true},
           }),
         },
         { $unwind: '$items' },
         {
           $group: {
             _id: string({ $ifNull: ['$items.item_id', '$items.item'] }),
+            invalid_sales: { $sum: { $cond: [{ $or: [
+              { $lte: [factor,0] }, { $eq: [{ $ifNull: [soldQuantity, null] }, null] },
+              { $eq: [numeric(soldQuantity), null] }, { $lt: [numeric(soldQuantity), 0] },
+            ] }, 1, 0] } },
             sold: {
               $sum: {
-                $max: [0, numeric({ $ifNull: ['$items.item_quantity', '$items.quantity'] })],
+                $max: [0, numeric(soldQuantity)],
               },
             },
           },
@@ -76,35 +110,9 @@ async function read(model, input, at = new Date()) {
           $unionWith: {
             coll: 'purchase_orders',
             pipeline: [
-              { $match: model.getContextMatch({ status: { $in: ['ordered', 'partial'] } }) },
+              { $match: model.getContextMatch({ ...transferScope, status: { $in: ['ordered', 'partial'] } }) },
               { $unwind: '$items' },
-              {
-                $project: {
-                  _id: string('$items.item_id'),
-                  incoming: {
-                    $max: [
-                      0,
-                      {
-                        $subtract: [numeric('$items.qty_ordered'), numeric('$items.qty_received')],
-                      },
-                    ],
-                  },
-                  incoming_invalid: {
-                    $cond: [
-                      {
-                        $or: [
-                          { $eq: [numeric('$items.qty_ordered'), null] },
-                          { $eq: [numeric('$items.qty_received'), null] },
-                          { $lt: [numeric('$items.qty_ordered'), 0] },
-                          { $lt: [numeric('$items.qty_received'), 0] },
-                        ],
-                      },
-                      1,
-                      0,
-                    ],
-                  },
-                },
-              },
+              { $project: pendingLine() },
             ],
           },
         },
@@ -113,24 +121,26 @@ async function read(model, input, at = new Date()) {
             coll: 'items',
             pipeline: [
               {
-                $match: model.getContextMatch({
-                  track_inventory: true,
-                  del_status: { $nin: [1, '1', true] },
-                  item_status: { $nin: ['instant', 'inactive', 'draft', 'deleted'] },
-                }),
+                $match: catalog,
               },
               {
                 $project: {
                   _id: string('$_id'),
                   catalog: { $literal: 1 },
                   name: '$name',
-                  stock: numeric('$available_quantity'),
-                  reorder_point: numeric('$reorder_point'),
+                  stock: { $convert: { input: '$available_quantity', to: 'double', onError: null, onNull: null } },
+                  reorder_point: numeric({ $ifNull: ['$reorder_point', threshold] }),
+                  added: { $convert: { input: '$created_date', to: 'date', onNull: null, onError: null } },
+                  expiry: '$items_expiry_date',
+                  selling: numeric('$selling_price'),
                   supplier_id: string('$supplier_id'),
                   supplier_name: '$supplier_name',
-                  unit_cost: numeric('$cost_price'),
+                  prices: { company_price: '$company_price', cost_price: '$cost_price', purchase_price: '$purchase_price' },
                   unit: '$unit',
-                  barcode_id: '$itemid',
+                  barcode_id: { $cond: [
+                    { $ne: [{ $trim: { input: string('$itemid') } }, ''] },
+                    '$itemid', '$sku',
+                  ] },
                 },
               },
             ],
@@ -140,6 +150,10 @@ async function read(model, input, at = new Date()) {
           $group: {
             _id: '$_id',
             sold: { $sum: '$sold' },
+            invalid_sales: { $sum: '$invalid_sales' },
+            added: { $max: '$added' },
+            expiry: { $max: '$expiry' },
+            selling: { $max: '$selling' },
             incoming: { $sum: '$incoming' },
             incoming_invalid: { $sum: '$incoming_invalid' },
             catalog: { $sum: '$catalog' },
@@ -148,12 +162,12 @@ async function read(model, input, at = new Date()) {
             reorder_point: { $max: '$reorder_point' },
             supplier_id: { $max: '$supplier_id' },
             supplier_name: { $max: '$supplier_name' },
-            unit_cost: { $max: '$unit_cost' },
+            prices: { $max: '$prices' },
             unit: { $max: '$unit' },
             barcode_id: { $max: '$barcode_id' },
           },
         },
-        { $match: { catalog: 1, stock: { $ne: null }, reorder_point: { $gte: 0 } } },
+        { $match: { catalog: 1 } },
         { $set: { daily_rate: { $divide: ['$sold', settings.lookback_days] } } },
         {
           $set: {
@@ -164,36 +178,58 @@ async function read(model, input, at = new Date()) {
         },
         {
           $set: {
+            days: { $cond: [{ $gt: ['$sold', 0] }, { $divide: [{ $max: [0, '$stock'] }, '$daily_rate'] }, 1e100] },
+            excess: { $round: [{ $subtract: ['$stock', '$target'] }, 9] },
             suggested: {
               $max: [0, { $subtract: [{ $subtract: ['$target', '$stock'] }, '$incoming'] }],
             },
           },
         },
-        { $match: { suggested: { $gt: 0 } } },
-        { $sort: { suggested: -1, name: 1, _id: 1 } },
-        { $facet: { rows: [{ $limit: 100 }], count: [{ $count: 'value' }] } },
+        { $set: { suggested: { $round: ['$suggested', 9] } } },
+        { $set: { valid: { $and: [
+          { $ne: ['$stock', null] }, { $gte: ['$reorder_point', 0] },
+          { $eq: ['$invalid_sales', 0] }, { $eq: ['$incoming_invalid', 0] },
+          ...(fullHistory ? [{ $ne: ['$added', null] }, { $lte: ['$added', start.toDate()] }] : []),
+        ] } } },
+        { $facet: {
+          excluded: [{ $match: { valid: false } }, { $count: 'value' }],
+          invalidOrders: [{ $match: { incoming_invalid: { $gt: 0 } } }, { $limit: 1 }],
+          rows: [{ $match: { valid: true, ...reportFilters[intent] } },
+            ...(intent === 'stock_velocity' ? [{ $setWindowFields: {
+              partitionBy: { $ifNull: ['$unit', ''] },
+              output: { fastest: { $max: '$sold' }, slowest: { $min: '$sold' } },
+            } }] : []),
+            { $sort: { ...order[intent], name: 1, _id: 1 } }, { $limit: transfer ? 5000 : 500 }],
+          count: [{ $match: { valid: true, ...reportFilters[intent] } }, { $count: 'value' }],
+        } },
       ],
       { maxTimeMS: 15000, allowDiskUse: true }
     )
     .toArray();
+  if (intent === 'reorder_suggestions' && data.invalidOrders?.length)
+    throw new Error('Check quantities on open purchase orders before planning a reorder.');
   const rows = (data.rows || []).map((row) => {
-    if (row.incoming_invalid)
-      throw new Error('Check quantities on open purchase orders before planning a reorder.');
     const result = {
+      ...(transfer ? {expiry:row.expiry} : {}),
+      ...(intent==='clearance_review' ? {expiry:row.expiry,selling:row.selling,reserved:row.target} : {}),
       item_id: row._id,
       item_name: row.name || 'Unnamed item',
       sold: round(row.sold),
+      days: row.sold > 0 ? round(row.days) : null,
+      excess: round(row.excess),
+      ...(intent === 'stock_velocity' ? { pace: row.fastest === row.slowest ? 'Same pace'
+        : row.sold === row.fastest ? 'Fastest' : row.sold === row.slowest ? 'Slowest' : 'Between' } : {}),
       daily_rate: round(row.daily_rate),
       current_quantity: row.stock,
-      incoming: round(row.incoming),
+      incoming: transfer ? row.incoming : round(row.incoming),
       reorder_point: row.reorder_point,
-      target: round(row.target),
-      qty_ordered: Math.ceil(row.suggested * 1000) / 1000,
+      target: transfer ? Math.max(row.reorder_point,row.sold) : round(row.target),
+      qty_ordered: orderQuantity(row.suggested),
       supplier_id: row.supplier_id || '',
       supplier_name: row.supplier_name || '',
-      unit_cost: row.unit_cost,
-      unit: row.unit || '',
-      barcode_id: row.barcode_id || '',
+      unit_cost: purchaseCost(row.prices || {}),
+      unit: typeof row.unit === 'string' ? row.unit : '',
+      barcode_id: row.barcode_id == null ? '' : String(row.barcode_id),
     };
     if (
       ![
@@ -214,6 +250,7 @@ async function read(model, input, at = new Date()) {
   return {
     rows,
     count: data.count?.[0]?.value || 0,
+    excluded: data.excluded?.[0]?.value || 0,
     plan: {
       ...settings,
       timezone,
@@ -224,23 +261,113 @@ async function read(model, input, at = new Date()) {
   };
 }
 
-function answer(result) {
-  const plan = result.plan,
-    visible = result.rows.slice(0, 10);
+function clearance(result) {
+  const {plan,rows,count,excluded}=result;
+  const today=moment.tz(plan.as_of,plan.timezone).format('YYYY-MM-DD');
+  const offers=[];
+  let held=0;
+  for (const item of rows) {
+    if (item.expiry) {
+      const expiry=item.expiry instanceof Date ? moment.tz(item.expiry,plan.timezone) :
+        moment.tz(String(item.expiry),moment.ISO_8601,true,plan.timezone);
+      if (!expiry.isValid() || expiry.format('YYYY-MM-DD')<=today) { held++;continue; }
+    }
+    const limit=Math.floor(item.current_quantity-item.reserved);
+    if (limit<1 || !Number.isSafeInteger(limit)) { held++;continue; }
+    const sku=item.barcode_id && item.barcode_id!==item.item_name?' · '+item.barcode_id:'';
+    const planText=!(item.unit_cost>0 && item.selling>item.unit_cost)
+      ? 'Feature at regular price. Check cost and margin first.'
+      : item.sold===0 ? 'Pair with a bestseller as an optional add-on.'
+      : limit>=2 ? 'Trial a two-unit offer. Check margin before discounting.'
+      : 'Feature as a checkout add-on.';
+    const unit=item.unit || 'units';
+    const displayUnit=limit===1 ? unit.replace(/^(piece|unit|pack|bottle|bag|carton)s$/i,'$1') : unit;
+    offers.push([item.item_name+sku,item.current_quantity,item.sold,limit+' '+displayUnit,planText]);
+  }
+  const title='Clearance recommendations';
+  const summary=offers.length+' promotion candidate'+(offers.length===1?'':'s')+' after reserving the higher of the reorder level and '+plan.coverage_days+' days of demand. No prices were changed.';
+  const note=['Based on '+plan.lookback_days+' complete days. Check lot expiry, availability, tax and margin before launching.',
+    excluded?excluded+' records lack valid data or a full history.':'',
+    held?held+' candidates withheld for expiry or quantity checks.':'',
+    count>rows.length?'Reviewed the first '+rows.length+' of '+count+' surplus items.':''].filter(Boolean).join(' ');
+  return {answer:summary,summary,source:'Outlet inventory and recorded sales',metrics:[],
+    presentation:{version:1,layout:'visitHistory',paginate:true,title,recommendationColumn:4,columns:['Product','On hand','Sold','Offer up to','Suggested promotion'],rows:offers,note}};
+}
+
+function stockAnswer(result, intent) {
+  if (intent==='clearance_review') return clearance(result);
+  const { rows, count, plan, excluded } = result;
+  const { lookback_days: history, coverage_days: horizon } = plan;
+  const views = {
+    stock_cover: {
+      title: 'Days of stock remaining',
+      columns: ['On hand', 'Sold', 'Per day', 'Days left', 'Incoming'],
+      values: row => [row.current_quantity, row.sold, row.daily_rate,
+        row.days === null ? 'No sales' : row.days, row.incoming],
+      note: 'On hand divided by daily sales. Incoming orders are shown separately. No sales means there is no reliable end date.',
+    },
+    stock_excess: {
+      title: 'Stock above the ' + horizon + '-day target',
+      columns: ['On hand', 'Target', 'Excess', 'Incoming'],
+      values: row => [row.current_quantity, row.target, row.excess, row.incoming],
+      note: 'Excess is on-hand stock above expected demand or the reorder level, whichever is higher. Incoming units are excluded.',
+    },
+    stock_velocity: {
+      title: 'Fast and slow movers',
+      columns: ['Sold', 'Per day', 'On hand', 'Pace'],
+      values: row => [row.sold, row.daily_rate, row.current_quantity, row.pace],
+      note: 'Fastest and slowest are based on units sold per day within each unit of measure. Products with no sales are excluded.',
+    },
+    dormant_stock: {
+      title: 'Potential dead stock',
+      columns: ['On hand', 'Sold', 'Incoming'],
+      values: row => [row.current_quantity, row.sold, row.incoming],
+      note: 'Only items stocked now, listed for the full period and without recorded sales. Check availability history before clearance.',
+    },
+  };
+  const view = views[intent];
+  const label = row => row.item_name + (row.barcode_id && row.item_name !== row.barcode_id ? ' · ' + row.barcode_id : '');
+  const note = view.note + (count > rows.length ? ' Showing the first ' + rows.length + ' of ' + count + '.' : '') +
+    (excluded ? ' Excluded ' + excluded + ' records with incomplete data' + (intent === 'dormant_stock' ? ' or insufficient history' : '') + '.' : '');
+  const answer = view.title + ' · ' + count + ' matching product' + (count === 1 ? '' : 's') + ' over the last ' + history + ' complete days.';
   return {
-    answer: `Reorder planning uses the previous ${plan.lookback_days} complete days of recorded sales to cover the next ${plan.coverage_days} days. Suggested quantity = the larger of the item's reorder point or average daily sales × coverage days, minus current stock and outstanding quantities on ordered/partially received purchase orders. Draft and cancelled orders are excluded. Quantities round up to 0.001 inventory units. Showing ${visible.length} of ${result.count} items needing stock. This is an average-rate estimate; check supplier lead times, pack sizes, seasonality and stockouts before ordering. Unsynced sales or orders are not included.`,
-    metrics: visible.map((row) => ({
-      label: row.item_name,
+    answer, summary: answer, metrics: [],
+    presentation: { version: 1, layout: 'stockPlanning', title: view.title, columns: ['Product', 'Unit', ...view.columns],
+      rows: rows.map(row => [label(row), row.unit || '—', ...view.values(row)]),
+      stats: [['Products', count], ['Sales history', history + ' days']], paginate: true, note },
+    source: 'Recorded sales, tracked inventory and open purchase orders',
+  };
+}
+
+function answer(result, intent = 'reorder_suggestions') {
+  if (intent !== 'reorder_suggestions') return stockAnswer(result, intent);
+  const plan = result.plan,
+    visible = result.rows;
+  return {
+    answer: `Based on the last ${plan.lookback_days} complete days of synced sales, ${result.count} ${result.count === 1 ? 'item needs' : 'items need'} stock for the next ${plan.coverage_days} days. The target covers average demand or the reorder point, whichever is higher. On-hand stock and outstanding orders reduce the quantity to buy. Check lead times and seasonal demand before ordering.`,
+    metrics: visible.slice(0, 10).map((row) => ({
+      label: [row.item_name, row.barcode_id].filter(Boolean).join(' · '),
       value: `Suggest ${row.qty_ordered} ${row.unit} · ${row.current_quantity} in stock · ${row.incoming} incoming · ${row.daily_rate}/day${row.supplier_name ? '' : ' · supplier needed'}`,
     })),
+    presentation: {
+      version: 1, layout: 'stockPlanning', paginate: true,
+      note: (result.count > visible.length ? 'Showing the first ' + visible.length + ' recommendations. ' : '') +
+        (result.excluded ? result.excluded + ' records excluded for missing or inconsistent quantities. ' : '') +
+        'Review supplier lead times before ordering.',
+      title: 'Stock to order for the next ' + plan.coverage_days + ' days',
+      columns: ['Item', 'To order', 'On hand', 'Incoming', 'Target', 'Units sold', 'SKU', 'Unit'],
+      rows: visible.map(row => [row.item_name, row.qty_ordered, row.current_quantity, row.incoming, row.target, row.sold,
+        row.barcode_id || '—', row.unit || '—']),
+    },
     source: 'Recorded sales, tracked inventory and open purchase orders',
     link: '#/purchaseorders',
-    ...(result.count
+    ...(result.count === visible.length && result.rows.some(row => row.supplier_name)
       ? {
           action: {
             type: 'purchase_order',
             source: 'demand',
             label: 'Review suggested purchase orders',
+            item_ids: visible.map(row => row.item_id),
             ...options(plan),
           },
         }
@@ -250,17 +377,31 @@ function answer(result) {
 
 async function prepare(model, input, at = new Date()) {
   const result = await read(model, options(input), at);
+  if (result.count > result.rows.length)
+    throw new Error('This plan exceeds the review limit. Prepare orders in Purchasing.');
+  let selected = result.rows;
+  if (Object.prototype.hasOwnProperty.call(input, 'item_ids')) {
+    const ids = input.item_ids;
+    if (!Array.isArray(ids) || !ids.length || ids.length > 500 ||
+        !ids.every(id => typeof id === 'string' && /^[a-f0-9]{24}$/.test(id)) ||
+        new Set(ids).size !== ids.length)
+      throw new Error('Select one or more distinct products from the reorder report.');
+    const requested = new Set(ids);
+    selected = result.rows.filter(row => requested.has(row.item_id));
+    if (selected.length !== ids.length)
+      throw new Error('The selected products changed. Refresh the reorder report before preparing orders.');
+  }
   const groups = new Map(),
     skipped = [];
   let totalMinor = 0;
-  for (const row of result.rows) {
+  for (const row of selected) {
     if (!row.supplier_name) {
-      skipped.push(row.item_name);
+      skipped.push([row.item_name, row.barcode_id].filter(Boolean).join(' · '));
       continue;
     }
     if (!Number.isFinite(row.unit_cost) || row.unit_cost < 0)
-      throw new Error('Check item costs before preparing purchase orders.');
-    totalMinor += Math.round(row.qty_ordered * row.unit_cost * 100);
+      throw new Error(`Enter a valid purchase cost for ${row.item_name} before preparing purchase orders.`);
+    totalMinor += require('../utils/purchase-order-amount').lineCents(row.qty_ordered, row.unit_cost);
     if (!Number.isSafeInteger(totalMinor))
       throw new Error('The planned order value is too large. Check quantities and costs.');
     const key = row.supplier_id || row.supplier_name;
@@ -279,8 +420,8 @@ async function prepare(model, input, at = new Date()) {
     orders: [...groups.values()],
     skipped_without_supplier: skipped,
     plan: result.plan,
-    eligible_count: result.count,
-    planned_count: result.rows.length,
+    eligible_count: selected.length,
+    planned_count: selected.length - skipped.length,
   };
 }
 
@@ -304,4 +445,4 @@ async function validate(model, payload) {
     }
 }
 
-module.exports = { options, read, answer, prepare, validate };
+module.exports = { intents, options, read, answer, prepare, validate };

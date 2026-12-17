@@ -125,13 +125,27 @@ async function access() {
         cloud: data.cloud === true,
         ...(data.cloud === true && Array.isArray(data.assignedModels)
           ? {
-              assignedModels: data.assignedModels.filter(
-                (m) =>
-                  m &&
-                  /^[a-f0-9]{32}$/.test(m.id) &&
-                  typeof m.label === 'string' &&
-                  ['openai', 'anthropic', 'bedrock'].includes(m.provider)
-              ),
+              // Only publish picker fields. The same list authorizes reasoning choices.
+              assignedModels: data.assignedModels
+                .filter(
+                  (m) =>
+                    typeof m?.id === 'string' &&
+                    /^[a-f0-9]{32}$/.test(m.id) &&
+                    typeof m.label === 'string' &&
+                    m.label.trim() &&
+                    ['openai', 'anthropic', 'bedrock'].includes(m.provider)
+                )
+                .map(({ id, label, provider, efforts }) => {
+                  const levels = Array.isArray(efforts)
+                    ? [...new Set(efforts.filter((e) => ['low', 'medium', 'high'].includes(e)))]
+                    : [];
+                  return {
+                    id,
+                    label: label.trim(),
+                    provider,
+                    ...(levels.length ? { efforts: levels } : {}),
+                  };
+                }),
             }
           : {}),
         voice: data.cloud === true && data.voice === true,

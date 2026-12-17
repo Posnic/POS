@@ -1,7 +1,9 @@
 'use strict';
 const { ObjectId } = require('mongodb');
+const { catalogNumber, expiryIssue, outletDay } = require('./ai-assist-sale-values');
 const math = require('./document-math');
-const { activeCatalog } = require('./ask-posnic-catalog');
+const salesSearch = require('../helpers/sales-search-fields');
+const { activeCatalog, sellableCatalog, catalogMatches } = require('./ask-posnic-catalog');
 
 function parse(text) {
   if (typeof text !== 'string' || text.length > 10000)
@@ -18,13 +20,20 @@ function parse(text) {
     return { qty: Number(match[1]), query: match[2].trim() };
   });
 }
+// Missing optional catalog fields mean no tax or discount. Supplied values
+// must be numbers, including when a legacy catalog stores them as text.
+function optionalAmount(raw) {
+  return raw == null || (typeof raw === 'string' && raw.trim() === '') ? 0 : catalogNumber(raw);
+}
+class CatalogReviewError extends Error {}
+
 function snapshot(item, qty) {
-  const price = Number(item.selling_price),
-    tax = Number(item.tax || 0);
+  const price = catalogNumber(item.selling_price),
+    tax = optionalAmount(item.tax);
   if (!Number.isFinite(price) || price < 0 || !Number.isFinite(tax) || tax < 0 || tax > 100)
-    throw new Error(`Check the catalog price and tax for ${item.name}.`);
+    throw new CatalogReviewError(`Check the catalog price and tax for ${item.name}.`);
   if (!Number.isSafeInteger(Math.round(qty * price * 100)))
-    throw new Error('The requested line total is too large.');
+    throw new CatalogReviewError('The requested line total is too large.');
   return {
     item_id: String(item._id),
     item_name: String(item.name || '').slice(0, 200),
@@ -35,7 +44,7 @@ function snapshot(item, qty) {
     unit: item.unit || '',
   };
 }
-function chooseItem(query, rows) {
+function chooseItem(query, rows, channel) {
   const options = rows.slice(0, 3).map((row) => {
     const code = row.itemid || row.sku || row.barcode_id;
     return code ? String(row.name) + ' (code ' + code + ')' : String(row.name);
@@ -51,51 +60,76 @@ function chooseItem(query, rows) {
       (rows.length > 3 ? ' · More matches in Items.' : '.') +
       ' Repeat the request with a unique item code or exact catalog name. If the entries are identical, check them in Items.'
   );
-  error.itemChoices = rows.map(choice);
+  error.itemChoices = rows.map(row => choice(row, channel));
   return error;
 }
-function choice(row) {
+function choice(row, channel) {
+  // This is the shelf price for selection only. Checkout reprices every line.
+  const price = Number(row.selling_price);
   return {
+    ...(channel === 'pos' && String(row.open_price) !== 'true' && Number.isFinite(price) && price > 0
+      ? { selling_price: price } : {}),
     id: String(row._id),
-    name: row.name,
+    name: row.variant_value && !String(row.name).toLowerCase().includes(String(row.variant_value).toLowerCase())
+      ? row.name + ' (' + row.variant_value + ')' : row.name,
     code: String(row.itemid || row.sku || row.barcode_id || ''),
   };
 }
-async function searchChoices(model, items, text) {
+function variantConditions(query) {
+  const words = query.trim().split(/\s+/);
+  const exact = (parts) => new RegExp('^' + parts.map(word =>
+    word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+') + '$', 'i');
+  const pairs = [];
+  for (let i = 1; i < words.length; i++) {
+    const left = exact(words.slice(0, i)), right = exact(words.slice(i));
+    pairs.push({ variant_parent_name: left, variant_value: right },
+      { variant_parent_name: right, variant_value: left });
+  }
+  return pairs;
+}
+async function searchChoices(model, items, text, channel) {
   if (typeof text !== 'string' || !text.trim() || text.length > 200) return [];
   const term = text.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const regex = new RegExp(term, 'i');
   const condition = {
-    ...activeCatalog(),
-    is_deleted: { $ne: true },
-    $or: ['name', 'itemid', 'sku', 'barcode_id'].map((key) => ({
-      [key]: { $regex: term, $options: 'i' },
-    })),
+    ...sellableCatalog(channel),
+    $or: [
+      ...salesSearch.conditions(null, text.trim(), regex),
+      { sku: regex },
+      { variant_parent_name: regex },
+      ...variantConditions(text),
+      ...(/^\d+$/.test(term) ? salesSearch.exactNumericCodes(term) : []),
+    ],
   };
-  const rows = await items
+  const cursor = items
     .find(model.getContextMatch(condition), {
-      projection: { name: 1, itemid: 1, sku: 1, barcode_id: 1 },
+      projection: { name: 1, ...(channel === 'pos' ? {selling_price: 1, open_price: 1} : {}), channel_hours: 1, variant_value: 1, itemid: 1, sku: 1, barcode_id: 1 },
     })
     .sort({ name: 1, _id: 1 })
-    .limit(8)
-    .maxTimeMS(2000)
-    .toArray();
-  return rows.map(choice);
+    .maxTimeMS(2000);
+  const rows = await catalogMatches(cursor, 8, channel, model.timeZone);
+  return rows.map(row => choice(row, channel));
 }
-async function matchItem(model, items, query, { allowMissing = false } = {}) {
+async function matchItem(model, items, query, { allowMissing = false, forSale = false, channel } = {}) {
   const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const exact = new RegExp('^' + escaped + '$', 'i');
   const alternatives = [
-    { name: { $regex: `^${escaped}$`, $options: 'i' } },
-    { itemid: query },
-    { barcode_id: query },
+    ...salesSearch.conditions(['name'], query, exact),
+    ...salesSearch.exactNumericCodes(query),
     { sku: query },
   ];
   if (ObjectId.isValid(query)) alternatives.push({ _id: new ObjectId(query) });
-  const matches = await items
+  const filter = forSale ? sellableCatalog(channel) : { ...activeCatalog(), is_deleted: { $ne: true } };
+  const findMatches = (conditions) => catalogMatches(items
     .find(
-      model.getContextMatch({ ...activeCatalog(), is_deleted: { $ne: true }, $or: alternatives }),
+      model.getContextMatch({ ...filter, $or: conditions }),
       {
         projection: {
           name: 1,
+          variant_value: 1,
+          variant_group_id: 1,
+          variant_parent_name: 1,
+          channel_hours: 1,
           itemid: 1,
           sku: 1,
           barcode_id: 1,
@@ -111,50 +145,67 @@ async function matchItem(model, items, query, { allowMissing = false } = {}) {
           track_inventory: 1,
           negative_stock: 1,
           available_quantity: 1,
+          items_expiry_date: 1,
         },
       }
-    )
-    .limit(4)
-    .toArray();
+    ), 4, channel, model.timeZone);
+  const savedId = /^@item:([a-f0-9]{24})$/i.exec(query);
+  if (savedId) {
+    const [item] = await findMatches([{ _id: new ObjectId(savedId[1]) }]);
+    if (!item) throw new Error('A saved component is unavailable in this outlet. Review the bundle before checkout.');
+    return item;
+  }
+  let matches = await findMatches(alternatives);
+  if (!matches.length) {
+    const packaged = /^(packets?|boxes|box|bottles?|cans?|bags?|packs?)\s+of\s+(.+)$/i.exec(query);
+    if (packaged) {
+      const unit = packaged[1].toLowerCase().replace(/boxes$/, 'box').replace(/s$/, '');
+      const label = packaged[2].replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const plural = unit === 'box' ? 'boxes' : unit + 's';
+      matches = await findMatches([{ name: new RegExp('^' + label + '$', 'i'),
+        unit: new RegExp('^(?:' + unit + '|' + plural + ')$', 'i') }]);
+    }
+  }
+  if (!matches.length) {
+    const variants = variantConditions(query);
+    if (variants.length) matches = await findMatches(variants);
+  }
+  if (!matches.length) {
+    const family = await findMatches([{ variant_parent_name: exact }]);
+    if (family.length) throw chooseItem(query, family, forSale ? channel : undefined);
+  }
   if (!matches.length && allowMissing) return null;
   if (!matches.length) {
     const packageName =
       '^' +
       escaped +
       '\\s+\\d+(?:\\.\\d+)?\\s*-?\\s*(?:ml|l|g|kg|millilit(?:er|re)s?|lit(?:er|re)s?|grams?|kilograms?)$';
-    const variants = await items
-      .find(
-        model.getContextMatch({
-          ...activeCatalog(),
-          is_deleted: { $ne: true },
-          name: { $regex: packageName, $options: 'i' },
-        }),
-        { projection: { name: 1, itemid: 1, sku: 1, barcode_id: 1 } }
-      )
-      .limit(4)
-      .toArray();
-    if (variants.length) throw chooseItem(query, variants);
+    const variants = await findMatches([{ name: { $regex: packageName, $options: 'i' } }]);
+    if (variants.length) throw chooseItem(query, variants, forSale ? channel : undefined);
     throw Object.assign(new Error(`No sellable item matches "${query}" in this outlet.`), {
       itemChoices: [],
     });
   }
-  if (matches.length > 1) throw chooseItem(query, matches);
+  if (matches.length > 1) throw chooseItem(query, matches, forSale ? channel : undefined);
   return matches[0];
 }
-async function prepare(model, input, checkout = false) {
+async function resolveItems(model, linesText, channel, picker = false) {
   if (!model.branchId || !model.licenseId)
     throw new Error('An authenticated shop and outlet are required.');
-  const rows = parse(input.lines_text),
+  const rows = parse(linesText),
     items = await model.getCollection('items'),
     selected = new Map();
   for (const row of rows) {
     let item;
     try {
-      item = await matchItem(model, items, row.query);
+      item = await matchItem(model, items, row.query, { forSale: true, channel });
     } catch (error) {
-      if (checkout && error.itemChoices) {
-        if (!error.itemChoices.length)
-          error.itemChoices = await searchChoices(model, items, row.query);
+      if (picker && error.itemChoices) {
+        if (!error.itemChoices.length) {
+          error.itemChoices = await searchChoices(model, items, row.query, channel);
+          if (error.itemChoices.length)
+            error.message = 'No exact match for "' + row.query + '". Choose a suggested item or search by name or code.';
+        }
         error.picker = {
           choices: error.itemChoices,
           query: row.query,
@@ -165,36 +216,74 @@ async function prepare(model, input, checkout = false) {
       }
       throw error;
     }
-    const key = String(item._id),
-      qty = (selected.get(key)?.qty || 0) + row.qty;
+    const key = String(item._id);
+    // Parsed quantities have at most three decimals. Add integer thousandths so
+    // a basket that exactly consumes the stock cannot appear short by a fraction.
+    const previous = selected.get(key)?.qty || 0;
+    const qty = (Math.round(previous * 1000) + Math.round(row.qty * 1000)) / 1000;
     if (qty > 100000) throw new Error('Combined quantity is too large.');
-    const line = snapshot(item, qty);
-    if (checkout) {
-      if (String(item.open_price) === 'true' || line.unit_price === 0)
-        throw new Error(`Enter today's price for ${line.item_name} on the POS order screen.`);
-      if (
-        String(item.track_inventory) === 'true' &&
-        String(item.negative_stock) === 'false' &&
-        !(Number(item.available_quantity) >= qty)
-      )
-        throw new Error(`There is not enough stock for ${qty} × ${line.item_name}.`);
-      const amount = Number(item.discount_amount || 0),
-        percent = Number(item.discount_percentage || 0);
-      if (
-        !Number.isFinite(amount) ||
-        amount < 0 ||
-        amount > line.unit_price ||
-        !Number.isFinite(percent) ||
-        percent < 0 ||
-        percent > 100
-      )
-        throw new Error(`Check the catalog discount for ${line.item_name}.`);
-      if (amount) line.discount_amount = amount;
-      if (percent) line.discount_percentage = percent;
-    }
-    selected.set(key, line);
+    selected.set(key, {item,qty});
   }
-  const lines = Array.from(selected.values());
+  return Array.from(selected.values());
+}
+
+function catalogLine(item, qty, checkout, requireStock, customerPricing, today) {
+  const line = snapshot(item, qty);
+  if (checkout) {
+    if (String(item.open_price) === 'true' || line.unit_price === 0)
+      throw new CatalogReviewError(`Enter today's price for ${line.item_name} on the POS order screen.`);
+    if (requireStock && expiryIssue(item.items_expiry_date, today))
+      throw new CatalogReviewError('Check the expiry date for ' + line.item_name + ' in New Sale.');
+    if (requireStock && String(item.track_inventory) === 'true') {
+      const stock = catalogNumber(item.available_quantity);
+      if (!Number.isFinite(stock))
+        throw new CatalogReviewError(`Check the recorded stock for ${line.item_name} before checkout.`);
+      if (String(item.negative_stock) === 'false' && stock < qty)
+        throw new CatalogReviewError(`There is not enough stock for ${qty} × ${line.item_name}.`);
+    }
+    if (customerPricing?.priceList) {
+      const price = require('./pricing-authority').resolve({product:item, ...customerPricing});
+      if (price.source !== 'price_list' || price.selling_price <= 0)
+        throw new CatalogReviewError('Review the customer price for ' + line.item_name + ' in New Sale.');
+      line.unit_price = price.selling_price;
+      // Keep the rule on the server so confirmation can detect a changed
+      // or replaced list even when its effective price is unchanged.
+      line.price_rule = price.rule_id;
+    }
+    const amount = optionalAmount(item.discount_amount),
+      percent = optionalAmount(item.discount_percentage);
+    if (
+      !Number.isFinite(amount) ||
+      amount < 0 ||
+      amount > line.unit_price ||
+      !Number.isFinite(percent) ||
+      percent < 0 ||
+      percent > 100
+    )
+      throw new CatalogReviewError(`Check the catalog discount for ${line.item_name}.`);
+    if (amount) line.discount_amount = amount;
+    if (percent) line.discount_percentage = percent;
+  }
+  return line;
+}
+
+function eligibleAlternative(item, qty, today) {
+  try {
+    const line = catalogLine(item, qty, true, true, undefined, today);
+    return !math.normalizeLines([line], 'sales draft').error;
+  } catch (error) {
+    if (error instanceof CatalogReviewError) return false;
+    throw error;
+  }
+}
+
+async function prepare(model, input, checkout = false, channel, { requireStock = true, customerPricing, branch = customerPricing?.branch } = {}) {
+  const selected = await resolveItems(model,input.lines_text,channel,checkout);
+  const today = checkout && requireStock ? outletDay(branch) : null;
+  const lines = [];
+  for (const {item,qty} of selected) {
+    lines.push(catalogLine(item, qty, checkout, requireStock, customerPricing, today));
+  }
   const parsed = math.normalizeLines(lines, 'sales draft');
   if (parsed.error) throw new Error(parsed.error);
   const totals = math.computeTotals({ lines: parsed.lines, charges: [], discount: null });
@@ -216,7 +305,7 @@ async function validate(model, payload) {
   const items = await (
     await model.getCollection('items')
   )
-    .find(model.getContextMatch({ _id: { $in: ids }, ...activeCatalog() }))
+    .find(model.getContextMatch({ _id: { $in: ids }, ...sellableCatalog() }))
     .toArray();
   const byId = new Map(items.map((item) => [String(item._id), item]));
   for (const line of payload.lines) {
@@ -227,4 +316,4 @@ async function validate(model, payload) {
       );
   }
 }
-module.exports = { parse, prepare, validate, matchItem, chooseItem, searchChoices };
+module.exports = { CatalogReviewError, eligibleAlternative, parse, resolveItems, prepare, validate, matchItem, chooseItem, searchChoices };

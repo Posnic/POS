@@ -1,0 +1,48 @@
+'use strict';
+const moment = require('moment-timezone');
+const InvoiceRepository = require('../repositories/invoice.repository');
+const {branchTimezone} = require('../utils/date-preference');
+const {dateRange,periodFrom} = require('./ask-posnic.service');
+const {receiptSessionDates} = require('./ai-assist-recorded-sales');
+const {allowed} = require('./ai-assist-operator');
+
+function parse(question) {
+  const match = /^(?:(?:please )?(?:find|show|list|get)(?: me)?\s+)?(?:all\s+)?(?:cancelled (?:sales? )?invoices?|canceled (?:sales? )?invoices?|(?:sales? )?invoices? (?:that were )?cancell?ed)(?:\s+(today|yesterday|(?:last|this) (?:week|month|year)))?(?:\s+page\s+([1-9]\d{0,5}))?[.!?]?$/i.exec(question.trim());
+  return match && {window:match[1]?.toLowerCase() || '',page:Number(match[2] || 1)};
+}
+
+function canRead(req) {
+  return req.user?.access?.sale?.read !== false && allowed(req.user,'sales','read') &&
+    require('../controllers/dashboard.controller').canSeeFinancials(req.user);
+}
+
+async function read(req,model,selection) {
+  if (!canRead(req)) throw Object.assign(new Error('Your role cannot read invoice reports.'),{statusCode:403});
+  const {branchId,licenseId} = req.tenantContext;
+  const branches = await model.getCollection('branches');
+  const branch = await branches.findOne({_id:branchId,license:licenseId},{projection:{time_zone:1}});
+  if (!branch) throw Object.assign(new Error('Choose an available outlet.'),{statusCode:403});
+  const timezone = branchTimezone(branch);
+  const params = {status:'cancelled',sort:'cancelled_recent',limit:10,page:selection.page};
+  if (selection.window) params.cancelledRange = dateRange(periodFrom(selection.window),timezone);
+  if (req.user.access?.sales?.session_filter === true) {
+    const session = await receiptSessionDates(req,req.db);
+    if (!session) throw Object.assign(new Error('Open an outlet session to view invoices.'),{statusCode:403});
+    params.from=session.$gte.toISOString();
+    params.to=session.$lte.toISOString();
+  }
+  const result=await new InvoiceRepository().listInvoices(params,{branchId,licenseId});
+  if (!result.status) throw new Error(result.message);
+  const {total,page,pages,hasMore} = result.meta;
+  const pageRequest = number => 'Show cancelled invoices' + (selection.window?' '+selection.window:'') + ' page '+number;
+  const entries=result.data.map(doc=>({
+    id:String(doc._id),number:String(doc.invoice_id || doc._id),customer:String(doc.customer_name || ''),
+    cancelled:doc.cancelled_date ? moment(doc.cancelled_date).tz(timezone).format('YYYY-MM-DD HH:mm') : '',
+    reason:String(doc.cancel_reason || '')
+  }));
+  const answer=(total===1?'1 cancelled invoice':total+' cancelled invoices')+(selection.window?' · '+selection.window:'');
+  return {answer,scope:{branch_id:String(branchId)},invoice_list:{entries,total,page,pages,window:selection.window || '',
+    ...(page>1?{previous:pageRequest(Math.min(pages,page-1))}:{}),...(hasMore?{next:pageRequest(page+1)}:{})}};
+}
+
+module.exports={parse,canRead,read};

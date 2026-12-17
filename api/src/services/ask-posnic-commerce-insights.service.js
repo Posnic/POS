@@ -1,5 +1,5 @@
 'use strict';
-const { reportableSales, reportSaleTotal } = require('../helpers/reportable-sales');
+const { postedSales, reportStockUnits } = require('../helpers/reportable-sales');
 const { activeCatalog } = require('./ask-posnic-catalog');
 
 function scopedMatch(model, range) {
@@ -11,12 +11,12 @@ function scopedMatch(model, range) {
     throw new Error('Choose a valid report period up to one year.');
   return model.getContextMatch({
     date: { $gte: from, $lte: to },
-    ...reportableSales(),
+    ...postedSales(),
   });
 }
 const string = (value) => ({ $convert: { input: value, to: 'string', onError: '', onNull: '' } });
 const number = (value) => ({ $convert: { input: value, to: 'double', onError: 0, onNull: 0 } });
-const round = (value) => Math.round(Number(value || 0) * 100) / 100;
+const segments = require('./ai-assist-customer-segments');
 
 async function read(model, range, intent) {
   const match = scopedMatch(model, range);
@@ -30,8 +30,8 @@ async function read(model, range, intent) {
       { $unwind: '$items' },
       {
         $group: {
-          _id: string('$items.item_id'),
-          units: { $sum: number({ $ifNull: ['$items.item_quantity', '$items.quantity'] }) },
+          _id: string({ $ifNull: ['$items.item_id', '$items.item'] }),
+          units: { $sum: reportStockUnits() },
         },
       },
       {
@@ -40,15 +40,17 @@ async function read(model, range, intent) {
           pipeline: [
             {
               $match: model.getContextMatch({
-                available_quantity: { $gt: 0 },
-                ...activeCatalog(true),
+                ...activeCatalog(),
+                track_inventory: { $in: [true, 'true'] },
               }),
             },
+            { $set: { stock: number('$available_quantity') } },
+            { $match: { stock: { $gt: 0 } } },
             {
               $project: {
                 _id: string('$_id'),
                 label: '$name',
-                stock: '$available_quantity',
+                stock: 1,
                 unit: { $ifNull: ['$unit', ''] },
                 catalog: { $literal: 1 },
                 units: { $literal: 0 },
@@ -72,112 +74,27 @@ async function read(model, range, intent) {
       { $facet: { rows: [{ $limit: 10 }], count: [{ $count: 'value' }] } },
     ];
   } else if (intent === 'category_performance') {
-    pipeline = [
-      { $match: match },
-      { $unwind: '$items' },
-      {
-        $set: {
-          category_key: string('$items.category_id'),
-          category_label: { $ifNull: ['$items.category_name', ''] },
-        },
-      },
-      {
-        $group: {
-          _id: {
-            $cond: [
-              { $ne: ['$category_key', ''] },
-              '$category_key',
-              { $concat: ['name:', '$category_label'] },
-            ],
-          },
-          label: { $max: '$category_label' },
-          units: { $sum: number({ $ifNull: ['$items.item_quantity', '$items.quantity'] }) },
-          amount: { $sum: number({ $ifNull: ['$items.total_amount', '$items.total'] }) },
-        },
-      },
-      { $sort: { amount: -1, _id: 1 } },
-      {
-        $facet: {
-          rows: [{ $limit: 10 }],
-          count: [{ $count: 'value' }],
-          total: [{ $group: { _id: null, amount: { $sum: '$amount' } } }],
-        },
-      },
-    ];
+    return require('./ai-assist-category-revenue').read(model,sales,match);
   } else if (intent === 'customer_segments') {
-    pipeline = [
-      { $match: match },
-      {
-        $set: {
-          customer_key: {
-            $cond: [
-              { $eq: [{ $toLower: string('$customer_name') }, 'walk-in-customer'] },
-              '',
-              string({
-                $convert: { input: '$customer_id', to: 'objectId', onError: null, onNull: null },
-              }),
-            ],
-          },
-        },
-      },
-      {
-        $group: {
-          _id: '$customer_key',
-          transactions: { $sum: 1 },
-          amount: { $sum: reportSaleTotal() },
-        },
-      },
-      {
-        $group: {
-          _id: {
-            $cond: [
-              { $eq: ['$_id', ''] },
-              'unidentified',
-              { $cond: [{ $gt: ['$transactions', 1] }, 'repeat', 'single'] },
-            ],
-          },
-          customers: { $sum: { $cond: [{ $eq: ['$_id', ''] }, 0, 1] } },
-          transactions: { $sum: '$transactions' },
-          amount: { $sum: '$amount' },
-        },
-      },
-      { $sort: { _id: 1 } },
-    ];
+    return segments.read(model,sales,match);
   } else throw new Error('Unsupported commerce insight.');
   const result = await sales
     .aggregate(pipeline, { maxTimeMS: 15000, allowDiskUse: true })
     .toArray();
-  if (intent === 'customer_segments')
-    return {
-      rows: result.map((row) => ({
-        segment: row._id,
-        customers: row.customers,
-        transactions: row.transactions,
-        amount: round(row.amount),
-      })),
-    };
   const data = result[0] || {};
   return {
     rows: (data.rows || []).map((row) => ({
       id: row._id,
-      label:
-        row.label ||
-        (intent === 'category_performance'
-          ? row._id === 'name:'
-            ? 'Uncategorized'
-            : 'Unnamed category'
-          : 'Unnamed item'),
+      label: row.label || 'Unnamed item',
       units: Number(row.units || 0),
-      ...(intent === 'category_performance'
-        ? { amount: round(row.amount) }
-        : { stock: Number(row.stock || 0), unit: row.unit || '' }),
+      stock: Number(row.stock || 0),
+      unit: row.unit || '',
     })),
     count: data.count?.[0]?.value || 0,
-    ...(intent === 'category_performance' ? { total: round(data.total?.[0]?.amount) } : {}),
   };
 }
 
-function answer(data, intent, period) {
+function answer(data, intent, period, question='') {
   const selected = String(period).replace(/_/g, ' ');
   if (['slow_items', 'no_sale_items'].includes(intent))
     return {
@@ -188,40 +105,19 @@ function answer(data, intent, period) {
         label: row.label,
         value: `${row.units} sold · ${row.stock}${row.unit ? ` ${row.unit}` : ''} in stock`,
       })),
+      presentation: {
+        version: 1, title: intent === 'no_sale_items' ? 'Stock without sales' : 'Slow-moving stock',
+        columns: ['Product', 'Units sold', 'In stock', 'Unit'],
+        itemIds: data.rows.map(row => row.id),
+        rows: data.rows.map(row => [row.label, row.units, row.stock, row.unit]),
+        stats: [['Eligible products', data.count]],
+      },
       source: 'Sales quantities and current inventory',
       link: '#/itemReport',
     };
-  if (intent === 'category_performance')
-    return {
-      answer: data.count
-        ? `Category sales for ${selected}: showing the top ${data.rows.length} of ${data.count} categories. Categories use the names saved on each sale; line totals may differ from bill totals after bill-level discounts or charges.`
-        : `No category sales were recorded for ${selected}.`,
-      metrics: [
-        { label: 'All category line totals', value: data.total.toFixed(2) },
-        ...data.rows.map((row) => ({
-          label: row.label,
-          value: `${row.amount.toFixed(2)} · ${row.units} sold`,
-        })),
-      ],
-      source: 'Sale line categories',
-      link: '#/categoryReport',
-    };
-  const labels = {
-    single: 'One-purchase customers',
-    repeat: 'Repeat-purchase customers',
-    unidentified: 'Unidentified sales',
-  };
-  return {
-    answer: data.rows.length
-      ? `Customer purchase segments for ${selected}. Repeat means two or more recorded purchases within this period at this outlet, not lifetime loyalty. Unidentified sales are counted as transactions, not distinct customers.`
-      : `No customer purchases were recorded for ${selected}.`,
-    metrics: data.rows.map((row) => ({
-      label: labels[row.segment],
-      value: `${row.segment === 'unidentified' ? '' : `${row.customers} customers · `}${row.transactions} transactions · ${row.amount.toFixed(2)}`,
-    })),
-    source: 'Sales grouped by customer purchase frequency',
-    link: '#/sales',
-  };
+  if (intent === 'category_performance') return require('./ai-assist-category-revenue').answer(data,selected,/\b(?:pareto|concentration)\b/i.test(question));
+  return segments.answer(data,selected);
+
 }
 
 module.exports = { read, answer };

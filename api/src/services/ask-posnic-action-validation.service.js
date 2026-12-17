@@ -1,11 +1,21 @@
 'use strict';
 
 const { ObjectId } = require('mongodb');
-const { activeCatalog } = require('./ask-posnic-catalog');
-const { incoming } = require('./ask-posnic-inventory-drafts.service');
+const { activeCatalog, purchaseCost } = require('./ask-posnic-catalog');
+const { incoming, outletReorderLevel } = require('./ask-posnic-inventory-drafts.service');
 
 async function validateInventory(type, payload, model) {
   if (!['purchase_order', 'stock_count'].includes(type)) return;
+  if (type === 'purchase_order') {
+    const { orderCents } = require('../utils/purchase-order-amount');
+    for (const order of payload.orders || []) {
+      // A pre-upgrade review may still be open. Its displayed amount must agree.
+      const reviewed = order.order_total_cents ?? order.items.reduce(
+        (sum, item) => sum + Math.round(item.qty_ordered * item.unit_cost * 100), 0);
+      if (reviewed !== orderCents(order.items))
+        throw new Error('Purchase totals changed. Prepare a fresh draft before saving.');
+    }
+  }
   if (type === 'purchase_order' && ['pdf', 'document'].includes(payload.source))
     return require('./ai-assist-pdf-purchase').validate(model, payload);
   if (type === 'purchase_order' && payload.source === 'demand')
@@ -29,6 +39,7 @@ async function validateInventory(type, payload, model) {
     .find(model.getContextMatch({ _id: { $in: ids }, ...activeCatalog(true) }))
     .toArray();
   const pending = type === 'purchase_order' ? await incoming(model, ids) : new Map();
+  const fallback = type === 'purchase_order' ? await outletReorderLevel(model) : null;
   const byId = new Map(rows.map((row) => [String(row._id), row]));
   for (const line of lines) {
     const item = byId.get(String(line.item_id));
@@ -45,11 +56,17 @@ async function validateInventory(type, payload, model) {
       throw new Error(
         'Inventory changed since this draft was prepared. Prepare a new draft to review the changes.'
       );
+    if (type === 'purchase_order') {
+      const raw=item.reorder_point;
+      const target=raw != null && String(raw).trim() && Number.isFinite(Number(raw)) ? Number(raw) : fallback;
+      if (target !== (line.target_quantity ?? 10))
+        throw new Error('The reorder level changed. Prepare a new draft before ordering.');
+    }
     if (
       type === 'purchase_order' &&
       (String(item.supplier_id || '') !== String(line.supplier_id || '') ||
         String(item.supplier_name || '') !== String(line.supplier_name || '') ||
-        Number(item.cost_price || 0) !== Number(line.unit_cost))
+        purchaseCost(item) !== Number(line.unit_cost))
     )
       throw new Error(
         'Supplier or cost changed since this draft was prepared. Prepare a new draft.'

@@ -1,0 +1,103 @@
+'use strict';
+// Run from the POS root with AXE_CORE_PATH pointing to axe-core 4.14.1 axe.min.js.
+// Isolated widget fixture. No real provider, user, or shop requests are made.
+const path=require('node:path'), fs=require('node:fs'),assert=require('node:assert/strict');
+const root=process.cwd(), puppeteer=require(path.join(root,'api/node_modules/puppeteer'));
+const axe=process.env.AXE_CORE_PATH || require.resolve('axe-core/axe.min.js');
+const output=process.env.ASSIST_EVIDENCE_DIR || fs.mkdtempSync(path.join(require('node:os').tmpdir(),'widget-access-'));
+fs.mkdirSync(output,{recursive:true});
+const results=[];
+(async()=>{
+ const browser=await puppeteer.launch({headless:'shell',pipe:true});
+ try{
+ for(const [width,height] of [[320,568],[667,320],[768,1024],[1440,900]]){
+ const p=await browser.newPage();
+ await p.setViewport({width,height});
+ p.setDefaultTimeout(4000);
+ await p.setRequestInterception(true);
+ p.on('request',r=>r.respond({contentType:'text/html',body:'<!doctype html><html lang="en"><title>Widget check</title><body><main><button id="outside">New sale</button></main></body></html>'}));
+ await p.goto('http://localhost/');
+ const row={browser:await browser.version(),width,height,errors:[],states:[],checks:{}};
+ results.push(row);
+ p.on('pageerror',e=>row.errors.push(e.message));
+ await p.addScriptTag({path:path.join(root,'frontend/static/script/js/jquery.min.js')});
+ await p.addStyleTag({path:path.join(root,'frontend/static/style/css/modules/ask-posnic.css')});
+ await p.evaluate(()=>{
+ window.PosnicPro={local:{get:k=>k==='branch_id_set'?'fixture':null},i18n:{t:(_,v)=>v},request:(obj,ok,fail)=>{
+ const access={cloud:true,mode:'ask',voice:true,models:{standardLabel:'Nova 2 Lite',standardEfforts:['low','medium','high'],canConfigure:true,assigned:[{id:'first',label:'Model one',provider:'openai'},{id:'second',label:'Model two',provider:'anthropic'}]}};
+ if(obj.url==='ask-posnic/ask')return fail({status:503,responseJSON:{message:'Report temporarily unavailable'}});
+ ok({type:'success',data:obj.url==='ask-posnic/access'?access:[]});
+ }};
+ });
+ await p.addScriptTag({path:path.join(root,'frontend/static/script/js/core/ai-assist-widget.js')});
+ await p.addScriptTag({path:axe});row.axe=await p.evaluate(()=>axe.version);
+ const key=k=>p.keyboard.press(k);
+ const focus=selector=>p.evaluate(s=>document.activeElement.matches(s),selector);
+ const scan=async name=>{
+ const data=await p.evaluate(async()=>{
+ const panel=document.querySelector('#ai-assist-chat');
+ const a=await axe.run(panel,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']},resultTypes:['violations']});
+ return {violations:a.violations.map(v=>[v.id,v.nodes.map(n=>n.target.join(' '))]),passes:a.passes.length,
+ overflow:[panel,...panel.querySelectorAll('header,form,.assist-picker,.assist-tools,.assist-picker-row')].filter(el=>el.clientWidth&&el.scrollWidth>el.clientWidth+2).map(e=>e.className||e.tagName)};
+ });
+ row.states.push({name,...data});
+ await p.screenshot({path:path.join(output,'Access-'+width+'-'+name+'.png')});
+ };
+ await p.waitForSelector('#ai-assist-launch');
+ await p.focus('#ai-assist-launch');await key('Enter');
+ await p.waitForSelector('[data-picker=model]:enabled');
+ row.checks.open=await focus('textarea');
+ row.checks.labels=await p.evaluate(()=>[...document.querySelectorAll('#ai-assist-chat .assist-picker-trigger')].every(button=>
+  button.clientWidth>0 && button.scrollWidth<=button.clientWidth+1 && button.scrollHeight<=button.clientHeight+1));
+ await p.click('[data-picker=model]');
+ await scan('floating');
+ row.checks.floating=await p.evaluate(()=>{
+ const popup=document.querySelector('.assist-picker').getBoundingClientRect(),panel=document.querySelector('#ai-assist-chat').getBoundingClientRect();
+ return popup.top>=panel.top&&popup.bottom<=panel.bottom&&popup.left>=panel.left&&popup.right<=panel.right;
+ });
+ await key('Escape');
+ await p.click('[data-do=expand]');
+ await scan('expanded');
+ await p.focus('[data-picker=model]');await key('Enter');
+ await scan('models');
+ await key('ArrowUp');
+ row.checks.lastModel=await p.evaluate(()=>document.activeElement.innerText.includes('Model two'));
+ await key('Escape');
+ row.checks.restore=await focus('[data-picker=model]');
+ await key('Enter');
+ await p.type('.assist-picker input','zzzz');
+ await scan('empty');
+ row.checks.noMatches=await p.evaluate(()=>!!document.querySelector('.assist-picker [role=status]'));
+ await key('Escape');
+ await p.click('[data-picker=access]');
+ await scan('approval');
+ await key('Escape');
+ await p.focus('[data-do=history]');await key('Enter');
+ await scan('history');
+ await p.keyboard.down('Shift');await key('Tab');await p.keyboard.up('Shift');
+ row.checks.drawerFocus=await focus('#assist-drawer *');
+ await p.click('#assist-drawer button');
+ row.checks.closeDrawer=await focus('textarea');
+ await p.focus('[data-do=history]');
+ await p.keyboard.down('Shift');await key('Tab');await p.keyboard.up('Shift');
+ row.checks.expandedFocus=await focus('#ai-assist-chat *');
+ await p.focus('#ai-assist-chat textarea');
+ await p.keyboard.type('Show sales today');
+ await key('Enter');
+ await p.waitForFunction(()=>document.querySelector('.assist-feed').innerText.includes('Report temporarily unavailable'));
+ await scan('failure');
+ await p.click('.assist-correction button');
+ row.checks.retry=await p.evaluate(()=>document.activeElement.matches('.assist-correction textarea')&&document.activeElement.value==='Show sales today');
+ await scan('edit');
+ row.checks.actionsVisible=await p.evaluate(()=>[...document.querySelectorAll('.assist-edit-actions button')].every(b=>{const r=b.getBoundingClientRect();return b.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));}));
+ await p.click('.assist-edit-actions button:last-child');
+ row.checks.cancel=await focus('.assist-correction button');
+ await p.focus('#ai-assist-chat textarea');await key('Escape');
+ row.checks.exitFull=await focus('[data-do=expand]');
+ await key('Escape');row.checks.close=await focus('#ai-assist-launch');
+ console.log(width,JSON.stringify(row.checks),JSON.stringify(row.states.filter(x=>x.violations.length||x.overflow.length)));
+ await p.close();
+ }
+ } finally{await browser.close();fs.writeFileSync(path.join(output,'Access-check.json'),JSON.stringify(results,null,2));}
+ for(const r of results){assert.equal(r.states.length,8);assert.deepEqual(r.errors,[]);assert.ok(Object.values(r.checks).every(Boolean));for(const s of r.states){assert.equal(s.violations.length+s.overflow.length,0);}}
+})().catch(e=>{console.error(e);process.exitCode=1});

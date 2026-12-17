@@ -1,0 +1,164 @@
+'use strict';
+
+const {randomUUID}=require('node:crypto');
+const inventory=require('./mobile-inventory');
+const platform=require('./ask-posnic-platform.service');
+const access=require('./ai-assist-access');
+const {allowed}=require('./ai-assist-operator');
+const {activeCatalog}=require('./ask-posnic-catalog');
+
+const reasons={damage:'Damage',loss:'Loss',count:'Physical count'};
+function fail(message,statusCode=403){
+  throw Object.assign(new Error(message),{statusCode});
+}
+
+async function authorize(req,prefs,write){
+  if (!req.assistAccess.cloud || !allowed(req.user,'item','read') ||
+      !platform.capabilityAllowed(prefs,write?'actions':'insights',req.user))
+    fail('Inventory access is required.');
+  if (write) {
+    await access.requireMode(req,'write');
+    if (!prefs.allowed_actions.includes('stock_count') || !allowed(req.user,'item','write'))
+      fail('Enable inventory counts and check your item permissions.');
+  }
+  const c=await inventory.access(req,write);
+  if (!req.user.branch_access?.some(b=>String(b.branch_id)===String(c.branchId)) ||
+      c.branch.isActive===false || ['inactive','deleted','suspended'].includes(c.branch.status))
+    fail('Current branch unavailable.');
+  return c;
+}
+
+// A report of damaged units reduces on-hand stock. It must not withdraw
+// the product from sale or replace the quantity with a physical count.
+function reportedDamage(text) {
+  if (/\b(?:if|or|unless|not|never|don't|instead|tomorrow|except|mat|nahi)\b|नहीं|வேண்டாம்|\?/iu.test(text)) return null;
+  const q=text.replace(/^(?:so|well|uh|um)[,\s]+/i,'')
+    .replace(/\s*[—,]\s*(?:uh|um|right)\s*[—,]\s*/gi,' ')
+    .replace(/^(?:we had|there was)\s+(?:some\s+)?damage[,\s—:-]+/i,'');
+  const entry=/^(?:document|report|log|record|note)(?:\s+that)?\s+(\d+(?:\.\d{1,3})?)\s+(.+?)\s+(?:(?:was|were|got|is|are)\s+)?(?:broken|damaged|lost (?:due to|because of) damage)$/i.exec(q);
+  const trailing=/^(\d+(?:\.\d{1,3})?)\s+(.+?)\s+(?:was|were|got|is|are)\s+(?:broken|damaged)[,\s—:-]+(?:need to\s+)?(?:record|document|log|write off)\s+(?:the\s+)?(?:damage|loss|it)$/i.exec(q);
+  const hindi=/^(\d+(?:\.\d{1,3})?)\s+(?:damaged|broken|खराब)\s+(.+?)\s+(?:ka|ki|का|की)\s+(?:loss|damage|नुकसान)\s+(?:record|दर्ज)\s+(?:karo|kijiye|करें|करो)$/iu.exec(q);
+  const tamil=/^(\d+(?:\.\d{1,3})?)\s+(?:சேதமடைந்த|உடைந்த)\s+(.+?)(?:[-\s]+(?:வை|ஐ))?\s+(?:இழப்பாக|சேதமாக)\s+பதிவு\s+(?:செய்யவும்|செய்|செய்யுங்கள்)$/u.exec(q);
+  const match=entry||trailing||hindi||tamil;
+  return match ? {mode:'damage',value:match[1],goods:match[2]} : null;
+}
+
+function parse(text){
+  const q=text.trim().replace(/^(?:(?:please|can you|could you)\s+)*/i,'').replace(/[.?!]$/,'');
+  const reported=reportedDamage(q);
+  if(reported)return reported;
+  const damage=/^(?:record|adjust|mark|report|remove|write off|log)\s+(?:(damaged?|lost|loss)(?:\s+stock)?(?:\s+of)?\s+)?(\d+(?:\.\d{1,3})?)\s+(.+?)(?:\s+(?:as\s+)?(damaged|lost))?$/i.exec(q);
+  if (damage && (damage[1]||damage[4]) && !(damage[1]&&damage[4]))
+    return {mode:/^lo/i.test(damage[1]||damage[4])?'loss':'damage',value:damage[2],goods:damage[3]};
+  const count=/^(?:i counted|we counted|counted|(?:record|save|enter) (?:a )?(?:physical |stock |inventory )?count(?: of)?)\s+(\d+(?:\.\d{1,3})?)\s+(.+)$/i.exec(q);
+  if(count) return {mode:'count',value:count[1],goods:count[2]};
+  const reverse=/^(?:(?:record|set|enter) )?(?:physical |stock |inventory )?count (?:for |of )?(.+?)\s*(?:is |to |[:=]\s*)(\d+(?:\.\d{1,3})?)$/i.exec(q);
+  if(reverse) return {mode:'count',value:reverse[2],goods:reverse[1]};
+  if (/^(?:record|adjust|report|remove|log|write off) (?:damaged stock|damage|stock loss|lost stock|physical inventory counts?|physical counts?|stock counts?)$/i.test(q))
+    return {mode:/count/i.test(q)?'count':/lost|loss/i.test(q)?'loss':'damage'};
+  return null;
+}
+
+async function discrepancies(req,prefs){
+  const c=await authorize(req,prefs,false);
+  const ops=await req.db.collection('inventory_operations').find({license:c.license,branch_id:c.branchId,
+    state:'complete',mode:'count'}).sort({updatedAt:-1,_id:-1}).limit(101).toArray();
+  const rows=[];
+  for(const op of ops.slice(0,100)){
+    for(const l of op.lines){
+      const r=op.results?.[l.itemId];
+      if(!Number.isSafeInteger(r?.actualOpening)||r.actualClosing!==l.quantity)
+        fail('A count has incomplete records. Review it in Stock Counts.',409);
+      const diff=r.actualClosing-r.actualOpening;
+      if(diff)rows.push([op.updatedAt.toISOString().slice(0,10),l.name,r.actualOpening/1000,r.actualClosing/1000,diff/1000]);
+    }
+  }
+  const limit=Math.min(100,ops.length);
+  return {intent:'inventory_variance',answer:limit?rows.length+' differing lines in the latest '+limit+' completed physical counts.':'No completed physical counts at this outlet.',
+    presentation:{version:1,title:'Inventory discrepancies',layout:'visitHistory',paginate:true,
+      columns:['Date (UTC)','Product','Expected','Counted','Difference'],rows:rows.slice(0,500),
+      note:(rows.length>500?'Showing the first 500 differences. ':'')+'Recorded at count time. Negative values indicate shortages. Drafts and cancelled counts are excluded.'}};
+}
+
+async function fromChat(req,text,prefs){
+  if (/^(?:(?:please|show|me|find|identify|list|any|the|latest)\s+)*(?:inventory|stock|physical count|stock count) (?:discrepancies|differences|variances|mismatches)[?.!]?$/i.test(text.trim()))
+    return discrepancies(req,prefs);
+  const order=parse(text);
+  if(!order)return null;
+  const c=await authorize(req,prefs,true);
+  const {mode,value,goods}=order;
+  const intent='physical_stock';
+  const prompt=answer=>({intent,answer,stock_form:mode});
+  if (!goods) return prompt('Which product and quantity should I record? '+(mode==='count'?'Enter the total you counted.':'Enter how many units to remove.'));
+  const quantity=Math.round(Number(value)*1000);
+  if(!Number.isSafeInteger(quantity)||quantity>999999999||(mode!=='count'&&!quantity))
+    return prompt('Check the quantity. Use up to three decimal places.');
+  const selector=goods.replace(/^(?:units?|items?) of /i,'').trim();
+  const sku=/^sku\s+/i.test(selector);
+  const product=selector.replace(/^sku\s+/i,'');
+  const rows=await req.db.collection('items').find({license:c.license,branch_id:c.branchId,
+    ...activeCatalog(),demo_pack:{$exists:false},track_inventory:{$in:[true,'true']},[sku?'itemid':'name']:product})
+    .collation({locale:'en',strength:2}).limit(2).toArray();
+  const p=rows[0];
+  if(rows.length!==1||!p.itemid||!p.name||p.branch_access?.some(b=>String(b.branch_id)!==String(c.branchId)))
+    return prompt('Choose a single tracked product at this outlet by exact name or SKU.');
+  const before=Math.round(Number(p.available_quantity)*1000);
+  if (p.available_quantity==null||String(p.available_quantity).trim()===''||!Number.isSafeInteger(before))
+    return prompt('Check this product’s current balance in Items first.');
+  const after=mode==='count'?quantity:before-quantity;
+  if(after<0)return prompt('Only '+before/1000+' on hand. Check the quantity before removing stock.');
+  const id=String(p._id),revision=inventory.revision(p);
+  const line={itemId:id,quantity,revision};
+  let review;
+  try {
+    review=await inventory.prepare({...req,body:{id:randomUUID(),mode,lines:[line],reason:reasons[mode]}},
+      {review:{itemId:id,revision,session:access.session(req)}});
+  } catch(e){
+    if(e.status===409 && /unfinished/.test(e.message))return {intent,answer:e.message,open_counts:true};
+    if([400,409].includes(e.status))return prompt(e.message);
+    throw e;
+  }
+  const manager=review.approvalRequired&&!['owner','admin','super_admin'].includes(String(req.user.usertype||req.user.role).toLowerCase());
+  return {intent,stock_review:review.operationId,manager,answer:manager?'Manager approval required in Stock Counts.':'Review the inventory change. Stock has not changed.',
+    presentation:{version:1,title:reasons[mode]+' · '+c.branch.branch_name,layout:'visitHistory',
+      columns:['Product','On hand','Change','After'],rows:[[p.name+' · '+p.itemid,before/1000,(after-before)/1000,after/1000]],
+      note:(mode==='count'?'Physical count sets the balance to '+after/1000:'Remove '+quantity/1000)+' '+(p.unit||'units')+'. Review expires in 10 minutes.'}};
+}
+
+async function decide(req,res){
+  try{
+    const c=await authorize(req,await platform.getPreferences(req),true);
+    const {id,action}=req.params;
+    if(!['cancel','confirm'].includes(action))fail('Invalid action.',400);
+    const doc=await req.db.collection('inventory_operations').findOne({_id:id,license:c.license,branch_id:c.branchId,
+      userId:c.userId,'assistReview.session':access.session(req)});
+    if(!doc)fail('This inventory review is unavailable.',404);
+    const result=action==='cancel'?await inventory.cancel({...req,body:{reason:'Cancelled in AI Assist'}}):await inventory.confirm(req);
+    if(result.state==='cancelled')return res.json({type:'success',data:{answer:'Inventory review cancelled.',state:result.state}});
+    const l=result.lines[0];
+    if(result.state!=='complete'||!result.applied.includes(l.itemId)||!Number.isSafeInteger(l.actualClosing))
+      fail('Stock changed. Check the current balance and prepare a new review.',409);
+    return res.json({type:'success',data:{state:result.state,answer:reasons[result.mode]+' recorded for '+l.name+'. Balance changed from '+l.actualOpening/1000+' to '+l.actualClosing/1000+'.'}});
+  }catch(e){
+    const status=e.statusCode||e.status;
+    return res.status(status||503).json({type:'error',message:status?e.message:'Could not verify the adjustment. Retry this review to reconcile its stock log.'});
+  }
+}
+async function search(req,res){
+  try {
+    const c=await authorize(req,await platform.getPreferences(req),true);
+    const q=String(req.body?.query||'').trim().slice(0,100);
+    if(!q)return res.json({type:'success',data:{choices:[]}});
+    const term={$regex:q.replace(/[.*+?^${()}|[\]\\]/g,'\\$&'),$options:'i'};
+    const products=await req.db.collection('items').find({license:c.license,branch_id:c.branchId,
+      ...activeCatalog(),track_inventory:{$in:[true,'true']},demo_pack:{$exists:false},
+      $or:[{name:term},{itemid:term},{barcode_id:term}]}).sort({name:1,_id:1}).limit(20).toArray();
+    const choices=products.filter(p=>p.itemid && !p.branch_access?.some(b=>String(b.branch_id)!==String(c.branchId)))
+      .map(p=>({name:p.name,code:String(p.itemid),unit:p.unit||'units'}));
+    return res.json({type:'success',data:{choices}});
+  }catch(e){
+    const status=e.statusCode||e.status;
+    return res.status(status||503).json({type:'error',message:status?e.message:'Could not search stock.'});
+  }
+}
+module.exports={fromChat,decide,search,parse};

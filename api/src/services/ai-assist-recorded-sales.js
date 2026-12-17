@@ -1,25 +1,76 @@
 'use strict';
 
+const {postedSales, reportSaleValue} = require('../helpers/reportable-sales');
+
 // A settled table ticket retains its KOT process. Keep this condition separate
 // from receipt-number and tenant filters, which can each have their own $or.
-function recordedSales() {
-  return {
-    $and: [
-      {
-        $or: [
-          { sale_process: { $in: ['Add', 'Edit', 'PartialReturn'] } },
-          { sale_process: 'KOT', payment_status: 'Paid', was_kot_proceeded: true },
-        ],
-      },
-    ],
-  };
+function recordedSales({ includeFullyReturned = false } = {}) {
+  const processes = ['Add', 'Edit', 'PartialReturn'];
+  if (includeFullyReturned) processes.push('FullReturn');
+  const filter = postedSales(processes);
+  // Receipt operations additionally require the kitchen ticket to be finalised.
+  filter.$and.push({ $or: [{ sale_process: { $ne: 'KOT' } }, { was_kot_proceeded: true }] });
+  return filter;
+}
+
+const {toMinor, fromMinor} = require('../utils/currency');
+
+// Preserve invalid receipts through outlet, date, tender and customer filtering.
+// An incomplete amount must invalidate the relevant report, never silently
+// reduce its bill count or fall back to the original price after a return.
+function receiptValueStages() {
+  return [
+    { $set: { receiptValue: { $cond: [
+      { $eq: ['$sale_process', 'PartialReturn'] }, '$items_total', reportSaleValue(null),
+    ] } } },
+    { $set: { receiptAmount: { $cond: [
+      { $in: [{ $type: '$receiptValue' }, ['decimal', 'double', 'int', 'long', 'string']] },
+      { $convert: { input: '$receiptValue', to: 'decimal', onError: null, onNull: null } }, null,
+    ] } } },
+  ];
+}
+
+function invalidReceiptValue() {
+  return { $or: [
+    { $eq: ['$receiptAmount', null] },
+    { $lt: ['$receiptAmount', 0] },
+    { $gt: ['$receiptAmount', Number.MAX_SAFE_INTEGER] },
+  ] };
+}
+
+function receiptError() {
+  return Object.assign(new Error('Check receipt totals and remaining balances on partial returns before running this report again.'), { statusCode: 409 });
+}
+
+function checkedAmount(decimal, currencyDigits) {
+  const policy = { currencyDigits };
+  if (decimal == null || !Number.isFinite(Number(decimal)) || Number(decimal) < 0) throw receiptError();
+  try {
+    const units = toMinor(decimal.toString(), policy);
+    const value = fromMinor(units, policy);
+    if (toMinor(value, policy) === units) return value;
+  } catch {
+    // The amount cannot be safely represented at the recorded precision.
+  }
+  throw receiptError();
 }
 
 // Receipt totals have used three field names across till versions. Coerce
 // numeric strings, preserving a genuine zero and rejecting invalid BSON types.
-function recordedAmounts() {
+function recordedAmounts({ invoiceTotal = false, grossCollections = false } = {}) {
+  // Some older returns retain only the balance and cumulative refunds.
+  const legacyAmount = grossCollections ? { $cond: [
+    { $in: ['$sale_process', ['PartialReturn', 'FullReturn']] },
+    { $add: ['$items_total', '$items_return_total'].map(input => ({
+      $convert: { input, to: 'decimal', onError: null, onNull: null },
+    })) },
+    '$items_total',
+  ] } : '$items_total';
+  const total = invoiceTotal
+    ? { $ifNull: ['$sales_total', { $ifNull: ['$total', legacyAmount] }] }
+    : reportSaleValue(null);
   return [
-    { $set: { amount: { $ifNull: ['$items_total', { $ifNull: ['$sales_total', '$total'] }] } } },
+    { $set: { amount: total } },
     { $match: { amount: { $type: ['double', 'int', 'long', 'decimal', 'string'] } } },
     {
       $set: {
@@ -46,4 +97,4 @@ async function receiptSessionDates(req, db) {
     now = new Date();
   return from && Number.isFinite(+from) && from <= now ? { $gte: from, $lte: now } : null;
 }
-module.exports = { recordedSales, recordedAmounts, receiptSessionDates };
+module.exports = { recordedSales, recordedAmounts, receiptSessionDates, receiptValueStages, invalidReceiptValue, receiptError, checkedAmount };

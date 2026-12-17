@@ -202,6 +202,17 @@ function costMinor({ model, tokensIn, tokensOut, rate }) {
   return Math.round(usd * perDollar * 100);
 }
 
+// Prices and exchange rates are decimal configuration values. Applying ceil
+// to binary products can charge an extra unit even for an exact integer.
+function decimalFraction(value) {
+  if (!Number.isFinite(value)) throw new Error('Invalid usage amount.');
+  const [mantissa, exponent = '0'] = String(value).split('e');
+  const [whole, fraction = ''] = mantissa.split('.');
+  const scale = fraction.length - Number(exponent);
+  return [BigInt(whole + fraction) * 10n ** BigInt(Math.max(0, -scale)),
+    10n ** BigInt(Math.max(0, scale))];
+}
+
 // Managed allowances retain sub-cent usage between calls. Rounding each small
 // RAG answer to whole cents would make an unlimited number of calls appear free.
 function costMicrominor({ model, tokensIn, tokensOut, rate, unitPrice }) {
@@ -209,12 +220,17 @@ function costMicrominor({ model, tokensIn, tokensOut, rate, unitPrice }) {
   if (![price.in, price.out].every((value) => Number.isFinite(value) && value >= 0))
     throw new Error('Invalid model unit price.');
   const perDollar = Number(rate) > 0 ? Number(rate) : USD_TO_INR;
-  return Math.ceil(
-    (Math.max(0, Number(tokensIn) || 0) * price.in +
-      Math.max(0, Number(tokensOut) || 0) * price.out) *
-      perDollar *
-      100
-  );
+  const [input, inputScale] = decimalFraction(Math.max(0, Number(tokensIn) || 0));
+  const [output, outputScale] = decimalFraction(Math.max(0, Number(tokensOut) || 0));
+  const [buy, buyScale] = decimalFraction(price.in);
+  const [sell, sellScale] = decimalFraction(price.out);
+  const [fx, fxScale] = decimalFraction(perDollar);
+  const numerator = (input * buy * outputScale * sellScale +
+    output * sell * inputScale * buyScale) * fx * 100n;
+  const denominator = inputScale * outputScale * buyScale * sellScale * fxScale;
+  const units = Number((numerator + denominator - 1n) / denominator);
+  if (!Number.isSafeInteger(units)) throw new Error('Usage exceeds accounting precision.');
+  return units;
 }
 
 /** The audio tokens a stretch of open line is priced as. Rounded up. */
@@ -296,9 +312,13 @@ function scope(context) {
  *   `byFeature` is the cost per feature; `details` adds the calls and the
  *   seconds of line behind it, for a screen that shows more than a number.
  */
-async function spentThisMonth(context) {
+async function spentThisMonth(context, window = scope(context)) {
   const db = await BaseModel.getDb();
-  const rows = await db.collection(usageCollection).find(scope(context)).toArray();
+  const license = String(window.license || '');
+  const filter = /^[a-f0-9]{24}$/i.test(license)
+    ? { ...window, license: { $in: [license, new ObjectId(license)] } }
+    : window;
+  const rows = await db.collection(usageCollection).find(filter).toArray();
   const byFeature = {};
   const details = {};
   let total = 0;
@@ -326,14 +346,70 @@ async function spentThisMonth(context) {
  *
  * @param {number|null} cap  monthly limit in whole currency units, or null
  */
-async function withinCap(context, cap) {
+async function withinCap(context, cap, estimate) {
   if (!cap) return { ok: true, spent: null, cap: null };
-  const { total } = await spentThisMonth(context);
+  const window = scope(context);
+  await require('./voice-meter').recoverSilent(context);
   const capMinor = Math.round(Number(cap) * 100);
-  if (total >= capMinor) {
-    return { ok: false, spent: total, cap: capMinor };
+  const currency = estimate && await currencyOf(context);
+  const amount = estimate ? costMicrominor({ ...estimate, rate: currency.rate }) : 0;
+  if (!Number.isSafeInteger(amount) || !Number.isSafeInteger(capMinor * 1e6))
+    throw new Error('Invalid AI budget');
+  const db = await BaseModel.getDb();
+  const guards = db.collection('ai_usage_holds');
+  const _id = JSON.stringify([String(window.license), window.branch_id, window.month]);
+  const token = new ObjectId().toHexString();
+  // Read the revision first. A concurrent settlement must post usage before
+  // releasing its hold, so we can briefly overcount but never miss both.
+  for (let attempt = 0; attempt < 16; attempt++) {
+    const guard = await guards.findOne({ _id }, { projection: { revision: 1, reserved: 1, unconfirmedVoice: 1 } });
+    const { total } = await spentThisMonth(context, window);
+    const room = capMinor * 1e6 - Math.round(total * 1e6) - (guard?.reserved || 0) - (guard?.unconfirmedVoice || 0);
+    const result = { ok: room > 0 && room >= amount, spent: total, cap: capMinor };
+    if (!result.ok || !estimate) return result;
+    try {
+      const change = await guards.updateOne(
+        { _id, revision: guard?.revision || 0 },
+        { $inc: { revision: 1, reserved: amount }, $set: { ['holds.' + token]: amount } },
+        { upsert: !guard }
+      );
+      if (change.modifiedCount || change.upsertedCount)
+        return { ...result, hold: { _id, token, amount, window, currency } };
+    } catch (error) {
+      if (error.code !== 11000) throw error;
+    }
   }
-  return { ok: true, spent: total, cap: capMinor };
+  throw new Error('AI budget busy');
+}
+
+// A missing hangup is not evidence of either a free interval or a bill.
+// Preserve the exposure separately from both ongoing calls and usage.
+async function closeUnconfirmedVoice({ _id, token, amount }) {
+  const db = await BaseModel.getDb();
+  const field = 'holds.' + token;
+  await db.collection('ai_usage_holds').updateOne(
+    { _id, [field]: amount },
+    { $inc: { revision: 1, reserved: -amount, unconfirmedVoice: amount }, $unset: { [field]: '' } }
+  );
+}
+
+async function voiceExposure(context) {
+  await require('./voice-meter').recoverSilent(context);
+  const window = scope(context);
+  const db = await BaseModel.getDb();
+  const guard = await db.collection('ai_usage_holds').findOne({
+    _id: JSON.stringify([String(window.license), window.branch_id, window.month]),
+  }, { projection: { unconfirmedVoice: 1 } });
+  return (guard?.unconfirmedVoice || 0) / 1e8;
+}
+
+async function releaseHold({ _id, token, amount }) {
+  const db = await BaseModel.getDb();
+  const field = 'holds.' + token;
+  await db.collection('ai_usage_holds').updateOne(
+    { _id, [field]: amount },
+    { $inc: { revision: 1, reserved: -amount }, $unset: { [field]: '' } }
+  );
 }
 
 /**
@@ -348,12 +424,12 @@ async function withinCap(context, cap) {
  * `calls` is one unless said otherwise: a stretch of voice line is metered
  * as seconds on the call that opened it, not as a call of its own.
  */
-async function record({ feature, model, tokensIn, tokensOut, payer, seconds, calls }, context) {
+async function record({ feature, model, tokensIn, tokensOut, payer, seconds, calls, hold }, context) {
   const db = await BaseModel.getDb();
-  const currency = await currencyOf(context);
+  const currency = hold?.currency || await currencyOf(context);
   const minor = costMinor({ model, tokensIn, tokensOut, rate: currency.rate });
   await db.collection(usageCollection).updateOne(
-    { ...scope(context), feature: String(feature || 'unknown') },
+    { ...(hold?.window || scope(context)), feature: String(feature || 'unknown') },
     {
       $inc: {
         calls: calls == null ? 1 : Number(calls) || 0,
@@ -375,7 +451,7 @@ async function record({ feature, model, tokensIn, tokensOut, payer, seconds, cal
     },
     { upsert: true }
   );
-  if (String(feature).startsWith('ask_posnic_')) {
+  if (require('./ai-assist-usage').isAssistFeature(feature)) {
     void require('./ask-posnic-metrics.service').record(
       context,
       'cost',
@@ -394,6 +470,9 @@ async function record({ feature, model, tokensIn, tokensOut, payer, seconds, cal
 module.exports = {
   spentThisMonth,
   withinCap,
+  releaseHold,
+  closeUnconfirmedVoice,
+  voiceExposure,
   record,
   costMinor,
   costMicrominor,

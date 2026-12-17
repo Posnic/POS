@@ -1,0 +1,272 @@
+'use strict';
+
+const assistant = require('./ask-posnic.service');
+const { policy } = require('../utils/currency');
+const { reportPaymentEntries, postedSales, reportSaleTotal } = require('../helpers/reportable-sales');
+
+function recordedCode(outletCode) {
+  const fallback = { $literal: outletCode };
+  const legacy = { $ifNull: ['$currency_code', ''] };
+  return { $cond: [
+    { $ne: [{ $ifNull: ['$currencyCode', ''] }, ''] }, '$currencyCode',
+    { $cond: [{ $ne: [legacy, ''] }, legacy, fallback] },
+  ] };
+}
+
+function groupCurrency(code, digits, outlet) {
+  return policy({ currency: code, currencyDigits: digits ??
+    (code === (outlet.currencyCode || outlet.currencySymbol) ? outlet.currencyDigits : undefined) });
+}
+
+function paymentMetrics(overview, currencyDigits = 2) {
+  const groups = new Map();
+  for (const payment of overview.paymentMix || []) {
+    const label = String(payment.mode || 'Other').trim() || 'Other';
+    const amount = Number(payment.amount);
+    if (!Number.isFinite(amount)) continue;
+    const key = label.toLowerCase();
+    const group = groups.get(key) || { label, amount: 0 };
+    group.amount += amount;
+    groups.set(key, group);
+  }
+  return [...groups.values()].map(({ label, amount }) => ({
+    label,
+    value: amount.toFixed(currencyDigits),
+  }));
+}
+
+async function paymentGroups(model, range, outletCurrency) {
+  const sales = await model.getCollection('sales');
+  const outletCode = outletCurrency.currencyCode || outletCurrency.currencySymbol;
+  const [groups] = await sales.aggregate([
+    { $match: model.getContextMatch({
+      ...postedSales(), date: { $gte: range.starting_date, $lte: range.ending_date },
+    }) },
+    { $project: {
+      code: recordedCode(outletCode),
+      digits: { $ifNull: ['$currencyDigits', '$currency_digits'] },
+      amount: { $toDecimal: reportSaleTotal() },
+      entries: reportPaymentEntries(),
+    } },
+    { $facet: {
+      totals: [
+        { $group: { _id: '$code', amount: { $sum: '$amount' }, bills: { $sum: 1 }, digits: { $max: '$digits' } } },
+        { $sort: { _id: 1 } },
+      ],
+      tenders: [
+        { $unwind: '$entries' },
+        { $group: { _id: { code: '$code', mode: '$entries.k' }, amount: { $sum: { $toDecimal: '$entries.v' } } } },
+        { $sort: { '_id.code': 1, '_id.mode': 1 } },
+      ],
+    } },
+  ]).toArray();
+
+  for (const row of [...groups.tenders,...groups.totals]) row.amount=Number(row.amount);
+  return groups;
+}
+
+async function paymentReport(req, model, range, period) {
+  const {branchId,licenseId}=req.tenantContext;
+  const branch=await req.db.collection('branches').findOne({_id:branchId,license:licenseId});
+  if (!branch) throw Object.assign(new Error('Outlet unavailable.'),{statusCode:403});
+  const outlet=policy(branch);
+  const groups=await paymentGroups(model,range,outlet);
+  return paymentViews(groups,outlet,period);
+}
+
+function paymentViews(groups,outlet,period) {
+  const metrics=[], notes=[];
+  const views=groups.totals.map(group=>{
+    const code=group._id || 'Outlet currency';
+    const digits=groupCurrency(group._id,group.digits,outlet).currencyDigits;
+    const paymentMix=groups.tenders.filter(t=>t._id.code===group._id)
+      .map(t=>({mode:t._id.mode,amount:t.amount}));
+    const amounts=paymentMetrics({paymentMix},digits);
+    const rows=amounts.map(({label,value})=>[label,value,
+      group.amount>0 ? Number((Number(value)*100/group.amount).toFixed(2)) : '—']);
+    const scale=10**digits;
+    const minor=Math.round(group.amount*scale);
+    if (!Number.isSafeInteger(minor) || rows.reduce((n,row)=>n+Math.round(Number(row[1])*scale),0)!==minor)
+      throw Object.assign(new Error('Payment amounts do not reconcile. Check the payment report.'),{statusCode:409});
+    notes.push(code+' '+group.amount.toFixed(digits)+' across '+group.bills+(group.bills===1?' bill.':' bills.'));
+    if (rows.some(([method])=>['Unallocated after return','Unreconciled payment'].includes(method)))
+      notes.push('Some balances could not be assigned to a payment method. Review the affected receipts.');
+    metrics.push(...amounts.map(m=>({...m,label:m.label+' · '+code})));
+    return {version:1,currency:code,title:'Payment breakdown'+(groups.totals.length>1?' · '+code:''),
+      columns:['Payment method','Sales ('+code+')','Share (%)'],rows,paginate:true,
+      currencyColumn:1,currencyDigits:digits,percentageColumn:2,
+      ...(minor>0 && rows.every(r=>Number(r[1])>=0)?{chartColumn:2,composition:true}:{})};
+  });
+  return {source:'Payment report',link:'#/paymentReport',metrics,
+    answer:views.length?'Sales by payment method for '+period.replace(/_/g,' ')+'. '+notes.join(' '):
+      'No sales were recorded for '+period.replace(/_/g,' ')+'.',
+    ...(views.length===1?{presentation:views[0]}:{presentations:views})};
+}
+
+async function salesSummary(model, range, period, outletCurrency) {
+  const outletCode=outletCurrency.currencyCode || outletCurrency.currencySymbol;
+  const groups=await paymentGroups(model,range,outletCurrency);
+  if (!groups.totals.length) groups.totals.push({ _id: outletCode, bills: 0, amount: 0 });
+  const reports = groups.totals.map(group => {
+    const currency = groupCurrency(group._id, group.digits, outletCurrency);
+    const summary = assistant.answerOverview('sales', {
+      totals: { sales_amount: group.amount, sales_count: group.bills },
+    }, period, currency);
+    const paymentMix = groups.tenders.filter(row => row._id.code === group._id)
+      .map(row => ({ mode: row._id.mode, amount: row.amount }));
+    if (paymentMix.some(row => row.mode === 'Unallocated after return'))
+      summary.answer += ' The refund method is unknown for some returns. Their remaining sales are shown separately.';
+    if (paymentMix.some(row => row.mode === 'Unreconciled payment'))
+      summary.answer += ' Some payment amounts do not match the receipt totals. Review the unallocated amounts.';
+    summary.metrics.push(...paymentMetrics({ paymentMix }, currency.currencyDigits));
+    if (groups.totals.length > 1) {
+      for (const metric of summary.metrics) metric.label += ' · ' + (group._id || 'Outlet currency');
+    }
+    return summary;
+  });
+  const metrics = reports.flatMap(report => report.metrics);
+  const best = await model.getDashboardBestSellingProductsModel(range);
+  const top = best?.data?.best_selling_products?.[0];
+  if (top) metrics.push({ label: 'Top item', value: top.item_name });
+  return { ...reports[0], answer: reports.map(report => report.answer).join('\n'), metrics };
+}
+
+// Group in storage so large periods do not stream individual receipts to chat.
+// Use decimal sums, then reconcile gross and net in the recorded minor units.
+async function profitGroups(model,range,outlet,includeExpenses,saleIds) {
+  const outletCode=outlet.currencyCode||outlet.currencySymbol;
+  const date={$gte:range.starting_date,$lte:range.ending_date};
+  const groupId=recordedCode(outletCode);
+  const digits={$ifNull:['$currencyDigits','$currency_digits']};
+  const numeric=input=>({$cond:[
+    {$in:[{$type:input},['double','decimal','int','long','string']]},
+    {$convert:{input,to:'decimal',onNull:null,onError:null}},null
+  ]});
+  const invalid=field=>({$not:[{$and:[{$gte:[field,0]},{$lte:[field,Number.MAX_SAFE_INTEGER]}]}]});
+  async function grouped(name,sales) {
+    const match=sales?postedSales():require('../utils/cash-book-debits')();
+    const fields=sales?{
+      paid:numeric(require('../helpers/reportable-sales').reportSaleValue(null)),
+      tax:numeric({$ifNull:['$tax',{$ifNull:['$tax_amount',0]}]}),
+      returns:numeric({$ifNull:['$items_return_total',0]}),
+      cost:numeric('$total_companyprice')
+    }:{expense:numeric('$amount')};
+    const bad=sales?{$or:[invalid('$paid'),invalid('$tax'),{$gt:['$tax','$paid']},invalid('$returns')]}:invalid('$expense');
+    const aggregate={_id:'$code',count:{$sum:1},precisions:{$addToSet:'$digits'},bad:{$sum:{$cond:[bad,1,0]}}};
+    for (const key of Object.keys(fields)) aggregate[key]={$sum:'$'+key};
+    if (sales) aggregate.missing={$sum:{$cond:[{$or:[invalid('$cost'),{$and:[{$gt:['$paid',0]},{$eq:['$cost',0]}]}]},1,0]}};
+    return (await model.getCollection(name)).aggregate([
+      {$match:model.getContextMatch({date,...match,...(sales && saleIds ? {_id:{$in:saleIds}} : {}),is_deleted:{$ne:true},deleted:{$ne:true},training:{$ne:true},is_training:{$ne:true}})},
+      {$project:{...fields,code:groupId,digits}},
+      {$group:aggregate}
+    ],{maxTimeMS:20000}).toArray();
+  }
+  const [sales,cash]=await Promise.all([grouped('sales',true),includeExpenses?grouped('expenses',false):[]]);
+  const result=new Map(),money=require('../utils/currency');
+  const costs=new Map(cash.map(row=>[row._id,row]));
+  const bills=new Map(sales.map(row=>[row._id,row]));
+  for (const code of [...new Set([...costs.keys(),...bills.keys()])].sort()) {
+    const sale=bills.get(code)||{},expense=costs.get(code)||{};
+    const prec=new Set([...(sale.precisions||[]),...(expense.precisions||[])].filter(v=>v!=null));
+    const digits=[...prec][0];
+    const currency=groupCurrency(code,digits,outlet);
+    const partial={currency,pl_includes_cashbook:includeExpenses,cost_reliable:false};
+    try {
+      if (sale.bad || expense.bad || prec.size>1 || (digits!=null && (!Number.isInteger(digits)||digits<0||digits>4)))
+        throw new Error('Invalid financial data');
+      const minor=value=>money.toMinor(String(value??0),currency);
+      const amount=value=>money.fromMinor(value,currency);
+      const tax=minor(sale.tax);
+      const revenue=minor(sale.paid)-tax;
+      const cogs=sale.missing?0:minor(sale.cost);
+      const gross=revenue-cogs;
+      const expenses=minor(expense.expense);
+      result.set(code,{...partial,bills:sale.count||0,revenue:amount(revenue),tax:amount(tax),cogs:amount(cogs),expenses:amount(expenses),
+        returns:amount(minor(sale.returns)),gross_profit:amount(gross),net_profit:amount(gross-expenses),
+        cost_missing_sales:sale.missing||0,cost_reliable:!sale.missing});
+    } catch {
+      result.set(code,{...partial,invalid:true});
+    }
+  }
+  return result;
+}
+
+function emptyProfit(currency,includeExpenses) {
+  return {currency,bills:0,revenue:0,cogs:0,tax:0,expenses:0,returns:0,gross_profit:0,net_profit:0,
+    cost_missing_sales:0,cost_reliable:true,pl_includes_cashbook:includeExpenses};
+}
+
+async function profitSummary(model, range, period, outlet, includeExpenses) {
+  const groups=await profitGroups(model,range,outlet,includeExpenses);
+  if (!groups.size) groups.set(outlet.currencyCode||outlet.currencySymbol,emptyProfit(outlet,includeExpenses));
+  const statements = [];
+  const reports = [...groups.keys()].sort().map(code => {
+    const row=groups.get(code),currency=row.currency;
+    const report=assistant.answerOverview('profit',{financials:true,profit:row},period,currency);
+    if (report.presentation) {
+      const [salesRow, costRow, ...expenseRows] = report.presentation.rows;
+      statements.push({
+        currency: code || 'Outlet currency',
+        rows: [salesRow, costRow, ['Gross profit', row.gross_profit.toFixed(currency.currencyDigits)],
+          ...expenseRows, ...report.presentation.stats],
+        ...(report.presentation.note && { note: report.presentation.note }),
+      });
+    }
+    if (row.cost_missing_sales) report.answer = report.answer.replace('purchase cost is missing', 'purchase cost is missing or invalid');
+    if (!report.metrics.length && code) report.answer = code + ' · ' + report.answer;
+    if (groups.size > 1) {
+      for (const metric of report.metrics) metric.label += ' · ' + (code || 'Outlet currency');
+    }
+    return report;
+  });
+  if (reports.length === 1) return { ...reports[0], statements };
+  return { statements, answer: reports.map(report => report.answer).join('\n'),
+    metrics: reports.flatMap(report => report.metrics), source: 'Profit by receipt and expense currency' };
+}
+
+// Aggregate both periods in one read so an edit cannot split a comparison.
+async function salesDecline(model,previous,current,outlet,threshold) {
+  if (!Number.isInteger(threshold) || threshold<1 || threshold>100) throw new Error('Invalid sales decline threshold.');
+  const money=require('../utils/currency');
+  const value=require('../helpers/reportable-sales').reportSaleValue(null);
+  const sales=await model.getCollection('sales');
+  const groups=await sales.aggregate([
+    {$match:model.getContextMatch({...postedSales(),
+      date:{$gte:previous.starting_date,$lte:current.ending_date}})},
+    {$project:{code:recordedCode(outlet.currencyCode||outlet.currencySymbol),
+      digits:{$ifNull:['$currencyDigits','$currency_digits']},recent:{$gte:['$date',current.starting_date]},
+      amount:{$cond:[{$in:[{$type:value},['double','decimal','int','long','string']]},
+        {$convert:{input:value,to:'decimal',onError:null,onNull:null}},null]}}},
+    {$group:{_id:'$code',digits:{$addToSet:'$digits'},
+      bad:{$max:{$cond:[{$and:[{$gte:['$amount',0]},{$lte:['$amount',Number.MAX_SAFE_INTEGER]}]},0,1]}},
+      baseline:{$sum:{$cond:['$recent',0,'$amount']}},now:{$sum:{$cond:['$recent','$amount',0]}}}},
+    {$sort:{_id:1}},
+  ]).toArray();
+  const rows=[];
+  for (const group of groups) {
+    const code=group._id;
+    const digits=group.digits.filter(d=>d!=null);
+    try {
+      if (group.bad || digits.length>1 || digits.some(d=>!Number.isInteger(d)||d<0||d>4) ||
+          typeof code!=='string' || !code.trim()) throw new Error('Unreliable receipt data');
+      const currency=groupCurrency(code,digits[0],outlet);
+      const minor=v=>BigInt(money.toMinor(String(v),currency));
+      const base=minor(group.baseline), now=minor(group.now);
+      if (base<=0n || (base-now)*100n<base*BigInt(threshold)) continue;
+      const pct=((base-now)*10000n+base/2n)/base;
+      const amount=v=>{
+        const scale=currency.currencyDigits;
+        const digits=String(v).padStart(scale+1,'0');
+        return scale ? digits.slice(0,-scale)+'.'+digits.slice(-scale) : digits;
+      };
+      rows.push([code,amount(base),amount(now),String(pct/100n)+'.'+String(pct%100n).padStart(2,'0')+'%']);
+    } catch {
+      rows.push([String(code||'Unknown'),'Check receipts','Unavailable','Unverified']);
+    }
+  }
+  return {quiet:rows.length===0,metrics:[],source:'Recorded outlet sales',
+    answer:'Review declines of at least '+threshold+'% and any unverified receipt totals. Amounts reflect remaining sales after returns.',
+    tables:[{title:'Sales by currency',columns:['Currency','Previous','Current','Decline'],rows}]};
+}
+
+module.exports = { paymentGroups, paymentViews, paymentReport, salesDecline, profitGroups, emptyProfit, salesSummary, profitSummary, paymentMetrics };

@@ -1,7 +1,11 @@
 'use strict';
-const { recordedSales, recordedAmounts } = require('./ai-assist-recorded-sales');
+const { salesRatio } = require('./ai-assist-sales-ratio');
+const { ObjectId } = require('mongodb');
+const { storedPaymentEntries, reportPaymentEntries } = require('../helpers/reportable-sales');
+const { postedSales } = require('../helpers/reportable-sales');
+const { recordedAmounts, receiptValueStages, invalidReceiptValue, checkedAmount, receiptError } = require('./ai-assist-recorded-sales');
 
-const { currencyCode, currencySymbol } = require('../utils/currency-label');
+const { currencyCode, currencySymbol, currencyFractionDigits } = require('../utils/currency-label');
 const { branchTimezone, mongoDateFormat } = require('../utils/date-preference');
 const {
   allTime,
@@ -17,6 +21,22 @@ const smallNumbers =
     ' '
   );
 const tens = 'twenty thirty forty fifty sixty seventy eighty ninety'.split(' ');
+
+// Read the values captured on the receipt, including older till field names.
+function receiptLines(forExport = false) {
+  const fields = {
+    name: { $ifNull: ['$$line.item_name', '$$line.name'] },
+    qty: { $ifNull: ['$$line.item_quantity', '$$line.qty', '$$line.quantity'] },
+    price: { $ifNull: ['$$line.item_price', '$$line.unit_price', '$$line.price'] },
+  };
+  if (forExport) {
+    fields.sku = { $ifNull: ['$$line.item_sku', '$$line.sku', '$$line.item_code'] };
+    fields.total = { $ifNull: ['$$line.total_amount', '$$line.line_total', '$$line.item_total', '$$line.total'] };
+  }
+  return { $map: {
+    input: { $cond: [{ $isArray: '$items' }, '$items', []] }, as: 'line', in: fields,
+  } };
+}
 
 function reportQuantity(raw) {
   if (/^[+-]?\d+(?:\.\d+)?$/.test(raw)) return Number(raw);
@@ -67,6 +87,31 @@ const namedDate = new RegExp(
   'gi'
 );
 
+function rollingWindows(question) {
+  const normalized = question.replace(/\bpast\s+(day|week)\b/gi, 'past one $1');
+  return [
+    ...normalized.matchAll(
+      /\b(?:last|past|previous)\s+([+-]?\d+(?:\.\d+)?|(?!(?:day|week|month|year)s?\b)[a-z-]+(?:\s+[a-z-]+){0,5}?)\s+(days?|weeks?)\b/gi
+    ),
+  ];
+}
+
+// Only trigger the calendar parser for explicit dates. A bare employee
+// or product name such as "May" is not an instruction to change the period.
+const numericDate = '\\b(?:\\d{4}-\\d{1,2}-\\d{1,2}|\\d{1,4}/\\d{1,2}/\\d{1,4})\\b';
+const calendarDate = '(?:'+namedDate.source+'|'+numericDate+')';
+const calendarOnly = new RegExp(
+  '^(?:(?:and|what about|how about|show me|show|for|in|during|on)\\s+)*(?:'+monthPattern+
+  '\\s+\\d{4}|'+calendarDate+'(?:\\s+(?:to|through|until|[-–])\\s+'+calendarDate+')?)[?.!]*$', 'i'
+);
+const monthWithYear = new RegExp('\\b' + monthPattern + '\\s+\\d{4}\\b', 'i');
+const monthInPeriod = new RegExp('\\b(?:in|during)\\s+' + monthPattern + '\\b', 'i');
+function hasExplicitWindow(question) {
+  return /\b(?:\d{4}-\d{1,2}-\d{1,2}|\d{1,4}\/\d{1,2}\/\d{1,4})\b/.test(question) ||
+    monthWithYear.test(question) || monthInPeriod.test(question) ||
+    new RegExp(namedDate.source, 'i').test(question) || rollingWindows(question).length > 0;
+}
+
 function reportWindow(question, period, timezone, branch) {
   if (allTime.test(question))
     return { start_date: null, end_date: new Date(), period: 'all_time', label: 'all time' };
@@ -89,12 +134,7 @@ function reportWindow(question, period, timezone, branch) {
     }
   );
   const dates = [...question.matchAll(/\b(?:\d{4}-\d{1,2}-\d{1,2}|\d{1,4}\/\d{1,2}\/\d{1,4})\b/g)];
-  const normalized = question.replace(/\bpast\s+(day|week)\b/gi, 'past one $1');
-  const rolling = [
-    ...normalized.matchAll(
-      /\b(?:last|past)\s+([+-]?\d+(?:\.\d+)?|(?!(?:day|week|month|year)s?\b)[a-z-]+(?:\s+[a-z-]+){0,5}?)\s+(days?|weeks?)\b/gi
-    ),
-  ];
+  const rolling = rollingWindows(question);
   const namedMonths = [
     ...question.matchAll(new RegExp('\\b' + monthPattern + '(?:\\s+(\\d{4}))?\\b', 'gi')),
   ].filter(
@@ -155,7 +195,8 @@ function reportWindow(question, period, timezone, branch) {
     };
   }
   if (!dates.length) {
-    if (/\b(?:since|between|until|through)\s/i.test(question))
+    const dateQuestion = question.replace(/\bthrough (?:the |a )?(?:register|till|checkout|terminal)\b/gi, '');
+    if (/\b(?:since|between|until|through)\s/i.test(dateQuestion))
       throw Object.assign(
         new Error(
           'Which date should I use? Try “since December 1, 2025” or give a start and end date.'
@@ -256,13 +297,8 @@ function receiptTender(question) {
   return names[0];
 }
 
-function receiptsByTender(tender, collections) {
-  // A multi-tender breakdown takes precedence over the receipt's primary mode.
-  const entries = {
-    $objectToArray: {
-      $cond: [{ $eq: [{ $type: '$multi_payment' }, 'object'] }, '$multi_payment', {}],
-    },
-  };
+function receiptsByTender(tender, collections, net) {
+  const entries = storedPaymentEntries();
   const modes = tender === 'card' ? ['card', 'credit card', 'debit card'] : [tender];
   const matchesMode = (value) => ({
     $in: [
@@ -281,7 +317,7 @@ function receiptsByTender(tender, collections) {
         $or: [
           { multi_payment: { $type: 'object' } },
           { multi_payment: null },
-          { multi_payment: { $size: 0 } },
+          { multi_payment: { $type: 'array' } },
         ],
       },
     },
@@ -289,38 +325,34 @@ function receiptsByTender(tender, collections) {
   ];
   if (collections) {
     const portion = { $convert: { input: '$$this.v', to: 'double', onError: 0, onNull: 0 } };
+    const portionSum = input => ({
+      $reduce: {
+        input, initialValue: 0,
+        in: { $cond: [
+          { $and: [matchesMode('$$this.k'), { $gt: [portion, 0] }, { $lte: [portion, Number.MAX_VALUE] }] },
+          { $add: ['$$value', portion] }, '$$value',
+        ] },
+      },
+    });
     return [
       ...stages,
-      {
-        $set: {
-          amount: {
-            $cond: [
-              { $eq: [{ $size: '$tenders' }, 0] },
-              { $cond: [matchesMode('$payment_mode'), '$amount', 0] },
-              {
-                $reduce: {
-                  input: '$tenders',
-                  initialValue: 0,
-                  in: {
-                    $cond: [
-                      {
-                        $and: [
-                          matchesMode('$$this.k'),
-                          { $gt: [portion, 0] },
-                          { $lte: [portion, Number.MAX_VALUE] },
-                        ],
-                      },
-                      { $add: ['$$value', portion] },
-                      '$$value',
-                    ],
-                  },
-                },
-              },
-            ],
-          },
-        },
-      },
-      { $match: { amount: { $gt: 0 } } },
+      { $set: {
+        originalPortion: { $cond: [
+          { $eq: [{ $size: '$tenders' }, 0] },
+          { $cond: [matchesMode('$payment_mode'), '$amount', 0] },
+          portionSum('$tenders'),
+        ] },
+        ...(net && { remainingEntries: reportPaymentEntries() }),
+      } },
+      { $set: {
+        amount: net ? portionSum('$remainingEntries') : '$originalPortion',
+        ...(net && { uncertain: { $and: [
+          { $gt: ['$originalPortion', 0] },
+          { $gt: ['$amount', 0] },
+          { $in: [{ $arrayElemAt: ['$remainingEntries.k', 0] }, ['Unallocated after return','Unreconciled payment']] },
+        ] } }),
+      } },
+      { $match: { $or: [{ amount: { $gt: 0 } }, ...(net ? [{ uncertain: true }] : [])] } },
     ];
   }
   return [
@@ -398,6 +430,54 @@ function receiptsByTender(tender, collections) {
   ];
 }
 
+async function customerFilter({licenseId, branchId}, identity) {
+  if (!licenseId || !branchId) throw new Error('Customer reports require an active outlet.');
+  const visibleBranch = await require('./data-sharing').scopeBranch('customers', branchId, {licenseId});
+  return require('./branch-scope').withBranchScope({license:licenseId, is_deleted:{$ne:true},del_status:{$nin:[true,1,'1']}, ...identity}, visibleBranch);
+}
+
+function employeeFilter({licenseId, branchId}) {
+  return {license:licenseId, 'branch_access.branch_id':{$in:[branchId,String(branchId)]}};
+}
+
+async function visibleSavedPeople(req, conversations) {
+  const allowed = require('../utils/mobile-pos-access').allowed;
+  const customers = new Set(), employees = new Set();
+  const {employeeReportIntents,receivableIntents,customerReportIntents} = require('./ai-assist-report-capabilities');
+  const customerReports = new Set(['business_health',...receivableIntents,...customerReportIntents]);
+  const customerAccess = req.user?.access?.customer?.read !== false && req.user?.access?.sales?.read !== false &&
+    allowed(req.user,'customer','read') && allowed(req.user,'sales','read');
+  const employeeAccess = require('./ai-assist-employees').canRead(req) && req.user.access?.report?.read === true;
+  for (const row of conversations) {
+    for (const message of row.messages || []) {
+      const report = message.payload;
+      if (message.role !== 'assistant' || report?.scope?.branch_id !== String(req.tenantContext.branchId)) continue;
+      if (report.intent === 'loyalty_points' && /^[a-f0-9]{24}$/i.test(report.customer_id) &&
+          require('./ai-assist-loyalty').canRead(req)) customers.add(report.customer_id);
+      if (customerAccess && customerReports.has(report.intent) && Array.isArray(report.customer_ids))
+        for (const id of report.customer_ids) if (/^[a-f0-9]{24}$/i.test(id)) customers.add(id);
+      if (customerAccess && (['customer_revenue','credit_sale_items','sale_draft_action'].includes(report.intent) || report.receipt_summary?.credit) && /^[a-f0-9]{24}$/i.test(report.customer_id))
+        customers.add(report.customer_id);
+      if (employeeAccess && (employeeReportIntents.includes(report.intent) ||
+          (report.intent==='stock_movements' && report.stock_direction==='outliers')) && Array.isArray(report.employee_ids))
+        for (const id of report.employee_ids) if (/^[a-f0-9]{24}$/i.test(id)) employees.add(id);
+      if (employeeAccess && report.intent === 'employee_sales' && /^[a-f0-9]{24}$/i.test(report.employee_id))
+        employees.add(report.employee_id);
+    }
+  }
+  async function visible(collection, ids, filterFor) {
+    if (!ids.size) return ids;
+    const filter = await filterFor({_id:{$in:Array.from(ids,id=>new ObjectId(id))}});
+    const rows = await req.db.collection(collection).find(filter,{projection:{_id:1}}).toArray();
+    return new Set(rows.map(row=>String(row._id)));
+  }
+  const [customerIds, employeeIds] = await Promise.all([
+    visible('customers', customers, ids=>customerFilter(req.tenantContext,ids)),
+    visible('users', employees, ids=>({...employeeFilter(req.tenantContext), ...ids})),
+  ]);
+  return {customerIds, employeeIds};
+}
+
 async function read(
   req,
   model,
@@ -406,7 +486,7 @@ async function read(
   intent,
   sharedRange,
   customerName,
-  employeeName,
+  employee,
   recent
 ) {
   const { licenseId, branchId } = req.tenantContext;
@@ -417,10 +497,11 @@ async function read(
   const branches = await model.getCollection('branches');
   const branch = await branches.findOne(
     { _id: branchId, license: licenseId },
-    { projection: { currency: 1, branch_name: 1, time_zone: 1, client_dateformat: 1 } }
+    { projection: { currency: 1, currencyCode: 1, currencyDigits: 1, currency_digits: 1, currency_code: 1, branch_name: 1, time_zone: 1, client_dateformat: 1 } }
   );
   if (!branch)
     throw Object.assign(new Error('This outlet is no longer available.'), { statusCode: 404 });
+  const precision = currencyFractionDigits(branch.currency);
   const timezone = branchTimezone(branch);
   if (!moment.tz.zone(timezone))
     throw Object.assign(
@@ -461,11 +542,22 @@ async function read(
       };
     }
   }
+  const invoiceSelector = recent?.invoiceSelector;
   const collections = intent === 'tender_collections';
-  const tender = receiptTender(
-    collections ? question.replace(/\bincluding split payments?\b/gi, '') : question
+  const net = collections && /\b(?:net|after (?:refunds?|returns?)|less (?:refunds?|returns?))\b/i.test(question);
+  const savedCustomer = typeof customerName === 'object' && customerName;
+  if (savedCustomer) customerName = savedCustomer.name;
+  let tenderQuestion = employee?.filters ?? savedCustomer?.filters ?? question;
+  if (intent === 'customer_revenue' && customerName && !savedCustomer) {
+    // A customer can be named Cash or Card. The name is not a payment filter.
+    const index = question.toLowerCase().lastIndexOf(customerName.toLowerCase());
+    if (index >= 0) tenderQuestion = question.slice(0,index) + question.slice(index + customerName.length);
+  }
+  const customerProduct = invoiceSelector?.field==='product' && recent?.customerInvoices;
+  const tender = customerProduct ? receiptTender(invoiceSelector.tender ?? tenderQuestion) : invoiceSelector ? null : receiptTender(
+    collections ? question.replace(/\bincluding split payments?\b/gi, '') : tenderQuestion
   );
-  const range = sharedRange || reportWindow(question, period, timezone, branch);
+  const range = sharedRange || reportWindow(invoiceSelector?.period || question, period, timezone, branch);
   let start = range.start_date;
   const end = range.end_date;
   if (req.user.access?.sales?.session_filter === true) {
@@ -492,26 +584,39 @@ async function read(
       : periodLabel;
   const match = model.getContextMatch({
     date: { ...(start ? { $gte: start } : {}), $lte: end },
-    ...recordedSales(),
+    ...postedSales(collections && !net ? ['Add', 'Edit', 'PartialReturn', 'FullReturn'] : undefined),
   });
+  if (invoiceSelector?.field === 'number') {
+    const number=Number(invoiceSelector.value);
+    match.sales_id=Number.isSafeInteger(number) && String(number)===invoiceSelector.value
+      ? {$in:[invoiceSelector.value,number]} : invoiceSelector.value;
+  } else if (invoiceSelector?.field === 'product') {
+    // Use the name recorded at checkout, even if the catalog item was later renamed.
+    const literal=invoiceSelector.value.replace(/[.*+?^{}$()|[\]\\]/g,'\\$&');
+    const recordedName = {$regex:literal, $options:'i'};
+    match.items = {$elemMatch: {$or: [
+      {item_name:recordedName}, {item_name:null, name:recordedName},
+    ]}};
+  }
+  let employeeName = employee?.name ?? employee;
+  let resolvedEmployeeId, resolvedCustomerId;
   if (intent === 'employee_sales') {
     if (!require('./ai-assist-employees').canRead(req) || req.user.access?.report?.read !== true)
       throw Object.assign(new Error('Employee and report read access are required.'), {
         statusCode: 403,
       });
     const users = await model.getCollection('users');
-    const scopedUsers = {
-      license: licenseId,
-      'branch_access.branch_id': { $in: [branchId, String(branchId)] },
-    };
+    const scopedUsers = employeeFilter(req.tenantContext);
     const lookup = (predicate) =>
       users
         .find({ ...scopedUsers, ...predicate }, { projection: { username: 1 } })
         .collation({ locale: 'en', strength: 2 })
         .limit(2)
         .toArray();
-    let hits = await lookup({ username: String(employeeName) });
-    if (!hits.length && employeeName && !employeeName.includes('@')) {
+    let hits = employee?.id
+      ? await lookup({ _id: new ObjectId(employee.id) })
+      : await lookup({ username: String(employeeName) });
+    if (!employee?.id && !hits.length && employeeName && !employeeName.includes('@')) {
       hits = await lookup({
         $expr: {
           $eq: [
@@ -525,6 +630,7 @@ async function read(
       return {
         period: range.period,
         employee_name: employeeName,
+        ...(employee?.id ? { employee_id: employee.id } : {}),
         answer: hits.length
           ? 'More than one employee matches that name. Ask again using a full username: ' +
             hits.map((row) => row.username).join(' or ') +
@@ -534,7 +640,8 @@ async function read(
             '” was found in this outlet. Check the username in Employees.',
       };
     employeeName = hits[0].username;
-    match.user_id = { $in: [hits[0]._id, String(hits[0]._id)] };
+    resolvedEmployeeId = String(hits[0]._id);
+
   }
   if (intent === 'customer_revenue') {
     if (
@@ -544,38 +651,113 @@ async function read(
       throw Object.assign(new Error('Your role needs customer and sales read access.'), {
         statusCode: 403,
       });
+    if(recent?.profile && !require('./ai-assist-customer-purchases').allowed(req.user))
+      throw Object.assign(new Error('Product read access is required.'),{statusCode:403});
     const customers = await model.getCollection('customers');
+    if (savedCustomer && !savedCustomer.id)
+      return { period: range.period, metrics: [], answer: 'Which customer should I look up? Enter their current name to refresh this report.' };
+    const suffixMatch = !savedCustomer && recent?.customerInvoices &&
+      /^(.+?) (?:with )?phone ending (?:in )?(\d{4})$/i.exec(customerName);
+    if (suffixMatch) customerName = suffixMatch[1];
+    const phone=invoiceSelector?.field==='phone' && invoiceSelector.value;
+    const identity = phone
+      ? {phone:{$regex:'^\\+?[ ()-]*'+phone.split('').join('[ ()-]*')+'[ ()-]*$'}}
+      : savedCustomer?.id
+      ? { _id: ObjectId.isValid(savedCustomer.id) ? new ObjectId(savedCustomer.id) : null }
+      : { name: customerName, ...(suffixMatch ? {phone: {$regex: suffixMatch[2] + '$'}} : {}) };
     const hits = await customers
       .find(
-        { ...model.getContextMatch({}), name: customerName, is_deleted: { $ne: true } },
-        { projection: { _id: 1, name: 1 } }
+        await customerFilter(req.tenantContext,identity),
+        { projection: { _id: 1, name: 1, phone: 1 } }
       )
       .collation({ locale: 'en', strength: 2 })
-      .limit(2)
+      .limit(recent?.customerInvoices ? 4 : 2)
       .toArray();
+    if (phone && hits.length !== 1) return {
+      period:range.period, metrics:[], answer:hits.length
+        ? 'Several customers share that phone number. Search by customer name to choose the right receipts.'
+        : 'No customer matches that phone number in this outlet.'
+    };
+    const choices = [];
+    if (hits.length > 1 && recent?.customerInvoices && !suffixMatch) {
+      for (const hit of hits) {
+        const suffix = String(hit.phone || '').match(/\d{4}$/)?.[0];
+        if (suffix && hits.filter(row => String(row.phone || '').endsWith(suffix)).length === 1) {
+          const label=' with phone ending in '+suffix;
+          const end=invoiceSelector?.customerEnd;
+          const normalized=question.trim().replace(/\s+/g,' ');
+          choices.push(end ? normalized.slice(0,end)+label+normalized.slice(end) :
+            question.replace(customerName, () => customerName + label));
+        }
+      }
+    }
     if (hits.length !== 1)
       return {
         period: range.period,
         metrics: [],
+        ...(choices.length ? {suggestions: choices, customer_invoice_choices: true} : {}),
         answer: hits.length
           ? 'More than one customer matches ' +
             customerName +
-            ' in this outlet. Open Customers to distinguish their records.'
+            (choices.length ? ' in this outlet. Choose the matching phone ending.' : ' in this outlet. Open Customers to distinguish their records.')
           : 'I couldn’t find a customer named ' +
             customerName +
             ' in this outlet. What is the name on their customer record?',
       };
     match.customer_id = { $in: [hits[0]._id, String(hits[0]._id)] };
     customerName = hits[0].name;
+    resolvedCustomerId = String(hits[0]._id);
+    if(recent?.profile==='statement') return require('./ai-assist-customer-statement').read({
+      req,model,match,customerName,id:resolvedCustomerId,range,start,end,timezone,when});
+    if(recent?.profile) return require('./ai-assist-customer-purchases').read({
+      model,match,mode:recent.profile,customerName,id:resolvedCustomerId,range,start,end,timezone,when});
   }
   const sales = await model.getCollection('sales');
-  const pipeline = [
-    { $match: match },
-    ...recordedAmounts(),
-    ...(tender ? receiptsByTender(tender, collections) : []),
+  const unpaid = invoiceSelector?.field === 'unpaid';
+  // Invoice debt and tender allocations have their own amount definitions.
+  const verifyReceipts = !unpaid && !collections && !resolvedEmployeeId;
+  const validatedStages = [
+    ...receiptValueStages(),
+    { $set: {
+      invalidReceipt: invalidReceiptValue(),
+      amount: { $convert: { input: '$receiptAmount', to: 'double', onError: null, onNull: null } },
+      currencyCode: { $cond: [
+        { $eq: [{ $ifNull: ['$currencyCode', ''] }, ''] }, '$currency_code', '$currencyCode',
+      ] },
+      currencyDigits: { $ifNull: ['$currencyDigits', '$currency_digits'] },
+    } },
   ];
+  function checkRows(rows) {
+    if (!verifyReceipts) return;
+    for (const row of rows) {
+      if (row.invalidReceipt) throw receiptError();
+      const digits = Number.isInteger(row.currencyDigits) && row.currencyDigits >= 0 && row.currencyDigits <= 4
+        ? row.currencyDigits : row.currencyCode ? currencyFractionDigits(row.currencyCode) : precision;
+      row.amount = checkedAmount(row.receiptAmount, digits);
+      delete row.invalidReceipt;
+      delete row.receiptAmount;
+    }
+  }
+  const pipeline = [
+    ...(resolvedEmployeeId
+      ? [...model.employeeSalesStages(match.date), { $match: {seller: resolvedEmployeeId} },
+        ...require('./ai-assist-employee-amounts').employeeAmounts(branch)]
+      : verifyReceipts ? [{ $match: match }, ...validatedStages]
+      : [{ $match: match }, ...recordedAmounts({invoiceTotal:unpaid || (collections && !net), grossCollections:collections && !net})]),
+    ...(tender ? receiptsByTender(tender, collections, net) : []),
+  ];
+  if (unpaid) {
+    const numeric = input => ({$convert:{input,to:'double',onError:null,onNull:null}});
+    const paid = numeric({$ifNull:['$partial_balance','$paid_amount']});
+    pipeline.push(
+      {$set:{recordedStatus:{$toLower:'$payment_status'}}},
+      {$match:{recordedStatus:{$in:['unpaid','pending','partial','partially paid','partialy paid']}}},
+      {$set:{balance:numeric({$ifNull:['$payment_pending',
+        {$subtract:['$amount',{$cond:[{$eq:['$recordedStatus','unpaid']},0,paid]}]}]})}},
+      {$match:{$expr:{$and:[{$gt:['$balance',0]},{$lte:['$balance','$amount']}]}}}
+    );
+  }
   if (intent === 'export_sales') {
-    const { ObjectId } = require('mongodb');
     if (sharedRange.after) match._id = { $gt: new ObjectId(sharedRange.after) };
     const rows = await sales
       .aggregate(
@@ -586,27 +768,20 @@ async function read(
           {
             $project: {
               sales_id: 1,
+              invalidReceipt: 1,
+              receiptAmount: 1,
+              currencyDigits: 1,
+              currencyCode: 1,
               date: 1,
               amount: 1,
-              items: {
-                $map: {
-                  input: { $cond: [{ $isArray: '$items' }, '$items', []] },
-                  as: 'i',
-                  in: {
-                    name: '$$i.item_name',
-                    sku: '$$i.item_sku',
-                    qty: '$$i.item_quantity',
-                    price: '$$i.item_price',
-                    total: '$$i.total_amount',
-                  },
-                },
-              },
+              items: receiptLines(true),
             },
           },
         ],
         { maxTimeMS: 30000 }
       )
       .toArray();
+    checkRows(rows);
     const more = rows.length > 100;
     if (more) rows.pop();
     return {
@@ -619,61 +794,70 @@ async function read(
   pipeline.push({
     $project: {
       sales_id: 1,
+      ...(unpaid ? {balance:1} : {}),
+      ...(verifyReceipts && { invalidReceipt: 1, receiptAmount: 1 }),
+      ...(net && { uncertain: 1 }),
+      currencyCode: 1,
+      currencyDigits: 1,
       date: 1,
       amount: 1,
       customer_name: 1,
       payment_mode: 1,
       payment_status: 1,
-      ...(recent?.single
-        ? {
-            lines: {
-              $map: {
-                input: { $cond: [{ $isArray: '$items' }, '$items', []] },
-                as: 'item',
-                in: {
-                  name: '$$item.item_name',
-                  qty: '$$item.item_quantity',
-                  price: '$$item.item_price',
-                },
-              },
-            },
-          }
-        : {}),
+      ...(recent?.single ? { lines: receiptLines() } : {}),
     },
   });
-  if (intent === 'recent_sales') {
+  if (intent === 'recent_sales' || (intent === 'customer_revenue' && (recent?.customerInvoices || invoiceSelector))) {
     const list = recent || recentRequest(question) || { periodList: true };
     const count = list.periodList ? 50 : reportQuantity(list.count);
     if (!Number.isInteger(count) || count < 1 || count > 100)
       throw Object.assign(new Error('Choose between 1 and 100 recent sales.'), { statusCode: 400 });
+    const sort = { $sort: { date: -1, _id: -1 } };
+    const limit = { $limit: count + (list.periodList ? 1 : 0) };
+    // Sort the scoped match directly from the receipt index. Only move the
+    // limit ahead of amount calculations when no remaining stage filters rows.
+    const recentPipeline = verifyReceipts && !tender
+      ? [pipeline[0], sort, limit, ...pipeline.slice(1)]
+      : [...pipeline, sort, limit];
     const rows = await sales
       .aggregate(
-        [
-          ...pipeline,
-          { $sort: { date: -1, _id: -1 } },
-          { $limit: count + (list.periodList ? 1 : 0) },
-        ],
+        recentPipeline,
         {
           maxTimeMS: 10000,
         }
       )
       .toArray();
     const currency = currencyCode(branch.currency) || currencySymbol(branch.currency);
+    checkRows(rows);
     const more = rows.length > count;
     if (more) rows.pop();
-    const entries = rows.map((row) => ({
-      id: String(row._id),
-      ...(list.single ? { lines: row.lines || [] } : {}),
-      customer: String(row.customer_name || ''),
-      payment: [row.payment_mode, row.payment_status]
-        .filter((v) => typeof v === 'string' && v)
-        .join(' · '),
-      receipt: String(row.sales_id || row._id),
-      date: moment(row.date).tz(timezone).format('YYYY-MM-DD HH:mm'),
-      amount: [currency, row.amount.toFixed(2)].filter(Boolean).join(' '),
-    }));
-    const heading =
-      list.single && rows.length
+    const entries = rows.map(row => {
+      const label = row.currencyCode || currency;
+      const digits = Number.isInteger(row.currencyDigits) && row.currencyDigits >= 0 && row.currencyDigits <= 4
+        ? row.currencyDigits : row.currencyCode ? currencyFractionDigits(row.currencyCode) : precision;
+      return {
+        currency: label,
+        currencyDigits: digits,
+        id: String(row._id),
+        ...(unpaid ? {balance:[label,row.balance.toFixed(digits)].filter(Boolean).join(' ')} : {}),
+        ...(list.single ? { lines: row.lines || [] } : {}),
+        customer: String(row.customer_name || ''),
+        payment: [row.payment_mode, row.payment_status]
+          .filter((v) => typeof v === 'string' && v)
+          .join(' · '),
+        receipt: String(row.sales_id || row._id),
+        date: moment(row.date).tz(timezone).format('YYYY-MM-DD HH:mm'),
+        amount: [label, row.amount.toFixed(digits)].filter(Boolean).join(' '),
+      };
+    });
+    const customerList=list.customerInvoices || invoiceSelector?.field==='phone';
+    const heading = unpaid
+      ? (entries.length?'Outstanding invoices':'No outstanding invoices') + (customerList?' for '+customerName:'') + ' · ' + when + (more?' (latest 50)':'')
+      : invoiceSelector && !customerList
+      ? (entries.length?'Invoices':'No invoices') + (invoiceSelector.field==='product'?' containing ':' matching number ') + invoiceSelector.value + ' · ' + when + (more?' (latest 50)':'')
+      : customerList
+      ? (entries.length ? 'Invoices' : 'No invoices') + ' for ' + customerName + (customerProduct ? ' containing ' + invoiceSelector.value : '') + ' · ' + when + (more ? ' (latest 50)' : '')
+      : list.single && rows.length
         ? 'Latest recorded sale at ' + (branch.branch_name || 'this outlet')
         : rows.length
           ? 'Latest sales at ' +
@@ -691,40 +875,50 @@ async function read(
         from: start?.toISOString() ?? null,
         to: end.toISOString(),
         timezone,
+        ...((unpaid || customerProduct || (invoiceSelector && !customerList)) ? {invoice_selector:{field:invoiceSelector.field,value:invoiceSelector.value}} : {}),
+        ...(tender ? { tender } : {}),
       },
+      ...(customerList ? {customer_name:customerName, customer_id:resolvedCustomerId} : {}),
       recent_sales: {
         heading,
         entries,
+        ...(unpaid ? {outstanding:true} : {}),
         periodList: !!list.periodList,
+        ...(list.periodList && !customerList && !invoiceSelector && !tender &&
+          ['today','yesterday'].includes(range.period) && entries.length &&
+          entries.every(row=>row.currency===currency && row.currencyDigits===precision)
+          ? {day:moment(end).tz(timezone).format('YYYY-MM-DD')} : {}),
         ...(list.single ? { single: true } : {}),
       },
-      ...(list.single && entries.length ? { receipt_context: entries[0].id } : {}),
-      ...(list.periodList ? { sales_export: { tender, empty: !entries.length } } : {}),
+      ...((list.single || customerList || invoiceSelector) && entries.length === 1 ? {receipt_context:entries[0].id} : {}),
+      ...(list.periodList && !customerList && !invoiceSelector ? { sales_export: { tender, empty: !entries.length } } : {}),
       answer: [
         heading,
-        ...entries.map((row) => [row.receipt, row.date, row.amount].join(' | ')),
+        ...entries.map((row) => [row.receipt, row.date, row.amount, ...(unpaid ? ['Balance due ' + row.balance] : [])].join(' | ')),
       ].join('\n'),
     };
   }
+  const outletCurrency = currencyCode(branch.currency) || currencySymbol(branch.currency);
+  const receiptCurrency = { $cond: [
+    { $eq: [{ $ifNull: ['$currencyCode', ''] }, ''] }, { $literal: outletCurrency }, '$currencyCode',
+  ] };
   const peakDay = intent === 'peak_sales_day';
   const peakHour = intent === 'peak_sales_hour';
-  if (peakDay || peakHour)
+  if (peakDay || peakHour) {
     pipeline.push(
-      {
-        $group: {
-          _id: {
-            $dateToString: {
-              date: '$date',
-              format: peakHour ? '%Y-%m-%d %H:00 %z' : '%Y-%m-%d',
-              timezone,
-            },
-          },
-          amount: { $sum: '$amount' },
-          bills: { $sum: 1 },
-        },
-      },
-      { $set: { amount: { $round: ['$amount', 2] } } }
+      { $group: {
+        _id: { currency: receiptCurrency, period: { $dateToString: {
+          date: '$date', format: peakHour ? '%Y-%m-%d %H:00 %z' : '%Y-%m-%d', timezone,
+        } } },
+        invalidReceipt: { $max: '$invalidReceipt' },
+        amount: { $sum: '$amount' }, bills: { $sum: 1 }, digits: { $max: '$currencyDigits' },
+      } },
+      { $project: {
+        _id: '$_id.period', invalidReceipt: 1, currencyCode: '$_id.currency', currencyDigits: '$digits',
+        amount: { $round: ['$amount', { $ifNull: ['$digits', precision] }] }, bills: 1,
+      } }
     );
+  }
   const ranked = intent === 'top_bills';
   const count = ranked ? reportQuantity(rankedBillCount(question)) : 2;
   if (!Number.isInteger(count) || count < 1 || count > 20)
@@ -739,66 +933,140 @@ async function read(
     collections ||
     average
   ) {
-    const [summary] = await sales
+    const summaries = await sales
       .aggregate(
         [
           ...pipeline,
           {
             $group: {
-              _id: null,
-              amount: { $sum: '$amount' },
+              _id: receiptCurrency,
+              digits: { $max: '$currencyDigits' },
+              ...(verifyReceipts && { invalidReceipt: { $max: '$invalidReceipt' } }),
+              amount: { $sum: verifyReceipts ? '$receiptAmount' : '$amount' },
               count: { $sum: 1 },
+              ...(net && { uncertain: { $max: '$uncertain' } }),
               ...(intent === 'recorded_total' && range.period === 'today'
                 ? { highest: { $max: '$amount' } }
                 : {}),
               ...(average ? { firstDate: { $min: '$date' } } : {}),
             },
           },
+          { $sort: { _id: 1 } },
         ],
         { maxTimeMS: 10000 }
       )
       .toArray();
-    const formatAmount = (value) =>
-      [currencyCode(branch.currency) || currencySymbol(branch.currency), value.toFixed(2)]
-        .filter(Boolean)
-        .join(' ');
-    const amount = formatAmount(summary?.amount || 0);
-    const count = summary?.count || 0;
-    if (average) {
-      const money = (value) =>
-        [currencySymbol(branch.currency), value.toFixed(2)].filter(Boolean).join(' ');
-      const first = start || summary?.firstDate;
-      const days = first
-        ? moment(end)
-            .tz(timezone)
-            .startOf('day')
-            .diff(moment(first).tz(timezone).startOf('day'), 'days') + 1
-        : 0;
-      const metrics = [];
-      if (intent !== 'daily_sales_average' && count)
-        metrics.push({ label: 'Average per sale', value: money(summary.amount / count) });
-      if (intent !== 'receipt_average' && days > 0)
-        metrics.push({ label: 'Average per day', value: money((summary?.amount || 0) / days) });
-      const periodName = ['week', 'month', 'year'].includes(when) ? 'this ' + when : when;
-      const basis = amount + ' across ' + count + (count === 1 ? ' sale' : ' sales');
-      const dailyBasis =
-        intent !== 'receipt_average' && days > 0
-          ? ' and ' +
-            days +
-            (days === 1 ? ' calendar day' : ' calendar days') +
-            (!start ? ' since the first recorded sale' : '')
-          : '';
+    const firstReceipt = average && summaries.length ? new Date(Math.min(...summaries.map(row => +row.firstDate))) : null;
+    function currencyReport(summary) {
+      const code = summary?._id || outletCurrency;
+      const digits = Number.isInteger(summary?.digits) && summary.digits >= 0 && summary.digits <= 4
+        ? summary.digits : code === outletCurrency ? precision : currencyFractionDigits(code);
+      if (verifyReceipts && summary) {
+        if (summary.invalidReceipt) throw receiptError();
+        summary.amount = checkedAmount(summary.amount, digits);
+      }
+      if (resolvedEmployeeId && summary) summary.amount = checkedAmount(summary.amount, digits);
+      const formatAmount = (value) =>
+        [code, value.toFixed(digits)]
+          .filter(Boolean)
+          .join(' ');
+      const amount = formatAmount(summary?.amount || 0);
+      const count = summary?.count || 0;
+      if (average) {
+        const money = (value) =>
+          [code === outletCurrency ? currencySymbol(branch.currency) : code, value.toFixed(digits)].filter(Boolean).join(' ');
+        const first = start || firstReceipt;
+        const days = first
+          ? moment(end)
+              .tz(timezone)
+              .startOf('day')
+              .diff(moment(first).tz(timezone).startOf('day'), 'days') + 1
+          : 0;
+        const metrics = [];
+        if (intent !== 'daily_sales_average' && count)
+          metrics.push({ label: 'Average per sale', value: money(salesRatio(summary.amount, count, digits)) });
+        if (intent !== 'receipt_average' && days > 0)
+          metrics.push({ label: 'Average per day', value: money(salesRatio(summary?.amount || 0, days, digits)) });
+        const periodName = ['week', 'month', 'year'].includes(when) ? 'this ' + when : when;
+        const basis = amount + ' across ' + count + (count === 1 ? ' sale' : ' sales');
+        const dailyBasis =
+          intent !== 'receipt_average' && days > 0
+            ? ' and ' +
+              days +
+              (days === 1 ? ' calendar day' : ' calendar days') +
+              (!start ? ' since the first recorded sale' : '')
+            : '';
+        return {
+          answer:
+            (count ? '' : 'No sales were recorded. ') +
+            metrics.map((row) => row.label + ' ' + periodName + ': ' + row.value + '.').join(' ') +
+            ' Based on ' +
+            basis +
+            dailyBasis +
+            '.',
+          metrics,
+          period: range.period,
+          scope: {
+            ...(tender ? { tender } : {}),
+            period_label: range.label,
+            branch_id: String(branchId),
+            from: start?.toISOString() ?? null,
+            to: end.toISOString(),
+            timezone,
+          },
+        };
+      }
+      const label = collections
+        ? (net ? 'Net ' : 'Gross ') + (tender === 'upi' ? 'UPI' : tender) + ' payments'
+        : intent === 'employee_sales'
+          ? 'Sales recorded by ' + employeeName
+          : intent === 'customer_revenue'
+            ? 'Recorded sales for ' + customerName
+            : 'Total recorded sales';
       return {
         answer:
-          (count ? '' : 'No sales were recorded. ') +
-          metrics.map((row) => row.label + ' ' + periodName + ': ' + row.value + '.').join(' ') +
-          ' Based on ' +
-          basis +
-          dailyBasis +
-          '.',
-        metrics,
+          label +
+          ' for ' +
+          when +
+          ' were ' +
+          amount +
+          ' across ' +
+          count +
+          ' ' +
+          (count === 1 ? 'bill.' : 'bills.') +
+          (collections
+            ? ' Includes the ' +
+              (tender === 'upi' ? 'UPI' : tender) +
+              (net ? ' portion of paid bills after returns, by sale date.' : ' portion of split payments on recorded paid bills, before refunds.')
+            : ''),
         period: range.period,
+        metrics: [{ label: label + ' · ' + when, value: amount }],
+        ...(intent === 'employee_sales' ? { employee_name: employeeName, employee_id: resolvedEmployeeId } : {}),
+        ...(intent === 'customer_revenue' ? { customer_name: customerName, customer_id: resolvedCustomerId } : {}),
+        ...(intent === 'recorded_total' ? { sales_export: {
+          tender, empty: count === 0,
+          totals: count ? [{currency: code || '', digits, bills: count, amount: summary.amount.toFixed(digits)}] : [],
+        } } : {}),
+        ...(['today', 'all_time'].includes(range.period) && intent === 'recorded_total' && !tender
+          ? {
+              sales_summary: {
+                amount,
+                bills: count,
+                outlet: branch.branch_name,
+                period: when,
+                ...(range.period === 'today'
+                  ? {
+                      day: moment(end).tz(timezone).format('YYYY-MM-DD'),
+                      average: count ? formatAmount(salesRatio(summary.amount, count, digits)) : null,
+                      highest: count ? formatAmount(summary.highest) : null,
+                    }
+                  : {}),
+              },
+            }
+          : {}),
         scope: {
+          ...(tender ? { tender } : {}),
+          period_label: range.label,
           branch_id: String(branchId),
           from: start?.toISOString() ?? null,
           to: end.toISOString(),
@@ -806,63 +1074,36 @@ async function read(
         },
       };
     }
-    const label = collections
-      ? 'Gross ' + (tender === 'upi' ? 'UPI' : tender) + ' payments'
-      : intent === 'employee_sales'
-        ? 'Sales recorded by ' + employeeName
-        : intent === 'customer_revenue'
-          ? 'Recorded sales for ' + customerName
-          : 'Total recorded sales';
+    if (net && summaries.some(row => row.uncertain)) {
+      const affected = summaries.filter(row => row.uncertain).map(row => row._id || outletCurrency);
+      return {
+        period: range.period, metrics: [],
+        ...(['today','yesterday'].includes(range.period) && {
+          suggestions: ['Show payment mix ' + range.period, 'Gross ' + tender + ' payments ' + range.period],
+        }),
+        answer: 'I can’t verify net ' + tender + ' payments for ' + when + ' (' + affected.join(', ') +
+          '). The refund method or payment allocation is unclear on at least one receipt. Review the payment breakdown.',
+      };
+    }
+    if (summaries.length <= 1) return currencyReport(summaries[0]);
+    const reports = summaries.map(currencyReport);
+    const { sales_summary, ...report } = reports[0];
     return {
-      answer:
-        label +
-        ' for ' +
-        when +
-        ' were ' +
-        amount +
-        ' across ' +
-        count +
-        ' ' +
-        (count === 1 ? 'bill.' : 'bills.') +
-        (collections
-          ? ' Includes the ' +
-            tender +
-            ' portion of split payments on recorded paid bills, before refunds.'
-          : ''),
-      period: range.period,
-      metrics: [{ label: label + ' · ' + when, value: amount }],
-      ...(intent === 'employee_sales' ? { employee_name: employeeName } : {}),
-      ...(intent === 'customer_revenue' ? { customer_name: customerName } : {}),
-      ...(intent === 'recorded_total' ? { sales_export: { tender, empty: count === 0 } } : {}),
-      ...(['today', 'all_time'].includes(range.period) && intent === 'recorded_total' && !tender
-        ? {
-            sales_summary: {
-              amount,
-              bills: count,
-              outlet: branch.branch_name,
-              period: when,
-              ...(range.period === 'today'
-                ? {
-                    day: moment(end).tz(timezone).format('YYYY-MM-DD'),
-                    average: count ? formatAmount(summary.amount / count) : null,
-                    highest: count ? formatAmount(summary.highest) : null,
-                  }
-                : {}),
-            },
-          }
-        : {}),
-      scope: {
-        branch_id: String(branchId),
-        from: start?.toISOString() ?? null,
-        to: end.toISOString(),
-        timezone,
+      ...report,
+      ...(report.sales_export && { sales_export: {
+        ...report.sales_export, totals: reports.flatMap(row => row.sales_export.totals),
+      } }),
+      answer: reports.map(row => row.answer).join('\n'),
+      metrics: reports.flatMap(row => row.metrics),
+      summary: 'Receipts for ' + when + ' were recorded in ' + summaries.length + ' currencies.',
+      presentation: {
+        version: 1,
+        title: average ? 'Average sales by currency' : 'Sales by currency',
+        columns: ['Currency', 'Bills', ...reports[0].metrics.map(metric => metric.label.split(' · ')[0])],
+        rows: reports.map((row, i) => [summaries[i]._id, summaries[i].count, ...row.metrics.map(metric => metric.value)]),
       },
     };
   }
-  const ranking = [
-    { $sort: peakDay || peakHour ? { amount: -1, _id: 1 } : { amount: -1, date: -1, _id: 1 } },
-    { $limit: count + 1 },
-  ];
   const includeTotal =
     intent === 'largest_bill' &&
     /\b(?:and|also|plus|along with)\b/i.test(question) &&
@@ -881,34 +1122,27 @@ async function read(
         { statusCode: 400 }
       );
   }
-  let total, rows;
-  if (includeTotal) {
-    const [result] = await sales
-      .aggregate(
-        [
-          ...pipeline,
-          {
-            $facet: {
-              bills: ranking,
-              summary: [{ $group: { _id: null, total: { $sum: '$amount' }, count: { $sum: 1 } } }],
-            },
-          },
-        ],
-        { maxTimeMS: 10000 }
-      )
-      .toArray();
-    rows = result.bills;
-    total = result.summary[0];
-  } else rows = await sales.aggregate([...pipeline, ...ranking], { maxTimeMS: 10000 }).toArray();
+  // Rank only verified receipts. Put incomplete rows behind every real bill,
+  // including zero-value bills, and retain the group flag for disclosure.
+  const sortBy = peakDay || peakHour ? { amount: -1, _id: 1 }
+    : { invalidReceipt: 1, amount: -1, date: -1, _id: 1 };
+  const groups = await sales.aggregate([...pipeline, {
+    $group: {
+      _id: receiptCurrency,
+      digits: { $max: '$currencyDigits' },
+      invalidReceipt: { $max: '$invalidReceipt' },
+      rows: { $topN: { sortBy, output: '$$ROOT', n: count + 1 } },
+      ...(includeTotal ? { total: { $sum: '$amount' }, count: { $sum: 1 } } : {}),
+    },
+  }, { $sort: { _id: 1 } }], { maxTimeMS: 10000 }).toArray();
   const scope = {
     branch_id: String(branchId),
     from: start?.toISOString() ?? null,
     to: end.toISOString(),
     timezone,
   };
-  const currency = currencyCode(branch?.currency) || currencySymbol(branch?.currency);
-  if (!rows.length) {
-    const zero = [currency, '0.00'].filter(Boolean).join(' ');
+  if (!groups.length) {
+    const zero = [outletCurrency, (0).toFixed(precision)].filter(Boolean).join(' ');
     return {
       answer:
         'No recorded bills with a valid total at this outlet for ' +
@@ -922,108 +1156,142 @@ async function read(
       metrics: includeTotal ? [{ label: 'Total recorded sales', value: zero }] : [],
     };
   }
-  const value = [currency, rows[0].amount.toFixed(2)].filter(Boolean).join(' ');
-  const tied = rows.filter((row) => row.amount === rows[0].amount);
-  const where = branch.branch_name || 'this outlet';
-  if (ranked) {
-    const metrics = rows.slice(0, count).map((row) => ({
-      label: String(row.sales_id || row._id),
-      value: [currency, row.amount.toFixed(2)].filter(Boolean).join(' '),
-    }));
-    const lines = metrics.map(
-      ({ label, value }, index) => index + 1 + '. ' + label + ' · ' + value
-    );
-    if (rows.length > count && rows[count].amount === rows[count - 1].amount)
-      lines.push(
-        'More receipts share the last amount shown. The most recent receipts appear first for tied amounts.'
+  function renderRank(group) {
+    const { _id: currency } = group;
+    const rows = group.rows.filter(row => !row.invalidReceipt);
+    const digits = Number.isInteger(group.digits) ? group.digits : currencyFractionDigits(currency);
+    if (group.invalidReceipt && (includeTotal || peakDay || peakHour || !rows.length)) throw receiptError();
+    if (!peakDay && !peakHour) checkRows(rows);
+    else for (const row of rows) row.amount = checkedAmount(row.amount, digits);
+    if (includeTotal) group.total = checkedAmount(group.total, digits);
+    const total = includeTotal ? group : null;
+    const value = [currency, rows[0].amount.toFixed(digits)].filter(Boolean).join(' ');
+    const tied = rows.filter((row) => row.amount === rows[0].amount);
+    const where = branch.branch_name || 'this outlet';
+    if (ranked) {
+      const metrics = rows.slice(0, count).map((row) => ({
+        label: String(row.sales_id || row._id),
+        value: [currency, row.amount.toFixed(digits)].filter(Boolean).join(' '),
+      }));
+      const lines = metrics.map(
+        ({ label, value }, index) => index + 1 + '. ' + label + ' · ' + value
       );
+      if (rows.length > count && rows[count].amount === rows[count - 1].amount)
+        lines.push(
+          'More receipts share the last amount shown. The most recent receipts appear first for tied amounts.'
+        );
+      return {
+        answer: 'Highest bills at ' + where + ' for ' + when + ':\n' + lines.join('\n'),
+        period: range.period,
+        scope,
+        metrics,
+        ranked_receipts: rows.slice(0, count).map((row) => String(row._id)),
+      };
+    }
+    if (peakDay || peakHour) {
+      const unit = peakHour ? 'hour' : 'day';
+      const periods = tied.map(
+        (row) => row._id + ' (' + row.bills + ' ' + (row.bills === 1 ? 'bill' : 'bills') + ')'
+      );
+      const answer =
+        tied.length === 1
+          ? 'The highest sales ' +
+            unit +
+            ' for ' +
+            when +
+            ' at ' +
+            where +
+            ' was ' +
+            periods[0] +
+            ', with ' +
+            value +
+            ' in recorded sales.'
+          : (tied.length === 2 ? 'Two' : 'At least three') +
+            ' ' +
+            unit +
+            's tied for highest sales at ' +
+            where +
+            ' for ' +
+            when +
+            ', with ' +
+            value +
+            ' each: ' +
+            periods.join(', ') +
+            '.';
+      return {
+        answer,
+        period: range.period,
+        scope,
+        metrics: [{ label: peakHour ? 'Highest hourly sales' : 'Highest daily sales', value }],
+      };
+    }
+    const labels = tied.map((row) => String(row.sales_id || row._id));
+    const answer =
+      'The largest bill for ' +
+      when +
+      ' at ' +
+      where +
+      ' was ' +
+      value +
+      '. ' +
+      (tied.length === 1
+        ? 'Receipt ' +
+          labels[0] +
+          '. Recorded at ' +
+          moment(rows[0].date).tz(timezone).format('YYYY-MM-DD HH:mm:ss Z') +
+          '.'
+        : (tied.length === 2
+            ? 'Two receipts share that amount'
+            : 'At least three receipts share that amount') +
+          ', including ' +
+          (labels.length === 2 ? labels.join(' and ') : labels.join(', ')) +
+          '. Specify the receipt number to print.');
+    const metrics = [{ label: 'Largest bill', value }];
+    let summary = '';
+    if (total) {
+      const amount = [currency, total.total.toFixed(digits)].filter(Boolean).join(' ');
+      metrics.push({ label: 'Total recorded sales', value: amount });
+      summary =
+        ' Total recorded sales for the same period were ' +
+        amount +
+        ' across ' +
+        total.count +
+        ' ' +
+        (total.count === 1 ? 'bill.' : 'bills.');
+    }
     return {
-      answer: 'Highest bills at ' + where + ' for ' + when + ':\n' + lines.join('\n'),
+      answer: answer + summary,
       period: range.period,
       scope,
       metrics,
-      ranked_receipts: rows.slice(0, count).map((row) => String(row._id)),
+      ...(tied.length === 1
+        ? { receipt_context: String(rows[0]._id) }
+        : { ranked_receipts: tied.map((row) => String(row._id)) }),
     };
   }
-  if (peakDay || peakHour) {
-    const unit = peakHour ? 'hour' : 'day';
-    const periods = tied.map(
-      (row) => row._id + ' (' + row.bills + ' ' + (row.bills === 1 ? 'bill' : 'bills') + ')'
-    );
-    const answer =
-      tied.length === 1
-        ? 'The highest sales ' +
-          unit +
-          ' for ' +
-          when +
-          ' at ' +
-          where +
-          ' was ' +
-          periods[0] +
-          ', with ' +
-          value +
-          ' in recorded sales.'
-        : (tied.length === 2 ? 'Two' : 'At least three') +
-          ' ' +
-          unit +
-          's tied for highest sales at ' +
-          where +
-          ' for ' +
-          when +
-          ', with ' +
-          value +
-          ' each: ' +
-          periods.join(', ') +
-          '.';
-    return {
-      answer,
-      period: range.period,
-      scope,
-      metrics: [{ label: peakHour ? 'Highest hourly sales' : 'Highest daily sales', value }],
-    };
-  }
-  const labels = tied.map((row) => String(row.sales_id || row._id));
-  const answer =
-    'The largest bill for ' +
-    when +
-    ' at ' +
-    where +
-    ' was ' +
-    value +
-    '. ' +
-    (tied.length === 1
-      ? 'Receipt ' +
-        labels[0] +
-        '. Recorded at ' +
-        moment(rows[0].date).tz(timezone).format('YYYY-MM-DD HH:mm:ss Z') +
-        '.'
-      : (tied.length === 2
-          ? 'Two receipts share that amount'
-          : 'At least three receipts share that amount') +
-        ', including ' +
-        (labels.length === 2 ? labels.join(' and ') : labels.join(', ')) +
-        '. Specify the receipt number to print.');
-  const metrics = [{ label: 'Largest bill', value }];
-  let summary = '';
-  if (total) {
-    const amount = [currency, total.total.toFixed(2)].filter(Boolean).join(' ');
-    metrics.push({ label: 'Total recorded sales', value: amount });
-    summary =
-      ' Total recorded sales for the same period were ' +
-      amount +
-      ' across ' +
-      total.count +
-      ' ' +
-      (total.count === 1 ? 'bill.' : 'bills.');
-  }
+  const reports = groups.map(group => {
+    const report = renderRank(group);
+    if (group.invalidReceipt)
+      report.answer = 'Only verified bills are ranked. Some receipt totals could not be verified. ' + report.answer;
+    return report;
+  });
+  if (reports.length === 1) return reports[0];
+  const receiptIds = reports.flatMap(report => report.ranked_receipts ||
+    (report.receipt_context ? [report.receipt_context] : []));
   return {
-    answer: answer + summary,
-    period: range.period,
-    scope,
-    metrics,
-    ...(tied.length === 1
-      ? { receipt_context: String(rows[0]._id) }
-      : { ranked_receipts: tied.map((row) => String(row._id)) }),
+    period: range.period, scope,
+    answer: reports.map((report, index) => groups[index]._id + ' · ' + report.answer).join('\n'),
+    metrics: reports.flatMap(report => report.metrics),
+    ...(receiptIds.length ? { ranked_receipts: receiptIds } : {}),
+    ...(ranked ? {
+      summary: 'Highest receipts for ' + when + ', ranked within each currency.',
+      presentation: {
+        version: 1, title: 'Highest receipts by currency',
+        columns: ['Row', 'Currency', 'Receipt', 'Amount'],
+        rows: reports.flatMap((report, i) => report.metrics.map(metric =>
+          [groups[i]._id, metric.label, metric.value])).map((row, i) => [i + 1, ...row]),
+      },
+    } : {}),
   };
 }
-module.exports = { read, reportWindow };
+module.exports = { reportQuantity, employeeFilter, customerFilter, read, reportWindow, calendarOnly, hasExplicitWindow, rollingWindows, visibleSavedPeople };

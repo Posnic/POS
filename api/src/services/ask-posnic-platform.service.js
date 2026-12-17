@@ -28,6 +28,7 @@ const { includedCloudAssist } = require('./ai-assist-usage');
 const retention = require('./ask-posnic-retention.service');
 const pageMap = require('./knowledge-page-map');
 const ACTION_TYPES = new Set([
+  'purchase_return',
   'purchase_order',
   'stock_count',
   'campaign',
@@ -314,7 +315,7 @@ async function retrieve(req, question, limit = 3) {
   }
 }
 
-async function saveMessage(req, conversationId, role, payload) {
+async function saveMessage(req, conversationId, role, payload, session) {
   const s = scope(req);
   const preferences = await getPreferences(req);
   if (preferences.store_conversations === false) return String(conversationId || '');
@@ -331,7 +332,7 @@ async function saveMessage(req, conversationId, role, payload) {
       $set: { updated_at: now() },
       $push: { messages: { $each: [{ role, payload, at: now() }], $slice: -100 } },
     },
-    { upsert: true }
+    { upsert: true, session }
   );
   return String(id);
 }
@@ -461,6 +462,11 @@ async function savePreferences(req, input) {
             'sale_draft',
             'supplier_message',
             'sale_checkout',
+            'sale_refund',
+            'purchase_return',
+            'supplier_payment',
+            'purchase_receive',
+            'expense_create',
           ].includes(type)
         )
       : [
@@ -492,8 +498,30 @@ function capabilityAllowed(preferences, capability, user) {
   return configured.map((entry) => String(entry).toLowerCase()).includes(role);
 }
 
-async function history(req, conversationId) {
+// The timestamp and id together identify a position even when updates tie.
+// A missing timestamp sorts last for older conversations.
+function historyCursor(value) {
+  if (value === undefined) return {};
+  const cursor = typeof value === 'string' && /^([a-f0-9]{24}):(\d{1,15})?$/i.exec(value);
+  if (!cursor) return null;
+  return {before:cursor[1],updated:cursor[2] ? new Date(Number(cursor[2])) : null};
+}
+function nextHistoryCursor(rows) {
+  if (rows.length <= 20) return null;
+  const row=rows[19];
+  return String(row._id) + ':' + (row.updated_at instanceof Date ? row.updated_at.getTime() : '');
+}
+function applyHistoryCursor(filter, page) {
+  if (!page?.before) return;
+  const {updated,before}=page;
+  filter.$or = [
+    ...(updated ? [{ updated_at: { $lt: updated } }, { updated_at: null }] : []),
+    { updated_at: updated, _id: { $lt: new ObjectId(before) } },
+  ];
+}
+async function history(req, conversationId, page) {
   const s = scope(req);
+  applyHistoryCursor(s,page);
   const cutoff = retention.cutoffFor(await getPreferences(req));
   const rows = await (
     await collection('ask_posnic_conversations')
@@ -506,8 +534,8 @@ async function history(req, conversationId) {
       },
       { projection: { messages: { $slice: -100 } } }
     )
-    .sort({ updated_at: -1 })
-    .limit(conversationId ? 1 : 20)
+    .sort({ updated_at: -1, _id: -1 })
+    .limit(conversationId ? 1 : page ? 21 : 20)
     .toArray();
   const visible = rows
     .map((row) => ({
@@ -554,8 +582,17 @@ async function checkoutHistory(req, rows, detail) {
       if (key === undefined) continue;
       delete payload.checkoutKey;
       if (!detail) continue;
-      if (payload.intent === 'cash_sale_action' && /^assist-cash-[a-f\d]{24}$/.test(key))
+      if (payload.intent === 'cash_sale_action' && /^assist-cash-[a-f\d]{24}$/.test(key)) {
+        // Reconstruct completion from the scoped sales record on every read.
+        for (const field of ['receipt_context','sale_number','parked_sale','cash_received','change_due']) delete payload[field];
+        if (payload.checkout_status==='cancelled') continue;
+        const earlier=answers.get(key);
+        if(earlier){
+          earlier.checkout_status='superseded';
+        }
+        payload.checkout_status=payload.receipt_summary?.split_draft?'payment_required':'unverified';
         cash.push(key);
+      }
       else if (payload.intent === 'kitchen_action' && /^assist-kot-[a-f\d]{24}$/.test(key))
         kitchen.push(key);
       else continue;
@@ -563,7 +600,9 @@ async function checkoutHistory(req, rows, detail) {
     }
   if (!answers.size) return;
   const clauses = [];
-  if (cash.length) clauses.push({ billing_transaction_id: { $in: cash } });
+  if (cash.length) clauses.push({ billing_transaction_id: {
+    $in: [...cash, ...cash.map(key => key.replace('assist-cash-', 'assist-hold-'))]
+  } });
   if (kitchen.length) clauses.push({ idempotency_key: { $in: kitchen } });
   const { branchId, licenseId } = req.tenantContext;
   const filter = { license: licenseId, branch_id: branchId, $or: clauses };
@@ -575,17 +614,35 @@ async function checkoutHistory(req, rows, detail) {
     await collection('sales')
   )
     .find(filter, {
-      projection: { billing_transaction_id: 1, idempotency_key: 1, sales_id: 1 },
+      projection: { billing_transaction_id: 1, idempotency_key: 1, ...require('./ai-assist-checkout-record').projection },
     })
     .toArray();
   for (const sale of sales) {
     if (!sale.sales_id) continue;
+    if (sale.billing_transaction_id?.startsWith('assist-hold-')) {
+      const held = answers.get(sale.billing_transaction_id.replace('assist-hold-', 'assist-cash-'));
+      if (held && require('./ai-assist-checkout-record').matches(
+        sale, held.receipt_summary, scope(req).user_id, true
+      )) {
+        held.checkout_status='held';
+        held.parked_sale = { id: String(sale._id), number: sale.sales_id };
+        held.answer = 'Sale on hold · ' + sale.sales_id + '. No payment taken.';
+      }
+      continue;
+    }
     const cashAnswer = answers.get(sale.billing_transaction_id),
       kotAnswer = answers.get(sale.idempotency_key);
-    if (cashAnswer) {
+    if (cashAnswer && require('./ai-assist-checkout-record').matches(
+      sale, cashAnswer.receipt_summary, scope(req).user_id
+    )) {
+      cashAnswer.checkout_status='recorded';
       cashAnswer.answer += '\nSale recorded · ' + sale.sales_id;
       cashAnswer.receipt_context = String(sale._id);
       cashAnswer.sale_number = sale.sales_id;
+      if (sale.cash_received !== undefined) {
+        cashAnswer.cash_received = sale.cash_received;
+        cashAnswer.change_due = sale.change_due;
+      }
     }
     if (kotAnswer) kotAnswer.answer += '\nKitchen ticket sent · ' + sale.sales_id;
   }
@@ -618,7 +675,12 @@ async function historyPage(req, res) {
       });
   }
   filter.messages = { $elemMatch: visibleMessage };
-  if (before !== undefined) {
+  const recent = req.query.order === 'updated';
+  if (recent) {
+    const cursor=historyCursor(before);
+    if (!cursor) return res.status(400).json({ type: 'error', message: 'Invalid history cursor.' });
+    applyHistoryCursor(filter,cursor);
+  } else if (before !== undefined) {
     if (typeof before !== 'string' || !/^[a-f\d]{24}$/i.test(before))
       return res.status(400).json({ type: 'error', message: 'Invalid history cursor.' });
     filter._id = { $lt: new ObjectId(before) };
@@ -629,14 +691,19 @@ async function historyPage(req, res) {
     { license: 1, branch_id: 1, user_id: 1, _id: -1 },
     { name: 'assist_operator_history' }
   );
+  if (recent) await ensureIndexOnce(
+    conversations,
+    { license: 1, branch_id: 1, user_id: 1, updated_at: -1, _id: -1 },
+    { name: 'assist_operator_recent' }
+  );
   const rows = await conversations
     .find(filter, {
       projection: {
         updated_at: 1,
-        messages: { $elemMatch: { role: 'user', at: { $type: 'date', $gte: cutoff } } },
+        messages: { $elemMatch: { ...visibleMessage, role: 'user' } },
       },
     })
-    .sort({ _id: -1 })
+    .sort(recent ? { updated_at: -1, _id: -1 } : { _id: -1 })
     .limit(21)
     .toArray();
   const chats = rows.slice(0, 20).map((row) => ({
@@ -646,7 +713,7 @@ async function historyPage(req, res) {
   }));
   return res.json({
     type: 'success',
-    data: { chats, next: rows.length > 20 ? chats[19].id : null },
+    data: { chats, next: recent ? nextHistoryCursor(rows) : rows.length > 20 ? chats[19].id : null },
   });
 }
 
@@ -659,7 +726,7 @@ async function removeChat(req, res) {
   return res.json({ type: 'success', data: null });
 }
 
-async function previousAnswer(req, conversationId) {
+async function previousAnswer(req, conversationId, { receiptTopic = false, requireLastMessage = false } = {}) {
   if (!/^[a-f0-9]{24}$/i.test(String(conversationId || ''))) return null;
   const preferences = await getPreferences(req);
   if (!preferences.store_conversations) return null;
@@ -670,11 +737,14 @@ async function previousAnswer(req, conversationId) {
     { projection: { messages: { $slice: -20 } } }
   );
   const cutoff = retention.cutoffFor(preferences);
-  return (
-    (row?.messages || [])
-      .filter((message) => message.role === 'assistant' && retention.isCurrent(message, cutoff))
-      .at(-1)?.payload || null
-  );
+  if (requireLastMessage && row?.messages?.at(-1)?.role !== 'assistant') return null;
+  const answers = (row?.messages || [])
+    .filter(message => message.role === 'assistant' && retention.isCurrent(message, cutoff))
+    .map(message => message.payload);
+  if (!receiptTopic) return answers.at(-1) || null;
+  // A failed receipt lookup or a list supersedes an older single bill.
+  return answers.findLast(answer => answer && (answer.receipt_context || answer.recent_sales ||
+    ['receipt_help', 'sale_return', 'sale_editor', 'recent_sales', 'cash_sale_action'].includes(answer.intent))) || null;
 }
 
 function signingKey() {
@@ -689,6 +759,13 @@ function sign(value) {
 
 async function createDraft(req, type, payload) {
   if (!ACTION_TYPES.has(type)) throw new Error('That action is not supported.');
+  if (type === 'purchase_order') {
+    const { orderCents, lineCents } = require('../utils/purchase-order-amount');
+    payload = { ...payload, orders: payload.orders.map(order => ({
+      ...order, order_total_cents: orderCents(order.items),
+      line_totals_cents: order.items.map(item => lineCents(item.qty_ordered, item.unit_cost)),
+    })) };
+  }
   const s = scope(req);
   const nonce = crypto.randomBytes(16).toString('hex');
   const expires = Date.now() + 10 * 60 * 1000;
@@ -952,9 +1029,19 @@ async function projectCompletedAction(req, draft, output) {
     );
 }
 
-async function audit(req, event, detail) {
+// An interrupted standalone import may need to finish its audit after
+// the catalogue has changed again. The review ID identifies this one event.
+async function auditFileImport(req, review) {
+  const detail = { kind: 'import', review: String(review) };
+  const key = { _id: review, ...scope(req), event: 'assist_file_applied', detail };
+  await (await collection('ask_posnic_audit')).updateOne(
+    key, { $setOnInsert: { at: now() } }, { upsert: true }
+  );
+}
+
+async function audit(req, event, detail, session) {
   const s = scope(req);
-  await (await collection('ask_posnic_audit')).insertOne({ ...s, event, detail, at: now() });
+  await (await collection('ask_posnic_audit')).insertOne({ ...s, event, detail, at: now() }, {session});
   const counter =
     event === 'answer_feedback' && ['helpful', 'not_helpful'].includes(detail?.rating)
       ? detail.rating
@@ -1029,6 +1116,8 @@ async function saveFeedback(req, input) {
 }
 
 module.exports = {
+  historyCursor,
+  nextHistoryCursor,
   historyPage,
   removeChat,
   checkoutHistory,
@@ -1049,6 +1138,7 @@ module.exports = {
   confirmDraft,
   actionOutcome,
   audit,
+  auditFileImport,
   listAudit,
   usage,
   saveFeedback,

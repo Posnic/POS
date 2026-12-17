@@ -1,0 +1,146 @@
+'use strict';
+
+const {policy,toMinor,fromMinor} = require('../utils/currency');
+
+// Match only complete, non-overlapping timecards clipped to the report.
+// Do not estimate working hours from the first and last sale.
+async function clockedTime(req,names,dates){
+  const {licenseId:license,branchId:branch_id}=req.tenantContext;
+  const start=dates.$gte||new Date(0),stop=new Date(Math.min(Date.now(),+dates.$lte+1));
+  const shifts=await req.db.collection('shifts').find({license,branch_id,clock_in:{$lt:stop},
+    $or:[{clock_out:{$gt:start}},{clock_out:null}]},
+    {projection:{user_id:1,clock_in:1,clock_out:1,status:1,break_minutes:1,worked_minutes:1}}).sort({clock_in:1}).limit(501).toArray();
+  const staff=new Map();
+  if(shifts.length>500)return {staff,note:'More than 500 shifts overlap this period. Use a shorter period for hourly rates.'};
+  for(const shift of shifts){
+    const id=String(shift.user_id);
+    if(!names.has(id))continue;
+    const record=staff.get(id)||{windows:[],ms:0};
+    staff.set(id,record);
+    const a=Math.max(+start,+shift.clock_in),b=Math.min(+stop,+shift.clock_out);
+    if(!(shift.clock_in instanceof Date) || !(shift.clock_out instanceof Date) || shift.status!=='closed' ||
+        !(b>a) || +shift.clock_out>Date.now() || a<record.windows.at(-1)?.end){
+      record.invalid=true;
+      continue;
+    }
+    const clipped=a!==+shift.clock_in || b!==+shift.clock_out;
+    const pause=shift.break_minutes??0;
+    const minutes=Math.round((b-a)/60000)-pause;
+    if(!Number.isFinite(pause)||pause<0||minutes<=0||(clipped && pause>0)||
+        (!clipped && shift.worked_minutes!=null && shift.worked_minutes!==minutes)){
+      record.invalid=true;
+      continue;
+    }
+    record.windows.push({start:a,end:b});
+    record.ms+=minutes*60000;
+  }
+  return {staff,note:staff.size?'':'No matching timecards. Selling days count days with recorded bills, not time worked.'};
+}
+
+// Compare within a currency only. The sales repository already adjusts both
+// discount fields for returns. Raw extra_discount can be a percentage.
+async function read({req,model,range,period,intent,question,names,branch,home,selection}) {
+  const discounts=intent==='employee_discounts';
+  const scope={branch_id:String(req.tenantContext.branchId),outlet:branch.branch_name,
+    timezone:model.timeZone,from:range.start_date,to:range.end_date};
+  const clarify=answer=>({scope,answer,employee_ids:[],metrics:[]});
+  if (selection) {
+    const name=names.get(selection.id);
+    if (!name || name.toLowerCase()!==selection.name)
+      throw Object.assign(new Error('This employee is no longer available in the current report.'),{statusCode:403});
+    names=new Map([[selection.id,name]]);
+    scope.selected_employee={id:selection.id,name:selection.name};
+  }
+  const filters=discounts?question:question.replace(/\b(?:bills?|transactions?|receipts?|checkouts?)\s+(?:per|an?)\s+(?:(?:clocked|staffed|working)\s+)?hour\b|\bhourly productivity\b/gi,'');
+  if (!selection && /\b(?:hours?|hourly|shifts?|cash|card|upi|credit|manual|coupons?|rewards?|only|excluding|except|across|branches|profit|margins?|named|overtime|attendance|trend|versus|vs)\b/i.test(filters))
+    return clarify('I can compare all active cashiers for one outlet and period using posted bills. Remove the extra filter or choose another report.');
+  const dates={...(range.start_date?{$gte:new Date(range.start_date)}:{}),$lte:new Date(range.end_date)};
+  const time=!discounts && require('./ai-assist-staff-activity').allowed(req)
+    ?await clockedTime(req,names,dates):{staff:new Map(),note:'Selling days count days with recorded bills, not time worked.'};
+  if(filters!==question && !time.staff.size)return clarify(time.note+' A reliable hourly rate is unavailable.');
+  const sales=req.db.collection('sales').aggregate([
+    ...model.employeeSalesStages(dates),
+    {$match:{seller:{$in:[...names.keys()]}}},
+    {$project:{date:1,seller:1,amount:1,currencyCode:1,currencyDigits:1,currency_code:1,currency_digits:1,discount:1,sale_extra_discount:1,extra_discount:1,
+      day:{$dateToString:{format:'%Y-%m-%d',date:'$date',timezone:model.timeZone}}}},
+  ],{maxTimeMS:15000});
+  const currencies=new Map();
+  let skipped=0;
+  for await (const sale of sales) {
+    const code=sale.currencyCode || sale.currency_code || home.currencyCode;
+    if (!/^[A-Z]{3}$/.test(code)) { skipped++;continue; }
+    const setting=policy({currencyCode:code,currencyDigits:sale.currencyDigits ?? sale.currency_digits ?? (code===home.currencyCode?home.currencyDigits:undefined)});
+    const digits=setting.currencyDigits;
+    let amount,line,bill;
+    try {
+      amount=toMinor(sale.amount,setting);
+      if (discounts) {
+        if (sale.sale_extra_discount==null && Number(sale.extra_discount || 0)!==0) { skipped++;continue; }
+        line=toMinor(sale.discount || 0,setting);
+        bill=toMinor(sale.sale_extra_discount || 0,setting);
+        if (line<0 || bill<0) { skipped++;continue; }
+      }
+    } catch { skipped++;continue; }
+    if (!currencies.has(code)) currencies.set(code,{digits,records:new Map()});
+    const group=currencies.get(code);
+    if (group.digits!==digits) return clarify('Receipts use conflicting precision for '+code+'. Check currency settings before comparing employees.');
+    if (!group.records.has(sale.seller)) group.records.set(sale.seller,{
+      id:sale.seller,name:names.get(sale.seller),bills:0,matched:0,amount:0,discounted:0,saved:0,days:new Set()
+    });
+    const row=group.records.get(sale.seller);
+    row.bills++;
+    const clock=time.staff.get(sale.seller);
+    if(clock && !clock.invalid && clock.windows.some(w=>sale.date>=w.start && sale.date<w.end))row.matched++;
+    row.amount+=amount;
+    row.days.add(sale.day);
+    if (discounts && line+bill>0) {
+      row.discounted++;
+      row.saved+=line+bill;
+    }
+  }
+  if (selection && !currencies.size) {
+    return {scope,employee_ids:[selection.id],metrics:[],answer:skipped?'No verified receipts for this employee. Check incomplete amounts.':'No qualifying bills for this employee in the selected period.'};
+  }
+  const rows=[],employee_ids=[],summary=[];
+  for (const [code,{digits,records}] of [...currencies].sort(([a],[b])=>a.localeCompare(b))) {
+    const money=n=>fromMinor(n,{currencyCode:code,currencyDigits:digits}).toFixed(digits);
+    const ordered=[...records.values()].sort((a,b)=>
+      (discounts?b.discounted-a.discounted:b.bills-a.bills) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+    if (discounts && selection) {
+      const r=ordered[0];
+      summary.push(r.name+' · '+r.discounted+' of '+r.bills+' bills discounted for a total of '+code+' '+money(r.saved)+'.');
+    } else if (discounts) {
+      const most=ordered[0].discounted;
+      const highest=Math.max(...ordered.map(r=>r.saved));
+      const leaders=(field,n)=>ordered.filter(r=>r[field]===n).map(r=>r.name).join(', ');
+      summary.push(most ? code+' · Most discounted bills — '+leaders('discounted',most)+' ('+most+'). Highest discount value — '+leaders('saved',highest)+' ('+money(highest)+').' :
+        code+' · No line or bill discounts recorded.');
+    }
+    for (const r of ordered) {
+      employee_ids.push(r.id);
+      if(time.staff.size){
+        const clock=time.staff.get(r.id);
+        const usable=clock && !clock.invalid && clock.ms>0;
+        rows.push([r.name,code,r.bills,money(r.amount),money(Math.round(r.amount/r.bills)),
+          usable?r.matched:'—',usable?(clock.ms/3600000).toFixed(2):'—',usable?(r.matched*3600000/clock.ms).toFixed(2):'—']);
+        continue;
+      }
+      rows.push(discounts ? [r.name,code,r.bills,r.discounted,(100*r.discounted/r.bills).toFixed(1)+'%',money(r.saved)] :
+        [r.name,code,r.bills,money(r.amount),money(Math.round(r.amount/r.bills)),r.days.size,(r.bills/r.days.size).toFixed(2)]);
+    }
+  }
+  if (rows.length>500) return clarify('More than 500 employee and currency combinations. Select a shorter reporting period.');
+  const note=discounts?'Each bill counts once. Line and bill discounts include automatic discounts. Coupons and loyalty are excluded.':
+    time.staff.size?'Sales include all qualifying bills. Hourly rates count bills from clock-in up to but excluding clock-out, divided by closed shift hours after breaks. Hours repeat across currencies. A dash means timecards were missing, open, overlapping, inconsistent or split across periods with an unallocated break.':time.note;
+  const answer=rows.length ? (discounts?summary.join('\n'):selection?'Checkout activity for '+names.get(selection.id)+'.':'Comparing cashiers with sales by receipt currency.') :
+    'No qualifying employee bills for this period.';
+  return {scope,employee_ids,metrics:[],answer:answer+(skipped?' Excluded '+skipped+' receipts with incomplete or inconsistent amounts.':''),
+    presentation:{version:1,title:(discounts?'Employee discounts':'Cashier performance')+' · '+String(period).replace(/_/g,' '),
+      layout:'visitHistory',paginate:true,rows,
+      columns:discounts?['Employee','Currency','Bills','Discounted','Share','Discount value']:
+        time.staff.size?['Employee','Currency','Bills','Sales','Average bill','On shift','Hours','Bills per hour']:
+        ['Employee','Currency','Bills','Sales','Average bill','Selling days','Bills per day'],
+      note:note+' Partial returns use remaining values. Cancelled and fully returned bills are excluded.'+
+        (req.user.access?.sales?.session_filter?' Limited to your open session.':'')}};
+}
+module.exports={read};

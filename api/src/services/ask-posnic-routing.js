@@ -1,18 +1,14 @@
 'use strict';
 
 const ai = require('./ai.service');
-const reports = {
-  total: 'Show total sales',
-  customer: 'Total recorded sales for one named customer',
-  average: 'Show average sales',
-  receipt: 'Show average per sale',
-  latest:
-    'Retrieve the single most recent recorded sale, including its receipt details and item lines. Use for requests to see what was just sold or rung up. No customer, product or employee filters.',
-  daily: 'Show average daily sales',
-  items: 'Show top products',
-  peak: 'Show the highest sales day',
-  bill: 'Show the largest bill',
-};
+const {
+  availableReports, planningIntents,
+  stockExpiry, expiryQuery, expiryPricing,
+  reportCapabilities,
+  commerceReports,
+  commercePlan,
+  offeredCommerce,
+} = require('./ai-assist-report-capabilities');
 const periods = [
   'today',
   'yesterday',
@@ -23,6 +19,8 @@ const periods = [
   'this year',
   'last year',
 ];
+const futureDeliveryPeriods = ['tomorrow', 'next week', 'next month', 'next year'];
+const deliveryPeriods = [...periods, ...futureDeliveryPeriods];
 const metricWords =
   /\b(?:sales?|sold|selling|revenue|takings|turnover|grossed|moved|bestseller|receipts?|transactions?)\b/i;
 const guide =
@@ -36,19 +34,122 @@ function actionRequest(question) {
       /^(?:(?:please|can you|could you|would you|i(?:'d like| want| need)(?: you)?(?: to)?)\s+)*/,
       ''
     );
+  // “Add up” asks for a calculation. It must never propose a new transaction.
+  if (/^add\s+up\b/.test(request)) return false;
+  if (/^(?:make|put|bring|start offering|resume selling|reactivate|unarchive)\b/.test(request) &&
+      /\b(?:available (?:for sale )?again|back on (?:sale|the till|the menu)|start offering|resume selling|reactivate|unarchive)\b/.test(request)) return true;
   return /^(?:add|create|apply|set|update|edit|change|delete|remove|cancel|sell|register|record|print|send|export|import|refund|return|reverse|correct|amend|reimburse|take back|give back)\b/.test(
     request
   );
 }
+// A receipt target plus intent to open a transaction workflow can occur in
+// separate clauses. A period such as "last week" is not a receipt target.
+const latestReceipt = /\b(?:(?:last|latest|most recent|previous)\s+(?:checkout|transaction|ticket|sale|bill|receipt|invoice)s?|just (?:sold|made|recorded|rang up))\b/i;
+// Match the receipt noun together with its qualifier so a previous month
+// or a previous customer cannot select the outlet's newest bill.
+const localizedLatestReceipt = /(?:पिछल[ेािी]|लेटेस्ट|आखिरी|आख़िरी|अंतिम|सबसे हाल (?:का|की))\s+(?:बिल|रसीद|चालान|लेनदेन|चेकआउट)|(?:கடைசி|கடைசியாகப்? பதிவான|சமீபத்திய|முந்தைய)\s+(?:ரசீத|பில்|விற்பனை|பரிவர்த்தனை|செக்\s*அவுட்)/u;
+const currentReceipt = /\b(?:it|this|that|same)\b|\bearlier (?:sale|bill|receipt|invoice|ticket)\b|(?:इस|उस|इसी|उसी)\s+(?:बिल|रसीद|चालान)|(?:இந்த|அந்த|அதே)\s*(?:ரசீத|பில்|விற்பனை)/iu;
+const excludedReceiptRequest = /\b(?:void|delete|cancel|except|excluding|instead|don't|do not)\b|रद्द|हटाओ|हटाना|हटाएँ|नहीं|(?:^|\s)मत(?:\s|$)|ரத்து|நீக்க|வேண்டாம்|தவிர/iu;
+// A model may disambiguate wording, but it cannot invent a change or swap
+// corrections and refunds. Both native tools and JSON plans share this scope.
+// Resolve the receipt independently of the action. Relative dates and
+// supplier invoices do not identify the latest completed checkout.
+function mostRecentCheckout(text) {
+  return latestReceipt.test(text) || localizedLatestReceipt.test(text) ||
+    /\b(?:last|previous|most recent|latest|newest)\s+(?:customer(?:'s)?(?:\s+(?:invoice|receipt|bill))?|invoice|receipt|bill|sale)\b|\b(?:customer|person|shopper|bill|invoice|receipt|sale)\s+(?:(?:who|that)\s+)?(?:we|i)\s+just\s+(?:served|printed|issued|rang up|made)\b|\bpich(?:h)?l[aeiy]+\s+(?:bill|receipt|sale)\b|अभी\s+(?:जो\s+)?बिल\s+(?:बनाया|काटा)/iu.test(text);
+}
+function receiptOperation(question) {
+  const text = question.trim().replace(/[’‘]/g, "'");
+  if (guide.test(text) || excludedReceiptRequest.test(text) ||
+      /\b(?:supplier|vendor|purchase order|stock receipt|layout|template|printer|design|already|did not|nahi|nahin|mat)\b/i.test(text) ||
+      /\b(?:not|never|without|no|only show|status|history|rate|percentage|how many|how much)\b/i.test(text)) return;
+  const refund = /\b(?:customer|shopper|client)\s+(?:has\s+)?(?:returned|brought back)\s+(?:all|everything|the goods|the items)\b/i.test(text) ||
+    /\b(?:refund|return|reimburse(?:ment)?|take back|money back|give back|pay back|paise? wa+pa+s|paisa wa+pa+s)\b|திரும்பப்?\s+பெற|वापस|रिफंड|திருப்பி|திருப்பிக்|பணத்தைத் திரும்ப/iu.test(text);
+  const edit = /\b(?:edit(?:or|ing)?|correct(?:ion)?|modify|amend(?:ment)?|revise|adjust|change|fix|update)\b|सुधार|बदलो|बदलें|திருத்த|மாற்ற/iu.test(text);
+  if (refund === edit) return;
+  if (/^(?:(?:please|can you|could you|would you)\s+)*(?:show|check|view|read|list|tell|did|was|is|has|what|when)\b/i.test(text)) return;
+  return refund ? 'return' : 'editor';
+}
+function ambiguousReversal(text) {
+  return /\b(?:reverse|undo|roll back)\b/i.test(text) &&
+    /\b(?:purchase|transaction|payment)s?\b/i.test(text) &&
+    !guide.test(text) && !excludedReceiptRequest.test(text) &&
+    !/\b(?:supplier|vendor|purchase order|customer|refund|not|never|no|without|history)\b/i.test(text);
+}
+function receiptWorkflowRequest(text) {
+  if (!mostRecentCheckout(text) || /\b(?:how many|how much|count|report|rate|percentage)\b/i.test(text)) return false;
+  if (receiptOperation(text)) return true;
+  const operation = /\b(?:refund|return|reimburse(?:ment)?|money back|edit(?:ing)?|amend|correct)\b/i;
+  const request = /\b(?:start|open|bring up|bring it up|process|prepare|issue|give back|take back)\b/i;
+  return operation.test(text) && (request.test(text) || actionRequest(text));
+}
+function surplusPromotion(text) {
+  return /\b(?:markdowns?|on special|put on offer|discount\w*|clearance|promot\w*)\b/i.test(text) &&
+    /\b(?:surplus|excess|overstock\w*|dormant|unsold|slow[- ]moving)\b/i.test(text) &&
+    !/\b(?:apply|set|change|create|launch|activate|schedule|email|weekly|monthly|how to|explain|steps|publish|update)\b|[%₹$]/i.test(text);
+}
+
 function classifyGap(question, intent) {
   const text = question.toLowerCase().trim();
-  if (guide.test(text)) return null;
   if (require('./ask-posnic-retrieval').privateCredentialQuestion(question)) return null;
+  if (availabilityScope(question)) return 'action';
+  if (intent!=='business_health' && require('./ai-assist-business-health').composite(text))return 'report';
+  if (intent!=='expiry_pricing' && require('./ai-assist-expiry-pricing').discovery(text)) return 'report';
+  const promotion = require('./ai-assist-promotion-review');
+  if (!promotion.intents.includes(intent) && intent!=='promotion_performance' &&
+      promotion.discovery(text) && /\b(?:costs?|red|black|worthwhile|compare|contrast|lost|earned|contributed|revenue|turnover)\b/.test(text))return 'report';
+  if (!['after_hours','access_denials'].includes(intent) && require('./ai-assist-outlet-exceptions').discovery(text))return 'report';
+  if (require('./ai-assist-stock-outliers').comparisonTopic(text)) return 'report';
+  if (require('./ai-assist-customer-statement').discovery(text)) return 'report';
+  if(intent==='profit_opportunities')return null;
+  if (intent==='purchase_budget')return null;
+  if (require('./ai-assist-purchase-budget').allocationTopic(text))return 'report';
+  if (intent !== 'clearance_review' && surplusPromotion(text)) return 'report';
+  if (guide.test(text)) return null;
+  // An anchored read-only lookup may explicitly exclude editing or refunds.
+  if (/\bbar\s*codes?\b/.test(text) && /\b(?:generate|assign|create|allocate)\b/.test(text) &&
+      /\b(?:products?|items?|skus?|missing|without|uncoded)\b/.test(text)) return 'action';
+  if (intent === 'recent_sales' && require('./ask-posnic.service').recentRequest(question)?.single) return null;
+  if (/\b(?:coupons?|promo(?:tion)?s?|offers?|discount codes?)\b/.test(text) &&
+      /\b(?:switch off|stop|turn off|retire|deactivate|disable|close|schedule|issue|create|set up|launch|make(?!\s+(?:any\s+)?money\b)|generate)\b/.test(text))return 'action';
+  if (/\b(?:loyalty|rewards?|points)\b/.test(text) && /\b(?:programme?|scheme|system|plan)\b/.test(text) &&
+      /\b(?:create|introduce|start|launch|establish|enable|activate|set up)\b/.test(text)) return 'action';
+  if (/\b(?:customer|client|pricing)\b/.test(text) && /\b(?:group|category|tier|segment)\b/.test(text) &&
+      /\b(?:open|establish|introduce|start|create|set up|make|add)\b/.test(text)) return 'action';
+  if (/\b(?:customers?|clients?|members?)\b/.test(text) && /\d\s*%/.test(text) &&
+      /\b(?:discount|off)\b/.test(text) && /\b(?:arrange|offer|give|apply|set|create|permanent|ongoing)\b/.test(text)) return 'action';
+  if (/\b(?:category|product group|item group|product department)\b/.test(text) && /\b(?:create|set up|add|start|introduce|make)\b/.test(text))return 'action';
+  if (/\b(?:prices?|pricing)\b/.test(text) && /\b(?:raise|increase|lift|bump|reduce|lower|decrease|cut|drop)\b/.test(text) && /%|percent/.test(text))return 'action';
+  if (/\b(?:goods|merchandise|inventory|shelves|stock)\b/.test(text) &&
+      /\b(?:tied up|locked up|capital|worth|valuation|value)\b/.test(text) && !actionRequest(question))return 'report';
+  if (/\b(?:broken|damaged|lost|counted|physical count|stocktake)\b/.test(text) &&
+      /\b(?:log|write|put|enter|register|record|mark|adjust|counted)\b/.test(text) && /\d/.test(text)) return 'action';
+  if (/\b(?:send|shift|move|relocate|transfer|dispatch)\b/.test(text) && /\bfrom\b.+\bto\b/.test(text) &&
+      /\b(?:stock|packs?|units?|sku|inventory|pieces?)\b/.test(text) && /\d/.test(text)) return 'action';
+  if (/^(?:(?:please|could you|can you)\s+)*(?:post|collect|record|receive|apply)\b/i.test(text) &&
+      /\b(?:invoice|inv-[\w-]+)\b/i.test(text) && /\b(?:payment|cash|collection|upi|transfer|card|cheque)\b/i.test(text))
+    return 'action';
+  if (!actionRequest(question) && /\b(?:costs?|prices?|pricing|priced|costed)\b/.test(text) &&
+      /\b(?:missing|without|never|lack|blank|unset|unpriced|unrecorded|no)\b/.test(text)) return 'report';
+  if (/\b(?:catalog(?:ue)?|product listing)\b/.test(text) &&
+      /\b(?:copy(?:ing)?|share|sharing|assign|publish|replicate)\b/.test(text))
+    return 'action';
+  if (/\b(?:bundle|combo|kit)\b/.test(text) && /\b(?:build|put together|set up|assemble|create|call|name)\b/.test(text))
+    return 'action';
+  if (/\b(?:discontinu(?:e|ed)|withdraw|retire|stop offering|take .+ off (?:the )?(?:menu|till|sale))\b/i.test(text))
+    return 'action';
+  if (ambiguousReversal(text) || receiptWorkflowRequest(text)) return 'action';
+  if (
+    commerceReports.some((key) => reportCapabilities[key].intent === intent) &&
+    /\b(?:and (?:also |which |how |what |show )|as well as)\b/i.test(text)
+  )
+    return 'report';
   if (
     ['unknown', 'sales', 'recent_sales', 'receipt_help'].includes(intent) &&
     actionRequest(question)
   )
     return 'action';
+  if (intent === 'receipt_help' && settlementTopic(text)) return 'report';
   if (intent === 'receipt_help' && /\b(?:typical|usual|worth|value|size)\b/.test(text))
     return 'report';
   if (intent !== 'sales' && intent !== 'unknown') return null;
@@ -75,6 +176,53 @@ function classifyGap(question, intent) {
 }
 
 // A name is data for the customer lookup. It never becomes a database expression.
+function customerInvoices(question) {
+  const period = '(?:today|yesterday|this (?:week|month|year)|last (?:week|month|year))';
+  const text = question.trim().replace(/[?.!]+$/, '').replace(new RegExp('\\s+(?:for )?' + period + '$', 'i'), '');
+  const pattern = new RegExp("^(?:(?:please )?(?:find|show|list|get)(?: me)? )?(?:(?:the|all) )?(?:" + period +
+    "(?:['’]s)? )?(?:(?:cash|(?:(?:credit|debit)[ -])?card|upi) )?(?:invoices?|bills?|receipts?) (?:for|from) (?:customer )?(.+)$", 'i');
+  const name = pattern.exec(text)?.[1];
+  return name && /^[\p{L}\p{M}][\p{L}\p{M}\p{N} .’'-]{0,99}$/u.test(name) ? name : null;
+}
+// Parse the boundaries of receipt filters before customer or tender matching.
+// Keep product and customer labels literal, including words like Cash and Card.
+function customerProductSearch(text, trailingPeriod) {
+  const head=/^(?:(?:please )?(?:find|look up|search(?: for)?|show|list|get)(?: me)? )?(?:(?:the|all|an?) )?(?:(today|yesterday|(?:this|last) (?:week|month|year))(?:['\u2019]s)? )?(?:(cash|(?:(?:credit|debit)[ -])?card|upi) )?(?:sales? )?(?:invoices?|bills?|receipts?) (.+)$/iu.exec(text);
+  if (!head || (head[1] && trailingPeriod)) return null;
+  const forward=/^(?:for|from) (?:customer )?(.{1,100}?) (?:containing|with (?:the )?(?:item|product)) (.{1,100})$/iu.exec(head[3]);
+  const reverse=!forward && /^(?:containing|with (?:the )?(?:item|product)) (.{1,100}?) for customer (.{1,100})$/iu.exec(head[3]);
+  if (!forward && !reverse) return null;
+  const customer=(forward ? forward[1] : reverse[2]).trim();
+  const value=(forward ? forward[2] : reverse[1]).trim();
+  if (!value || !/^[\p{L}\p{M}][\p{L}\p{M}\p{N} .\u2019'-]{0,99}$/u.test(customer)) return null;
+  // Insert disambiguation after the matched name, even if it also occurs in the product.
+  const customerEnd=forward ? text.length-head[3].length+head[3].match(/^(?:for|from) (?:customer )?/i)[0].length+customer.length : text.length;
+  return {field:'product',value,customer,period:head[1] || trailingPeriod,tender:head[2] || '',customerEnd};
+}
+function invoiceSearch(question) {
+  const text = question.trim().replace(/[.!?]+$/, '').replace(/\s+/g,' ');
+  const time = /\s+(?:for\s+)?(today|yesterday|(?:this|last) (?:week|month|year)|all time)$/i.exec(text);
+  const openText = time ? text.slice(0,time.index) : text;
+  const combined=customerProductSearch(openText,time?.[1]);
+  if (combined) return combined;
+  const open = /^(?:(?:please )?(?:find|show|list|get)(?: me)?\s+)?(?:all\s+)?(?:unpaid|outstanding)\s+(?:sales?\s+)?(?:invoices?|bills?|receipts?)(?:\s+for\s+(?:customer\s+)?(.+))?$/iu.exec(openText);
+  if (open) return {field:'unpaid',customer:open[1],period:time?.[1]};
+  const request = /^(?:please\s+)?(?:find|look up|search(?: for)?|show|list|get)(?: me)?\s+(?:(?:the|all|an?)\s+)?(?:invoices?|bills?|receipts?)\s+(.+)$/iu.exec(text);
+  if (!request) return null;
+  const period = /\s+(?:for\s+)?(today|yesterday|(?:last|this) (?:week|month|year)|all time)$/i.exec(request[1]);
+  const selector = period ? request[1].slice(0,period.index) : request[1];
+  const phone = /^(?:(?:for|by|with|using)\s+)?(?:customer\s+)?(?:phone|mobile)(?:\s+number)?\s*[:#]?\s*(\+?[\d() -]+)$/i.exec(selector);
+  if (phone) {
+    const digits=phone[1].replace(/\D/g,'');
+    if (digits.length>=5 && digits.length<=15) return {field:'phone',value:digits,period:period?.[1]};
+  }
+  const product = /^(?:containing|with (?:the )?(?:item|product)|for (?:the )?(?:item|product)|by product)\s+(.{1,100})$/iu.exec(selector);
+  if (product) return {field:'product',value:product[1].trim(),period:period?.[1]};
+  const number = /^(?:(?:by |using )?(?:invoice |receipt |bill )?(?:number|no\.?|id)\s*[:#]?\s*|#)([\w./-]{1,100})$/i.exec(selector);
+  const identifier = number?.[1] || (/^(?=[\w./-]*\d)[\w./-]{1,100}$/.test(selector) && selector);
+  if (identifier) return {field:'number',value:identifier,period:period?.[1]};
+  return null;
+}
 function namedRevenue(question) {
   const period =
     '(?:today|yesterday|this (?:week|month|year)|last (?:week|month|year)|all[ -]time)';
@@ -94,17 +242,33 @@ function namedRevenue(question) {
     ? name
     : null;
 }
-const toolsByReport = {
-  total: 'recorded_total',
-  customer: 'customer_revenue',
-  average: 'sales_averages',
-  receipt: 'receipt_average',
-  latest: 'recent_sales',
-  daily: 'daily_sales_average',
-  items: 'top_items',
-  peak: 'peak_sales_day',
-  bill: 'largest_bill',
-};
+// Availability changes have one direction and one complete product reference.
+// Keep modifiers outside the provider's control, including for JSON-only models.
+function availabilityScope(question) {
+  const text=question.trim().replace(/^(?:(?:please|can you|could you|would you|i want you to)\s+)+/i,'').replace(/[?!.]+$/,'');
+  const restore=/^(?:make\s+(.+?)\s+available(?: for sale)? again|(?:bring|put)\s+(.+?)\s+back on (?:sale|the till|the menu)|(?:start offering|resume selling|reactivate|unarchive)\s+(.+?)(?:\s+again)?)$/i;
+  const withdraw=/^(?:stop offering|stop selling|withdraw|discontinue|take)\s+(.+?)(?:\s+(?:for sale|from sale|off (?:sale|the till|the menu)))?$/i;
+  const plain=text.replace(/^(?:do not|don['’]t|never)\s+/i,'');
+  if (/\d\s*(?:%|percent\b)|\b(?:discount|coupon)\b/i.test(plain))return null;
+  if (/^(?:reactivate|unarchive)\s+(?:the\s+)?(?:customer|employee|account|supplier|subscription|user|outlet|branch)\b/i.test(plain))return null;
+  const opening=restore.exec(plain);
+  if (/^withdraw\b/i.test(plain) && !/^withdraw\s+(?:(?:the\s+)?(?:sku|product|item)\s+|.+\s+from sale$)/i.test(plain)) return null;
+  const closing=!opening && (!/^take /i.test(plain)||/ off (?:sale|the till|the menu)$/i.test(plain)) && withdraw.exec(plain);
+  const saleTopic=/^(?:make|bring|put)\b.*\b(?:available(?: for sale)? again|back on (?:sale|the till|the menu))\b/i.test(plain) ||
+    /^take\b.*\boff (?:sale|the menu|the till)\b/i.test(plain);
+  if(!opening&&!closing&&!saleTopic)return null;
+  const clarify=answer=>({reply:{mode:'clarification',answer,suggestions:[]}});
+  if(plain!==text)return clarify('I left product availability unchanged.');
+  if(/\b(?:unless|if|except|when|after|before|tomorrow|later|next|until|every|schedule|tonight)\b/i.test(text))
+    return clarify('Availability changes take effect when approved. I haven’t scheduled a change or applied a condition. Ask for one SKU when you’re ready.');
+  if(/\b(?:and|or|all|both|outlets?|branches)\b|[,;]/i.test(text))
+    return clarify('Which single product should change at this outlet? Give one SKU at a time. Nothing changed.');
+  const product=(opening||closing)?.slice(1).find(Boolean)?.replace(/^(?:the\s+)?(?:sku|product|item)\s+/i,'').trim();
+  if(!product || /\b(?:stock|backup|deleted|refund|returns?|never|not|without|instead|don['’]t)\b/i.test(product))
+    return clarify('Give one product name or SKU to review its sale availability. Stock and deleted records are managed separately.');
+  return {product,tool:opening?'restore_product':'withdraw_product'};
+}
+
 function actionPreview(plan, question) {
   const fields = plan?.arguments;
   if (
@@ -115,19 +279,52 @@ function actionPreview(plan, question) {
   )
     return null;
   let command;
+  if (['coupon_retire','customer_coupon','quantity_coupon','seasonal_coupon'].includes(plan.command))
+    command=require('./ai-assist-coupons').modelCommand(plan.command,fields,question);
+  if (plan.command==='loyalty_program' && Object.keys(fields).length===0 &&
+      /\b(?:loyalty|rewards?|points)\b/i.test(question) && /\b(?:programme?|scheme|system|plan)\b/i.test(question) &&
+      /\b(?:create|open|introduce|start|set up|launch|establish|enable|activate)\b/i.test(question) &&
+      !/\b(?:don't|never|not|except|if|discount|rate|per|every|only|expiry|tiers?|branches|outlets|employees?|staff|referrals?)\b|[\d%]/i.test(question))
+    command='Create a loyalty rewards programme';
+  if (plan.command==='customer_group' && Object.keys(fields).length===1 && fields.name &&
+      /\b(?:customer|client|pricing)\b/i.test(question) && /\b(?:group|category|tier|segment)\b/i.test(question) &&
+      /\b(?:create|open|introduce|start|set up|make|add|establish)\b/i.test(question) &&
+      !/\b(?:don't|never|not|except|if|price list|discount|tax|outlets?|branches|delete|remove|rename|assign|move|products?|items?)\b|%/i.test(question)) {
+    command='Create customer group named '+fields.name;
+    if(require('./ai-assist-customer-group').parse(command)?.name!==fields.name)return null;
+  }
+  if (plan.command==='group_pricing' && Object.keys(fields).length===2 &&
+      fields.target && /^\d+(?:\.\d{1,2})?$/.test(fields.percent) &&
+      /\b(?:customers?|members?|clients?|price list|pricing)\b/i.test(question) &&
+      !/\b(?:today|tomorrow|until|except|only|once|temporary|week|month|coupon|sale|cart|invoice|increase|markup|exclude|unless|if|above|below|minimum|without|not|don't)\b/i.test(question) &&
+      !/[\r\n]/.test(fields.target) && question.match(/\d+(?:\.\d+)?\s*%/g)?.length===1 &&
+      question.match(/(\d+(?:\.\d+)?)\s*%/)?.[1]===fields.percent) {
+    if (/\b(?:customer|client|member)\s+(?!group\b|category\b)/i.test(question)) return null;
+    command='Give '+fields.target+' customers '+fields.percent+'% off';
+    if(require('./ai-assist-group-pricing').parse(command)?.target!==fields.target)return null;
+  }
+  if (plan.command==='customer_contact' && Object.keys(fields).length===3 &&
+      fields.target && fields.value && /^(phone|email)$/.test(fields.field) &&
+      !/\b(?:supplier|employee|staff|vendor|owner|admin|my|our|shop|company)\b/i.test(question) &&
+      !/\b(?:him|her|them|his|their|this|that|last|previous)\b/i.test(fields.target) &&
+      !/[\r\n]/.test(fields.target+fields.value)) {
+    command='Update customer '+fields.target+' '+fields.field+' to '+fields.value;
+    const parsed=require('./ai-assist-customer-contact').parse(command);
+    if(parsed?.target!==fields.target || parsed.field!==fields.field)return null;
+  }
   if (
     plan.command === 'customer' &&
     /^[+]?\d{10,15}$/.test(fields.phone || '') &&
     fields.name?.length <= 100
   )
     command = 'Add customer ' + fields.name + ' ' + fields.phone;
+  const discount = plan.command === 'discount' && require('./ai-assist-discount-scope').scopeOfDiscount(question);
   if (
-    plan.command === 'discount' &&
+    discount &&
     /^\d+(?:\.\d+)?$/.test(fields.percent || '') &&
     Number(fields.percent) > 0 &&
     Number(fields.percent) <= 100 &&
-    /%|percent/i.test(question) &&
-    /\b(all|every|each)\b/i.test(question)
+    discount.scope === 'items' && discount.rate === Number(fields.percent)
   )
     command = 'Apply ' + fields.percent + '% discount to all items';
   if (
@@ -137,6 +334,108 @@ function actionPreview(plan, question) {
     fields.item?.length <= 120
   )
     command = 'Sell ' + fields.quantity + ' x ' + fields.item + ' for cash';
+  if (plan.command==='create_variants' && fields.product?.length<=120 &&
+      /\b(?:sizes?|colou?rs?|variants?|variations?)\b/i.test(question) &&
+      !/\b(?:replace|remove|delete|not|don't|if|except|without|only|price|cost|stock|quantity|tax|discount|outlets?|branches|how)\b|[%₹$]/i.test(question) &&
+      !/[;:]/.test(fields.product) &&
+      (!fields.sizes || /\bsizes?\b/i.test(question)) && (!fields.colours || /\bcolou?rs?\b/i.test(question))){
+    command='Create variants for '+(/\bsku\b/i.test(question)?'SKU ':'')+fields.product+
+      (fields.sizes?'; sizes: '+fields.sizes:'')+(fields.colours?'; colours: '+fields.colours:'');
+  }
+  if (plan.command==='categorise_products' && /\b(?:products|items|skus|merchandise)\b/i.test(question) &&
+      /\b(?:uncategori[sz]ed|unclassified|missing|without|no|lack|lacking|unassigned|empty|blank)\b/i.test(question) &&
+      /\b(?:group|file|sort|categori[sz]e|assign|classify|organise|organize|suggest|match)\b/i.test(question) &&
+      !question.replace(/\b(?:please|can|could|would|you|group|file|sort|categori[sz]e|assign|classify|organi[sz]e|suggest|match|categories|category|all|the|our|my|a|products|items|skus|merchandise|that|which|are|is|still|without|lack|lacking|empty|missing|blank|uncategori[sz]ed|unassigned|unclassified|no|to|for|in|into|with|their|existing|automatically)\b/gi,'').replace(/[\s.?!]/g,''))
+    command='Categorise uncategorised products';
+  if (plan.command==='assign_barcodes' && /\b(?:products|items|skus|every)\b/i.test(question) && /\bbar\s*codes?\b/i.test(question) &&
+      /\b(?:missing|without|lack|lacking|absent|empty|blank|uncoded)\b/i.test(question) &&
+      /\b(?:generate|issue|give|allocate|fill|assign|create|make|add)\b/i.test(question) &&
+      !question.replace(/\b(?:please|can|could|would|you|generate|issue|give|allocate|fill|assign|create|make|add|all|every|any|the|our|a|an|new|internal|products?|items?|skus?|that|which|are|is|missing|without|lack|lacking|absent|empty|blank|uncoded|bar\s*codes?|codes?|one|them|to|for|in|with)\b/gi,'').replace(/[\s.?!]/g,''))
+    command='Generate missing barcodes';
+  if (plan.command==='create_category' && fields.name?.length<=100 &&
+      /\b(?:category|product group|item group|product department)\b/i.test(question) &&
+      !/\b(?:don't|not|except|unless|if|discount|tax|outlets?|branches|customer|supplier|expense|delete|remove|rename|assign|move)\b|%/i.test(question))
+    command='Create product category named '+fields.name;
+  if (plan.command === 'category_prices' && fields.category?.length<=100 &&
+      !/\b(?:not|never|don't|except|exclude|unless|if|only|and|or|discount|cost|supplier|purchase|mrp|branch|outlet|tomorrow|next|week|month|later|schedule|wholesale|customer)\b/i.test(question)) {
+    const verbs=question.match(/\b(?:raise|increase|lift|bump|reduce|lower|decrease|cut|drop)\b/gi)||[];
+    const amounts=question.match(/\d+(?:\.\d+)?/g)||[];
+    if(verbs.length===1 && amounts.length===1 && amounts[0]===fields.percent &&
+       /\d\s*(?:%|percent\b)/i.test(question) && /\b(?:prices?|pricing)\b/i.test(question)){
+      const action=/^(raise|increase|lift|bump)$/i.test(verbs[0])?'Raise':'Lower';
+      command=action+' selling prices in '+fields.category+' by '+fields.percent+'%';
+    }
+  }
+  if (plan.command === 'restore_product' && fields.product?.length <= 200) {
+    const surrounding=question.toLowerCase().replace(fields.product.toLowerCase(),' ');
+    if (/\b(?:resume selling|sell again|back (?:on sale|on the till|on the menu)|reactivate|unarchive|start offering|available (?:for sale )?again)\b/.test(surrounding) &&
+        !/\d|\b(?:if|unless|except|all|every|never|not|don't|stop|delete[ds]?|purge|backup|stock|returns?|and|or|tomorrow|later|without|other|branch|outlet)\b/.test(surrounding))
+      command = 'Restore ' + (/\bsku\b/i.test(question) ? 'SKU ' : 'product ') + fields.product;
+  }
+  if (plan.command === 'withdraw_product' && fields.product?.length <= 200 &&
+      !/\b(?:withdraw(?:al)?\s+(?:cash|money|funds)|register|drawer|bank|do not|not|don['’]t|never)\b/i.test(question) &&
+      !/\b(?:resume|again|back on sale|reactivate|unarchive|restore)\b/i.test(question) &&
+      // Removing damaged units must never be interpreted as delisting a SKU.
+      !/\b(?:damag(?:e|ed)|broken|loss|lost|expired|missing|write.off|stocktake|kharab|nuksan)\b|खराब|नुकसान|क्षति|சேத|இழப்ப|உடைந்த|காலாவதி/iu.test(question) &&
+      !/\d/u.test(question.toLowerCase().replace(fields.product.toLowerCase(),'')) &&
+      !/\b(?:instead|unless|only if|except|all outlets|all branches|don't|do not|delete|purge)\b/i.test(question))
+    command = 'Archive ' + (/\bsku\b/i.test(question) ? 'SKU ' : 'product ') + fields.product;
+  if (plan.command === 'define_bundle' && fields.name?.length <= 100 && fields.contents?.length <= 600 &&
+      !/[%$₹€£]|\b(?:discount|price|cost|instead|unless|exclude|without|not|don't)\b/i.test(question))
+    command = 'Create bundle ' + fields.name + ' with ' + fields.contents;
+  if (plan.command === 'physical_stock' && fields.goods?.length<=160 &&
+      /^\d+(?:\.\d{1,3})?\s+\S/.test(fields.goods) &&
+      !/\b(?:if|unless|not|never|except|without|and|or|instead|don't|later|tomorrow|yesterday|should|recommend|price|cash|sales?|customers?)\b|[?]/i.test(question)) {
+    const reason=fields.reason?.toLowerCase();
+    const match=question.toLowerCase().match(/\b(?:broken|damaged|lost|counted|physical count|stocktake)\b/g);
+    const offset=question.toLowerCase().indexOf(fields.goods.toLowerCase());
+    if(match?.length===1 && reason===match[0] && offset>0 && /\s/.test(question[offset-1]) &&
+        !/\d/.test(question.toLowerCase().replace(fields.goods.toLowerCase(),'')) &&
+        !/[\p{L}\p{N}]/u.test(question[offset+fields.goods.length]||'')) {
+      const prefix=['broken','damaged'].includes(reason)?'Record damage ':reason==='lost'?'Record loss ':'Counted ';
+      command=prefix+fields.goods;
+    }
+  }
+  if (plan.command === 'stock_transfer' && fields.source?.length<=120 && fields.destination?.length<=120 &&
+      fields.goods?.length<=160 && /^[1-9]\d*\s+\S/.test(fields.goods) &&
+      /\b(?:send|shift|move|relocate|transfer|dispatch)\b/i.test(question) &&
+      !/\b(?:if|unless|not|never|except|without|and|or|instead|don't|later|tomorrow|yesterday|should|recommend|price|cash)\b/i.test(question)) {
+    const literal = fields.goods+' from '+fields.source+' to '+fields.destination;
+    if (question.toLowerCase().replace(/[.?!]$/,'').endsWith(' '+literal.toLowerCase()))
+      command = 'Transfer '+literal;
+  }
+  if (plan.command === 'branch_share' && fields.item?.length <= 120 && fields.destination?.length <= 120 &&
+      !/\b(?:stock transfer|move stock|quantity|except|without|unless|instead|only if|don't|not|all branches)\b/i.test(question)) {
+    const selector = /\bsku\b/i.test(question) ? 'SKU' : 'product';
+    command = 'Copy ' + selector + ' ' + fields.item + ' to branch ' + fields.destination;
+  }
+  if (plan.command === 'supplier_order' && fields.supplier?.length <= 160 &&
+      !/\d|[@%₹$€£]|\b(?:cancel|refund|send|without|except|instead|unless|don't|not)\b/i.test(question.replace(fields.supplier,'')))
+    command = 'Prepare a purchase order for ' + fields.supplier;
+  if (plan.command === 'expense_create' && fields.category?.length<=80 &&
+      /^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,4})?$/.test(fields.amount||'') &&
+      /\b(?:log|record|enter|add|post|book|put|note|write)\b/i.test(question) &&
+      !/[$€£¥%]|\b(?:yesterday|last|next|tomorrow|every|monthly|weekly|not|don't|cancel|except|unless|instead|if|without|supplier|invoice|refund|purchase|credit|payment|customer|and|branch|outlet|dollars?|usd|eur|gbp|kwd|aed|card|upi)\b/i.test(question)) {
+    const amounts=question.match(/\d+(?:[.,]\d+)*/g)||[];
+    if (amounts.length===1 && amounts[0]===fields.amount)
+      command='Record '+(/₹|\b(?:inr|rs)\b/i.test(question)?'INR ':'')+fields.amount+' for '+fields.category+' expense';
+  }
+  if (plan.command === 'invoice_payment' &&
+      /^[\w./-]{1,100}$/.test(fields.invoice || '') && /^\d+(?:\.\d{1,2})?$/.test(fields.amount || '') &&
+      (!Object.hasOwn(fields,'method') || /^(?:cash|card|upi|cheque|bank transfer)$/i.test(fields.method)) &&
+      !/[$€£¥%]|\b(?:refund|discount|supplier|void|cancel|reverse|split|instead|don't|not)\b/i.test(question)) {
+    const rest = question.replace(fields.invoice,'');
+    const amounts = rest.match(/\d+(?:[.,]\d+)*/g) || [];
+    const tenders = rest.match(/\b(?:cash|card|upi|cheque|bank transfer)\b/gi) || [];
+    if (tenders.length > 1 || (tenders[0] || '').toLowerCase() !== (fields.method || '').toLowerCase() ||
+        /\b(?:if|unless|except|tomorrow|later|or|partly|instead|should|would have|pending|unpaid|wallet|credit)\b/i.test(rest)) return null;
+    if (amounts.length === 1 && amounts[0] === fields.amount) {
+      const currency = /₹|\bINR\b/i.test(rest) ? 'INR ' : '';
+      if (!/\b(?:dollars?|USD|EUR|GBP|AED)\b/i.test(rest)) {
+        command = 'Collect '+currency+fields.amount+(fields.method?' '+fields.method:'')+' for invoice '+fields.invoice;
+      }
+    }
+  }
   if (!command) return null;
   return {
     answer: 'Review this command. Select it to edit or send it.',
@@ -144,75 +443,287 @@ function actionPreview(plan, question) {
     mode: 'model_action_preview',
   };
 }
-function toolSpec(name, description, properties, required) {
+const registry = require('./ai-assist-action-registry');
+const { toolSpec, literal } = registry;
+// Limit the provider schema for a single, unfiltered checkout lookup. Any
+// extra vocabulary (person, date, action or filter) keeps the full planner.
+function plainCheckoutLookup(question) {
+  const text = question.toLowerCase().replace(/[?.!,]+$/g, '').trim();
+  if (!/\b(?:(?:last|latest|newest|previous|most recent) (?:sale|transaction|receipt|checkout|ticket|bill|invoice)|just (?:rang|rung|sold|billed|recorded|charged))\b/.test(text))
+    return false;
+  return text.split(/\s+/).every(word => checkoutWords.has(word));
+}
+const checkoutWords = new Set(('please show me us pull up bring find fetch open view read see details items lines contents of what whatever was were went into on in the a our my that we i can could you just rang rung through sold billed recorded charged last latest newest previous most recent sale transaction receipt checkout ticket bill invoice').split(' '));
+
+function providerTools(reports, operation, targets) {
+  const actions = registry.tools(operation, targets);
+  return [
+    ...['cashier','customer'].map(subject => toolSpec('continue_' + subject + '_report',
+      'Continue the current sales report for the same ' + subject + '. Supply only the changed period or payment method. Unspecified filters stay unchanged. Use all to explicitly remove the payment filter.',
+      {period:{type:'string',enum:periods}, tender:{type:'string',enum:['cash','card','upi','all']}}, [])),
+    toolSpec('expected_supplier_deliveries',
+      'Find what suppliers still owe the shop on unfilled purchase orders due in a future calendar period. Use the expected arrival date and remaining units. Historical stock receipts record goods already delivered.',
+      {period:{type:'string',enum:futureDeliveryPeriods}}, ['period']),
+    toolSpec(expiryPricing.name,expiryPricing.description,{period:{type:'string',enum:expiryPricing.periods},
+      days:{type:'integer',minimum:1,maximum:365}},['period']),
+    toolSpec(stockExpiry.name,stockExpiry.description,{period:{type:'string',enum:stockExpiry.periods},
+      days:{type:'integer',minimum:1,maximum:365}},['period']),
+    toolSpec(
+      'commerce_review',
+      'Run two or three distinct stock, category, customer-frequency, payment breakdown or sales trend reports for the same outlet and period. Use only when the operator asks for all of them. No other filters or actions.',
+      {
+        reports: { type: 'array', items: { type: 'string', enum: offeredCommerce(reports) } },
+        period: { type: 'string', enum: periods },
+      },
+      ['reports']
+    ),
+    toolSpec(
+      'report',
+      Object.keys(reports).length>0 && Object.keys(reports).length<=3
+        ? 'Read shop data. '+Object.entries(reports).map(([name,description])=>name+' — '+description).join(' ')
+        : 'Read shop data. For directory matching and repeated registrations use customerMatches when available. Choose report=latest to display the last completed checkout, including what was just sold or rung up. Omit the period for this lookup.',
+      {
+        report: { type: 'string', enum: Object.keys(reports) },
+        period: { type: 'string', enum: periods },
+        customerName: literal,
+        ...(reports.employee ? { employeeName: literal } : {}),
+      },
+      ['report']
+    ),
+    ...actions.commercial,
+    toolSpec('basket_enquiry', 'Look up current outlet catalog prices including tax, check quantities on hand, or find in-stock variants. Copy the complete item list and all quantities verbatim. Use for a prospective basket. Historical sales, price changes, discounts requested by the operator and purchase costs require other operations.',
+      { enquiry:{type:'string',enum:['price','availability','alternatives']}, items:literal }, ['enquiry','items']),
+    ...actions.operations,
+    toolSpec(
+      'outside_scope',
+      'A standalone general-interest task unrelated to Posnic or operating the shop. Past-due bills and customer communication are shop operations. Ambiguous POS questions use clarify.',
+      {},
+      []
+    ),
+    toolSpec(
+      'clarify',
+      'The request is ambiguous, unsupported, or asks for documentation.',
+      {},
+      []
+    ),
+  ];
+}
+function decodeTool(call, tools) {
+  if (!call || typeof call.input !== 'object' || !call.input || Array.isArray(call.input))
+    return null;
+  const schema = tools.find((entry) => entry.toolSpec.name === call.name)?.toolSpec.inputSchema
+    .json;
+  if (
+    !schema ||
+    schema.required.some((key) => !Object.hasOwn(call.input, key)) ||
+    Object.keys(call.input).some((key) => !Object.hasOwn(schema.properties, key))
+  )
+    return null;
+  if (call.name === 'outside_scope') return { outside_scope: true };
+  if (call.name === 'continue_customer_report') return {customerFilters:call.input};
+  if (call.name === 'continue_cashier_report') return {cashierFilters:call.input};
+  if (call.name === 'expected_supplier_deliveries')
+    return futureDeliveryPeriods.includes(call.input.period) ? {report:'outstandingOrders',period:call.input.period} : null;
+  if (call.name === expiryPricing.name) return {expiryPricing:call.input};
+  if (call.name === stockExpiry.name) return {expiry:call.input};
+  if (call.name === 'basket_enquiry') return { basket:call.input };
+  if (call.name === 'commerce_review') return { review: call.input };
+  if (call.name === 'report') return { ...call.input, period: call.input.period ?? null };
+  return registry.decode(call, schema);
+}
+function settlementTopic(text) {
+  return /\b(?:acquirer|processor|gateway|bank|merchant)\b/i.test(text) &&
+    /\b(?:payouts?|deposits?|remittances?|settlements?|statements?)\b/i.test(text);
+}
+
+function chooseWindow(question, pending) {
+  const choices=[...new Set(Array.from(question.toLowerCase().matchAll(
+    /\b(?:today|yesterday|(?:this|previous|last|current)\s+(?:week|month|year))\b/g
+  ),match=>match[0].replace(/\s+/g,' ').replace('previous ','last ').replace('current ','this ')))];
+  const combined=Boolean(pending.pending_reports);
   return {
-    toolSpec: {
-      name,
-      description,
-      inputSchema: { json: { type: 'object', properties, required } },
-    },
+    mode:'clarification',
+    answer:combined
+      ? 'These reports need one shared date range. Which period should I use?'
+      : 'Which period should I use for this report? Choose today, yesterday, or a current or previous week, month or year.',
+    period_selection:true,
+    suggestions:choices.length>1?choices:['today','yesterday','this week','last month'],
+    ...pending,
   };
 }
-const literal = { type: 'string', description: 'Copy the exact value supplied by the operator.' };
-const providerTools = [
-  toolSpec(
-    'report',
-    'Run a live report covering the complete question.',
-    {
-      report: { type: 'string', enum: Object.keys(reports) },
-      period: { type: 'string', enum: periods },
-      customerName: literal,
-    },
-    ['report']
-  ),
-  toolSpec(
-    'add_customer',
-    'Prepare a customer record for someone being added to the shop customer book.',
-    { name: literal, phone: literal },
-    ['name', 'phone']
-  ),
-  toolSpec(
-    'discount_items',
-    'Prepare a percentage discount across all items.',
-    { percent: literal },
-    ['percent']
-  ),
-  toolSpec(
-    'cash_sale',
-    'Prepare a cash sale for an item when cash is explicitly requested.',
-    { item: literal, quantity: literal },
-    ['item', 'quantity']
-  ),
-  toolSpec(
-    'receipt_review',
-    'Open an existing sale for return or edit in POS. Use current for a bill under discussion, latest only for the most recent sale. For multiple tasks or an ambiguous target choose clarify.',
-    {
-      operation: { type: 'string', enum: ['return', 'editor'] },
-      target: { type: 'string', enum: ['current', 'latest'] },
-    },
-    ['operation', 'target']
-  ),
-  toolSpec(
-    'outside_scope',
-    'A standalone general-interest task unrelated to Posnic or operating the shop. Ambiguous POS questions use clarify.',
-    {},
-    []
-  ),
-  toolSpec('clarify', 'The request is ambiguous, unsupported, or asks for documentation.', {}, []),
-];
-function decodeTool(call) {
-  if (!call || typeof call.input !== 'object' || !call.input) return null;
-  if (call.name === 'outside_scope') return { outside_scope: true };
-  if (call.name === 'receipt_review') return { command: 'receipt_review', arguments: call.input };
-  if (call.name === 'report') return { ...call.input, period: call.input.period ?? null };
-  const commands = { add_customer: 'customer', discount_items: 'discount', cash_sale: 'cash_sale' };
-  return Object.hasOwn(commands, call.name)
-    ? { command: commands[call.name], arguments: call.input }
-    : null;
+
+// Financial summaries use the question or a verified prior report. A valid
+// provider enum alone is not evidence that the operator chose those dates.
+function reportWindow(question, previous, { ledger=false, name }={}) {
+  let text=question.normalize('NFC').toLowerCase();
+  if(typeof name==='string' && name.trim())text=text.replace(name.normalize('NFC').toLowerCase(),' ');
+  text=text.replace(/\b(?:the )?(?:previous day|day before today)\b/g,'yesterday')
+    .replace(/\b(?:the )?(?:prior|preceding) (week|month|year)\b/g,'last $1')
+    .replace(/\b(?:week|month|year)[ -]to[ -]date\b/g,word=>'this '+word.split(/[ -]/)[0])
+    .replace(/\b([wmy])td\b/g,(_,unit)=>'this '+({w:'week',m:'month',y:'year'})[unit]);
+  if(ledger && unsupportedLedgerWindow(text))return;
+  if(!ledger && /\b(?:after|before|through|until|since)\s+(?:today|yesterday|last|this|previous|current)|\b(?:day before yesterday|quarters?|fiscal|q[1-4]|\d{4}|all time|lifetime|tonight|this morning|this afternoon|last night)\b/.test(text))return;
+  if(!ledger && namedCalendarDate(text))return;
+  const period=require('./ask-posnic.service').activityPeriod(text,null);
+  if(period!==null)return periods.includes(period)?period:undefined;
+  if(/\b(?:same|that)\s+(?:date|period|range|time frame|window|day|week|month|year)\b/.test(text)){
+    const prior=String(previous?.period||'').replace('_',' ');
+    const window=/^(week|month|year)$/.test(prior)?'this '+prior:prior;
+    return periods.includes(window)?window:undefined;
+  }
+  return null;
 }
+
+function unsupportedLedgerWindow(question) {
+  // Allow business qualifiers such as "before issuance" while refusing
+  // calendar constraints this report cannot represent.
+  const text=question.toLowerCase().replace(/\bbefore\s+(?:issuance|issuing|issue|posting|dispatch|delivery|payment)\b/g,'');
+  if (/\b(?:before|after|through|until|earlier|recent(?:ly)?|tonight|morning|afternoon|evening|night|weekends?|quarters?|fiscal|mtd|ytd|q[1-4]|\d{4}|\d{1,2}[/.]\d{1,2})\b/.test(text)) return true;
+  return namedCalendarDate(text);
+}
+
+function namedCalendarDate(text) {
+  const calendar=require('moment-timezone').localeData('en');
+  // Short weekdays can be ordinary words ("stock sat on the shelf").
+  const names=[...calendar.months(),...calendar.monthsShort(),...calendar.weekdays(),'Sept'];
+  if(/\b(?:on|for|from|last|this|previous|next)\s+(?:mon|tue|wed|thu|fri|sat|sun)\b/.test(text))return true;
+  const words=text.replace(/^\s*may (?:i|we)\b/,'').split(/\W+/);
+  return names.some(name=>words.includes(name.toLowerCase()));
+}
+
 async function clarify(question, kind, context, ask = ai.ask) {
+  // Ignore inherited or malformed flags, including on direct follow-up tools.
+  context = { ...context };
+  for (const key of Object.keys(context)) {
+    if (key.endsWith('Allowed')) context[key] = context[key] === true;
+  }
+  if (kind === 'action' && context.mode === 'read') {
+    return {
+      mode: 'clarification',
+      answer: 'AI Assist has read-only access here. Nothing changed. If you have permission, choose “Ask before changes” and try again. Otherwise, ask a shop administrator for access.',
+      suggestions: [],
+    };
+  }
+  if (kind === 'action' && ambiguousReversal(question)) return {
+    mode:'clarification',
+    answer:'Do you mean a customer refund, a supplier return or a payment correction? Please include the receipt or reference number.',
+    suggestions:[],
+  };
+  const availability=kind!=='report' && availabilityScope(question);
+  if(availability?.reply)return availability.reply;
+  if(availability && (context.mode==='read' || !context.commands?.includes(availability.tool)))
+    return {mode:'clarification',answer:'Changing product availability needs item read and write access and a mode that allows changes. Nothing changed.',suggestions:[]};
+  const composite=require('./ai-assist-business-health').composite(question);
+  const available = availableReports({...context,businessHealthAllowed:composite && context.businessHealthAllowed});
+  // Narrow performance comparisons to reports that preserve attribution.
+  const teamComparison = /\b(?:employees|cashiers|salespeople|staff|operators)\b/i.test(question) &&
+    /\b(?:sales|revenue|takings|turnover)\b/i.test(question) && /\b(?:compar(?:e|ing|ison)|across|among)\b/i.test(question) &&
+    !/\b(?:named|for|versus|vs|between|previous|hours?|products?|items?|top|highest|lowest|best|profit|commissions?|cash|cards?|upi|refunds?|discounts?|margin|average|shift|growth|changes?)\b/i.test(question);
+  const teamMetrics = teamComparison || /\b(?:cashiers?|staff|employees?|checkout operators?|salespeople|salespersons?)\b/i.test(question) &&
+    /\b(?:productivity|performance|ticket size|average bill|per (?:selling |active )?day)\b/i.test(question);
+  // Product cost can be a deduction across the whole outlet. Distinguish
+  // it from requests grouped by item before narrowing the report catalogue.
+  const financeSubject = question.replace(/\bproduct costs?\b/gi,'COGS');
+  const earningsTopic = (require('./ai-assist-income-language').incomeAfterCosts(financeSubject) || /\b(?:bottom line|earnings|earn(?:ed)?\b(?=.*\bCOGS)|profit|left (?:over )?(?:after|before)|before (?:operating |business )?(?:overheads?|expenses?))\b/i.test(financeSubject)) &&
+    !/\b(?:items?|products?|customers?|suppliers?|branches|employees?|cashiers?|categories|margin by)\b/i.test(financeSubject);
+  // A single-period total cannot answer a request about what moved.
+  const ratioTopic = earningsTopic && require('./ai-assist-income-language').earningsRatio(financeSubject);
+  const earningsMovement = earningsTopic && require('./ai-assist-profit-drivers').supported(question) &&
+    /\b(?:movements?|shifts?|swings?|changes?|fluctuations?|drivers?|declines?|slide|slump|drop|gains?|dips?)\b/i.test(question);
+  // Restrict the model to the requested accounting basis when the language
+  // unambiguously distinguishes product cost from operating expenses.
+  const basis = earningsTopic && !earningsMovement && require('./ai-assist-income-language').expenseBasis(financeSubject);
+  const earningKey = basis==='gross_profit' ? (ratioTopic?'grossMargin':'grossProfit')
+    : basis==='profit' ? (ratioTopic?'netMargin':'netProfit') : null;
+  const spendingTopic = !earningsTopic && !/\b(?:checkouts?|receipts?|bills?|sales? transactions?)\b/i.test(question) && /\b(?:overheads?|expenses?|spent|outgoings?|spending)\b/i.test(question) &&
+    !/\b(?:sales|profit|revenue|products?|items?|customers?|clients?|shoppers?|patrons?|buyers?|guests?|members?|vendors?|suppliers?|purchases?|orders?|inventory|income)\b/i.test(question);
+  const taxTopic = /\b(?:input (?:tax )?credits?|output tax|tax heads?|indirect lev(?:y|ies)|igst|cgst|sgst)\b/i.test(question) &&
+    !/\b(?:customers?|suppliers?|products?|items?|invoices?|compare|overheads?|earnings)\b/i.test(question);
+  const tenderCounts = /\b(?:tenders?|payment methods?|electronic payments?|card|upi)\b/i.test(question) &&
+    /\b(?:counts?|counted|shift end|closings?|reconcil\w*|tall(?:y|ies|ied)|discrepanc\w*)\b/i.test(question) &&
+    !/\b(?:bank|settlements?|customers?|suppliers?|sales count|how many)\b/i.test(question);
+  // Narrow ambiguous financial questions by the requested scope before
+  // asking the model to choose a metric. Never offer a sales-only substitute.
+  const moneyMovement = /\b(?:inflows?|incoming|came in|money in|collections?)\b/i.test(question) &&
+    /\b(?:outflows?|outgoing|went out|money out|disbursements?|supplier payments?)\b/i.test(question);
+  const pricePlanning = /\b(?:charge|sell for|prices?|pricing|reprice|raise|increase prices?)\b/i.test(question) &&
+    /\b(?:profits?|profitability|margins?|more per (?:product|item))\b/i.test(question) &&
+    /\b(?:could|would|should|better|raise|recommend|improve|suggest|opportunities|higher)\b/i.test(question) &&
+    !/\b(?:did|was|were|earned|sold|recorded|lost|paid|last|yesterday|sales|actual)\b/i.test(question);
+  const merchandiseEarnings = /\b(?:merchandise|products?|items?|skus?)\b/i.test(financeSubject) &&
+    /\b(?:earn\w*|profits?|profitability|margin\w*)\b/i.test(question) && !/\b(?:employees?|customers?|categories|branches)\b/i.test(question);
+  const surplusTopic = surplusPromotion(question);
+  // A calendar-month series cannot be answered by the daily report (31 visible days).
+  const monthAxis=require('./ai-assist-monthly-sales').hasAxis(question) &&
+    /\b(?:tills?|takings|turnover|sales|revenue|shop|store|business)\b/i.test(question);
+  const allocation=require('./ai-assist-purchase-budget').allocationTopic(question);
+  const advisor=require('./ai-assist-business-review').requestsAdvice(question);
+  const outlook=require('./ai-assist-sales-forecast').outlook(question);
+  const shopper=require('./ai-assist-customer-statement').discovery(question) ? 'statement' : require('./ai-assist-customer-purchases').discovery(question);
+  const deliveryScore=require('./ai-assist-supplier-performance');
+  const timing=deliveryScore.topic(question);
+  const reconcile=timing || require('./ai-assist-order-check').discovery(question);
+  const drawerComparison=require('./ai-assist-registers').comparisonTopic(question);
+  const inventoryComparison=require('./ai-assist-stock-outliers').comparisonTopic(question);
+  const activity=require('./ai-assist-staff-activity');
+  const staffSales=require('./ai-assist-staff-sales').discovery(question);
+  const exceptions=require('./ai-assist-outlet-exceptions').discovery(question);
+  const promotionTopic=require('./ai-assist-promotion-review').discovery(question);
+  const expiryAdvice = require('./ai-assist-expiry-pricing').discovery(question);
+  const opportunities=require('./ai-assist-profit-opportunities').matches(question);
+  const valuationTopic=!composite && require('./ai-assist-stock-value').measure(question);
+  // Action plans reject report results at dispatch. Keep that same boundary
+  // in both the provider prompt and the native tool catalogue.
+  const reports = kind === 'action' ? {} : valuationTopic ? Object.fromEntries(Object.entries(available).filter(([key])=>key==='stockValuation')) : opportunities ? Object.fromEntries(Object.entries(available).filter(([key])=>key==='profitOpportunities')) : composite ? Object.fromEntries(Object.entries(available).filter(([key])=>key==='businessHealth')) : expiryAdvice ? {} : promotionTopic ? Object.fromEntries(Object.entries(available).filter(([key])=>
+    key==='promotions' || require('./ai-assist-promotion-review').intents.includes(reportCapabilities[key].intent)))
+    : exceptions ? Object.fromEntries(Object.entries(available).filter(([key])=>key===exceptions))
+    : staffSales ? Object.fromEntries(Object.entries(available).filter(([key])=>key===staffSales))
+    : activity.overrideTopic(question) ? Object.fromEntries(Object.entries(available).filter(([key])=>key==='overrideActivity'))
+    : inventoryComparison ? Object.fromEntries(Object.entries(available).filter(([key])=>key==='adjustmentOutliers'))
+    : drawerComparison ? Object.fromEntries(Object.entries(available).filter(([key])=>key==='tillOutliers'))
+    : reconcile ? Object.fromEntries(Object.entries(available).filter(([key])=>reportCapabilities[key].permission==='orderCheckAllowed' && timing===deliveryScore.intents.includes(reportCapabilities[key].intent)))
+    : shopper ? Object.fromEntries(Object.entries(available).filter(([key])=>reportCapabilities[key].profile===shopper))
+    : outlook ? Object.fromEntries(Object.entries(available).filter(([key])=>key==='salesForecast'))
+    : advisor ? Object.fromEntries(Object.entries(available).filter(([key])=>key==='businessReview'))
+    : allocation ? Object.fromEntries(Object.entries(available).filter(([key])=>key==='purchaseBudget'))
+    : monthAxis ? Object.fromEntries(Object.entries(available).filter(([key])=>key==='monthlyTrend'))
+    : surplusTopic ? Object.fromEntries(Object.entries(available).filter(([key]) => key === 'clearanceReview'))
+    : moneyMovement ? Object.fromEntries(Object.entries(available).filter(([key])=>key==='cashFlow'))
+    : pricePlanning ? Object.fromEntries(Object.entries(available).filter(([key])=>key==='marginReview'))
+    : merchandiseEarnings ? Object.fromEntries(Object.entries(available).filter(([key])=>
+      (reportCapabilities[key].intent==='product_profit' ||
+       (reportCapabilities[key].intent==='product_margin' && /%|\b(?:margins?|percent\w*|ratios?|rates?)\b/i.test(question)) ||
+       (reportCapabilities[key].intent==='product_loss' && /\b(?:loss\w*|lost|negative|below|losing)\b/i.test(question)))))
+    : settlementTopic(question)
+    ? Object.fromEntries(Object.entries(available).filter(([key]) => key === 'settlementReview'))
+    : tenderCounts ? Object.fromEntries(Object.entries(available).filter(([key]) => key === 'reconcileTenders')) : taxTopic ? Object.fromEntries(Object.entries(available).filter(([key]) => key === 'tax')) : earningsTopic ? Object.fromEntries(Object.entries(available).filter(([key]) =>
+    (earningKey ? key===earningKey : ratioTopic ? ['grossMargin','netMargin'].includes(key) :
+      key==='profitDrivers' || !earningsMovement && require('./ai-assist-earnings').intents.includes(reportCapabilities[key].intent)))) : spendingTopic ? Object.fromEntries(Object.entries(available).filter(([key]) =>
+    reportCapabilities[key].permission === 'expenseAllowed')) : teamComparison ? Object.fromEntries(Object.entries(available).filter(([key])=>key==='teamSales'))
+    : teamMetrics ? Object.fromEntries(Object.entries(available).filter(([key]) =>
+    key === 'employee' || (reportCapabilities[key].permission === 'employeeReportAllowed' &&
+      !activity.supports(reportCapabilities[key].intent) && !require('./ai-assist-reversal-review').supports(reportCapabilities[key].intent)))) : available;
+  const priorIntent = context.lastReport?.intent;
+  // Reuse an available report topic. Named reports need their verified entity.
+  const knownTopic = Object.keys(reports).find(key =>
+    !['employee', 'customer'].includes(key) && reportCapabilities[key].intent === priorIntent);
+  const expiryTopic = priorIntent === 'expiry_report' && context.expiryAllowed;
+  const salesTopic = priorIntent === 'sales' && context.reportAllowed === true;
+  const cashierTopic = priorIntent === 'employee_sales' && context.currentCashier === true &&
+    Object.hasOwn(reports, 'employee');
+  const customerTopic = priorIntent === 'customer_revenue' && context.currentCustomer === true &&
+    Object.hasOwn(reports,'customer');
+  const lastReport = cashierTopic || customerTopic
+    ? {intent:priorIntent, tool:cashierTopic ? 'continue_cashier_report' : 'continue_customer_report'}
+    : knownTopic || expiryTopic || salesTopic
+    ? { intent: priorIntent, tool: expiryTopic ? stockExpiry.name : 'report',
+        ...(expiryTopic ? {} : {report: knownTopic || 'total'}),
+        period: (knownTopic === 'outstandingOrders' ? deliveryPeriods : periods).includes(context.lastReport.period) ? context.lastReport.period : null }
+    : null;
   const fallback =
-    kind === 'action'
+    pricePlanning && kind!=='action' && Object.hasOwn(reports,'marginReview') && require('./ai-assist-margin-review').target(question)
+      ? {tool:{intent:'margin_review',period:null}}
+      : kind === 'action'
       ? {
           mode: 'clarification',
           answer: 'Which record should change, and what should its new value be?',
@@ -226,36 +737,149 @@ async function clarify(question, kind, context, ask = ai.ask) {
             suggestions: [],
             mode: 'clarification',
           };
-  if (kind === 'report') fallback.suggestions = [reports.total, reports.receipt, reports.items];
-  const commands = Array.isArray(context.commands) ? context.commands : [];
-  const reportAllowed = context.reportAllowed !== false;
+  if (kind === 'report' && context.reportAllowed === true)
+    fallback.suggestions = ['Show total sales', 'Show average per sale', 'Show top products'];
+  if (kind === 'report' && !context.reportAllowed)
+    fallback.answer = 'I could not match that request to a report available with your current access. Which report do you need?';
+  // Offer only receipt targets that would pass the same checks at dispatch.
+  const receiptTargets = new Set();
+  const requestedOperation = kind !== 'report' && receiptOperation(question);
+  if (requestedOperation) {
+    if (mostRecentCheckout(question)) receiptTargets.add('latest');
+    else if (currentReceipt.test(question)) receiptTargets.add('current');
+  }
+  // Never advertise writes on a read-only turn, even with a stale command list.
+  const allowCommands = kind !== 'report' && context.mode !== 'read';
+  const commands = !allowCommands || expiryAdvice || promotionTopic || reconcile || shopper || outlook || advisor || allocation ? [] : (Array.isArray(context.commands) ? context.commands : []).filter(
+    (command) => command !== 'receipt_review' || receiptTargets.size > 0
+  );
+  // A directory lookup cannot be answered by composing aggregate sales reports.
+  const directoryQuery = /\b(?:contacts?|registrations?|directory|profiles?|email addresses|phone numbers)\b/i.test(question);
+  // Combined outlet trends cannot preserve a staff grouping.
+  const byOperator = /\b(?:cashiers?|staff|employees?|checkout operators?|salespeople|salespersons?)\b/i.test(question);
+  const combinedKeys = offeredCommerce(reports);
+  const reportAllowed = kind !== 'action' && !composite && !expiryAdvice && !promotionTopic && context.reportAllowed === true && !reconcile && !shopper && !outlook && !allocation && !advisor && !directoryQuery && !byOperator && !spendingTopic && !earningsTopic && !moneyMovement && !merchandiseEarnings && !surplusTopic;
+  const canCombine = reportAllowed && combinedKeys.length >= 2;
+  const offered = new Set([
+    ...(Object.keys(reports).length ? ['report'] : []),
+    ...(canCombine ? ['commerce_review'] : []),
+    ...(reports.outstandingOrders ? ['expected_supplier_deliveries'] : []),
+    ...(!reconcile && !shopper && !outlook && !advisor && !allocation && context.basketAllowed ? ['basket_enquiry'] : []),
+    ...(!reconcile && !shopper && !outlook && !advisor && !allocation && context.expiryAllowed ? [stockExpiry.name] : []),
+    ...(context.expiryPricingAllowed && kind!=='action' ? [expiryPricing.name] : []),
+    ...(cashierTopic || customerTopic ? [lastReport.tool] : []),
+    'outside_scope',
+    'clarify',
+    ...commands,
+  ]);
+  // Limit discovery to a receipt review only for an unambiguous reference.
+  // "This month" and "that customer" alone are not receipt identifiers.
+  const focusedCurrent = receiptTargets.has('current') && !!context.currentReceipt &&
+    /\b(?:this|that|same|earlier) (?:checkout|transaction|receipt|sale|invoice|bill|ticket)\b|(?:इस|उस|इसी|उसी)\s+(?:बिल|रसीद|चालान)|(?:இந்த|அந்த|அதே)\s*(?:ரசீத|பில்|விற்பனை)/iu.test(question);
+  const receiptOnly = commands.includes('receipt_review') &&
+    (focusedCurrent || (kind === 'action' && receiptTargets.has('latest')));
+  if (receiptOnly) {
+    fallback.answer = 'Which receipt should I open? Include its number and say whether you want to review a refund or correct the sale.';
+  }
+  const simpleLookup = kind !== 'action' && reportAllowed && Object.hasOwn(reports,'latest') &&
+    !context.currentReceipt && !context.lastReport && plainCheckoutLookup(question);
+  if(availability) {
+    fallback.mode='clarification';
+    fallback.answer='Which single product should change? Give its exact SKU and say whether to put it back on sale or withdraw it. Nothing changed.';
+    fallback.suggestions=[];
+    delete fallback.useKnowledge;
+  }
+  const tools = simpleLookup ? [
+    toolSpec('report','Read the last completed checkout and its line items.',{report:{type:'string',enum:['latest']}},['report']),
+    toolSpec('clarify','Ask for details when the request is ambiguous or needs a filter.',{},[]),
+  ] : providerTools(reports, requestedOperation, receiptTargets).filter((entry) =>
+    (!availability || [availability.tool,'clarify'].includes(entry.toolSpec.name)) &&
+    (!receiptOnly || ['receipt_review','clarify'].includes(entry.toolSpec.name)) && offered.has(entry.toolSpec.name) && (!valuationTopic || ['report','clarify','outside_scope'].includes(entry.toolSpec.name)));
   try {
     const result = await ask(
       {
         feature: 'assist_report_routing',
-        tools: providerTools.filter(({ toolSpec }) =>
-          [...(reportAllowed ? ['report'] : []), 'outside_scope', 'clarify', ...commands].includes(
-            toolSpec.name
-          )
-        ),
-        system:
-          'When tools are provided, choose the single tool that satisfies the current question. For clearly unrelated general-interest requests use outside_scope (JSON fallback {"outside_scope":true}). Keep ambiguous shop questions, follow-ups and unfamiliar POS features in scope. Use clarify for unsupported constraints. Intent and parameters only; the application handles approvals and operations. When tools are unavailable, interpret the shop operator’s request. For a requested action return {command,arguments}. For receipt review use receipt_review(operation,target), operation return or editor, target current or latest. Never reinterpret a cancellation, deletion or void as a refund. Commands are customer(name,phone), cash_sale(item,quantity) and discount(percent) for all items. Arguments must be strings copied verbatim from the request; cash_sale requires explicit cash. Do not interpret how-to questions as operations. For a report return JSON with report, period and optionally customerName, using only the supplied keys. For customer use the exact customer name copied from the question. Never use total for a customer-specific question. Select a report only if it answers the entire request without dropping a filter, comparison, named person, item, date, condition or grouping. Use null for an unsupported request. If no period was specified use null for period. Never give a number or perform an action.',
-        prompt: JSON.stringify({
+        tools,
+        system: availability
+          ? 'Choose the availability tool only for an immediate change to one product. Copy the full product name or SKU value without its label. Otherwise clarify. Without tools return JSON {"command":"'+availability.tool+'","arguments":{"product":"exact name or SKU"}} or null.'
+          : simpleLookup
+          ? 'Choose report only for an unfiltered request to read the latest checkout or its contents. Otherwise clarify. Without tools return {"report":"latest"} or null.'
+          : receiptOnly
+          ? focusedCurrent
+            ? 'Choose receipt_review only for an explicit refund or sale correction on the bill already displayed. Use current, never a newer checkout. For named goods copy the exact phrase including quantities. Clarify if there are multiple tasks, conditions, other bills, a supplier, void or status request. Only prepare a review. Without tools return JSON {"command":"receipt_review","arguments":{"target":"current","operation":"return"}} or operation editor for corrections, or {} for clarification.'
+            : 'Interpret a till operator in any language. Choose receipt_review for an explicit request to give money back, accept returned goods or correct a mistake on the most recent checkout. This opens a review only. For specific goods, include goods as a single verbatim excerpt containing all quantities and item names. Never translate, reformat or infer a quantity. The last customer or the bill just issued identifies the latest checkout. For a status query, a supplier purchase, a void, multiple actions or an unclear target choose clarify. Without tools respond with JSON {"command":"receipt_review","arguments":{"target":"latest","operation":"return"}} or operation editor for corrections, or {} for clarification.'
+          : 'When tools are provided, choose the single tool that satisfies the current question. If a follow-up gives only a date or time interval, apply it to lastReport, including when the operator switches language. An explicit new subject overrides the prior report. For clearly unrelated general-interest requests use outside_scope (JSON fallback {"outside_scope":true}). Keep ambiguous shop questions, follow-ups and unfamiliar POS features in scope. Use clarify for unsupported constraints. Intent and parameters only; the application handles approvals and operations. When tools are unavailable, interpret the shop operator’s request. ' + (commands.length ? 'For a requested action return {command,arguments}. To look up the most recent completed transaction use report latest. Only for explicit refunds or edits use receipt_review(operation,target), operation return or editor, target current or latest. Never reinterpret a cancellation, deletion or void as a refund. Commands are customer(name,phone), cash_sale(item,quantity) and discount(percent) for all items. Arguments must be strings copied verbatim from the request; cash_sale requires explicit cash. Do not interpret how-to questions as operations. ' : 'This request is read-only. Never propose commands. For the most recent completed transaction use report latest. ') + 'For a report return JSON with report, period and optionally customerName or employeeName, using only the supplied keys. For customer use the exact customer name copied from the question. For employee use the exact operator name copied from the question. Distinguish the person operating the till from the customer buying goods. Never use total for a person-specific question. Select a report only if it answers the entire request without dropping a filter, comparison, named person, item, date, condition or grouping. Use null for an unsupported request. If no period was specified use null for period. Never give a number or perform an action.',
+        prompt: JSON.stringify(availability ? {question,availableActionTools:[availability.tool]} : simpleLookup ? {question,availableActionTools:[]} : receiptOnly ? {question,accessMode:context.mode,availableActionTools:['receipt_review']} : {
+          lastReport,
+          ...(allocation ? {planningRule:'A cash constraint for replenishment is a report. The server reads the money amount from the question and computes quantities across the current outlet, prioritising stockouts. No item names or period are required.'} : {}),
           question,
           accessMode: context.mode,
           hasCurrentReceipt: Boolean(context.currentReceipt),
-          availableActionTools: context.commands,
-          reports: reportAllowed ? reports : {},
+          availableActionTools: commands,
+          ...(!reconcile && !shopper && !outlook && !advisor && !allocation && context.basketAllowed ? {basketEnquiry:{enquiries:['price','availability','alternatives'],items:'Exact basket from the operator including quantities'}} : {}),
+          ...(!reconcile && !shopper && !outlook && !advisor && !allocation && context.expiryAllowed ? {expiryReport:{description:stockExpiry.description,periods:stockExpiry.periods,
+            jsonFormat:{expiry:{period:'next_days',days:30}}}} : {}),
+          reports,
+          ...(canCombine
+            ? {
+                combinedReport: {
+                  keys: combinedKeys,
+                  format: { review: { reports: combinedKeys.slice(0,2), period: 'this month' } },
+                  rule: 'Choose two or three only when each is requested for the same outlet and period.',
+                },
+              }
+            : {}),
           periods,
-          lastReport: context.lastReport || null,
+          ...(reports.outstandingOrders ? {expectedDeliveryPeriods: deliveryPeriods} : {}),
         }),
       },
       context
     );
     const parsed = result.status && ai.jsonFrom(result.data?.text);
-    const plan = parsed?.toolUse ? decodeTool(parsed.toolUse) : parsed;
-    if (kind === 'interpret' && plan?.outside_scope === true && !context.lastReport)
+    const plan = parsed?.toolUse ? decodeTool(parsed.toolUse, tools)
+      : simpleLookup && parsed?.report === 'latest' ? {period:null,...parsed} : parsed;
+    if (availability && (plan?.command!==availability.tool || typeof plan.arguments?.product!=='string' ||
+        Object.keys(plan.arguments).length!==1 || Object.keys(plan).some(k=>!['command','arguments'].includes(k)) ||
+        plan.arguments.product.toLowerCase()!==availability.product.toLowerCase()))return fallback;
+    if (simpleLookup && (plan?.report !== 'latest' || plan.period != null || Object.keys(plan).some(key => !['report','period'].includes(key)))) return fallback;
+    if (receiptOnly && plan?.command !== 'receipt_review') return fallback;
+    if ((shopper || reconcile) && !Object.hasOwn(reports,plan?.report))return fallback;
+    if (outlook && plan?.report!=='salesForecast') return fallback;
+    if (plan?.basket) {
+      const {enquiry,items} = plan.basket;
+      if (!context.basketAllowed || !['price','availability','alternatives'].includes(enquiry) ||
+          typeof items !== 'string' || !items.trim() || items.length > 500 ||
+          !question.toLowerCase().includes(items.toLowerCase()) ||
+          /\b(?:discount|except|without|yesterday|refund|profit|revenue|sell|record|make a sale|purchase order)\b|%/i.test(question))
+        return fallback;
+      const outside = question.toLowerCase().replace(items.toLowerCase(),'');
+      if (/\d|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|and|plus)\b/i.test(outside)) return fallback;
+      return {basket:{enquiry,items}};
+    }
+    if (kind === 'interpret' && plan?.outside_scope === true && !lastReport)
       return require('./ask-posnic-conversation').scopeReply();
+    if (plan?.cashierFilters || plan?.customerFilters) {
+      const filters = plan.cashierFilters || plan.customerFilters;
+      if (!(plan.cashierFilters ? cashierTopic : customerTopic) || kind === 'action' || Object.keys(plan).length !== 1 ||
+          typeof filters !== 'object' || !Object.keys(filters).length ||
+          Object.keys(filters).some(key => !['period','tender'].includes(key)) ||
+          ('period' in filters && !periods.includes(filters.period)) ||
+          ('tender' in filters && !['cash','card','upi','all'].includes(filters.tender))) return fallback;
+      const period=reportWindow(question,context.lastReport);
+      if(period===undefined || (!period && !filters.tender))return fallback;
+      return {tool:{intent:priorIntent, ...(cashierTopic ? {continueCashier:true} : {continueCustomer:true}),
+        ...(filters.tender ? {tender:filters.tender}:{}), ...(period ? {period}:{})}};
+    }
+    if(plan?.expiryPricing){
+      const input=plan.expiryPricing;
+      const query=context.expiryPricingAllowed && kind!=='action' && Object.keys(plan).length===1 &&
+        expiryPricing.periods.includes(input.period) && !/%|percent/i.test(question) && expiryQuery(input);
+      return query ? {tool:{intent:'expiry_pricing',query}} : fallback;
+    }
+    if (plan?.expiry) {
+      const query = context.expiryAllowed && kind !== 'action' && Object.keys(plan).length === 1 && expiryQuery(plan.expiry);
+      return query ? { tool:{intent:'expiry_report',query} } : fallback;
+    }
     if (plan?.command === 'receipt_review') {
       const { operation, target } = plan.arguments || {};
       if (
@@ -266,13 +890,7 @@ async function clarify(question, kind, context, ask = ai.ask) {
       )
         return fallback;
       // A model can propose a workflow, but cannot choose a different sale or turn a void into a refund.
-      if (
-        /\b(?:void|delete|cancel|except|excluding|instead|don't|do not)\b/i.test(question) ||
-        (target === 'latest' &&
-          !/\b(?:last|latest|most recent|just (?:sold|made|recorded|rang up))\b/i.test(question)) ||
-        (target === 'current' && !/\b(?:it|this|that|same)\b/i.test(question))
-      )
-        return fallback;
+      if (operation !== requestedOperation || !receiptTargets.has(target)) return fallback;
       if (target === 'current' && !context.currentReceipt)
         return {
           answer: 'Which bill do you mean? Open it in Sales History or ask for the latest sale.',
@@ -282,53 +900,110 @@ async function clarify(question, kind, context, ask = ai.ask) {
       return {
         receiptReview: {
           field: operation,
+          ...(operation==='return' && typeof plan.arguments.goods==='string' ? {goods:plan.arguments.goods} : {}),
           ...(target === 'current' ? { id: context.currentReceipt } : {}),
         },
       };
     }
     if (plan?.command) {
-      const required = {
-        customer: 'add_customer',
-        discount: 'discount_items',
-        cash_sale: 'cash_sale',
-      };
-      if (!commands.includes(required[plan.command]) || kind === 'report') return fallback;
+      const name = registry.toolName(plan.command);
+      if (!name || !commands.includes(name) || kind === 'report' ||
+          !tools.some(entry => entry.toolSpec.name === name)) return fallback;
       const preview = actionPreview(plan, question);
       if (!preview) return fallback;
-      if (kind === 'action') return { ...preview, proposedTool: required[plan.command] };
+      if (kind === 'action' || !registry.explicitOnly(name)) return { ...preview, proposedTool: name };
       return preview;
     }
-    if (kind === 'action' || !reportAllowed) return fallback;
+    if (kind === 'action' || !Object.keys(reports).length) return fallback;
+    const calendarReports = ['weekdaySales','busiestHours'];
+    if ((calendarReports.includes(plan?.report) ||
+        (Array.isArray(plan?.review?.reports) && plan.review.reports.some(key => calendarReports.includes(key)))) &&
+        /\b(?:cash|upi|credit|card|employees?|cashiers?|items?|products?|profit|customers?|average|forecast|excluding|except|across|all time|lifetime)\b/i.test(question))
+      return fallback;
+    if (plan?.review) {
+      if (!canCombine) return fallback;
+      const review = plan.review;
+      if (Array.isArray(review.reports) && review.reports.includes('salesByTender') &&
+          /\b(?:cash|card|credit|upi|refunds?|except|excluding|only|across|compare outlets|employees?|cashiers?|named|for customer|for client)\b/i.test(question)) return fallback;
+      const components = commercePlan(review.reports);
+      if (
+        !components || review.reports.some(key=>!combinedKeys.includes(key)) ||
+        Object.keys(plan).length !== 1 ||
+        Object.keys(review).some((key) => !['reports', 'period'].includes(key)) ||
+        (review.period != null && !periods.includes(review.period))
+      )
+        return fallback;
+      const period=reportWindow(question,context.lastReport);
+      if(period===undefined)return chooseWindow(question,{pending_reports:components});
+      return { tool: { intent: 'commerce_review', components, period } };
+    }
     if (
       !plan ||
       typeof plan.report !== 'string' ||
-      Object.keys(plan).some((key) => !['report', 'period', 'customerName'].includes(key)) ||
+      Object.keys(plan).some((key) => !['report', 'period', 'customerName', 'employeeName'].includes(key)) ||
       !Object.hasOwn(reports, plan.report) ||
-      !(plan.period === null || periods.includes(plan.period))
+      !(plan.period === null || (plan.report === 'outstandingOrders' ? deliveryPeriods : periods).includes(plan.period))
     )
       return fallback;
-    if (
-      plan.report === 'customer' &&
-      (typeof plan.customerName !== 'string' ||
-        !plan.customerName.trim() ||
-        plan.customerName.length > 100 ||
-        !question.toLowerCase().includes(plan.customerName.toLowerCase()))
-    )
-      return fallback;
-    if (plan.report !== 'customer' && plan.customerName != null) return fallback;
+    const capability=reportCapabilities[plan.report];
+    // Rolling counts and inclusion of partial periods are validated by
+    // the dedicated trend service against the original operator text.
+    if (capability.trendWindow) plan.period=null;
+    if (capability.calendarActivity || capability.combine) {
+      const period=reportWindow(question,context.lastReport,{
+        ledger:capability.allDatesByDefault,
+        name:plan.report==='employee'?plan.employeeName:plan.report==='customer'?plan.customerName:undefined,
+      });
+      if(period===undefined){
+        if(plan.customerName!=null || plan.employeeName!=null ||
+            ['employee','customer','latest','cancelledInvoices'].includes(plan.report))return fallback;
+        return chooseWindow(question,{pending_calendar:plan.report});
+      }
+      plan.period=period;
+    }
+    if (plan.period && (planningIntents.includes(reportCapabilities[plan.report].intent) ||
+        ['visitReportAllowed','receivableReportAllowed','openAccountsAllowed','payableAgeingAllowed'].includes(reportCapabilities[plan.report].permission))) return fallback;
+    if (plan.report==='businessReview' && !require('./ai-assist-business-review').supported(question))return fallback;
+    if (plan.report==='profitDrivers' && !require('./ai-assist-profit-drivers').supported(question)) return fallback;
+    if (plan.report==='supplierBalances' && (plan.period ||
+        /\b(?:overdue|late|yesterday|today|tomorrow|last|before|after|except|excluding|record|transfer|pay|send|named|between|month|week|year|from|for|only|above|below|over|under)\b/i.test(question))) return fallback;
+    if(plan.report==='marginReview' && (plan.period || !require('./ai-assist-margin-review').target(question)))return fallback;
+    if (plan.report==='quoteFunnel' && (!require('./ai-assist-quote-funnel').supported(question) ||
+        (plan.period && plan.period!==require('./ask-posnic.service').periodFrom(question,null,'month')))) return fallback;
+    if (plan.report==='stockAgeing' && ((plan.period && plan.period!=='today') ||
+        !require('./ai-assist-stock-ageing').supported(question)))return fallback;
+    if (plan.report==='stockValuation' && ((plan.period && plan.period!=='today') ||
+        require('./ai-assist-stock-value').unsupported(question)))return fallback;
+    if (['negativeStock','zeroStock','depletedStock','missingSellingPrices','belowPurchaseCost','missingPurchaseCosts','missingProductImages','incompleteCatalog','duplicateProducts','catalogNameReview'].includes(plan.report) &&
+        (plan.period || /\b(?:yesterday|last|between|except|excluding|category|supplier named)\b/i.test(question))) return fallback;
+    if (plan.report === 'loyaltyPoints' && (plan.period || require('./ai-assist-loyalty').unsupported.test(question))) return fallback;
+    for (const [report, field] of [[plan.report === 'loyaltyPoints' || reportCapabilities[plan.report].profile ? plan.report : 'customer', 'customerName'], ['employee', 'employeeName']]) {
+      const value = plan[field];
+      if (plan.report !== report) {
+        if (value != null) return fallback;
+      } else if (typeof value !== 'string' || !value.trim() || value.length > 100 ||
+                 !question.toLowerCase().includes(value.toLowerCase())) {
+        return fallback;
+      }
+    }
 
     return {
       tool: {
         ...(plan.report === 'latest'
           ? { recent: { count: '1', single: true, period: plan.period } }
           : {}),
-        intent: toolsByReport[plan.report],
-        period: plan.period,
+        intent: reportCapabilities[plan.report].intent,
+        // Do not apply dates invented by the provider to a customer's history.
+        period: reportCapabilities[plan.report].profile
+          ? question.replace(plan.customerName,'').match(/\b(?:today|yesterday|(?:this|last|previous) (?:week|month|year))\b/i)?.[0] || null
+          : reportCapabilities[plan.report].permission==='registerAllowed' ? null : plan.period,
         customerName: plan.customerName,
+        ...(reportCapabilities[plan.report].profile?{profile:reportCapabilities[plan.report].profile}:{}),
+        ...(plan.employeeName ? { employeeName: plan.employeeName } : {}),
       },
     };
   } catch {
     return fallback;
   }
 }
-module.exports = { classifyGap, clarify, namedRevenue };
+module.exports = { classifyGap, clarify, namedRevenue, customerInvoices, invoiceSearch };

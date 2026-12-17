@@ -14,6 +14,35 @@ const FIELDS = {
   cost: ['calls', 'tokens_in', 'tokens_out', 'cost_microminor'],
 };
 
+// One bounded histogram per existing daily counter. Old rows without
+// buckets are excluded from the sample size, never treated as zero latency.
+const LIMITS_MS = [10,25,50,75,100,150,200,250,300,400,500,750,1000,1500,2000,
+  2500,3000,4000,5000,7500,10000,15000,20000,30000,45000,60000,90000,120000];
+const buckets = [...LIMITS_MS, 'overflow'];
+
+function latencySummary(rows, kind) {
+  if (!['provider','request'].includes(kind)) throw new Error('Invalid latency dimension');
+  const counts = buckets.map(() => 0);
+  let total = 0;
+  for (const row of rows) {
+    if (row.kind !== kind) continue;
+    const observations = row[kind === 'provider' ? 'calls' : 'requests'];
+    if (!Number.isSafeInteger(observations) || observations < 0) continue;
+    const samples = buckets.map(limit => row.latency_ms?.[limit] ?? 0);
+    total += observations;
+    if (!samples.every(n => Number.isSafeInteger(n) && n >= 0) ||
+        samples.reduce((sum,n) => sum+n,0) > observations) continue;
+    samples.forEach((n,index) => { counts[index] += n; });
+  }
+  const sampled = counts.reduce((sum,n) => sum+n,0);
+  const upperMs = [50,95,99].map(q => {
+    if (!sampled) return null;
+    let remaining = Math.ceil(sampled*q/100);
+    return buckets[counts.findIndex(n => (remaining -= n) <= 0)];
+  });
+  return { total, sampled, upperMs };
+}
+
 async function write(db, context, kind, values, dimensions = {}, at = new Date()) {
   const license = String(context?.licenseId || '');
   if (!license || !FIELDS[kind] || !Number.isFinite(at.getTime())) return;
@@ -22,6 +51,12 @@ async function write(db, context, kind, values, dimensions = {}, at = new Date()
     if (Number.isFinite(values[key]) && values[key] >= 0) counters[key] = values[key];
   }
   if (!Object.keys(counters).length) return;
+  if (counters.duration_ms !== undefined &&
+      ((kind === 'request' && counters.requests === 1) ||
+       (kind === 'provider' && counters.calls === 1))) {
+    const limit = LIMITS_MS.find(ms => counters.duration_ms <= ms) || 'overflow';
+    counters['latency_ms.' + limit] = 1;
+  }
   const currency =
     kind === 'cost' && /^[A-Z]{3}$/.test(dimensions.currency || '') ? dimensions.currency : '';
   if (kind === 'cost' && !currency) return;
@@ -106,12 +141,13 @@ function observe(req, res, next) {
 }
 
 async function providerCall(feature, context, run) {
-  if (!String(feature).startsWith('ask_posnic_')) return run();
+  if (!require('./ai-assist-usage').isAssistFeature(feature)) return run();
   const start = performance.now();
   let succeeded = false;
   try {
     const result = await run();
-    succeeded = true;
+    succeeded = Boolean(result) && result.status !== false &&
+      (typeof result.text !== 'string' || result.text.trim().length > 0);
     return result;
   } finally {
     void record(context, 'provider', {
@@ -122,4 +158,4 @@ async function providerCall(feature, context, run) {
   }
 }
 
-module.exports = { COLLECTION, FIELDS, write, record, observe, providerCall };
+module.exports = { COLLECTION, FIELDS, write, record, observe, providerCall, latencySummary };

@@ -1,0 +1,182 @@
+'use strict';
+
+const orderLine = require('../utils/order-line');
+
+// Only explicit whole-basket exclusions may select the complement. A failed
+// match must leave the picker empty, never fall back to the entire basket.
+const exclusion=/^(?:everything|all (?:the )?(?:remaining )?(?:items|products|goods)) (?:except|excluding) (.+)$/i;
+
+// A request identifies a receipt, never a catalog item outside that receipt.
+function parse(question) {
+  const text = question.trim().replace(/[.!?]+$/, '').replace(/\s+/g, ' ')
+    .replace(/^(?:(?:please|can you|could you|i want to|i need to),? )+/i, '')
+    .replace(/,? please$/i, '');
+  const trailing=/^((?:refund|return|take back) (?:everything|all (?:the )?(?:remaining )?(?:items|products|goods))) ((?:from|on) (?:(?:my|the) )?(?:last|latest|previous|most recent|this|that) (?:sale|checkout|transaction|bill|receipt|invoice)),? ((?:except|excluding) .+)$/i.exec(text);
+  const normalized=trailing ? [trailing[1],trailing[3],trailing[2]].join(' ') : text;
+  const m = /^(?:refund|return|take back|give me a refund for) (.+?) (?:from|on|off|against|for|in) (?:(?:the|my) )?(?:(last|latest|previous|most recent|this|that) (?:sale|checkout|transaction|bill|receipt|invoice)|(?:receipt|invoice|bill) #?([\w./-]*\d[\w./-]*))$/i.exec(normalized);
+  // Quantity-only follow-ups can use the displayed receipt. Never pick the
+  // newest sale when the conversation does not identify a single receipt.
+  if (!m) {
+    const short=/^(?:refund|return|take back) (.+)$/i.exec(text);
+    if (short && !/\b(?:from|on|off|against|for|in|bill|receipt|invoice|sale|transaction|last|previous|latest|this|that|it|supplier|purchase|vendor|cancel|void|not|except|excluding|instead)\b/i.test(short[1]) &&
+        (require('./ai-assist-order-lines').startsWithQuantity(short[1]) || /^(?:all (?:the )?remaining|the rest of the) .+/i.test(short[1])))
+      return {field:'return',requested:short[1],current:true,receiptTopic:true};
+    return;
+  }
+  if (/^(?:all|everything|all (?:the )?(?:items|goods|products)|in full|a full refund)$/i.test(m[1])) return;
+  if (/\b(?:supplier|purchase|vendor|cancel|void|instead|not|never|without|do not)\b/i.test(text)) return;
+  if (/\b(?:except|excluding)\b/i.test(text) && !exclusion.test(m[1])) return;
+  const current = /^(this|that)$/i.test(m[2]);
+  return {field:'return', requested:m[1], ...(m[3] ? {number:m[3]} : current ? {current:true,receiptTopic:true} :
+    /\bmy (?:last|latest|previous|most recent)\b/i.test(text) ? {mine:true} : {})};
+}
+
+// Derive whole-receipt scope from the operator alone. Any extra clause,
+// amount, condition or exclusion requires an explicit item selection.
+const entireReceipt=Symbol('entire receipt');
+function fullScope(question) {
+  const text=question.toLowerCase().trim().replace(/\s+/g,' ')
+    .replace(/[.!?]+$/,'').replace(/^(?:please |(?:can|could|would) you )/,'')
+    .replace(/[.!?] (?:can|could|would) you (?:bring up|open|start|prepare) (?:the |a )?(?:return|refund)$/,'');
+  const request=text.replace(/^(?:(?:the )?(?:customer|shopper|buyer) (?:wants|requested|needs) (?:their )?money back for |(?:(?:start|prepare|issue|process) (?:a )?)?(?:reimbursement|refund|return)(?: for)? )/,'');
+  if(request===text)return false;
+  const target=request.replace(/^(?:everything|all (?:the )?(?:items|products|goods)) (?:on|from|in) /,'').replace(/ in full$/,'');
+  return request!==target && /^(?:the |my )?(?:latest|last|previous|most recent|this|that) (?:receipt|bill|invoice|sale|checkout|ticket|transaction)$/.test(target);
+}
+
+// Accept only whole, original words. Dropping part of an item list or
+// changing its quantity must lead to manual selection, never an approval.
+function literalGoods(question, goods, lines, skus) {
+  if (fullScope(question)) return entireReceipt;
+  if (typeof goods !== 'string' || !goods.trim()) return;
+  const text=question.toLowerCase(), part=goods.trim().toLowerCase();
+  const start=text.indexOf(part),end=start+part.length;
+  if (start<0 || text.lastIndexOf(part)!==start || /[\p{L}\p{M}\p{N}_-]/u.test((text[start-1]||'')+(text[end]||''))) return;
+  const counts=require('./ai-assist-order-lines');
+  const prefix=text.slice(0,start);
+  // Some providers omit a spoken count (especially "one"). Restore only
+  // the operator's adjacent words, never a generated or translated count.
+  const adjacent=counts.adjacentCount(prefix);
+  const value=adjacent ? adjacent+' '+part : part;
+  const tail=text.slice(end);
+  // Do not accept a truncated variant name ("Tea" from "Tea Gold")
+  // or a second unnamed item. Operators can still choose from the receipt.
+  if (tail.trim() && !/^\s*(?:[?.!।]*$|(?:from|on|off|against|for|in)\s+(?:(?:the|my|our)\s+)?(?:last|latest|most recent|previous|this|that)\s+(?:sale|bill|receipt|checkout|transaction|invoice)\b|please[?.!]*$|वापस|रिफंड|திரும்ப|திருப்பி|ka\s+paisa\s+wapas)/iu.test(tail)) return;
+  const rest=(adjacent ? prefix.slice(0,prefix.lastIndexOf(adjacent)) : prefix)+' '+tail;
+  if (/[\p{N}₹$%]|\b(?:and|plus|aur|except|excluding|but|minus|all|remaining|rest|half|double|extra|only if|unless|instead|without|each|dozen|or|not|never|sku)\b|&|और|छोड़|नहीं|மற்றும்|தவிர|வேண்டாம்/iu.test(rest)) return;
+  const words=rest.split(/[^\p{L}\p{M}]+/u).filter(Boolean);
+  if (words.some(w=>counts.spokenNumber(w)!==undefined)) return;
+  const outside=' '+words.join(' ')+' ';
+  for (const name of [...lines.map(line=>line.item_name),...skus.values()]) {
+    if (!name) continue;
+    const lower=String(name).toLowerCase();
+    if (outside.includes(' '+lower+' ')) return;
+    if (text.includes(lower) && !part.includes(lower) && lower.includes(' ')) return;
+  }
+  return value;
+}
+
+function resolve(requested, lines, skus, count) {
+  const manual = {expected_return_count:count,selection:[]};
+  if (!requested) return manual;
+  const clean = value => String(value).trim().replace(/\s+/g,' ').toLowerCase();
+  const rows = lines.map(line => {
+    const key=orderLine.key(line);
+    return {key,name:clean(line.item_name || ''),sku:clean(skus.get(key) || ''),max:Number(line.item_quantity)};
+  });
+  if (!rows.length || rows.some(r=>!r.key) || new Set(rows.map(r=>r.key)).size!==rows.length) return manual;
+  if(requested===entireReceipt){
+    if(rows.some(r=>!Number.isFinite(r.max)||r.max<=0))return manual;
+    return {expected_return_count:count,selection:rows.map(({key,max})=>({key,quantity:max}))};
+  }
+  const match = query => {
+    const sku = /^sku\s+(.+)$/i.exec(query);
+    if (sku) return rows.filter(r=>r.sku===sku[1]);
+    const exact = rows.filter(r=>r.name===query || r.sku===query);
+    return exact.length ? exact : rows.filter(r=>r.name && r.name+'s'===query);
+  };
+  const excluded=exclusion.exec(clean(requested));
+  if(excluded){
+    const phrase=excluded[1];
+    if(/\b(?:except|excluding|unless|instead|from|against|minus|but|only|never|not)\b/.test(phrase)) return manual;
+    const pieces=phrase.split(/,\s*(?:(?:and|&)\s+)?|\s+(?:and|&)\s+/);
+    const whole=match(phrase);
+    // "Salt and pepper" could also describe separate salt and pepper lines.
+    if(whole.length && pieces.length>1 && pieces.every(piece=>match(piece).length)) return manual;
+    const keep=new Set();
+    for(const piece of whole.length?[phrase]:pieces){
+      const exact=match(piece);
+      if(!piece || exact.length!==1 || keep.has(exact[0].key)) return manual;
+      keep.add(exact[0].key);
+    }
+    if(rows.some(row=>!Number.isFinite(row.max) || row.max<=0)) return manual;
+    const selection=rows.filter(row=>!keep.has(row.key)).map(row=>({key:row.key,quantity:row.max}));
+    if(!selection.length) return manual;
+    return {expected_return_count:count,selection};
+  }
+  const cleanRequest = clean(requested).replace(/^(?:only|just) /,'');
+  // Match the complete label before interpreting conjunctions as line breaks.
+  // A quantity followed by "Salt & Pepper" still describes a single product.
+  const countedItem = require('./ai-assist-order-lines').countedItem;
+  function candidate(part) {
+    const literal=match(part);
+    if (literal.length) return {matches:literal,quantity:1,implicit:true};
+    const rest=/^(?:all (?:the )?(?:remaining )?|the rest of (?:the )?)(.+)$/.exec(part);
+    if (rest) {
+      const matches=match(rest[1]);
+      return {matches,quantity:matches[0]?.max,remainder:true};
+    }
+    const counted=countedItem(part);
+    if (!counted) return {matches:[]};
+    let matches=match(counted.name);
+    if (!matches.length && /^of the /.test(counted.name)) matches=match(counted.name.slice(7));
+    return {matches,quantity:counted.quantity};
+  }
+  const parts = candidate(cleanRequest).matches.length
+    ? [cleanRequest]
+    : cleanRequest.split(/,\s*(?:(?:and|plus|&|और|aur|மற்றும்)\s+)?|\s+(?:and|plus|&|और|aur|மற்றும்)\s+/);
+  const selection=[];
+  if (parts.length>rows.length) return manual;
+  const candidates=parts.map(candidate);
+  // "All tea and coffee" leaves the scope of "all" uncertain.
+  if (candidates.some(c=>c.remainder) && candidates.some(c=>c.implicit)) return manual;
+  for (const {matches,quantity} of candidates) {
+    const line=matches[0];
+    if (matches.length!==1 || !Number.isFinite(line.max) || !Number.isFinite(quantity) || quantity<=0 || quantity>line.max ||
+        selection.some(s=>s.key===line.key)) return manual;
+    selection.push({key:line.key,quantity});
+  }
+  return {expected_return_count:count,selection};
+}
+function correction(text){
+  const q=text.trim().replace(/[.?!]+$/,'').replace(/\s+/g,' ').replace(/^(?:please |actually,? )+/i,'');
+  const keep=/^(?:also )?keep (?:the )?(.+?)(?: too| as well)?$/i.exec(q);
+  const add=/^(?:also (?:return|refund) (.+)|(?:return|refund) (.+?) (?:too|as well))$/i.exec(q);
+  if(keep)return {operation:'keep',goods:keep[1]};
+  if(add)return {operation:'add',goods:add[1]||add[2]};
+}
+
+function revise(change, prior, lines, skus, count, version){
+  const manual={expected_return_count:count,selection:[]};
+  if(!prior?.selection?.length || prior.expected_version!==version || prior.expected_return_count!==count)
+    return manual;
+  if(exclusion.test(change.goods))return manual;
+  const changes=resolve(change.goods,lines,skus,count).selection;
+  if(!changes.length)return manual;
+  const selected=new Map(prior.selection.map(({key,quantity})=>[key,quantity]));
+  if(change.operation==='keep'){
+    // A product exclusion removes the whole requested line. Never interpret
+    // a count like "keep two" as a request to remove all units.
+    if(require('./ai-assist-order-lines').startsWithQuantity(change.goods) ||
+       /(?:,\s*|\s+(?:and|plus|&)\s+)/i.test(change.goods))return manual;
+    for(const {key} of changes)if(!selected.delete(key))return manual;
+  }else{
+    for(const {key,quantity} of changes){
+      if(selected.has(key))return manual;
+      selected.set(key,quantity);
+    }
+  }
+  return {expected_return_count:count,selection:[...selected].map(([key,quantity])=>({key,quantity}))};
+}
+
+module.exports={parse,correction,revise,resolve,literalGoods,isExclusion:value=>exclusion.test(value)};

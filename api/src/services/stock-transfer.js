@@ -1,0 +1,99 @@
+'use strict';
+const {ObjectId}=require('mongodb');
+const {isDeepStrictEqual}=require('node:util');
+const Base=require('../models/base.model');
+const ItemRepository=require('../repositories/item.repository');
+const write=require('../utils/write-stock-movement');
+const {activeCatalog}=require('./ask-posnic-catalog');
+const {moduleAccessAllowed}=require('../utils/access-resolver');
+
+function fail(message,statusCode=409) {
+  throw Object.assign(new Error(message),{statusCode});
+}
+
+async function scope(db,ctx,options) {
+  const active={license:ctx.license,isActive:{$ne:false},del_status:{$nin:[1,'1',true]},
+    status:{$nin:['inactive','suspended','pending','deleted']}};
+  const user=await db.collection('users').findOne({...active,_id:ctx.userId},options);
+  if (!user || !['read','write'].every(v=>moduleAccessAllowed(user,'item',v)) || user.access?.item?.write===false)
+    fail('Inventory access has changed.',403);
+  const ids=(user.branch_access||[]).map(b=>new ObjectId(String(b.branch_id)));
+  const branches=await db.collection('branches').find({...active,_id:{$in:ids}},options).toArray();
+  if (!branches.some(b=>b._id.equals(ctx.branch))) fail('Current branch unavailable.',403);
+  return branches;
+}
+
+async function resolve(db,ctx,branches,order,options) {
+  const {quantity,field,product}=order;
+  if (!Number.isSafeInteger(quantity)||quantity<=0||!['itemid','name'].includes(field)||typeof product!=='string')
+    fail('Specify a positive whole quantity and a product.');
+  function branch(name) {
+    const hits=branches.filter(b=>[b.branch_name,b.price_code].some(v=>v && v.toLowerCase()===name.toLowerCase()));
+    if (hits.length!==1) fail('Use the exact names of two assigned branches.');
+    if (hits[0].stock_management_log===false) fail('Both branches need stock logging enabled.');
+    return hits[0];
+  }
+  const from=branch(order.from), to=branch(order.to);
+  if (!from._id.equals(ctx.branch)||from._id.equals(to._id)) fail('Start in the sending branch and select a different destination.');
+  async function match(b,key,value) {
+    const ids=[b._id,String(b._id)];
+    const rows=await db.collection('items').find({license:ctx.license,...activeCatalog(),[key]:value,
+      $or:[{'branch_access.branch_id':{$in:ids}},{'branch_access.0':{$exists:false},branch_id:{$in:ids}}]},
+      {...options,collation:{locale:'en',strength:2}}).limit(2).toArray();
+    const p=rows[0];
+    if (rows.length!==1 || !p.itemid || !p.unit || !p.name || p.track_inventory!==true ||
+        p.branch_access?.length>1 || (p.branch_id && String(p.branch_id)!==String(b._id)) ||
+        p.demo_pack!==undefined || p.batch_number || p.items_expiry_date || p.expiry_date || p.serial_number || p.pending_stock_journals?.length ||
+        !Number.isSafeInteger(p.available_quantity) || p.available_quantity<0)
+      fail('Use one active, separately tracked product with a unique SKU and whole stock at each branch.');
+    return p;
+  }
+  const a=await match(from,field,product);
+  if (field==='name') await match(from,'itemid',a.itemid);
+  const b=await match(to,'itemid',a.itemid);
+  if (order.unit && order.unit.toLowerCase().replace(/s$/,'')!==String(a.unit).toLowerCase().replace(/s$/,''))
+    fail('The requested unit differs from the stock unit.');
+  if (a._id.equals(b._id)||a.unit!==b.unit||a.itemid!==b.itemid||a.name!==b.name)
+    fail('Check the product name, SKU and unit at both branches.');
+  if (a.available_quantity<quantity || !Number.isSafeInteger(b.available_quantity+quantity)) fail('Check available stock and transfer quantity.');
+  const leg=(p,outlet,delta)=>({branch:String(outlet._id),outlet:outlet.branch_name,item:String(p._id),
+    before:p.available_quantity,after:p.available_quantity+delta});
+  return {quantity,name:a.name,sku:a.itemid,unit:a.unit,source:leg(a,from,-quantity),destination:leg(b,to,quantity)};
+}
+
+async function preview(ctx,order) {
+  const db=await Base.getDb();
+  const plan=await resolve(db,ctx,await scope(db,ctx,{}),order,{});
+  const drafts=db.collection('stock_transfer_reviews');
+  await drafts.createIndex({expires:1},{expireAfterSeconds:0});
+  const {insertedId}=await drafts.insertOne({...ctx,order,plan,expires:new Date(Date.now()+600000)});
+  return {id:String(insertedId),plan};
+}
+
+async function decide(ctx,id,cancel) {
+  if (!ObjectId.isValid(id)) fail('Invalid transfer.');
+  const db=await Base.getDb();
+  const drafts=db.collection('stock_transfer_reviews');
+  const filter={_id:new ObjectId(id),license:ctx.license,branch:ctx.branch,userId:ctx.userId,session:ctx.session};
+  if (cancel) {
+    const result=await drafts.deleteOne({...filter,completed:{$exists:false}});
+    if (!result.deletedCount) fail('This transfer is no longer pending.');
+    return {cancelled:true};
+  }
+  return write(async options=>{
+    if (!options.session) fail('Transfers require a transactional Cloud database. No stock moved.',503);
+    const branches=await scope(db,ctx,options);
+    const draft=await drafts.findOne({...filter,expires:{$gt:new Date()}},options);
+    if (!draft || !branches.some(b=>String(b._id)===draft.plan.destination.branch)) fail('Transfer unavailable. Check access or request a new review.');
+    if (draft.completed) return {plan:draft.plan,replay:true};
+    const plan=await resolve(db,ctx,branches,draft.order,options);
+    if (!isDeepStrictEqual(plan,draft.plan)) fail('The balances or products changed. Review the transfer again.');
+    const completed=new Date();
+    const claim=await drafts.updateOne({...filter,completed:{$exists:false},expires:{$gt:completed}},{$set:{completed}},options);
+    if (!claim.modifiedCount) fail('Transfer unavailable.');
+    await new ItemRepository().transferStock(db,plan,id,ctx,options);
+    await db.collection('stock_transfers').insertOne({_id:filter._id,license:ctx.license,userId:ctx.userId,completed,plan},options);
+    return {plan,replay:false};
+  });
+}
+module.exports={preview,decide};

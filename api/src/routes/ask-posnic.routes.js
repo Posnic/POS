@@ -15,14 +15,63 @@ router.use(
     limit: 60,
     standardHeaders: true,
     legacyHeaders: false,
-    keyGenerator: (req) =>
-      `${String(req.tenantContext?.licenseId || req.user?.license || '')}:${String(req.user?._id || req.user?.id || '')}`,
+    handler: (req, res) => {
+      const seconds = Math.max(1, Number(res.get('Retry-After')) || 60);
+      res.set('Retry-After', String(seconds)).status(429).json({
+        type: 'error',
+        code: 'ASSIST_RATE_LIMIT',
+        retry_after_seconds: seconds,
+        message: `AI Assist reached its request limit. Try again in ${seconds} ${seconds === 1 ? 'second' : 'seconds'}. This request did not run.`,
+      });
+    },
+    keyGenerator: (req) => {
+      // Editing a cart must not exhaust the same operator's confirmation quota.
+      const bucket = req.method === 'POST' && /^\/cash-sales\/calculate\/?$/i.test(req.path)
+        ? 'draft-pricing' : 'assist';
+      return `${bucket}:${String(req.tenantContext?.licenseId || req.user?.license || '')}:${String(req.user?._id || req.user?.id || '')}`;
+    },
   })
 );
 const beta = require('../services/ai-assist-beta');
 const models = require('../services/ai-assist-models');
 router.use(beta.guard);
 const access = require('../services/ai-assist-access');
+// Match the same paths as Express, including optional trailing slashes.
+// Register these before any handlers so new actions inherit the mode check.
+function guardChanges(kind) {
+  const guard = access.guard(kind);
+  return (req, res, next) => {
+    if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
+    return guard(req, res, next);
+  };
+}
+router.use(['/schedules', '/shop-models'], guardChanges('settings'));
+router.use(['/actions', '/checkout', '/preferences', '/documents'], guardChanges('write'));
+// Block read-only sessions before a business handler can start work.
+// Keep the service checks too, including the final authorization on confirmation.
+// Status and recovery reads remain available after a mode change.
+router.use([
+  '/restaurant/enable',
+  '/restaurant/tickets/:id/confirm',
+  '/printer/sample',
+  '/receipts/:id/refund-confirm',
+  '/receipts/:id/print',
+  '/cash-sales/:id/repair-stock',
+  '/cash-sales/:id/hold',
+  '/cash-sales/:id/confirm',
+  '/files/:id/confirm',
+  '/physical-stock/:id/confirm',
+  '/transfers/:id/confirm',
+  '/reviews/:id/confirm',
+  '/receipt-auto-print',
+  '/receipt-footer',
+  '/response-language',
+  '/deliveries/confirm',
+  '/supplier-payments/confirm',
+  '/expenses/decision',
+  '/invoices/payment',
+  '/quotes/invoice',
+], guardChanges('write'));
 const catalog = require('../services/ai-assist-catalog');
 const files = require('../services/ai-assist-files');
 const endpoint = (fn) => (req, res, next) => Promise.resolve(fn(req, res)).catch(next);
@@ -93,6 +142,9 @@ router.post(
     return res.json({ type: 'success', data: { permitted: true } });
   })
 );
+router.post('/receipts/:id/refund-status', endpoint(require('../services/ai-assist-receipts').refundStatus));
+router.post('/receipts/:id/refund-confirm', endpoint(require('../services/ai-assist-receipts').confirmRefund));
+router.post('/receipts/:id/refund-preview', endpoint(require('../services/ai-assist-receipts').previewRefund));
 router.post('/receipts/:id/print', endpoint(require('../services/ai-assist-receipts').dispatch));
 router.get(
   '/receipts/:id/print/:requestId',
@@ -129,9 +181,23 @@ const reviewRestaurantLines = endpoint(async (req, res) => {
 });
 router.post('/restaurant/review-lines', reviewRestaurantLines);
 router.post('/restaurant/cart-line', reviewRestaurantLines);
+router.post('/purchases/search', endpoint(controller.purchaseSearch));
 router.post('/cash-sales/search', endpoint(require('../services/ai-assist-cash-sales').search));
+router.post('/cash-sales/:id/repair-stock', endpoint(require('../services/ai-assist-cash-sales').repairStock));
+router.post('/cash-sales/:id/status', endpoint(require('../services/ai-assist-cash-sales').checkoutStatus));
+router.post('/cash-sales/:id/cancel', endpoint(require('../services/ai-assist-cash-sales').cancel));
+router.post('/cash-sales/:id/hold', (req, res, next) =>
+  require('../services/ai-assist-cash-sales').confirm(req, res, next, true).catch(next)
+);
 router.post('/cash-sales/:id/confirm', (req, res, next) =>
   require('../services/ai-assist-cash-sales').confirm(req, res, next).catch(next)
+);
+router.post(
+  '/cash-sales/calculate',
+  endpoint(async (req, res) => {
+    const data = await require('../services/ai-assist-cash-sales').calculate(req);
+    res.json({ type: 'success', data });
+  })
 );
 router.post(
   '/cash-sales/preview',
@@ -143,6 +209,20 @@ router.post(
     res.json({ type: 'success', data });
   })
 );
+router.post('/reports/expenses', endpoint(require('../services/ai-assist-spending').checkExport));
+router.post('/reports/accounts', endpoint(require('../services/ai-assist-open-accounts').checkExport));
+router.post('/reports/tax', endpoint(require('../services/ai-assist-tax-statement').checkExport));
+router.post('/reports/cash-flow', endpoint(require('../services/ai-assist-cash-flow').checkExport));
+router.post('/reports/registers', endpoint(require('../services/ai-assist-registers').checkExport));
+router.post('/reports/earnings', endpoint(require('../services/ai-assist-earnings').checkExport));
+router.post('/reports/business-health', endpoint(require('../services/ai-assist-business-health').checkExport));
+router.post('/reports/customer-profile', endpoint(require('../services/ai-assist-customer-purchases').checkExport));
+router.post('/reports/payment-reminders/verify', endpoint(require('../services/ai-assist-receivables').verifyDraft));
+router.post('/reports/supplier-balances', endpoint(require('../services/ai-assist-supplier-balances').exportRows));
+router.post('/reports/supplier-prices', endpoint(require('../services/ai-assist-supplier-prices').exportRows));
+router.post('/reports/purchase-orders', endpoint(require('../services/ai-assist-outstanding-orders').exportRows));
+router.post('/reports/settlements', endpoint(require('../services/ai-assist-settlements').compare));
+router.post('/reports/catalog', endpoint(require('../services/ai-assist-catalog-review').exportRows));
 router.post(
   '/reports/sales',
   endpoint(async (req, res) => {
@@ -194,22 +274,15 @@ router.get(
   })
 );
 router.post('/files/preview', endpoint(files.preview));
+router.get('/files/:id/recovery', endpoint(files.recover));
 router.post('/files/:id/confirm', endpoint(files.confirm));
+router.post('/physical-stock/search', endpoint(require('../services/ai-assist-physical-stock').search));
+router.post('/physical-stock/:id/:action', endpoint(require('../services/ai-assist-physical-stock').decide));
+router.post('/transfers/:id/:action', endpoint(require('../services/ai-assist-transfer').decide));
 router.post('/reviews/:id/confirm', endpoint(catalog.confirm));
+router.post('/reviews/:id/cancel', endpoint(catalog.cancel));
 router.get('/tax-rates/:id', endpoint(catalog.taxDetails));
 router.get('/catalog/:id', endpoint(catalog.details));
-router.use((req, res, next) => {
-  if (req.method === 'GET') return next();
-  if (/^\/(schedules)(?:\/|$)/.test(req.path)) return access.guard('settings')(req, res, next);
-  if (
-    req.path.startsWith('/actions/') ||
-    req.path.startsWith('/checkout/') ||
-    req.path === '/preferences' ||
-    req.path.startsWith('/documents')
-  )
-    return access.guard('write')(req, res, next);
-  return next();
-});
 const assistSettings = require('../services/ai-assist-settings');
 function changeSetting(route) {
   return endpoint(async (req, res) => {
@@ -259,10 +332,13 @@ router.get(
       visible: prefs.visible?.[m.id.slice(5)] !== false,
     }));
     const visible = all.filter((m) => m.visible);
+    res.set('Cache-Control','no-store');
     return res.json({
       type: 'success',
       data: {
         ...req.assistAccess,
+        ...await files.recoverySummary(req),
+        scheduleOwner: controller.scheduleOwner(req),
         models: {
           ...models.options(req),
           shop: visible,
@@ -272,6 +348,9 @@ router.get(
           configured: shopModels.owner(req) ? all : undefined,
           publicDemo: require('../config/demo-mode').isDemoMode(),
           canConfigure: shopModels.owner(req),
+          configurationScope: shopModels.owner(req)
+            ? require('../services/ai-assist-operator').operatorScope(req)
+            : undefined,
           endpoints: shopModels.owner(req) ? shopModels.endpoints() : [],
         },
         mode: await access.get(req),
@@ -281,6 +360,7 @@ router.get(
 );
 router.post('/support', beta.support);
 router.post('/dictate', beta.dictate);
+router.get('/capabilities', endpoint(controller.capabilities.bind(controller)));
 router.get('/status', controller.status.bind(controller));
 router.get('/preferences', controller.preferences.bind(controller));
 router.put('/preferences', controller.savePreferences.bind(controller));
@@ -325,6 +405,15 @@ router.post(
 );
 router.post('/checkout/preview', controller.previewSale.bind(controller));
 router.post('/actions/draft', controller.createDraft.bind(controller));
+router.post('/deliveries/review', endpoint(require('../services/ai-assist-delivery').review));
+router.post('/deliveries/status', endpoint(require('../services/ai-assist-delivery').status));
+router.post('/deliveries/confirm', endpoint(require('../services/ai-assist-delivery').confirm));
+router.post('/supplier-payments/review', endpoint(require('../services/ai-assist-supplier-balances').review));
+router.post('/supplier-payments/status', endpoint(require('../services/ai-assist-supplier-balances').status));
+router.post('/supplier-payments/confirm', endpoint(require('../services/ai-assist-supplier-balances').confirm));
+router.post('/expenses/decision', endpoint(require('../services/ai-assist-expenses').decide));
+router.post('/invoices/payment', endpoint(require('../services/ai-assist-invoice-payment').confirm));
+router.post('/quotes/invoice', endpoint(require('../services/ai-assist-quote-invoice').confirm));
 router.post('/actions/confirm', controller.confirmDraft.bind(controller));
 router.get('/actions/:id', controller.actionOutcome.bind(controller));
 router.post('/actions/:id/resume', controller.resumeDraft.bind(controller));
@@ -332,6 +421,8 @@ router.get('/supplier-messages', controller.supplierMessages.bind(controller));
 router.get('/schedules', controller.listSchedules.bind(controller));
 router.post('/schedules', controller.saveSchedule.bind(controller));
 router.delete('/schedules/:id', controller.removeSchedule.bind(controller));
+router.post('/schedules/:id/run', controller.runScheduleNow.bind(controller));
+router.post('/schedules/:id/pause', controller.pauseSchedule.bind(controller));
 router.post('/schedules/:id/resume', controller.resumeSchedule.bind(controller));
 router.post('/schedules/run-due', controller.runSchedules.bind(controller));
 

@@ -455,13 +455,21 @@ workflow is used. The review modal shows all proposed lines, quantities and
 costs. Inventory, names, supplier assignments and costs are checked again on
 confirmation. If they changed, the user must prepare and review a new draft.
 
-Low-stock purchase orders top up at most 100 tracked active items to 10 units,
-subtracting unreceived quantities on ordered/partially received POs. Draft,
-cancelled and closed POs do not count as incoming. Items already at the target
-do not generate a one-unit order. The review states this rule. Confirmation and
-partial-batch recovery recheck incoming quantities; old drafts without that
-snapshot require fresh preparation. Malformed incoming quantities fail the
-action instead of becoming zero. Stock-count drafts include at most 1,000
+To order from one supplier, enter **Create a purchase order for Northern Drinks**.
+AI Assist asks which items and quantities to order. Enter **3 x SODA** and give
+the unit cost when prompted. Review the supplier, quantities and total, then
+choose **Save purchase order draft**. With chat history off, put the whole
+request in one message, such as **Buy 3 x SODA @ 12.50 from Northern Drinks**.
+The supplier must be visible to the outlet, and every line must belong to that
+supplier. If suppliers share a name, use the full company name.
+
+Low-stock purchase orders use the item's reorder point or the outlet threshold.
+They subtract available stock and the undelivered balance of ordered and
+partially received POs. AI Assist groups the remaining quantities by supplier and
+splits orders at 500 lines per draft. Each review shows the recorded unit costs,
+including explicit zero costs. Add missing costs in the catalog before preparing
+the order. Confirmation rechecks stock, reorder levels, supplier, cost and
+incoming quantities. Stock-count drafts include at most 1,000
 tracked active items. Both exclude soft-deleted items, and confirmation also
 checks unit/barcode changes. Sales drafts exclude soft-deleted catalog items at
 preparation and confirmation while still permitting legitimate untracked sales.
@@ -522,6 +530,34 @@ Owners can schedule daily or weekly sales, profit and low-stock summaries by
 email or WhatsApp. WhatsApp uses the branch's configured messaging provider;
 email uses shop SMTP or the existing platform transport. Console-only mail
 transport is rejected as a delivery configuration.
+
+### Low-stock purchase proposals
+
+In AI Assist settings, open **Schedules**, choose **Add schedule** and select
+**Low-stock purchase proposals**. Choose a daily, weekly or monthly check,
+verify the outlet timezone and save. A chat request such as “Automatically
+prepare purchase orders when stock is low” opens the same setup for review.
+Without a frequency, the proposal defaults to a daily check.
+
+The owner needs Cloud access, an account email, stock management, inventory
+and financial visibility, purchase write access, Insights and the purchase
+order action enabled. The proposal goes only to that account email. The worker
+rechecks access and quantities before delivery. A check with no shortages
+records no changes. An unassigned item appears separately for supplier setup.
+
+Each proposed quantity tops up to the product reorder point or outlet threshold.
+It subtracts on-hand stock and outstanding quantities on ordered or partially
+received orders. Existing drafts do not count as incoming stock. Check the
+Purchase Orders page for earlier drafts to avoid ordering twice. Costs are
+estimates before freight and tax.
+
+To act on the PDF, choose **Review current orders** on the saved schedule.
+AI Assist refreshes stock, incoming orders and costs under the signed-in account.
+Review each supplier and quantity before choosing **Save purchase order draft**.
+This creates a draft in Purchase Orders. No supplier receives the PDF or an order.
+Sending an order and receiving goods remain separate operations.
+
+### Scheduled report worker
 
 Both `api/server.js` and `api/shard.js` start a one-minute runner. The shared
 server opens an explicit tenant context for each active database and skips

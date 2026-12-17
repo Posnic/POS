@@ -59,23 +59,34 @@ async function embed(text, clientOverride) {
   }
 }
 
+// Reuse only the managed SDK transport. Requests, results and usage stay per call.
+// Retire a previous region/profile after its last outstanding call completes.
+let current;
+function acquireRuntime() {
+  const key = JSON.stringify([
+    process.env.AWS_REGION || 'ap-south-1',
+    process.env.POSNIC_MANAGED_AI_AWS_PROFILE || process.env.AWS_PROFILE || '',
+    Boolean(process.env.POSNIC_MANAGED_AI_AWS_PROFILE),
+  ]);
+  if (current?.key !== key) {
+    const previous = current;
+    current = { key, client: new BedrockRuntimeClient(clientConfig()), active: 0 };
+    if (previous && !previous.active) previous.client.destroy();
+  }
+  current.active++;
+  return current;
+}
+
+function releaseRuntime(runtime) {
+  if (runtime && --runtime.active === 0 && runtime !== current) runtime.client.destroy();
+}
+
 async function ask(
   { prompt, system, images = [], tools, effort, model = DEFAULT_MODEL, maxOutputTokens = 1000 },
   clientOverride = undefined
 ) {
   // SSO locally; a workload role or dedicated server profile in production.
   // Never copy SSO tokens into tenant settings or return credentials to clients.
-  const client =
-    clientOverride ||
-    new BedrockRuntimeClient({
-      region: process.env.AWS_REGION || 'ap-south-1',
-      maxAttempts: 1,
-      // A Lightsail-specific profile applies only to this client. Setting the
-      // process-wide AWS_PROFILE would also change S3 and other AWS integrations.
-      ...(process.env.POSNIC_MANAGED_AI_AWS_PROFILE
-        ? { credentials: fromIni({ profile: process.env.POSNIC_MANAGED_AI_AWS_PROFILE }) }
-        : {}),
-    });
   const content = images.map((image) => ({
     image: {
       format: image.mimeType.replace('image/', '').replace('jpg', 'jpeg'),
@@ -83,6 +94,8 @@ async function ask(
     },
   }));
   content.push({ text: prompt });
+  const runtime = clientOverride ? null : acquireRuntime();
+  const client = clientOverride || runtime.client;
   try {
     const result = await client.send(
       new ConverseCommand({
@@ -119,7 +132,7 @@ async function ask(
       model: model || DEFAULT_MODEL,
     };
   } finally {
-    if (!clientOverride) client.destroy();
+    releaseRuntime(runtime);
   }
 }
 

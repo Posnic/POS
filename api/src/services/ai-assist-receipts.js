@@ -7,29 +7,66 @@ const platform = require('./ask-posnic-platform.service');
 const retention = require('./ask-posnic-retention.service');
 const { allowed } = require('./ai-assist-operator');
 
+const returnSelection = require('./ai-assist-return-selection');
+const refundVersion = require('../utils/refund-version');
+const selectedProjection = {...refundVersion.projection,items_return:{$size:{$ifNull:['$items_return',[]]}}};
+// Recognise complete receipt scope before interpreting a phrase as a product.
+// Leave exceptions, mixed operations and unrecognised qualifiers to review.
+function wholeReceipt(question) {
+  const text = question.trim().replace(/[.!?।]+$/u, '').replace(/\s+/gu, ' ')
+    .replace(/^(?:(?:please|can you|could you|i want to|i need to|कृपया|தயவுசெய்து),? )+/iu, '')
+    .replace(/,? please$/i, '');
+  // Require a single complete receipt and an explicit return action.
+  // A qualifier after the receipt (e.g. "except milk") must never select all lines.
+  const scope = /^(?:(?:can i (?:get|have)|i(?:'d| would) like|i want|i need|give me|issue|process) )?(?:(?:a )?full (?:refund|return) (?:for|on|of) |(?:refund|return|take back) )(?:(the|my) )?(?:(?:entire|whole) )?(?:last|latest|previous|most recent) (?:checkout|transaction|sale|bill|receipt|invoice)(?: in full)?$/i.exec(text);
+  if (scope) return /^my$/i.test(scope[1]) ? {field:'return',mine:true} : {field:'return'};
+  const full = /^(?:refund|return|take back|give me a refund for) (?:all|everything|all (?:the )?(?:items|goods|products)) (?:from|on|against|for|in) (?:(?:the|my) )?(?:(last|latest|previous|most recent|this|that) (?:sale|checkout|transaction|bill|receipt|invoice)|(?:receipt|invoice|bill) #?([\w./-]*\d[\w./-]*))(?: (?:for a full refund|in full))?$/i.exec(text);
+  if (full) {
+    if (full[2]) return {field:'return',number:full[2]};
+    if (/^(this|that)$/i.test(full[1])) return {field:'return',current:true,receiptTopic:true};
+    return /\bmy\b/i.test(text) ? {field:'return',mine:true} : {field:'return'};
+  }
+  const hindi = /^(?:पिछले|आखिरी|लेटेस्ट|अंतिम) (?:बिल|चेकआउट|लेनदेन|रसीद) (?:से|के|का|की) (?:सारे|सभी|पूरा) (?:सामान|आइटम|पैसे) (?:रिफंड के लिए )?(?:वापस|रिफंड) (?:करें|कर दो|करना है|करने हैं|चाहिए)$/u;
+  const tamil = /^(?:கடைசி|சமீபத்திய|முந்தைய) (?:பில்லில்|ரசீதில்|விற்பனையில்|செக் அவுட்டில்) (?:உள்ள )?(?:அனைத்து|எல்லா) (?:பொருட்களையும்|பொருள்களையும்) (?:திருப்பித் தர வேண்டும்|திருப்பி கொடுக்க வேண்டும்|திரும்பப் பெறவும்|திருப்பி எடுக்கவும்)$/u;
+  if (hindi.test(text) || tamil.test(text)) return {field:'return'};
+}
+
 function reference(question) {
+  const whole = wholeReceipt(question);
+  if (whole) return whole;
+  if (/\b(?:cancel|void)\b/i.test(question) && /\b(?:refund|return|money back)\b/i.test(question) &&
+      /\b(?:latest|most recent|previous|last) (?:checkout|sale|invoice|transaction|receipt|bill)\b/i.test(question) &&
+      !/\b(?:supplier|vendor|purchase|subscription|how|why|policy|report|already|not|never)\b/i.test(question))
+    return {field:'return',clarifyOperation:true};
+  const partial = returnSelection.parse(question);
+  if (partial) return partial;
   const command = question.trim().replace(/[.!?]$/, '');
   const request = command
     .toLowerCase()
     .replace(/^(?:(?:please|can you|could you|i want(?: to)?|i need(?: to)?)\s+)*/, '');
+  if (/^(?:(?:process|issue|start|make|do)\s+)?(?:a\s+)?(?:return|refund)(?:\s+and\s+(?:issue|process)\s+(?:a\s+)?refund)?$/.test(request))
+    return { field: 'return', current: true };
+  const refundPrint = request.match(/^(?:print|reprint)\s+(?:(?:the|my)\s+)?(?:(last|latest|most recent|this|that)\s+)?(?:refund|return)(?:\s+(?:receipt|slip))?(?:\s+#?([\w./-]+))?$/);
+  if (refundPrint) return { field: 'refund_print', latest: ['last', 'latest', 'most recent'].includes(refundPrint[1]), refundNumber: refundPrint[2] };
   if (
     /^(?:(?:do|make|issue|process)\s+)?(?:a\s+)?(?:full(?:y)?\s+)?(?:return|refund)\s+(?:(?:all (?:items (?:from|on) )?|for |of |on |the |my )*)(?:last|latest|most recent|previous)\s+(?:sales?|bills?|receipts?|invoices?)(?:\s+in full)?$/.test(
       request
     )
   )
-    return { field: 'return' };
-  if (
-    /^(?:(?:please|can you|could you|i want to)\s+)*(?:edit|modify|correct|open)\s+(?:the\s+)?(?:last|latest|most recent)\s+(?:sales?|bills?|receipts?)(?:\s+(?:for editing|in (?:the )?editor|to edit))?$/i.test(
-      command
-    ) &&
-    /\b(edit|editing|editor|modify|correct)\b/i.test(command)
-  )
-    return { field: 'editor' };
+    return /\bmy\b/.test(request) ? { field: 'return', mine: true } : { field: 'return' };
+  const edit = request.match(
+    /^(edit|modify|correct|amend|open)\s+(?:(the|my)\s+)?(?:last|latest|most recent|previous)\s+(?:sales?|bills?|receipts?|invoices?)(?:\s+(for editing|in (?:the )?editor|to edit))?$/
+  );
+  if (edit && (edit[1] !== 'open' || edit[3]))
+    return edit[2] === 'my' ? { field: 'editor', mine: true } : { field: 'editor' };
+  const numbered = command.match(/^(?:(?:actually|sorry|no)[, ]+)?(?:please\s+)?(refund|return|edit|correct)\s+(?:the\s+)?(?:receipt|bill|invoice)\s+#?([\w./-]{1,100})(?:\s+instead)?$/i);
+  if (numbered) return { field: /^(refund|return)$/i.test(numbered[1]) ? 'return' : 'editor', number: numbered[2] };
   const followup = request.match(
     /^(refund|return|edit|amend|correct|modify)\s+(?:it|(?:this|that)(?:\s+(?:one|sale|bill|receipt|invoice))?)(?:\s+in full)?$/
   );
   if (followup)
-    return { field: /^(refund|return)$/.test(followup[1]) ? 'return' : 'editor', current: true };
+    return { field: /^(refund|return)$/.test(followup[1]) ? 'return' : 'editor', current: true,
+      receiptTopic: /\b(sale|bill|receipt|invoice)\b/.test(request) };
   const taxQuestion = command.replace(/[’‘]/g, "'").trim();
   const namedTax = taxQuestion.match(
     /^(?:(?:what (?:is|was)|how much (?:is|was)) (?:the )?)?(?:tax|gst)(?: amount)? (?:on|for|of) (?:receipt|bill|invoice) #?([\w./-]{1,100})$/i
@@ -41,26 +78,24 @@ function reference(question) {
     )
   )
     return { field: 'tax', lastSale: /\b(last|latest|previous)\b/i.test(taxQuestion) };
-  const ordinal = command.match(
-    /^(?:please\s+)?(?:reprint|print)\s+(?:the\s+)?(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|\d{1,2}(?:st|nd|rd|th))\s+(?:one|receipt|bill)(?:\s+(?:on|in)\s+(?:the|that)\s+list)?$/i
+  if (/^(?:what (?:is|was) (?:the )?)?(?:gst|tax) on (?:the )?(?:latest|most recent) (?:sale|receipt|bill|invoice) (?:in|at) (?:the |this )?(?:outlet|shop|store)$/.test(request))
+    return { field: 'tax', latestInOutlet: true };
+  const ordinal = request.match(
+    /^(reprint|print|edit|correct|amend|modify|refund|return|(?:(?:what (?:is|was)|how much (?:is|was)) (?:the )?)?(?:tax|gst) (?:on|for))\s+(?:the\s+)?(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|\d{1,2}(?:st|nd|rd|th))\s+(?:one|receipt|bill|invoice|sale|transaction)(?:\s+(?:on|in|from)\s+(?:the|that)\s+list)?$/
   );
   if (ordinal) {
-    const word = ordinal[1].toLowerCase();
+    const [, action, word] = ordinal;
     const position = /^\d/.test(word)
       ? parseInt(word, 10)
-      : 'first second third fourth fifth sixth seventh eighth ninth tenth'
-          .split(' ')
-          .indexOf(word) + 1;
-    return { position };
+      : 'first second third fourth fifth sixth seventh eighth ninth tenth'.split(' ').indexOf(word) + 1;
+    if (action.endsWith('print')) return { position };
+    const field = /^(refund|return)$/.test(action) ? 'return' : /\b(tax|gst)\b/.test(action) ? 'tax' : 'editor';
+    return { field, position };
   }
   if (/^(?:please\s+)?(?:reprint|print)(?:\s+(?:that|this|it))?$/i.test(command))
     return { number: '' };
-  if (
-    /^(?:please\s+)?(?:reprint|print)\s+(?:(?:my|the|that)\s+)?last\s+(?:sale|bill|receipt)(?:\s+receipt)?$/i.test(
-      command
-    )
-  )
-    return { lastSale: true };
+  const recentPrint = /^(?:reprint|print)\s+(?:(my|the|that)\s+)?(?:last|latest|most recent|previous)\s+(?:sale|bill|receipt|invoice)(?:\s+receipt)?$/.exec(request);
+  if (recentPrint) return { lastSale: true, latestInOutlet: recentPrint[1] !== 'my' };
   const match = command.match(
     /^(?:please\s+)?(?:reprint|print)\s+(?:(?:that|this|the)\s+)?(?:receipt|bill|invoice)(?:\s+(?:no\.?|number))?(?:\s+#?([\w./-]{1,100}))?$/i
   );
@@ -84,6 +119,73 @@ function checkReceiptPermission(req, prefs) {
       statusCode: 403,
     });
 }
+function returnReview(remaining) {
+  return {
+    version: 1, title: 'Return review', columns: ['Item', 'Remaining quantity'],
+    rows: remaining.slice(0, 100).map(line => [String(line.item_name || 'Item'), Number(line.item_quantity)]),
+    note: remaining.length > 100 ? 'Showing the first 100 lines. Open Return Sale for the full receipt.' : undefined,
+  };
+}
+
+// Called only after the conversation's per-message permission checks.
+// Refresh a response copy, leaving the original exchange intact.
+async function refreshReturnHistory(req,rows) {
+  const messages=[];
+  const latest=new Set();
+  for(const row of rows){
+    const answers=(row.messages||[]).filter(m=>m.role==='assistant');
+    latest.add(answers.at(-1));
+    messages.push(...answers.filter(m=>m.payload?.intent==='sale_return'));
+  }
+  if(!messages.length)return;
+  const ids=[...new Set(messages.map(m=>m.payload.receipt_context).filter(id=>typeof id==='string' && /^[a-f0-9]{24}$/i.test(id)))];
+  const current=new Map();
+  if(ids.length && req.assistAccess?.cloud && !req.assistAccess.restaurant && allowed(req.user,'sales','read') && allowed(req.user,'sales','write')){
+    const db=await Base.getDb();
+    const filter=await saleFilter(req,db,{includeFullyReturned:true});
+    const cursor=db.collection('sales').find({...filter,_id:{$in:ids.map(id=>new ObjectId(id))}},
+      {projection:{sales_id:1,sale_process:1,...selectedProjection,
+        'return_refund_lock.token':1,refund_reconciliation_pending:1}});
+    for await(const sale of cursor)current.set(String(sale._id),sale);
+  }
+  for(const message of messages){
+    const old=message.payload;
+    const sale=current.get(old.receipt_context);
+    const payload={intent:'receipt_help',exchange_id:old.exchange_id,feedback_state:old.feedback_state,
+      answer:'Check the current return status in Sales History before refunding any money.'};
+    message.payload=payload;
+    if(old.refund_turn && !latest.has(message)){
+      payload.answer='This refund review has closed. Check the latest request before starting another return.';
+      continue;
+    }
+    if(!sale || sale.return_refund_lock?.token || sale.refund_reconciliation_pending)continue;
+    const bill='Bill '+String(sale.sales_id||sale._id);
+    payload.receipt_context=old.receipt_context;
+    const remaining=Array.isArray(sale.items)?sale.items.filter(line=>Number(line?.item_quantity)>0):[];
+    if(sale.sale_process==='FullReturn'||!remaining.length){
+      payload.answer=bill+' has no items remaining to return.';
+    }else if(['paid','completed'].includes(String(sale.payment_status).toLowerCase())){
+      payload.intent='sale_return';
+      if(old.refund_turn)payload.refund_turn=old.refund_turn;
+      payload.answer=bill+' · Current returnable quantities. Review the refund in Return Sale before confirming.';
+      payload.presentation=returnReview(remaining);
+      const draft=old.refund_request;
+      if (draft) {
+        // Reopen the selection only. The original approval never travels in history.
+        if (draft.selection?.length && draft.expected_return_count===sale.items_return &&
+            draft.expected_version===refundVersion.version(sale)) {
+          payload.refund_request=draft;
+          payload.presentation=old.presentation;
+          payload.answer=bill+' · Preview the selected items again to verify the refund amount.';
+        } else {
+          payload.refund_request={selection:[],expected_return_count:sale.items_return};
+          payload.answer=bill+' · Choose the items and quantities from the current receipt.';
+        }
+      }
+    }
+  }
+}
+
 async function visibleSavedReceipts(req, rows) {
   const ids = new Set(
     rows.flatMap((row) =>
@@ -91,7 +193,7 @@ async function visibleSavedReceipts(req, rows) {
         .filter(
           (m) =>
             m.role === 'assistant' &&
-            ['receipt_print_action', 'receipt_tax', 'sale_editor', 'sale_return'].includes(
+            ['receipt_print_action', 'refund_print', 'receipt_tax', 'sale_editor', 'sale_return'].includes(
               m.payload?.intent
             )
         )
@@ -109,7 +211,7 @@ async function visibleSavedReceipts(req, rows) {
     .collection('sales')
     .find(
       {
-        ...recordedSales(),
+        ...recordedSales({ includeFullyReturned: true }),
         license: req.tenantContext.licenseId,
         branch_id: req.tenantContext.branchId,
         _id: { $in: [...ids].map((id) => new ObjectId(id)) },
@@ -159,9 +261,9 @@ async function printStatus(req, res) {
   return res.json({ type: 'success', data: { id, status: job.status } });
 }
 
-async function saleFilter(req, db) {
+async function saleFilter(req, db, options) {
   const scope = { license: req.tenantContext.licenseId, branch_id: req.tenantContext.branchId };
-  const filter = { ...scope, ...recordedSales() };
+  const filter = { ...scope, ...recordedSales(options) };
   if (req.user.access?.sales?.session_filter === true) {
     filter.date = await receiptSessionDates(req, db);
     if (!filter.date)
@@ -171,76 +273,302 @@ async function saleFilter(req, db) {
   }
   return filter;
 }
-async function propose(req, question, ref, prefs) {
-  if (ref.field === 'editor' || ref.field === 'return') {
-    const returning = ref.field === 'return';
-    const result = { intent: 'receipt_help' };
-    if (!req.assistAccess.cloud) {
-      if (!platform.capabilityAllowed(prefs, 'help', req.user))
-        throw Object.assign(new Error('AI Assist help is disabled for your role.'), {
-          statusCode: 403,
-        });
-      result.answer = returning
-        ? 'Open Sales History, select the last bill and choose Return Sale. Review the remaining quantities and refund before confirming.'
-        : 'Open Sales History, select the latest bill and choose Edit this bill. Posnic Cloud can look up the bill for you.';
-      result.cloud_offer = req.assistAccess.state === 'expired' ? 'renew' : 'signup';
-    } else {
-      if (
-        !platform.capabilityAllowed(prefs, 'insights', req.user) ||
-        !allowed(req.user, 'sales', 'read') ||
-        !allowed(req.user, 'sales', 'write')
-      )
-        throw Object.assign(
-          new Error('Your role needs sales read and write access to open the sale editor.'),
-          { statusCode: 403 }
-        );
-      const db = await Base.getDb();
-      const filter = await saleFilter(req, db);
-      const currentId = ref.current
-        ? (await platform.previousAnswer(req, req.body.conversation_id))?.receipt_context ||
-          req.body.receipt_context
-        : ref.id;
-      if (ref.current && !/^[a-f\d]{24}$/i.test(currentId || '')) {
-        const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
-          question,
-        });
-        result.answer =
-          'Which bill do you mean? Open the bill in Sales History, or ask me to show the latest sale first.';
-        await platform.saveMessage(req, conversation_id, 'assistant', result);
-        return { ...result, conversation_id };
-      }
-      if (currentId) filter._id = new ObjectId(currentId);
-      const sale = await db.collection('sales').findOne(filter, {
-        sort: { date: -1, _id: -1 },
-        projection: { sales_id: 1 },
-      });
-      if (returning && req.assistAccess.restaurant) {
-        result.answer =
-          'This outlet uses restaurant checkout. Open Sales History to review the bill with your manager.';
-      } else if (sale) {
-        result.intent = returning ? 'sale_return' : 'sale_editor';
-        result.receipt_context = String(sale._id);
-        result.answer = returning
-          ? 'Choose Return Sale for bill ' +
-            String(sale.sales_id || sale._id) +
-            '. Review the quantities still eligible for return and the refund amount before confirming in POS.'
-          : (currentId ? 'The selected bill is ' : 'The latest sale is bill ') +
-            String(sale.sales_id || sale._id) +
-            '. Choose Edit this bill to make your changes in POS, then review and save.';
-      } else
-        result.answer = returning
-          ? 'There are no recorded sales available to return in this outlet.'
-          : 'There are no recorded sales available to edit in this outlet.';
-    }
-    const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
-      question,
-    });
-    await platform.saveMessage(req, conversation_id, 'assistant', result);
-    return { ...result, conversation_id };
+// The native refund updates the register row for the original sale. Do not
+// offer a mobile write against a different drawer or an unlinked receipt.
+async function mobileReturnSession(req,db,branch,sale) {
+  const current = await require('./ai-assist-cash-sales').currentRegister(req,db,branch);
+  if (current === null) return null;
+  if (String(sale.cashregister_id || '') !== current) return false;
+  if (!current) return '';
+  const entry = await db.collection('cashregister').findOne({
+    _id:new ObjectId(current),license:req.tenantContext.licenseId,
+    branch_id:req.tenantContext.branchId,'register_sales.sales_id':sale._id,
+    register_opendate:{$lte:new Date()}
+  },{projection:{_id:1}});
+  return entry ? current : false;
+}
+// Keep selection keys and accounting names unchanged. Reviews need a visible
+// distinction even when variants were sold under the same description.
+async function refundLabels(db, scope, lines, orderLine, skus) {
+  const code = value => ['string','number'].includes(typeof value) ? String(value).trim() : '';
+  const saved = lines.map(line => code(line.item_sku) || code(line.item_code));
+  const missing = lines.filter((line,i) => !saved[i]).map(orderLine.product).filter(id => ObjectId.isValid(id));
+  const catalog = new Map();
+  if (missing.length) {
+    const rows = await db.collection('items').find({
+      license:scope.license, branch_id:scope.branch_id,
+      _id:{$in:[...new Set(missing)].map(id => new ObjectId(id))}
+    },{projection:{itemid:1,sku:1}}).toArray();
+    for (const row of rows) catalog.set(String(row._id),code(row.itemid) || code(row.sku));
   }
-  let rankedId;
+  const counts = new Map();
+  const labels = lines.map((line,i) => {
+    const sku = saved[i] || catalog.get(orderLine.product(line));
+    if (sku && skus) skus.set(orderLine.key(line),sku);
+    const name = String(line.item_name || 'Item').trim();
+    const text = sku ? name+' · SKU '+sku : name;
+    const normalized = text.toLowerCase().replace(/\s+/g,' ');
+    counts.set(normalized,(counts.get(normalized)||0)+1);
+    return {text,normalized};
+  });
+  return new Map(lines.map((line,i) => {
+    const {text,normalized} = labels[i];
+    return [orderLine.key(line),counts.get(normalized)>1 ? text+' · Line '+(i+1) : text];
+  }));
+}
+
+// A legacy client may omit the chat token. Keep a short-lived fence for
+// the operator and receipt even if the shop does not retain chat history.
+// String keys cannot collide with ObjectId review IDs.
+function refundFenceId(req,id) {
+  const {license,branch_id,user_id}=platform.scope(req);
+  return 'current:'+require('node:crypto').createHash('sha256')
+    .update(JSON.stringify([license,branch_id,user_id,String(id).toLowerCase()])).digest('hex');
+}
+function selectionDigest(selection) {
+  if(!Array.isArray(selection) || !selection.length)return null;
+  const pairs=selection.map(entry=>[entry?.key,entry?.quantity]);
+  if(pairs.some(([key,qty])=>typeof key!=='string'||!Number.isFinite(qty)))return null;
+  pairs.sort(([a],[b])=>a<b?-1:a>b?1:0);
+  return require('node:crypto').createHash('sha256').update(JSON.stringify(pairs)).digest('hex');
+}
+async function saveRefundFence(req,result,conversation_id,prefs) {
+  const reviews=(await Base.getDb()).collection('assist_refund_reviews');
+  await reviews.createIndex({expires:1},{expireAfterSeconds:0});
+  const retained=prefs.store_conversations!==false && !!conversation_id;
+  const turn={conversation_id:retained?conversation_id:String(new ObjectId()),nonce:require('node:crypto').randomUUID()};
+  const draft=result.refund_request;
+  await reviews.replaceOne({_id:refundFenceId(req,result.receipt_context)},{
+    turn,retained,manual:draft?.selection?.length===0,
+    selection:selectionDigest(draft?.selection),count:draft?.expected_return_count,
+    expires:new Date(Date.now()+30*60000)
+  },{upsert:true});
+  return turn;
+}
+async function refundFence(db,req,id) {
+  return db.collection('assist_refund_reviews').findOne({_id:refundFenceId(req,id),expires:{$gt:new Date()}});
+}
+
+async function currentRefundTurn(req, turn, id, fence) {
+  if (!turn || typeof turn.nonce!=='string' || typeof turn.conversation_id!=='string') return false;
+  if(fence && !fence.retained && fence.turn.nonce===turn.nonce &&
+      fence.turn.conversation_id===turn.conversation_id)
+    return (await platform.getPreferences(req)).store_conversations===false;
+  const last=await platform.previousAnswer(req,turn.conversation_id,{requireLastMessage:true});
+  return last?.intent==='sale_return' && last.receipt_context===String(id) &&
+    last.refund_turn?.nonce===turn.nonce;
+}
+
+async function previewRefund(req, res) {
+  if (!ObjectId.isValid(req.params.id)) return res.status(400).json({ message: 'Choose a valid receipt.' });
+  const db = await Base.getDb(), saleId=new ObjectId(req.params.id);
+  const fence=await refundFence(db,req,saleId);
+  const legacy=req.body?.refund_turn===undefined;
+  const turn=legacy?fence?.turn:req.body.refund_turn;
+  if ((!legacy || fence) && !await currentRefundTurn(req,turn,saleId,fence))
+    return res.status(409).json({message:'Use the latest return request in this chat.'});
+  const prefs = await platform.getPreferences(req);
+  if (!req.assistAccess.cloud || req.assistAccess.restaurant || !allowed(req.user, 'sales', 'read') ||
+      !allowed(req.user, 'sales', 'write') || !platform.capabilityAllowed(prefs, 'insights', req.user))
+    return res.status(403).json({ message: 'Sales return review is unavailable for this account.' });
+  const filter = await saleFilter(req, db);
+  const sale = await db.collection('sales').findOne({ ...filter, _id: saleId });
+  if (!sale) return res.status(404).json({ message: 'The receipt is unavailable in this outlet.' });
+  if (!['paid','completed'].includes(String(sale.payment_status).toLowerCase()))
+    return res.status(409).json({ message: 'The receipt has no completed payment.' });
+  const lines = (sale.items || []).filter(line => Number(line.item_quantity) > 0);
+  const orderLine = require('../utils/order-line');
+  const expectedCount = (sale.items_return || []).length;
+  let selected = lines;
+  if (req.body?.selection !== undefined) {
+    if (req.body.expected_return_count !== expectedCount)
+      return res.status(409).json({message:'This receipt changed. Preview the remaining items again.'});
+    const selection = req.body.selection;
+    if (!Array.isArray(selection) || !selection.length || selection.length > lines.length)
+      return res.status(400).json({message:'Choose at least one remaining item.'});
+    const byKey = new Map(lines.map(line => [orderLine.key(line),line]));
+    selected = [];
+    for (const entry of selection) {
+      const line = byKey.get(entry?.key);
+      const quantity = entry?.quantity;
+      if (!line || !Number.isFinite(quantity) || quantity <= 0 || quantity > Number(line.item_quantity) ||
+          Math.abs(Math.round(quantity*1000)-quantity*1000)>1e-8)
+        return res.status(400).json({message:'Choose an available quantity for each receipt line.'});
+      byKey.delete(entry.key);
+      selected.push({...line,item_quantity:quantity});
+    }
+  }
+  const branch = await db.collection('branches').findOne({ _id:filter.branch_id, license:filter.license }, {projection:{currency:1,register:1,cash_register_enable:1}});
+  await require('../controllers/sales.controller').ensureContext(req);
+  const result = await require('./sale.service').returnSalesOrder({
+    sales_id: String(sale._id), items_return: selected,
+    expected_return_count: expectedCount,
+    round_off_check: Number(sale.sales_round_off || 0) !== 0,
+  }, { preview:true });
+  if (!result.status) return res.status(result.statusCode || 400).json({ message:result.message });
+  if (refundVersion.version(sale)!==result.data.receipt_version ||
+      (req.body?.expected_version!==undefined && req.body.expected_version!==result.data.receipt_version))
+    return res.status(409).json({message:'The receipt changed. Ask for a new return review.'});
+  const labels = await refundLabels(db,filter,lines,orderLine);
+  const mobile = req.body?.client?.surface === 'mobile';
+  // Handsets show selected lines again on a separate confirmation screen.
+  const reviewItems = mobile ? selected.map(line => ({
+    name:labels.get(orderLine.key(line)), quantity:Number(line.item_quantity)
+  })) : result.data.items;
+  const currency=sale.currencyCode || sale.currency_code || branch?.currency || '';
+  let reviewId;
+  const permitted = !req.body?.choose_only && canRecordRefund(req,prefs) && await access.get(req) !== 'read';
+  const registerId = mobile && permitted
+    ? await mobileReturnSession(req,db,branch,sale) : undefined;
+  if (permitted && legacy && fence?.count===expectedCount &&
+      ((fence.manual && !req.body?.selection) ||
+       (fence.selection && fence.selection!==selectionDigest(req.body?.selection))))
+    return res.status(409).json({message:'Review the latest return selection before changing quantities.'});
+  if (permitted && (!mobile || typeof registerId === 'string')) {
+    const reviews = db.collection('assist_refund_reviews');
+    await reviews.createIndex({expires:1},{expireAfterSeconds:0});
+    const review = await reviews.insertOne({ sale:sale._id, session:access.session(req),
+      ...(turn ? {turn:{conversation_id:turn.conversation_id,nonce:turn.nonce}} : {}),
+      ...(legacy && fence ? {inferredTurn:true} : {}),
+      ...(mobile ? {registerId} : {}),
+      // A web response can also be lost after the native return commits.
+      // Store only display fields for subsequent read-only status checks.
+      snapshot:{
+        items:selected.map(line=>({name:labels.get(orderLine.key(line)),quantity:Number(line.item_quantity)})),
+        receipt:sale.sales_id,currency,currencyDigits:result.data.currencyDigits
+      },
+      count:expectedCount, amount:result.data.return_amount, receiptVersion:result.data.receipt_version,
+      lines:selected.map(line=>({item_id:orderLine.product(line), ...orderLine.identity(line), item_quantity:line.item_quantity})),
+      rounded:Number(sale.sales_round_off || 0)!==0,
+      expires:new Date(Date.now()+15*60000) });
+    reviewId=String(review.insertedId);
+  }
+  const {receipt_version, ...quote} = result.data;
+  return res.json({type:'success',data:{...quote,expected_version:receipt_version,items:reviewItems,...(reviewId ? {review_id:reviewId} : {}),...(registerId === null ? {register_required:true} : {}),available:lines.map(line=>({key:orderLine.key(line),name:labels.get(orderLine.key(line)),quantity:Number(line.item_quantity)})),currency,receipt:sale.sales_id}});
+}
+function canRecordRefund(req,prefs) {
+  return req.assistAccess.cloud && !req.assistAccess.restaurant && allowed(req.user,'sales','read') &&
+    allowed(req.user,'sales','write') && require('../utils/pos-permission.util').canPos(req.user,'refund') &&
+    platform.capabilityAllowed(prefs,'actions',req.user) && prefs.allowed_actions.includes('sale_refund');
+}
+function confirmRefund(req,res) {
+  return resolveRefund(req,res,false);
+}
+function refundStatus(req,res) {
+  return resolveRefund(req,res,true);
+}
+async function resolveRefund(req,res,readOnly) {
+  await access.requireMode(req,'write');
+  const prefs=await platform.getPreferences(req);
+  if (!canRecordRefund(req,prefs) || (readOnly && !platform.capabilityAllowed(prefs,'insights',req.user)))
+    return res.status(403).json({message:'Your account cannot record refunds through AI Assist.'});
+  if (!ObjectId.isValid(req.params.id) || !ObjectId.isValid(req.body?.review_id))
+    return res.status(400).json({message:'Preview the refund before confirming.'});
+  const db=await Base.getDb(), saleId=new ObjectId(req.params.id);
+  const review=await db.collection('assist_refund_reviews').findOne({_id:new ObjectId(req.body.review_id),
+    sale:saleId, session:access.session(req), expires:{$gt:new Date()}});
+  if (!review) return res.status(409).json({message:'Preview the refund again.'});
+  const filter=await saleFilter(req,db,{includeFullyReturned:true});
+  const sale=await db.collection('sales').findOne({...filter,_id:saleId},{projection:{
+    ...refundVersion.projection,sale_process:1,cashregister_id:1,
+    ...(readOnly ? {return_refund_lock:1,refund_reconciliation_pending:1,'items_return.returnArray.returnId':1} : {})
+  }});
+  if (readOnly && !review.snapshot) return res.status(409).json({message:'Check the return in Sales History.'});
+  const summary=readOnly ? {...review.snapshot,return_amount:review.amount} : null;
+  const recorded=result=>res.json({type:'success',data:readOnly
+    ? {state:'recorded',summary,result}
+    : {...result,duplicate:true}});
+  if (sale && review.result) return recorded(review.result);
+  if (sale) {
+    // The native refund audit is written before the separate review result.
+    const audit = await db.collection('audit_log').findOne({
+      license:filter.license, branch_id:filter.branch_id, entity:'sale', entity_id:String(saleId),
+      'details.assist_review_id':String(review._id)
+    }, {projection:{details:1,amount:1}});
+    if (audit?.details?.refund_print_id && audit.details.return_id)
+      return recorded({sale_id:audit.details.refund_print_id,
+        return_id:audit.details.return_id,return_amount:audit.amount});
+  }
+
+  const fence=await refundFence(db,req,saleId);
+  if ((review.inferredTurn && review.turn?.nonce!==fence?.turn.nonce) ||
+      (review.turn ? !await currentRefundTurn(req,review.turn,saleId,fence) : !!fence))
+    return res.status(409).json({message:'Use the latest return request in this chat.'});
+  if (sale && readOnly) {
+    if (sale.refund_reconciliation_pending)
+      return res.status(409).json({message:'Check the refund in Sales History before continuing.'});
+    if (sale.return_refund_lock)
+      return res.json({type:'success',data:{state:'processing',summary}});
+    if (refundVersion.version(sale)!==review.receiptVersion || (sale.items_return || []).length !== review.count)
+      return res.status(409).json({message:'This receipt changed. Check the return in Sales History.'});
+  }
+  if (!sale || !['paid','completed'].includes(String(sale.payment_status).toLowerCase()))
+    return res.status(409).json({message:'This bill is unavailable for refund. Review Sales History.'});
+  const branch=await db.collection('branches').findOne({_id:filter.branch_id,license:filter.license},{projection:{cash_register_enable:1,register:1}});
+  const register=review.registerId ?? req.body.return_register_id;
+  if (review.registerId !== undefined &&
+      register !== await mobileReturnSession(req,db,branch,sale))
+    return res.status(409).json({message:'Your active register changed. Preview the refund again.'});
+  if (branch?.cash_register_enable!==false && branch?.register?.length && !register)
+    return res.status(409).json({message:'Resume your register before recording this refund.'});
+  if (readOnly) return res.json({type:'success',data:{state:'ready',summary}});
+  req.body={sales_id:String(saleId),items_return:review.lines,expected_return_count:review.count,
+    round_off_check:review.rounded,return_register_id:register,reason:'Confirmed in AI Assist'};
+  req.assistRefundReviewId=review._id;
+  req.assistExpectedRefund=review.amount;
+  req.assistRefundVersion=review.receiptVersion;
+  return require('../controllers/sales.controller').returnSales(req,res);
+}
+async function proposeRefundPrint(req, question, ref, prefs, previous) {
+  const result = { intent: 'receipt_help' };
+  if (!req.assistAccess.cloud) {
+    result.answer = 'Open the bill in Sales History and choose Print beside the saved return.';
+  } else {
+    await authorize(req, prefs);
+    const db = await Base.getDb();
+    const filter = await saleFilter(req, db, { includeFullyReturned: true });
+    const parentId = previous?.receipt_context || req.body.receipt_context;
+    if (!ref.latest && !ref.refundNumber && !ObjectId.isValid(parentId)) {
+      result.answer = 'Which refund receipt should I print? Give its return number or ask for the latest refund.';
+    } else {
+      if (!ref.latest && !ref.refundNumber) filter._id = new ObjectId(parentId);
+      const entry = 'items_return.returnArray';
+      const sameRefund = !ref.latest && !ref.refundNumber && previous?.intent === 'refund_print'
+        && ObjectId.isValid(previous.refund_print_id);
+      const match = { [entry + '.returnObjId']: sameRefund ? new ObjectId(previous.refund_print_id) : { $exists: true } };
+      if (ref.refundNumber) {
+        const escaped = ref.refundNumber.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        match[entry + '.returnId'] = { $regex: '^' + escaped + '$', $options: 'i' };
+      }
+      const returns = await db.collection('sales').aggregate([
+        { $match: filter },
+        { $unwind: '$items_return' },
+        { $match: match },
+        { $sort: { [entry + '.returnDate']: -1, [entry + '.returnObjId']: -1 } },
+        { $limit: ref.refundNumber ? 2 : 1 },
+        { $project: { id: '$' + entry + '.returnObjId', number: '$' + entry + '.returnId', sales_id: 1 } },
+      ]).toArray();
+      const record = returns[0];
+      if (!record) result.answer = 'There is no matching saved refund to print. A return review has to be confirmed in POS first.';
+      else if (returns.length > 1) result.answer = 'Multiple returns have that number. Open the intended bill in Sales History and choose Print beside its return.';
+      else {
+        result.intent = 'refund_print';
+        result.receipt_context = String(record._id);
+        result.refund_print_id = String(record.id);
+        result.answer = 'Refund ' + (record.number || record.id) + ' for bill ' + (record.sales_id || record._id) +
+          (req.body.client?.surface === 'mobile' ? ' is saved. Open the bill in POS Sales History and print its return.' : ' is ready. Choose Print refund receipt.');
+      }
+    }
+  }
+  const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', { question });
+  await platform.saveMessage(req, conversation_id, 'assistant', result);
+  return { ...result, conversation_id };
+}
+
+// Resolve a row from the exact displayed list, never by querying today's order again.
+async function displayedReceipt(req, prefs, position) {
   if (
-    ref.position !== undefined &&
+    Number.isInteger(position) && position > 0 &&
     req.assistAccess.cloud &&
     prefs.store_conversations !== false &&
     /^[a-f\d]{24}$/i.test(req.body.conversation_id || '') &&
@@ -255,11 +583,170 @@ async function propose(req, question, ref, prefs) {
         { projection: { messages: { $slice: -1 } } }
       );
     const previous = chat?.messages?.[0];
-    if (
-      previous?.role === 'assistant' &&
-      ['top_bills', 'largest_bill'].includes(previous.payload?.intent)
-    )
-      rankedId = previous.payload.ranked_receipts?.[ref.position - 1];
+    if (previous?.role !== 'assistant' || !retention.isCurrent(previous, retention.cutoffFor(prefs))) return;
+    const result = previous.payload;
+    if (['top_bills', 'largest_bill'].includes(result?.intent))
+      return result.ranked_receipts?.[position - 1];
+    if (result?.intent === 'recent_sales')
+      return result.recent_sales?.entries?.[position - 1]?.id;
+  }
+}
+
+async function propose(req, question, ref, prefs) {
+  const rankedId = ref.position === undefined ? undefined : await displayedReceipt(req, prefs, ref.position);
+  // A device may keep the previously opened receipt while a newer chat
+  // selection (or a failed lookup) is already saved on the server.
+  let priorReceipt;
+  if (ref.field === 'refund_print' || ref.number === '') {
+    priorReceipt = await platform.previousAnswer(req, req.body.conversation_id, { receiptTopic: true });
+    if (ref.field === 'refund_print' || ['sale_return', 'refund_print'].includes(priorReceipt?.intent))
+      return proposeRefundPrint(req, question, ref, prefs, priorReceipt);
+  }
+  if (ref.field === 'editor' || ref.field === 'return') {
+    const returning = ref.field === 'return';
+    const result = { intent: 'receipt_help' };
+    let keepSummary;
+    if (!req.assistAccess.cloud) {
+      if (!platform.capabilityAllowed(prefs, 'help', req.user))
+        throw Object.assign(new Error('AI Assist help is disabled for your role.'), {
+          statusCode: 403,
+        });
+      result.answer = returning
+        ? 'Open Sales History, select the intended bill and choose Return Sale. Review the remaining quantities and refund before confirming.'
+        : 'Open Sales History, select the intended bill and choose Edit this bill. Posnic Cloud can look up the bill for you.';
+      result.cloud_offer = req.assistAccess.state === 'expired' ? 'renew' : 'signup';
+    } else if (ref.clarifyOperation) {
+      result.answer = 'Do you want to refund a completed sale or cancel an unpaid order? For a refund, specify the bill and which items to return.';
+      result.mode = 'clarification';
+    } else {
+      if (
+        !platform.capabilityAllowed(prefs, 'insights', req.user) ||
+        !allowed(req.user, 'sales', 'read') ||
+        !allowed(req.user, 'sales', 'write')
+      )
+        throw Object.assign(
+          new Error('Your role needs sales read and write access to open the sale editor.'),
+          { statusCode: 403 }
+        );
+      const db = await Base.getDb();
+      const filter = await saleFilter(req, db, { includeFullyReturned: returning });
+      const previous = ref.current
+        ? await platform.previousAnswer(req, req.body.conversation_id, { receiptTopic: ref.receiptTopic })
+        : null;
+      const currentId = ref.position !== undefined ? rankedId : ref.current
+        ? (previous ? previous.receipt_context : req.body.receipt_context)
+        : ref.id;
+      if ((ref.current || ref.position !== undefined) && !/^[a-f\d]{24}$/i.test(currentId || '')) {
+        const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+          question,
+        });
+        if (returning) {
+          result.awaiting_refund_receipt = true;
+          if (ref.requested) result.pending_return_items=ref.requested;
+        }
+        result.answer = ref.position !== undefined
+          ? 'I couldn’t verify row ' + ref.position + ' in the last sales list. ' +
+            (returning ? 'Enter the receipt number to review the return.' : 'Open the bill in Sales History or enter “Edit receipt” followed by its number.')
+          : returning
+          ? 'Which bill should I refund? Enter the receipt number, or ask to refund the latest sale.'
+          : 'Which bill do you mean? Open the bill in Sales History, or ask me to show the latest sale first.';
+        await platform.saveMessage(req, conversation_id, 'assistant', result);
+        return { ...result, conversation_id };
+      }
+      // Match the employee report's seller precedence. An older receipt may
+      // store a string, and the person who created it can differ from the seller.
+      if (ref.mine) {
+        filter.$and.push({ $expr: { $eq: [
+          { $convert: { input: { $ifNull: ['$user_id', '$created_by'] },
+            to: 'string', onError: null, onNull: null } },
+          String(req.user._id),
+        ] } });
+      }
+      if (currentId) filter._id = new ObjectId(currentId);
+      if (ref.number) {
+        const numeric = Number(ref.number);
+        filter.sales_id = Number.isSafeInteger(numeric) && String(numeric) === ref.number
+          ? { $in: [ref.number, numeric] } : ref.number;
+      }
+      const candidates = await db.collection('sales').find(filter, {
+        sort: { date: -1, _id: -1 },
+        projection: returning
+          ? { sales_id:1, sale_process:1, ...(ref.requested || ref.fromModel ? selectedProjection :
+              {payment_status:1,'items.item_name':1,'items.item_quantity':1}) }
+          : { sales_id: 1 },
+      }).limit(ref.number ? 2 : 1).toArray();
+      const sale = candidates[0];
+      const remaining = returning && Array.isArray(sale?.items)
+        ? sale.items.filter(line => Number(line?.item_quantity) > 0)
+        : [];
+      if (ref.mine && !sale) {
+        result.answer = 'There are no recorded sales under your account in the available history for this outlet.';
+      } else if (candidates.length > 1) {
+        result.answer = 'More than one bill has that number. Open the intended receipt in Sales History.';
+      } else if (ref.number && !sale) {
+        result.answer = 'That bill number was not found in your available sales history.';
+      } else if (returning && req.assistAccess.restaurant) {
+        result.answer =
+          'This outlet uses restaurant checkout. Open Sales History to review the bill with your manager.';
+      } else if (returning && sale && (sale.sale_process === 'FullReturn' || !remaining.length)) {
+        result.answer = 'Bill ' + String(sale.sales_id || sale._id) + ' has no items remaining to return.';
+      } else if (returning && sale && !['paid', 'completed'].includes(String(sale.payment_status).toLowerCase())) {
+        result.answer = 'Bill ' + String(sale.sales_id || sale._id) + ' has no completed payment to refund.';
+      } else if (sale) {
+        result.intent = returning ? 'sale_return' : 'sale_editor';
+        result.receipt_context = String(sale._id);
+        if (returning) {
+          result.presentation = returnReview(remaining);
+          if (ref.requested || ref.fromModel) {
+            const skus = new Map();
+            const keys = require('../utils/order-line');
+            const labels = await refundLabels(db,filter,remaining,keys,skus);
+            const requested = ref.fromModel ? returnSelection.literalGoods(question,ref.goods,remaining,skus) : ref.requested;
+            const draft = ref.change
+              ? returnSelection.revise(ref.change,ref.prior,remaining,skus,sale.items_return,refundVersion.version(sale))
+              : returnSelection.resolve(requested,remaining,skus,sale.items_return);
+            result.refund_request = draft;
+            if (draft.selection.length && !ref.fromModel && (ref.change || returnSelection.isExclusion(requested))) {
+              const selected=new Map(draft.selection.map(line=>[line.key,line.quantity]));
+              const kept=remaining.flatMap(line=>{
+                const key=keys.key(line);
+                const left=Math.round((Number(line.item_quantity)-(selected.get(key)||0))*1000)/1000;
+                return left>0?[left+' × '+labels.get(key)]:[];
+              });
+              if(kept.length)keepSummary='Keeping '+kept.join(', ')+'. Review the other items before confirming the refund.';
+            }
+            if (draft.selection.length) {
+              draft.expected_version=refundVersion.version(sale);
+              result.presentation = {...result.presentation,title:'Requested return',columns:['Item','Return qty'],
+                rows:draft.selection.map(s=>[labels.get(s.key),s.quantity]),note:undefined};
+            }
+          }
+        }
+        result.answer = returning
+          ? 'Preview the refund for bill ' + String(sale.sales_id || sale._id) +
+            (canRecordRefund(req,prefs) ? '. Select the quantities, review the amount and confirm the refund.' : '. Choose Return Sale to record it in POS.')
+          : (ref.mine ? 'Your latest bill is ' : currentId || ref.number ? 'The selected bill is ' : 'The latest sale is bill ') +
+            String(sale.sales_id || sale._id) +
+            '. Choose Edit this bill to make your changes in POS, then review and save.';
+      } else
+        result.answer = returning
+          ? (currentId ? 'This receipt could not be found in your sales history.' : 'No recorded sale was found in this outlet.')
+          : 'There are no recorded sales available to edit in this outlet.';
+    }
+    if (result.refund_request) {
+      result.answer = result.refund_request.selection.length
+        ? keepSummary || 'Review the selected items and quantities before confirming the refund.'
+        : ref.fromModel && !ref.goods
+          ? 'Which items should I refund? Choose the quantities on this bill to preview the amount. This preview does not issue a refund.'
+          : 'I couldn’t match every requested item and quantity on this bill. Choose the receipt lines and quantities to return.';
+    }
+    const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+      question,
+    });
+    if (result.intent==='sale_return' && result.receipt_context)
+      result.refund_turn=await saveRefundFence(req,result,conversation_id,prefs);
+    await platform.saveMessage(req, conversation_id, 'assistant', result);
+    return { ...result, conversation_id };
   }
   const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
     question,
@@ -284,8 +771,13 @@ async function propose(req, question, ref, prefs) {
     } else await authorize(req, prefs);
     const db = await Base.getDb(),
       filter = await saleFilter(req, db);
-    if (ref.position !== undefined) {
-      if (/^[a-f\d]{24}$/i.test(rankedId || '')) filter._id = new ObjectId(rankedId);
+    if (ref.field === 'tax' && !ref.number && !ref.latestInOutlet && ref.position === undefined)
+      priorReceipt = await platform.previousAnswer(req, req.body.conversation_id, { receiptTopic: true });
+    const needsSelection = priorReceipt && !priorReceipt.receipt_context &&
+      (priorReceipt.recent_sales || ['receipt_help', 'recent_sales'].includes(priorReceipt.intent));
+    if (ref.position !== undefined || needsSelection) {
+      // Never fall back to an older checkout when a row must be selected.
+      if (rankedId && /^[a-f\d]{24}$/i.test(rankedId)) filter._id = new ObjectId(rankedId);
     } else if (ref.number) {
       const numeric = Number(ref.number);
       const exact = {
@@ -298,10 +790,12 @@ async function propose(req, question, ref, prefs) {
       if (/^[a-f\d]{24}$/i.test(ref.number))
         filter.$or = [exact, { _id: new ObjectId(ref.number), sales_id: { $in: [null, ''] } }];
       else Object.assign(filter, exact);
-    } else if (!ref.lastSale && /^[a-f\d]{24}$/i.test(req.body.receipt_context || ''))
+    } else if (priorReceipt?.receipt_context && ObjectId.isValid(priorReceipt.receipt_context))
+      filter._id = new ObjectId(priorReceipt.receipt_context);
+    else if (!ref.latestInOutlet && !ref.lastSale && /^[a-f\d]{24}$/i.test(req.body.receipt_context || ''))
       filter._id = new ObjectId(req.body.receipt_context);
     else if (
-      prefs.store_conversations !== false &&
+      !ref.latestInOutlet && prefs.store_conversations !== false &&
       /^[a-f\d]{24}$/i.test(req.body.conversation_id || '')
     ) {
       const chat = await db.collection('ask_posnic_conversations').findOne(
@@ -339,7 +833,7 @@ async function propose(req, question, ref, prefs) {
       }
     }
     if (
-      ref.field === 'tax' &&
+      !needsSelection && ref.field === 'tax' && ref.position === undefined && !ref.latestInOutlet &&
       !filter._id &&
       !filter.billing_transaction_id &&
       !filter.sales_id &&
@@ -347,31 +841,35 @@ async function propose(req, question, ref, prefs) {
       /^[a-f\d]{24}$/i.test(req.body.receipt_context || '')
     )
       filter._id = new ObjectId(req.body.receipt_context);
-    if (!filter.sales_id && !filter._id && !filter.$or && !filter.billing_transaction_id)
+    if (!ref.latestInOutlet && !filter.sales_id && !filter._id && !filter.$or && !filter.billing_transaction_id)
       result.answer =
         ref.field === 'tax'
           ? 'Which receipt should I check? Ask “Tax on receipt” followed by its number.'
           : 'Which receipt should I print? Enter its number, for example “Print receipt BETA-1042”.';
     else {
-      const hits = await db
+      const cursor = db
         .collection('sales')
-        .find(filter, { projection: { sales_id: 1, ...(ref.field === 'tax' ? { tax: 1 } : {}) } })
-        .limit(2)
-        .toArray();
+        .find(filter, { projection: { sales_id: 1, ...(ref.field === 'tax' ? { tax: 1, currencyCode: 1, currencyDigits: 1, currency_code: 1, currency_digits: 1 } : {}) } });
+      const hits = ref.latestInOutlet
+        ? await cursor.sort({date:-1,_id:-1}).limit(1).toArray()
+        : await cursor.limit(2).toArray();
       if (hits.length !== 1)
         result.answer = hits.length
           ? 'More than one bill matches. Open the intended bill in Sales History.'
+          : ref.latestInOutlet ? 'There is no recorded sale available in this outlet.'
           : 'I couldn’t find that recorded receipt in this outlet. Check its receipt number.';
       else if (ref.field === 'tax') {
         const sale = hits[0],
           number = String(sale.sales_id ?? sale._id);
-        const outlet = await db
-          .collection('branches')
-          .findOne(
+        const { currencyCode, currencyDigits } = require('../utils/currency').snapshot(sale);
+        let currency = currencyCode;
+        if (!currency) {
+          const outlet = await db.collection('branches').findOne(
             { _id: req.tenantContext.branchId, license: req.tenantContext.licenseId },
             { projection: { currency: 1 } }
           );
-        const currency = require('../utils/currency-label').currencySymbol(outlet?.currency);
+          currency = require('../utils/currency-label').currencySymbol(outlet?.currency);
+        }
         const amount =
           typeof sale.tax === 'number' || (typeof sale.tax === 'string' && sale.tax.trim() !== '')
             ? Number(sale.tax)
@@ -382,7 +880,7 @@ async function propose(req, question, ref, prefs) {
           ? 'Tax on receipt ' +
             number +
             ': ' +
-            [currency, amount.toFixed(2)].filter(Boolean).join(' ') +
+            [currency, amount.toFixed(currencyDigits)].filter(Boolean).join(' ') +
             '.'
           : 'Receipt ' + number + ' does not have a recorded tax amount.';
       } else {
@@ -454,9 +952,13 @@ async function dispatch(req, res) {
 }
 module.exports = {
   reference,
+  previewRefund,
+  confirmRefund,
+  refundStatus,
   propose,
   dispatch,
   printStatus,
   visibleSavedReceipts,
+  refreshReturnHistory,
   canPrintReceipt,
 };

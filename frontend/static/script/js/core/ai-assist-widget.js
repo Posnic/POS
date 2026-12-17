@@ -45,22 +45,26 @@ $(function () {
         up.on('click',()=>save('helpful'));down.on('click',()=>{detail.prop('hidden',!detail.prop('hidden'));feed.scrollTop(feed[0].scrollHeight);});
         detail.find('button').on('click',()=>save('not_helpful'));
     }
-    const launcher=$('<button type="button" id="ai-assist-launch" aria-label="Open AI Assist" data-t-aria-label="lang_open_ai_assist" title="AI Assist" data-t-title="lang_ai_assist">').html(icon('spark')).appendTo('body');
+    const launcher=$('<button type="button" id="ai-assist-launch" aria-controls="ai-assist-chat" aria-expanded="false" aria-label="Open AI Assist" data-t-aria-label="lang_open_ai_assist" title="AI Assist" data-t-title="lang_ai_assist">').html(icon('spark')).appendTo('body');
     const panel=$(`<section id="ai-assist-chat" aria-label="AI Assist" data-t-aria-label="lang_ai_assist" hidden>
 <header><button type="button" data-do="history" aria-label="Chat history" data-t-aria-label="lang_chat_history" title="Chat history" data-t-title="lang_chat_history" aria-expanded="false" aria-controls="assist-drawer">${icon('history')}</button><div class="assist-heading"><strong><lang class="lang_ai_assist">AI Assist</lang> <span class="assist-beta-badge"><lang class="lang_assist_beta">Beta</lang></span></strong><span class="assist-thread-title" hidden></span></div><button type="button" data-do="search" aria-label="Search recent chats" data-t-aria-label="lang_search_recent_chats" title="Search recent chats (Ctrl/⌘ K)" data-t-title="lang_search_recent_chats_ctrl_k">${icon('search')}</button><button type="button" data-do="fresh" aria-label="New chat" data-t-aria-label="lang_new_chat" title="New chat" data-t-title="lang_new_chat">${icon('compose')}</button><button type="button" data-do="capture" hidden aria-label="Save chat screenshot" title="Save chat screenshot" data-t-title="lang_save_chat_screenshot" data-t-aria-label="lang_save_chat_screenshot">${icon('camera')}</button><button type="button" data-do="expand" aria-pressed="false" aria-label="Full screen" title="Full screen" data-t-title="lang_rd_full_screen" data-t-aria-label="lang_rd_full_screen">${icon('expand')}</button><button type="button" data-do="close" aria-label="Close chat" data-t-aria-label="lang_close_chat" title="Close chat" data-t-title="lang_close_chat">${icon('close')}</button></header>
-<aside id="assist-drawer" aria-label="Chat history" data-t-aria-label="lang_chat_history" hidden><strong><lang class="lang_recent_chats">Recent chats</lang></strong><label class="assist-search">${icon('search')}<input type="search" aria-label="Search recent chats" data-t-aria-label="lang_search_recent_chats" placeholder="Search recent chats" data-t-placeholder="lang_search_recent_chats" maxlength="120"></label><div class="assist-history"></div></aside>
+<aside id="assist-drawer" aria-label="Chat history" data-t-aria-label="lang_chat_history" hidden><div class="assist-drawer-top"><strong><lang class="lang_recent_chats">Recent chats</lang></strong><button type="button" data-do="history" aria-label="Close chat history" data-t-aria-label="lang_close_chat_history">${icon('close')}</button></div><label class="assist-search">${icon('search')}<input type="search" aria-label="Search recent chats" data-t-aria-label="lang_search_recent_chats" placeholder="Search recent chats" data-t-placeholder="lang_search_recent_chats" maxlength="120"></label><div class="assist-history-status" role="status" aria-atomic="true"></div><div class="assist-history"></div></aside>
 <section class="assist-start" aria-label="Start a conversation" data-t-aria-label="lang_start_a_conversation"><h2><lang class="lang_how_can_i_help">How can I help?</lang></h2><button type="button" data-prompt="How do I get started with AI Assist?"><lang class="lang_getting_started">Getting started</lang></button><button type="button" data-prompt="How do I import items?"><lang class="lang_how_do_i_import_items">How do I import items?</lang></button><button type="button" data-prompt="How do I record a cash sale?"><lang class="lang_how_do_i_record_a_cash_sale">How do I record a cash sale?</lang></button></section>
 <div class="assist-feed" role="log" aria-live="polite"></div><div class="assist-queue" aria-label="Queued messages" data-t-aria-label="lang_queued_messages" hidden></div>
 <form><small class="assist-voice-status" role="status" hidden></small><textarea rows="2" aria-label="Message AI Assist" data-t-aria-label="lang_message_ai_assist" maxlength="1000" placeholder="Message AI Assist…" data-t-placeholder="lang_message_ai_assist_2"></textarea><div class="assist-file-popover" hidden></div><div class="assist-tools">
 <button disabled type="button" data-do="attach" aria-label="Add a file or photo" data-t-aria-label="lang_add_a_file_or_photo">${icon('plus')}</button>
 <button type="button" class="assist-picker-trigger" data-picker="access" aria-haspopup="dialog" aria-expanded="false" disabled></button>
 <button type="button" class="assist-picker-trigger" data-picker="model" aria-haspopup="dialog" aria-expanded="false"></button><input type="file" hidden><button disabled type="button" data-do="mic" aria-label="Dictate" data-t-aria-label="lang_dictate">${icon('mic')}</button><button type="submit" aria-label="Send message" data-t-aria-label="lang_send_message" title="Send message" data-t-title="lang_send_message">${icon('send')}</button></div></form></section>`).appendTo('body');
+    let refundStatusIndex=0;
     const feed = panel.find('.assist-feed'), input = panel.find('textarea').first();
+    const composer = input.closest('form');
     const expand=panel.find('[data-do=expand]'), captureButton=panel.find('[data-do=capture]');
     function setExpanded(full){
         const label=full?i18n.t('lang_rd_exit_full_screen','Exit full screen'):i18n.t('lang_rd_full_screen','Full screen');
         const key=full?'lang_rd_exit_full_screen':'lang_rd_full_screen';
         panel.toggleClass('assist-expanded',full);
+        if(full)panel.attr({role:'dialog','aria-modal':'true'});
+        else panel.removeAttr('role aria-modal');
         expand.html(icon(full?'restore':'expand')).attr({'aria-pressed':String(full),'aria-label':label,title:label,'data-t-title':key,'data-t-aria-label':key});
         captureButton.prop('hidden',!full);
     }
@@ -105,7 +109,8 @@ $(function () {
     const lengthStatus=$('<small role="status" hidden>').insertBefore(input);
     input.on('input',()=>{
         const length=input.val().length, over=length>1000;
-        panel.find('[type=submit]').prop('disabled',over);
+        composer.find('[type=submit]').prop('disabled',over);
+        feed.find('.assist-saved-report button').prop('disabled',length>0);
         lengthStatus.text(over?'Shorten this draft before sending ('+length+' / 1000).':'').prop('hidden',!over);
     });
     function cancelVoice(){
@@ -149,9 +154,9 @@ $(function () {
     let branch = PosnicPro.local.get('branch_id_set'), conversation = null, access = {}, turn = 0, capture = null, sending = false;
     let orderWatch=null;
     const fileUrls=new Set();
-    let receiptContext=null, pendingCash=null;
+    let receiptContext=null, pendingCash=null, pendingRefund=null, salePicker=null;
     function stopWatch(){clearInterval(orderWatch);orderWatch=null;feed.find('[data-watch]').text(i18n.t('lang_watch_orders', 'Watch orders'));}
-    const picker=$('<div class="assist-picker" role="dialog" hidden>').appendTo(panel.find('form'));
+    const picker=$('<div class="assist-picker" role="dialog" hidden>').appendTo(composer);
     const accessTrigger=panel.find('[data-picker=access]'),modelTrigger=panel.find('[data-picker=model]');
     let openPicker=null,modelChoice='standard';
     const modes=[
@@ -162,19 +167,32 @@ $(function () {
     function modelPreferenceKey(){
         return 'assist.model.'+JSON.stringify([PosnicPro.local.get('username'),PosnicPro.local.get('branch_id_set')]);
     }
+    // Keep the active tab usable when browser privacy settings block storage.
+    const temporaryChoices=new Map();
+    function rememberChoice(key,value){
+        try{sessionStorage.setItem(key,value);temporaryChoices.delete(key);}
+        catch{temporaryChoices.set(key,value);}
+    }
+    function readChoice(key){
+        if(temporaryChoices.has(key))return temporaryChoices.get(key);
+        try{return sessionStorage.getItem(key);}catch{return null;}
+    }
     function modelOptions(){
+        const providers={bedrock:'AWS Bedrock',openai:'OpenAI',anthropic:'Anthropic',openrouter:'OpenRouter',compatible:'Custom endpoint'};
+        const provider=m=>providers[m.provider]||'Provider';
         return [
             ['standard',access.models?.standardLabel||'Standard',i18n.t('lang_assist_standard_desc','Included with your plan.')],
-            ...(access.models?.assigned||[]).map(m=>[m.id,m.label,({bedrock:'AWS Bedrock',openai:'OpenAI',anthropic:'Anthropic'})[m.provider]]),
-            ...(access.models?.shop||[]).map(m=>[m.id,m.label,'Shop provider account']),
-            ...(access.models?.premium ? [['premium',access.models?.premiumLabel||'Advanced',access.models?.premium?i18n.t('lang_assist_paid_desc','Enabled for this shop.'):i18n.t('lang_assist_paid_locked','Paid upgrade through Posnic Support.')]] : [])
+            ...(access.models?.assigned||[]).map(m=>[m.id,m.label,provider(m)+' · '+i18n.t('lang_assist_managed_model','Managed by Posnic')]),
+            ...(access.models?.shop||[]).map(m=>[m.id,m.label,provider(m)+' · '+i18n.t('lang_assist_shop_account','Shop provider account')]),
+            ...(access.models?.premium ? [['premium',access.models?.premiumLabel||'Advanced',i18n.t('lang_assist_paid_desc','Enabled for this shop.')]] : [])
         ];
     }
     function effortLevels(){
         return modelChoice==='standard'?access.models?.standardEfforts||[]:(access.models?.assigned||[]).find(m=>m.id===modelChoice)?.efforts||[];
     }
     function currentEffort(){
-        try{const saved=sessionStorage.getItem(modelPreferenceKey()+'.effort.'+modelChoice);return effortLevels().includes(saved)?saved:'default';}catch{return 'default';}
+        const saved=readChoice(modelPreferenceKey()+'.effort.'+modelChoice);
+        return effortLevels().includes(saved)?saved:'default';
     }
     function modelRequest(){
         const effort=currentEffort();
@@ -184,18 +202,26 @@ $(function () {
         const mode=modes.find(([id])=>id===(access.mode||'ask'));
         const label=access.cloud===false?i18n.t('lang_assist_knowledge_only','Knowledge only'):mode?.[1]||modes[1][1];
         accessTrigger.text(label).attr('title',label);
-        const model=modelOptions().find(([id])=>id===modelChoice);
-        modelTrigger.text((model?.[1]||'Standard')+(currentEffort()==='default'?'':' · '+currentEffort())).attr('title',i18n.t('lang_assist_choose_model','Choose model'));
+        const options=modelOptions();
+        const model=options.find(([id])=>id===modelChoice);
+        const effort=currentEffort();
+        const duplicate=model && options.some(([id,label])=>id!==modelChoice && label.toLowerCase()===model[1].toLowerCase());
+        const origin=duplicate ? (modelChoice.startsWith('shop-')?i18n.t('lang_shop','Shop'):'Posnic')+' · ' : '';
+        const selected=origin+(model?.[1]||'Standard')+(effort==='default'?'':' · '+effort);
+        const description=[selected,model?.[2],i18n.t('lang_assist_choose_model','Choose model')].filter(Boolean).join(' · ');
+        modelTrigger.text(selected).attr({'title':description,'aria-label':description});
     }
     function closePicker(restore=false){
         const trigger=openPicker==='model'?modelTrigger:accessTrigger;
         picker.prop('hidden',true).empty();openPicker=null;
+        input.removeAttr('inert');
         panel.find('[data-picker]').attr('aria-expanded','false');
         if(restore)trigger.trigger('focus');
     }
     function showPicker(kind){
         const toggle=openPicker===kind;closePicker();if(toggle)return;
         openPicker=kind;
+        input.attr('inert','');
         const isModel=kind==='model',trigger=isModel?modelTrigger:accessTrigger;
         trigger.attr('aria-expanded','true');
         const heading=isModel?i18n.t('lang_assist_choose_model','Choose model'):i18n.t('lang_assist_approval_mode','Approval mode');
@@ -203,27 +229,35 @@ $(function () {
         $('<strong>').text(heading).appendTo(picker);
         if(isModel&&effortLevels().length){
             const group=$('<fieldset class="assist-effort">').appendTo(picker);
-            $('<legend>').text(PosnicPro.i18n.t('lang_reasoning_effort', 'Reasoning effort')).appendTo(group);
+            const current=modelOptions().find(([id])=>id===modelChoice);
+            const legend=$('<legend>').text(i18n.t('lang_reasoning_effort','Reasoning effort')+' · ').appendTo(group);
+            $('<b>').text(current[1]).attr('title',current[1]+' · '+current[2]).appendTo(legend);
             for(const value of ['default',...effortLevels()]){
                 const button=$('<button type="button">').text(value[0].toUpperCase()+value.slice(1))
                     .attr('aria-pressed',String(currentEffort()===value)).appendTo(group);
                 button.on('click',()=>{
-                    try{sessionStorage.setItem(modelPreferenceKey()+'.effort.'+modelChoice,value);}catch{return;}
+                    rememberChoice(modelPreferenceKey()+'.effort.'+modelChoice,value);
                     group.find('button').attr('aria-pressed','false');button.attr('aria-pressed','true');updatePickers();
                 });
             }
         }
         const search=isModel?$('<input type="search">').attr({'aria-label':heading,placeholder:i18n.t('lang_assist_search_models','Search models')}).appendTo(picker):null;
         const rows=$('<div>').appendTo(picker);
+        const status=isModel?$('<small class="assist-model-status" role="status">').appendTo(picker):null;
+        // Provider IDs and display names often differ in spacing. Keep version dots significant.
+        const searchText=value=>value.normalize('NFKC').toLowerCase().replace(/[-_/·–—\s]+/g,' ').trim();
         function render(){
-            rows.empty();
-            const needle=String(search?.val()||'').trim().toLowerCase();
+            rows.empty().scrollTop(0);
+            const needle=searchText(String(search?.val()||''));
+            const words=needle.split(' ');
             const choices=isModel?modelOptions():modes;
             for(const [id,label,description] of choices){
-                if(needle&&!label.toLowerCase().includes(needle))continue;
-                const locked=isModel&&id==='premium'&&!access.models?.premium;
+                if(needle){
+                    const terms=searchText(label+' '+description);
+                    if(!words.every(word=>terms.includes(word)))continue;
+                }
                 const selected=id===(isModel?modelChoice:access.mode);
-                const row=$('<button type="button" class="assist-picker-row">').prop('disabled',locked).attr('aria-pressed',String(selected)).appendTo(rows);
+                const row=$('<button type="button" class="assist-picker-row">').attr('aria-pressed',String(selected)).appendTo(rows);
                 const glyph=isModel?'spark':({read:'search',ask:'check',auto:'steer'})[id];
                 $('<span class="assist-choice-icon">').html(icon(glyph)).appendTo(row);
                 const text=$('<span class="assist-choice-text">').appendTo(row);
@@ -231,30 +265,72 @@ $(function () {
                 if(selected)row.append(icon('check'));
                 row.on('click',()=>{
                     closePicker(true);
-                    if(isModel){modelChoice=id;try{sessionStorage.setItem(modelPreferenceKey(),id);}catch{}updatePickers();}
+                    if(isModel){modelChoice=id;rememberChoice(modelPreferenceKey(),id);updatePickers();}
                     else if(id!==access.mode)changeAccess(id);
                 });
             }
-            if(!rows.children().length)$('<small role="status">').text(i18n.t('lang_assist_no_models','No matching models')).appendTo(rows);
+            if(status){
+                // Keep the catalog a single Tab stop even with hundreds of models.
+                const buttons=rows.children('button');
+                const selected=buttons.filter('[aria-pressed=true]');
+                buttons.attr('tabindex','-1');
+                (selected.length?selected:buttons.first()).attr('tabindex','0');
+                const count=buttons.length;
+                status.text(!count?i18n.t('lang_assist_no_models','No matching models'):
+                    !needle?'':count===1?i18n.t('lang_assist_one_match','1 match'):count+' '+i18n.t('lang_assist_models_found','matches'));
+            }
         }
         render();
         if(search){
+            rows.on('focusin','button',function(){
+                rows.children('[tabindex=0]').attr('tabindex','-1');
+                this.tabIndex=0;
+            });
             if(access.models?.canConfigure)$('<a class="assist-picker-row" href="#/settings/ai">').text('＋ Add your model').appendTo(picker).on('click',()=>{PosnicPro.openAssistModelEditor = true;
                 closePicker();
                 setOpen(false);
                 if(location.hash==='#/settings/ai') PosnicPro.settings.openSection('ai');});
             search.on('input',render).trigger('focus');
+            const selected=rows.find('[aria-pressed=true]')[0];
+            if(selected && rows[0].scrollHeight>rows[0].clientHeight){
+                rows[0].scrollTop=selected.getBoundingClientRect().top-rows[0].getBoundingClientRect().top-4;
+            }
         }else rows.find('[aria-pressed=true]').trigger('focus');
     }
     updatePickers();
     panel.on('click','[data-picker]',function(){showPicker(this.dataset.picker);});
     picker.on('keydown',e=>{
-        if(e.key==='Escape'){e.preventDefault();e.stopPropagation();closePicker(true);}
+        if(e.originalEvent?.isComposing)return;
+        if(e.key==='Enter'&&e.originalEvent?.repeat){e.preventDefault();return;}
+        if(e.key==='Escape'){
+            e.preventDefault();e.stopPropagation();
+            if(e.originalEvent?.repeat)return;
+            const search=picker.find('input[type=search]');
+            if(search.val())search.val('').trigger('input').trigger('focus');
+            else closePicker(true);
+            return;
+        }
+        if($(e.target).is('button.assist-picker-row')&&['Home','End'].includes(e.key)){
+            e.preventDefault();
+            picker.find('button.assist-picker-row:enabled').eq(e.key==='Home'?0:-1).trigger('focus');
+            return;
+        }
         if(!$(e.target).closest('.assist-effort').length&&['ArrowDown','ArrowUp'].includes(e.key)){
             e.preventDefault();const buttons=picker.find('.assist-picker-row:enabled'),i=buttons.index(document.activeElement);
-            if(buttons.length)buttons.eq((i+(e.key==='ArrowDown'?1:-1)+buttons.length)%buttons.length).trigger('focus');
+            if(buttons.length){
+                const next=e.key==='ArrowDown'?(i+1)%buttons.length:(i<=0?buttons.length-1:i-1);
+                buttons.eq(next).trigger('focus');
+            }
         }
-        if(e.key==='Enter'&&e.target.type==='search'){e.preventDefault();picker.find('.assist-picker-row:enabled').first().trigger('click');}
+        if(e.key==='Enter'&&e.target.type==='search'){
+            e.preventDefault();
+            const matches=picker.find('button.assist-picker-row:enabled');
+            if(matches.length===1)matches.trigger('click');
+            else if(matches.length>1){
+                picker.find('.assist-model-status').text(i18n.t('lang_assist_select_match','Choose a model from the results.'));
+                matches.first().trigger('focus');
+            }
+        }
     });
     $(document).on('pointerdown focusin',e=>{
         if(openPicker&&!$(e.target).closest('.assist-picker,[data-picker]').length)closePicker();
@@ -266,9 +342,9 @@ $(function () {
             await changingAccess;
             if(scope!==scopeRevision)throw Error('The active sign-in or outlet changed.');
         }
-        return new Promise((resolve,reject) => PosnicPro.request({ url:'ask-posnic/'+url, method:method||(data?'POST':'GET'), ...(url==='ask'?{quietStatuses:[400]}:{}), ...(data?{data:JSON.stringify(data)}:{}) },
+        return new Promise((resolve,reject) => PosnicPro.request({ url:'ask-posnic/'+url, method:method||(data?'POST':'GET'), ...(['cash-sales/preview','cash-sales/calculate'].includes(url)||/^cash-sales\/[^/]+\/(?:confirm|hold|repair-stock)$/.test(url)||/^reviews\/[a-f0-9]{24}\/confirm$/i.test(url)?{quietStatuses:[400,409,422,429,500,502,503,504]}:url.startsWith('files/')?{quietStatuses:[400,409,503]}:url==='ask'?{quietStatuses:[400,409,429]}:['reports/sales','reports/earnings','reports/tax','reports/expenses','reports/accounts','reports/registers','reports/settlements','reports/cash-flow','reports/business-health','reports/customer-profile','reports/payment-reminders/verify','expenses/decision'].includes(url)?{quietStatuses:[400,403,409,429,500,502,503,504]}:url.startsWith('history')?{quietStatuses:[400,403,404,429,500,502,503,504]}:{}), ...(data?{data:JSON.stringify(data)}:{}) },
             r => r?.type==='success'?resolve(r.data):reject(Object.assign(new Error(r?.message || 'Request failed.'),{code:r?.code})),
-            xhr => reject(Object.assign(new Error(xhr?.responseJSON?.message || 'AI Assist is unavailable.'),{code:xhr?.responseJSON?.code,status:xhr?.status,itemPicker:xhr?.responseJSON?.item_picker}))));
+            xhr => reject(Object.assign(new Error(xhr?.responseJSON?.message || 'AI Assist is unavailable.'),{code:xhr?.responseJSON?.code,status:xhr?.status,retrySeconds:xhr?.responseJSON?.retry_after_seconds,requestRoute:url,canRepairStock:xhr?.responseJSON?.can_repair_stock===true,reviewNumber:xhr?.responseJSON?.review_number,itemPicker:xhr?.responseJSON?.item_picker}))));
     }
     const start=panel.find('.assist-start'), title=panel.find('.assist-thread-title');
     panel.on('click','[data-prompt]',function(){input.val(this.dataset.prompt).trigger('input').trigger('focus');});
@@ -279,7 +355,2723 @@ $(function () {
         if(!user&&!local)PosnicPro.palette?.linkPageMentions?.(message[0]);
         feed.scrollTop(feed[0].scrollHeight);
     }
+    let tenderFeedbackId = 0;
+    function tenderAmount(input, digits) {
+        const text = input.value;
+        const [whole, fraction = ''] = text.split('.');
+        if (input.validity.badInput || (text && (!/^\d+(?:\.\d+)?$/.test(text) || fraction.length > digits))) {
+            return {error: i18n.t('lang_assist_tender_precision','Enter an amount with up to {digits} decimal places.').replace('{digits}',digits)};
+        }
+        const minor = Number(whole + fraction.padEnd(digits, '0'));
+        if (!Number.isSafeInteger(minor)) return {error: i18n.t('lang_assist_invalid_tender_amount','Enter a valid payment amount.')};
+        return {minor};
+    }
+    function splitMinor(split) {
+        if (!Number.isFinite(split.total) || split.total<=0 || !Number.isInteger(split.digits) ||
+            split.digits<0 || split.digits>4) return 0;
+        const fixed=split.total.toFixed(split.digits);
+        const units=Number(fixed.replace('.',''));
+        return Number(fixed)===split.total && Number.isSafeInteger(units) ? units : 0;
+    }
+    function validSplitTerms(split) {
+        return Array.isArray(split.methods) && split.methods.length >= 2 &&
+            split.methods.every(method => typeof method === 'string' && method.trim()) &&
+            new Set(split.methods.map(method => method.trim().toLowerCase())).size === split.methods.length &&
+            splitMinor(split)>=split.methods.length &&
+            typeof split.currency === 'string' && Boolean(split.currency.trim());
+    }
+    function validSplitForm(split) {
+        return validSplitTerms(split) && typeof split.review === 'string' && /^[a-f\d]{24}:\d+$/i.test(split.review);
+    }
+    function splitBalance(bill,digits) {
+        const draft=bill.split_draft;
+        if(!draft || typeof draft!=='object' || Array.isArray(draft) || bill.credit || bill.allocation ||
+            bill.payment_method || Object.keys(draft).length<2 || (bill.total!==0 && !splitMinor({total:bill.total,digits})))return null;
+        let paid=0;
+        for(const [method,total] of Object.entries(draft)){
+            const amount=splitMinor({total,digits});
+            if(!method.trim() || !amount || !Number.isSafeInteger(paid+=amount))return null;
+        }
+        return splitMinor({total:bill.total,digits})-paid;
+    }
+    function consistentAllocation(bill,digits) {
+        if(Object.hasOwn(bill,'split_draft'))return Boolean(splitBalance(bill,digits));
+        if (!Object.hasOwn(bill,'allocation')) return true;
+        if (bill.credit || bill.payment_method || !bill.allocation || typeof bill.allocation!=='object' ||
+            Array.isArray(bill.allocation) || !validSplitTerms({methods:Object.keys(bill.allocation),
+                total:bill.total,digits,currency:bill.currency})) return false;
+        let remaining=splitMinor({total:bill.total,digits});
+        for(const value of Object.values(bill.allocation)){
+            const units=splitMinor({total:value,digits});
+            if(!units || units>remaining)return false;
+            remaining-=units;
+        }
+        return remaining===0;
+    }
+    function validSupplierReview(row,amount,reference,data){
+        if(!row || !data || typeof data.token!=='string' || !data.token ||
+            data.invoice!==row[0] || data.supplier!==row[1] || data.currency!==row[2] ||
+            data.previous!==row[4] || data.reference!==reference || !reference)return false;
+        const digits=String(row[4]).split('.')[1]?.length||0;
+        if(digits>2)return false;
+        function minor(value){
+            if(typeof value!=='string' || !/^\d{1,14}(\.\d{1,2})?$/.test(value))return NaN;
+            const [units,fraction='']=value.split('.');
+            const n=Number(units+fraction.padEnd(digits,'0'));
+            return fraction.length<=digits && Number.isSafeInteger(n)?n:NaN;
+        }
+        const change=minor(amount),paid=minor(data.paid),due=minor(data.due);
+        return change>0 && change===minor(data.amount) && minor(row[4])+change===paid &&
+            minor(row[6])-change===due && minor(row[5])===0 && paid+due===minor(row[3]);
+    }
+
+    function supplierPayment(cell,id,scope,card,view){
+        if(!access.cloud || access.mode==='read' || !scope?.signature)return;
+        const trigger=$('<button type="button" class="assist-inline-action">').text('Record payment').appendTo(cell);
+        const generation=scopeRevision;
+        trigger.on('click',()=>{
+            const revision=turn;
+            const current=()=>generation===scopeRevision && revision===turn && card[0].isConnected &&
+                String(PosnicPro.local.get('branch_id_set'))===scope.branch_id;
+            if(!current() || access.mode==='read' || changingAccess)return;
+            card.find('.assist-supplier-payment').remove();
+            const selected=view.rows[view.orderIds.indexOf(id)];
+            let form=$('<form class="assist-supplier-payment assist-payment-entry">')
+                .attr('aria-label','Supplier payment for '+selected[0]+' · '+selected[1]).appendTo(card);
+            $('<strong>').text(selected[0]+' · '+selected[1]).appendTo(form);
+            $('<strong>').text('Balance due · '+selected[2]+' '+selected[6]).appendTo(form);
+            $('<small>').text('Enter only the new payment. This records money already paid and does not transfer funds.').appendTo(form);
+            const field=(label,attrs)=>$('<input required>').attr(attrs).appendTo($('<label>').text(label).appendTo(form));
+            const amount=field('Amount paid now',{inputmode:'decimal',maxlength:16,autocomplete:'off'});
+            const reference=field('Payment reference',{maxlength:120,autocomplete:'off'});
+            const status=$('<div role="status">').appendTo(form);
+            const actions=$('<div class="assist-record-actions">').appendTo(form);
+            const review=$('<button type="submit">').text('Review payment').appendTo(actions);
+            const cancel=$('<button type="button">').text('Cancel').appendTo(actions).on('click',()=>{form.remove();trigger.trigger('focus');});
+            if(view.openPayment && view.amount)amount.val(view.amount);
+            if(view.openPayment && view.reference)reference.val(view.reference);
+            (amount.val()?(reference.val()?review:reference):amount).trigger('focus');
+            form.on('submit',async event=>{
+                event.preventDefault();
+                if(!current() || changingAccess || access.mode==='read' || review.prop('disabled'))return;
+                const fields=amount.add(reference).add(review).prop('disabled',true);
+                status.text('Checking the purchase…');
+                try{
+                    const data=await request('supplier-payments/review',{id,signature:scope.signature,
+                        amount:amount.val().trim(),reference:reference.val().trim()});
+                    if(!current() || !form[0].isConnected)return;
+                    if(!validSupplierReview(selected,amount.val().trim(),reference.val().trim(),data))
+                        throw Error('The payment review does not match your entry. Check the purchase and amount.');
+                    review.hide();
+                    form.children('label,small,strong').hide();
+                    status.empty().attr('tabindex',-1);
+                    $('<strong>').text(data.invoice+' · '+data.supplier).appendTo(status);
+                    const totals=$('<dl class="assist-payment-review">').appendTo(status);
+                    for(const [label,value] of [['Reference',data.reference],['Previously paid',data.previous],
+                        ['Payment',data.amount],['New paid total',data.paid],['Balance due',data.due]]){
+                        const row=$('<div>').appendTo(totals);
+                        $('<dt>').text(label).appendTo(row);
+                        $('<dd>').text(label==='Reference'?value:data.currency+' '+value).appendTo(row);
+                    }
+                    $('<small>').text('Record money already paid. No funds will be transferred.').appendTo(status);
+                    const edit=$('<button type="button">Edit</button>').prependTo(actions).on('click',()=>{
+                        actions.find('[data-pending-change]').remove();
+                        fields.prop('disabled',false);
+                        form.children('label,small,strong').show();
+                        review.show();edit.remove();status.empty();amount.trigger('focus');
+                    });
+                    const confirmPayment=approvalButton(actions,'Confirm payment record',revision,async()=>{
+                        if(!current() || !form[0].isConnected)return;
+                        cancel.add(edit).prop('disabled',true);
+                        card.find('.assist-inline-action').prop('disabled',true);
+                        const body={token:data.token};
+                        const matches=saved=>saved?.paid===Number(data.paid) && saved?.due===Number(data.due);
+                        let verified=false,checkStatus=true;
+                        try{
+                            verified=matches(await request('supplier-payments/confirm',body));
+                        }catch(error){
+                            checkStatus=!(error.status>=400 && error.status<500 && error.status!==408);
+                        }
+                        // A lost acknowledgement may follow a committed payment. Recovery
+                        // must use only the signed status lookup, never another confirmation.
+                        const attached=()=>generation===scopeRevision && form[0].isConnected &&
+                            String(PosnicPro.local.get('branch_id_set'))===scope.branch_id;
+                        async function lookup(){
+                            try{
+                                const check=await request('supplier-payments/status',body);
+                                return check?.verified===true && matches(check);
+                            }catch(error){
+                                if([400,401,403,404,410].includes(error.status))checkStatus=false;
+                                return false;
+                            }
+                        }
+                        if(!attached())return;
+                        if(!verified && checkStatus){
+                            status.text('Checking the payment record…');
+                            verified=await lookup();
+                        }
+                        if(!attached())return;
+                        const outcome=$('<div class="assist-supplier-payment assist-payment-entry" role="group">')
+                            .attr('aria-label','Payment record for '+data.invoice+' · '+data.reference);
+                        form.replaceWith(outcome);
+                        form=outcome;
+                        const message=$('<strong tabindex="-1">').appendTo(form);
+                        $('<div>').text(data.invoice+' · '+data.supplier).appendTo(form);
+                        const receipt=$('<div class="assist-payment-reference">').appendTo(form);
+                        $('<span>').text(data.reference).appendTo(receipt);
+                        $('<span>').text(data.currency+' '+data.amount).appendTo(receipt);
+                        const recheck=$('<button type="button" class="assist-payment-recheck">').text('Check payment status').appendTo(form);
+                        const links=$('<div class="assist-record-actions">').appendTo(form);
+                        recordLink(links,'#/purchaseorders/'+id,'Open purchase');
+                        $('<button type="button" class="assist-inline-action">').text('Refresh balances').appendTo(links)
+                            .on('click',()=>{
+                                if(!attached() || sending || pendingCash?.awaitingResolution())return;
+                                queue.push({text:'Show pending supplier payments'});
+                                renderQueue();drain();
+                            });
+                        function showOutcome(){
+                            message.attr('role',verified?'status':'alert').text(verified?
+                                'Payment recorded on '+data.invoice+'. Balance at recording · '+data.currency+' '+data.due:
+                                'Unable to verify. Do not record this payment again.');
+                            if(verified || !checkStatus)recheck.remove();
+                            else recheck.prop('disabled',false).removeAttr('aria-busy');
+                            message[0].focus({preventScroll:true});
+                            form[0].scrollIntoView({block:'start',behavior:'instant'});
+                        }
+                        recheck.on('click',async()=>{
+                            if(!attached() || recheck.prop('disabled') || changingAccess)return;
+                            recheck.prop('disabled',true).attr('aria-busy','true');
+                            message.attr('role','status').text('Checking the payment record…');
+                            verified=await lookup();
+                            if(attached())showOutcome();
+                        });
+                        showOutcome();
+                    });
+                    confirmPayment.addClass('assist-payment-confirm');
+                    $('<span>').text(data.invoice+' · '+data.currency+' '+data.amount).appendTo(confirmPayment);
+                    status.trigger('focus');
+                    form[0].scrollIntoView({block:'center',behavior:'instant'});
+                }catch(error){
+                    if(current()){fields.prop('disabled',false);status.text(error.message);}
+                }
+            });
+        });
+        if(view.openPayment && scope.selected===id)trigger.trigger('click');
+    }
+    // A bridge can only be shown when the rounded components explain the entire change.
+    function waterfallSteps(view,index) {
+        const bridge=view.waterfall;
+        const digits=view.currencyDigits;
+        if(!bridge || !Number.isInteger(digits) || digits<0 || digits>4 ||
+            typeof bridge.unit!=='string' || !bridge.unit.trim() || !view.rows.length || view.rows.length>12)return null;
+        const factor=10**digits;
+        const minor=n=>{
+            const scaled=n*factor;
+            return Number.isFinite(n) && Math.abs(scaled-Math.round(scaled))<1e-6 ? Math.round(scaled) : NaN;
+        };
+        let balance=minor(bridge.start);
+        const end=minor(bridge.end);
+        const steps=[{name:'Previous',from:0,to:balance,total:true}];
+        for(const row of view.rows){
+            const from=balance;
+            balance+=minor(row[index]);
+            steps.push({name:row[0],from,to:balance});
+        }
+        if(balance!==end || steps.some(s=>![s.from,s.to,s.to-s.from].every(Number.isSafeInteger)))return null;
+        steps.push({name:'Current',from:0,to:end,total:true});
+        return steps;
+    }
+
+    // Scrolling changes the target beneath a stationary pointer. Only deliberate
+    // movement, keyboard focus or activation should update the inspected row.
+    function chartHover(event) {
+        const pointer=event.originalEvent;
+        return pointer?.pointerType==='mouse' && (pointer.movementX || pointer.movementY);
+    }
+    function drawWaterfall(pane,view,steps) {
+        const digits=view.currencyDigits;
+        const format=value=>(value/10**digits).toLocaleString(reportLocale(),{minimumFractionDigits:digits,maximumFractionDigits:digits});
+        const min=Math.min(...steps.map(s=>s.to),0);
+        const max=Math.max(...steps.map(s=>s.to),0);
+        const position=value=>max===min?50:100*(value-min)/(max-min);
+        const figure=$('<div class="assist-waterfall" role="group">').attr('aria-label',view.title).appendTo(pane);
+        $('<strong>').text('Change · '+view.waterfall.unit).appendTo(figure);
+        $('<small>').text(view.waterfall.period||'Previous to current period').appendTo(figure);
+        const list=$('<div>').appendTo(figure);
+        const detail=$('<output aria-live="polite">').appendTo(figure);
+        for(const [stepIndex,step] of steps.entries()) {
+            const value=step.to-step.from;
+            const button=$('<button type="button">').appendTo(list);
+            const label=(value>0&&!step.total?'+':'')+format(value);
+            $('<span>').text(step.name).appendTo(button);
+            const track=$('<span class="assist-water-track" aria-hidden="true">').appendTo(button);
+            $('<i>').css('left',position(0)+'%').appendTo(track);
+            const a=position(step.from),b=position(step.to);
+            $('<b>').css({left:Math.min(a,b)+'%',width:Math.abs(a-b)+'%',backgroundColor:step.total?'#245da9':value<0?'#b73e26':'#137355'}).appendTo(track);
+            $('<span>').text(label).appendTo(button);
+            const hint=step.name+' · '+(step.total?format(step.to):format(step.from)+' → '+format(step.to))+' '+view.waterfall.unit;
+            button.attr('aria-label',step.name+' '+label+' '+view.waterfall.unit).on('pointermove focus click',event=>{
+                if(event.type==='pointermove' && !chartHover(event))return;
+                // The opening and closing balances are derived, not rows of change.
+                pane.data('sourceRow',step.total ? null : stepIndex-1);
+                detail.text(hint);
+            });
+        }
+        detail.text('Select a row to see the balance at that step.');
+    }
+
+    function calendarSeries(view,index) {
+        if(view.timeAxis!=='day'||!view.calendar||view.rows.length<1)return;
+        const tick=value=>{
+            if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value))return NaN;
+            const date=new Date(value);
+            return Number.isFinite(+date)&&date.toISOString().startsWith(value)?+date/86400000:NaN;
+        };
+        const start=tick(view.calendar.from),end=tick(view.calendar.to);
+        if(!Number.isInteger(start)||!Number.isInteger(end)||end<start||end-start>368)return;
+        const points=new Map();
+        let previous=start-1,peak=0;
+        for(const row of view.rows){
+            const day=tick(row[0]);
+            if(!Number.isInteger(day)||day<=previous||day>end||!Number.isFinite(row[index]))return;
+            points.set(day,row);
+            peak=Math.max(peak,Math.abs(row[index]));
+            previous=day;
+        }
+        return {start,end,points,peak};
+    }
+
+    function drawCalendar(pane,view,index,series,inspectRow){
+        const {start,end,points,peak}=series;
+        const date=day=>new Date(day*86400000);
+        const iso=day=>date(day).toISOString().slice(0,10);
+        const month=day=>iso(day).slice(0,7);
+        const locale=new Intl.DateTimeFormat(undefined,{month:'long',year:'numeric',timeZone:'UTC'});
+        const digits=Number.isInteger(view.currencyDigits)&&view.currencyDigits>=0&&view.currencyDigits<=4?view.currencyDigits:2;
+        const amount=new Intl.NumberFormat(reportLocale(),{minimumFractionDigits:digits,maximumFractionDigits:digits});
+        const root=$('<div class="assist-calendar">').appendTo(pane);
+        $('<small>').text(view.columns[index]+' · '+iso(start)+' – '+iso(end)).appendTo(root);
+        const header=$('<div class="assist-month-nav">').appendTo(root);
+        const back=$('<button type="button" aria-label="Previous month">‹</button>').appendTo(header);
+        const caption=$('<strong>').appendTo(header);
+        const forward=$('<button type="button" aria-label="Next month">›</button>').appendTo(header);
+        const grid=$('<div class="assist-month-days" role="group">').appendTo(root);
+        const output=$('<output aria-live="polite" aria-atomic="true">').appendTo(root);
+        const inspect=$('<button type="button" class="assist-inline-action assist-inspect-date">')
+            .text(i18n.t('lang_assist_view_in_table','View in table')).appendTo(root)
+            .on('click',()=>{
+                const position=view.rows.indexOf(points.get(selected));
+                if(position>=0)inspectRow(position);
+            });
+        const key=$('<div class="assist-calendar-key">').appendTo(root);
+        function describe(day){
+            const row=points.get(day);
+            return iso(day)+' · '+(row?view.columns.slice(1).map((name,i)=>
+                name+' '+(i+1===index?amount.format(row[index]):row[i+1]??'Unavailable')).join(' · '):'No recorded data');
+        }
+        const hasNegative=[...points.values()].some(r=>r[index]<0);
+        for(const [level,label] of [['gap','No data'],['zero','Zero'],['low','Low'],['mid','Medium'],['high','High'],...(hasNegative?[['negative','Negative']]:[])]){
+            const entry=$('<span>').appendTo(key);
+            $('<i aria-hidden="true">').attr('data-level',level).appendTo(entry);
+            entry.append(document.createTextNode(label));
+        }
+        $('<small>').text(peak===0?'All recorded values are zero.':
+            'Blue bands show thirds of the full scale, from 0 to '+amount.format(peak)+'.').appendTo(root);
+        let selected;
+        function select(day,focus){
+            const current=month(day);
+            if(selected===undefined||current!==month(selected)){
+                grid.empty();
+                const label=locale.format(date(day));
+                caption.text(label);
+                grid.attr('aria-label',label);
+                back.attr('aria-disabled',String(current===month(start)));
+                forward.attr('aria-disabled',String(current===month(end)));
+                for(const weekday of ['Mo','Tu','We','Th','Fr','Sa','Su'])$('<span aria-hidden="true">').text(weekday).appendTo(grid);
+                const first=day-date(day).getUTCDate()+1;
+                const pad=(date(first).getUTCDay()+6)%7;
+                for(let i=0;i<pad;i++)$('<span aria-hidden="true">').appendTo(grid);
+                for(let d=first;month(d)===current;d++){
+                    if(d<start||d>end){$('<span aria-hidden="true">').appendTo(grid);continue;}
+                    const value=points.get(d)?.[index];
+                    const level=value===undefined?'gap':value<0?'negative':value===0?'zero':
+                        value<=peak/3?'low':value<=peak*2/3?'mid':'high';
+                    const hint=describe(d);
+                    $('<button type="button">').attr({'data-level':level,'data-day':d,'aria-label':hint,title:hint})
+                        .text(date(d).getUTCDate()).appendTo(grid)
+                        .on('click focus',()=>select(d,false))
+                        .on('mouseenter',()=>output.text(hint))
+                        .on('mouseleave',()=>output.text(describe(selected)));
+                }
+            }
+            selected=day;
+            pane.data('calendarDay',day);
+            const position=view.rows.indexOf(points.get(day));
+            inspect.prop('disabled',position<0).attr('aria-label',inspect.text()+' · '+iso(day));
+            if(position>=0){
+                pane.data('trendSelection',position);
+                pane.closest('.assist-business-report').find('.assist-spark input').trigger('showTrend',[position]);
+            }else pane.removeData('trendSelection');
+            grid.find('button').attr({tabindex:-1,'aria-pressed':'false'});
+            const active=grid.find('[data-day="'+day+'"]').attr({tabindex:0,'aria-pressed':'true'});
+            output.text(describe(day));
+            if(focus)active.trigger('focus');
+        }
+        function step(delta,focus){
+            if(delta<0&&month(selected)===month(start)||delta>0&&month(selected)===month(end))return;
+            const day=selected-date(selected).getUTCDate()+1;
+            const nextMonth=date(day);
+            nextMonth.setUTCMonth(nextMonth.getUTCMonth()+1);
+            select(delta<0?day-1:+nextMonth/86400000,focus);
+        }
+        back.on('click',()=>step(-1,false));
+        forward.on('click',()=>step(1,false));
+        grid.on('keydown','button',event=>{
+            if(event.ctrlKey||event.altKey||event.metaKey)return;
+            const delta={ArrowLeft:-1,ArrowRight:1,ArrowUp:-7,ArrowDown:7,Home:start-selected,End:end-selected}[event.key];
+            if(Number.isInteger(delta)){
+                event.preventDefault();
+                select(Math.min(end,Math.max(start,selected+delta)),true);
+            }else if(['PageUp','PageDown'].includes(event.key)){
+                event.preventDefault();
+                step(event.key==='PageUp'?-1:1,true);
+            }
+        });
+        root.on('inspectTrend',(_,i)=>select(Date.parse(view.rows[i][0])/86400000,false));
+        const prior=pane.data('calendarDay');
+        const row=view.rows[pane.data('trendSelection')];
+        select(row?Date.parse(row[0])/86400000:prior??end,false);
+    }
+
+    function trendTicks({rows,timeAxis}, allowSingle=false) {
+        if (!['hour', 'day','week','month'].includes(timeAxis) || rows.length < (allowSingle ? 1 : 2)) return false;
+        const ticks = rows.map(([label]) => {
+            if(typeof label!=='string')return NaN;
+            if(timeAxis==='month')return /^\d{4}-(0[1-9]|1[0-2])$/.test(label)?Number(label.slice(0,4))*12+Number(label.slice(-2)):NaN;
+            if (timeAxis === 'hour') return /^(?:[01]\d|2[0-3]):00$/.test(label) ? Number(label.slice(0, 2)) : NaN;
+            const date = new Date(label);
+            return /^\d{4}-\d{2}-\d{2}$/.test(label) && Number.isFinite(+date) &&
+                date.toISOString().startsWith(label) ? (timeAxis==='week' ? Math.floor((+date/86400000+3)/7) : +date/86400000) : NaN;
+        });
+        if (!ticks.every((tick, i) => Number.isFinite(tick) && (!i || tick > ticks[i-1]))) return false;
+        return ticks;
+    }
+    function statTrend(cell,view,column,ticks) {
+        const rows=view.rows;
+        if(!ticks || ticks.length<3 || ticks.length>64 ||
+            ticks.some((v,i)=>i && v!==ticks[i-1]+1) || rows.some(r=>r.includes('Partial')))return;
+        const values=rows.map(row=>row[column]);
+        if(!values.every(Number.isFinite))return;
+        const min=Math.min(0,...values), max=Math.max(0,...values), span=max-min;
+        if(!Number.isFinite(span) || !span)return;
+        const last=rows.length-1;
+        const coords=values.map((value,i)=>[4+112*i/last,4+28*((max-value)/span)]);
+        const wrap=$('<div class="assist-spark">').appendTo(cell);
+        const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+        $(svg).attr({viewBox:'0 0 120 36','aria-hidden':'true',preserveAspectRatio:'none'}).appendTo(wrap);
+        const shape=(tag,attrs)=>$(document.createElementNS(svg.namespaceURI,tag)).attr(attrs).appendTo(svg);
+        const zero=4+28*(max/span);
+        shape('line',{x1:4,x2:116,y1:zero,y2:zero,stroke:'currentColor',opacity:.35});
+        shape('polyline',{points:coords.map(p=>p.join(',')).join(' '),fill:'none',stroke:'currentColor','stroke-width':2,'vector-effect':'non-scaling-stroke'});
+        const dot=shape('circle',{r:3,fill:'currentColor'});
+        const slider=$('<input type="range" min="0" step="1">').attr({max:last,'aria-label':view.columns[column]+' by '+view.timeAxis}).appendTo(wrap);
+        const readout=$('<button type="button" class="assist-metric-row">').appendTo(wrap);
+        readout.on('click',()=>cell.closest('.assist-business-report').find('.assist-data-pane')
+            .triggerHandler('openMetric',[slider[0].valueAsNumber]));
+        const digits=column===view.chartColumn && Number.isInteger(view.currencyDigits) &&
+            view.currencyDigits>=0 && view.currencyDigits<=4 ? view.currencyDigits : undefined;
+        const fmt=new Intl.NumberFormat(reportLocale(),{minimumFractionDigits:digits,maximumFractionDigits:digits??4});
+        function select(i) {
+            const value=rows[i][0]+' · '+fmt.format(values[i]);
+            readout.text(value).attr('aria-label','View row for '+view.columns[column]+' · '+value);
+            slider.val(i).attr('aria-valuetext',value);
+            dot.attr({cx:coords[i][0],cy:coords[i][1]});
+        }
+        function inspect(i) {
+            const card=cell.closest('.assist-business-report');
+            const pane=card.find('.assist-data-pane');
+            pane.data('trendSelection',i);
+            const nav=pane.find('.assist-trend-nav, .assist-calendar');
+            if(nav.length)nav.triggerHandler('inspectTrend',[i]);
+            else {
+                card.find('.assist-spark input').trigger('showTrend',[i]);
+                if(pane.find('tbody').length)pane.triggerHandler('inspectMetric',[i]);
+            }
+        }
+        slider.on('showTrend',(_,i)=>select(i));
+        slider.on('input',function(){inspect(this.valueAsNumber);});
+        slider.on('pointermove',function(e){
+            if(e.pointerType!=='mouse' || e.buttons)return;
+            const rect=this.getBoundingClientRect();
+            inspect(Math.max(0,Math.min(last,Math.round(((e.clientX-rect.left)/rect.width*120-4)*last/112))));
+        });
+        select(last);
+    }
+    let forecastPanelId=0;
+    // consistentForecast verifies the amounts and consecutive months before
+    // rendering. Each historical estimate skips a month just as today's does.
+    function forecastBasis(pane,view){
+        const id='assist-forecast-'+(++forecastPanelId);
+        const button=$('<button type="button" class="assist-inline-action assist-forecast-toggle">')
+            .attr({'aria-controls':id,'aria-expanded':'false'}).text('Show calculation').appendTo(pane);
+        const panel=$('<div class="assist-forecast-basis" hidden>').attr('id',id).appendTo(pane);
+        const {rows,projection,currency,currencyDigits:digits}=view;
+        const days=month=>new Date(Date.UTC(+month.slice(0,4),+month.slice(-2),0)).getUTCDate();
+        const scale=10n**BigInt(digits);
+        const money=minor=>currency+' '+String(minor/scale)+(digits?'.'+String(minor%scale).padStart(digits,'0'):'');
+        let position;
+        function render(i){
+            position=i;
+            if(panel.prop('hidden'))return;
+            panel.empty();
+            if(i===null || i<4){
+                panel.text(i===null?'The unfinished month is excluded from this forecast.':
+                    'Earlier estimate unavailable. This month does not have enough prior sales history.');
+                return;
+            }
+            const future=i===rows.length;
+            const month=future?projection.month:rows[i][0];
+            const end=future?i:i-1;
+            const omitted=future?new Date(Date.UTC(+month.slice(0,4),+month.slice(-2)-2,1)).toISOString().slice(0,7):rows[i-1][0];
+            $('<strong>').text((future?'Forecast':'Past estimate')+' · '+month).appendTo(panel);
+            let total=0n,span=0;
+            for(const [period,actual] of rows.slice(end-3,end)){
+                const count=days(period);
+                const minor=BigInt(actual.toFixed(digits).replace('.',''));
+                total+=minor;
+                span+=count;
+                const line=$('<div class="assist-basis-line">').appendTo(panel);
+                for(const text of [period,count+' days',money(minor)])$('<span>').text(text).appendTo(line);
+            }
+            $('<p>').text((future?'Unfinished month omitted':'Month skipped for comparison')+' · '+omitted).appendTo(panel);
+            $('<div>').text(money(total)+' ÷ '+span+' days × '+days(month)+' days').appendTo(panel);
+            $('<output>').text(currency+' '+(future?projection.value:rows[i][3])).appendTo(panel);
+            if(future){
+                const errors=rows.slice(4).map(([m,actual,,estimate])=>{
+                    const delta=BigInt(actual.toFixed(digits).replace('.',''))-BigInt(estimate.replace('.',''));
+                    return {m,error:delta<0n?-delta:delta};
+                });
+                const worst=errors.reduce((a,b)=>b.error>a.error?b:a);
+                $('<p>').text(worst.error===0n?'All historical estimates matched recorded sales.':
+                    'The range uses the largest past miss of '+money(worst.error)+' in '+worst.m+'.').appendTo(panel);
+            }
+        }
+        button.on('click',()=>{
+            const open=panel.prop('hidden');
+            panel.prop('hidden',!open);
+            button.attr('aria-expanded',String(open)).text(open?'Hide calculation':'Show calculation');
+            if(open)render(position);
+        });
+        return render;
+    }
+
+    function overlappingPeriods(pane,view,xColumn,yColumn,format,select) {
+        // Group on the recorded numbers. Pixel rounding and display precision
+        // can make distinct values look alike without actually matching.
+        const groups=new Map();
+        view.rows.forEach((row,i)=>{
+            const key=JSON.stringify([row[xColumn],row[yColumn]]);
+            if(!groups.has(key))groups.set(key,[]);
+            groups.get(key).push(i);
+        });
+        const ties=[...groups.values()].filter(group=>group.length>1);
+        if(!ties.length)return;
+        const box=$('<label class="assist-overlap">').appendTo(pane);
+        $('<span>').text('Some points overlap. Choose a period').appendTo(box);
+        const picker=$('<select>').appendTo(box);
+        $('<option value="" disabled>').text('Select a shared point').appendTo(picker);
+        const tied=new Set();
+        for(const group of ties){
+            const row=view.rows[group[0]];
+            const title=view.columns[yColumn]+' '+format.format(row[yColumn])+' · '+view.columns[xColumn]+' '+row[xColumn];
+            const options=$('<optgroup>').attr('label',title).appendTo(picker);
+            for(const i of group){
+                tied.add(i);
+                $('<option>').val(String(i)).text(view.rows[i][0]).appendTo(options);
+            }
+        }
+        picker.on('change',()=>{
+            const value=picker.val();
+            if(value && tied.has(Number(value)))select(Number(value));
+        });
+        return i=>picker.val(tied.has(i)?String(i):'');
+    }
+
+    function drawTimeSeries(pane, view, index, min, max, ticks, mode) {
+        if (!ticks) return false;
+        const {rows, timeAxis, columns} = view;
+        const scatter=mode==='scatter', xColumn=view.scatterColumn;
+        const xMax=scatter ? Math.max(...rows.map(row=>row[xColumn])) : 0;
+        const digits = Number.isInteger(view.currencyDigits) && view.currencyDigits >= 0 && view.currencyDigits <= 4
+            ? view.currencyDigits : null;
+        const format = new Intl.NumberFormat(reportLocale(), {minimumFractionDigits: digits ?? 0, maximumFractionDigits: digits ?? 4});
+        const forecast = view.projection;
+        const target = timeAxis==='month' && /^\d{4}-(0[1-9]|1[0-2])$/.test(forecast?.month)
+            ? Number(forecast.month.slice(0,4))*12+Number(forecast.month.slice(-2)) : null;
+        const projected = target===ticks.at(-1)+2 && [forecast.low,forecast.value,forecast.high].every(n=>Number.isFinite(Number(n))) &&
+            +forecast.low>=0 && +forecast.low<=+forecast.value && +forecast.value<=+forecast.high;
+        if (projected) {
+            // Give the interval room when the series varies little around a high baseline.
+            const estimates=rows.slice(4).map(row=>Number(row[3]));
+            const floor=Math.min(...rows.map(row=>row[index]),...estimates,+forecast.low);
+            const ceiling=Math.max(max,...estimates,+forecast.high);
+            const padding=(ceiling-floor || ceiling || 1)*0.12;
+            min=Math.max(Math.min(0,floor),floor-padding);
+            max=ceiling+padding;
+        }
+        const last=projected ? rows.length : rows.length-1;
+        const plot = $('<div class="assist-trend">').appendTo(pane);
+        const scale = $('<div class="assist-trend-scale" aria-hidden="true">').appendTo(plot);
+        $('<span>').text(max === min ? '' : format.format(max)).appendTo(scale);
+        $('<span>').text(format.format(min)).appendTo(scale);
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        $(svg).attr({viewBox:'0 0 320 136', role:'img', 'aria-label':view.title + ' · ' + columns[index] + (scatter?' vs '+columns[xColumn]:'')}).appendTo(plot);
+        function shape(tag, attrs) {
+            const node = document.createElementNS(svg.namespaceURI, tag);
+            $(node).attr(attrs).appendTo(svg);
+            return node;
+        }
+        const y = value => 128 - 120 * (value - min) / ((max - min) || 1);
+        for (const height of new Set([8, 48, 88, 128, ...(min<=0?[y(0)]:[])])) {
+            shape('line', {x1:8, x2:312, y1:height, y2:height, stroke:'currentColor',
+                opacity:height === y(0) ? 0.55 : 0.22, 'stroke-dasharray':height === y(0) ? 'none' : '3 4'});
+        }
+        const endTick=projected ? target : ticks.at(-1);
+        const points = rows.map((row,i) => {
+            const fraction=scatter ? row[xColumn]/xMax : (ticks[i]-ticks[0])/(endTick-ticks[0]);
+            return [8 + 304 * fraction, y(row[index])];
+        });
+        // Never interpolate across a missing local hour or calendar day.
+        let start = 0;
+        for (let i = 1; !scatter && i <= ticks.length; i++) {
+            if (i < ticks.length && ticks[i] === ticks[i-1]+1) continue;
+            if (i-start > 1) {
+                const series = points.slice(start,i).join(' ');
+                if (mode==='area') {
+                    // Close each continuous run at zero. Missing dates have no inferred value.
+                    shape('polygon', {points:points[start][0]+','+y(0)+' '+series+' '+points[i-1][0]+','+y(0),
+                        fill:'currentColor', 'fill-opacity':0.18, 'aria-hidden':'true'});
+                }
+                shape('polyline', {points:series});
+            }
+            start = i;
+        }
+        if(projected){
+            // Backtests start after three complete months and a one-month gap.
+            const past=rows.slice(4).map((row,i)=>[points[i+4][0],y(Number(row[3]))]);
+            shape('polyline',{class:'assist-backtest',points:past.join(' '),'stroke-dasharray':'5 4','aria-hidden':'true'});
+        }
+        const dots = points.map(([cx,cy],i) => {
+            const dot = shape('circle',{cx,cy,r:3});
+            const title = document.createElementNS(svg.namespaceURI,'title');
+            title.textContent = rows[i][0] + ' · ' + format.format(rows[i][index]) +
+                (scatter?' · '+columns[xColumn]+' '+rows[i][xColumn]:'');
+            dot.append(title);
+            return dot;
+        });
+        let marker;
+        if(projected){
+            const cy=y(+forecast.value), top=y(+forecast.high), bottom=y(+forecast.low);
+            points.push([312,cy]);
+            shape('path',{d:'M306 '+top+'h12 M312 '+top+'V'+bottom+' M306 '+bottom+'h12',
+                stroke:'currentColor','stroke-width':2,fill:'none'});
+            marker=shape('path',{d:'M312 '+(cy-5)+'l5 5 -5 5 -5 -5Z',fill:'#c56a16',stroke:'currentColor'});
+            $(svg).attr('aria-label',view.title+' with forecast for '+forecast.month);
+        }
+        const axis = $('<div class="assist-axis-labels">').appendTo(plot);
+        let syncOverlap;
+        if(scatter){
+            $('<span>').text('0').appendTo(axis);
+            $('<strong>').text(columns[xColumn]).appendTo(axis);
+            $('<span>').text(xMax.toLocaleString(reportLocale())).appendTo(axis);
+            syncOverlap=overlappingPeriods(pane,view,xColumn,index,format,select);
+        } else {
+            $('<span>').text(rows[0][0]).appendTo(axis);
+            $('<span>').text(projected ? forecast.month : rows.at(-1)[0]).appendTo(axis);
+        }
+        if(projected){
+            const key=$('<div class="assist-outlook-key">').appendTo(pane);
+            for(const text of ['Actual sales','Past estimate','Forecast'])$('<span>').text(text).appendTo(key);
+            $('<small>').text('The unfinished month is omitted.').appendTo(pane);
+        }
+        if (!scatter && ticks.some((tick,i) => i && tick-ticks[i-1]>1)) {
+            $('<small>').text(timeAxis==='week' ? 'Gaps mark omitted weeks.' : timeAxis==='month' ? 'Gaps mark omitted months.' : timeAxis==='day' ? 'Gaps mark omitted days.' : 'Gaps mark omitted hours.').appendTo(pane);
+        }
+        const nav = $('<div class="assist-trend-nav">').appendTo(pane);
+        function pointButton(label,path) {
+            const button=$('<button type="button" class="assist-inline-action">')
+                .attr({'aria-label':label,title:label}).appendTo(nav);
+            const icon=document.createElementNS(svg.namespaceURI,'svg');
+            $(icon).attr({viewBox:'0 0 20 20',width:20,height:20,'aria-hidden':'true',focusable:'false'}).appendTo(button);
+            $(document.createElementNS(svg.namespaceURI,'path')).attr({
+                d:path,fill:'none',stroke:'currentColor','stroke-width':2,'stroke-linecap':'round','stroke-linejoin':'round'
+            }).appendTo(icon);
+            return button;
+        }
+        const prev = pointButton('Previous data point','M12.5 4.5 7 10l5.5 5.5');
+        const output = $('<div role="status" aria-atomic="true">').appendTo(nav);
+        const next = pointButton('Next data point','M7.5 4.5 13 10l-5.5 5.5');
+        // The arrows step through observations. A timeline also reaches omitted
+        // periods and lets touch users inspect densely spaced data points.
+        const timeline=!scatter && (rows.length>=14 || endTick-ticks[0]>rows.length-1)
+            ? $('<input type="range" class="assist-timeline" step="1">').attr({
+                min:ticks[0],max:endTick,'aria-label':view.title+' · '+columns[0]
+            }).appendTo(plot).on('focus',function(){
+                if(this.matches(':focus-visible'))nav[0].scrollIntoView({block:'nearest',behavior:'instant'});
+            }).on('input',function(){
+                const tick=this.valueAsNumber;
+                const i=projected && tick===target ? last : ticks.indexOf(tick);
+                if(i<0)selectGap(tick);
+                else select(i);
+            }) : null;
+        function syncTimeline(tick){
+            if(!timeline)return;
+            const parts=output.children().toArray().map(node=>node.textContent);
+            timeline.val(tick).attr('aria-valuetext',parts.length?parts.join(' · '):output.text());
+            if(document.activeElement===timeline[0] && timeline[0].matches(':focus-visible'))
+                nav[0].scrollIntoView({block:'nearest',behavior:'instant'});
+        }
+        const basis=projected?forecastBasis(pane,view):null;
+        const gapTick=timeAxis==='day'?pane.data('calendarDay'):pane.data('missingTick');
+        const gap=!scatter && Number.isInteger(gapTick) && pane.data('trendSelection')===undefined;
+        let afterGap=0,current=pane.data('trendSelection') ?? last,guide,missing;
+        function selectGap(tick){
+            if(missing===tick)return;
+            current=null;
+            basis?.(null);
+            missing=tick;
+            guide?.remove();
+            if(tick>=ticks[0] && tick<=endTick){
+                const x=8+304*(tick-ticks[0])/(endTick-ticks[0]);
+                guide=shape('line',{class:'assist-missing-period',x1:x,x2:x,y1:8,y2:128,
+                    stroke:'currentColor','stroke-width':1.5,'stroke-dasharray':'4 4','aria-hidden':'true'});
+            }
+            pane.removeData('trendSelection').data(timeAxis==='day'?'calendarDay':'missingTick',tick);
+            afterGap=ticks.filter(t=>t<tick).length;
+            dots.forEach(dot=>$(dot).attr('r',3).removeClass('selected'));
+            if(marker)$(marker).attr('stroke-width',0.6);
+            prev.attr('aria-disabled',afterGap===0);
+            next.attr('aria-disabled',afterGap>last);
+            const label=timeAxis==='hour'?String(tick).padStart(2,'0')+':00':
+                timeAxis==='month'?Math.floor((tick-1)/12)+'-'+String((tick-1)%12+1).padStart(2,'0'):
+                new Date((timeAxis==='week'?tick*7-3:tick)*86400000).toISOString().slice(0,10);
+            output.text(label+(projected && tick===target-1?' · Unfinished month omitted':' · No recorded data'));
+            syncTimeline(tick);
+        }
+        const neighbor=step=>current===null?afterGap+(step<0?-1:0):current+step;
+        function select(i) {
+            renderPoint(i);
+            syncOverlap?.(current);
+            syncTimeline(ticks[current]??target);
+        }
+        function renderPoint(i) {
+            current = Math.max(0,Math.min(i,last));
+            basis?.(current);
+            guide?.remove();
+            missing=undefined;
+            pane.data('trendSelection',current);
+            pane.closest('.assist-business-report').find('.assist-spark input').trigger('showTrend',[current]);
+            const row = rows[current];
+            dots.forEach((dot,n) => $(dot).attr('r',n===current ? 6 : 3).toggleClass('selected',n===current));
+            output.empty();
+            prev.attr('aria-disabled',current===0);
+            next.attr('aria-disabled',current===last);
+            if(marker) $(marker).attr('stroke-width',current===last?2:0.6);
+            if(projected && current===last){
+                $('<span>').text(forecast.month+' forecast').appendTo(output);
+                $('<strong>').text(format.format(+forecast.value)).appendTo(output);
+                $('<span>').text('Historical error range '+format.format(+forecast.low)+' to '+format.format(+forecast.high)).appendTo(output);
+                return;
+            }
+            $('<span>').text(row[0]).appendTo(output);
+            $('<strong>').text(format.format(row[index])).appendTo(output);
+            if(projected){
+                $('<span>').text(row[2]===1?'1 bill':row[2]+' bills').appendTo(output);
+                if(current<4){
+                    $('<span>').text('Earlier estimate unavailable').appendTo(output);
+                    return;
+                }
+                const units=s=>BigInt(s.replace('.',''));
+                const difference=units(row[1].toFixed(digits))-units(row[3]);
+                const error=Number(difference<0n?-difference:difference)/10**digits;
+                $('<span>').text('Past estimate · '+format.format(Number(row[3]))).appendTo(output);
+                $('<span>').text(error===0?'Matched estimate':format.format(error)+(difference>0n?' above estimate':' below estimate')).appendTo(output);
+                return;
+            }
+            for (let k=1; k<columns.length; k++) {
+                if (k!==index) $('<span>').text(columns[k]+' · '+(row[k] ?? 'Unavailable')).appendTo(output);
+            }
+        }
+        nav.on('inspectTrend',(_,i)=>select(i));
+        prev.on('click',()=>{if(neighbor(-1)>=0)select(neighbor(-1));});
+        next.on('click',()=>{if(neighbor(1)<=last)select(neighbor(1));});
+        nav.on('keydown',e=>{
+            const moves = {ArrowLeft:neighbor(-1),ArrowRight:neighbor(1),Home:0,End:last};
+            if (!Object.prototype.hasOwnProperty.call(moves,e.key)) return;
+            e.preventDefault();
+            if(moves[e.key]>=0 && moves[e.key]<=last)select(moves[e.key]);
+        });
+        function inspectPoint(e){
+            const point = new DOMPoint(e.clientX,e.clientY).matrixTransform(svg.getScreenCTM().inverse());
+            // Map the pointer to the time axis before looking up an observation.
+            // A gap must never borrow its neighbour's amount or bill count.
+            if(!scatter){
+                const ratio=Math.max(0,Math.min(1,(point.x-8)/304));
+                const tick=Math.round(ticks[0]+ratio*(endTick-ticks[0]));
+                if(!ticks.includes(tick) && !(projected && tick===target)){
+                    selectGap(tick);
+                    return;
+                }
+            }
+            const distance=([x,y])=>(x-point.x)**2+(scatter?(y-point.y)**2:0);
+            const nearest=points.reduce((best,p,i)=>distance(p)<distance(points[best]) ? i : best,current??0);
+            if(current!==nearest)select(nearest);
+        }
+        svg.addEventListener('click',inspectPoint);
+        svg.addEventListener('pointermove',e=>{if(e.pointerType==='mouse' && (e.movementX || e.movementY))inspectPoint(e);});
+        if(gap)selectGap(gapTick);
+        else select(current);
+        return true;
+    }
+    const checkoutDays=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
+    const checkoutColumns=['Local hour','Weekday','Checkouts'];
+    function validHourlyMatrix(view) {
+        const totals=view.rows.map(row=>row[1]);
+        const total=totals.reduce((sum,value)=>sum+value,0);
+        if(view.chartColumn!==1 || !Number.isSafeInteger(total) || !totals.every(n=>Number.isSafeInteger(n)&&n>0))return false;
+        const peak=Math.max(...totals);
+        const times=view.rows.filter(row=>row[1]===peak).map(row=>row[0]).join(', ');
+        if(view.stats && (view.stats[0]?.[1]!==total || view.stats[1]?.[1]!==peak ||
+            (view.stats[2] && view.stats[2][1]!==times)))return false;
+        return Array.isArray(view.weekdayCounts) && view.rows.length>0 && view.rows.length<=24 &&
+            view.weekdayCounts.length===view.rows.length && view.weekdayCounts.every((days,i)=>
+                Array.isArray(days) && days.length===7 && days.every(n=>n===null || (Number.isSafeInteger(n) && n>0)) &&
+                /^(?:[01]\d|2[0-3]):00$/.test(view.rows[i][0]) &&
+                (!i || view.rows[i-1][0]<view.rows[i][0]) &&
+                days.reduce((sum,n)=>sum+(n||0),0)===view.rows[i][1]);
+    }
+    function checkoutDetails(view){
+        return view.weekdayCounts.flatMap((counts,i)=>counts.flatMap((n,d)=>
+            n===null?[]:[[view.rows[i][0],checkoutDays[d],n]]));
+    }
+    function drawCheckoutDetails(pane,view){
+        pane.attr({role:'region',tabindex:0,'aria-label':view.title+' by weekday'});
+        const table=$('<table class="assist-hour-details">').attr('aria-label','Recorded checkouts by local hour and weekday').appendTo(pane);
+        const head=$('<tr>').appendTo($('<thead>').appendTo(table));
+        for(const name of checkoutColumns)$('<th scope="col">').text(name).appendTo(head);
+        const body=$('<tbody>').appendTo(table);
+        for(const values of checkoutDetails(view)){
+            const row=$('<tr>').appendTo(body);
+            for(const value of values)$('<td>').text(value).appendTo(row);
+        }
+    }
+    function drawHourlyMatrix(pane,view) {
+        const days=checkoutDays;
+        const peak=Math.max(...view.weekdayCounts.flat());
+        const area=$('<div class="assist-hour-map">').appendTo(pane);
+        let selection='Select a count to see the weekday and hour.';
+        const status=$('<div role="status">').text(selection).appendTo(area);
+        const scroll=$('<div class="assist-hour-scroll">').appendTo(area);
+        const grid=$('<table>').attr('aria-label','Checkouts by weekday and local hour').appendTo(scroll);
+        const header=$('<tr>').appendTo($('<thead>').appendTo(grid));
+        $('<th scope="col">Hour</th>').appendTo(header);
+        for(const day of days) $('<th scope="col">').attr('aria-label',day).text(day.slice(0,2)).appendTo(header);
+        const body=$('<tbody>').appendTo(grid);
+        view.weekdayCounts.forEach((counts,i)=>{
+            const hour=view.rows[i][0];
+            const row=$('<tr>').appendTo(body);
+            $('<th scope="row">').text(hour).appendTo(row);
+            counts.forEach((count,d)=>{
+                const cell=$('<td>').appendTo(row);
+                if(count===null) {cell.text('–');return;}
+                const text=days[d]+' · '+hour+' · '+count+(count===1?' checkout':' checkouts');
+                $('<button type="button">').text(count>99?'•':count).attr({'aria-label':text,title:text,'data-level':Math.ceil(count/peak*4)})
+                    .on('focus click',function(){
+                        grid.find('button[tabindex="0"]').attr('tabindex',-1);
+                        $(this).attr('tabindex',0);
+                        selection=text;
+                        status.text(selection);
+                    }).on('pointermove',e=>{
+                        if(e.pointerType==='mouse' && status.text()!==text)status.text(text);
+                    }).on('pointerleave',()=>status.text(selection)).appendTo(cell);
+            });
+        });
+        const buttons=grid.find('button').attr('tabindex',-1);
+        buttons.first().attr('tabindex',0);
+        buttons.on('keydown',function(event){
+            if(event.ctrlKey||event.altKey||event.metaKey)return;
+            const index=buttons.index(this);
+            const positions={Home:0,End:buttons.length-1,ArrowRight:index+1,ArrowLeft:index-1};
+            if(event.key==='ArrowDown'||event.key==='ArrowUp'){
+                event.preventDefault();
+                const step=event.key==='ArrowDown'?1:-1;
+                const column=this.parentElement.cellIndex;
+                for(let n=index+step;n>=0 && n<buttons.length;n+=step){
+                    if(buttons[n].parentElement.cellIndex===column){
+                        buttons[n].focus();
+                        break;
+                    }
+                }
+            }else if(Object.prototype.hasOwnProperty.call(positions,event.key)){
+                event.preventDefault();
+                buttons.eq(Math.max(0,Math.min(buttons.length-1,positions[event.key]))).trigger('focus');
+            }
+        });
+        $('<small>').text('Darker cells mean more checkouts. A dash means no recorded checkouts.'+
+            (peak>99?' Select a dot for the exact count above 99.':'')).appendTo(area);
+    }
+    function rankedShares(view,views,index) {
+        const meta=view.ranking, digits=view.currencyDigits;
+        if(meta?.start!==0 || !Number.isSafeInteger(meta.count) || meta.count<2 ||
+           !Number.isInteger(digits) || digits<0 || digits>6 || !Number.isFinite(meta.total) || meta.total<=0)return;
+        const scale=10**digits;
+        const minor=value=>Math.round(value*scale);
+        const total=minor(meta.total);
+        if(!Number.isSafeInteger(total) || total<=0 || total/scale!==meta.total)return;
+        const rows=[];
+        let amount=0, previous=Infinity, cutoff=0;
+        for(const part of views){
+            if(!part?.ranking || part.currency!==view.currency)continue;
+            if(part.ranking.start!==rows.length || part.ranking.total!==meta.total || part.ranking.count!==meta.count ||
+               part.currencyDigits!==digits || part.chartColumn!==index || !Array.isArray(part.rows) || !part.rows.length ||
+               part.rows.length>500 || !Array.isArray(part.columns) || part.columns.length!==view.columns.length ||
+               !part.columns.every((label,i)=>label===view.columns[i]))return;
+            for(const row of part.rows){
+                if(!Array.isArray(row) || row.length!==view.columns.length || typeof row[0]!=='string' ||
+                   !Number.isFinite(row[index]) || row[index]<0 || row[index]>previous)return;
+                const value=minor(row[index]);
+                if(!Number.isSafeInteger(value) || value/scale!==row[index])return;
+                previous=row[index];
+                amount+=value;
+                if(amount>total)return;
+                rows.push({name:row[0],value,amount});
+                if(!cutoff && amount>=total-Math.floor(total/5))cutoff=rows.length;
+            }
+        }
+        if(rows.length!==meta.count || amount!==total)return;
+        const points=rows.slice(0,10);
+        if(rows.length>10)points.push({name:'Remaining '+(rows.length-10),value:total-points[9].amount,amount:total,tail:true});
+        return {points,total,cutoff,scale};
+    }
+    function drawPareto(pane,view,{points,total,cutoff,scale}){
+        const area=$('<section class="assist-pareto" aria-label="Sales concentration">').appendTo(pane);
+        $('<strong>').text('Top '+cutoff+' of '+view.ranking.count+' categories reach 80% of sales').appendTo(area);
+        $('<small>').text('Ranked by sales · Bars show share, line shows cumulative share').appendTo(area);
+        const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+        $(svg).attr({viewBox:'0 0 320 158','aria-hidden':'true'}).appendTo(area);
+        function mark(tag,attrs){
+            const node=document.createElementNS(svg.namespaceURI,tag);
+            $(node).attr(attrs).appendTo(svg);
+            return node;
+        }
+        for(const pct of [0,40,80,100]){
+            const y=134-pct*1.2;
+            mark('line',{x1:36,x2:318,y1:y,y2:y,stroke:'currentColor',opacity:pct===80 ? .65 : .16,'stroke-dasharray':pct===80?'4 3':'none'});
+            mark('text',{x:32,y:y+4,'text-anchor':'end',fill:'currentColor'}).textContent=pct+'%';
+        }
+        const width=282/points.length;
+        const coords=points.map((p,i)=>[36+(i+.5)*width,134-120*p.amount/total]);
+        const list=$('<div class="assist-ranks">').appendTo(area);
+        $('<small>').text('Category · '+view.currency+' / cumulative share').insertBefore(list);
+        const detail=$('<output aria-live="polite">').insertBefore(list);
+        const bars=[];
+        points.forEach((p,i)=>{
+            const [x]=coords[i],h=120*p.value/total;
+            const rank=p.tail?'Rest':String(i+1);
+            bars.push(mark('rect',{x:x-width*.32,y:134-h,width:width*.64,height:h,rx:2,fill:'#528fe8'}));
+            mark('text',{x,y:150,'text-anchor':'middle',fill:'currentColor'}).textContent=rank;
+            const button=$('<button type="button">').appendTo(list);
+            $('<span>').text((p.tail?'':rank+'. ')+p.name).appendTo(button);
+            $('<b>').text((p.value/scale).toFixed(view.currencyDigits)).appendTo(button);
+            $('<span>').text((100*p.amount/total).toFixed(2)+'%').appendTo(button);
+            button.on('focus pointermove click inspectPoint',event=>{
+                if(event.type==='pointermove' && !chartHover(event))return;
+                pane.data('sourceRow',p.tail || i>=view.rows.length ? null : i);
+                list.children().removeClass('selected');
+                button.addClass('selected');
+                detail.text(p.name+' · '+(100*p.value/total).toFixed(2)+'% of sales');
+                bars.forEach((bar,j)=>bar.setAttribute('fill',j===i?'#2054b1':'#528fe8'));
+            });
+            $(bars[i]).on('click',()=>button.trigger('focus'));
+        });
+        list.children().first().trigger('inspectPoint');
+        mark('polyline',{points:coords.map(p=>p.join(',')).join(' '),fill:'none',stroke:'#109579','stroke-width':2.5});
+        for(const [cx,cy] of coords)mark('circle',{cx,cy,r:3.5,fill:'#109579',stroke:'white'});
+    }
+    // The two columns share a scale, including the zero baseline for losses.
+    function drawGrouped(pane,view) {
+        const series=view.groupColumns;
+        const amounts=view.rows.flatMap(row=>series.map(k=>row[k]));
+        const min=Math.min(0,...amounts),max=Math.max(0,...amounts);
+        const span=max-min||1,zero=-min/span*100;
+        const fmt=new Intl.NumberFormat(reportLocale(),{minimumFractionDigits:view.currencyDigits,maximumFractionDigits:view.currencyDigits});
+        const host=$('<div class="assist-grouped">').appendTo(pane);
+        const key=$('<div class="assist-group-key">').appendTo(host);
+        series.forEach(k=>$('<span>').text(view.columns[k]).appendTo(key));
+        $('<strong>').text(view.currency).appendTo(key);
+        const buttons=[];
+        const status=$('<div class="assist-group-status" role="status" aria-atomic="true">');
+        function choose(i){
+            pane.data('groupSelection',i).data('sourceRow',i);
+            buttons.forEach((button,n)=>button.attr('aria-pressed',i===n));
+            const row=view.rows[i];
+            const delta=row[series[1]]-row[series[0]];
+            const impact=view.layout==='profitReconciliation' && Number.isFinite(row[3]) && row[3]!==0 &&
+                i<view.rows.length-1 ? ' · Profit '+(row[3]>0?'+':'−')+fmt.format(Math.abs(row[3])) : '';
+            status.text(row[0]+' · '+(delta===0?'Unchanged':(delta>0?'Up ':'Down ')+fmt.format(Math.abs(delta)))+' '+view.currency+impact);
+        }
+        view.rows.forEach((row,i)=>{
+            const button=$('<button type="button">').appendTo(host);
+            buttons.push(button);
+            $('<strong>').text(row[0]).appendTo(button);
+            series.forEach(k=>{
+                const value=row[k], label=view.columns[k]+' · '+fmt.format(value)+' '+view.currency;
+                const line=$('<span class="assist-group-line">').attr('title',label).appendTo(button);
+                const track=$('<span class="assist-group-track" aria-hidden="true">').appendTo(line);
+                $('<b>').css('left',zero+'%').appendTo(track);
+                $('<i>').css({left:(Math.min(value,0)-min)/span*100+'%',width:Math.abs(value)/span*100+'%'}).appendTo(track);
+                $('<span>').text(fmt.format(value)).appendTo(line);
+            });
+            button.attr('aria-label',row[0]+', '+series.map(k=>view.columns[k]+' '+fmt.format(row[k])+' '+view.currency).join(', '));
+            button.on('focus',()=>choose(i)).on('click',()=>{button[0].focus({preventScroll:true});choose(i);}).on('pointermove',e=>{
+                if(chartHover(e))choose(i);
+            }).on('keydown',e=>{
+                const next={ArrowDown:i+1,ArrowUp:i-1,Home:0,End:view.rows.length-1}[e.key];
+                if(typeof next!=='number')return;
+                e.preventDefault();
+                if(buttons[next]){buttons[next][0].focus();choose(next);}
+            });
+        });
+        status.appendTo(host);
+        choose(pane.data('groupSelection')??0);
+    }
+    function conversionRate(count,total){
+      // The cohort limit is 5,000. Use hundredths when tenths would imply none or all.
+      const tenths=Math.round(count*1000/total);
+      if(count>0 && count<total && (tenths===0 || tenths===1000))
+        return (Math.round(count*10000/total)/100).toFixed(2)+'%';
+      return (tenths/10).toFixed(1)+'%';
+    }
+    function consistentQuoteFunnel(reply){
+        if(reply.intent!=='quote_funnel')return true;
+        const view=reply.presentation;
+        if(view==null)return !reply.presentations?.length;
+        const {rows,stats,columns}=view;
+        if(view.version!==1 || view.layout!=='funnel' || view.chartColumn!==1 || reply.presentations!=null ||
+            view.title!=='Quote conversion' || view.currencyDigits!=null || view.percentageColumn!=null ||
+            !Array.isArray(columns) || columns.length!==3 ||
+            !['Stage','Quotes','Share of quotes'].every((label,i)=>columns[i]===label) ||
+            !Array.isArray(rows) || rows.length!==4 || !Array.isArray(stats) || stats.length!==2)return false;
+        const count=rows[0]?.[1];
+        if(!Number.isInteger(count) || count<1 || count>5000)return false;
+        // V1 identifies stages by their fixed API labels. Equal counts cannot
+        // distinguish two swapped stages, so check meaning before rendering.
+        const stages=['Quotes created','Invoiced or sold','Sales posted','Paid in full'];
+        for(const [i,row] of rows.entries()){
+            if(!Array.isArray(row) || row.length!==3 || row[0]!==stages[i] ||
+                !Number.isInteger(row[1]) || row[1]<0 || (i && row[1]>rows[i-1][1]) ||
+                row[2]!==conversionRate(row[1],count))return false;
+        }
+        return stats.every((pair,i)=>Array.isArray(pair) && pair.length===2 &&
+            pair[0]===['Quote to sale','Quote to paid'][i] && pair[1]===rows[i+2][2]);
+    }
+
+    function drawFunnel(pane,view,index) {
+        const {rows}=view;
+        const list=$('<div class="assist-funnel" role="group">').attr('aria-label',view.title).appendTo(pane);
+        const description=$('<p class="assist-funnel-note" role="status" aria-atomic="true">').appendTo(pane);
+        const buttons=[];
+        function inspect(i) {
+            pane.data('funnelSelection',i).data('sourceRow',i);
+            buttons.forEach((button,n)=>button.attr('aria-pressed',n===i));
+            const n=rows[i][index],base=rows[i ? i-1 : 0][index];
+            description.text(i===0 ? rows[0][0]+' · '+n+' in the selected period.' :
+                rows[i][0]+' · '+(base ? n+' of '+base+' from the previous stage ('+conversionRate(n,base)+').'
+                                      : 'No records in the previous stage.'));
+        }
+        rows.forEach((row,i)=>{
+            const ratio=row[index]/rows[0][index];
+            const button=$('<button type="button">').appendTo(list);
+            $('<span>').text(row[0]).appendTo(button);
+            $('<strong>').text(row[index].toLocaleString(reportLocale())).appendTo(button);
+            $('<small>').text(conversionRate(row[index],rows[0][index])).appendTo(button);
+            const track=$('<span class="assist-funnel-track" aria-hidden="true">').appendTo(button);
+            $('<i>').css('width',ratio*100+'%').appendTo(track);
+            buttons.push(button);
+            button.on('focus click',()=>inspect(i)).on('pointermove',e=>{
+                if(chartHover(e))inspect(i);
+            }).on('keydown',e=>{
+                const n={ArrowDown:i+1,ArrowUp:i-1,Home:0,End:rows.length-1}[e.key];
+                if(typeof n!=='number')return;
+                e.preventDefault();
+                if(buttons[n]){buttons[n][0].focus();inspect(n);}
+            });
+        });
+        inspect(pane.data('funnelSelection')??0);
+    }
+    function stackedDistribution(pane,view,index,moneyCell) {
+        const total=view.rows.reduce((s,r)=>s+r[index],0);
+        const colors=['#2463ae','#078278','#ae6a11','#b44f36','#8d345a','#687488'];
+        const bar=$('<div class="assist-stack" aria-hidden="true">').appendTo(pane);
+        const list=$('<div class="assist-stack-list" role="group">').attr('aria-label',view.title).appendTo(pane);
+        const status=$('<div class="assist-stack-status" role="status" aria-atomic="true">').appendTo(pane);
+        const segments=[],buttons=[];
+        function inspect(n){
+            pane.data('stackSelection',n);
+            segments.forEach((s,i)=>s.toggleClass('is-selected',i===n));
+            buttons.forEach((b,i)=>b.attr('aria-pressed',i===n));
+            const row=view.rows[n];
+            status.text([row[0],...view.columns.slice(1).map((name,j)=>name+' · '+(moneyCell(row[j+1],j+1)??row[j+1]))].join('  /  '));
+        }
+        view.rows.forEach((row,i)=>{
+            const ratio=row[index]/total;
+            const rounded=(ratio*100).toFixed(1);
+            const percent=ratio>0 && ratio<.001?'<0.1%':
+                rounded==='100.0' && view.rows.some((r,j)=>j!==i && r[index]>0)?'>99.9%':rounded+'%';
+            const value=moneyCell(row[index],index)??row[index];
+            const segment=$('<span>').css({width:ratio*100+'%',backgroundColor:colors[i]})
+                .attr('title',row[0]+' · '+value+' · '+percent).appendTo(bar);
+            const button=$('<button type="button">').appendTo(list);
+            $('<i aria-hidden="true">').css('background-color',colors[i]).appendTo(button);
+            $('<span>').text(row[0]).appendTo(button);
+            $('<strong>').text(value).appendTo(button);
+            $('<small>').text(percent).appendTo(button);
+            segments.push(segment);
+            buttons.push(button);
+            button.add(segment).on('focus click',()=>inspect(i)).on('pointermove',e=>{
+                if(chartHover(e))inspect(i);
+            });
+            button.on('keydown',e=>{
+                const to={ArrowUp:i-1,ArrowDown:i+1,Home:0,End:view.rows.length-1}[e.key];
+                if(typeof to!=='number')return;
+                e.preventDefault();
+                const n=Math.min(view.rows.length-1,Math.max(0,to));
+                buttons[n][0].focus();
+                inspect(n);
+            });
+        });
+        inspect(pane.data('stackSelection')??view.rows.findIndex(row=>row[index]>0));
+    }
+    // A region-specific page language takes priority over workstation defaults.
+    // A generic "en" leaves the user's regional digit grouping intact.
+    function reportLocale() {
+        const language=document.documentElement.lang;
+        if(!language?.includes('-'))return undefined;
+        try{return Intl.NumberFormat.supportedLocalesOf(language)[0];}catch{return undefined;}
+    }
+    function reportPeriod(scope) {
+        if (!scope?.timezone || typeof scope.from!=='string' || typeof scope.to!=='string') return '';
+        const start = new Date(scope.from), end = new Date(scope.to);
+        if (!(start<=end)) return '';
+        try {
+            const dates = new Intl.DateTimeFormat(undefined,{
+                timeZone:scope.timezone, day:'numeric', month:'short', year:'numeric'
+            });
+            const first=dates.format(start), last=dates.format(end);
+            return first===last ? first : first+' – '+last;
+        } catch { return ''; }
+    }
+    // Use payment amounts for geometry. Rounded percentages may sum to
+    // 99.99 or conceal a small tender, or add to 100 with swapped labels.
+    function compositionWeights(view) {
+        const {rows,chartColumn:index,percentageColumn,currencyColumn}=view;
+        if (!Number.isInteger(index) || index<1 || (percentageColumn!=null && percentageColumn!==index) ||
+            rows.some(r=>typeof r[0]!=='string'||!r[0].trim()||!Number.isFinite(r[index])||r[index]<0||r[index]>100)) return null;
+        if (index===1 && view.columns.length===2 && currencyColumn==null) {
+            const shares=rows.map(r=>r[1]);
+            return Math.abs(shares.reduce((a,b)=>a+b,0)-100)<=0.05 ? shares : null;
+        }
+        // Earlier three-column reports omitted the currency metadata.
+        if (index!==2 || (currencyColumn!=null && currencyColumn!==1)) return null;
+        const digits=view.currencyDigits ?? 4;
+        if (!Number.isInteger(digits)||digits<0||digits>4) return null;
+        const unit=10**digits;
+        const weights=[];
+        let total=0;
+        for(const row of rows){
+            const v=row[1];
+            if(!/^\d+(?:\.\d+)?$/.test(String(v)))return null;
+            const minor=Math.round(Number(v)*unit);
+            if(!Number.isSafeInteger(minor)||minor/unit!==Number(v))return null;
+            weights.push(minor);
+            total+=minor;
+        }
+        if(!Number.isSafeInteger(total)||!total)return null;
+        return weights.every((n,i)=>Math.abs(n/total*100-rows[i][index])<=0.00500001)?weights:null;
+    }
+    let reportSequence=0;
+    // A comparison bar always uses the largest sale in its own currency,
+    // even after a search or page change. Never convert or combine currencies.
+    function customerComparison(view,toolbar){
+        if(!toolbar || view.columns[5]!=='Pattern')return;
+        const entries=[];
+        for(const row of view.rows){
+            const [name,code,prior,current,change,pattern]=row;
+            if(typeof name!=='string'||typeof code!=='string'||typeof pattern!=='string'||
+                ![prior,current,change].every(s=>typeof s==='string'&&/^-?\d{1,18}(?:\.\d{1,4})?$/.test(s)))return;
+            const units=value=>{
+                const [whole,part='']=value.split('.');
+                return BigInt(whole+part.padEnd(4,'0'));
+            };
+            const before=units(prior),after=units(current);
+            if(before<0n||after<0n||after-before!==units(change))return;
+            entries.push({code,before,after,pattern,digits:(prior.split('.')[1]||'').length});
+        }
+        const filters=[];
+        for(const [key,label] of [['pattern','All patterns'],['code','All currencies']]){
+            const values=new Set(entries.map(e=>e[key]));
+            if(values.size<2)continue;
+            const select=$('<select class="assist-delivery-state">').attr({'aria-label':key==='code'?'Filter by currency':'Filter by spending pattern','data-trend':key}).appendTo(toolbar);
+            $('<option value="">').text(label).appendTo(select);
+            for(const value of values)$('<option>').val(value).text(value).appendTo(select);
+            select.on('change',()=>toolbar.find('input').trigger('input'));
+            filters.push({key,select});
+        }
+        const summary=$('<div class="assist-comparison" role="status" aria-atomic="true">').insertAfter(toolbar);
+        return {
+            includes:i=>filters.every(({key,select})=>!select.val()||entries[i][key]===select.val()),
+            update(indices){
+                summary.empty();
+                if(!indices.length){
+                    $('<p>').text('No matches. Clear the search or change a filter.').appendTo(summary);
+                    return;
+                }
+                const totals=new Map();
+                for(const i of indices){
+                    const e=entries[i],sum=totals.get(e.code)||{before:0n,after:0n,digits:0};
+                    sum.before+=e.before;sum.after+=e.after;
+                    sum.digits=Math.max(e.digits,sum.digits);
+                    totals.set(e.code,sum);
+                }
+                for(const [code,{before,after,digits}] of totals){
+                    const block=$('<section>').appendTo(summary);
+                    const peak=before>after?before:after;
+                    const format=n=>{
+                        const raw=String(n<0n?-n:n).padStart(5,'0');
+                        return (n<0n?'-':'')+raw.slice(0,-4).replace(/\B(?=(\d{3})+(?!\d))/g,',')+
+                            (digits?'.'+raw.slice(-4).slice(0,digits):'');
+                    };
+                    $('<strong>').text(code+' · Change '+format(after-before)).appendTo(block);
+                    for(const [label,n] of [['Previous',before],['Current',after]]){
+                        const line=$('<div>').appendTo(block);
+                        $('<span>').text(label).appendTo(line);
+                        $('<b>').text(format(n)).appendTo(line);
+                        const track=$('<span aria-hidden="true" class="assist-sales-track">').appendTo(line);
+                        $('<span>').css('width',(peak?Number(n*10000n/peak)/100:0)+'%').appendTo(track);
+                    }
+                }
+                $('<small>').text('Matching rows across all pages. Each currency has its own scale.').appendTo(summary);
+            },
+            bar(){}
+        };
+    }
+
+    function customerSalesView(view, intent, toolbar) {
+        if(['customer_decline','customer_retention','customer_spending_segments'].includes(intent))return customerComparison(view,toolbar);
+        if (!toolbar || !['customer_ranking','customer_breakdown'].includes(intent)) return;
+        const column=view.columns.length-2;
+        if(view.columns[column]!=='Sales'||view.columns[column+1]!=='Bills')return;
+        const groups=new Map(), entries=[];
+        for(const row of view.rows){
+            const value=typeof row[column]==='string' && /^([A-Z]{3}) (\d+)(?:\.(\d{1,4}))?$/.exec(row[column]);
+            const bills=row[column+1];
+            if(!value || !Number.isSafeInteger(bills) || bills<1)return;
+            const [,code,units,part='']=value, minor=Number(units+part);
+            const group=groups.get(code)||{digits:part.length,peak:0,total:0,bills:0};
+            if(group.digits!==part.length || !Number.isSafeInteger(group.total+minor) || !Number.isSafeInteger(group.bills+bills))return;
+            group.peak=Math.max(group.peak,minor);
+            group.total+=minor;
+            group.bills+=bills;
+            groups.set(code,group);
+            entries.push({code,minor,bills});
+        }
+        let selected='';
+        if(groups.size>1){
+            const options=$('<div class="assist-currency-filter assist-display-options" role="group" aria-label="Filter by currency">').insertBefore(toolbar);
+            for(const code of ['',...groups.keys()]){
+                $('<button type="button">').text(code||'All currencies').attr('aria-pressed',String(!code)).appendTo(options).on('click',function(){
+                    selected=code;
+                    options.children().attr('aria-pressed','false');
+                    $(this).attr('aria-pressed','true');
+                    toolbar.find('input').trigger('input');
+                });
+            }
+        }
+        const summary=$('<div class="assist-sales-summary" aria-live="polite" aria-atomic="true">').insertAfter(toolbar);
+        return {
+            includes:i=>!selected || entries[i].code===selected,
+            update(indices){
+                summary.empty();
+                if(!indices.length){
+                    $('<span>').text('No matching customers. Clear search or change the filter.').appendTo(summary);
+                    return;
+                }
+                const sums=new Map();
+                for(const i of indices){
+                    const {code,minor,bills}=entries[i];
+                    const sum=sums.get(code)||{minor:0,bills:0};
+                    sum.minor+=minor;sum.bills+=bills;
+                    sums.set(code,sum);
+                }
+                for(const [code,sum] of sums){
+                    const {digits}=groups.get(code);
+                    const raw=String(sum.minor).padStart(digits+1,'0');
+                    const integer=digits?raw.slice(0,-digits):raw;
+                    const money=integer.replace(/\B(?=(\d{3})+(?!\d))/g,',')+(digits?'.'+raw.slice(-digits):'');
+                    const line=$('<div>').appendTo(summary);
+                    $('<strong>').text(code+' '+money).appendTo(line);
+                    $('<span>').text(sum.bills+(sum.bills===1?' bill':' bills')).appendTo(line);
+                }
+                $('<small>').text('Totals for matching rows across all pages. Bars compare sales within each currency.').appendTo(summary);
+            },
+            bar(cell,i,col){
+                if(col!==column)return;
+                const {minor,code}=entries[i],peak=groups.get(code).peak;
+                if(!peak)return;
+                const track=$('<span class="assist-sales-track" aria-hidden="true">').appendTo(cell);
+                $('<span>').css('width',(100*minor/peak)+'%').appendTo(track);
+            }
+        };
+    }
+    function businessReport(view, scope, paginate = false, intent, views=[view], report) {
+        const employeeTable=['employee_performance','employee_ranking'].includes(intent);
+        const limit = paginate ? (employeeTable ? 10000 : intent==='tender_reconciliation' ? 1500 : ['supplier_performance','late_suppliers'].includes(intent) ? 1000 : 500) : 100;
+        const adjustmentReview=intent==='stock_movements' && report?.stock_direction==='outliers' && view?.layout==='visitHistory';
+        const columnLimit=adjustmentReview ? (report.employee_ids?.length ? 11 : 9) : 8;
+        if (view?.version !== 1 || typeof view.title !== 'string' || !Array.isArray(view.columns) ||
+            view.columns.length < 2 || view.columns.length > columnLimit || !view.columns.every(v => typeof v === 'string') ||
+            !Array.isArray(view.rows) || view.rows.length > limit || (!view.rows.length && !view.note)) return;
+        const productEarnings = ['product_profit','product_margin','product_loss'].includes(intent);
+        const moneyCell=(value,column)=>Number.isFinite(value)&&(view.currencyColumn===column||
+            (productEarnings && column>=2 && column!==view.percentageColumn))&&
+            Number.isInteger(view.currencyDigits)&&view.currencyDigits>=0&&view.currencyDigits<=4
+            ?value.toLocaleString(reportLocale(),{minimumFractionDigits:view.currencyDigits,maximumFractionDigits:view.currencyDigits}):null;
+        const scalar = v => typeof v === 'string' || Number.isFinite(v);
+        if (!view.rows.every(row => Array.isArray(row) && row.length === view.columns.length && row.every(value => value === null || scalar(value)))) return;
+        if(view.composition && view.columns[0]==='Payment method'){
+            view={...view,rows:view.rows.map(([label,...values])=>[paymentLabel(label),...values])};
+        }
+        const salesTrend = ['day','hour','weekday'].includes(view.timeAxis) && view.columns.length===3 &&
+            view.columns[2]==='Transactions';
+        const card = $('<section class="assist-business-report">').toggleClass('assist-sales-series',salesTrend).toggleClass('assist-wallet-card',intent==='loyalty_points').appendTo(feed);
+        $('<h3>').text(view.title).appendTo(card);
+        let periodLabel=scope?.asOf ? reportPeriod({...scope,from:scope.asOf,to:scope.asOf}) : reportPeriod(scope);
+        if(intent==='business_health' && view.layout==='visitHistory'){
+            periodLabel='Snapshot at report time';
+            if(Number.isFinite(Date.parse(view.snapshot_at)) && scope?.timezone){
+                try {
+                    periodLabel='Snapshot · '+new Intl.DateTimeFormat(undefined,{timeZone:scope.timezone,
+                        dateStyle:'medium',timeStyle:'short'}).format(new Date(view.snapshot_at));
+                } catch { /* Keep the snapshot label when the outlet zone is unavailable. */ }
+            }
+        }
+        $('<small>').text([scope?.outlet,periodLabel,scope?.timezone].filter(Boolean).join(' · ')).appendTo(card);
+        if(typeof view.warning==='string' && view.warning)
+            $('<p role="status" class="assist-report-warning">').text(view.warning).appendTo(card);
+        const invalidHours=intent==='busy_hours' && view.weekdayCounts!=null && !validHourlyMatrix(view);
+        if(invalidHours)$('<p class="assist-report-warning" role="status">').text('Weekday counts could not be verified. Showing reported hourly totals only.').appendTo(card);
+        if (Array.isArray(view.stats) && !invalidHours) {
+            const list = $('<dl>').appendTo(card);
+            const statTicks=trendTicks(view);
+            const compareMetrics=view.layout==='performanceReview';
+            for (const pair of view.stats.slice(0, 8)) {
+                if (!Array.isArray(pair) || pair.length !== 2 || !pair.every(scalar)) continue;
+                const cell = $('<div>').appendTo(list);
+                $('<dt>').text(pair[0]).appendTo(cell);
+                let display=pair[1];
+                // Group KPI digits without rounding the original amount or changing its export.
+                if((intent==='business_performance'||compareMetrics) && /^-?\d+(?:\.\d{1,4})?$/.test(String(display))){
+                    const digits=String(display).split('.')[1]?.length||0;
+                    const n=Number(display);
+                    if(Number.isSafeInteger(Math.round(n*10**digits)) && n.toFixed(digits)===String(display))
+                        display=n.toLocaleString(reportLocale(),{minimumFractionDigits:digits,maximumFractionDigits:digits});
+                }
+                if((intent==='business_performance'||compareMetrics) && String(display).length>=9){
+                    cell.addClass('assist-wide-stat').toggleClass('assist-long-stat',String(display).length>11);
+                }
+                const value=$('<dd>').text(display).appendTo(cell);
+                if(compareMetrics){
+                    const measure=view.rows.find(row=>row[0]===pair[0] && row[2]===pair[1]);
+                    if(measure && /^[+-]?\d+(?:\.\d+)?$/.test(measure[3])){
+                        const delta=Number(measure[3]);
+                        const direction=delta>0?'up':delta<0?'down':'flat';
+                        $('<small class="assist-metric-change">').attr('data-direction',direction)
+                            .text(delta===0?'Unchanged':(delta>0?'Up ':'Down ')+String(measure[3]).replace(/^[+-]/,''))
+                            .appendTo(value);
+                    }
+                }
+                const column=view.columns.indexOf(pair[0]);
+                if(column>0 && !view.projection) statTrend(value,view,column,statTicks);
+            }
+        }
+        if (!view.rows.length) {
+            $('<p>').text(view.note).appendTo(card);
+            return;
+        }
+        const index = view.chartColumn;
+        const weights=view.composition===true ? compositionWeights(view) : null;
+        const mismatch=view.composition===true && !weights;
+        const weightTotal=weights?.reduce((sum,n)=>sum+n,0);
+        function shareLabel(i,value) {
+            if(weights && index===2 && value===0 && weights[i]>0)return '<0.01%';
+            if(weights && index===2 && value===100 && weights[i]<weightTotal)return '>99.99%';
+            return value+'%';
+        }
+        if(mismatch)$('<p role="status" class="assist-report-warning">')
+            .text(i18n.t('lang_assist_unverified_shares','Could not verify these payment shares. Check the source amounts before using this report.')).appendTo(card);
+        const chartable = !mismatch && !(weights && view.rows.length===1) && Number.isInteger(index) && index > 0 && index < view.columns.length &&
+            // Opposite extremes can overflow the scale even when each value
+            // is finite. Preserve the table instead of plotting an invalid axis.
+            view.rows.every(row => Number.isFinite(row[index]) && Math.abs(row[index])<=Number.MAX_SAFE_INTEGER);
+        const controls = $('<div class="assist-display-options">').appendTo(card);
+        const reportPosition=++reportSequence;
+        const pane = $('<div class="assist-data-pane">').appendTo(card);
+        if(view.customerProducts)pane.addClass('assist-shopper-products');
+        if(view.projection)pane.addClass('assist-outlook-table');
+        if(view.layout==='performanceReview')pane.addClass('assist-performance-table');
+        if(view.layout==='variants')pane.addClass('assist-variant-table');
+        if ((intent==='below_purchase_cost' && view.rows.length<=5) ||
+            (view.layout==='visitHistory' && view.rows.length<=3) ||
+            (view.layout==='basketCheck' && view.rows.length<=5)) pane.addClass('assist-short-report');
+        if (view.layout==='priceComparison') pane.addClass('assist-price-comparison').toggleClass('assist-monthly-prices',view.monthly===true).toggleClass('assist-balance-table',view.columns[6]==='Due');
+        const compact = view.compactPages===true && view.layout==='visitHistory' && card.width()<520;
+        if (compact) pane.addClass('assist-short-report');
+        const pageSize = paginate ? (compact ? 2 : view.layout==='capabilities' ? 5 : view.layout==='priceComparison' ? 3 : 10) : view.rows.length;
+        let allRows = view.rows.map((_,i) => i);
+        let matches = allRows;
+        let offset = 0;
+        const supplierReport=['supplier_performance','late_suppliers'].includes(intent);
+        const summary=supplierReport && views[0]===view && Array.isArray(views[1]?.supplierGroups) &&
+            views[1].supplierGroups.length===views[1].rows?.length && views[1].supplierGroups.every((g,i)=>
+                Number.isInteger(g) && view.rows[g]?.[0]===views[1].rows[i][1]);
+        const detail=supplierReport && views[1]===view && Array.isArray(view.supplierGroups) &&
+            view.supplierGroups.length===view.rows.length && view.supplierGroups.every((g,i)=>
+                Number.isInteger(g) && views[0]?.rows?.[g]?.[0]===view.rows[i][1]);
+        let supplierSelect,deliveryState;
+        const priceSearch=view.layout==='priceComparison' && ['supplier_terms','alternative_suppliers','supplier_prices','cheapest_supplier','purchase_increases'].includes(intent);
+        const directory=intent==='features_help' && view.layout==='capabilities';
+        if(directory)card.addClass('assist-task-directory');
+        const searchable = paginate && !chartable && (directory || priceSearch || view.layout === 'visitHistory' || view.layout === 'stockPlanning' || employeeTable) &&
+            (view.rows.length > 1 || view.columns[5]==='Pattern');
+        const drafts = view.layout === 'visitHistory' && view.draftColumn === 2 && view.columns.length === 3;
+        const expenseColumns={expense_categories:[3],expense_comparison:[2,3],expense_outliers:[4,3]}[intent];
+        const expensePeaks=new Map();
+        if(Array.isArray(expenseColumns)){
+            for(const row of view.rows){
+                const peak=Math.max(...expenseColumns.map(i=>Number(row[i])));
+                if(Number.isFinite(peak))expensePeaks.set(row[1],Math.max(peak,expensePeaks.get(row[1])||0));
+            }
+        }
+        const generation = scopeRevision;
+        const toolbar = searchable ? $('<div class="assist-report-filter">').insertBefore(pane) : null;
+        const customerSales=customerSalesView(view,intent,toolbar);
+        const staleDrafts=new Set();
+        function draftActions(cell,value,name,index) {
+            cell.addClass('assist-draft-text');
+            const actions = $('<div class="assist-record-actions">').appendTo(cell);
+            const copy = $('<button type="button">').text(i18n.t('lang_copy_draft','Copy draft'))
+                .attr('aria-label','Copy draft for '+name).appendTo(actions);
+            const status = $('<span role="status">').appendTo(actions);
+            function showRefresh(){
+                // A settlement or correction invalidates this exact draft.
+                // Refresh through the normal queue without replacing unsent text.
+                status.text('Balance changed. Review current amounts before sharing.');
+                cell.contents().not(actions).remove();
+                cell.prev('td').text('Needs review');
+                copy.off('click').attr({'aria-label':'Refresh payment reminders','data-refresh-reminders':''})
+                    .text('Refresh reminders').on('click',()=>{
+                        if(generation!==scopeRevision || !cell[0].isConnected ||
+                            String(PosnicPro.local.get('branch_id_set'))!==scope.branch_id){
+                            status.text('Reopen this report in its original outlet.');
+                            return;
+                        }
+                        if(pendingCash?.awaitingResolution())return;
+                        if(sending||queue.length){status.text('Finish the queued requests before refreshing.');return;}
+                        queue.push({text:view.perBill?'Draft a reminder for each overdue invoice, do not send':
+                            'Prepare payment reminders for overdue customers',keyboardChoice:true});
+                        renderQueue();drain();
+                    });
+            }
+            if(staleDrafts.has(index))return showRefresh();
+            copy.on('click',async () => {
+                if (generation !== scopeRevision || !cell[0].isConnected ||
+                    String(PosnicPro.local.get('branch_id_set')) !== scope?.branch_id) {
+                    status.text('Reopen this report in its original outlet.');
+                    return;
+                }
+                const signature=view.draftChecks?.[index];
+                const customerId=view.customerIds?.[index];
+                if(!/^[a-f0-9]{64}$/.test(signature) || !/^[a-f0-9]{24}$/i.test(customerId) || typeof view.perBill!=='boolean'){
+                    status.text('Request fresh payment reminders before copying.');
+                    return;
+                }
+                copy.prop('disabled',true);
+                status.text('Checking balance…');
+                try {
+                    const checked=await request('reports/payment-reminders/verify',{
+                        signature,perBill:view.perBill,report_branch:scope.branch_id
+                    });
+                    if(generation!==scopeRevision || !cell[0].isConnected ||
+                        String(PosnicPro.local.get('branch_id_set'))!==scope.branch_id ||
+                        checked?.customerId!==customerId || checked.signature!==signature ||
+                        JSON.stringify(checked.row)!==JSON.stringify(view.rows[index])){
+                        status.text('Could not verify this draft. Request fresh reminders.');
+                        return;
+                    }
+                } catch(error) {
+                    if(error.status===409){
+                        staleDrafts.add(index);
+                        showRefresh();
+                        return;
+                    }
+                    status.text(
+                        error.status===403?'Reopen the report with receivables access.':'Could not verify this balance. Try again.');
+                    return;
+                } finally {
+                    copy.prop('disabled',false);
+                    if(staleDrafts.has(index)&&cell[0].isConnected)copy.trigger('focus');
+                }
+                copy.prop('disabled',true);
+                try {
+                    await navigator.clipboard.writeText(value);
+                    status.text('Copied');
+                } catch {
+                    status.text('Select the draft text to copy it manually.');
+                } finally {
+                    copy.prop('disabled',false);
+                }
+            });
+        }
+        let pages, showPage;
+        const ranking=chartable && rankedShares(view,views,index);
+        const bridge=chartable && waterfallSteps(view,index);
+        const hourly=chartable && validHourlyMatrix(view);
+        const calendar=chartable && calendarSeries(view,index);
+        if(calendar && paginate)pane.addClass('assist-short-report');
+        const funnel=chartable && view.layout==='funnel' && view.rows.length>=2 && view.rows.length<=10 &&
+            view.rows[0][index]>0 && view.rows.every((row,i)=>typeof row[0]==='string' &&
+                Number.isSafeInteger(row[index]) && row[index]>=0 && (!i || row[index]<=view.rows[i-1][index]));
+        const palette = ['#286ab7','#387b55','#be661b','#8359a5','#756126','#287882','#a44b69','#607187'];
+        const composition=chartable && weights && view.rows.length<=palette.length;
+        const pie=composition && view.rows.length<=5 && view.rows.filter(r=>r[index]>0).length>=2;
+        const grouped=!chartable && Array.isArray(view.groupColumns) && view.groupColumns.length===2 &&
+            new Set(view.groupColumns).size===2 && view.rows.length<=12 &&
+            typeof view.currency==='string' && Number.isInteger(view.currencyDigits) &&
+            view.currencyDigits>=0 && view.currencyDigits<=4 &&
+            view.groupColumns.every(k=>Number.isInteger(k) && k>0 && k<view.columns.length &&
+                view.rows.every(row=>typeof row[0]==='string' && Number.isFinite(row[k]) &&
+                    Math.abs(row[k])<=Number.MAX_SAFE_INTEGER));
+        const stacked=chartable && view.distribution===true && view.rows.length<=6 &&
+            view.rows.every(row=>row[index]>=0 && typeof row[0]==='string') &&
+            Number.isFinite(view.rows.reduce((s,row)=>s+row[index],0)) && view.rows.some(row=>row[index]>0);
+        const ticks=chartable && trendTicks(view);
+        const canShade=ticks && !view.projection && view.rows.every(row=>row[index]>=0) &&
+            ticks.some((tick,i)=>i>0 && tick===ticks[i-1]+1 && (view.rows[i][index]>0 || view.rows[i-1][index]>0));
+        const x=view.scatterColumn;
+        const canScatter=ticks && !view.projection && Number.isInteger(x) && x>0 && x!==index &&
+            x<view.columns.length && view.rows.length>=3 &&
+            view.rows.every(row=>Number.isSafeInteger(row[x]) && row[x]>=0) &&
+            view.rows.some(row=>row[x]!==view.rows[0][x]);
+        let selectedShare;
+        pane.on('inspectMetric',(_,i)=>inspectReportRow(i,false));
+        pane.on('openMetric',(_,i)=>{
+            if(!matches.includes(i))return;
+            pane.data('trendSelection',i);
+            card.find('.assist-spark input').trigger('showTrend',[i]);
+            inspectReportRow(i);
+        });
+        function inspectReportRow(i,moveFocus=true) {
+            // Match by source position, including repeated labels and paged tables.
+            const position=matches.indexOf(i);
+            if(position<0)return;
+            const first=Math.floor(position/pageSize)*pageSize;
+            // Slider scrubbing must leave the input focused and avoid rebuilding
+            // the same table for every pointer movement.
+            if(moveFocus || first!==offset){
+                if(showPage)showPage(first);
+                else draw(false);
+            }
+            pane.find('tbody .assist-selected-row').removeClass('assist-selected-row').removeAttr('aria-current');
+            const selected=pane.find('tbody tr').eq(position-first).attr({'tabindex':'-1','aria-current':'true'}).addClass('assist-selected-row');
+            if(!moveFocus)return;
+            selected[0]?.focus({preventScroll:true});
+            selected[0]?.scrollIntoView({block:'nearest',inline:'nearest'});
+        }
+        function draw(chart) {
+            if (pages) pages.toggle(!chart && matches.length > pageSize);
+            pane.removeData('sourceRow').empty().scrollTop(0);
+            pane.next('.assist-bar-detail').remove();
+            if(chart)pane.removeAttr('role tabindex aria-label');
+            if (!matches.length) {
+                if(!customerSales)$('<p class="assist-report-note">').text(priceSearch && view.totalRows>view.rows.length?'No matches in the preview. Load all rows to search the full report.':'No matching rows. Clear the search to see all results.').appendTo(pane);
+                return;
+            }
+            controls.children().each(function () { $(this).attr('aria-pressed', $(this).data('chart') === chart); });
+            if(chart==='grouped')return drawGrouped(pane,view);
+            if(chart==='calendar')return drawCalendar(pane,view,index,calendar,inspectReportRow);
+            if(chart==='pareto')return drawPareto(pane,view,ranking);
+            if(chart==='waterfall')return drawWaterfall(pane,view,bridge);
+            if(chart==='hourly') return drawHourlyMatrix(pane,view);
+            if(chart==='weekdays')return drawCheckoutDetails(pane,view);
+            if (!chart && view.projection) {
+                const f=view.projection;
+                $('<p class="assist-report-note">').text(f.month+' forecast '+view.currency+' '+f.value+
+                    ' · Historical error range '+f.low+' to '+f.high).appendTo(pane);
+            }
+            if (chart) {
+                $('<strong>').text(view.projection ? 'Sales and forecast ('+view.currency+')' : view.columns[index]).appendTo(pane);
+                if(funnel)return drawFunnel(pane,view,index);
+                if(stacked)return stackedDistribution(pane,view,index,moneyCell);
+                const values = view.rows.map(row => row[index]);
+                const min = Math.min(0, ...values);
+                const max = Math.max(0, ...values);
+                const span = (max - min) || 1;
+                const zero = -min / span * 100;
+                if (drawTimeSeries(pane, view, index, min, max, ticks, chart)) return;
+                if (composition) {
+                    const sum = weights.reduce((a,b)=>a+b,0);
+                    const edges=[];
+                    let start = 0;
+                    const stops = view.rows.map((row, i) => {
+                        const end = start + weights[i] / sum * 100;
+                        edges.push(end);
+                        const stop = palette[i] + ' ' + start + '% ' + end + '%';
+                        start = end;
+                        return stop;
+                    });
+                    const wheel=$('<div aria-hidden="true">').addClass(chart==='pie'?'assist-pie':'assist-donut')
+                        .css('background','conic-gradient('+stops.join(',')+')').appendTo(pane);
+                    const status=$('<div class="assist-share-status" role="status">').appendTo(pane);
+                    const keys=$('<div class="assist-share-keys" role="group">').attr('aria-label',view.title).appendTo(pane);
+                    const inspect=$('<button type="button" class="assist-share-inspect">')
+                        .text(i18n.t('lang_view_in_table','View in table')).appendTo(pane)
+                        .on('click',()=>inspectReportRow(selectedShare));
+                    const amount=row=>index===2 && view.currency && row[1]!=null?
+                        (moneyCell(row[1],1)??row[1])+' '+view.currency:'';
+                    const select=i=>{
+                        selectedShare=i;
+                        pane.data('sourceRow',i);
+                        const row=view.rows[i];
+                        const money=amount(row);
+                        status.text([row[0],shareLabel(i,row[index]),money].filter(Boolean).join(' · '));
+                        inspect.attr('aria-label',i18n.t('lang_view_in_table','View in table')+' · '+row[0]);
+                        keys.children().each(function(j){$(this).attr('aria-pressed',i===j);});
+                    };
+                    view.rows.forEach((row,i)=>{
+                        const key=$('<button type="button">').css('border-inline-start','5px solid '+palette[i])
+                            .on('focus click',()=>select(i))
+                            .on('pointermove',e=>{
+                                // Scrolling a focused key under a stationary mouse must not change the selection.
+                                if(e.originalEvent.movementX || e.originalEvent.movementY)select(i);
+                            }).appendTo(keys);
+                        const label=$('<span>').text(row[0]).appendTo(key);
+                        if(amount(row))$('<small>').text(amount(row)).appendTo(label);
+                        $('<b>').text(shareLabel(i,row[index])).appendTo(key);
+                    });
+                    wheel.on('pointermove pointerdown click',function(e){
+                        if(e.type==='pointermove' && !e.originalEvent.movementX && !e.originalEvent.movementY)return;
+                        const box=this.getBoundingClientRect();
+                        const x=e.clientX-box.left-box.width/2,y=e.clientY-box.top-box.height/2;
+                        const radius=Math.hypot(x,y)/(box.width/2);
+                        if(radius>1 || radius<(chart==='pie'?0.01:0.63))return;
+                        const position=(Math.atan2(x,-y)*50/Math.PI+100)%100;
+                        const i=edges.findIndex(end=>end>position);
+                        if(i>=0)select(i);
+                    });
+                    select(selectedShare??weights.indexOf(Math.max(...weights)));
+                    return;
+                }
+                const bars=$('<div class="assist-bars">').appendTo(pane);
+                const tip=$('<div class="assist-bar-detail" role="status">').insertAfter(pane);
+                const inspect=i=>{
+                    const row=view.rows[i];
+                    const detail=view.columns.map((label,k)=>{
+                        if(k===0)return row[k]??i18n.t('lang_unavailable','Unavailable');
+                        return label+' · '+(k===index ? bars.children().eq(i).find('b').text() :
+                            moneyCell(row[k],k)??row[k]??i18n.t('lang_unavailable','Unavailable'));
+                    });
+                    if(intent==='comparison' && view.columns[0]==='Period' && view.rows.length===2 && scope?.previous_from){
+                        const period=reportPeriod(i===0?{...scope,from:scope.previous_from,to:scope.previous_to}:scope);
+                        if(period)detail.push(period);
+                    }
+                    pane.data('sourceRow',i);
+                    tip.text(detail.join('  /  '));
+                };
+                for (const [i, row] of view.rows.entries()) {
+                    const bar = $('<button type="button" class="assist-bar-row">').appendTo(bars);
+                    const name=row[0]??i18n.t('lang_unavailable','Unavailable');
+                    $('<span>').text(name).appendTo(bar);
+                    const amount=moneyCell(row[index],index)??row[index].toLocaleString(reportLocale(),{maximumSignificantDigits:17});
+                    const label=view.percentageColumn===index ? shareLabel(i,row[index]) : amount;
+                    $('<b>').text(label).appendTo(bar);
+                    bar.attr('aria-label',name+' · '+view.columns[index]+' '+label+' · '+i18n.t('lang_view_in_table','View in table'))
+                        .toggleClass('is-negative',row[index]<0)
+                        .on('focus pointerdown',()=>inspect(i))
+                        .on('pointermove',e=>{if(chartHover(e))inspect(i);})
+                        .on('click',()=>inspectReportRow(i));
+                    {
+                        const track = $('<span class="assist-bar-track" aria-hidden="true">').appendTo(bar);
+                        if (min < 0) $('<span>').css('inset-inline-start', zero + '%').appendTo(track);
+                        $('<i>').css({
+                            width: Math.abs(row[index]) / span * 100 + '%',
+                            'margin-inline-start': Math.min(zero, (row[index] - min) / span * 100) + '%',
+                        }).appendTo(track);
+                    }
+                }
+                tip.text(i18n.t('lang_assist_bar_hint','Select a bar to view its row in the table.'));
+                return;
+            }
+            const table = $('<table>').attr('aria-label', view.title).appendTo(pane);
+            if (Array.isArray(view.itemIds)) table.addClass('assist-catalog-table');
+            const compactCatalog = (Array.isArray(view.itemIds) && view.columns.length===5 && view.columns[1]==='SKU') || view.layout==='priceComparison';
+            const planning = salesTrend || productEarnings || ['stockPlanning','visitHistory','customerSegments','basketCheck'].includes(view.layout);
+            if (compactCatalog || planning) table.addClass('assist-product-metrics');
+            if (planning) table.addClass('assist-planning-table');
+            if (adjustmentReview && view.columns.length>=9)
+                table.addClass('assist-adjustment-table');
+            if (['reversal_review','refund_patterns','cancellation_patterns'].includes(intent))
+                table.addClass('assist-reversal-table');
+            if (['order_match','order_exceptions'].includes(intent))table.addClass('assist-order-check-table');
+            if (view.barcodeColumn===2) table.addClass('assist-barcode-table');
+            if (view.recommendationColumn === 4) table.addClass('assist-promotion-table');
+            if (drafts) table.addClass('assist-draft-table');
+            pane.attr({'role':'region','aria-label':view.title+' results · '+reportPosition,tabindex:pane.closest('.assist-report-body').length?-1:0});
+            const head = $('<tr>').appendTo($('<thead>').appendTo(table));
+            const reorder = view.layout==='stockPlanning' && view.columns.length===8 &&
+                view.columns[6]==='SKU' && view.columns[7]==='Unit';
+            const headings=reorder ? view.columns.slice(0,6) : view.columns;
+            for (const label of headings) $('<th scope="col">').text(label).appendTo(head);
+            const body = $('<tbody>').appendTo(table);
+            for (const index of matches.slice(offset,offset+pageSize)) {
+                const row = view.rows[index];
+                const tr = $('<tr>').appendTo(body);
+                if(view.layout==='performanceReview' && ['Gross profit','Net profit'].includes(row[0]))
+                    tr.addClass('assist-profit-total');
+                const itemId = Array.isArray(view.itemIds) && view.itemIds[index];
+                row.forEach((value, column) => {
+                    if(reorder && column>=6)return;
+                    const cell = $('<td>').appendTo(tr);
+                    if(directory){
+                        const [title,...details]=String(value??'').split('\n');
+                        $('<span>').text(title).appendTo(cell);
+                        if(details.length)$('<small>').text(details.join(' ')).appendTo(cell);
+                        return;
+                    }
+                    if(summary && views[1].rows.length>1 && (column===0 || (column===3 && value>0))){
+                        const lateOnly=column===3;
+                        $('<button type="button">').addClass(lateOnly?'assist-late-count':'assist-view-supplier').text(lateOnly?value+' late':value)
+                            .attr('aria-label',lateOnly?value+' late deliveries for '+row[0]:'View deliveries for '+value).appendTo(cell).on('click',()=>{
+                                const target=filteredReports.get(views[1]);
+                                if(!target?.state?.length)return;
+                                card.closest('.assist-report-workspace').find('.assist-report-switch button').eq(1).trigger('click');
+                                target.card.find('input[type=search]').val('');
+                                target.select?.val(String(index));
+                                target.state.val(lateOnly?'Late':'').trigger('change');
+                                (lateOnly || !target.select?target.state:target.select).trigger('focus');
+                                const container=target.card.closest('.assist-report-body,.assist-feed')[0];
+                                if(container)container.scrollTop+=target.card[0].getBoundingClientRect().top-container.getBoundingClientRect().top-6;
+                            });
+                        return;
+                    }
+                    if(reorder && column===0){
+                        $('<strong>').text(value).appendTo(cell);
+                        $('<small class="assist-stock-identity">').text('SKU '+row[6]+' · Unit '+row[7]).appendTo(cell);
+                        return;
+                    }
+                    if ((compactCatalog && column>1) || (planning && column>0)) cell.attr('data-label',view.columns[column]);
+                    if (value === null) {
+                        cell.text(i18n.t('lang_unavailable', 'Unavailable'));
+                        return;
+                    }
+                    const orderId = view.orderIds?.[index];
+                    const customerId = Array.isArray(view.customerIds) && view.customerIds[index];
+                    if (column === 0 && typeof customerId === 'string' && /^[a-f0-9]{24}$/i.test(customerId)) {
+                        $('<a>').attr('href','#/customers/'+customerId).text(value).appendTo(cell).on('click',event=>{
+                            if (generation!==scopeRevision || String(PosnicPro.local.get('branch_id_set'))!==scope?.branch_id) {
+                                event.preventDefault();
+                                return;
+                            }
+                            if (!event.ctrlKey && !event.metaKey && !event.shiftKey) setOpen(false);
+                        });
+                    } else if (column === 0 && typeof orderId === 'string' && /^[a-f0-9]{24}$/i.test(orderId)) {
+                        $('<a>').attr('href','#/purchaseorders/'+orderId).text(value).appendTo(cell);
+                        if(view.paymentRows?.[index]===true)supplierPayment(cell,orderId,scope,card,view);
+                    } else if (column === 0 && typeof itemId === 'string' && /^[a-f0-9]{24}$/i.test(itemId)) {
+                        $('<a>').attr('href', '#/items/' + itemId).text(value).appendTo(cell);
+                        if (view.itemEditor === true) {
+                            const actions = $('<div class="assist-record-actions">').appendTo(cell);
+                            recordLink(actions, '#/items/' + itemId + '/edit', i18n.t('lang_edit_item', 'Edit item'));
+                        }
+                    } else if (column===view.percentageColumn && Number.isFinite(value)) {
+                        cell.text(column===view.chartColumn ? shareLabel(index,value) : value+'%');
+                    } else if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
+                        $('<time>').attr('datetime',value).text(value).appendTo(cell);
+                    } else {
+                        cell.text(moneyCell(value,column)??value);
+                        customerSales?.bar(cell,index,column);
+                        const peak=expensePeaks.get(row[1]);
+                        if(peak && expenseColumns.includes(column) && Number(value)>=0){
+                            const track=$('<span class="assist-sales-track" aria-hidden="true">').appendTo(cell);
+                            $('<span>').css('width',100*Number(value)/peak+'%')
+                                .toggleClass('assist-expense-baseline',column!==3).appendTo(track);
+                        }
+                        if (drafts && column===2 && typeof value==='string' && value.trim()) draftActions(cell,value,row[0],index);
+                    }
+                });
+            }
+        }
+        if (chartable || grouped) {
+            const modes=grouped ? [['Compare','grouped']] : [[composition ? i18n.t('lang_donut_chart','Donut') : canShade ? i18n.t('lang_line_chart','Line') : i18n.t('lang_chart','Chart'), true]];
+            if(pie) modes.push(['Pie','pie']);
+            if(canShade) modes.push([i18n.t('lang_area_chart','Area'),'area']);
+            if(canScatter) modes.push([i18n.t('lang_scatter_chart','Scatter'),'scatter']);
+            if(ranking) modes.push(['Pareto','pareto']);
+            if(bridge) modes.push(['Waterfall','waterfall']);
+            if(hourly) modes.push(['Heatmap','hourly'],['Weekdays','weekdays']);
+            if(calendar) modes.push(['Calendar','calendar']);
+            modes.push([i18n.t('lang_table','Table'),false]);
+            for (const [label, chart] of modes) {
+                const display=chart===true?'chart':chart===false?'table':chart;
+                $('<button type="button">').text(label).attr('data-display',display).data('chart',chart)
+                    .appendTo(controls).on('click',()=>{
+                        const sourceRow=pane.data('sourceRow');
+                        if(chart===false && Number.isInteger(sourceRow) && matches.includes(sourceRow))
+                            return inspectReportRow(sourceRow);
+                        if(chart===false && pane.find('.assist-stack-list').length)
+                            return inspectReportRow(pane.data('stackSelection'));
+                        if(chart===false && pane.find('.assist-trend-nav').length){
+                            // The point index is the original row, even when amounts coincide.
+                            // Missing periods and the forecast diamond have no recorded row.
+                            const point=pane.data('trendSelection');
+                            if(Number.isInteger(point) && point>=0 && point<view.rows.length)
+                                return inspectReportRow(point);
+                            if(showPage)return showPage(0);
+                        }
+                        draw(chart);
+                    });
+            }
+        }
+        if (searchable || (paginate && view.rows.length > pageSize)) {
+            const nav = $('<div class="assist-record-actions" role="group">').attr('aria-label', view.title + ' pages').appendTo(card);
+            pages=nav;
+            const previous = $('<button type="button">Previous</button>').appendTo(nav);
+            const range = $('<span role="status">').appendTo(nav);
+            const next = $('<button type="button">Next</button>').appendTo(nav);
+            if (searchable) {
+                const search = $('<input type="search">').attr({'aria-label':'Search '+view.title,placeholder:directory?'Search tasks':supplierReport?'Search':'Search this report'}).appendTo(toolbar);
+                range.appendTo(toolbar);
+                let taskType='all';
+                if(directory && view.rows.some(row=>row[0]==='Report') && view.rows.some(row=>row[0]!=='Report')){
+                    const types=$('<div class="assist-task-types" role="group" aria-label="Task type">').insertBefore(toolbar);
+                    for(const [key,label] of [['all','All'],['actions','Actions'],['reports','Reports']]){
+                        const button=$('<button type="button">').text(label).attr('aria-pressed',String(key===taskType)).appendTo(types);
+                        button.on('click',()=>{
+                            taskType=key;
+                            types.children().attr('aria-pressed','false');
+                            button.attr('aria-pressed','true');
+                            search.trigger('input');
+                        });
+                    }
+                }
+                if(priceSearch){
+                    search.attr('placeholder','Product, SKU or supplier');
+                    if(Number.isSafeInteger(view.totalRows) && view.totalRows>view.rows.length && scope?.signature){
+                        const box=$('<div class="assist-price-preview assist-record-actions">').insertBefore(toolbar);
+                        const status=$('<span role="status">').text('Searching '+view.rows.length+' of '+view.totalRows+' rows.').appendTo(box);
+                        const load=$('<button type="button">').text('Load all '+view.totalRows+' rows').appendTo(box);
+                        const current=()=>generation===scopeRevision && card[0].isConnected &&
+                            scope.branch_id===String(PosnicPro.local.get('branch_id_set'));
+                        load.on('click',async()=>{
+                            if(load.prop('disabled') || load.attr('aria-busy')==='true' || !current())return;
+                            load.attr({'aria-busy':'true','aria-disabled':'true'});
+                            status.text('Checking purchase prices…');
+                            try{
+                                const data=await request('reports/supplier-prices',{report_branch:scope.branch_id,
+                                    intent,period:report.period,signature:scope.signature,monthly:view.monthly===true});
+                                if(!current())return;
+                                if(!Array.isArray(data?.rows) || data.rows.length!==view.totalRows ||
+                                    JSON.stringify(data.columns)!==JSON.stringify(view.columns) ||
+                                    !data.rows.every(row=>Array.isArray(row)&&row.length===view.columns.length) ||
+                                    JSON.stringify(data.rows.slice(0,view.rows.length))!==JSON.stringify(view.rows))
+                                    throw Error('Supplier prices changed');
+                                const restore=document.activeElement===load[0];
+                                view={...view,rows:data.rows};
+                                allRows=view.rows.map((_,i)=>i);
+                                card.children('.assist-report-note').text(view.fullNote||'');
+                                load.remove();
+                                status.text('Searching all '+view.rows.length+' rows.');
+                                search.trigger('input');
+                                if(restore)search.trigger('focus');
+                            }catch(error){
+                                if(!current())return;
+                                const stale=/supplier prices changed/i.test(error?.message||'');
+                                status.text(stale?'Prices changed. Run the report again. Only the original preview is shown.':
+                                    'Could not load all prices. Only the original preview is shown.');
+                                if(stale && document.activeElement===load[0])search.trigger('focus');
+                                load.removeAttr('aria-busy aria-disabled').prop('disabled',stale);
+                            }
+                        });
+                    }
+                }
+                let accountCurrency='';
+                if(expensePeaks.size || ['open_accounts','payable_ageing','receivable_ageing'].includes(intent)){
+                    const codes=new Set(view.rows.map(row=>row[1]));
+                    if(codes.size>1){
+                        const group=$('<div class="assist-currency-filter assist-display-options" role="group" aria-label="Balance currency">').insertBefore(toolbar);
+                        if(expensePeaks.size)group.attr('aria-label','Expense currency');
+                        for(const code of ['',...codes]){
+                            $('<button type="button">').text(code||'All currencies').attr('aria-pressed',String(!code)).appendTo(group).on('click',function(){
+                                accountCurrency=code;
+                                group.children().attr('aria-pressed','false');
+                                $(this).attr('aria-pressed','true');
+                                search.trigger('input');
+                            });
+                        }
+                    }
+                }
+                let registerFilter='';
+                if(['register_variance','tender_reconciliation'].includes(intent)){
+                    const group=$('<div class="assist-display-options" role="group" aria-label="Register results">').insertBefore(toolbar);
+                    for(const label of ['All','Differences','Unverified','Balanced']){
+                        $('<button type="button">').text(label).attr('aria-pressed',String(label==='All')).appendTo(group).on('click',function(){
+                            registerFilter=label==='All'?'':label;
+                            group.children().attr('aria-pressed','false');
+                            $(this).attr('aria-pressed','true');
+                            search.trigger('input');
+                        });
+                    }
+                }
+                if(detail){
+                    deliveryState=$('<select class="assist-delivery-state" aria-label="Delivery status">').prependTo(toolbar);
+                    $('<option value="">All statuses</option>').appendTo(deliveryState);
+                    for(const state of new Set(view.rows.map(row=>row[4])))
+                        $('<option>').val(state).text(state).appendTo(deliveryState);
+                    deliveryState.on('change',()=>search.trigger('input'));
+                }
+                if(detail && views[0].rows.length>1){
+                    supplierSelect=$('<select class="assist-delivery-supplier" aria-label="Filter delivery records by supplier">').prependTo(toolbar);
+                    $('<option value="">All suppliers</option>').appendTo(supplierSelect);
+                    views[0].rows.forEach((row,i)=>$('<option>').val(String(i)).text(row[0]).appendTo(supplierSelect));
+                    supplierSelect.on('change',()=>search.trigger('input'));
+                }
+                const valuation=intent==='stock_valuation' && view.valuation;
+                let excluded=0, totals, updateSelection;
+                if(valuation){
+                    const generation=scopeRevision;
+                    const current=()=>generation===scopeRevision && card[0].isConnected &&
+                        report.catalog_branch===String(PosnicPro.local.get('branch_id_set'));
+                    const box=$('<div class="assist-valuation">').insertBefore(toolbar);
+                    const status=$('<div role="status">').appendTo(box);
+                    const group=$('<div class="assist-display-options" role="group" aria-label="Valuation filters">').appendTo(box);
+                    for(const [column,label] of [[0,'All'],[5,'Missing cost value'],[6,'Missing retail value']]){
+                        $('<button type="button">').text(label).attr({'data-column':column,'aria-pressed':String(!column)})
+                            .appendTo(group).on('click',function(){
+                                excluded=column;
+                                group.children().attr('aria-pressed','false');
+                                $(this).attr('aria-pressed','true');
+                                search.trigger('input');
+                            });
+                    }
+                    totals=$('<output>').appendTo(box);
+                    const filtered=$('<div class="assist-record-actions" hidden>').appendTo(box);
+                    downloadButton(filtered,report.catalog_branch,async active=>{
+                        // The preview is ranked. Catalog pages arrive in ID order.
+                        // Validate the complete snapshot before saving any matching rows.
+                        const selection=matches;
+                        const wanted=new Set(selection.map(i=>view.itemIds[i]));
+                        if(!wanted.size || wanted.size!==selection.length || view.rows.length!==valuation.count)
+                            throw Error('Load the full valuation before exporting.');
+                        const parts=['\uFEFF',csvRow(view.columns)];
+                        const valid=()=>active() && current() && selection===matches;
+                        const checked=await exportCatalog(report,valid,page=>{
+                            if(page.itemIds?.length!==page.rows.length || JSON.stringify(page.columns)!==JSON.stringify(view.columns))
+                                throw Error('Run the valuation again.');
+                            page.rows.forEach((row,i)=>{
+                                if(wanted.delete(page.itemIds[i]))parts.push(csvRow(row));
+                            });
+                        });
+                        if(!valid())throw Error('The filter changed. Download the new selection.');
+                        if(checked!==valuation.count || wanted.size)throw Error('Run the valuation again.');
+                        saveCsv(parts,'stock_valuation_filtered');
+                        return selection.length;
+                    },'Download filtered CSV');
+                    updateSelection=show=>{
+                        filtered.prop('hidden',!show || view.rows.length!==valuation.count);
+                        filtered.find('[role=status]').empty();
+                        filtered.find('button').text('Download filtered CSV ('+matches.length+')');
+                    };
+                    if(valuation.count>view.rows.length){
+                        box.attr('data-state','preview');
+                        search.attr('placeholder','Search preview');
+                        status.text('Filtering '+view.rows.length+' of '+valuation.count+' products.');
+                        const load=$('<button type="button" class="assist-load-stock">').text('Load all '+valuation.count+' products').prependTo(group);
+                        load.on('click',async()=>{
+                            if(load.prop('disabled')||!current())return;
+                            load.prop('disabled',true);
+                            const rows=[],itemIds=[];
+                            try{
+                                await exportCatalog(report,current,page=>{
+                                    if(page.itemIds?.length!==page.rows.length || JSON.stringify(page.columns)!==JSON.stringify(view.columns))
+                                        throw Error('Run the valuation again.');
+                                    rows.push(...page.rows);
+                                    itemIds.push(...page.itemIds);
+                                    status.text('Checked '+rows.length+' of '+valuation.count+' products…');
+                                });
+                                if(!current())return;
+                                if(rows.length!==valuation.count)throw Error('Run the valuation again.');
+                                view={...view,rows,itemIds};
+                                allRows=rows.map((_,i)=>i);
+                                card.find('.assist-report-note').text(valuation.fullNote);
+                                load.remove();
+                                status.text('All '+rows.length+' products loaded.');
+                                box.attr('data-state','complete');
+                                search.attr('placeholder','Search this report').trigger('input').trigger('focus');
+                            }catch(error){
+                                if(!current())return;
+                                const stale=error.message.startsWith('Inventory changed');
+                                status.text((stale?'Inventory changed. Run the valuation again.':'Unable to load all products. Try again.')+' Showing the original preview.');
+                                box.attr('data-state',stale?'stale':'preview');
+                                load.prop('disabled',stale);
+                            }
+                        });
+                    }
+                }
+                let subset = 'all';
+                const count = view.proposedCount;
+                if (Number.isInteger(count) && count > 0 && count < view.rows.length) {
+                    const group = $('<div class="assist-display-options assist-review-filter" role="group" aria-label="Filter assignments">').insertBefore(toolbar);
+                    for (const [key,label] of [['all','All'],['proposed','Proposed ('+count+')'],['skipped','Unchanged ('+(view.rows.length-count)+')']]) {
+                        $('<button type="button">').text(label).attr('aria-pressed',String(key==='all')).appendTo(group).on('click',function(){
+                            subset=key;
+                            group.children().attr('aria-pressed','false');
+                            $(this).attr('aria-pressed','true');
+                            search.trigger('input');
+                        });
+                    }
+                }
+                search.on('keydown',event => {
+                    if (event.originalEvent?.isComposing) return;
+                    if (event.key==='Escape' && search.val()) {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        search.val('').trigger('input');
+                    }
+                });
+                search.on('input', () => {
+                    const terms = String(search.val()).trim().toLocaleLowerCase().split(/\s+/);
+                    const supplier=supplierSelect?.val(),state=deliveryState?.val();
+                    matches = allRows.filter(i => {
+                        if(directory && taskType!=='all' && (view.rows[i][0]==='Report')!==(taskType==='reports'))return false;
+                        if(accountCurrency && view.rows[i][1]!==accountCurrency)return false;
+                        if(registerFilter){
+                            const result=view.rows[i][3];
+                            const category=result==='Balanced'?result:/^(Over|Short) /.test(result)?'Differences':'Unverified';
+                            if(category!==registerFilter)return false;
+                        }
+                        if(supplier && String(view.supplierGroups[i])!==supplier)return false;
+                        if(state && view.rows[i][4]!==state)return false;
+                        if(excluded && view.rows[i][excluded]!=='—')return false;
+                        if (customerSales && !customerSales.includes(i))return false;
+                        if ((subset==='proposed' && i>=count) || (subset==='skipped' && i<count)) return false;
+                        const content = view.rows[i].join(' ').toLocaleLowerCase();
+                        return terms.every(term => content.includes(term));
+                    });
+                    if(totals){
+                        const amount=column=>{
+                            let sum=0n,known=0;
+                            for(const i of matches){
+                                const value=view.rows[i][column];
+                                if(value==='—')continue;
+                                sum+=BigInt(value.replace('.',''));
+                                known++;
+                            }
+                            if(!known)return 'Unavailable';
+                            const {currency,digits}=valuation;
+                            const raw=String(sum).padStart(digits+1,'0');
+                            return currency+' '+(digits?raw.slice(0,-digits)+'.'+raw.slice(-digits):raw)+' ('+known+'/'+matches.length+')';
+                        };
+                        totals.empty();
+                        const show=matches.length>0 && Boolean(excluded || terms.some(Boolean));
+                        updateSelection(show);
+                        if(show){
+                            for(const [label,column] of [['Matched cost',5],['Matched retail',6]])
+                                $('<span>').text(label+' · '+amount(column)).appendTo(totals);
+                        }
+                    }
+                    go(0);
+                    // Keep the search field and a single matching product together in short panels.
+                    if(view.layout==='stockPlanning' && matches.length===1 && search.is(':focus')){
+                        const row=pane.find('tbody tr')[0];
+                        if(!row)return;
+                        const area=feed[0].getBoundingClientRect();
+                        const top=search[0].getBoundingClientRect().top;
+                        const bottom=row.getBoundingClientRect().bottom;
+                        const shift=Math.min(top-area.top-6,bottom-area.bottom+6);
+                        if(shift>0)feed[0].scrollTop+=shift;
+                    }
+                });
+                nav.addClass('assist-table-pages');
+            }
+            function go(start) {
+                const pagerFocused = document.activeElement;
+                offset = start;
+                customerSales?.update(matches);
+                range.text(matches.length ? (offset + 1) + '–' + Math.min(offset + pageSize, matches.length) + ' of ' + matches.length : '0 results');
+                previous.prop('disabled', offset === 0);
+                next.prop('disabled', offset + pageSize >= matches.length);
+                draw(false);
+                // Keep keyboard navigation inside the report at either boundary.
+                if (pagerFocused === next[0] && next[0].disabled && !previous[0].disabled) previous[0].focus();
+                if (pagerFocused === previous[0] && previous[0].disabled && !next[0].disabled) next[0].focus();
+            }
+            showPage=go;
+            previous.on('click', () => go(offset - pageSize));
+            next.on('click', () => go(offset + pageSize));
+            go(0);
+        } else {
+            draw(hourly?'hourly':chartable);
+        }
+        if(supplierReport)filteredReports.set(view,{card,select:supplierSelect,state:deliveryState,indices:()=>matches.slice()});
+        if((report?.action?.source==='demand' && view.layout==='stockPlanning') ||
+            (report && ['order_match','order_exceptions'].includes(intent))){
+            filteredReports.set(report,{card,indices:()=>matches.slice()});
+        }
+        if(calendar && (view.calendar.preferred===true||view.rows.length>31))draw('calendar');
+        if(hourly && intent==='busy_hours' && scope?.branch_id){
+            const actions=$('<div class="assist-record-actions assist-hour-export">').appendTo(card);
+            downloadButton(actions,scope.branch_id,current=>{
+                if(!current()||!validHourlyMatrix(view))return 0;
+                const details=checkoutDetails(view);
+                const zone=scope.timezone||'local time';
+                const heading=['Local hour ('+zone+')',...checkoutColumns.slice(1)];
+                saveCsv(['\uFEFF',csvRow(heading),...details.map(csvRow)],'checkouts-by-weekday-'+reportPeriod(scope));
+                return details.length;
+            },'Download weekday CSV');
+        }
+        if(calendar && intent==='daily_sales' && scope?.branch_id){
+            const actions=$('<div class="assist-record-actions assist-calendar-export">').appendTo(card);
+            downloadButton(actions,scope.branch_id,current=>{
+                if(!current())return 0;
+                const lines=view.rows.map(row=>csvRow(row));
+                saveCsv(['\uFEFF',csvRow(view.columns),...lines],view.title+'-'+view.calendar.from+'-'+view.calendar.to);
+                return lines.length;
+            },'Download daily CSV');
+        }
+        if(ranking && view.ranking.preferPareto===true)draw('pareto');
+        if (typeof view.note === 'string') $('<p class="assist-report-note">').text(view.note).appendTo(card);
+        return card;
+    }
+    function deliveryForm(reply,instruction){
+        const revision=turn,generation=scopeRevision;
+        const card=$('<section class="assist-delivery" aria-label="Supplier delivery">').appendTo(feed);
+        const current=()=>generation===scopeRevision && revision===turn && card[0].isConnected &&
+            String(PosnicPro.local.get('branch_id_set'))===reply.scope.branch_id && access.mode!=='read' && !changingAccess;
+        const actions=host=>$('<div class="assist-record-actions">').appendTo(host);
+        const button=(host,text,fn)=>$('<button type="button">').text(text).on('click',fn).appendTo(host);
+        function choose(){
+            card.empty();
+            $('<div>').text(instruction).appendTo(card);
+            if(reply.deliveries.length && current()){
+                const select=$('<select aria-label="Open purchase">').appendTo(card);
+                reply.deliveries.forEach((d,i)=>$('<option>').val(i).text(d.reference+' · '+d.supplier).appendTo(select));
+                button(actions(card),'Enter received quantities',async function(){
+                    if(!current())return;
+                    const choice=reply.deliveries[Number(select.val())];
+                    select.prop('disabled',true);
+                    this.disabled=true;
+                    try{
+                        const data=await request('deliveries/review',choice);
+                        if(!current())return;
+                        if(data?.reference!==choice.reference || (data.supplier||'Unknown supplier')!==choice.supplier ||
+                            !Array.isArray(data.pending) || !data.pending.length || data.pending.length>100 ||
+                            !data.pending.every(p=>p?.item_id && p.name && Number.isFinite(p.remaining) && p.remaining>0) ||
+                            new Set(data.pending.map(p=>p.item_id)).size!==data.pending.length)
+                            throw Error('Check the purchase and its outstanding quantities in Purchases.');
+                        edit(choice,data);
+                    }catch(e){if(current()){choose();line(e.message);}}
+                });
+            }
+            recordLink(actions(card),'#/receivings','Open Purchases');
+        }
+        function edit(choice,data,values=[]){
+            card.empty();
+            $('<strong>').text(data.reference+' · '+data.supplier).appendTo(card);
+            const form=$('<form class="assist-supplier-payment" aria-label="Receive goods">').appendTo(card);
+            $('<small>').text('Leave items that did not arrive blank.').appendTo(form);
+            const fields=data.pending.map((p,i)=>{
+                const label=$('<label>').text(p.name+' · '+p.sku+' · '+p.remaining+' pending').appendTo(form);
+                return $('<input inputmode="decimal" autocomplete="off" maxlength="13" placeholder="Quantity received">')
+                    .val(values[i]||'').appendTo(label);
+            });
+            const status=$('<div role="status">').appendTo(form);
+            const row=actions(form);
+            const review=$('<button type="submit">Review delivery</button>').appendTo(row);
+            button(row,'Cancel',choose);
+            fields[0].trigger('focus');
+            form.on('submit',async e=>{
+                e.preventDefault();
+                if(!current()||review.prop('disabled'))return;
+                const entered=fields.map(field=>field.val().trim().replace(',','.'));
+                const lines=data.pending.map((p,i)=>({item_id:p.item_id,qty:entered[i]})).filter(l=>l.qty);
+                review.prop('disabled',true);
+                try{
+                    const preview=await request('deliveries/review',{...choice,lines});
+                    if(!current()||!form[0].isConnected)return;
+                    if(preview?.reference!==data.reference || preview.supplier!==data.supplier || !preview.token ||
+                        !Array.isArray(preview.items) || !lines.length || preview.items.length!==lines.length ||
+                        !preview.items.every((item,i)=>{
+                            const original=data.pending.find(p=>p.item_id===lines[i].item_id);
+                            return item?.item_id===original.item_id && item.name===original.name && item.sku===original.sku &&
+                                item.remaining===original.remaining && item.qty===Number(lines[i].qty) && item.qty>0 && item.qty<=original.remaining;
+                        }))throw Error('The review does not match your entries. Reopen the purchase to check the quantities.');
+                    form.empty().append($('<small>').text('Confirm the quantities physically received. Stock will increase immediately.'));
+                    preview.items.forEach(p=>$('<div>').text(p.name+' · '+p.sku+' × '+p.qty).appendTo(form));
+                    const controls=actions(form);
+                    approvalButton(controls,'Confirm delivery',revision,async()=>{
+                        if(!current())return;
+                        controls.find('button').prop('disabled',true);
+                        try{
+                            const body={token:preview.token};
+                            const expected=preview.items.length===data.pending.length && preview.items.every(i=>i.qty===i.remaining)?'Received':'Partial';
+                            let result;
+                            try{
+                                result=await request('deliveries/confirm',body);
+                                if(result?.receiving_status!==expected)throw Error();
+                            }catch(error){
+                                if(!current())return;
+                                if(error.status>=400 && error.status<500 && error.status!==408)throw error;
+                                result=await request('deliveries/status',body);
+                                if(result?.verified!==true || result.receiving_status!==expected)throw Error();
+                            }
+                            if(!current())return;
+                            controls.empty();
+                            form.find('small').remove();
+                            $('<strong role="status">').text(result.receiving_status==='Partial'?'Partial delivery recorded. Remaining items stay open.':'Delivery complete.').appendTo(form);
+                        }catch(e){
+                            if(!current())return;
+                            controls.empty();
+                            $('<div role="alert">').text('Unable to verify delivery. Check Purchases before trying again.').appendTo(form);
+                        }
+                        recordLink(actions(form),'#/receivings','Open Purchases');
+                    });
+                    button(controls,'Edit',()=>edit(choice,data,entered));
+                    button(controls,'Cancel',choose);
+                }catch(err){review.prop('disabled',false);status.text(err.message);}
+            });
+        }
+        choose();
+    }
+
+    // Validate the whole reply before showing its prose, cards or combined CSV.
+    // A missing bound must never be coerced to a zero or an empty string.
+    // Profit charts, headline amounts and CSV share one pair of period balances per currency.
+    function consistentProfit(reply){
+        const views=reply.presentations;
+        if(!reply.explain_profit && !(Array.isArray(views) && views.some(v=>v?.layout==='profitReconciliation')))return true;
+        if(views==null || (Array.isArray(views) && !views.length))return !reply.presentation;
+        if(!Array.isArray(views) || views.length%2)return false;
+        const dates=['previous_from','previous_to','from','to'].map(k=>Date.parse(reply.scope?.[k]));
+        if(!dates.every(Number.isFinite) || dates[0]>dates[1] || dates[1]>=dates[2] || dates[2]>dates[3])return false;
+        const currencies=new Set();
+        for(let i=0;i<views.length;i+=2){
+            const chart=views[i],table=views[i+1],bridge=chart?.waterfall,digits=table?.currencyDigits;
+            if(!bridge || chart.version!==1 || table?.version!==1 || table.layout!=='profitReconciliation' ||
+                chart.chartColumn!==1 || table.groupColumns?.[0]!==1 || table.groupColumns?.[1]!==2 ||
+                !Array.isArray(table.groupColumns) || table.groupColumns.length!==2 ||
+                !Number.isInteger(digits) || digits<0 || digits>4 || chart.currencyDigits!==digits ||
+                typeof bridge.unit!=='string' || !bridge.unit.trim() || bridge.unit!==table.currency || currencies.has(bridge.unit) ||
+                !Array.isArray(chart.rows) || ![2,3].includes(chart.rows.length) || !Array.isArray(table.rows) ||
+                table.rows.length!==chart.rows.length+1 || !Array.isArray(chart.stats) ||
+                ![chart,table].every((v,n)=>typeof v.title==='string' && Array.isArray(v.columns) &&
+                    v.columns.length===(n?4:2) && v.columns.every(s=>typeof s==='string' && s.trim()) &&
+                    v.rows.every(row=>Array.isArray(row) && row.length===v.columns.length &&
+                        typeof row[0]==='string' && row[0].trim())))return false;
+            currencies.add(bridge.unit);
+            const scale=10**digits;
+            const minor=n=>{
+                if(!Number.isFinite(n))return NaN;
+                const units=Math.round(n*scale);
+                return Number.isSafeInteger(units) && units/scale===n ? units : NaN;
+            };
+            const total=table.rows.at(-1);
+            const balances=[0n,0n];
+            for(const [j,row] of table.rows.entries()){
+                const [prior,current,impact]=row.slice(1).map(minor);
+                if(![prior,current,impact].every(Number.isSafeInteger))return false;
+                const sign=j===0 || row===total ? 1 : -1;
+                if((current-prior)*sign!==impact)return false;
+                if(row===total)break;
+                if(row[0]!==chart.rows[j][0] || row[3]!==chart.rows[j][1])return false;
+                balances[0]+=BigInt(prior*sign);
+                balances[1]+=BigInt(current*sign);
+            }
+            if(total[1]!==bridge.start || total[2]!==bridge.end ||
+                !balances.every((n,k)=>n===BigInt(minor(total[k+1]))) ||
+                !total.slice(1).every((n,k)=>chart.stats[k]?.[1]===n.toFixed(digits)))return false;
+        }
+        return true;
+    }
+
+    function consistentStockAge(reply) {
+        if(reply.intent!=='stock_ageing')return true;
+        if(reply.presentations!=null)return false;
+        if(reply.presentation==null)return true;
+        return verifiedAgeBands(reply.presentation);
+    }
+    function verifiedAgeBands(v) {
+        const bands=['0–30 days','31–60 days','61–90 days','91–180 days','181+ days','Unknown age'];
+        const digits=v.currencyDigits, currency=v.currency;
+        if(v.version!==1 || v.distribution!==true || v.currencyColumn!==1 ||
+            typeof currency!=='string' || !/^[A-Z]{3}$/.test(currency) ||
+            !Number.isInteger(digits) || digits<0 || digits>4 ||
+            JSON.stringify(v.columns)!==JSON.stringify(['Age','Cost ('+currency+')','Products']) ||
+            !Array.isArray(v.rows) || v.rows.length!==bands.length ||
+            !Array.isArray(v.stats) || v.stats.length!==4)return false;
+        const products=v.stats[1]?.[1];
+        if(!Number.isInteger(products) || products<1 || products>5000)return false;
+        let total=0n, memberships=0;
+        for(const [i,row] of v.rows.entries()){
+            if(!Array.isArray(row) || row.length!==3 || row[0]!==bands[i])return false;
+            const [,cost,count]=row;
+            if(!Number.isFinite(cost) || cost<0 || cost>Number.MAX_SAFE_INTEGER ||
+                !Number.isInteger(count) || count<0 || count>products || (!count && cost!==0))return false;
+            const fixed=cost.toFixed(digits);
+            if(Number(fixed)!==cost)return false;
+            total+=BigInt(fixed.replace('.',''));
+            memberships+=count;
+        }
+        // A product can occupy several bands, but each included product must appear.
+        if(memberships<products || total>BigInt(Number.MAX_SAFE_INTEGER) ||
+            v.chartColumn!==(total===0n?null:1))return false;
+        const amount=String(total).padStart(digits+1,'0');
+        const money=currency+' '+(digits?amount.slice(0,-digits)+'.'+amount.slice(-digits):amount);
+        return JSON.stringify(v.stats)===JSON.stringify([
+            ['Included value',money],['Products',products],
+            ['Over 180 days',currency+' '+v.rows[4][1].toFixed(digits)],
+            ['Unknown age',currency+' '+v.rows[5][1].toFixed(digits)]
+        ]);
+    }
+    // Derive the expected local calendar independently of the returned series.
+    function calendarSalesTicks(scope, week) {
+        if (!scope?.from || !scope.to || !scope.timezone) return null;
+        const start = new Date(scope.from), end = new Date(scope.to);
+        if (!(start <= end)) return null;
+        let format;
+        try {
+            format = new Intl.DateTimeFormat('en-GB', {timeZone:scope.timezone,year:'numeric',month:'2-digit',
+                day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
+        } catch { return null; }
+        const local = date => {
+            const p = Object.fromEntries(format.formatToParts(date).map(v=>[v.type,Number(v.value)]));
+            return Date.UTC(p.year,p.month-1,p.day,p.hour,p.minute,p.second,date.getUTCMilliseconds());
+        };
+        const from = local(start), to = local(end), tick = new Date(from);
+        tick.setUTCHours(0,0,0,0);
+        tick.setUTCDate(week ? tick.getUTCDate()-(tick.getUTCDay()+6)%7 : 1);
+        const ticks = [];
+        while (+tick <= to) {
+            if (ticks.length >= (week ? 52 : 12)) return null;
+            const label = tick.toISOString().slice(0,week ? 10 : 7), clipped = +tick < from;
+            if (week) tick.setUTCDate(tick.getUTCDate()+7);
+            else tick.setUTCMonth(tick.getUTCMonth()+1);
+            ticks.push([label,clipped || +tick-1 > to ? 'Partial' : 'Full']);
+        }
+        return ticks;
+    }
+    function consistentCalendarSales(reply,views) {
+        const week = reply.intent === 'weekly_sales', axis = week ? 'week' : 'month';
+        const ticks = calendarSalesTicks(reply.scope,week);
+        if (!ticks?.length) return false;
+        const partial = ticks.some(t=>t[1]==='Partial'), seen = new Set();
+        return views.every(view=>{
+            const {currency, currencyDigits:digits,rows,columns,stats} = view || {};
+            if (typeof currency !== 'string' || !currency.trim() || seen.has(currency) ||
+                !Number.isInteger(digits) || digits<0 || digits>4 || view.version!==1 ||
+                view.timeAxis!==axis || view.currencyColumn!==1 || view.chartColumn!==1 ||
+                view.scatterColumn!==(partial ? undefined : 2) ||
+                (partial && !view.warning?.includes?.('Partial '+axis+'s')) ||
+                !Array.isArray(rows) || rows.length!==ticks.length || !Array.isArray(stats) ||
+                JSON.stringify(columns)!==JSON.stringify([week?'Week starting':'Month','Sales ('+currency+')','Bills','Period'])) return false;
+            seen.add(currency);
+            let total=0n, bills=0, peak=0n, full=0;
+            const leaders=[];
+            for (const [i,row] of rows.entries()) {
+                if (!Array.isArray(row) || row.length!==4) return false;
+                const [label,value,count,status]=row;
+                if (label!==ticks[i][0] || status!==ticks[i][1] || !Number.isSafeInteger(count) || count<0 ||
+                    !Number.isFinite(value) || value<0 || value>=1e21 || (!count && value!==0)) return false;
+                const fixed=value.toFixed(digits);
+                if (Number(fixed)!==value) return false;
+                const units=BigInt(fixed.replace('.',''));
+                total+=units;
+                bills+=count;
+                if (status==='Full') {
+                    full++;
+                    if (units>peak) { peak=units; leaders.length=0; }
+                    if (units===peak) leaders.push(label);
+                }
+            }
+            if (!bills || !Number.isSafeInteger(bills) || total>BigInt(Number.MAX_SAFE_INTEGER)) return false;
+            const money=units=>{
+                const s=String(units).padStart(digits+1,'0');
+                return digits ? s.slice(0,-digits)+'.'+s.slice(-digits) : s;
+            };
+            const expected=[[columns[1],money(total)],['Bills',bills]];
+            if (full>=2 && peak>0n) expected.push(['Highest full '+axis,leaders.join(', ')],['Peak sales',money(peak)]);
+            return JSON.stringify(stats)===JSON.stringify(expected);
+        });
+    }
+    function consistentSalesTrend(reply) {
+        if (['weekly_sales','monthly_sales'].includes(reply.intent)) {
+            if (!reply.presentation && !reply.presentations) return true;
+            const views=reply.presentations ?? [reply.presentation];
+            return Array.isArray(views) && !(reply.presentations && reply.presentation) &&
+                (!views.length || consistentCalendarSales(reply,views));
+        }
+        const axis = {daily_sales:'day', hourly_sales:'hour', weekday_sales:'weekday'}[reply.intent];
+        if (!axis || (!reply.presentation && !reply.presentations)) return true;
+        const views = reply.presentations ?? [reply.presentation];
+        if (!Array.isArray(views) || !views.length || (reply.presentations && reply.presentation)) return false;
+        const seen = new Set();
+        const days = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
+        return views.every(view => {
+            const {rows,stats,columns,currencyDigits:digits} = view || {};
+            if (view?.timeAxis !== axis || view.currencyColumn !== 1 || view.chartColumn !== 1 ||
+                !Number.isInteger(digits) || digits < 0 || digits > 4 ||
+                !Array.isArray(columns) || columns.length !== 3 || typeof columns[1] !== 'string' ||
+                !Array.isArray(rows) || rows.length > 367 || !Array.isArray(stats) ||
+                !rows.every(row => Array.isArray(row) && row.length === 3) || seen.has(columns[1])) return false;
+            seen.add(columns[1]);
+            if (axis !== 'weekday' && rows.length && !trendTicks(view,true)) return false;
+            let total = 0n, count = 0, lastDay = -1;
+            for (const [label,value,bills] of rows) {
+                if (axis === 'weekday') {
+                    const day = days.indexOf(label);
+                    if (day <= lastDay) return false;
+                    lastDay = day;
+                }
+                if (!Number.isFinite(value) || value < 0 || !Number.isSafeInteger(bills) || bills <= 0) return false;
+                const fixed = value.toFixed(digits);
+                if (Number(fixed) !== value || value >= 1e21) return false;
+                total += BigInt(fixed.replace('.',''));
+                count += bills;
+            }
+            if (!Number.isSafeInteger(count) || total > BigInt(Number.MAX_SAFE_INTEGER)) return false;
+            const money = units => {
+                const s = String(units).padStart(digits + 1,'0');
+                return digits ? s.slice(0,-digits)+'.'+s.slice(-digits) : s;
+            };
+            if (stats[0]?.[0] !== columns[1] || stats[0]?.[1] !== money(total) ||
+                stats[1]?.[0] !== 'Transactions' || stats[1]?.[1] !== count) return false;
+            if (!count) return stats.length === 2;
+            const n = BigInt(count);
+            if (stats[2]?.[0] !== 'Average bill' || stats[2]?.[1] !== money((total+n/2n)/n)) return false;
+            if (axis !== 'weekday') return stats.length === 3;
+            const peak = Math.max(...rows.map(row=>row[1]));
+            return stats.length === 4 && stats[3]?.[0] === 'Highest sales' &&
+                stats[3]?.[1] === rows.filter(row=>row[1]===peak).map(row=>row[0]).join(', ');
+        });
+    }
+
+    function consistentForecast(reply) {
+        const views=reply.presentations ?? (reply.presentation ? [reply.presentation] : []);
+        if(reply.intent!=='sales_forecast')return !reply.presentation?.projection &&
+            !(Array.isArray(views) && views.some(v=>v?.projection));
+        if(!Array.isArray(views) || views.length>20 || (reply.presentations && reply.presentation))return false;
+        const currencies=new Set();
+        return views.every(view=>{
+            const f=view?.projection, digits=view?.currencyDigits;
+            if(!f || typeof f.month!=='string' || f.month!==reply.period ||
+                !/^\d{4}-(0[1-9]|1[0-2])$/.test(f.month) ||
+                !Number.isInteger(digits) || digits<0 || digits>4 ||
+                typeof view.currency!=='string' || !view.currency.trim() ||
+                view.version!==1 || view.chartColumn!==1 || view.timeAxis!=='month' ||
+                !Array.isArray(view.columns) || view.columns.length!==4 ||
+                !view.columns.every(c=>typeof c==='string') ||
+                !Array.isArray(view.rows) || view.rows.length<6 || view.rows.length>12 ||
+                !view.rows.every(r=>Array.isArray(r) && r.length===4 && Number.isFinite(r[1]) &&
+                    Number.isSafeInteger(r[2]) && r[2]>0 && typeof r[3]==='string'))return false;
+            const ticks=trendTicks(view);
+            if(!ticks || ticks.some((v,i)=>i && v!==ticks[i-1]+1) ||
+                ticks.at(-1)+2!==Number(f.month.slice(0,4))*12+Number(f.month.slice(-2)))return false;
+            const amount=n=>typeof n==='string' && /^\d+(?:\.\d+)?$/.test(n) &&
+                Number(n)*10**digits<=Number.MAX_SAFE_INTEGER && Number(n).toFixed(digits)===n;
+            const stats=view.stats;
+            const code=view.currency.trim().toUpperCase();
+            if(currencies.has(code) || view.title!=='Sales outlook · '+view.currency ||
+                view.columns.join('|')!=='Month|Actual ('+view.currency+')|Bills|Past estimate' ||
+                view.composition || view.percentageColumn!=null || (view.currencyColumn!=null && view.currencyColumn!==1) ||
+                ![f.low,f.value,f.high].every(amount) || !Array.isArray(stats) || stats.length!==4 ||
+                !stats.every(entry=>Array.isArray(entry) && entry.length===2) ||
+                stats[0][0]!=='Estimate · '+f.month || stats[0][1]!==f.value ||
+                stats[1][0]!=='Mean absolute error' || !amount(stats[1][1]) ||
+                stats[2][0]!=='Historical checks' || stats[2][1]!==view.rows.length-4 ||
+                stats[3][0]!=='Days forecast')return false;
+            currencies.add(code);
+            // Recompute the same rolling daily-rate estimate at each cutoff.
+            // Keep the unfinished month out of both the backtest and prediction.
+            const days=month=>new Date(Date.UTC(+month.slice(0,4),+month.slice(5),0)).getUTCDate();
+            const units=s=>BigInt(s.replace('.',''));
+            const round=(total,divisor)=>(total+divisor/BigInt(2))/divisor;
+            const actual=[],spans=[];
+            function predict(start,length){
+                return round((actual[start]+actual[start+1]+actual[start+2])*BigInt(length),
+                    BigInt(spans[start]+spans[start+1]+spans[start+2]));
+            }
+            let totalError=BigInt(0),radius=BigInt(0);
+            for(const [i,[label,value,,past]] of view.rows.entries()){
+                const fixed=value.toFixed(digits);
+                if(!amount(fixed) || Number(fixed)!==value)return false;
+                actual.push(units(fixed));
+                spans.push(days(label));
+                if(i<4){
+                    if(past!=='—')return false;
+                    continue;
+                }
+                const check=predict(i-4,spans[i]);
+                if(!amount(past) || units(past)!==check)return false;
+                const error=actual[i]>check?actual[i]-check:check-actual[i];
+                totalError+=error;
+                if(error>radius)radius=error;
+            }
+            const estimate=predict(actual.length-3,days(f.month));
+            return stats[3][1]===days(f.month) && units(stats[1][1])===round(totalError,BigInt(actual.length-4)) &&
+                units(f.value)===estimate && units(f.high)===estimate+radius &&
+                units(f.low)===(estimate>radius?estimate-radius:BigInt(0));
+        });
+    }
+
+    function purchaseReviewTotal(order) {
+        // Older servers omit the signed review amount and round each line locally.
+        const cents=order.order_total_cents ?? order.items.reduce(
+            (sum,row)=>sum+Math.round(row.qty_ordered*row.unit_cost*100),0);
+        if(!Number.isSafeInteger(cents) || cents<0)throw new Error('Check the purchase order total.');
+        return (cents/100).toFixed(2);
+    }
+
+    // Keep each report's live controls and row identity when leaving the conversation.
+    let reportWorkspace=null;
+    function reportWorkspaceButtons(cards){
+        if(!cards.length || typeof window.HTMLDialogElement?.prototype.showModal!=='function')return;
+        const titles=cards.map(card=>card.children('h3').text());
+        cards.forEach((card,index)=>{
+            const label=i18n.t('lang_rd_full_screen','Full screen');
+            const trigger=$('<button type="button" class="assist-open-report" aria-haspopup="dialog">')
+                .attr({'aria-label':label+' · '+titles[index],title:label})
+                .html(icon('expand')).prependTo(card);
+            trigger.on('click',()=>{
+                if(reportWorkspace || !trigger[0].isConnected)return;
+                const originalTop=feed[0].scrollTop;
+                const dialog=$('<dialog class="assist-report-workspace">').appendTo(feed);
+                const bar=$('<div class="assist-report-top">').appendTo(dialog);
+                const close=$('<button type="button" class="assist-report-back" autofocus>').html(icon('restore')).appendTo(bar);
+                $('<span>').text(i18n.t('lang_back_to_chat','Back to chat')).appendTo(close);
+                const current=$('<strong role="status">').appendTo(bar);
+                const nav=cards.length>1?$('<div class="assist-report-switch" role="group" aria-label="Reports in this answer">').appendTo(dialog):null;
+                const body=$('<div class="assist-report-body" tabindex="0" role="region">').appendTo(dialog);
+                const slots=cards.map(c=>$('<div aria-hidden="true" class="assist-report-slot">').hide().insertBefore(c));
+                let active=-1;
+                const positions=[];
+                function restore(){
+                    if(active<0)return;
+                    positions[active]=body.scrollTop();
+                    cards[active].insertAfter(slots[active].hide());
+                    cards[active].find('.assist-data-pane[role="region"]').attr('tabindex',0);
+                }
+                function show(i){
+                    if(i===active)return;
+                    restore();
+                    active=i;
+                    slots[i].height(cards[i].outerHeight(true)).show();
+                    current.text(i18n.t('lang_ai_assist','AI Assist')+(cards.length>1?' · '+(i+1)+' / '+cards.length:''));
+                    dialog.attr('aria-label',titles[i]);
+                    body.attr('aria-label',titles[i]).append(cards[i]).scrollTop(positions[i]||0);
+                    // Only the outer body scrolls when the entire table is visible.
+                    cards[i].find('.assist-data-pane[role="region"]').attr('tabindex',-1);
+                    nav?.children().each(function(n){$(this).attr('aria-pressed',String(n===i));});
+                    if(nav){
+                        const button=nav.children()[i];
+                        if(button.offsetLeft<nav[0].scrollLeft || button.offsetLeft+button.offsetWidth>nav[0].scrollLeft+nav[0].clientWidth)
+                            button.scrollIntoView({inline:'nearest',block:'nearest'});
+                    }
+                }
+                if(nav){
+                    const prefix=titles[0].split(' · ')[0]+' · ';
+                    const byCurrency=titles.every(name=>name.startsWith(prefix) && /^[A-Z]{3}$/.test(name.slice(prefix.length)));
+                    titles.forEach((title,i)=>{
+                        $('<button type="button">').attr('aria-label',title).text(byCurrency?title.slice(prefix.length):title)
+                            .appendTo(nav).on('click',()=>show(i));
+                    });
+                }
+                function finish(refocus=true){
+                    if(reportWorkspace!==finish)return;
+                    reportWorkspace=null;
+                    restore();
+                    slots.forEach(slot=>slot.remove());
+                    if(dialog[0].open)dialog[0].close();
+                    dialog.remove();
+                    feed.scrollTop(originalTop);
+                    if(refocus && trigger[0].isConnected){
+                        trigger[0].focus({preventScroll:true});
+                        const rect=trigger[0].getBoundingClientRect(),box=feed[0].getBoundingClientRect();
+                        if(rect.top<box.top || rect.bottom>box.bottom)trigger[0].scrollIntoView({block:'nearest'});
+                    }
+                }
+                reportWorkspace=finish;
+                close.on('click',()=>finish());
+                dialog.on('cancel',e=>{e.preventDefault();finish();}).on('close',()=>finish());
+                dialog.on('keydown',e=>{
+                    e.stopPropagation();
+                    if(e.key==='Escape' && !e.originalEvent?.isComposing){e.preventDefault();finish();}
+                });
+                dialog.attr('aria-label',titles[index]);
+                dialog[0].showModal();
+                show(index);
+                const viewport=window.visualViewport;
+                if(viewport && viewport.scale===1)fitVisibleArea();
+            });
+        });
+    }
+
+    const filteredReports=new WeakMap();
+    const batchReviews=new WeakMap();
+    const returnTables=new WeakMap();
+    function completeBatch(reply){
+        if(!reply.proposal || reply.batch_size===undefined)return true;
+        const view=reply.presentation;
+        return Number.isSafeInteger(reply.batch_size) && reply.batch_size>0 && !reply.presentations &&
+            Array.isArray(view?.rows) && view.rows.length===reply.batch_size &&
+            Array.isArray(view.columns) && view.columns.length>=(reply.catalog_kind==='barcodes'?3:4) &&
+            view.rows.every(row=>Array.isArray(row) && row.length===view.columns.length &&
+                typeof row[0]==='string' && row[0].trim() && row[2]!=null &&
+                (reply.catalog_kind==='barcodes'||row[3]!=null));
+    }
+    // Only render confirmed server fields. The original answer is the fallback
+    // for a different presentation version or a record missing required fields.
+    function approvalCard(reply){
+        const kind=reply.catalog_kind;
+        const availability=kind==='archive'||kind==='restore';
+        const data=availability?reply.availability_review:reply.review_details;
+        const contact=kind==='customer_contact';
+        const titles={archive:'Withdraw product',restore:'Restore product',customer:'New customer',customer_contact:'Update contact',category:'New category',price:'Selling price',create:'New item'};
+        if(!reply.proposal || reply.intent!=='catalog_review' || !Object.hasOwn(titles,kind) ||
+            data?.version!==1 || reply.batch_size!==undefined || (!contact && !availability && reply.presentation) ||
+            ![data.outlet,data.name].every(v=>typeof v==='string' && v.trim()))return;
+        const fields=[];
+        if(availability){
+            if(!/^[a-f0-9]{24}$/i.test(data.itemId) || reply.review_details!==undefined ||
+                !Number.isSafeInteger(data.bundles) || data.bundles<0 || reply.presentations ||
+                data.from!==(kind==='archive') || data.to!==(kind==='restore') ||
+                (data.sku!==null && typeof data.sku!=='string') ||
+                reply.presentation?.title!==data.name ||
+                JSON.stringify(reply.presentation?.rows)!==JSON.stringify([['SKU',data.sku || 'Unassigned'],['Used in bundles',data.bundles]]))return;
+            fields.push(['Current',data.from?'On sale':'Off sale'],['Proposed',data.to?'On sale':'Off sale']);
+        }else if(contact){
+            const rows=reply.presentation?.rows;
+            const label=data.field==='email'?'Email':data.field==='phone'?'Phone':null;
+            if(!label || !/^[a-f0-9]{24}$/i.test(data.customerId) || reply.presentation?.version!==1 ||
+                !Array.isArray(rows) || rows.length!==1 || !Array.isArray(rows[0]) || rows[0].length!==3 ||
+                rows[0][0]!==label || !rows[0].every(v=>typeof v==='string' && v.trim()) || rows[0][1]===rows[0][2])return;
+            fields.push(['Current '+label.toLowerCase(),rows[0][1]],['New '+label.toLowerCase(),rows[0][2]]);
+        }else if(kind==='customer'){
+            if(typeof data.phone!=='string'||!data.phone.trim())return;
+            fields.push(['Phone',data.phone]);
+        }else if(kind==='category'){
+            if(data.discount!==0)return;
+            fields.push(['Default discount','0%']);
+        }else{
+            const valid=v=>typeof v==='number' && Number.isFinite(v) && v>=0;
+            if(!valid(data.amount)||typeof data.currency!=='string'||!data.currency.trim())return;
+            const money=value=>data.currency+' '+value;
+            if(kind==='price'){
+                if(data.previous!==null&&!valid(data.previous))return;
+                fields.push(['Current',data.previous===null?'Unset':money(data.previous)],['Proposed',money(data.amount)]);
+            }else{
+                if(data.stock!==0)return;
+                fields.push(['Selling price',money(data.amount)],['Opening stock','0']);
+                if(data.includedTax)fields.push(['Tax included',data.includedTax]);
+            }
+        }
+        start.prop('hidden',true);
+        const card=$('<div class="assist-approval-card" role="group" data-state="review">')
+            .toggleClass('assist-availability-card',availability)
+            .attr('aria-label',titles[kind]+' · '+data.name).appendTo(feed);
+        const head=$('<div class="assist-approval-heading">').appendTo(card);
+        $('<strong>').text(titles[kind]).appendTo(head);
+        const badge=$('<span>').text('Review').appendTo(head);
+        if(!availability)$('<div class="assist-approval-outlet">').text(data.outlet).appendTo(card);
+        const block=$('<div class="assist-approval-body">').appendTo(card);
+        $('<strong dir="auto">').text(data.name).appendTo(block);
+        if(availability)$('<div class="assist-approval-outlet" dir="auto">').text(data.outlet+(data.sku?' · SKU '+data.sku:'')).appendTo(block);
+        else if(data.sku)$('<div dir="auto">').text('SKU '+data.sku).appendTo(block);
+        const facts=$('<dl>').toggleClass('assist-price-pair',kind==='price'||availability)
+            .toggleClass('assist-contact-pair',contact).appendTo(block);
+        for(const [label,value] of fields){
+            const field=$('<div>').appendTo(facts);
+            $('<dt>').text(label).appendTo(field);
+            $('<dd dir="auto">').text(value).appendTo(field);
+        }
+        if(availability){
+            const warning=!data.to && data.bundles>0;
+            const detail=warning ? data.bundles+(data.bundles===1?' bundle needs':' bundles need')+' a replacement before checkout.'
+                :'Stock and prices stay unchanged.';
+            $('<div class="assist-availability-note">').toggleClass('needs-review',warning).text(detail).appendTo(block);
+        }
+        return {
+            card,
+            reveal(){
+                const offset=card[0].getBoundingClientRect().top-feed[0].getBoundingClientRect().top-8;
+                if(offset<0)feed[0].scrollTop+=Math.floor(offset);
+            },
+            state(key,label){
+                card.attr('data-state',key);
+                badge.text(label);
+            },
+            finish(result){
+                const saved=result.intent==='catalog_saved';
+                this.state(saved?'saved':'closed',saved?'Saved':'Reviewed');
+                if(saved&&contact){
+                    facts.find('dt').eq(0).text('Previous '+data.field);
+                    facts.find('dt').eq(1).text('Saved '+data.field);
+                }
+                if(saved&&availability){
+                    facts.find('dt').eq(0).text('Previous');
+                    facts.find('dt').eq(1).text('Saved');
+                }
+                if(saved&&kind==='price'){
+                    facts.find('dt').eq(0).text('Previous');
+                    facts.find('dt').eq(1).text('Saved price');
+                }
+                const summary=$('<div class="assist-approval-result" role="status" tabindex="-1">')
+                    .appendTo(card).text(result.answer);
+                viewSavedRecord(result,card);
+                if(document.activeElement===document.body)summary.trigger('focus');
+            },
+        };
+    }
     function answerLine(reply) {
+        if(!completeBatch(reply))return;
+        if(!consistentQuoteFunnel(reply)){
+            line(i18n.t('lang_assist_funnel_inconsistent','Quote conversion unavailable. The stage counts and percentages could not be verified. Run the report again.'));
+            return;
+        }
+        if(!consistentProfit(reply)){
+            line(i18n.t('lang_assist_profit_inconsistent','Profit comparison unavailable. The amounts or periods do not agree. Run the report again.'));
+            return;
+        }
+        if(!consistentForecast(reply)){
+            line(i18n.t('lang_assist_forecast_inconsistent','Forecast unavailable because the report data is inconsistent. Run the report again.'));
+            return;
+        }
+        if(!consistentStockAge(reply)){
+            line(i18n.t('lang_assist_age_inconsistent','Inventory ageing unavailable. The stock values or product counts could not be verified. Run the report again.'));
+            return;
+        }
+        if(!consistentSalesTrend(reply)){
+            line(i18n.t('lang_assist_sales_trend_inconsistent','Sales trend unavailable. The reporting periods or totals could not be verified. Run the report again.'));
+            return;
+        }
+        if(hasSchedulePreview(reply))return;
         const citations=Array.isArray(reply.citations)?reply.citations:[];
         const used=new Set();
         const answer=String(reply.answer||'').replace(/[ \t]*\[(\d+)\]/g,(marker,number)=>{
@@ -288,7 +3080,30 @@ $(function () {
             used.add(index);
             return '';
         });
-        line(answer);
+        if(reply.intent==='purchase_receive' && Array.isArray(reply.deliveries) && reply.scope?.branch_id)deliveryForm(reply,answer);
+        else line(reply.presentation && typeof reply.summary === 'string' ? reply.summary : answer);
+        let views = Array.isArray(reply.presentations) ? reply.presentations : [reply.presentation];
+        // Employee reports split one ordered directory into transport pages.
+        // Keep a single search and pager across those pages, without merging
+        // unrelated report sections or modifying the stored response.
+        if(['employee_performance','employee_ranking'].includes(reply.intent) && views.length>1 && views.length<=20 &&
+           views.every(v=>v?.version===1 && v.paginate===true && v.title===views[0].title &&
+             v.note===views[0].note && Array.isArray(v.rows) && v.rows.length<=500 &&
+             JSON.stringify(v.columns)===JSON.stringify(['Employee','Recorded sales','Bills']))){
+            views=[{...views[0],rows:views.flatMap(v=>v.rows)}];
+        }
+        const cards=[];
+        if(reply.intent==='stock_valuation' && reply.breakdown)cards.push(businessReport(reply.breakdown,reply.scope));
+        for (const view of views) {
+            const table=businessReport(view, reply.scope, Array.isArray(view?.orderIds) || view?.paginate === true, reply.intent, views, reply);
+            if(table && reply.proposal && (reply.batch_size===1 || table.find('.assist-report-filter input').length))
+                batchReviews.set(reply,table);
+            if(reply.intent==='sale_return' && table) returnTables.set(reply,table);
+            else if(table && !view.orderIds && !view.draftColumn && !reply.proposal && !reply.purchase_review)cards.push(table);
+        }
+        const reports=cards.filter(Boolean);
+        if(reports.length>1 || reports.some(c=>c.find('[data-display],.assist-report-filter,tbody tr:nth-child(4),thead th:nth-child(4)').length))
+            reportWorkspaceButtons(reports);
         const titles=new Map();
         for(const [index,citation] of citations.entries()){
             if(used.size&&!used.has(index))continue;
@@ -302,12 +3117,14 @@ $(function () {
         for(const title of titles.values())$('<li>').text(title).appendTo(list);
     }
     function reset() {
+        reportWorkspace?.(false);
+        salePicker=null;
         pendingCash=null;
         receiptContext=null;
         stopWatch();fileUrls.forEach(url=>URL.revokeObjectURL(url));fileUrls.clear();
         start.prop('hidden',false);title.empty().prop('hidden',true);
         turn++; cancelVoice(); conversation=null; sending=false; input.val('').trigger('input'); feed.empty();
-        queue.length=0;queuePaused=false;editing=null;renderQueue();drawer(false);panel.find('.assist-file-popover').prop('hidden',true);panel.find('form').removeAttr('aria-busy');
+        queue.length=0;queuePaused=false;editing=null;renderQueue();drawer(false);panel.find('.assist-file-popover').prop('hidden',true);composer.removeAttr('aria-busy');
     }
     let accessRevision=0, openingAccess=null;
     // Some mobile browsers resize only the visual viewport when the keyboard opens.
@@ -327,14 +3144,21 @@ $(function () {
         }
     }
     function setOpen(open) {
+        reportWorkspace?.(false);
         for(const event of ['resize','scroll']){
             window.visualViewport?.[open?'addEventListener':'removeEventListener'](event,fitVisibleArea);
         }
-        if(open)fitVisibleArea();
         const revision=++accessRevision;
         panel.prop('hidden',!open); launcher.attr('aria-expanded',String(open));
         if (!open) {closePicker();panel.find('.assist-file-popover').prop('hidden',true);drawer(false);stopWatch();cancelVoice();return;}
-        access={};modelTrigger.prop('disabled',true);updatePickers();
+        fitVisibleArea();
+        loadOutletAccess(revision);
+        input.trigger('focus');
+    }
+    function loadOutletAccess(revision){
+        closePicker();
+        access={};modelChoice='standard';modelTrigger.prop('disabled',true);updatePickers();
+        feed.children('.assist-import-recovery').remove();
         feed.children('.assist-local-file').prop('hidden',true);
         const waiting='Checking access for this outlet…';
         const unavailable='Access could not be checked. Reopen AI Assist to try again.';
@@ -343,10 +3167,13 @@ $(function () {
         openingAccess=Promise.resolve(changingAccess).catch(()=>{}).then(()=>request('access')).then(data=>{
             if(revision!==accessRevision)return;
             access=data;modelTrigger.prop('disabled',false);
-            try{const saved=sessionStorage.getItem(modelPreferenceKey());modelChoice=(saved==='premium'&&data.models?.premium)||(data.models?.assigned||[]).concat(data.models?.shop||[]).some(m=>m.id===saved)||saved==='standard'?saved:data.models?.defaultModel||'standard';}
-            catch{if(!data.models?.premium)modelChoice='standard';}
+            if(data.cloud && pendingRefund)void pendingRefund.check();
+            const available=new Set(modelOptions().map(([id])=>id));
+            const saved=readChoice(modelPreferenceKey());
+            modelChoice=available.has(saved)?saved:available.has(data.models?.defaultModel)?data.models.defaultModel:'standard';
             updatePickers();
             feed.children('.assist-local-file').prop('hidden',!data.cloud);
+            if(data.cloud)showRecoveries(data.recoverableImports||[]);
             refreshApprovalButtons();
             if(!data.cloud && data.state==='unknown'){
                 lockFiles(unavailable);lockMic(unavailable);lockMode(unavailable);return;
@@ -358,11 +3185,13 @@ $(function () {
         }).catch(e=>{
             if(revision!==accessRevision)return;
             lockFiles(unavailable);lockMic(unavailable);lockMode(unavailable);line(e.message);
-        });input.trigger('focus');
+        });
     }
     let featureEnabled=true;
     function clearSession(){
         scopeRevision++;
+        pendingRefund=null;
+        temporaryChoices.clear();
         reset();setOpen(false);access={};modelChoice='standard';updatePickers();
         resetSearch();historyRevision++;recent=[];search.val('');historyList.empty();
         $('.assist-history-settings [data-chat-rows],.assist-history-settings [data-chat-status]').empty();
@@ -382,8 +3211,14 @@ $(function () {
     $(document).on('click','[data-open-assist]',()=>{if(launcher.is(':visible'))setOpen(true);});
     launcher.on('click',()=>setOpen(panel.prop('hidden')));
     function drawer(open){
+        if(!open){resetSearch();historyRevision++;}
         panel.find('#assist-drawer').prop('hidden',!open);
-        panel.find('[data-do=history]').attr('aria-expanded',String(open));
+        panel.find('header [data-do=history]').attr('aria-expanded',String(open));
+    }
+    function revealReceiptAction(node){
+        if(!node?.isConnected || !feed[0].contains(node))return;
+        const gap=node.getBoundingClientRect().bottom-feed[0].getBoundingClientRect().bottom;
+        if(gap>-8)feed[0].scrollTop+=Math.ceil(gap+8);
     }
     async function receiptPrint(host,receipt,revision,compact=false){
         const button=$('<button type="button" class="assist-print-action" data-pending-receipt>').appendTo(host);
@@ -392,8 +3227,11 @@ $(function () {
         const label=$('<strong>').text(compact?i18n.t('lang_print','Print'):i18n.t('lang_print_receipt','Print receipt')).appendTo(button);
         if(!compact)$('<span class="assist-print-number">').text(receipt.number).appendTo(button);
         refreshApprovalButtons();
+        let printError;
         async function print(confirmed){
             if(!button.is('[data-pending-receipt]'))return;
+            printError?.remove();
+            printError=null;
             button.removeAttr('data-pending-receipt').prop('disabled',true);
             function pending(){button.attr('data-pending-receipt','');refreshApprovalButtons();}
             try{
@@ -401,17 +3239,35 @@ $(function () {
                 if(changingAccess)await changingAccess;
                 if(revision!==turn)return;
                 if(data.confirmationRequired||!access.cloud||access.mode==='read'||(!confirmed&&access.mode!=='auto')){pending();return;}
-                if(!/^[a-f\d]{24}$/i.test(data.id))throw Error('Invalid receipt reference.');
-                if(typeof PosnicPro.sales?.view?.printSale==='function')PosnicPro.sales.view.printSale(data.id,'sale');
+                if(!/^[a-f\d]{24}$/i.test(data.id) || data.id.toLowerCase()!==String(receipt.id).toLowerCase())
+                    throw Error('Invalid receipt reference.');
+                if(typeof PosnicPro.sales?.view?.printSale==='function')await PosnicPro.sales.view.printSale(data.id,'sale',false,undefined,{propagateFailure:true,preserveWorkspace:true});
                 else location.hash='/sales/'+data.id+'/print';
                 button.addClass('assist-print-requested');
                 glyph.html(icon('check'));
                 label.text(i18n.t('lang_print_requested','Print requested'));
-            }catch(error){if(revision===turn){line(error.message);pending();}}
+                if(confirmed)revealReceiptAction(button[0]);
+            }catch(error){
+                if(revision!==turn)return;
+                pending();
+                label.text(i18n.t('lang_retry_print','Retry print'));
+                printError=$('<small class="assist-print-error" role="alert">')
+                    .text(error?.message || i18n.t('lang_print_failed','Print failed'))
+                    .insertAfter(compact?host:button);
+                revealReceiptAction(printError[0]);
+            }
         }
         button.on('click',()=>print(true));
         if(receipt.auto)await print(false);
     }
+    // Release the modal before navigating to a POS record or report.
+    // Keep the conversation and leave modified clicks to the browser.
+    feed.on('click','a[href="#/quotes"],a[href="#/stocklogs"],a[href="#/sales"],a[href^="#/sales/"],.assist-business-report a[href^="#/"]',function(event){
+        if(event.isDefaultPrevented() || event.ctrlKey || event.metaKey || event.altKey ||
+            event.shiftKey || event.button > 0 || this.target || this.hasAttribute('download'))return;
+        if(this.closest('.assist-business-report') ||
+            /^#\/(?:quotes|stocklogs|sales(?:\/[a-f0-9]{24})?)$/i.test(this.getAttribute('href')))setOpen(false);
+    });
     function recordLink(host,href,label){
         return $('<a class="assist-inline-action">').attr('href',href).text(label).appendTo(host);
     }
@@ -419,7 +3275,41 @@ $(function () {
         if(!/^[a-f\d]{24}$/i.test(id))return;
         const actions=$('<div class="assist-record-actions">').appendTo(host);
         recordLink(actions,'#/sales/'+id,i18n.t('lang_view','View'));
-        recordLink(actions,'#/sales/'+id+'/pdf',i18n.t('lang_download_pdf','Download PDF'));
+        const download=$('<button type="button" class="assist-inline-action">')
+            .text(i18n.t('lang_download_pdf','Download PDF')).appendTo(actions);
+        const generation=scopeRevision, outlet=String(branch);
+        const current=()=>generation===scopeRevision && actions[0].isConnected &&
+            outlet===String(PosnicPro.local.get('branch_id_set'));
+        download.on('click',async()=>{
+            if(download.prop('disabled') || !current())return;
+            const status=actions.next('.assist-download-status').length ? actions.next() :
+                $('<small class="assist-download-status" role="status">').insertAfter(actions);
+            download.prop('disabled',true).attr('aria-busy','true');
+            status.text(i18n.t('lang_preparing_pdf','Preparing PDF…'));
+            try {
+                const file=await new Promise((resolve,reject)=>PosnicPro.get({
+                    url:'sales/salesPdf',responseType:'blob',data:{id}
+                },resolve,reject));
+                if(!current())return;
+                if(file?.type?.split(';')[0]!=='application/pdf' || await file.slice(0,5).text()!=='%PDF-')
+                    throw Error('Invalid PDF');
+                if(!current())return;
+                const url=URL.createObjectURL(file);
+                const link=document.createElement('a');
+                link.href=url;
+                link.download='receipt-'+String(number||id).replace(/[^a-z0-9_-]+/gi,'-').slice(0,80)+'.pdf';
+                document.body.appendChild(link);
+                try {link.click();} finally {link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);}
+                status.text(i18n.t('lang_receipt_download_started','Receipt download started.'));
+            } catch(error) {
+                if(current())status.text(error?.status===403 ?
+                    i18n.t('lang_receipt_access_denied','You do not have access to this receipt.') :
+                    i18n.t('lang_receipt_download_failed','Could not download this receipt. Check Sales History and try again.'));
+            } finally {
+                download.prop('disabled',false).removeAttr('aria-busy');
+                if(current())revealReceiptAction(status[0]);
+            }
+        });
         receiptPrint(actions,{id,number,auto},turn,true);
     }
     function draftLinks(host,output){
@@ -440,6 +3330,42 @@ $(function () {
             return '"'+text.replace(/"/g,'""')+'"';
         }).join(',')+'\r\n';
     }
+    // A report can stay open while receipts change. Verify each currency
+    // independently and save only after the last page agrees with the report.
+    function salesExportCheck(expected) {
+        const changed = () => { throw Error(i18n.t('lang_assist_sales_export_changed',
+            'Sales changed or the download is incomplete. Run the sales report again.')); };
+        const totals = new Map();
+        if (expected != null) {
+            if (!Array.isArray(expected)) changed();
+            for (const row of expected) {
+                if (typeof row?.currency !== 'string' || totals.has(row.currency) ||
+                    !Number.isSafeInteger(row.bills) || row.bills <= 0 ||
+                    !Number.isInteger(row.digits) || row.digits < 0 || row.digits > 4 ||
+                    typeof row.amount !== 'string' || !/^\d+(?:\.\d+)?$/.test(row.amount) ||
+                    Number(row.amount).toFixed(row.digits) !== row.amount) changed();
+                totals.set(row.currency,{left:row.bills, digits:row.digits, units:BigInt(row.amount.replace('.',''))});
+            }
+        }
+        let previous = '';
+        return page => {
+            if (!Array.isArray(page?.rows) || page.rows.length > 100 ||
+                (page.after != null && (page.rows.length !== 100 || page.after !== page.rows.at(-1)?._id))) changed();
+            for (const row of page.rows) {
+                if (typeof row?._id !== 'string' || !/^[a-f0-9]{24}$/.test(row._id) || row._id <= previous ||
+                    !Number.isFinite(row.amount) || row.amount < 0 || row.amount >= 1e21) changed();
+                previous = row._id;
+                if (expected == null) continue;
+                const bucket = totals.get(row.currencyCode || page.currency || '');
+                if (!bucket || --bucket.left < 0) changed();
+                const amount = row.amount.toFixed(bucket.digits);
+                if (Number(amount) !== row.amount) changed();
+                bucket.units -= BigInt(amount.replace('.',''));
+            }
+            if (!page.after && Array.from(totals.values()).some(v=>v.left || v.units !== 0n)) changed();
+        };
+    }
+
     async function exportReport(report,current){
         const scope=report.scope,table=reportTables[report.intent];
         const parts=['\uFEFF'];let count=0;
@@ -459,14 +3385,16 @@ $(function () {
             }while(count<total);
         }else{
             parts.push(csvRow(['Receipt','Date (outlet time)','Currency','Item','SKU','Quantity','Unit price','Line total','Receipt total']));
+            const checkPage=salesExportCheck(report.sales_export.totals);
             let after=null;
             do{
                 const page=await request('reports/sales',{report_branch:scope.branch_id,from:scope.from,to:scope.to,tender:report.sales_export.tender,after});
                 if(!current())return;
+                checkPage(page);
                 const dates=new Intl.DateTimeFormat('sv-SE',{timeZone:page.timezone,dateStyle:'short',timeStyle:'medium'});
                 for(const row of page.rows){
                     const items=row.items?.length?row.items:[{}];
-                    items.forEach((item,i)=>parts.push(csvRow([row.sales_id||row._id,dates.format(new Date(row.date)),page.currency,item.name,item.sku,item.qty,item.price,item.total,i===0?row.amount:''])));
+                    items.forEach((item,i)=>parts.push(csvRow([row.sales_id||row._id,dates.format(new Date(row.date)),row.currencyCode || page.currency,item.name,item.sku,item.qty,item.price,item.total,i===0?row.amount:''])));
                 }
                 count+=page.rows.length;after=page.after;
             }while(after);
@@ -475,13 +3403,170 @@ $(function () {
         saveCsv(parts,[table?report.intent:'sales',report.period||'report',scope.to.slice(0,10)].join('-'));
         return count;
     }
+    async function exportOutstandingOrders(branch,current,window){
+        const parts=['\uFEFF'], seen=new Set();
+        let total;
+        for(let page=1; ;page++){
+            const data=await request('reports/purchase-orders',{report_branch:branch,page,delivery_window:window});
+            if(!current())return 0;
+            if(page===1){total=data.total;parts.push(csvRow(data.columns));}
+            if(data.total!==total || (!data.rows.length && seen.size<total))
+                throw Error('The purchase order list changed. Run the report again.');
+            data.rows.forEach((row,index)=>{
+                const id=data.orderIds[index];
+                if(seen.has(id))throw Error('The purchase order list changed. Run the report again.');
+                seen.add(id);parts.push(csvRow(row));
+            });
+            if(seen.size>=total)break;
+        }
+        if(seen.size)saveCsv(parts,'outstanding-purchase-orders');
+        return seen.size;
+    }
+    async function exportCatalog(report,current,collect){
+        const parts=['\uFEFF'];
+        let count=0, after=null, roleScope, pageIndex=0;
+        do {
+            const page=await request('reports/catalog',{report_branch:report.catalog_branch,intent:report.intent,after,gaps:report.gaps,category:report.category,bps:report.bps,stockLocale:report.stockLocale});
+            if(!current())return 0;
+            if(['stock_valuation','margin_review'].includes(report.intent) && (!page.pageHash || page.pageHash!==report.pageHashes?.[pageIndex++] ||
+                Boolean(page.after)!==(pageIndex<report.pageHashes.length)))
+                throw Error(report.intent==='margin_review'?'Prices changed. Run the pricing review again.':'Inventory changed. Run the valuation again before downloading.');
+            if(count && roleScope!==page.costVisible)throw Error('Report access changed. Run the report again.');
+            if(!count){parts.push(csvRow(page.columns));roleScope=page.costVisible;}
+            if(collect)collect(page);
+            else for(const row of page.rows)parts.push(csvRow(row));
+            count+=page.rows.length;
+            after=page.after;
+        }while(after);
+        if(count && !collect)saveCsv(parts,report.intent);
+        return count;
+    }
     function saveCsv(parts,name){
         const url=URL.createObjectURL(new Blob(parts,{type:'text/csv;charset=utf-8'}));
         const link=document.createElement('a');link.href=url;
         link.download=name.replace(/[^a-z0-9_-]/gi,'-')+'.csv';
         document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
     }
+    function stockChoices(report,revision,chatId){
+        if(!report.stock_choices?.length)return;
+        const choices=$('<div class="assist-record-actions" role="group" aria-label="Matching stock items">').appendTo(feed);
+        for(const item of report.stock_choices){
+            $('<button type="button" class="assist-inline-action">').text(item.label).appendTo(choices).on('click',()=>{
+                if(revision!==turn || conversation!==chatId)return;
+                choices.remove();
+                input.val(item.prompt).trigger('input');
+                composer.trigger('submit');
+            });
+        }
+    }
+    function settlementActions(report){
+        const revision=scopeRevision;
+        const branch=report.scope.branch_id;
+        const card=$('<section class="assist-business-report assist-settlements">').appendTo(feed);
+        const current=()=>revision===scopeRevision && card[0].isConnected && String(PosnicPro.local.get('branch_id_set'))===branch;
+        const fields=['receipt','method','currency','net','fee'];
+        $('<h3>').text('Compare settlements').appendTo(card);
+        $('<p>').text('Use one row per receipt and method (Card or UPI).').appendTo(card);
+        $('<small>').text('CSV · 500 payments max · 500 KB').appendTo(card);
+        const actions=$('<div class="assist-record-actions">').appendTo(card);
+        const file=$('<input type="file" accept=".csv,text/csv" hidden>').appendTo(card);
+        const choose=$('<button type="button">Choose CSV</button>').appendTo(actions).on('click',()=>file[0].click());
+        $('<button type="button">Get template</button>').appendTo(actions).on('click',()=>saveCsv(['\uFEFF',csvRow(fields)],'settlement-template'));
+        const status=$('<p role="status">').text('Use net deposits after fees. Enter 0 for no fee.').appendTo(card);
+        const submit=$('<button type="button" class="assist-compare-payments" disabled>Compare payments</button>').appendTo(actions);
+        let entries;
+        file.on('change',async()=>{
+            entries=null;
+            submit.prop('disabled',true);
+            const source=file[0].files[0];
+            if(!source)return;
+            file.val('');
+            choose.prop('disabled',true);
+            try{
+                if(source.size>512000 || !/\.csv$/i.test(source.name))throw Error('Choose a CSV up to 500 KB.');
+                const {rows}=csvSheet(await source.text());
+                if(!current())return;
+                const headers=rows.shift()?.map(v=>v.trim().toLowerCase())||[];
+                const cols=fields.map(k=>headers.indexOf(k));
+                if(cols.some((n,i)=>n<0||headers.lastIndexOf(fields[i])!==n))throw Error('Use each template heading once.');
+                if(!rows.length||rows.length>500)throw Error('Choose a CSV with 1 to 500 payments.');
+                entries=rows.map((row,i)=>{
+                    if(row.length!==headers.length)throw Error('Check row '+(i+2)+'. Expected '+headers.length+' columns and found '+row.length+'.');
+                    return cols.map(n=>row[n]);
+                });
+                status.removeAttr('data-error').text(source.name+' · '+entries.length+' payments ready for review.');
+                submit.prop('disabled',false);
+            }catch(e){status.attr('data-error','true').text(e.message);}
+            finally{choose.prop('disabled',false);}
+        });
+        submit.on('click',async()=>{
+            if(!current()||!entries)return;
+            actions.find('button').prop('disabled',true);
+            status.text('Comparing payments…');
+            try{
+                const view=await request('reports/settlements',{report_branch:branch,entries});
+                if(!current())return;
+                entries=null;
+                status.text('Comparison finished. Choose another CSV to run again.');
+                businessReport(view,report.scope,true);
+                feed[0].lastElementChild?.scrollIntoView({block:'start'});
+            }catch(e){if(current())status.text(e.message);}
+            finally{actions.find('button').prop('disabled',false);submit.prop('disabled',!entries);}
+        });
+    }
+    function hasSchedulePreview(report){
+        return report.intent==='schedule_setup' && report.schedule_setup && report.link==='#/settings/ai' &&
+            report.schedule_preview?.title && report.schedule_preview.description && report.schedule_preview.cadence;
+    }
+    function scheduleReview(report){
+        const draft=report.schedule_setup, preview=report.schedule_preview, generation=scopeRevision;
+        const card=$('<section class="assist-schedule" aria-label="Schedule review">').appendTo(feed);
+        if(hasSchedulePreview(report)){
+            $('<span>').text('Draft').appendTo(card);
+            $('<strong>').text(preview.title).appendTo(card);
+            $('<p>').text(preview.description).appendTo(card);
+            const list=$('<dl>').appendTo(card);
+            for(const [name,value] of [['Check',preview.cadence],['Time zone',draft.timezone],
+                ['Delivery',draft.account_email_only?'Your account email':'Choose a recipient in settings']]){
+                $('<dt>').text(name).appendTo(list);
+                $('<dd>').text(value).appendTo(list);
+            }
+        }
+        const status=$('<p role="status">').text('Review and save in settings to start delivery.').appendTo(card);
+        recordLink(card,report.link,i18n.t('lang_review_schedule','Review schedule')).on('click',event=>{
+            if(generation!==scopeRevision || !draft.branch_id || String(PosnicPro.local.get('branch_id_set'))!==String(draft.branch_id)){
+                event.preventDefault();
+                status.text('Your sign-in or outlet changed. Request a new schedule here.');
+                return;
+            }
+            PosnicPro.pendingAssistSchedule={...draft,schedule_request_id:report.schedule_request_id};
+            setOpen(false);
+            if(location.hash===report.link) PosnicPro.settings.openSection('ai');
+        });
+    }
     function reportActions(report){
+        if(report.intent==='purchase_receive' || !consistentStockAge(report) || !consistentQuoteFunnel(report) || !consistentProfit(report) || !consistentForecast(report) || !consistentSalesTrend(report))return;
+        if(report.intent==='settlement_review' && report.scope?.branch_id)return settlementActions(report);
+        if(report.intent==='schedule_management' && report.schedule_owner && report.link==='#/settings/ai'){
+            const generation=scopeRevision, owner=report.schedule_owner;
+            const controls=$('<div class="assist-record-actions">').appendTo(feed);
+            recordLink(controls,report.link,'Manage schedules').on('click',event=>{
+                if(generation!==scopeRevision || String(PosnicPro.local.get('branch_id_set'))!==owner.branch_id){
+                    event.preventDefault();
+                    controls.empty().text('The active outlet changed. Ask for your schedules again.');
+                    return;
+                }
+                delete PosnicPro.pendingAssistSchedule;
+                PosnicPro.pendingScheduleOwner=owner;
+                setOpen(false);
+                if(location.hash===report.link)PosnicPro.settings.openSection('ai');
+            });
+            return;
+        }
+        if(report.intent==='schedule_setup' && report.schedule_setup && report.link==='#/settings/ai'){
+            scheduleReview(report);
+            return;
+        }
         if(report.backup_action==='local' && window.electronAPI){
             recordLink($('<div class="assist-record-actions">').appendTo(feed),'#/settings/backups',i18n.t('lang_desktop_backups','Backup & Recovery'));
             return;
@@ -490,40 +3575,400 @@ $(function () {
             $('<button type="button" class="assist-choose-file" data-assist-support>').text(i18n.t('lang_help_feedback','Help & feedback')).appendTo(feed);
             return;
         }
-        if(report.intent==='purchase_line' && report.link==='#/receivings/new'){
+        if(['expense_categories','expense_comparison','expense_outliers'].includes(report.intent) && report.link==='#/expenses'){
+            const actions=$('<div class="assist-record-actions">').appendTo(feed);
+            recordLink(actions,'#/expenses','Open Cash Book');
+            if(report.expense_export && report.scope?.branch_id)downloadButton(actions,report.scope.branch_id,async current=>{
+                const verified=await request('reports/expenses',{report_branch:report.scope.branch_id,intent:report.intent,
+                    period:report.period,check:report.expense_export});
+                if(!current())return 0;
+                const {view,scope,check,summary}=verified||{};
+                if(check!==report.expense_export || scope?.branch_id!==report.scope.branch_id || !Array.isArray(view?.rows) || !view.rows.length)
+                    throw Error('Run the expense report again.');
+                const dates=[scope.from,scope.to,scope.previous_from||'',scope.previous_to||'',scope.timezone];
+                const lines=view.rows.map(row=>csvRow([...row.map((v,i)=>i===4 && /^-\d+(\.\d+)?$/.test(v)?Number(v):v),...dates]));
+                saveCsv(['\uFEFF',csvRow([...view.columns,'From UTC','To UTC','Previous from UTC','Previous to UTC','Outlet time zone']),
+                    ...lines,'\r\n',csvRow(['Summary',summary]),csvRow(['Note',view.note])],report.intent);
+                return lines.length;
+            });
+            return;
+        }
+        if(['open_accounts','payable_ageing','receivable_ageing'].includes(report.intent) && report.scope?.branch_id && report.presentation){
+            const actions=$('<div class="assist-record-actions">').appendTo(feed);
+            if(report.intent!=='payable_ageing')recordLink(actions,'#/invoices','Invoices');
+            if(report.intent!=='receivable_ageing')recordLink(actions,'#/receivings','Purchases');
+            if(report.accounts_export)downloadButton(actions,report.scope.branch_id,async current=>{
+                const verified=await request('reports/accounts',{report_branch:report.scope.branch_id,intent:report.intent,check:report.accounts_export});
+                if(!current())return 0;
+                const view=verified?.view;
+                if(verified?.check!==report.accounts_export || !Array.isArray(view?.rows) || !view.rows.length)throw Error('Run the balance report again.');
+                const lines=view.rows.map(row=>csvRow([...row,verified.asOf,verified.timezone]));
+                saveCsv(['\uFEFF',csvRow([...view.columns,'Verified UTC','Outlet time zone']),...lines,'\r\n',
+                    csvRow(['Coverage',verified.coverage]),csvRow(['Note',view.note])],report.intent);
+                return lines.length;
+            });
+            return;
+        }
+        if(report.intent==='supplier_balances' && report.link==='#/receivings'){
+            const actions=$('<div class="assist-record-actions">').appendTo(feed);
+            recordLink(actions,report.link,i18n.t('lang_purchases','Purchases'));
+            if(!report.scope?.selected && report.presentation?.rows?.length && report.scope?.signature && report.scope?.branch_id)
+                downloadButton(actions,report.scope.branch_id,async current=>{
+                    const data=await request('reports/supplier-balances',{report_branch:report.scope.branch_id,signature:report.scope.signature});
+                    if(!current() || !data.rows.length)return 0;
+                    saveCsv(['\uFEFF',csvRow(data.columns),...data.rows.map(row=>csvRow(row))],'supplier-balances');
+                    return data.rows.length;
+                });
+            return;
+        }
+        if(['supplier_terms','alternative_suppliers','supplier_prices','cheapest_supplier','purchase_increases'].includes(report.intent) && report.link==='#/receivings'){
+            const actions=$('<div class="assist-record-actions">').appendTo(feed);
+            recordLink(actions,report.link,i18n.t('lang_purchases','Purchases'));
+            if(report.presentation?.rows?.length && report.scope?.signature && report.scope?.branch_id){
+                const download=monthly=>async current=>{
+                    const data=await request('reports/supplier-prices',{report_branch:report.scope.branch_id,
+                        intent:report.intent,period:report.period,signature:report.scope.signature,monthly});
+                    if(!current() || !data.rows.length)return 0;
+                    saveCsv(['\uFEFF',csvRow(data.columns),...data.rows.map(row=>csvRow(row))],monthly?'monthly-prices':'supplier-prices');
+                    return data.rows.length;
+                };
+                downloadButton(actions,report.scope.branch_id,download(false));
+                if(report.presentations?.length>1)
+                    downloadButton(actions,report.scope.branch_id,download(true),i18n.t('lang_download_monthly_csv','Download monthly CSV'));
+            }
+            return;
+        }
+        if(['supplier_performance','late_suppliers'].includes(report.intent) && report.scope){
+            const actions=$('<div class="assist-record-actions">').appendTo(feed);
+            recordLink(actions,'#/purchaseorders','Purchase orders');
+            for(const [i,view] of (report.presentations||[]).entries()){
+                if(!view.rows?.length)continue;
+                const filter=filteredReports.get(view);
+                const label=i?'Delivery records CSV':'Supplier summary CSV';
+                downloadButton(actions,report.scope.branch_id,async current=>{
+                    if(!current())return 0;
+                    const rows=filter?filter.indices().map(index=>view.rows[index]):view.rows;
+                    if(rows.length)saveCsv(['\uFEFF',csvRow(['Due period',...view.columns]),...rows.map(row=>csvRow([report.period,...row]))],
+                        i?'delivery_records':'supplier_performance');
+                    return rows.length;
+                },label);
+                const button=actions.find('button').last();
+                filter?.card.find('input[type=search]').on('input',()=>{
+                    const count=filter.indices().length;
+                    button.prop('hidden',!count).text(count===view.rows.length?label:label+' ('+count+')');
+                    button.next('[role=status]').empty();
+                });
+            }
+            return;
+        }
+        if(['order_match','order_exceptions'].includes(report.intent) && report.scope){
+            const actions=$('<div class="assist-record-actions">').appendTo(feed);
+            recordLink(actions,'#/purchaseorders','Purchase orders');
+            recordLink(actions,'#/receivings','Purchases');
+            if(report.presentation?.rows?.length){
+                const filter=filteredReports.get(report);
+                const search=filter?.card.find('input[type=search]');
+                downloadButton(actions,report.scope.branch_id,async current=>{
+                    if(!current())return 0;
+                    const {columns,rows}=report.presentation;
+                    const selected=filter?filter.indices().map(i=>rows[i]):rows;
+                    if(selected.length)saveCsv(['\uFEFF',csvRow(columns),...selected.map(row=>csvRow(row))],'purchase_order_checks');
+                    return selected.length;
+                },'Download review CSV');
+                const button=actions.find('button').last();
+                search?.on('input',()=>{
+                    const count=filter.indices().length;
+                    button.prop('hidden',!count).text(search.val().trim()?'Download filtered CSV':'Download review CSV');
+                    actions.find('[role=status]').empty();
+                });
+            }
+            return;
+        }
+        if(report.intent==='outstanding_orders' && report.link==='#/purchaseorders'){
+            const actions=$('<div class="assist-record-actions">').appendTo(feed);
+            recordLink(actions,report.link,i18n.t('lang_purchase_orders','Purchase orders'));
+            if(Array.isArray(report.presentation?.rows) && report.presentation.rows.length && report.scope?.branch_id)
+                downloadButton(actions,report.scope.branch_id,current=>exportOutstandingOrders(report.scope.branch_id,current,report.scope.delivery_window));
+            return;
+        }
+        if(report.intent==='purchase_return_review'){
+            const form = /^#\/receivings\/[0-9a-f]{24}\/return$/i.test(report.link);
+            if(form || report.link==='#/receivings')
+                recordLink($('<div class="assist-record-actions">').appendTo(feed),report.link,form ? (report.purchase_return_token ? i18n.t('lang_change_return_quantities','Change return quantities') : i18n.t('lang_review_purchase_return','Review purchase return')) : i18n.t('lang_purchases','Purchases'));
+            return;
+        }
+        if(report.intent==='tax_payable' && report.link==='#/taxpayable'){
+            const actions=$('<div class="assist-record-actions">').appendTo(feed);
+            recordLink(actions,report.link,'View Tax Payable');
+            if(report.tax_export && report.scope?.branch_id)downloadButton(actions,report.scope.branch_id,async current=>{
+                const {branch_id,from,to}=report.scope;
+                const verified=await request('reports/tax',{report_branch:branch_id,from,to,period:report.period,check:report.tax_export});
+                if(!current())return 0;
+                const view=verified?.view;
+                if(verified?.check!==report.tax_export || !Array.isArray(view?.rows) || !view.rows.length ||
+                    !Array.isArray(view.stats) || verified.scope?.branch_id!==branch_id)throw Error('Run the tax report again.');
+                const lines=view.rows.map(row=>csvRow([...row,view.currency,from,to,verified.scope.timezone]));
+                const totals=view.stats.map(([name,value])=>csvRow([name,value,view.currency]));
+                saveCsv(['\uFEFF',csvRow([...view.columns,'Currency','From UTC','To UTC','Outlet time zone']),
+                    ...lines,'\r\n',csvRow(['Report total','Amount','Currency']),...totals,csvRow([view.note])],'tax-payable');
+                return lines.length;
+            });
+            return;
+        }
+        if(report.intent==='cash_flow' && report.flow_export && report.scope?.branch_id){
+            const actions=$('<div class="assist-record-actions">').appendTo(feed);
+            downloadButton(actions,report.scope.branch_id,async current=>{
+                const {branch_id,from,to,timezone}=report.scope;
+                const verified=await request('reports/cash-flow',{report_branch:branch_id,from,to,check:report.flow_export});
+                if(!current())return 0;
+                const headings=['Currency','Sales collections','Supplier payments','Cash Book credits','Cash Book debits','Money in','Money out','Net flow'];
+                if(verified?.check!==report.flow_export || !Array.isArray(verified.rows) || !verified.rows.length ||
+                    !verified.rows.every(row=>Array.isArray(row) && row.length===headings.length))throw Error('Run the cash flow report again.');
+                const lines=verified.rows.map(row=>csvRow([...row.map((v,i)=>i===7 && /^-\d+(?:\.\d+)?$/.test(v)?Number(v):v),from,to,timezone]));
+                saveCsv(['\uFEFF',csvRow([...headings,'From UTC','To UTC','Outlet time zone']),...lines],'cash-flow');
+                return lines.length;
+            });
+            return;
+        }
+        if(['cash_balance','register_variance','tender_reconciliation','register_outliers'].includes(report.intent) && report.link==='#/registerreport'){
+            const actions=$('<div class="assist-record-actions">').appendTo(feed);
+            recordLink(actions,report.link,'View register report');
+            if(report.register_export && report.scope?.branch_id)downloadButton(actions,report.scope.branch_id,async current=>{
+                const {branch_id,from,to,timezone,asOf}=report.scope;
+                const verified=await request('reports/registers',{report_branch:branch_id,from,to,intent:report.intent,period:report.period,check:report.register_export});
+                if(!current())return 0;
+                const view=verified?.view;
+                if(verified?.check!==report.register_export || !Array.isArray(view?.rows)||!view.rows.length)throw Error('Run the register report again.');
+                const lines=view.rows.map(row=>csvRow([...row.map((v,i)=>i && /^-\d+(\.\d+)?$/.test(v)?Number(v):v),view.currency,asOf||from,asOf||to,timezone,view.note]));
+                saveCsv(['\uFEFF',csvRow([...view.columns,'Currency','From UTC','To UTC','Outlet time zone','Coverage']),...lines],'registers');
+                return lines.length;
+            });
+            return;
+        }
+        if(['profit','gross_profit','financial_summary'].includes(report.intent) && report.link==='#/dashboard'){
+            const actions=$('<div class="assist-record-actions">').appendTo(feed);
+            recordLink(actions,report.link,i18n.t('lang_open_dashboard','Open dashboard'));
+            const summary=report.earnings_export;
+            if(summary && report.scope?.branch_id)downloadButton(actions,report.scope.branch_id,async current=>{
+                const {branch_id,from,to,timezone}=report.scope;
+                const verified=await request('reports/earnings',{report_branch:branch_id,from,to,gross:summary.gross,check:summary.check});
+                if(!current())return 0;
+                const headings=['Currency','Bills','Returns already deducted','Sales tax excluded','Sales before tax','Cost of goods sold','Gross profit'];
+                if(!summary.gross)headings.push('Cash Book debits','Net profit');
+                if(verified?.check!==summary.check || !Array.isArray(verified.rows) || !verified.rows.length ||
+                    !verified.rows.every(r=>Array.isArray(r) && r.length===headings.length))throw Error('Run the earnings report again.');
+                const lines=verified.rows.map(row=>csvRow([...row.map((v,i)=>i>1 && /^-\d+(?:\.\d+)?$/.test(v)?Number(v):v),from,to,timezone]));
+                saveCsv(['\uFEFF',csvRow([...headings,'From UTC','To UTC','Outlet time zone']),...lines],'earnings');
+                return lines.length;
+            });
+            return;
+        }
+        if(report.intent==='purchase_line' && !report.purchase_review && report.link==='#/receivings/new'){
             recordLink($('<div class="assist-record-actions">').appendTo(feed),report.link,i18n.t('lang_new_purchase','New Purchase'));
+            return;
+        }
+        if(['margin_review','stock_valuation','out_of_stock','negative_stock','zero_stock','missing_selling_prices','below_purchase_cost','missing_purchase_costs','missing_product_images','incomplete_catalog','catalog_name_review'].includes(report.intent) && report.link==='#/items'){
+            const actions=$('<div class="assist-record-actions">').appendTo(feed);
+            recordLink(actions,report.link,i18n.t('lang_items','Items'));
+            if(report.catalog_branch && report.presentation?.rows?.length)
+                downloadButton(actions,report.catalog_branch,current=>exportCatalog(report,current));
             return;
         }
         if(report.intent==='employee_list' && report.link==='#/users'){
             recordLink($('<div class="assist-record-actions">').appendTo(feed),'#/users',i18n.t('lang_user_title','Employees'));
             return;
         }
+        if(['business_review','business_health'].includes(report.intent) && report.scope){
+            const views=(report.presentations||[]).filter(v=>v.currency && v.rows?.length);
+            const actions=$('<div class="assist-record-actions">').appendTo(feed);
+            recordLink(actions,'#/dashboard',i18n.t('lang_view_report','View report'));
+            if(report.intent==='business_health'){
+                if(report.complete===true && report.health_export)downloadButton(actions,report.scope.branch_id,async current=>{
+                    const verified=await request('reports/business-health',{report_branch:report.scope.branch_id,
+                        period:report.period,at:report.health_export.at,check:report.health_export.check});
+                    if(!current())return 0;
+                    if(verified?.check!==report.health_export.check || !Array.isArray(verified.tables) ||
+                        !Number.isFinite(Date.parse(verified.checkedAt)))throw Error('Run the health report again.');
+                    const lines=[];
+                    for(const view of verified.tables){
+                        const comparison=view.layout==='performanceReview';
+                        const accounts=view.columns[1]==='Currency';
+                        const period=comparison?view.note:verified.checkedAt;
+                        const context=comparison?view.warning:view.note;
+                        if(!view.rows.length)lines.push(csvRow([view.title,period,'','No open balances','','','','',context]));
+                        for(const row of view.rows){
+                            if(comparison){
+                                const change=/^[+-]?\d+(?:\.\d+)?$/.test(row[3])?Number(row[3]):row[3];
+                                lines.push(csvRow([view.title,period,view.currency,row[0],'',row[1],row[2],change,context]));
+                            }else if(accounts){
+                                for(let i=2;i<row.length;i++)
+                                    lines.push(csvRow([view.title,period,row[1],view.columns[i],row[0],'',row[i],'',context]));
+                            }else lines.push(csvRow([view.title,period,'',row[0],'','',row[1],'',context]));
+                        }
+                    }
+                    if(lines.length)saveCsv(['\uFEFF',csvRow(['Section','Period or verification time','Currency','Measure','Age','Previous','Current','Change','Coverage']),...lines],'business_health');
+                    return lines.length;
+                });
+                return;
+            }
+            if(views.length && report.complete===true)
+                downloadButton(actions,report.scope.branch_id,async current=>{
+                    if(!current())return 0;
+                    const numeric=v=>typeof v==='string' && /^[+-]?\d+(?:\.\d+)?$/.test(v)?Number(v):v;
+                    const lines=views.flatMap(v=>v.rows.map(([label,...values])=>
+                        csvRow([v.currency,label,...values.map(numeric),v.note,v.warning||''])));
+                    saveCsv(['\uFEFF',csvRow(['Currency','Measure','Previous','Current','Change','Periods','Coverage']),...lines],'business_review');
+                    return lines.length;
+                });
+            return;
+        }
+        if(report.explain_profit && report.scope){
+            const tables=(report.presentations||[]).filter(v=>v.layout==='profitReconciliation' && v.rows?.length);
+            const actions=$('<div class="assist-record-actions">').appendTo(feed);
+            recordLink(actions,'#/dashboard',i18n.t('lang_view_report','View report'));
+            if(tables.length && !/unavailable/i.test(report.answer)){
+                downloadButton(actions,report.scope.branch_id,async current=>{
+                    if(!current())return 0;
+                    const {previous_from,previous_to,from,to}=report.scope;
+                    const lines=tables.flatMap(v=>v.rows.map(row=>csvRow([v.currency,...row,previous_from,previous_to,from,to])));
+                    saveCsv(['\uFEFF',csvRow(['Currency','Component','Previous','Current','Impact',
+                        'Previous start UTC','Previous end UTC','Current start UTC','Current end UTC']),...lines],'profit_change');
+                    return lines.length;
+                });
+            }
+            return;
+        }
+        if(report.intent==='quote_funnel' && report.scope){
+            const actions=$('<div class="assist-record-actions">').appendTo(feed);
+            recordLink(actions,'#/quotes',i18n.t('lang_open_quotations','Open Quotations'));
+            if(report.presentation?.rows?.length){
+                downloadButton(actions,report.scope.branch_id,async current=>{
+                    if(!current())return 0;
+                    const {columns,rows}=report.presentation;
+                    saveCsv(['\uFEFF',csvRow(columns),...rows.map(row=>csvRow(row))],'quote_conversion');
+                    return rows.length;
+                });
+            }
+            return;
+        }
+        if(['stock_movements','stock_ageing'].includes(report.intent) && report.scope){
+            const ageing=report.intent==='stock_ageing';
+            const actions=$('<div class="assist-record-actions">').appendTo(feed);
+            recordLink(actions,'#/stocklogs','View stock logs');
+            if((ageing || report.stock_direction==='outliers') && report.presentation?.rows?.length){
+                downloadButton(actions,report.scope.branch_id,async current=>{
+                    if(!current())return 0;
+                    const {columns,rows,currencyDigits}=report.presentation;
+                    const data=ageing ? rows.map(([age,value,n])=>[age,value.toFixed(currencyDigits),n]) : rows;
+                    saveCsv(['\uFEFF',csvRow(columns),...data.map(row=>csvRow(row))],ageing?'stock_ageing':'stock_adjustment_review');
+                    return rows.length;
+                });
+            }
+            return;
+        }
+        const breakdowns={
+            profit_opportunities:{page:'#/sales',file:'profit_opportunities',fields:['Product','Units below cost','Sale lines','Overall gross profit','Shortfall','Next step']},
+            purchase_budget:{page:'#/purchaseorders',file:'purchase_budget',fields:['Item','Need','Buy','Unit cost','Spend','Status']},
+            sales_forecast:{page:'#/sales',file:'sales_forecast',fields:['Month','Actual sales','Bills','Past estimate','Forecast month','Forecast sales','Mean absolute error']},
+            daily_discounts:{page:'#/sales',file:'daily_discounts',fields:['Sale date','Discounts','Discounted bills']},
+            daily_refunds:{page:'#/sales',file:'daily_refunds',fields:['Return date','Refunds','Returns']},
+            weekly_sales:{page:'#/sales',file:'weekly_sales',fields:['Week starting','Sales','Bills','Period']},
+            monthly_sales:{page:'#/sales',file:'monthly_sales',fields:['Month','Sales','Bills','Period']},
+            payment_mix:{page:'#/paymentReport',file:'sales_by_payment',fields:['Payment method','Sales','Share (%)']},
+            category_performance:{page:'#/categoryReport',file:'sales_by_category',fields:['Category','Sales','Share (%)','Units sold']},
+        };
+        if(report.customer_profile && report.scope && /^[a-f0-9]{24}$/i.test(report.customer_id)) {
+            const actions=$('<div class="assist-record-actions assist-profile-actions assist-sales-downloads">').appendTo(feed);
+            const revision=scopeRevision;
+            recordLink(actions,'#/customers/'+report.customer_id,'View customer').on('click',event=>{
+                if(revision!==scopeRevision||String(PosnicPro.local.get('branch_id_set'))!==report.scope.branch_id)
+                    event.preventDefault();
+                else if(!event.ctrlKey&&!event.metaKey&&!event.shiftKey)setOpen(false);
+            });
+            if(!report.presentation?.rows?.length || !report.profile_check)return;
+            downloadButton(actions,report.scope.branch_id,async current=>{
+                if(!current())return 0;
+                const {columns,rows,name,period}=await request('reports/customer-profile',{
+                    report_branch:report.scope.branch_id,customer_id:report.customer_id,mode:report.customer_profile,
+                    period:report.period,from:report.scope.from,to:report.scope.to,check:report.profile_check
+                });
+                if(!current())return 0;
+                saveCsv(['\uFEFF',csvRow(['Customer','Period',...columns]),...rows.map(row=>csvRow([name,period,...row]))],report.customer_profile==='statement'?'customer_statement':'customer_products');
+                return rows.length;
+            },report.customer_profile==='statement'?'Download full statement CSV':'Download product CSV');
+            return;
+        }
+        const breakdown=breakdowns[report.intent];
+        if(breakdown && report.scope){
+            const views=report.presentations || [report.presentation];
+            if (!views.some(view=>view?.rows?.length)) return;
+            if (views.every(view=>view?.currency && view.columns.length+(report.intent==='sales_forecast'?3:0)===breakdown.fields.length)){
+                const actions=$('<div class="assist-record-actions">').appendTo(feed);
+                recordLink(actions,breakdown.page,breakdown.page==='#/sales'
+                    ? i18n.t('lang_sales_history','Sales History') : i18n.t('lang_view_report','View report'));
+                downloadButton(actions,report.scope.branch_id,async current=>{
+                    if(!current())return 0;
+                    const warnings=views.some(view=>view.warning);
+                    const ranges=report.intent==='sales_forecast' && views.every(view=>view.projection);
+                    const lines=views.flatMap(view=>{
+                        const coverage=warnings?[view.warning||'']:[];
+                        const history=view.rows.map(row=>csvRow([view.currency,...row.map((cell,i)=>
+                            i===view.currencyColumn&&Number.isFinite(cell)&&Number.isInteger(view.currencyDigits)&&
+                            view.currencyDigits>=0&&view.currencyDigits<=4 ? cell.toFixed(view.currencyDigits):cell),
+                            ...(ranges?['','','','','']:[]),...coverage]));
+                        // Keep projections additive per currency. Repeating the estimate on
+                        // historical rows overstates the outlook when a workbook sums it.
+                        if(ranges){
+                            const {month,value,low,high}=view.projection;
+                            history.push(csvRow([view.currency,'','','','',month,value,view.stats[1][1],low,high,...coverage]));
+                        }
+                        return history;
+                    });
+                    saveCsv(['\uFEFF',csvRow(['Currency',...breakdown.fields,...(ranges?['Historical error range low','Historical error range high']:[]),...(warnings?['Coverage']:[])]),...lines],breakdown.file);
+                    return lines.length;
+                },report.intent==='profit_opportunities'?'Download displayed CSV':undefined);
+                if(report.intent==='payment_mix')
+                    downloadButton(actions,report.scope.branch_id,current=>exportReport(report,current),'Receipt details CSV');
+                return;
+            }
+        }
         // Older saved totals only carry the bill count in the answer.
         const oldEmptyTotal=report.intent==='recorded_total' && report.sales_export?.empty===undefined && / across 0 bills\./.test(report.answer||'');
         if(!report.scope || oldEmptyTotal || report.sales_export?.empty || report.sales_summary?.bills===0 || report.recent_sales?.entries?.length===0)return;
         if(!report.sales_export&&!reportTables[report.intent]){
-            const pages=['#/expiryreport','#/receivings','#/taxpayable','#/taxreport','#/paymentreport','#/itemreport','#/categoryreport','#/lowstockitems'];
+            const pages=['#/registerreport','#/expiryreport','#/receivings','#/taxpayable','#/taxreport','#/paymentreport','#/itemreport','#/categoryreport','#/lowstockitems'];
             const page=String(report.link||'').toLowerCase();
-            if(pages.includes(page))recordLink($('<div class="assist-record-actions">').appendTo(feed),page,i18n.t('lang_view_report','View report'));
+            const expiryPage = report.intent === 'expiry_report' && /^#\/expiryreport\/range\/(?:any|\d{4}-\d{2}-\d{2})\/\d{4}-\d{2}-\d{2}$/.test(page);
+            if(pages.includes(page) || expiryPage)recordLink($('<div class="assist-record-actions">').appendTo(feed),page,i18n.t('lang_view_report','View report'));
             return;
         }
         const actions=$('<div class="assist-record-actions">').appendTo(feed);
-        const day=report.sales_summary?.day;
+        const day=report.sales_summary?.day || report.recent_sales?.day;
+        actions.addClass('assist-sales-downloads').attr({role:'group','aria-label':i18n.t('lang_sales_report','Sales report')});
+        const status=$('<small role="status" aria-atomic="true">').appendTo(actions);
         if(day && /^\d{4}-\d{2}-\d{2}$/.test(day)){
             const pdf=$('<button type="button">').text(i18n.t('lang_day_end_pdf','Day-End PDF')).appendTo(actions);
+            pdf.addClass('assist-day-pdf').prepend('<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>');
             pdf.on('click',async()=>{
                 const generation=scopeRevision;
                 const current=()=>generation===scopeRevision && pdf[0].isConnected && String(PosnicPro.local.get('branch_id_set'))===report.scope.branch_id;
                 if(!current()){status.text(i18n.t('lang_switch_to_the_report_outlet_to_download_it','Switch to the report outlet to download it.'));return;}
-                pdf.prop('disabled',true);status.text(i18n.t('lang_preparing_pdf','Preparing PDF…'));
+                if(actions.attr('aria-busy')==='true')return;
+                setDownloadBusy(actions,true);
+                status.removeAttr('data-error').text(i18n.t('lang_preparing_pdf','Preparing PDF…'));
                 try{
                     const blob=await new Promise((resolve,reject)=>PosnicPro.get({url:'sales/dailyReportPdf',responseType:'blob',data:{branch:report.scope.branch_id,type:'Daily',starting_date:day,ending_date:day}},resolve,reject));
                     if(!current())return;
-                    if(blob.type!=='application/pdf')throw Error();
+                    if(!blob || blob.type!=='application/pdf' || await blob.slice(0,5).text()!=='%PDF-')throw Error();
+                    if(!current())return;
                     PosnicPro.reportExport._download(blob,'day-end-'+day+'.pdf');
                     status.text(i18n.t('lang_pdf_downloaded','PDF downloaded.'));
-                }catch(error){if(current())status.text(error?.status===403?i18n.t('lang_report_access_is_required','Report access is required.'):i18n.t('lang_day_end_pdf_failed','Could not download the Day-End PDF. Please try again.'));}
-                finally{pdf.prop('disabled',false);}
+                }catch(error){if(current())status.attr('data-error','true').text(error?.status===409?i18n.t('lang_day_pdf_currency_conflict','Receipts have different currencies or decimal places. Download the full CSV to review them.'):error?.status===403?i18n.t('lang_report_access_is_required','Report access is required.'):i18n.t('lang_day_end_pdf_failed','Could not download the Day-End PDF. Please try again.'));}
+                finally{
+                    setDownloadBusy(actions,false);
+                    if(current() && pdf[0]===document.activeElement)
+                        actions[0].scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
+                }
             });
         }
         if(report.recent_sales?.periodList){
@@ -534,18 +3979,90 @@ $(function () {
                 if(location.hash==='#/sales'){event.preventDefault();PosnicPro.sales.showDataTablePage();}
             });
         }
-        const button=$('<button type="button">').text(i18n.t('lang_download_full_csv','Download full CSV')).appendTo(actions);
-        const status=$('<small role="status">').appendTo(actions);
+        downloadButton(actions,report.scope.branch_id,current=>exportReport(report,current),undefined,status);
+    }
+    function setDownloadBusy(actions,busy){
+        actions.attr('aria-busy',busy?'true':null).children('button').attr('aria-disabled',busy?'true':null);
+    }
+    function downloadButton(actions,branch,download,label,sharedStatus){
+        const button=$('<button type="button">').text(label || i18n.t('lang_download_full_csv','Download full CSV')).appendTo(actions);
+        const status=sharedStatus || $('<small role="status">').appendTo(actions);
         button.on('click',async()=>{
+            if(actions.attr('aria-busy')==='true')return;
             const generation=scopeRevision;
-            const current=()=>generation===scopeRevision&&button[0].isConnected&&String(PosnicPro.local.get('branch_id_set'))===report.scope.branch_id;
+            const current=()=>generation===scopeRevision&&button[0].isConnected&&String(PosnicPro.local.get('branch_id_set'))===branch;
             if(!current()){status.text(PosnicPro.i18n.t('lang_switch_to_the_report_outlet_to_download_it', 'Switch to the report outlet to download it.'));return;}
-            button.prop('disabled',true);status.text('Preparing report…');
+            if(sharedStatus)setDownloadBusy(actions,true);
+            else button.prop('disabled',true);
+            status.removeAttr('data-error').text('Preparing report…');
             try{
-                const count=await exportReport(report,current);
+                const count=await download(current);
                 if(current())status.text(count?'CSV downloaded.':i18n.t('lang_no_records_to_export','No records to export'));
-            }catch(error){status.text(error.message);}finally{button.prop('disabled',false);}
+            }catch(error){if(current())status.attr('data-error','true').text(error.message);}finally{
+                if(sharedStatus)setDownloadBusy(actions,false);
+                else button.prop('disabled',false);
+                if(current() && button[0]===document.activeElement && sharedStatus)
+                    actions[0].scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
+            }
         });
+    }
+    function invoicePageValid(reply){
+        const report=reply.invoice_list;
+        if(!report || reply.intent!=='cancelled_invoices' ||
+            !reply.scope?.branch_id || reply.scope.branch_id!==String(PosnicPro.local.get('branch_id_set')))return false;
+        const {total,page,pages,entries,previous,next}=report;
+        if(!Number.isSafeInteger(total) || total<0 || !Number.isInteger(page) || page<1 || page>999999 ||
+            pages!==Math.max(1,Math.ceil(total/10)) || !Array.isArray(entries) ||
+            entries.length!==Math.min(10,Math.max(0,total-10*(page-1))))return false;
+        // Older saved replies carry the date window only in the heading.
+        const period=report.window ?? String(reply.answer).split(' · ')[1] ?? '';
+        if(typeof period!=='string' || (period && !/^(today|yesterday|(?:last|this) (?:week|month|year))$/.test(period)))return false;
+        const pageRequest=n=>'Show cancelled invoices'+(period?' '+period:'')+' page '+n;
+        return previous===(page>1?pageRequest(Math.min(pages,page-1)):undefined) &&
+            next===(page<pages?pageRequest(page+1):undefined) &&
+            entries.every(row=>typeof row?.id==='string' && /^[a-f0-9]{24}$/i.test(row.id) &&
+                typeof row.number==='string' && row.number.trim() &&
+                ['customer','cancelled','reason'].every(key=>typeof row[key]==='string')) &&
+            new Set(entries.map(row=>row.id.toLowerCase())).size===entries.length;
+    }
+    function cancelledInvoiceList(reply,saved=false){
+        if(!invoicePageValid(reply)){
+            $('<div class="assist-answer assist-invalid-invoice-list" role="alert">')
+                .text(i18n.t('lang_assist_cancelled_unavailable','The cancelled invoice list could not be verified for this outlet. Run the report again.')).appendTo(feed);
+            return;
+        }
+        const report=reply.invoice_list;
+        const revision=turn,generation=scopeRevision;
+        if(!report.entries.length && !report.previous){answerLine(reply);return;}
+        const card=$('<section class="assist-sale-review assist-invoice-list" aria-label="Cancelled invoices">').appendTo(feed);
+        $('<strong class="assist-invoice-heading">').text(reply.answer).appendTo(card);
+        const wrap=$('<div class="assist-transactions-scroll" tabindex="0" role="region" aria-label="Invoice details">').appendTo(card);
+        const table=$('<table>').appendTo(wrap);
+        const header=$('<tr>').appendTo($('<thead>').appendTo(table));
+        for(const name of ['Invoice','Cancelled','Reason'])$('<th scope="col">').text(name).appendTo(header);
+        const body=$('<tbody>').appendTo(table);
+        for(const entry of report.entries){
+            const row=$('<tr>').appendTo(body), cell=$('<td>').appendTo(row);
+            $('<a>').attr('href','#/invoices/'+encodeURIComponent(entry.id)).text(entry.number).appendTo(cell);
+            if(entry.customer)$('<small>').text(entry.customer).appendTo(cell);
+            $('<td>').text(entry.cancelled || '—').appendTo(row);
+            $('<td>').text(entry.reason || '—').appendTo(row);
+        }
+        if(report.pages>1 || report.previous){
+            const controls=$('<div class="assist-record-actions">').appendTo(card);
+            $('<span>').text('Page '+report.page+' of '+report.pages).appendTo(controls);
+            if(saved)return;
+            for(const [label,prompt] of [['Previous page',report.previous],['Next page',report.next]]){
+                if(prompt)$('<button type="button" class="assist-inline-action">').text(label).appendTo(controls).on('click',()=>{
+                    if(sending || capture || editing || queue.length || pendingCash?.awaitingResolution() ||
+                        revision!==turn || generation!==scopeRevision || !card[0].isConnected ||
+                        !invoicePageValid(reply))return;
+                    queue.push({text:prompt,cards:[]});
+                    drain();
+                });
+            }
+        }
+        return card[0];
     }
     function recentSales(report){
         if(!report.entries.length){line(report.heading);return;}
@@ -553,16 +4070,21 @@ $(function () {
         $('<strong>').text(report.heading).appendTo(card);
         const wrap=$('<div class="assist-transactions-scroll">').appendTo(card);
         const table=$('<table>').appendTo(wrap), head=$('<tr>').appendTo($('<thead>').appendTo(table));
-        for(const label of [i18n.t('lang_receipt_title','Receipt'),i18n.t('lang_date_title','Date'),...(report.periodList?[i18n.t('lang_payment_method','Payment method')]:[]),i18n.t('lang_total','Total')])$('<th scope="col">').text(label).appendTo(head);
+        for(const label of [i18n.t('lang_receipt_title','Receipt'),i18n.t('lang_date_title','Date'),...(report.periodList && !report.outstanding?[i18n.t('lang_payment_method','Payment method')]:[]),i18n.t('lang_total','Total'),...(report.outstanding?[i18n.t('lang_balance_due_2','Balance due')]:[])])$('<th scope="col">').text(label).appendTo(head);
         const body=$('<tbody>').appendTo(table);
         for(const row of report.entries){
             const tr=$('<tr>').appendTo(body),receipt=$('<td>').appendTo(tr);
             if(/^[a-f0-9]{24}$/i.test(row.id))$('<a>').attr('href','#/sales/'+row.id).text(row.receipt).appendTo(receipt);
             else receipt.text(row.receipt);
             if((report.periodList || report.single) && row.customer)$('<small>').text(row.customer).appendTo(receipt);
-            $('<td>').text(row.date).appendTo(tr);
-            if(report.periodList)$('<td>').text(row.payment||'—').appendTo(tr);
+            const dateCell=$('<td>').appendTo(tr);
+            for(const part of String(row.date).split(' ')){
+                if(dateCell.children().length)dateCell.append(' ');
+                $('<span>').text(part).appendTo(dateCell);
+            }
+            if(report.periodList && !report.outstanding)$('<td>').text(row.payment||'—').appendTo(tr);
             $('<td>').text(row.amount).appendTo(tr);
+            if(report.outstanding)$('<td>').text(row.balance).appendTo(tr);
         }
         if(report.single){
             const row=report.entries[0];
@@ -573,13 +4095,24 @@ $(function () {
                 const body=$('<tbody>').appendTo(lines);
                 for(const item of row.lines){
                     const tr=$('<tr>').appendTo(body);
-                    for(const value of [item.name,item.qty,item.price])$('<td>').text(value??'—').appendTo(tr);
+                    const amount=Number(item.price);
+                    const price=item.price!=null && String(item.price).trim() && Number.isFinite(amount) && row.currency
+                        ? row.currency+' '+amount.toLocaleString('en',{useGrouping:false,minimumFractionDigits:row.currencyDigits ?? 2,maximumFractionDigits:Math.max(row.currencyDigits ?? 2,8)})
+                        : item.price;
+                    for(const value of [item.name,item.qty,price])$('<td>').text(value??'—').appendTo(tr);
                 }
             }
             saleActions(row.id,row.receipt,card);
             return;
         }
-        if(report.periodList)return;
+        // A filtered search can resolve to one invoice without being a latest-sale query.
+        if(report.periodList){
+            if(report.entries.length===1 && !report.outstanding){
+                const row=report.entries[0];
+                saleActions(row.id,row.receipt,card);
+            }
+            return;
+        }
         const actions=$('<div class="assist-record-actions">').appendTo(card);
         $('<button type="button">').text(i18n.t('lang_download_csv','Download CSV')).appendTo(actions).on('click',()=>{
             saveCsv(['\uFEFF',csvRow(['Receipt','Date (outlet time)','Total']),...report.entries.map(row=>csvRow([row.receipt,row.date,row.amount]))],'recent-sales-'+report.entries[0].date.slice(0,10));
@@ -602,48 +4135,428 @@ $(function () {
         }
         $('<footer>').text(i18n.t('lang_bills','Bills')+' · '+summary.bills).appendTo(card);
     }
+    const paymentLabel=method=>method==='Upi'?'UPI':method;
+    function recordedLabel(bill){
+        if(bill?.payment_method)return paymentLabel(bill.payment_method)+' sale recorded.';
+        if(bill?.credit)return 'Credit sale recorded.';
+        return bill?.allocation?'Sale recorded.':i18n.t('lang_cash_sale_recorded','Cash sale recorded.');
+    }
+    function showCashTender(host,record,bill){
+        if(!Number.isFinite(record.cash_received)||!Number.isFinite(record.change_due))return;
+        const totals=$('<div class="assist-receipt-totals">').appendTo(host);
+        for(const [label,value] of [[i18n.t('lang_cash_received','Cash received'),record.cash_received],
+            [i18n.t('lang_change_due','Change due'),record.change_due]]){
+            $('<span>').text(label).appendTo(totals);
+            $('<span>').text(bill.currency+' '+value.toFixed(bill.currencyDigits ?? 2)).appendTo(totals);
+        }
+    }
+    function completedReceipt(card,saved,bill,message){
+        card.children('.assist-price-update').remove();
+        card.addClass('assist-completed');
+        card.children('strong').first().text(i18n.t('lang_sales_receipt_2','Sales Receipt'));
+        showCashTender(card,saved,bill || {currency:''});
+        return $('<div class="assist-sale-saved" role="status" tabindex="-1">')
+            .text(message || recordedLabel(bill)+' Receipt '+saved.sale_number+'.').appendTo(card);
+    }
     function receiptReview(host,result,question=true){
         const bill=result.receipt_summary;
-        if(!bill?.lines?.length){$('<div class="assist-answer">').text(result.answer).appendTo(host);return;}
-        const card=$('<section class="assist-sale-review">').data('bill',bill).data('version',result.revision||0).appendTo(host);
-        $('<strong>').text(i18n.t('lang_sales_receipt_2','Sales Receipt')).appendTo(card);
+        const amount = value => (typeof value === 'number' || typeof value === 'string' && value.trim() !== '') && Number.isFinite(Number(value));
+        const digits = bill?.currencyDigits ?? 2;
+        if (!Array.isArray(bill?.lines) || !bill.lines.length || !Number.isInteger(digits) || digits < 0 || digits > 4 ||
+            !amount(bill.total) || !amount(bill.tax) || !consistentAllocation(bill,digits) ||
+            !bill.lines.every(item => typeof item?.item_name === 'string' && amount(item.qty) && Number(item.qty) > 0 && amount(item.unit_price))) {
+            $('<div class="assist-answer">').text(i18n.t('lang_assist_receipt_incomplete','The receipt details are incomplete. Reopen the sale to review the items and total.')).appendTo(host);
+            return;
+        }
+        const card=$('<section class="assist-sale-review">').data('bill',bill).data('review',result.cash_review).data('version',result.revision||0).appendTo(host);
+        const cancelled=result.checkout_status==='cancelled' || result.answer==='Checkout cancelled.';
+        const archived=!question && !cancelled && !result.parked_sale && !result.sale_number;
+        const heading=archived ? (result.checkout_status==='superseded'?'Earlier checkout review':'Checkout review') :
+            cancelled ? i18n.t('lang_checkout_cancelled','Checkout cancelled.') : i18n.t('lang_sales_receipt_2','Sales Receipt');
+        $('<strong>').text(heading).appendTo(card);
+        if(archived){
+            const notice=result.checkout_status==='superseded'?'See the later review in this conversation.' :
+                bill.split_draft?'The payment split was incomplete at this revision.' :
+                'No matching receipt verified. Check Sales History before starting another sale.';
+            $('<small class="assist-checkout-notice">').text(notice).appendTo(card);
+            if(result.checkout_status!=='superseded')recordLink($('<div class="assist-record-actions">').appendTo(card),'#/sales','Sales History');
+        }
         $('<small>').text(bill.customer).appendTo(card);
+        if(bill.bundle_offer && bill.bundle_name && Number.isSafeInteger(bill.bundle_count)){
+            $('<div class="assist-bundle-label">').text(bill.bundle_count+' × '+bill.bundle_name).appendTo(card);
+        }
         const table=$('<table>').appendTo(card);
         const head=$('<tr>').appendTo($('<thead>').appendTo(table));
         for(const label of [i18n.t('lang_item','Item'),i18n.t('lang_quantity_title','Qty'),i18n.t('lang_unit_price','Unit price')]){
             $('<th scope="col">').text(label).appendTo(head);
         }
-        const money=value=>bill.currency+' '+Number(value).toFixed(2);
+        const money=value=>bill.currency+' '+Number(value).toFixed(bill.currencyDigits ?? 2);
         const rows=$('<tbody>').appendTo(table);
         for(const item of bill.lines){
             const row=$('<tr>').appendTo(rows);
             const name=$('<td>').text(item.item_name).appendTo(row);
+            if(item.customer_price===true)$('<small class="assist-customer-price">').text(i18n.t('lang_customer_price','Customer price')).appendTo(name);
             if(item.discount_amount||item.discount_percentage)$('<small>').text(item.discount_amount?
                 i18n.t('lang_discount_amount','Discount amount')+' '+money(item.discount_amount):
-                i18n.t('lang_discount','Discount %')+' '+item.discount_percentage+'%').appendTo(name);
+                i18n.t('lang_discount_percentage','Discount')+' '+item.discount_percentage+'%').appendTo(name);
             $('<td>').text(item.qty).appendTo(row);
             $('<td>').text(money(item.unit_price)).appendTo(row);
         }
         const totals=$('<div class="assist-receipt-totals">').appendTo(card);
+        if (bill.discount_percent) {
+            const full=Number.isFinite(bill.subtotal)&&Number.isFinite(bill.discount_value);
+            if(full){
+                $('<span>').text(i18n.t('lang_subtotal','Subtotal')).appendTo(totals);
+                $('<span>').text(money(bill.subtotal)).appendTo(totals);
+            }
+            const label=i18n.t('lang_discount','Discount'),rate=bill.discount_percent+'%';
+            $('<span>').text(full?label+' ('+rate+')':label).appendTo(totals);
+            $('<span>').text(full?'−'+money(bill.discount_value):rate).appendTo(totals);
+        }
         $('<span>').text(i18n.t('lang_tax','Tax :')).appendTo(totals);
         $('<span>').text(money(bill.tax)).appendTo(totals);
-        $('<strong>').text(i18n.t('lang_total','Total')).appendTo(totals);
+        $('<strong>').text(bill.credit?'Amount owed':i18n.t('lang_total','Total')).appendTo(totals);
         $('<strong>').text(money(bill.total)).appendTo(totals);
-        if(question)$('<p class="assist-payment-question">').text(i18n.t('lang_have_you_received_the_cash','Have you received the cash?')).appendTo(host);
+        if(bill.split_draft){
+            const delta=splitBalance(bill,digits);
+            const note=$('<div class="assist-rebalance" role="status">').appendTo(totals);
+            $('<strong>').text(delta>0?'Still to allocate':'Overallocated').appendTo(note);
+            $('<strong>').text(money(Math.abs(delta)/10**digits)).appendTo(note);
+            $('<small>').text(Object.entries(bill.split_draft).map(([method,amount])=>
+                paymentLabel(method)+' '+money(amount)).join(' · ')).appendTo(note);
+        }
+        for(const [method,amount] of Object.entries(bill.allocation||{})){
+            $('<span>').text(method==='Upi'?'UPI':method).appendTo(totals);
+            $('<span>').text(money(amount)).appendTo(totals);
+        }
+        if(bill.payment_method){
+            $('<span>').text('Payment').appendTo(totals);
+            $('<span>').text(paymentLabel(bill.payment_method)).appendTo(totals);
+        }
+        if(question)$('<p class="assist-payment-question">').text(bill.split_draft?
+            'The total changed. Update the split or choose one payment method before confirming.':bill.payment_method?
+            'Verify '+money(bill.total)+' received by '+paymentLabel(bill.payment_method)+' before saving. This will not charge the customer.':bill.credit?'Record this total as owed by '+bill.customer+'?':bill.allocation?'Have you received all split payments?':i18n.t('lang_have_you_received_the_cash','Have you received the cash?')).appendTo(host);
         return card;
     }
-    function viewSavedRecord(payload){
+    function viewSavedRecord(payload,recordHost=feed){
+        if(payload.catalog_kind==='category' && /^[a-f\d]{24}$/i.test(payload.categoryId)){
+            const actions=$('<div class="assist-record-actions">').appendTo(recordHost);
+            recordLink(actions,'#/categories/'+payload.categoryId,'Open category').on('click',()=>setOpen(false));
+        }
+        if((payload.catalog_kind==='categorise' && (payload.outcome || (!payload.proposal && payload.presentation))) || (payload.catalog_kind==='barcodes' && payload.outcome) || (['category_prices','margin_prices','cost_prices'].includes(payload.catalog_kind) && (payload.outcome?.skipped?.length || payload.outcome?.restored || payload.outcome?.historyMissing?.length))){
+            const actions=$('<div class="assist-record-actions">').appendTo(feed);
+            recordLink(actions,'#/items','Review items').on('click',()=>setOpen(false));
+        }
+        if(payload.intent==='catalog_saved' && ['archive','restore'].includes(payload.catalog_kind)){
+            const actions=$('<div class="assist-record-actions">').appendTo(recordHost);
+            const open=window.PosnicPro?.items?.availability;
+            if(typeof open==='function'){
+                $('<button type="button" class="assist-inline-action">').text('Product availability')
+                    .appendTo(actions).on('click',()=>{setOpen(false);open(payload.productSearch);});
+            }else{
+                const exact=/^[a-f\d]{24}$/i.test(payload.itemId);
+                recordLink(actions,exact?'#/items/'+payload.itemId:'#/items',exact?'Open item':'Open Items').on('click',()=>setOpen(false));
+            }
+            return;
+        }
+        if(payload.intent==='refund_print' && /^[a-f\d]{24}$/i.test(payload.refund_print_id)){
+            const actions=$('<div class="assist-record-actions">').appendTo(feed);
+            recordLink(actions,'#/sales/'+payload.refund_print_id+'/returnprint',i18n.t('lang_print_refund_receipt','Print refund receipt'))
+                .on('click',event=>{if(!event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey)setOpen(false);});
+        }
         if(['sale_editor','sale_return'].includes(payload.intent) && /^[a-f\d]{24}$/i.test(payload.receipt_context)){
             const actions=$('<div class="assist-record-actions">').appendTo(feed);
-            if(payload.intent==='sale_return')recordLink(actions,'#/sales/'+payload.receipt_context+'/return',i18n.t('lang_return_sale','Return Sale'));
-            else recordLink(actions,'#/sales/'+payload.receipt_context+'/edit',i18n.t('lang_edit_this_bill','Edit this bill'));
+            const returning=payload.intent==='sale_return';
+            if(returning){
+                const endpoint='receipts/'+payload.receipt_context+'/refund-preview';
+                const details=$('<div class="assist-refund-review" hidden>').insertAfter(actions);
+                const title=$('<strong class="assist-refund-title">').appendTo(details);
+                const status=$('<p role="status" tabindex="-1">').attr('id','assist-refund-'+(++refundStatusIndex)).appendTo(details);
+                let form, confirm;
+                function focusReview(target=status){
+                    if(!active() || !details.is(':visible'))return;
+                    const current=document.activeElement;
+                    if(current!==document.body && current!==preview[0] && !details[0].contains(current))return;
+                    target[0].focus({preventScroll:true});
+                    const area=feed[0].getBoundingClientRect(), rect=target[0].getBoundingClientRect();
+                    if(rect.top<area.top+6 || rect.bottom>area.bottom-6)
+                        feed[0].scrollTop+=rect.top-area.top-Math.max(6,(area.height-rect.height)/2);
+                }
+                const generation=scopeRevision, outlet=PosnicPro.local.get('branch_id_set');
+                let retired=false;
+                const active=()=>!retired && generation===scopeRevision && details[0].isConnected &&
+                    outlet===PosnicPro.local.get('branch_id_set');
+                function offerConfirmation(quote,unlock){
+                    confirm?.remove();confirm=null;
+                    if(!active() || !quote.review_id || access.mode==='read')return;
+                    const amount=quote.currency+' '+Number(quote.return_amount).toFixed(quote.currencyDigits ?? 2);
+                    const receipt='receipts/'+payload.receipt_context+'/refund-';
+                    const review={review_id:quote.review_id};
+                    let checking=false,submitted=false;
+                    const button=confirm=$('<button type="button" class="assist-inline-action">')
+                        .text('Record refund · '+amount).appendTo(details);
+                    const recovery={check,focus:()=>{
+                        details[0].scrollIntoView({block:'center'});
+                        (button.prop('disabled')?status.attr('tabindex','-1'):button)[0].focus({preventScroll:true});
+                    }};
+                    function release(){
+                        if(pendingRefund===recovery)pendingRefund=null;
+                    }
+                    function recorded(result){
+                        if(!active() || !result || !/^[a-f\d]{24}$/i.test(result.sale_id) ||
+                            typeof result.return_id!=='string' || !result.return_id.trim() ||
+                            !Number.isFinite(result.return_amount) || result.return_amount!==quote.return_amount)return false;
+                        release();
+                        form?.remove();button.remove();
+                        returnTables.get(payload)?.remove();
+                        returnTables.delete(payload);
+                        status.text('Refund recorded · '+result.return_id+' · '+amount);
+                        recordLink(actions,'#/sales/'+result.sale_id+'/returnprint','Refund receipt');
+                        if(quote.items.some((line,i)=>line.quantity!==quote.available[i]?.quantity) || quote.items.length!==quote.available.length){
+                            draft=undefined;
+                            preview.prop('hidden',false).text('Preview remaining refund').prop('disabled',false);
+                            saleLink.prop('hidden',false);
+                        }else preview.remove();
+                        focusReview();
+                        return true;
+                    }
+                    function unknown(message){
+                        status.text(message+' Check '+amount+' before returning any money.');
+                        button.text('Check refund status').prop('disabled',false);
+                    }
+                    async function check(){
+                        if(!active() || checking || pendingRefund!==recovery)return;
+                        checking=true;
+                        button.prop('disabled',true);
+                        status.text('Checking refund status…');
+                        try{
+                            const data=await request(receipt+'status',review);
+                            if(!active())return;
+                            const summary=data?.summary;
+                            if(!summary || summary.receipt!==quote.receipt || summary.currency!==quote.currency ||
+                                summary.return_amount!==quote.return_amount || summary.currencyDigits!==quote.currencyDigits){
+                                unknown('The refund details could not be verified.');
+                            }else if(data.state==='ready'){
+                                submitted=false;
+                                release();
+                                unlock();
+                                status.text('No refund recorded for this review. Confirm to refund '+amount+'.');
+                                button.text('Confirm refund · '+amount).prop('disabled',false);
+                            }else if(data.state!=='recorded' || !recorded(data.result)){
+                                unknown(data.state==='processing'?'The refund is still processing.':'Refund not verified.');
+                            }
+                        }catch(error){
+                            if(!active())return;
+                            if([400,403,404,409].includes(error.status)){
+                                release();
+                                form?.remove();button.remove();
+                                status.text('Refund not verified. Check Sales History before returning any money.');
+                                recordLink(actions,'#/sales/'+payload.receipt_context,'View sale');
+                            }else unknown('Unable to verify this refund.');
+                        }finally{checking=false;}
+                    }
+                    button.on('click',async function(){
+                        if(!active() || this.disabled)return;
+                        if(submitted)return check();
+                        if(sending)return;
+                        if(pendingRefund)return pendingRefund.focus();
+                        if(!access.cloud || access.mode==='read' || changingAccess){
+                            status.text('Check your access before recording a refund.');
+                            return;
+                        }
+                        const register=window.PosnicPro?.sales?.saleRegisterId?.();
+                        if('return_register_id' in review && register!==review.return_register_id){
+                            status.text('The active register changed. Preview the refund again.');
+                            button.remove();preview.prop('disabled',false);return;
+                        }
+                        review.return_register_id=register;
+                        submitted=true;
+                        pendingRefund=recovery;
+                        saleLink.prop('hidden',true);
+                        checking=true;
+                        details.find('button,input').prop('disabled',true);preview.prop('disabled',true);
+                        status.text('Recording refund…');
+                        try{
+                            const result=await request(receipt+'confirm',review);
+                            if(recorded(result))return;
+                        }catch{
+                            // A failed acknowledgement is not proof that the till was unchanged.
+                        }finally{checking=false;}
+                        await check();
+                    });
+                }
+                let draft=payload.refund_request;
+                const preview=$('<button type="button">').text(draft
+                    ? (draft.selection.length?'Preview selected refund':'Choose items to return')
+                    : 'Preview full refund').appendTo(actions);
+                if(payload.refund_turn)details.one('retireRefund',()=>{
+                    retired=true;
+                    preview.remove();
+                    if(!details.prop('hidden') && !actions.find('a[href*="/returnprint"]').length){
+                        details.empty().append($('<p role="status">').text('Previous refund review closed. Start a new review to continue.'));
+                    }
+                });
+                function previewError(error){
+                    status.text(error.message);
+                    if(error.status!==409)return;
+                    form?.remove();confirm?.remove();
+                    returnTables.get(payload)?.remove();
+                    returnTables.delete(payload);
+                    title.text('Review paused');
+                    status.text('Reload the receipt and select the items again. No refund was submitted.');
+                    if(!/receipt changed/i.test(error.message))status.text(error.message);
+                    draft={selection:[]};
+                    preview.prop('hidden',true);
+                    $('<button type="button" class="assist-refresh-return">').text('Reload receipt').appendTo(details)
+                        .one('click',function(){this.remove();preview.trigger('click');})
+                        .trigger('focus');
+                }
+                preview.on('click',async function(event){
+                    if(pendingRefund)return pendingRefund.focus();
+                    this.disabled=true;
+                    form?.remove();confirm?.remove();details.prop('hidden',false);
+                    status.text('Loading refund preview…');
+                    try{
+                        const choosing=draft && !draft.selection.length;
+                        const quote=await request(endpoint,{...(choosing?{choose_only:true}:draft),refund_turn:payload.refund_turn});
+                        if(!active())return;
+                        title.text('Return · '+quote.receipt);
+                        status.text(choosing?'Choose quantities, then preview the refund.':(draft?'Selected refund: ':quote.expected_return_count?'Remaining refund: ':'Full refund: ')+quote.currency+' '+Number(quote.return_amount).toFixed(quote.currencyDigits ?? 2)+'.');
+                        form=$('<form>').appendTo(details);
+                        const fields=quote.available.map(line=>{
+                            const row=$('<div class="assist-refund-line">').appendTo(form);
+                            const description=$('<div>').appendTo(row);
+                            $('<strong>').text(line.name).appendTo(description);
+                            $('<small>').text('Available to return: '+line.quantity).appendTo(description);
+                            const stepper=$('<div class="assist-cart-stepper">').appendTo(row);
+                            const step=(delta,label,symbol)=>$('<button type="button">')
+                                .attr({'data-refund-step':delta,'aria-label':label+' return quantity for '+line.name})
+                                .text(symbol).appendTo(stepper).on('click',()=>adjust(delta));
+                            const minus=step(-1,'Decrease','−');
+                            const input=$('<input type="number" inputmode="decimal" min="0" step="0.001" required>')
+                                .attr({max:line.quantity,'aria-label':'Return quantity for '+line.name}).val(draft?(draft.selection.find(item=>item.key===line.key)?.quantity ?? 0):line.quantity).appendTo(stepper);
+                            const plus=step(1,'Increase','+');
+                            function refresh(){
+                                const value=input[0].valueAsNumber;
+                                minus.prop('disabled',input.prop('disabled') || !(value>0));
+                                plus.prop('disabled',input.prop('disabled') || value>=line.quantity);
+                            }
+                            function adjust(delta){
+                                if(input.prop('disabled'))return;
+                                const units=Math.round((input[0].valueAsNumber||0)*1000)+delta*1000;
+                                const value=Math.max(0,Math.min(line.quantity,units/1000));
+                                if(value!==input[0].valueAsNumber)input.val(value).trigger('input');
+                                if(!document.activeElement || document.activeElement===document.body)input.trigger('focus');
+                            }
+                            input.on('input',refresh).on('keydown',event=>{
+                                if(event.originalEvent?.isComposing)return;
+                                if(event.key==='ArrowUp'||event.key==='ArrowDown'){
+                                    event.preventDefault();
+                                    adjust(event.key==='ArrowUp'?1:-1);
+                                }
+                            }).on('wheel',event=>{if(document.activeElement===input[0])event.preventDefault();});
+                            refresh();
+                            return {key:line.key,input,lock:disabled=>{input.prop('disabled',disabled);refresh();}};
+                        });
+                        const update=$('<button type="submit">').text('Preview selected items').appendTo(form);
+                        function unlock(){
+                            update.prop('disabled',false);
+                            form.find('.assist-refund-selection button').prop('disabled',false);
+                            preview.prop('disabled',false);
+                            fields.forEach(field=>field.lock(false));
+                        }
+                        function compactReview(){
+                            if(!draft)return;
+                            preview.prop('hidden',true);
+                            form.children().prop('hidden',true);
+                            const summary=$('<div class="assist-refund-selection">').appendTo(form);
+                            const kept=[];
+                            fields.forEach(({input},index)=>{
+                                const qty=input[0].valueAsNumber;
+                                const line=quote.available[index];
+                                if(qty>0)$('<strong>').text(qty+' × '+line.name).appendTo(summary);
+                                const balance=Math.round((line.quantity-qty)*1000)/1000;
+                                if(balance>0)kept.push(balance+' × '+line.name);
+                            });
+                            if(kept.length){
+                                const remaining=$('<div class="assist-refund-kept">').appendTo(summary);
+                                $('<b>').text('Stays on the bill').appendTo(remaining);
+                                for(const label of kept)$('<div>').text(label).appendTo(remaining);
+                            }
+                            $('<button type="button">').text('Edit quantities').appendTo(summary).on('click',()=>{
+                                confirm?.remove();
+                                summary.remove();
+                                form.children().prop('hidden',false);
+                                status.text('Select quantities and preview the new amount.');
+                                (fields.find(f=>f.input[0].valueAsNumber>0)||fields[0]).input.trigger('focus');
+                            });
+                        }
+                        if(!choosing){
+                            offerConfirmation(quote,unlock);
+                            compactReview();
+                            if(event.originalEvent?.detail===0)focusReview();
+                        }else if(details.is(':visible')){
+                            title.attr('tabindex','-1')[0].focus({preventScroll:true});
+                            const bounds=feed[0].getBoundingClientRect();
+                            const review=details[0].getBoundingClientRect();
+                            feed[0].scrollTop+=review.top-bounds.top;
+                        }
+                        update.attr('aria-describedby',status[0].id);
+                        form.on('input',()=>{
+                            fields[0]?.input.removeAttr('aria-invalid aria-describedby');
+                            confirm?.remove();
+                            status.text('Preview the selected quantities to see the refund amount.');
+                        });
+                        form.on('submit',async event=>{
+                            event.preventDefault();
+                            const selection=fields.map(({key,input})=>({key,quantity:input[0].valueAsNumber})).filter(line=>line.quantity>0);
+                            if(!selection.length){
+                                status.text('Choose at least one item to return.');
+                                if(fields.length)focusReview(fields[0].input.attr({'aria-invalid':'true','aria-describedby':status[0].id}));
+                                return;
+                            }
+                            const keyboard=document.activeElement?.matches(':focus-visible');
+                            confirm?.remove();update.prop('disabled',true);preview.prop('disabled',true);
+                            fields.forEach(field=>field.lock(true));
+                            try{
+                                const partial=await request(endpoint,{selection,refund_turn:payload.refund_turn,expected_return_count:quote.expected_return_count,expected_version:quote.expected_version ?? draft?.expected_version});
+                                if(!active())return;
+                                offerConfirmation(partial,unlock);
+                                compactReview();
+                                status.text('Refund for selected items: '+partial.currency+' '+Number(partial.return_amount).toFixed(partial.currencyDigits ?? 2)+'.');
+                                if(details[0].isConnected && details.is(':visible')){
+                                    const bounds=feed[0].getBoundingClientRect();
+                                    const review=details[0].getBoundingClientRect();
+                                    // Keep the reviewed amount and action together when space allows.
+                                    if(review.bottom>bounds.bottom)feed[0].scrollTop+=review.bottom-bounds.bottom;
+                                    else if(review.top<bounds.top && review.height<=bounds.height)feed[0].scrollTop+=review.top-bounds.top;
+                                }
+                            }catch(error){previewError(error);}
+                            finally{
+                                unlock();
+                                if(keyboard && update.is(':visible'))focusReview(update);
+                                else if(keyboard && !details.find('.assist-refresh-return').length)focusReview();
+                            }
+                        });
+                    }catch(error){
+                        previewError(error);
+                        if(error.status!==409)preview.prop('hidden',false).text('Retry refund preview');
+                    }
+                    finally{this.disabled=false;}
+                });
+            }
+            const href='#/sales/'+payload.receipt_context+(returning?'/return':'/edit');
+            const label=returning?i18n.t('lang_return_sale','Return Sale'):i18n.t('lang_edit_this_bill','Edit this bill');
+            const saleLink=recordLink(actions,href,label).on('click',event=>{
+                if(!event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey)setOpen(false);
+            });
         }
         if(payload.customerId && /^[a-f\d]{24}$/i.test(payload.customerId)){
-            const actions=$('<div class="assist-record-actions">').appendTo(feed);
+            const actions=$('<div class="assist-record-actions">').appendTo(recordHost);
             recordLink(actions,'#/customers/'+payload.customerId,i18n.t('lang_view_details','View details'));
         }
         if(payload.itemId && /^[a-f\d]{24}$/i.test(payload.itemId)){
-            const actions=$('<div class="assist-record-actions">').appendTo(feed);
+            const actions=$('<div class="assist-record-actions">').appendTo(recordHost);
             viewItem(payload.itemId,actions);
             recordLink(actions,'#/items/'+payload.itemId,i18n.t('lang_open_item','Open Item'));
         }
@@ -699,34 +4612,102 @@ $(function () {
             });
     }
     const search=panel.find('.assist-search input'), historyList=panel.find('.assist-history');
+    const historyStatus=panel.find('.assist-history-status');
     let recent=[], historyRevision=0, searchTimer, found=[], searchCursor=null, searching=false, searchError='';
+    function savedReportHeader(at,question){
+        const header=$('<div class="assist-saved-report">').appendTo(feed);
+        const stamp=$('<div>').appendTo(header);
+        $('<strong>').text(i18n.t('lang_assist_saved_report','Saved report')).appendTo(stamp);
+        const date=new Date(at||NaN);
+        if(Number.isFinite(date.getTime())){
+            const label=date.toLocaleString(undefined,{year:'numeric',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'});
+            $('<time>').attr('datetime',date.toISOString()).text(label).appendTo(stamp);
+        }
+        if(!question?.trim()||question.length>1000)return;
+        $('<button type="button">').text(i18n.t('lang_assist_reuse_question','Reuse question')).appendTo(header).on('click',()=>{
+            if(historyInUse()||input.val().length)return;
+            input.val(question).trigger('input').trigger('focus');
+        });
+    }
+    function hasDraft(){
+        return Boolean(input.val().trim()||feed.children('.assist-local-file').length);
+    }
+    function historyInUse(){
+        return Boolean(pendingRefund||pendingCash||sending||queue.length||capture||hasDraft());
+    }
+    function historySwitchBlocked(){
+        if(pendingRefund){drawer(false);pendingRefund.focus();return true;}
+        if(pendingCash?.awaitingResolution(true)){drawer(false);return true;}
+        let notice='';
+        if(pendingCash)notice='Finish or cancel the current checkout before opening another chat.';
+        else if(sending||queue.length||capture)notice='Finish the current request before opening another chat.';
+        else if(hasDraft())
+            notice='Send or clear your draft and remove any attachments before opening another chat.';
+        if(!notice)return false;
+        historyStatus.text(notice);
+        return true;
+    }
     function renderRecent(){
         const query=search.val().trim().toLocaleLowerCase();
+        const focused=historyList[0].contains(document.activeElement)&&document.activeElement.dataset.chat;
         historyList.empty();
         const displayed=new Set();
-        for(const row of [...(recent||[]),...found]){
+        // Server pages own question matches. Only supplement with answer-only
+        // hits from recent chats already filtered for this operator.
+        const entries=query?[...found,...recent]:recent;
+        for(const row of entries){
             const messages=row.messages||[],first=messages.find(m=>m.role==='user');
-            if(query&&!row.id&&!messages.some(m=>String(m.payload?.question||m.payload?.answer||'').toLocaleLowerCase().includes(query)))continue;
-            const id=row.id||row._id,name=row.title||first?.payload?.question||'Conversation';
+            const contains=text=>String(text||'').toLocaleLowerCase().includes(query);
+            if(query&&!row.id&&(messages.some(m=>contains(m.payload?.question))||!messages.some(m=>contains(m.payload?.answer))))continue;
+            const id=row.id||row._id,name=String(row.title||first?.payload?.question||'Conversation');
             if(displayed.has(id))continue;
             displayed.add(id);
-            $('<button type="button">').text(name).attr('title',name).attr('aria-current',id===conversation?'true':'false').appendTo(historyList).on('click',async()=>{
+            const button=$('<button type="button">').attr({'title':name,'aria-label':name,'data-chat':id,'aria-current':id===conversation?'true':'false'}).appendTo(historyList);
+            const updated=new Date(row.updated_at||row.updated||NaN);
+            if(Number.isFinite(updated.getTime())){
+                const stamp=updated.toLocaleString(undefined,{month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'});
+                $('<time>').attr('datetime',updated.toISOString()).text(stamp).appendTo(button);
+                button.attr('aria-description',stamp);
+            }
+            const label=$('<span>').appendTo(button);
+            const index=query?name.toLocaleLowerCase().indexOf(query):-1;
+            if(index<0)label.text(name);
+            else{
+                const start=index<=36?0:name.lastIndexOf(' ',index-18)+1||index;
+                label.text((start?'…':'')+name.slice(start,index));
+                $('<mark>').text(name.slice(index,index+query.length)).appendTo(label);
+                label.append(document.createTextNode(name.slice(index+query.length)));
+            }
+            button.on('click',async()=>{
+                if(historySwitchBlocked())return;
                 const generation=++historyRevision,revision=turn;
+                historyStatus.text(i18n.t('lang_assist_opening_chat','Opening chat…'));
                 try{
                     const chat=await request('history/'+encodeURIComponent(id));
                     if(generation!==historyRevision||revision!==turn||panel.find('#assist-drawer').prop('hidden'))return;
+                    if(historySwitchBlocked())return;
+                    if(chat?._id!==id||!Array.isArray(chat.messages)||!chat.messages.length||
+                       chat.messages.some(m=>!m?.payload||typeof m.payload!=='object'||Array.isArray(m.payload)||
+                         (m.role==='user'?typeof m.payload.question!=='string':m.role!=='assistant'))){
+                        throw Error(i18n.t('lang_assist_chat_incomplete','The saved chat is incomplete.'));
+                    }
                     reset();conversation=chat._id;
-                    let question='';
+                    let lastReceipt,question='';
                     for(const message of chat.messages){
                         if(message.role==='assistant' && message.payload.receipt_context)receiptContext=message.payload.receipt_context;
                         const payload=message.payload;
+                        if(message.role==='assistant' && (payload.presentation||payload.presentations?.length||payload.recent_sales||payload.sales_summary||payload.invoice_list))
+                            savedReportHeader(message.at,question);
                         if(message.role==='assistant' && payload.receipt_summary){
                             const card=receiptReview(feed,payload,false);
-                            if(payload.sale_number){
-                                $('<div class="assist-sale-saved">').text(i18n.t('lang_cash_sale_recorded','Cash sale recorded.')+' '+payload.sale_number).appendTo(card);
+                            if(card && payload.parked_sale)parkedSale(card,payload.parked_sale);
+                            else if(card && payload.sale_number){
+                                completedReceipt(card,payload,payload.receipt_summary);
+                                if(message===chat.messages.at(-1))lastReceipt=card;
                                 saleActions(payload.receipt_context,payload.sale_number,card);
                             }
-                        }else if(payload.recent_sales)recentSales(payload.recent_sales);
+                        }else if(message.role==='assistant' && (payload.invoice_list || payload.intent==='cancelled_invoices'))cancelledInvoiceList(payload,true);
+                        else if(payload.recent_sales)recentSales(payload.recent_sales);
                         else if(payload.sales_summary)salesSummary(payload.sales_summary);
                         else if(message.role==='user')line(payload.question,true);
                         else answerLine(payload);
@@ -734,6 +4715,7 @@ $(function () {
                         if(message.role==='user')question=message.payload.question||'';
                         else if(message.role==='assistant'){
                             reportActions(payload);
+                            if(message===chat.messages.at(-1))stockChoices(payload,turn,conversation);
                             viewSavedRecord(message.payload);
                             refreshKitchenStatus(message.payload.kot_lookup);
                             cloudOffer(message.payload.cloud_offer,question);
@@ -741,51 +4723,109 @@ $(function () {
                         }
                     }
                     input.trigger('focus');
-                }catch(error){if(generation===historyRevision&&revision===turn)historyList.text(error.message);}
+                    if(lastReceipt)revealReceiptAction(lastReceipt.children('.assist-record-actions').last()[0]);
+                }catch(error){if(generation===historyRevision&&revision===turn)historyStatus.text(error.message+' Select the chat to try again.');}
             });
         }
-        if(searching||searchError)$('<small role="status">').text(searchError||'Searching…').appendTo(historyList);
-        if(searchCursor&&!searching)$('<button type="button"><lang class="lang_more_results">More results</lang></button>').appendTo(historyList).on('click',()=>searchQuestions(searchCursor));
-        if(!historyList.children().length)historyList.text(query?'No matching chats.':recent?'No recent chats.':'Loading…');
+        const message=searchError||(searching?(query?'Searching…':'Loading chats…'):!displayed.size?(query?'No matching chats.':'No recent chats.'):displayed.size+' '+(displayed.size===1?'chat':'chats'));
+        historyStatus.text(message);
+        if(!displayed.size&&!searching&&!searchError&&query&&!searchCursor){
+            $('<p class="assist-history-hint">').text(i18n.t('lang_assist_history_hint','Try fewer words from a question, such as a product name or receipt number.')).appendTo(historyList);
+            $('<button type="button" class="assist-history-more">').text(i18n.t('lang_assist_clear_search','Clear search'))
+                .appendTo(historyList).on('click',()=>search.val('').trigger('focus').trigger('input'));
+        }
+        if(searchError||searchCursor){
+            const more=$('<button type="button" class="assist-history-more">').text(searchError?'Try again':query?'More results':'Older chats')
+                .prop('disabled',searching).appendTo(historyList);
+            more.on('click',()=>searchQuestions(searchCursor,true));
+        }
+        if(focused){
+            const same=historyList.find('[data-chat]').filter(function(){return this.dataset.chat===focused;});
+            (same.length?same:search).trigger('focus');
+        }
     }
     let searchRevision=0;
-    async function searchQuestions(before){
+    async function searchQuestions(before,advance=false){
         const generation=++searchRevision,revision=turn,query=search.val().trim();
-        if(!query)return;
+        const offset=historyList.find('[data-chat]').length;
+        if(advance)search.trigger('focus');
         searching=true;searchError='';renderRecent();
         try{
-            const page=await request('history/manage?q='+encodeURIComponent(query)+(before?'&before='+encodeURIComponent(before):''));
+            const route=query?'history/manage?q='+encodeURIComponent(query)+'&order=updated':'history?page=1';
+            const result=await request(route+(before?'&before='+encodeURIComponent(before):''));
             if(generation!==searchRevision||revision!==turn)return;
-            found=before?found.concat(page.chats):page.chats;searchCursor=page.next;
-        }catch(error){if(generation===searchRevision)searchError=error.message;}
-        finally{if(generation===searchRevision&&revision===turn){searching=false;renderRecent();}}
+            // Older clients return a list. Validate the whole page before replacing
+            // previous results so retry can use the same cursor after a bad page.
+            const page=Array.isArray(result)?{chats:result,next:null}:result;
+            if(!Array.isArray(page?.chats)||page.chats.some(row=>
+                !row||typeof (row.id||row._id)!=='string' || !(row.id||row._id).trim() ||
+                (row.messages!=null&&(!Array.isArray(row.messages)||row.messages.some(m=>!m||typeof m!=='object'))))){
+                throw Error(i18n.t('lang_assist_history_unavailable','Could not load chat history.'));
+            }
+            if(query)found=before?found.concat(page.chats):page.chats;
+            else recent=before?recent.concat(page.chats):page.chats;
+            searchCursor=page.next;
+        }catch(error){
+            if(generation===searchRevision)searchError=error.message;
+        }finally{
+            if(generation===searchRevision&&revision===turn){
+                searching=false;renderRecent();
+                if(advance&&document.activeElement===search[0]){
+                    const rows=historyList.find('[data-chat]');
+                    (searchError?historyList.find('.assist-history-more'):rows.eq(Math.min(offset,rows.length-1))).trigger('focus');
+                }
+            }
+        }
     }
     function resetSearch(){
         clearTimeout(searchTimer);searchRevision++;found=[];searchCursor=null;searching=false;searchError='';
     }
-    async function openHistory(){
-        const generation=++historyRevision,revision=turn;
-        resetSearch();drawer(true);search.val('').trigger('focus');recent=null;historyList.text('Loading…');
-        try{const rows=await request('history');if(generation!==historyRevision||revision!==turn)return;recent=rows;renderRecent();}
-        catch(error){if(generation===historyRevision)historyList.text(error.message);}
+    function openHistory(){
+        historyRevision++;resetSearch();drawer(true);search.val('').trigger('focus');recent=[];
+        return searchQuestions(null);
     }
     search.on('input',()=>{
-        resetSearch();searching=Boolean(search.val().trim());renderRecent();
-        if(searching)searchTimer=setTimeout(()=>searchQuestions(null),200);
+        historyRevision++;resetSearch();
+        if(!search.val().trim()){recent=[];return searchQuestions(null);}
+        searching=true;renderRecent();
+        searchTimer=setTimeout(()=>searchQuestions(null),200);
     }).on('keydown',e=>{
-        if(['ArrowDown','Enter'].includes(e.key)){e.preventDefault();historyList.find('button').first().trigger(e.key==='Enter'?'click':'focus');}
+        if(e.originalEvent?.isComposing)return;
+        if(['ArrowDown','Enter'].includes(e.key)){e.preventDefault();historyList.find(e.key==='Enter'?'button[data-chat]':'button:enabled').first().trigger(e.key==='Enter'?'click':'focus');}
     });
     historyList.on('keydown','button',function(e){
-        if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();const next=e.key==='ArrowDown'?$(this).next():$(this).prev();(next.length?next:e.key==='ArrowUp'?search:$(this)).trigger('focus');}
+        if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();const next=e.key==='ArrowDown'?$(this).next(':enabled'):$(this).prev(':enabled');(next.length?next:e.key==='ArrowUp'?search:$(this)).trigger('focus');}
     });
+    // Keep Tab inside the foremost overlay. The floating chat itself is non-modal.
     panel.on('keydown',e=>{
+        if(e.originalEvent?.isComposing)return;
+        if(e.key==='Tab'){
+            const drawerPanel=panel.find('#assist-drawer');
+            const active=openPicker?picker:!drawerPanel.prop('hidden')?drawerPanel:panel.hasClass('assist-expanded')?panel:null;
+            if(!active)return;
+            const controls=active.find('button:enabled,input:enabled,textarea:enabled,select:enabled,a[href],summary,[tabindex]')
+                .filter(':visible').filter(function(){return this.tabIndex>=0&&!this.closest('[inert]');});
+            if(!controls.length)return;
+            const current=controls.index(document.activeElement);
+            // A programmatically focused heading or status is not a tab stop.
+            // Let Tab continue from its position unless it would leave the dialog.
+            if(current<0 && active[0].contains(document.activeElement)){
+                const direction=e.shiftKey?Node.DOCUMENT_POSITION_PRECEDING:Node.DOCUMENT_POSITION_FOLLOWING;
+                if(controls.toArray().some(el=>document.activeElement.compareDocumentPosition(el)&direction))return;
+            }
+            if(current<0||current===(e.shiftKey?0:controls.length-1)){
+                e.preventDefault();
+                controls.eq(e.shiftKey?-1:0).trigger('focus');
+            }
+            return;
+        }
         if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();openHistory();}
         if(e.key==='Escape'){e.preventDefault();if(!panel.find('#assist-drawer').prop('hidden')){drawer(false);input.trigger('focus');}else if(panel.hasClass('assist-expanded')){setExpanded(false);expand.trigger('focus');}else{setOpen(false);launcher.trigger('focus');}}
     });
     panel.on('click','[data-do]',async function(){
         const action=this.dataset.do, revision=turn;
         try {
-            if(action==='fresh'){reset();input.trigger('focus');return;}
+            if(action==='fresh'){if(pendingRefund)return pendingRefund.focus();if(pendingCash?.awaitingResolution())return;reset();input.trigger('focus');return;}
             if(action==='close'){setOpen(false);launcher.trigger('focus');return;}
             if(action==='attach'&&access.cloud)return pick();
             if(action==='mic'&&access.voice){
@@ -827,10 +4867,19 @@ $(function () {
         if(button.is('[data-manage-chats]')){
             if(!manager[0].open)manager[0].showModal();
         }
+        const validChatId=value=>typeof value==='string'&&/^[a-f\d]{24}$/i.test(value);
         async function refresh(append){
+            // A reopened dialog must never offer stale deletion controls while loading.
+            if(!append){
+                list.empty();
+                more.removeData('cursor').prop('hidden',true);
+                root.find('[data-clear-chats]').prop('hidden',true);
+            }
             const page=await request('history/manage'+(append?'?before='+encodeURIComponent(more.data('cursor')):''));
             if(scope!==scopeRevision||PosnicPro.local.get('branch_id_set')!==outlet)return;
-            if(!append)list.empty();
+            if(!Array.isArray(page?.chats)||page.chats.some(chat=>!validChatId(chat?.id)||typeof chat.title!=='string')){
+                throw Error(i18n.t('lang_assist_history_unavailable','Could not load chat history.'));
+            }
             for(const chat of page.chats){
                 const row=$('<div class="assist-managed-chat">').appendTo(list);
                 $('<span>').text(chat.title).attr('title',chat.title).appendTo(row);
@@ -843,11 +4892,21 @@ $(function () {
         root.data('loading',true);status.empty();
         try{
             if(button.is('[data-manage-chats],[data-more-chats]'))return await refresh(button.is('[data-more-chats]'));
-            const chat=button.data('chat'),id=chat?.id;
+            const clearAll=button.is('[data-clear-chats]');
+            const chat=clearAll?null:button.data('chat'),id=chat?.id;
+            if(!clearAll&&!validChatId(id)){
+                status.text('Reload chat history before deleting this conversation.');
+                return;
+            }
+            if((clearAll||id===conversation)&&historyInUse()){
+                status.text(pendingRefund?'Verify the pending refund before deleting this conversation.':
+                    'Finish your current task or clear your draft before deleting this conversation.');
+                return;
+            }
             if(!confirm(chat?'Delete “'+chat.title+'” from your local history?':'Clear all your local chats in this outlet?'))return;
-            await request(id?'history/'+encodeURIComponent(id):'history',undefined,'DELETE');
+            await request(clearAll?'history':'history/'+encodeURIComponent(id),undefined,'DELETE');
             if(scope!==scopeRevision||PosnicPro.local.get('branch_id_set')!==outlet)return;
-            if(!id||conversation===id)reset();
+            if((clearAll||conversation===id)&&!historyInUse())reset();
             drawer(false);
             const module=PosnicPro.askposnic;
             if(module&&(!id||module.conversationId===id)){
@@ -888,7 +4947,8 @@ $(function () {
             this.title=readOnly?'Choose Ask before changes or Auto-approve to apply this file review.':'';
         });
         feed.find('[data-pending-change]').each(function(){
-            this.disabled=Boolean(changingAccess)||readOnly||this.getAttribute('aria-busy')==='true';
+            this.disabled=Boolean(changingAccess)||readOnly||this.getAttribute('aria-busy')==='true'||
+                this.hasAttribute('data-checkout-processing')||this.hasAttribute('data-filtered-batch')||Boolean(this.closest('[data-invalid-cash]'));
             this.title=readOnly?'Choose Ask before changes or Auto-approve to apply this change.':'';
         });
     }
@@ -968,8 +5028,18 @@ $(function () {
         const zip=await openArchive(file),sheets=zip.file(/^xl\/worksheets\/sheet[0-9]+\.xml$/);
         const doc=await xmlPart(sheets[0]),shared=zip.file('xl/sharedStrings.xml');
         const strings=shared?Array.from((await xmlPart(shared)).getElementsByTagNameNS('*','si'),el=>el.textContent):[];
-        const source=Array.from(doc.getElementsByTagNameNS('*','row'));
-        const invalid=new Set(),styledNumbers=new Set(),rowNumbers=[];
+        const source=Array.from(doc.getElementsByTagNameNS('*','row')).filter((row,i)=>
+            i===0||row.getElementsByTagNameNS('*','f').length||row.textContent.trim());
+        const styleFile=zip.file('xl/styles.xml'),formats=new Map(),styles=[];
+        if(styleFile){
+            const stylesXml=await xmlPart(styleFile);
+            for(const format of stylesXml.getElementsByTagNameNS('*','numFmt'))
+                formats.set(Number(format.getAttribute('numFmtId')),format.getAttribute('formatCode')||'');
+            const cells=stylesXml.getElementsByTagNameNS('*','cellXfs')[0];
+            for(const style of cells?.getElementsByTagNameNS('*','xf')||[])
+                styles.push(Number(style.getAttribute('numFmtId')||0));
+        }
+        const invalid=new Set(),styledNumbers=new Set(),percentages=new Set(),rowNumbers=[];
         const rows=source.slice(0,501).map((row,r)=>{
             const values=[];
             const number=Number(row.getAttribute('r')||row.getElementsByTagNameNS('*','c')[0]?.getAttribute('r')?.match(/\d+$/)?.[0]||(rowNumbers.at(-1)||0)+1);
@@ -983,12 +5053,18 @@ $(function () {
                 const type=cell.getAttribute('t'),raw=cell.getElementsByTagNameNS('*','v')[0]?.textContent||'';
                 const key=r+','+col;
                 if(cell.getElementsByTagNameNS('*','f').length || (type&&!['s','inlineStr','str','n'].includes(type)))invalid.add(key);
-                if(raw&&(!type||type==='n')&&Number(cell.getAttribute('s')))styledNumbers.add(key);
+                if(raw&&(!type||type==='n')){
+                    const style=Number(cell.getAttribute('s')||0),format=styles[style]??(style===0?0:null);
+                    if(format!==0||!/^\d{1,15}$/.test(raw))styledNumbers.add(key);
+                    if(format===9||format===10||formats.get(format)?.includes('%'))percentages.add(key);
+                    if(format===null||(format>=14&&format<=22)||(format>=45&&format<=47)||
+                        /[ydhs]/i.test((formats.get(format)||'').replace(/"[^"]*"|\[[^\]]*\]/g,'')))invalid.add(key);
+                }
                 values[col]=type==='s'?strings[Number(raw)]||'':type==='inlineStr'?cell.textContent:raw;
             }
             return values;
         });
-        return {rows,rowNumbers,invalid,styledNumbers,importable:sheets.length===1&&source.length<=501};
+        return {rows,rowNumbers,invalid,styledNumbers,percentages,importable:sheets.length===1&&source.length<=501};
     }
     function spreadsheetActions(card,sheet,revision){
         const {rows}=sheet,headers=(rows[0]||[]).map(value=>value.trim().toLowerCase());
@@ -1000,14 +5076,27 @@ $(function () {
             const columns=fields.map(field=>headers.indexOf(field));
             if(columns.some((col,i)=>col<0||headers.lastIndexOf(fields[i])!==col))return;
             options++;
-            $('<button type="button">').text(label).appendTo(card).on('click',async function(){
-                this.disabled=true;
+            $('<button type="button" data-sheet-choice>').text(label).appendTo(card).on('click',async function(){
+                if(this.disabled||revision!==turn||!card[0].isConnected)return;
+                const choices=card.find('[data-sheet-choice]').prop('disabled',true);
+                card.find('.assist-sheet-error').remove();
+                const area=$('<div class="assist-sheet-review">').appendTo(card);
+                $('<p role="status">Checking selected columns…</p>').appendTo(area);
+                const reset=message=>{
+                    area.remove();
+                    if(revision!==turn||!card[0].isConnected)return;
+                    choices.prop('disabled',false);
+                    if(message)$('<p class="assist-sheet-error" role="alert">').text(message).appendTo(card);
+                    this.focus();
+                };
                 try{
                     const extracted=[fields,...rows.slice(1).map((row,i)=>columns.map((col,j)=>{
                         if(sheet.invalid?.has('0,'+col)||sheet.invalid?.has((i+1)+','+col))
                             throw Error('Paste values in the selected columns before importing row '+(sheet.rowNumbers?.[i+1]??i+2)+'.');
                         if(['itemid','barcode_id','hsncode'].includes(fields[j])&&sheet.styledNumbers?.has((i+1)+','+col))
                             throw Error('Store the identifier in row '+(sheet.rowNumbers?.[i+1]??i+2)+' as text to preserve its displayed digits.');
+                        if(sheet.percentages?.has((i+1)+','+col))
+                            throw Error('Row '+sheet.rowNumbers[i+1]+' uses a percentage format for '+fields[j]+'. Enter a plain number instead.');
                         const value=row[col]??'';
                         if(sheet.delimiter===';'&&fields[j]==='selling_price'&&value.includes(',')){
                             if(!/^\d+,\d{1,2}$/.test(value.trim()))throw Error('Check the selling price in row '+(i+2)+'. Use a decimal price without thousands separators.');
@@ -1021,8 +5110,8 @@ $(function () {
                     const data=await readData(blob);
                     const rowNumbers=sheet.rowNumbers?.slice(1);
                     if(card[0].isConnected)await reviewFile(revision,{extension:'csv',data,
-                        ...(rowNumbers?.some((n,i)=>n!==i+2)?{rowNumbers}:{})},card,this);
-                }catch(error){if(revision===turn)line(error.message);this.disabled=false;}
+                        ...(rowNumbers?.some((n,i)=>n!==i+2)?{rowNumbers}:{})},area,this,null,reset);
+                }catch(error){reset(error.message);}
             });
         }
         offer(['itemid','selling_price'],'Review SKU and selling price only');
@@ -1042,6 +5131,8 @@ $(function () {
         search.on('input',display);display();
     }
     function fileQuestion(question){
+        const reportPage=/\b(?:invoices?|sales|orders?|items?|customers?|reports?|transactions?)\b/i.test(question) && /\bpage\s+\d+\b/i.test(question);
+        if(reportPage && !/\b(file|document|pdf|attachment|spreadsheet|attached|uploaded)\b/i.test(question))return false;
         const reference=/\b(file|document|pdf|attachment|resume|résumé|spreadsheet)\b|\bpage\s+\d+\b|\b(?:attached|uploaded)\s+(?:supplier\s+)?(?:invoice|bill|receipt|order|quotation)\b/i;
         return (/\b(inside|contain\w*|about|summary|summari[sz]e|read|say\w*|list\w*|mention\w*|extract|find|show|what|which|who|when|how much|how many)\b/i.test(question)&&reference.test(question)&&
             !/\b(how (can|do|to)|convert|create|import|upload|attach|add|save|print)\b/i.test(question))||
@@ -1101,27 +5192,176 @@ $(function () {
             reader.readAsDataURL(file);
         });
     }
-    async function reviewFile(revision,payload,card,previewButton){
+    function showCatalogChanges(card, changes,prices=false){
+        const wrapper=$('<div class="assist-import-preview" role="region" tabindex="0" aria-label="Review product changes">').appendTo(card);
+        const table=$('<table class="assist-catalog-changes">').appendTo(wrapper);
+        $('<caption>').text(prices?'Selling price review':'Proposed catalogue changes').appendTo(table);
+        const head=$('<tr>').appendTo($('<thead>').appendTo(table));
+        for(const label of (prices?['Row','Product / SKU','Action','Current','Proposed']:['Row','Product / SKU','Action','Selling price','Stock'])){
+            $('<th scope="col">').text(label).appendTo(head);
+        }
+        const body=$('<tbody>').appendTo(table);
+        const nav=$('<div>').appendTo(card);
+        const prev=$('<button type="button" class="btn btn-outline-secondary btn-sm">Previous</button>').appendTo(nav);
+        const status=$('<span class="mx-2" aria-live="polite">').appendTo(nav);
+        const next=$('<button type="button" class="btn btn-outline-secondary btn-sm">Next</button>').appendTo(nav);
+        const pages=Math.ceil(changes.length/10);
+        let page=0,saved=false;
+        function render(){
+            body.empty();
+            for(const item of changes.slice(page*10,page*10+10)){
+                const row=$('<tr>').appendTo(body);
+                const change=(before,after)=>item.action==='create'?after:(before??'Unknown')+' → '+after;
+                const values=prices?
+                    [item.before===item.after?'No change':saved?'Reviewed':'Update',item.before??'Unknown',item.after]:
+                    [item.action==='create'?(saved?'Created':'Create'):(saved?'Updated':'Update'),change(item.priceBefore,item.priceAfter),change(item.stockBefore,item.stockAfter)];
+                for(const value of [item.row,[item.name,item.sku].filter(Boolean).join(' · '),...values]){
+                    $('<td>').attr('data-field',head[0].cells[row[0].cells.length].textContent).text(value).appendTo(row);
+                }
+            }
+            wrapper.scrollTop(0);
+            prev.prop('disabled',page===0);
+            next.prop('disabled',page===pages-1);
+            status.text('Page '+(page+1)+' of '+pages);
+        }
+        function move(delta){
+            page+=delta;
+            render();
+            wrapper.scrollLeft(0).attr('aria-label',table.find('caption').text()+' · '+status.text());
+            wrapper[0].focus();
+        }
+        prev.on('click',()=>move(-1));
+        next.on('click',()=>move(1));
+        nav.toggle(pages>1);
+        render();
+        return caption=>{
+            saved=true;
+            if(prices){
+                head.children().eq(3).text('Before');
+                head.children().eq(4).text('Requested');
+            }
+            table.find('caption').text(caption);
+            wrapper.attr('aria-label',caption);
+            render();
+        };
+    }
+    function showRecoveries(rows){
+        for(const row of rows){
+            if(feed.find('[data-import-review]').toArray().some(b=>b.dataset.importReview===row.review))continue;
+            start.prop('hidden',true);
+            const card=$('<section class="assist-import-recovery assist-invoice">').appendTo(feed);
+            $('<strong>').text(row.audit?'Finish the import audit':'Check an unfinished import').appendTo(card);
+            $('<span>').text((row.invoice?'Invoice':'Catalog')+' · '+row.name+
+                (row.count>1?' + '+(row.count-1)+' more':'')).appendTo(card);
+            const status=$('<small role="status">').text('Review available until '+
+                new Date(row.expires).toLocaleTimeString()).appendTo(card);
+            const button=$('<button type="button">Review import</button>').appendTo(card);
+            button.on('click',async function(){
+                if(this.disabled||changingAccess||access.mode==='read'||!access.cloud)return;
+                const revision=turn;
+                this.disabled=true;
+                try{
+                    const result=await request('files/'+encodeURIComponent(row.review)+'/recovery');
+                    if(!card[0].isConnected||revision!==turn||!access.cloud)return;
+                    await reviewFile(revision,{extension:result.invoice?'invoice':'csv'},card,this,result);
+                    button.remove();
+                    card.children('span').remove();
+                    card.find('[data-pending-file]').trigger('focus');
+                }catch(error){status.text(error.message);}
+                finally{this.disabled=false;}
+            });
+        }
+    }
+    async function reviewFile(revision,payload,card,previewButton,restored,resetSheet){
         if(!access.cloud||revision!==turn||!card[0].isConnected)return;
-        const result=await request('files/preview',payload);
+        const result=restored||await request('files/preview',payload);
         if(!access.cloud||revision!==turn||!card[0].isConnected)return;
-        const summary=$('<p>').text(result.answer).appendTo(card);
-        if(result.review)$('<button type="button" data-pending-file>').text(result.kind==='prices'?'Approve price updates':payload.extension==='png'?'Approve photo':'Approve import').appendTo(card).on('click',async function(){
+        if(resetSheet)card.empty();
+        const priceReview=result.kind==='prices'&&result.priceRows?.length;
+        const summary=$('<p role="status">').text(priceReview?result.answer.split('\n')[0]:result.answer).appendTo(card);
+        let auditPending=result.recovery==='audit',interrupted=result.recovery==='rows';
+        const changesHost=priceReview||result.changes?.length?$('<div>').appendTo(card):null;
+        const showSaved=changesHost?showCatalogChanges(changesHost,priceReview?result.priceRows:result.changes,Boolean(priceReview)):null;
+        if(auditPending)showSaved?.('Saved products · Audit pending');
+        if(interrupted)changesHost?.find('caption').text('Import awaiting verification');
+        const back=resetSheet?$('<button type="button">Back to file</button>').appendTo(card).on('click',()=>resetSheet()):null;
+        const focusSummary=()=>{if(resetSheet)summary.attr('tabindex','-1')[0].focus();};
+        if(result.review)$('<button type="button" data-pending-file>').attr('data-import-review',result.review).text(auditPending?'Finish audit':interrupted?'Resume import':result.kind==='prices'?'Approve price updates':payload.extension==='png'?'Approve photo':'Approve import').appendTo(card).on('click',async function(){
             if(this.disabled||changingAccess||!access.cloud||access.mode==='read'||revision!==turn||!card[0].isConnected)return;
+            back?.remove();
+            const attachment=card.closest('.assist-local-file');
+            const remove=attachment.find('.assist-file-header button');
+            remove.prop('disabled',true);
+            if(resetSheet)summary.text('Saving changes…').attr('role','status');
+            if(payload.extension==='invoice')card.trigger('invoice-submit');
             this.removeAttribute('data-pending-file');
             this.disabled=true;
-            try{const applied=await request('files/'+encodeURIComponent(result.review)+'/confirm',{});if(revision===turn)line(applied.answer);}
+            try{
+                const applied=await request('files/'+encodeURIComponent(result.review)+'/confirm',{});
+                if(revision!==turn)return;
+                if(result.kind==='prices'){
+                    showSaved?.('Reviewed selling prices');
+                    summary.text(applied.answer);
+                    focusSummary();
+                    this.remove();
+                    return;
+                }
+                if(restored)card.children('strong,small').remove();
+                if(result.kind==='import')showSaved?.('Imported products');
+                if(payload.extension==='invoice'){
+                    summary.text('Products added at zero stock. Record the delivery separately in Receiving.');
+                    recordLink($('<div class="assist-record-actions">').appendTo(card),'#/receivings/new','Record delivery')
+                        .on('click',()=>setOpen(false));
+                    card.trigger('invoice-saved');
+                    this.remove();
+                }
+                if(result.kind==='import'&&payload.extension!=='invoice'){
+                    summary.text(applied.answer);
+                    if(resetSheet){this.remove();focusSummary();return;}
+                    this.remove();
+                }
+                line(applied.answer);
+            }
             catch(error){
                 if(revision!==turn||!card[0].isConnected)return;
-                if(error.code==='stale_price_review'&&previewButton){
+                if(error.code==='import_audit_pending')auditPending=true;
+                if(error.code==='import_interrupted')interrupted=true;
+                if(error.code==='stale_catalog_review')interrupted=false;
+                if(auditPending||interrupted){
+                    if(auditPending)showSaved?.('Saved products · Audit pending');
+                    else changesHost?.find('caption').text('Import awaiting verification');
+                    summary.text(error.message);
+                    this.textContent=auditPending?'Finish audit':'Resume import';
+                    this.setAttribute('data-pending-file','');
+                    refreshApprovalButtons();
+                    this.focus();
+                    return;
+                }
+                if(payload.extension==='invoice')card.trigger('invoice-retry');
+                if(['stale_price_review','stale_catalog_review'].includes(error.code)&&previewButton){
+                    if(resetSheet)return resetSheet(error.message);
+                    changesHost?.remove();
                     summary.text(error.message);
                     this.remove();
                     previewButton.disabled=false;
-                }else{line(error.message);this.setAttribute('data-pending-file','');refreshApprovalButtons();}
+                }else{
+                    if(resetSheet)summary.text(error.message).attr('role','alert');
+                    else line(error.message);
+                    this.setAttribute('data-pending-file','');
+                    refreshApprovalButtons();
+                    focusSummary();
+                }
+            }finally{
+                remove.prop('disabled',false);
             }
         });
         refreshApprovalButtons();
         feed.scrollTop(feed[0].scrollHeight);
+        if(resetSheet){
+            const region=card.find('.assist-import-preview')[0];
+            if(region)region.focus();
+            else focusSummary();
+        }
     }
     function printedLanguage(host){
         const language=$('<select aria-label="Printed language" data-t-aria-label="lang_printed_language">').appendTo(host);
@@ -1130,8 +5370,211 @@ $(function () {
         }
         return language;
     }
-    function documentScanner(card,file,revision,isPdf){
-        const tools=$('<details class="assist-file-scanner"><summary><lang class="lang_scan_printed_text">Scan printed text</lang></summary></details>').appendTo(card);
+    // Parse only the invoice layouts we can reconcile. Never move a printed
+    // line total into the unit cost field when a column is unreadable.
+    function invoiceSuggestions(source){
+        const products=[],issues=[];
+        let expectsTotal=null;
+        const amount=token=>{
+            if(!/^(?:\d+|\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})+,\d{3})(?:\.\d{1,4})?$/.test(token))return null;
+            return token.replace(/,/g,'');
+        };
+        function reconciles(qty,cost,total){
+            // Round positive line amounts once at the printed precision (at least cents).
+            const scale=s=>(s.split('.')[1]||'').length;
+            const units=s=>BigInt(s.replace('.',''));
+            const precision=Math.max(2,scale(total));
+            const divisor=10n**BigInt(scale(qty)+scale(cost));
+            const numerator=units(qty)*units(cost)*10n**BigInt(precision);
+            return (numerator+divisor/2n)/divisor===units(total)*10n**BigInt(precision-scale(total));
+        }
+        source.split(/\r?\n/).forEach((raw,i)=>{
+            const line=raw.replace(/\|+/g,' ').trim();
+            if(!line)return;
+            if(/\b(?:qty|quantity)\b/i.test(line)&&/\b(?:cost|price|rate)\b/i.test(line)){
+                expectsTotal=/\b(?:amount|total|value)\b/i.test(line);
+                return;
+            }
+            const issue=reason=>issues.push({line:i+1,raw,reason});
+            if(line.length>500)return issue('Check SKU and columns');
+            // Keep currency-like SKUs and dimensions such as "12x24" verbatim.
+            // Only interpret symbols in the trailing quantity and price columns.
+            const [sku,...parts]=line.split(/\s+/);
+            const multiply=expectsTotal===false
+                ? /(\d)\s*[×x]\s*(?:₹|INR|Rs\.?)?\s*(?=[\d.,]+$)/i
+                : /(\d)\s*[×x]\s*(?:₹|INR|Rs\.?)?\s*(?=[\d.,]+(?:\s+[\d.,]+)?$)/i;
+            const tail=parts.join(' ')
+                .replace(/(?:^|\s)(?:₹|INR|Rs\.?)\s*(?=[\d.,]+(?:\s+(?:(?:₹|INR|Rs\.?)\s*)?[\d.,]+)?$)/gi,' ')
+                .replace(multiply,'$1 ');
+            const tokens=tail.trim().split(/\s+/);
+            if(!sku||/^(?:total|subtotal|invoice|tax|gst|cgst|sgst|igst|discount|balance|grand|net|date|amount)$/i.test(sku)
+                ||tokens.length<2||!tokens.some(t=>/\d/.test(t)))return;
+            if(products.length>=100)return issue('Limit of 100 products');
+            if(!/^[\w.-]{1,120}$/.test(sku))return issue('Check SKU and columns');
+            const hasTotal=expectsTotal??(tokens.length>=4&&/^[\d.,]+$/.test(tokens.at(-3)));
+            const total=hasTotal?amount(tokens.pop()):null;
+            const cost=amount(tokens.pop());
+            const qty=tokens.pop();
+            const name=tokens.join(' ');
+            if(!/[\p{L}]/u.test(name)||name.length>120||!cost||cost.split('.')[0].length>9||
+                !/^\d{1,9}(?:\.\d{1,3})?$/.test(qty)||Number(qty)<=0||hasTotal&&!total)
+                return issue('Check product, quantity and amounts');
+            if(hasTotal&&!reconciles(qty,cost,total))return issue('Quantity × unit cost differs from total');
+            products.push({sku,name,qty,cost});
+        });
+        return {products,issues};
+    }
+    function invoiceImport(card,revision){
+        const launch=$('<button type="button">Import invoice products</button>').appendTo(card);
+        card.data('openInvoice',()=>launch.trigger('click'));
+        launch.on('click',async()=>{
+            if(revision!==turn||!access.cloud)return;
+            if(card.hasClass('invoice-active')){
+                card.find('.assist-invoice')[0]?.scrollIntoView({block:'start'});
+                return;
+            }
+            launch.hide();
+            card.addClass('invoice-active');
+            const host=$('<section class="assist-invoice">').insertAfter(launch);
+            $('<strong>Supplier invoice</strong>').appendTo(host);
+            $('<small>Scan on this device. Check each new SKU before importing. Receive stock separately.</small>').appendTo(host);
+            const status=$('<div role="status">Reading printed lines…</div>').appendTo(host);
+            let source='',scanError='';
+            try{source=(await card.data('scanPage')(1))?.text||'';}
+            catch(error){scanError=error.message;}
+            if(revision!==turn||!host[0].isConnected||!access.cloud)return;
+            if(source)$('<pre tabindex="0" aria-label="Scanned invoice">').text(source).appendTo(host);
+            const rows=$('<div>').appendTo(host);
+            const controls=$('<div>').appendTo(host);
+            const add=$('<button type="button">Add product</button>').appendTo(controls);
+            const back=$('<button type="button">Cancel</button>').appendTo(controls);
+            const check=$('<button type="button" class="invoice-review">Review products</button>').appendTo(controls);
+            const result=$('<div>').appendTo(host);
+            const active=()=>host[0].isConnected&&revision===turn;
+            const refresh=()=>{
+                check.prop('disabled',!rows.children().length);
+                add.prop('disabled',rows.children().length>=100);
+            };
+            function product(values={}){
+                const row=$('<section class="invoice-product">').appendTo(rows);
+                const title=$('<div>').appendTo(row);
+                $('<strong>').text(values.qty?'Invoice quantity · '+values.qty:'New product').appendTo(title);
+                $('<button type="button">Remove</button>').appendTo(title).on('click',()=>{
+                    const neighbor=row.next().length?row.next():row.prev();
+                    row.remove();refresh();
+                    (neighbor.length?neighbor.find('input').first():add).trigger('focus');
+                });
+                function input(name,label,value='',numeric=false){
+                    const box=$('<label>').text(label).appendTo(row);
+                    const field=$('<input maxlength="120" autocomplete="off">').attr('name',name).val(value).appendTo(box);
+                    if(numeric)field.attr({inputmode:'decimal',pattern:'[0-9]{1,9}([.][0-9]{1,4})?'});
+                    if(name!=='supplier_name')field.prop('required',true);
+                    return field;
+                }
+                input('itemid','SKU',values.sku);
+                input('name','Product',values.name);
+                input('company_price','Unit cost',values.cost,true);
+                input('selling_price','Selling price','',true);
+                input('mrp_price','MRP','',true);
+                input('unit','Unit','qty');
+                input('category_name','Category');
+                input('supplier_name','Supplier (optional)');
+                input('tax','Tax %','',true);
+                $('<select name="tax_type" required><option value="">Choose…</option><option value="inclusive">Inclusive</option><option value="exclusive">Exclusive</option></select>')
+                    .appendTo($('<label>Tax treatment</label>').appendTo(row));
+                refresh();
+                return row;
+            }
+            const {products,issues}=invoiceSuggestions(source);
+            products.forEach(product);
+            if(!products.length)product();
+            if(issues.length){
+                const review=$('<section class="invoice-issues" aria-label="Lines needing review">').insertBefore(rows);
+                $('<strong>').text('Check these lines before importing').appendTo(review);
+                $('<small>').text('These lines were left out. Use Add product for any missing items.').appendTo(review);
+                const list=$('<ol tabindex="0" aria-label="Skipped invoice lines">').appendTo(review);
+                for(const item of issues){
+                    const li=$('<li>').appendTo(list);
+                    $('<b>').text('Line '+item.line+' · '+item.reason).appendTo(li);
+                    $('<span>').text(item.raw).appendTo(li);
+                }
+            }
+            if(products.length||issues.length)status.text(products.length+' suggested · '+(issues.length?issues.length+' to review':'Check against the scan before importing.'));
+            else status.text(scanError||'No reliable rows found. Enter products manually or try a clearer photo.');
+            add.on('click',()=>product().find('input').first().trigger('focus'));
+            back.on('click',()=>{host.remove();card.removeClass('invoice-active');launch.show().trigger('focus');});
+            check.on('click',async()=>{
+                if(!active()||check.prop('disabled'))return;
+                const fields=rows.find('input,select');
+                for(const field of fields)if(!field.reportValidity())return;
+                const products=rows.children().toArray().map(row=>Object.fromEntries(
+                    Array.from(row.querySelectorAll('input,select'),field=>[field.name,field.value.trim()])));
+                fields.add(controls.find('button')).add(rows.find('button')).prop('disabled',true);
+                result.empty().text('Checking the outlet catalog…');
+                const unlock=()=>{
+                    fields.add(controls.find('button')).add(rows.find('button')).prop('disabled',false);
+                    refresh();
+                };
+                try{
+                    const preview=$('<div>');
+                    result.empty().append(preview);
+                    await reviewFile(revision,{extension:'invoice',products},preview,check);
+                    if(!active())return;
+                    controls.hide();
+                    const edit=$('<button type="button">Edit products</button>').insertBefore(preview.find('[data-pending-file]'));
+                    feed.scrollTop(feed[0].scrollHeight);
+                    edit.on('click',()=>{result.empty();controls.show();unlock();check.trigger('focus');});
+                    preview.on('invoice-submit',()=>edit.prop('disabled',true));
+                    preview.on('invoice-saved',()=>{
+                        edit.remove();
+                        rows.hide();
+                        status.hide();
+                        host.find('pre,small,.invoice-issues').hide();
+                    });
+                    preview.on('invoice-retry',()=>edit.prop('disabled',false));
+                }catch(error){
+                    if(active()){unlock();result.text(error.message);result[0].scrollIntoView({block:'nearest'});}
+                }
+            });
+            const exceptions=host.find('.invoice-issues')[0];
+            if(exceptions){
+                exceptions.scrollIntoView({block:'center'});
+                exceptions.querySelector('ol').focus({preventScroll:true});
+            }else host[0].scrollIntoView({block:'start'});
+        });
+    }
+    let fileSequence=0;
+    function fileWorkspace(card,file){
+        const prefix='assist-file-'+(++fileSequence);
+        const tabs=$('<div class="assist-file-tabs" role="tablist">').attr('aria-label',file.name).appendTo(card);
+        const views=[];
+        function select(index,focus){
+            views.forEach(({tab,page},i)=>{
+                tab.attr({'aria-selected':i===index?'true':'false',tabindex:i===index?0:-1});
+                page.prop('hidden',i!==index);
+            });
+            if(focus)views[index].tab.trigger('focus');
+        }
+        return (name,title)=>{
+            const index=views.length,id=prefix+'-'+name;
+            const tab=$('<button type="button" role="tab">').attr({id,'aria-controls':id+'-panel'}).append(title).appendTo(tabs);
+            const page=$('<div role="tabpanel" class="assist-file-panel">').attr({id:id+'-panel','aria-labelledby':id}).appendTo(card);
+            views.push({tab,page});
+            tab.on('click',()=>select(index,true)).on('keydown',event=>{
+                const step=getComputedStyle(tabs[0]).direction==='rtl'?-1:1;
+                const dest={ArrowLeft:index-step,ArrowRight:index+step,Home:0,End:views.length-1}[event.key];
+                if(typeof dest!=='number')return;
+                event.preventDefault();
+                event.stopPropagation();
+                select((dest+views.length)%views.length,true);
+            });
+            if(name==='scan')card.data('showScanner',()=>select(index,false));
+            select(0,false);
+            return page;
+        };
+    }
+    function documentScanner(card,file,revision,isPdf,view){
+        const tools=view('scan','<lang class="lang_scan_printed_text">Scan printed text</lang>').addClass('assist-file-scanner');
         const page=isPdf?$('<input type="number" min="1" step="1" value="1" aria-label="Page to scan" data-t-aria-label="lang_page_to_scan">').appendTo($('<label><lang class="lang_pdf_page">PDF page </lang></label>').appendTo(tools)):null;
         const language=printedLanguage($('<label><lang class="lang_printed_language">Printed language </lang></label>').appendTo(tools));
         const scan=$('<button type="button"><lang class="lang_scan_on_this_device">Scan on this device</lang></button>').appendTo(tools);
@@ -1172,6 +5615,85 @@ $(function () {
         });
         return tools;
     }
+    function invoicePaymentCard(reply,revision){
+        const c=reply.collection, outlet=()=>String(PosnicPro.local.get('branch_id_set'));
+        // Format integer hundredths without losing the last digit on large invoices.
+        const money=n=>c.currency+' '+(BigInt(n)/100n)+'.'+String(n%100).padStart(2,'0');
+        if(!c || !/^[a-f0-9]{24}$/i.test(c.request_id) || !/^[a-f0-9]{24}$/i.test(c.invoice_id) ||
+            c.invoice_id!==reply.invoice_id || c.branch_id!==outlet() || !/^[A-Z]{3}$/.test(c.currency) ||
+            !['Cash','Card','Cheque','UPI','Bank transfer'].includes(c.method) ||
+            typeof c.number!=='string' || !c.number.trim() || !Number.isSafeInteger(c.amount) ||
+            !Number.isSafeInteger(c.due) || c.amount<=0 || c.due<c.amount ||
+            reply.presentation?.title!=='Invoice '+c.number ||
+            JSON.stringify(reply.presentation.rows)!==JSON.stringify([[c.method,money(c.amount),money(c.due-c.amount)]])){
+            line('Check the outlet and request a new invoice payment review.');
+            return;
+        }
+        const card=$('<section class="assist-collection">').attr('aria-label','Payment for invoice '+c.number).appendTo(feed);
+        const heading=$('<div class="assist-collection-title">').appendTo(card);
+        $('<strong>').text('Invoice '+c.number).appendTo(heading);
+        const badge=$('<span>').appendTo(heading);
+        const amounts=$('<dl>').appendTo(card);
+        const field=(name,value)=>{
+            const pair=$('<div>').appendTo(amounts);
+            $('<dt>').text(name).appendTo(pair);
+            $('<dd>').text(value).appendTo(pair);
+        };
+        field('Payment method',c.method);
+        field('Balance before',money(c.due));
+        field('Payment amount',money(c.amount));
+        field('Balance if paid',money(c.due-c.amount));
+        const status=$('<p role="status" aria-atomic="true" tabindex="-1">').appendTo(card);
+        const controls=$('<div class="assist-record-actions">').appendTo(card);
+        const show=(state,label,message)=>{
+            card.attr('data-state',state);
+            badge.text(label);
+            status.text(message);
+        };
+        const done=(state,label,message,link)=>{
+            controls.empty();
+            if(state==='saved'){
+                amounts.find('dt').eq(2).text('Amount received');
+                amounts.find('dt').eq(3).text('Remaining balance');
+            }
+            show(state,label,message);
+            const target=link?recordLink(controls,'#/invoices/'+c.invoice_id,'View invoice'):status;
+            target[0].focus({preventScroll:true});
+            target[0].scrollIntoView({block:'nearest',behavior:'instant'});
+        };
+        show('review','Review','Confirm only after you receive the payment.');
+        const confirm=approvalButton(controls,'Confirm payment received',revision,async button=>{
+            if(c.branch_id!==outlet())throw new Error('Return to the original outlet to check this payment.');
+            cancel.remove();
+            button.text('Checking payment…');
+            show('checking','Checking','Waiting for the invoice receipt.');
+            try{
+                const saved=await request('invoices/payment',{token:reply.invoice_payment_review,collection:c});
+                if(revision!==turn || outlet()!==c.branch_id)return;
+                const receipt=saved?.payment_receipt;
+                if(receipt?.request_id!==c.request_id || receipt.invoice_id!==c.invoice_id ||
+                    receipt.branch_id!==c.branch_id || saved.amount!==c.amount/100 ||
+                    saved.balance!==(c.due-c.amount)/100)throw Error('Unverified payment');
+                done('saved',saved.balance===0?'Paid':'Part paid',saved.already?'Payment already recorded.':'Payment recorded.',true);
+            }catch(error){
+                if(revision!==turn || outlet()!==c.branch_id)return;
+                if([400,403,409].includes(error.status)){
+                    done('blocked','Check invoice',error.message+' Check the invoice before recording another payment.',error.status!==403);
+                    return;
+                }
+                show('retry','Unverified','Payment unverified. Retry sends the same payment request. Do not collect again.');
+                button.text('Retry payment check').attr('data-pending-change','');
+                refreshApprovalButtons();
+                button[0].focus({preventScroll:true});
+                button[0].scrollIntoView({block:'nearest',behavior:'instant'});
+            }
+        });
+        const cancel=$('<button type="button">Cancel</button>').appendTo(controls).on('click',()=>{
+            if(revision!==turn || !confirm.is('[data-pending-change]'))return;
+            done('cancelled','Cancelled','Payment review dismissed. No payment submitted.',false);
+        });
+    }
+
     function approvalButton(host,label,revision,submit){
         const button=$('<button type="button" data-pending-change>').text(label).appendTo(host);
         refreshApprovalButtons();
@@ -1186,23 +5708,373 @@ $(function () {
                 this.setAttribute('data-pending-change','');refreshApprovalButtons();
             }
         });
+        return button;
     }
-    function cashConfirmation(host,id,revision,onStart,onFinish){
-        pendingCash?.dismiss();
-        const choices=$('<div class="assist-cash-choices" role="group" aria-label="Have you received the cash?" data-t-aria-label="lang_have_you_received_the_cash">').appendTo(host);
+    async function reviewPurchases(action,scope,revision,itemIds,revise){
+        const draft=await request('actions/draft',{type:'purchase_order',payload:{
+            ...(itemIds ? {item_ids:itemIds} : {}),
+            source:action.source||'low_stock',schedule_id:action.schedule_id,lookback_days:action.lookback_days,coverage_days:action.coverage_days
+        }});
+        if(revision!==turn)return;
+        if(itemIds){
+            const requested=new Set(itemIds);
+            const lines=draft.payload.orders.flatMap(order=>order.items);
+            if(!lines.length || lines.some(item=>!requested.delete(item.item_id)) ||
+                requested.size!==draft.payload.skipped_without_supplier.length)
+                throw new Error('Purchase review does not match the selected products. Refresh the stock report.');
+        }
+        const prior=feed.children().last();
+        if(draft.payload.summary)line(draft.payload.summary);
+        if(draft.payload.deferred?.length)businessReport({
+            version:1,title:'Deferred products',columns:['Item','Need','Reason'],rows:draft.payload.deferred,paginate:true
+        },scope,true);
+        for(const order of draft.payload.orders){
+            const total=purchaseReviewTotal(order);
+            const amounts=order.line_totals_cents;
+            if(amounts!==undefined && (!Array.isArray(amounts) || amounts.length!==order.items.length ||
+                !amounts.every(v=>Number.isSafeInteger(v) && v>=0) ||
+                amounts.reduce((sum,v)=>sum+v,0)!==order.order_total_cents))
+                throw new Error('Purchase amounts do not match. Review the order again.');
+            businessReport({
+                stats:[['Draft total',total]],
+                version:1,layout:'stockPlanning',title:'Draft for '+order.supplier_name,
+                columns:['Item','Quantity','Unit cost',...(amounts?['Line total']:[])],
+                rows:order.items.map((item,i)=>[[item.item_name,item.barcode_id].filter(Boolean).join(' · '),[item.qty_ordered,item.unit].filter(Boolean).join(' '),
+                    Number(item.unit_cost).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:8}),
+                    ...(amounts?[(amounts[i]/100).toFixed(2)]:[])])
+            },{outlet:scope?.outlet},true)?.addClass('assist-supplier-review');
+        }
+        if(draft.payload.skipped_without_supplier.length){
+            line('Supplier needed: '+draft.payload.skipped_without_supplier.join(', '));
+        }
+        if(draft.payload.planned_count<draft.payload.eligible_count){
+            line('Reviewed '+draft.payload.planned_count+' of '+draft.payload.eligible_count+' suggested items.');
+        }
+        const controls=$('<div class="assist-purchase-approval">').appendTo(feed);
+        const save=purchaseApproval(controls,{purchase_review:draft.token,purchase_action_id:draft.id,
+            purchase_order_count:draft.payload.orders.length},revision);
+        if(revise){
+            const preview=prior.nextAll();
+            const edit=$('<button type="button">Change selection</button>').appendTo(controls).on('click',()=>{
+                if(revision!==turn || !save.is('[data-pending-change]'))return;
+                preview.remove();
+                revise();
+            });
+            save.on('click',()=>{if(!save.is('[data-pending-change]'))edit.remove();});
+        }
+        feed.scrollTop(feed[0].scrollHeight);
+    }
+    $(document).on('click','[data-review-replenishment]',async function(){
+        const outlet=this.dataset.outlet;
+        if(!launcher.is(':visible') || !outlet || outlet!==String(branch))return;
+        this.disabled=true;
+        try{
+            setOpen(true);
+            const current=accessRevision,revision=turn;
+            await openingAccess;
+            if(current!==accessRevision || revision!==turn || !access.cloud)return;
+            if(access.mode==='read')return line('Switch out of read-only mode to prepare purchase orders.');
+            if(sending)return line('Wait for the current request to finish before reviewing orders.');
+            line('Rechecking low stock and incoming orders for this outlet. Review quantities and existing drafts before saving.');
+            if(!this.dataset.scheduleId)return line('Refresh schedules before reviewing these orders.');
+            await reviewPurchases({source:'low_stock',schedule_id:this.dataset.scheduleId},{branch_id:outlet},revision);
+        }catch(e){if(outlet===String(branch))line(e.message);}
+        finally{this.disabled=false;}
+    });
+    function purchaseApproval(host,reply,revision){
+        const count=reply.purchase_order_count;
+        const label=count>1?'Save '+count+' purchase order drafts':'Save purchase order draft';
+        async function confirmOrder(token,button){
+            try{
+                const saved=await request('actions/confirm',{token});
+                if(revision===turn){
+                    button.remove();
+                    line(saved.output.purchase_orders.length===1?'Purchase order draft saved.':'Purchase order drafts saved.');
+                    draftLinks(host,saved.output);
+                    feed.scrollTop(feed[0].scrollHeight);
+                }
+            }catch(error){
+                if(revision!==turn || !reply.purchase_action_id)throw error;
+                const path='actions/'+encodeURIComponent(reply.purchase_action_id);
+                const outcome=await request(path);
+                if(revision!==turn)return;
+                if(outcome.status!=='completed' && !outcome.resumable)throw error;
+                if(outcome.saved.length)draftLinks(host,{purchase_orders:outcome.saved});
+                if(outcome.status==='completed'){
+                    button.remove();
+                    line('Purchase order drafts saved.');
+                    return;
+                }
+                line(outcome.saved.length+' of '+outcome.expected+' purchase order drafts saved.');
+                approvalButton(host,'Review remaining orders',revision,async()=>{
+                    const review=await request(path+'/resume',{});
+                    if(revision!==turn)return;
+                    for(const order of review.payload.orders){
+                        line(order.supplier_name+' · '+order.items.map(item=>[item.item_name,item.barcode_id].filter(Boolean).join(' · ')+' × '+item.qty_ordered+' at '+item.unit_cost).join(', '));
+                    }
+                    approvalButton(host,'Save remaining orders',revision,button=>confirmOrder(review.token,button)).trigger('focus');
+                });
+            }
+        }
+        return approvalButton(host,label,revision,button=>confirmOrder(reply.purchase_review,button));
+    }
+    function parkedSale(card, sale) {
+        if (!/^[a-f\d]{24}$/i.test(sale.id)) return;
+        card.children('strong').first().text('Parked sale');
+        $('<div class="assist-sale-saved" role="status">').text(
+            'On hold · '+sale.number+' · Stock reserved. No payment taken.'
+        ).appendTo(card);
+        const actions=$('<div class="assist-record-actions">').appendTo(card);
+        recordLink(actions,'#/sales/'+sale.id+'/hold','Resume sale').on('click',function(event){
+            if (branch!==PosnicPro.local.get('branch_id_set')) {
+                event.preventDefault();
+                line('Switch back to the original outlet to resume this sale.');
+            }
+        });
+    }
+    function splitEditor(source,revision,host,available,context) {
+        const options=Array.isArray(available) && available.every(m=>typeof m==='string' && m.trim()) &&
+            source.methods.every(m=>available.includes(m)) ? [...new Set(available)] : [];
+        const entered=new Map(Object.entries(context?.allocation || {}));
+        const split={...source};
+        const form=$('<form class="assist-sale-review assist-split-payment" aria-label="Split payment">').appendTo(host);
         let busy=false;
-        const prompt=choices.prev('.assist-payment-question');
+        function draw(toggled) {
+            const total=splitMinor(split);
+            form.empty();
+            const display=minor=>{
+                const s=String(minor).padStart(split.digits+1,'0');
+                return split.digits ? s.slice(0,-split.digits)+'.'+s.slice(-split.digits) : s;
+            };
+            const heading=$('<div class="assist-split-heading">').appendTo(form);
+            $('<strong>').text(i18n.t('lang_split_payment','Split payment')).appendTo(heading);
+            $('<b>').text(split.currency+' '+display(total)).appendTo(heading);
+            const feedbackId='assist-split-feedback-' + ++tenderFeedbackId;
+            const errors=[];
+            const fields=split.methods.map((method,index)=>{
+                const label=$('<label class="assist-cash-tender">').text(method==='Upi'?'UPI':method).appendTo(form);
+                errors.push($('<span hidden>').attr('id',feedbackId+'-'+index).appendTo(label));
+                return $('<input type="number" inputmode="decimal" required>').attr({
+                    min:10**(-split.digits),step:10**(-split.digits),max:split.total
+                }).val(entered.get(method) ?? '').appendTo(label);
+            });
+            const status=$('<p role="status">').attr('id',feedbackId).appendTo(form);
+            const submit=$('<button type="submit" class="assist-inline-action">Review split</button>').appendTo(form);
+            const allocate=$('<button type="button" class="assist-inline-action" data-allocate hidden>').appendTo(form);
+            const update=()=>{
+                allocate.prop('hidden',true).off('click');
+                if(split.methods.length<2){
+                    status.text('Choose at least two payment methods.');
+                    submit.prop('disabled',true);
+                    return;
+                }
+                const amounts=fields.map(field=>tenderAmount(field[0],split.digits));
+                const paid=amounts.reduce((sum,amount)=>sum+(amount.minor || 0),0);
+                let firstError='';
+                fields.forEach((field,index)=>{
+                    const input=field[0], amount=amounts[index];
+                    let error=amount.error || '';
+                    if (!error && !input.value && paid>=total) {
+                        error=i18n.t('lang_assist_split_missing','Reduce another payment, then enter an amount greater than zero.');
+                    } else if (!error && input.value && amount.minor===0) {
+                        error=i18n.t('lang_assist_positive_tender','Enter an amount greater than zero.');
+                    }
+                    if (!error && amount.minor>total) error=i18n.t('lang_assist_tender_too_large','Enter an amount no greater than the bill total.');
+                    input.setCustomValidity(error);
+                    errors[index].text(error);
+                    field.attr('aria-describedby',error ? errors[index].attr('id') : feedbackId);
+                    field.attr('aria-invalid',String(Boolean(error)));
+                    if (error && !firstError) firstError=(split.methods[index]==='Upi'?'UPI':split.methods[index])+' · '+error;
+                });
+                if(!Number.isSafeInteger(paid))firstError=i18n.t('lang_assist_invalid_tender_amount','Enter a valid payment amount.');
+                if(firstError){
+                    status.text(firstError);
+                    submit.prop('disabled',true);
+                    return;
+                }
+                const left=total-paid;
+                const remaining=split.currency+' '+display(Math.abs(left));
+                status.text((left<0?'Over by ':'Remaining ')+remaining);
+                const blank=fields.filter(field=>!field.val());
+                if(left>0 && blank.length===1){
+                    const target=blank[0],method=split.methods[fields.indexOf(target)];
+                    allocate.prop('hidden',false).text(i18n.t('lang_assist_allocate_balance','Apply {balance} to {method}')
+                        .replace('{balance}',remaining).replace('{method}',method==='Upi'?'UPI':method))
+                        .on('click',()=>{
+                            if(!form[0].isConnected || revision!==turn)return;
+                            target.val(display(left)).trigger('input').trigger('focus');
+                        });
+                }
+                submit.prop('disabled',left!==0 || !form[0].checkValidity());
+            };
+            if(options.length){
+                const group=$('<div class="assist-split-options" role="group" aria-label="Payment methods">').insertAfter(heading);
+                $('<small>').text('Select payment methods').appendTo(group);
+                for(const method of options){
+                    const checked=split.methods.includes(method);
+                    $('<button type="button" class="assist-inline-action">').text(method==='Upi'?'UPI':method)
+                        .attr({'aria-pressed':String(checked),'data-split-method':method})
+                        .appendTo(group).on('click',()=>{
+                            if(busy || revision!==turn || !form[0].isConnected)return;
+                            fields.forEach((field,i)=>entered.set(split.methods[i],field.val()));
+                            if(checked)entered.delete(method);
+                            split.methods=checked ? split.methods.filter(m=>m!==method) : [...split.methods,method];
+                            draw(method);
+                        });
+                }
+            }
+            if(context){
+                $('<button type="button" class="assist-inline-action assist-close-split">').text('Back to receipt')
+                    .appendTo(form).on('click',()=>{if(!busy)context.back();});
+            }
+            form.off('input submit').on('input',update).on('submit',async event=>{
+                event.preventDefault();
+                if(busy || !form[0].isConnected || revision!==turn || sending)return;
+                if(branch!==PosnicPro.local.get('branch_id_set')){visible();return;}
+                update();
+                if(submit.prop('disabled'))return;
+                if(context || (options.length && (split.methods!==source.methods ||
+                    split.methods.some(m=>!['Cash','Card','Upi'].includes(m))))){
+                    const [id,version]=split.review.split(':');
+                    const parts=fields.map((field,i)=>({method:split.methods[i],amount:display(tenderAmount(field[0],split.digits).minor)}));
+                    busy=true;
+                    form.find('input,button').prop('disabled',true);
+                    status.text('Checking payment amounts…');
+                    try {
+                        const result=await request('cash-sales/preview',{review_id:id,revision:Number(version),split_payments:parts});
+                        if(revision!==turn || !form[0].isConnected)return;
+                        if(branch!==PosnicPro.local.get('branch_id_set')){visible();return;}
+                        const bill=result?.receipt_summary;
+                        if(result?.cash_review!==id || result.revision!==Number(version)+1 ||
+                            bill?.currency!==split.currency || bill.total!==split.total ||
+                            (bill.currencyDigits??2)!==split.digits || !consistentAllocation(bill,split.digits) ||
+                            !bill.allocation || Object.keys(bill.allocation).length!==parts.length ||
+                            !parts.every(p=>bill.allocation[p.method]===Number(p.amount)))
+                            throw new Error('Payment details changed. Reopen the receipt to check the amounts.');
+                        form.remove();
+                        context?.replace();
+                        const next=receiptReview(host,result);
+                        if(!next)return;
+                        cashConfirmation(host,id,revision,context?.onStart,context?.onFinish);
+                        next.attr('tabindex','-1').trigger('focus');
+                        next[0].scrollIntoView({block:'nearest'});
+                    } catch(error){
+                        if(revision!==turn || !form[0].isConnected)return;
+                        busy=false;
+                        form.find('input,button').prop('disabled',false);
+                        update();
+                        status.text(error.message).attr('tabindex','-1').trigger('focus');
+                    }
+                    return;
+                }
+                const parts=fields.map((field,index)=>display(tenderAmount(field[0],split.digits).minor)+' '+split.methods[index]);
+                form.remove();
+                input.trigger('focus');
+                queue.unshift({text:'Split '+parts.join(' and '),cashReview:split.review});
+                queuePaused=false;renderQueue();drain();
+            });
+            update();
+            if(toggled && !split.methods.includes(toggled)){
+                form.find('[data-split-method]').filter((_,el)=>el.dataset.splitMethod===toggled).trigger('focus');
+            }else fields[toggled ? split.methods.indexOf(toggled) : 0]?.trigger('focus');
+            // Keep the active field visible when a new payment row increases the form height.
+            if(options.length){
+                const active=document.activeElement;
+                const area=form.closest('.assist-feed')[0];
+                if(area && form[0].contains(active)){
+                    const last=allocate.prop('hidden')?submit[0]:allocate[0];
+                    const rect=form[0].getBoundingClientRect();
+                    if(rect.height<=area.clientHeight)form[0].scrollIntoView({block:'nearest'});
+                    else if(last.getBoundingClientRect().bottom-active.getBoundingClientRect().top+12<=area.clientHeight)
+                        last.scrollIntoView({block:'nearest'});
+                }
+            }
+        }
+        draw();
+        return form;
+    }
+    function cashConfirmation(host,id,revision,onStart,onFinish,prior=pendingCash?.tenderForRevision?.()){
+        pendingCash?.dismiss();
+        const prompt=host.children().last().filter('.assist-payment-question');
         const card=prompt.prev('.assist-sale-review');
+        if(!card.length || !id || card.data('review')!==id)return;
+        const choices=$('<div class="assist-cash-choices" role="group" aria-label="Have you received the cash?" data-t-aria-label="lang_have_you_received_the_cash">').appendTo(host);
+        let busy=false, uncertain=false, processing=false, selecting=false, stale=false;
+        const paymentStatus=$('<p role="status" hidden>').insertBefore(choices);
         const version=card.data('version')||0, key=id+':'+version;
         const bill=card.data('bill');
+        const method=paymentLabel(bill?.payment_method);
+        if(bill?.split_draft)choices.removeAttr('data-t-aria-label').attr('aria-label','Payment revision required');
+        else if(method||bill?.allocation)choices.removeAttr('data-t-aria-label').attr('aria-label',method?'Verify '+method+' payment':'Confirm split payments');
+        if(bill?.credit)choices.removeAttr('data-t-aria-label').attr('aria-label','Confirm credit sale');
+        const tender = $('<div class="assist-cash-tender">');
+        const digits = bill?.currencyDigits ?? 2;
+        const factor = 10 ** digits;
+        const received = $('<input type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done">');
+        if (bill && !method && !bill.allocation && !bill.split_draft && !bill.credit && Number.isFinite(Number(bill.total))) {
+            tender.appendTo(card);
+            const feedbackId = 'assist-cash-feedback-' + ++tenderFeedbackId;
+            const fieldId = feedbackId + '-amount';
+            const exact = Number(bill.total).toFixed(digits);
+            $('<label>').attr('for',fieldId).text(i18n.t('lang_cash_received','Cash received') + ' · ' + bill.currency).appendTo(tender);
+            received.attr({id:fieldId,placeholder:exact}).appendTo(tender);
+            const change = $('<output aria-live="polite">').attr('id',feedbackId).appendTo(tender);
+            received.attr('aria-describedby',feedbackId);
+            $('<button type="button" data-exact-cash>').text(i18n.t('lang_assist_exact_cash','Exact cash'))
+                .appendTo(tender).on('click',()=>{
+                    if(received.prop('disabled')||busy||uncertain||selecting||stale||revision!==turn||!card[0].isConnected)return;
+                    received.val(exact).trigger('input').trigger('focus');
+                    received[0].select();
+                });
+            choices.addClass('assist-cash-decision');
+            received.on('input', () => {
+                const text = received.val();
+                const amount = tenderAmount(received[0], digits);
+                // A cleared tender is a correction in progress. Never infer exact cash after an edit.
+                received.prop('required',true).removeAttr('placeholder');
+                let problem = text ? amount.error || '' : i18n.t('lang_assist_enter_cash','Enter the amount received or choose Exact cash.');
+                let display = problem;
+                if (!problem && text) {
+                    const remaining = Math.round(Number(bill.total) * factor) - amount.minor;
+                    if (remaining > 0) problem = i18n.t('lang_cash_insufficient','Enter enough cash to cover this sale.');
+                    display = (remaining > 0 ? i18n.t('lang_balance_due','Balance due') : i18n.t('lang_change_due','Change due')) +
+                        ' · ' + bill.currency + ' ' + (Math.abs(remaining) / factor).toFixed(digits);
+                }
+                received[0].setCustomValidity(problem);
+                received.attr('aria-invalid',String(Boolean(problem)));
+                choices[0].toggleAttribute('data-invalid-cash',Boolean(problem));
+                change.text(display);
+                if(panel.hasClass('assist-reduced-viewport') && document.activeElement===received[0])fitVisibleArea();
+                refreshApprovalButtons();
+            });
+        }
+        // A typed amount (even a cleared one) belongs only to the next edit of this cash draft.
+        function tenderForRevision(){
+            if(received[0].isConnected && received.prop('required') && !uncertain && !parking)
+                return {key,customerId:bill.customer_id,currency:bill.currency,digits,text:received.val()};
+            return null;
+        }
+        if(received[0].isConnected && prior?.key===id+':'+(version-1) &&
+           prior.customerId===bill.customer_id && prior.currency===bill.currency && prior.digits===digits)
+            received.val(prior.text).trigger('input');
+        else if(bill?.proposed_cash!==undefined)received.val(bill.proposed_cash).trigger('input');
         const tools=$('<div class="assist-record-actions">').appendTo(card);
-        let editor=null;
-        const dismiss=()=>{editor?.remove();card.children('table,.assist-receipt-totals').prop('hidden',false);tools.remove();prompt.remove();choices.remove();if(pendingCash?.id===key)pendingCash=null;};
-        function editCart(add){
+        let editor=null,returnNotice=null;
+        if (received[0].isConnected) {
+            card.addClass('assist-taking-cash');
+            tools.insertBefore(card.children('.assist-receipt-totals'));
+        }
+        const dismiss=(keepStatus=false)=>{returnNotice?.remove();card.removeClass('assist-taking-cash');if(!keepStatus)paymentStatus.remove();editor?.remove();tender.remove();card.children('table,.assist-receipt-totals').prop('hidden',false);tools.remove();prompt.remove();choices.remove();if(pendingCash?.id===key)pendingCash=null;};
+        function editCart(add,quantityChange){
             if(editor||busy||revision!==turn)return;
             editor=$('<div class="assist-cart-editor">').appendTo(card);
-            const draft=bill.lines.map(row=>({id:row.item_id,name:row.item_name,qty:String(row.qty)}));
-            tools.add(prompt).add(choices).prop('hidden',true);
+            const draft=bill.lines.map(row=>({
+                id:row.item_id,name:row.item_name,qty:String(row.qty),
+                fixed:!row.manual_discount && (row.discount_amount || row.discount_percentage),
+                original:row.manual_discount ? row.discount_percentage : 0,
+                percent:row.manual_discount ? String(row.discount_percentage) : ''
+            }));
+            tools.add(tender).add(prompt).add(choices).prop('hidden',true);
             card.children('table,.assist-receipt-totals').prop('hidden',true);
             const rows=$('<div>').appendTo(editor);
             function draw(){
@@ -1210,7 +6082,10 @@ $(function () {
                 for(const entry of draft){
                     const row=$('<div class="assist-cart-row">').appendTo(rows);
                     $('<strong class="assist-cart-item-name">').text(entry.name).appendTo(row);
-                    $('<button type="button" class="assist-cart-remove">').attr({'aria-label':i18n.t('lang_remove_item','Remove Item')+' '+entry.name,title:i18n.t('lang_remove_item','Remove Item')}).html(icon('trash')).appendTo(row).on('click',()=>{draft.splice(draft.indexOf(entry),1);draw();});
+                    $('<button type="button" class="assist-cart-remove">').attr({'aria-label':i18n.t('lang_remove_item','Remove Item')+' '+entry.name,title:i18n.t('lang_remove_item','Remove Item')}).html(icon('trash')).appendTo(row).on('click',()=>{const index=draft.indexOf(entry);
+                        draft.splice(index,1);draw();recalculate();
+                        const next=rows.find('.assist-cart-remove').eq(Math.min(index,draft.length-1));
+                        (next.length?next:field).trigger('focus');});
                     const controls=$('<div class="assist-cart-quantity">').appendTo(row);
                     $('<span>').text(i18n.t('lang_quantity','Quantity')).appendTo(controls);
                     const stepper=$('<div class="assist-cart-stepper">').appendTo(controls);
@@ -1220,19 +6095,31 @@ $(function () {
                     function update(){
                         entry.qty=qty.val();
                         minus.prop('disabled',!(Number(entry.qty)>1));
-                        plus.prop('disabled',Number(entry.qty)>=100000);
+                        plus.prop('disabled',Number(entry.qty)>99999);
                     }
                     function adjust(delta){
                         if(busy)return;
                         const next=Math.round(Number(entry.qty)*1000)+delta*1000;
                         if(next<1||next>100000000)return;
-                        qty.val(next/1000);update();
+                        const source=delta<0?minus:plus;
+                        const focused=source.is(':focus');
+                        qty.val(next/1000);update();recalculate();
+                        if(focused && source.prop('disabled'))qty.trigger('focus');
                     }
                     minus.on('click',()=>adjust(-1));plus.on('click',()=>adjust(1));
                     qty.on('input',update).on('keydown',e=>{
+                        if(e.originalEvent?.isComposing)return;
                         if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();adjust(e.key==='ArrowUp'?1:-1);}
                     }).on('wheel',e=>{if(document.activeElement===qty[0])e.preventDefault();});
                     update();
+                    if(entry.fixed){
+                        $('<small class="assist-line-discount">').text('Product discount already applied').appendTo(row);
+                    }else if(entry.original!==undefined){
+                        const label=$('<label class="assist-line-discount">').text('Item discount (%)').appendTo(row);
+                        $('<input type="number" min="0" max="100" step="0.01" inputmode="decimal" placeholder="0">')
+                            .attr('aria-label','Item discount (%) '+entry.name).val(entry.percent).appendTo(label)
+                            .on('input',function(){entry.percent=this.value;});
+                    }
                 }
             }
             draw();
@@ -1242,55 +6129,405 @@ $(function () {
                 const existing=draft.find(row=>row.id===item.id);
                 if(existing)existing.qty=String(Math.round((Number(existing.qty)+1)*1000)/1000);
                 else draft.push({id:item.id,name:item.name,qty:'1'});
-                draw();field.val('').trigger('input').trigger('focus');
+                draw();recalculate();field.val('').trigger('input').trigger('focus');
             });
             const actions=$('<div class="assist-record-actions">').appendTo(editor);
-            const status=$('<small role="status">').appendTo(editor);
+            const status=$('<div class="assist-cart-error" role="alert" tabindex="-1" hidden>').insertBefore(actions);
+            const panel=$('<div class="assist-draft-total" role="status" aria-atomic="true">').insertBefore(lookup);
+            const label=$('<span>').appendTo(panel);
+            const amount=$('<strong>').appendTo(panel);
+            const outlet=scopeRevision;
+            let sequence=0,timer;
+            const current=()=>editor?.[0]===panel.parent()[0] && panel[0].isConnected && !busy && turn===revision && outlet===scopeRevision;
+            function payload(){
+                const changes=draft.filter(row=>row.original!==undefined&&Number(row.percent)!==row.original)
+                    .map(row=>({item_id:row.id,percent:Number(row.percent)}));
+                return {review_id:id,revision:version,...(changes.length?{line_discounts:changes}:{}),lines_text:draft.map(row=>row.qty+' x '+row.id).join('\n')};
+            }
+            function invalidate(){
+                clearTimeout(timer);
+                sequence++;
+                amount.empty();
+            }
+            function recalculate(){
+                invalidate();
+                status.prop('hidden',true).empty();
+                if(!draft.length){label.text('Add an item to see the total.');return;}
+                if(rows.find('input').get().some(input=>!input.validity.valid)){
+                    label.text('Check quantities and discounts.');return;
+                }
+                label.text('Calculating total…');
+                const ticket=sequence;
+                timer=setTimeout(async()=>{
+                    if(!current()||ticket!==sequence)return;
+                    try{
+                        const quote=await request('cash-sales/calculate',payload());
+                        if(!current()||ticket!==sequence)return;
+                        if(quote?.revision!==version || quote.currency!==bill.currency || quote.currencyDigits!==digits ||
+                            !Number.isFinite(quote.total) || quote.total<0)throw Error('Review changes to check the total.');
+                        label.text((bill.allocation||bill.split_draft)&&quote.total!==bill.total?'Draft total · Check split payments':'Draft total');
+                        amount.text(quote.currency+' '+quote.total.toFixed(digits));
+                    }catch(error){
+                        if(current()&&ticket===sequence)label.text(error.message||'Review changes to check the total.');
+                    }
+                },80);
+            }
+            label.text('Draft total');
+            amount.text(bill.currency+' '+Number(bill.total).toFixed(digits));
+            rows.on('input','input',recalculate);
             const save=$('<button type="button">').text(i18n.t('lang_review_changes','Review changes')).appendTo(actions);
             $('<button type="button">').text(i18n.t('lang_cancel','Cancel')).appendTo(actions).on('click',()=>{
-                editor.remove();editor=null;card.children('table,.assist-receipt-totals').add(tools).add(prompt).add(choices).prop('hidden',false);
+                invalidate();editor.remove();editor=null;card.children('table,.assist-receipt-totals').add(tools).add(tender).add(prompt).add(choices).prop('hidden',false);
+                tools.find('button').not('[data-edit-split]').eq(add?1:0).trigger('focus');
             });
             save.on('click',async()=>{
                 if(busy||revision!==turn)return;
                 if(!draft.length){field.trigger('focus');return;}
                 for(const el of rows.find('input').get())if(!el.reportValidity())return;
-                busy=true;editor.find('input,button').prop('disabled',true);
+                invalidate();label.text('Checking total…');
+                status.prop('hidden',true).empty();
+                const enabled=editor.find('input:enabled,button:enabled');
+                busy=true;enabled.prop('disabled',true);
                 try{
-                    const updated=await request('cash-sales/preview',{review_id:id,revision:version,lines_text:draft.map(row=>row.qty+' x '+row.id).join('\n')});
+                    const updated=await request('cash-sales/preview',payload());
                     if(revision!==turn||!card[0].isConnected)return;
+                    const previous=tenderForRevision();
                     dismiss();const next=$('<div>').insertBefore(card);card.remove();
-                    receiptReview(next,updated);cashConfirmation(next,id,revision,onStart,onFinish);
-                }catch(error){status.text(error.message);editor?.find('input,button').prop('disabled',false);rows.find('input').trigger('input');busy=false;}
+                    const reviewed=receiptReview(next,updated);
+                    cashConfirmation(next,id,revision,onStart,onFinish,previous);
+                    if(reviewed?.length){
+                        const heading=reviewed.children('strong').first().attr('tabindex','-1');
+                        heading[0].focus({preventScroll:true});
+                        // Scroll only the transcript so a tall receipt cannot displace the chat header.
+                        feed[0].scrollTop+=reviewed[0].getBoundingClientRect().top-feed[0].getBoundingClientRect().top-8;
+                    }
+                }catch(error){
+                    busy=false;
+                    if(!current())return;
+                    enabled.prop('disabled',false);
+                    invalidate();
+                    label.text('Total pending review');
+                    const temporary=[429,502,503,504].includes(error.status);
+                    status.text(temporary?'Review unavailable. Your edits are still here. Select Review changes to retry.':
+                        error.message||'Unable to review changes. Try again.').prop('hidden',false);
+                    if(document.activeElement===document.body || editor[0].contains(document.activeElement)){
+                        status.trigger('focus');
+                        status[0].scrollIntoView({block:'center'});
+                    }
+                }
             });
-            if(add)field.trigger('focus');else rows.find('input').first().trigger('focus').trigger('select');
+            if(quantityChange){
+                rows.find('.assist-cart-stepper input').eq(quantityChange.index)
+                    .val(quantityChange.qty).trigger('input').trigger('focus').trigger('select');
+            }else if(add)field.trigger('focus');else rows.find('input').first().trigger('focus').trigger('select');
         }
-        if(bill?.lines?.every(row=>row.item_id)){
+        if(bill?.bundle_offer){
+            $('<small>').text('Bundle offer · Fixed quantities and discount').appendTo(tools);
+        }else if(bill?.lines?.every(row=>row.item_id)){
             $('<button type="button">').text(i18n.t('lang_edit_title','Edit')).appendTo(tools).on('click',()=>editCart(false));
             $('<button type="button">').text(i18n.t('lang_add_item','Add item')).appendTo(tools).on('click',()=>editCart(true));
         }
+        if(Array.isArray(bill?.payment_choices)&&!bill.credit&&!bill.allocation&&!bill.bundle_offer){
+            const group=$('<div class="assist-tender-options" role="group" aria-label="Payment method">').appendTo(tools);
+            for(const value of bill.payment_choices){
+                if(!['Cash','Card','Upi'].includes(value))continue;
+                const selected=!bill.split_draft && value===(bill.payment_method||'Cash');
+                $('<button type="button">').text(paymentLabel(value))
+                    .attr({'aria-pressed':String(selected),'data-tender':value}).appendTo(group)
+                    .on('click',()=>{if(!selected)reviseReview({payment_method:value});});
+            }
+        }
+        if(Array.isArray(bill?.split_choices) && !bill.credit && !bill.bundle_offer){
+            const available=bill.split_choices;
+            const amounts=bill.allocation || bill.split_draft;
+            const initial=amounts ? Object.keys(amounts) :
+                [bill.payment_method||'Cash',...available.filter(m=>m!==(bill.payment_method||'Cash'))].slice(0,2);
+            const split={review:key,total:bill.total,digits,currency:bill.currency,methods:initial};
+            if(validSplitForm(split) && available.every(m=>typeof m==='string' && m.trim()) &&
+                initial.every(m=>available.includes(m))){
+                const open=$('<button type="button" data-edit-split>').text(bill.split_draft?'Update split':bill.allocation?'Edit split':'Split payment').appendTo(tools);
+                if(bill.split_draft)open.addClass('assist-rebalance-action').prependTo(tools);
+                open.on('click',()=>{
+                    if(sending || !suspend())return;
+                    editor=splitEditor(split,revision,host,available,{
+                        allocation:amounts,onStart,onFinish,
+                        back:()=>{editor.remove();editor=null;resume();open.trigger('focus');},
+                        replace:()=>{dismiss();card.remove();}
+                    });
+                });
+            }
+        }
+        let parking=false;
+        function chooseHold(enabled) {
+            parking=enabled;
+            card.children('strong').first().text(enabled?'Hold sale':i18n.t('lang_sales_receipt_2','Sales Receipt'));
+            prompt.toggle(!enabled);
+            tools.toggle(!enabled);
+            tender.toggle(!enabled);
+            choices[0].toggleAttribute('data-invalid-cash',!enabled && !received[0].validity.valid);
+            choices.children().toggle(!enabled);
+            choices.children('[data-park-action]').toggle(enabled);
+            choices.attr('aria-label',enabled?'Hold sale':prompt.text());
+            paymentStatus.text(enabled?'Reserve stock for this cart without taking payment? Resume it from New Sale → Parked.':'').prop('hidden',!enabled);
+            refreshApprovalButtons();
+            choices.find('button:visible').first().trigger('focus');
+        }
+        function followCheckoutInstruction(){
+            // The active review is one live card. Keep it after the instruction
+            // that changed it, with its own feedback and payment controls.
+            if(host[0]!==feed[0] || !choices.nextAll('.assist-user').length)return;
+            const rating=choices.next('.assist-rating');
+            host.append(card,prompt,paymentStatus,choices,rating);
+        }
+        function verifyStock(number,canRepair){
+            // An ambiguous stock write requires reconciliation outside checkout.
+            dismiss(true);
+            card.children('strong').first().text('Stock verification required');
+            paymentStatus.prop('hidden',false).addClass('assist-price-update').attr('tabindex','-1')
+                .text(number ? 'Bill '+number+' was saved. Do not take another payment. Compare the items in Sales History with the stock movements.'
+                    : 'Check inventory and Sales History before retrying. Do not take another payment.');
+            const actions=$('<span class="assist-record-actions">').appendTo(paymentStatus);
+            if(number && canRepair){
+                const note=$('<span role="status">').insertBefore(actions);
+                const restore=$('<button type="button" data-restore-stock-log>').text('Restore stock history').appendTo(actions);
+                restore.on('click',async()=>{
+                    if(revision!==turn || restore.prop('disabled'))return;
+                    if(changingAccess || !access.cloud || access.mode==='read'){
+                        note.text(' Write access is required.');
+                        return;
+                    }
+                    restore.prop('disabled',true).text('Restoring…');
+                    note.text('');
+                    try{
+                        const saved=await request('cash-sales/'+encodeURIComponent(id)+'/repair-stock',{revision:version,hold:parking});
+                        if(revision!==turn || !paymentStatus[0].isConnected)return;
+                        if(saved?.sale_number!==number || !/^[a-f0-9]{24}$/i.test(saved.sales_id))
+                            throw new Error('Check Sales History before continuing.');
+                        paymentStatus.remove();
+                        if(parking){
+                            parkedSale(card,{id:saved.sales_id,number});
+                            return;
+                        }
+                        const status=completedReceipt(card,saved,bill,'Stock history restored for '+number+'. Payment unchanged.');
+                        saleActions(saved.sales_id,number,card,false);
+                        status.trigger('focus');
+                        revealReceiptAction(status.next('.assist-record-actions')[0]);
+                    }catch(error){
+                        if(revision!==turn)return;
+                        note.text(' '+(error.status===403?'Check access and review the sale in Sales History.':'Could not verify stock history. Check Sales History before continuing.'));
+                        restore.prop('disabled',false).text('Retry stock history').trigger('focus');
+                    }
+                });
+            }
+            recordLink(actions,'#/items','Review items').on('click',()=>setOpen(false));
+            recordLink(actions,'#/sales',i18n.t('lang_sales_history','Sales History')).on('click',()=>setOpen(false));
+            paymentStatus.trigger('focus');
+            revealReceiptAction(actions[0]);
+            onFinish?.(false);
+        }
+        function blockedCatalog(message, rejectedBill=false){
+            stale=true;
+            parking=false;
+            prompt.hide();
+            tools.hide();
+            tender.hide();
+            choices.find('[data-recheck-items]').remove();
+            choices.attr('aria-label','Checkout paused').removeAttr('data-t-aria-label');
+            choices.children().hide().filter('[data-cancel-sale]').show().prop('disabled',false);
+            paymentStatus.empty().addClass('assist-price-update').prop('hidden',false);
+            $('<strong>').text('Checkout paused').appendTo(paymentStatus);
+            $('<span>').text(message).appendTo(paymentStatus);
+            $('<span>').text(rejectedBill?'If you already received cash, do not collect it again.':'Recheck the items before taking payment, or cancel this checkout.').appendTo(paymentStatus);
+            const recheck=$('<button type="button" class="assist-inline-action" data-recheck-items>')
+                .text(rejectedBill?'Review checkout':'Recheck items').prependTo(choices).on('click',()=>reviseReview({},rejectedBill?'rejected':'catalog'));
+            recheck.trigger('focus');
+            revealReceiptAction(recheck[0]);
+        }
+        let needsStatus=false;
+        // A slow response is not a failed sale. Stop waiting locally without
+        // cancelling or replaying the write. Only a status read can unlock it.
+        async function checkoutRequest(action,body){
+            let notice,deadline;
+            try{
+                if(action==='confirm')notice=setTimeout(()=>{
+                    if(revision!==turn || !card[0].isConnected)return;
+                    paymentStatus.text('Still waiting for the receipt. Do not take another payment.')
+                        .addClass('assist-checkout-notice').prop('hidden',false);
+                    revealReceiptAction(paymentStatus[0]);
+                },2000);
+                return await Promise.race([
+                    request('cash-sales/'+encodeURIComponent(id)+'/'+action,body),
+                    new Promise((_,reject)=>{
+                        deadline=setTimeout(()=>{
+                            needsStatus=true;
+                            reject(new Error('Receipt verification required.'));
+                        },15000);
+                    })
+                ]);
+            }finally{
+                clearTimeout(notice);
+                clearTimeout(deadline);
+            }
+        }
         const reply=async answer=>{
-            if(busy||editor||revision!==turn||!choices[0].isConnected)return;
-            if(answer==='cancel'){dismiss();line('Checkout cancelled.');onFinish?.(false);return;}
-            if(answer==='no'){line('Waiting for cash. Choose Yes when you receive it, or Cancel.');return;}
-            if(changingAccess||!access.cloud||access.mode==='read'){line('Choose write access to record this sale.');return;}
+            if(bill?.split_draft && answer!=='cancel'){
+                tools.find('[data-edit-split],[data-tender]').first().trigger('focus');
+                return;
+            }
+            const checking=answer==='status' && uncertain && !parking;
+            if(((processing||needsStatus)&&!checking)||selecting||busy||editor||revision!==turn||!choices[0].isConnected||(uncertain && !checking && answer!==(parking?'hold':'yes')))return;
+            if(stale && answer!=='cancel'){paymentStatus.find('button').add(choices.find('[data-recheck-items]')).first().trigger('focus');return;}
+            if(answer==='park' && bill?.can_hold){chooseHold(true);return;}
+            if(parking && answer==='back'){chooseHold(false);return;}
+            if(parking && answer!=='hold'){
+                paymentStatus.text('Choose Confirm hold or Back to checkout.');return;
+            }
+            if(answer==='cancel'){
+                const status=card.children('.assist-cancel-status');
+                busy=true;
+                choices.find('button').prop('disabled',true);
+                try{
+                    await request('cash-sales/'+encodeURIComponent(id)+'/cancel',{revision:version});
+                    if(revision!==turn)return;
+                    dismiss();status.remove();card.children('strong').first().text(i18n.t('lang_checkout_cancelled','Checkout cancelled.'));onFinish?.(false);
+                }catch(error){
+                    if(revision!==turn)return;
+                    busy=false;choices.find('button').prop('disabled',false);refreshApprovalButtons();
+                    (status.length?status:$('<div class="assist-cancel-status" role="alert">').appendTo(card)).text(error.message);
+                }
+                return;
+            }
+            if(answer==='no'){line(method?'Confirm only after the '+method+' payment succeeds.':bill?.credit?'Review the credit sale before confirming.':bill?.allocation?'Confirm after all payments have been received, or cancel.':'Waiting for cash. Choose Yes when you receive it, or Cancel.');return;}
+            if(!parking && tender[0].isConnected && !received[0].reportValidity())return;
+            if(!checking && (changingAccess||!access.cloud||access.mode==='read')){line('Choose write access to record this sale.');return;}
+            const fromControls=choices[0].contains(document.activeElement);
             busy=true;
             choices.find('button').prop('disabled',true);
-            onStart?.();
+            tools.find('button').prop('disabled',true);received.prop('disabled',true);
+            if(!checking)onStart?.();
             try{
-                const saved=await request('cash-sales/'+encodeURIComponent(id)+'/confirm',{revision:version});
+                let recovered;
+                if(checking){
+                    paymentStatus.text('Checking the receipt…');
+                    const result=await checkoutRequest('status',{revision:version});
+                    if(revision!==turn)return;
+                    if(result?.state==='verify_stock')return verifyStock(result.review_number,result.can_repair_stock);
+                    if(result?.state==='ready' || result?.state==='processing'){
+                        busy=false;
+                        needsStatus=false;
+                        if(result.state==='ready'&&!processing)
+                            choices.find('[data-pending-change]').removeAttr('data-checkout-processing');
+                        // A claimed checkout can only be reconciled, never resubmitted.
+                        if(result.state==='processing'){
+                            processing=true;
+                            choices.find('[data-pending-change]:visible').attr('data-checkout-processing','').prop('disabled',true);
+                        }
+                        paymentStatus.text(processing
+                            ? 'Sale submitted. Check the receipt again or review Sales History before taking another payment.'
+                            : 'No receipt found yet. Retry this checkout only if payment was received.');
+                        choices.find('[data-check-receipt]').prop('disabled',false).trigger('focus');
+                        refreshApprovalButtons();
+                        return;
+                    }
+                    if(result?.state!=='recorded' || !result.receipt || result.receipt_summary?.total!==bill.total ||
+                        result.receipt_summary.currency!==bill.currency || result.receipt_summary.split_draft)
+                        throw new Error('Receipt not verified.');
+                    recovered=result.receipt;
+                }
+                const saved=checking?recovered:parking
+                    ? await request('cash-sales/'+encodeURIComponent(id)+'/hold',{revision:version})
+                    : await checkoutRequest('confirm',{revision:version,...(received.val() ? {cash_received:received.val()} : {})});
                 if(revision!==turn)return;
-                receiptContext=String(saved.sales_id||saved._id);
+                if(parking){
+                    const documentId=String(saved.sales_id||saved._id);
+                    if(!/^[a-f\d]{24}$/i.test(documentId))throw new Error('Check Parked sales.');
+                    dismiss();
+                    parkedSale(card,{id:documentId,number:saved.sale_number||documentId});
+                    if(fromControls)card.find('a').last().trigger('focus');
+                    onFinish?.(true);
+                    return;
+                }
+                const recordedId=String(saved?.sales_id||saved?._id||'');
+                if(!/^[a-f\d]{24}$/i.test(recordedId) || typeof saved?.sale_number!=='string' || !saved.sale_number.trim())
+                    throw new Error('Receipt not verified.');
+                receiptContext=recordedId;
+                followCheckoutInstruction();
                 dismiss();
                 const destination=card.length?card:feed;
-                $('<div class="assist-sale-saved" role="status">').text(i18n.t('lang_cash_sale_recorded','Cash sale recorded.')+' Receipt '+(saved.sale_number||receiptContext)+'.').appendTo(destination);
-                saleActions(receiptContext,saved.sale_number||receiptContext,destination,saved.print===true && !saved.duplicate && access.mode==='auto');
+                const receiptStatus=completedReceipt(destination,saved,bill);
+                if(fromControls && document.activeElement===document.body)receiptStatus.trigger('focus');
+                saleActions(receiptContext,saved.sale_number||receiptContext,destination,!checking && saved.print===true && !saved.duplicate && access.mode==='auto');
+                const actions = receiptStatus.next('.assist-record-actions')[0];
+                revealReceiptAction(actions);
                 onFinish?.(true);
-            }catch(error){if(revision===turn){busy=false;choices.find('button').prop('disabled',false);refreshApprovalButtons();onFinish?.(false);line(error.message);}}
+            }catch(error){
+                if(revision!==turn)return;
+                busy=false;
+                if(error.status===403 && !panel.prop('hidden'))loadOutletAccess(++accessRevision);
+                if([409,503].includes(error.status) && error.code==='CHECKOUT_VERIFY_STOCK')return verifyStock(error.reviewNumber,error.canRepairStock);
+                if(!error.status || error.status>=500){
+                    uncertain=true;
+                    paymentStatus.text(parking?'Check Parked sales or retry the hold. No payment will be submitted.':'Payment status is unknown. Check the receipt without submitting another payment.').prop('hidden',false);
+                    const retryLabel=parking?'Retry hold':'Retry checkout';
+                    const retry=choices.find(parking?'[data-park-action][data-pending-change]':'[data-pending-change]:visible');
+                    choices.children('button').not(retry).hide();
+                    retry.text(retryLabel).attr('aria-label',retryLabel).prop('disabled',processing||needsStatus);
+                    if(needsStatus)retry.attr('data-checkout-processing','');
+                    if(!parking){
+                        card.children('strong').first().text('Checkout awaiting verification');
+                        prompt.hide();
+                        paymentStatus.addClass('assist-checkout-notice');
+                        choices.addClass('assist-verify-receipt').removeAttr('data-t-aria-label').attr('aria-label','Verify checkout');
+                        let check=choices.find('[data-check-receipt]');
+                        if(!check.length)check=$('<button type="button" data-check-receipt>Check receipt</button>')
+                            .prependTo(choices).on('click',()=>reply('status'));
+                        check.show().prop('disabled',false);
+                        if(checking)paymentStatus.text('Could not verify this receipt. Check again or open Sales History before taking payment.');
+                    }
+                    if(fromControls||document.activeElement===document.body)
+                        (checking||needsStatus?choices.find('[data-check-receipt]'):retry).trigger('focus');
+                    revealReceiptAction(retry[0]);
+                }else if(error.status===400 && ['CHECKOUT_CATALOG_BLOCKED','CHECKOUT_NOT_SAVED'].includes(error.code) && !uncertain){
+                    onFinish?.(false);
+                    blockedCatalog(error.message,error.code==='CHECKOUT_NOT_SAVED');
+                }else if(error.status===400 && error.code==='CHECKOUT_REVIEW_CHANGED' && !uncertain && !parking){
+                    // The server rejected this revision before claiming the sale.
+                    // Refresh only the preview. The operator must confirm again.
+                    onFinish?.(false);
+                    stale=true;
+                    choices.children().hide().filter('[data-cancel-sale]').show().prop('disabled',false);
+                    paymentStatus.text('Checking the latest sale details…').prop('hidden',false);
+                    return reviseReview({},true);
+                }else if(uncertain){
+                    // A denied retry does not tell us whether the first request committed.
+                    // Keep the warning visible and require manual reconciliation.
+                    paymentStatus.text(error.message+' Check Sales History before starting another checkout.').prop('hidden',false);
+                    choices.hide();
+                    const actions=$('<div class="assist-record-actions">').appendTo(paymentStatus);
+                    const history=recordLink(actions,'#/sales',i18n.t('lang_sales_history','Sales History'));
+                    history.on('click',event=>{
+                        if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey||event.button>0)return;
+                        if(pendingCash?.id===key){
+                            dismiss(true);
+                        }
+                        setOpen(false);
+                    });
+                    history.trigger('focus');
+                    revealReceiptAction(history[0]);
+                }else{
+                    tools.find('button').add(received).add(choices.find('button')).prop('disabled',false);
+                    onFinish?.(false);
+                    paymentStatus.text(error.message).prop('hidden',false).attr('tabindex','-1');
+                    if(fromControls)paymentStatus.trigger('focus');
+                    revealReceiptAction(paymentStatus[0]);
+                }
+                refreshApprovalButtons();
+            }
         };
         const yes=i18n.t('lang_yes','Yes');
         const no=i18n.t('lang_no','No');
         const labels={
-            yes:yes==='Yes'?'Yes, cash received':yes,
+            yes:method?'Confirm '+method+' received':bill?.credit?'Record credit sale':bill?.allocation?'Confirm split payments':yes==='Yes'?'Yes, cash received':yes,
             no:no==='No'?'Not yet':no,
             cancel:i18n.t('lang_cancel','Cancel')
         };
@@ -1299,19 +6536,252 @@ $(function () {
                 .replace(/[.!।。！]+$/u,'').trim().replace(/^हाँ$/u,'हां');
             const value=normalize(text);
             if(!value)return null;
+            if(parking){
+                if(/^(?:back|back to checkout|cancel|no)$/.test(value))return 'back';
+                if(/^(?:yes|ok|confirm|confirm hold|cash received|yes,? cash received)$/.test(value))return 'review-hold';
+            }
+            if(bill?.can_hold && /^(?:please )?(?:hold|park|save) (?:this |the |my )?(?:cart|sale|bill|order|it)(?: for later)?$/.test(value))return 'park';
             const aliases={
-                yes:['yes','cash received','yes cash received','yes, cash received',labels.yes],
+                yes:method?['yes',method+' received',labels.yes]:bill?.credit?['yes',labels.yes]:bill?.allocation?['yes','all payments received',labels.yes]:['yes','cash received','yes cash received','yes, cash received',labels.yes],
                 no:['no','not yet',labels.no],
                 cancel:['cancel',labels.cancel]
             };
             const matches=Object.keys(aliases).filter(key=>aliases[key].some(label=>normalize(label)===value));
             return matches.length===1 ? matches[0] : null;
         }
-        pendingCash={id:key,reply,dismiss,interpret};
+        function editQuantity(question){
+            if(!bill?.lines?.length || !bill.lines.every(row=>row.item_id) || busy || uncertain || editor || parking || selecting || revision!==turn)return false;
+            const text=question.trim().toLowerCase().replace(/[.!?]+$/,'')
+                .replace(/^(?:(?:actually|please)[, ]+|(?:can|could) you )+/,'')
+                .replace(/(?:\s+(?:instead|please))+$/,'').trim();
+            const countOnly=/^(\S+) (more|less|fewer)$/.exec(text);
+            const relative=countOnly ? [text,countOnly[2]==='more'?'increase':'decrease','it',countOnly[1]] :
+                /^(add)\s+(\S+)\s+more(?:\s+(.+))?$/.exec(text) ||
+                /^(increase|decrease)\s+(.+?)\s+by\s+(\S+)$/.exec(text);
+            const absolute=/^(?:make|set|change|update)\s+(.+?)\s+(?:to\s+)?(\S+)$/.exec(text);
+            if(!relative && !absolute)return false;
+            const by=relative && ['increase','decrease'].includes(relative[1]);
+            const value=relative ? relative[by?3:2] : absolute[2];
+            const words=['zero','one','two','three','four','five','six','seven','eight','nine','ten'];
+            const amount=/^\d{1,6}(?:\.\d{1,3})?$/.test(value)?Number(value):words.indexOf(value);
+            if(amount<0)return false;
+            const target=(relative?relative[by?2:3]:absolute[1]) || '';
+            const unnamed=/^(?:it|that|this|(?:the )?(?:qty|quantity))?$/.test(target);
+            const matches=bill.lines.filter(row=>unnamed || row.item_name?.toLowerCase()===target);
+            if(!unnamed && !matches.length)return false;
+            if(stale){line('Recheck the items before changing quantities.');return true;}
+            if(bill.bundle_offer){line('This bundle has fixed quantities.');return true;}
+            const delta=relative && relative[1]==='decrease'?-amount:amount;
+            const proposed=row=>relative?(Math.round(Number(row.qty)*1000)+Math.round(delta*1000))/1000:amount;
+            const valid=qty=>qty>0 && qty<=100000;
+            const limit='Enter a quantity from 0.001 to 100000, or remove the item in Edit.';
+            if(matches.length===1){
+                const next=proposed(matches[0]);
+                if(!valid(next)){line(limit);return true;}
+                followCheckoutInstruction();
+                editCart(false,{index:bill.lines.indexOf(matches[0]),qty:next});
+                return true;
+            }
+            followCheckoutInstruction();
+            const picker=$('<div class="assist-quantity-choice" role="group" aria-label="Choose an item">').appendTo(card);
+            editor=picker;
+            const controls=tools.add(tender).add(prompt).add(choices);
+            controls.prop('hidden',true);
+            $('<strong>').text('Which item should change?').appendTo(picker);
+            function closePicker(row){
+                if(editor!==picker || revision!==turn || pendingCash?.id!==key || !card[0].isConnected)return;
+                picker.remove();
+                editor=null;
+                controls.prop('hidden',false);
+                if(row)editCart(false,{index:bill.lines.indexOf(row),qty:proposed(row)});
+                else{
+                    tools.find('button:visible').first().trigger('focus');
+                    revealPayment();
+                }
+            }
+            for(const row of matches){
+                const next=proposed(row);
+                const button=$('<button type="button" data-line>').prop('disabled',!valid(next))
+                    .on('click',()=>closePicker(row)).appendTo(picker);
+                $('<strong>').text(row.item_name).appendTo(button);
+                $('<span>').text('Line '+(bill.lines.indexOf(row)+1)+' · '+bill.currency+' '+Number(row.unit_price).toFixed(digits)+' each').appendTo(button);
+                $('<b>').text(valid(next)?row.qty+' → '+next:'Out of range').appendTo(button);
+            }
+            if(matches.some(row=>!valid(proposed(row))))$('<small>').text(limit).appendTo(picker);
+            $('<button type="button" data-back>').text('Keep quantities').on('click',()=>closePicker()).appendTo(picker);
+            picker.on('keydown',event=>{
+                if(event.key==='Escape'){event.preventDefault();event.stopPropagation();closePicker();}
+            });
+            picker.find('button:enabled').first()[0].focus({preventScroll:true});
+            feed[0].scrollTop+=picker[0].getBoundingClientRect().top-feed[0].getBoundingClientRect().top-8;
+            return true;
+        }
+        function reviseDiscount(percent){return reviseReview({discount_percent:percent});}
+        async function reviseReview(changes,refreshing=false) {
+            if (busy || uncertain || parking || editor || revision !== turn) return;
+            busy = true;
+            choices.add(tools).add(paymentStatus).find('button').prop('disabled',true);
+            received.prop('disabled',true);
+            try {
+                const updated = await request('cash-sales/preview', {review_id:id, revision:version, ...changes});
+                if (revision !== turn || !card[0].isConnected) return;
+                const previous=refreshing ? null : tenderForRevision();
+                dismiss(); card.remove();
+                const updatedCard=receiptReview(host,updated);
+                cashConfirmation(host,id,revision,onStart,onFinish,previous);
+                if(refreshing){
+                    const next=updated.receipt_summary;
+                    const amount=r=>r.currency+' '+Number(r.total).toFixed(r.currencyDigits??2);
+                    const notice=$('<div class="assist-price-update" role="status" tabindex="-1">')
+                        .appendTo(updatedCard);
+                    // Keep the operator's tender only for a refused cash sale
+                    // with unchanged currency and total. Confirmation stays manual.
+                    if(refreshing==='rejected' && received.val() && amount(bill)===amount(next))
+                        updatedCard.find('.assist-cash-tender input').val(received.val()).trigger('input');
+                    $('<strong>').text(refreshing==='catalog'?'Items rechecked':refreshing==='rejected'?'Checkout rechecked':'Sale details changed').appendTo(notice);
+                    $('<span>').text(amount(bill)===amount(next)?'Total unchanged at '+amount(next):amount(bill)+' → '+amount(next)).appendTo(notice);
+                    $('<span>').text('Review the changes before confirming.').appendTo(notice);
+                    notice.trigger('focus');
+                    const approve=host.find('.assist-cash-choices [data-pending-change]:visible').last()[0];
+                    const fits=approve && approve.getBoundingClientRect().bottom-notice[0].getBoundingClientRect().top+16<=feed[0].clientHeight;
+                    revealReceiptAction(fits?approve:notice[0]);
+                }
+                if(changes.payment_method){
+                    const selected=updatedCard?.find('[data-tender][aria-pressed=true]').trigger('focus')[0];
+                    const actions=host.find('.assist-cash-choices').last()[0];
+                    if(selected && actions && actions.getBoundingClientRect().bottom-selected.getBoundingClientRect().top+16<=feed[0].clientHeight)
+                        revealReceiptAction(actions);
+                }
+            } catch (error) {
+                if(revision!==turn || !card[0].isConnected)return;
+                busy = false;
+                if(refreshing==='catalog')return blockedCatalog(error.message);
+                if(refreshing){
+                    choices.find('[data-cancel-sale]').prop('disabled',false);
+                    paymentStatus.text('Could not refresh this sale. '+error.message).prop('hidden',false);
+                    const retry=$('<button type="button" class="assist-inline-action">').text('Refresh sale')
+                        .appendTo(paymentStatus).on('click',()=>reviseReview({},refreshing));
+                    retry.trigger('focus');
+                    revealReceiptAction(retry[0]);
+                    return;
+                }
+                choices.add(tools).find('button').prop('disabled',false);
+                received.prop('disabled',false);
+                refreshApprovalButtons();
+                paymentStatus.text(error.message).prop('hidden',false);
+            }
+        }
+        function revealPayment(){
+            // Discount revisions and basket edits can finish after the message
+            // has already scrolled. Keep the amount and the decision together.
+            if (revision !== turn || !card[0].isConnected || host[0] !== feed[0] ||
+                !received[0].isConnected || editor || parking) return;
+            const primary = choices.find('[data-pending-change]')[0];
+            const total = card.find('.assist-receipt-totals strong').first()[0];
+            if (!primary || !total) return;
+            const area = feed[0].getBoundingClientRect();
+            const top = total.getBoundingClientRect().top;
+            const bottom = primary.getBoundingClientRect().bottom;
+            const room = area.height - 16;
+            // With a software keyboard, prioritise the field and change due
+            // if the entire decision cannot fit.
+            const end = bottom - top <= room ? bottom : tender[0].getBoundingClientRect().bottom;
+            const delta = end + 8 - area.bottom;
+            if (delta > 0) feed[0].scrollTop += Math.ceil(delta);
+            else if (top < area.top + 8 && end - top <= room)
+                feed[0].scrollTop += Math.floor(Math.max(delta,top - area.top - 8));
+        }
+        received.on('focus input',revealPayment);
+        requestAnimationFrame(revealPayment);
+        function suspend(){
+            if(busy||uncertain||editor||parking||revision!==turn||!card[0].isConnected)return false;
+            selecting=true;
+            returnNotice?.remove();returnNotice=null;
+            tools.add(tender).add(choices).add(prompt).add(paymentStatus).hide();
+            return true;
+        }
+        function resume(){
+            if(!selecting||revision!==turn||!card[0].isConnected||pendingCash?.id!==key)return;
+            selecting=false;
+            returnNotice?.remove();returnNotice=null;
+            host.append(card,prompt,paymentStatus,choices);
+            if(stale){
+                // A side question cannot reopen an invalid payment review.
+                choices.add(paymentStatus).css('display','');
+                refreshApprovalButtons();
+                const action=choices.find('[data-recheck-items]').add(paymentStatus.find('button')).first();
+                action.trigger('focus');
+                revealReceiptAction(choices[0]);
+                return;
+            }
+            tools.add(tender).add(choices).add(prompt).add(paymentStatus).css('display','');
+            refreshApprovalButtons();
+            // The picker can be much taller than the cart. Keep the decision
+            // in view even when the browser anchors on the preceding message.
+            feed.scrollTop(feed[0].scrollHeight);
+            (received[0].isConnected?received:choices.find('button:visible').first())[0]?.focus({preventScroll:true});
+            revealPayment();
+            requestAnimationFrame(revealPayment);
+        }
+        function offerReturn(){
+            if(!selecting || revision!==turn || !card[0].isConnected || salePicker || pendingCash?.id!==key)return;
+            if(!returnNotice){
+                returnNotice=$('<div class="assist-return-cart">');
+                const text=$('<div>').appendTo(returnNotice);
+                $('<strong>').text(i18n.t('lang_assist_unconfirmed_checkout','Unconfirmed checkout')).appendTo(text);
+                $('<small>').text(bill.currency+' '+Number(bill.total).toFixed(digits)).appendTo(text);
+                $('<button type="button" class="assist-inline-action">').text(i18n.t('lang_back_to_checkout','Back to checkout'))
+                    .appendTo(returnNotice).on('click',()=>{if(!sending)resume();});
+            }
+            returnNotice.appendTo(feed);
+        }
+        function awaitingResolution(openingHistory=false){
+            if(editor&&!busy){
+                const note=editor.children('[role=status]').first();
+                if(editor.hasClass('assist-quantity-choice')){
+                    editor.find('button:enabled').first().trigger('focus');
+                    return true;
+                }
+                if(editor.hasClass('assist-split-payment')){
+                    editor.find('input:enabled,button:enabled').first().trigger('focus');
+                    return true;
+                }
+                note.text(i18n.t('lang_assist_finish_cart_edit','Review or cancel your item edits first. Your message has not been sent.'));
+                note[0]?.scrollIntoView({block:'nearest'});
+                return true;
+            }
+            if(!busy&&!uncertain)return false;
+            if(busy)paymentStatus.text('Finishing this checkout. Your next request has not been sent.').prop('hidden',false);
+            else if(choices.is(':visible')){
+                const warning=needsStatus?'Check the receipt before continuing.':processing?'Sale submitted. Check the receipt before continuing.':parking?'Resolve the pending hold before continuing.':'Payment status is unknown. Check the receipt or retry this checkout before continuing.';
+                paymentStatus.text(openingHistory?warning:warning+' Your request has not been sent.');
+            }
+            const retry=choices.find(processing||needsStatus?'[data-check-receipt]':'[data-pending-change]:visible').first();
+            if(uncertain&&!busy&&retry.length)retry.trigger('focus');
+            revealReceiptAction(retry[0]||paymentStatus[0]);
+            return true;
+        }
+        pendingCash={id:key,reply,dismiss,tenderForRevision,interpret,reviseDiscount,editQuantity,suspend,resume,offerReturn,paused:()=>selecting,awaitingResolution,currency:bill?.currency,digits};
         for(const [answer,label] of Object.entries(labels)){
+            if(bill?.split_draft && answer!=='cancel')continue;
             const button=$('<button type="button">').text(label).appendTo(choices);
-            if(answer==='yes')button.attr({'data-pending-change':'','aria-label':'Confirm cash received'});
+            if(answer==='cancel')button.attr('data-cancel-sale','');
+            if(answer==='yes')button.attr({'data-pending-change':'','aria-label':method?labels.yes:bill?.credit?'Record credit sale':bill?.allocation?'Confirm split payments':'Confirm cash received'});
             button.on('click',()=>reply(answer));
+        }
+        const receiptTable=card.children('table').first();
+        if(receiptTable.length){
+            $('<button type="button" data-review-items>').text(i18n.t('lang_review_receipt_items','Review items'))
+                .appendTo(choices).on('click',()=>{
+                    if(busy||editor||parking||revision!==turn||!card[0].isConnected)return;
+                    receiptTable.attr('tabindex','-1')[0].focus({preventScroll:true});
+                    card[0].scrollIntoView({block:'start',inline:'nearest'});
+                });
+        }
+        if(bill?.can_hold){
+            $('<button type="button">').text('Hold sale').appendTo(choices).on('click',()=>reply('park'));
+            $('<button type="button" data-pending-change data-park-action>').text('Confirm hold').hide().appendTo(choices).on('click',()=>reply('hold'));
+            $('<button type="button" data-park-action>').text('Back to checkout').hide().appendTo(choices).on('click',()=>reply('back'));
         }
         refreshApprovalButtons();
     }
@@ -1461,7 +6931,7 @@ $(function () {
                             for(const order of payload.orders){
                                 $('<strong>').text(order.supplier_name).appendTo(result);
                                 for(const row of order.items)$('<div>').text(row.qty_ordered+' × '+row.item_name+' @ '+row.unit_cost).appendTo(result);
-                                $('<div>').text('Order total: '+(order.items.reduce((sum,row)=>sum+Math.round(row.qty_ordered*row.unit_cost*100),0)/100)).appendTo(result);
+                                $('<div>').text('Order total: '+purchaseReviewTotal(order)).appendTo(result);
                             }
                         }else{
                             for(const row of payload.lines)$('<div>').text(row.qty+' × '+row.item_name+' @ '+row.unit_price).appendTo(result);
@@ -1485,16 +6955,17 @@ $(function () {
     fileInput.on('change',async function(){
         const file=this.files[0], revision=turn;this.value='';
         if(!file||!access.cloud)return;
+        let attachment;
         try{
             const extension=file.name.split('.').pop().toLowerCase();
             start.prop('hidden',true);
-            const attachment=$('<div class="assist-local-file">').appendTo(feed);
+            attachment=$('<div class="assist-local-file">').appendTo(feed);
             const header=$('<div class="assist-file-header">').appendTo(attachment);
             const mark=$('<span class="assist-file-mark">').html(icon('folder')).appendTo(header);
             const info=$('<div class="assist-file-info">').appendTo(header);
             $('<strong class="assist-file-name">').text(file.name).appendTo(info);
             $('<small>').text('On this device · '+Math.ceil(file.size/1024)+' KB').appendTo(info);
-            $('<button type="button" aria-label="Remove attachment" data-t-aria-label="lang_remove_attachment"></button>').html(icon('close')).appendTo(header).on('click',()=>{attachment.remove();if(!feed.children().length)start.prop('hidden',false);});
+            $('<button type="button" aria-label="Remove attachment" data-t-aria-label="lang_remove_attachment"></button>').html(icon('close')).appendTo(header).on('click',()=>{attachment.remove();if(!feed.children().length)start.prop('hidden',false);input.trigger('focus');});
             feed.scrollTop(feed[0].scrollHeight);
             if(['jpg','jpeg','png'].includes(extension)){
                 if(file.size>5*1024*1024)throw Error('Choose a photo under 5 MB.');
@@ -1507,8 +6978,10 @@ $(function () {
                 if(revision!==turn||!attachment[0].isConnected)return;
                 const png=canvas.toDataURL('image/png');
                 mark.replaceWith($('<img class="assist-file-thumbnail" alt="">').attr('src',png));
-                documentScanner(attachment,file,revision,false);
-                const photo=$('<details><summary><lang class="lang_use_as_item_photo">Use as item photo</lang></summary></details>').appendTo(attachment);
+                invoiceImport(attachment,revision);
+                const view=fileWorkspace(attachment,file);
+                documentScanner(attachment,file,revision,false,view);
+                const photo=view('photo','<lang class="lang_use_as_item_photo">Use as item photo</lang>');
                 const card=$('<div class="assist-photo"><label><lang class="lang_item_name_or_sku">Item name or SKU</lang><input maxlength="200"></label><button type="button" data-review-photo><lang class="lang_send_photo_to_pos_for_review">Send photo to POS for review</lang></button></div>').appendTo(photo);
                 card.find('input').on('input',refreshApprovalButtons);
                 card.find('button').on('click',async function(){
@@ -1519,12 +6992,14 @@ $(function () {
                     catch(error){if(revision===turn&&card[0].isConnected){line(error.message);this.setAttribute('data-review-photo','');refreshApprovalButtons();}}
                 });
                 refreshApprovalButtons();
-                const drafts=$('<details><summary><lang class="lang_create_a_transaction">Create a transaction</lang></summary></details>').appendTo(attachment);
+                const drafts=view('draft','<lang class="lang_create_a_transaction">Create a transaction</lang>');
                 documentDrafts(attachment,file,revision,undefined,drafts);
-                feed.scrollTop(feed[0].scrollHeight);return;
+                attachment[0].scrollIntoView({block:'start'});
+                return;
             }
             if(extension==='pdf'){
-                documentScanner(attachment,file,revision,true);
+                const view=fileWorkspace(attachment,file);
+                documentScanner(attachment,file,revision,true,view);
                 let extracted;
                 attachment.data('readContents',async()=>{
                     if(!extracted){
@@ -1541,7 +7016,8 @@ $(function () {
                 });
                 $('<a target="_blank" rel="noopener noreferrer"><lang class="lang_view_pdf_on_this_device">View PDF on this device</lang></a>').attr('href',url).appendTo(attachment);
                 attachment.find('[aria-label="Remove attachment"]').on('click',()=>{URL.revokeObjectURL(url);fileUrls.delete(url);});
-                documentDrafts(attachment,file,revision);
+                documentDrafts(attachment,file,revision,undefined,view('draft','<lang class="lang_create_a_transaction">Create a transaction</lang>'));
+                attachment[0].scrollIntoView({block:'start'});
                 return;
             }
             if(extension==='docx'||extension==='xlsx'||extension==='csv'||['txt','md','json','log','xml','tsv','yaml','yml'].includes(extension)||file.type.startsWith('text/')){
@@ -1561,9 +7037,14 @@ $(function () {
                 $('<p>').text(i18n.t('lang_preview_is_unavailable_for_this_file_type', 'Preview is unavailable for this file type.')).appendTo(attachment);return;
             }
             feed.scrollTop(feed[0].scrollHeight);
-        }catch(error){if(revision===turn)line(error.message);}
+        }catch(error){
+            if(revision!==turn||!attachment?.[0].isConnected)return;
+            attachment.remove();
+            line(error.name==='InvalidStateError'?'This image could not be opened. Choose a readable JPG or PNG.':error.message);
+            input.trigger('focus');
+        }
     });
-    input.on('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.originalEvent?.isComposing){e.preventDefault();panel.find('form').trigger('submit');}});
+    input.on('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.originalEvent?.isComposing){e.preventDefault();composer.trigger('submit');}});
     const queue=[];
     let editing=null;
     let queuePaused=false;
@@ -1600,21 +7081,70 @@ $(function () {
         }
     }
     function itemPicker(host,picker,revision){
-        searchItems(host,picker.query,picker.choices,revision,item=>{
+        const cart=picker.cart_review && picker.cart_review===pendingCash?.id ? pendingCash:null;
+        if(cart&&!cart.suspend()){host.remove();return;}
+        host.addClass('assist-item-choice');
+        const state={host,cart,picker};
+        salePicker=state;
+        const field=searchItems(host,picker.query,picker.choices,revision,(item,keyboardChoice)=>{
+            if(salePicker!==state || sending || (cart && cart!==pendingCash))return;
             const lines=picker.lines.slice();
             lines[picker.line]=picker.quantity+' x '+item.id;
             const suffix=picker.quoted!=null?' at INR '+picker.quoted+' each':'';
+            const discount=picker.discountPercent?' with '+picker.discountPercent+'% off':'';
+            const payment=picker.tender?.method?' by '+picker.tender.method:picker.tender?.creditCustomer?' on credit to customer #'+picker.tender.creditCustomer:picker.tender?.split?' split '+picker.tender.split.map(p=>(p.rupees?'INR ':'')+p.amount+' '+p.method).join(' and '):picker.tender?' and receive '+(picker.tender.rupees?'INR ':'')+picker.tender.amount+' cash':' for cash';
             host.remove();
-            queue.unshift({text:'Sell '+lines.join('\n')+suffix+' for cash',label:picker.quantity+' × '+item.name});
+            const command=picker.cart_review?'Add '+lines.join('\n')+' to this bill'+suffix:'Sell '+lines.join('\n')+suffix+discount+payment;
+            queue.unshift({text:command,label:picker.quantity+' × '+item.name,cashReview:picker.cart_review,keyboardChoice,selection:state});
             queuePaused=false;renderQueue();drain();
-        }).trigger('focus').trigger('select');
+        },'cash-sales/search',{cart,quote:picker.quoted});
+        $('<button type="button" class="assist-inline-action assist-picker-return">')
+            .text(cart?i18n.t('lang_back_to_checkout','Back to checkout'):i18n.t('lang_cancel_title','Cancel'))
+            .appendTo(host).on('click',()=>{
+                if(salePicker!==state||sending||revision!==turn)return;
+                salePicker=null;
+                host.remove();
+                if(cart)cart.resume();else input.trigger('focus');
+            });
+        field.trigger('focus').trigger('select');
     }
-    function searchItems(host,initial,choices,revision,onChoose){
+    function searchItems(host,initial,choices,revision,onChoose,endpoint='cash-sales/search',pricing){
         const label=$('<label class="assist-item-search">').appendTo(host);
         label.append(icon('search'));
         const search=$('<input type="search" aria-label="Search outlet items" data-t-aria-label="lang_search_outlet_items" placeholder="Search by item name or code" data-t-placeholder="lang_search_by_item_name_or_code">').appendTo(label);
         const list=$('<div class="assist-item-options" aria-live="polite">').appendTo(host);
         let serial=0,timer;
+        const options=()=>list.children('button:enabled');
+        function move(event){
+            if(event.originalEvent?.isComposing||event.ctrlKey||event.altKey||event.metaKey)return;
+            const items=options(),index=items.index(event.target);
+            if(event.key==='Escape'&&index>=0){
+                event.preventDefault();event.stopPropagation();search.trigger('focus');return;
+            }
+            if(event.key==='Enter'&&event.target===search[0]){
+                event.preventDefault();
+                // A partial name can refer to several pack sizes. Require an
+                // explicit choice when the outlet returns multiple items.
+                if(items.length===1)items.first().trigger('click');
+                return;
+            }
+            if(!items.length||!['ArrowDown','ArrowUp'].includes(event.key))return;
+            event.preventDefault();
+            const next=index<0?(event.key==='ArrowDown'?0:items.length-1):
+                (index+(event.key==='ArrowDown'?1:-1)+items.length)%items.length;
+            const button=items.eq(next).trigger('focus')[0];
+            button.scrollIntoView({block:'nearest',inline:'nearest'});
+        }
+        search.on('keydown',move);
+        list.on('keydown','button',move);
+        function revealFirstChoice(){
+            if(document.activeElement!==search[0])return;
+            const first=list[0].firstElementChild||(list.text()?list[0]:null);
+            if(!first)return;
+            const overflow=first.getBoundingClientRect().bottom-feed[0].getBoundingClientRect().bottom;
+            if(overflow>0)feed[0].scrollTop+=overflow+8;
+        }
+        search.on('focus',()=>requestAnimationFrame(revealFirstChoice));
         function show(choices){
             list.empty();
             if(!choices.length)list.text(PosnicPro.i18n.t('lang_no_matching_items_try_another_name_or_code', 'No matching items. Try another name or code.'));
@@ -1622,26 +7152,40 @@ $(function () {
                 const option=$('<button type="button" class="assist-inline-action">').appendTo(list);
                 $('<strong>').text(item.name).appendTo(option);
                 if(item.code)$('<small>').text(item.code).appendTo(option);
-                option.on('click',()=>{
+                if(pricing && Number.isFinite(item.selling_price)){
+                    const amount=pricing.cart?.currency?pricing.cart.currency+' '+item.selling_price.toFixed(pricing.cart.digits):String(item.selling_price);
+                    const mismatch=pricing.quote!=null && Number(pricing.quote)!==item.selling_price;
+                    $('<span class="assist-shelf-price">').text((mismatch?'≠ ':'')+amount)
+                        .attr('title',i18n.t('lang_selling_price','Selling Price'))
+                        .toggleClass('assist-price-conflict',mismatch).appendTo(option);
+                }
+                option.on('click',event=>{
                     if(revision!==turn)return;
-                    onChoose(item);
+                    onChoose(item,!event.originalEvent?.detail);
                 });
             });
+            requestAnimationFrame(revealFirstChoice);
         }
         search.val(initial).on('input',()=>{
             clearTimeout(timer);const current=++serial,query=search.val().trim();
             list.empty();if(!query)return;
             timer=setTimeout(async()=>{
-                try{const result=await request('cash-sales/search',{query});if(current===serial&&revision===turn&&host[0].isConnected)show(result.choices);}
-                catch(error){if(current===serial)list.text(error.message);}
+                try{const result=await request(endpoint,{query});if(current===serial&&revision===turn&&host[0].isConnected)show(result.choices);}
+                catch(error){
+                    if(current===serial&&revision===turn&&host[0].isConnected){
+                        list.text(error.message);
+                        requestAnimationFrame(revealFirstChoice);
+                    }
+                }
             },180);
-        }).on('keydown',event=>{if(event.key==='Enter')event.preventDefault();});
+        });
         if(initial)show(choices);
         return search;
     }
     function drain(){
         if(sending||editing||queuePaused||!queue.length)return;
-        const next=queue.shift();renderQueue();send(next.text,next.attachment,next.cards,next.cashReview,next.label);
+        if(pendingCash?.awaitingResolution()){queuePaused=true;renderQueue();return;}
+        const next=queue.shift();renderQueue();send(next.text,next.attachment,next.cards,next.cashReview,next.label,undefined,next.keyboardChoice,next.selection);
     }
     function refreshKitchenStatus(lookup){
         if(!access.cloud||!lookup)return;
@@ -1653,29 +7197,90 @@ $(function () {
             queue.push({text:question});renderQueue();drain();
         });
     }
-    panel.find('form').on('submit',e=>{
+    composer.on('submit',e=>{
         e.preventDefault();const text=input.val().trim();if(!text||capture||input.val().length>1000)return;
         voiceMessage('');
+        if(pendingCash?.awaitingResolution())return;
         const cards=feed.children('.assist-local-file').toArray();
         input.val('').trigger('input');queue.push({text,attachment:cards.at(-1),cards,cashReview:pendingCash?.id});renderQueue();drain();
     });
-    async function send(question,attachment,cards=[],cashReview,label){
+    function pricingSetup(report){
+        const outlet=scopeRevision;
+        const form=$('<form class="assist-price-setup" aria-label="Individual customer pricing">').appendTo(feed);
+        const name=$('<input type="text" required maxlength="100" autocomplete="off" placeholder="Name or phone number">')
+            .val(report.pricingSetup.target).appendTo($('<label>Customer</label>').appendTo(form));
+        const rate=$('<input type="number" required min="0.01" max="99.99" step="0.01" inputmode="decimal" placeholder="0.00">')
+            .appendTo($('<label>Discount (%)</label>').appendTo(form));
+        const status=$('<div role="status">').appendTo(form);
+        const actions=$('<div class="assist-record-actions">').appendTo(form);
+        $('<button type="submit">Review pricing</button>').appendTo(actions);
+        $('<button type="button">Cancel</button>').appendTo(actions).on('click',()=>{form.remove();input.trigger('focus');});
+        form.on('submit',e=>{
+            e.preventDefault();
+            if(sending||changingAccess||access.mode==='read'||outlet!==scopeRevision||
+                report.catalog_branch!==String(PosnicPro.local.get('branch_id_set')))
+                return status.text('Check your outlet and access before reviewing prices.');
+            const customer=name.val().trim();
+            if(!/^(?:[\p{L}\p{M} .'-]{1,100}|\+?\d{7,15})$/u.test(customer)){
+                status.text('Enter the exact name or a phone number with 7 to 15 digits.');
+                return name.trigger('focus');
+            }
+            form.remove();
+            send('Give customer '+customer+' '+Number(rate.val())+'% off');
+        });
+    }
+    async function send(question,attachment,cards=[],cashReview,label,groupId,keyboardChoice,selection){
+        if(pendingCash?.awaitingResolution())return;
         const named=namedDocument(question,cards);
         if(named?.card)attachment=named.card;
-        const local=named||fileQuestion(question)&&(attachment||/\b(above|attached|uploaded|this|that)\b|\bpage\s+\d+\b|\b(?:the|my) (?:pdf|file|document|spreadsheet)\b/i.test(question));
+        const importPhoto=/\b(?:import|add|create|extract)\b/i.test(question)&&
+            /\b(?:items?|products?|skus?)\b/i.test(question)&&
+            /\b(?:invoice|bill|receipt)\b/i.test(question)&&
+            (/\b(?:photo|image|picture|scan|attached|uploaded)\b/i.test(question)||attachment&&/\bfrom\b/i.test(question))&&
+            !/\b(?:how|never|not|don't|without|cancel)\b/i.test(question);
+        const local=importPhoto||named||fileQuestion(question)&&(attachment||/\b(above|attached|uploaded|this|that)\b|\bpage\s+\d+\b|\b(?:the|my) (?:pdf|file|document|spreadsheet)\b/i.test(question));
+        feed.find('.assist-wallet-refresh,.assist-profile-switch,.assist-price-setup,.assist-period-selection').remove();
         const revision=turn;sending=true;line(label||question,true,!!local);
         const pending=$('<span class="assist-pending" role="status" aria-label="AI Assist is responding" data-t-aria-label="lang_ai_assist_is_responding"><i></i><i></i><i></i></span>').appendTo(feed);
         feed.scrollTop(feed[0].scrollHeight);
-        panel.find('form').attr('aria-busy','true');
+        composer.attr('aria-busy','true');
+        if(keyboardChoice && document.activeElement===document.body)pending.attr('tabindex','-1').trigger('focus');
         try{
             await openingAccess;
             if(revision!==turn)return;
+            if(pendingCash?.awaitingResolution())return;
             const answer=!local && pendingCash?.interpret(question);
+            if(salePicker && !selection){
+                if(answer){
+                    line('Choose an item or go back to checkout before confirming payment.');
+                    salePicker.host.find('input').trigger('focus');
+                    return;
+                }
+                salePicker.host.remove();
+                salePicker=null;
+            }
+            if(!local && pendingCash?.paused() && !selection){
+                if(/^(?:resume|back to|return to|continue) (?:the |my )?(?:checkout|cart|bill|sale)[.!]?$/i.test(question.trim())){
+                    pendingCash.resume();return;
+                }
+                if(answer){
+                    line('Go back to checkout and review the amount before confirming or cancelling.');
+                    return;
+                }
+            }
             if(answer){
                 if(pendingCash.id!==cashReview){line('Review the cash total above and reply again.');return;}
                 await pendingCash.reply(answer);return;
             }
-            if(!local && pendingCash)pendingCash.dismiss();
+            if (!local && pendingCash && pendingCash.id === cashReview) {
+                if(pendingCash.editQuantity(question))return;
+                const change = question.trim().replace(/(?:[,;]\s*|\s+and\s+)(?:complete|finish|finali[sz]e)\s+(?:(?:this|the|my)\s+)?(?:sale|bill|checkout)[.!]?$/i,'');
+                const discount = /^(?:(?:please|apply|add|give|set|take)\s+)*(?:a\s+)?(\d+(?:\.\d+)?)\s*(?:%|percent)\s*(?:discount|off)(?:\s+(?:(?:on|to|for)\s+)?(?:this|the|current)\s+(?:sale|bill|cart))?[.!]?$/i.exec(change);
+                if (discount) { await pendingCash.reviseDiscount(Number(discount[1])); return; }
+            }
+            // A question can interrupt payment. Keep the reviewed basket and cash
+            // entry, but require a visible return to checkout before payment.
+            if(pendingCash && !selection && !pendingCash.suspend())pendingCash.dismiss();
             if(local){
                 if(!access.cloud){
                     const offer=access.state==='expired'?'renew':access.state==='community'?'signup':null;
@@ -1683,6 +7288,18 @@ $(function () {
                     cloudOffer(offer);return;
                 }
                 if(named?.message){line(named.message,false,true);return;}
+                if(importPhoto){
+                    const photos=cards.filter(el=>el.isConnected&&$(el).data('openInvoice'));
+                    if(!photos.length){
+                        line('Attach a JPG or PNG supplier invoice. Choose Import invoice products to check each SKU before saving.',false,true);
+                    }else if(photos.length>1||photos[0]!==attachment){
+                        line('Choose Import invoice products on the photo you want to use.',false,true);
+                    }else{
+                        line('Check the scanned products below. Only new products can be imported. Stock stays at zero until you receive the delivery.',false,true);
+                        $(attachment).appendTo(feed).data('openInvoice')();
+                    }
+                    return;
+                }
                 if(!attachment?.isConnected){line('Attach the document to this chat so I can read it.',false,true);return;}
                 const card=$(attachment),read=card.data('readContents');
                 if(!read){line('This attachment has no readable text preview yet.',false,true);return;}
@@ -1694,7 +7311,7 @@ $(function () {
                     const pages=card.data('textPages'),number=requested?Number(requested[1]):1;
                     const emptyPage=requested&&pages&&number>=1&&number<=pages.length&&!pages[number-1].trim();
                     if(!scanned&&card.data('scanPage')&&(emptyPage||(!content.trim()&&(!requested||pages&&number>=1&&number<=pages.length)))){
-                        card.children('.assist-file-scanner').prop('open',true);
+                        card.data('showScanner')?.();
                         scanned=await card.data('scanPage')(number);
                         if(!scanned)return;
                         content=scanned.text;
@@ -1703,7 +7320,7 @@ $(function () {
                     if(!attachment.isConnected){line('The attachment was removed.',false,true);return;}
                     const name=scanned?scanned.source:card.find('.assist-file-name').text();
                     line(fileAnswer(content,named?.question||question,name,scanned?(scanned.page?[content]:undefined):card.data('textPages'),scanned?.page||1),false,true);
-                    if(!content.trim())card.children('.assist-file-scanner').prop('open',true);
+                    if(!content.trim())card.data('showScanner')?.();
                 }catch(error){if(revision===turn)line('I couldn’t read this attachment. '+error.message,false,true);}
                 return;
             }
@@ -1711,11 +7328,116 @@ $(function () {
             if(client.surface==='desktop' && /\bback[ -]?ups?\b/i.test(question)){
                 try{client.local_backup=(await window.electronAPI.desktop.capabilities()).backup===true;}catch{ /* Older desktop shells may lack capabilities. */ }
             }
-            const r=await request('ask',{question,conversation_id:conversation,client,receipt_context:receiptContext,...modelRequest()});if(revision!==turn)return;conversation=r.conversation_id;
-            if(r.cash_review)receiptReview(feed,r);else if(r.recent_sales)recentSales(r.recent_sales);else if(r.sales_summary)salesSummary(r.sales_summary);else answerLine(r);
+            if(!pendingRefund)feed.find('.assist-refund-review').trigger('retireRefund');
+            const r=await request('ask',{question,conversation_id:conversation,pricing_group_id:groupId,client,cart_review:cashReview,invoice_context:/^#\/?invoices\/([a-f0-9]{24})$/i.exec(location.hash)?.[1],receipt_context:receiptContext,customer_context:/^#\/?customers\/([a-f0-9]{24})$/i.exec(location.hash)?.[1],quote_context:/^#\/?quotes\/([a-f0-9]{24})$/i.exec(location.hash)?.[1],...modelRequest()});if(revision!==turn)return;conversation=r.conversation_id;
+            if(r.invoice_list || r.intent==='cancelled_invoices'){
+                feed.find('.assist-invoice-list .assist-record-actions button').remove();
+                const newest=cancelledInvoiceList(r);
+                feedback(r.exchange_id,r.feedback_state);
+                if(newest)feed[0].scrollTop+=newest.getBoundingClientRect().top-feed[0].getBoundingClientRect().top-8;
+                else feed.scrollTop(feed[0].scrollHeight);
+                return;
+            }
+            if(selection) salePicker=null;
+            if(r.split_amounts || r.cash_review)feed.find('form.assist-split-payment').remove();
+            if(r.split_amounts && validSplitForm(r.split_amounts))pendingCash?.dismiss();
+            const approvalView=approvalCard(r);
+            const availabilityChange=['archive','restore'].includes(r.catalog_kind);
+            if(r.proposal && (availabilityChange || Object.hasOwn(r,'review_details') || r.catalog_kind==='customer_contact') &&
+                (!approvalView || !r.catalog_branch || r.catalog_branch!==String(PosnicPro.local.get('branch_id_set')))){
+                approvalView?.card.remove();
+                line('The review is incomplete or belongs to another outlet. Request a new review.');
+                return;
+            }
+            if(!approvalView && !r.invoice_payment_review) {
+                if(r.cash_review)receiptReview(feed,r);else if(r.recent_sales)recentSales(r.recent_sales);else if(r.sales_summary)salesSummary(r.sales_summary);else answerLine(r);
+            }
+            if(r.pricingSetup && r.catalog_kind==='group_pricing' && !r.proposal)pricingSetup(r);
             receiptContext=r.receipt_print?.id||r.receipt_context||receiptContext;
-            if(r.cash_review)cashConfirmation(feed,r.cash_review,revision);
+            const split=r.split_amounts;
+            if(split && !validSplitForm(split)){
+                line(i18n.t('lang_assist_split_unavailable','The split payment details are incomplete. Reopen the sale to review the payment.'));
+            }else if(split){
+                splitEditor(split,revision,feed,r.split_choices);
+            }
+            if(r.cart_item_choice){
+                const choice=r.cart_item_choice;
+                const options=$('<div class="assist-record-actions">').appendTo(feed);
+                const choose=item=>{
+                    if(revision!==turn)return;
+                    options.remove();
+                    const verb=choice.adding?'Add':'Remove';
+                    const suffix=choice.adding?' to this bill':' from this bill';
+                    queue.unshift({text:verb+' '+item.id+suffix,label:verb+' '+item.name,cashReview:choice.review});
+                    queuePaused=false;renderQueue();drain();
+                };
+                if(choice.adding)searchItems(options,'',[],revision,choose).trigger('focus');
+                else for(const item of choice.choices){
+                    $('<button type="button" class="assist-inline-action">').text(item.qty+' × '+item.name)
+                      .appendTo(options).on('click',()=>choose(item));
+                }
+            }
+            if(r.item_picker)itemPicker($('<div class="assist-item-choice">').appendTo(feed),r.item_picker,revision);
+            if(r.cash_review){
+                cashConfirmation(feed,r.cash_review,revision);
+                if(document.activeElement===pending[0]){
+                    const cash=feed.find('.assist-sale-review .assist-cash-tender input:enabled').last();
+                    (cash.length?cash:input).trigger('focus');
+                }
+            }
+            if(r.action?.type==='sale_checkout' && r.action.lines_text){
+                const preview=await request('checkout/preview',{lines_text:r.action.lines_text});
+                if(revision!==turn)return;
+                const basket=preview.payload;
+                const card=$('<section class="assist-sale-review">').appendTo(feed);
+                $('<strong>').text('Sale draft').appendTo(card);
+                const table=$('<table>').appendTo(card);
+                const header=$('<tr>').appendTo($('<thead>').appendTo(table));
+                for(const title of ['Item','Quantity','Unit price'])$('<th scope="col">').text(title).appendTo(header);
+                const body=$('<tbody>').appendTo(table);
+                for(const item of basket.lines){
+                    const row=$('<tr>').appendTo(body);
+                    for(const value of [item.item_name,item.qty,item.unit_price])$('<td>').text(value).appendTo(row);
+                }
+                const actions=$('<div class="assist-record-actions">').appendTo(card);
+                const branch=String(preview.scope.branch_id);
+                const current=()=>String(PosnicPro.local.get('branch_id_set'))===branch && revision===turn;
+                approvalButton(actions,'Review cash payment',revision,async button=>{
+                    if(!current())throw new Error('The outlet changed. Prepare the basket again.');
+                    const other=actions.find('button').not(button).prop('disabled',true);
+                    try{
+                        const bill=await request('cash-sales/preview',{lines_text:basket.lines.map(l=>l.qty+' x '+l.item_id).join('\n')});
+                        if(!current())return;
+                        card.remove();
+                        receiptReview(feed,bill);
+                        cashConfirmation(feed,bill.cash_review,revision);
+                    }finally{other.prop('disabled',false);refreshApprovalButtons();}
+                });
+                approvalButton(actions,'Open in New Sale',revision,async button=>{
+                    if(!current())throw new Error('The outlet changed. Prepare the basket again.');
+                    if(PosnicPro.sales.addSalesLineTable?.length || $('#sales_new_items_table [name="addSalesLineItemId"]').length)
+                        throw new Error('Finish or hold the current sale before opening this basket.');
+                    PosnicPro.sales.loadDocumentIntoCart({lines:basket.lines,honour:false,
+                        isCurrent:()=>current() && location.hash==='#/sales/new',
+                        onSkipped:()=>line('Some items could not be added. Review the cart before taking payment.'),
+                        onLoaded:()=>line('Basket opened in New Sale. Choose the payment method at checkout.')});
+                    actions.remove();
+                });
+            }
             reportActions(r);
+            if(r.intent==='loyalty_points' && /^[a-f0-9]{24}$/i.test(r.customer_id)){
+                const actions=$('<div class="assist-record-actions assist-wallet-actions" role="group" aria-label="Loyalty balance">').appendTo(feed);
+                const current=()=>revision===turn && conversation===r.conversation_id &&
+                    r.scope?.branch_id===String(PosnicPro.local.get('branch_id_set'));
+                $('<a>').attr('href','#/customers/'+r.customer_id).text('View customer').appendTo(actions).on('click',event=>{
+                    if(!current())event.preventDefault();
+                    else if(!event.ctrlKey && !event.metaKey && !event.shiftKey)setOpen(false);
+                });
+                if(r.can_refresh===true)$('<button type="button" class="assist-wallet-refresh">Refresh points</button>').appendTo(actions).on('click',()=>{
+                    if(!current()||sending||queue.length)return;
+                    queue.push({text:'Refresh'});renderQueue();drain();
+                });
+            }
             if(r.kitchen_review){
                 approvalButton(feed,'Send KOT',revision,async button=>{
                     const ticket=await request('restaurant/tickets/'+encodeURIComponent(r.kitchen_review)+'/confirm',{});
@@ -1728,13 +7450,90 @@ $(function () {
             if(r.receipt_print)await receiptPrint(feed,r.receipt_print,revision);
             cloudOffer(r.cloud_offer,question);
             refreshKitchenStatus(r.kot_lookup);
-            if(r.suggestions?.length){
+            stockChoices(r,revision,conversation);
+            if(Array.isArray(r.promotion_choices) && r.promotion_choices.length &&
+                r.scope?.branch_id===String(PosnicPro.local.get('branch_id_set')) &&
+                ['promotion_margin','promotion_windows'].includes(r.intent) &&
+                (!r.period || (r.intent==='promotion_margin' && /^(today|yesterday|(?:last_)?(?:week|month|year))$/.test(r.period)))){
+                const period=!r.period?'':' '+(['week','month','year'].includes(r.period)?'this '+r.period:r.period.replace('_',' '));
+                const choices=$('<div class="assist-record-actions assist-coupon-choices" role="group" aria-label="Choose a coupon">').appendTo(feed);
+                for(const code of new Set(r.promotion_choices.slice(0,4))){
+                    if(typeof code!=='string'||!/^[A-Z0-9_-]{2,32}$/.test(code))continue;
+                    const prompt=r.intent==='promotion_windows'?'Compare sales before and after coupon code "'+code+'"':
+                        'Was coupon code "'+code+'" profitable'+period+'?';
+                    $('<button type="button">').text(code).appendTo(choices).on('click',()=>{
+                        if(revision!==turn||conversation!==r.conversation_id||sending||
+                            r.scope.branch_id!==String(PosnicPro.local.get('branch_id_set')))return;
+                        choices.remove();
+                        queue.push({text:prompt});renderQueue();drain();
+                    });
+                }
+            }
+            if(r.period_selection===true && r.intent==='clarification'){
+                const valid=Array.isArray(r.suggestions) && r.suggestions.length<=8 &&
+                    r.suggestions.every(text=>typeof text==='string' && /^(?:today|yesterday|(?:this|last) (?:week|month|year))$/.test(text));
+                if(valid){
+                    const controls=$('<div class="assist-record-actions assist-period-selection" role="group" aria-label="Report period">').appendTo(feed);
+                    for(const text of new Set(r.suggestions)){
+                        $('<button type="button" class="assist-inline-action">').text(text[0].toUpperCase()+text.slice(1)).appendTo(controls)
+                            .on('click',()=>{
+                                if(!controls[0].isConnected || revision!==turn || conversation!==r.conversation_id ||
+                                    sending || editing || capture || queue.length || pendingCash?.awaitingResolution())return;
+                                queue.push({text,cards:[]});
+                                drain();
+                            });
+                    }
+                }
+            }else if(r.suggestions?.length){
                 const choices=$('<div class="assist-record-actions">').appendTo(feed);
-                for(const prompt of r.suggestions.slice(0,3)){
+                const profileSwitch=['recommend','history'].includes(r.customer_profile);
+                if(profileSwitch)choices.addClass('assist-profile-switch assist-sales-downloads');
+                const contactFilters=r.intent==='customer_matches' && r.matchField ? new Map([
+                    ['Find duplicate customer accounts','Email or phone'],['Find duplicate customers by phone','Phone only'],['Find duplicate customers by email','Email only']
+                ]) : null;
+                if(contactFilters){
+                    const title='Matching contacts · '+(r.matchField==='phone'?'Phone only':r.matchField==='email'?'Email only':'Email or phone');
+                    choices.addClass('assist-buyer-groups assist-contact-filter').attr({role:'group','aria-label':title});
+                    $('<strong class="assist-group-label">').text(title).appendTo(choices);
+                }
+                if(r.intent==='lapsed_customers' && r.inactivity_window){
+                    const title='No purchases in the last '+r.inactivity_window;
+                    choices.addClass('assist-buyer-groups assist-inactivity').attr({role:'group','aria-label':title});
+                    $('<strong class="assist-group-label">').text(title).appendTo(choices);
+                }
+                if(['customer_segments','repeat_buyers','returning_customers'].includes(r.intent)){
+                    const group=r.scope?.repeatGroup;
+                    const title=group==='all'?'All repeat buyers':group==='same'?'Repeat buyers on one day only':
+                        group==='separate'?'Buyers who returned on another day':'View repeat customers';
+                    choices.addClass('assist-buyer-groups').attr({role:'group','aria-label':title});
+                    $('<strong class="assist-group-label">').text(title).appendTo(choices);
+                }
+                if(r.intent==='invoice_payment_details')choices.addClass('assist-payment-methods').attr({role:'group','aria-label':'Payment method'});
+                for(const prompt of r.purchase_return_choice || r.intent==='invoice_payment_details' ? r.suggestions : r.suggestions.slice(0,r.sales_grouping?4:3)){
                     if(typeof prompt!=='string')continue;
-                    $('<button type="button">').text(prompt).appendTo(choices).on('click',()=>{
-                        if(revision!==turn||conversation!==r.conversation_id)return;
+                    const ending=r.customer_invoice_choices && /phone ending in (\d{4})/i.exec(prompt);
+                    const couponReview=r.catalog_kind==='quantity_coupon'&&r.intent==='catalog_existing'&&
+                        typeof r.coupon_review_label==='string'&&r.coupon_review_label.length>0;
+                    const inactive=r.intent==='lapsed_customers' && /^Show inactive customers for (30 days|90 days|3 months|6 months)$/.exec(prompt);
+                    const contact=contactFilters?.get(prompt);
+                    const label=contact?contact:inactive?inactive[1]:couponReview?r.coupon_review_label:ending ? 'Phone ending in '+ending[1] : prompt;
+                    const buyerFilter=['customer_segments','repeat_buyers','returning_customers'].includes(r.intent) &&
+                        ['All repeat buyers','Bought on separate days','Same day only'].includes(prompt);
+                    const repeatList=r.intent==='customer_segments' && /^List repeat buyers (?:today|yesterday|(?:this|last) (?:week|month|year))$/.test(prompt);
+                    const mergeChoice=r.intent==='duplicate_products' && /^Keep SKU [\w.-]+$/.test(prompt);
+                    const catalogFilter=r.intent==='incomplete_catalog' && r.gaps?.fields?.length>1 &&
+                        /^Show products missing (?:product name|sku|selling price|purchase cost|product image)(?: (?:or|and) (?:product name|sku|selling price|purchase cost|product image))+$/.test(prompt);
+                    const filterLabel=r.gaps?.match==='all'?'Match any field':'Match all fields';
+                    $('<button type="button">').text(catalogFilter?filterLabel:label).appendTo(choices).on('click',()=>{
+                        if(revision!==turn||conversation!==r.conversation_id||sending)return;
+                        if((mergeChoice || catalogFilter) && r.catalog_branch!==String(PosnicPro.local.get('branch_id_set')))return;
+                        if((profileSwitch||contact) && r.scope?.branch_id!==String(PosnicPro.local.get('branch_id_set')))return;
+                        if(profileSwitch){
+                            if(queue.length)return;
+                            queue.push({text:prompt});renderQueue();drain();return;
+                        }
                         input.val(prompt).trigger('input').trigger('focus');
+                        if(mergeChoice || catalogFilter || contact || inactive || buyerFilter || repeatList || couponReview || ending || r.intent==='invoice_payment_details' || r.purchase_return_choice || r.sales_grouping || r.intent==='earnings_choice'){choices.remove();composer.trigger('submit');}
                     });
                 }
             }
@@ -1743,7 +7542,7 @@ $(function () {
                 for(const label of ['This sale only','Reusable coupon','Item defaults']){
                     $('<button type="button">').text(label).appendTo(choices).on('click',()=>{
                         if(revision!==turn||conversation!==r.conversation_id)return;
-                        choices.remove();const scope={'This sale only':'this sale','Reusable coupon':'a coupon','Item defaults':'all catalog items'}[label];input.val('Apply '+r.discount_rate+'% discount to '+scope);panel.find('form').trigger('submit');
+                        choices.remove();const scope={'This sale only':'this sale','Reusable coupon':'a coupon','Item defaults':'all catalog items'}[label];input.val('Apply '+r.discount_rate+'% discount to '+scope);composer.trigger('submit');
                     });
                 }
             }
@@ -1769,7 +7568,7 @@ $(function () {
                 const table=r.page==='kot' && typeof r.kot_table==='string' && /^[\p{L}\p{M}\p{N}_ -]{1,120}$/u.test(r.kot_table) ? r.kot_table : '';
                 const destination=table ? '#/kot/'+encodeURIComponent(table) : '#/'+r.page;
                 const text=table ? (table==='TA'?'Open takeaway tickets':'Open table '+table) : 'Open '+label;
-                $('<a>').attr('href',destination).text(text).appendTo(feed);
+                recordLink(feed,destination,text).on('click',()=>setOpen(false));
             }
             if(r.refresh){
                 const status=$('<div aria-live="polite">').appendTo(feed);
@@ -1785,7 +7584,7 @@ $(function () {
                     orderWatch=setInterval(refresh,20000);refresh();
                 });
             }
-            if(r.refresh)$('<button type="button"><lang class="lang_refresh_orders">Refresh orders</lang></button>').appendTo(feed).on('click',()=>{input.val('Check new orders');panel.find('form').trigger('submit');});
+            if(r.refresh)$('<button type="button"><lang class="lang_refresh_orders">Refresh orders</lang></button>').appendTo(feed).on('click',()=>{input.val('Check new orders');composer.trigger('submit');});
             if(r.tool==='diagnose_printer')PosnicPro.assistPrinter.show(feed,r,()=>request('printer/sample',{}),()=>access.cloud && access.mode!=='read' && revision===turn);
             if(r.tool==='support')$('<button type="button" class="assist-choose-file" data-assist-support>').append('<lang class="lang_help_feedback">Help &amp; feedback</lang>').appendTo(feed);
             if(['attach','photo','sheet','pdf'].includes(r.tool)){
@@ -1796,21 +7595,429 @@ $(function () {
             }
             if(r.tool==='sheet'&&r.priceTemplate)$('<a download="item-prices.csv"><lang class="lang_download_price_csv_template">Download price CSV template</lang></a>').attr('href','data:text/csv;charset=utf-8,itemid%2Cselling_price%0D%0A').appendTo(feed);
             viewSavedRecord(r);
+            if(r.stock_form){
+                const box=$('<div class="assist-physical-form">').appendTo(feed);
+                const title={damage:'Damaged stock',loss:'Stock loss',count:'Physical count'}[r.stock_form];
+                $('<strong>').text(title).appendTo(box);
+                const selected=$('<div role="status">').appendTo(box);
+                const editor=$('<div class="assist-record-actions">');
+                const qty=$('<input type="number" step="0.001" max="999999.999" required aria-label="Quantity">')
+                    .attr('min',r.stock_form==='count'?0:0.001).attr('placeholder',r.stock_form==='count'?'Counted total':'Quantity').appendTo(editor);
+                const review=$('<button type="button" disabled>Review change</button>').appendTo(editor);
+                let choice;
+                const find=searchItems(box,'',[],revision,item=>{
+                    choice=item;
+                    selected.text(item.name+' · '+item.code+' · '+item.unit);
+                    box.find('.assist-item-options').empty();
+                    find.val(item.name);
+                    review.prop('disabled',false);
+                    qty.trigger('focus');
+                },'physical-stock/search');
+                find.on('input',()=>{choice=null;selected.empty();review.prop('disabled',true);});
+                editor.appendTo(box);
+                review.on('click',()=>{
+                    if(!choice||revision!==turn||!qty[0].reportValidity())return;
+                    const command={count:'Counted ',damage:'Record damage ',loss:'Record loss '}[r.stock_form];
+                    box.remove();
+                    send(command+Number(qty.val())+' SKU '+choice.code);
+                });
+                find.trigger('focus');
+            }
+            if(r.intent==='inventory_variance'||r.open_counts||r.manager===true)
+                recordLink(feed,'#/inventorycounts','Open Stock Counts');
+            if(r.transfer_review||r.stock_review){
+                const controls=$('<div class="assist-record-actions">').appendTo(feed);
+                async function decide(action){
+                    controls.find('button').removeAttr('data-pending-change').prop('disabled',true);
+                    try{
+                        const result=await request((r.stock_review?'physical-stock/':'transfers/')+encodeURIComponent(r.stock_review||r.transfer_review)+'/'+action,{});
+                        controls.remove();
+                        if(revision===turn){
+                            line(result.answer);
+                            feed.scrollTop(feed[0].scrollHeight);
+                        }
+                    }finally{
+                        controls.find('button').attr('data-pending-change','');
+                        refreshApprovalButtons();
+                    }
+                }
+                if(!r.manager)approvalButton(controls,r.stock_review?'Confirm adjustment':'Confirm transfer',revision,()=>decide('confirm')).addClass('assist-transfer-confirm');
+                approvalButton(controls,'Cancel',revision,()=>decide('cancel'));
+            }
+            if(r.pendingVariants){
+                const draft=r.pendingVariants;
+                const box=$('<form class="assist-variants" aria-label="Product variants">').appendTo(feed);
+                function field(label,hint,value){
+                    const row=$('<label>').text(label).appendTo(box);
+                    return $('<input type="text" maxlength="120">').attr('placeholder',hint).val(value||'').appendTo(row);
+                }
+                const product=field('Product name or SKU','Exact product name or SKU',draft.target).prop('required',true);
+                const sizes=field('Sizes','S, M, L',draft.sizes?.join(', '));
+                const colours=field('Colours','Red, Navy blue',draft.colours?.join(', '));
+                const status=$('<small role="status">').appendTo(box);
+                const review=$('<button type="submit" class="assist-inline-action">Review variants</button>').appendTo(box);
+                box.on('submit',event=>{
+                    event.preventDefault();
+                    if(revision!==turn || sending || changingAccess || !access.cloud || access.mode==='read' ||
+                       String(PosnicPro.local.get('branch_id_set'))!==r.catalog_branch){
+                        status.text('Reopen the request in the original outlet with write access.');return;
+                    }
+                    const name=product.val().trim(),size=sizes.val().trim(),colour=colours.val().trim();
+                    if(!name || (!size&&!colour)){status.text('Enter a product and at least two options.');return;}
+                    const target=draft.sku && name===draft.target?'SKU '+name:name;
+                    review.prop('disabled',true);
+                    send('Create variants for '+target+(size?'; sizes: '+size:'')+(colour?'; colours: '+colour:''))
+                        .finally(()=>{
+                            review.prop('disabled',false);
+                            if(revision===turn)feed.scrollTop(feed[0].scrollHeight);
+                        });
+                });
+            }
             if(r.proposal){
-                approvalButton(feed,'Approve change',revision,async()=>{
-                    const saved=await request('reviews/'+encodeURIComponent(r.proposal)+'/confirm',{});
+                if(r.batch_size!==undefined && !batchReviews.has(r)){
+                    line('The full product list could not be displayed. Request a new review before saving.');
+                    return;
+                }
+                let approval=r.catalog_kind==='restore'?'Put back on sale':r.catalog_kind==='archive'?'Withdraw from sale':r.catalog_kind==='bundle'?'Create bundle':'Approve change';
+                if(r.catalog_kind==='discount')approval='Apply item discount';
+                if(r.catalog_kind==='variants')approval='Create '+r.presentation.rows.length+' variants';
+                if(r.catalog_kind==='categorise')approval='Categorise '+r.assignmentCount+(r.assignmentCount===1?' product':' products');
+                const merge=r.catalog_kind==='merge_items';
+                const mergeRows=merge && r.presentation?.rows;
+                if(merge){
+                    const [from,to]=Array.isArray(mergeRows)?mergeRows:[];
+                    if(r.intent!=='catalog_review' || !/^[a-f\d]{24}$/i.test(r.proposal) ||
+                        !/^[a-f\d]{24}$/i.test(r.catalog_branch) ||
+                        JSON.stringify(r.presentation?.columns)!==JSON.stringify(['SKU','Action','Before','After']) ||
+                        ['presentations','batch_size','review_details','cash_review','sale_review','setting_review',
+                         'kitchen_review','purchase_review','invoice_payment_review'].some(k=>r[k]!==undefined) ||
+                        mergeRows?.length!==2 || ![from,to].every(row=>Array.isArray(row) && row.length===4 &&
+                        typeof row[0]==='string' && row[0].trim() && Number.isSafeInteger(row[2]) && row[2]>=0 &&
+                        Number.isSafeInteger(row[3])) || from[0].trim().toLowerCase()===to[0].trim().toLowerCase() || from[1]!=='Retire' || to[1]!=='Keep' ||
+                        from[3]!==0 || from[2]+to[2]!==to[3] || r.catalog_branch!==String(PosnicPro.local.get('branch_id_set'))){
+                        line('The product balances could not be verified. Request a new merge review in the original outlet.');
+                        return;
+                    }
+                    approval='Merge products';
+                }
+                if(r.catalog_kind==='barcodes')approval='Assign '+r.presentation.rows.length+(r.presentation.rows.length===1?' barcode':' barcodes');
+                if(r.catalog_kind==='coupon_retire')approval='Disable '+r.presentation.rows.length+' expired '+(r.presentation.rows.length===1?'coupon':'coupons');
+                if(['budget_coupon','clearance_coupon','weekend_coupon','quantity_coupon','seasonal_coupon','customer_coupon'].includes(r.catalog_kind))approval='Create coupon';
+                if(r.catalog_kind==='loyalty_program')approval='Activate rewards';
+                if(r.catalog_kind==='customer_group')approval='Create customer group';
+                if(r.catalog_kind==='group_pricing')approval='Create price list';
+                if(r.catalog_kind==='customer_contact')approval='Update contact';
+                if(r.catalog_kind==='customer')approval='Add customer';
+                if(r.catalog_kind==='category')approval='Create category';
+                const batch=batchReviews.get(r);
+                const priceBatch=['category_prices','margin_prices','cost_prices'].includes(r.catalog_kind);
+                if(priceBatch){
+                    const count=r.presentation.rows.filter(row=>row[2]!==row[3]).length;
+                    approval=count===1?'Approve 1 price change':'Approve all '+count+' price changes';
+                }
+                const review=$('<div class="assist-catalog-decision" role="group" aria-label="Review changes">').appendTo(approvalView?.card||feed);
+                const notice=$('<div role="status" class="assist-decision-status">').appendTo(review);
+                const route='reviews/'+encodeURIComponent(r.proposal);
+                const lock=busy=>{
+                    review.attr('aria-busy',String(busy));
+                    review.find('button').prop('disabled',busy);
+                    primary.attr('aria-busy',String(busy));
+                    if(!busy)refreshApprovalButtons();
+                };
+                const primary=approvalButton(review,approval,revision,async ()=>{
+                    lock(true);
+                    notice.text('Saving…');
+                    const filter=batch?.find('.assist-report-filter input,.assist-review-filter button');
+                    filter?.prop('disabled',true);
+                    let saved;
+                    try{
+                        const approvalBody=r.catalog_kind==='bundle'?
+                            {review_id:r.proposal,catalog_branch:r.catalog_branch,bundle_review:r.presentation}:
+                            merge?{review_id:r.proposal,catalog_branch:r.catalog_branch,merge_rows:mergeRows}:
+                            availabilityChange?{review_id:r.proposal,catalog_branch:r.catalog_branch,availability_review:r.availability_review}:
+                            approvalView?{review_id:r.proposal}:{};
+                        saved=await request(route+'/confirm',approvalBody);
+                        if(r.catalog_kind==='bundle' && (saved?.confirmed_review!==r.proposal ||
+                            saved.catalog_branch!==r.catalog_branch || saved.intent!=='catalog_saved' ||
+                            saved.catalog_kind!=='bundle' || !saved.answer?.trim()))
+                            throw new Error('Unverified bundle result');
+                        if(['archive','restore'].includes(r.catalog_kind) &&
+                            (saved?.confirmed_review!==r.proposal || saved.catalog_branch!==r.catalog_branch ||
+                             saved.intent!=='catalog_saved' || saved.catalog_kind!==r.catalog_kind || !saved.answer?.trim() ||
+                             saved.itemId!==r.availability_review.itemId || saved.available_for_sale!==(r.catalog_kind==='restore')))
+                            throw new Error('Unverified availability result');
+                        if(merge){
+                            const result=saved?.outcome;
+                            if(saved?.confirmed_review!==r.proposal || saved.catalog_branch!==r.catalog_branch ||
+                                saved.intent!=='catalog_saved' || saved.catalog_kind!=='merge_items' || !saved.answer?.trim() ||
+                                result?.saved!==2 || !Array.isArray(result.skipped) || result.skipped.length ||
+                                !Array.isArray(result.verified) || result.verified.length!==2 ||
+                                !mergeRows.every(([sku,,before,after],i)=>result.verified[i]?.sku===sku &&
+                                    result.verified[i].before===before && result.verified[i].after===after))
+                                throw new Error('Unverified merge result');
+                        }
+                        if(approvalView && !availabilityChange){
+                            const existing=r.catalog_kind==='create' && saved.intent==='catalog_existing' &&
+                                (!saved.catalog_kind || saved.catalog_kind==='create');
+                            const applied=saved.intent==='catalog_saved' && saved.catalog_kind===r.catalog_kind;
+                            const contact=r.catalog_kind==='customer_contact';
+                            const id=contact?saved.customerId:r.catalog_kind==='category'?saved.categoryId:saved.itemId;
+                            if(saved.confirmed_review!==r.proposal || saved.catalog_branch!==r.catalog_branch ||
+                                (!existing&&!applied) || !saved.answer?.trim() ||
+                                (contact && id!==r.review_details.customerId) ||
+                                (r.catalog_kind!=='customer' && !/^[a-f0-9]{24}$/i.test(id)))
+                                throw new Error('Unverified save response');
+                        }
+                    }
+                    catch(error){
+                        if(revision!==turn)return;
+                        notice.text(error.message);
+                        if([400,409].includes(error.status)){
+                            approvalView?.state('closed','Check record');
+                            review.find('button').remove();
+                            if(approvalView)notice.attr('tabindex','-1').trigger('focus');
+                            lock(false);
+                        }
+                        else {
+                            primary.attr('data-pending-change','');
+                            if(!error.status||error.status===408||error.status>=500){
+                                review.find('button').not(primary).remove();
+                                review.find('.assist-batch-scope').remove();
+                                approvalView?.state('uncertain','Check save');
+                                const customer=r.catalog_kind==='customer';
+                                notice.text(customer
+                                    ? 'The save was interrupted. Retry this review to finish adding the customer or retrieve the saved record.'
+                                    : 'Save status unknown. Retry this review to check the result.');
+                                primary.text(customer?'Retry customer save':'Retry save');
+                            }
+                            lock(false);
+                            if(approvalView&&document.activeElement===document.body)
+                                primary.trigger('focus');
+                        }
+                        return;
+                    }
+                    finally{filter?.prop('disabled',false);}
                     if(revision!==turn)return;
-                    line(saved.answer);
-                    viewSavedRecord(saved);
+                    review.remove();
+                    if(approvalView)approvalView.finish(saved);
+                    else line(saved.answer);
+                    if(saved.catalog_kind==='customer_group' && saved.requestedRate){
+                        const groupActions=$('<div class="assist-record-actions">').appendTo(feed);
+                        $('<button type="button">').text('Review '+saved.requestedRate+'% for '+saved.groupName).appendTo(groupActions).on('click',function(){
+                            if(revision!==turn||sending||changingAccess||access.mode==='read'||!access.cloud)return;
+                            groupActions.remove();
+                            send('Give '+saved.groupName+' customers '+saved.requestedRate+'% off',null,[],null,null,saved.groupId);
+                        });
+                    }
+                    if(saved.catalog_kind==='group_pricing' && window.PosnicPro?.sales){
+                        const sales=window.PosnicPro.sales;
+                        sales._priceListsAt=0;
+                        sales._loadPriceLists?.();
+                    }
+                    if(saved.intent==='catalog_partial' && saved.presentation){
+                        const report=businessReport(saved.presentation,{branch_id:saved.catalog_branch},true);
+                        if(report)reportWorkspaceButtons([report]);
+                    }else if(saved.catalog_kind==='variants' && saved.presentation)businessReport(saved.presentation,null,true);
+                    if(!approvalView)viewSavedRecord(saved);
+                    feed.scrollTop(feed[0].scrollHeight);
+                    if(approvalView && approvalView.card.outerHeight()+12<=feed[0].clientHeight)approvalView.reveal();
+                });
+                if(batch && r.batch_size!==1){
+                    const search=batch.find('.assist-report-filter input');
+                    const all=batch.find('.assist-review-filter button').first();
+                    batch.addClass('assist-batch-preview');
+                    if(priceBatch)batch.addClass('assist-price-preview');
+                    const summary=$('<div class="assist-batch-scope">').prependTo(review);
+                    const status=$('<span role="status">').appendTo(summary);
+                    const reset=$('<button type="button" class="assist-batch-reset">Show all products</button>').appendTo(summary);
+                    const total=r.presentation.rows.length;
+                    const count=priceBatch?r.presentation.rows.filter(row=>row[2]!==row[3]).length:
+                        r.presentation.proposedCount??total;
+                    const sync=()=>{
+                        if(!summary[0].isConnected || !review[0].isConnected || !primary[0].isConnected)return;
+                        const active=!!String(search.val()||'').trim() || (all.length>0 && all.attr('aria-pressed')!=='true');
+                        primary[0].toggleAttribute('data-filtered-batch',active);
+                        reset.toggle(active);
+                        batch.toggleClass('assist-batch-filtered',active);
+                        status.text(active?'Filters only change the preview. Show all '+total+' products before approval.':
+                            'Approval covers '+count+' of '+total+' products across all pages.');
+                        refreshApprovalButtons();
+                    };
+                    search.on('input',sync);
+                    reset.on('click',()=>{
+                        search.val('');
+                        if(all.length)all.trigger('click');
+                        else search.trigger('input');
+                        search.trigger('focus');
+                        batch[0].scrollIntoView({block:'start'});
+                    });
+                    sync();
+                }
+                async function discard(edit){
+                    if(revision!==turn||review.attr('aria-busy')==='true')return;
+                    lock(true);
+                    notice.text('Cancelling review…');
+                    try{
+                        const result=await request(route+'/cancel',{});
+                        if(revision!==turn)return;
+                        if(result.state!=='cancelled')throw new Error('Cancellation could not be verified. Check the record.');
+                        review.find('button').remove();
+                        review.find('.assist-batch-scope').remove();
+                        approvalView?.state('closed','Cancelled');
+                        notice.text(result.answer);
+                        if(edit){
+                            const field=$('<textarea rows="2" maxlength="1000" aria-label="Revised request">').val(question).appendTo(review);
+                            const revise=$('<button type="button" class="assist-revise">Send revision</button>').appendTo(review);
+                            field.on('input',()=>revise.prop('disabled',!field.val().trim()));
+                            revise.on('click',()=>{
+                                const text=field.val().trim();
+                                if(!text||revision!==turn)return;
+                                review.remove();
+                                queue.unshift({text});renderQueue();drain();
+                            });
+                            $('<button type="button">Discard edit</button>').appendTo(review).on('click',()=>{
+                                field.remove();review.find('button').remove();input.trigger('focus');
+                            });
+                            field.trigger('focus');
+                        }else input.trigger('focus');
+                    }catch(error){
+                        notice.text(error.message);
+                        if([400,409].includes(error.status))review.find('button').remove();
+                        else {
+                            if(!error.status||error.status===408||error.status>=500){
+                                primary.remove();
+                                notice.text('Cancellation not verified. Retry before starting a new review.');
+                                review.find('[data-discard-review]').text('Retry cancellation');
+                            }
+                            lock(false);
+                        }
+                    }finally{
+                        review.attr('aria-busy','false');
+                        if(revision===turn)feed.scrollTop(feed[0].scrollHeight);
+                    }
+                }
+                if(!attachment&&!label&&!groupId&&question)
+                    $('<button type="button" data-revise-review>Edit request</button>').appendTo(review).on('click',()=>discard(true));
+                $('<button type="button" data-discard-review>Cancel</button>').appendTo(review).on('click',()=>discard(false));
+            }
+            if(r.purchase_picker){
+                const picker=r.purchase_picker;
+                const host=$('<div class="assist-record-actions">').appendTo(feed);
+                searchItems(host,picker.query,picker.choices,revision,item=>{
+                    host.remove();
+                    const cost=picker.cost==null?'':' @ '+picker.cost;
+                    const lines=picker.lines || [{qty:picker.quantity,item:item.id,cost:picker.cost}];
+                    const command=lines.map((row,index)=>row.qty+' x '+(index===(picker.index??0)?item.id:row.item)+(row.cost==null?'':' @ '+row.cost)).join('\n');
+                    const supplier=r.pending_supplier ? ' from '+r.pending_supplier.name : '';
+                    send('Buy '+command+supplier,null,[],null,'Choose '+item.name+' for purchase');
+                },'purchases/search').trigger('focus').trigger('select');
+            }
+            if(r.purchase_review)purchaseApproval(feed,r,revision);
+            if(r.purchase_return_token){
+                approvalButton(feed,'Confirm supplier return',revision,async()=>{
+                    const saved=await request('actions/confirm',{token:r.purchase_return_token});
+                    if(revision!==turn)return;
+                    line('Supplier return recorded.');
+                    if(/^[a-f0-9]{24}$/i.test(saved.output?.purchase_id))
+                        recordLink($('<div class="assist-record-actions">').appendTo(feed),'#/returnreceivingreport/'+saved.output.purchase_id+'/details','View return details');
+                });
+            }
+            if(r.expense_review){
+                const controls=$('<div class="assist-record-actions assist-expense-review">').appendTo(feed);
+                let uncertain=false;
+                const decide=action=>async button=>{
+                    const decision=uncertain?'verify':action;
+                    controls.find('button').prop('disabled',true);
+                    try{
+                        const saved=await request('expenses/decision',{review:r.expense_review,decision,
+                            ...(decision!=='cancel'?{preview:r.presentation}:{})});
+                        if(revision!==turn)return;
+                        if(saved?.review!==r.expense_review || (decision==='cancel'
+                            ?saved.cancelled!==true || saved.expense_id
+                            :saved.cancelled || !/^[a-f\d]{24}$/i.test(saved.expense_id) || typeof saved.already!=='boolean' ||
+                                saved.verified!==(decision==='verify') || (saved.verified && !saved.already)))
+                            throw Error('Could not verify the expense decision. Check Cash Book before retrying.');
+                        controls.remove();
+                        line(saved.cancelled?'Expense cancelled.':saved.already?'This expense is already in Cash Book.':'Expense recorded in Cash Book.');
+                        if(!saved.cancelled){
+                            const link=recordLink($('<div class="assist-record-actions">').appendTo(feed),'#/expenses','Open Cash Book');
+                            feed.scrollTop(feed[0].scrollHeight);
+                            link[0].focus({preventScroll:true});
+                        }
+                    }catch(error){
+                        if(decision==='approve' && (!error.status || error.status>=500 || error.status===408)){
+                            uncertain=true;
+                            button.text('Check posting');
+                            button.siblings('button').remove();
+                            recordLink(controls,'#/expenses','Open Cash Book');
+                        }
+                        throw error;
+                    }finally{refreshApprovalButtons();}
+                };
+                approvalButton(controls,'Record expense',revision,decide('approve'));
+                approvalButton(controls,'Cancel',revision,decide('cancel'));
+            }
+            if(r.invoice_payment_review)invoicePaymentCard(r,revision);
+            if(r.invoice_review){
+                const booked=r.intent==='order_invoice_review';
+                const view=r.conversion, branch=()=>String(PosnicPro.local.get('branch_id_set'));
+                if(!view || view.kind!==(booked?'order':'quote') || view.branch_id!==branch() ||
+                    !view.number || !Number.isFinite(view.total) || !Number.isFinite(view.tax) ||
+                    !Array.isArray(view.rows) || !view.rows.length || (booked &&
+                    JSON.stringify(view.rows)!==JSON.stringify(r.presentation?.rows))){
+                    line('The invoice review is incomplete. Check the source and outlet.');
+                    return;
+                }
+                if(!booked){
+                    const card=$('<div class="assist-approval-card" role="group" aria-label="Quotation details">').appendTo(feed);
+                    $('<strong>').text(view.number+' · Draft invoice').appendTo(card);
+                    for(const [name,qty,price] of view.rows)
+                        $('<div>').text(name+' · '+qty+' × '+price).appendTo(card);
+                    $('<strong>').text('Total '+view.total.toFixed(2)+' · Tax '+view.tax.toFixed(2)).appendTo(card);
+                }
+                const check=$('<div role="status" hidden>').appendTo(feed);
+                const controls=$('<div class="assist-record-actions assist-conversion-actions">').appendTo(feed);
+                const confirm=approvalButton(controls,booked?'Issue invoice':'Create draft invoice',revision,async button=>{
+                    if(branch()!==view.branch_id)throw new Error('Return to the original outlet to check this invoice.');
+                    cancel.remove();
+                    check.prop('hidden',true).empty();
+                    button.text('Checking invoice…');
+                    let saved;
+                    try{
+                        saved=await request('quotes/invoice',{token:r.invoice_review,conversion:view});
+                        const receipt=saved?.conversion_receipt;
+                        if(!receipt || receipt.kind!==view.kind || receipt.source_id!==view.source_id ||
+                            receipt.branch_id!==view.branch_id || receipt.total!==view.total || receipt.tax!==view.tax ||
+                            receipt.id!==saved.id || !/^[a-f0-9]{24}$/i.test(saved.id) || !saved.invoice_id)
+                            throw new Error('Unverified invoice');
+                    }catch(error){
+                        if([400,403,404,409].includes(error.status)){
+                            controls.remove();
+                            if(revision===turn)line(error.message);
+                            return;
+                        }
+                        if(revision!==turn || !button[0].isConnected)return;
+                        check.prop('hidden',false).text('Invoice unverified. Retry the same review before creating another invoice.');
+                        button.text('Retry invoice').attr('data-pending-change','');
+                        refreshApprovalButtons();
+                        revealReceiptAction(controls[0]);
+                        return;
+                    }
+                    if(revision!==turn || branch()!==view.branch_id)return;
+                    check.remove();
+                    controls.remove();
+                    line(saved.existing?'Invoice already created.':booked?'Invoice issued for the existing order.':'Draft invoice created.');
+                    recordLink(feed,'#/invoices/'+encodeURIComponent(saved.id),'Open invoice '+saved.invoice_id);
                     feed.scrollTop(feed[0].scrollHeight);
                 });
-            }
-            if(r.purchase_review){
-                approvalButton(feed,'Save purchase order draft',revision,async()=>{
-                    const saved=await request('actions/confirm',{token:r.purchase_review});
-                    if(revision===turn)draftLinks(feed,saved.output);
+                const cancel=$('<button type="button">Cancel</button>').appendTo(controls).on('click',()=>{
+                    if(revision!==turn || confirm.prop('disabled'))return;
+                    controls.remove();
+                    line('Invoice review dismissed. No invoice requested.');
                 });
             }
+            if(r.invoice_id && r.intent==='invoice_lookup')
+                recordLink(feed,'#/invoices/'+encodeURIComponent(r.invoice_id),'Open invoice');
             if(r.sale_review){
                 approvalButton(feed,'Approve quotation',revision,async()=>{
                     const saved=await request('actions/confirm',{token:r.sale_review});
@@ -1842,7 +8049,54 @@ $(function () {
                     refreshApprovalButtons();
                 }
             }
-            if(r.action && access.cloud && access.mode!=='read'){
+            if(r.action?.type==='stock_count'){
+                approvalButton(feed,r.action.label,revision,async()=>{
+                    const draft=await request('actions/draft',{type:'stock_count'});
+                    if(revision!==turn)return;
+                    businessReport({version:1,title:'Stock count worksheet',layout:'visitHistory',
+                        columns:['Product','SKU','Expected','Unit'],
+                        rows:draft.payload.items.map(p=>[p.item_name,p.barcode_id,p.expected_quantity,p.unit]),
+                        note:'Saving creates a worksheet. Stock levels stay unchanged.'},r.scope,true);
+                    const actions=$('<div class="assist-record-actions">').appendTo(feed);
+                    approvalButton(actions,'Save worksheet',revision,async()=>{
+                        const saved=await request('actions/confirm',{token:draft.token});
+                        if(revision!==turn)return;
+                        actions.remove();
+                        const count=saved.output.stock_count.item_count;
+                        line('Worksheet saved for '+count+(count===1?' product.':' products.'));
+                        recordLink(feed,'#/inventorycounts','Open Stock Counts');
+                        feed.scrollTop(feed[0].scrollHeight);
+                    });
+                    feed.scrollTop(feed[0].scrollHeight);
+                });
+            } else if(r.action?.type==='purchase_order' && (!r.action.source || ['low_stock','demand'].includes(r.action.source))){
+                const action=r.action;
+                const selection=filteredReports.get(r);
+                const search=selection?.card.find('input[type=search]');
+                const label=action.label||'Review purchase orders';
+                const review=approvalButton(feed,label,revision,async()=>{
+                    const indices=selection?.indices();
+                    const ids=indices?.map(i=>action.item_ids?.[i]);
+                    if(action.source==='demand' && (!ids?.length || ids.some(id=>!id)))
+                        throw new Error('Refresh the reorder report and select products to review.');
+                    search?.prop('disabled',true);
+                    try{
+                        await reviewPurchases(action,r.scope,revision,ids,search?.length ? ()=>{
+                            review.attr('data-pending-change','');
+                            search.prop('disabled',false).trigger('focus').trigger('select');
+                            refreshApprovalButtons();
+                        } : undefined);
+                    }
+                    catch(error){search?.prop('disabled',false);throw error;}
+                });
+                search?.on('input',()=>{
+                    const count=selection.indices().length;
+                    review.text(search.val().trim() ? (count?'Review '+count+' matching product'+(count===1?'':'s'):'No matching products') : label);
+                    if(count)review.removeAttr('data-filtered-batch');
+                    else review.attr('data-filtered-batch','');
+                    refreshApprovalButtons();
+                });
+            } else if(r.action && access.cloud && access.mode!=='read'){
                 $('<button type="button" class="assist-choose-file">').text(r.action.label).appendTo(feed).on('click',()=>{
                     if(revision!==turn || !access.cloud || access.mode==='read')return;
                     PosnicPro.askposnic.bind();
@@ -1851,33 +8105,92 @@ $(function () {
             }
             feedback(r.exchange_id);
             feed.scrollTop(feed[0].scrollHeight);
+            if(r.invoice_payment_review){
+                const card=pending.nextAll('.assist-collection').first()[0];
+                pending.remove();
+                if(card)card.scrollIntoView({block:'start',behavior:'instant'});
+            }
+            if(approvalView){
+                pending.remove();
+                approvalView.reveal();
+            }
+            // Keep the summary in view when a report fills more than one screen.
+            if (pending.nextAll('.assist-business-report').length) {
+                const start = pending.next()[0];
+                pending.remove();
+                const offset = start.getBoundingClientRect().top - feed[0].getBoundingClientRect().top - 42;
+                if (offset < 0) feed[0].scrollTop += offset;
+                // Show the primary action with the review when both fit. Long
+                // orders still open at the first line for full inspection.
+                const report = $(start).nextAll('.assist-business-report').first()[0] ||
+                    (start.matches('.assist-business-report') ? start : null);
+                const approval = report && $(report).nextAll('button[data-pending-change], .assist-catalog-decision, .assist-record-actions:has(button[data-pending-change])').first()[0];
+                if (approval) {
+                    const bounds=feed[0].getBoundingClientRect();
+                    const end=approval.getBoundingClientRect().bottom+6;
+                    if (end-report.getBoundingClientRect().top<=feed[0].clientHeight && end>bounds.bottom)
+                        feed[0].scrollTop+=Math.ceil(end-bounds.bottom);
+                }
+            }
         }catch(err){
             if(revision===turn){
                 queuePaused=queue.length>0;
                 line((err.itemPicker?'Choose the item for '+err.itemPicker.quantity+' × '+err.itemPicker.query+'.':err.message)+(queuePaused?' Review the waiting messages before resuming the queue.':''));
-                if(err.status===400&&!attachment){
+                if(selection && salePicker===selection){
+                    salePicker=null;
+                    if(err.status===400 || err.itemPicker){
+                        itemPicker($('<div>').appendTo(feed),err.itemPicker||selection.picker,revision);
+                    }else if(err.status===403 || err.status===409)selection.cart?.dismiss();
+                    renderQueue();
+                    feed.scrollTop(feed[0].scrollHeight);
+                    return;
+                }
+                const canRevise=err.requestRoute==='ask'&&[429,503].includes(err.status)&&!label&&!local&&!cashReview;
+                if((err.status===400||canRevise)&&!attachment){
                     const correction=$('<div class="assist-correction">').appendTo(feed);
+                    const throttled=err.status===429 && err.code==='ASSIST_RATE_LIMIT' &&
+                        Number.isInteger(err.retrySeconds) && err.retrySeconds>0 && err.retrySeconds<=60;
+                    const readyAt=throttled?Date.now()+err.retrySeconds*1000:0;
                     if(err.itemPicker)itemPicker(correction,err.itemPicker,revision);
                     const edit=$('<button type="button" class="assist-inline-action"><span aria-hidden="true">✎</span><lang class="lang_edit_request">Edit request</lang></button>').appendTo(correction);
                     edit.on('click',()=>{
                         edit.prop('hidden',true);
                         const field=$('<textarea rows="2" maxlength="1000" aria-label="Correct request" data-t-aria-label="lang_correct_request">').val(question).appendTo(correction);
-                        $('<button type="button"><lang class="lang_send_correction">Send correction</lang></button>').appendTo(correction).on('click',()=>{
+                        const controls=$('<div class="assist-edit-actions">').appendTo(correction);
+                        const submit=$('<button type="button"><lang class="lang_send_correction">Send correction</lang></button>').appendTo(controls).on('click',()=>{
+                            if(Date.now()<readyAt)return;
                             const text=field.val().trim();
                             if(!text||revision!==turn)return;
                             correction.remove();queue.unshift({text});renderQueue();drain();
                         });
-                        $('<button type="button"><lang class="lang_cancel_title">Cancel</lang></button>').appendTo(correction).on('click',()=>{
+                        $('<button type="button"><lang class="lang_cancel_title">Cancel</lang></button>').appendTo(controls).on('click',()=>{
                             field.nextAll().addBack().remove();edit.prop('hidden',false).trigger('focus');
                         });
+                        if(throttled){
+                            const refresh=()=>{
+                                if(!submit[0].isConnected||revision!==turn)return;
+                                const seconds=Math.max(0,Math.ceil((readyAt-Date.now())/1000));
+                                submit.prop('disabled',seconds>0).text(seconds?'Retry in '+seconds+'s':'Send request');
+                                if(seconds)setTimeout(refresh,Math.min(1000,Math.max(1,readyAt-Date.now())));
+                            };
+                            refresh();
+                        }
                         field.trigger('focus');
+                        controls[0].scrollIntoView({block:'nearest'});
                     });
                 }
                 renderQueue();
+                feed.scrollTop(feed[0].scrollHeight);
                 if(!access.cloud&&/Cloud/.test(err.message))$('<a href="https://www.posnic.com/cloud" target="_blank" rel="noopener noreferrer"><lang class="lang_explore_cloud">Explore Cloud</lang></a>').appendTo(feed);
             }
         }
-        finally{pending.remove();if(revision===turn){sending=false;panel.find('form').removeAttr('aria-busy');drain();}}
+        finally{
+            if(keyboardChoice && document.activeElement===pending[0] && revision===turn)input.trigger('focus');
+            pending.remove();if(revision===turn){
+                sending=false;composer.removeAttr('aria-busy');
+                pendingCash?.offerReturn();
+                drain();
+            }}
     }
     $(document).on('posnic:till-locked',clearSession);
     $(window).on('hashchange',visible).on('storage',e=>{

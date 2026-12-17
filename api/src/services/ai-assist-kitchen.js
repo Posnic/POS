@@ -77,7 +77,7 @@ async function snapshot(req, destination, linesText) {
   const model = await require('../controllers/dashboard.controller').ensureContext(req);
   let order;
   try {
-    order = await drafts.prepare(model, { lines_text: linesText }, true);
+    order = await drafts.prepare(model, { lines_text: linesText }, true, 'tableside', { branch });
   } catch (error) {
     catalog.fail(error.message);
   }
@@ -152,7 +152,7 @@ async function fromChat(req, question) {
       if (!table) catalog.fail('Choose an exact, unique table name from this outlet.');
       destination = String(table._id);
     }
-    const lines = await chatLines(req, order[1]);
+    const lines = await chatLines(req, order[1], { forSale: true, channel: 'tableside' });
     const prepared = readOnly
       ? await snapshot(req, destination, lines)
       : await prepareReview(req, destination, lines);

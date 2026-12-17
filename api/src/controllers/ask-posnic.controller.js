@@ -3,7 +3,7 @@
 const { names: languageNames } = require('../services/ai-assist-languages');
 const { includedCloudAssist } = require('../services/ai-assist-usage');
 const dashboardController = require('./dashboard.controller');
-const sessionFilterUtil = require('../utils/session-filter.util');
+const { receiptSessionDates } = require('../services/ai-assist-recorded-sales');
 const assistant = require('../services/ask-posnic.service');
 const conversation = require('../services/ask-posnic-conversation');
 const platform = require('../services/ask-posnic-platform.service');
@@ -15,19 +15,56 @@ const knowledgeDocument = require('../services/knowledge-document.service');
 const managedCredits = require('../services/managed-ai-credits.service');
 const schedules = require('../services/ask-posnic-schedule.service');
 const CampaignService = require('../services/campaign.service');
+const { reportPermissionError } = require('../utils/access-resolver');
 const scheduleRunner = require('../services/ask-posnic-runner.service');
+const loyaltyReport = require('../services/ai-assist-loyalty');
+const visits = require('../services/ai-assist-customer-visits');
+const receivableReport = require('../services/ai-assist-receivables');
+const earnings = require('../services/ai-assist-earnings');
+const cashFlow = require('../services/ai-assist-cash-flow');
+const registers = require('../services/ai-assist-registers');
+const spending = require('../services/ai-assist-spending');
+const {employeeReportIntents,receivableIntents,customerTrendIntents,customerReportIntents:visitReports} = require('../services/ai-assist-report-capabilities');
+const branchStock = require('../services/ai-assist-branch-stock');
 const outletInsights = require('../services/ask-posnic-outlet-insights.service');
+const openAccounts = require('../services/ai-assist-open-accounts');
+const supplierBalances = require('../services/ai-assist-supplier-balances');
+const supplierPrices = require('../services/ai-assist-supplier-prices');
+const orderCheck = require('../services/ai-assist-order-check');
+const outstandingOrders = require('../services/ai-assist-outstanding-orders');
+const purchaseReturn = require('../services/ai-assist-purchase-return');
 const stockReceived = require('../services/ai-assist-stock-received');
+const quoteFunnel = require('../services/ai-assist-quote-funnel');
+const stockAgeing = require('../services/ai-assist-stock-ageing');
+const stockMovements = require('../services/ai-assist-stock-movements');
 const employeeDirectory = require('../services/ai-assist-employees');
+const promotionReview=require('../services/ai-assist-promotion-review');
+const health=require('../services/ai-assist-business-health');
+const opportunities=require('../services/ai-assist-profit-opportunities');
+const businessReview=require('../services/ai-assist-business-review');
 const reorder = require('../services/ask-posnic-reorder.service');
 const { excerptAnswer } = require('../services/ask-posnic-retrieval');
 
+const { planningIntents, explicitCommerce, commerceReports, reportCapabilities } = require('../services/ai-assist-report-capabilities');
+// A component opened on its own carries the same outlet and session limits
+// as a report composed from it. New commerce entries inherit these checks.
+const scopedCommerceHistory = new Set(commerceReports.map(key => reportCapabilities[key].intent));
+const inventoryReportIntents = new Set(['low_stock', 'slow_items', 'no_sale_items', 'inventory_health', ...planningIntents]);
+
+function usesInventoryReport(intent, components) {
+  return inventoryReportIntents.has(intent) || (intent === 'commerce_review' &&
+    Array.isArray(components) && components.some(component => inventoryReportIntents.has(component)));
+}
+
+function canReadReorderReport(req, preferences) {
+  return require('../services/ai-assist-operator').allowed(req.user, 'item', 'read') &&
+    dashboardController.canSeeFinancials(req.user) &&
+    req.user?.access?.sales?.session_filter !== true &&
+    platform.capabilityAllowed(preferences, 'insights', req.user);
+}
+
 function requireReorderAccess(req, preferences) {
-  if (
-    !dashboardController.canSeeFinancials(req.user) ||
-    req.user?.access?.sales?.session_filter === true ||
-    !platform.capabilityAllowed(preferences, 'insights', req.user)
-  )
+  if (!canReadReorderReport(req, preferences))
     throw Object.assign(
       new Error(
         'Reorder planning requires Insights and financial access without a single-session restriction.'
@@ -43,14 +80,27 @@ function isOwner(req) {
 }
 
 function canPrepare(req, type) {
+  if (type === 'purchase_return') return stockReceived.canRead(req) && require('../services/ai-assist-operator').allowed(req.user,'receiving','write');
   if (type === 'insights') return dashboardController.canSeeFinancials(req.user);
   const { allowed } = require('../services/ai-assist-operator');
   if (['purchase_order', 'supplier_message'].includes(type))
     return allowed(req.user, 'receiving', 'write');
-  if (type === 'stock_count') return allowed(req.user, 'item', 'write');
+  if (type === 'stock_count') return allowed(req.user, 'item', 'read') && allowed(req.user, 'item', 'write');
   if (type === 'campaign') return allowed(req.user, 'branch', 'write');
   if (['sale_draft', 'sale_checkout'].includes(type)) return allowed(req.user, 'sales', 'write');
   return false;
+}
+
+function purchaseOrdersAllowed(req, preferences) {
+  return req.assistAccess.cloud && canPrepare(req, 'purchase_order') &&
+    preferences.allowed_actions?.includes('purchase_order') &&
+    platform.capabilityAllowed(preferences, 'actions', req.user);
+}
+
+async function requirePurchaseAccess(req, preferences) {
+  await require('../services/ai-assist-access').requireMode(req, 'write');
+  if (!purchaseOrdersAllowed(req, preferences))
+    throw Object.assign(new Error('Purchase write permission and AI Assist purchase orders are required.'), { statusCode: 403 });
 }
 
 function aiContext(req) {
@@ -68,7 +118,121 @@ function scheduleContext(req) {
   };
 }
 
+function ownerEmailOnly(report) {
+  const monitor = schedules.monitors.get(report);
+  return Boolean(monitor?.privateReversals || monitor?.privateStaff || monitor?.privateFinancial ||
+    report === 'replenishment' || monitor?.ownerOnly || monitor?.assignedOutlets);
+}
+
+function plannerCommands(req, preferences) {
+  const {allowed} = require('../services/ai-assist-operator');
+  const expenses = require('../services/ai-assist-expenses');
+  return require('../services/ai-assist-action-registry').available({
+    enabled: platform.capabilityAllowed(preferences, 'actions', req.user),
+    permissions: (resource, verb) => allowed(req.user, resource, verb),
+    actions: preferences.allowed_actions,
+    checks: {
+      insights: () => platform.capabilityAllowed(preferences, 'insights', req.user),
+      invoices: () => require('../services/ai-assist-invoice-list').canRead(req) &&
+        !['false','0','off','no','disabled','disable'].includes(String(req.assistFeatureValues?.invoices_enable).toLowerCase()),
+      expenses: () => expenses.permitted(req, preferences),
+      purchasing: () => purchaseOrdersAllowed(req, preferences),
+      loyalty: () => require('./loyalty.controller')._customerAccess(req, 'write'),
+      coupons: () => require('./coupon.controller')._canWrite(req),
+      financials: () => dashboardController.canSeeFinancials(req.user),
+      retail: () => !req.assistAccess.restaurant,
+    },
+  });
+}
+
+function plannerReports(req, preferences) {
+  const {allowed} = require('../services/ai-assist-operator');
+  const inventoryChat = require('../services/ai-assist-inventory-chat');
+  const customerPurchases = require('../services/ai-assist-customer-purchases');
+  return {
+    loyaltyReportAllowed: loyaltyReport.canRead(req),
+    receivableReportAllowed: receivableReport.canRead(req),
+    customerRankingAllowed: visits.canRead(req) && dashboardController.canSeeFinancials(req.user),
+    visitReportAllowed: visits.canRead(req),
+    branchStockAllowed:req.assistAccess.cloud && branchStock.canRead(req.user,false),
+    transferAdviceAllowed:req.assistAccess.cloud && canReadReorderReport(req,preferences) && branchStock.canRead(req.user,true),
+    businessHealthAllowed:health.allowed(req,preferences),
+    opportunitiesAllowed:opportunities.allowed(req.user),
+    businessReviewAllowed:businessReview.allowed(req.user),
+    reorderReportAllowed: req.assistAccess.cloud && canReadReorderReport(req, preferences),
+    catalogReportAllowed: req.assistAccess.cloud && allowed(req.user,'item','read') && platform.capabilityAllowed(preferences,'insights',req.user),
+    catalogCostReportAllowed: req.assistAccess.cloud && allowed(req.user,'item','read') && dashboardController.canSeeFinancials(req.user) && platform.capabilityAllowed(preferences,'insights',req.user),
+    basketAllowed: inventoryChat.canReadExpiry(req,preferences),
+    expiryAllowed: inventoryChat.canReadExpiry(req,preferences),
+    expiryPricingAllowed: canReadReorderReport(req,preferences),
+    invoiceReportAllowed: require('../services/ai-assist-invoice-list').canRead(req) && platform.capabilityAllowed(preferences,'insights',req.user),
+    payableAgeingAllowed: openAccounts.allowed(req,preferences,false),
+    openAccountsAllowed: openAccounts.allowed(req,preferences,true),
+    orderCheckAllowed:orderCheck.canRead(req,preferences),
+    supplierTermsAllowed:supplierPrices.canRead(req,preferences,'supplier_terms'),
+    supplierPricesAllowed: supplierPrices.canRead(req,preferences),
+    quoteFunnelAllowed:quoteFunnel.canRead(req,preferences),
+    stockAgeAllowed:stockAgeing.canRead(req,preferences),
+    stockLogAllowed:stockMovements.canRead(req) && platform.capabilityAllowed(preferences,'insights',req.user),
+    receivingReportAllowed: stockReceived.canRead(req) && platform.capabilityAllowed(preferences,'insights',req.user),
+    employeeReportAllowed: employeeDirectory.canCompare(req),
+    staffActivityAllowed: require('../services/ai-assist-staff-activity').allowed(req),
+    settlementAllowed: require('../services/ai-assist-settlements').allowed(req,preferences),
+    cashFlowAllowed: cashFlow.allowed(req,preferences),
+    registerAllowed: registers.allowed(req) && platform.capabilityAllowed(preferences,'insights',req.user),
+    expenseAllowed: spending.allowed(req),
+    taxReportAllowed: require('../services/ai-assist-tax-statement').allowed(req.user),
+    reportAllowed:
+      dashboardController.canSeeFinancials(req.user) &&
+      platform.capabilityAllowed(preferences, 'insights', req.user),
+    statementAllowed:receivableReport.canRead(req) && customerPurchases.allowed(req.user),
+    customerProductsAllowed:customerPurchases.allowed(req.user) && dashboardController.canSeeFinancials(req.user),
+  };
+}
+
+function featureCatalog(req,preferences,mode) {
+  return require('../services/ask-posnic-feature-catalog').catalog(
+    preferences, req.user,
+    type => req.assistAccess.cloud && (type === 'insights' || mode !== 'read') && canPrepare(req,type),
+    platform.capabilityAllowed
+  );
+}
+
+async function discovery(req, preferences) {
+    const mode = await require('../services/ai-assist-access').get(req);
+    const cloud = req.assistAccess.cloud === true;
+    const insights = cloud && platform.capabilityAllowed(preferences,'insights',req.user);
+    const offered = cloud && mode !== 'read' ? plannerCommands(req,preferences) : [];
+    const {availableReports} = require('../services/ai-assist-report-capabilities');
+    const reports = insights ? availableReports(plannerReports(req,preferences)) : {};
+    const registry = require('../services/ai-assist-action-registry');
+    // Describe the planner's vocabulary only. A manifest is never an execution grant.
+    const actions = registry.manifest().filter(entry=>offered.includes(entry.name))
+      .map(({name,category,description,inputSchema,risk,approval,outletScope,validation})=>({
+        name,category,description,parameters:inputSchema.json,risk,approval,outletScope,review:validation[0],
+      }));
+    return {
+      version:1, mode,
+      reports:Object.entries(reports).map(([name,description])=>({
+        name,description,intent:reportCapabilities[name].intent,
+      })),
+      actions,
+    };
+}
+
 class AskPosnicController {
+  async capabilities(req,res) {
+    res.set('Cache-Control','private, no-store');
+    return res.json({type:'success',data:await discovery(req,await platform.getPreferences(req))});
+  }
+
+
+  scheduleOwner(req) {
+    if (!req.assistAccess?.cloud || !isOwner(req)) return undefined;
+    const {branch_id, user_id} = platform.scope(req);
+    return {branch_id, user_id};
+  }
+
   async recoveryStatus(req, res) {
     if (!isOwner(req))
       return res.status(403).json({ type: 'error', message: 'Owner access is required.' });
@@ -114,6 +278,25 @@ class AskPosnicController {
     });
   }
 
+  async runScheduleNow(req,res) {
+    if(!isOwner(req))return res.status(403).json({type:'error',message:'Owner access is required.'});
+    const context=scheduleContext(req);
+    const row=(await schedules.list(context)).find(r=>String(r._id)===req.params.id && r.user_id===String(context.userId));
+    if(!row)return res.status(404).json({type:'error',message:'Schedule not found.'});
+    const denied=reportPermissionError(req.user,row.report);
+    if(denied)return res.status(403).json({type:'error',message:denied});
+    if(!await schedules.requestRun(context,req.params.id,req.body?.revision))
+      return res.status(409).json({type:'error',message:'This schedule changed, is paused or already due. Refresh its status.'});
+    return res.status(202).json({type:'success',message:'Run requested. The worker will check permissions before delivery.'});
+  }
+
+  async pauseSchedule(req,res) {
+    if(!isOwner(req))return res.status(403).json({type:'error',message:'Owner access is required.'});
+    const paused=await schedules.pause(scheduleContext(req),req.params.id,req.body?.revision);
+    if(!paused)return res.status(409).json({type:'error',message:'Schedule unavailable, changed or already processing. Refresh and check its status.'});
+    return res.json({type:'success',message:'Future deliveries paused.'});
+  }
+
   async resumeSchedule(req, res) {
     if (!isOwner(req))
       return res.status(403).json({ type: 'error', message: 'Owner access is required.' });
@@ -121,17 +304,14 @@ class AskPosnicController {
     const row = (await schedules.list(context)).find(
       (entry) => String(entry._id) === req.params.id
     );
-    if (!row || row.enabled || row.last_status !== 'reviewed' || row.running_at)
+    if (!row || row.enabled || !['reviewed','paused','suspended'].includes(row.last_status) || row.running_at ||
+      row.user_id!==String(context.userId) || row.source==='messaging' ||
+      (req.body?.revision!==undefined && String(req.body.revision)!==row.updated_at?.toISOString()))
       return res.status(400).json({
         type: 'error',
         message: 'Operator review must finish before resuming this schedule.',
       });
-    const saved = await schedules.save(context, { ...row, id: req.params.id, enabled: true });
-    return res.json({
-      type: 'success',
-      message: 'Future scheduled deliveries resumed.',
-      data: saved,
-    });
+    return this.writeSchedule(req,res,row);
   }
 
   async status(req, res) {
@@ -147,6 +327,8 @@ class AskPosnicController {
         aiContext(req).licenseId
       ),
     ]);
+    res.set('Cache-Control','private, no-store');
+    const catalog = enabled ? await discovery(req,preferences) : {reports:[],actions:[]};
     const aiMode = ai.modeFor(configuration);
     let billingUnavailable = false;
     const managed =
@@ -175,30 +357,13 @@ class AskPosnicController {
               inference_model: configuration.model || null,
             }
           : {}),
-        capabilities: [
-          'sales',
-          'profit',
-          'tax',
-          'tax_payable',
-          'payment_mix',
-          'top_items',
-          'slow_items',
-          'no_sale_items',
-          'category_performance',
-          'customer_segments',
-          'promotion_performance',
-          'reorder_suggestions',
-          'outlet_comparison',
-          'comparison',
-          'hourly_sales',
-          'daily_sales',
-          'receivables',
-          'low_stock',
-          'product_help',
-          'knowledge_search',
-          'action_drafts',
-        ],
-        actions: 'confirmed_drafts',
+        capabilities: [...new Set([
+          ...catalog.reports.map(report=>report.intent),
+          ...(catalog.reports.some(report=>report.intent==='recorded_total') ? ['sales'] : []),
+          ...(enabled && platform.capabilityAllowed(preferences,'help',req.user) ? ['product_help','knowledge_search'] : []),
+          ...(catalog.actions.length ? ['action_drafts'] : []),
+        ])],
+        actions: catalog.actions.length ? 'confirmed_drafts' : 'unavailable',
         usage,
         managed,
         own_key_search: ownSearch,
@@ -209,19 +374,23 @@ class AskPosnicController {
             : null,
         admin: isOwner(req),
         preferences,
-        feature_catalog: require('../services/ask-posnic-feature-catalog').catalog(
-          preferences,
-          req.user,
-          (type) => canPrepare(req, type),
-          platform.capabilityAllowed
-        ),
+        feature_catalog: featureCatalog(req,preferences,catalog.mode || 'read'),
         can_supplier_messages:
-          platform.capabilityAllowed(preferences, 'actions', req.user) &&
+          enabled && catalog.mode !== 'read' && platform.capabilityAllowed(preferences, 'actions', req.user) &&
           preferences.allowed_actions.includes('supplier_message') &&
           canPrepare(req, 'supplier_message'),
         scope: platform.scope(req),
       },
     });
+  }
+
+  async purchaseSearch(req, res) {
+    await requirePurchaseAccess(req, await platform.getPreferences(req));
+    const model = await dashboardController.ensureContext(req);
+    const choices = await require('../services/ask-posnic-sale-draft.service').searchChoices(
+      model, await model.getCollection('items'), req.body?.query
+    );
+    return res.json({ type: 'success', data: { choices } });
   }
 
   async ask(req, res) {
@@ -235,6 +404,136 @@ class AskPosnicController {
 
       const preferences = await platform.getPreferences(req);
       const workflows = require('../services/ai-assist-workflows');
+      // In a list of report dimensions, "daily" and "weekday" describe grouping.
+      // Explicit schedule verbs or delivery details cannot match this closed grammar.
+      const requestedViews = req.assistAccess.cloud && explicitCommerce(question);
+      if(req.assistAccess.cloud && !requestedViews && schedules.managementRequest(question)){
+        if(!isOwner(req))return res.status(403).json({type:'error',message:'Ask a shop owner to manage saved reports.'});
+        await require('../services/ai-assist-access').requireMode(req,'settings');
+        return res.json({type:'success',data:await schedules.managementSummary(scheduleContext(req))});
+      }
+      const scheduleDraft = req.assistAccess.cloud && !requestedViews && schedules.setupFromQuestion(question);
+      if (scheduleDraft) {
+        if(['replenishment','stockout_alert'].includes(scheduleDraft.report) && isOwner(req)){
+          const {branch}=await require('../utils/branch-access').context(req);
+          if(branch.stock_management!==true){
+            scheduleDraft.clarification='Enable stock management for this outlet before scheduling inventory checks.';
+          }else if(scheduleDraft.proposal_limit)try{
+            scheduleDraft.proposal_limit=require('../services/ai-assist-replenishment').budget(scheduleDraft.proposal_limit,branch);
+          }catch(error){scheduleDraft.clarification=error.message;}
+        }
+        const denied = !isOwner(req) ? 'Ask a shop owner or administrator to schedule this report.'
+          : schedules.monitors.get(scheduleDraft.report)?.privateReversals && !req.user.email
+          ? 'Add an account email before scheduling a reversal review.'
+          : scheduleDraft.report==='staff_signals' && !req.user.email
+          ? 'Add an account email before scheduling employee activity reviews.'
+          : scheduleDraft.report==='business_health' && !health.allowed(req,preferences)
+          ? 'Check financial, inventory and account access.'
+          : ['business_alerts','business_health','business_review'].includes(scheduleDraft.report) && !req.user.email
+          ? 'Add an account email before scheduling financial reviews.'
+          : scheduleDraft.report==='replenishment' && !require('../services/ai-assist-replenishment').allowed(req,preferences)
+          ? 'Check your account email, Insights and purchase order access before scheduling.'
+          : (schedules.monitors.get(scheduleDraft.report)?.assignedOutlets && !req.user.email)
+          ? 'Add an account email before scheduling a branch review.'
+          : scheduleDraft.clarification || reportPermissionError(req.user, scheduleDraft.report) ||
+            (schedules.monitors.get(scheduleDraft.report)?.ownerOnly && (!req.user.email || !receivableReport.canRead(req))
+              ? 'Check your account email and customer invoice access before scheduling.' : null);
+        const monitor = schedules.monitors.get(scheduleDraft.report);
+        const description = monitor
+          ? monitor.summary +
+            (scheduleDraft.proposal_limit?' Limit '+scheduleDraft.proposal_limit+' per review before tax and freight. Stockouts take priority.':'') +
+            (scheduleDraft.exceptions_only ? ' Alerts are sent only for findings or incomplete records.' :
+             monitor.conditional ? (scheduleDraft.decline_percent ? ' Alert threshold is at least '+scheduleDraft.decline_percent+'%.' : '') : ' You’ll receive a report even if there are no issues.')
+          : scheduleDraft.report === 'low_stock'
+          ? 'Review the '+scheduleDraft.frequency+' check for tracked products at or below their reorder level in this outlet. '+
+            (scheduleDraft.stock_alert?'Skip empty and unchanged lists. ':'Receive a report after every check. ')+
+            'Choose a recipient and save to start. No purchase orders will be placed.'
+          : scheduleDraft.report === 'stock_expiry'
+          ? 'Review the ' + scheduleDraft.frequency + ' expiry report for in-stock products ' +
+            (scheduleDraft.expiry_days ? 'expiring today or within ' + scheduleDraft.expiry_days + ' days.' : 'expiring today.') +
+            (scheduleDraft.expiry_alert?' Alerts skip empty and unchanged lists. Items expiring today trigger a reminder.':'') +
+            ' Choose a recipient and save the schedule to start delivery.'
+          : (scheduleDraft.report==='profit' ? 'Profit and loss · Review revenue, cost of goods and recorded expenses.' :
+             'Sales summary · Review sales, transaction count and payments by method.') +
+            ' Covers the previous complete '+({daily:'day',weekly:'seven days',monthly:'month'}[scheduleDraft.frequency])+
+            '. Choose a recipient and save to start delivery.';
+        const review = monitor ? monitor.label + ' · ' +
+          (scheduleDraft.frequency==='watch' ? 'checks about once a minute' : scheduleDraft.frequency) +
+          '. ' + description + ' Review the delivery settings before saving.' : description;
+        const data = { intent: 'schedule_setup', answer: denied || review };
+        if (!denied) {
+          data.link = '#/settings/ai';
+          let timezone = scheduleContext(req).timezone;
+          if (!req.user?.settings?.time_zone) {
+            const { branch } = await require('../utils/branch-access').context(req);
+            timezone = require('../services/item-expiry-reminders').windowFor(branch, 0).timezone;
+          }
+          data.schedule_request_id = require("node:crypto").randomUUID();
+          data.schedule_setup = { ...scheduleDraft, ...platform.scope(req), timezone,
+            ...(ownerEmailOnly(scheduleDraft.report) ? {account_email_only:true} : {}) };
+          data.schedule_preview = {
+            title: monitor?.label || ({sales:'Sales summary',profit:'Profit and loss',stock_expiry:'Expiring stock',low_stock:'Low stock'})[scheduleDraft.report] || 'Scheduled report',
+            cadence:'About once a minute',
+            description
+          };
+          if (scheduleDraft.frequency !== 'watch') {
+            const day = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][scheduleDraft.weekday ?? 1];
+            const cadence = scheduleDraft.frequency === 'weekly' ? 'Every '+day
+              : scheduleDraft.frequency === 'monthly' ? 'First day of each month' : 'Every day';
+            const time = [scheduleDraft.hour ?? 8, scheduleDraft.minute ?? 0].map(n=>String(n).padStart(2,'0')).join(':');
+            data.schedule_preview.cadence = cadence+' at '+time;
+            data.answer = cadence+' at '+time+' ('+timezone+'). '+review;
+          }
+        }
+        data.conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', { question });
+        await platform.saveMessage(req, data.conversation_id, 'assistant', data);
+        return res.json({ type: 'success', data });
+      }
+      if (req.assistAccess.cloud && conversation.earningsQuestion(question)) {
+        if (!platform.capabilityAllowed(preferences,'insights',req.user))
+          return res.status(403).json({type:'error',message:'AI Assist insights are disabled for your role.'});
+        const period=assistant.periodFrom(question,req.body?.period,preferences.default_period);
+        const label=['week','month','year'].includes(period) ? 'this '+period : period.replace('_',' ');
+        const financials=dashboardController.canSeeFinancials(req.user);
+        const data={intent:'earnings_choice',period,answer:financials
+          ? 'For '+label+', do you mean total sales or net profit after costs?'
+          : 'You can check total sales for '+label+'. Viewing profit requires financial access.',
+          suggestions:['Show total sales '+label]};
+        if (financials) data.suggestions.push('Show net profit '+label);
+        data.conversation_id=await platform.saveMessage(req,req.body.conversation_id,'user',{question});
+        await platform.saveMessage(req,data.conversation_id,'assistant',data);
+        return res.json({type:'success',data});
+      }
+      const expenses = require('../services/ai-assist-expenses');
+      if (req.assistAccess.cloud && expenses.matches(question))
+        return res.json({type:'success',data:await expenses.propose(req,question,preferences)});
+      const deliveryService=require('../services/ai-assist-delivery');
+      if(req.assistAccess.cloud){
+        const supplier=await deliveryService.continuation(req,question);
+        if(supplier||deliveryService.matches(question))
+          return res.json({type:'success',data:await deliveryService.fromChat(req,question,supplier)});
+      }
+      const supplierPayment = supplierBalances.paymentRequest(question);
+      if (req.assistAccess.cloud && (supplierPayment || supplierBalances.matches(question)))
+        return res.json({type:'success',data:await supplierBalances.fromChat(req,question,preferences,supplierPayment)});
+      const purchaseCheck = req.assistAccess.cloud && orderCheck.intent(question);
+      if(purchaseCheck)return res.json({type:'success',data:await orderCheck.fromChat(req,question,preferences,purchaseCheck)});
+      const timing=require('../services/ai-assist-supplier-performance');
+      if(req.assistAccess.cloud && req.body.conversation_id && timing.continuation.test(question.trim())) {
+        const prior=await platform.previousAnswer(req,req.body.conversation_id);
+        if(orderCheck.intents.includes(prior?.intent)) {
+          if(prior.scope?.branch_id!==String(req.tenantContext.branchId))
+            return res.status(403).json({type:'error',message:'Reopen the supplier report at its original outlet.'});
+          return res.json({type:'success',data:await orderCheck.fromChat(req,question,preferences,prior.intent,prior)});
+        }
+      }
+      const priceQuery = req.assistAccess.cloud && supplierPrices.query(question);
+      if (priceQuery)
+        return res.json({type:'success',data:await supplierPrices.fromChat(req,question,preferences,priceQuery)});
+      const returnRequest = req.assistAccess.cloud && await purchaseReturn.resolveRequest(req,question);
+      if (returnRequest) {
+        return res.json({type:'success',data:await purchaseReturn.review(req,question,preferences,returnRequest)});
+      }
       const featureGuides = require('../services/ai-assist-feature-guides');
       if (
         featureGuides.asksEnabled(question) &&
@@ -243,15 +542,23 @@ class AskPosnicController {
         return res.json({ type: 'success', data: await featureGuides.enabledList(req, question) });
       const access = require('../services/ai-assist-access');
       const inventoryChat = require('../services/ai-assist-inventory-chat');
-      const purchase = inventoryChat.purchaseLine(question);
+      const budgetRequest = require('../services/ai-assist-purchase-budget').matches(question);
+      const namedOrder = !budgetRequest && inventoryChat.supplierOrder(question);
       const cost = inventoryChat.unitCost(question);
-      const pendingPurchase =
-        cost !== null && !purchase
-          ? (await platform.previousAnswer(req, req.body?.conversation_id))?.pending_purchase
-          : null;
-      const expiry = inventoryChat.expiryFilter(question);
-      if (purchase || pendingPurchase || expiry) {
-        let data;
+      let purchase = namedOrder ? namedOrder.lines : !budgetRequest && inventoryChat.purchaseLine(question);
+      const quantityReply = require('../services/ai-assist-order-lines').startsWithQuantity(question);
+      const previousPurchase = !namedOrder && req.body?.conversation_id && (cost !== null || purchase || quantityReply)
+        ? await platform.previousAnswer(req, req.body.conversation_id) : null;
+      const supplier = namedOrder || previousPurchase?.pending_supplier;
+      const pendingPurchase = cost !== null && !purchase ? previousPurchase?.pending_purchase : null;
+      if (supplier && !purchase && !namedOrder && quantityReply && cost === null) purchase = question;
+      const expiryPeriod = req.body?.conversation_id && inventoryChat.expiryFollowup(question);
+      const pricing = require('../services/ai-assist-expiry-pricing');
+      const priorReport = expiryPeriod || (req.body?.conversation_id && (pricing.advice.test(question) || pricing.floorPattern.test(question))) ? await platform.previousAnswer(req, req.body.conversation_id) : null;
+      const markdown=pricing.request(question,priorReport,expiryPeriod,req.tenantContext?.branchId);
+      const expiry = markdown || (priorReport?.intent === 'expiry_report' ? expiryPeriod : inventoryChat.expiryFilter(question));
+      if (purchase || namedOrder || pendingPurchase || expiry) {
+        let data, mobileGroups;
         if (!req.assistAccess.cloud) {
           data = {
             intent: 'help',
@@ -261,86 +568,96 @@ class AskPosnicController {
             ),
           };
         } else if (expiry) {
-          if (
-            !platform.capabilityAllowed(preferences, 'insights', req.user) ||
-            !require('../utils/branch-access').allowed(req.user, 'item', 'read')
-          )
-            return res.status(403).json({
-              type: 'error',
-              message: 'Item read access and AI Assist insights are required.',
-            });
-          const report = await require('../services/item-expiry-reminders').report({
-            db: req.db,
-            user: req.user,
-            tenantContext: req.tenantContext,
-            query: expiry,
-          });
-          const range =
-            expiry.status === 'expired'
-              ? 'before ' + report.today
-              : 'from ' + report.today + ' through ' + report.through;
-          const lines = report.rows.map(
-            (row) => row.name + ' · ' + row.quantity + ' on hand · ' + row.expiryDate
-          );
-          data = {
-            intent: 'expiry_report',
-            link: '#/expiryreport',
-            scope: platform.scope(req),
-            answer: report.total
-              ? report.total +
-                ' in-stock item(s) with expiry dates ' +
-                range +
-                ':\n' +
-                lines.join('\n') +
-                (report.total > lines.length ? '\nOpen the report for all items.' : '')
-              : 'No in-stock items have recorded expiry dates ' + range + '.',
-          };
+          if(markdown && !canReadReorderReport(req,preferences))
+            return res.status(403).json({type:'error',message:'Item and outlet financial access are required for pricing advice.'});
+          data = markdown ? await pricing.answer(req,markdown) : await inventoryChat.expiryAnswer(req, preferences, expiry);
         } else {
-          await access.requireMode(req, 'write');
-          if (
-            !canPrepare(req, 'purchase_order') ||
-            !preferences.allowed_actions.includes('purchase_order') ||
-            !platform.capabilityAllowed(preferences, 'actions', req.user)
-          )
-            return res.status(403).json({
-              type: 'error',
-              message: 'Purchase write permission and AI Assist purchase orders are required.',
-            });
-          const line = purchase || { ...pendingPurchase, cost };
+          await requirePurchaseAccess(req, preferences);
+
+          const model = await dashboardController.ensureContext(req);
+          const catalog = require('../services/ask-posnic-sale-draft.service');
+          const items = await model.getCollection('items');
           data = { intent: 'purchase_line', link: '#/receivings/new' };
-          if (line.cost === null) {
-            data.pending_purchase = { qty: line.qty, item: line.item };
-            data.answer =
-              'What is the supplier’s unit cost for ' +
-              line.qty +
-              ' × ' +
-              line.item +
-              '? Enter the amount per unit to prepare the order for review.';
-          } else {
-            let payload;
-            try {
-              payload = await require('../services/ai-assist-pdf-purchase').prepare(
-                await dashboardController.ensureContext(req),
-                { source: 'document', lines_text: line.qty + ' x ' + line.item + ' @ ' + line.cost }
-              );
-            } catch (error) {
-              data.answer = error.message + ' Open New Purchase to choose the item and supplier.';
+          let payload, line, lines;
+          const currency = await inventoryChat.purchaseCurrency(model);
+          try {
+            if (pendingPurchase?.currency && pendingPurchase.currency!==currency) {
+              data.answer='The outlet currency changed. Start the order again to check all costs.';
+            } else if (!inventoryChat.costMatchesCurrency(purchase || (pendingPurchase ? question : ''),currency)) {
+              if(pendingPurchase){
+                data.pending_purchase=pendingPurchase;
+                data.pending_supplier=previousPurchase.pending_supplier;
+              }
+              data.answer='Check the purchase currency. Enter '+(pendingPurchase?'the unit cost':'the order')+' in '+(currency||'the outlet currency')+'.';
+            } else if (namedOrder && !purchase) {
+              data = await inventoryChat.startSupplierOrder(model, supplier, preferences);
+            } else {
+              if (supplier) data.pending_supplier = await inventoryChat.orderSupplier(model, supplier);
+              lines = purchase ? await inventoryChat.purchaseLines(req, purchase)
+                : [{ ...pendingPurchase, cost }, ...(pendingPurchase.remaining || [])];
+              const reviewed = purchase ? [] : [...(pendingPurchase.reviewed || [])];
+              for (const [index, entry] of lines.entries()) {
+                line = entry;
+                const item = await catalog.matchItem(model, items, line.item);
+                if (data.pending_supplier && String(item.supplier_id) !== data.pending_supplier.id)
+                  throw Error(item.name + ' is not assigned to ' + data.pending_supplier.name + '. Choose an item from that supplier.');
+                if (line.cost === null) {
+                  data.pending_purchase = { currency, qty: line.qty, item: String(item._id), reviewed, remaining: lines.slice(index + 1) };
+                  data.answer = 'What is the supplier’s unit cost for ' + line.qty + ' × ' + item.name +
+                    (data.pending_supplier ? ' from ' + data.pending_supplier.name : '') + '?';
+                  break;
+                }
+                reviewed.push({ qty: line.qty, item: String(item._id), cost: line.cost });
+              }
+              if (!data.pending_purchase)
+                payload = await require('../services/ai-assist-pdf-purchase').prepare(model,
+                  { source: 'document', lines_text: reviewed.map(row => row.qty + ' x ' + row.item + ' @ ' + row.cost).join('\n') });
+              if (payload && data.pending_supplier) {
+                if (payload.orders.some(order => order.supplier_id !== data.pending_supplier.id))
+                  throw Error('The supplier assignment changed. Review the purchase lines again.');
+                payload.requested_supplier = data.pending_supplier;
+                delete data.pending_supplier;
+              }
             }
-            if (payload) {
-              const order = payload.orders[0],
-                item = order.items[0];
-              const draft = await platform.createDraft(req, 'purchase_order', payload);
-              data.answer =
-                'Review purchase order for ' +
-                order.supplier_name +
-                ': ' +
-                item.qty_ordered +
-                ' × ' +
-                item.item_name +
-                ' at ' +
-                item.unit_cost +
-                ' each.';
-              data.purchase_review = draft.token;
+          } catch (error) {
+            payload = null;
+            if (line && Array.isArray(error.itemChoices)) {
+              const choices = error.itemChoices.length ? error.itemChoices : await catalog.searchChoices(model, items, line.item);
+              const basket = [...(purchase ? [] : pendingPurchase.reviewed || []), ...lines];
+              data.purchase_picker = { choices, query: line.item, quantity: line.qty, cost: line.cost,
+                lines: basket.map(({qty,item,cost})=>({qty,item,cost})), index: basket.indexOf(line) };
+              data.answer = 'Choose the catalog item for ' + line.qty + ' × ' + line.item + '.';
+            } else {
+              data.answer = error.message + ' Open New Purchase to review the order.';
+            }
+          }
+          if (payload) {
+            if(currency)payload.review_currency=currency;
+            const draft = await platform.createDraft(req, 'purchase_order', payload);
+            data.answer = payload.orders.map(order => 'Review purchase order for ' + order.supplier_name + ': ' +
+              order.items.map(item => item.qty_ordered + ' × ' + item.item_name + ' at ' + item.unit_cost + ' each.').join(' ')).join('\n');
+            const rows = payload.orders.flatMap(order => order.items.map(item =>
+              [order.supplier_name, item.item_name, item.qty_ordered, item.unit_cost]));
+            if (payload.requested_supplier) {
+              const order = payload.orders[0];
+              const amount = require('../utils/purchase-order-amount').orderCents(order.items) / 100;
+              data.summary = 'Save as a draft only. Nothing will be sent to the supplier.';
+              data.presentation = { version: 1, title: 'Purchase order for ' + order.supplier_name, currencyColumn:2, currencyDigits:2,
+                stats: [[currency ? 'Draft total · '+currency : 'Draft total', amount.toFixed(2)]], columns: ['Item', 'Quantity', 'Unit cost'],
+                rows: order.items.map(item => [item.item_name, item.qty_ordered, item.unit_cost]) };
+            } else if (rows.length > 1) {
+              data.summary = 'Review ' + rows.length + ' purchase lines before saving.';
+              data.presentation = { version: 1, title: 'Purchase order review',
+                columns: ['Supplier', 'Item', 'Quantity', 'Unit cost'], rows };
+            }
+            data.purchase_order_count = payload.orders.length;
+            data.purchase_action_id = draft.id;
+            data.purchase_review = draft.token;
+            if (req.body.client?.surface === 'mobile') {
+              mobileGroups = draft.payload.orders.map(({ supplier_name, items, order_total_cents, line_totals_cents }) => ({
+                supplier_name, order_total_cents, line_totals_cents,
+                items: items.map(({ item_name, qty_ordered, unit_cost, unit }) => ({ item_name, qty_ordered, unit_cost, unit })),
+              }));
             }
           }
         }
@@ -348,19 +665,35 @@ class AskPosnicController {
           question,
         });
         await platform.saveMessage(req, data.conversation_id, 'assistant', data);
+        // Mobile needs the amounts from the signed draft to render each supplier.
+        // Keep this extra view out of archived conversation text.
+        if (data.purchase_review && req.body.client?.surface === 'mobile') {
+          data.purchase_groups = mobileGroups;
+        }
         return res.json({ type: 'success', data });
       }
-      const contextNeeded = conversation.needsContext(question);
+      const delivery = req.assistAccess.cloud && outstandingOrders.deliveryQuery(question);
+      if (delivery && (!delivery.followup || (priorReport || await platform.previousAnswer(req,req.body.conversation_id))?.intent === 'outstanding_orders')) {
+        return res.json({type:'success',data:await outstandingOrders.fromChat(req,question,preferences,delivery.period)});
+      }
+      const customerPurchases = require('../services/ai-assist-customer-purchases');
+      const contextNeeded = /\b(?:purchase history|recommend\w*|suggest\w*|they|them|their|she|he|him|her)\b/i.test(question) || conversation.needsContext(question) || loyaltyReport.needsContext(question);
       const priorAnswer = contextNeeded
-        ? await platform.previousAnswer(req, req.body?.conversation_id)
+        ? priorReport || await platform.previousAnswer(req, req.body?.conversation_id)
         : null;
       const followup = contextNeeded ? conversation.resolve(question, priorAnswer) : {};
-      if (stockReceived.matches(question) || followup.intent === 'stock_received') {
+      const movement = stockMovements.query(question) || (followup.intent === 'stock_movements' && {item:priorAnswer.stock_item,itemId:priorAnswer.stock_item_id,direction:priorAnswer.stock_direction});
+      const funnel=quoteFunnel.matches(question) || followup.intent===quoteFunnel.intent;
+      const ageing=stockAgeing.matches(question);
+      if (funnel || ageing || movement || stockReceived.matches(question) || followup.intent === 'stock_received') {
         const data = req.assistAccess.cloud
-          ? await stockReceived.answer(req, question, preferences)
+          ? funnel ? await quoteFunnel.answer(req,question,preferences,followup.intent===quoteFunnel.intent ? priorAnswer : null)
+            : ageing ? await stockAgeing.answer(req,question,preferences)
+            : movement ? await stockMovements.answer(req,question,preferences,movement.item,movement.itemId,movement.direction)
+            : await stockReceived.answer(req, question, preferences)
           : {
               intent: 'help',
-              ...workflows.cloudPrompt(req.assistAccess.state, 'check stock received in chat'),
+              ...workflows.cloudPrompt(req.assistAccess.state, funnel?'review quote conversions':ageing?'review stock ageing':movement?'review stock movements':'check stock received in chat'),
             };
         data.conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
           question,
@@ -560,8 +893,42 @@ class AskPosnicController {
         await platform.saveMessage(req, conversation_id, 'assistant', data);
         return res.json({ type: 'success', data: { ...data, setting_review: review } });
       }
+      const physical = await require('../services/ai-assist-physical-stock').fromChat(req,question,preferences);
+      if (physical) return res.json({type:'success',data:physical});
+      const transfer = await require('../services/ai-assist-transfer').fromChat(req, question);
+      if (transfer) return res.json({ type:'success', data:transfer });
+      const catalogReview = await require('../services/ai-assist-catalog-review').fromChat(req, question, preferences);
+      if (catalogReview) return res.json({ type: 'success', data: catalogReview });
+      const estimate = await require('../services/ai-assist-price-estimate').fromChat(req,question,preferences);
+      if (estimate) return res.json({type:'success',data:estimate});
+      const invoicePayments = require('../services/ai-assist-invoice-payment');
+      const collection = await invoicePayments.proposal(req,question);
+      if (collection) return res.json({type:'success',data:collection});
+      const invoice = require('../services/ai-assist-quote-invoice');
+      const conversion = invoice.request(question);
+      if (conversion) {
+        const data = await invoice.prepare(req,conversion);
+        const conversationId = await platform.saveMessage(req,req.body.conversation_id,'user',{question});
+        await platform.saveMessage(req,conversationId,'assistant',{intent:'receipt_help',answer:conversion.orderMatch?data.answer:'Requested quotation conversion.',quote_conversion_context:data.quote_conversion_context});
+        return res.json({type:'success',data:{...data,conversation_id:conversationId}});
+      }
       const receipts = require('../services/ai-assist-receipts');
-      const receiptReference = receipts.reference(question);
+      let receiptReference = receipts.reference(question);
+      if (!receiptReference && req.body.conversation_id && req.assistAccess.cloud) {
+        const change = require('../services/ai-assist-return-selection').correction(question);
+        if (change) {
+          const previous = await platform.previousAnswer(req, req.body.conversation_id);
+          if (previous?.intent === 'sale_return' && previous.refund_request && previous.receipt_context)
+            receiptReference = { field:'return', id:previous.receipt_context, requested:change.goods,
+              change, prior:previous.refund_request };
+        }
+      }
+      if (!receiptReference && req.body.conversation_id) {
+        const supplied = /^(?:(?:receipt|bill|invoice)\s+#?([\w./-]{1,100})|#?((?=[\w./-]*[\d-])[\w./-]{1,100}))$/i.exec(question.trim());
+        const previousReturn = supplied && await platform.previousAnswer(req,req.body.conversation_id);
+        if (previousReturn?.awaiting_refund_receipt)
+          receiptReference = {field:'return',number:supplied[1] || supplied[2],requested:previousReturn.pending_return_items};
+      }
       if (receiptReference)
         return res.json({
           type: 'success',
@@ -573,6 +940,12 @@ class AskPosnicController {
       const guide = await featureGuides.direct(req, question, preferences);
       if (guide) return res.json({ type: 'success', data: guide });
       const cashSales = require('../services/ai-assist-cash-sales');
+      const creditSale = await cashSales.creditRequest(req, question);
+      if (creditSale) return res.json({type:'success',data:creditSale});
+      if (req.assistAccess.cloud) {
+        const revised = await cashSales.reviseFromChat(req, question);
+        if (revised) return res.json({type: 'success', data: revised});
+      }
       const cashLines = cashSales.parse(question);
       const saleRequest =
         Boolean(cashLines) ||
@@ -585,7 +958,41 @@ class AskPosnicController {
         /\b(pdf|invoice document)\b/i.test(question) &&
         /\b(sales?|purchases?|quotations?|purchase orders?)\b/i.test(question);
       const catalog = require('../services/ai-assist-catalog');
-      let op = catalog.parse(question);
+      let op = catalog.parse(question) || await require('../services/ai-assist-budget-coupon').follow(req,question) || await require('../services/ai-assist-clearance').follow(req,question) || await require('../services/ai-assist-weekend').follow(req,question) || await require('../services/ai-assist-customer-group').follow(req,question) || await require('../services/ai-assist-margin-prices').follow(req,question);
+      if(!op && req.body.conversation_id && /(?:%|percent)\s*(?:discount|off)?[.!?]?$/i.test(question)){
+        const last=priorAnswer || await platform.previousAnswer(req,req.body.conversation_id);
+        if(last?.pricingSetup && last.catalog_kind==='group_pricing' && last.catalog_branch===String(req.tenantContext.branchId)){
+          const answer=/^(?:for\s+)?(?:(.+?)[,\s]+)?(\d+(?:\.\d{1,2})?)\s*(?:%|percent)\s*(?:discount|off)?[.!?]?$/i.exec(question.trim());
+          const name=answer?.[1]||last.pricingSetup.target;
+          if(answer && name && /^(?:[\p{L}\p{M} .'-]{1,100}|\+?\d{7,15})$/u.test(name))
+            op=require('../services/ai-assist-group-pricing').parse('Give customer '+name+' '+answer[2]+'% off');
+        }
+      }
+      if(req.body.pricing_group_id!=null){
+        if(op?.kind!=='group_pricing' || typeof req.body.pricing_group_id!=='string' || !/^[a-f0-9]{24}$/i.test(req.body.pricing_group_id))
+          return res.status(400).json({type:'error',message:'Review the customer group before setting prices.'});
+        op.groupId=req.body.pricing_group_id;
+      }
+      if(!op && req.body.conversation_id && /^(?:sku|item|product|sizes?|colou?rs?)\s/i.test(question)){
+        const last=priorAnswer||await platform.previousAnswer(req,req.body.conversation_id);
+        const draft=last?.pendingVariants;
+        if(draft && last.catalog_branch===String(req.tenantContext.branchId)){
+          const options=/^(?:sizes?|colou?rs?)\s/i.test(question);
+          const source=draft.target?(draft.sku?'SKU ':'')+draft.target:'this product';
+          const next=catalog.parse('Create variants for '+(options?source+'; ':'')+question);
+          if(next?.kind==='variants'){
+            op={...draft,...next};
+            if(!options)delete op.id;
+          }
+        }
+      }
+      let categoryPrior;
+      if (!op && req.body.conversation_id && /^[\p{L}\p{M}\p{N}_&() -]{2,100}$/u.test(question) &&
+          !/^(?:cancel|stop|no|forget|skip|show|check|list|open|how|what|why|who|sales|give|tell|remove|delete|edit|change|update|make|sell|buy|add|create)\b/i.test(question)) {
+        categoryPrior = priorAnswer || await platform.previousAnswer(req,req.body.conversation_id);
+        if (categoryPrior?.pendingCategory && categoryPrior.catalog_branch===String(req.tenantContext.branchId))
+          op={kind:'category',name:question.replace(/^(?:call it|name it)\s+/i,'').trim()};
+      }
       if (!op && req.body.conversation_id && /^\+?\d[\d ()-]{8,20}\d$/.test(question.trim())) {
         const previous = await platform.previousAnswer(req, req.body.conversation_id);
         if (previous?.catalog_kind === 'customer' && previous.pendingCustomerName)
@@ -609,7 +1016,11 @@ class AskPosnicController {
         )
           op = { ...pending, taxChoice: question.replace(/^tax\s+/i, '') };
       }
-      const questionIntent = assistant.intentFrom(question);
+      const walletPrior = priorAnswer || categoryPrior || (req.body?.conversation_id && !contextNeeded &&
+        /^[\p{L}][\p{L} .’'-]{0,79}$/u.test(question) && await platform.previousAnswer(req,req.body.conversation_id));
+      const wallet = (walletPrior?.scope?.branch_id === String(req.tenantContext.branchId) &&
+        (contextNeeded || walletPrior.awaiting_name) && loyaltyReport.follow(question,walletPrior)) || loyaltyReport.parse(question);
+      const questionIntent = wallet ? 'loyalty_points' : assistant.intentFrom(question);
       const largestBill = questionIntent === 'largest_bill';
       const peakDay = questionIntent === 'peak_sales_day';
       const peakHour = questionIntent === 'peak_sales_hour';
@@ -630,7 +1041,22 @@ class AskPosnicController {
         const catalogTasks = {
           create: 'add an item',
           customer: 'add a customer',
+          coupon_retire:'disable expired coupons',
+          customer_coupon:'create customer coupons',
+          budget_coupon:'create budgeted promotions',clearance_coupon:'create clearance offers',weekend_coupon:'create weekend discounts',quantity_coupon:'create quantity coupons',seasonal_coupon:'schedule coupons',
+          loyalty_program:'set up customer rewards',
+          customer_group:'create customer groups',
+          group_pricing:'set customer group prices',
+          customer_contact:'update customer contact details',
           price: 'change an item price',
+          category:'create a product category',
+          cost: 'change a purchase cost',
+          variants:'create product variants',
+          categorise:'assign missing product categories',
+          barcodes:'assign missing barcodes',
+          category_prices:'change selling prices by category',
+          cost_prices:'review selling prices after purchase cost increases',
+          margin_prices:'review price increases for a target gross margin',
           tax: 'add a tax rate',
         };
         let task = 'record sales through AI Assist';
@@ -703,7 +1129,8 @@ class AskPosnicController {
           data: await cashSales.propose(req, question, cashLines),
         });
       if (op) return res.json({ type: 'success', data: await catalog.propose(req, question, op) });
-      const guided = await workflows.answer(req, question, preferences);
+      const namedQuote = require('../services/ai-assist-named-quote').parse(question);
+      const guided = !namedQuote && await workflows.answer(req, question, preferences);
       if (guided) return res.json({ type: 'success', data: guided });
       // An explicit till command uses the current catalog and the normal quotation review.
       const saleLines = question.match(
@@ -715,15 +1142,29 @@ class AskPosnicController {
           ? await platform.previousAnswer(req, req.body?.conversation_id)
           : priorAnswer;
       const routing = require('../services/ask-posnic-routing');
+      let cancelledInvoices = require('../services/ai-assist-invoice-list').parse(question) || followup.cancelledList;
+      let profile=require('../services/ai-assist-customer-statement').parse(question,previous) || customerPurchases.parse(question,previous || walletPrior);
+      if (!profile && previous?.customer_profile && followup.intent==='customer_revenue' && followup.period)
+        profile={mode:previous.customer_profile,name:{name:previous.customer_name,id:previous.customer_id},branch:previous.scope.branch_id,window:followup.period};
+      const lookup = !profile && routing.invoiceSearch(question);
+      const invoiceSelector = lookup || (['recent_sales','customer_revenue'].includes(followup.intent) && previous?.scope?.branch_id === String(req.tenantContext.branchId) && previous.scope.invoice_selector);
+      const invoiceCustomer = !invoiceSelector && routing.customerInvoices(question);
+      if (invoiceSelector) recent = {periodList:true, customerInvoices:!!invoiceSelector.customer, invoiceSelector, period:lookup?.period || followup.period};
       let customerName =
-        routing.namedRevenue(question) ||
-        (followup.intent === 'customer_revenue' ? previous?.customer_name : null);
-      const employeeName =
-        employeeDirectory.salesName(question) ||
-        (followup.intent === 'employee_sales' ? previous?.employee_name : null);
-      let intent = saleLines
+        lookup?.customer || invoiceCustomer || (!requestedViews && routing.namedRevenue(question)) ||
+        (followup.intent === 'customer_revenue' && previous?.customer_name
+          ? { name: previous.customer_name, id: previous.customer_id }
+          : null);
+      let employee = followup.employee || (!requestedViews && employeeDirectory.salesRequest(question)) ||
+        (followup.intent === 'employee_sales' && previous?.employee_name
+          ? { name: previous.employee_name, id: previous.employee_id }
+          : null);
+      let intent = namedQuote ? 'sale_draft_action' : profile ? 'customer_revenue' : wallet ? 'loyalty_points' : saleLines
         ? 'sale_draft_action'
-        : employeeName
+        : cancelledInvoices ? 'cancelled_invoices'
+        : invoiceSelector ? (invoiceSelector.field === 'phone' || invoiceSelector.customer || (followup.intent === 'customer_revenue' && customerName) ? 'customer_revenue' : 'recent_sales')
+        : questionIntent==='sales_forecast' ? questionIntent
+        : employee
           ? 'employee_sales'
           : customerName
             ? 'customer_revenue'
@@ -732,9 +1173,22 @@ class AskPosnicController {
         followup.period ||
         assistant.periodFrom(question, req.body?.period, preferences.default_period);
       let clarification,
+        reportComponents = followup.components,
+        modelPeriod,
         modelTool = false;
+      const explicitParts = req.assistAccess.cloud && !followup.intent && !followup.clarification &&
+        !namedQuote && !profile && !invoiceSelector && !wallet && !saleLines && !employee && !customerName &&
+        requestedViews;
+      if (explicitParts) {
+        intent = 'commerce_review';
+        reportComponents = explicitParts.components;
+        if(explicitParts.clarification){
+          followup.clarification=explicitParts.clarification;
+          followup.suggestions=explicitParts.suggestions;
+        }
+      }
       const gap =
-        !followup.intent && !followup.clarification && routing.classifyGap(question, intent);
+        !explicitParts && !namedQuote && !profile && !invoiceSelector && !followup.intent && !followup.clarification && routing.classifyGap(question, intent);
       if (
         gap &&
         req.assistAccess.cloud &&
@@ -743,102 +1197,123 @@ class AskPosnicController {
         previous ||= await platform.previousAnswer(req, req.body?.conversation_id);
         const last = previous;
         const { allowed } = require('../services/ai-assist-operator');
-        const commands = [];
-        if (platform.capabilityAllowed(preferences, 'actions', req.user)) {
-          if (
-            allowed(req.user, 'sales', 'read') &&
-            allowed(req.user, 'sales', 'write') &&
-            platform.capabilityAllowed(preferences, 'insights', req.user)
-          )
-            commands.push('receipt_review');
-          if (allowed(req.user, 'customer', 'write')) commands.push('add_customer');
-          if (allowed(req.user, 'item', 'read') && allowed(req.user, 'item', 'write'))
-            commands.push('discount_items');
-          if (
-            !req.assistAccess.restaurant &&
-            allowed(req.user, 'sales', 'write') &&
-            preferences.allowed_actions?.includes('sale_draft')
-          )
-            commands.push('cash_sale');
-        }
+        const actionRegistry = require('../services/ai-assist-action-registry');
+        const commands = plannerCommands(req, preferences);
         const mode = commands.length
           ? await require('../services/ai-assist-access').get(req)
           : 'read';
         if (mode === 'read') commands.length = 0;
+        let receiptContext = last?.receipt_context;
+        if (!receiptContext && commands.includes('receipt_review') &&
+            /\b(?:this|that|same|earlier) (?:sale|bill|receipt|invoice|ticket)\b/i.test(question)) {
+          receiptContext = (await platform.previousAnswer(req, req.body.conversation_id, { receiptTopic: true }))?.receipt_context;
+        }
         clarification = await routing.clarify(question, gap, {
           commands,
-          reportAllowed:
-            dashboardController.canSeeFinancials(req.user) &&
-            platform.capabilityAllowed(preferences, 'insights', req.user),
+          ...plannerReports(req, preferences),
           mode,
-          currentReceipt: /^[a-f\d]{24}$/i.test(last?.receipt_context || '')
-            ? last.receipt_context
+          currentReceipt: /^[a-f\d]{24}$/i.test(receiptContext || '')
+            ? receiptContext
             : undefined,
-          lastReport:
-            last &&
-            [
-              'top_items',
-              'recent_sales',
-              'sales',
-              'sales_averages',
-              'receipt_average',
-              'daily_sales_average',
-              'largest_bill',
-              'recorded_total',
-              'peak_sales_day',
-            ].includes(last.intent)
-              ? { intent: last.intent, period: last.period }
-              : null,
+          currentCustomer: last?.intent === 'customer_revenue' && /^[a-f0-9]{24}$/i.test(last.customer_id) &&
+            last.scope?.branch_id === platform.scope(req).branch_id && Boolean(last.scope.to) &&
+            allowed(req.user,'customer','read') && allowed(req.user,'sales','read'),
+          currentCashier: last?.intent === 'employee_sales' && /^[a-f0-9]{24}$/i.test(last.employee_id) &&
+            last.scope?.branch_id === platform.scope(req).branch_id && Boolean(last.scope.to),
+          lastReport: last ? { intent: last.intent, period: last.period } : null,
           ...aiContext(req),
           [includedCloudAssist]: true,
         });
         // Re-enter only named POS workflows with source-validated arguments.
         // Never dispatch a URL, HTTP method or database operation supplied by a model.
-        if (clarification.receiptReview) {
-          return res.json({
-            type: 'success',
-            data: await receipts.propose(req, question, clarification.receiptReview, preferences),
-          });
+        if (clarification.basket) {
+          const data=await require('../services/ai-assist-price-estimate').fromChat(req,question,preferences,clarification.basket);
+          if (data) return res.json({type:'success',data});
         }
-        if (clarification.proposedTool) {
-          const command = clarification.suggestions[0];
-          if (clarification.proposedTool === 'cash_sale') {
-            const lines = cashSales.parse(command);
-            if (lines)
-              return res.json({
-                type: 'success',
-                data: await cashSales.propose(req, question, lines),
-              });
-          }
-          if (clarification.proposedTool === 'add_customer') {
-            const customer = catalog.parse(command);
-            if (customer?.kind === 'customer' && !customer.incomplete)
-              return res.json({
-                type: 'success',
-                data: await catalog.propose(req, question, customer),
-              });
-          }
-          if (clarification.proposedTool === 'discount_items') {
-            const rate = /^Apply (\d+(?:\.\d+)?)% discount to all items$/.exec(command);
-            if (rate) {
-              const chat = await platform.saveMessage(req, req.body.conversation_id, 'user', {
-                question,
-              });
-              const data = await catalog.reviewDiscount(req, Number(rate[1]), chat);
-              await platform.saveMessage(req, chat, 'assistant', data);
-              return res.json({ type: 'success', data });
-            }
-          }
+        if (clarification.receiptReview || clarification.proposedTool) {
+          const name = clarification.receiptReview ? 'receipt_review' : clarification.proposedTool;
+          const data = await actionRegistry.dispatch(name, commands, {
+            req, question, preferences, review: clarification.receiptReview,
+            command: clarification.suggestions?.[0], catalog, inventoryChat, platform, dashboardController,
+            receipts, cashSales, expenses, invoicePayments, requirePurchaseAccess,
+          });
+          if (data) return res.json({ type: 'success', data });
         }
         if (clarification.useKnowledge) clarification = null;
         if (clarification?.tool) {
+          if (require('../services/ai-assist-catalog-review').reportIntents.includes(clarification.tool.intent)) {
+            const data = await require('../services/ai-assist-catalog-review').fromChat(req,question,preferences,clarification.tool.intent);
+            if (data) return res.json({type:'success', data});
+          }
+          if (['expiry_report','expiry_pricing'].includes(clarification.tool.intent)) {
+            const markdown=clarification.tool.intent==='expiry_pricing';
+            if(markdown && !canReadReorderReport(req,preferences))
+              return res.status(403).json({type:'error',message:'Item and outlet financial access are required for pricing advice.'});
+            const data = markdown ? await pricing.answer(req,{query:clarification.tool.query,bps:2500}) :
+              await inventoryChat.expiryAnswer(req,preferences,clarification.tool.query);
+            data.conversation_id = await platform.saveMessage(req,req.body.conversation_id,'user',{question});
+            await platform.saveMessage(req,data.conversation_id,'assistant',data);
+            return res.json({type:'success',data});
+          }
+          if (clarification.tool.intent==='supplier_balances')
+            return res.json({type:'success',data:await supplierBalances.fromChat(req,question,preferences)});
+          if(orderCheck.intents.includes(clarification.tool.intent))
+            return res.json({type:'success',data:await orderCheck.fromChat(req,question,preferences,clarification.tool.intent)});
+          if (supplierPrices.intents.includes(clarification.tool.intent))
+            return res.json({type:'success',data:await supplierPrices.fromChat(req,question,preferences,clarification.tool)});
+          if(clarification.tool.intent==='outstanding_orders')
+            return res.json({type:'success',data:await outstandingOrders.fromChat(req,question,preferences,clarification.tool.period)});
+          if(['stock_received','adjustment_outliers',quoteFunnel.intent,stockAgeing.intent].includes(clarification.tool.intent)){
+            const data=clarification.tool.intent===quoteFunnel.intent ? await quoteFunnel.answer(req,question,preferences)
+              : clarification.tool.intent===stockAgeing.intent ? await stockAgeing.answer(req,question,preferences)
+              : clarification.tool.intent==='adjustment_outliers'
+              ? await stockMovements.answer(req,question,preferences,'',null,'outliers')
+              : await stockReceived.answer(req,clarification.tool.period || question,preferences);
+            data.conversation_id=await platform.saveMessage(req,req.body.conversation_id,'user',{question});
+            await platform.saveMessage(req,data.conversation_id,'assistant',data);
+            return res.json({type:'success',data});
+          }
+          if (clarification.tool.intent === 'cancelled_invoices') {
+            cancelledInvoices = {window: clarification.tool.period || '', page: 1};
+          }
           intent = clarification.tool.intent;
+          reportComponents = clarification.tool.components;
           recent = clarification.tool.recent || recent;
           customerName = clarification.tool.customerName;
-          if (clarification.tool.period) period = assistant.periodFrom(clarification.tool.period);
+          if(clarification.tool.profile)
+            profile={mode:clarification.tool.profile,name:customerName,window:clarification.tool.period};
+          if (clarification.tool.continueCashier || clarification.tool.continueCustomer) {
+            const tender = clarification.tool.tender ?? previous.scope.tender;
+            const filters = tender === 'all' ? '' : tender || '';
+            if (clarification.tool.continueCashier)
+              employee = {name:previous.employee_name, id:previous.employee_id, filters};
+            else
+              customerName = {name:previous.customer_name, id:previous.customer_id, filters};
+            followup.reuseReportWindow = !clarification.tool.period;
+          }
+          if (clarification.tool.employeeName) {
+            const name = clarification.tool.employeeName;
+            const start = question.toLowerCase().indexOf(name.toLowerCase());
+            employee = { name, filters: question.slice(0, start) + question.slice(start + name.length) };
+          }
+          const spokenPeriod = assistant.localPeriod(question);
+          modelPeriod = spokenPeriod || clarification.tool.period;
+          if (modelPeriod) period = assistant.periodFrom(modelPeriod, spokenPeriod);
           modelTool = true;
           clarification = null;
         }
+      }
+      const explainProfit = intent==='profit_drivers' || followup.explain_profit ||
+        (intent==='comparison' && require('../services/ai-assist-profit-drivers').matches(question));
+      if (explainProfit) {
+        if (/\b(?:\d+|two|three|four|five|six|seven|eight|nine|ten|twelve|several)\s*(?:days|weeks|months|years)\b|\b(?:quarters?|q[1-4]|20\d\d|ytd|fiscal|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b/i.test(question))
+          return res.json({type:'success',data:{intent:'clarification',conversation_id:conversationId,
+            answer:'I can explain profit changes for a day, week, month or year against the preceding period. Which period should I compare?',
+            suggestions:['Explain the profit change last month','Explain the profit change this year']}});
+        intent='comparison';
+        if (followup.profit_branch && followup.profit_branch!==String(req.tenantContext.branchId))
+          return res.status(403).json({type:'error',message:'Reopen the comparison in the original outlet.'});
+        period=followup.period || assistant.periodFrom(question,req.body?.period,'month');
       }
       if (gap === 'action' && !clarification && !modelTool) {
         clarification = req.assistAccess.cloud
@@ -884,10 +1359,11 @@ class AskPosnicController {
         /^\s*(?:hi|hello|hey|good morning|good evening)[!.?\s]*$/i.test(question)
       ) {
         const response = followup.clarification
-          ? { answer: followup.clarification, suggestions: followup.suggestions }
+          ? { answer: followup.clarification, suggestions: followup.suggestions, ...(followup.salesGrouping ? {sales_grouping:true} : {}) }
           : conversation.fallback(question);
         const data = {
           ...response,
+          ...(explicitParts?.components ? {pending_reports:explicitParts.components,period_selection:true} : {}),
           intent: 'clarification',
           mode: 'direct',
           conversation_id: conversationId,
@@ -911,38 +1387,32 @@ class AskPosnicController {
       }
       const help = assistant.answerHelp(intent);
       if (intent === 'features_help') {
-        const rows = require('../services/ask-posnic-feature-catalog').catalog(
-          preferences,
-          req.user,
-          (type) => canPrepare(req, type),
-          platform.capabilityAllowed
-        );
-        const groups = [...new Set(rows.map((row) => row.group))];
-        const data = {
-          intent,
-          conversation_id: conversationId,
-          mode: 'direct',
-          source: 'Posnic feature catalog',
-          answer:
-            groups
-              .map(
-                (group) =>
-                  group +
-                  ': ' +
-                  rows
-                    .filter((row) => row.group === group)
-                    .map((row) => row.name)
-                    .join(', ')
-              )
-              .join('\n\n') +
-            '\n\nAvailable AI actions: ' +
-            rows
-              .filter((row) => row.mode === 'action' && row.enabled)
-              .map((row) => row.name)
-              .join(', ') +
-            '. Other operations use their module pages. Normal Posnic permissions and enabled features apply.',
-        };
-        await platform.saveMessage(req, conversationId, 'assistant', data);
+        const catalog = await discovery(req,preferences);
+        const names = {coupon_retire:'Retire expired coupons',physical_stock:'Count inventory',
+          branch_share:'Share products across outlets',invoice_payment:'Collect an invoice payment',
+          receipt_review:'Return or edit a sale',cash_sale:'Create a cash sale',supplier_order:'Prepare a purchase order',
+          customer_contact:'Update customer details',group_pricing:'Set group pricing',category_prices:'Update category prices',
+          recorded_total:'Total recorded sales',receipt_average:'Average bill',payment_mix:'Sales by payment method',
+          tax_payable:'Tax payable',profit:'Net profit',quote_funnel:'Quotation conversion'};
+        const label = key => Object.hasOwn(names,key) ? names[key] : key.replace(/_/g,' ').replace(/^./,c=>c.toUpperCase());
+        const order=['Sales','Payments','Products','Inventory','Purchasing'];
+        const priority=category=>order.includes(category)?order.indexOf(category):order.length;
+        catalog.actions.sort((a,b)=>priority(a.category)-priority(b.category)||label(a.name).localeCompare(label(b.name)));
+        catalog.reports.sort((a,b)=>label(a.intent).localeCompare(label(b.intent)));
+        const rows = [
+          ...catalog.actions.map(a=>[a.category,label(a.name)+'\n'+a.review]),
+          ...catalog.reports.map(r=>['Report',label(r.intent)]),
+        ];
+        const answer = rows.length
+          ? 'You can explore '+catalog.reports.length+' reports and '+catalog.actions.length+
+            ' actions here. '+(catalog.mode==='read'?'Your session is read-only.':'Your approval settings apply to changes.')
+          : 'I can guide you through Posnic. Ask how to make a sale, import products or set up a printer.';
+        const data = {intent, conversation_id: conversationId, mode:'direct', source:'Posnic feature catalog',answer};
+        // Avoid replaying a previous role’s capabilities after a permission change.
+        await platform.saveMessage(req,conversationId,'assistant',{...data,
+          answer:'Ask “What can you do?” to check your current access.'});
+        if(rows.length)data.presentation={version:1,title:'Available tasks',layout:'capabilities',
+          columns:['Area','Task'],rows,paginate:true};
         return res.json({ type: 'success', message: 'Posnic capabilities', data });
       }
       if (
@@ -973,7 +1443,7 @@ class AskPosnicController {
             question.match(
               /^(?:prepare|create|make) (?:a )?(?:sale|sales draft|quotation) (?:for |of )?(?:(\d+(?:\.\d{1,3})?)\s*[x×]\s+)?(.{1,200})$/i
             ));
-        if (sale && !/\b(?:cash|payment|paid|print|checkout)\b/i.test(sale[2])) {
+        if (namedQuote || (sale && !/\b(?:cash|payment|paid|print|checkout)\b/i.test(sale[2]))) {
           if (
             !canPrepare(req, 'sale_draft') ||
             !preferences.allowed_actions.includes('sale_draft')
@@ -984,23 +1454,25 @@ class AskPosnicController {
           }
           let payload;
           try {
+            const model = await dashboardController.ensureContext(req);
+            const identity = namedQuote && await require('../services/ai-assist-named-quote').resolve(req, model, namedQuote.name);
             payload = await require('../services/ask-posnic-sale-draft.service').prepare(
-              await dashboardController.ensureContext(req),
-              { lines_text: (sale[1] || '1') + ' x ' + sale[2] }
+              model, namedQuote || { lines_text: (sale[1] || '1') + ' x ' + sale[2] }
             );
+            if (identity) Object.assign(payload, identity);
           } catch (error) {
-            return res.status(400).json({ type: 'error', message: error.message });
+            return res.status(error.statusCode === 403 ? 403 : 400).json({ type: 'error', message: error.message });
           }
           const draft = await platform.createDraft(req, 'sale_draft', payload);
-          const item = payload.lines[0];
           const data = {
+            quotation_draft_id: String(draft.id),
+            ...(payload.customer_id ? {customer_id:payload.customer_id} : {}),
             intent,
             conversation_id: conversationId,
             answer:
               'Save a quotation for ' +
-              item.qty +
-              ' × ' +
-              item.item_name +
+              (payload.customer_id ? payload.customer_name + ' · ' : '') +
+              payload.lines.map(line => line.qty + ' × ' + line.item_name).join(', ') +
               '? Total ' +
               payload.total +
               ' in outlet currency, including tax ' +
@@ -1169,8 +1641,16 @@ class AskPosnicController {
         return res.json({ type: 'success', message: 'Answer', data });
       }
 
+      if (intent === 'cancelled_invoices') {
+        const model=await dashboardController.ensureContext(req);
+        const data={...await require('../services/ai-assist-invoice-list').read(req,model,cancelledInvoices),
+          intent,mode:'direct',source:'Invoices',conversation_id:conversationId};
+        await platform.saveMessage(req,conversationId,'assistant',data);
+        await platform.audit(req,'question',{intent,report:data.source});
+        return res.json({type:'success',data});
+      }
       if (intent === 'receivables') {
-        if (!dashboardController.canSeeFinancials(req.user))
+        if (!require('../services/ai-assist-invoice-list').canRead(req) || req.user.access?.sales?.session_filter===true)
           return res
             .status(403)
             .json({ type: 'error', message: 'Your role cannot view receivables.', data: null });
@@ -1206,13 +1686,99 @@ class AskPosnicController {
       }
 
       const model = await dashboardController.ensureContext(req);
-      if (intent === 'reorder_suggestions') {
+      if (branchStock.intents.includes(intent)) {
+        if (!req.assistAccess.cloud) return res.status(403).json({type:'error',message:'Cloud access is required.'});
+        const data={...await branchStock.read(req,intent,model.timeZone),conversation_id:conversationId};
+        if (!await branchStock.canReadSaved(req,data))
+          return res.status(403).json({type:'error',message:'Check your assigned outlets and inventory access.'});
+        await platform.saveMessage(req,conversationId,'assistant',data);
+        await platform.audit(req,'question',{intent,report:data.source,branch_ids:data.scope.outlets.map(o=>o.branch_id)});
+        return res.json({type:'success',data});
+      }
+      if (usesInventoryReport(intent, reportComponents) && !planningIntents.includes(intent))
+        require('../services/ai-assist-catalog').right(req, 'item', 'read');
+      async function outletLowStock() {
+        const ItemService = require('../services/item.service');
+        const result = await new ItemService().getLowStockItems(
+          { limit: 50 }, { branchId: model.branchId, licenseId: model.licenseId }
+        );
+        if (!result?.status) throw new Error('Could not read current outlet stock.');
+        return assistant.answerOverview('low_stock', {
+          lowStock: { count: result.data.total, items: result.data.list },
+        }, period);
+      }
+      if (intent === 'low_stock') {
+        const data = { ...await outletLowStock(), intent, mode: 'direct', conversation_id: conversationId,
+          scope: { branch_id: String(model.branchId), as_of: new Date().toISOString() } };
+        await platform.saveMessage(req, conversationId, 'assistant', data);
+        await platform.audit(req, 'question', { intent, report: data.source });
+        return res.json({ type: 'success', message: 'Answer', data });
+      }
+      if (intent === 'loyalty_points') {
+        if (!loyaltyReport.canRead(req)) return res.status(403).json({type:'error',message:'Customer read access is required.'});
+        const result = await loyaltyReport.read(req,wallet || {name:customerName});
+        if (result.customer_id && preferences.store_conversations) result.can_refresh=true;
+        const data = {...result,intent,mode:'direct',conversation_id:conversationId,source:'Customer loyalty wallet'};
+        await platform.saveMessage(req,conversationId,'assistant',data);
+        await platform.audit(req,'question',{intent,report:data.source});
+        return res.json({type:'success',data});
+      }
+      if (openAccounts.intents.includes(intent)) {
+        const result=await openAccounts.read(req,model,preferences,intent,question);
+        const data=openAccounts.attachExport(req,{...result,intent,mode:'direct',conversation_id:conversationId,source:'Open account balances'});
+        await platform.saveMessage(req,conversationId,'assistant',data);
+        await platform.audit(req,'question',{intent,report:data.source});
+        return res.json({type:'success',data});
+      }
+      if (receivableIntents.includes(intent)) {
+        const result=await receivableReport.read(req,model,intent,question);
+        const data=openAccounts.attachExport(req,{...result,intent,mode:'direct',conversation_id:conversationId,source:'Outstanding customer sales'});
+        await platform.saveMessage(req,conversationId,'assistant',data);
+        await platform.audit(req,'question',{intent,report:data.source});
+        return res.json({type:'success',data});
+      }
+      if (visitReports.includes(intent)) {
+        if (!visits.canRead(req)) return res.status(403).json({type:'error',message:'Customer, sales and outlet report access are required.'});
+        const ranking = intent === 'customer_ranking' || intent === 'customer_breakdown';
+        const trend = customerTrendIntents.includes(intent);
+        if ((ranking || trend) && !dashboardController.canSeeFinancials(req.user))
+          return res.status(403).json({type:'error',message:'Financial report access is required.'});
+        const matching = intent === 'customer_matches';
+        const result = matching
+          ? await require('../services/ai-assist-customer-matches').read(req,question)
+          : trend
+          ? await require('../services/ai-assist-customer-trends').read(req,intent,question,model.timeZone,modelPeriod ? period : req.body?.period)
+          : ranking
+          ? await require('../services/ai-assist-customer-ranking').read(req,question,model.timeZone,
+            modelPeriod || intent === 'customer_breakdown' ? period : req.body?.period,followup.customerLimit,intent === 'customer_breakdown')
+          : await visits.read(req,intent,question,model.timeZone,{period,scope:followup.repeatScope,group:followup.repeatGroup});
+        if (!preferences.store_conversations && result.scope?.repeatGroup) delete result.suggestions;
+        const data = {...result,intent,mode:'direct',conversation_id:conversationId,source:matching?'Customer directory':'Recorded outlet purchases'};
+        await platform.saveMessage(req,conversationId,'assistant',data);
+        await platform.audit(req,'question',{intent,report:data.source});
+        return res.json({type:'success',data});
+      }
+      if (planningIntents.includes(intent)) {
         requireReorderAccess(req, preferences);
-        const result = await reorder.read(model, reorder.options(req.body?.planning, question));
+        const planning = reorder.options(req.body?.planning, question);
+        if (intent==='clearance_review' && req.body?.planning?.coverage_days==null && !/\bnext\b/i.test(question))
+          planning.coverage_days=30;
+        if (followup.planning) {
+          if (!/\b(?:past|last|previous)\b/i.test(question)) planning.lookback_days = followup.planning.lookback_days;
+          if (!/\bnext\b/i.test(question)) planning.coverage_days = followup.planning.coverage_days;
+        }
+        if(intent==='purchase_budget'){
+          const plan=await require('../services/ai-assist-purchase-budget').plan(req,model,planning,question,followup.planning);
+          const data={intent,period:'reorder_planning',mode:'direct',conversation_id:conversationId,...plan};
+          await platform.saveMessage(req,conversationId,'assistant',data);
+          await platform.audit(req,'question',{intent:data.intent,plan:planning,report:plan.source});
+          return res.json({type:'success',data});
+        }
+        const result = await reorder.read(model, planning, new Date(), intent);
         const data = {
           intent,
           period: 'reorder_planning',
-          ...reorder.answer(result),
+          ...reorder.answer(result, intent),
           mode: 'direct',
           conversation_id: conversationId,
           scope: {
@@ -1221,6 +1787,7 @@ class AskPosnicController {
             ...result.plan,
           },
         };
+        if (!purchaseOrdersAllowed(req, preferences)) delete data.action;
         await platform.saveMessage(req, conversationId, 'assistant', data);
         await platform.audit(req, 'question', { intent, plan: result.plan, report: data.source });
         return res.json({ type: 'success', message: 'Answer', data });
@@ -1237,6 +1804,7 @@ class AskPosnicController {
           'receipt_average',
           'employee_sales',
           'customer_revenue',
+          'sales',
           'recorded_total',
           'tender_collections',
         ].includes(intent)
@@ -1246,12 +1814,27 @@ class AskPosnicController {
             .status(403)
             .json({ type: 'error', message: 'Your role cannot view sales totals.' });
         let recentRange;
+        if (followup.reuseReportWindow) {
+          const moment = require('moment-timezone');
+          const { from, to, period_label } = previous.scope;
+          recentRange = {
+            start_date: from ? new Date(from) : null,
+            end_date: new Date(to),
+            period: previous.period,
+            label: period_label || (previous.period === 'custom'
+              ? [from, to].filter(Boolean).map(date => moment(date).tz(previous.scope.timezone).format('YYYY-MM-DD')).join(' to ')
+              : previous.period.replace(/_/g, ' ')),
+          };
+        }
+        const undatedCustomerLookup = invoiceCustomer &&
+          !/\b(?:today|yesterday|this (?:week|month|year)|last (?:week|month|year))\b/i.test(question.replace(invoiceCustomer,''));
+        if ((lookup && !lookup.period) || undatedCustomerLookup) recentRange = {start_date:null,end_date:new Date(),period:'all_time',label:'all time'};
         if (intent === 'recent_sales') {
           if (!require('../services/ai-assist-operator').allowed(req.user, 'sales', 'read'))
             return res
               .status(403)
               .json({ type: 'error', message: 'Sales read access is required.' });
-          if (recent && !recent.period) {
+          if (recent && !recent.period && !invoiceSelector) {
             const scoped =
               ['recorded_total', 'sales', 'recent_sales'].includes(previous?.intent) &&
               previous.scope?.branch_id === String(model.branchId) &&
@@ -1266,21 +1849,47 @@ class AskPosnicController {
               : { start_date: null, end_date: new Date(), period: 'all_time', label: 'all time' };
           }
         }
+        if(profile) {
+          if(profile.branch && profile.branch!==String(model.branchId))
+            return res.status(403).json({type:'error',message:'Choose a customer in the current outlet.'});
+          if(profile.mode==='statement' && !receivableReport.canRead(req))
+            return res.status(403).json({type:'error',message:'Invoice and financial report access required.'});
+          if(!customerPurchases.allowed(req.user))
+            return res.status(403).json({type:'error',message:'Customer, sales and item read access are required.'});
+          if(!profile.name) {
+            const data={intent,conversation_id:conversationId,awaiting_product_customer:profile.mode,
+              scope:{branch_id:String(model.branchId)},customer_window:profile.window,
+              answer:'Which customer? Enter the name on their customer record.',metrics:[]};
+            await platform.saveMessage(req,conversationId,'assistant',data);
+            return res.json({type:'success',data});
+          }
+          customerName=profile.name;
+          employee=null;
+          recent={profile:profile.mode,customerInvoices:true};
+          if(!profile.window && profile.branch && previous?.customer_profile)
+            recentRange={start_date:previous.scope.from?new Date(previous.scope.from):null,end_date:new Date(previous.scope.to),period:previous.period,label:previous.period.replace(/_/g,' ')};
+          else if(!profile.window || profile.window==='all time')
+            recentRange={start_date:null,end_date:new Date(),period:'all_time',label:'all time'};
+          else recentRange=undefined;
+        }
+        const inheritedTender = followup.intent === 'recorded_total' ? previous?.sales_export?.tender
+          : ['receipt_average', 'sales_averages', 'daily_sales_average', 'employee_sales', 'customer_revenue'].includes(followup.intent)
+            ? previous?.scope?.tender : null;
         const report = await require('../services/ai-assist-largest-bill').read(
           req,
           model,
           period,
-          followup.intent === 'recorded_total' && previous?.sales_export?.tender
-            ? question + ' ' + previous.sales_export.tender
-            : question,
-          intent,
+          inheritedTender && !followup.reuseReportWindow ? question + ' ' + inheritedTender : question,
+          intent === 'sales' ? 'recorded_total' : intent,
           recentRange,
           customerName,
-          employeeName,
-          recent
+          employee,
+          invoiceCustomer || (followup.intent === 'customer_revenue' && previous?.recent_sales) ? {...recent, customerInvoices:true, periodList:true} : recent
         );
         const data = {
           ...report,
+          ...(report.customer_profile && report.presentation?.rows?.length ?
+            {profile_check:customerPurchases.fingerprint(report)} : {}),
           ...(modelTool ? { interpreted_by: 'model' } : {}),
           intent,
           conversation_id: conversationId,
@@ -1291,13 +1900,98 @@ class AskPosnicController {
         await platform.audit(req, 'question', { intent, report: data.source });
         return res.json({ type: 'success', data });
       }
-      const range = assistant.dateRange(period, model.timeZone);
-      if (intent === 'outlet_comparison') {
+      if (intent === 'tax_payable' && /\bgst\b/i.test(question) && !followup.period && !req.body?.period && !modelPeriod)
+        period = assistant.periodFrom(question, null, 'month');
+      if ((['daily_discounts','daily_refunds','busy_hours', 'weekday_sales'].includes(intent) ||
+          (intent === 'commerce_review' && reportComponents?.some(part => ['busy_hours','weekday_sales'].includes(part)))) &&
+          !followup.period && !req.body?.period && !modelPeriod) {
+        const periodText = question.replace(/\bdays?[ -]of[ -](?:the[ -])?week\b/ig, '');
+        period = assistant.periodFrom(periodText, null, 'month');
+      }
+      if (spending.intents.includes(intent)) {
+        if (!spending.allowed(req)) return res.status(403).json({type:'error',message:'Outlet expense and financial report access is required.'});
+        const result = await spending.read(req,model,intent,period,question);
+        const data = {...result,intent,mode:'direct',source:'Cash Book · Money Out',conversation_id:conversationId};
+        await platform.saveMessage(req,conversationId,'assistant',data);
+        await platform.audit(req,'question',{intent,period:data.period,report:data.source});
+        return res.json({type:'success',data});
+      }
+      if(promotionReview.intents.includes(intent)){
+        if(!promotionReview.allowed(req.user))
+          return res.status(403).json({type:'error',message:'Full outlet sales and financial access are required for promotion analysis.'});
+        if(intent==='promotion_losses' && !modelPeriod)
+          period=assistant.periodFrom(question,req.body?.period,'month');
+        const {branch}=await require('../utils/branch-access').context(req);
+        const review=await promotionReview.read(model,branch,question,intent,period,followup.promotionId,followup.promotionCode,followup.promotionPeriod);
+        const data={...review,intent,mode:'direct',conversation_id:conversationId,
+          ...(intent==='promotion_losses'?{period}:{}),
+          scope:{branch_id:String(model.branchId),timezone:model.timeZone,outlet:branch.branch_name}};
+        await platform.saveMessage(req,conversationId,'assistant',data);
+        await platform.audit(req,'question',{intent,report:data.source});
+        return res.json({type:'success',data});
+      }
+      if(intent==='business_review'||intent==='business_health'){
+        const combined=intent==='business_health';
+        if(combined && !health.allowed(req,preferences))return res.status(403).json({type:'error',message:'Check financial, inventory and account access.'});
+        if(!businessReview.allowed(req.user) || (followup.reviewBranch && followup.reviewBranch!==String(model.branchId)))
+          return res.status(403).json({type:'error',message:'Full outlet sales and financial permissions are required for this review.'});
+        if(!(combined?health:businessReview).supported(question))
+          return res.json({type:'success',data:{intent:'clarification',conversation_id:conversationId,
+            answer:'Choose a day, week, month or year for a financial review of this outlet.'}});
+        period=followup.period || businessReview.periodFor(question,req.body?.period || (modelPeriod ? period : undefined));
+        const at=new Date();
+        const range=assistant.dateRange(period,model.timeZone,at);
+        const unit=['yesterday','today'].includes(period)?'day':period.replace(/^last_/,'');
+        const ranges=businessReview.windows(range.start_date,period==='today'?at:range.end_date,unit,model.timeZone,
+          period==='yesterday'||period.startsWith('last_'));
+        const {branch}=await require('../utils/branch-access').context(req);
+        const {tables,dates,snapshotHash,...review}=await (combined?health.review(req,model,branch,ranges,preferences):businessReview.review(model,branch,ranges));
+        const data={intent,period,...review,conversation_id:conversationId,mode:'direct',
+          ...(combined && review.complete ? {health_export:{at:at.toISOString(),
+            check:health.exportCheck({tables,snapshotHash},model.branchId,period,at.toISOString())}} : {}),
+          scope:{branch_id:String(model.branchId),outlet:branch.branch_name,timezone:model.timeZone,
+            previous_from:ranges[0].starting_date.toISOString(),previous_to:ranges[0].ending_date.toISOString(),
+            from:ranges[1].starting_date.toISOString(),to:ranges[1].ending_date.toISOString()},
+          suggestions:['Show sales by category ','Show payment breakdown '].map(prefix=>
+            prefix+(['month','week','year'].includes(period)?'this ':'')+period.replace('_',' '))};
+        await platform.saveMessage(req,conversationId,'assistant',data);
+        await platform.audit(req,'question',{intent,period,report:data.source});
+        return res.json({type:'success',data});
+      }
+      if(intent===opportunities.intent){
+        if(!opportunities.allowed(req.user))
+          return res.status(403).json({type:'error',message:'Full outlet sales, item and financial report access are required.'});
+        if(!opportunities.supported(question))
+          return res.status(400).json({type:'error',message:'Choose an outlet-wide profit review for one period without extra filters or changes.'});
+        if(!followup.period && !modelPeriod)period=assistant.periodFrom(question,req.body?.period,'month');
+      }
+      const employeeReport = employeeReportIntents.includes(intent);
+      const lifetime = employeeReport && (period === 'all_time' || assistant.allTime.test(question));
+      if (lifetime) period = 'all_time';
+      let range = lifetime ? {start_date:null, end_date:new Date()} : assistant.dateRange(period, model.timeZone);
+      if (employeeReport && followup.teamSelection) {
+        const {branch,from,to}=followup.teamSelection;
+        if (branch!==String(req.tenantContext.branchId) || (!followup.teamSelection.newPeriod &&
+            (!Number.isFinite(Date.parse(to)) || (from && !Number.isFinite(Date.parse(from))))))
+          return res.status(403).json({type:'error',message:'Reopen this report in the original outlet.'});
+        if (!followup.teamSelection.newPeriod) range={start_date:from?new Date(from):null,end_date:new Date(to)};
+      }
+      if (intent === 'comparison' && period === 'today') range.end_date = new Date();
+      if (['tax_payable','business_performance', 'daily_discounts', 'daily_refunds', 'daily_sales', 'hourly_sales', 'busy_hours', 'weekday_sales', 'commerce_review', 'slow_items', 'no_sale_items',
+        'customer_segments', 'category_performance', 'product_profit', 'product_loss', 'product_margin', opportunities.intent, ...earnings.intents, ...employeeReportIntents].includes(intent) && require('../services/ai-assist-largest-bill').hasExplicitWindow(question)) {
+        const outlet = question.includes('/') ? await (await model.getCollection('branches')).findOne(
+          {_id:req.tenantContext.branchId,license:req.tenantContext.licenseId},{projection:{client_dateformat:1}}
+        ) : null;
+        range = require('../services/ai-assist-largest-bill').reportWindow(question, period, model.timeZone, outlet || {});
+        period = intent==='tax_payable' ? range.period : range.label;
+      }
+      if (['outlet_comparison','outlet_sales_ranking','outlet_bill_ranking'].includes(intent)) {
+        const ranking = intent !== 'outlet_comparison';
         const result = await outletInsights.read(req, range, model.timeZone);
         const data = {
           intent,
           period,
-          ...outletInsights.answer(result, period),
+          ...(ranking ? outletInsights.rankingAnswer(result, period, intent === 'outlet_bill_ranking') : outletInsights.answer(result, period)),
           mode: 'direct',
           conversation_id: conversationId,
         };
@@ -1317,62 +2011,114 @@ class AskPosnicController {
         });
         return res.json({ type: 'success', message: 'Answer', data });
       }
-      const filtered = await sessionFilterUtil.applySessionFilter(req, range);
+      const monthly=require('../services/ai-assist-monthly-sales');
+      const forecast=require('../services/ai-assist-sales-forecast');
+      if (intent==='sales_forecast') {
+        if (req.user.access?.sales?.session_filter===true || followup.branch && followup.branch!==String(model.branchId))
+          return res.status(403).json({type:'error',message:'A forecast requires access to this outlet’s historical sales.'});
+        if(!forecast.supported(question)) {
+          const data={intent,conversation_id:conversationId,metrics:[],scope:{branch_id:String(model.branchId)},
+            answer:'I can estimate next month’s sales for this outlet across all products and payment methods.',
+            suggestions:['Forecast sales next month']};
+          await platform.saveMessage(req,conversationId,'assistant',data);
+          return res.json({type:'success',message:'Answer',data});
+        }
+        range=forecast.range(model.timeZone);
+        period=range.target;
+      }
+      if (intent==='weekly_sales') {
+        if(followup.branch && followup.branch!==String(model.branchId))
+          return res.status(403).json({type:'error',message:'Reopen the trend in the original outlet.'});
+        range=monthly.weekRange(question,model.timeZone,range,new Date(),followup.weeks);
+        period=range.label || period;
+        range.label=period;
+      }
+      if (intent==='monthly_sales') {
+        if(followup.branch && followup.branch!==String(model.branchId))
+          return res.status(403).json({type:'error',message:'Reopen the trend in the original outlet.'});
+        range=monthly.range(question,model.timeZone,followup);
+        period=range.label;
+      }
+      let filtered = range;
+      let session;
+      if (req.user.access?.sales?.session_filter === true) {
+        session = await receiptSessionDates(req, await require('../models/base.model').getDb());
+        if (!session)
+          return res.status(403).json({ type: 'error', message: 'Open an outlet session to view this report.', data: null });
+        filtered = {
+          ...range,
+          start_date: new Date(Math.max(+new Date(range.start_date), +session.$gte)),
+          end_date: new Date(Math.min(+new Date(range.end_date), +session.$lte)),
+        };
+      }
+      // Keep the requested period for follow-ups. Name the actual range in
+      // the response whenever the operator can see only part of that period.
+      const sessionWindow = session && +filtered.start_date > +new Date(range.start_date)
+        ? [filtered.start_date, filtered.end_date].map(date =>
+            require('moment-timezone').tz(date, model.timeZone).format('D MMM YYYY HH:mm:ss')
+          ).join(' – ') + ' (' + model.timeZone + ')'
+        : null;
+      if(['weekly_sales','monthly_sales'].includes(intent) && session)
+        filtered.sessionClipped=+filtered.start_date!==+range.start_date || +filtered.end_date!==+range.end_date;
       if (new Date(filtered.start_date) > new Date(filtered.end_date))
         return res.status(403).json({
           type: 'error',
           message: 'Your current session does not include that report period.',
           data: null,
         });
+      if (employeeReport) {
+        if (!employeeDirectory.canCompare(req))
+          return res.status(403).json({type:'error',message:'Employee and financial report access are required.'});
+        const activity=require('../services/ai-assist-staff-activity');
+        if(activity.supports(intent)){
+          if(!activity.allowed(req))return res.status(403).json({type:'error',message:'Outlet staff report access is required.'});
+          const data={...await activity.read(req,model,filtered,period,intent,question,followup),intent,period,conversation_id:conversationId,mode:'direct',
+            source:intent==='after_hours'?'Posted outlet receipts':intent==='shift_performance'?'Staff shifts and posted sales':intent==='staff_commission'?'Posted outlet sales':intent==='staff_attendance'?'Staff shifts':'Outlet audit log'};
+          await platform.saveMessage(req,conversationId,'assistant',data);
+          await platform.audit(req,'question',{intent,period,report:data.source});
+          return res.json({type:'success',data});
+        }
+        const review = require('../services/ai-assist-reversal-review');
+        if (review.supports(intent) && !review.allowed(req))
+          return res.status(403).json({type:'error',message:'Outlet-wide sales and invoice access is required.'});
+        const data = {...await employeeDirectory.salesPerformance(req, model, filtered, period, intent, question, followup.teamSelection), intent, period, conversation_id: conversationId, mode:'direct', source:review.supports(intent)?'Outlet reversal records':'Recorded outlet sales'};
+        await platform.saveMessage(req, conversationId, 'assistant', data);
+        await platform.audit(req, 'question', {intent, period, report:data.source});
+        return res.json({type:'success',data});
+      }
+      if (intent === 'settlement_review') {
+        if (!require('../services/ai-assist-settlements').allowed(req,preferences))
+          return res.status(403).json({type:'error',message:'Outlet financial, sales and report access is required.'});
+        const data={intent,mode:'direct',conversation_id:conversationId,scope:{branch_id:String(model.branchId)},
+          answer:'Choose a settlement CSV to compare Card and UPI deposits with receipts at this outlet. Include one row per receipt and method. Only the five comparison fields go to Posnic.'};
+        await platform.saveMessage(req,conversationId,'assistant',data);
+        return res.json({type:'success',data});
+      }
+      if (intent === 'cash_flow' || registers.intents.includes(intent)) {
+        const flow = intent === 'cash_flow';
+        if (flow && !cashFlow.allowed(req,preferences)) return res.status(403).json({type:'error',message:'Sales, purchases, Cash Book and financial report access are required.'});
+        if (!flow && (!registers.allowed(req) || !platform.capabilityAllowed(preferences,'insights',req.user))) return res.status(403).json({type:'error',message:'Outlet financial and register report access is required.'});
+        const result = flow ? await cashFlow.read(req,preferences,period,filtered) : await registers.read(req, model, intent, period, filtered);
+        const data = {...result, intent, period, mode:'direct', conversation_id:conversationId,
+          scope:{branch_id:String(model.branchId),from:new Date(filtered.start_date).toISOString(),to:new Date(filtered.end_date).toISOString()}};
+        data.scope.timezone=model.timeZone;
+        if(flow)delete data.flow_rows;
+        if(!flow){
+          if(intent==='cash_balance' && period==='today')data.scope.asOf=new Date().toISOString();
+          if(result.presentation?.rows.length)data.register_export=registers.fingerprint(model.branchId,intent,period,
+            data.scope.from,data.scope.to,result.presentation);
+        }
+        await platform.saveMessage(req, conversationId, 'assistant', data);
+        await platform.audit(req,'question',{intent,period,report:result.source});
+        return res.json({type:'success',data});
+      }
       if (intent === 'tax_payable') {
-        if (
-          !dashboardController.canSeeFinancials(req.user) ||
-          req.user.access?.report?.read !== true
-        )
-          return res
-            .status(403)
-            .json({ type: 'error', message: 'Report access is required to view tax payable.' });
-        const report = await require('../services/sale.service').taxPayablePage({
-          starting_date: filtered.start_date,
-          ending_date: filtered.end_date,
-          branch_id: model.branchId,
-          license: req.user.license,
-        });
-        if (!report.status) throw new Error('Could not load Tax Payable.');
-        const months = report.data.months;
-        const amount = months.reduce((sum, row) => sum + row.net.total, 0).toFixed(2);
-        const branches = await model.getCollection('branches');
-        const { ObjectId } = require('mongodb');
-        const branch = await branches.findOne(
-          {
-            _id: new ObjectId(String(model.branchId)),
-            license: new ObjectId(String(req.user.license)),
-          },
-          { projection: { currency: 1 } }
-        );
-        const { currencyCode, currencySymbol } = require('../utils/currency-label');
-        const money = [currencyCode(branch?.currency) || currencySymbol(branch?.currency), amount]
-          .filter(Boolean)
-          .join(' ');
-        const label = ['week', 'month', 'year'].includes(period)
-          ? 'this ' + period
-          : period.replace('_', ' ');
-        const data = {
-          intent,
-          period,
-          mode: 'direct',
-          conversation_id: conversationId,
-          answer: months.length
-            ? 'Tax payable for ' + label + ' is ' + money + ' after eligible purchase credits.'
-            : 'The Tax Payable report has no tax entries for ' + label + '.',
-          source: 'Tax Payable',
-          link: '#/taxpayable',
-          scope: {
-            branch_id: String(model.branchId),
-            from: new Date(filtered.start_date).toISOString(),
-            to: new Date(filtered.end_date).toISOString(),
-          },
-        };
+        const tax = require('../services/ai-assist-tax-statement');
+        if (!tax.allowed(req.user))
+          return res.status(403).json({ type: 'error', message: 'Report access is required to view tax payable.' });
+        const statement = await tax.statement(req, model, filtered.start_date, filtered.end_date, period);
+        if (statement.error) return res.status(422).json({ type: 'error', message: statement.error, data: null });
+        const data = { intent, period, mode: 'direct', conversation_id: conversationId, ...statement };
         await platform.saveMessage(req, conversationId, 'assistant', data);
         await platform.audit(req, 'question', { intent, period, report: data.source });
         return res.json({ type: 'success', data });
@@ -1397,6 +2143,7 @@ class AskPosnicController {
             outlet: req.tenantContext?.branchName || req.user?.branch_name || 'Current outlet',
             from: new Date(filtered.start_date).toISOString(),
             to: new Date(filtered.end_date).toISOString(),
+            timezone: model.timeZone,
           },
         };
         await platform.saveMessage(req, conversationId, 'assistant', data);
@@ -1404,7 +2151,8 @@ class AskPosnicController {
         return res.json({ type: 'success', message: 'Answer', data });
       }
       if (
-        ['slow_items', 'no_sale_items', 'category_performance', 'customer_segments'].includes(
+        ['business_performance', 'inventory_health', 'commerce_review','payment_mix'].includes(intent) ||
+        ['slow_items', 'no_sale_items', 'category_performance', 'customer_segments', 'product_profit', 'product_loss', 'product_margin', opportunities.intent].includes(
           intent
         )
       ) {
@@ -1415,38 +2163,66 @@ class AskPosnicController {
             data: null,
           });
         const insights = require('../services/ask-posnic-commerce-insights.service');
-        const result = await insights.read(model, filtered, intent);
+        const performance = intent === 'business_performance';
+        const parts = performance
+          ? await require('../services/ai-assist-business-performance').read(req,model,filtered,period,question)
+          : [];
+        const components = performance
+          ? ['daily_sales', 'category_performance', 'payment_mix']
+          : intent === 'inventory_health' ? ['low_stock', 'slow_items', 'no_sale_items'] : reportComponents || [intent];
+        if (!performance) for (const component of components) {
+          if (component === 'low_stock') {
+            parts.push(await outletLowStock());
+            continue;
+          }
+          if (component === 'payment_mix') {
+            parts.push(await require('../services/ask-posnic-scheduled-financials').paymentReport(req,model,
+              {starting_date:filtered.start_date,ending_date:filtered.end_date},period));
+            continue;
+          }
+          if (['daily_sales','hourly_sales','weekday_sales','busy_hours'].includes(component)) {
+            const trends = require('../services/ask-posnic-trends.service');
+            const interval = trends.intervals[component];
+            const rows = await trends.read(model, filtered, interval, intent==='sales_forecast');
+            parts.push(trends.answer(rows, interval, period, model.timeZone, filtered, question));
+            continue;
+          }
+          if (['product_profit','product_margin','product_loss',opportunities.intent].includes(component)) {
+            parts.push(await require('../services/ask-posnic-product-profit').productProfit(model, filtered, period, component));
+            continue;
+          }
+          const result = await insights.read(model, filtered, component);
+          parts.push(insights.answer(result, component, sessionWindow ? 'the current session' : period, question));
+        }
+        const report =
+          parts.length === 1
+            ? parts[0]
+            : {
+                answer: intent === 'business_performance' ? 'Business performance · ' + String(period).replace(/_/g, ' ')
+                  : intent === 'inventory_health' ? 'Inventory health · ' + String(period).replace(/_/g, ' ')
+                  : parts.map((part) => part.source + ' · ' + part.answer).join('\n\n'),
+                metrics: parts.flatMap((part) =>
+                  part.metrics.map((metric) => ({
+                    ...metric,
+                    label: part.source + ' · ' + metric.label,
+                  }))
+                ),
+                source: parts.map((part) => part.source).join(' / '),
+                presentations: parts.flatMap(part => (part.presentations || [part.presentation])
+                  .filter(view=>view && (intent!=='commerce_review' || !view.timeAxis || view.rows?.length))
+                  .map(view => ({
+                  ...view,
+                  ...(intent === 'business_performance' || intent === 'inventory_health' ? { note: part.answer } : {}),
+                }))),
+                components,
+              };
         const data = {
           intent,
           period,
-          ...insights.answer(result, intent, period),
-          mode: 'direct',
-          conversation_id: conversationId,
-          scope: {
-            branch_id: String(model.branchId),
-            outlet: req.tenantContext?.branchName || req.user?.branch_name || 'Current outlet',
-            from: new Date(filtered.start_date).toISOString(),
-            to: new Date(filtered.end_date).toISOString(),
-          },
-        };
-        await platform.saveMessage(req, conversationId, 'assistant', data);
-        await platform.audit(req, 'question', { intent, period, report: data.source });
-        return res.json({ type: 'success', message: 'Answer', data });
-      }
-      if (['hourly_sales', 'daily_sales'].includes(intent)) {
-        if (!dashboardController.canSeeFinancials(req.user))
-          return res.status(403).json({
-            type: 'error',
-            message: 'Your role cannot view sales trend totals.',
-            data: null,
-          });
-        const trends = require('../services/ask-posnic-trends.service');
-        const interval = intent === 'hourly_sales' ? 'hour' : 'day';
-        const rows = await trends.read(model, filtered, interval);
-        const data = {
-          intent,
-          period,
-          ...trends.answer(rows, interval, period, model.timeZone),
+          ...report,
+          ...(sessionWindow ? {answer:'Current session only · '+sessionWindow+'\n\n'+report.answer} : {}),
+          ...(intent==='customer_segments' && visits.canRead(req) && report.presentation?.stats?.[0]?.[1]>0
+            ? {suggestions:['List repeat buyers '+(/^(week|month|year)$/.test(period)?'this '+period:period.replace('_',' ')),...(preferences.store_conversations ? visits.groupOptions('all',report.presentation.stats[0][1],report.presentation.stats[1]?.[1]) : [])]}:{}),
           mode: 'direct',
           conversation_id: conversationId,
           scope: {
@@ -1461,36 +2237,97 @@ class AskPosnicController {
         await platform.audit(req, 'question', { intent, period, report: data.source });
         return res.json({ type: 'success', message: 'Answer', data });
       }
-      const result = await model.getOverviewModel(
-        { starting_date: filtered.start_date, ending_date: filtered.end_date, filter: period },
-        { financials: dashboardController.canSeeFinancials(req.user) }
-      );
-      if (!result?.status) throw new Error(result?.message || 'Could not load shop data');
+      if(intent==='daily_refunds'||intent==='daily_discounts'){
+        if(!dashboardController.canSeeFinancials(req.user)||!require('../services/ai-assist-operator').allowed(req.user,'sales','read'))
+          return res.status(403).json({type:'error',message:'Sales and financial access are required to view this trend.'});
+        const through=new Date(Math.min(+new Date(filtered.end_date),Date.now()));
+        const trend=intent==='daily_refunds'?require('../services/ai-assist-refund-trend'):require('../services/ai-assist-discount-trend');
+        const result=await trend.read(model,{...filtered,end_date:through},question);
+        const data={intent,period,...result,mode:'direct',conversation_id:conversationId,
+          scope:{branch_id:String(model.branchId),outlet:req.tenantContext?.branchName||req.user?.branch_name||'Current outlet',
+            from:new Date(filtered.start_date).toISOString(),to:through.toISOString(),timezone:model.timeZone}};
+        await platform.saveMessage(req,conversationId,'assistant',data);
+        await platform.audit(req,'question',{intent,period,report:data.source});
+        return res.json({type:'success',message:'Answer',data});
+      }
+      if (['weekly_sales','monthly_sales', 'sales_forecast','hourly_sales', 'daily_sales', 'weekday_sales', 'busy_hours'].includes(intent)) {
+        if (!dashboardController.canSeeFinancials(req.user))
+          return res.status(403).json({
+            type: 'error',
+            message: 'Your role cannot view sales trend totals.',
+            data: null,
+          });
+        const trends = require('../services/ask-posnic-trends.service');
+        const interval = trends.intervals[intent];
+        const rows = await trends.read(model, filtered, interval, intent==='sales_forecast');
+        const data = {
+          intent,
+          period,
+          ...(intent==='sales_forecast'?forecast.answer(rows,filtered,model.timeZone):['week','month'].includes(interval)?monthly.answer(rows,filtered,model.timeZone,interval):trends.answer(rows, interval, period, model.timeZone, filtered, question)),
+          ...(modelTool?{interpreted_by:'model'}:{}),
+          mode: 'direct',
+          conversation_id: conversationId,
+          scope: {
+            branch_id: String(model.branchId),
+            outlet: req.tenantContext?.branchName || req.user?.branch_name || 'Current outlet',
+            from: new Date(filtered.start_date).toISOString(),
+            to: new Date(filtered.end_date).toISOString(),
+            timezone: model.timeZone,
+            ...(range.months?{months:range.months}:{}),
+            ...(range.weeks?{weeks:range.weeks}:{}),
+          },
+        };
+        if (sessionWindow && scopedCommerceHistory.has(intent))
+          data.answer='Current session only · '+sessionWindow+'\n\n'+data.answer;
+        await platform.saveMessage(req, conversationId, 'assistant', data);
+        await platform.audit(req, 'question', { intent, period, report: data.source });
+        return res.json({ type: 'success', message: 'Answer', data });
+      }
       if (intent === 'comparison') {
-        const compareProfit = /profit|margin/.test(question.toLowerCase());
-        if (compareProfit && !dashboardController.canSeeFinancials(req.user))
+        const expenseMetric = assistant.expenseBasis(question);
+        const metric = followup.comparison_metric || assistant.marginMetric(question) ||
+          (expenseMetric==='gross_profit' || expenseMetric==='profit' ? expenseMetric : null) ||
+          (/\bgross profit\b/i.test(question)?'gross_profit':explainProfit || /profit/i.test(question) ? 'profit' : 'sales');
+        if (metric !== 'sales' && !dashboardController.canSeeFinancials(req.user))
           return res
             .status(403)
             .json({ type: 'error', message: 'Your role cannot view profit.', data: null });
         const currentStart = new Date(filtered.start_date);
         const currentEnd = new Date(filtered.end_date);
-        const span = currentEnd.getTime() - currentStart.getTime();
-        const previousEnd = new Date(currentStart.getTime() - 1);
-        const previousStart = new Date(previousEnd.getTime() - span);
-        const previous = await model.getOverviewModel(
-          { starting_date: previousStart, ending_date: previousEnd, filter: 'comparison' },
-          { financials: dashboardController.canSeeFinancials(req.user) }
-        );
-        if (!previous?.status) throw new Error('Could not load the previous report period.');
-        const comparison = assistant.answerComparison(
-          result.data,
-          previous.data,
-          compareProfit ? 'profit' : 'sales'
-        );
+        const moment = require('moment-timezone');
+        const unit = ['week', 'month', 'year'].includes(period.replace(/^last_/, ''))
+          ? period.replace(/^last_/, '') : 'day';
+        const local = date => moment(date).tz(model.timeZone);
+        const previousStart = local(currentStart).subtract(1, unit).toDate();
+        const previousEnd = period.startsWith('last_')
+          ? new Date(currentStart.getTime() - 1)
+          : local(currentEnd).subtract(1, unit).toDate();
+        if (session && (previousStart < session.$gte || previousEnd > session.$lte))
+          return res.status(403).json({ type: 'error', message: 'Your current session does not cover both comparison periods.', data: null });
+        const explainSalesChange = metric === 'sales' &&
+          (followup.explain_sales_change === true || assistant.investigatesSalesChange(question));
+        let comparison;
+        if (metric === 'sales') {
+          comparison = await assistant.compareReceiptSales(model,
+            { $gte: currentStart, $lte: currentEnd }, { $gte: previousStart, $lte: previousEnd },
+            explainSalesChange);
+        } else {
+          comparison = await earnings.read(req,model,metric,period,
+            {starting_date:currentStart,ending_date:currentEnd},{starting_date:previousStart,ending_date:previousEnd},explainProfit);
+        }
+        for (const comparisonView of comparison.presentations || [comparison.presentation]) {
+          if (!comparisonView) continue;
+          const format = date => local(date).format('YYYY-MM-DD HH:mm');
+          comparisonView.note = (comparisonView.note?comparisonView.note+' ':'')+'Previous: ' + format(previousStart) + ' to ' + format(previousEnd) +
+            '. Current: ' + format(currentStart) + ' to ' + format(currentEnd) + ' (' + model.timeZone + ').';
+        }
         const data = {
           intent,
           period,
           ...comparison,
+          comparison_metric: metric,
+          ...(explainProfit?{explain_profit:true}:{}),
+          ...(explainSalesChange ? { explain_sales_change: true } : {}),
           link: '#/dashboard',
           mode: 'direct',
           conversation_id: conversationId,
@@ -1501,13 +2338,22 @@ class AskPosnicController {
             to: currentEnd.toISOString(),
             previous_from: previousStart.toISOString(),
             previous_to: previousEnd.toISOString(),
+            timezone: model.timeZone,
           },
         };
         await platform.saveMessage(req, conversationId, 'assistant', data);
         await platform.audit(req, 'question', { intent, period, report: data.source });
         return res.json({ type: 'success', message: 'Answer', data });
       }
-      const answer = assistant.answerOverview(intent, result.data, period);
+      const dates={starting_date:filtered.start_date,ending_date:filtered.end_date,filter:period};
+      let answer;
+      if (earnings.intents.includes(intent)) {
+        answer=await earnings.read(req,model,intent,period,dates);
+      } else {
+        const result=await model.getOverviewModel(dates,{financials:dashboardController.canSeeFinancials(req.user)});
+        if (!result?.status) throw new Error(result?.message || 'Could not load shop data');
+        answer=assistant.answerOverview(intent,result.data,period);
+      }
       const data = {
         intent,
         period,
@@ -1516,6 +2362,7 @@ class AskPosnicController {
         mode: 'direct',
         conversation_id: conversationId,
         scope: {
+          ...(earnings.intents.includes(intent)?{timezone:model.timeZone}:{}),
           branch_id: String(model.branchId || ''),
           outlet: req.tenantContext?.branchName || req.user?.branch_name || 'Current outlet',
           from: new Date(filtered.start_date).toISOString(),
@@ -1527,7 +2374,7 @@ class AskPosnicController {
       return res.json({ type: 'success', message: 'Answer', data });
     } catch (error) {
       console.error('AI Assist could not load the answer.');
-      if ([400, 403].includes(error.statusCode)) {
+      if ([400, 403, 409].includes(error.statusCode)) {
         const payload = { type: 'error', message: error.message, data: null };
         if (error.picker) payload.item_picker = error.picker;
         return res.status(error.statusCode).json(payload);
@@ -1651,24 +2498,48 @@ class AskPosnicController {
     const id = req.params?.id;
     if (id && !/^[a-f\d]{24}$/i.test(id))
       return res.status(400).json({ type: 'error', message: 'Invalid chat.' });
+    const page = !id && req.query?.page === '1' ? platform.historyCursor(req.query.before) : undefined;
+    if (page === null) return res.status(400).json({ type: 'error', message: 'Invalid history cursor.' });
     const [rows, preferences] = await Promise.all([
-      platform.history(req, id),
+      platform.history(req, id, page),
       platform.getPreferences(req),
     ]);
     if (id && !rows.length)
       return res.status(404).json({ type: 'error', message: 'This chat is unavailable.' });
+    const next = page ? platform.nextHistoryCursor(rows) : null;
+    if (page) rows.splice(20);
     const financials = dashboardController.canSeeFinancials(req.user);
     const hasOutletHistory = rows.some((row) =>
-      (row.messages || []).some((message) => message.payload?.intent === 'outlet_comparison')
+      (row.messages || []).some((message) => ['outlet_comparison','outlet_sales_ranking','outlet_bill_ranking'].includes(message.payload?.intent))
     );
     const branchDirectory = rows.some((row) =>
       (row.messages || []).some((message) => message.payload?.intent === 'branch_count')
     )
       ? await outletInsights.historyAccess(req, { directory: true })
       : new Set();
+    const stockHistory=new Set();
+    for (const kind of branchStock.intents) {
+      const payloads=rows.flatMap(row=>(row.messages||[]).map(m=>m.payload).filter(p=>p?.intent===kind));
+      if (!payloads.length) continue;
+      const granted=await branchStock.granted(req,kind);
+      for (const payload of payloads) if (branchStock.visible(req,payload,granted)) stockHistory.add(payload);
+    }
     const allowedOutlets = hasOutletHistory ? await outletInsights.historyAccess(req) : new Set();
     const receipts = require('../services/ai-assist-receipts');
-    const visibleReceipts = await receipts.visibleSavedReceipts(req, rows);
+    const [visibleReceipts, visiblePeople, currentDirectory] = await Promise.all([
+      receipts.visibleSavedReceipts(req, rows),
+      require('../services/ai-assist-largest-bill').visibleSavedPeople(req,rows),
+      employeeDirectory.currentDirectoryForHistory(req,preferences,rows),
+    ]);
+    const sessionRestricted = req.user.access?.sales?.session_filter === true;
+    const session = sessionRestricted && id
+      ? await receiptSessionDates(req, await require('../models/base.model').getDb())
+      : null;
+    function coversSavedPeriod(scope, from, to) {
+      return session && scope?.branch_id === String(req.tenantContext.branchId) &&
+        Date.parse(scope[from]) >= +session.$gte && Date.parse(scope[to]) <= +session.$lte &&
+        Date.parse(scope[from]) <= Date.parse(scope[to]);
+    }
     const data = rows.map((row) => ({
       ...row,
       messages: (row.messages || []).map((message) => {
@@ -1682,26 +2553,97 @@ class AskPosnicController {
           req,
           message.payload
         );
-        const capability = help ? 'help' : action || catalogRead !== null ? 'actions' : 'insights';
+        const capability = help ? 'help' : action || intent === 'purchase_receive' || intent === 'purchase_line' || catalogRead !== null ? 'actions' : 'insights';
         const allowed =
+          (!['clearance_coupon','cost','category_prices','margin_prices','cost_prices'].includes(message.payload.catalog_kind) || platform.capabilityAllowed(preferences,'insights',req.user)) &&
+          (intent!==quoteFunnel.intent || (quoteFunnel.canRead(req,preferences) && message.payload.scope?.branch_id===platform.scope(req).branch_id)) &&
+          (intent!==stockAgeing.intent || (stockAgeing.canRead(req,preferences) && message.payload.scope?.branch_id===platform.scope(req).branch_id)) &&
+          (intent!=='expiry_pricing' || (canReadReorderReport(req,preferences) && message.payload.scope?.branch_id===platform.scope(req).branch_id)) &&
+          (!['daily_refunds','daily_discounts'].includes(intent)||(financials && require('../services/ai-assist-operator').allowed(req.user,'sales','read') && message.payload.scope?.branch_id===String(req.tenantContext.branchId))) &&
+          (intent!=='margin_review' || (financials && platform.capabilityAllowed(preferences,'insights',req.user))) &&
+          (!require('../services/ai-assist-catalog-review').reportIntents.includes(intent) || (message.payload.catalog_branch === String(req.tenantContext.branchId) &&
+            require('../services/ai-assist-operator').allowed(req.user,'item','read'))) &&
+          (!branchStock.intents.includes(intent) || stockHistory.has(message.payload)) &&
+          (!planningIntents.includes(intent) || canReadReorderReport(req,preferences)) &&
+          (!usesInventoryReport(intent, message.payload.components) ||
+            (require('../services/ai-assist-operator').allowed(req.user, 'item', 'read') &&
+              message.payload.scope?.branch_id === String(req.tenantContext.branchId))) &&
+          (intent!=='business_health'||(health.allowed(req,preferences)&&message.payload.scope?.branch_id===String(req.tenantContext.branchId) &&
+            Array.isArray(message.payload.customer_ids) && message.payload.customer_ids.every(id=>visiblePeople.customerIds.has(id)))) &&
+          (!['business_review',...promotionReview.intents].includes(intent) || (businessReview.allowed(req.user) && message.payload.scope?.branch_id===String(req.tenantContext.branchId))) &&
+          (!earnings.intents.includes(intent==='comparison'?message.payload.comparison_metric:intent) ||
+            earnings.permitted(req.user,intent==='comparison'?message.payload.comparison_metric:intent,message.payload.includes_cash_book!==false)) &&
+          (!(scopedCommerceHistory.has(intent) || [...earnings.intents,'comparison','weekly_sales','monthly_sales',
+            'sales_forecast','business_performance','commerce_review'].includes(intent)) ||
+            message.payload.scope?.branch_id===String(req.tenantContext.branchId)) &&
+          (intent!==opportunities.intent || (opportunities.allowed(req.user) && message.payload.scope?.branch_id===String(req.tenantContext.branchId))) &&
+          (!['product_profit','product_margin','product_loss'].includes(intent) ||
+            message.payload.scope?.branch_id === String(req.tenantContext.branchId)) &&
+          (!sessionRestricted || intent!=='sales_forecast') &&
+          (!sessionRestricted || !(scopedCommerceHistory.has(intent) || ['business_performance','commerce_review',
+            'sales','weekly_sales','monthly_sales','sales_forecast','daily_discounts','daily_refunds',
+            'comparison', ...earnings.intents, 'product_profit', 'product_loss', 'product_margin'].includes(intent)) ||
+            (coversSavedPeriod(message.payload.scope, 'from', 'to') &&
+              (intent !== 'comparison' || coversSavedPeriod(message.payload.scope, 'previous_from', 'previous_to')))) &&
           (req.assistAccess?.cloud !== false || help) &&
           platform.capabilityAllowed(preferences, capability, req.user) &&
           (!['kitchen_preview_action', 'kitchen_action', 'cash_sale_action'].includes(intent) ||
             preferences.allowed_actions.includes('sale_draft')) &&
           (intent !== 'recent_sales' ||
             require('../services/ai-assist-operator').allowed(req.user, 'sales', 'read')) &&
+          (!openAccounts.intents.includes(intent) || (openAccounts.allowed(req,preferences,intent==='open_accounts') &&
+            message.payload.scope?.branch_id===String(req.tenantContext.branchId))) &&
+          (intent!=='supplier_balances' || (supplierBalances.canRead(req,preferences) &&
+            message.payload.scope?.branch_id===String(req.tenantContext.branchId))) &&
+          (!orderCheck.intents.includes(intent) || (orderCheck.canRead(req,preferences) &&
+            message.payload.scope?.branch_id === String(req.tenantContext.branchId))) &&
+          (!supplierPrices.intents.includes(intent) || (supplierPrices.canRead(req,preferences,intent) &&
+            message.payload.scope?.branch_id === String(req.tenantContext.branchId))) &&
+          (intent !== 'cancelled_invoices' || (!sessionRestricted &&
+            message.payload.scope?.branch_id === String(req.tenantContext.branchId) &&
+            require('../services/ai-assist-invoice-list').canRead(req))) &&
+          (intent !== 'settlement_review' || (require('../services/ai-assist-settlements').allowed(req,preferences) &&
+            message.payload.scope?.branch_id === String(req.tenantContext.branchId))) &&
+          (intent !== 'expense_action' || (require('../services/ai-assist-expenses').permitted(req,preferences) &&
+            message.payload.scope?.branch_id === String(req.tenantContext.branchId))) &&
+          (intent!=='cash_flow' || cashFlow.allowed(req,preferences)) &&
+          (!registers.intents.includes(intent) || (registers.allowed(req) &&
+            message.payload.scope?.branch_id === String(req.tenantContext.branchId))) &&
+          (!spending.intents.includes(intent) || (spending.allowed(req) &&
+            message.payload.scope?.branch_id === String(req.tenantContext.branchId))) &&
           (intent !== 'tax_payable' ||
-            (req.user?.access?.report?.read === true &&
+            (message.payload.scope?.branch_id === String(req.tenantContext.branchId) &&
+              dashboardController.canSeeFinancials(req.user) && req.user?.access?.report?.read === true &&
               req.user?.access?.sales?.session_filter !== true)) &&
+          (intent!=='staff_signals' || message.payload.scope?.branch_id===String(req.tenantContext.branchId)) &&
+          (!require('../services/ai-assist-staff-activity').supports(intent) || require('../services/ai-assist-staff-activity').allowed(req)) &&
+          (!require('../services/ai-assist-reversal-review').supports(intent) || require('../services/ai-assist-reversal-review').allowed(req)) &&
+          (!employeeReportIntents.includes(intent) || (employeeDirectory.canCompare(req) &&
+            message.payload.scope?.branch_id === String(req.tenantContext.branchId) &&
+            (!sessionRestricted || coversSavedPeriod(message.payload.scope,'from','to')) &&
+            Array.isArray(message.payload.employee_ids) && message.payload.employee_ids.every(id => visiblePeople.employeeIds.has(id)))) &&
+          (intent !== 'loyalty_points' || (loyaltyReport.canRead(req) &&
+            message.payload.scope?.branch_id === String(req.tenantContext.branchId) &&
+            (!message.payload.customer_id || visiblePeople.customerIds.has(message.payload.customer_id)))) &&
+          (!(intent === 'customer_ranking' || intent === 'customer_breakdown' || customerTrendIntents.includes(intent)) || dashboardController.canSeeFinancials(req.user)) &&
+          (intent !== 'receivables' || (!sessionRestricted && require('../services/ai-assist-invoice-list').canRead(req))) &&
+          (!receivableIntents.includes(intent) || (receivableReport.canRead(req) &&
+            message.payload.scope?.branch_id===String(req.tenantContext.branchId) &&
+            Array.isArray(message.payload.customer_ids) && message.payload.customer_ids.every(id=>visiblePeople.customerIds.has(id)))) &&
+          (!visitReports.includes(intent) || (visits.canRead(req) &&
+            message.payload.scope?.branch_id === String(req.tenantContext.branchId) &&
+            Array.isArray(message.payload.customer_ids) && message.payload.customer_ids.every(id=>visiblePeople.customerIds.has(id)))) &&
+          (message.payload.customer_profile!=='statement' || receivableReport.canRead(req)) &&
+          (!message.payload.customer_profile || require('../services/ai-assist-customer-purchases').allowed(req.user) &&
+            message.payload.scope?.branch_id===String(req.tenantContext.branchId)) &&
           (intent !== 'employee_sales' ||
-            (employeeDirectory.canRead(req) &&
-              req.user.access?.report?.read === true &&
+            (visiblePeople.employeeIds.has(message.payload.employee_id) &&
               req.user.access?.sales?.session_filter !== true)) &&
-          (intent !== 'customer_revenue' ||
-            require('../services/ai-assist-operator').allowed(req.user, 'customer', 'read')) &&
+          (intent !== 'sale_draft_action' || !message.payload.customer_id || visiblePeople.customerIds.has(message.payload.customer_id)) &&
+          ((!['customer_revenue','credit_sale_items'].includes(intent) && !message.payload.receipt_summary?.credit) || visiblePeople.customerIds.has(message.payload.customer_id)) &&
           (intent !== 'branch_count' ||
             outletInsights.canReadSaved(message.payload, branchDirectory)) &&
-          (intent !== 'outlet_comparison' ||
+          (!['outlet_comparison','outlet_sales_ranking','outlet_bill_ranking'].includes(intent) ||
             outletInsights.canReadSaved(message.payload, allowedOutlets)) &&
           (![
             'largest_bill',
@@ -1715,7 +2657,10 @@ class AskPosnicController {
             'customer_revenue',
             'recorded_total',
             'tender_collections',
-            'reorder_suggestions',
+            'commerce_review',
+            'business_performance',
+            'inventory_health',
+            ...planningIntents,
           ].includes(intent) ||
             req.user?.access?.sales?.session_filter !== true) &&
           (help ||
@@ -1725,7 +2670,7 @@ class AskPosnicController {
                 ? req.assistAccess.restaurant &&
                   req.user.access?.sales?.session_filter !== true &&
                   require('../services/ai-assist-workflows').canOpenKot(req.user)
-                : ['receipt_tax', 'receipt_print_action', 'sale_editor', 'sale_return'].includes(
+                : ['receipt_tax', 'receipt_print_action', 'refund_print', 'sale_editor', 'sale_return'].includes(
                       intent
                     )
                   ? visibleReceipts.has(message.payload.receipt_context) &&
@@ -1745,13 +2690,24 @@ class AskPosnicController {
                           (req.assistAccess.restaurant &&
                             require('../services/ai-assist-workflows').canOpenKot(req.user)))
                       : canPrepare(req, intent.replace(/_action$/, ''))
-                    : intent === 'stock_received'
-                      ? stockReceived.canRead(req) &&
+                    : intent === 'purchase_receive' ? require('../services/ai-assist-delivery').permitted(req,preferences) &&
+                      message.payload.scope?.branch_id===platform.scope(req).branch_id
+                    : intent === 'purchase_line' ? purchaseOrdersAllowed(req, preferences)
+                    : intent === 'expiry_pricing' ? canReadReorderReport(req,preferences)
+                    : intent === 'expiry_report'
+                      ? require('../services/ai-assist-inventory-chat').canReadExpiry(req,preferences) &&
+                        message.payload.scope?.branch_id === platform.scope(req).branch_id
+                    : ['stock_received','stock_movements','outstanding_orders'].includes(intent)
+                      ? (intent==='stock_movements'?stockMovements:stockReceived).canRead(req) &&
+                        (intent!=='stock_movements' || !message.payload.employee_ids ||
+                          (require('../services/ai-assist-stock-outliers').actorAccess(req) &&
+                           Array.isArray(message.payload.employee_ids) &&
+                           message.payload.employee_ids.every(id=>visiblePeople.employeeIds.has(id)))) &&
                         message.payload.scope?.branch_id === platform.scope(req).branch_id
                       : intent === 'employee_list'
-                        ? employeeDirectory.canRead(req) &&
+                        ? currentDirectory &&
                           message.payload.scope?.branch_id === platform.scope(req).branch_id
-                        : intent === 'branch_count' || financials));
+                        : intent === 'branch_count' || intent === 'branch_stock' || intent === 'low_stock' || ['out_of_stock','negative_stock','zero_stock'].includes(intent) || financials));
         if (!allowed)
           return {
             role: message.role,
@@ -1763,6 +2719,11 @@ class AskPosnicController {
               mode: 'direct',
             },
           };
+        if (intent === 'employee_list' && message.payload.answer !== currentDirectory.answer)
+          return { ...message, payload: {
+            ...currentDirectory, conversation_id: message.payload.conversation_id,
+            answer: 'Current employee directory\n\n' + currentDirectory.answer,
+          } };
         if (['signup', 'renew'].includes(message.payload?.cloud_offer)) {
           const { cloud_offer, ...payload } = message.payload;
           if (req.assistAccess?.cloud === false) {
@@ -1775,9 +2736,10 @@ class AskPosnicController {
       }),
     }));
     await platform.checkoutHistory(req, data, Boolean(id));
+    if(id)await receipts.refreshReturnHistory(req,data);
     return res.json({
       type: 'success',
-      data: id ? data[0] : data,
+      data: id ? data[0] : page ? { chats: data, next } : data,
       message: 'Conversation history',
     });
   }
@@ -1902,7 +2864,7 @@ class AskPosnicController {
     try {
       const payload = await require('../services/ask-posnic-sale-draft.service').prepare(
         await dashboardController.ensureContext(req),
-        { lines_text: req.body?.lines_text }
+        { lines_text: req.body?.lines_text }, true, 'pos'
       );
       return res.json({
         type: 'success',
@@ -1916,6 +2878,7 @@ class AskPosnicController {
 
   async createDraft(req, res) {
     const type = req.body?.type;
+    if (type === 'purchase_return') return res.status(400).json({type:'error',message:'Review the original purchase in AI Assist first.'});
     const preferences = await platform.getPreferences(req);
     if (!platform.capabilityAllowed(preferences, 'actions', req.user))
       return res.status(403).json({
@@ -1951,9 +2914,10 @@ class AskPosnicController {
         payload = await reorder.prepare(await dashboardController.ensureContext(req), payload);
       }
       if (type === 'purchase_order' && payload.source === 'low_stock') {
-        payload = await require('../services/ask-posnic-inventory-drafts.service').lowStock(
-          await dashboardController.ensureContext(req)
-        );
+        const model=await dashboardController.ensureContext(req);
+        payload = payload.schedule_id!==undefined
+          ? await require('../services/ai-assist-replenishment').reviewSchedule(req,model,payload.schedule_id,preferences)
+          : await require('../services/ask-posnic-inventory-drafts.service').lowStock(model);
       } else if (type === 'stock_count') {
         payload = await require('../services/ask-posnic-inventory-drafts.service').stockCount(
           await dashboardController.ensureContext(req)
@@ -2013,8 +2977,16 @@ class AskPosnicController {
           if (!preferences.allowed_actions.includes(type))
             throw new Error('That AI Assist action is disabled.');
           if (!canPrepare(req, type)) throw new Error('Your role cannot confirm that action.');
+          if (type === 'purchase_return') {
+            await require('../services/ai-assist-access').requireMode(req,'write');
+            const result = await require('../models/receiving-return.model').returnReceivingOrder({id:payload.id,items_return:payload.lines},payload.revision);
+            if (!result.status) throw new Error(result.message);
+            return {purchase_id:payload.id,return_id:result.data.receiving_id};
+          }
           if (type === 'purchase_order' && payload.source === 'demand')
             requireReorderAccess(req, preferences);
+          if(type==='purchase_order' && payload.schedule_id)
+            await require('../services/ai-assist-replenishment').recheck(req,await dashboardController.ensureContext(req),payload);
           if (['purchase_order', 'stock_count'].includes(type))
             await require('../services/ask-posnic-action-validation.service').validateInventory(
               type,
@@ -2033,7 +3005,7 @@ class AskPosnicController {
                   notes:
                     payload.source === 'demand'
                       ? 'Prepared from reorder planning review'
-                      : 'Prepared from low-stock review',
+                      : payload.source === 'low_stock' ? 'Prepared from low-stock review' : 'Prepared from reviewed purchase lines',
                 },
                 '',
                 { ...actionContext, askPosnicAction: { id: String(draft._id), step } }
@@ -2064,6 +3036,13 @@ class AskPosnicController {
             return { campaign: result.data };
           }
           if (type === 'sale_draft') {
+            if (payload.customer_id) {
+              const current = await require('../services/ai-assist-named-quote').resolve(
+                req, await dashboardController.ensureContext(req), payload.customer_name
+              );
+              if (current.customer_id !== payload.customer_id || current.customer_name !== payload.customer_name)
+                throw new Error('The customer changed. Review a new quotation.');
+            }
             await require('../services/ask-posnic-sale-draft.service').validate(
               await dashboardController.ensureContext(req),
               payload
@@ -2086,7 +3065,7 @@ class AskPosnicController {
       );
       return res.json({ type: 'success', data, message: 'Action draft created.' });
     } catch (error) {
-      return res.status(400).json({ type: 'error', message: error.message, data: null });
+      return res.status(error.statusCode === 403 ? 403 : 400).json({ type: 'error', message: error.message, data: null });
     }
   }
 
@@ -2119,7 +3098,8 @@ class AskPosnicController {
         .json({ type: 'error', message: 'Your role cannot recover action drafts.', data: null });
     try {
       const model = await dashboardController.ensureContext(req);
-      const data = await platform.resumeDraft(req, req.params.id, (payload, type) => {
+      const data = await platform.resumeDraft(req, req.params.id, async (payload, type) => {
+        if(type==='purchase_order' && payload.schedule_id)await require('../services/ai-assist-replenishment').recheck(req,model,payload);
         if (!preferences.allowed_actions.includes(type) || !canPrepare(req, type))
           throw new Error('Your role cannot recover this action type.');
         if (type === 'purchase_order' && payload.source === 'demand')
@@ -2173,7 +3153,7 @@ class AskPosnicController {
     return res.json({
       type: 'success',
       message: 'Schedules',
-      data: await schedules.list(scheduleContext(req)),
+      data: await schedules.list(scheduleContext(req), req.query?.mine === '1'),
     });
   }
 
@@ -2201,20 +3181,55 @@ class AskPosnicController {
     }
   }
 
-  async saveSchedule(req, res) {
+  async saveSchedule(req,res) {
+    return this.writeSchedule(req,res);
+  }
+
+  async writeSchedule(req, res, resume) {
+    const input=resume ? {...resume,id:req.params.id,enabled:true} : req.body;
     if (!isOwner(req))
       return res
         .status(403)
         .json({ type: 'error', message: 'Owner access is required.', data: null });
     try {
       const context = scheduleContext(req);
+      // The request context owns branch_id. Compare the original preview separately.
+      if ((input?.review_scope!==undefined && (input.review_scope?.outlet!==context.branchId ||
+          input.review_scope?.operator!==context.userId)) ||
+          (input?.branch_id!=null && String(input.branch_id)!==context.branchId) ||
+          (input?.user_id!=null && String(input.user_id)!==context.userId))
+        return res.status(409).json({type:'error',message:'The outlet or operator changed. Request a new schedule preview.'});
+      const denied = reportPermissionError(req.user, input?.report);
+      if (denied) return res.status(403).json({ type: 'error', message: denied, data: null });
+      if (input?.report==='stockout_alert') {
+        const {branch}=await require('../utils/branch-access').context(req);
+        if (branch.stock_management!==true)
+          return res.status(400).json({type:'error',message:'Enable stock management for this outlet before scheduling stock alerts.'});
+      }
+      const monitor=schedules.monitors.get(input?.report);
+      const replenish=input?.report==='replenishment';
+      if(replenish){
+        const {branch}=await require('../utils/branch-access').context(req);
+        context.branch=branch;
+        if(!require('../services/ai-assist-replenishment').allowed(req,await platform.getPreferences(req)) ||
+           branch.stock_management!==true)
+          return res.status(403).json({type:'error',message:'Check inventory tracking and AI Assist purchase order access.'});
+      }
+      if(input.report==='business_health'&&!health.allowed(req,await platform.getPreferences(req)))
+        return res.status(403).json({type:'error',message:'Check financial, inventory and account access.'});
+      const privateReview=ownerEmailOnly(input?.report);
+      if (privateReview && ((monitor.ownerOnly && !receivableReport.canRead(req)) || !req.user.email ||
+          (input.channel && input.channel!=='email') ||
+          (input.destination && String(input.destination).trim().toLowerCase()!==req.user.email.trim().toLowerCase())))
+        return res.status(403).json({type:'error',message:monitor?.privateReversals?'Reversal alerts go only to your account email.':monitor?.privateStaff?'Employee reviews go only to your account email.':monitor?.privateFinancial?'Financial reviews go only to your account email.':replenish?'Purchase proposals go only to your account email.':monitor.assignedOutlets?'Branch reports go only to your account email.':'Review customer reports only at your own account email with invoice access.'});
       const data = await schedules.save(context, {
-        ...(req.body || {}),
-        timezone: req.body?.timezone || context.timezone,
-      });
-      return res.status(201).json({ type: 'success', message: 'Summary schedule saved.', data });
+        ...(input || {}),
+        ...(privateReview ? {channel:'email',destination:req.user.email} : {}),
+        timezone: input?.timezone || context.timezone,
+      },resume);
+      return res.status(resume?200:201).json({ type: 'success', message: resume?'Future deliveries resumed.':'Summary schedule saved.', data });
     } catch (error) {
-      return res.status(400).json({ type: 'error', message: error.message, data: null });
+      return res.status(error.status === 409 ? 409 : 400).json({ type: 'error', message: error.message, data: null });
     }
   }
 
@@ -2223,7 +3238,7 @@ class AskPosnicController {
       return res
         .status(403)
         .json({ type: 'error', message: 'Owner access is required.', data: null });
-    const removed = await schedules.remove(scheduleContext(req), req.params.id);
+    const removed = await schedules.remove(scheduleContext(req), req.params.id, req.body?.revision);
     return res.status(removed ? 200 : 404).json({
       type: removed ? 'success' : 'error',
       message: removed ? 'Schedule deleted.' : 'Schedule not found.',

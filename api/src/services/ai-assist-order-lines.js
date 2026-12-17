@@ -1,7 +1,7 @@
 'use strict';
 const dashboard = require('../controllers/dashboard.controller');
 const drafts = require('./ask-posnic-sale-draft.service');
-const { activeCatalog } = require('./ask-posnic-catalog');
+const { activeCatalog, sellableCatalog, catalogMatches } = require('./ask-posnic-catalog');
 
 const units = 'one two three four five six seven eight nine'.split(' ');
 const small = [
@@ -9,11 +9,34 @@ const small = [
   ...'ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split(' '),
 ];
 const tens = 'twenty thirty forty fifty sixty seventy eighty ninety'.split(' ');
-const spokenQuantity =
+const localCounts = new Map();
+for (const words of [
+  'एक दो तीन चार पाँच छह सात आठ नौ दस',
+  'एक दो तीन चार पांच छः सात आठ नौ दस',
+  'ஒன்று இரண்டு மூன்று நான்கு ஐந்து ஆறு ஏழு எட்டு ஒன்பது பத்து',
+  'ஒரு இரு',
+]) {
+  words.split(' ').forEach((word, index) => localCounts.set(word, index + 1));
+}
+const digits = '[0-9०-९௦-௯]';
+const numeric = digits + '+(?:\\.' + digits + '{1,3})?';
+const spokenQuantity = [...localCounts.keys()].join('|') + '|' +
   small.join('|') + '|(?:' + tens.join('|') + ')(?:[ -](?:' + units.join('|') + '))?';
-const quantity = '(?:\\d+(?:\\.\\d{1,3})?|an?|' + spokenQuantity + ')';
+const quantity = '(?:' + numeric + '|an?|' + spokenQuantity + ')';
+const adjacentCount = new RegExp('(?:^|\\s)(' + quantity + ')(?:\\s*[x×])?\\s+$','i');
 const counted = new RegExp('^(' + quantity + ')(?:\\s*([x×]))?\\s+(.+)$', 'i');
-const trailingCount = new RegExp('^(.+?)\\s+(' + spokenQuantity + ')$', 'i');
+// Only explicit multiplication makes a trailing digit a quantity. Coke 300 stays intact.
+const trailingCount = new RegExp('^(.+?)\\s+(?:[x×]\\s*(' + numeric + '|' + spokenQuantity + ')|(' + spokenQuantity + '))$', 'i');
+// Avoid interpreting clothing sizes like "2XL shirt" as two L shirts.
+const compact = new RegExp('^(' + numeric + ')([x×])((?!x*[ls]\\b)\\S.*)$', 'i');
+function tailCount(name) {
+  const hit = name.match(trailingCount);
+  return hit && [hit[0], hit[1], hit[2] ?? hit[3]];
+}
+function normalizedNumber(value) {
+  return spokenNumber(value) ?? value.replace(/[०-९௦-௯]/g, digit =>
+    String(digit.charCodeAt(0) - (digit >= '௦' ? 0x0be6 : 0x0966)));
+}
 const separator = new RegExp(
   '(?:,\\s*(?:and\\s+)?|\\s+and\\s+)(?=' + quantity + '(?:\\s*[x×])?\\s+)',
   'i'
@@ -31,6 +54,7 @@ function literal(value) {
 }
 function spokenNumber(value) {
   const key = value.toLowerCase();
+  if (localCounts.has(key)) return localCounts.get(key);
   const index = small.indexOf(key);
   if (index >= 0) return index + 1;
   const parts = key.split(/[ -]/);
@@ -41,17 +65,18 @@ function spokenNumber(value) {
   return (decade + 2) * 10 + unit;
 }
 
-async function chatLines(req, text, { deferChoices = false } = {}) {
+async function chatLines(req, text, { deferChoices = false, forSale = false, channel, lookupItem } = {}) {
   let model, items;
   const cache = new Map();
   async function lookup(query) {
     if (query.length > 200) return null;
+    if (lookupItem) return lookupItem(query);
     if (cache.has(query)) return cache.get(query);
     model ??= await dashboard.ensureContext(req);
     items ??= await model.getCollection('items');
     let item;
     try {
-      item = await drafts.matchItem(model, items, query, { allowMissing: true });
+      item = await drafts.matchItem(model, items, query, { allowMissing: true, forSale, channel });
     } catch (error) {
       if (deferChoices && error.itemChoices) return { _id: query };
       throw Object.assign(error, { statusCode: 400 });
@@ -69,17 +94,15 @@ async function chatLines(req, text, { deferChoices = false } = {}) {
         ')' +
         literal(query.slice(size.index + size[0].length)) +
         '$';
-      const rows = await items
+      const rows = await catalogMatches(items
         .find(
           model.getContextMatch({
-            ...activeCatalog(),
+            ...(forSale ? sellableCatalog(channel) : activeCatalog()),
             is_deleted: { $ne: true },
             name: { $regex: pattern, $options: 'i' },
           }),
-          { projection: { name: 1, itemid: 1, sku: 1, barcode_id: 1 } }
-        )
-        .limit(4)
-        .toArray();
+          { projection: { channel_hours: 1, name: 1, itemid: 1, sku: 1, barcode_id: 1 } }
+        ), 4, channel, model.timeZone);
       if (rows.length > 1) throw Object.assign(drafts.chooseItem(query, rows), { statusCode: 400 });
       item = rows[0];
     }
@@ -88,8 +111,9 @@ async function chatLines(req, text, { deferChoices = false } = {}) {
   }
   const lines = [];
   async function catalogLine(text) {
-    const count = text.match(counted);
-    return (await lookup(text)) || (count && (await lookup(count[3])));
+    const count = text.match(counted) || text.match(compact);
+    const tail = tailCount(text);
+    return (await lookup(text)) || (tail && await lookup(tail[1])) || (count && await lookup(count[3]));
   }
   async function groupUncountedItems(names) {
     // Bound catalog reads for free-form speech. Explicit quantities or commas handle longer orders.
@@ -143,26 +167,73 @@ async function chatLines(req, text, { deferChoices = false } = {}) {
       throw Object.assign(new Error('Enter up to 30 item lines.'), { statusCode: 400 });
     for (const part of parts) {
       const name = part.trim(),
-        match = name.match(counted);
-      const hasCount = match && (match[2] || !(await lookup(name)));
-      const tail = !hasCount && name.match(trailingCount);
-      const suffix = tail && !(await lookup(name)) ? tail : null;
+        match = name.match(counted) || name.match(compact);
+      const tail = tailCount(name);
+      const exact = (match || tail) && await lookup(name);
+      // A quantity after a numbered product ("7 Up six") belongs to the whole name.
+      const suffix = tail && !exact && !match?.[2] && (!match || await lookup(tail[1])) ? tail : null;
+      const hasCount = match && !suffix && !exact;
       const query = hasCount ? match[3] : suffix ? suffix[1] : name;
       const matched = packageSize.test(query) ? await lookup(query) : null;
       const qty = hasCount
         ? /^an?$/i.test(match[1])
           ? 1
-          : (spokenNumber(match[1]) ?? match[1])
+          : normalizedNumber(match[1])
         : suffix
-          ? spokenNumber(suffix[2])
+          ? normalizedNumber(suffix[2])
           : 1;
       lines.push(qty + ' x ' + (matched ? String(matched._id) : query));
     }
   }
   return lines.join('\n');
 }
+// Restrict edits to a complete quantity instruction. A numbered product
+// remains part of the target, and "by" is distinct from an absolute count.
+const adjustmentCount = new RegExp('^(?:' + numeric + '|' + spokenQuantity + ')$', 'i');
+const makeCount = new RegExp('^(?:make\\s+(.+?)\\s+|(?:set|change|update)\\s+(it|that|this|(?:the )?(?:qty|quantity))\\s+to\\s+)(' + numeric + '|' + spokenQuantity + ')$', 'i');
+function cartQuantity(question) {
+  const text = question.trim().replace(/[.!?]+$/, '').replace(/^(?:(?:actually|please)[, ]+|(?:can|could) you )+/i, '')
+    .replace(/(?:\s+(?:instead|please))+$/i, '');
+  let target, raw, direction=0;
+  const explicit=/^(?:change|set|update|make)\s+(?:(?:the )?(?:quantity|qty)(?: of| for)?\s+(.+?)|(.+?)\s+(?:quantity|qty))\s+to\s+(.+)$/i.exec(text);
+  const relative=/^(increase|raise|decrease|reduce|lower)\s+(?:(?:the )?(?:quantity|qty) (?:of |for )?)?(.+?)(?:\s+(?:quantity|qty))?\s+by\s+(.+)$/i.exec(text);
+  const implicit=/^(?:add |remove )?(.+?)\s+(more|less|fewer)(?:\s+(?:of )?(.+))?$/i.exec(text);
+  const make=makeCount.exec(text);
+  if (explicit) {
+    target=explicit[1] || explicit[2];
+    raw=explicit[3];
+  } else if (relative) {
+    if (/\b(?:price|cost|discount|tax|stock|balance|salary|rate|amount)\b|[%₹$]/i.test(text)) return null;
+    direction=/^(increase|raise)$/i.test(relative[1]) ? 1 : -1;
+    target=relative[2];
+    raw=relative[3];
+  } else if (implicit && adjustmentCount.test(implicit[1])) {
+    if (/^remove /i.test(text) || (/^add /i.test(text) && !/^more$/i.test(implicit[2]))) return null;
+    direction=/^more$/i.test(implicit[2]) ? 1 : -1;
+    target=implicit[3] || 'it';
+    raw=implicit[1];
+  } else if (make && !/\b(?:bill|sale|purchase|invoice|payment|price|discount|stock|tax|order|quote|receipt)\b/i.test(make[1] || make[2])) {
+    target=make[1] || make[2];
+    raw=make[3];
+  } else return null;
+  return {text:target.trim(), direction, count:adjustmentCount.test(raw) ? Number(normalizedNumber(raw)) : null};
+}
+
 module.exports = {
+  cartQuantity,
   chatLines,
   spokenNumber,
-  startsWithQuantity: (text) => counted.test(text.split(/\r?\n/, 1)[0].trim()),
+  adjacentCount: prefix => adjacentCount.exec(prefix)?.[1],
+  countedItem(text) {
+    const head=text.match(counted) || text.match(compact);
+    const tail=!head && tailCount(text);
+    if (!head && !tail) return;
+    const raw=head ? head[1] : tail[2];
+    return {name:head ? head[3] : tail[1],quantity:/^an?$/i.test(raw) ? 1 : Number(normalizedNumber(raw))};
+  },
+  hasTrailingSpokenQuantity: (text) => trailingCount.test(text.trim()),
+  startsWithQuantity: (text) => {
+    const first = text.split(/\r?\n/, 1)[0].trim();
+    return counted.test(first) || compact.test(first);
+  },
 };

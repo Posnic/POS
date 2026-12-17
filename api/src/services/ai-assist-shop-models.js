@@ -135,6 +135,18 @@ async function selectedForLicense(license, id) {
     timeout: row.timeout,
   };
 }
+// Provider I/O may outlive the original permission check. Refresh the
+// authenticated principal and shop access before using the result.
+async function recheckConnection(req) {
+  const beta = require('./ai-assist-beta');
+  const { branch_id, license } = scope(req);
+  const [access, enabled] = await Promise.all([beta.access(), beta.enabled(branch_id, license)]);
+  if (!access.cloud || !enabled) fail(403, 'AI Assist access changed. Check shop settings.');
+  const user = await require('../middleware/auth').revalidateOperator(req);
+  if (!owner({ user, assistAccess: access })) fail(403, 'A Cloud shop administrator is required.');
+  await require('./ai-assist-access').requireMode(req, 'settings');
+}
+
 async function catalog(req, res) {
   if (!owner(req)) fail(403, 'A Cloud shop administrator is required.');
   const { provider, key, endpoint } = req.body || {};
@@ -174,6 +186,7 @@ async function catalog(req, res) {
     } catch {
       fail(502, 'Could not reach the provider catalog. Try again.');
     }
+    await recheckConnection(req);
     if ([401, 403].includes(response.status))
       fail(400, 'The provider declined the key. Check its model-list permission.');
     if (!Array.isArray(body?.data)) fail(502, 'The provider catalog is unavailable. Try again.');
@@ -251,6 +264,7 @@ async function save(req, res) {
     });
     if (!result.ok) fail(400, 'Provider sign-in expired or was declined. Connect again.');
     key = (await result.json()).key;
+    await recheckConnection(req);
   }
   if (typeof key !== 'string' || !key.trim() || key.length > 1024 || /\s/.test(key))
     fail(400, 'Enter a valid provider API key.');
@@ -269,6 +283,7 @@ async function save(req, res) {
   } catch {
     fail(422, 'The model test failed. Check the model ID, credential and provider balance.');
   }
+  await recheckConnection(req);
   const { license, user_id } = scope(req);
   const id = crypto
     .scryptSync(JSON.stringify([provider, model, endpoint]), license, 16)
@@ -300,7 +315,32 @@ async function save(req, res) {
 }
 async function remove(req, res) {
   if (!owner(req)) fail(403, 'A Cloud shop administrator is required.');
-  await (await collection()).deleteOne({ _id: req.params.id, license: scope(req).license });
+  const id = req.params.id;
+  if (!/^[a-f0-9]{32}$/.test(id)) fail(400, 'Choose a shop model.');
+  const license = scope(req).license;
+  const models = await collection();
+  const row = await models.findOne({ _id: id, license }, { projection: { updatedAt: 1 } });
+  if (!row) fail(404, 'Model unavailable.');
+
+  // Reconnecting the same provider and model reuses its deterministic ID.
+  // Clear preferences first so a failed cleanup leaves the credential removable.
+  const db = await Base.getDb();
+  await db.collection('assist_shop_model_preferences').updateOne({ _id: license }, [
+    {
+      $set: {
+        ['visible.' + id]: '$$REMOVE',
+        defaultModel: {
+          $cond: [
+            { $eq: ['$defaultModel', 'shop-' + id] },
+            'standard',
+            '$defaultModel',
+          ],
+        },
+      },
+    },
+  ]);
+  const result = await models.deleteOne({ _id: id, license, updatedAt: row.updatedAt });
+  if (!result.deletedCount) fail(409, 'The model changed. Refresh and try again.');
   res.json({ type: 'success', data: {} });
 }
 module.exports = {

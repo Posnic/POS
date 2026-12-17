@@ -46,6 +46,7 @@ async function answer(req, question, preferences) {
           license: licenseId,
           branch_id: branchId,
           date,
+          is_deleted: { $ne: true },
           action: 'Add',
           process: { $in: ['Add Receiving', 'Receive Purchase'] },
         },
@@ -56,9 +57,10 @@ async function answer(req, question, preferences) {
         },
       },
       { $match: { quantity: { $gt: 0 } } },
+      { $sort: { date: 1, _id: 1 } },
       {
         $group: {
-          _id: { $ifNull: ['$view_item_id', '$item_name'] },
+          _id: { $ifNull: [{ $toString: '$view_item_id' }, { name: '$item_name' }] },
           name: { $last: '$item_name' },
           quantity: { $sum: '$quantity' },
         },
@@ -67,24 +69,22 @@ async function answer(req, question, preferences) {
       { $limit: 51 },
     ])
     .toArray();
-  const lines = rows
-    .slice(0, 50)
-    .map(
-      (row) =>
-        '\u2022 ' + (row.name || 'Unnamed item') + ' \u00d7 ' + Number(row.quantity.toFixed(3))
-    );
-  let answer = rows.length
-    ? 'Stock received for ' + range.label + ' (tracked items):\n' + lines.join('\n')
-    : 'No incoming items appear in the stock movement log for ' + range.label + '.';
-  if (rows.length > 50) answer += '\nShowing the first 50 items.';
-  if (branch.stock_management !== true)
-    answer += '\nStock management is currently off. Check Receivings for purchase documents.';
+  const tableRows=rows.slice(0,50).map(row=>[row.name || 'Unnamed item',Number(row.quantity.toFixed(3))]);
+  const coverage=branch.stock_management === true ? '' : '\nStock management is currently off. Check Receivings for purchase documents.';
+  const summary=(rows.length ? 'Stock received for '+range.label+' (tracked items).'
+    : 'No incoming items appear in the stock movement log for '+range.label+'.')+coverage;
+  const answer=tableRows.length ? [summary,...tableRows.map(([name,quantity])=>'• '+name+' × '+quantity)].join('\n') : summary;
   return {
     intent: 'stock_received',
     mode: 'direct',
     period: range.period,
     scope: { branch_id: String(branchId) },
-    answer,
+    answer:rows.length>50 ? answer+'\nShowing the first 50 items.' : answer,
+    ...(tableRows.length ? {
+      summary,
+      presentation:{version:1,title:'Supplier deliveries',columns:['Item','Units received'],rows:tableRows,
+        ...(rows.length>50 ? {note:'Showing the first 50 items by units received.'} : {})}
+    } : {}),
     link: '#/receivings',
   };
 }

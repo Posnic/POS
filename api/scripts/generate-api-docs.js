@@ -113,6 +113,11 @@ function parseRoutes(file) {
  * body would imply none is needed, which sends people down the wrong path more
  * effectively than admitting the gap.
  */
+function scheduleOperation(method,route) {
+  if(method==='POST' && route==='/ask-posnic/schedules')return 'save';
+  return method==='POST' && /^\/ask-posnic\/schedules\/:id\/(pause|resume|run)$/.exec(route)?.[1];
+}
+
 function buildSpec(groups, validators) {
   const paths = {};
   let documented = 0;
@@ -123,7 +128,10 @@ function buildSpec(groups, validators) {
       // Express :id becomes OpenAPI {id}.
       const full = ((g.primary + r.path).replace(/\/+$/, '') || '/').replace(/:(\w+)/g, '{$1}');
       const fields = r.middleware.flatMap((m) => validators[m.split('.').pop()] || []);
-      if (fields.length) documented++;
+      const scheduleAction=scheduleOperation(r.method,g.primary+r.path);
+      const calculateCart = r.method === 'POST' && g.primary+r.path === '/ask-posnic/cash-sales/calculate';
+      const customerExport = r.method === 'POST' && g.primary+r.path === '/ask-posnic/reports/customer-profile';
+      if (fields.length || scheduleAction || calculateCart || customerExport) documented++;
       else undocumented++;
 
       const inPath = [...full.matchAll(/\{(\w+)\}/g)].map((m) => m[1]);
@@ -173,6 +181,25 @@ function buildSpec(groups, validators) {
         },
       };
 
+      if (full === '/ask-posnic/capabilities' && r.method === 'GET') {
+        op.summary = 'Discover AI Assist reports and actions for the current operator';
+        op.description = 'Use the signed-in JWT and selected outlet. Refresh after changes to role, outlet or approval mode. These schemas describe planner arguments only. Submit natural language to POST /ask-posnic/ask. All execution and confirmation checks remain server-side.';
+        const text = { type: 'string' };
+        const record = properties => ({type:'object',additionalProperties:false,required:Object.keys(properties),properties});
+        const list = properties => ({type:'array',items:record(properties)});
+        op.responses[200] = {description:'Current operator capabilities. Read-only mode returns no actions.',
+          content:{'application/json':{schema:record({
+            type:{type:'string',enum:['success']},
+            data:record({
+              version:{type:'integer',enum:[1]},mode:{type:'string',enum:['read','ask','auto']},
+              reports:list({name:text,intent:text,description:text}),
+              actions:list({name:text,category:text,description:text,parameters:{type:'object',additionalProperties:true},
+                risk:text,approval:text,outletScope:text,review:text}),
+            }),
+          })}}};
+        op.responses[403] = {description:'Outlet or AI Assist access denied'};
+        op.responses[429] = {description:'Request limit reached'};
+      }
       if (bodyFields.length) {
         const properties = {};
         const required = [];
@@ -199,6 +226,98 @@ function buildSpec(groups, validators) {
           'Request body is not yet documented. This endpoint has no validation ' +
           'middleware, so its shape cannot be derived from the source. ' +
           'Adding validation improves both runtime safety and this document.';
+      }
+
+
+      if (customerExport) {
+        op.summary='Verify customer report rows before CSV export';
+        op.description='Use the current staff session and original outlet. Copy the customer ID, profile mode, period, scope dates and profile_check from the AI Assist report. The server checks permissions and recomputes the report. The fingerprint detects changes and grants no access.';
+        op.requestBody={required:true,content:{'application/json':{schema:{
+          type:'object',required:['report_branch','customer_id','mode','period','from','to','check'],
+          properties:{
+            report_branch:{type:'string',description:'Original scope.branch_id'},
+            customer_id:{type:'string',pattern:'^[a-f0-9]{24}$'},
+            mode:{type:'string',enum:['history','recommend','statement']},
+            period:{type:'string',pattern:'^[a-z_]{1,40}$'},
+            from:{type:'string',format:'date-time',nullable:true,description:'Exact scope.from, including milliseconds, or null for all time'},
+            to:{type:'string',format:'date-time',description:'Exact scope.to in UTC with milliseconds'},
+            check:{type:'string',pattern:'^[a-f0-9]{64}$',description:'Original profile_check'}
+          }
+        }}}};
+        op.responses[200]={description:'Verified columns, rows, customer name and period in data.'};
+        op.responses[403]={description:'Access denied or outlet changed.'};
+        op.responses[409]={description:'Report changed or unavailable. Request a new report before export.'};
+      }
+
+      if (calculateCart) {
+        op.summary = 'Recalculate an AI Assist draft sale';
+        op.description = 'Requires sale draft access and a current receipt in the same session and outlet. Returns total, tax, currency, currencyDigits and revision without saving the changes or taking payment. Use the preview operation to review changes before confirmation.';
+        op.requestBody = {required:true,content:{'application/json':{schema:{
+          type:'object',required:['review_id','revision','lines_text'],
+          properties:{
+            review_id:{type:'string',pattern:'^[a-fA-F0-9]{24}$'},
+            revision:{type:'integer',minimum:0},
+            lines_text:{type:'string',description:'One quantity x product ID per line.'},
+            line_discounts:{type:'array',items:{type:'object',required:['item_id','percent'],properties:{
+              item_id:{type:'string'},percent:{type:'number',minimum:0,maximum:100}
+            }}}
+          }
+        }}}};
+        op.responses['409'] = {description:'Review changed, expired or already submitted.'};
+      }
+      if (scheduleAction==='save') {
+        op.summary='Create or edit an AI Assist report schedule';
+        op.description='Owner access required. Send the full schedule for edits. Keep enabled false when editing a paused schedule and use the resume endpoint to restart. Private reviews use the owner account email. Check the schedule history after a failure before retrying.';
+        op.requestBody={required:true,content:{'application/json':{schema:{
+          type:'object',required:['report','frequency'],
+          properties:{
+            id:{type:'string',description:'Existing schedule ID for edits only'},
+            revision:{type:'string',format:'date-time',description:'Use updated_at from the latest schedule to reject stale edits.'},
+            request_id:{type:'string',pattern:'^[a-zA-Z0-9_-]{16,100}$',description:'Reuse the same ID when retrying an unchanged creation request.'},
+            report:{type:'string',description:'Report identifier, for example sales, profit, stock_expiry or sales_drop.'},
+            frequency:{type:'string',enum:['daily','weekly','monthly','watch'],description:'Only stockout_alert supports watch.'},
+            weekday:{type:'integer',minimum:0,maximum:6,description:'Weekly schedules use 0 for Sunday.'},
+            hour:{type:'integer',minimum:0,maximum:23},minute:{type:'integer',minimum:0,maximum:59},
+            timezone:{type:'string',example:'Asia/Kolkata'},
+            channel:{type:'string',enum:['email','whatsapp','sms']},
+            destination:{type:'string',maxLength:254,description:'Email address or international phone number. Required unless the account email is used automatically.'},
+            enabled:{type:'boolean',default:true},
+            expiry_days:{type:'integer',minimum:0,maximum:365,description:'Required for stock_expiry.'},
+            decline_percent:{type:'integer',minimum:1,maximum:100,description:'Required for sales_drop.'},
+            proposal_limit:{type:'string',description:'Optional replenishment budget for each review.'},
+            retry_limit:{type:'integer',minimum:0,maximum:3,default:2,description:'Retries after preparation failure, spaced 15 minutes apart. Exhaustion pauses checks. An uncertain delivery always requires review.'},
+          }
+        }}}};
+        delete op.responses[200];
+        op.responses[201]={description:'Schedule saved or existing request recovered.'};
+        op.responses[403]={description:'Schedule owner or report access required.'};
+        op.responses[409]={description:'Conflicting or cancelled creation request.'};
+      } else if (scheduleAction) {
+        op.summary = {
+          pause: 'Pause future report deliveries',
+          resume: 'Resume a paused or reviewed schedule',
+          run: 'Request one immediate report check',
+        }[scheduleAction];
+        op.description = 'Use the current schedule owner’s session and outlet. Read updated_at from GET /ask-posnic/schedules before changing the schedule.';
+        op.requestBody = {
+          required: scheduleAction !== 'resume',
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                ...(scheduleAction !== 'resume' ? { required: ['revision'] } : {}),
+                properties: { revision: { type: 'string', format: 'date-time', description: 'Exact updated_at value from the schedule.' } },
+              },
+            },
+          },
+        };
+        op.responses[403] = { description: 'Owner or report permission required' };
+        if (scheduleAction !== 'resume') op.responses[409] = { description: 'Refresh the schedule before retrying. It changed or is busy.' };
+        if (scheduleAction === 'run') {
+          delete op.responses[200];
+          op.responses[202] = { description: 'Check requested. The worker verifies access and records the delivery outcome separately.' };
+          op.responses[404] = { description: 'Schedule unavailable for this owner and outlet' };
+        }
       }
 
       if (g.file === 'business-access.routes.js') {
@@ -286,7 +405,8 @@ function main() {
     s += '| Method | Path | Body documented | Handler |\n|---|---|---|---|\n';
     for (const r of routes) {
       const full = (primary + r.path).replace(/\/+$/, '') || '/';
-      const has = r.middleware.some((m) => validators[m.split('.').pop()]);
+      const has = (r.method==='POST' && ['/ask-posnic/reports/customer-profile','/ask-posnic/cash-sales/calculate'].includes(full)) ||
+        scheduleOperation(r.method,full) || r.middleware.some((m) => validators[m.split('.').pop()]);
       s += `| ${r.method} | \`${full}\` | ${has ? 'yes' : '—'} | ${r.handler ? `\`${r.handler}\`` : '—'} |\n`;
     }
     sections.push(s);

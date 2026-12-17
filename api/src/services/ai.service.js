@@ -129,7 +129,9 @@ const PROVIDERS = {
       redirect: 'error',
       signal: AbortSignal.timeout(timeout * 1000),
     });
-    if (!response.ok) throw new Error(`provider answered ${response.status}`);
+    if (!response.ok) throw Object.assign(new Error('Provider rejected request'), {
+      $metadata: { httpStatusCode: response.status },
+    });
     const body = await response.json();
     const usage = body.usage || {};
     return {
@@ -191,7 +193,9 @@ const PROVIDERS = {
       }),
       signal: AbortSignal.timeout(timeout * 1000),
     });
-    if (!response.ok) throw new Error(`provider answered ${response.status}`);
+    if (!response.ok) throw Object.assign(new Error('Provider rejected request'), {
+      $metadata: { httpStatusCode: response.status },
+    });
     const body = await response.json();
     const usage = body.usage || {};
     return {
@@ -226,7 +230,9 @@ const PROVIDERS = {
         signal: AbortSignal.timeout(TIMEOUT_MS),
       }
     );
-    if (!response.ok) throw new Error(`provider answered ${response.status}`);
+    if (!response.ok) throw Object.assign(new Error('Provider rejected request'), {
+      $metadata: { httpStatusCode: response.status },
+    });
     const body = await response.json();
     const said = body.candidates?.[0]?.content?.parts || [];
     const usage = body.usageMetadata || {};
@@ -581,7 +587,7 @@ async function exchangeRealtimeSdp({ secret, model, sdp, current }) {
     body: sdp,
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
-  if (!response.ok) throw new Error(`provider answered ${response.status}`);
+  if (!response.ok) throw Object.assign(new Error('Session refused'), { responseStatus: response.status });
   const answer = await response.text();
   if (!/^v=0/m.test(answer)) throw new Error('no SDP answer');
   return answer;
@@ -606,20 +612,21 @@ async function realtimeAnswer(request, context) {
   if (!key) {
     return { status: false, message: 'No API key is saved for the AI provider', data: null };
   }
-  if (cap) {
-    const room = await budget.withinCap(context, cap);
-    if (!room.ok) {
-      return {
-        status: false,
-        message: 'This shop has reached its monthly AI spending limit',
-        data: null,
-      };
-    }
-  }
   const sdp = String(request.sdp || '');
   if (!sdp.trim()) return { status: false, message: 'Nothing to connect', data: null };
   const wanted = model && /realtime/.test(model) ? model : REALTIME_MODEL;
+  const reserve = (model) => budget.withinCap(context, cap, {
+    model, ...budget.voiceTokens(require('./voice-meter').TICK_MAX_SECONDS),
+  });
+  const denied = { status: false, message: 'This shop has reached its monthly AI spending limit', data: null };
+  let hold;
+  let exchanging = false;
   try {
+    if (cap) {
+      const room = await reserve(wanted);
+      if (!room.ok) return denied;
+      hold = room.hold;
+    }
     const session = await mintRealtimeSecret({
       key,
       model: wanted,
@@ -628,6 +635,15 @@ async function realtimeAnswer(request, context) {
       voice: request.voice,
       transcription: request.transcription,
     });
+    // A fallback session may use a different audio rate.
+    if (hold && session.model !== wanted) {
+      await budget.releaseHold(hold);
+      hold = null;
+      const room = await reserve(session.model);
+      if (!room.ok) return denied;
+      hold = room.hold;
+    }
+    exchanging = true;
     const answer = await exchangeRealtimeSdp({
       secret: session.value,
       model: session.model,
@@ -637,12 +653,17 @@ async function realtimeAnswer(request, context) {
     /* One line opened. The minutes are billed by the provider and read on
        its dashboard; this meter counts the calls so the shop can see the
        feature is in use. */
-    budget
-      .record({ feature, model: session.model, tokensIn: 0, tokensOut: 0 }, context)
-      .catch((error) => console.error('[ai] could not record usage:', error.message));
-    return { status: true, data: { sdp: answer, model: session.model } };
+    const opening = budget.record({
+      feature, model: session.model, tokensIn: 0, tokensOut: 0, ...(hold ? { hold } : {}),
+    }, context);
+    if (hold) await opening;
+    else opening.catch(() => console.error('[ai] could not record voice usage'));
+    // Internal only. The storefront returns an explicit allowlist of fields.
+    return { status: true, data: { sdp: answer, model: session.model }, ...(hold ? { hold } : {}) };
   } catch (error) {
-    console.error('[ai] realtime failed:', error.message);
+    if (hold && (!exchanging || [400, 401, 403, 404, 413, 422, 429].includes(error.responseStatus)))
+      await budget.releaseHold(hold).catch(() => {});
+    console.error('[ai] realtime failed:', error.name);
     return { status: false, message: 'The live voice service did not answer', data: null };
   }
 }
@@ -705,28 +726,10 @@ async function ask(request, context) {
     return { status: false, message: 'No API key is saved for the AI provider', data: null };
   }
 
-  /*
-   * The cap, checked BEFORE the call.
-   *
-   * The money is the shopkeeper's own: Posnic charges nothing for AI and the
-   * key above is theirs. So this is not margin protection, it is a promise to
-   * them that a loop in our code cannot run up their bill. Checked afterwards
-   * it would be a report of the damage instead of a brake.
-   */
-  /* Only when a cap exists. A shop that set none has not asked to be
-     stopped, and reading its month of usage to learn that would put a
-     database round trip in front of every call for nothing. */
-  if (cap && mode !== 'managed') {
-    const room = await budget.withinCap(context, cap);
-    if (!room.ok) {
-      return {
-        status: false,
-        message: 'This shop has reached its monthly AI spending limit',
-        data: null,
-      };
-    }
-  }
-
+  // Only the native Bedrock planner receives the ranked projection. Other
+  // providers rely on full JSON descriptions instead of a tool schema.
+  if (provider === 'bedrock' && feature === 'assist_report_routing' && Array.isArray(request.tools))
+    request = require('./ai-assist-report-ranking').focusReports(request);
   const prompt = String(request.prompt || '').slice(0, MAX_PROMPT_CHARS);
   if (!prompt.trim()) return { status: false, message: 'Nothing was asked', data: null };
 
@@ -751,6 +754,28 @@ async function ask(request, context) {
       data: null,
     };
 
+  let hold;
+  if (cap && mode !== 'managed') {
+    try {
+      // Reserve prompt bytes, message framing and the configured output ceiling.
+      // Image token counts depend on provider-specific resizing.
+      const room = await budget.withinCap(context, cap, {
+        model,
+        tokensIn: Buffer.byteLength(prompt + String(request.system || '')) + 128 + images.length * 4096,
+        tokensOut: settings.shopOptions?.maxTokens || MAX_OUTPUT_TOKENS,
+      });
+      if (!room.ok) return {
+        status: false,
+        message: 'This request would exceed the remaining monthly AI budget, including pending calls.',
+        data: null,
+      };
+      hold = room.hold;
+    } catch {
+      return { status: false, message: 'Could not verify the AI spending limit. Try again.', data: null };
+    }
+  }
+  const tools = provider === 'bedrock' && feature === 'assist_report_routing'
+    && Array.isArray(request.tools) ? request.tools : undefined;
   let reservation = null;
   let providerReturned = false;
   try {
@@ -758,7 +783,9 @@ async function ask(request, context) {
       reservation = await managedCredits.reserve(context, {
         feature,
         model,
-        promptChars: Buffer.byteLength(prompt + String(request.system || ''), 'utf8') * 3,
+        promptChars: require('./ai-managed-input').managedInputAllowance({
+          prompt, system: request.system, tools,
+        }) * 3,
         maxOutputTokens: MAX_OUTPUT_TOKENS,
       });
       if (!reservation.ok) return { status: false, message: reservation.message, data: null };
@@ -775,56 +802,40 @@ async function ask(request, context) {
           images,
           key,
           model,
-          ...(provider === 'bedrock' && feature === 'assist_report_routing'
-            ? { tools: request.tools }
-            : {}),
+          ...(tools ? { tools } : {}),
         })
     );
     providerReturned = true;
     const text = answer && answer.text;
-    if (!text) {
-      if (reservation)
-        await managedCredits.reconcile(context, reservation, {
-          model,
-          tokensIn: answer?.tokensIn || 0,
-          tokensOut: answer?.tokensOut || 0,
-        });
-      return { status: false, message: 'The AI service had no answer', data: null };
-    }
-    /*
-     * The meter is written down, and deliberately does not come back.
-     *
-     * This module's contract is that a caller gets words and nothing else -
-     * not the key, not which provider answered, not what it cost. Widening
-     * the response to carry a number would be the first crack in that, and
-     * the cost has a better home anyway: a row per feature per month that a
-     * settings screen can read whenever somebody wants to know.
-     *
-     * Not awaited. A shopkeeper waiting for a description should not also
-     * wait for our bookkeeping, and a failed write under-counts a month by
-     * one call rather than losing an answer they have already paid for.
-     */
-    budget
+    // A provider may consume tokens without returning a usable completion.
+    // Meter that response once, before deciding whether it can be shown.
+    // For capped calls keep the reservation until the usage write succeeds.
+    const metering = budget
       .record(
         {
           feature,
           model,
-          tokensIn: answer.tokensIn,
-          tokensOut: answer.tokensOut,
+          tokensIn: answer?.tokensIn || 0,
+          tokensOut: answer?.tokensOut || 0,
           payer: mode === 'managed' ? 'posnic' : 'shop',
+          ...(hold ? { hold } : {}),
         },
         context
       )
-      .catch((error) => console.error('[ai] could not record usage:', error.message));
+      .then(() => hold && budget.releaseHold(hold))
+      .catch(() => console.error('[ai] could not settle usage'));
+    if (hold) await metering;
     if (reservation)
       await managedCredits.reconcile(context, reservation, {
         model,
-        tokensIn: answer.tokensIn,
-        tokensOut: answer.tokensOut,
+        tokensIn: answer?.tokensIn || 0,
+        tokensOut: answer?.tokensOut || 0,
       });
+    if (!text || !text.trim())
+      return { status: false, message: 'The AI service had no answer', data: null };
     return { status: true, data: { text } };
   } catch (error) {
-    if (reservation && !providerReturned) {
+    if ((reservation || hold) && !providerReturned) {
       // A network timeout can happen after inference was billed. Keep its hold
       // until the outcome is known; only definite provider rejections release it.
       const rejected =
@@ -836,7 +847,9 @@ async function ask(request, context) {
           'UnrecognizedClientException',
         ].includes(error.name) ||
         [400, 401, 403, 404, 413, 422, 429].includes(error.$metadata?.httpStatusCode);
-      if (rejected) await managedCredits.release(context, reservation).catch(() => {});
+      if (hold) {
+        if (rejected) await budget.releaseHold(hold).catch(() => {});
+      } else if (rejected) await managedCredits.release(context, reservation).catch(() => {});
       else await managedCredits.markUncertain(context, reservation).catch(() => {});
     }
     /* The provider's own message can carry the request, and sometimes the

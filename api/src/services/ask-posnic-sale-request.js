@@ -6,7 +6,7 @@ function linesFromQuestion(question) {
   const text = String(question || '').trim();
   const match =
     text.match(
-      /^(?:please\s+)?(?:create|make|prepare|start)\s+(?:(?:a|one|new)\s+)?sale\s+(?:with|for|of)\s+(.+)$/i
+      /^(?:please\s+)?(?:create|make|prepare|start)\s+(?:(?:a|an|one|new)\s+)?(?:sale|bill|invoice)\s+(?:with|for|of)\s+(.+)$/i
     ) || text.match(/^(?:please\s+)?sell\s+(.+)$/i);
   if (!match) return null;
   const basket = match[1]

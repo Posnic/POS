@@ -1,0 +1,128 @@
+'use strict';
+
+const moment=require('moment-timezone');
+const {policy,toMinor,fromMinor}=require('../utils/currency');
+const follow=/^(?:(?:use|try|at|make it|what about|change (?:it|the rate) to)\s+)?\d+(?:\.\d{1,2})?\s*(?:%|percent)(?:\s+(?:please|instead))?[.!?]?$/i;
+const ratePattern=/(?<![-+.\d])\d+(?:\.\d{1,2})?\s*(?:%|percent\b)/gi;
+function discovery(q){
+  if(/\b(?:partners?|vendors?|channels?|platforms?|marketplaces?|delivery|aggregators?|venues?|drivers?|affiliates?|referrals?|suppliers?|payout|payroll|pay out|transfer|configure|enable|set up)\b/i.test(q))return;
+  if(/\bcommissions?\b/i.test(q) && /\b(?:people|persons?|earns?|earned|sales|receipts?|staff|employees?|sellers?|team|cashiers?|salespeople|reps?|operators?)\b/i.test(q))return 'staffCommission';
+  if(/\b(?:shifts?|clocked (?:work )?sessions?|timecards?)\b/i.test(q) && /\b(?:takings|ticket value|bills?|sales|revenue|performance|turnover)\b/i.test(q))return 'shiftPerformance';
+}
+function topic(q){
+  if(/\b(?:staff|employees?|team|cashiers?|sellers?|salespeople|salespersons?|sales reps?|operators?)\b/i.test(q) &&
+    /\bcommissions?\b/i.test(q) && !/\b(?:pay out|send|transfer|set up|save|configure|enable|channels?|venues?|partners?)\b/i.test(q))return 'staff_commission';
+  if(/\bshifts?\b/i.test(q) && /\b(?:compare|comparing|comparison|performance|per shift|by shift|across shifts|shift breakdown)\b/i.test(q) &&
+    !/\b(?:create|edit|assign|schedule|change|swap|payout|payroll)\b/i.test(q))return 'shift_performance';
+}
+function resolve(question,previous,periodOnly){
+  if(previous?.intent!=='staff_commission'||!previous.scope?.branch_id)return;
+  if(follow.test(question.trim()))return {intent:previous.intent,period:previous.period,
+    teamSelection:{branch:previous.scope.branch_id,from:previous.scope.from,to:previous.scope.to}};
+  if(periodOnly)return {intent:previous.intent,commissionBps:previous.commissionBps,commissionBranch:previous.scope.branch_id};
+}
+function format(amount,setting){
+  return setting.currencyCode+' '+fromMinor(amount,setting).toFixed(setting.currencyDigits);
+}
+function percentage(minor,bps){
+  return Number((BigInt(minor)*BigInt(bps)+5000n)/10000n);
+}
+async function read(req,model,scope,intent,period,question,followup){
+  const {branchId:branch_id,licenseId:license}=req.tenantContext;
+  const base={scope,employee_ids:[],metrics:[]};
+  const stop=answer=>({...base,answer});
+  const commission=intent==='staff_commission';
+  if(followup.commissionBranch && followup.commissionBranch!==String(branch_id))
+    throw Object.assign(new Error('Reopen this report in the original outlet.'),{statusCode:403});
+  if(commission && !followup.teamSelection && !followup.commissionBps && !discovery(question))
+    return stop('Do you want a commission estimate for all outlet employees? Include the sales percentage and period.');
+  if(/\b(?:only|except|exclude|excluding|without|profit|margin|tax|gst|cash|card|upi|tiered|tiers|above|below|targets?|over|minimum|deduct|unpaid|payout|payroll|named|group by|other outlets?|all (?:outlets?|branches))\b/i.test(question))
+    return stop('This comparison uses posted sales for the current outlet and all assigned sellers. Remove the additional filters to continue.');
+  let rate;
+  if(commission){
+    const rates=question.match(ratePattern)||[];
+    rate=rates.length===1?Math.round(parseFloat(rates[0])*100):followup.commissionBps;
+    if(/(?:\d\s*,\s*\d|[-+]\s*\d+|(?:\d|\.)\s*(?:to|or|and|–)\s*\d+\s*%)/i.test(question.replace(/\b\d{4}-\d{1,2}-\d{1,2}\b/g,''))||
+       !Number.isInteger(rate)||rate<1||rate>10000||rates.length>1)
+      return stop('What commission rate should I use for '+String(period).replace(/_/g,' ')+'? Enter one percentage, such as 2.5%. I’ll estimate it on each employee’s posted sales after returns. No payout will be recorded.');
+    base.commissionBps=rate;
+  }
+  const start=scope.from?new Date(scope.from):new Date(0),end=new Date(Math.min(Date.now(),+new Date(scope.to)));
+  const branch=await req.db.collection('branches').findOne({_id:branch_id,license});
+  if(!branch)throw new Error('Outlet unavailable.');
+  const home=policy(branch);
+  const employees=await req.db.collection('users').find({license,'branch_access.branch_id':{$in:[branch_id,String(branch_id)]}},
+    {projection:{username:1}}).toArray();
+  const names=new Map(employees.map(u=>[String(u._id),u.username||'Unnamed employee']));
+  const mention=question.match(/\b(?:for (?:employee |cashier |seller )?|employee |cashier |seller )([\p{L}\p{N}._'-]+)/iu)?.[1];
+  if(mention && !/^(?:the|a|sales|all|each|every|commission[s]?|staff|this|last|today|yesterday|previous|my|our|employees?|cashiers?|sellers?|team|performance|shifts?|\d+)$/i.test(mention))
+    return stop('This report covers the outlet team. Ask for all employees, then search the report by username.');
+  const shifts=new Map(),records=new Map(),digits=new Map();
+  const local=date=>moment(date).tz(scope.timezone).format('YYYY-MM-DD HH:mm');
+  if(!commission){
+    const list=await req.db.collection('shifts').find({license,branch_id,clock_in:{$lte:end},
+      $or:[{clock_out:{$gt:start}},{clock_out:null}]},{projection:{clock_in:1,clock_out:1,user_id:1,status:1}})
+      .sort({clock_in:1,_id:1}).limit(501).toArray();
+    if(list.length>500)return stop('More than 500 shifts overlap this period. Select a shorter period.');
+    for(const shift of list){
+      const id=String(shift.user_id);
+      if(!names.has(id))continue;
+      if(!(shift.clock_in instanceof Date) || (shift.clock_out==null?shift.status!=='open':
+         !(shift.clock_out instanceof Date)||shift.clock_out<=shift.clock_in||shift.status==='open'))
+        return stop('A timecard has inconsistent clock times. Check shifts before comparing sales.');
+      if(!shifts.has(id))shifts.set(id,[]);
+      shifts.get(id).push(shift);
+      records.set(String(shift._id),{id,shift,totals:new Map()});
+    }
+  }
+  const cursor=req.db.collection('sales').aggregate([
+    ...model.employeeSalesStages({$gte:start,$lte:end}),
+    {$project:{date:1,seller:1,amount:1,currencyCode:1,currencyDigits:1,refund_reconciliation_pending:1}}
+  ],{maxTimeMS:15000});
+  let unmatched=0,overlaps=0,count=0;
+  for await(const sale of cursor){
+    if(!names.has(sale.seller)){unmatched++;continue;}
+    let key=sale.seller;
+    if(!commission){
+      const matches=(shifts.get(key)||[]).filter(s=>sale.date>=s.clock_in && (!s.clock_out || sale.date<s.clock_out));
+      if(matches.length!==1){if(matches.length)overlaps++;else unmatched++;continue;}
+      key=String(matches[0]._id);
+    }
+    if(sale.refund_reconciliation_pending)return stop('A return is pending reconciliation. Finish reconciliation before using these totals.');
+    const code=sale.currencyCode||home.currencyCode;
+    if(!/^[A-Z]{3}$/.test(code))return stop('Check receipt currency before calculating totals.');
+    const setting=policy({currencyCode:code,currencyDigits:sale.currencyDigits??(code===home.currencyCode?home.currencyDigits:undefined)});
+    if(digits.has(code)&&digits.get(code)!==setting.currencyDigits)return stop('Receipts have conflicting currency precision. Check currency settings.');
+    digits.set(code,setting.currencyDigits);
+    if(!records.has(key))records.set(key,{id:key,totals:new Map()});
+    const totals=records.get(key).totals;
+    if(!totals.has(code))totals.set(code,{setting,amount:0,bills:0});
+    const total=totals.get(code);
+    total.amount+=toMinor(sale.amount,setting);
+    if(!Number.isSafeInteger(total.amount))return stop('Choose a shorter period to calculate accurate totals.');
+    total.bills++;count++;
+  }
+  const rows=[],ids=[];
+  for(const {id,shift,totals} of records.values()){
+    const name=names.get(id);
+    const line=shift?[name,local(shift.clock_in),shift.clock_out?local(shift.clock_out):'Open']:[name];
+    if(!totals.size){rows.push([...line,0,'—','—']);ids.push(id);}
+    for(const {amount,bills,setting} of [...totals.values()].sort((a,b)=>a.setting.currencyCode.localeCompare(b.setting.currencyCode))){
+      const value=commission?percentage(amount,rate):Number((BigInt(amount)*2n+BigInt(bills))/(2n*BigInt(bills)));
+      rows.push([...line,bills,format(amount,setting),format(value,setting)]);
+      ids.push(id);
+    }
+  }
+  if(rows.length>500)return stop('Choose a shorter period to see all rows.');
+  rows.sort((a,b)=>a[0].localeCompare(b[0])||(commission?0:String(a[1]).localeCompare(String(b[1]))));
+  const excluded=(unmatched?' '+unmatched+(unmatched===1?' unmatched bill excluded.':' unmatched bills excluded.'):'')+(overlaps?' '+overlaps+(overlaps===1?' bill matched overlapping shifts and was excluded.':' bills matched overlapping shifts and were excluded.'):'');
+  const note=(commission?'Estimated on posted receipt totals after returns, including applicable tax and credit sales. Rounded once per seller and currency. No payout recorded.':
+    'Bills are matched to the seller from clock-in up to, but excluding, clock-out. Only sales in this period count. Shift times use '+scope.timezone+'.')+
+    ' Unassigned sellers are excluded.';
+  return {...base,employee_ids:[...new Set(ids)],answer:(commission?'Commission estimate at '+rate/100+'%':'Shift comparison')+
+      ' · '+count+(count===1?' matched bill at ':' matched bills at ')+scope.outlet+'.'+excluded,
+    presentation:{version:1,title:(commission?'Sales commissions':'Sales by shift')+' · '+String(period).replace(/_/g,' '),
+      columns:commission?['Employee','Bills','Sales','Estimate at '+rate/100+'%']:['Employee','Clock in','Clock out','Bills','Sales','Average bill'],
+      layout:'visitHistory',compactPages:true,paginate:true,rows,note:rows.length?note:'No matching records for this period. '+note}};
+}
+module.exports={read,topic,follow,resolve,discovery};

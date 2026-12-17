@@ -1,0 +1,34 @@
+'use strict';
+
+// A stock cost can be an input to an earnings calculation. "Goods left on
+// the shelf at cost" alone still refers to inventory, not retained income.
+function incomeAfterCosts(text) {
+  const costs=/\b(?:overheads?|expenses?|cogs|costs?|kharch\w*)\b|खर्च|लागत|செலவு/iu;
+  const earnings=/\b(?:earnings?|earned|profit|income|takings|turnover|revenue|margin|munafa)\b|मुनाफ|कमाई|லாபம்/iu;
+  const remainder=/\b(?:left|keep|kept|remain\w*|bacha)\b|बच/iu;
+  const operating=/\b(?:overheads?|expenses?|(?:operating|running|shop|store|business) costs?|kharch\w*)\b|खर्च/iu;
+  return costs.test(text) && (earnings.test(text) || (remainder.test(text) && operating.test(text)));
+}
+function earningsRatio(text) {
+  return /\b(?:margins?|(?:percentage|percent|proportion|share|fraction|ratio) of (?:our |the |my )?(?:revenue|takings|sales|turnover)|profit (?:percentage|percent|ratio))\b|प्रतिशत|சதவீத/iu.test(text);
+}
+// Keep the modifier bound to its cost type. A request can mention both
+// "after product costs" and "before overheads" in either order.
+const expenseQualifier=/\b(before|after|ahead of)\s+(?:(?:paying|deducting|subtracting|taking out|all|the|our|my|other|recorded)\s+)*(?:(?:operating|business|shop|store|running|cash book|cashbook)\s+(?:costs?|expenses?|overheads?)|expenses?|overheads?)\b/gu;
+function expenseBasis(question) {
+  const text=question.normalize('NFC').toLowerCase().replace(/[-\s]+/gu,' ')
+    .replace(/\b(?:stock|inventory) costs?\b/g,'cogs');
+  if (!/\b(?:earn(?:ed|ings)?|made|profit|left|keep|kept|remain(?:ed|s)?|munafa|laabh)\b|मुनाफा|लाभ|कमाई|லாபம்|இலாபம்/u.test(text) &&
+      !earningsRatio(text))return;
+  // A shop total cannot answer a filtered, hypothetical or scheduled request.
+  if (/\b(?:net|gross|why|forecasts?|predict|next|tomorrow|employees?|cashiers?|customers?|suppliers?|categor(?:y|ies)|branch(?:es)?|items?|sku|by|excluding|without|products|product wise|stock|units|inventory|per|send|schedule|email|weekly|monthly|daily|how to|what if|would|could have|rent|wages|tax(?:es)?|except|only)\b|[%₹$]/u.test(text))return;
+  const qualifiers=new Set(Array.from(text.matchAll(expenseQualifier),match=>match[1]));
+  const before=qualifiers.has('before') || qualifiers.has('ahead of') ||
+    /\b(?:expenses?|overheads?|kharch[ae])\s+se\s+p[ae]hle\b|खर्च(?:ों|े|ा)? से पहले|செலவு(?:களு)?க்கு முன்/u.test(text);
+  const after=qualifiers.has('after') ||
+    /\b(?:expenses?|overheads?|kharch[ae])\s+ke\s+baad\b|खर्च(?:ों|े|ा)? के बाद|செலவு(?:களு)?க்குப்? பிறகு/u.test(text);
+  if ((before && after) || /\b(?:before and after|after and before) (?:operating |shop )?(?:expenses?|overheads?)\b/.test(text))return 'financial_summary';
+  if (before)return 'gross_profit';
+  if (after)return 'profit';
+}
+module.exports={incomeAfterCosts,earningsRatio,expenseBasis};

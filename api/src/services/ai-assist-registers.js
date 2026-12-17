@@ -1,0 +1,250 @@
+'use strict';
+
+const moment = require('moment-timezone');
+const {policy,toMinor,fromMinor} = require('../utils/currency');
+const {REGISTER_STATUS} = require('../constants/registers.constants');
+const intents = ['cash_balance','register_outliers','register_variance','tender_reconciliation'];
+
+function allowed(req) {
+  return req.user?.access?.report?.read === true && req.user.access.sales?.session_filter !== true &&
+    req.user.access.register?.read !== false && require('../controllers/dashboard.controller').canSeeFinancials(req.user);
+}
+
+function comparisonTopic(text) {
+  return /\b(?:tills?|drawers?|registers?)\b/i.test(text) &&
+    /\b(?:cash|shortfall|shortage|overage|difference|gap|mismatch|discrepancy|variance)\b/i.test(text) &&
+    /\b(?:normal(?:ly)?|usual(?:ly)?|typical(?:ly)?|baseline|historical|previous closes|past closes)\b/i.test(text) &&
+    !/\b(?:card|upi|bank|employees?|sales|customers?|suppliers?|purchases?|expenses?|send|approve|change|transfer|adjust|open)\b/i.test(text);
+}
+
+function unusualCash(text) {
+  return /\b(?:unusual|outliers?|abnormal|irregular|unexpected|suspicious|anomal(?:y|ies|ous)|larger than (?:usual|normal)|out of (?:line|the ordinary))\b/i.test(text) &&
+    /\b(?:tills?|drawers?|registers?|cash)\b/i.test(text) &&
+    /\b(?:discrepanc\w*|mismatch\w*|variances?|short(?:falls?|ages?)?|overages?|differences?|out of balance|off by|counts?|cash gaps?|closings?|closes?)\b/i.test(text) &&
+    !/\b(?:card|upi|bank|sales|suppliers?|purchases?|expenses?)\b/i.test(text);
+}
+
+function intentFrom(text) {
+  if (/\b(?:open|close|pay|transfer|add|remove|change|adjust|how to|send|email|bank|settlement|customers?|suppliers?)\b/i.test(text) &&
+      !/\bopen (?:tills|registers|drawers)\b/i.test(text)) return;
+  if (unusualCash(text)) return 'register_outliers';
+  if (/\b(?:cash|tills?|drawers?|registers?|card|upi)\b/i.test(text) &&
+      /\b(?:reconcil\w*|discrepanc\w*|mismatch\w*|variances?|short(?:ages?)?|overages?|differences?|out of balance)\b/i.test(text))
+    return /\b(?:payments?|tenders?|card|upi)\b/i.test(text) ? 'tender_reconciliation' : 'register_variance';
+  if (/\bcash (?:balance|on hand|in (?:the |our |my )?(?:till|drawer|register))\b|\b(?:drawer|till|register) balance\b/i.test(text)) return 'cash_balance';
+}
+
+function tender(value) {
+  const key=String(value||'').trim().toLowerCase().replace(/[ -]/g,'');
+  if (!key) throw Error('Missing tender');
+  return ['creditcard','debitcard'].includes(key)?'card':key;
+}
+
+function tally(session,amount) {
+  const totals=new Map();
+  function add(key,value) {
+    const sum=(totals.get(key)||0)+value;
+    if (!Number.isSafeInteger(sum)) throw Error('Overflow');
+    totals.set(key,sum);
+  }
+  for (const entry of session.register_sales||[]) {
+    let split=entry.multi_payment;
+    if (typeof split==='string' && split) split=JSON.parse(split);
+    if (entry.currencyCode && session.currencyCode && entry.currencyCode!==session.currencyCode) throw Error('Currency mismatch');
+    if (Array.isArray(split) && !split.length) split=null;
+    if (split && (typeof split!=='object'||Array.isArray(split))) throw Error('Invalid split');
+    if (split && Object.keys(split).length) {
+      let sum=0n;
+      for (const [method,value] of Object.entries(split)){
+        const units=amount(value);
+        sum+=BigInt(units);
+        add(tender(method),units);
+      }
+      if(entry.register_amount!=null && sum!==BigInt(amount(entry.register_amount)))throw Error('Split mismatch');
+    } else {
+      const key=tender(entry.register_paymentmode);
+      if(['multi','multipayment','split'].includes(key))throw Error('Missing split');
+      add(key,amount(entry.register_amount));
+    }
+  }
+  add('cash',amount(session.opening_float??0));
+  for (const move of session.cashInOutDetail||[]) {
+    add('cash',amount(move.cashin_amount??0));
+    add('cash',-amount(move.cashout_amount??0));
+  }
+  return totals;
+}
+
+// Use one historical window per report. A close under review must never
+// influence its own threshold or the thresholds of other rows in that report.
+async function unusualClosings(req,model,sessions,range,amount,fmt,money,label,base,projection) {
+  const {branchId:branch_id,licenseId:license}=req.tenantContext;
+  const registers=new Map();
+  for (const row of sessions) {
+    const key=String(row.register_id || '');
+    if (key) registers.set(key,[]);
+  }
+  const start=moment.tz(range.start_date,model.timeZone).subtract(90,'days').toDate();
+  const history=req.db.collection('cashregister').find({
+    license,branch_id,register_status:REGISTER_STATUS.CLOSED,
+    register_closedate:{$gte:start,$lt:new Date(range.start_date)},
+    training:{$ne:true},is_training:{$ne:true},deleted:{$ne:true},is_deleted:{$ne:true}
+  },{projection}).sort({register_closedate:-1,_id:-1}).maxTimeMS(8000);
+  function difference(row) {
+    if (row.payment_correction_locks?.length ||
+        (row.currencyCode && row.currencyCode!==money.currencyCode) ||
+        (row.currencyDigits!=null && row.currencyDigits!==money.currencyDigits)) return null;
+    try {
+      const delta=amount(row.closing_counted)-amount(row.closing_expected);
+      if (!Number.isSafeInteger(delta) || (row.over_short!=null && amount(row.over_short)!==delta)) return null;
+      return delta;
+    } catch { return null; }
+  }
+  let rejected=0;
+  for await (const row of history) {
+    const values=registers.get(String(row.register_id));
+    if (!values || values.length>=30) continue;
+    const delta=difference(row);
+    if (delta==null) rejected++;
+    else values.push(Math.abs(delta));
+  }
+  const limits=new Map();
+  for(const [key,values] of registers) {
+    const cutoff=require('./ai-assist-outlier-limit')(values);
+    if(cutoff!=null) limits.set(key,cutoff);
+  }
+  let flags=0,unknown=0,unverified=0;
+  const results=sessions.map(row=>{
+    const key=String(row.register_id),limit=limits.get(key),delta=difference(row);
+    const name=(row.register_name||'Register')+' · '+moment(row.register_closedate).tz(model.timeZone).format('DD MMM HH:mm');
+    const result=delta==null?'Check records':limit==null?'Insufficient history':
+      Math.abs(delta)>limit?'Unusual':'Within range';
+    if (delta==null) unverified++;
+    else if (limit==null) unknown++;
+    else if (Math.abs(delta)>limit) flags++;
+    const variance=delta==null?'—':delta===0?'Balanced':(delta<0?'Short ':'Over ')+fmt(Math.abs(delta));
+    return [name,variance,limit==null?'—':fmt(limit),registers.get(key)?.length||0,result];
+  });
+  const rank={'Unusual':0,'Check records':1,'Insufficient history':2,'Within range':3};
+  results.sort((a,b)=>rank[a[4]]-rank[b[4]]);
+  const stats=[['Closed sessions',sessions.length],['Unusual',flags],['Insufficient history',unknown],['Unverified',unverified]];
+  const code=money.currencyCode||money.currencySymbol;
+  const compared=sessions.length-unknown-unverified;
+  return {...base,metrics:stats.map(([label,value])=>({label,value})),
+    answer:flags+(flags===1?' unusual cash difference among ':' unusual cash differences among ')+compared+(compared===1?' comparable close. ':' comparable closes. ')+
+      (unknown+unverified)+' could not be assessed. Review counts and cash movements before drawing conclusions.',
+    presentation:{version:1,layout:'visitHistory',paginate:true,title:label+' · Unusual cash differences · '+code,currency:code,stats,
+      columns:['Register / closed','Difference','Limit','Prior closes','Result'],rows:results,
+      note:'Flags absolute differences above the upper quartile plus 1.5 times the interquartile range. Uses 8–30 recent verified closes per register in the 90 days before this period. '+rejected+' historical records excluded due to inconsistent or missing values.'}};
+}
+
+async function read(req,model,intent,period,range) {
+  const {branchId:branch_id,licenseId:license}=req.tenantContext;
+  const branch=await req.db.collection('branches').findOne({_id:branch_id,license});
+  if (!branch) throw Error('Outlet unavailable');
+  const money=policy(branch);
+  const amount=x=>{
+    if (!['number','string'].includes(typeof x)) throw Error('Invalid amount');
+    return toMinor(x,money);
+  };
+  const fmt=n=>fromMinor(n,money).toFixed(money.currencyDigits);
+  const live=intent==='cash_balance' && period==='today';
+  const all=intent==='tender_reconciliation';
+  const query=live?{register_status:REGISTER_STATUS.OPENED}:
+    {register_status:REGISTER_STATUS.CLOSED,register_closedate:{$gte:new Date(range.start_date),$lte:new Date(range.end_date)}};
+  const outliers=intent==='register_outliers';
+  Object.assign(query,{training:{$ne:true},is_training:{$ne:true},deleted:{$ne:true},is_deleted:{$ne:true}});
+  const projection={register_id:1,register_name:1,register_closedate:1,register_opendate:1,closing_counted:1,
+    closing_expected:1,over_short:1,currencyCode:1,currencyDigits:1,payment_correction_locks:1,parked_checkout_locks:1};
+  if (live||all) Object.assign(projection,{opening_float:1,cashInOutDetail:1,register_sales:1,countedAmount:1});
+  const sessions=await req.db.collection('cashregister').find({...query,license,branch_id},{projection})
+    .sort({register_closedate:-1,_id:-1}).limit(501).maxTimeMS(5000).toArray();
+  const source='Register report',link='#/registerreport';
+  const base={source,link,metrics:[]};
+  const label=live?'Open registers now':'Registers closed · '+period.replace(/_/g,' ');
+  if (!sessions.length) return {...base,...(intent==='register_variance'?{needsAttention:false}:{}),answer:live?'There are no open tills at this outlet.':'No registers closed in the selected period.'};
+  if (sessions.length>500) return {...base,...(intent==='register_variance'?{needsAttention:true}:{}),tooManySessions:true,answer:'More than 500 sessions match. Choose a shorter period.'};
+  if(outliers) return unusualClosings(req,model,sessions,range,amount,fmt,money,label,base,projection);
+  const rows=[];
+  let gaps=0,differences=0,total=0;
+  for (const s of sessions) {
+    const date=live?s.register_opendate:s.register_closedate;
+    const name=(s.register_name||'Register')+' · '+(date?moment(date).tz(model.timeZone).format('DD MMM HH:mm'):'Unknown start');
+    const lines=[];
+    try {
+      if (s.payment_correction_locks?.length || s.parked_checkout_locks?.length || (s.currencyCode && s.currencyCode!==money.currencyCode) ||
+          (s.currencyDigits!=null && s.currencyDigits!==money.currencyDigits)) throw Error('Cannot reconcile');
+      const totals=all||live?tally({...s,currencyCode:money.currencyCode},amount):new Map();
+      if (live) {
+        const expected=totals.get('cash');
+        if (!Number.isSafeInteger(total+expected)) throw Error('Overflow');
+        total+=expected;
+        rows.push([name,fmt(expected)]);
+        continue;
+      }
+      const counted=new Map();
+      if (all) for (const entry of s.countedAmount||[]) {
+        const key=tender(entry.paymenttype);
+        if (counted.has(key)) throw Error('Duplicate count');
+        counted.set(key,amount(entry.value));
+      }
+      for (const key of all?['cash','card','upi']:['cash']) {
+        const cash=key==='cash';
+        const expected=cash?amount(s.closing_expected):totals.get(key)||0;
+        const actual=cash?(s.closing_counted==null?null:amount(s.closing_counted)):counted.get(key);
+        if (!cash && actual==null && !totals.has(key)) continue;
+        const diff=actual==null?null:actual-expected;
+        if(diff!==null && !Number.isSafeInteger(diff))throw Error('Unsafe variance');
+        if(cash && counted.has(key) && counted.get(key)!==actual)throw Error('Count conflict');
+        if (cash && s.over_short!=null && amount(s.over_short)!==diff) throw Error('Close conflict');
+        lines.push([name+(all?' · '+key.toUpperCase():''),fmt(expected),actual==null?'Uncounted':fmt(actual),
+          diff==null?'—':diff===0?'Balanced':(diff>0?'Over ':'Short ')+fmt(Math.abs(diff))]);
+      }
+      for (const line of lines) {
+        rows.push(line);
+        if (line[3]==='—') gaps++;
+        else if (line[3]!=='Balanced') differences++;
+      }
+    } catch {
+      gaps++;
+      rows.push(live?[name,'Check records']:[name,'—','—','Check records']);
+    }
+  }
+  const code=money.currencyCode||money.currencySymbol;
+  const stats=live?[['Open tills',String(sessions.length)],['Expected cash',gaps?'Unavailable':fmt(total)]]:
+    [['Closed sessions',String(sessions.length)],['Differences',String(differences)],['Unverified',String(gaps)]];
+  return {...base,metrics:stats.map(([label,value])=>({label,value})),
+    ...(intent==='register_variance'?{needsAttention:differences>0 || gaps>0}:{}),
+    answer:live?(gaps?'Some tills need review. No combined balance is available.':'Expected cash in open tills is '+code+' '+fmt(total)+'.'):
+      differences+(differences===1?' difference':' differences')+' and '+gaps+(gaps===1?' unverified entry':' unverified entries')+
+      ' across '+sessions.length+(sessions.length===1?' closed session.':' closed sessions.'),
+    presentation:{version:1,layout:'visitHistory',paginate:true,currency:code,stats,title:label+' · '+code,
+      columns:live?['Register / opened','Expected cash']:['Register / closed','Expected','Counted','Result'],rows,
+      note:live?'Opening floats plus cash payments and cash in, less cash out. Count the drawers to verify.':
+        'Cash uses saved closing figures.'+(all?' Card and UPI compare register payments with operator counts. Bank settlements are separate.':'')}};
+}
+
+function fingerprint(branch,intent,period,from,to,view) {
+  return require('node:crypto').createHash('sha256').update(JSON.stringify([
+    String(branch),intent,period,new Date(from),new Date(to),view
+  ])).digest('hex');
+}
+
+async function checkExport(req,res){
+  const {report_branch,from,to,period,intent,check}=req.body||{};
+  const platform=require('./ask-posnic-platform.service');
+  if(!req.assistAccess?.cloud || !allowed(req) || report_branch!==String(req.tenantContext.branchId) ||
+      !platform.capabilityAllowed(await platform.getPreferences(req),'insights',req.user))
+    return res.status(403).json({type:'error',message:'Register and financial report access at the original outlet is required.'});
+  const valid=s=>typeof s==='string' && Number.isFinite(Date.parse(s)) && new Date(s).toISOString()===s;
+  if(!intents.includes(intent)||!valid(from)||!valid(to)||from>to||typeof period!=='string'||
+      !/^[a-z_]{1,40}$/.test(period)||typeof check!=='string'||!/^[a-f0-9]{64}$/.test(check))
+    return res.status(400).json({type:'error',message:'Request a fresh register report.'});
+  const model=await require('../controllers/dashboard.controller').ensureContext(req);
+  const result=await read(req,model,intent,period,{start_date:new Date(from),end_date:new Date(to)});
+  if(!result.presentation?.rows.length || fingerprint(report_branch,intent,period,from,to,result.presentation)!==check)
+    return res.status(409).json({type:'error',message:'Register figures changed. Run the report again before downloading.'});
+  return res.json({type:'success',data:{view:result.presentation,check}});
+}
+
+module.exports={fingerprint,checkExport,comparisonTopic,unusualCash,allowed,intentFrom,intents,read};

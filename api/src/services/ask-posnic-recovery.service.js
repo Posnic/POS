@@ -498,14 +498,17 @@ async function recoverSchedule(db, context, value, input, options = {}) {
       running_at: row.running_at || { $exists: false },
     },
     {
+      $push: { activity: { $each: [{status:'reviewed',at:new Date()}], $slice:-50 } },
       $set: {
         enabled: false,
         last_status: 'reviewed',
+        // A reviewed delivery may already have reached the recipient.
+        ...(row.report==='stockout_alert' ? {stock_checked_until:new Date(),stock_after_id:null} : {}),
         last_error: null,
         next_run_at: next,
         recovery: proof,
       },
-      $unset: { running_at: '', running_claim: '', delivering_at: '' },
+      $unset: { running_at: '', running_claim: '', run_phase:'', delivering_at: '' },
     }
   );
   if (changed.modifiedCount !== 1)

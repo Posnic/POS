@@ -1,0 +1,197 @@
+'use strict';
+
+const { ObjectId } = require('mongodb');
+const jwt = require('jsonwebtoken');
+const platform = require('./ask-posnic-platform.service');
+const invoiceSync = require('./invoice-sync');
+const { currentSecret } = require('../db/tenant-context');
+const { currencyCode } = require('../utils/currency-label');
+const { receiptSessionDates } = require('./ai-assist-recorded-sales');
+const audience = 'posnic-assist-invoice-payment';
+const secret = () => currentSecret('SESSION_SECRET', process.env.ASK_POSNIC_ACTION_SECRET || undefined);
+const methods = {cash:'Cash', card:'Card', upi:'UPI', cheque:'Cheque', 'bank transfer':'Bank transfer'};
+const amountPattern = /^(?:(INR|₹)\s*)?(\d+(?:\.\d{1,2})?)(?:\s+(?:by\s+|in\s+)?(cash|card|upi|cheque|bank transfer))?$/i;
+const fail = (message, statusCode) => { throw Object.assign(new Error(message), { statusCode }); };
+
+function terms(text) {
+  if (!text) return {};
+  const method = methods[text.toLowerCase()];
+  if (Object.hasOwn(methods,text.toLowerCase())) return { method };
+  const match = amountPattern.exec(text);
+  return match && { amount: Number(match[2]), ...(match[1] && { currency:'INR' }),
+    ...(match[3] && { method:methods[match[3].toLowerCase()] }) };
+}
+
+async function authorize(req) {
+  await require('./ai-assist-access').requireMode(req, 'write');
+  const prefs = await platform.getPreferences(req);
+  if (!require('./ai-assist-invoice-list').canRead(req) ||
+      !require('./ai-assist-operator').allowed(req.user, 'sales', 'write') ||
+      !platform.capabilityAllowed(prefs, 'actions', req.user) || !prefs.allowed_actions.includes('sale_checkout'))
+    fail('You need sales checkout permission to collect an invoice payment.', 403);
+  if (['false','0','off','no','disabled','disable'].includes(String(req.assistFeatureValues?.invoices_enable).toLowerCase()))
+    fail('Invoices are disabled for this outlet.', 403);
+}
+
+async function findInvoice(req, draft) {
+  const { branchId, licenseId } = req.tenantContext;
+  const filter = { branch_id:branchId, license:licenseId };
+  if (draft.id) filter._id = new ObjectId(draft.id);
+  else filter.invoice_id = draft.number;
+  if (req.user.access?.sales?.session_filter === true) {
+    filter.created_date = await receiptSessionDates(req, req.db);
+    if (!filter.created_date) fail('Open an outlet session to collect invoice payments.', 403);
+  }
+  const docs = await req.db.collection('invoices').find(filter).limit(2).toArray();
+  return docs.length === 1 ? docs[0] : null;
+}
+
+// Normalize payment wording before parsing amounts. A receipt does not imply
+// cash, and a reference number must not be mistaken for the amount received.
+function collectionText(input) {
+  const text=input.trim().replace(/[.!?।]$/, '')
+    .replace(/^(?:yeah|okay|ok|uh|um)[,\s]+/i,'')
+    .replace(/^so[,\s]+/i,'')
+    .replace(/\s*[—,]\s*(?:uh|um)\s*[—,]\s*/gi,' ')
+    .replace(/^(?:please|can you|could you)\s+/i,'');
+  const dictated=/^(?:we|I)\s+(?:got|received)\s+(?:a\s+)?payment\s+(?:of\s+)?(.+?)\s+(?:for|against|on)\s+invoice\s+#?([\w./-]{1,100})[,\s]+(?:(?:can|could|would) you\s+)?(?:please\s+)?(?:log|record|apply)\s+(?:that|it|this)$/i.exec(text);
+  if (dictated) return 'Record '+dictated[1]+' for invoice '+dictated[2];
+  const localized=/^(?:(?:customer|கஸ்டமர்|ग्राहक)\s+)?(?:invoice|இன்வாய்ஸ்|इनवॉइस)\s+#?([\w./-]{1,100}?)(?:\s+(?:ke liye|के लिए)|[-\s]+க்கு)\s+(.+?)\s+(?:(?:received(?: amount)?|payment|भुगतान)\s+(?:record|दर्ज)\s+(?:karo|kijiye|करें|करो)|(?:ரசீது|பணம்|பணம் பெற்றதை)\s+பதிவு\s+(?:செய்யவும்|செய்|செய்யுங்கள்))$/iu.exec(text);
+  if (localized) return 'Record '+localized[2]+' for invoice '+localized[1];
+  return text.replace(/^log\s+(?=(?:a\s+)?payment\b)/i,'Record ')
+    .replace(/\s+received\s+(?=(?:for|against|on|towards?)\s+invoice\b)/i,' ');
+}
+
+async function paymentCurrency(req,sale){
+  const declared=sale.currencyCode||sale.currency_code||sale.currency;
+  if(declared)return currencyCode(declared);
+  const branch=await req.db.collection('branches').findOne({_id:req.tenantContext.branchId,license:req.tenantContext.licenseId},
+    {projection:{currency:1,currencyCode:1,currency_code:1}});
+  return currencyCode(branch?.currencyCode||branch?.currency_code||branch?.currency||'');
+}
+
+// The invoice ledger settles in hundredths. Do not silently round a finer
+// balance or accept a fractional payment for a whole-unit currency.
+function canSettle(sale,invoice,currency,amount){
+  const {policy,toMinor}=require('../utils/currency');
+  const codes=[sale.currencyCode,sale.currency_code,invoice.currencyCode,invoice.currency_code]
+    .filter(v=>v!=null && v!=='');
+  if(codes.some(v=>v!==currency))return false;
+  // Older invoices may use the full dropdown label instead of the ISO field.
+  for(const label of [sale.currency,invoice.currency]){
+    if(label==null || label==='')continue;
+    const code=currencyCode(label);
+    if(code && code!==currency)return false;
+  }
+  const precisions=[sale.currencyDigits,sale.currency_digits,invoice.currencyDigits,invoice.currency_digits]
+    .filter(v=>v!=null);
+  const digits=precisions[0]??policy({currencyCode:currency}).currencyDigits;
+  if(!Number.isInteger(digits)||digits<0||digits>4||precisions.some(v=>v!==digits))return false;
+  const places=Math.min(2,digits);
+  return [amount,sale.sales_total??sale.total??sale.items_total,sale.payment_pending,sale.partial_balance]
+    .every(v=>{
+      if(v==null || v==='')return true;
+      try{return toMinor(v,{currencyDigits:places})/(10**places)===Number(v);}
+      catch{return false;}
+    });
+}
+
+async function prepare(req, question) {
+  const text = collectionText(question);
+  const match = /^(?:please\s+)?(?:record|collect|receive|apply)\s+(?:(?:a\s+)?payment\s*(?:of\s+)?)?(.*?)\s*(?:against|on|for|towards?|to)\s+(?:(?:the|this)\s+)?invoice(?:\s+#?([\w./-]{1,100}))?$/i.exec(text);
+  let draft;
+  if (match) {
+    const parsed = terms(match[1].trim());
+    if (!parsed) return { answer:'Which amount and payment method should I use? Include the invoice number.', intent:'receipt_help' };
+    draft = { ...parsed, number:match[2] };
+    if (!draft.number && /^[a-f0-9]{24}$/i.test(req.body.invoice_context || '')) draft.id = req.body.invoice_context;
+  } else {
+    const parsed = terms(text);
+    const number = /^(?:invoice\s+#?|#)([\w./-]{1,100})$/i.exec(text);
+    if ((!parsed && !number) || !req.body.conversation_id) return null;
+    const previous = await platform.previousAnswer(req, req.body.conversation_id);
+    if (!previous?.invoice_payment_draft) return null;
+    draft = { ...previous.invoice_payment_draft, ...(number ? {number:number[1], id:undefined} : parsed) };
+  }
+  await authorize(req);
+  const ask = answer => ({ intent:'invoice_payment_details', answer, invoice_payment_draft:draft });
+  if (!draft.id && !draft.number) return ask('Which invoice is this payment for? Enter “invoice” followed by its number.');
+  const invoice = await findInvoice(req, draft);
+  if (!invoice) return { intent:'receipt_help', answer:'I could not identify one invoice with that number in this outlet.' };
+  draft.id = String(invoice._id);
+  const number = invoice.invoice_id;
+  if (!invoice.sale_id || invoice.status === 'cancelled') return { intent:'invoice_lookup', invoice_id:draft.id, answer:'Open invoice '+number+' to review its status before collecting payment.' };
+  const sale = await invoiceSync.loadInvoiceSale(invoice.sale_id, invoice._id, req.tenantContext);
+  const snapshot = invoiceSync.snapshotFromSale(sale);
+  if (!snapshot || snapshot.balance <= 0) return { intent:'invoice_lookup', invoice_id:draft.id, answer:'There is no collectible balance available for invoice '+number+'.' };
+  const currency = await paymentCurrency(req,sale);
+  if(!currency || !canSettle(sale,invoice,currency,draft.amount) || (invoice.customer_id && String(invoice.customer_id)!==String(sale.customer_id)))
+    return {intent:'invoice_lookup',invoice_id:draft.id,answer:'Check the customer, currency and amount precision on invoice '+number+' before collecting a payment.'};
+  if (draft.currency && draft.currency !== currency) return { intent:'receipt_help', answer:'The requested currency differs from the invoice currency. Review the invoice before recording a payment.' };
+  // A method-only reply must not transfer a pending amount to a changed
+  // sale or silently collect it again after another till has settled it.
+  const identity=invoiceSync.paymentIdentity(sale,invoice);
+  const binding=require('node:crypto').createHash('sha256')
+    .update(JSON.stringify([draft.id,String(sale._id),identity,snapshot.balance,currency])).digest('hex');
+  if (draft.binding && draft.binding!==binding)
+    return {intent:'invoice_lookup',invoice_id:draft.id,
+      answer:'The invoice or its balance changed while you were entering the payment. Check recent payments and start again. Nothing was recorded here.'};
+  draft.binding=binding;
+  if (draft.amount == null) return ask('How much was received for invoice '+number+'? The balance is '+currency+' '+snapshot.balance.toFixed(2)+'.');
+  const { error } = invoiceSync.paymentAmount(draft.amount,snapshot.balance);
+  if (error) { delete draft.amount; return ask(error+'. What amount was received?'); }
+  if (!draft.method) return {
+    ...ask('How was the payment received for invoice '+number+'? Amount received · '+currency+' '+draft.amount.toFixed(2)),
+    suggestions:Object.values(methods),
+  };
+  // Bind the visible invoice and amounts to the same signed decision on every retry.
+  const collection = {
+    request_id:new ObjectId().toHexString(), branch_id:String(req.tenantContext.branchId),
+    invoice_id:draft.id, number:String(number), method:draft.method, currency,
+    amount:Math.round(draft.amount*100), due:Math.round(snapshot.balance*100),
+  };
+  const token = jwt.sign({ ...platform.scope(req), invoice:draft.id, sale:String(sale._id), amount:draft.amount,
+    method:draft.method, identity, balance:snapshot.balance, request_id:collection.request_id, collection }, secret(), { algorithm:'HS256', audience, expiresIn:'10m' });
+  return { intent:'invoice_payment_review', invoice_id:draft.id, invoice_payment_review:token, collection,
+    summary:'Confirm the payment received for invoice '+number+'.',
+    presentation:{version:1,title:'Invoice '+number,columns:['Payment method','Received','Remaining balance'],
+      rows:[[draft.method,currency+' '+draft.amount.toFixed(2),currency+' '+(snapshot.balance-draft.amount).toFixed(2)]]},
+    answer:'Record '+currency+' '+draft.amount.toFixed(2)+' by '+draft.method+' against invoice '+number+'? The remaining balance will be '+currency+' '+(snapshot.balance-draft.amount).toFixed(2)+'.' };
+}
+
+async function confirm(req,res) {
+  await authorize(req);
+  let review;
+  try { review = jwt.verify(req.body.token,secret(),{ algorithms:['HS256'], audience }); }
+  catch { fail('Review the invoice payment again.',400); }
+  if (Object.entries(platform.scope(req)).some(([key,value]) => review[key] !== value)) fail('Review this payment in the original outlet and operator account.',403);
+  const invoice = await findInvoice(req,{id:review.invoice});
+  if (!invoice || invoice.status === 'cancelled' || String(invoice.sale_id) !== review.sale) fail('The invoice changed. Review the payment again.',409);
+  const sale=await invoiceSync.loadInvoiceSale(invoice.sale_id,invoice._id,req.tenantContext);
+  if(!sale || !review.collection || review.identity!==invoiceSync.paymentIdentity(sale,invoice) ||
+      review.collection.currency!==await paymentCurrency(req,sale))
+    fail('The customer, invoice or currency changed. Review the payment again.',409);
+  req.assistPaymentIdentity=review.identity;
+  if (Object.hasOwn(req.body,'collection')) {
+    if (!review.collection || !require('node:util').isDeepStrictEqual(req.body.collection,review.collection) ||
+        String(invoice.invoice_id)!==review.collection.number)
+      fail('The payment details changed. Review this invoice again.',409);
+    req.assistCollection=review.collection;
+  }
+  req.params.id = review.invoice;
+  req.assistInvoiceBalance = review.balance;
+  req.assistInvoiceSale = review.sale;
+  req.body = { amount:review.amount, method:review.method, request_id:review.request_id };
+  return require('../controllers/invoices.controller').payment(req,res);
+}
+
+async function proposal(req, command, question = command) {
+  const data = await prepare(req,command);
+  if (!data) return null;
+  const conversation_id = await platform.saveMessage(req,req.body.conversation_id,'user',{question});
+  const { invoice_payment_review, collection, ...message } = data;
+  await platform.saveMessage(req,conversation_id,'assistant',message);
+  return {...message,invoice_payment_review,collection,conversation_id};
+}
+
+module.exports = { proposal, confirm };
