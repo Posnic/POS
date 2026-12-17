@@ -11,32 +11,35 @@
     const line = workspace?.presentation === 'compact' &&
       workspace.lines?.find(row => row.productId === input?.productId);
     if (!line || !/^[a-f0-9]{24}$/i.test(line.productId) || !Number.isFinite(line.sellingPrice) || line.sellingPrice < 0)
-      throw Error('Select a product with a valid price in the current sale.');
+      throw Error(PosnicPro.i18n.t('lang_product_ticket_product_price', 'Select a product with a valid price in the current sale.'));
     const item = await new Promise((resolve, reject) => {
       PosnicPro.get('items/' + line.productId, result => resolve(result?.type === 'success' ? result.data : null),
-        () => reject(Error('Cannot load this product. Check the shop connection.')));
+        () => reject(Error(PosnicPro.i18n.t('lang_product_ticket_connection', 'Cannot load this product. Check the shop connection.'))));
     });
     const code = String(item?.barcode_id ?? '').trim();
-    if (!item) throw Error('This product is unavailable in the current shop.');
-    if (!code) throw Error('Add a barcode to this item in Inventory before printing a ticket.');
-    if (!/^[ -~]{1,80}$/.test(code)) throw Error('This barcode cannot be printed as Code 128.');
+    if (!item) throw Error(PosnicPro.i18n.t('lang_product_ticket_unavailable', 'This product is unavailable in the current shop.'));
+    if (!code) throw Error(PosnicPro.i18n.t('lang_product_ticket_missing_code', 'Add a barcode to this item in Inventory before printing a ticket.'));
+    if (!/^[ -~]{1,80}$/.test(code)) throw Error(PosnicPro.i18n.t('lang_product_ticket_invalid_code', 'This barcode cannot be printed as Code 128.'));
     const settings = PosnicPro.printSettings;
-    if (!settings) throw Error('Print settings are unavailable.');
+    if (!settings) throw Error(PosnicPro.i18n.t('lang_product_ticket_settings', 'Print settings are unavailable.'));
     await settings.ready();
-    if (!stillCurrent()) throw Error('The sale or shop changed. Reopen the ticket.');
+    if (!stillCurrent()) throw Error(PosnicPro.i18n.t('lang_product_ticket_changed', 'The sale or shop changed. Reopen the ticket.'));
     const profile = settings.documentProfile('product-label');
     const desktop = Boolean(window.electronAPI?.printer);
     if (desktop && (!profile || profile.paperSize !== 'custom' || profile.landscape))
-      throw Error('In Devices & Printing → Product labels, choose a printer and the custom width and height of one label. Use portrait orientation.');
+      throw Error(PosnicPro.i18n.t('lang_product_ticket_profile', 'In Devices & Printing → Product labels, choose a printer and the custom width and height of one label. Use portrait orientation.'));
     const width = desktop ? profile.widthMm : 50;
     const height = desktop ? profile.heightMm : 30;
     if (!Number.isFinite(width) || !Number.isFinite(height) || width < 30 || height < 22 || width > 150 || height > 150)
-      throw Error('Choose a single label between 30 × 22 mm and 150 × 150 mm.');
+      throw Error(PosnicPro.i18n.t('lang_product_ticket_size', 'Choose a single label between 30 × 22 mm and 150 × 150 mm.'));
     const canvas = document.createElement('canvas');
-    const format = /^\d{13}$/.test(code) ? 'EAN13' : /^\d{8}$/.test(code) ? 'EAN8' : 'CODE128';
+    // JsBarcode identifiers must stay the same in every language.
+    let format = 'CODE128';
+    if (/^\d{13}$/.test(code)) format = 'EAN13';
+    if (/^\d{8}$/.test(code)) format = 'EAN8';
     const draw = type => window.JsBarcode(canvas, code, {format:type, width:3, height:100, displayValue:false, margin:0, marginLeft:36, marginRight:36});
     try { draw(format); } catch (_) { draw('CODE128'); }
-    if (canvas.width / 3 > (width - 4) * 4) throw Error('This barcode needs a wider label to scan reliably.');
+    if (canvas.width / 3 > (width - 4) * 4) throw Error(PosnicPro.i18n.t('lang_product_ticket_barcode_width', 'This barcode needs a wider label to scan reliably.'));
     const label = document.createElement('article');
     label.style.cssText = 'box-sizing:border-box;width:'+ width +'mm;height:'+ height +'mm;padding:1mm 2mm;display:grid;grid-template-rows:24% 26% 35% 15%;align-items:center;text-align:center;font-family:Arial,sans-serif;color:black;background:white;break-inside:avoid';
     function text(value, size, bold) {
@@ -48,7 +51,7 @@
     text(item.name || line.description, Math.min(3.6, height * .14), true);
     const price = (PosnicPro.local.get('currencySign') || '') + line.sellingPrice.toFixed(2);
     const size = Math.min(4.6, height * .18, (width - 4) / price.length);
-    if (size < 2.4) throw Error('Choose a wider label for this price.');
+    if (size < 2.4) throw Error(PosnicPro.i18n.t('lang_product_ticket_price_width', 'Choose a wider label for this price.'));
     text(price, size, true);
     const img = document.createElement('img');
     img.src = canvas.toDataURL('image/png');
@@ -57,9 +60,9 @@
     text(code, Math.min(2.8, height * .11, (width-4)/code.length), false);
     const html = '<style>@page{size:'+width+'mm '+height+'mm;margin:0}html,body{margin:0;padding:0}</style>' + label.outerHTML;
     const target = {...profile, copies:1};
-    return PosnicExtensionFrame.showDocument({title:'Product ticket', orderId:width+' × '+height+' mm', html,
+    return PosnicExtensionFrame.showDocument({title:PosnicPro.i18n.t('lang_product_ticket', 'Product ticket'), orderId:width+' × '+height+' mm', html,
       onPrint: desktop ? async save => {
-        if (!stillCurrent()) throw Error('The sale or shop changed. Reopen the ticket.');
+        if (!stillCurrent()) throw Error(PosnicPro.i18n.t('lang_product_ticket_changed', 'The sale or shop changed. Reopen the ticket.'));
         return settings.printDocument('product-label', html, save, target);
       } : undefined});
   }
