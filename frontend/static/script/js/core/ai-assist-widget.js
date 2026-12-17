@@ -5822,12 +5822,22 @@ $(function () {
         button.on('click',async function(){
             if(this.disabled||revision!==turn||changingAccess||!access.cloud||access.mode==='read')return;
             this.removeAttribute('data-pending-change');
+            const focused=document.activeElement===this;
+            const prior=feed.children('.assist-answer').last()[0];
             this.disabled=true;
             try{await submit(button);}
             catch(error){
                 if(revision!==turn||!this.isConnected)return;
                 line(error.message);
                 this.setAttribute('data-pending-change','');refreshApprovalButtons();
+            }finally{
+                // Disabling the submitted control can leave keyboard users outside the dialog.
+                if(focused && revision===turn && document.activeElement===document.body && feed.is(':visible')){
+                    const answer=feed.children('.assist-answer').last()[0];
+                    if(answer && answer!==prior)answer.setAttribute('tabindex','-1');
+                    const target=answer && answer!==prior ? answer : this.isConnected && !this.disabled ? this : input[0];
+                    target.focus();
+                }
             }
         });
         return button;

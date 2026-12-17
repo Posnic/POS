@@ -2610,3 +2610,4 @@
     font-weight: 600;
 }
 #ai-assist-chat .assist-draft-warning .assist-inline-action:hover { background: #104891; }
+#ai-assist-chat .assist-feed .assist-answer[tabindex="-1"]:focus-visible { outline:2px solid currentColor; outline-offset:-2px; border-radius:6px; }

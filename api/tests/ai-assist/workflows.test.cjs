@@ -13913,9 +13913,11 @@ async function openReviewWidget(t,width,dir,prompt,buttonLabel='Preview full ref
   },{token,outlet:String(branch)});
   await page.addScriptTag({path:assets('script/js/core/ai-assist-widget.js')});
   await page.waitForSelector('#ai-assist-launch',{visible:true});
-  await page.click('#ai-assist-launch');
-  await page.type('#ai-assist-chat textarea',prompt);
-  await page.keyboard.press('Enter');
+  if(prompt!==null){
+    await page.click('#ai-assist-launch');
+    await page.type('#ai-assist-chat textarea',prompt);
+    await page.keyboard.press('Enter');
+  }
   const panel=await page.$('#ai-assist-chat');
   const audit=await assistAccessibility(page,dir,width);
   const root='.assist-refund-review',field=root+' input',approve=root+' .assist-inline-action';
@@ -34707,3 +34709,22 @@ test('priced additions retain a live cart, validate the chosen SKU and settle th
     original:first.receipt_summary.total,added:next.receipt_summary.total,final:last.receipt_summary.total,
     before,after,lines,payments,logs,issued,mode:receipt.payment_mode,tender:receipt.cash_received,change:receipt.change_due,applied:receipt.partial_balance,pending:receipt.payment_pending,sale:receipt.sales_id,total:receipt.sales_total,paid:receipt.payment_status,duplicate:replay.duplicate},null,2));
 });
+
+if(process.env.ASSIST_TASK_REVIEW){
+  const review=require('./operator-tasks.cjs');
+  for(const width of [320,768,1440])for(const name of Object.keys(review.tasks)){
+    test('operator task '+name+' at '+width,async t=>{
+      const customer=(await db.collection('customers').insertOne({...scope,name:'Walk-in'})).insertedId;
+      await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,currency:'INR',country:'India',roundOff:false,register:[],stock_movement_log:true}});
+      const sku=await item('CLOVE',{name:'Clove Tea',selling_price:45,supplier_id:new ObjectId(),supplier_name:'North distributor'});
+      if(name.startsWith('expense')){
+        await db.collection('users').updateOne({_id:owner},{$set:{'access.expense':{read:true,write:true}}});
+        await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$set:{allowed_actions:['expense_create']}},{upsert:true});
+      }
+      await setMode('ask');
+      const dir=process.env.ASSIST_TASK_REVIEW;
+      const {page,panel}=await openReviewWidget(t,width,dir,null,false,width===320?640:900);
+      await review.run({page,panel,dir,name,width,db,scope,sku});
+    });
+  }
+}
