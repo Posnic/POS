@@ -61,8 +61,7 @@ const reportCapabilities = {
     description:'Recommend selling prices for better profit across the current outlet catalog. Read-only gross margin simulation, no filters or updates. Omit period.'},
   quoteFunnel:{intent:'quote_funnel',permission:'quoteFunnelAllowed',
     description:'Quote conversion funnel from quotations created during the selected period to invoicing, posted sales and full payment at the current outlet. No customer or employee filters.'},
-  stockAgeing:{intent:'stock_ageing',permission:'stockAgeAllowed',
-    description:'Estimate age distribution of current inventory value at catalog cost using FIFO and stock logs. All products in the current outlet only, no filters or past dates.'},
+
   stockValuation:{intent:'stock_valuation',permission:'catalogCostReportAllowed',
     description:'Current capital tied up in stock on shelves, inventory worth at purchase cost and potential fixed-price retail value. All tracked goods at the active outlet. No history, specific products, category filter, tax or forecasting.'},
   belowPurchaseCost: { intent:'below_purchase_cost', permission:'catalogCostReportAllowed',
@@ -210,6 +209,12 @@ const reportCapabilities = {
   },
 };
 
+for(const [name,entry] of Object.entries(require('./ai-assist-outlet-reports').metadata)){
+  if(name in reportCapabilities || Object.values(reportCapabilities).some(r=>r.intent===entry.intent))
+    throw Error('Duplicate outlet report '+name);
+  reportCapabilities[name]=entry;
+}
+
 const receivableIntents = Object.values(reportCapabilities).filter(r=>['receivableReportAllowed','openAccountsAllowed'].includes(r.permission)).map(r=>r.intent);
 const employeeReportIntents = Object.values(reportCapabilities)
   .filter(report=>report.permission==='employeeReportAllowed').map(report=>report.intent);
@@ -268,7 +273,7 @@ function reportParameters(key) {
       description:'Copy the complete name or username from the operator request.'};
     required.push(entry.person);
   }
-  if (!currentReports.has(key) && !currentPermissions.has(entry.permission) &&
+  if (!entry.currentOnly && !currentReports.has(key) && !currentPermissions.has(entry.permission) &&
       !planningIntents.includes(entry.intent) && !entry.trendWindow && entry.permission!=='registerAllowed') {
     const values=key==='outstandingOrders' ? deliveryPeriods :
       ['stockAgeing','stockValuation'].includes(key) ? ['today'] : periods;

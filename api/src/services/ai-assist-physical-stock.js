@@ -59,30 +59,70 @@ function parse(text){
   return null;
 }
 
-async function discrepancies(req,prefs){
+// Anchor to a count review. An adjustment, stock availability request or
+// product/date filter must never silently become an unfiltered review.
+function varianceQuery(text){
+  const q=text.trim().toLowerCase().replace(/[?.!]+$/,'').replace(/[-\s]+/g,' ');
+  if (!/\b(?:inventory|stock|stocktake|stocktaking|counts?|counted)\b/.test(q))return null;
+  const remainder=q
+    .replace(/\b(?:please|can|could|you|show|tell|me|find|identify|list|review|check|compare|what|which|how many|did|we|have|had)\b/g,'')
+    .replace(/\b(?:any|the|in|on|of|at|during|from|and|between|our|my|this|outlet|shop|are|is|were|there|only)\b/g,'')
+    .replace(/\b(?:latest|last|physical|inventory|stock|stocktake|stocktaking|counts?|counted|actual|expected|recorded|system|vs|versus|items?|products?)\b/g,'')
+    .replace(/\b(?:not match|discrepanc(?:y|ies)|differences?|variances?|mismatches?|shortages?|surplus(?:es)?|overages?)\b/g,'');
+  if(remainder.trim())return null;
+  const kind=varianceKind(q);
+  if (!kind || /\bnot\b/.test(q) && !q.includes('not match'))return null;
+  const latest=/\b(?:last|latest) (?:physical |stock |inventory )*(?:count|stocktake)\b/.test(q);
+  return {kind,limit:latest?1:100};
+}
+function varianceKind(q){
+  const shortage=/\bshortages?\b/.test(q), surplus=/\b(?:surplus(?:es)?|overages?)\b/.test(q);
+  if ((shortage || surplus) && /\b(?:counts?|stocktake|stocktaking)\b/.test(q))
+    return shortage===surplus?'all':shortage?'short':'over';
+  if (/\b(?:discrepanc(?:y|ies)|differences?|variances?|mismatches?|not match)\b/.test(q) ||
+      (/\b(?:expected|recorded|system)\b/.test(q) && /\b(?:actual|counted)\b/.test(q)))return 'all';
+  return null;
+}
+
+async function discrepancies(req,question,prefs){
+  const selection=varianceQuery(question);
+  if(!selection)fail('Specify a physical count variance report.',400);
   const c=await authorize(req,prefs,false);
+  const {kind,limit}=selection;
   const ops=await req.db.collection('inventory_operations').find({license:c.license,branch_id:c.branchId,
-    state:'complete',mode:'count'}).sort({updatedAt:-1,_id:-1}).limit(101).toArray();
+    state:'complete',mode:'count'}).sort({updatedAt:-1,_id:-1}).limit(limit).toArray();
   const rows=[];
-  for(const op of ops.slice(0,100)){
-    for(const l of op.lines){
-      const r=op.results?.[l.itemId];
-      if(!Number.isSafeInteger(r?.actualOpening)||r.actualClosing!==l.quantity)
-        fail('A count has incomplete records. Review it in Stock Counts.',409);
+  let short=0,over=0;
+  const invalid=()=>fail('A count has incomplete records. Review it in Stock Counts.',409);
+  for(const op of ops){
+    if (!(op.updatedAt instanceof Date) || !Number.isFinite(+op.updatedAt) ||
+        !Array.isArray(op.lines) || !op.lines.length)invalid();
+    const seen=new Set();
+    for(const line of op.lines){
+      const id=String(line?.itemId);
+      const r=op.results?.[id];
+      if (!/^[a-f0-9]{24}$/i.test(id) || seen.has(id) || typeof line.name!=='string' || !line.name.trim() ||
+          !Number.isSafeInteger(r?.actualOpening) || !Number.isSafeInteger(r.actualClosing) ||
+          r.actualClosing<0 || r.actualClosing!==line.quantity)invalid();
+      seen.add(id);
       const diff=r.actualClosing-r.actualOpening;
-      if(diff)rows.push([op.updatedAt.toISOString().slice(0,10),l.name,r.actualOpening/1000,r.actualClosing/1000,diff/1000]);
+      if(!Number.isSafeInteger(diff))invalid();
+      if(!diff || (kind==='short' && diff>0) || (kind==='over' && diff<0))continue;
+      if(diff<0)short++;else over++;
+      if(rows.length<500)rows.push([op.updatedAt.toISOString().slice(0,10),line.name,r.actualOpening/1000,r.actualClosing/1000,diff/1000]);
     }
   }
-  const limit=Math.min(100,ops.length);
-  return {intent:'inventory_variance',answer:limit?rows.length+' differing lines in the latest '+limit+' completed physical counts.':'No completed physical counts at this outlet.',
-    presentation:{version:1,title:'Inventory discrepancies',layout:'visitHistory',paginate:true,
-      columns:['Date (UTC)','Product','Expected','Counted','Difference'],rows:rows.slice(0,500),
-      note:(rows.length>500?'Showing the first 500 differences. ':'')+'Recorded at count time. Negative values indicate shortages. Drafts and cancelled counts are excluded.'}};
+  const title=kind==='short'?'Count shortages':kind==='over'?'Count surpluses':'Inventory discrepancies';
+  const window=ops.length===1?'the latest completed physical count':'the latest '+ops.length+' completed physical counts';
+  const total=short+over;
+  return {intent:'inventory_variance',answer:ops.length?title+' · '+total+' matching '+(total===1?'line':'lines')+' in '+window+'.':'No completed physical counts at this outlet.',
+    presentation:{version:1,title,layout:'visitHistory',paginate:true,
+      stats:[['Counts reviewed',ops.length],...(kind==='over'?[]:[['Shortage lines',short]]),...(kind==='short'?[]:[['Surplus lines',over]])],
+      columns:['Date (UTC)','Product','Expected','Counted','Difference'],rows,
+      note:(total>500?'Showing the first 500 differences. ':'')+'Recorded at count time. Negative values indicate shortages. Drafts and cancelled counts are excluded.'}};
 }
 
 async function fromChat(req,text,prefs){
-  if (/^(?:(?:please|show|me|find|identify|list|any|the|latest)\s+)*(?:inventory|stock|physical count|stock count) (?:discrepancies|differences|variances|mismatches)[?.!]?$/i.test(text.trim()))
-    return discrepancies(req,prefs);
   const order=parse(text);
   if(!order)return null;
   const c=await authorize(req,prefs,true);
@@ -161,4 +201,4 @@ async function search(req,res){
     return res.status(status||503).json({type:'error',message:status?e.message:'Could not search stock.'});
   }
 }
-module.exports={fromChat,decide,search,parse};
+module.exports={fromChat,decide,search,parse,varianceQuery,discrepancies};

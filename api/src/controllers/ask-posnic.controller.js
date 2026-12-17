@@ -35,6 +35,7 @@ const outstandingOrders = require('../services/ai-assist-outstanding-orders');
 const purchaseReturn = require('../services/ai-assist-purchase-return');
 const stockReceived = require('../services/ai-assist-stock-received');
 const quoteFunnel = require('../services/ai-assist-quote-funnel');
+const outletReports = require('../services/ai-assist-outlet-reports');
 const stockAgeing = require('../services/ai-assist-stock-ageing');
 const stockMovements = require('../services/ai-assist-stock-movements');
 const employeeDirectory = require('../services/ai-assist-employees');
@@ -691,16 +692,19 @@ class AskPosnicController {
       const followup = contextNeeded ? conversation.resolve(question, priorAnswer) : {};
       const movement = stockMovements.query(question) || (followup.intent === 'stock_movements' && {item:priorAnswer.stock_item,itemId:priorAnswer.stock_item_id,direction:priorAnswer.stock_direction});
       const funnel=quoteFunnel.matches(question) || followup.intent===quoteFunnel.intent;
-      const ageing=stockAgeing.matches(question);
-      if (funnel || ageing || movement || stockReceived.matches(question) || followup.intent === 'stock_received') {
+      const snapshot=outletReports.match(question);
+      if(snapshot && req.assistAccess.cloud) {
+        const data=await outletReports.execute(req,question,preferences,snapshot,plannerReports(req,preferences));
+        return res.json({type:'success',data});
+      }
+      if (funnel || snapshot || movement || stockReceived.matches(question) || followup.intent === 'stock_received') {
         const data = req.assistAccess.cloud
           ? funnel ? await quoteFunnel.answer(req,question,preferences,followup.intent===quoteFunnel.intent ? priorAnswer : null)
-            : ageing ? await stockAgeing.answer(req,question,preferences)
             : movement ? await stockMovements.answer(req,question,preferences,movement.item,movement.itemId,movement.direction)
             : await stockReceived.answer(req, question, preferences)
           : {
               intent: 'help',
-              ...workflows.cloudPrompt(req.assistAccess.state, funnel?'review quote conversions':ageing?'review stock ageing':movement?'review stock movements':'check stock received in chat'),
+              ...workflows.cloudPrompt(req.assistAccess.state, funnel?'review quote conversions':snapshot?'review this outlet report':movement?'review stock movements':'check stock received in chat'),
             };
         data.conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
           question,
@@ -1288,9 +1292,13 @@ class AskPosnicController {
             return res.json({type:'success',data:await supplierPrices.fromChat(req,question,preferences,clarification.tool)});
           if(clarification.tool.intent==='outstanding_orders')
             return res.json({type:'success',data:await outstandingOrders.fromChat(req,question,preferences,clarification.tool.period)});
-          if(['stock_received','adjustment_outliers',quoteFunnel.intent,stockAgeing.intent].includes(clarification.tool.intent)){
+          const outletReport=outletReports.find(clarification.tool.intent);
+          if(outletReport){
+            const data=await outletReports.execute(req,question,preferences,outletReport,grants);
+            return res.json({type:'success',data});
+          }
+          if(['stock_received','adjustment_outliers',quoteFunnel.intent].includes(clarification.tool.intent)){
             const data=clarification.tool.intent===quoteFunnel.intent ? await quoteFunnel.answer(req,question,preferences)
-              : clarification.tool.intent===stockAgeing.intent ? await stockAgeing.answer(req,question,preferences)
               : clarification.tool.intent==='adjustment_outliers'
               ? await stockMovements.answer(req,question,preferences,'',null,'outliers')
               : await stockReceived.answer(req,clarification.tool.period || question,preferences);
@@ -2595,6 +2603,7 @@ class AskPosnicController {
         Date.parse(scope[from]) >= +session.$gte && Date.parse(scope[to]) <= +session.$lte &&
         Date.parse(scope[from]) <= Date.parse(scope[to]);
     }
+    const historyGrants=plannerReports(req,preferences);
     const data = rows.map((row) => ({
       ...row,
       messages: (row.messages || []).map((message) => {
@@ -2603,12 +2612,13 @@ class AskPosnicController {
         const help =
           ['help', 'receipt_help', 'offline_help', 'refund_help'].includes(intent) ||
           (intent === 'guided_help' && !message.payload.page && !message.payload.refresh);
+        const outletReport=outletReports.find(intent);
         const action = intent.endsWith('_action');
         const catalogRead = catalogHistory.canReadHistory(req, message.payload, preferences, destinations);
         const capability = help ? 'help' : action || intent === 'purchase_receive' || intent === 'purchase_line' || catalogRead !== null ? 'actions' : 'insights';
         const allowed =
           (intent!==quoteFunnel.intent || (quoteFunnel.canRead(req,preferences) && message.payload.scope?.branch_id===platform.scope(req).branch_id)) &&
-          (intent!==stockAgeing.intent || (stockAgeing.canRead(req,preferences) && message.payload.scope?.branch_id===platform.scope(req).branch_id)) &&
+          (!outletReport || (historyGrants[outletReport.permission]===true && message.payload.scope?.branch_id===platform.scope(req).branch_id)) &&
           (intent!=='expiry_pricing' || (canReadReorderReport(req,preferences) && message.payload.scope?.branch_id===platform.scope(req).branch_id)) &&
           (!['daily_refunds','daily_discounts'].includes(intent)||(financials && require('../services/ai-assist-operator').allowed(req.user,'sales','read') && message.payload.scope?.branch_id===String(req.tenantContext.branchId))) &&
           (intent!=='margin_review' || (financials && platform.capabilityAllowed(preferences,'insights',req.user))) &&
@@ -2757,7 +2767,7 @@ class AskPosnicController {
                       : intent === 'employee_list'
                         ? currentDirectory &&
                           message.payload.scope?.branch_id === platform.scope(req).branch_id
-                        : intent === 'branch_count' || intent === 'branch_stock' || intent === 'low_stock' || ['out_of_stock','negative_stock','zero_stock'].includes(intent) || financials));
+                        : Boolean(outletReport) || intent === 'branch_count' || intent === 'branch_stock' || intent === 'low_stock' || ['out_of_stock','negative_stock','zero_stock'].includes(intent) || financials));
         if (!allowed)
           return {
             role: message.role,

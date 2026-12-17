@@ -6,7 +6,7 @@ const {reportCapabilities, reportGates, reportParameters} = require('./ai-assist
 // becoming discoverable in the extended API. Never infer scope from user text.
 const groups = {
   Customers: 'paymentReminders overdueCustomers customerBalances receivableAgeing lowerSpend spendingGroups retentionOpportunities customerBreakdown customerRanking loyaltyPoints customerMatches lapsedCustomers repeatBuyers returningCustomers customerStatement customerPurchases customerSuggestions customer',
-  Inventory: 'stockCover surplusStock stockVelocity compareBranchStock suggestTransfers clearanceReview dormantStock stockForecast negativeStock zeroStock depletedStock stockAgeing stockValuation adjustmentOutliers stockHealth unsold',
+  Inventory: 'stockCover surplusStock stockVelocity compareBranchStock suggestTransfers clearanceReview dormantStock stockForecast negativeStock zeroStock depletedStock stockValuation adjustmentOutliers stockHealth unsold',
   Products: 'duplicateProducts catalogNameReview incompleteCatalog missingProductImages missingSellingPrices marginReview belowPurchaseCost missingPurchaseCosts',
   Purchasing: 'purchaseBudget payableAgeing supplierBalances supplierTerms alternativeSuppliers supplierPrices cheapestSupplier purchaseIncreases supplierPerformance lateSuppliers orderMatch orderExceptions outstandingOrders inboundDeliveries',
   Employees: 'afterHours accessDenials staffCommission shiftPerformance staffAttendance staffSignals staffActivity sensitiveActivity overrideActivity operationalAudit reversalReview refundPatterns cancellationPatterns teamDiscounts cashierComparison teamSales employeeLeader employee',
@@ -14,7 +14,8 @@ const groups = {
   Finance: 'productMargin profitOpportunities productLoss productProfit grossProfit businessHealth businessReview profitDrivers netProfit financialSummary netMargin expenseCategories expenseComparison expenseOutliers grossMargin cancelledInvoices openAccounts settlementReview cashFlow tillBalance tillOutliers tillVariance reconcileTenders tax',
   Sales: 'quoteFunnel fewestOutletBills weakestOutlet performance total unspecifiedSalesAverages averageTransactionValue latest averageRevenuePerCalendarDay items peak bill slow categories segments busiestHours weekdaySales hourly salesForecast weeklyTrend monthlyTrend dailyRefunds dailyTrend salesByTender',
 };
-const domains = new Map();
+const domains = new Map(Object.entries(require('./ai-assist-outlet-reports').metadata)
+  .map(([name,entry])=>[name,entry.category]));
 for (const [domain, names] of Object.entries(groups)) {
   for (const name of names.split(' ')) {
     if (domains.has(name) || !Object.hasOwn(reportCapabilities, name)) throw Error('Invalid report classification '+name);
@@ -62,7 +63,7 @@ function report(name) {
     executionHandler:'ask.'+intent, verificationHandler:'verifyReport',
     idempotency:'Read only. A repeat request can create chat history and incur model charges.',
     reversal:'No business record changed', dependencies:['insights'],
-    components:['Answer','Clarification'], userActions:['Ask a follow-up'],
+    components:reportCapabilities[name].components || ['Answer','Clarification'], userActions:['Ask a follow-up'],
     errors:['Access denied','Ambiguous input','Report unavailable'],
     testReferences:['api/tests/ai-assist/discovery-matrix.cjs','api/tests/ai-assist/workflows.test.cjs'],
     status:'registered',

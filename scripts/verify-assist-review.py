@@ -581,6 +581,12 @@ def consistency_matrix(read, raw, page, names, points):
         require(len(latest_titles) == len(latest) and titles <= latest_titles and
                 re.fullmatch("[0-9a-f]{40}", raw(prefix + "revision.txt").decode()),
                 "Incomplete workflow replay")
+    if any(k.startswith(OUTLET_REGISTRY) for k in names):
+        updated = workflow_rows(raw(OUTLET_REGISTRY + "workflow.tap").decode())
+        new_titles = {r["title"] for r in updated}
+        require(len(new_titles) == len(updated) and {r["title"] for r in latest} < new_titles,
+                "Lost workflow coverage")
+        latest = updated
     require(page.count(f'Latest workflow checks<b>{len(latest)} / {len(latest)}</b>') == 1,
             "Workflow headline")
     actual = dict(run=output, requirements=lookup["requirements"], cases=case_index(page),
@@ -691,6 +697,74 @@ def report_guard_checks(data, raw):
         require(re.search(r"^ok \d+ - " + name, tap, re.M) and
                 all("# " + key + " 0" in tap.splitlines() for key in ("fail", "skipped", "cancelled")),
                 "Unverified report test")
+
+
+OUTLET_REGISTRY = "Retest/outlet-registry/"
+
+
+def outlet_registry(bundle, raw, images):
+    catalog, matrix, tests, profiles, count = bundle
+    common = ("id name category description parameters outputSchema operations permissions subscription "
+              "tenantScope outletScope risk access approval validation executionHandler verificationHandler "
+              "idempotency reversal dependencies components userActions errors testReferences status").split()
+    records = catalog["reports"] + catalog["actions"]
+    by_id = {r["id"]: r for r in records}
+    require(len(records) == len(by_id) == 154 and len(catalog["reports"]) == 128, "Registry size")
+    for r in records:
+        require(set(common) <= set(r) and all(r[k] for k in common if k != "dependencies") and
+                isinstance(r["dependencies"], list) and r["status"] == "registered" and
+                r["parameters"]["additionalProperties"] is False and
+                r["id"] == ("report." if r["access"] == "read" else "action.") + r["name"],
+                "Operating contract")
+    require(tests["checks"] == [dict(id=r["id"], missing=common) for r in records], "Missing field checks")
+    require([t["id"] for t in catalog["cases"]] == list(by_id) and all(
+        t["omitted"] and t["rejected"] == ["branch_id", "company_id", "permissions", "approval", "endpoint", "token"]
+        for t in catalog["cases"]), "Schema exclusions")
+    omitted = []
+    for key, kind in [("reports", "reports"), ("operations", "actions")]:
+        require([r["key"] for r in matrix[key]] == [r["name"] for r in catalog[kind]], "Gate coverage")
+        for row in matrix[key]:
+            require(row["granted"] is True and row["omitted"] and
+                    all(g["gate"] and g["offered"] is False for g in row["omitted"]), "Gate omission")
+            omitted.extend(row["omitted"])
+    require(len(omitted) == 212, "Gate total")
+    observed = {count["optIn"]["id"]: count["optIn"]}
+    require(count["optIn"]["id"] == "action.expense_create" and
+            [(p["mode"], len(p["reports"]), len(p["actions"])) for p in profiles] ==
+            [("ask", 81, 25), ("ask", 9, 0), ("ask", 128, 25), ("read", 81, 0)], "Discovery profiles")
+    for profile in profiles:
+        for r in profile["reports"] + profile["actions"]:
+            require(r == by_id.get(r["id"]), "Wire contract")
+            observed[r["id"]] = r
+    require(observed == by_id and count["entry"] == by_id["report.countVariance"], "Published entries")
+    require(tests["denials"] == ["unregistered", "revoked", "inherited", "not boolean", "wrong intent",
+                                 "another outlet", "bad table", "mixed payment"] and
+            [(p["offered"], p["selected"]) for p in tests["selections"]] ==
+            [(True, "inventory_variance"), (False, None)] + [(True, None)] * 3, "Planner boundaries")
+    source = count["counts"]
+    require([(r["product"], r["actualOpening"], r["actualClosing"]) for r in source] ==
+            [("Tea", 7250, 5500), ("Coffee", 1000, 3500), ("Cocoa", 1500, 1500), ("Milk", 2025, 0)],
+            "Count fixture")
+    rows = [[r["day"], r["product"], r["actualOpening"]/1000, r["actualClosing"]/1000,
+             (r["actualClosing"] - r["actualOpening"])/1000] for r in reversed(source)
+            if r["actualOpening"] != r["actualClosing"]]
+    require([x["presentation"]["rows"] for x in count["results"]] ==
+            [rows, rows, [r for r in rows if r[-1] < 0], [r for r in rows if r[-1] > 0], rows[:1]],
+            "Count calculation")
+    require(count["access"] == "restricted" and [r["reason"] for r in count["failures"]] ==
+            ["duplicate", "incomplete", "fractional", "negative", "invalid date"], "Count refusals")
+    rendered = [[str(v) if isinstance(v, str) else f"{v:g}" for v in r] for r in rows]
+    require([r["width"] for r in count["browserRuns"]] == [320, 390, 768, 1440], "Count layouts")
+    for run in count["browserRuns"]:
+        require(run["rendered"] == rendered and run["filtered"] == [rendered[1]] and
+                run["metrics"] == ["4", "2", "1"] and run["overflow"] <= 1 and
+                run["requests"] == [["POST", count["results"][0]["question"]]] and
+                run["destination"] == "#/inventorycounts", "Count interface")
+        for key, stem in [("image", "counts"), ("filteredImage", "filtered")]:
+            require(run[key] == f"{stem}-{run['width']}.png" and digest(raw(run[key])) in images,
+                    "Count screenshots")
+    require(len(workflow_rows(raw("workflow.tap").decode())) == 673 and
+            re.fullmatch("[0-9a-f]{40}", raw("revision.txt").decode()), "Registry revision")
 
 
 def composed_reports(groups, guard, contracts, raw, images):
@@ -1134,6 +1208,13 @@ def verify(archive):
                     criterion["weight"] == 4, "Evidence baseline")
             criterion.update(awarded=4, artifacts=sorted(k for k in extra if k.startswith(CONSISTENCY)))
             dimension["awarded"] += 4
+        if any(k.startswith(OUTLET_REGISTRY) for k in extra):
+            dimension = expected[24]
+            criterion = dimension["criteria"][1]
+            require(dimension["id"] == "Q25" and criterion["awarded"] == 0 and
+                    criterion["weight"] == 4, "Registry baseline")
+            criterion.update(awarded=4, artifacts=sorted(k for k in extra if k.startswith(OUTLET_REGISTRY)))
+            dimension["awarded"] += 4
         current = read(update)
         require(current == expected, "Unsupported score change")
         points, credited, sources = reconcile(current, rubric, names, tests)
@@ -1291,6 +1372,22 @@ def verify(archive):
                 data["races"]["outlet"] = False
             return data
         reject("Receipt isolation", lambda: responsive_matrix(stale_sale, archive.read))
+    if any(k.startswith(OUTLET_REGISTRY) for k in names) or 'id="proof91"' in page:
+        suite = [read(OUTLET_REGISTRY + f + ".json") for f in
+                 ("contracts", "matrix", "extension", "profiles", "counts")]
+        def verify_registry(values):
+            outlet_registry(values, lambda name: archive.read(OUTLET_REGISTRY + name), images)
+        verify_registry(suite)
+        for reason, mutate in [
+            ("Operating contract", lambda s: s[0]["reports"][0].pop("permissions")),
+            ("Gate omission", lambda s: s[1]["operations"][0]["omitted"][0].update(offered=True)),
+            ("Discovery profiles", lambda s: s[3][-1]["actions"].append(s[0]["actions"][0])),
+            ("Count calculation", lambda s: s[4]["results"][0]["presentation"]["rows"][0].pop()),
+            ("Count interface", lambda s: s[4]["browserRuns"][1].update(filtered=[])),
+        ]:
+            changed = copy.deepcopy(suite)
+            mutate(changed)
+            reject(reason, lambda: verify_registry(changed))
     prefix = "Retest/composed-reports/"
     if any(k.startswith(prefix) for k in names) or 'id="proof90"' in page:
         suite = [read(prefix + f + ".json") for f in ("groups", "guard", "contracts")]

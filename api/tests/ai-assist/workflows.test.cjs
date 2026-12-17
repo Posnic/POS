@@ -53,7 +53,7 @@ before(async()=>{
   app.use('/api/quotes',require('../../src/routes/quotes.routes'));
   app.use('/api/invoices',require('../../src/routes/invoices.routes'));
   if(process.env.EXCEL_REVIEW_DIR)app.get('/script/lazy/assist-jszip.js',(_,res)=>res.sendFile(path.resolve(__dirname,'../../../frontend/node_modules/jszip/dist/jszip.min.js'),{dotfiles:'allow'}));
-  if(process.env.ASSIST_SETTING_WEB||process.env.ASSIST_FEATURE_WEB||process.env.ASSIST_PICKER_WEB||process.env.RECEIPT_BROWSER_DIR||process.env.ASSIST_SESSION_WEB||process.env.TAX_DESKTOP||process.env.BUSY_AUDIT_UI||process.env.BUNDLE_BROWSER||process.env.RESTORE_UI||process.env.DUPLICATE_UI_DIR||process.env.MERGE_GUARD_DIR||process.env.ASSIST_MANAGER_WEB||process.env.ASSIST_SHOP_PROOF||process.env.LINK_TAX_WEB||process.env.NET_MARGIN_WEB||process.env.VAL_DETAIL_DIR||process.env.ASSIST_RANK_DIR||process.env.ASSIST_LIMIT_DIR||process.env.COUPON_BROWSER||process.env.PROMO_SCREENS||process.env.ASSIST_SHEET_UX||process.env.EXCEL_REVIEW_DIR||process.env.CSV_REVIEW||process.env.EXPENSE_WEB||process.env.ACCOUNT_WEB||process.env.TAX_WEB||process.env.REGISTER_WEB||process.env.SCHEDULE_LIMIT_WEB||process.env.SCHEDULE_PREVIEW_WEB||process.env.OPS_WEB||process.env.REC_WEB||process.env.PERSONAL_WEB||process.env.PRICE_WEB||process.env.PRODUCT_WEB||process.env.SETTLEMENT_WEB||process.env.FLOW_WEB||process.env.PROFIT_WEB||process.env.EARNINGS_WEB||process.env.HEALTH_WEB||process.env.OUTLOOK_WEB||process.env.BUSINESS_WEB||process.env.ASSIST_PROFILE_UI||process.env.ASSIST_TRENDS_UI||process.env.ASSIST_EDIT_FOCUS||process.env.ASSIST_WALLET_UI||process.env.ASSIST_MATCH_UI||process.env.ASSIST_INACTIVE_UI||process.env.ASSIST_VISIT_UI||process.env.VISIT_WEB||process.env.DAY_PDF_UI||process.env.RECEIPT_UI||process.env.DASH_BENCH||process.env.CART_TIMINGS||process.env.SHARE_UI||process.env.CUSTOMER_UI||process.env.ASSIST_TENDER_GUARD||process.env.TENDER_WEB||process.env.DEAL_WEB||process.env.HISTORY_LOSS_DIR||process.env.ASSIST_HISTORY_DIR||process.env.ASSIST_TILL_DIR||process.env.ASSIST_DESKTOP_DIR||process.env.ASSIST_FIELD_UI||process.env.ASSIST_RECHECK_DIR||process.env.ASSIST_PRINT_WEB||process.env.SUPPLIER_RETURN_WEB||process.env.ASSIST_REPLY_WEB)app.get('/_till',(_,res)=>res.type('html').send(
+  if(process.env.ASSIST_SETTING_WEB||process.env.ASSIST_FEATURE_WEB||process.env.ASSIST_PICKER_WEB||process.env.RECEIPT_BROWSER_DIR||process.env.ASSIST_SESSION_WEB||process.env.TAX_DESKTOP||process.env.BUSY_AUDIT_UI||process.env.BUNDLE_BROWSER||process.env.RESTORE_UI||process.env.DUPLICATE_UI_DIR||process.env.MERGE_GUARD_DIR||process.env.ASSIST_MANAGER_WEB||process.env.ASSIST_SHOP_PROOF||process.env.LINK_TAX_WEB||process.env.NET_MARGIN_WEB||process.env.VAL_DETAIL_DIR||process.env.ASSIST_RANK_DIR||process.env.ASSIST_LIMIT_DIR||process.env.COUPON_BROWSER||process.env.PROMO_SCREENS||process.env.ASSIST_SHEET_UX||process.env.EXCEL_REVIEW_DIR||process.env.CSV_REVIEW||process.env.EXPENSE_WEB||process.env.ACCOUNT_WEB||process.env.TAX_WEB||process.env.REGISTER_WEB||process.env.SCHEDULE_LIMIT_WEB||process.env.SCHEDULE_PREVIEW_WEB||process.env.OPS_WEB||process.env.REC_WEB||process.env.PERSONAL_WEB||process.env.PRICE_WEB||process.env.PRODUCT_WEB||process.env.SETTLEMENT_WEB||process.env.FLOW_WEB||process.env.PROFIT_WEB||process.env.EARNINGS_WEB||process.env.HEALTH_WEB||process.env.OUTLOOK_WEB||process.env.BUSINESS_WEB||process.env.ASSIST_PROFILE_UI||process.env.ASSIST_TRENDS_UI||process.env.ASSIST_EDIT_FOCUS||process.env.ASSIST_WALLET_UI||process.env.ASSIST_MATCH_UI||process.env.ASSIST_INACTIVE_UI||process.env.ASSIST_VISIT_UI||process.env.VISIT_WEB||process.env.DAY_PDF_UI||process.env.RECEIPT_UI||process.env.DASH_BENCH||process.env.CART_TIMINGS||process.env.SHARE_UI||process.env.CUSTOMER_UI||process.env.ASSIST_TENDER_GUARD||process.env.TENDER_WEB||process.env.DEAL_WEB||process.env.HISTORY_LOSS_DIR||process.env.ASSIST_HISTORY_DIR||process.env.ASSIST_TILL_DIR||process.env.ASSIST_DESKTOP_DIR||process.env.ASSIST_FIELD_UI||process.env.ASSIST_RECHECK_DIR||process.env.ASSIST_PRINT_WEB||process.env.SUPPLIER_RETURN_WEB||process.env.ASSIST_REPLY_WEB||process.env.ASSIST_VARIANCE_WEB)app.get('/_till',(_,res)=>res.type('html').send(
     '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><body></body>'));
   if(process.env.INVOICE_BROWSER_DIR){
     const frontend=path.resolve(__dirname,'../../../frontend');
@@ -80,7 +80,7 @@ beforeEach(async()=>{
   staffToken=jwt.sign({id:String(cashier)},secret,{expiresIn:'1h'});
   // Reset the payment and stock ledgers together with their sales so that
   // checkout invariants hold in the full run as well as filtered reruns.
-  for(const name of ['items','product_bundles','assist_access','sales','transaction','stocklogs','purchase_orders','shifts','expenses','assist_file_reviews','ask_posnic_preferences','ask_posnic_schedules'])await db.collection(name).deleteMany({});
+  for(const name of ['items','product_bundles','assist_access','sales','transaction','stocklogs','inventory_operations','purchase_orders','shifts','expenses','assist_file_reviews','ask_posnic_preferences','ask_posnic_schedules'])await db.collection(name).deleteMany({});
 });
 async function call(route,{method='GET',body,bearer=token,status=200,outlet=branch,envelope=false}={}){
   const endpoint=new URL(route,url);
@@ -28631,6 +28631,135 @@ test('spoken damage reports reduce stock once without withdrawing the item',asyn
     cases.push({question,review,route,receipt,log});
   }
   if(process.env.ASSIST_DAMAGE_PROOF)fs.writeFileSync(process.env.ASSIST_DAMAGE_PROOF,JSON.stringify(cases,null,2));
+});
+
+test('count variance discovery, signed requests and saved reports use the same outlet permissions',async t=>{
+  const ops=db.collection('inventory_operations'),users=db.collection('users');
+  const dir=process.env.ASSIST_VARIANCE_WEB;
+  const question='Which products had stock count differences?';
+  const catalog=async()=> (await call(assistant+'capabilities?version=3')).reports.find(r=>r.name==='countVariance');
+  await setMode('read');
+  const entry=await catalog();
+  assert.equal(entry.id,'report.countVariance');
+  assert.deepEqual(entry.components,['Answer','Metrics','Table']);
+  assert.deepEqual(Object.keys(entry.parameters.properties),['report']);
+  assert.equal(entry.intent,'inventory_variance');
+  const schema=new (require('ajv'))().compile(entry.outputSchema);
+  const empty=await ask(question);
+  assert.ok(schema(empty));
+  assert.deepEqual(empty.presentation.rows,[]);
+  const fixture=(date,name,start,end,extra={})=>{
+    const itemId=String(new ObjectId());
+    return {...scope,mode:'count',state:'complete',updatedAt:new Date(date),
+      lines:[{itemId,name,quantity:end}],results:{[itemId]:{actualOpening:start,actualClosing:end}},...extra};
+  };
+  const source=[fixture('2026-02-01','Tea',7250,5500),fixture('2026-02-02','Coffee',1000,3500),
+    fixture('2026-02-03','Cocoa',1500,1500),fixture('2026-02-04','Milk',2025,0)];
+  const excluded=[{license:new ObjectId()},{branch_id:otherBranch},{state:'draft'},{state:'cancelled'},{mode:'damage'}];
+  await ops.insertMany([...source,...excluded.map(patch=>fixture('2026-02-06','Excluded',7000,3000,patch))]);
+  const state=async()=>({counts:await ops.find({}).sort({_id:1}).toArray(),
+    movements:await db.collection('stocklogs').countDocuments(),items:await db.collection('items').countDocuments()});
+  const before=await state();
+  const expected=[['2026-02-04','Milk',2.025,0,-2.025],['2026-02-02','Coffee',1,3.5,2.5],['2026-02-01','Tea',7.25,5.5,-1.75]];
+  const results=[];
+  for(const [q,rows] of [[question,expected],['Compare expected vs counted stock',expected],
+      ['Show shortages in our physical counts',[expected[0],expected[2]]],
+      ['Any surplus in stocktaking?',[expected[1]]],['Last stock count variances',[expected[0]]]]){
+    const data=await ask(q);
+    assert.equal(data.intent,entry.intent,JSON.stringify(data));
+    assert.ok(schema(data));
+    assert.deepEqual(data.presentation.rows,rows);
+    assert.equal(data.scope.branch_id,String(branch));
+    const saved=await call(assistant+'history/'+data.conversation_id);
+    assert.deepEqual(saved.messages.at(-1).payload.presentation,data.presentation);
+    results.push({question:q,answer:data.answer,presentation:data.presentation});
+  }
+  const registry=require('../../src/services/ai-assist-outlet-reports');
+  for(const q of ['Change counted stock to five','Show stock discrepancies yesterday','Inventory discrepancies for SKU A',
+      'Inventory discrepancies at branch 2','How much surplus stock do I have?'])
+    assert.equal(registry.find(entry.intent).supports(q),false,q);
+  const browserRuns=[];
+  if(dir){
+    const {openTill}=require('./responsive-checkout.cjs');
+    const browser=await require('puppeteer').launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN});
+    t.after(()=>browser.close());
+    for(const width of [320,390,768,1440]){
+      const page=await browser.newPage();
+      const errors=await openTill(page,url,{width,height:width===320?640:860,isMobile:width<1024,hasTouch:width<1024},
+        {headers:{authorization:'Bearer '+token,'x-branch-id':String(branch)}});
+      const requests=[];
+      page.on('request',r=>{if(r.url().endsWith('/ask'))requests.push([r.method(),r.postData()&&JSON.parse(r.postData()).question]);});
+      await page.type('textarea[aria-label="Message AI Assist"]',question);
+      await page.keyboard.press('Enter');
+      const card=await page.waitForSelector('.assist-business-report',{timeout:6000});
+      const read=()=>card.$$eval('tbody tr',rows=>rows.map(row=>Array.from(row.cells,c=>c.textContent)));
+      const rendered=await read();
+      assert.deepEqual(rendered,expected.map(row=>row.map(String)));
+      const metrics=await card.$$eval('dl dd',cells=>cells.map(c=>c.textContent));
+      assert.deepEqual(metrics,['4','2','1']);
+      const image='counts-'+width+'.png';
+      await card.$eval('.assist-open-report',button=>button.click());
+      const dialog=await page.waitForSelector('dialog.assist-report-workspace[open]',{visible:true});
+      const overflow=await dialog.evaluate(el=>el.scrollWidth-el.clientWidth);
+      assert.ok(overflow<=1);
+      await dialog.screenshot({path:require('path').join(dir,image)});
+      const field=await dialog.$('input[type=search]');
+      await field.type('Coffee');
+      const filtered=await dialog.$$eval('tbody tr',rows=>rows.map(row=>Array.from(row.cells,c=>c.textContent)));
+      assert.deepEqual(filtered,[expected[1].map(String)]);
+      const filteredImage='filtered-'+width+'.png';
+      await dialog.screenshot({path:require('path').join(dir,filteredImage)});
+      await dialog.$eval('.assist-report-back',button=>button.click());
+      await page.waitForSelector('dialog.assist-report-workspace[open]',{hidden:true});
+      const link=await page.$('#ai-assist-chat a[href="#/inventorycounts"]');
+      await link.evaluate(a=>a.click());
+      const destination=await page.evaluate(()=>location.hash);
+      assert.equal(destination,'#/inventorycounts');
+      assert.deepEqual(errors,[]);
+      assert.deepEqual(requests,[['POST',question]]);
+      browserRuns.push({width,rendered,metrics,image,requests,overflow,filtered,filteredImage,destination});
+      await page.close();
+    }
+  }
+  assert.deepEqual(await state(),before);
+  const saved=await ask(question);
+  await users.updateOne({_id:owner},{$set:{role:'cashier',usertype:'cashier','access.item.read':false}});
+  assert.equal(await catalog(),undefined);
+  await post('ask',{question},{status:403});
+  const blocked=await call(assistant+'history/'+saved.conversation_id);
+  assert.equal(blocked.messages.at(-1).payload.intent,'restricted');
+  assert.equal(blocked.messages.at(-1).payload.presentation,undefined);
+  await users.updateOne({_id:owner},{$set:{role:'admin',usertype:'admin','access.item.read':true}});
+  const failures=[];
+  for(const reason of ['duplicate','incomplete','fractional','negative','invalid date']){
+    const bad=fixture('2026-02-07','Invalid',2000,1000);
+    const line=bad.lines[0];
+    if(reason==='duplicate')bad.lines.push(line);
+    if(reason==='incomplete')delete bad.results[line.itemId];
+    if(reason==='invalid date')bad.updatedAt=null;
+    if(reason==='fractional'||reason==='negative')bad.results[line.itemId].actualClosing=line.quantity=reason==='negative'?-1000:1.5;
+    await ops.insertOne(bad);
+    const response=await post('ask',{question},{status:409,envelope:true});
+    assert.equal(response.data,null);
+    failures.push({reason,message:response.message});
+    await ops.deleteOne({_id:bad._id});
+  }
+  // The default shop deliberately omits expense creation. Capture the opt-in
+  // contract separately and prove it disappears again on policy withdrawal.
+  await setMode('ask');
+  await users.updateOne({_id:owner},{$set:{'access.expense':{read:true,write:true}}});
+  const expense=async()=> (await call(assistant+'capabilities?version=3')).actions.find(a=>a.name==='expense_create');
+  assert.equal(await expense(),undefined);
+  const permit=allowed_actions=>db.collection('ask_posnic_preferences').updateOne(
+    {license:String(license)},{$set:{allowed_actions}},{upsert:true});
+  await permit(['expense_create']);
+  const optIn=await expense();
+  assert.equal(optIn.id,'action.expense_create');
+  await permit([]);
+  assert.equal(await expense(),undefined);
+  if(dir)fs.writeFileSync(require('path').join(dir,'counts.json'),JSON.stringify({entry,results,browserRuns,optIn,
+    counts:source.map(op=>({day:op.updatedAt.toISOString().slice(0,10),product:op.lines[0].name,...op.results[op.lines[0].itemId]})),
+    access:blocked.messages.at(-1).payload.intent,failures},null,2));
 });
 
 test('physical stock review applies damage, loss and counts once with branch isolation',async()=>{

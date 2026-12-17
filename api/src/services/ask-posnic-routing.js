@@ -1000,7 +1000,8 @@ async function clarify(question, kind, context, ask = ai.ask) {
     if(plan.report==='marginReview' && !require('./ai-assist-margin-review').target(question))return fallback;
     if (plan.report==='quoteFunnel' && (!require('./ai-assist-quote-funnel').supported(question) ||
         (plan.period && plan.period!==require('./ask-posnic.service').periodFrom(question,null,'month')))) return fallback;
-    if (plan.report==='stockAgeing' && !require('./ai-assist-stock-ageing').supported(question))return fallback;
+    const snapshot=require('./ai-assist-outlet-reports').find(capability.intent);
+    if (snapshot && !snapshot.supports(question))return fallback;
     if (plan.report==='stockValuation' && require('./ai-assist-stock-value').unsupported(question))return fallback;
     if (['negativeStock','zeroStock','depletedStock','missingSellingPrices','belowPurchaseCost','missingPurchaseCosts','missingProductImages','incompleteCatalog','duplicateProducts','catalogNameReview'].includes(plan.report) &&
         (plan.period || /\b(?:yesterday|last|between|except|excluding|category|supplier named)\b/i.test(question))) return fallback;

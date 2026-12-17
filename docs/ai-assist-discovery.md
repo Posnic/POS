@@ -71,7 +71,31 @@ A new session must discover its own list. Do not share cached results by custome
   Components and user actions describe possible interactions. Render only controls
   supported by the current POS response.
 
-For a new report, register the input and permission gates in
+### Adding a current-outlet report
+
+Use `ai-assist-outlet-reports.js` for read-only snapshots without date ranges.
+Declare a stable name, intent, category, permission gate, description, supported
+components, a local matcher, a planner scope check and a trusted reader.
+Reuse an existing gate when the permission model matches. A new permission
+requires a corresponding server-side check in `plannerReports`. The reader
+must independently check the active outlet and permissions. Never use an
+execution handler string as an endpoint. The registry supplies discovery,
+dispatch and the saved reply's outlet and permission checks.
+
+For example, `report.countVariance` compares recorded opening and closing
+quantities for up to 100 completed physical counts in the active outlet. It
+reports shortage and surplus lines separately. A request for the last count
+uses one operation. Unchanged lines, drafts, cancellations and damage entries
+are excluded. Up to 500 differing lines appear in the table. Each quantity is
+stored in thousandths, so subtract before converting to display units.
+The report never adjusts stock.
+
+From `api`, run `node tests/ai-assist/outlet-contracts.cjs` to exercise schema
+omissions, planner selections and rejected reader outputs. For signed browser
+checks set `ASSIST_VARIANCE_WEB` to a private evidence folder and run
+`node --test --test-name-pattern="count variance" tests/ai-assist/workflows.test.cjs`.
+
+For a report with other scope requirements, register the input and permission gates in
 `ai-assist-report-capabilities.js`, declare the category and review multi-outlet
 scope in `ai-assist-capability-contract.js`, and exercise the scoped ask handler.
 For an action, register the planner definition and bind its server policy and
