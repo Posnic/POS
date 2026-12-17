@@ -327,6 +327,31 @@ for(const width of [320,768,1440])test('chart selections resolve exact source ro
   const card=(await page.$$('.assist-business-report')).at(-1);
   const toggle=which=>card.$eval('[data-display="'+which+'"]',b=>b.click());
   await toggle(mode);
+  if(width<1024 && source===shares){
+   const wheel=await card.$('.assist-donut,.assist-pie');
+   const selected=()=>card.$eval('.assist-share-keys [aria-pressed="true"] span',el=>el.firstChild.textContent);
+   async function point(side){
+    await wheel.evaluate(el=>{
+     el.scrollIntoView({block:'center',behavior:'instant'});
+     return new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
+    });
+    const box=await wheel.boundingBox();
+    return [box.x+box.width*side,box.y+box.height/2];
+   }
+   assert.equal(await selected(),'Cash');
+   const [x,y]=await point(.1);
+   await page.touchscreen.touchStart(x,y);
+   try{
+    await page.touchscreen.touchMove(x,y-42);
+    // Hold the finger briefly so releasing it does not start a kinetic fling.
+    await new Promise(done=>setTimeout(done,150));
+   }finally{await page.touchscreen.touchEnd();}
+   assert.equal(await selected(),'Cash',title+' scroll changed payment selection');
+   await page.touchscreen.tap(...await point(.1));
+   assert.equal(await selected(),'Card',title+' tap did not inspect payment');
+   await page.touchscreen.tap(...await point(.9));
+   assert.equal(await selected(),'Cash');
+  }
   const option=(await card.$$(selector))[n];
   assert.ok(option,title);
   await option.evaluate(b=>b.scrollIntoView({block:'center'}));

@@ -1962,14 +1962,15 @@ $(function () {
                             .on('focus click',()=>select(i))
                             .on('pointermove',e=>{
                                 // Scrolling a focused key under a stationary mouse must not change the selection.
-                                if(e.originalEvent.movementX || e.originalEvent.movementY)select(i);
+                                if(chartHover(e))select(i);
                             }).appendTo(keys);
                         const label=$('<span>').text(row[0]).appendTo(key);
                         if(amount(row))$('<small>').text(amount(row)).appendTo(label);
                         $('<b>').text(shareLabel(i,row[index])).appendTo(key);
                     });
-                    wheel.on('pointermove pointerdown click',function(e){
-                        if(e.type==='pointermove' && !e.originalEvent.movementX && !e.originalEvent.movementY)return;
+                    // Wait for a completed tap. A swipe must leave the drill-down target intact.
+                    wheel.on('pointermove click',function(e){
+                        if(e.type==='pointermove' && !chartHover(e))return;
                         const box=this.getBoundingClientRect();
                         const x=e.clientX-box.left-box.width/2,y=e.clientY-box.top-box.height/2;
                         const radius=Math.hypot(x,y)/(box.width/2);
