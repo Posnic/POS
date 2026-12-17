@@ -92,6 +92,20 @@ test('managed Bedrock works without a tenant API key and reconciles the reservat
     tokensOut: 8,
   });
 });
+test.each([[undefined, 1000], ['low', 4000], ['medium', 4000]])(
+  'Bedrock reservation tracks the actual %p reasoning ceiling',
+  async (effort, maxOutputTokens) => {
+    const selection = jest.spyOn(require('../../../src/services/ai-assist-models'), 'selectedEffort')
+      .mockReturnValue(effort);
+    try {
+      expect((await ai.ask({ prompt: 'Question' }, context)).status).toBe(true);
+      expect(ledger.reserve.mock.calls[0][1].maxOutputTokens).toBe(maxOutputTokens);
+      expect(bedrock.ask.mock.calls[0][0]).toMatchObject({ maxOutputTokens, effort });
+    } finally {
+      selection.mockRestore();
+    }
+  }
+);
 test('exhausted allowance prevents any AWS request', async () => {
   ledger.reserve.mockResolvedValue({ ok: false, message: 'Allowance exhausted' });
   expect((await ai.ask({ prompt: 'Question' }, context)).status).toBe(false);
@@ -124,6 +138,24 @@ test('a timeout retains its hold until billing can be reconciled', async () => {
     logger.mockRestore();
   }
 });
+test.each([
+  [undefined, 3], [0, 3], [-1, 3], [2.5, 3], ['42', 3], [42, undefined],
+  [42, null], [42, -1], [42, 0], [42, Number.MAX_SAFE_INTEGER + 1],
+])('unverified usage %p / %p retains the reservation', async (tokensIn, tokensOut) => {
+  bedrock.ask.mockResolvedValueOnce({ text: 'Paid answer', tokensIn, tokensOut });
+  const logger = jest.spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    expect(await ai.ask({ prompt: 'Question' }, context)).toMatchObject({ status: false, data: null });
+    expect(bedrock.ask).toHaveBeenCalledTimes(1);
+    expect(ledger.release).not.toHaveBeenCalled();
+    expect(ledger.reconcile).not.toHaveBeenCalled();
+    expect(require('../../../src/services/ai-budget').record).not.toHaveBeenCalled();
+    expect(ledger.markUncertain).toHaveBeenCalledWith(context, expect.objectContaining({ id: 'hold' }));
+  } finally {
+    logger.mockRestore();
+  }
+});
+
 test('empty paid response still reconciles reported usage', async () => {
   bedrock.ask.mockResolvedValue({ text: '', tokensIn: 42, tokensOut: 1 });
   expect((await ai.ask({ prompt: 'Question' }, context)).status).toBe(false);

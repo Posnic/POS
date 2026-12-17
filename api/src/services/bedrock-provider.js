@@ -25,7 +25,8 @@ async function embed(text, clientOverride) {
   // Titan's 8,192-token input limit. Never silently truncate an indexed passage.
   if (typeof text !== 'string' || !text.trim() || Buffer.byteLength(text, 'utf8') > 8000)
     throw new Error('Embedding text must contain between 1 and 8,000 UTF-8 bytes.');
-  const client = clientOverride || new BedrockRuntimeClient(clientConfig());
+  const runtime = clientOverride ? null : acquireRuntime();
+  const client = clientOverride || runtime.client;
   try {
     const response = await client.send(
       new InvokeModelCommand({
@@ -55,7 +56,7 @@ async function embed(text, clientOverride) {
       throw new Error('Invalid embedding response.');
     return { vector, tokensIn: data.inputTextTokenCount, tokensOut: 0, model: EMBEDDING_MODEL };
   } finally {
-    if (!clientOverride) client.destroy();
+    releaseRuntime(runtime);
   }
 }
 
@@ -127,8 +128,8 @@ async function ask(
             .map((part) => part.text || '')
             .join('')
             .trim(),
-      tokensIn: Number(result.usage?.inputTokens || 0),
-      tokensOut: Number(result.usage?.outputTokens || 0),
+      tokensIn: result.usage?.inputTokens,
+      tokensOut: result.usage?.outputTokens,
       model: model || DEFAULT_MODEL,
     };
   } finally {

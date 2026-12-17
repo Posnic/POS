@@ -136,8 +136,8 @@ const PROVIDERS = {
     const usage = body.usage || {};
     return {
       text: String((body.content || []).map((part) => part.text || '').join('')).trim(),
-      tokensIn: Number(usage.input_tokens) || 0,
-      tokensOut: Number(usage.output_tokens) || 0,
+      tokensIn: usage.input_tokens,
+      tokensOut: usage.output_tokens,
     };
   },
 
@@ -200,8 +200,8 @@ const PROVIDERS = {
     const usage = body.usage || {};
     return {
       text: String(body.choices?.[0]?.message?.content || '').trim(),
-      tokensIn: Number(usage.prompt_tokens) || 0,
-      tokensOut: Number(usage.completion_tokens) || 0,
+      tokensIn: usage.prompt_tokens,
+      tokensOut: usage.completion_tokens,
     };
   },
 
@@ -238,8 +238,8 @@ const PROVIDERS = {
     const usage = body.usageMetadata || {};
     return {
       text: String(said.map((part) => part.text || '').join('')).trim(),
-      tokensIn: Number(usage.promptTokenCount) || 0,
-      tokensOut: Number(usage.candidatesTokenCount) || 0,
+      tokensIn: usage.promptTokenCount,
+      tokensOut: usage.candidatesTokenCount,
     };
   },
 };
@@ -776,6 +776,11 @@ async function ask(request, context) {
   }
   const tools = provider === 'bedrock' && feature === 'assist_report_routing'
     && Array.isArray(request.tools) ? request.tools : undefined;
+  // Reserve the same ceiling we send. Only reasoning on the default
+  // Bedrock model needs the larger output allowance.
+  const effort = require('./ai-assist-models').selectedEffort();
+  const maxOutputTokens = provider === 'bedrock' && !(effort && model === bedrock.DEFAULT_MODEL)
+    ? 1000 : MAX_OUTPUT_TOKENS;
   let reservation = null;
   let providerReturned = false;
   try {
@@ -786,24 +791,37 @@ async function ask(request, context) {
         promptChars: require('./ai-managed-input').managedInputAllowance({
           prompt, system: request.system, tools,
         }) * 3,
-        maxOutputTokens: MAX_OUTPUT_TOKENS,
+        maxOutputTokens,
       });
       if (!reservation.ok) return { status: false, message: reservation.message, data: null };
     }
     const answer = await require('./ask-posnic-metrics.service').providerCall(
       feature,
       context,
-      () =>
-        run({
+      async () => {
+        const response = await run({
           ...settings.shopOptions,
-          effort: require('./ai-assist-models').selectedEffort(),
+          effort,
+          ...(provider === 'bedrock' ? { maxOutputTokens } : {}),
           prompt,
           system: request.system,
           images,
           key,
           model,
           ...(tools ? { tools } : {}),
-        })
+        });
+        // Inference already ran. An incomplete usage statement cannot settle
+        // a reservation or prove the provider rejected the request.
+        const { tokensIn, tokensOut, text } = response || {};
+        const validInput = Number.isSafeInteger(tokensIn) && tokensIn > 0;
+        const validOutput = Number.isSafeInteger(tokensOut) && tokensOut >= (text ? 1 : 0);
+        if ((hold || reservation) && (!validInput || !validOutput)) {
+          const error = new Error('Incomplete inference usage');
+          error.name = 'InvalidProviderUsage';
+          throw error;
+        }
+        return { text, tokensIn: validInput ? tokensIn : 0, tokensOut: validOutput ? tokensOut : 0 };
+      }
     );
     providerReturned = true;
     const text = answer && answer.text;

@@ -39,11 +39,19 @@ test('managed requests reuse transport but isolate payloads and drain prior conf
     const slow = provider.ask({ prompt: 'first' });
     expect((await provider.ask({ prompt: 'second' })).tokensIn).toBe(2);
     expect(first.send.mock.calls.map(([cmd])=>cmd.input.messages[0].content)).toEqual([[{text:'first'}],[{text:'second'}]]);
+    let finishEmbedding;
+    first.send.mockImplementationOnce(() => new Promise(resolve => { finishEmbedding = resolve; }));
+    const search = provider.embed('Approved help');
     process.env.AWS_REGION = 'test-b';
     await expect(provider.ask({prompt:'third'})).rejects.toThrow('offline');
     expect(first.destroy).not.toHaveBeenCalled();
     finish({usage:{inputTokens:7}});
     expect((await slow).tokensIn).toBe(7);
+    expect(first.destroy).not.toHaveBeenCalled();
+    finishEmbedding({
+      body: Buffer.from(JSON.stringify({ embedding: Array(256).fill(0.0625), inputTextTokenCount: 2 })),
+    });
+    expect((await search).tokensIn).toBe(2);
     expect(first.destroy).toHaveBeenCalledTimes(1);
     await provider.ask({prompt:'fourth'});
     expect(second.send).toHaveBeenCalledTimes(2);
