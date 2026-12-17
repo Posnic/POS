@@ -7410,7 +7410,7 @@ $(function () {
         const search=$('<input type="search" aria-label="Search outlet items" data-t-aria-label="lang_search_outlet_items" placeholder="Search by item name or code" data-t-placeholder="lang_search_by_item_name_or_code">').appendTo(label);
         const list=$('<div class="assist-item-options" aria-live="polite">').appendTo(host);
         let serial=0,timer;
-        const options=()=>list.children('button:enabled');
+        const options=()=>list.children('button.assist-picker-item:enabled');
         function move(event){
             if(event.originalEvent?.isComposing||event.ctrlKey||event.altKey||event.metaKey)return;
             const items=options(),index=items.index(event.target);
@@ -7421,7 +7421,7 @@ $(function () {
                 event.preventDefault();
                 // A partial name can refer to several pack sizes. Require an
                 // explicit choice when the outlet returns multiple items.
-                if(items.length===1)items.first().trigger('click');
+                if(items.length===1&&!list.find('.assist-picker-pages').length)items.first().trigger('click');
                 return;
             }
             if(!items.length||!['ArrowDown','ArrowUp'].includes(event.key))return;
@@ -7450,7 +7450,7 @@ $(function () {
             list.empty();
             if(!choices.length)list.text(PosnicPro.i18n.t('lang_no_matching_items_try_another_name_or_code', 'No matching items. Try another name or code.'));
             choices.forEach(item=>{
-                const option=$('<button type="button" class="assist-inline-action">').appendTo(list);
+                const option=$('<button type="button" class="assist-inline-action assist-picker-item">').appendTo(list);
                 $('<strong>').text(item.name).appendTo(option);
                 if(item.code)$('<small>').text(item.code).appendTo(option);
                 if(pricing && Number.isFinite(item.selling_price)){
@@ -7467,20 +7467,51 @@ $(function () {
             });
             requestAnimationFrame(revealFirstChoice);
         }
-        search.val(initial).on('input',()=>{
-            clearTimeout(timer);const current=++serial,query=search.val().trim();
-            list.empty();if(!query)return;
-            timer=setTimeout(async()=>{
-                try{const result=await request(endpoint,{query});if(current===serial&&revision===turn&&host[0].isConnected)show(result.choices);}
-                catch(error){
-                    if(current===serial&&revision===turn&&host[0].isConnected){
-                        list.text(error.message);
-                        requestAnimationFrame(revealFirstChoice);
-                    }
+        const t=(key,fallback)=>PosnicPro.i18n.t(key,fallback);
+        function pageButton(bar,key,text,go){
+            return $('<button type="button" class="assist-inline-action">').text(t(key,text)).appendTo(bar).on('click',go);
+        }
+        async function loadPage(query,history,focus){
+            const current=++serial;
+            const active=()=>current===serial&&revision===turn&&host[0].isConnected&&search.val().trim()===query;
+            const after=history[history.length-1];
+            list.attr('aria-busy','true').text(t('lang_searching','Searching…'));
+            try{
+                const result=await request(endpoint,{query,...(after?{after}:{})});
+                if(!active())return;
+                show(result.choices);
+                if(history.length||result.next_after){
+                    const bar=$('<div class="assist-picker-pages">').appendTo(list);
+                    if(history.length)pageButton(bar,'lang_previous','Previous',()=>loadPage(query,history.slice(0,-1),true));
+                    $('<span>').text(t('lang_page','Page')+' '+(history.length+1)).appendTo(bar);
+                    if(result.next_after)pageButton(bar,'lang_next','Next',()=>loadPage(query,[...history,result.next_after],true));
                 }
-            },180);
+                if(focus){
+                    const first=options()[0]||list.find('button')[0]||search[0];
+                    first.focus();first.scrollIntoView({block:'nearest',inline:'nearest'});
+                }
+            }catch(error){
+                if(!active())return;
+                list.text(error.message);
+                const retry=pageButton(list,'lang_search_again','Search again',()=>loadPage(query,[],true));
+                if(focus)retry.trigger('focus');
+                requestAnimationFrame(revealFirstChoice);
+            }finally{
+                if(active())list.removeAttr('aria-busy');
+            }
+        }
+        search.val(initial).on('input',()=>{
+            clearTimeout(timer);++serial;
+            const query=search.val().trim();
+            list.empty().removeAttr('aria-busy');
+            if(query)timer=setTimeout(()=>loadPage(query,[],false),180);
         });
-        if(initial)show(choices);
+        if(initial){
+            show(choices);
+            if(choices.length>=4&&endpoint!=='physical-stock/search')
+                pageButton($('<div class="assist-picker-pages">').appendTo(list),'lang_search_all_matches','Search all matches',
+                    ()=>loadPage(initial.trim(),[],true));
+        }
         return search;
     }
     function drain(){

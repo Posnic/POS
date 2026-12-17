@@ -1026,12 +1026,9 @@ async function confirm(req, res, next, hold = false) {
 async function search(req, res) {
   await authorize(req);
   const model = await dashboard.ensureContext(req);
-  const choices = await drafts.searchChoices(
-    model,
-    await model.getCollection('items'),
-    req.body?.query,
-    'pos'
+  const data = await drafts.searchPage(
+    model, await model.getCollection('items'), req.body?.query, 'pos', req.body?.after
   );
-  return res.json({ type: 'success', data: { choices } });
+  return res.json({ type: 'success', data });
 }
 module.exports = { repairStock, currentRegister, checkoutStatus, priceBasket, parse, creditRequest, propose, reviseFromChat, preview, calculate, confirm, cancel, search };

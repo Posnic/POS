@@ -85,10 +85,13 @@ Check the original POS record first. The failure does not imply a rollback.
 Use the authenticated POST endpoints `/api/ask-posnic/cash-sales/search` and
 `/api/ask-posnic/purchases/search` with a JSON body such as `{"query":"004201"}`.
 The picker searches exact item IDs, SKU fields, primary and alternate barcodes,
-short codes and PLUs before partial names and variants. Exact string matching
-preserves leading zeroes. A canonical integer can also match a legacy numeric
+short codes and PLUs before partial names and variants. The indexed lookup tries
+the supplied spelling, uppercase and lowercase together. It preserves leading zeroes. A canonical integer can also match a legacy numeric
 code. When an exact code matches, results are limited to eligible exact matches.
-Up to eight choices are returned. Never interpret a result as a completed sale
+Each page has up to eight choices. When the response includes `next_after`,
+send its value as `after` with the same query for the next page. Start over
+when the query or outlet changes. A stale or unavailable cursor returns 409.
+Results reflect current availability and are ordered by name and item ID. Never interpret a result as a completed sale
 or automatically pick the first of several matches. Use the current outlet and
 revalidate the selection and price through the normal draft and approval flow.
 

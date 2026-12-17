@@ -51,7 +51,7 @@ before(async()=>{
   app.use('/api/quotes',require('../../src/routes/quotes.routes'));
   app.use('/api/invoices',require('../../src/routes/invoices.routes'));
   if(process.env.EXCEL_REVIEW_DIR)app.get('/script/lazy/assist-jszip.js',(_,res)=>res.sendFile(path.resolve(__dirname,'../../../frontend/node_modules/jszip/dist/jszip.min.js'),{dotfiles:'allow'}));
-  if(process.env.RECEIPT_BROWSER_DIR||process.env.ASSIST_SESSION_WEB||process.env.TAX_DESKTOP||process.env.BUSY_AUDIT_UI||process.env.BUNDLE_BROWSER||process.env.RESTORE_UI||process.env.DUPLICATE_UI_DIR||process.env.MERGE_GUARD_DIR||process.env.ASSIST_MANAGER_WEB||process.env.ASSIST_SHOP_PROOF||process.env.LINK_TAX_WEB||process.env.NET_MARGIN_WEB||process.env.VAL_DETAIL_DIR||process.env.ASSIST_RANK_DIR||process.env.ASSIST_LIMIT_DIR||process.env.COUPON_BROWSER||process.env.PROMO_SCREENS||process.env.ASSIST_SHEET_UX||process.env.EXCEL_REVIEW_DIR||process.env.CSV_REVIEW||process.env.EXPENSE_WEB||process.env.ACCOUNT_WEB||process.env.TAX_WEB||process.env.REGISTER_WEB||process.env.SCHEDULE_LIMIT_WEB||process.env.SCHEDULE_PREVIEW_WEB||process.env.OPS_WEB||process.env.REC_WEB||process.env.PERSONAL_WEB||process.env.PRICE_WEB||process.env.PRODUCT_WEB||process.env.SETTLEMENT_WEB||process.env.FLOW_WEB||process.env.PROFIT_WEB||process.env.EARNINGS_WEB||process.env.HEALTH_WEB||process.env.OUTLOOK_WEB||process.env.BUSINESS_WEB||process.env.ASSIST_PROFILE_UI||process.env.ASSIST_TRENDS_UI||process.env.ASSIST_EDIT_FOCUS||process.env.ASSIST_WALLET_UI||process.env.ASSIST_MATCH_UI||process.env.ASSIST_INACTIVE_UI||process.env.ASSIST_VISIT_UI||process.env.VISIT_WEB||process.env.DAY_PDF_UI||process.env.RECEIPT_UI||process.env.DASH_BENCH||process.env.CART_TIMINGS||process.env.SHARE_UI||process.env.CUSTOMER_UI||process.env.ASSIST_TENDER_GUARD||process.env.TENDER_WEB||process.env.DEAL_WEB||process.env.HISTORY_LOSS_DIR||process.env.ASSIST_HISTORY_DIR||process.env.ASSIST_TILL_DIR||process.env.ASSIST_DESKTOP_DIR||process.env.ASSIST_FIELD_UI||process.env.ASSIST_RECHECK_DIR)app.get('/_till',(_,res)=>res.type('html').send(
+  if(process.env.ASSIST_PICKER_WEB||process.env.RECEIPT_BROWSER_DIR||process.env.ASSIST_SESSION_WEB||process.env.TAX_DESKTOP||process.env.BUSY_AUDIT_UI||process.env.BUNDLE_BROWSER||process.env.RESTORE_UI||process.env.DUPLICATE_UI_DIR||process.env.MERGE_GUARD_DIR||process.env.ASSIST_MANAGER_WEB||process.env.ASSIST_SHOP_PROOF||process.env.LINK_TAX_WEB||process.env.NET_MARGIN_WEB||process.env.VAL_DETAIL_DIR||process.env.ASSIST_RANK_DIR||process.env.ASSIST_LIMIT_DIR||process.env.COUPON_BROWSER||process.env.PROMO_SCREENS||process.env.ASSIST_SHEET_UX||process.env.EXCEL_REVIEW_DIR||process.env.CSV_REVIEW||process.env.EXPENSE_WEB||process.env.ACCOUNT_WEB||process.env.TAX_WEB||process.env.REGISTER_WEB||process.env.SCHEDULE_LIMIT_WEB||process.env.SCHEDULE_PREVIEW_WEB||process.env.OPS_WEB||process.env.REC_WEB||process.env.PERSONAL_WEB||process.env.PRICE_WEB||process.env.PRODUCT_WEB||process.env.SETTLEMENT_WEB||process.env.FLOW_WEB||process.env.PROFIT_WEB||process.env.EARNINGS_WEB||process.env.HEALTH_WEB||process.env.OUTLOOK_WEB||process.env.BUSINESS_WEB||process.env.ASSIST_PROFILE_UI||process.env.ASSIST_TRENDS_UI||process.env.ASSIST_EDIT_FOCUS||process.env.ASSIST_WALLET_UI||process.env.ASSIST_MATCH_UI||process.env.ASSIST_INACTIVE_UI||process.env.ASSIST_VISIT_UI||process.env.VISIT_WEB||process.env.DAY_PDF_UI||process.env.RECEIPT_UI||process.env.DASH_BENCH||process.env.CART_TIMINGS||process.env.SHARE_UI||process.env.CUSTOMER_UI||process.env.ASSIST_TENDER_GUARD||process.env.TENDER_WEB||process.env.DEAL_WEB||process.env.HISTORY_LOSS_DIR||process.env.ASSIST_HISTORY_DIR||process.env.ASSIST_TILL_DIR||process.env.ASSIST_DESKTOP_DIR||process.env.ASSIST_FIELD_UI||process.env.ASSIST_RECHECK_DIR)app.get('/_till',(_,res)=>res.type('html').send(
     '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><body></body>'));
   if(process.env.INVOICE_BROWSER_DIR){
     const frontend=path.resolve(__dirname,'../../../frontend');
@@ -787,6 +787,39 @@ test('picker prioritises full product codes over partial names without crossing 
   await post('cash-sales/search',{query},{bearer:staffToken,status:403});
   assert.equal(await db.collection('sales').countDocuments({}),0);
 });
+test('paged picker follows live outlet visibility and every duplicate across both draft types',async t=>{
+  const query='ViTa-817';
+  const ids=[];
+  for(let i=0;i<19;i++)ids.push(await item('ZA-'+i,{name:'Zinc supplement',barcode_id:i%2?'VITA-817':'vita-817'}));
+  for(let i=0;i<12;i++)await item('PACK-'+i,{name:'Amber '+query+' '+i});
+  const hidden=await item('FOREIGN',{name:'Zinc supplement',barcode_id:query,branch_id:otherBranch});
+  for(const route of ['cash-sales/search','purchases/search']){
+    const found=[];
+    let after;
+    for(const length of [8,8,3]){
+      const result=await post(route,{query,after});
+      assert.equal(result.choices.length,length);
+      found.push(...result.choices.map(row=>row.id));
+      assert.equal(result.next_after,length===8?found.at(-1):undefined);
+      after=result.next_after;
+    }
+    assert.deepEqual(found,ids.map(String));
+    for(const cursor of ['invalid',{},false,0])await post(route,{query,after:cursor},{status:400});
+    await post(route,{query,after:String(hidden)},{status:409});
+    await post(route,{query:'unrelated text',after:found[7]},{status:409});
+    await post(route,{query,after:found[7]},{status:403,bearer:staffToken});
+    const first=await post(route,{query:'Amber'});
+    const last=await post(route,{query:'Amber',after:first.next_after});
+    assert.equal(last.choices.length,4);
+    assert.equal(new Set([...first.choices,...last.choices].map(x=>x.id)).size,12);
+  }
+  await db.collection('items').updateOne({_id:ids[7]},{$set:{is_active:false}});
+  await post('cash-sales/search',{query,after:String(ids[7])},{status:409});
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+  if(process.env.ASSIST_PICKER_WEB)
+    await require('./picker-pages.cjs')(t,{db,scope,branch,url,token});
+});
+
 if(process.env.ASSIST_CATALOG_SCALE)test('outlet catalog scale with concurrent picker searches',async()=>{
   const admin=await db.collection('users').findOne({_id:owner});
   const operators=[token];

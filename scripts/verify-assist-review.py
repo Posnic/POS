@@ -685,6 +685,34 @@ def report_guard_checks(data, raw):
                 "Unverified report test")
 
 
+def product_page_checks(rows, read_bytes, images):
+    require([row["width"] for row in rows] == [320, 390, 768, 1440], "Picker screen coverage")
+    visible = [f"ZA-{i}" for i in range(19) if i != 7]
+    for row in rows:
+        require([step["name"] for step in row["steps"]] ==
+                ["first", "second", "navigation", "back", "last", "review"], "Picker steps")
+        first, second, nav, back, last, review = row["steps"]
+        require(first["items"] + second["items"] + last["items"] == visible and
+                nav["items"] == second["items"] and back["items"] == first["items"] and
+                not review["items"], "Picker page order")
+        require(row["sku"] == last["items"][-1] and row["qty"] == 2 and row["total"] == 2 * 50
+                and "Total INR 100.00" in row["answer"], "Picker selected line")
+        for step in row["steps"]:
+            expected = {"first": ["Next"], "back": ["Next"], "last": ["Previous"], "review": []}
+            require([c[0] for c in step["controls"]] == expected.get(step["name"], ["Previous", "Next"])
+                    and all(w >= 44 and h >= 44 for _, w, h in step["controls"])
+                    and step["overflow"] <= 1 and step["rows"] <= 1
+                    and (step["name"] in ("first", "review") or step["focused"]), "Picker navigation")
+            name = f"picker-{row['width']}-{step['name']}.png"
+            require(step["image"] == name and hashlib.sha256(read_bytes(name)).hexdigest() in images,
+                    "Picker screenshot")
+    for run, count in (("web", 1), ("full", 661), ("current", 1), ("presentation", 32)):
+        lines = read_bytes(run + ".txt").decode().splitlines()
+        require(sum(line.startswith("ok ") for line in lines) == count and
+                {f"# pass {count}", "# fail 0", "# cancelled 0", "# skipped 0"} <= set(lines),
+                "Picker test results")
+
+
 def catalog_scale_checks(record):
     import math
     fields = {"itemid", "sku", "barcode_id", "barcodes", "short_code", "item_code", "plu_code"}
@@ -922,6 +950,19 @@ def verify(archive):
                 data["races"]["outlet"] = False
             return data
         reject("Receipt isolation", lambda: responsive_matrix(stale_sale, archive.read))
+    prefix = "Retest/product-pages/"
+    if any(k.startswith(prefix) for k in names) or 'id="proof79"' in page:
+        rows = read(prefix + "pages.json")
+        def picker_file(name):
+            return archive.read(prefix + name)
+        product_page_checks(rows, picker_file, images)
+        catalog_scale_checks(read(prefix + "current.json"))
+        altered = copy.deepcopy(rows)
+        altered[0]["sku"] = "ZA-17"
+        reject("Picker selected line", lambda: product_page_checks(altered, picker_file, images))
+        altered = copy.deepcopy(rows)
+        altered[1]["steps"][1]["items"][0] = "ZA-7"
+        reject("Picker page order", lambda: product_page_checks(altered, picker_file, images))
     prefix = "Retest/picker-scale/"
     if any(k.startswith(prefix) for k in names):
         old, current = (read(prefix + k + ".json") for k in ("old", "current"))

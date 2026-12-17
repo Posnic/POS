@@ -394,10 +394,10 @@ class AskPosnicController {
   async purchaseSearch(req, res) {
     await requirePurchaseAccess(req, await platform.getPreferences(req));
     const model = await dashboardController.ensureContext(req);
-    const choices = await require('../services/ask-posnic-sale-draft.service').searchChoices(
-      model, await model.getCollection('items'), req.body?.query
+    const data = await require('../services/ask-posnic-sale-draft.service').searchPage(
+      model, await model.getCollection('items'), req.body?.query, undefined, req.body?.after
     );
-    return res.json({ type: 'success', data: { choices } });
+    return res.json({ type: 'success', data });
   }
 
   async ask(req, res) {
