@@ -418,7 +418,7 @@ class AskPosnicController {
       if(req.assistAccess.cloud && !requestedViews && schedules.managementRequest(question)){
         if(!isOwner(req))return res.status(403).json({type:'error',message:'Ask a shop owner to manage saved reports.'});
         await require('../services/ai-assist-access').requireMode(req,'settings');
-        return res.json({type:'success',data:await schedules.managementSummary(scheduleContext(req))});
+        return res.json({type:'success',data:await schedules.managementSummary(scheduleContext(req),question)});
       }
       const scheduleDraft = req.assistAccess.cloud && !requestedViews && schedules.setupFromQuestion(question);
       if (scheduleDraft) {

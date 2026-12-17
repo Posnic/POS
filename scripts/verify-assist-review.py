@@ -595,6 +595,13 @@ def consistency_matrix(read, raw, page, names, points):
                 and re.fullmatch("[0-9a-f]{40}", raw(COUNT_CONTEXT + "revision.txt").decode()),
                 "Incomplete count context run")
         latest = replay
+    if any(k.startswith(SCHEDULE_ACTIVITY) for k in names):
+        replay = workflow_rows(raw(SCHEDULE_ACTIVITY + "workflow.tap").decode())
+        titles = {row["title"] for row in replay}
+        require(len(titles) == len(replay) == 675 and {row["title"] for row in latest} < titles and
+                any(t.startswith("schedule activity shows only personal") for t in titles),
+                "Incomplete schedule activity run")
+        latest = replay
     require(page.count(f'Latest workflow checks<b>{len(latest)} / {len(latest)}</b>') == 1,
             "Workflow headline")
     actual = dict(run=output, requirements=lookup["requirements"], cases=case_index(page),
@@ -705,6 +712,63 @@ def report_guard_checks(data, raw):
         require(re.search(r"^ok \d+ - " + name, tap, re.M) and
                 all("# " + key + " 0" in tap.splitlines() for key in ("fail", "skipped", "cancelled")),
                 "Unverified report test")
+
+
+SCHEDULE_ACTIVITY = "Retest/schedule-activity/"
+
+
+def schedule_activity(data, filters, raw, images):
+    require(data["questionHistory"] == "Show my scheduled report activity" and
+            data["statuses"] == [dict(status="failed", at="2002-01-02T08:15:00.000Z"),
+                                 dict(status="needs_review", at="2002-01-02T08:30:00.000Z")] and
+            data["senderCalls"] == 1 and data["attempts"] == 2 and data["enabled"] is False,
+            "Schedule lifecycle")
+    from datetime import datetime, timedelta, timezone
+    require({"# pass 1", "# fail 0", "# skipped 0"} <= set(raw("bench.txt").decode().splitlines()),
+            "Schedule timing run")
+    timings = json.loads(raw("timings.json"))
+    samples = timings["samples"]
+    require(len(samples) == 40 and all(type(v) in (int, float) and 0 < v < float("inf") for v in samples)
+            and timings["percentiles"] == [sorted(samples)[i] for i in (19, 37, 39)]
+            and timings["schedules"] == 40 and timings["events"] == 2000 and
+            timings["question"] == data["questionHistory"], "Schedule measurements")
+    start = datetime(2025, 1, 1, tzinfo=timezone.utc)
+    expected = [[(start + timedelta(minutes=1999-i)).strftime("%Y-%m-%d %H:%M +00:00"),
+                 f"Sales · daily #{1 + i//50}", "Preparation failed" if i % 2 else "Sent to provider"]
+                for i in range(100)]
+    require(timings["last"]["rows"] == expected and "Showing 100 of 2000." in timings["last"]["note"],
+            "Schedule ordering")
+    report = "Sales · daily #1"
+    rows = [["2002-01-02 08:30 +00:00", report, "Delivery unconfirmed"],
+            ["2002-01-02 08:15 +00:00", report, "Preparation failed"]]
+    require(data["view"]["rows"] == rows and data["view"]["columns"] == ["Recorded", "Report", "Event"]
+            and "does not confirm receipt" in data["view"]["note"], "Schedule events")
+    pending, queued, sent = "Delivery unconfirmed", "Queued", "Sent to provider"
+    require([(r["text"], [row[2] for row in r["presentation"]["rows"]]) for r in filters] == [
+        ("Show my schedule history", [pending, queued, sent, "Run requested"]),
+        ("Which scheduled reports failed?", [pending]), ("Show queued scheduled reports", [queued]),
+        ("Which scheduled reports were sent?", [sent]), ("Show my schedule history today", []),
+        ("Show weekly scheduled report history", []), ("Show scheduled profit report history", []),
+        ("Which scheduled sales reports weren't sent?", [pending, queued])], "Schedule filters")
+    require(not re.search(r"private|destination|last_error|reference|@", json.dumps([data, filters]), re.I),
+            "Schedule field selection")
+    require([c["width"] for c in data["captures"]] == [320, 390, 768, 1440], "Schedule widths")
+    for capture in data["captures"]:
+        width = capture["width"]
+        require(capture["requests"] == ["Show my schedules", data["questionHistory"]] and
+                [r["rows"] for r in capture["reports"]] == [[[report, "Paused", pending, "—"]], rows],
+                "Schedule rendering")
+        for evidence, stem in zip(capture["reports"], ["overview", "timeline"]):
+            require(evidence["overflow"] <= 1 and evidence["image"] == f"{stem}-{width}.png" and
+                    digest(raw(evidence["image"])) in images, "Schedule images")
+        require(all(digest(raw(f"Manager-{width}-{stage}.png")) in images for stage in ("chat", "tab")),
+                "Schedule navigation images")
+        require(json.loads(raw(f"Manager-{width}.json")) == dict(
+            question="Pause my daily sales email", width=width, activeTab="schedules", changed=False, errors=[]),
+            "Schedule destination")
+    require(re.fullmatch("[0-9a-f]{40}", raw("revision.txt").decode()) and
+            {"# pass 7", "# fail 0", "# skipped 0"} <= set(raw("focus.txt").decode().splitlines()),
+            "Schedule run")
 
 
 UI_REPORTS = "Retest/report-components/"
@@ -1450,6 +1514,20 @@ def verify(archive):
                 data["races"]["outlet"] = False
             return data
         reject("Receipt isolation", lambda: responsive_matrix(stale_sale, archive.read))
+    if any(k.startswith(SCHEDULE_ACTIVITY) for k in names) or 'id="proof94"' in page:
+        timeline = read(SCHEDULE_ACTIVITY + "activity.json")
+        filters = read(SCHEDULE_ACTIVITY + "filters.json")
+
+        def verify_timeline(record, queries):
+            schedule_activity(record, queries, lambda k: archive.read(SCHEDULE_ACTIVITY + k), images)
+
+        verify_timeline(timeline, filters)
+        reject("Schedule lifecycle", lambda: verify_timeline(dict(timeline, senderCalls=2), filters))
+        reject("Schedule filters", lambda: verify_timeline(timeline, filters[:-1]))
+        reject("Schedule field selection", lambda: verify_timeline(dict(timeline, destination="x"), filters))
+        altered = copy.deepcopy(timeline)
+        altered["captures"][0]["reports"][1]["rows"][0][2] = "Sent to provider"
+        reject("Schedule rendering", lambda: verify_timeline(altered, filters))
     if any(k.startswith(UI_REPORTS) for k in names) or 'id="proof93"' in page:
         single = read(UI_REPORTS + "single.json")
 

@@ -191,6 +191,36 @@ An authorised Cloud operator can request activation through chat. A review inclu
 
 The latest review expires after five minutes even with chat history disabled. After an expired review, interrupted request or change of access, check Features before requesting a fresh review. The response must confirm the same `enabled_outlet` before enabling local navigation. To repeat the browser checks set `ASSIST_FEATURE_WEB` to a private output folder and run the workflow tests matching `Restaurant activation`.
 
+## Schedule activity
+
+On Cloud, owners with settings access can ask “Show my schedules” for the
+current state and next run. “Show my schedule history” lists recorded events
+across their own schedules in the active outlet. Use “Which scheduled reports
+failed?” to review preparation issues and unconfirmed deliveries. “Which
+scheduled reports were sent?” lists provider submissions. It cannot establish
+whether a recipient received or read a message.
+
+The view uses the account time zone with UTC as a fallback. Each schedule
+retains up to 50 events. A response shows at most 100 matching rows, newest
+first for activity. A number beside a report identifies it within the current
+snapshot. Earlier failures can remain after a successful retry. The manager
+opens the Schedules tab for review. Viewing or filtering never requests a
+new run, retries delivery or changes approval.
+
+To reproduce with isolated records, set `ASSIST_ACTIVITY_WEB` and
+`ASSIST_MANAGER_WEB` to an existing private output directory and run from
+`api` with Chrome available.
+
+```
+node --test --test-name-pattern="schedule activity shows|a recurring report requires approval|managing saved reports|chat opens the saved schedules" tests/ai-assist/workflows.test.cjs
+```
+
+Set `ASSIST_ACTIVITY_BENCH` to a private output folder and run the workflow
+matching `schedule activity orders` for a separate loopback benchmark. It
+includes the first request and measures 40 sequential authenticated API
+calls through JSON decoding. It checks all 100 returned events on each call.
+The p50, p95 and p99 figures use nearest ranks. No external provider runs.
+
 ## Interactive report validation
 
 The widget checks each versioned report before showing the answer, summary

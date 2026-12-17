@@ -53,7 +53,7 @@ before(async()=>{
   app.use('/api/quotes',require('../../src/routes/quotes.routes'));
   app.use('/api/invoices',require('../../src/routes/invoices.routes'));
   if(process.env.EXCEL_REVIEW_DIR)app.get('/script/lazy/assist-jszip.js',(_,res)=>res.sendFile(path.resolve(__dirname,'../../../frontend/node_modules/jszip/dist/jszip.min.js'),{dotfiles:'allow'}));
-  if(process.env.ASSIST_SETTING_WEB||process.env.ASSIST_FEATURE_WEB||process.env.ASSIST_PICKER_WEB||process.env.RECEIPT_BROWSER_DIR||process.env.ASSIST_SESSION_WEB||process.env.TAX_DESKTOP||process.env.BUSY_AUDIT_UI||process.env.BUNDLE_BROWSER||process.env.RESTORE_UI||process.env.DUPLICATE_UI_DIR||process.env.MERGE_GUARD_DIR||process.env.ASSIST_MANAGER_WEB||process.env.ASSIST_SHOP_PROOF||process.env.LINK_TAX_WEB||process.env.NET_MARGIN_WEB||process.env.VAL_DETAIL_DIR||process.env.ASSIST_RANK_DIR||process.env.ASSIST_LIMIT_DIR||process.env.COUPON_BROWSER||process.env.PROMO_SCREENS||process.env.ASSIST_SHEET_UX||process.env.EXCEL_REVIEW_DIR||process.env.CSV_REVIEW||process.env.EXPENSE_WEB||process.env.ACCOUNT_WEB||process.env.TAX_WEB||process.env.REGISTER_WEB||process.env.SCHEDULE_LIMIT_WEB||process.env.SCHEDULE_PREVIEW_WEB||process.env.OPS_WEB||process.env.REC_WEB||process.env.PERSONAL_WEB||process.env.PRICE_WEB||process.env.PRODUCT_WEB||process.env.SETTLEMENT_WEB||process.env.FLOW_WEB||process.env.PROFIT_WEB||process.env.EARNINGS_WEB||process.env.HEALTH_WEB||process.env.OUTLOOK_WEB||process.env.BUSINESS_WEB||process.env.ASSIST_PROFILE_UI||process.env.ASSIST_TRENDS_UI||process.env.ASSIST_EDIT_FOCUS||process.env.ASSIST_WALLET_UI||process.env.ASSIST_MATCH_UI||process.env.ASSIST_INACTIVE_UI||process.env.ASSIST_VISIT_UI||process.env.VISIT_WEB||process.env.DAY_PDF_UI||process.env.RECEIPT_UI||process.env.DASH_BENCH||process.env.CART_TIMINGS||process.env.SHARE_UI||process.env.CUSTOMER_UI||process.env.ASSIST_TENDER_GUARD||process.env.TENDER_WEB||process.env.DEAL_WEB||process.env.HISTORY_LOSS_DIR||process.env.ASSIST_HISTORY_DIR||process.env.ASSIST_TILL_DIR||process.env.ASSIST_DESKTOP_DIR||process.env.ASSIST_FIELD_UI||process.env.ASSIST_RECHECK_DIR||process.env.ASSIST_PRINT_WEB||process.env.SUPPLIER_RETURN_WEB||process.env.ASSIST_REPLY_WEB||process.env.ASSIST_VARIANCE_WEB||process.env.ASSIST_CONTEXT_WEB)app.get('/_till',(_,res)=>res.type('html').send(
+  if(process.env.ASSIST_SETTING_WEB||process.env.ASSIST_FEATURE_WEB||process.env.ASSIST_PICKER_WEB||process.env.RECEIPT_BROWSER_DIR||process.env.ASSIST_SESSION_WEB||process.env.TAX_DESKTOP||process.env.BUSY_AUDIT_UI||process.env.BUNDLE_BROWSER||process.env.RESTORE_UI||process.env.DUPLICATE_UI_DIR||process.env.MERGE_GUARD_DIR||process.env.ASSIST_MANAGER_WEB||process.env.ASSIST_SHOP_PROOF||process.env.LINK_TAX_WEB||process.env.NET_MARGIN_WEB||process.env.VAL_DETAIL_DIR||process.env.ASSIST_RANK_DIR||process.env.ASSIST_LIMIT_DIR||process.env.COUPON_BROWSER||process.env.PROMO_SCREENS||process.env.ASSIST_SHEET_UX||process.env.EXCEL_REVIEW_DIR||process.env.CSV_REVIEW||process.env.EXPENSE_WEB||process.env.ACCOUNT_WEB||process.env.TAX_WEB||process.env.REGISTER_WEB||process.env.SCHEDULE_LIMIT_WEB||process.env.SCHEDULE_PREVIEW_WEB||process.env.OPS_WEB||process.env.REC_WEB||process.env.PERSONAL_WEB||process.env.PRICE_WEB||process.env.PRODUCT_WEB||process.env.SETTLEMENT_WEB||process.env.FLOW_WEB||process.env.PROFIT_WEB||process.env.EARNINGS_WEB||process.env.HEALTH_WEB||process.env.OUTLOOK_WEB||process.env.BUSINESS_WEB||process.env.ASSIST_PROFILE_UI||process.env.ASSIST_TRENDS_UI||process.env.ASSIST_EDIT_FOCUS||process.env.ASSIST_WALLET_UI||process.env.ASSIST_MATCH_UI||process.env.ASSIST_INACTIVE_UI||process.env.ASSIST_VISIT_UI||process.env.VISIT_WEB||process.env.DAY_PDF_UI||process.env.RECEIPT_UI||process.env.DASH_BENCH||process.env.CART_TIMINGS||process.env.SHARE_UI||process.env.CUSTOMER_UI||process.env.ASSIST_TENDER_GUARD||process.env.TENDER_WEB||process.env.DEAL_WEB||process.env.HISTORY_LOSS_DIR||process.env.ASSIST_HISTORY_DIR||process.env.ASSIST_TILL_DIR||process.env.ASSIST_DESKTOP_DIR||process.env.ASSIST_FIELD_UI||process.env.ASSIST_RECHECK_DIR||process.env.ASSIST_PRINT_WEB||process.env.SUPPLIER_RETURN_WEB||process.env.ASSIST_REPLY_WEB||process.env.ASSIST_VARIANCE_WEB||process.env.ASSIST_CONTEXT_WEB||process.env.ASSIST_ACTIVITY_WEB)app.get('/_till',(_,res)=>res.type('html').send(
     '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><body></body>'));
   if(process.env.INVOICE_BROWSER_DIR){
     const frontend=path.resolve(__dirname,'../../../frontend');
@@ -24483,7 +24483,68 @@ test('worker restarts recover preparation only and preserve the approved reporti
   if(process.env.WORKER_PROOF)fs.writeFileSync(process.env.WORKER_PROOF,JSON.stringify({question,reply,at,restart,records,snapshots,source,lateResult,remainingOutlets:access.branch_access},null,2));
 });
 
-test('a recurring report requires approval, retries preparation and suspends after uncertain delivery',async()=>{
+if(process.env.ASSIST_ACTIVITY_BENCH)test('schedule activity orders retained events across reports and times the signed response',async()=>{
+ const col=db.collection('ask_posnic_schedules');
+ const start=Date.UTC(2025,0,1);
+ const make=index=>({license:String(license),branch_id:String(branch),user_id:String(owner),
+   enabled:true,report:'sales',frequency:'daily',created_at:new Date(start+index),
+   activity:Array.from({length:50},(_,n)=>({status:n%2?'sent':'failed',at:new Date(start+(index*50+n)*60000)}))});
+ await col.insertMany(Array.from({length:40},(_,i)=>make(i)));
+ const before=await col.find().sort({_id:1}).toArray();
+ const samples=[];
+ const expected=Array.from({length:100},(_,i)=>[
+   start+(1999-i)*60000,'Sales · daily #'+(i<50?1:2),i%2?'Preparation failed':'Sent to provider']);
+ const question='Show my scheduled report activity';
+ let last;
+ for(let i=0;i<40;i++){
+   const time=performance.now();
+   const {presentation}=await ask(question);
+   samples.push(Number((performance.now()-time).toFixed(3)));
+   assert.match(presentation.note,/Showing 100 of 2000/);
+   assert.deepEqual(presentation.rows.map(([date,...rest])=>[Date.parse(date),...rest]),expected);
+   last=presentation;
+ }
+ assert.deepEqual(await col.find().sort({_id:1}).toArray(),before);
+ const sorted=[...samples].sort((a,b)=>a-b);
+ const percentiles=[50,95,99].map(p=>sorted[Math.ceil(samples.length*p/100)-1]);
+ fs.writeFileSync(path.join(process.env.ASSIST_ACTIVITY_BENCH,'timings.json'),
+   JSON.stringify({question,samples,percentiles,last,schedules:before.length,events:before.reduce((n,r)=>n+r.activity.length,0)}));
+});
+
+test('schedule activity shows only personal recorded outcomes and distinguishes pending delivery',async()=>{
+ const col=db.collection('ask_posnic_schedules');
+ const question='Show my schedule history';
+ const empty=await ask(question);
+ assert.equal(empty.intent,'schedule_management');
+ assert.equal(empty.presentation,undefined);
+ const personal={license:String(license),user_id:String(owner),branch_id:String(branch),report:'sales',
+   frequency:'daily',enabled:true,destination:'private@example.invalid',created_at:new Date('2020-01-01')};
+ const activity=['requested','sent','queued','needs_review'].map((status,i)=>({status,at:new Date(Date.UTC(2020,0,1,8+i))}));
+ const exclusions=[{branch_id:String(otherBranch)},{user_id:String(cashier)},{source:'messaging'},{license:String(new ObjectId())}];
+ await col.insertMany([{...personal,activity:[...activity,{status:'private',at:new Date()},{status:'sent',at:null}],
+   enabled:false,last_status:'needs_review',last_error:'private',last_delivery:{reference:'private'}},
+   ...exclusions.map(patch=>({...personal,activity,...patch}))]);
+ const before=await col.find().sort({_id:1}).toArray();
+ const results=[];
+ for(const [text,expected] of [[question,['Delivery unconfirmed','Queued','Sent to provider','Run requested']],
+   ['Which scheduled reports failed?',['Delivery unconfirmed']],['Show queued scheduled reports',['Queued']],
+   ['Which scheduled reports were sent?',['Sent to provider']],['Show my schedule history today',[]],
+   ['Show weekly scheduled report history',[]],['Show scheduled profit report history',[]],
+   ["Which scheduled sales reports weren't sent?",['Delivery unconfirmed','Queued']]]){
+   const data=await ask(text);
+   assert.equal(data.intent,'schedule_management',JSON.stringify(data));
+   assert.deepEqual(data.presentation.rows.map(row=>row[2]),expected,text);
+   assert.doesNotMatch(JSON.stringify(data),/private|destination|last_error|reference|@/);
+   if(!expected.length)assert.match(data.answer,/No matching verified events/);
+   results.push({text,answer:data.answer,presentation:data.presentation});
+ }
+ assert.match(results[0].presentation.note,/could not be verified/);
+ await post('ask',{question},{bearer:staffToken,status:403});
+ assert.deepEqual(await col.find().sort({_id:1}).toArray(),before);
+ if(process.env.ASSIST_ACTIVITY_WEB)fs.writeFileSync(path.join(process.env.ASSIST_ACTIVITY_WEB,'filters.json'),JSON.stringify(results));
+});
+
+test('a recurring report requires approval, retries preparation and suspends after uncertain delivery',async t=>{
   const runner=require('../../src/services/ask-posnic-runner.service');
   const col=db.collection('ask_posnic_schedules');
   await db.collection('branch_features').updateOne(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true}},{upsert:true});
@@ -24516,6 +24577,53 @@ test('a recurring report requires approval, retries preparation and suspends aft
   assert.deepEqual(end.activity.map(e=>e.status),['failed','needs_review']);
   assert.equal(end.last_delivery,undefined);
   assert.equal(senderCalls,1);
+  const questionHistory='Show my scheduled report activity';
+  const history=await ask(questionHistory);
+  assert.equal(history.intent,'schedule_management',JSON.stringify(history));
+  const view=history.presentation;
+  assert.deepEqual(view.rows.map(r=>r[2]),['Delivery unconfirmed','Preparation failed']);
+  assert.deepEqual(view.rows.map(r=>Date.parse(r[0])),end.activity.map(a=>+a.at).reverse());
+  assert.equal(senderCalls,1);
+  assert.deepEqual(await col.findOne({_id:id}),end);
+  const captures=[];
+  const dir=process.env.ASSIST_ACTIVITY_WEB;
+  if(dir){
+    const browser=await require('puppeteer').launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN});
+    t.after(()=>browser.close());
+    for(const width of [320,390,768,1440]){
+      const page=await browser.newPage();
+      const errors=await require('./responsive-checkout.cjs').openTill(page,url,{width,height:width===320?640:860,isMobile:width<1024,hasTouch:width<1024},
+        {headers:{authorization:'Bearer '+token,'x-branch-id':String(branch)}});
+      const requests=[];
+      page.on('request',r=>{if(r.url().endsWith('/ask'))requests.push(JSON.parse(r.postData()).question)});
+      const reports=[];
+      for(const [i,prompt] of ['Show my schedules',questionHistory].entries()){
+        await page.type('textarea[aria-label="Message AI Assist"]',prompt);
+        await page.keyboard.press('Enter');
+        await page.waitForFunction(n=>document.querySelectorAll('.assist-business-report').length===n,{timeout:7000},i+1);
+        const card=(await page.$$('.assist-business-report')).at(-1);
+        const rows=await card.$$eval('tbody tr',rs=>rs.map(row=>Array.from(row.cells,c=>c.textContent)));
+        if(i)assert.deepEqual(rows,view.rows);
+        else assert.deepEqual(rows,[['Sales · daily #1','Paused','Delivery unconfirmed','—']]);
+        await card.$eval('.assist-open-report',button=>button.click());
+        const dialog=await page.waitForSelector('dialog.assist-report-workspace[open]',{visible:true});
+        const image=(i?'timeline-':'overview-')+width+'.png';
+        const overflow=await dialog.evaluate(el=>el.scrollWidth-el.clientWidth);
+        assert.ok(overflow<=1);
+        await dialog.screenshot({path:path.join(dir,image)});
+        reports.push({image,rows,overflow});
+        await dialog.$eval('.assist-report-back',button=>button.click());
+        await page.waitForSelector('dialog.assist-report-workspace[open]',{hidden:true});
+      }
+      assert.deepEqual(requests,['Show my schedules',questionHistory]);
+      assert.deepEqual(errors,[]);
+      captures.push({width,reports,requests});
+      await page.close();
+    }
+    assert.deepEqual(await col.findOne({_id:id}),end);
+    fs.writeFileSync(path.join(dir,'activity.json'),JSON.stringify({questionHistory,view,captures,
+      statuses:end.activity,attempts:end.run_attempts,senderCalls,enabled:end.enabled}));
+  }
   if(process.env.SCHEDULE_LIFECYCLE_PROOF) fs.writeFileSync(process.env.SCHEDULE_LIFECYCLE_PROOF,JSON.stringify({
     question,scheduleId:approved._id,approvedTime:'08:15 UTC',preparation:first[0].status,retryAt:retry.next_run_at,
     finalState:end.last_status,enabled:end.enabled,senderCalls,attempts:end.run_attempts,deliveryAcknowledged:false

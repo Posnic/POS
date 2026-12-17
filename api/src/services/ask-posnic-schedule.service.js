@@ -163,6 +163,7 @@ function deliveryClock(question, frequency, weekdays) {
 // and confirms an action against its current revision in the schedule manager.
 function managementRequest(question) {
   const text=question.toLowerCase().replace(/\s+/g,' ').trim();
+  if(activityQuestion(text) && !/\b(?:create|new|setup|set up|subscribe|send me|start|add)\b/.test(text))return true;
   const saved=/\b(?:schedules|scheduled (?:reports?|emails?|alerts?)|recurring (?:reports?|emails?|alerts?)|report subscriptions?)\b/.test(text);
   const changes=/\b(?:stop|pause|suspend|disable|unsubscribe|cancel|remove|delete|resume|restart|edit|change|turn off|turn on|no longer send)\b/.test(text);
   const withhold=/\b(?:do not|don['’]?t) send\b/.test(text);
@@ -175,8 +176,74 @@ function managementRequest(question) {
     !/\b(?:create|new|setup|set up|subscribe|send me|start|add)\b/.test(text);
 }
 
-async function managementSummary(context){
-  const rows=await list(context,true);
+const activityLabels=new Map([
+  ['requested','Run requested'],['edited','Settings changed'],['paused','Paused'],['resumed','Resumed'],
+  ['no_changes','No changes to send'],['failed','Preparation failed'],['suspended','Retries stopped'],
+  ['interrupted','Preparation interrupted'],['needs_review','Delivery unconfirmed'],
+  ['queued','Queued'],['sent','Sent to provider'],
+]);
+const reportLabels=new Map([['sales','Sales'],['profit','Profit'],['low_stock','Low stock'],['stock_expiry','Expiry']]);
+function activityQuestion(text){
+  const normalized=text.replace(/\b(scheduled|recurring) (?:(?:daily|weekly|monthly|sales|profit|low stock|expiry) )+/gi,'$1 ');
+  return /\b(?:schedule(?:d reports?)? (?:activity|history|timeline|runs?)|(?:report|alert) delivery (?:history|status)|(?:scheduled|recurring) (?:reports?|emails?|alerts?).*\b(?:fail(?:ed|ures?)?|issues?|queued|sent|delivered|history|activity|ran|run|status|timeline)|(?:failed|queued|sent|delivered|history of|status of) (?:my )?(?:scheduled|recurring) (?:reports?|emails?|alerts?))\b/i.test(normalized);
+}
+
+function scheduleView(rows,question,context){
+  const zone=typeof context.timezone==='string' && moment.tz.zone(context.timezone)?context.timezone:'UTC';
+  const timestamp=date=>date instanceof Date && Number.isFinite(+date)
+    ?moment(date).tz(zone).format('YYYY-MM-DD HH:mm Z'):null;
+  const timeline=activityQuestion(question);
+  const filters=new Set();
+  const unsent=/\b(?:not|never|wasn['’]?t|weren['’]?t|isn['’]?t|aren['’]?t|hasn['’]?t|haven['’]?t) (?:been )?(?:sent|delivered)\b/i.test(question);
+  if(unsent || /\b(?:fail(?:ed|ures?)?|unsuccessful|issues?)\b/i.test(question))
+    for(const status of ['failed','suspended','interrupted','needs_review'])filters.add(status);
+  if(unsent || /\bqueued\b/i.test(question))filters.add('queued');
+  if(!unsent && /\b(?:sent|delivered)\b/i.test(question))filters.add('sent');
+  const period=question.toLowerCase().match(/\b(?:today|yesterday|(?:last|this) (?:week|month|year))\b/)?.[0];
+  const range=timeline && period && require('./ask-posnic.service').dateRange(period.replace('this ','').replace(' ','_'),zone);
+  const cadenceFilter=timeline && question.toLowerCase().match(/\b(?:daily|weekly|monthly)\b/)?.[0];
+  const topics=[...reportLabels].filter(([,label])=>question.toLowerCase().includes(label.toLowerCase()));
+  const entries=[];
+  let omitted=0;
+  for(const [index,row] of rows.entries()){
+    const label=monitors.get(row.report)?.label || reportLabels.get(row.report) || 'Other report';
+    const cadence=FREQUENCIES.has(row.frequency) || row.frequency==='watch'?row.frequency:'unknown';
+    if(cadenceFilter && cadenceFilter!==cadence)continue;
+    if(timeline && topics.length && !topics.some(([key])=>row.report===key))continue;
+    const name=label+' · '+cadence+' #'+(index+1);
+    if(!timeline){
+      const phase=row.run_phase==='preparing'?'Preparing':row.run_phase==='delivering'?'Sending':null;
+      const status=row.last_status==='needs_review'?'Delivery unconfirmed':phase ||
+        activityLabels.get(row.last_status) || (row.last_status?'Unknown':'No runs yet');
+      const next=row.enabled===true && !phase && !['needs_review','queued'].includes(row.last_status)
+        ?timestamp(row.next_run_at) || 'Unavailable':'—';
+      entries.push([name,row.enabled===true?'Enabled':row.enabled===false?'Paused':'Unknown',status,next]);
+      continue;
+    }
+    if(row.activity!=null && !Array.isArray(row.activity)){omitted++;continue;}
+    for(const event of (row.activity || []).slice().reverse()){
+      const at=timestamp(event?.at),status=activityLabels.get(event?.status);
+      if(!at || !status){omitted++;continue;}
+      if(filters.size && !filters.has(event.status))continue;
+      if(range && (event.at<range.start_date || event.at>range.end_date))continue;
+      entries.push({at:+event.at,values:[at,name,status]});
+    }
+  }
+  if(timeline)entries.sort((a,b)=>b.at-a.at);
+  const note=[timeline?'Newest recorded events first. Each schedule retains up to 50 events.':'Numbers identify schedules in this snapshot.',
+    unsent?'Showing delivery issues and queued events. Later retries may have succeeded.':'',
+    'Times in '+zone+'.',entries.length>100?'Showing 100 of '+entries.length+'.':'',
+    omitted?'Some activity records could not be verified.':'',
+    'Queued or sent does not confirm receipt. Check unconfirmed deliveries before retrying.'].filter(Boolean).join(' ');
+  return {version:1,layout:'visitHistory',paginate:true,
+    title:timeline?['Schedule activity',cadenceFilter,period].filter(Boolean).join(' · '):'Your schedules',
+    columns:timeline?['Recorded','Report','Event']:['Report','State','Latest activity','Next run'],
+    rows:entries.slice(0,100).map(entry=>timeline?entry.values:entry),note};
+}
+
+async function managementSummary(context,question=''){
+  const rows=await list(context,true,{_id:0,report:1,frequency:1,enabled:1,last_status:1,
+    next_run_at:1,run_phase:1,'activity.at':1,'activity.status':1});
   const enabled=rows.filter(row=>row.enabled===true).length;
   const paused=rows.filter(row=>row.enabled===false).length;
   const attention=rows.filter(row=>row.last_status==='needs_review').length;
@@ -185,7 +252,10 @@ async function managementSummary(context){
       (attention?' '+attention+(attention===1?' needs review.':' need review.'):'')+
       ' Choose a saved report to review or change it. No schedules were changed.'
     : 'You have no saved AI Assist schedules at this outlet.';
-  return {intent:'schedule_management',answer,link:'#/settings/ai',
+  const presentation=rows.length?scheduleView(rows,question,context):null;
+  const empty=presentation && !presentation.rows.length;
+  return {intent:'schedule_management',answer:empty?'No matching verified events in your saved schedules. '+answer:answer,
+    ...(presentation?{presentation}:{}),link:'#/settings/ai',
     schedule_owner:{branch_id:context.branchId,user_id:context.userId}};
 }
 
@@ -479,14 +549,14 @@ async function save(context, input, resume) {
   }
 }
 
-async function list(context, mine = false) {
+async function list(context, mine = false, projection) {
   return (await new BaseModel(COLLECTION).getCollection(COLLECTION))
     .find(
       { license: String(context.licenseId || ''), branch_id: String(context.branchId || ''),
         ...(mine ? { user_id: String(context.userId), source: { $ne: 'messaging' } } : {}) },
-      { projection: { create_fingerprint: 0, execution_owner: 0, running_claim: 0, recovery: 0 } }
+      { projection: projection || { create_fingerprint: 0, execution_owner: 0, running_claim: 0, recovery: 0 } }
     )
-    .sort({ created_at: -1 })
+    .sort({ created_at: -1, _id: -1 })
     .toArray();
 }
 
