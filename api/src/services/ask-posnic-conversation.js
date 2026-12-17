@@ -259,6 +259,18 @@ function resolve(question, previous) {
     ['stock_received','stock_movements'].includes(previous?.intent)
   )
     return { intent: previous.intent };
+  if (periodOnly.test(question.trim()) || allTimeOnly.test(question.trim())) {
+    const saved = previous?.intent === 'clarification' ? previous.pending_receipts :
+      previous?.intent === 'recent_sales' && !previous.scope?.invoice_selector &&
+      !previous.scope?.tender && !previous.customer_id && !previous.employee_id
+        ? { count:previous.recent_sales?.single ? 1 : (previous.recent_sales?.latest ?? previous.receipt_limit),
+            single:previous.recent_sales?.single === true, branch:previous.scope?.branch_id } : null;
+    if (saved?.branch && Number.isInteger(saved.count) && saved.count >= 1 && saved.count <= 100) {
+      const period = allTimeOnly.test(question.trim()) ? 'all_time' : assistant.periodFrom(question);
+      return {intent:'recent_sales', period, receiptBranch:saved.branch,
+        recent:{count:String(saved.count),single:saved.single === true && saved.count === 1,period}};
+    }
+  }
   if (allTimeOnly.test(question.trim())) {
     if (employeeReportIntents.includes(previous?.intent))
       return {intent:previous.intent, period:'all_time'};

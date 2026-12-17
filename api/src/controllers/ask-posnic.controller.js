@@ -1168,7 +1168,9 @@ class AskPosnicController {
       const saleLines = question.match(
         /^(?:sell|(?:add|create|make|prepare) (?:a |one )?sale (?:for|of))\s+(?:(\d+(?:\.\d{1,3})?)\s*[x×]\s+)?(.{1,200})$/i
       );
-      let recent = recentLookup;
+      if (followup.receiptBranch && followup.receiptBranch !== String(req.tenantContext.branchId))
+        return res.status(409).json({type:'error',message:'Ask for receipts again in the current outlet.'});
+      let recent = recentLookup || followup.recent;
       let previous =
         !contextNeeded && recent && !recent.period
           ? await platform.previousAnswer(req, req.body?.conversation_id)
@@ -1217,6 +1219,15 @@ class AskPosnicController {
         if(explicitParts.clarification){
           followup.clarification=explicitParts.clarification;
           followup.suggestions=explicitParts.suggestions;
+        }
+      }
+      if (req.assistAccess.cloud && !explicitParts && !recent && !namedQuote && !profile && !employee &&
+          !invoiceSelector && !customerName && !followup.intent && !followup.clarification &&
+          ['unknown','receipt_help','sales','payment_mix'].includes(intent)) {
+        const choice = assistant.receiptListChoice(question);
+        if (choice) {
+          intent = 'recent_sales';
+          Object.assign(followup, choice);
         }
       }
       const gap =
@@ -1405,6 +1416,8 @@ class AskPosnicController {
           : conversation.fallback(question);
         const data = {
           ...response,
+          ...(followup.pendingReceiptCount ? {pending_receipts:{count:followup.pendingReceiptCount,
+            branch:String(req.tenantContext.branchId)}} : {}),
           ...(followup.pending_profit ? {pending_profit:followup.pending_profit} : {}),
           ...(explicitParts?.components ? {pending_reports:explicitParts.components,period_selection:true} : {}),
           intent: 'clarification',
@@ -1948,7 +1961,13 @@ class AskPosnicController {
           mode: 'direct',
           source: 'Sales report',
         };
-        await platform.saveMessage(req, conversationId, 'assistant', data);
+        // A zero-row result has no download limit. Retain only the requested
+        // count for a date follow-up, without enabling an empty export.
+        const emptyList = intent === 'recent_sales' && recent?.count && !recent.single &&
+          !report.scope?.invoice_selector && !report.scope?.tender && report.recent_sales?.entries?.length === 0;
+        await platform.saveMessage(req, conversationId, 'assistant', emptyList
+          ? {...data, receipt_limit:require('../services/ai-assist-largest-bill').reportQuantity(recent.count)}
+          : data);
         await platform.audit(req, 'question', { intent, report: data.source });
         if (data.sales_export && !require('../services/ai-assist-invoice-list').canExport(req, preferences))
           delete data.sales_export;

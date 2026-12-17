@@ -1,0 +1,75 @@
+<style>
+#section-tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;background:#f1f7f6;padding:14px;border:1px solid #d4e4e1;border-radius:12px;margin:16px 0 8px}
+#section-tools label{font-weight:600}
+#section-tools input{flex:1 1 240px;min-width:0;max-width:100%;padding:10px 12px;border:1px solid #75928f;background:white;color:#153a38;border-radius:8px}
+#section-tools output{font-size:14px;color:#31534e}
+#section-tools button,#section-index button{min-height:40px}
+#section-index{margin-top:8px;align-content:start}
+#section-index[data-searching]{max-height:36vh;overflow:auto;padding:6px}
+#section-index button[hidden]{display:none}
+#section-index button:focus-visible,#section-tools :focus-visible{outline:3px solid #176b9c;outline-offset:2px}
+</style>
+<div id="section-tools" role="search" aria-label="Evidence sections">
+  <label for="section-term">Find evidence</label>
+  <input type="search" id="section-term" placeholder="Search sections by name" aria-controls="section-index">
+  <button type="button" aria-controls="section-index" id="section-all" aria-pressed="false">Browse all</button>
+  <output for="section-term" aria-live="polite"></output>
+</div>
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+  const tools = document.getElementById('section-tools');
+  const nav = document.querySelector('#section-tools ~ nav');
+  const tabs = [...nav.querySelectorAll('button[data-view]')];
+  if (!tabs.length) return;
+  nav.id = 'section-index';
+  nav.setAttribute('aria-label', 'Release evidence');
+  const field = tools.querySelector('input');
+  const browse = tools.querySelector('button');
+  const count = tools.querySelector('output');
+  const pinned = new Set(['scores','coverage','gates','cases','checkoutux',tabs[0].dataset.view]);
+  let all = false;
+  function refresh() {
+    const query = field.value.trim().toLowerCase();
+    const words = query.split(/\s+/);
+    let n = 0;
+    for (const tab of tabs) {
+      const label = tab.textContent.toLowerCase();
+      tab.hidden = query ? !words.every(word => label.includes(word)) :
+        !all && !pinned.has(tab.dataset.view) && tab.getAttribute('aria-pressed') !== 'true';
+      if (!tab.hidden) n++;
+    }
+    nav.toggleAttribute('data-searching', all || !!query);
+    browse.setAttribute('aria-pressed', String(all));
+    browse.textContent = all || query ? 'Reset' : 'Browse all';
+    count.textContent = n ? n + ' of ' + tabs.length + ' sections' : 'No matching sections';
+  }
+  function reset() {
+    all = false;
+    field.value = '';
+    refresh();
+  }
+  field.addEventListener('input', refresh);
+  field.addEventListener('keydown', event => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      reset();
+    }
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      const matches = tabs.filter(tab => !tab.hidden);
+      if (matches.length === 1) matches[0].click();
+      else matches[0]?.focus();
+    }
+  });
+  browse.addEventListener('click', () => {
+    if (field.value.trim() || all) reset();
+    else { all = true; refresh(); }
+    field.focus();
+  });
+  nav.addEventListener('click', event => {
+    if (event.target.closest('button[data-view]')) reset();
+  });
+  window.addEventListener('hashchange', reset);
+  refresh();
+});
+</script>

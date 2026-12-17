@@ -1744,6 +1744,53 @@ def verify(archive):
             require(b"232 passed, 232 total" in archive.read(counter + "unit.txt") and
                     workflow_rows(archive.read(counter + "workflow.tap").decode()) ==
                     workflow_rows(archive.read(SEALED + "workflow.tap").decode()), "Counter replay regressions")
+        periods = "Retest/receipt-period/"
+        if any(k.startswith(periods) for k in names) or 'id="proof100"' in page:
+            def receipt_file(file):
+                return archive.read(periods + file)
+
+            info = read(periods + "trial.json")
+            require(digest(receipt_file("attempts.jsonl")) == "a881200d23ac507ea56864fab982676a8a95e16a44b7047e6506d171c7a10cc1" and
+                    digest(receipt_file("trial.json")) == "179f970ea4c2d62b83a44150ad58786e279df35f11e439426ea0e0d8435a5e3d" and
+                    len(info["sources"]) == 6 and info["started"] > read(counter + "trial.json")["started"],
+                    "Receipt replay provenance")
+            attempts100 = [json.loads(line) for line in receipt_file("attempts.jsonl").splitlines()]
+            verify_sealed_trial(info, seal, attempts100)
+            summary = (f'{sum(a["ok"] for a in attempts100[:100])}/100 first attempts · '
+                       f'{sum(a["ok"] for a in attempts100)}/200 including repeats.')
+            require(summary in page and receipt_file("revision.txt").decode() in page and
+                    receipt_file("navigation.html").decode() in page and page.count("<h3>Request 0") >= 99,
+                    "Receipt replay page")
+            require(workflow_rows(receipt_file("full.tap").decode()) ==
+                    workflow_rows(archive.read(counter + "workflow.tap").decode()) and
+                    b"232 passed, 232 total" in receipt_file("unit.txt") and
+                    {"# pass 37", "# fail 0", "# skipped 0"} <= set(receipt_file("ui.tap").decode().splitlines()),
+                    "Receipt replay checks")
+            fixture = read(periods + "choices.json")
+            controls = read(periods + "controls.json")
+            options = ["today", "yesterday", "all time"]
+            prompts = ["Show last 3 receipts from " + label for label in options]
+            require(fixture["choice"]["suggestions"] == prompts and len(fixture["trail"]) == 3 and
+                    fixture["choice"]["intent"] == "clarification", "Receipt periods")
+            expected = [["TODAY"], ["Y5", "Y4", "Y3"], ["TODAY", "Y5", "Y4"]]
+            for entry, prompt, ids in zip(fixture["trail"], prompts, expected):
+                answer = entry["answer"]
+                require(entry["prompt"] == prompt and answer["intent"] == "recent_sales" and
+                        answer["conversation_id"] == fixture["choice"]["conversation_id"] and
+                        answer["scope"]["branch_id"] == fixture["choice"]["pending_receipts"]["branch"] and
+                        [r["receipt"] for r in answer["recent_sales"]["entries"]] == ids, "Receipt branch and order")
+            widths = (320, 390, 768, 1440)
+            require([(r["width"], r["prompt"]) for r in controls] ==
+                    [(w, prompt) for w in widths for prompt in prompts], "Receipt viewport coverage")
+            for row in controls:
+                layout = row["layout"]
+                require(layout["violations"] == [] and layout["overflow"] <= 1 and
+                        [b[0].lower() for b in layout["buttons"]] == options and
+                        all(b[1] >= 44 and b[2] >= 32 and b[3] != "0px" for b in layout["buttons"]),
+                        "Receipt period controls")
+            for width in widths:
+                for state in ("period", "results"):
+                    require(digest(receipt_file(f"Receipt-{state}-{width}.png")) in images, "Receipt screenshots")
         for name, start, stop, step in (("Cash previews", 0, 100, 2), ("Receipts", 1, 100, 2), ("Combined", 0, 100, 1)):
             row = f"<tr><td>{name}</td>"
             for records in (attempts, replay):

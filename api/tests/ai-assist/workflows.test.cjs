@@ -5892,6 +5892,36 @@ test('give last 4 sales follows yesterday and orders receipts by time instead of
   for(const question of ['Last 3 sales receipts for Bob','Last 3 cash receipts','Refund last 2 sales receipts','Yesterday’s last 2 bills from today'])
     assert.ok(!require('../../src/services/ask-posnic.service').recentRequest(question));
   assert.equal((await ask('last sale yesterday')).recent_sales.entries[0].receipt,'Y5');
+  const question='Please find 3 receipts in my usual sequence';
+  const choice=await ask(question);
+  assert.equal(choice.intent,'clarification',choice.answer);
+  assert.equal(choice.pending_receipts.count,3);
+  const trail=[];
+  for(const [index,expected] of [['0',['TODAY']],['1',['Y5','Y4','Y3']],['2',['TODAY','Y5','Y4']]]){
+    const prompt=choice.suggestions[index];
+    const answer=await post('ask',{question:prompt,conversation_id:choice.conversation_id});
+    assert.deepEqual(answer.recent_sales?.entries.map(e=>e.receipt),expected,prompt);
+    trail.push({prompt,answer});
+  }
+  const empty=await ask('Show last three receipts last year');
+  assert.equal(empty.recent_sales.entries.length,0);
+  assert.equal(empty.recent_sales.latest,undefined);
+  const resumed=await post('ask',{question:'Yesterday',conversation_id:empty.conversation_id});
+  assert.deepEqual(resumed.recent_sales.entries.map(e=>e.receipt),['Y5','Y4','Y3']);
+  const simple=await ask('List 3 receipts from yesterday');
+  assert.deepEqual(simple.recent_sales.entries.map(e=>e.receipt),['Y5','Y4','Y3']);
+  const pending=await ask(question);
+  for(const [date,ids] of [['Yesterday',['Y5','Y4','Y3']],['What about today?',['TODAY']],['All time',['TODAY','Y5','Y4']]]){
+    const dated=await post('ask',{question:date,conversation_id:pending.conversation_id});
+    assert.deepEqual(dated.recent_sales?.entries.map(e=>e.receipt),ids,date+' '+dated.answer);
+  }
+  for(const q of ['Nethu kadaisi 3 receipts kaattunga','Yesterday latest 3 receipts, top to bottom please','Kal ke upar se 3 receipts dikhao']){
+    const a=await ask(q);
+    assert.deepEqual(a.recent_sales?.entries.map(e=>e.receipt),['Y5','Y4','Y3'],q);
+  }
+  assert.equal((await ask('Please group 3 receipts for Jupiter')).intent,'clarification');
+  if(process.env.ASSIST_RECEIPT_CHOICE_PROOF)
+    fs.writeFileSync(process.env.ASSIST_RECEIPT_CHOICE_PROOF,JSON.stringify({question,choice,trail}));
   const first=await ask('Show sales yesterday');
   assert.equal(first.recent_sales.periodList,true);
   assert.deepEqual(first.recent_sales.entries.map(row=>row.receipt),['Y5','Y4','Y3','Y2','Y1','Y0']);
@@ -6106,7 +6136,7 @@ if(process.env.ASSIST_SEALED_TRIAL)test('sealed checkout and receipt tasks exerc
   const started=new Date().toISOString();
   fs.writeFileSync(dest,'',{flag:'wx'});
   fs.writeFileSync(path.join(dir,'trial.json'),JSON.stringify({started,build:dataset.build,seal:digest(raw),fixtures,rates,
-    sources:Object.fromEntries(['services/ask-posnic.service','services/ai-assist-cash-sales','services/ai-assist-order-lines','services/ask-posnic-routing','controllers/ask-posnic.controller'].map(f=>[f,digest(fs.readFileSync(require.resolve('../../src/'+f)))])),
+    sources:Object.fromEntries(['services/ask-posnic.service','services/ai-assist-cash-sales','services/ai-assist-order-lines','services/ask-posnic-routing','services/ask-posnic-conversation','controllers/ask-posnic.controller'].map(f=>[f,digest(fs.readFileSync(require.resolve('../../src/'+f)))])),
     test:digest(fs.readFileSync(__filename)),route:'POST /api/ask-posnic/ask',mode:'ask'}));
   let last=0;
   for(let pass=1;pass<=3;pass++)for(const task of tasks){

@@ -144,9 +144,13 @@ function receiptListText(question) {
     .replace(/[?!.]+$/, '')
     .replace(/^(?:(?:please|can you|could you|would you|can i|could i|let me|see|check|pull up|bring up|fetch|view|display|show(?: me)?|give(?: me)?|list|get|the) )+/, '')
     .replace(/,? please$/, '')
-    .replace(/,? (?:(?:sorted )?(?:newest|latest|most recent) (?:first|on top|pehle)|(?:sorted )?(?:from )?newest to oldest|(?:in )?(?:reverse chronological|descending) order|starting (?:with|from) (?:the )?(?:latest|newest)|show me now|sabse naye pehle dikhao)$/, '')
-    .replace(/,? (?:dikha do|dikhao|dikhayiye|kattudungal|show panna)$/, '')
+    .replace(/,? (?:(?:sorted )?(?:newest|latest|most recent) (?:first|on top|pehle)|(?:sorted )?(?:from )?newest to oldest|(?:in )?(?:reverse chronological|descending) order|starting (?:with|from) (?:the )?(?:latest|newest)|top to bottom|show me now|sabse naye pehle dikhao)$/, '')
+    .replace(/,? (?:dikha do|dikhao|dikhayiye|kattunga|kaattunga|காட்டு|kattudungal|show panna)$/, '')
+    .replace(/^kal ke upar se /, 'yesterday latest ')
     .replace(/^kal ke (?:sabse )?/, 'yesterday ')
+    .replace(/^(?:netru|nethu|நேற்று) /, 'yesterday ')
+    .replace(/^(?:indru|innaiku|இன்று) /, 'today ')
+    .replace(/^(today |yesterday )?(?:kadaisi|கடைசி) /, '$1last ')
     .replace(/\bpichle /, 'last ')
     .replace(/\b(?:sales? )?(receipts?|bills?)\b/, '$1')
     .replace(/\bdo receipts$/, '2 receipts');
@@ -185,9 +189,29 @@ function recentRequest(question) {
   const normalized = receiptListText(question);
   const one = /^(?:last|latest|most recent) (?:receipt|bill|sale|transaction)(?: from (today|yesterday|(?:this|last|previous) (?:week|month|year)))?$/.exec(normalized);
   if (one) return {count:'1', single:true, period:one[1]};
-  const match = recentList.exec(normalized);
+  // A plain read command with an explicit limit uses the same newest-first
+  // ordering as Sales History. Do not infer a read from a bare item quantity.
+  const read = /^(?:please )?(?:show|give|list|display|fetch|get|view|pull up)\b/i.test(question.trim());
+  const match = recentList.exec(normalized) ||
+    (read && /^\d+ (?:receipts|bills|transactions)\b/.test(normalized)
+      ? recentList.exec('latest ' + normalized) : null);
   return match && { count: match[1] || match[2], period: match[4] };
 }
+// A partial list request must not become printer help, a single receipt,
+// or an unrelated aggregate. Offer explicit, read-only alternatives.
+function receiptListChoice(question) {
+  const text = question.normalize('NFC').toLowerCase();
+  if (/\b(?:print\w*|paper|designer|layout|settings?|template|logo|header|footer|rolls?|copies|refund\w*|returns?|edit|delete|cancel\w*|void|send|email|export|download|highest|lowest|biggest|largest|top \d+|rank\w*|profit|average|compare|sum|total|payments?|purchase\w*|supplier\w*|expense\w*|unpaid|outstanding|overdue|how many)\b/.test(text)) return;
+  const count = /(?:^|\s)([1-9]\d?|100)\s+(?:(?:most recent|latest|last|recent|newest)\s+)?(?:sales? )?(?:receipts|bills|transactions)\b/.exec(text);
+  if (!count || text.match(/\d+/g)?.length !== 1) return;
+  const n = Number(count[1]);
+  return {
+    clarification: 'Which period should I use for the latest ' + n + ' receipts? These choices include all sales in this outlet. You can also specify a different filter.',
+    suggestions: ['today','yesterday','all time'].map(period => 'Show last ' + n + ' receipts from ' + period),
+    pendingReceiptCount: n,
+  };
+}
+
 function rankedBillCount(question) {
   return (topReceipts.exec(question) || highestReceipts.exec(question))?.[1];
 }
@@ -521,7 +545,7 @@ function intentFrom(question) {
   )
     return 'comparison';
   if (
-    /payment mix|payment method|cash vs|upi|card payment|customers paid|cash payment percentage/.test(
+    /payment mix|payment method|cash vs|\bupi\b|card payment|customers paid|cash payment percentage/.test(
       text
     )
   )
@@ -897,6 +921,7 @@ module.exports = {
   allTime,
   rankedBillCount,
   recentRequest,
+  receiptListChoice,
   PERIODS,
   periodFrom,
   localPeriod,

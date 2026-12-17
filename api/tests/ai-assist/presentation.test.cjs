@@ -340,6 +340,60 @@ test('grouped components reconcile before rendering, restoring or enabling a pay
  if(process.env.ASSIST_GROUP_WEB)require('node:fs').writeFileSync(path.join(process.env.ASSIST_GROUP_WEB,'groups.json'),JSON.stringify(result,null,2));
 });
 
+if(process.env.ASSIST_RECEIPT_CHOICE_PROOF)test('receipt period buttons submit scoped read requests without replacing a draft',async t=>{
+ const fs=require('node:fs');
+ const fixture=JSON.parse(fs.readFileSync(process.env.ASSIST_RECEIPT_CHOICE_PROOF,'utf8'));
+ const browser=await puppeteer.launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN||undefined});
+ t.after(()=>browser.close());
+ const results=[];
+ for(const width of [320,390,768,1440]){
+  const {page,ask,panel}=await presentationFixture(browser,{width,height:800});
+  const selector=panel+' .assist-receipt-period';
+  await page.evaluate(branch=>{window.branch=branch;PosnicPro.local.get=k=>k==='branch_id_set'?window.branch:null;},fixture.choice.pending_receipts.branch);
+  for(const [index,{prompt,answer}] of fixture.trail.entries()){
+   await page.$eval(panel+' textarea',e=>e.value='');
+   await ask(fixture.question,fixture.choice);
+   const group=await page.waitForSelector(selector,{visible:true});
+   const buttons=await group.$$('button');
+   assert.equal(buttons.length,3);
+   const layout=await group.evaluate(e=>({overflow:e.scrollWidth-e.clientWidth,buttons:[...e.children].map(b=>{
+    const r=b.getBoundingClientRect();
+    return [b.textContent,r.width,r.height,getComputedStyle(b).borderTopWidth];
+   })}));
+   assert.ok(layout.overflow<=1 && layout.buttons.every(b=>b[1]>=44 && b[2]>=32 && parseFloat(b[3])>0),JSON.stringify(layout));
+   if(index===0){
+    await capture(await page.$(panel),'Receipt-period-'+width+'.png');
+    if(process.env.AXE_CORE_PATH)await page.addScriptTag({path:process.env.AXE_CORE_PATH});
+   }
+   if(process.env.AXE_CORE_PATH){
+    layout.violations=await group.evaluate(async e=>(await axe.run(e,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}})).violations.map(v=>v.id));
+    assert.deepEqual(layout.violations,[]);
+   }
+   await page.type(panel+' textarea','draft text');
+   const before=await page.evaluate(()=>window.prompts.length);
+   await page.evaluate(data=>{window.reply=data;window.branch='changed';},answer);
+   await buttons[index].evaluate(b=>b.click());
+   assert.equal(await page.evaluate(()=>window.prompts.length),before);
+   await page.evaluate(branch=>{window.branch=branch;},fixture.choice.pending_receipts.branch);
+   await buttons[index].focus();
+   await page.keyboard.press('Enter');
+   await page.waitForFunction(q=>window.prompts.at(-1).question===q,{},prompt);
+   const sent=await page.evaluate(()=>window.prompts.at(-1));
+   assert.equal(sent.conversation_id,fixture.choice.conversation_id);
+   assert.equal(await page.$eval(panel+' textarea',e=>e.value),'draft text');
+   assert.equal(await page.evaluate(()=>window.prompts.length),before+1);
+   await page.waitForFunction((p,title)=>document.querySelector(p).textContent.includes(title),{},panel,answer.recent_sales.heading);
+   if(index===1)await capture(await page.$(panel),'Receipt-results-'+width+'.png');
+   results.push({width,prompt,layout});
+  }
+  await page.$eval(panel+' textarea',e=>e.value='');
+  await ask(fixture.question,{...fixture.choice,suggestions:['Delete sale',...fixture.choice.suggestions.slice(1)]});
+  assert.equal(await page.$(selector),null);
+  await page.close();
+ }
+ if(process.env.ASSIST_CAPTURE_DIR)fs.writeFileSync(path.join(process.env.ASSIST_CAPTURE_DIR,'controls.json'),JSON.stringify(results));
+});
+
 test('verified empty purchase order reports explain the result at all panel widths',async t=>{
  const browser=await puppeteer.launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN||undefined});
  t.after(()=>browser.close());

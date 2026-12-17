@@ -8096,7 +8096,26 @@ $(function () {
                     });
                 }
             }
-            if(r.period_selection===true && r.intent==='clarification'){
+            if(r.pending_receipts!==undefined){
+                const n=r.pending_receipts?.count;
+                const periods=['Today','Yesterday','All time'];
+                const prompts=periods.map(period=>'Show last '+n+' receipts from '+period.toLowerCase());
+                const sameOutlet=()=>typeof r.pending_receipts?.branch==='string' && r.pending_receipts.branch===String(PosnicPro.local.get('branch_id_set'));
+                if(r.intent==='clarification' && Number.isInteger(n) && n>=1 && n<=100 && sameOutlet() &&
+                    Array.isArray(r.suggestions) && r.suggestions.length===3 && prompts.every((text,i)=>r.suggestions[i]===text)){
+                    const controls=$('<div class="assist-record-actions assist-receipt-period" role="group">')
+                        .attr('aria-label','Newest '+n+' receipts by period').appendTo(feed);
+                    periods.forEach((period,i)=>{
+                        $('<button type="button">').text(period).appendTo(controls).on('click',()=>{
+                            if(!controls[0].isConnected || revision!==turn || conversation!==r.conversation_id ||
+                                !sameOutlet() || sending || editing || capture || queue.length || queuePaused || pendingCash?.awaitingResolution())return;
+                            controls.remove();
+                            queue.push({text:prompts[i],cards:[]});
+                            drain();
+                        });
+                    });
+                }
+            }else if(r.period_selection===true && r.intent==='clarification'){
                 const valid=Array.isArray(r.suggestions) && r.suggestions.length<=8 &&
                     r.suggestions.every(text=>typeof text==='string' && /^(?:today|yesterday|(?:this|last) (?:week|month|year))$/.test(text));
                 if(valid){
