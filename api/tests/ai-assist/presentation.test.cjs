@@ -32,6 +32,59 @@ async function presentationFixture(browser,viewport={width:860,height:840},mode=
   return {page,ask,panel,form,asset};
 }
 
+test('Assist distinguishes resource denial, changed pairing and a late error from a prior login',async t=>{
+ const browser=await puppeteer.launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN||undefined});
+ t.after(()=>browser.close());
+ const {page,ask,panel}=await presentationFixture(browser);
+ await ask('Original question',{answer:'Original report'});
+ await page.evaluate(()=>{
+   window.alerts=[];
+   PosnicPro.alert=(_,text)=>window.alerts.push(text);
+   const send=PosnicPro.request;
+   PosnicPro.request=(o,ok,fail)=>{
+     if(o.url!=='ask-posnic/ask'||!window.pendingCode)return send(o,ok,fail);
+     const code=window.pendingCode;
+     window.pendingCode=null;
+     window.finishDenied=()=>fail({status:403,responseJSON:{code,message:'Report permission required.'}});
+   };
+ });
+ async function begin(code){
+   await page.evaluate(code=>{window.pendingCode=code;window.finishDenied=null;},code);
+   await page.type(panel+' textarea','Restricted report');
+   await page.keyboard.press('Enter');
+   await page.waitForFunction(()=>!!window.finishDenied);
+ }
+ async function finish(){
+   return page.evaluate(async()=>{
+     window.finishDenied();
+     await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
+     const root=document.querySelector('#ai-assist-chat');
+     return {hidden:root.hidden,text:root.querySelector('.assist-feed').textContent,alerts:window.alerts};
+   });
+ }
+ await begin('REPORT_FORBIDDEN');
+ const report=await finish();
+ assert.equal(report.hidden,false);
+ assert.match(report.text,/Original report/);
+ assert.match(report.text,/Report permission required/);
+ assert.deepEqual(report.alerts,[]);
+ await begin('ASSIST_OPERATOR_INACTIVE');
+ await page.evaluate(()=>$(document).trigger('posnic:till-locked'));
+ await page.click('#ai-assist-launch');
+ await ask('Current user',{answer:'Current report'});
+ const stale=await finish();
+ assert.equal(stale.hidden,false);
+ assert.match(stale.text,/Current report/);
+ assert.doesNotMatch(stale.text,/Original report/);
+ assert.deepEqual(stale.alerts,[]);
+ await begin('ASSIST_PAIRING_CHANGED');
+ const changed=await finish();
+ assert.equal(changed.hidden,true);
+ assert.equal(changed.text,'');
+ assert.equal(changed.alerts.length,1);
+ assert.match(changed.alerts[0],/Reconnect/);
+});
+
 for(const width of [320,768,1440])test('chart safeguards and signed currency scales at '+width,async t=>{
  const browser=await puppeteer.launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN||undefined});
  t.after(()=>browser.close());

@@ -34925,3 +34925,68 @@ if(process.env.ASSIST_TASK_REVIEW){
     });
   }
 }
+
+if(process.env.ASSIST_INACTIVE_UI)for(const width of [320,768,1440])for(const stage of ['approve','queue']){
+  test('suspension clears displayed records and pending work at '+stage+' '+width,async t=>{
+    const dir=process.env.ASSIST_INACTIVE_UI;
+    const id=stage+'-'+width;
+    const errors=[];
+    await item('CLOVE',{name:'Clove Tea',selling_price:45});
+    await setMode('ask');
+    const before=await db.collection('quotes').countDocuments(scope);
+    const {page,panel}=await openReviewWidget(t,width,dir,'Create a quotation for 2 x CLOVE',false,width===320?640:900);
+    page.on('pageerror',e=>errors.push(e.message));
+    await page.waitForSelector('#ai-assist-chat [data-pending-change]:enabled',{visible:true});
+    await page.evaluate(()=>{
+      window.notices=[];
+      PosnicPro.alert=(_,message)=>window.notices.push(message);
+      const send=PosnicPro.request;
+      PosnicPro.request=(o,ok,fail)=>send(o,ok,xhr=>{
+        if(xhr.responseJSON?.code==='ASSIST_OPERATOR_INACTIVE'){
+          window.releaseDenial=()=>fail(xhr);
+        }else fail(xhr);
+      });
+    });
+    await panel.screenshot({path:path.join(dir,id+'-before.png')});
+    await db.collection('users').updateOne({_id:owner},{$set:{status:'suspended'}});
+    if(stage==='approve')await page.click('#ai-assist-chat [data-pending-change]');
+    else{
+      await page.type('#ai-assist-chat textarea','Show sales today');
+      await page.keyboard.press('Enter');
+    }
+    await page.waitForFunction(()=>typeof window.releaseDenial==='function',{timeout:4000});
+    await page.type('#ai-assist-chat textarea','Private next request');
+    if(stage==='queue'){
+      await page.keyboard.press('Enter');
+      await page.waitForSelector('.assist-queued-row',{visible:true});
+    }
+    await page.evaluate(()=>window.releaseDenial());
+    await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
+    const result=await page.evaluate(()=>{
+      const root=document.querySelector('#ai-assist-chat');
+      return {hidden:root.hidden,launcherFocused:document.activeElement.id==='ai-assist-launch',
+        feedEmpty:!root.querySelector('.assist-feed').childElementCount,
+        draftEmpty:!root.querySelector('textarea').value,
+        titleEmpty:!root.querySelector('.assist-thread-title').textContent,
+        queued:root.querySelectorAll('.assist-queued-row').length,
+        pending:root.querySelectorAll('[data-pending-change],.assist-draft-warning,.assist-correction').length,
+        notices:window.notices,requests:window.events.map(e=>({route:e.route,status:e.status,question:e.question}))};
+    });
+    result.before=before;
+    result.after=await db.collection('quotes').countDocuments(scope);
+    fs.writeFileSync(path.join(dir,id+'.json'),JSON.stringify(result,null,2));
+    assert.equal(result.after,before);
+    assert.equal(result.requests.filter(r=>r.status===403).length,1);
+    assert.ok(!result.requests.some(r=>r.question==='Private next request'));
+    assert.ok(result.hidden && result.feedEmpty && result.draftEmpty && result.titleEmpty && result.launcherFocused);
+    assert.equal(result.queued+result.pending,0);
+    assert.equal(result.notices.length,1);
+    assert.match(result.notices[0],/active employee account/);
+    await db.collection('users').updateOne({_id:owner},{$set:{status:'active'}});
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(()=>window.events.filter(e=>e.route==='ask-posnic/access' && e.status===200).length===2);
+    assert.doesNotMatch(await panel.evaluate(el=>el.textContent),/CLOVE|Private next request/i);
+    assert.deepEqual(errors,[]);
+    await panel.screenshot({path:path.join(dir,id+'-restored.png')});
+  });
+}
