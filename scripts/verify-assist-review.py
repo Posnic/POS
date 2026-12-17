@@ -2178,6 +2178,45 @@ def verify(archive):
                         require(digest(raw(f'{stage}/Model-{row["width"]}-{state}.png')) in images, "Picker screenshot")
             check_model_effort()
 
+        queue_root = "Retest/queued-models/"
+        if 'id="proof109"' in page or any(k.startswith(queue_root) for k in names):
+            def check_queue_routing():
+                def raw(name):
+                    return archive.read(queue_root + name)
+                widths = (320, 390, 768, 1440)
+                require('id="proof109"' in page and raw("revision.txt").decode() in page and
+                        workflow_rows(raw("full.tap").decode()) == rows101, "Queued workflow revision")
+                tests = workflow_rows(raw("queue.tap").decode())
+                expected = [f"queued questions retain the chosen model and reasoning level at {w}" for w in widths]
+                for w in (320, 768, 1440):
+                    for task in ("queue", "approve"):
+                        expected.append(f"suspension clears displayed records and pending work at {task} {w}")
+                        item = read(queue_root + f"suspended/{task}-{w}.json")
+                        require(all(item[k] for k in ("hidden","launcherFocused","feedEmpty","draftEmpty","titleEmpty"))
+                                and item["queued"] == item["pending"] == item["before"] == item["after"] == 0 and
+                                [r["status"] for r in item["requests"]] == [200,200,403], "Suspended queue")
+                require(sorted(t["title"] for t in tests) == sorted(expected), "Queued browser suite")
+                before = read(queue_root + "before/Queue-320.json")
+                require([r["model"] for r in before] == ["standard"] * 3 and
+                        digest(raw("before/Queue-320-waiting.png")) in images, "Queue baseline")
+                for w in widths:
+                    row = read(queue_root + f"Queue-{w}.json")
+                    events = row["complete"]
+                    require(row["width"] == w and not row["errors"] and row["paused"] == 5 and
+                            row["waiting"]["models"] == ["Atlas Mini · high","Standard"] and
+                            not any(row["waiting"]["overflow"]), "Waiting model labels")
+                    require([e["question"] for e in events] == ["Show sales today","Show sales yesterday",
+                            "Show sales this month","How many bills today?","Show sales last month","Show sales this year"]
+                            and [e["status"] for e in events] == [200,200,200,200,403,200] and
+                            [e["model"] for e in events] == ["standard","a"*32,"standard","standard","a"*32,"standard"]
+                            and [e.get("effort") for e in events] == [None,"high",None,None,None,None]
+                            and events[3]["answer"] == "0 bills recorded for today.", "Dispatch order and receipt count")
+                    require([r["stage"] for r in row["scans"]] == ["waiting","edit","paused"] and
+                            all(r["passes"] and not r["violations"] and not r["overflow"] and
+                                digest(raw(f'Queue-{w}-{r["stage"]}.png')) in images for r in row["scans"]),
+                            "Queued accessibility and screenshots")
+            check_queue_routing()
+
         for name, start, stop, step in (("Cash previews", 0, 100, 2), ("Receipts", 1, 100, 2), ("Combined", 0, 100, 1)):
             row = f"<tr><td>{name}</td>"
             for records in (attempts, replay):

@@ -242,7 +242,18 @@ function investigatesSalesChange(question) {
     /\b(?:down|up|lower|higher|change[ds]?|declin\w*|decreas\w*|increas\w*|dropp?\w*|fall\w*|fell|rose|ris\w*|growth|grew)\b/.test(text);
 }
 
+// Only unqualified counts can share the posted-sales aggregate. Leave
+// employee, supplier, tender and product filters to their own reports.
+function receiptCountRequest(question) {
+  const text = String(question || '').toLowerCase().trim().replace(/[?!.]+$/, '').replace(/\s+/g, ' ');
+  const periods = text.match(/\b(?:today|yesterday|(?:this|last) (?:week|month|year))\b/g) || [];
+  if (periods.length > 1) return false;
+  const request = text.replace(periods[0] || '', '').trim().replace(/ (?:for|in)$/, '');
+  return /^(?:please )?(?:show (?:me )?)?(?:(?:how many|count|(?:the )?number of) (?:sales|bills|receipts|transactions)(?: did we (?:make|record|have)| were (?:made|recorded|issued))?|(?:sale|bill|receipt|transaction) count)$/.test(request);
+}
+
 function intentFrom(question) {
+  if (receiptCountRequest(question)) return 'recorded_total';
   if(require('./ai-assist-discount-trend').matches(question))return 'daily_discounts';
   if(require('./ai-assist-refund-trend').matches(question))return 'daily_refunds';
   if(require('./ai-assist-profit-opportunities').matches(question))return 'profit_opportunities';
@@ -918,6 +929,7 @@ function answerComparison(current, previous, metric = 'sales', explainChange = f
 }
 
 module.exports = {
+  receiptCountRequest,
   allTime,
   rankedBillCount,
   recentRequest,

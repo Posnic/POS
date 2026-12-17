@@ -333,6 +333,18 @@ For `pricing_version: 1`, each `line_total` already includes line tax and line d
 
 Keep pricing fields read-only. When amounts conflict, show the operator a warning and request a fresh review before confirmation. Never post a browser-calculated replacement amount. Older unversioned responses may omit line amounts and show only unit prices.
 
+## Queue a question while AI Assist is busy
+
+Each waiting question keeps its model and reasoning level. Changing the picker affects new questions.
+Edit the text in the queue and save, or press Escape to discard the edit. Remove a question to skip it.
+Waiting time measures the current request. It is not a completion estimate.
+
+A saved selection never grants access. If model access is withdrawn, the server rejects the request.
+Check the remaining questions before resuming. Suspending the employee clears the draft and pending work.
+
+For receipt volume, ask “How many bills today?” or “Count receipts for last week”.
+Counts combine posted receipts across currencies in the permitted outlet and period without adding money across currencies.
+
 ## Choose a model and reasoning level
 
 Search the model menu by name, provider or account. The account description

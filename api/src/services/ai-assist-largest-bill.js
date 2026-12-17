@@ -12,6 +12,7 @@ const {
   dateRange,
   periodFrom,
   recentRequest,
+  receiptCountRequest,
   rankedBillCount,
 } = require('./ask-posnic.service');
 const moment = require('moment-timezone');
@@ -966,6 +967,18 @@ async function read(
         { maxTimeMS: 10000 }
       )
       .toArray();
+    if (intent === 'recorded_total' && receiptCountRequest(question)) {
+      if (summaries.some(row => row.invalidReceipt)) throw receiptError();
+      const bills = summaries.reduce((total, row) => total + row.count, 0);
+      const label = ['week', 'month', 'year'].includes(when) ? 'this ' + when : when;
+      return {
+        answer: bills + (bills === 1 ? ' bill' : ' bills') + ' recorded for ' + label + '.',
+        period: range.period,
+        metrics: [{ label: 'Bills', value: String(bills) }],
+        scope: { period_label: range.label, branch_id: String(branchId),
+          from: start?.toISOString() ?? null, to: end.toISOString(), timezone },
+      };
+    }
     const firstReceipt = average && summaries.length ? new Date(Math.min(...summaries.map(row => +row.firstDate))) : null;
     function currencyReport(summary) {
       const code = summary?._id || outletCurrency;

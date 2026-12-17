@@ -9297,6 +9297,11 @@ test('dashboard keeps payment, category, daily totals and gross profit on the sa
   assert.deepEqual(daily.profitBasis,{version:1,sales:'200.00',tax:'10.00',revenue:'190.00',cogs:'60.00'});
   const extra=sale(42.125,{currency_code:'KWD',currency_digits:3,total_companyprice:12.101,tax:1});
   await sales.insertOne(extra);
+  for(const prompt of ['How many bills last week?', 'Count receipts for last week', 'How many sales did we make last week?', 'Last week transaction count']){
+    const result=await ask(prompt);
+    assert.match(result.answer,/^3 bills recorded for last week/i,prompt+' '+result.answer);
+    assert.equal(result.sales_export,undefined);
+  }
   const mixed=await ask(question);
   const days=mixed.presentations.filter(v=>v.timeAxis==='day');
   assert.equal(days.length,2);
@@ -15835,6 +15840,110 @@ if(process.env.APPROVAL_PROOF)for(const width of [320,390,768,1440])for(const ki
   assert.equal(events,1);
   assert.deepEqual(await read(),after);
   fs.writeFileSync(path.join(dir,'Approval-'+kind+'-'+width+'.json'),JSON.stringify({width,kind,question,before,preview,saved,after,details,trace,events},null,2));
+});
+
+if(process.env.ASSIST_QUEUE_ROOT)for(const width of [320,390,768,1440])test('queued questions retain the chosen model and reasoning level at '+width,async t=>{
+  const id='a'.repeat(32),profile={id,label:'Atlas Mini',provider:'openai',efforts:['low','high']};
+  const prior=global.fetch;
+  let assigned=true;
+  t.mock.method(global,'fetch',async(target,options)=>{
+    const pathname=new URL(target).pathname;
+    if(pathname.endsWith('/access'))return Response.json({cloud:true,assignedModels:assigned?[profile]:[]});
+    if(pathname.endsWith('/model-inference'))return Response.json({text:'null',tokensIn:4,tokensOut:1});
+    return prior(target,options);
+  });
+  const prefix=path.join(process.env.ASSIST_QUEUE_ROOT,'Queue-'+width);
+  const {page,panel}=await openReviewWidget(t,width,null,null,false,width===320?640:900);
+  const errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  await page.click('#ai-assist-launch');
+  await page.addScriptTag({path:process.env.AXE_CORE_PATH||require.resolve('axe-core/axe.min.js')});
+  const scans=[];
+  async function inspect(stage){
+    const result=await page.evaluate(async()=>{
+      const queue=document.querySelector('.assist-queue');
+      const report=await axe.run(queue,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}});
+      return {version:axe.version,passes:report.passes.length,violations:report.violations.map(v=>v.id),
+        overflow:queue.scrollWidth-queue.clientWidth};
+    });
+    scans.push({stage,...result});
+    await panel.screenshot({path:prefix+'-'+stage+'.png'});
+    assert.deepEqual(result.violations,[]);
+    assert.ok(result.overflow<=1);
+  }
+  const trigger='[data-picker=model]',field='#ai-assist-chat textarea',row='.assist-queued-row';
+  await page.waitForSelector(trigger+':enabled');
+  const submit=async value=>{
+    await page.focus(field);await page.keyboard.sendCharacter(value);await page.keyboard.press('Enter');
+  };
+  const hold=async()=>page.evaluate(()=>{
+    const request=PosnicPro.request;
+    PosnicPro.request=(o,ok,fail)=>{
+      if(o.url!=='ask-posnic/ask')return request(o,ok,fail);
+      PosnicPro.request=request;
+      return request(o,x=>{window.go=()=>{delete window.go;ok(x)}},fail);
+    };
+  });
+  const choose=async selector=>{await page.click(trigger);await page.click(selector)};
+  const idle=()=>page.waitForFunction(()=>!document.querySelector('.assist-pending'));
+  const trace=()=>page.evaluate(()=>window.events.filter(e=>e.route==='ask-posnic/ask').map(e=>({
+    question:e.question,model:e.body.assist_model,effort:e.body.assist_effort,status:e.status,answer:e.response.answer
+  })));
+  await hold();
+  await submit('Show sales today');await page.waitForFunction(()=>window.go);
+  await choose('.assist-model-effort');await page.click('.assist-effort-editor button:last-child[aria-pressed]');
+  await submit('Show sales yesterday');
+  await choose('button.assist-picker-row');
+  await submit('Show sales this month');
+  await page.waitForSelector(row);
+  await page.waitForFunction(()=>document.querySelector('.assist-running')?.textContent.length>0);
+  const waiting=await page.evaluate(()=>({
+    models:[...document.querySelectorAll('.assist-queued-copy small')].map(e=>e.textContent),
+    progress:document.querySelector('.assist-running').textContent,
+    overflow:[...document.querySelectorAll('.assist-queue,.assist-queued-row')].map(e=>e.scrollWidth-e.clientWidth)
+  }));
+  assert.deepEqual(waiting.models,['Atlas Mini · high','Standard']);
+  assert.ok(waiting.overflow.every(n=>n<=1));
+  await inspect('waiting');
+  await page.evaluate(()=>window.go());await idle();
+  const first=await trace();
+  fs.writeFileSync(prefix+'.json',JSON.stringify(first,null,2));
+  assert.deepEqual(first.map(e=>[e.model,e.effort,e.status]),[
+    ['standard',undefined,200],[id,'high',200],['standard',undefined,200]
+  ]);
+  assert.match(await page.$eval('.assist-request-duration',n=>n.textContent),/Response received in \d+\.\d s/);
+  await hold();
+  await submit('How many bills today?');await page.waitForFunction(()=>window.go);
+  await submit('Discard this draft');
+  await submit('Show sales this year');
+  await choose('.assist-model-effort');await page.click('.assist-effort-editor [role=group] button:first-child');
+  await submit('Show sales last week');
+  await choose('button.assist-picker-row');
+  await page.click(row+' [data-action=trash]');
+  await page.click(row+' [data-action=steer]');
+  await page.click(row+' [data-action=edit]');
+  await page.keyboard.press('End');await page.keyboard.sendCharacter(' cancel');await page.keyboard.press('Escape');
+  assert.equal(await page.$eval('.assist-queued-text',el=>el.textContent),'Show sales last week');
+  await page.click(row+' [data-action=edit]');
+  await page.keyboard.down('Control');await page.keyboard.press('a');await page.keyboard.up('Control');
+  await page.keyboard.sendCharacter('Show sales last month');
+  await inspect('edit');
+  await page.keyboard.press('Enter');
+  assigned=false;
+  await page.evaluate(()=>window.go());await idle();
+  const paused=await trace();
+  assert.equal(paused.length,5);
+  assert.deepEqual([paused.at(-1).question,paused.at(-1).model,paused.at(-1).status],['Show sales last month',id,403]);
+  assert.equal(await page.$eval('.assist-queued-text',el=>el.textContent),'Show sales this year');
+  await inspect('paused');
+  await page.click('.assist-queue-head button');await idle();
+  const complete=await trace();
+  assert.equal(complete.length,6);
+  assert.match(complete[3].answer,/\b0 bills\b/i);
+  assert.deepEqual([complete.at(-1).question,complete.at(-1).model,complete.at(-1).status],['Show sales this year','standard',200]);
+  assert.equal(await page.$(row),null);
+  assert.deepEqual(errors,[]);
+  fs.writeFileSync(prefix+'.json',JSON.stringify({width,waiting,paused:paused.length,complete,errors,scans},null,2));
 });
 
 async function openReviewWidget(t,width,dir,prompt,buttonLabel='Preview full refund',height=920){
