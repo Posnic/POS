@@ -19057,6 +19057,27 @@ test('catalog name review identifies evidence by SKU without renaming distinct p
   if(process.env.NAME_REVIEW_REPORT) fs.writeFileSync(process.env.NAME_REVIEW_REPORT,JSON.stringify({question,result},null,2));
 });
 
+test('catalog spacing in imported labels agrees across review, duplicate detection and export',async()=>{
+  await setMode('read');
+  const labels=['Green Tea','Green\u00a0\u00a0Tea','\u3000green Tea','Green Tea\ufeff','\u202f\u00a0','Green Tea 500g','Tea\u2009Gold'];
+  for(const [i,name] of labels.entries()) await item('IMP'+i,{name});
+  await item('REMOTE',{name:labels[1],branch_id:otherBranch});
+  const review=await ask('Identify inconsistent product names');
+  const duplicates=await ask('List duplicate products');
+  const bySku=result=>Object.fromEntries(result.presentation.rows.map(([name,sku,reason])=>[sku,reason]));
+  assert.deepEqual(Object.keys(bySku(duplicates)).sort(),['IMP0','IMP1','IMP2','IMP3']);
+  const reasons=bySku(review);
+  assert.deepEqual(Object.keys(reasons).sort(),['IMP0','IMP1','IMP2','IMP3','IMP4','IMP6']);
+  assert.match(reasons.IMP0,/^Shared name across 4/);
+  for(const sku of ['IMP1','IMP2','IMP3']) assert.match(reasons[sku],/spacing.*Shared name across 4/);
+  assert.equal(reasons.IMP4,'Missing name');
+  assert.equal(reasons.IMP6,'Extra or irregular spacing');
+  const exported=await post('reports/catalog',{intent:review.intent,report_branch:String(scope.branch_id)});
+  assert.deepEqual(bySku({presentation:exported}),reasons);
+  for(const [i,name] of labels.entries()) assert.equal((await db.collection('items').findOne({...scope,itemid:'IMP'+i})).name,name);
+  if(process.env.CATALOG_SPACE_PROOF) fs.writeFileSync(process.env.CATALOG_SPACE_PROOF,JSON.stringify({labels,review,duplicates,exported},null,2));
+});
+
 test('standardize names opens an editable review and persists through the native details API',async()=>{
   await setMode('ask');
   const id=await item('SOAP-22',{name:' Existing   soap ',barcode_id:'SOAP-B',available_quantity:17});
@@ -34503,6 +34524,25 @@ for(const [dir,title,conversation] of [
     const found=await send('Show duplicate products');
     assert.equal(found.intent,'duplicate_products');
     await page.waitForFunction(text=>document.querySelector('#ai-assist-chat').innerText.includes(text),{},found.answer);
+    const downloads=fs.mkdtempSync(path.join(dir,width+'-export-'));
+    const session=await page.createCDPSession();
+    await session.send('Page.setDownloadBehavior',{behavior:'allow',downloadPath:downloads});
+    const download=await page.waitForSelector(panel+' button::-p-text(Download full CSV)',{visible:true});
+    await download.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+    await page.screenshot({path:path.join(dir,width+'-duplicates.png')});
+    await audit('duplicates');
+    const exported=page.waitForResponse(r=>r.url().endsWith('/reports/catalog')&&r.request().method()==='POST');
+    if(touch)await download.tap();else await download.click();
+    const result=await exported;
+    assert.equal(result.status(),200);
+    assert.equal(JSON.parse(result.request().postData()).intent,'duplicate_products');
+    const csvPath=path.join(downloads,'duplicate_products.csv');
+    for(let i=0;i<60&&!fs.existsSync(csvPath);i++)await new Promise(resolve=>setTimeout(resolve,100));
+    const records=fs.readFileSync(csvPath,'utf8').trim().split(/\r?\n/);
+    assert.equal(records.length,3);
+    assert.match(records[0],/Current name.*SKU.*Reason/);
+    assert.match(records[1],/Green tea.*TEA-A.*Shared name across 2/);
+    assert.match(records[2],/Green tea.*TEA-B.*Shared name across 2/);
     const clarify=await send('Merge both');
     assert.ok(!clarify.proposal);
     const choice='Keep SKU TEA-B';

@@ -1224,6 +1224,10 @@
 .assist-data-pane .assist-catalog-table :is(th, td) { text-align: start; }
 .assist-data-pane .assist-product-metrics :is(th, td):nth-child(n+3) { text-align: end; font-variant-numeric: tabular-nums; }
 @container (max-width: 520px) {
+    .assist-data-pane .assist-name-review tbody tr { grid-template-columns: minmax(0,1fr); gap: 4px; }
+    .assist-name-review td:first-child { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px; }
+    .assist-name-review td:first-child .assist-record-actions { margin:0; }
+    .assist-name-review td:nth-child(2)::before { content:'SKU '; }
     .assist-product-metrics thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
     .assist-product-metrics, .assist-product-metrics tbody { display: block; }
     .assist-product-metrics tbody tr {

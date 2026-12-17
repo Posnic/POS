@@ -63,15 +63,18 @@ async function depletedStock(items, match, exportPage, model, intent) {
 }
 
 async function reviewNames(items, match, canEdit, exportPage, duplicates=false) {
+  // Mongo's default PCRE whitespace classes miss non-ASCII separators.
+  // Match the editor's JS trim and whitespace rules, including imported BOMs.
+  const separator = String.raw`\p{Z}\x09-\x0d\x{feff}`;
   const [result] = await items.aggregate([
     {$match: match},
     {$project: { name: {$cond:[{$eq:[{$type:'$name'},'string']},'$name','']}, itemid:1, sku:1 }},
-    {$set: { words: {$regexFindAll:{input:'$name',regex:/\S+/}} }},
+    {$set: { words: {$regexFindAll:{input:'$name',regex:'[^'+separator+']+'}} }},
     {$set: { cleaned: {$reduce:{input:'$words',initialValue:'',in:{
       $concat:['$$value',{$cond:[{$eq:['$$value','']},'',' ']},'$$this.match']
     }}} }},
     {$setWindowFields:{partitionBy:'$cleaned',output:{shared:{$sum:1,window:{documents:['unbounded','unbounded']}}}}},
-    {$set:{spacing:{$regexMatch:{input:'$name',regex:/^\s|\s$|\s{2,}|[^\S ]/}}}},
+    {$set:{spacing:{$regexMatch:{input:'$name',regex:'^ | $|  |(?! )['+separator+']'}}}},
     {$match:duplicates?{cleaned:{$ne:''},shared:{$gt:1}}:{$or:[{cleaned:''},{spacing:true},{shared:{$gt:1}}]}},
     ...(exportPage?.after ? [{$match:{_id:{$gt:exportPage.after}}}] : []),
     reportPage({cleaned:1,_id:1},exportPage)

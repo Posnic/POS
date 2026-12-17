@@ -2039,7 +2039,9 @@ $(function () {
             }
             const table = $('<table>').attr('aria-label', view.title).appendTo(pane);
             if (Array.isArray(view.itemIds)) table.addClass('assist-catalog-table');
-            const compactCatalog = (Array.isArray(view.itemIds) && view.columns.length===5 && view.columns[1]==='SKU') || view.layout==='priceComparison';
+            const nameReview = Array.isArray(view.itemIds) && view.columns.length===3 && view.columns[1]==='SKU' && view.columns[2]==='Reason';
+            if (nameReview) table.addClass('assist-name-review');
+            const compactCatalog = nameReview || (Array.isArray(view.itemIds) && view.columns.length===5 && view.columns[1]==='SKU') || view.layout==='priceComparison';
             const planning = salesTrend || productEarnings || ['stockPlanning','visitHistory','customerSegments','basketCheck'].includes(view.layout);
             if (compactCatalog || planning) table.addClass('assist-product-metrics');
             if (planning) table.addClass('assist-planning-table');
@@ -3840,7 +3842,7 @@ $(function () {
             recordLink($('<div class="assist-record-actions">').appendTo(feed),report.link,i18n.t('lang_new_purchase','New Purchase'));
             return;
         }
-        if(['margin_review','stock_valuation','out_of_stock','negative_stock','zero_stock','missing_selling_prices','below_purchase_cost','missing_purchase_costs','missing_product_images','incomplete_catalog','catalog_name_review'].includes(report.intent) && report.link==='#/items'){
+        if(['margin_review','stock_valuation','out_of_stock','negative_stock','zero_stock','missing_selling_prices','below_purchase_cost','missing_purchase_costs','missing_product_images','incomplete_catalog','catalog_name_review','duplicate_products'].includes(report.intent) && report.link==='#/items'){
             const actions=$('<div class="assist-record-actions">').appendTo(feed);
             recordLink(actions,report.link,i18n.t('lang_items','Items'));
             if(report.catalog_branch && report.presentation?.rows?.length)
