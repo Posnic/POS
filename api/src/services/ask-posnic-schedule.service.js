@@ -515,6 +515,10 @@ async function remove(context, id, revision) {
 const expiredClaim = at => new Date(at.getTime() - 15 * 60 * 1000);
 
 async function runDue(context, buildReport, deliver, at = new Date(), beforeDelivery) {
+  if (!context?.licenseId || !context?.branchId) throw new Error('Schedule company and outlet are required.');
+  // Carry the original scope through every transition, including completion
+  // and failure after an asynchronous report build or provider call.
+  const scope = { license: String(context.licenseId), branch_id: String(context.branchId) };
   const col = await new BaseModel(COLLECTION).getCollection(COLLECTION);
   // Only new claims explicitly in preparation may be retried. The same atomic
   // transition that allows delivery removes this phase, even for a late worker.
@@ -523,7 +527,7 @@ async function runDue(context, buildReport, deliver, at = new Date(), beforeDeli
     delivering_at:{$exists:false},last_status:{$nin:['needs_review','queued']},
   };
   const expired={
-    license:String(context.licenseId),branch_id:String(context.branchId),
+    ...scope,
     running_at:{$lte:expiredClaim(at)},
   };
   const interrupted=await col.find({...expired,...preparing})
@@ -566,8 +570,7 @@ async function runDue(context, buildReport, deliver, at = new Date(), beforeDeli
   );
   const due = await col
     .find({
-      license: String(context.licenseId || ''),
-      branch_id: String(context.branchId || ''),
+      ...scope,
       enabled: true,
       last_status: { $nin: ['queued', 'needs_review'] },
       running_at: { $exists: false },
@@ -580,6 +583,7 @@ async function runDue(context, buildReport, deliver, at = new Date(), beforeDeli
   for (const schedule of due) {
     const claim = await col.findOneAndUpdate(
       {
+        ...scope,
         _id: schedule._id,
         next_run_at: schedule.next_run_at,
         updated_at: schedule.updated_at,
@@ -599,7 +603,7 @@ async function runDue(context, buildReport, deliver, at = new Date(), beforeDeli
       { returnDocument: 'after' }
     );
     if (!claim) continue;
-    const claimed = { _id: schedule._id, running_claim: claim.running_claim, enabled:true };
+    const claimed = { ...scope, _id: schedule._id, running_claim: claim.running_claim, enabled:true };
     let delivering = false;
     try {
       const report = await buildReport(claim);
@@ -778,7 +782,10 @@ async function reconcileQueued(db, { context, at = new Date() } = {}) {
     }
     const sent = queue?.status === 'sent';
     await col.updateOne(
-      { _id: row._id, last_status: 'queued', 'last_delivery.reference': reference },
+      {
+        _id: row._id, license: row.license, branch_id: row.branch_id,
+        last_status: 'queued', 'last_delivery.reference': reference,
+      },
       {
         ...activity(sent?'sent':'needs_review',at),
         $set: {

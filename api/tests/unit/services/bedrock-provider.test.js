@@ -25,6 +25,34 @@ test('a dedicated Bedrock profile does not replace process-wide AWS credentials'
   }
 });
 
+test('managed requests reuse transport but isolate payloads and drain prior configuration', async () => {
+  const { BedrockRuntimeClient } = require('@aws-sdk/client-bedrock-runtime');
+  const prior = process.env.AWS_REGION;
+  const first = { send: jest.fn(), destroy: jest.fn() };
+  let finish;
+  first.send.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+    .mockResolvedValue({ usage: {inputTokens:2} });
+  const second = { send: jest.fn().mockRejectedValueOnce(Error('offline')).mockResolvedValue({usage:{}}), destroy: jest.fn() };
+  BedrockRuntimeClient.mockImplementationOnce(() => first).mockImplementationOnce(() => second);
+  try {
+    process.env.AWS_REGION = 'test-a';
+    const slow = provider.ask({ prompt: 'first' });
+    expect((await provider.ask({ prompt: 'second' })).tokensIn).toBe(2);
+    expect(first.send.mock.calls.map(([cmd])=>cmd.input.messages[0].content)).toEqual([[{text:'first'}],[{text:'second'}]]);
+    process.env.AWS_REGION = 'test-b';
+    await expect(provider.ask({prompt:'third'})).rejects.toThrow('offline');
+    expect(first.destroy).not.toHaveBeenCalled();
+    finish({usage:{inputTokens:7}});
+    expect((await slow).tokensIn).toBe(7);
+    expect(first.destroy).toHaveBeenCalledTimes(1);
+    await provider.ask({prompt:'fourth'});
+    expect(second.send).toHaveBeenCalledTimes(2);
+  } finally {
+    if (prior === undefined) delete process.env.AWS_REGION;
+    else process.env.AWS_REGION = prior;
+  }
+});
+
 test('Bedrock uses Converse with bounded output and returns usage for the ledger', async () => {
   const client = {
     send: jest.fn(async () => ({

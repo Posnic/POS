@@ -422,3 +422,19 @@ describe('reading JSON back out of an answer', () => {
     });
   });
 });
+
+test('empty provider answers retain reported usage once without an automatic retry', async () => {
+  configured('anthropic','fixture');
+  const budget=require('../../../src/services/ai-budget');
+  const meter=jest.spyOn(budget,'record').mockResolvedValue(0);
+  global.fetch=jest.fn().mockResolvedValue({ok:true,json:async()=>({
+    content:[],usage:{input_tokens:121,output_tokens:7}
+  })});
+  const result=await service.ask({feature:'assist_report_routing',prompt:'fixture'},context);
+  expect(result.status).toBe(false);
+  expect(global.fetch).toHaveBeenCalledTimes(1);
+  expect(meter).toHaveBeenCalledTimes(1);
+  expect(meter).toHaveBeenCalledWith(expect.objectContaining({
+    feature:'assist_report_routing',tokensIn:121,tokensOut:7,payer:'shop',
+  }),context);
+});

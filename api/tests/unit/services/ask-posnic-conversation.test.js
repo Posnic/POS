@@ -3,6 +3,23 @@
 const conversation = require('../../../src/services/ask-posnic-conversation');
 const assistant = require('../../../src/services/ask-posnic.service');
 
+const repeatReport={intent:'customer_segments',period:'last_month',scope:{from:'2026-04-01',to:'2026-04-30',branch_id:'branch',timezone:'Asia/Kolkata'}};
+test.each([
+  ['Who bought on different days?', 'separate'],
+  ['Same-day buyers only', 'same'],
+  ['List all repeat customers', 'all'],
+])('customer drill-down %s requires a qualifying report', (q,group)=>{
+  expect(conversation.needsContext(q)).toBe(true);
+  expect(conversation.resolve(q,repeatReport)).toMatchObject({
+    intent:group==='separate'?'returning_customers':'repeat_buyers',
+    period:'last_month',repeatGroup:group,repeatScope:repeatReport.scope
+  });
+  for(const previous of [undefined,{...repeatReport,intent:'profit'},{...repeatReport,scope:{}}])
+    expect(conversation.resolve(q,previous).repeatGroup).toBeUndefined();
+});
+test.each(['Delete those who came back on separate days','Send a reminder to same day buyers','Show buyers from another outlet on different days','Same day only with cash'])('a customer filter must not swallow extra instructions in %s',q=>{
+  expect(conversation.resolve(q,repeatReport).repeatGroup).toBeUndefined();
+});
 test.each([
   ['What about yesterday?', 'yesterday'],
   ['And last month', 'last_month'],

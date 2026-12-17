@@ -1,8 +1,285 @@
 'use strict';
+// Intent discovery imports report modules. Routing tests must never connect to a shop.
+jest.mock('../../../src/models/base.model', () => function MockBaseModel() {});
 const { clarify, classifyGap } = require('../../../src/services/ask-posnic-routing');
+test.each([
+  ['Add up all our sales yesterday', 'report'],
+  ['Please add up the receipts for this week', 'report'],
+  ['Could you add 3 pens to the sale?', 'action'],
+  ['Add a product category for tea', 'action'],
+])('distinguishes aggregation from creation for %s', (question, expected) => {
+  expect(classifyGap(question, 'unknown')).toBe(expected);
+});
+
+test.each(['report','interpret'])('a read-only %s excludes stale commands and rejects injected actions', async kind => {
+  for (const mode of kind === 'report' ? ['ask', 'auto', 'read'] : ['read']) {
+    for (const response of [
+      { command: 'add_customer', arguments: { name: 'Sam', phone: '2025550101' } },
+      { toolUse: { name: 'add_customer', input: { name: 'Sam', phone: '2025550101' } } },
+    ]) {
+      const ask = jest.fn().mockResolvedValue({ status: true, data: { text: JSON.stringify(response) } });
+      const plan = await clarify('Show sales for Sam 2025550101', kind, {
+        mode, commands: ['add_customer','receipt_review','cash_sale'], reportAllowed: true,
+      }, ask);
+      expect(ask).toHaveBeenCalledTimes(1);
+      const { prompt, tools, system } = ask.mock.calls[0][0];
+      expect(JSON.parse(prompt).availableActionTools).toEqual([]);
+      expect(system).not.toMatch(/cash_sale|receipt_review|command,arguments/);
+      const names = tools.map(entry => entry.toolSpec.name);
+      expect(names).toContain('report');
+      expect(names.filter(n => ['add_customer','receipt_review','cash_sale'].includes(n))).toEqual([]);
+      expect(plan.proposedTool).toBeUndefined();
+      expect(plan.mode).not.toBe('model_action_preview');
+    }
+  }
+});
+
+test('action discovery excludes unreachable reports from both provider formats', async () => {
+  const ask = jest.fn().mockResolvedValue({ status: false });
+  await clarify('Set up a department for spices', 'action', {
+    mode: 'ask', reportAllowed: true, commands: ['create_category'],
+  }, ask);
+  expect(ask).toHaveBeenCalledTimes(1);
+  const { prompt, tools } = ask.mock.calls[0][0];
+  const names = tools.map(entry => entry.toolSpec.name);
+  expect(names).toContain('create_category');
+  expect(names).not.toContain('commerce_review');
+  expect(names).not.toContain('report');
+  expect(JSON.parse(prompt).reports).toEqual({});
+  expect(JSON.parse(prompt).combinedReport).toBeUndefined();
+});
+
+describe('model report windows must come from the operator',()=>{
+  const route=(question,name,input,context={})=>clarify(question,'interpret',{reportAllowed:true,taxReportAllowed:true,...context},async()=>({
+    status:true,data:{text:JSON.stringify({toolUse:{name,input}})}
+  }));
+  test.each([
+    ['Break down receipts by time of day yesterday','hourly','last month','yesterday'],
+    ['What did we take per day last week?','dailyTrend','this month','last week'],
+    ['How did people pay today?','salesByTender','last year','today'],
+    ['Which department led in revenue கடந்த மாதம்?','categories','today','last month'],
+    ['Which stock was untouched this year?','unsold',null,'this year'],
+    ['What was the highest receipt the previous day?','bill','today','yesterday'],
+    ['What is our tax payable this month?','tax','last year','this month'],
+    ['How much did the shop take?','total','last year',null],
+    ['What was a typical basket worth?','averageTransactionValue','yesterday',null],
+    ['Which products sold the most?','items','last week',null],
+    ['What did each checkout bring in this past week?','averageTransactionValue','this month',undefined],
+  ])('%s',async(question,report,period,expected)=>{
+    const result=await route(question,'report',{report,period});
+    if(expected===undefined)expect(result.tool).toBeUndefined();
+    else expect(result.tool?.period).toBe(expected);
+  });
+
+  test.each([
+    ['Show sales by department and checkout method yesterday','today','yesterday'],
+    ['Split revenue by department and payment method','last week',null],
+    ['Revenue by payment method and category आज','last year','today'],
+    ['Sales by payment last month and category this week','last month',undefined],
+    ['Sales by payment and department during Q3','today',undefined],
+    ['Payment and department breakdown for March 2025','this month',undefined],
+  ])('composed report · %s',async(question,period,expected)=>{
+    const result=await route(question,'commerce_review',{reports:['categories','salesByTender'],period});
+    if(expected===undefined)expect(result.tool).toBeUndefined();
+    else expect(result.tool).toMatchObject({intent:'commerce_review',period:expected});
+  });
+
+  test.each([
+    ['Show turnover by month for the last 6 months','monthlyTrend'],
+    ['Break down turnover by week over the past 8 weeks','weeklyTrend'],
+  ])('rolling periods are handled by the trend service · %s',async(question,report)=>{
+    const result=await route(question,'report',{report,period:'today'});
+    expect(result.tool?.period).toBeNull();
+    expect(result.period_selection).toBeUndefined();
+  });
+
+  test('sat on the shelf is not a Saturday filter',async()=>{
+    const result=await route('What just sat on the shelf and how often did buyers come back?',
+      'commerce_review',{reports:['unsold','segments'],period:'this year'});
+    expect(result.tool).toMatchObject({intent:'commerce_review',period:null});
+  });
+
+  test('a date choice can restore every offered single-report clarification',async()=>{
+    const {resolve}=require('../../../src/services/ask-posnic-conversation');
+    const {reportCapabilities}=require('../../../src/services/ai-assist-report-capabilities');
+    const missing=[];
+    for(const [report,cap] of Object.entries(reportCapabilities)){
+      if(!cap.calendarActivity && !cap.combine)continue;
+      const response=await route('What happened in July?', 'report',{report,period:'today'},
+        {employeeReportAllowed:true,staffActivityAllowed:true});
+      if(!response.period_selection)continue;
+      for(const choice of response.suggestions){
+        const next=resolve(choice,{...response,intent:'clarification'});
+        if(next.intent!==cap.intent || !next.period)missing.push([report,choice]);
+      }
+    }
+    expect(missing).toEqual([]);
+  });
+
+  test.each([
+    ['employee_sales','currentCashier','continue_cashier_report'],
+    ['customer_revenue','currentCustomer','continue_customer_report'],
+  ])('follow-up window for %s',async(intent,flag,tool)=>{
+    const context={lastReport:{intent,period:'last_month'},[flag]:true,employeeReportAllowed:true};
+    const result=await route('And by card?',tool,{tender:'card',period:'today'},context);
+    expect(result.tool?.intent).toBe(intent);
+    expect(result.tool?.tender).toBe('card');
+    expect(result.tool?.period).toBeUndefined();
+    const dated=await route('And by card yesterday?',tool,{tender:'card',period:'this year'},context);
+    expect(dated.tool?.period).toBe('yesterday');
+    expect((await route('And by card in July?',tool,{tender:'card'},context)).tool).toBeUndefined();
+  });
+});
+
+async function routedMetric(question,report,period,access=true){
+  return clarify(question,'report',{reportAllowed:access,employeeReportAllowed:access,staffActivityAllowed:access},async()=>({
+    status:true,data:{text:JSON.stringify({toolUse:{name:'report',input:{report,period}}})}
+  }));
+}
+test.each([
+  ['இன்றைய சராசரி பில் மதிப்பு என்ன?', 'averageTransactionValue','this year','today'],
+  ['What was my average bill நேற்று?', 'averageTransactionValue','today','yesterday'],
+  ['Ippothu staff attendance?', 'staffAttendance',null,'today'],
+  ['Show employee attendance पिछले महीने', 'staffAttendance','this week','last month'],
+  ['Compare sales between our cashiers today','teamSales','this month','today'],
+  ['Compare revenue between employees last week','teamSales','today','last week'],
+  ['Show average bill this week','averageTransactionValue','today','this week'],
+  ['கடந்த வாரம் கடை செலவுகளுக்கு முன் கிடைத்த லாபம்', 'grossProfit',null,'last week'],
+  ['Profit after overheads last year','netProfit','today','last year'],
+])('activity calendar is grounded in %s',async(q,report,proposed,expected)=>{
+  const answer=await routedMetric(q,report,proposed);
+  expect(answer.tool?.period).toBe(expected);
+});
+test.each([
+  ['Show average bill आज vs yesterday','averageTransactionValue','today'],
+  ['Average bill கடந்த மாதம் and this month','averageTransactionValue','this month'],
+  ['Compare sales between Monday and Friday between cashiers','teamSales','today'],
+  ['Show attendance in the past 30 days','staffAttendance','this month'],
+  ['Profit before overheads','netProfit','today'],
+  ['Earnings after store expenses','grossProfit','today'],
+  ['Show average bill today','averageTransactionValue','invalid'],
+])('reject contradictory or unsupported report for %s',async(q,report,proposed)=>{
+  expect((await routedMetric(q,report,proposed)).tool).toBeUndefined();
+});
+test('employee reporting alone does not authorize attendance',async()=>{
+  const result=await clarify('Staff attendance today','report',{reportAllowed:true,employeeReportAllowed:true,staffActivityAllowed:false},
+    async()=>({status:true,data:{text:JSON.stringify({toolUse:{name:'report',input:{report:'staffAttendance',period:'today'}}})}}));
+  expect(result.tool).toBeUndefined();
+});
+test('activity resolution cannot add employee access',async()=>{
+  expect((await routedMetric('Ippothu staff attendance?', 'staffAttendance',null,false)).tool).toBeUndefined();
+});
+test.each([
+  { reports: ['unsold', 'unsold'] },
+  { reports: ['slow', 'create_sale'] },
+  { reports: ['slow', 'segments', 'categories', 'unsold'] },
+  { reports: ['slow', 'segments'], period: 'whenever' },
+  { reports: ['slow', 'segments'], branch: 'different outlet' },
+])('invalid compound plans are never dispatched: %j', async (input) => {
+  const respond = async () => ({
+    status: true,
+    data: { text: JSON.stringify({ toolUse: { name: 'commerce_review', input } }) },
+  });
+  expect(
+    (await clarify('Check my inventory and customers', 'interpret', {reportAllowed:true}, respond)).tool
+  ).toBeUndefined();
+});
+
+test('registered aggregate names compose in order and never discard qualifiers', () => {
+  const {explicitCommerce,commerceReports,offeredCommerce}=require('../../../src/services/ai-assist-report-capabilities');
+  const choices={dailyTrend:'Daily sales',salesByTender:'Sales by payment method'};
+  expect(offeredCommerce(choices)).toEqual(['dailyTrend','salesByTender']);
+  expect(commerceReports).toContain('salesByTender');
+  expect(explicitCommerce('For this week, show sales by payment method & daily turnover?'))
+    .toEqual({components:['payment_mix','daily_sales']});
+  expect(explicitCommerce('Hourly sales and payment mix yesterday')).toEqual({components:['hourly_sales','payment_mix']});
+  expect(explicitCommerce('Show daily sales and category revenue and customer segments'))
+    .toEqual({components:['daily_sales','category_performance','customer_segments']});
+  for (const expression of ['sales by category and payment breakdown for Joe','daily sales and cash only',
+    'daily sales and payment mix yesterday, void my last bill','payment mix and daily sales for the north outlet'])
+    expect(explicitCommerce(expression)).toBeNull();
+  for(const text of ['daily sales today and hourly sales yesterday','daily sales plus daily revenue'])
+    expect(explicitCommerce(text)).toHaveProperty('clarification');
+});
+
+test('model cannot broaden filtered tender questions into combined outlet reports', async()=>{
+  const respond=async()=>({status:true,data:{text:JSON.stringify({toolUse:{
+    name:'commerce_review',input:{reports:['salesByTender','dailyTrend'],period:'today'}}})}});
+  for(const text of ['daily sales and payment split for cash only','Sales by payment method and day excluding card'])
+    expect((await clarify(text,'report',{reportAllowed:true},respond)).tool).toBeUndefined();
+  expect((await clarify('Daily sales and how people paid','report',{reportAllowed:false},respond)).tool).toBeUndefined();
+});
+
+test('report tools cannot redirect to an action by adding an unexpected field', async () => {
+  const respond = async () => ({
+    status: true,
+    data: {
+      text: JSON.stringify({
+        toolUse: {
+          name: 'report',
+          input: {
+            report: 'total',
+            command: 'customer',
+            arguments: { name: 'Mira', phone: '9000000000' },
+          },
+        },
+      }),
+    },
+  });
+  const result = await clarify(
+    'Add Mira 9000000000',
+    'action',
+    { commands: ['add_customer'] },
+    respond
+  );
+  expect(result.proposedTool).toBeUndefined();
+  expect(result.suggestions).toEqual([]);
+});
+test.each([
+  ['What stock just sits on the shelf this month?', 'unsold', 'no_sale_items'],
+  ['Which sections brought in the money this month?', 'categories', 'category_performance'],
+  ['Show first-time versus repeat buyers this month', 'segments', 'customer_segments'],
+  ['Plot takings hour by hour this month', 'hourly', 'hourly_sales'],
+])('a model can discover and select a scoped report for %s', async (question, key, intent) => {
+  const result = await clarify(question, 'interpret', { reportAllowed: true }, async (request) => {
+    const catalog = JSON.parse(request.prompt).reports;
+    expect(catalog[key]).toBeTruthy();
+    return {
+      status: true,
+      data: {
+        text: JSON.stringify({
+          toolUse: { name: 'report', input: { report: key, period: 'this month' } },
+        }),
+      },
+    };
+  });
+  expect(result.tool).toEqual({ intent, period: 'this month' });
+});
+
+test.each([true, false])(
+  'tax report discovery and dispatch respect report access %s',
+  async (allowed) => {
+    const result = await clarify(
+      'What GST do we owe?',
+      'interpret',
+      { reportAllowed:true, taxReportAllowed: allowed },
+      async (request) => {
+        const report = request.tools.find((entry) => entry.toolSpec.name === 'report');
+        const keys = report.toolSpec.inputSchema.json.properties.report.enum;
+        expect(keys.includes('tax')).toBe(allowed);
+        return {
+          status: true,
+          data: { text: JSON.stringify({ report: 'tax', period: 'this month' }) },
+        };
+      }
+    );
+    if (allowed) expect(result.tool.intent).toBe('tax_payable');
+    else expect(result.useKnowledge).toBe(true);
+  }
+);
 test('the interpreter can suggest only a known report and period', async () => {
   const provider = (plan) => async () => ({ status: true, data: { text: JSON.stringify(plan) } });
-  const ask = (plan) => clarify('What moved the most this week?', 'report', {}, provider(plan));
+  const ask = (plan) => clarify('What moved the most this week?', 'report', {reportAllowed:true}, provider(plan));
   expect((await ask({ report: 'items', period: 'this week' })).tool).toMatchObject({
     intent: 'top_items',
     period: 'this week',
@@ -55,12 +332,26 @@ test('Bedrock tool arguments bind to a customer preview without writing', async 
   expect(result.mode).toBe('model_action_preview');
 });
 
+test.each([
+  'Generate internal barcodes for all products without barcodes',
+  'Create a new customer group called Weekend Buyers',
+  'Increase selling prices for the Beverages category by 6%',
+])('read-only actions explain permissions locally without spending tokens for %s', async question => {
+  const ask = jest.fn();
+  const kind = require('../../../src/services/ask-posnic-routing').classifyGap(question, 'unknown');
+  expect(kind).toBe('action');
+  const result = await clarify(question, kind, {mode:'read', commands:[]}, ask);
+  expect(ask).not.toHaveBeenCalled();
+  expect(result.answer).toMatch(/read-only access.*Nothing changed/);
+  expect(result.proposedTool).toBeUndefined();
+});
+
 test('a disabled model tool is omitted and its unsolicited plan is ignored', async () => {
   const question = 'Please register Rowan with number 2025550101';
   const result = await clarify(
     question,
     'action',
-    { mode: 'read', commands: [], reportAllowed: false },
+    { mode: 'ask', commands: [], reportAllowed: false },
     async (input) => {
       expect(input.tools.map((tool) => tool.toolSpec.name)).toEqual(['outside_scope', 'clarify']);
       return {
@@ -114,4 +405,370 @@ test('an action referencing a sale cannot fall through to an unrelated report', 
   expect((await run('Refund this bill', 'current')).receiptReview).toBeUndefined();
   expect((await run('Refund bill ABC', 'latest')).receiptReview).toBeUndefined();
   expect((await run('Void the last sale', 'latest')).receiptReview).toBeUndefined();
+  for (const phrase of ['पिछले बिल का पैसा वापस करो', 'முந்தைய ரசீதுக்கு பணத்தைத் திருப்பிக் கொடு']) {
+    expect((await run(phrase, 'latest')).receiptReview).toEqual({field:'return'});
+  }
+  for (const phrase of ['पिछले महीने का बिल', 'पिछला बिल रद्द करो', 'கடைசி பில்லை ரத்து செய்', 'கடந்த வார ரசீது']) {
+    expect((await run(phrase, 'latest')).receiptReview).toBeUndefined();
+  }
+  expect((await run('Start a refund for last week', 'latest')).receiptReview).toBeUndefined();
+  expect(classifyGap('Please open the previous ticket for a reimbursement', 'refund_help')).toBe('action');
+  expect(classifyGap('How do I start a refund for the last checkout?', 'refund_help')).toBeNull();
+  expect(classifyGap('Show the refund rate for the last week', 'refund_help')).toBeNull();
+});
+test('a read-only receipt lookup cannot be overridden by an excluded operation',()=>{
+  for(const q of ['Open our latest receipt without editing it','Read me the last sale, no refund']){
+    expect(classifyGap(q,'recent_sales')).toBeNull();
+  }
+});
+test('ambiguous transaction reversal asks what to reverse without offering a write tool',async()=>{
+  const request='Undo the previous transaction';
+  const kind=classifyGap(request,'unknown');
+  const provider=jest.fn();
+  expect((await clarify(request,kind,{commands:['receipt_review']},provider)).answer).toMatch(/customer refund.*supplier return.*payment correction/);
+  expect(provider).not.toHaveBeenCalled();
+});
+
+test('employee report discovery requires permission and a name from the request', async () => {
+  const question = 'What did River ring up at the till today?';
+  for (const [allowed, name, accepted] of [[true, 'River', true], [false, 'River', false], [true, 'Jo', false]]) {
+    const result = await clarify(question, 'interpret', { reportAllowed:true, employeeReportAllowed: allowed }, async request => {
+      expect(Boolean(JSON.parse(request.prompt).reports.employee)).toBe(allowed);
+      return {status:true, data:{text:JSON.stringify({report:'employee',employeeName:name,period:'today'})}};
+    });
+    expect(result.tool?.intent).toBe(accepted ? 'employee_sales' : undefined);
+  }
+});
+
+test.each([
+  ['What would 2 Spark Soda cost?', '2 Spark Soda', true, true],
+  ['What would 2 Spark Soda cost?', '3 Spark Soda', true, false],
+  ['What would two Tea and five Soda cost?', 'five Soda', true, false],
+  ['What would 2 Spark Soda cost?', '2 Spark Soda', false, false],
+])('basket tools keep source quantities and access for %s', async (question, items, allowed, expected) => {
+  const result=await clarify(question,'interpret',{basketAllowed:allowed},async()=>({
+    status:true,data:{text:JSON.stringify({toolUse:{name:'basket_enquiry',input:{enquiry:'price',items}}})}
+  }));
+  expect(Boolean(result.basket)).toBe(expected);
+});
+
+test.each([
+  [true, null, 'missing_purchase_costs'],
+  [false, null, undefined],
+  [true, 'last month', undefined],
+])('catalog reports check financial access and current data scope', async (allowed, period, expected) => {
+  const result = await clarify('Which products lack buying prices?', 'report', {
+    catalogReportAllowed:true, catalogCostReportAllowed:allowed,
+  }, async request => {
+    expect(Boolean(JSON.parse(request.prompt).reports.missingPurchaseCosts)).toBe(allowed);
+    return {status:true,data:{text:JSON.stringify({toolUse:{name:'report',input:{report:'missingPurchaseCosts',period}}})}};
+  });
+  expect(result.tool?.intent).toBe(expected);
+});
+
+test.each([
+  [true, null, 'below_purchase_cost'],
+  [false, null, undefined],
+  [true, 'yesterday', undefined],
+])('below-cost review requires financial access and current scope', async (allowed,period,expected)=>{
+  const result=await clarify('Are any list prices less than what we pay vendors?', 'report', {
+    catalogReportAllowed:true,catalogCostReportAllowed:allowed,
+  }, async request=>{
+    expect(Boolean(JSON.parse(request.prompt).reports.belowPurchaseCost)).toBe(allowed);
+    const input={report:'belowPurchaseCost',period};
+    return {status:true,data:{text:JSON.stringify({toolUse:{name:'report',input}})}};
+  });
+  expect(result.tool?.intent).toBe(expected);
+});
+
+test('receipt workflow discovery matches dispatch eligibility in both tool and JSON modes', async () => {
+  for (const [question, kind, eligible] of [
+    ['What did we just sell?', 'interpret', false],
+    ['Show the previous invoice', 'report', false],
+    ['Cancel the last sale', 'action', false],
+    ['Refund the previous bill', 'action', true],
+    ['Correct this invoice', 'action', true],
+  ]) {
+    let observed;
+    await clarify(question, kind, { commands: ['receipt_review'] }, async request => {
+      observed = [request.tools.some(t => t.toolSpec.name === 'receipt_review'),
+        JSON.parse(request.prompt).availableActionTools.includes('receipt_review')];
+      return { status: false };
+    });
+    expect(observed).toEqual([eligible, eligible]);
+  }
+});
+
+test('provider output cannot switch a lookup to a return or exchange corrections for refunds', async () => {
+  for (const [question, expected] of [
+    ['Pull up the latest receipt', undefined],
+    ['Show the refund on the previous ticket', undefined],
+    ['Don’t refund that bill', undefined],
+    ['Refund and edit the last sale', undefined],
+    ['Issue a reimbursement for the previous checkout', 'return'],
+    ['Please revise the latest transaction', 'editor'],
+    ['Last shopper wants their money back on the newest invoice', 'return'],
+    ['Pichhle bill ka paisa wapas karo', 'return'],
+    ['Pichle bill ka paisa wapas mat karo', undefined],
+    ['कृपया अभी जो बिल बनाया है उसका रिफंड मत करना', undefined],
+    ['கடைசி பில்லில் பொருட்களை திரும்பப் பெற வேண்டும்', 'return'],
+    ['Show me the latest receipt, no refund please', undefined],
+    ['Change the layout of the latest receipt', undefined],
+    ['Return the last supplier invoice', undefined],
+  ]) {
+    for (const operation of ['return', 'editor']) {
+      for (const native of [true, false]) {
+        let schema;
+        const result = await clarify(question, 'interpret', { commands: ['receipt_review'] }, async request => {
+          schema = request.tools.find(t => t.toolSpec.name === 'receipt_review')?.toolSpec.inputSchema.json.properties;
+          const input = { target: 'latest', operation };
+          const plan = native ? { toolUse: { name: 'receipt_review', input } } : { command: 'receipt_review', arguments: input };
+          return { status: true, data: { text: JSON.stringify(plan) } };
+        });
+        expect(schema?.operation.enum).toEqual(expected ? [expected] : undefined);
+        expect(schema?.target.enum).toEqual(expected ? ['latest'] : undefined);
+        expect(result.receiptReview?.field).toBe(expected === operation ? expected : undefined);
+      }
+    }
+  }
+});
+
+test('supplier comparison capabilities require explicit financial and receiving eligibility', async () => {
+  for (const permitted of [true, false]) {
+    for (const [report, intent] of [['supplierPrices','supplier_prices'],['cheapestSupplier','cheapest_supplier'],['purchaseIncreases','purchase_increases']]) {
+      let offered;
+      const result = await clarify('What have the vendors been charging us?', 'interpret',
+        {supplierPricesAllowed:permitted,receivingReportAllowed:true}, async request => {
+          offered=Object.hasOwn(JSON.parse(request.prompt).reports,report);
+          return {status:true,data:{text:JSON.stringify({toolUse:{name:'report',input:{report,period:'last month'}}})}};
+        });
+      expect(offered).toBe(permitted);
+      expect(result.tool?.intent).toBe(permitted ? intent : undefined);
+      if (permitted) expect(result.tool.period).toBe('last month');
+    }
+  }
+});
+
+test('supplier balance discovery respects access and refuses to discard filters or payment instructions', async () => {
+  const general = 'Which vendor bills remain unsettled?';
+  for (const [question, permitted, period, accepted] of [
+    [general, true, null, true],
+    [general, false, null, false],
+    [general, true, 'last month', false],
+    ['Which vendor bills are overdue?', true, null, false],
+    ['Show unpaid bills for Garden Tea', true, null, false],
+    ['Pay all outstanding vendor bills', true, null, false],
+  ]) {
+    let offered;
+    const result = await clarify(question, 'interpret', {supplierPricesAllowed: permitted}, async request => {
+      offered = Object.hasOwn(JSON.parse(request.prompt).reports, 'supplierBalances');
+      const toolUse = {name: 'report', input: {report: 'supplierBalances', period}};
+      return {status: true, data: {text: JSON.stringify({toolUse})}};
+    });
+    expect(offered).toBe(permitted);
+    expect(result.tool?.intent).toBe(accepted ? 'supplier_balances' : undefined);
+  }
+});
+
+test('recurring sales and checkout timing compose without dropping unsupported filters', async () => {
+  const input = {reports: ['weekdaySales', 'busiestHours'], period: 'last month'};
+  const respond = async () => ({
+    status: true,
+    data: {text: JSON.stringify({toolUse: {name: 'commerce_review', input}})},
+  });
+  const question = 'Compare weekday revenue and checkout traffic by hour last month';
+  const result = await clarify(question, 'report', {reportAllowed:true}, respond);
+  expect(result.tool).toEqual({intent:'commerce_review', components:['weekday_sales','busy_hours'],period:'last month'});
+  expect((await clarify(question+' for cash only','report',{reportAllowed:true},respond)).tool).toBeUndefined();
+  expect((await clarify(question,'report',{reportAllowed:false},respond)).tool).toBeUndefined();
+});
+
+test('demand discovery requires outlet access and rejects incompatible calendar periods', async () => {
+  for (const [permitted, period, accepted] of [[true,null,true],[false,null,false],[true,'last month',false]]) {
+    let offered;
+    const result = await clarify('Which products are carrying a surplus?', 'interpret',
+      {reorderReportAllowed:permitted}, async request => {
+        offered = Object.hasOwn(JSON.parse(request.prompt).reports,'surplusStock');
+        return {status:true,data:{text:JSON.stringify({toolUse:{name:'report',input:{report:'surplusStock',period}}})}};
+      });
+    expect(offered).toBe(permitted);
+    expect(result.tool?.intent).toBe(accepted ? 'stock_excess' : undefined);
+  }
+});
+
+test('wallet discovery accepts only an authorised current lookup for a supplied customer', async () => {
+  for(const [permitted,customerName,period,accepted] of [
+    [true,'Mira',null,true],[false,'Mira',null,false],[true,'Else',null,false],[true,'Mira','last month',false]
+  ]){
+    let offered;
+    const result=await clarify('How is Mira doing with rewards?', 'interpret',{loyaltyReportAllowed:permitted},async request=>{
+      offered=Object.hasOwn(JSON.parse(request.prompt).reports,'loyaltyPoints');
+      return {status:true,data:{text:JSON.stringify({toolUse:{name:'report',input:{report:'loyaltyPoints',customerName,period}}})}};
+    });
+    expect(offered).toBe(permitted);
+    expect(result.tool?.intent).toBe(accepted?'loyalty_points':undefined);
+  }
+});
+
+test('customer rankings require financial access and cannot silently accept named filters', async () => {
+  for (const [permitted,filter,accepted] of [[true,{},true],[false,{},false],[true,{customerName:'Alex'},false]]) {
+    let offered;
+    const result=await clarify('Which patrons brought in the most business like Alex?', 'interpret',
+      {customerRankingAllowed:permitted},async request=>{
+        offered=Object.hasOwn(JSON.parse(request.prompt).reports,'customerRanking');
+        return {status:true,data:{text:JSON.stringify({toolUse:{name:'report',input:{report:'customerRanking',period:null,...filter}}})}};
+      });
+    expect(offered).toBe(permitted);
+    expect(result.tool?.intent).toBe(accepted?'customer_ranking':undefined);
+  }
+});
+
+test('customer trends compare matched elapsed time at month end and across daylight saving',()=>{
+  const {windows}=require('../../../src/services/ai-assist-customer-trends');
+  const dates=(date,zone)=>windows('month',zone,new Date(date)).map(t=>t.format('YYYY-MM-DD HH:mm Z'));
+  expect(dates('2024-03-31T13:00:00Z','Asia/Kolkata')).toEqual([
+    '2024-02-01 00:00 +05:30','2024-03-01 00:00 +05:30','2024-03-01 00:00 +05:30','2024-03-30 00:00 +05:30']);
+  expect(dates('2026-03-12T13:00:00Z','America/New_York')).toEqual([
+    '2026-02-01 00:00 -05:00','2026-02-12 09:00 -05:00','2026-03-01 00:00 -05:00','2026-03-12 09:00 -04:00']);
+});
+
+test.each([
+  ['What money came in and went out yesterday?',true,['cashFlow'],'total'],
+  ['What were our inflows and outflows?',false,[],'cashFlow'],
+  ['Which merchandise earned the most last month?',true,['productProfit'],'productMargin'],
+])('financial routing preserves the metric and permissions for %s',async(question,cashFlowAllowed,expected,wrong)=>{
+  let offered;
+  const result=await clarify(question,'interpret',{cashFlowAllowed,reportAllowed:true},async request=>{
+    offered=Object.keys(JSON.parse(request.prompt).reports);
+    return {status:true,data:{text:JSON.stringify({toolUse:{name:'report',input:{report:wrong}}})}};
+  });
+  expect(offered).toEqual(expected);
+  expect(result.intent).toBeUndefined();
+});
+
+test.each([
+  ['Could we promote some excess inventory?',true],
+  ['Help me choose markdowns for overstocked items',false],
+])('surplus recommendations preserve stock report access for %s',async(question,allowed)=>{
+  expect(classifyGap(question,'low_stock')).toBe('report');
+  let offered;
+  const result=await clarify(question,'report',{reportAllowed:true,reorderReportAllowed:allowed},async request=>{
+    offered=Object.keys(JSON.parse(request.prompt).reports);
+    return {status:true,data:{text:JSON.stringify({toolUse:{name:'report',input:{report:'clearanceReview',period:null}}})}};
+  });
+  expect(offered).toEqual(allowed?['clearanceReview']:[]);
+  expect(result.tool?.intent).toBe(allowed?'clearance_review':undefined);
+});
+
+test.each(['0%', '101%', '1.5%', '-5%', 'more than 10%', 'ten percent', '5% vs last year', '10% for cash sales'])(
+  'sales alerts do not silently replace the requested condition %s', condition=>{
+    const {setupFromQuestion}=require('../../../src/services/ask-posnic-schedule.service');
+    expect(setupFromQuestion('Alert me if daily sales drop by '+condition).clarification).toBeTruthy();
+  });
+
+test('a proposed catalog discount must match a complete shopwide request',async()=>{
+  const choose=async()=>({status:true,data:{text:JSON.stringify({toolUse:{name:'discount_items',input:{percent:'7'}}})}});
+  const review=question=>clarify(question,'action',{commands:['discount_items']},choose);
+  expect((await review('Set a 7% discount across the entire shop')).proposedTool).toBe('discount_items');
+  for(const text of ['Set a 7% discount on all items except Tea','How do I apply 7% discount to all items?',
+    'Give 7% off every product next week','Apply 17% discount to all items',
+    'Apply 7% or 8% discount to all items','Do not set 7% discount on all products',
+    'Apply a 7% discount on every item in this cart','Give every member 7% off']){
+    expect((await review(text)).proposedTool).toBeUndefined();
+  }
+});
+
+test('invoice tools retain missing tender and reject changes to payment scope',async()=>{
+  const request=(question,fields={})=>clarify(question,'action',{commands:['invoice_payment']},async()=>({
+    status:true,data:{text:JSON.stringify({toolUse:{name:'invoice_payment',input:{invoice:'AB-27',amount:'80',...fields}}})}
+  }));
+  const base='Book 80 for invoice AB-27';
+  const draft=await request(base);
+  expect(draft.proposedTool).toBe('invoice_payment');
+  expect(draft.suggestions).toEqual(['Collect 80 for invoice AB-27']);
+  expect((await request(base+' in cash',{method:'cash'})).suggestions).toEqual(['Collect 80 cash for invoice AB-27']);
+  for(const [question,fields] of [
+    [base,{method:'cash'}],[base+' by card',{}],[base+' in cash or card',{method:'card'}],
+    [base+' if paid',{}],[base+' and 10 extra',{}],[base+' tomorrow',{}],
+  ])expect((await request(question,fields)).proposedTool).toBeUndefined();
+});
+
+test.each([
+  ['Make Green Tea available again','restore_product'],
+  ['Take Green Tea off the menu','withdraw_product']
+])('availability discovery binds the whole reference in %s',async(question,name)=>{
+  const context={commands:['withdraw_product','restore_product','cash_sale'],basketAllowed:true,expiryAllowed:true};
+  for(const product of ['Tea','Green','Green Tea']){
+    for(const native of [true,false]){
+      const choose=async request=>{
+        expect(request.tools.map(t=>t.toolSpec.name).sort()).toEqual(['clarify',name].sort());
+        const input={product};
+        const payload=native?{toolUse:{name,input}}:{command:name,arguments:input};
+        return {status:true,data:{text:JSON.stringify(payload)}};
+      };
+      const preview=await clarify(question,'action',context,choose);
+      expect(preview.proposedTool).toBe(product==='Green Tea'?name:undefined);
+    }
+  }
+  const denied=jest.fn();
+  const refusal=await clarify(question,'action',{...context,commands:context.commands.filter(c=>c!==name)},denied);
+  expect(refusal.answer).toMatch(/access/);
+  expect(denied).not.toHaveBeenCalled();
+});
+test('cash withdrawals and negative instructions cannot become product withdrawals',async()=>{
+  const choose=async()=>({status:true,data:{text:JSON.stringify({toolUse:{name:'withdraw_product',input:{product:'cash'}}})}});
+  const review=question=>clarify(question,'action',{commands:['withdraw_product']},choose);
+  for(const text of ['Withdraw cash from drawer','Never stop offering cash','Do not withdraw product cash'])
+    expect((await review(text))?.proposedTool).toBeFalsy();
+});
+
+test('product reactivation requires an explicit sale direction and one literal product',async()=>{
+  const choose=async()=>({status:true,data:{text:JSON.stringify({toolUse:{name:'restore_product',input:{product:'Tea 500g'}}})}});
+  const review=question=>clarify(question,'action',{commands:['restore_product']},choose);
+  expect((await review('Make Tea 500g available again')).proposedTool).toBe('restore_product');
+  for(const question of ['Recover deleted Tea 500g','Put Tea 500g back on sale tomorrow','Resume selling Tea 500g and Milk',
+    'Do not reactivate Tea 500g','Restore stock of Tea 500g','Make Tea 1kg available again','Stop selling Tea 500g'])
+    expect((await review(question))?.proposedTool).toBeFalsy();
+});
+
+test('product withdrawal cannot replace an inventory loss even if proposed by the provider',async()=>{
+  const choose=async()=>({status:true,data:{text:JSON.stringify({toolUse:{name:'withdraw_product',input:{product:'Tea 500g'}}})}});
+  const review=question=>clarify(question,'action',{commands:['withdraw_product']},choose);
+  expect((await review('Stop offering Tea 500g for sale')).proposedTool).toBe('withdraw_product');
+  for(const question of ['Log broken Tea 500g','Remove 2 Tea 500g','Tea 500g का नुकसान दर्ज करें',
+    'சேதமடைந்த Tea 500g-வை இழப்பாக பதிவு செய்யவும்','Write off Tea 500g']){
+    expect((await review(question)).proposedTool).toBeUndefined();
+  }
+});
+
+test('barcode discovery rejects requests narrower than the outlet and unavailable actions',async()=>{
+  const choose=async()=>({status:true,data:{text:JSON.stringify({toolUse:{name:'assign_barcodes',input:{}}})}});
+  const context={commands:['assign_barcodes']};
+  const question='Give every product without a barcode a new code.';
+  expect((await clarify(question,'action',context,choose)).proposedTool).toBe('assign_barcodes');
+  for(const prompt of ['Assign a barcode to the product without one','Generate missing barcodes for tea only',
+    'Do not create missing barcodes for items','Give products without barcodes in Mumbai new codes',
+    'Print missing barcodes for products','Assign missing barcodes for 10 products']){
+    expect((await clarify(prompt,'action',context,choose)).proposedTool).toBeUndefined();
+  }
+  expect((await clarify(question,'action',{commands:[]},choose)).proposedTool).toBeUndefined();
+  expect((await clarify(question,'report',context,choose)).proposedTool).toBeUndefined();
+});
+
+test.each(['action','interpret'])('contextual receipt %s uses a scoped plan without sending the bill or unrelated tools', async kind=>{
+  const currentReceipt='a'.repeat(24);
+  const context={currentReceipt,commands:['receipt_review','create_category'],mode:'ask',basketAllowed:true,expiryAllowed:true};
+  for(const [question,operation] of [['Please reimburse the shopper for this invoice','return'],['Correct the same ticket','editor']]){
+    let request;
+    const run=target=>clarify(question,kind,context,async input=>{
+      request=input;
+      return {status:true,data:{text:JSON.stringify({toolUse:{name:'receipt_review',input:{target,operation}}})}};
+    });
+    expect((await run('current')).receiptReview).toEqual({field:operation,id:currentReceipt});
+    expect(request.tools.map(x=>x.toolSpec.name).sort()).toEqual(['clarify','receipt_review']);
+    expect(JSON.parse(request.prompt)).toEqual({question,accessMode:'ask',availableActionTools:['receipt_review']});
+    expect(request.system).toContain('"target":"current"');
+    expect(JSON.stringify(request)).not.toContain(currentReceipt);
+    expect((await run('latest')).receiptReview).toBeUndefined();
+  }
 });

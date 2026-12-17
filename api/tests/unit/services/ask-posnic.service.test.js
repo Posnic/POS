@@ -2,7 +2,54 @@
 
 const service = require('../../../src/services/ask-posnic.service');
 
+test.each([
+  'Would you sum up our receipts for the previous month',
+  'Please total up takings today',
+  'Add up all our sales yesterday',
+])('simple aggregation goes directly to the recorded total for %s', question => {
+  expect(service.intentFrom(question)).toBe('recorded_total');
+});
+test.each([
+  'Add up receipts from Kim yesterday',
+  'Sum sales today excluding refunds',
+  'Add up card and cash receipts separately',
+  'Add up the sales for yesterday and today',
+  'Add up all sales for Coke',
+  'How do I add up receipts?',
+  'Add a logo to the receipt header',
+])('qualified requests and help cannot fall through to unfiltered totals for %s', question => {
+  expect(service.intentFrom(question)).not.toBe('recorded_total');
+});
+
+test.each([
+  ['Iss mahine ka net tax', 'month'],
+  ['is hafte ki sales', 'week'],
+  ['pichhle mahine ka kharcha', 'last_month'],
+  ['पिछले सप्ताह की बिक्री', 'last_week'],
+  ['इस साल का लाभ','year'],
+  ['இந்த மாதம் வரி', 'month'],
+  ['கடந்த ஆண்டில் வருமானம்','last_year'],
+  ['நேற்றைய விற்பனை','yesterday'],
+  ['இன்று வரி','today'],
+  ['aaj sales', 'today'],
+])('relative report period %s', (question,period)=>{
+  expect(service.periodFrom(question,undefined,'last_year')).toBe(period);
+  expect(service.periodFrom(question,'week')).toBe('week');
+});
+test('ambiguous relative expressions do not invent a date',()=>{
+  expect(service.localPeriod('kal')).toBeUndefined();
+  expect(service.localPeriod('இந்த மாதம் கடந்த மாதம்')).toBeUndefined();
+});
+
 describe('AI Assist service', () => {
+  test.each([
+    ['Which day had the highest sales in the past 2 weeks?', 'peak_sales_day'],
+    ['What hour had the most sales in the past two weeks?', 'peak_sales_hour'],
+    ['Weekly sales for the last 2 weeks', 'weekly_sales'],
+    ['Show me our latest receipt, no refund please', 'recent_sales'],
+  ])('respects the requested operation and grouping for %s', (question, expected) => {
+    expect(service.intentFrom(question)).toBe(expected);
+  });
   test.each([
     'What should I record before the first live sale if my shop uses a cash drawer?',
     'Why should I record a cash expense paid from the drawer?',
@@ -127,4 +174,14 @@ describe('AI Assist service', () => {
       service.answerOverview('tax', { kpis: { total_tax: 42.25 } }, 'today').metrics[0]
     ).toEqual({ label: 'Tax collected', value: '42.25' });
   });
+});
+
+test('profit investigation reports measured component changes and checks cost coverage',()=>{
+  expect(service.intentFrom('Why is my profit decreasing?')).toBe('comparison');
+  const current={profit:{net_profit:50,revenue:200,cogs:100,expenses:50,cost_reliable:true}};
+  const previous={profit:{net_profit:60,revenue:180,cogs:90,expenses:30,cost_reliable:true}};
+  const report=service.answerComparison(current,previous,'profit');
+  expect(report.presentations[1].rows).toContainEqual(['Operating expenses',30,50,20]);
+  current.profit.cost_reliable=false;
+  expect(service.answerComparison(current,previous,'profit').presentations).toBeUndefined();
 });

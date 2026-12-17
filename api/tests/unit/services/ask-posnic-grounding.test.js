@@ -350,3 +350,35 @@ test('a shop-selected connection receives approved passages and keeps its own ca
     lookup.mockRestore();
   }
 });
+
+test('concurrent verified help shares work only within one reasoning effort and retries a failed request', async () => {
+  const selection = require('../../../src/services/ai-assist-models');
+  const id = 'c'.repeat(32);
+  const calls = [];
+  let fail = true;
+  const ask = async request => {
+    calls.push([selection.selectedEffort(), request.feature]);
+    if (fail) return {status:false};
+    return response(JSON.parse(request.prompt).statements ? {verdicts:[{
+      statement:1, supported:true, relevant:true, conditions_preserved:true, modality_preserved:true,
+    }]} : valid());
+  };
+  const run = effort => selection.authorize({
+    assistAccess:{cloud:true,assignedModels:[{id,efforts:['low','high']}]},
+    body:{assist_model:id,assist_effort:effort},
+  }, {}, () => grounding.answerWithCache('Can I return a purchase?', [source],
+    {response_language:'en'}, {licenseId:'concurrent',branchId:'one'},
+    {provider:'managed_profile',model:'test',selection:id,operator:'one',cloud:true}, {ask}));
+  const burst = effort => Promise.all(Array.from({length:20},()=>run(effort)));
+  expect((await burst('low')).every(row=>!row.text)).toBe(true);
+  expect(calls).toHaveLength(1);
+  fail = false;
+  const results = await Promise.all([burst('low'),burst('high')]);
+  expect(results.flat().every(row=>row.mode==='rag')).toBe(true);
+  for(const effort of ['low','high']){
+    expect(calls.slice(1).filter(row=>row[0]===effort).map(row=>row[1]))
+      .toEqual(['ask_posnic_help','ask_posnic_grounding_check']);
+    expect((await run(effort)).mode).toBe('verified_cache');
+  }
+  expect(calls).toHaveLength(5);
+});

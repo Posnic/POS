@@ -139,7 +139,68 @@ test('index recovery never reclaims a cache entry owned by a live or foreign wor
   assert.equal((await db.collection('ask_posnic_local_vectors').findOne({})).state, 'processing');
 });
 
-test('an expired report build cannot send after another sweep pauses it', async () => {
+for (const scenario of ['retry', 'exhausted', 'delivering', 'outlet changed', 'company changed']) {
+  test('schedule worker fencing during ' + scenario, async () => {
+    const row = await schedules.save(context, {
+      report: 'sales', frequency: 'daily', destination: 'nobody@example.invalid',
+      retry_limit: scenario === 'exhausted' ? 0 : 1,
+    });
+    const collection = db.collection(schedules.COLLECTION);
+    const key = { _id: row._id };
+    const at = new Date('2026-10-01T09:00:00Z');
+    await collection.updateOne(key, { $set: { next_run_at: at } });
+    const sent = [];
+    const receipt = { status: 'sent', provider: 'smtp', reference: 'synthetic-ack' };
+    let ready, release;
+    const started = new Promise(resolve => { ready = resolve; });
+    const gate = new Promise(resolve => { release = resolve; });
+    const first = schedules.runDue(context, async () => {
+      if (scenario !== 'delivering') { ready(); await gate; }
+      return 'original';
+    }, async (_, report) => {
+      sent.push(report);
+      ready();
+      await gate;
+      return receipt;
+    }, at);
+    await started;
+    let snapshot;
+    try {
+      if (scenario.endsWith('changed')) {
+        await collection.updateOne(key, { $set: {
+          [scenario === 'outlet changed' ? 'branch_id' : 'license']: String(new ObjectId()),
+        } });
+      } else {
+        const second = await schedules.runDue(context, async () => 'replacement', async (_, report) => {
+          sent.push(report);
+          return receipt;
+        }, new Date(+at + 16 * 60000));
+        assert.deepEqual(second.map(r => r.status), scenario === 'retry' ? ['sent'] : []);
+      }
+      snapshot = await collection.findOne(key);
+    } finally {
+      release();
+    }
+    const result = await first;
+    assert.deepEqual(sent, scenario === 'retry' ? ['replacement'] : scenario === 'delivering' ? ['original'] : []);
+    assert.equal(result[0].status, scenario === 'delivering' ? 'needs_review' : 'superseded');
+    assert.deepEqual(await collection.findOne(key), snapshot, 'stale worker changed the new state');
+    if (scenario === 'retry') {
+      assert.equal(snapshot.run_attempts, 2);
+      assert.equal(snapshot.last_status, 'sent');
+      assert.equal(snapshot.last_delivery.reference, receipt.reference);
+    } else if (scenario === 'exhausted') {
+      assert.equal(snapshot.enabled, false);
+      assert.equal(snapshot.last_status, 'suspended');
+    } else if (scenario === 'delivering') {
+      assert.equal(snapshot.enabled, false);
+      assert.equal(snapshot.last_status, 'needs_review');
+      assert.ok(snapshot.delivering_at);
+    }
+  });
+}
+
+test('an expired legacy report build without phase information cannot send after a pause', async () => {
   const row = await schedules.save(context, { report: 'sales', frequency: 'daily', destination: 'nobody@example.invalid' });
   await db.collection(schedules.COLLECTION).updateOne({ _id: row._id }, { $set: { next_run_at: new Date(0) } });
   let resume, started;
@@ -147,6 +208,8 @@ test('an expired report build cannot send after another sweep pauses it', async 
   let calls = 0;
   const run = schedules.runDue(context, () => new Promise((resolve) => { resume = resolve; started(); }), async () => { calls++; });
   await built;
+  // Older workers did not record whether delivery had started.
+  await db.collection(schedules.COLLECTION).updateOne({ _id: row._id }, { $unset: { run_phase: '' } });
   await schedules.runDue(context, async () => 'other', async () => { calls++; }, new Date(Date.now() + 16 * 60000));
   const paused = await db.collection(schedules.COLLECTION).findOne({ _id: row._id });
   assert.equal(paused.enabled, false); assert.ok(paused.running_at);
@@ -155,6 +218,40 @@ test('an expired report build cannot send after another sweep pauses it', async 
   resume('report'); await run;
   assert.equal(calls, 0);
 });
+
+for (const field of ['license', 'branch_id']) {
+  test('queued delivery cannot confirm after a change to ' + field, async () => {
+    const queueId = new ObjectId();
+    const job = {
+      _id: new ObjectId(), ...wall, last_status: 'queued',
+      last_delivery: { reference: String(queueId), status: 'queued' },
+    };
+    const col = db.collection(schedules.COLLECTION);
+    await col.insertOne(job);
+    await db.collection(require('../../src/services/whatsapp-outbox').OUTBOX).insertOne({
+      _id: queueId, status: 'sent', sent_at: new Date(),
+      scheduled: { id: String(job._id), ...wall },
+    });
+    const replacement = String(new ObjectId());
+    let attempts = 0;
+    const interleaved = {
+      collection: name => {
+        assert.equal(name, schedules.COLLECTION);
+        return {
+          aggregate: pipeline => col.aggregate(pipeline),
+          updateOne: async (filter, update) => {
+            attempts++;
+            await col.updateOne({ _id: job._id }, { $set: { [field]: replacement } });
+            return col.updateOne(filter, update);
+          },
+        };
+      },
+    };
+    await schedules.reconcileQueued(interleaved, { context });
+    assert.equal(attempts, 1);
+    assert.deepEqual(await col.findOne({ _id: job._id }), { ...job, [field]: replacement });
+  });
+}
 
 test('an old delivery completion cannot overwrite a newer claim', async () => {
   const row = await schedules.save(context, { report: 'sales', frequency: 'daily', destination: 'nobody@example.invalid' });
@@ -172,6 +269,7 @@ test('schedule recovery keeps delivery paused and advances past the interrupted 
   assert.equal(result.enabled, false); assert.ok(result.next_run_at > new Date());
   const reviewed = await db.collection(schedules.COLLECTION).findOne({ _id: row._id });
   assert.equal(reviewed.running_at, undefined); assert.equal(reviewed.last_status, 'reviewed');
+  assert.deepEqual(reviewed.activity.map(event=>event.status),['reviewed']);
   const resumed = await schedules.save(context, { ...reviewed, id: String(row._id), enabled: true });
   assert.equal(resumed.enabled, true);
 });

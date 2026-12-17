@@ -868,7 +868,10 @@ test('interrupted action batches report persisted drafts and remain isolated and
   const identity = require('../../src/services/ask-posnic-action-identity');
   const license = new ObjectId(), branch = new ObjectId(), user = new ObjectId();
   const request = req(String(license), String(branch), String(user));
-  const draft = await platform.createDraft(request, 'purchase_order', { orders: [{ supplier_name: 'A' }, { supplier_name: 'B' }] });
+  const draft = await platform.createDraft(request, 'purchase_order', { orders: [
+    { supplier_name: 'A', items: [{ qty_ordered: 2, unit_cost: 25 }] },
+    { supplier_name: 'B', items: [{ qty_ordered: 1.5, unit_cost: 12.35 }] },
+  ] });
   await expect(platform.confirmDraft(request, draft.token, async (_type, _payload, row) => {
     await identity.insertOnce(mockDb.collection('purchase_orders'), { license, branch_id: branch, po_id: 'PO-000001', status: 'draft' }, { askPosnicAction: { id: String(row._id), step: 0 } });
     throw new Error('Interrupted before second supplier');
@@ -886,7 +889,8 @@ test('interrupted action batches report persisted drafts and remain isolated and
   let reviewers = 0, releaseReviews;
   const reviewsReady = new Promise((resolve) => { releaseReviews = resolve; });
   const reviews = await Promise.allSettled([1, 2].map(() => platform.resumeDraft(request, draft.id, async (payload) => {
-    expect(payload.orders).toEqual([{ supplier_name: 'B' }]);
+    expect(payload.orders).toEqual([{ supplier_name: 'B', items: [{ qty_ordered: 1.5, unit_cost: 12.35 }],
+      line_totals_cents: [1853], order_total_cents: 1853 }]);
     if (++reviewers === 2) releaseReviews();
     await reviewsReady;
   })));
@@ -897,7 +901,8 @@ test('interrupted action batches report persisted drafts and remain isolated and
   let calls = 0;
   const execute = async (_type, payload, row) => {
     calls++;
-    expect(payload.orders).toEqual([{ supplier_name: 'B' }]);
+    expect(payload.orders).toEqual([{ supplier_name: 'B', items: [{ qty_ordered: 1.5, unit_cost: 12.35 }],
+      line_totals_cents: [1853], order_total_cents: 1853 }]);
     expect(row.resume_steps).toEqual([1]);
     await identity.insertOnce(mockDb.collection('purchase_orders'), { license, branch_id: branch, po_id: 'PO-000002', status: 'draft' }, { askPosnicAction: { id: String(row._id), step: row.resume_steps[0] } });
     return {};
@@ -913,7 +918,10 @@ test('recovery refuses live workers, failed inventory validation and changed sav
   const identity = require('../../src/services/ask-posnic-action-identity');
   const license = new ObjectId(), branch = new ObjectId(), user = new ObjectId();
   const request = req(String(license), String(branch), String(user));
-  const draft = await platform.createDraft(request, 'purchase_order', { orders: [{ supplier_name: 'A' }, { supplier_name: 'B' }] });
+  const draft = await platform.createDraft(request, 'purchase_order', { orders: [
+    { supplier_name: 'A', items: [{ qty_ordered: 2, unit_cost: 25 }] },
+    { supplier_name: 'B', items: [{ qty_ordered: 1.5, unit_cost: 12.35 }] },
+  ] });
   await mockDb.collection('ask_posnic_action_drafts').updateOne({ _id: new ObjectId(draft.id) }, { $set: { status: 'executing', confirmed_at: new Date(0) } });
   await identity.insertOnce(mockDb.collection('purchase_orders'), { license, branch_id: branch, po_id: 'PO-000001' }, { askPosnicAction: { id: draft.id, step: 0 } });
   expect((await platform.actionOutcome(request, draft.id)).resumable).toBe(false);

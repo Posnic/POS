@@ -61,7 +61,9 @@ describe('sale checkout preview access', () => {
     );
     expect(sale.prepare).toHaveBeenCalledWith(
       { branchId: 'outlet', licenseId: 'shop' },
-      { lines_text: '1 x Coke' }
+      { lines_text: '1 x Coke' },
+      true,
+      'pos'
     );
     expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
   });

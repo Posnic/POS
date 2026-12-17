@@ -90,6 +90,13 @@ test('profit comparison uses profit and explains a zero baseline', () => {
   expect(result.answer).toContain('previous total was zero');
 });
 
+test.each([[-30,90,'+120.000'],[90,-30,'-120.000']])('profit crossing zero from %s to %s reports a monetary change',(before,after,value)=>{
+  const report=assistant.answerComparison({profit:{net_profit:after}},{profit:{net_profit:before}},'profit',false,3);
+  expect(report.metrics[2]).toEqual({label:'Profit change',value});
+  expect(report.presentations[0].stats).toEqual([['Profit change',value]]);
+  expect(report.answer).not.toContain('%');
+});
+
 test('a loss becoming a smaller loss is an improvement', () => {
   expect(
     assistant.answerComparison(

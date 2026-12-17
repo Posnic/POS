@@ -43,6 +43,34 @@ afterAll(() => {
   process.env = originalEnv;
 });
 
+test('managed routing budgets the projected native schema and settles actual usage', async () => {
+  const tools = [{ toolSpec: { name: 'report', description: 'மொத்தம்', inputSchema: { json: { type: 'object' } } } }];
+  const request = { feature: 'assist_report_routing', prompt: 'விற்பனை', system: 'Read only', tools };
+  expect((await ai.ask(request, context)).status).toBe(true);
+  const payload = bedrock.ask.mock.calls[0][0];
+  expect(payload.tools).toEqual(tools);
+  const bytes = Buffer.byteLength(request.prompt + request.system +
+    JSON.stringify({ tools, toolChoice: { any: {} } }));
+  expect(ledger.reserve.mock.calls[0][1].promptChars / 3).toBe(bytes + 128);
+  expect(ledger.reconcile).toHaveBeenCalledTimes(1);
+  expect(ledger.reconcile.mock.calls[0][2]).toMatchObject({ tokensIn: 42, tokensOut: 8 });
+});
+
+test('insufficient room for tools stops inference before any provider traffic', async () => {
+  ledger.reserve.mockImplementationOnce(async (_, estimate) => ({ ok: estimate.promptChars / 3 <= 300 }));
+  const request = { feature: 'assist_report_routing', prompt: 'Sales',
+    tools: [{ toolSpec: { name: 'report', description: 'x'.repeat(400) } }] };
+  expect((await ai.ask(request, context)).status).toBe(false);
+  expect(bedrock.ask).not.toHaveBeenCalled();
+  expect(ledger.reconcile).not.toHaveBeenCalled();
+});
+
+test('a help request cannot forward tools or increase its hold with unused schemas', async () => {
+  await ai.ask({ prompt: 'Help', tools: [{ toolSpec: { name: 'report' } }] }, context);
+  expect(bedrock.ask.mock.calls[0][0].tools).toBeUndefined();
+  expect(ledger.reserve.mock.calls[0][1].promptChars / 3).toBe(132);
+});
+
 test('managed Bedrock works without a tenant API key and reconciles the reservation', async () => {
   expect(await ai.available(context)).toBe(true);
   const settings = await ai.settingsFor(context);
