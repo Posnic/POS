@@ -1709,13 +1709,23 @@ $(function () {
         const hasReport=views!==undefined || reply.presentation!==undefined ||
             (reply.intent==='stock_valuation' && reply.breakdown!==undefined);
         if(hasReport && (reply.split_amounts!=null || reply.cash_review!=null))return false;
-        if(reply.presentation!=null && !reportMetadata(reply.presentation))return false;
+        const valid=view=>reportShape(view,reply,view?.paginate===true || Array.isArray(view?.orderIds));
+        if(reply.intent==='stock_valuation' && reply.breakdown!==undefined && !valid(reply.breakdown))return false;
+        if(views===undefined && reply.presentation!==undefined)return valid(reply.presentation);
         if(views===undefined)return true;
         if(!Array.isArray(views))return false;
         if(reply.presentation!==undefined && !(views.length &&
             JSON.stringify(reply.presentation)===JSON.stringify(views[0])))return false;
         if(!views.length)return [reply.answer,reply.summary].some(v=>typeof v==='string' && v.trim());
-        return views.every(view=>reportShape(view,reply,view?.paginate===true || Array.isArray(view?.orderIds)));
+        return views.every(valid);
+    }
+    function showReportProblem(reply){
+        line(reportProblem(reply));
+        // Offer only the static POS destination. Do not derive actions from rejected rows.
+        if(reply.intent==='outstanding_orders' && reply.link==='#/purchaseorders'){
+            const actions=$('<div class="assist-record-actions">').appendTo(feed);
+            recordLink(actions,'#/purchaseorders',i18n.t('lang_purchase_orders','Purchase orders'));
+        }
     }
     function reportProblem(reply){
         if(reply.intent==='sales_forecast' || reply.presentation?.projection ||
@@ -3300,7 +3310,7 @@ $(function () {
             views=[{...views[0],rows:views.flatMap(v=>v.rows)}];
         }
         const cards=[];
-        if(reply.intent==='stock_valuation' && reply.breakdown)cards.push(businessReport(reply.breakdown,reply.scope));
+        if(reply.intent==='stock_valuation' && reply.breakdown)cards.push(businessReport(reply.breakdown,reply.scope,reply.breakdown.paginate===true || Array.isArray(reply.breakdown.orderIds),reply.intent,[reply.breakdown],reply));
         for (const view of views) {
             const table=businessReport(view, reply.scope, Array.isArray(view?.orderIds) || view?.paginate === true, reply.intent, views, reply);
             if(table && reply.proposal && (reply.batch_size===1 || table.find('.assist-report-filter input').length))
@@ -5007,7 +5017,7 @@ $(function () {
                         // Historical editor availability belongs to a previous access check.
                         let payload=message.payload;
                         if(message.role==='assistant' && !completeReportGroup(payload)){
-                            line(reportProblem(payload));
+                            showReportProblem(payload);
                             continue;
                         }
                         if(message.role==='assistant' && nameReports.has(payload.intent)){
@@ -7855,7 +7865,7 @@ $(function () {
                 return;
             }
             if(!completeReportGroup(r)){
-                line(reportProblem(r));
+                showReportProblem(r);
                 return;
             }
             conversation=r.conversation_id;

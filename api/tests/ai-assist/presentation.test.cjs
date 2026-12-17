@@ -36,6 +36,76 @@ async function presentationFixture(browser,viewport={width:860,height:840},mode=
   return {page,ask,panel,form,asset};
 }
 
+test('report contract rejects incomplete primary and valuation views before summary, actions and history',async t=>{
+ const {checkReportViews}=require('../../src/services/ai-assist-capability-contract');
+ const {reportCapabilities}=require('../../src/services/ai-assist-report-capabilities');
+ const table={version:1,title:'Value by product',columns:['Product','Value'],rows:[['Tea',0],['Rice',2]]};
+ const part={...table,title:'Value by group',columns:['Group','Value'],rows:[['Food',2]],chartColumn:1};
+ const valid={intent:'stock_valuation',answer:'Valuation ready',presentation:table,breakdown:part};
+ const invalid=[null,{...table,version:2},{...table,title:''},{...table,rows:[['Tea']]},
+  {...table,rows:[['Tea',{amount:4}]]},{...table,rows:'bad'},{...table,columns:['Item']},
+  {...table,rows:Array(101).fill(['Tea',4])},{...table,chartColumn:3},{...table,stats:[['Value']]},
+  {...table,paginate:1},{...table,note:3}];
+ const records=[];
+ for(const [name,{intent}] of Object.entries(reportCapabilities)){
+  checkReportViews({intent,presentation:table});
+  checkReportViews({intent,presentations:[table,part]});
+  for(const view of invalid)for(const packet of [{presentation:view},{presentations:[part,view]}])
+   assert.throws(()=>checkReportViews({intent,...packet}),{code:'ASSIST_INVALID_REPORT'},name);
+  records.push({name,intent,accepted:2,rejected:invalid.length*2});
+ }
+ assert.ok(records.length>=128);
+ const failures=invalid.flatMap(view=>[{...valid,presentation:view},{...valid,breakdown:view},
+  {...valid,presentations:[table,part],breakdown:view}]).map(r=>({...r,summary:'Unverified summary',answer:'Unverified answer'}));
+ failures.forEach(reply=>assert.throws(()=>checkReportViews(reply),{code:'ASSIST_INVALID_REPORT'}));
+ const browser=await puppeteer.launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN||undefined});
+ t.after(()=>browser.close());
+ const runs=[];
+ for(const width of process.env.ASSIST_SINGLE_WEB?[320,390,768,1440]:[390]){
+  const {page,ask,panel}=await presentationFixture(browser,{width,height:width===320?640:860});
+  const errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  const state=()=>page.$eval(panel,el=>({
+   withheld:Array.from(el.querySelectorAll('.assist-answer')).filter(a=>a.textContent.includes('Some report sections')).length,
+   leak:el.textContent.includes('Unverified'),actions:el.querySelectorAll('.assist-record-actions button').length,
+   cards:Array.from(el.querySelectorAll('.assist-business-report h3'),h=>h.innerText),
+   overflow:el.scrollWidth-el.clientWidth
+  }));
+  for(const [i,reply] of failures.entries())await ask('Check section '+i,reply);
+  const failed=await state();
+  assert.deepEqual(failed,{withheld:failures.length,leak:false,actions:0,cards:[],overflow:0});
+  const snap=async name=>{
+   const file=name+'-'+width+'.png';
+   if(process.env.ASSIST_SINGLE_WEB)await (await page.$(panel)).screenshot({path:path.join(process.env.ASSIST_SINGLE_WEB,file)});
+   return file;
+  };
+  const rejected=await snap('withheld');
+  await ask('Refresh valuation',valid);
+  const restored=await state();
+  assert.deepEqual(restored,{...failed,cards:[part.title,table.title]});
+  const refreshed=await snap('refreshed');
+  await page.evaluate(({failures,valid})=>{
+   const prior=PosnicPro.request;
+   PosnicPro.request=(o,ok,...args)=>{
+    if(o.url==='ask-posnic/history?page=1')return ok({type:'success',data:[{id:'saved',title:'Saved report'}]});
+    if(o.url==='ask-posnic/history/saved')return ok({type:'success',data:{_id:'saved',
+      messages:[...failures,valid].map(payload=>({role:'assistant',payload}))}});
+    return prior(o,ok,...args);
+   };
+  },{failures,valid});
+  await page.click(panel+' [data-do=history]');
+  await (await page.waitForSelector('[data-chat=saved]',{visible:true})).click();
+  await page.waitForFunction(()=>!document.querySelector('.assist-question')&&document.querySelectorAll('.assist-business-report').length===2);
+  const history=await state();
+  assert.deepEqual(history,restored);
+  assert.deepEqual(errors,[]);
+  runs.push({width,failed,restored,history,rejected,refreshed});
+  await page.close();
+ }
+ if(process.env.ASSIST_SINGLE_WEB)require('node:fs').writeFileSync(path.join(process.env.ASSIST_SINGLE_WEB,'single.json'),
+  JSON.stringify({records,invalid,valid,runs},null,2));
+});
+
 test('grouped components reconcile before rendering, restoring or enabling a payment form',async t=>{
  const browser=await puppeteer.launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN||undefined});
  t.after(()=>browser.close());

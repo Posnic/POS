@@ -191,6 +191,26 @@ An authorised Cloud operator can request activation through chat. A review inclu
 
 The latest review expires after five minutes even with chat history disabled. After an expired review, interrupted request or change of access, check Features before requesting a fresh review. The response must confirm the same `enabled_outlet` before enabling local navigation. To repeat the browser checks set `ASSIST_FEATURE_WEB` to a private output folder and run the workflow tests matching `Restaurant activation`.
 
+## Interactive report validation
+
+The widget checks each versioned report before showing the answer, summary
+or actions. This applies to a single table, grouped tables and the category
+breakdown of a stock valuation, including when history is opened. If any
+section is invalid, rerun the report. An outstanding order report may still
+offer the fixed Purchase Orders destination. No rejected rows are used to
+build links or exports.
+
+Run the following from `api` with Chrome available. Set `ASSIST_BROWSER_BIN`
+to the installed executable if needed. Set `ASSIST_SINGLE_WEB` to an existing
+private output folder for captures at 320, 390, 768 and 1440 pixels.
+
+```
+node --test --test-name-pattern="report contract rejects incomplete" tests/ai-assist/presentation.test.cjs
+```
+
+The registry test exercises shared envelope validation for each report.
+Domain calculations and approval flows require their own workflow tests.
+
 ## Future connector
 
 An MCP adapter can use this catalog for discovery after delegated authorization is implemented. The parameters describe planner input, not a generic execution API. The adapter must keep credentials outside prompts, validate inputs on the server, respect signed reviews, and independently verify mutations. External MCP and OAuth access are not enabled by this endpoint.

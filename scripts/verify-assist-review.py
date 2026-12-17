@@ -707,6 +707,47 @@ def report_guard_checks(data, raw):
                 "Unverified report test")
 
 
+UI_REPORTS = "Retest/report-components/"
+
+
+def report_components(single, groups, guard, contracts, raw, images):
+    composed_reports(groups, guard, contracts, raw, images)
+    before = raw("before.txt").decode().splitlines()
+    require(before[0].startswith("not ok 1 - report contract rejects incomplete") and
+            any(line.strip() == "+   leak: true," for line in before), "UI baseline reproduction")
+    expected = {(r["name"], r["intent"]) for r in contracts["reports"]}
+    require(len(single["records"]) == len(expected) == 128 and
+            {(r["name"], r["intent"]) for r in single["records"]} == expected and
+            all(r["accepted"] == 2 and r["rejected"] == 24 for r in single["records"]),
+            "UI registration coverage")
+    view = single["valid"]["presentation"]
+    require(view == dict(version=1, title="Value by product", columns=["Product", "Value"],
+                         rows=[["Tea", 0], ["Rice", 2]]) and
+            single["valid"]["breakdown"] == dict(version=1, title="Value by group",
+                columns=["Group", "Value"], rows=[["Food", 2]], chartColumn=1),
+            "Valuation fixture")
+    require(single["invalid"] == [None] + [dict(view, **patch) for patch in [
+        dict(version=2), dict(title=""), dict(rows=[["Tea"]]), dict(rows=[["Tea", {"amount": 4}]]),
+        dict(rows="bad"), dict(columns=["Item"]), dict(rows=[["Tea", 4]] * 101), dict(chartColumn=3),
+        dict(stats=[["Value"]]), dict(paginate=1), dict(note=3)]], "UI malformed inputs")
+    require([r["width"] for r in single["runs"]] == [320, 390, 768, 1440], "UI report widths")
+    for r in single["runs"]:
+        failed = dict(withheld=36, leak=False, actions=0, cards=[], overflow=0)
+        require(r["failed"] == failed and r["restored"] == r["history"] ==
+                dict(failed, cards=["Value by group", "Value by product"]), "UI report recovery")
+        for key, stem in [("rejected", "withheld"), ("refreshed", "refreshed")]:
+            require(r[key] == f"{stem}-{r['width']}.png" and digest(raw(r[key])) in images,
+                    "UI report screenshot")
+    require(re.fullmatch("[a-f0-9]{40}", raw("revision.txt").decode()), "UI revision")
+    for file, count, title in [
+            ("api", 7, "invalid comparison tables are withheld"),
+            ("groups", 1, "grouped components reconcile"),
+            ("focus", 1, "report contract rejects incomplete"),
+            ("presentation", 34, "report contract rejects incomplete")]:
+        rows = workflow_rows(raw(file + ".tap").decode())
+        require(len(rows) == count and any(row["title"].startswith(title) for row in rows), "UI test run")
+
+
 COUNT_CONTEXT = "Retest/count-context/"
 
 
@@ -1409,6 +1450,22 @@ def verify(archive):
                 data["races"]["outlet"] = False
             return data
         reject("Receipt isolation", lambda: responsive_matrix(stale_sale, archive.read))
+    if any(k.startswith(UI_REPORTS) for k in names) or 'id="proof93"' in page:
+        single = read(UI_REPORTS + "single.json")
+
+        def check_ui(values):
+            report_components(values, read(UI_REPORTS + "groups.json"), read(UI_REPORTS + "guard.json"),
+                              read(OUTLET_REGISTRY + "contracts.json"), lambda k: archive.read(UI_REPORTS + k), images)
+
+        check_ui(single)
+        for reason, mutate in [
+                ("UI registration coverage", lambda r: r["records"].pop()),
+                ("UI malformed inputs", lambda r: r["invalid"].pop()),
+                ("UI report recovery", lambda r: r["runs"][1]["history"].update(leak=True)),
+                ("UI report recovery", lambda r: r["runs"][0]["failed"].update(actions=1))]:
+            changed = copy.deepcopy(single)
+            mutate(changed)
+            reject(reason, lambda: check_ui(changed))
     if any(k.startswith(COUNT_CONTEXT) for k in names) or 'id="proof92"' in page:
         record = read(COUNT_CONTEXT + "context.json")
 
