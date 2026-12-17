@@ -21,6 +21,7 @@ test.each(keys)('%s requires each current permission even when all other permiss
   const spec = reportCapabilities[key];
   const expected = [spec.permission || 'reportAllowed'];
   if(key === 'tax') expected.push('taxReportAllowed');
+  if(key === 'bill' || key === 'latest') expected.push('invoiceReportAllowed');
   if(key === 'employee') expected.push('employeeReportAllowed');
   if(staff.supports(spec.intent)) expected.push('staffActivityAllowed');
   expect(reportGates[key]).toEqual(expected);

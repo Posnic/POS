@@ -1381,6 +1381,9 @@ class AskPosnicController {
         await platform.saveMessage(req, conversationId, 'assistant', data);
         return res.json({ type: 'success', message: 'Next step', data });
       }
+      if (followup.download && previous?.sales_export &&
+          !require('../services/ai-assist-invoice-list').canExport(req, preferences))
+        return res.status(403).json({ type: 'error', message: 'Sales report access is required.' });
       if (followup.download && dashboardController.canSeeFinancials(req.user)) {
         const data = {
           intent,
@@ -1908,6 +1911,8 @@ class AskPosnicController {
         };
         await platform.saveMessage(req, conversationId, 'assistant', data);
         await platform.audit(req, 'question', { intent, report: data.source });
+        if (data.sales_export && !require('../services/ai-assist-invoice-list').canExport(req, preferences))
+          delete data.sales_export;
         return res.json({ type: 'success', data });
       }
       if (intent === 'tax_payable' && /\bgst\b/i.test(question) && !followup.period && !req.body?.period && !modelPeriod)
@@ -2604,8 +2609,7 @@ class AskPosnicController {
           platform.capabilityAllowed(preferences, capability, req.user) &&
           (!['kitchen_preview_action', 'kitchen_action', 'cash_sale_action'].includes(intent) ||
             preferences.allowed_actions.includes('sale_draft')) &&
-          (intent !== 'recent_sales' ||
-            require('../services/ai-assist-operator').allowed(req.user, 'sales', 'read')) &&
+          require('../services/ai-assist-largest-bill').canReadReceipts(req, intent) &&
           (!openAccounts.intents.includes(intent) || (openAccounts.allowed(req,preferences,intent==='open_accounts') &&
             message.payload.scope?.branch_id===String(req.tenantContext.branchId))) &&
           (intent!=='supplier_balances' || (supplierBalances.canRead(req,preferences) &&
@@ -2734,6 +2738,10 @@ class AskPosnicController {
               mode: 'direct',
             },
           };
+        if (message.payload.sales_export && !require('../services/ai-assist-invoice-list').canExport(req, preferences)) {
+          const { sales_export, ...payload } = message.payload;
+          return { ...message, payload };
+        }
         if (intent === 'employee_list' && message.payload.answer !== currentDirectory.answer)
           return { ...message, payload: {
             ...currentDirectory, conversation_id: message.payload.conversation_id,

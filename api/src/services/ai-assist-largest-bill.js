@@ -478,6 +478,12 @@ async function visibleSavedPeople(req, conversations) {
   return {customerIds, employeeIds};
 }
 
+// Aggregate financial rights alone do not grant access to individual receipts.
+function canReadReceipts(req, intent) {
+  return !['recent_sales', 'largest_bill', 'top_bills'].includes(intent) ||
+    require('./ai-assist-invoice-list').canRead(req);
+}
+
 async function read(
   req,
   model,
@@ -494,6 +500,8 @@ async function read(
     throw Object.assign(new Error('Choose an outlet before running the report.'), {
       statusCode: 403,
     });
+  if (!canReadReceipts(req, intent))
+    throw Object.assign(new Error('Sales read access is required.'), { statusCode: 403 });
   const branches = await model.getCollection('branches');
   const branch = await branches.findOne(
     { _id: branchId, license: licenseId },
@@ -1295,4 +1303,4 @@ async function read(
     } : {}),
   };
 }
-module.exports = { reportQuantity, employeeFilter, customerFilter, read, reportWindow, calendarOnly, hasExplicitWindow, rollingWindows, visibleSavedPeople };
+module.exports = { canReadReceipts, reportQuantity, employeeFilter, customerFilter, read, reportWindow, calendarOnly, hasExplicitWindow, rollingWindows, visibleSavedPeople };

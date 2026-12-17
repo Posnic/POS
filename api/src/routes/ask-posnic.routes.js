@@ -229,13 +229,7 @@ router.post(
     const platform = require('../services/ask-posnic-platform.service');
     const dashboard = require('../controllers/dashboard.controller');
     const prefs = await platform.getPreferences(req);
-    if (
-      !req.assistAccess.cloud ||
-      !platform.capabilityAllowed(prefs, 'insights', req.user) ||
-      !dashboard.canSeeFinancials(req.user) ||
-      !dashboard.checkPermission('report', 'read', req.user) ||
-      !require('../services/ai-assist-operator').allowed(req.user, 'sales', 'read')
-    )
+    if (!require('../services/ai-assist-invoice-list').canExport(req, prefs))
       return res.status(403).json({ type: 'error', message: 'Sales report access is required.' });
     const { report_branch, from, to, tender, after, latest } = req.body || {};
     const start = from === null ? null : new Date(from),

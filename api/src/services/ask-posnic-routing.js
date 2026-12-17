@@ -142,6 +142,12 @@ function classifyGap(question, intent) {
     return 'report';
   if (intent !== 'sales' && intent !== 'unknown') return null;
   if (!metricWords.test(text)) return intent === 'unknown' ? 'interpret' : null;
+  // Match the entire date expression with the executor's calendar grammar.
+  // A name, comparison or additional filter must stay with the planner.
+  if (intent === 'sales') {
+    const dated = /^(?:please )?(?:(?:show(?: me)?|give me|what (?:are|were)) )?(?:(?:our|my|the) )?(?:total )?(?:sales(?: total| summary| report)?|revenue|takings) (.+)$/.exec(text);
+    if (dated && require('./ai-assist-largest-bill').calendarOnly.test(dated[1].replace(/^from (?=.+ (?:to|through|until) )/, ''))) return null;
+  }
   // Only a complete unqualified sales request may use the outlet-wide summary.
   const bare = text
     .replace(/\b(?:today|yesterday|(?:this|last|previous) (?:week|month|year))\b/g, '')

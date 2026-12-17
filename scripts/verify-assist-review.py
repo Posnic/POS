@@ -408,6 +408,46 @@ def catalog_checks(read):
                 "Catalog balances")
 
 
+RECEIPT_PATH = "Retest/receipt-access/"
+
+
+def receipt_access_checks(read):
+    get = lambda name: read(RECEIPT_PATH + name + ".json")
+    for intent in ("largest_bill", "top_bills", "recent_sales"):
+        case = get(intent)
+        original = case["original"]
+        require(case["restored"] == original["intent"] == intent and
+                "PRIVATE-A" in original["answer"] and "OTHER-STORE" not in json.dumps(original)
+                and case["offered"] == ["bill", "latest", "total"], "Receipt scope")
+        require([row["key"] for row in case["trials"]] == ["sales", "sale"], "Receipt role coverage")
+        for row in case["trials"]:
+            require(row["available"] == ["total"] and row["denied"]["type"] == "error"
+                    and row["hidden"]["intent"] == "restricted" and not row["hidden"]["metrics"]
+                    and "PRIVATE-" not in json.dumps(row) and "97.00" in row["aggregate"],
+                    "Receipt access")
+    # The fixture has five bills at the edges of March 15, March 16 and April 1.
+    # Recalculate from UTC instants, independently of the server date parser.
+    bills = [("2026-03-14T18:29:59.999Z", 100), ("2026-03-14T18:30:00.000Z", 15),
+             ("2026-03-15T18:29:59.999Z", 21), ("2026-03-15T18:30:00.000Z", 40),
+             ("2026-03-31T18:30:00.000Z", 300)]
+    dates = get("dates")
+    require(len(dates["results"]) == 4 and dates["invalid"]["type"] == "error", "Calendar coverage")
+    for row, (start, end) in zip(dates["results"], [
+            ("03-14", "03-15"), ("03-14", "03-15"), ("03-14", "03-16"), ("02-28", "03-31")]):
+        lo, hi = "2026-" + start + "T18:30:00.000Z", "2026-" + end + "T18:29:59.999Z"
+        entries = [value for at, value in bills if lo <= at <= hi]
+        report = row["result"]
+        scope = report["scope"]
+        totals = report["sales_export"]["totals"]
+        require(scope["from"] == lo and scope["to"] == hi and scope["timezone"] == "Asia/Kolkata"
+                and totals == [dict(currency="INR", digits=2, bills=len(entries), amount=f"{sum(entries):.2f}")]
+                and report["metrics"][0]["value"] == f"INR {sum(entries):.2f}", "Calendar reconciliation")
+    export = get("export")
+    require(export["original"]["sales_export"] and "sales_export" not in export["hidden"]
+            and "sales_export" not in export["current"] and "EXPORT-A" in json.dumps(export["csv"])
+            and export["denied"]["type"] == export["refused"]["type"] == "error", "CSV access")
+
+
 def verify(archive):
     names = archive.namelist()
     require(len(names) == len(set(k.casefold() for k in names)), "Duplicate path")
@@ -486,6 +526,36 @@ def verify(archive):
             rejected.append(reason)
         else:
             raise ValueError("Accepted invalid control: " + reason)
+
+    if any(k.startswith(RECEIPT_PATH) for k in names):
+        receipt_access_checks(read)
+        import csv
+        for width in (320, 390, 768, 1440):
+            prefix = RECEIPT_PATH + str(width)
+            browser = read(prefix + ".json")
+            limited, granted = browser["states"]
+            require(browser["width"] == width and limited["granted"] is False and granted["granted"] is True
+                    and limited["calls"] == [] and granted["calls"] == [200]
+                    and all(not s["errors"] and not s["overflow"] and "55.00" in s["text"]
+                            and ("Download full CSV" in s["text"]) == s["granted"] for s in browser["states"]),
+                    "Receipt controls")
+            rows = list(csv.DictReader(granted["csv"].lstrip("\ufeff").splitlines()))
+            require(len(rows) == 1 and rows[0]["Receipt"] == "ACCESS-01" and rows[0]["Currency"] == "INR"
+                    and rows[0]["Receipt total"] == "55", "Exported receipt")
+            for stage in ("limited", "allowed", "allowed-download"):
+                require(archive.read(prefix + "-" + stage + ".png").startswith(b"\x89PNG\r\n\x1a\n"), "Receipt screenshot")
+
+        def receipt_fault(file, mutate):
+            def altered(key):
+                data = read(key)
+                if key == RECEIPT_PATH + file + ".json":
+                    mutate(data)
+                return data
+            return lambda: receipt_access_checks(altered)
+
+        reject("Receipt access", receipt_fault("top_bills", lambda d: d["trials"][0]["available"].append("bill")))
+        reject("Calendar reconciliation", receipt_fault("dates", lambda d: d["results"][0]["result"]["scope"].update(to="2026-03-16")))
+        reject("CSV access", receipt_fault("export", lambda d: d["hidden"].update(sales_export={})))
 
     if any(k.startswith(CATALOG_PATH) for k in names):
         catalog_checks(read)

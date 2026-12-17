@@ -66,7 +66,8 @@ describe('model report windows must come from the operator',()=>{
     ['Which products sold the most?','items','last week',null],
     ['What did each checkout bring in this past week?','averageTransactionValue','this month',undefined],
   ])('%s',async(question,report,period,expected)=>{
-    const result=await route(question,'report',{report,period});
+    const result=await route(question,'report',{report,period},
+      report==='bill' ? {invoiceReportAllowed:true} : {});
     if(expected===undefined)expect(result.tool).toBeUndefined();
     else expect(result.tool?.period).toBe(expected);
   });
@@ -869,4 +870,11 @@ describe('scoped seller discovery', () => {
     const {reportIdentity}=require('../../../src/services/ai-assist-report-capabilities');
     expect(reportIdentity('card takings for cashier Card','Card')).toEqual({name:'Card',filters:'card takings for cashier  '});
   });
+});
+
+test.each(['bill','latest'])('the model cannot recover revoked invoice report %s',async report=>{
+  const question=report==='bill'?'What was the highest receipt yesterday?':'Retrieve my last receipt';
+  const result=await clarify(question,'interpret',{reportAllowed:true,invoiceReportAllowed:false},
+    async()=>({status:true,data:{text:JSON.stringify({toolUse:{name:'report',input:{report}}})}}));
+  expect(result.tool).toBeUndefined();
 });

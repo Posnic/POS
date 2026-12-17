@@ -45,4 +45,11 @@ async function read(req,model,selection) {
     ...(page>1?{previous:pageRequest(Math.min(pages,page-1))}:{}),...(hasMore?{next:pageRequest(page+1)}:{})}};
 }
 
-module.exports={parse,canRead,read};
+// The CSV contains individual receipts even when requested from a total.
+function canExport(req, preferences) {
+  return Boolean(req.assistAccess?.cloud && canRead(req) &&
+    require('./ask-posnic-platform.service').capabilityAllowed(preferences, 'insights', req.user) &&
+    require('../controllers/dashboard.controller').checkPermission('report', 'read', req.user));
+}
+
+module.exports={parse,canRead,canExport,read};

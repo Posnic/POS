@@ -152,7 +152,7 @@ const reportCapabilities = {
   },
   unspecifiedSalesAverages: { intent: 'sales_averages', description: 'For an unspecified sales average, return both revenue per bill and revenue per calendar day.' },
   averageTransactionValue: {calendarActivity:true,  intent: 'receipt_average', description: 'Revenue divided by the number of transactions. Use for mean receipt, ticket, order or basket value, or spend per checkout.' },
-  latest: {calendarActivity:true,
+  latest: {additionalPermission:'invoiceReportAllowed',calendarActivity:true,
     intent: 'recent_sales',
     description:
       'Retrieve the single most recent recorded sale and its item lines. No customer, product or employee filters.',
@@ -160,7 +160,7 @@ const reportCapabilities = {
   averageRevenuePerCalendarDay: {calendarActivity:true, intent: 'daily_sales_average', description: 'Revenue divided by the number of calendar days in the period, including days without sales.' },
   items: {calendarActivity:true, intent: 'top_items', description: 'Rank products by total units sold in the period. Highest sales quantity, not units per day or stock velocity.' },
   peak: {calendarActivity:true, intent: 'peak_sales_day', description: 'Show the highest sales day' },
-  bill: {calendarActivity:true, intent: 'largest_bill', description: 'Show the largest bill' },
+  bill: {additionalPermission:'invoiceReportAllowed',calendarActivity:true, intent: 'largest_bill', description: 'Show the largest bill' },
   slow: { combine: /^slow[ -]moving (?:items|products|stock)$/,
     intent: 'slow_items',
     description: 'Rank currently stocked products by fewest units sold during the period.',

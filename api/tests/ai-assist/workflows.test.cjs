@@ -51,7 +51,7 @@ before(async()=>{
   app.use('/api/quotes',require('../../src/routes/quotes.routes'));
   app.use('/api/invoices',require('../../src/routes/invoices.routes'));
   if(process.env.EXCEL_REVIEW_DIR)app.get('/script/lazy/assist-jszip.js',(_,res)=>res.sendFile(path.resolve(__dirname,'../../../frontend/node_modules/jszip/dist/jszip.min.js'),{dotfiles:'allow'}));
-  if(process.env.ASSIST_SESSION_WEB||process.env.TAX_DESKTOP||process.env.BUSY_AUDIT_UI||process.env.BUNDLE_BROWSER||process.env.RESTORE_UI||process.env.DUPLICATE_UI_DIR||process.env.MERGE_GUARD_DIR||process.env.ASSIST_MANAGER_WEB||process.env.ASSIST_SHOP_PROOF||process.env.LINK_TAX_WEB||process.env.NET_MARGIN_WEB||process.env.VAL_DETAIL_DIR||process.env.ASSIST_RANK_DIR||process.env.ASSIST_LIMIT_DIR||process.env.COUPON_BROWSER||process.env.PROMO_SCREENS||process.env.ASSIST_SHEET_UX||process.env.EXCEL_REVIEW_DIR||process.env.CSV_REVIEW||process.env.EXPENSE_WEB||process.env.ACCOUNT_WEB||process.env.TAX_WEB||process.env.REGISTER_WEB||process.env.SCHEDULE_LIMIT_WEB||process.env.SCHEDULE_PREVIEW_WEB||process.env.OPS_WEB||process.env.REC_WEB||process.env.PERSONAL_WEB||process.env.PRICE_WEB||process.env.PRODUCT_WEB||process.env.SETTLEMENT_WEB||process.env.FLOW_WEB||process.env.PROFIT_WEB||process.env.EARNINGS_WEB||process.env.HEALTH_WEB||process.env.OUTLOOK_WEB||process.env.BUSINESS_WEB||process.env.ASSIST_PROFILE_UI||process.env.ASSIST_TRENDS_UI||process.env.ASSIST_EDIT_FOCUS||process.env.ASSIST_WALLET_UI||process.env.ASSIST_MATCH_UI||process.env.ASSIST_INACTIVE_UI||process.env.ASSIST_VISIT_UI||process.env.VISIT_WEB||process.env.DAY_PDF_UI||process.env.RECEIPT_UI||process.env.DASH_BENCH||process.env.CART_TIMINGS||process.env.SHARE_UI||process.env.CUSTOMER_UI||process.env.ASSIST_TENDER_GUARD||process.env.TENDER_WEB||process.env.DEAL_WEB||process.env.HISTORY_LOSS_DIR||process.env.ASSIST_HISTORY_DIR||process.env.ASSIST_TILL_DIR||process.env.ASSIST_DESKTOP_DIR||process.env.ASSIST_FIELD_UI||process.env.ASSIST_RECHECK_DIR)app.get('/_till',(_,res)=>res.type('html').send(
+  if(process.env.RECEIPT_BROWSER_DIR||process.env.ASSIST_SESSION_WEB||process.env.TAX_DESKTOP||process.env.BUSY_AUDIT_UI||process.env.BUNDLE_BROWSER||process.env.RESTORE_UI||process.env.DUPLICATE_UI_DIR||process.env.MERGE_GUARD_DIR||process.env.ASSIST_MANAGER_WEB||process.env.ASSIST_SHOP_PROOF||process.env.LINK_TAX_WEB||process.env.NET_MARGIN_WEB||process.env.VAL_DETAIL_DIR||process.env.ASSIST_RANK_DIR||process.env.ASSIST_LIMIT_DIR||process.env.COUPON_BROWSER||process.env.PROMO_SCREENS||process.env.ASSIST_SHEET_UX||process.env.EXCEL_REVIEW_DIR||process.env.CSV_REVIEW||process.env.EXPENSE_WEB||process.env.ACCOUNT_WEB||process.env.TAX_WEB||process.env.REGISTER_WEB||process.env.SCHEDULE_LIMIT_WEB||process.env.SCHEDULE_PREVIEW_WEB||process.env.OPS_WEB||process.env.REC_WEB||process.env.PERSONAL_WEB||process.env.PRICE_WEB||process.env.PRODUCT_WEB||process.env.SETTLEMENT_WEB||process.env.FLOW_WEB||process.env.PROFIT_WEB||process.env.EARNINGS_WEB||process.env.HEALTH_WEB||process.env.OUTLOOK_WEB||process.env.BUSINESS_WEB||process.env.ASSIST_PROFILE_UI||process.env.ASSIST_TRENDS_UI||process.env.ASSIST_EDIT_FOCUS||process.env.ASSIST_WALLET_UI||process.env.ASSIST_MATCH_UI||process.env.ASSIST_INACTIVE_UI||process.env.ASSIST_VISIT_UI||process.env.VISIT_WEB||process.env.DAY_PDF_UI||process.env.RECEIPT_UI||process.env.DASH_BENCH||process.env.CART_TIMINGS||process.env.SHARE_UI||process.env.CUSTOMER_UI||process.env.ASSIST_TENDER_GUARD||process.env.TENDER_WEB||process.env.DEAL_WEB||process.env.HISTORY_LOSS_DIR||process.env.ASSIST_HISTORY_DIR||process.env.ASSIST_TILL_DIR||process.env.ASSIST_DESKTOP_DIR||process.env.ASSIST_FIELD_UI||process.env.ASSIST_RECHECK_DIR)app.get('/_till',(_,res)=>res.type('html').send(
     '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><body></body>'));
   if(process.env.INVOICE_BROWSER_DIR){
     const frontend=path.resolve(__dirname,'../../../frontend');
@@ -3088,6 +3088,162 @@ test('one report distinguishes the largest transaction from total recorded sales
   assert.doesNotMatch(help.answer,/MAX-A|35\.50/);
   assert.equal(help.metrics,undefined);
 });
+for(const [intent,question] of [
+  ['largest_bill','What were total sales and the max transaction on 2026-03-15?'],
+  ['top_bills','Show my two highest bills on 2026-03-15'],
+  ['recent_sales','show last 2 sales'],
+])test('receipt report access follows role changes for '+intent,async()=>{
+  const auth={bearer:staffToken};
+  const grant=changes=>db.collection('users').updateOne({_id:cashier},{$set:changes});
+  await grant({'access.dashboard.financials':true,'access.sales.read':true,'access.sales.session_filter':false});
+  const row={...scope,sale_process:'Add',date:new Date('2026-03-15T12:00:00Z')};
+  await db.collection('sales').insertMany([
+    {...row,sales_id:'PRIVATE-A',items_total:56},{...row,sales_id:'PRIVATE-B',items_total:41},
+    {...row,branch_id:otherBranch,sales_id:'OTHER-STORE',items_total:999}
+  ]);
+  const original=await post('ask',{question},auth);
+  assert.equal(original.intent,intent);
+  assert.match(JSON.stringify(original),/PRIVATE-A/);
+  assert.doesNotMatch(JSON.stringify(original),/OTHER-STORE/);
+  const history=async()=> (await call(assistant+'history/'+original.conversation_id,auth)).messages.at(-1).payload;
+  const tools=async()=> (await call(assistant+'capabilities?version=2',auth)).reports
+    .map(r=>r.name).filter(n=>['bill','latest','total'].includes(n)).sort();
+  const offered=await tools();
+  assert.deepEqual(offered,['bill','latest','total']);
+  assert.equal((await history()).intent,intent);
+  const trials=[];
+  for(const key of ['sales','sale']){
+    await grant({'access.sales.read':key!=='sales','access.sale.read':key!=='sale'});
+    const hidden=await history();
+    assert.equal(hidden.intent,'restricted',key+' history');
+    assert.doesNotMatch(JSON.stringify(await call(assistant+'history',auth)),/PRIVATE-[AB]/);
+    const available=await tools();
+    assert.deepEqual(available,['total']);
+    const denied=await post('ask',{question},{...auth,status:403,envelope:true});
+    assert.doesNotMatch(JSON.stringify(denied),/PRIVATE-[AB]/);
+    const aggregate=await post('ask',{question:'Total sales on 2026-03-15'},auth);
+    assert.match(aggregate.answer,/97\.00/);
+    assert.doesNotMatch(JSON.stringify(aggregate),/PRIVATE-[AB]/);
+    assert.equal(aggregate.sales_export,undefined);
+    trials.push({key,hidden,available,denied,aggregate:aggregate.answer});
+  }
+  await grant({'access.sales.read':true,'access.sale.read':true});
+  assert.equal((await history()).intent,intent);
+  if(process.env.RECEIPT_ACCESS_DIR)require('node:fs').writeFileSync(
+    require('node:path').join(process.env.RECEIPT_ACCESS_DIR,intent+'.json'),
+    JSON.stringify({question,original,offered,trials,restored:(await history()).intent},null,2));
+});
+test('calendar sales summaries retain the exact outlet dates and never drop a qualifier',async()=>{
+  const row={...scope,sale_process:'Add'};
+  await db.collection('sales').insertMany([
+    ['2026-03-14T18:29:59.999Z',100],['2026-03-14T18:30:00.000Z',15],
+    ['2026-03-15T18:29:59.999Z',21],['2026-03-15T18:30:00.000Z',40],
+    ['2026-03-31T18:30:00.000Z',300]
+  ].map(([date,items_total],i)=>({...row,date:new Date(date),sales_id:'BOUNDARY-'+i,items_total})));
+  const results=[];
+  for(const [question,expected] of [
+    ['Total sales on 2026-03-15',36],
+    ['What were our sales on March 15, 2026?',36],
+    ['Total sales from 2026-03-15 to 2026-03-16',76],
+    ['Total sales in March 2026',176],
+  ]){
+    const result=await ask(question);
+    assert.equal(result.period,'custom',question+' '+result.answer);
+    assert.equal(result.metrics[0].value,'INR '+expected+'.00');
+    assert.equal(result.scope.timezone,'Asia/Kolkata');
+    results.push({question,expected,result});
+  }
+  const invalid=await post('ask',{question:'Total sales on 2026-02-30'},{status:400,envelope:true});
+  const routing=require('../../src/services/ask-posnic-routing');
+  const filters=['for bottled water','excluding refunds','by employee','vs yesterday','for branch North'];
+  for(const filter of filters)
+    assert.equal(routing.classifyGap('Total sales on 2026-03-15 '+filter,'sales'),'report',filter);
+  if(process.env.RECEIPT_ACCESS_DIR)require('node:fs').writeFileSync(
+    require('node:path').join(process.env.RECEIPT_ACCESS_DIR,'dates.json'),
+    JSON.stringify({results,invalid,filters},null,2));
+});
+test('sales export availability follows report access in chat, history and downloads',async()=>{
+  const auth={bearer:staffToken};
+  const grant=read=>db.collection('users').updateOne({_id:cashier},{$set:{
+    'access.sales.read':true,'access.sales.session_filter':false,'access.dashboard.financials':true,
+    'access.report.read':read,
+  }});
+  await grant(true);
+  await db.collection('sales').insertOne({...scope,sale_process:'Add',date:new Date(Date.now()-1000),sales_id:'EXPORT-A',items_total:55});
+  const question='i want today sales report';
+  const original=await post('ask',{question},auth);
+  assert.ok(original.sales_export);
+  const history=async()=> (await call(assistant+'history/'+original.conversation_id,auth)).messages.find(m=>m.role==='assistant').payload;
+  const download={report_branch:original.scope.branch_id,...original.scope,...original.sales_export};
+  const followup={question:'Download it',conversation_id:original.conversation_id};
+  await grant(false);
+  const hidden=await history();
+  assert.equal(hidden.sales_export,undefined);
+  assert.equal(hidden.answer,original.answer);
+  const current=await post('ask',{question},auth);
+  assert.equal(current.sales_export,undefined);
+  const denied=await post('reports/sales',download,{...auth,status:403,envelope:true});
+  const refused=await post('ask',followup,{...auth,status:403,envelope:true});
+  await grant(true);
+  assert.deepEqual((await history()).sales_export,original.sales_export);
+  const csv=await post('reports/sales',download,auth);
+  assert.match(JSON.stringify(csv),/EXPORT-A/);
+  if(process.env.RECEIPT_ACCESS_DIR)require('node:fs').writeFileSync(
+    require('node:path').join(process.env.RECEIPT_ACCESS_DIR,'export.json'),
+    JSON.stringify({question,original,hidden,current,denied,refused,csv},null,2));
+});
+if(process.env.RECEIPT_BROWSER_DIR)test('receipt export controls follow current staff access at each screen width',async t=>{
+  const fs=require('node:fs'),path=require('node:path'),dir=process.env.RECEIPT_BROWSER_DIR;
+  const browser=await require('puppeteer').launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN||undefined});
+  t.after(()=>browser.close());
+  await db.collection('sales').insertOne({...scope,sale_process:'Add',date:new Date(Date.now()-1000),
+    sales_id:'ACCESS-01',items_total:55,sales_total:55,currencyCode:'INR',currencyDigits:2,payment_mode:'Cash'});
+  for(const [width,height] of [[320,568],[390,844],[768,1024],[1440,900]]){
+    const states=[];
+    for(const granted of [false,true]){
+      await db.collection('users').updateOne({_id:cashier},{$set:{
+        'access.sales.read':true,'access.sales.session_filter':false,'access.dashboard.financials':true,
+        'access.report.read':granted,
+      }});
+      const page=await browser.newPage();
+      const errors=await require('./responsive-checkout.cjs').openTill(page,url,
+        {width,height,isMobile:width<1024,hasTouch:width<1024},
+        {headers:{authorization:'Bearer '+staffToken,'x-branch-id':String(branch),'content-type':'application/json'}});
+      const prefix=path.join(dir,width+(granted?'-allowed':'-limited'));
+      const calls=[];
+      page.on('response',r=>{if(r.url().endsWith('/reports/sales'))calls.push(r.status());});
+      const question='Show total sales today';
+      await page.type('textarea[aria-label="Message AI Assist"]',question);
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(()=>window.evidenceResult && document.querySelector('#ai-assist-chat').innerText.includes('55.00'),{timeout:10000});
+      const panel=await page.$('#ai-assist-chat');
+      const button=await panel.$('::-p-text(Download full CSV)');
+      assert.equal(Boolean(button),granted);
+      const state=await panel.evaluate(el=>({text:el.innerText,overflow:el.scrollWidth-el.clientWidth}));
+      assert.ok(state.overflow<=1);
+      await panel.screenshot({path:prefix+'.png'});
+      if(granted){
+        const download=fs.mkdtempSync(prefix+'-');
+        const client=await page.createCDPSession();
+        await client.send('Page.setDownloadBehavior',{behavior:'allow',downloadPath:download});
+        await button.focus();
+        await page.keyboard.press('Enter');
+        for(let i=0;i<150&&!fs.readdirSync(download).some(n=>n.endsWith('.csv'));i++)
+          await new Promise(resolve=>setTimeout(resolve,60));
+        const file=fs.readdirSync(download).find(n=>n.endsWith('.csv'));
+        assert.ok(file,await panel.evaluate(el=>el.innerText));
+        state.csv=fs.readFileSync(path.join(download,file),'utf8');
+        assert.match(state.csv,/ACCESS-01/);
+        await panel.screenshot({path:prefix+'-download.png'});
+      }
+      assert.deepEqual(calls,granted?[200]:[]);
+      assert.deepEqual(errors,[]);
+      states.push({question,granted,calls,errors,...state});
+      await page.close();
+    }
+    fs.writeFileSync(path.join(dir,width+'.json'),JSON.stringify({width,height,states,browser:await browser.version()},null,2));
+  }
+});
 test('ranked bills use retained partial-return amounts, scope the outlet and disclose cutoff ties',async()=>{
   const row={...scope,sale_process:'Add',date:new Date('2026-03-15T12:00:00Z')};
   await db.collection('sales').insertMany([
@@ -4879,7 +5035,7 @@ test('compact checkout planning keeps filters and prior context out of the short
   const {clarify}=require('../../src/services/ask-posnic-routing');
   async function attempt(question,context={},response={report:'latest'}){
     let payload;
-    const answer=await clarify(question,'report',{reportAllowed:true,...context},async input=>{
+    const answer=await clarify(question,'report',{reportAllowed:true,invoiceReportAllowed:true,...context},async input=>{
       payload=input;
       return {status:true,data:{text:JSON.stringify(response)}};
     });
@@ -4893,7 +5049,7 @@ test('compact checkout planning keeps filters and prior context out of the short
   for(const extra of [' for John',' from yesterday',' over 500',' and refund it',' in Chennai']){
     assert.equal((await attempt('Show our newest transaction'+extra)).short,false,extra);
   }
-  for(const context of [{currentReceipt:true},{lastReport:{intent:'sales'}},{reportAllowed:false}]){
+  for(const context of [{currentReceipt:true},{lastReport:{intent:'sales'}},{reportAllowed:false},{invoiceReportAllowed:false}]){
     assert.equal((await attempt('Show our newest transaction',context)).short,false);
   }
   for(const response of [{report:'total'},{report:'latest',period:'yesterday'},{report:'latest',employeeName:'John'},{toolUse:{name:'clarify',input:{}}}]){
