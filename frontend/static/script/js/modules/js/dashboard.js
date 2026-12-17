@@ -443,10 +443,7 @@ PosnicPro.dashboard = {
         PosnicPro.get(params, function (response) {
             if (response.type !== 'success') { return; }
             var d = response.data || {};
-            var cur = PosnicPro.local.get('currencySign') || '';
-            var money = function (v) {
-                return cur + ' ' + (Number(v) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-            };
+            var money = PosnicPro.dashboard.money;
             var period = filter || 'month';
 
             $('#profit_revenue').text(money(d.revenue));
@@ -472,7 +469,9 @@ PosnicPro.dashboard = {
     // an INR shop must never see a dollar sign, least of all if the API fails.
     money: function (v) {
         var cur = PosnicPro.local.get('currencySign') || '';
-        return cur + ' ' + (Number(v) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        var country = String(PosnicPro.local.get('country_setting') || '').trim().toLowerCase();
+        var locale = ['kenya', 'ke', 'ken'].includes(country) ? 'en-KE' : 'en-IN';
+        return cur + ' ' + (Number(v) || 0).toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     },
 
     /*

@@ -7,6 +7,7 @@
   'use strict';
   // Presentation labels mirror json/tax_profiles.json; regression tests keep them aligned.
   const countryLabels = {
+    KE: ['VAT', 'KRA PIN'],
     IN: ['GST', 'GSTIN'],
     US: ['Sales Tax', "Seller's Permit"],
     GB: ['VAT', 'VAT No.'],
@@ -30,6 +31,8 @@
     canada: 'CA',
     france: 'FR',
     germany: 'DE',
+    kenya: 'KE',
+    ken: 'KE',
     india: 'IN',
     indonesia: 'ID',
     japan: 'JP',

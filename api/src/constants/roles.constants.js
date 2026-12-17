@@ -75,6 +75,10 @@ const POS_PERMISSIONS = {
   CASH_DROP: 'cash_drop',
   // Owner ask: quick sale grantable per cashier; deny only when unticked.
   QUICK_SALE: 'quick_sale',
+  SUPPLIER_BILL_RECORD: 'supplier_bill_record',
+  SUPPLIER_BILL_PAY: 'supplier_bill_pay',
+  PURCHASE_ORDER_WRITE: 'purchase_order_write',
+  PURCHASE_RECEIVE: 'purchase_receive',
 };
 
 const pos = (o = {}) => ({

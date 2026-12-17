@@ -45,3 +45,16 @@ test('late dashboard responses cannot overwrite a newer period, and failure perm
     assert.equal(h.calls[3].params.data.filter, 'month');
     h.close();
 });
+
+test('dashboard formats a Kenyan million in three-digit groups and preserves Indian grouping', () => {
+    const dom = new JSDOM('', {runScripts: 'outside-only'});
+    const w = dom.window;
+    let country = 'Kenya';
+    w.PosnicPro = {local: {get: key => key === 'country_setting' ? country : 'KSh'}};
+    const source = fs.readFileSync('frontend/static/script/js/modules/js/dashboard.js','utf8');
+    w.eval(source.slice(0, source.indexOf('\n};') + 3));
+    assert.equal(w.PosnicPro.dashboard.money(1000000), 'KSh 1,000,000.00');
+    country = 'India';
+    assert.equal(w.PosnicPro.dashboard.money(1000000), 'KSh 10,00,000.00');
+    dom.window.close();
+});

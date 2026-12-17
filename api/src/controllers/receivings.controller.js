@@ -161,6 +161,11 @@ class ReceivingsController extends BaseController {
       await this.ensureContext(req);
 
       const data = req.body;
+      if (Object.hasOwn(req.user?.access?.pos || {}, 'purchase_receive') &&
+          !['owner','admin','super_admin'].includes(String(req.user.usertype || req.user.role || '').toLowerCase()) &&
+          !req.user.access.pos.purchase_receive) {
+        return this.error(res, 'Your role cannot receive stock.', 403);
+      }
 
       // Validate required fields
       if (!data.supplier_name || data.supplier_name.trim().length < 3) {

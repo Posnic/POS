@@ -60,7 +60,7 @@ function snapshotFrom(sales, branch, table, { allowZero = false } = {}) {
         String(it.name || it.item_name || '').trim()
     );
     // Allocation and seat assignment require the original one-row-per-line shape.
-    const payload = buildBillPayload({ ...sale, items: live }, branch, { combineItems: false });
+    const payload = buildBillPayload({ ...sale, items: live }, branch, { combineItems: false, displayInclusive: false });
     if (!payload.items.length) continue;
     const bases = payload.items.map((it) => Math.max(0, minor(it.amount)));
     const weights = bases.some(Boolean) ? bases : bases.map(() => 1);
