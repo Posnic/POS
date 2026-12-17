@@ -215,7 +215,7 @@ async function exportRows(req,res) {
   const prefs = await platform.getPreferences(req);
   const report = await readReport(req,prefs,intent,{after:after ? new ObjectId(after) : null},req.body?.category,req.body?.bps,undefined,req.body?.stockLocale,req.body.gaps);
   const {rows,columns,itemIds}=report.presentation;
-  return res.json({type:'success',data:{columns,...(intent==='stock_valuation'?{itemIds:itemIds.slice(0,200)}:{}),...(report.pageHash?{pageHash:report.pageHash}:{}),costVisible:dashboard.canSeeFinancials(req.user),rows:rows.slice(0,200),after:rows.length>200 ? itemIds[199] : null}});
+  return res.json({type:'success',data:{columns,...(intent===valuation.intent || intent===margin.intent?{itemIds:itemIds.slice(0,200)}:{}),...(report.pageHash?{pageHash:report.pageHash}:{}),costVisible:dashboard.canSeeFinancials(req.user),rows:rows.slice(0,200),after:rows.length>200 ? itemIds[199] : null}});
 }
 
 async function readReport(req, preferences, intent, exportPage,category,bps,basis,locale,gaps) {

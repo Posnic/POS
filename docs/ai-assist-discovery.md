@@ -242,6 +242,31 @@ includes the first request and measures 40 sequential authenticated API
 calls through JSON decoding. It checks all 100 returned events on each call.
 The p50, p95 and p99 figures use nearest ranks. No external provider runs.
 
+## Pricing review and downloads
+
+The margin review is a read-only scenario for the active outlet. The target
+in `bps` is in basis points. For example, 2500 means a gross margin of 25%.
+The detailed table carries `marginScenario` with currency, decimal precision,
+a full-report note and the combined count of suggestions and items needing
+review. Products already meeting the target do not enter that count.
+
+The initial table contains at most 50 products. Load all products before
+downloading a filtered selection. Search works with either status filter.
+An item above its MRP stays in Needs review with no proposed increase.
+The full CSV includes both groups regardless of the current filter.
+
+Each signed-in `reports/catalog` request rechecks permissions. Margin and
+valuation pages return aligned item IDs. Compare the ordered rows with the
+fingerprints from the original response before displaying more rows or
+downloading files. A changed target, missing page or changed price requires
+a fresh review. Older pricing chats without scenario metadata require a new
+review before download. Use HTTPS or localhost for the browser hash check.
+
+From api, set `REC_WEB` and `MARGIN_PROOF` to separate JSON paths in a private
+test folder and run
+`node --test --test-name-pattern="margin filters reconcile|pricing recommendations reconcile" tests/ai-assist/workflows.test.cjs`.
+Set `AXE_CORE_PATH` to the local axe-core browser bundle for the accessibility checks.
+
 ## Interactive report validation
 
 The widget checks each versioned report before showing the answer, summary

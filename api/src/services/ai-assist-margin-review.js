@@ -93,11 +93,13 @@ async function read(req,items,match,page,bps){
   const data=lines=>({columns,itemIds:lines.map(l=>l.id),rows:lines.map(l=>l.row)});
   if(page)return {pageHash:fingerprint(columns,batch.slice(0,200)),presentation:data(batch)};
   if(batch.length)flush();
+  const fullNote='Scenario only. Try another target, such as 30%. Margin uses the net price after included tax, before discounts. Suggested prices use checkout rounding for one unit. Check costs and discounts before editing.';
   return {intent,bps,pageHashes,link:'#/items',
     answer:'Gross margin scenario at '+goal+' for this outlet. Suggested increases: '+offers+'. Items to check: '+review+'. No prices changed.',
     presentation:{version:1,title:'Pricing opportunities',layout:'priceComparison',paginate:true,...data(preview),
       stats:[['Target margin',goal],['Products checked',checked],['Suggested increases',offers],['Check details',review]],
-      note:'Scenario only. Try another target, such as 30%. Margin uses the net price after included tax, before discounts. Suggested prices use checkout rounding for one unit. Check costs and discounts before editing.'+
+      marginScenario:{count:offers+review,currency:code,digits,fullNote},
+      note:fullNote+
         (offers+review>50?' Showing 50 rows. Download the full CSV for all results.':'')}};
 }
 module.exports={intent,requested,target,select,read,evaluate};

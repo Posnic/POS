@@ -720,6 +720,53 @@ def report_guard_checks(data, raw):
                 "Unverified report test")
 
 
+PRICING_PAGES = "Retest/pricing-pages/"
+
+
+def verify_pricing_pages(proof, raw, images):
+    import csv
+    from decimal import Decimal, ROUND_CEILING
+
+    docs, report = proof["before"], proof["report"]
+    require(len(docs) == 203 and docs == proof["after"] and report["bps"] == 2500 and
+            report["intent"] == "margin_review" and proof["contract"]["operations"] == ["read"] and
+            "Download filtered CSV" in proof["contract"]["userActions"], "Pricing scope")
+    view = report["presentation"]
+    ids, expected = [], []
+    for i, doc in enumerate(docs):
+        cost, price = Decimal(doc["company_price"]), Decimal(doc["selling_price"])
+        require(doc["tax"] == 0 and doc["itemid"] == f"LEAF{i}", "Pricing fixture")
+        ids.append(doc["_id"])
+        minimum = (cost / Decimal("0.75")).quantize(Decimal(".01"), rounding=ROUND_CEILING)
+        margin = f"{(price-cost)*100/price:.2f}%"
+        held = minimum > doc.get("mrp_price", minimum)
+        row = [doc["name"], doc["itemid"], str(cost), str(price), margin]
+        expected.append(row + (["-", "-", "Above MRP"] if held else
+                               [str(minimum), str(minimum-price), "Review increase"]))
+    require(view["rows"] == expected[:50] and view["itemIds"] == ids[:50] and
+            ids == sorted(set(ids)) and view["marginScenario"]["count"] == len(expected) and
+            view["stats"] == [["Target margin", "25%"], ["Products checked", 203],
+                              ["Suggested increases", 202], ["Check details", 1]], "Pricing calculation")
+    fingerprints = []
+    for offset in (0, 200):
+        pairs = list(zip(ids, expected))[offset:offset+200]
+        payload = json.dumps([view["columns"], pairs], ensure_ascii=False, separators=(",", ":")).encode()
+        fingerprints.append(digest(payload))
+    require(report["pageHashes"] == fingerprints, "Price fingerprints")
+    require([r["width"] for r in proof["runs"]] == [320, 390, 768, 1440], "Price widths")
+    for run in proof["runs"]:
+        require(run["rejected"] == "Prices changed. Run the pricing review again." and
+                len(run["shots"]) == 2, "Price download refusal")
+        for shot, name, indexes in zip(run["shots"], ("review", "offers"), ([201], [20, 200, 202])):
+            require(shot["skus"] == [docs[i]["itemid"] for i in indexes] and shot["overflow"] <= 1 and
+                    shot["image"] == f'Margin-{run["width"]}-{name}.png' and digest(raw(shot["image"])) in images,
+                    "Price filter")
+        for key, rows in (("full", expected), ("csv", [expected[i] for i in (20, 200, 202)])):
+            saved = list(csv.reader(run[key].lstrip("\ufeff").splitlines()))
+            escaped = [["'-" if cell == "-" else cell for cell in row] for row in rows]
+            require(saved == [view["columns"]] + escaped, "Pricing CSV")
+
+
 VALUATION_PAGES = "Retest/valuation-pages/"
 
 
@@ -1620,6 +1667,34 @@ def verify(archive):
                 data["races"]["outlet"] = False
             return data
         reject("Receipt isolation", lambda: responsive_matrix(stale_sale, archive.read))
+    if any(k.startswith(PRICING_PAGES) for k in names) or 'id="proof97"' in page:
+        def price_file(file):
+            return archive.read(PRICING_PAGES + file)
+
+        pricing = read(PRICING_PAGES + "margins.json")
+        verify_pricing_pages(pricing, price_file, images)
+        require(re.fullmatch("[a-f0-9]{40}", price_file("revision.txt").decode()) and
+                {"  expected: 0", "  actual: 1"} <= set(price_file("before.txt").decode().splitlines()),
+                "Pricing baseline")
+        for suite, count in (("contract", 3), ("presentation", 36), ("full", 676), ("price", 2), ("valuation", 7)):
+            require({f"# pass {count}", "# fail 0", "# skipped 0"} <=
+                    set(price_file(suite + ".txt").decode().splitlines()), "Price regression checks")
+        require(workflow_rows(price_file("workflow.tap").decode()) ==
+                workflow_rows(archive.read(VALUATION_PAGES + "workflow.tap").decode()), "Price workflow baseline")
+        mixed = read(PRICING_PAGES + "prices.json")
+        require(mixed["before"] == mixed["after"] and mixed["follow"]["bps"] == 3000 and
+                [r[7] for r in mixed["result"]["presentation"]["rows"]] ==
+                ["Review increase", "Review increase", "Above MRP", "Review tax basis", "Variable price", "Check cost"]
+                and len(mixed["screens"]) == 16, "Price constraints")
+        for shot in mixed["screens"]:
+            require(not shot["layout"]["violations"] and shot["layout"]["overflow"] <= 1 and
+                    digest(price_file(shot["image"])) in images, "Pricing accessibility")
+        altered = copy.deepcopy(pricing)
+        altered["runs"][0]["csv"] = altered["runs"][0]["full"]
+        reject("Pricing CSV", lambda: verify_pricing_pages(altered, price_file, images))
+        altered = copy.deepcopy(pricing)
+        altered["after"][0]["selling_price"] += 1
+        reject("Pricing scope", lambda: verify_pricing_pages(altered, price_file, images))
     if any(k.startswith(VALUATION_PAGES) for k in names) or 'id="proof96"' in page:
         def stock_file(file):
             return archive.read(VALUATION_PAGES + file)

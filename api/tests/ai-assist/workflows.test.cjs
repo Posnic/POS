@@ -32112,6 +32112,104 @@ test('supplier delivery performance dates complete orders from scoped stock arri
     scope,question,orders,receipts,logs,result,late,any,recent,dated,limited,redacted},null,2));
 });
 
+if(process.env.REC_WEB)test('margin filters reconcile all catalog pages and block inconsistent exports',async t=>{
+  await setMode('read');
+  const products=db.collection('items'),dir=path.dirname(process.env.REC_WEB);
+  await products.deleteMany(scope);
+  const docs=Array.from({length:203},(_,i)=>({...scope,name:'Tea '+i,itemid:'LEAF'+i,company_price:10,
+    selling_price:11,tax:0,...(i===201?{mrp_price:12}:{})}));
+  await products.insertMany(docs);
+  const before=await products.find(scope).sort({_id:1}).toArray();
+  const question='Recommend pricing changes to improve profit.';
+  const report=await ask(question);
+  assert.equal(report.intent,'margin_review');
+  const contract=(await call(assistant+'capabilities?version=3')).reports.find(r=>r.name==='marginReview');
+  assert.ok(contract.userActions.includes('Download filtered CSV'));
+  const accepts=new (require('ajv'))().compile(contract.outputSchema);
+  assert.ok(accepts(report),JSON.stringify(accepts.errors));
+  assert.equal(accepts({...report,bps:10000}),false);
+  assert.equal(accepts({...report,presentation:{...report.presentation,itemIds:['missing']}}),false);
+  const browser=await require('puppeteer').launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN});
+  t.after(()=>browser.close());
+  const runs=[];
+  for(const width of [320,390,768,1440]){
+    const page=await browser.newPage(),touch=width<1024;
+    const errors=await require('./responsive-checkout.cjs').openTill(page,url,{width,height:width===320?568:850,isMobile:touch,hasTouch:touch},
+      {headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'}});
+    page.setDefaultTimeout(6000);
+    await page.evaluate(()=>{
+      window.files=[];
+      URL.createObjectURL=b=>{window.files.push(b);return 'blob:fixture';};
+      HTMLAnchorElement.prototype.click=()=>{};
+      const prior=PosnicPro.request;
+      window.change=true;
+      PosnicPro.request=(o,ok,...args)=>prior.call(PosnicPro,o,r=>{
+        if(o.url==='ask-posnic/reports/catalog' && window.change && r.data?.after===null){
+          window.change=false;
+          r.data.rows[0][5]='90.00';
+          r.data.rows[0][6]='79.00';
+        }
+        ok(r);
+      },...args);
+    });
+    await page.type('textarea[aria-label="Message AI Assist"]',question);
+    await page.keyboard.press('Enter');
+    const card=await page.waitForSelector('.assist-business-report');
+    const press=async selector=>{
+      const button=await page.waitForSelector(selector,{visible:true});
+      await button.evaluate(n=>n.scrollIntoView({block:'center',behavior:'instant'}));
+      if(touch)await button.tap();else await button.click();
+    };
+    const download='button::-p-text(Download full CSV)';
+    await press(download);
+    await page.waitForFunction(()=>window.files.length || document.querySelector('.assist-record-actions [data-error]'));
+    assert.equal(await page.evaluate(()=>window.files.length),0,'Unverified pricing CSV');
+    const rejected=await page.$eval('.assist-record-actions [data-error]',n=>n.innerText);
+    assert.match(rejected,/Prices changed/);
+    const box='.assist-valuation',search='.assist-report-filter input';
+    await press(box+' .assist-load-stock');
+    await page.waitForSelector(box+'[data-state=complete]');
+    const shots=[];
+    const capture=async stage=>{
+      const values=await card.evaluate(n=>{
+        const box=n.querySelector('.assist-valuation');
+        box.scrollIntoView({block:'center',behavior:'instant'});
+        return {overflow:n.scrollWidth-n.clientWidth,summary:box.querySelector('output').innerText,
+          skus:Array.from(n.querySelectorAll('tbody tr'),r=>r.cells[1].textContent)};
+      });
+      const image='Margin-'+width+'-'+stage+'.png';
+      await page.screenshot({path:path.join(dir,image)});
+      shots.push({...values,image});
+      assert.ok(values.overflow<=1);
+      return values;
+    };
+    await press(box+' [data-column="2"]');
+    const held=await capture('review');
+    assert.deepEqual(held.skus,['LEAF201']);
+    await press(box+' [data-column="1"]');
+    await page.type(search,'LEAF20');
+    const offers=await capture('offers');
+    assert.deepEqual(offers.skus,['LEAF20','LEAF200','LEAF202']);
+    const filtered=box+' .assist-record-actions button';
+    await press(filtered);
+    await page.waitForFunction(()=>window.files.length===1);
+    await press(download);
+    await page.waitForFunction(()=>window.files.length===2);
+    const [csv,full]=await page.evaluate(()=>Promise.all(window.files.map(b=>b.text())));
+    const lines=full.trim().split(/\r?\n/);
+    assert.equal(lines.length,204);
+    assert.deepEqual(csv.trim().split(/\r?\n/),[lines[0],lines[21],lines[201],lines[203]]);
+    await page.type(search,'99');
+    assert.equal(await page.$eval(filtered,n=>n.getClientRects().length),0);
+    assert.deepEqual(errors,[]);
+    runs.push({width,rejected,shots,csv,full});
+    await page.close();
+  }
+  const after=await products.find(scope).sort({_id:1}).toArray();
+  assert.deepEqual(after,before);
+  fs.writeFileSync(path.join(dir,'margins.json'),JSON.stringify({question,report,contract,runs,before,after}));
+});
+
 test('pricing recommendations reconcile target margins, constraints, permissions and exports',async t=>{
   await setMode('read');
   const products=db.collection('items');

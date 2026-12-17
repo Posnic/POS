@@ -58,6 +58,8 @@ const reportCapabilities = {
   missingSellingPrices: { intent: 'missing_selling_prices', permission: 'catalogReportAllowed',
     description: 'Identify active products whose catalog selling price has never been entered. Current outlet only, no date or category filter. Excludes zero and open prices.' },
   marginReview:{intent:'margin_review',permission:'catalogCostReportAllowed',
+    components:['Answer','Clarification','Metrics','Table'],
+    userActions:['Ask a follow-up','Load all products','Search this report','Filter pricing status','Download full CSV','Download filtered CSV'],
     description:'Recommend selling prices for better profit across the current outlet catalog. Read-only gross margin simulation, no filters or updates. Omit period.'},
   quoteFunnel:{intent:'quote_funnel',permission:'quoteFunnelAllowed',
     description:'Quote conversion funnel from quotations created during the selected period to invoicing, posted sales and full payment at the current outlet. No customer or employee filters.'},

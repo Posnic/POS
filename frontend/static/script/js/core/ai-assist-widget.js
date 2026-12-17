@@ -1692,30 +1692,41 @@ $(function () {
     }
     // Stock values are fixed-point strings. A missing decimal place must
     // never shift a filtered total by a factor of ten.
-    function valuationRows(view, digits) {
+    function catalogRows(view, digits, pricing) {
       if (!Array.isArray(view.itemIds) || view.itemIds.length!==view.rows.length ||
           new Set(view.itemIds).size!==view.rows.length ||
           !view.itemIds.every(id=>typeof id==='string' && /^[a-f0-9]{24}$/.test(id))) return false;
       const amount=new RegExp('^(?:0|[1-9][0-9]*)'+(digits?'\\.[0-9]{'+digits+'}':'')+'$');
-      return view.rows.every(row=>Array.isArray(row) && row.length===8 &&
-        row.every(cell=>typeof cell==='string') &&
-        [5,6].every(i=>row[i]==='—' || amount.test(row[i])));
+      return view.rows.every(row=>{
+        if (!Array.isArray(row) || row.length!==8 || !row.every(cell=>typeof cell==='string')) return false;
+        if (!pricing) return [5,6].every(i=>row[i]==='—' || amount.test(row[i]));
+        if (row[7]!=='Review increase') return !!row[7].trim() && row[5]==='-' && row[6]==='-';
+        if (!amount.test(row[5]) || !amount.test(row[6]) || !/^(?:\d+\.?\d*|\.\d+)$/.test(row[3])) return false;
+        const [whole,fraction='']=row[3].replace(/(\.\d*?)0+$/,'$1').split('.');
+        const increase=BigInt(row[6].replace('.',''));
+        return fraction.length<=digits && increase>0n &&
+          BigInt((whole||'0')+fraction.padEnd(digits,'0'))+increase===BigInt(row[5].replace('.',''));
+      });
     }
 
-    function valuationPreview(view, report) {
-      const intent=report?.intent;
-      if (view.valuation===undefined) return true;
-      const {count,currency,digits,fullNote}=view.valuation || {};
-      if (report.pageHashes!==undefined && (!Array.isArray(report.pageHashes) ||
+    function catalogPreview(view, report) {
+      const pricing=view.marginScenario!==undefined;
+      if (!pricing && view.valuation===undefined) return true;
+      if (pricing && view.valuation!==undefined) return false;
+      const {count,currency,digits,fullNote}=(pricing?view.marginScenario:view.valuation) || {};
+      if (report?.pageHashes!==undefined && (!Array.isArray(report.pageHashes) ||
           report.pageHashes.length!==Math.ceil(count/200) ||
           !report.pageHashes.every(hash=>typeof hash==='string' && /^[a-f0-9]{64}$/.test(hash)))) return false;
-      return intent==='stock_valuation' && view.layout==='visitHistory' && view.paginate===true &&
+      if (pricing && (!Number.isInteger(report?.bps) || report.bps<1 || report.bps>9999 ||
+          view.columns[5]!=='Price at '+(report.bps/100)+'%')) return false;
+      return report?.intent===(pricing?'margin_review':'stock_valuation') &&
+        view.layout===(pricing?'priceComparison':'visitHistory') && view.paginate===true &&
         Number.isSafeInteger(count) && count>=0 && view.rows.length===Math.min(count,50) &&
         Number.isInteger(digits) && digits>=0 && digits<=4 &&
         typeof currency==='string' && /^[A-Z]{3}$/.test(currency) &&
         typeof fullNote==='string' && !!fullNote.trim() && view.columns.length===8 &&
-        view.columns.slice(4,7).every(label=>typeof label==='string' && label.endsWith('('+currency+')')) &&
-        valuationRows(view,digits);
+        (pricing?[2]:[4,5,6]).every(i=>typeof view.columns[i]==='string' && view.columns[i].endsWith('('+currency+')')) &&
+        catalogRows(view,digits,pricing);
     }
     function reportShape(view, report, paginate) {
         const intent=report?.intent;
@@ -1727,7 +1738,7 @@ $(function () {
         const text=value=>typeof value==='string' && !!value.trim();
         return reportMetadata(view) && view.version===1 && text(view.title) && Array.isArray(view.columns) &&
             view.columns.length>=2 && view.columns.length<=width && view.columns.every(label=>typeof label==='string') &&
-            Array.isArray(view.rows) && view.rows.length<=limit && valuationPreview(view,report) && (view.rows.length>0 || text(view.note)) &&
+            Array.isArray(view.rows) && view.rows.length<=limit && catalogPreview(view,report) && (view.rows.length>0 || text(view.note)) &&
             view.rows.every(row=>Array.isArray(row) && row.length===view.columns.length &&
                 row.every(value=>value===null || typeof value==='string' || Number.isFinite(value)));
     }
@@ -1870,10 +1881,11 @@ $(function () {
             view.supplierGroups.length===view.rows.length && view.supplierGroups.every((g,i)=>
                 Number.isInteger(g) && views[0]?.rows?.[g]?.[0]===view.rows[i][1]);
         let supplierSelect,deliveryState;
+        const pricing=intent==='margin_review' && view.marginScenario;
         const priceSearch=view.layout==='priceComparison' && ['supplier_terms','alternative_suppliers','supplier_prices','cheapest_supplier','purchase_increases'].includes(intent);
         const directory=intent==='features_help' && view.layout==='capabilities';
         if(directory)card.addClass('assist-task-directory');
-        const searchable = paginate && !chartable && (directory || priceSearch || view.layout === 'visitHistory' || view.layout === 'stockPlanning' || employeeTable) &&
+        const searchable = paginate && !chartable && (directory || pricing || priceSearch || view.layout === 'visitHistory' || view.layout === 'stockPlanning' || employeeTable) &&
             (view.rows.length > 1 || view.columns[5]==='Pattern');
         const drafts = view.layout === 'visitHistory' && view.draftColumn === 2 && view.columns.length === 3;
         const expenseColumns={expense_categories:[3],expense_comparison:[2,3],expense_outliers:[4,3]}[intent];
@@ -2025,7 +2037,7 @@ $(function () {
             pane.next('.assist-bar-detail').remove();
             if(chart)pane.removeAttr('role tabindex aria-label');
             if (!matches.length) {
-                if(!customerSales)$('<p class="assist-report-note">').text(priceSearch && view.totalRows>view.rows.length?'No matches in the preview. Load all rows to search the full report.':'No matching rows. Clear the search to see all results.').appendTo(pane);
+                if(!customerSales)$('<p class="assist-report-note">').text(pricing && pricing.count>view.rows.length?'No matches in the preview. Load all products to search the full report.':priceSearch && view.totalRows>view.rows.length?'No matches in the preview. Load all rows to search the full report.':'No matching rows. Clear the search to see all results.').appendTo(pane);
                 return;
             }
             controls.children().each(function () { $(this).attr('aria-pressed', $(this).data('chart') === chart); });
@@ -2379,16 +2391,18 @@ $(function () {
                     views[0].rows.forEach((row,i)=>$('<option>').val(String(i)).text(row[0]).appendTo(supplierSelect));
                     supplierSelect.on('change',()=>search.trigger('input'));
                 }
-                const valuation=intent==='stock_valuation' && view.valuation;
+                const catalog=pricing || (intent==='stock_valuation' && view.valuation);
                 let excluded=0, totals, updateSelection;
-                if(valuation){
+                if(catalog){
                     const generation=scopeRevision;
                     const current=()=>generation===scopeRevision && card[0].isConnected &&
                         report.catalog_branch===String(PosnicPro.local.get('branch_id_set'));
                     const box=$('<div class="assist-valuation">').insertBefore(toolbar);
                     const status=$('<div role="status">').appendTo(box);
-                    const group=$('<div class="assist-display-options" role="group" aria-label="Valuation filters">').appendTo(box);
-                    for(const [column,label] of [[0,'All'],[5,'Missing cost value'],[6,'Missing retail value']]){
+                    const group=$('<div class="assist-display-options" role="group">').attr('aria-label',pricing?'Pricing filters':'Valuation filters').appendTo(box);
+                    const filters=pricing?[[0,'All'],[1,'Suggested increases'],[2,'Needs review']]:
+                        [[0,'All'],[5,'Missing cost value'],[6,'Missing retail value']];
+                    for(const [column,label] of filters){
                         $('<button type="button">').text(label).attr({'data-column':column,'aria-pressed':String(!column)})
                             .appendTo(group).on('click',function(){
                                 excluded=column;
@@ -2404,32 +2418,32 @@ $(function () {
                         // Validate the complete snapshot before saving any matching rows.
                         const selection=matches;
                         const wanted=new Set(selection.map(i=>view.itemIds[i]));
-                        if(!wanted.size || wanted.size!==selection.length || view.rows.length!==valuation.count)
-                            throw Error('Load the full valuation before exporting.');
+                        if(!wanted.size || wanted.size!==selection.length || view.rows.length!==catalog.count)
+                            throw Error('Load the full report before exporting.');
                         const parts=['\uFEFF',csvRow(view.columns)];
                         const valid=()=>active() && current() && selection===matches;
                         const checked=await exportCatalog(report,valid,page=>{
                             if(page.itemIds?.length!==page.rows.length || JSON.stringify(page.columns)!==JSON.stringify(view.columns))
-                                throw Error('Run the valuation again.');
+                                throw Error('Run the report again.');
                             page.rows.forEach((row,i)=>{
                                 if(wanted.delete(page.itemIds[i]))parts.push(csvRow(row));
                             });
                         });
                         if(!valid())throw Error('The filter changed. Download the new selection.');
-                        if(checked!==valuation.count || wanted.size)throw Error('Run the valuation again.');
-                        saveCsv(parts,'stock_valuation_filtered');
+                        if(checked!==catalog.count || wanted.size)throw Error('Run the report again.');
+                        saveCsv(parts,intent+'_filtered');
                         return selection.length;
                     },'Download filtered CSV');
                     updateSelection=show=>{
-                        filtered.prop('hidden',!show || view.rows.length!==valuation.count);
+                        filtered.prop('hidden',!show || view.rows.length!==catalog.count);
                         filtered.find('[role=status]').empty();
                         filtered.find('button').text('Download filtered CSV ('+matches.length+')');
                     };
-                    if(valuation.count>view.rows.length){
+                    if(catalog.count>view.rows.length){
                         box.attr('data-state','preview');
                         search.attr('placeholder','Search preview');
-                        status.text('Filtering '+view.rows.length+' of '+valuation.count+' products.');
-                        const load=$('<button type="button" class="assist-load-stock">').text('Load all '+valuation.count+' products').prependTo(group);
+                        status.text('Filtering '+view.rows.length+' of '+catalog.count+' products.');
+                        const load=$('<button type="button" class="assist-load-stock">').text('Load all '+catalog.count+' products').prependTo(group);
                         load.on('click',async()=>{
                             if(load.prop('disabled')||!current())return;
                             load.prop('disabled',true);
@@ -2437,24 +2451,24 @@ $(function () {
                             try{
                                 await exportCatalog(report,current,page=>{
                                     if(page.itemIds?.length!==page.rows.length || JSON.stringify(page.columns)!==JSON.stringify(view.columns))
-                                        throw Error('Run the valuation again.');
+                                        throw Error('Run the report again.');
                                     rows.push(...page.rows);
                                     itemIds.push(...page.itemIds);
-                                    status.text('Checked '+rows.length+' of '+valuation.count+' products…');
+                                    status.text('Checked '+rows.length+' of '+catalog.count+' products…');
                                 });
                                 if(!current())return;
-                                if(rows.length!==valuation.count)throw Error('Run the valuation again.');
+                                if(rows.length!==catalog.count)throw Error('Run the report again.');
                                 view={...view,rows,itemIds};
                                 allRows=rows.map((_,i)=>i);
-                                card.find('.assist-report-note').text(valuation.fullNote);
+                                card.find('.assist-report-note').text(catalog.fullNote);
                                 load.remove();
                                 status.text('All '+rows.length+' products loaded.');
                                 box.attr('data-state','complete');
                                 search.attr('placeholder','Search this report').trigger('input').trigger('focus');
                             }catch(error){
                                 if(!current())return;
-                                const stale=error.message.startsWith('Inventory changed');
-                                const message=stale?'Inventory changed. Run the valuation again.':
+                                const stale=error.message.startsWith(pricing?'Prices changed':'Inventory changed');
+                                const message=stale?(pricing?'Prices changed. Run the pricing review again.':'Inventory changed. Run the valuation again.'):
                                     !window.crypto?.subtle?error.message:'Unable to load all products. Try again.';
                                 status.text(message+' Showing the original preview.');
                                 box.attr('data-state',stale?'stale':'preview');
@@ -2497,7 +2511,7 @@ $(function () {
                         }
                         if(supplier && String(view.supplierGroups[i])!==supplier)return false;
                         if(state && view.rows[i][4]!==state)return false;
-                        if(excluded && view.rows[i][excluded]!=='—')return false;
+                        if(excluded && (pricing ? (view.rows[i][7]==='Review increase')!==(excluded===1) : view.rows[i][excluded]!=='—'))return false;
                         if (customerSales && !customerSales.includes(i))return false;
                         if ((subset==='proposed' && i>=count) || (subset==='skipped' && i<count)) return false;
                         const content = view.rows[i].join(' ').toLocaleLowerCase();
@@ -2513,14 +2527,17 @@ $(function () {
                                 known++;
                             }
                             if(!known)return 'Unavailable';
-                            const {currency,digits}=valuation;
+                            const {currency,digits}=catalog;
                             const raw=String(sum).padStart(digits+1,'0');
                             return currency+' '+(digits?raw.slice(0,-digits)+'.'+raw.slice(-digits):raw)+' ('+known+'/'+matches.length+')';
                         };
                         totals.empty();
                         const show=matches.length>0 && Boolean(excluded || terms.some(Boolean));
                         updateSelection(show);
-                        if(show){
+                        if(show && pricing){
+                            const offers=matches.filter(i=>view.rows[i][7]==='Review increase').length;
+                            totals.text('Suggested increases · '+offers+'    /    Needs review · '+(matches.length-offers));
+                        }else if(show){
                             for(const [label,column] of [['Matched cost',5],['Matched retail',6]])
                                 $('<span>').text(label+' · '+amount(column)).appendTo(totals);
                         }
@@ -3688,17 +3705,18 @@ $(function () {
         if(seen.size)saveCsv(parts,'outstanding-purchase-orders');
         return seen.size;
     }
-    function valuationSnapshot(report) {
-        if(!window.crypto?.subtle)throw Error('Use a secure POS connection to verify this inventory report.');
+    function catalogSnapshot(report) {
+        if(!window.crypto?.subtle)throw Error('Use a secure POS connection to verify this report.');
         const view=report.presentation;
-        const {count,digits}=view.valuation;
+        const pricing=report.intent==='margin_review';
+        const {count,digits}=pricing?view.marginScenario:view.valuation;
         const preview=new Map(view.itemIds.map((id,i)=>[id,view.rows[i]]));
-        const changed=()=>{throw Error('Inventory changed. Run the valuation again before downloading.');};
+        const changed=()=>{throw Error(pricing?'Prices changed. Run the pricing review again.':'Inventory changed. Run the valuation again before downloading.');};
         let previous='', seen=0;
         return async page=>{
             if(!Array.isArray(page.rows) || page.rows.length!==Math.min(200,count-seen) ||
                 !page.rows.length || JSON.stringify(page.columns)!==JSON.stringify(view.columns) ||
-                !valuationRows(page,digits))changed();
+                !catalogRows(page,digits,pricing))changed();
             const pairs=page.itemIds.map((id,i)=>{
                 if(id<=previous)changed();
                 previous=id;
@@ -3717,7 +3735,9 @@ $(function () {
         };
     }
     async function exportCatalog(report,current,collect){
-        const verify=report.intent==='stock_valuation' && report.presentation?.valuation && valuationSnapshot(report);
+        const pricing=report.intent==='margin_review';
+        if(pricing && !report.presentation?.marginScenario)throw Error('Run the pricing review again to verify current prices.');
+        const verify=(pricing || (report.intent==='stock_valuation' && report.presentation?.valuation)) && catalogSnapshot(report);
         const parts=['\uFEFF'];
         let count=0, after=null, roleScope, pageIndex=0;
         do {

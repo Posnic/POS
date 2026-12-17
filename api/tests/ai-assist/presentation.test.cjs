@@ -36,6 +36,35 @@ async function presentationFixture(browser,viewport={width:860,height:840},mode=
   return {page,ask,panel,form,asset};
 }
 
+test('pricing previews reconcile decimal increases and refuse inconsistent targets before display',async t=>{
+ const {checkReportViews}=require('../../src/services/ai-assist-capability-contract');
+ const browser=await puppeteer.launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN});
+ t.after(()=>browser.close());
+ const {page,ask,panel}=await presentationFixture(browser,{width:390,height:840});
+ const errors=[];
+ page.on('pageerror',e=>errors.push(e.message));
+ const row=['Tea','T','10','11.0000','9.09%','13.34','2.34','Review increase'];
+ const view={version:1,title:'Pricing opportunities',layout:'priceComparison',paginate:true,
+  columns:['Product','SKU','Cost (INR)','Current','Margin','Price at 25%','Increase','Status'],
+  rows:[row],itemIds:['a'.repeat(24)],marginScenario:{digits:2,count:1,currency:'INR',fullNote:'Scenario only'}};
+ const packet={intent:'margin_review',answer:'Unverified offer',bps:2500,pageHashes:['b'.repeat(64)],presentation:view};
+ const bad=[{...packet,bps:3000},{...packet,pageHashes:[]},
+  ...[{itemIds:[]},{valuation:{}},{marginScenario:{...view.marginScenario,digits:3}},
+   ...[[3,'11.001'],[5,'16.00'],[6,'2.3'],[6,'2.35'],[7,'Above MRP']].map(([i,v])=>({rows:[row.map((x,j)=>j===i?v:x)]}))
+  ].map(changes=>({...packet,presentation:{...view,...changes}}))];
+ for(const [i,reply] of bad.entries()){
+  assert.throws(()=>checkReportViews(reply),{code:'ASSIST_INVALID_REPORT'});
+  await ask('Review prices '+i,reply);
+ }
+ assert.equal(await page.$$eval(panel+' .assist-business-report',cards=>cards.length),0);
+ assert.equal(await page.$$eval(panel+' .assist-answer',els=>els.filter(e=>e.textContent.includes('Some report sections')).length),bad.length);
+ assert.doesNotMatch(await page.$eval(panel,n=>n.innerText),/Unverified offer/);
+ checkReportViews(packet);
+ await ask('Review once more',{...packet,answer:'Verified scenario'});
+ assert.match(await page.$eval(panel+' .assist-business-report',n=>n.innerText),/13\.34/);
+ assert.deepEqual(errors,[]);
+});
+
 test('stock valuation enforces amount precision and item bindings before rendering or enabling actions',async t=>{
  const {checkReportViews}=require('../../src/services/ai-assist-capability-contract');
  const browser=await puppeteer.launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN});
