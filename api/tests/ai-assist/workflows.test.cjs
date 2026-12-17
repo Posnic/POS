@@ -29635,6 +29635,30 @@ test('profit drivers reconcile rising revenue, returns and higher costs without 
   assert.equal(opposite.comparison_metric,'gross_profit');
   assert.match(opposite.answer,/Gross profit fell by 90.00/);
   assert.equal(opposite.presentations[0].rows.length,2);
+  const windows=[];
+  for (const [prompt,expected] of [
+    ['Why did profit fall last quarter?',report],
+    ['Explain the gross profit decline over three months',opposite],
+    ['Why did net profit drop in 2024?',report],
+    ['Why did profit fall over eleven weeks?',report],
+  ]) {
+    const selection=await ask(prompt);
+    assert.equal(selection.intent,'clarification',JSON.stringify(selection));
+    assert.ok(selection.conversation_id);
+    assert.equal(selection.presentations,undefined);
+    assert.equal(selection.pending_profit.metric,expected.comparison_metric);
+    const resumed=await post('ask',{conversation_id:selection.conversation_id,question:'last month'});
+    assert.equal(resumed.conversation_id,selection.conversation_id);
+    assert.equal(resumed.comparison_metric,expected.comparison_metric);
+    assert.deepEqual(resumed.presentations,expected.presentations);
+    const clicked=await post('ask',{conversation_id:selection.conversation_id,question:selection.suggestions[0]});
+    assert.deepEqual(clicked.presentations,expected.presentations);
+    const annual=await post('ask',{conversation_id:selection.conversation_id,question:selection.suggestions[1]});
+    assert.equal(annual.period,'year');
+    assert.equal(annual.comparison_metric,expected.comparison_metric);
+    windows.push({prompt,selection,resumed,clicked,annual});
+  }
+  if(process.env.PROFIT_WINDOWS)fs.writeFileSync(process.env.PROFIT_WINDOWS,JSON.stringify(windows));
   await post('ask',{question},{bearer:staffToken,status:403});
   const extra=[bill(2,7.321,0,4,{currency_code:'KWD'}),bill(1,10,0,3,{currency_code:'KWD'})];
   await sales.insertMany(extra);

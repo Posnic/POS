@@ -1316,10 +1316,13 @@ class AskPosnicController {
       const explainProfit = intent==='profit_drivers' || followup.explain_profit ||
         (intent==='comparison' && require('../services/ai-assist-profit-drivers').matches(question));
       if (explainProfit) {
-        if (/\b(?:\d+|two|three|four|five|six|seven|eight|nine|ten|twelve|several)\s*(?:days|weeks|months|years)\b|\b(?:quarters?|q[1-4]|20\d\d|ytd|fiscal|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b/i.test(question))
-          return res.json({type:'success',data:{intent:'clarification',conversation_id:conversationId,
-            answer:'I can explain profit changes for a day, week, month or year against the preceding period. Which period should I compare?',
-            suggestions:['Explain the profit change last month','Explain the profit change this year']}});
+        if (/\b(?:days|weeks|months|years|quarters?|q[1-4]|20\d\d|ytd|fiscal|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b/i.test(question)) {
+          const gross = followup.comparison_metric === 'gross_profit' || /\bgross profit\b/i.test(question);
+          const metric = gross ? 'gross profit' : 'net profit';
+          followup.clarification = `I can compare ${metric} with the preceding day, week, month or year. Which period should I use?`;
+          followup.suggestions = ['last month','this year'].map(window => `Explain the ${metric} change ${window}`);
+          followup.pending_profit = {metric: gross ? 'gross_profit' : 'profit', branch_id:String(req.tenantContext.branchId)};
+        }
         intent='comparison';
         if (followup.profit_branch && followup.profit_branch!==String(req.tenantContext.branchId))
           return res.status(403).json({type:'error',message:'Reopen the comparison in the original outlet.'});
@@ -1373,6 +1376,7 @@ class AskPosnicController {
           : conversation.fallback(question);
         const data = {
           ...response,
+          ...(followup.pending_profit ? {pending_profit:followup.pending_profit} : {}),
           ...(explicitParts?.components ? {pending_reports:explicitParts.components,period_selection:true} : {}),
           intent: 'clarification',
           mode: 'direct',

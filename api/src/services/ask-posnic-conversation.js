@@ -306,6 +306,10 @@ function resolve(question, previous) {
         return { intent: 'commerce_review', components, period: assistant.periodFrom(question) };
   }
   if (periodOnly.test(question.trim())) {
+    const pending = previous?.intent === 'clarification' && previous.pending_profit;
+    if (pending?.branch_id && ['gross_profit','profit'].includes(pending.metric))
+      return {intent:'comparison', comparison_metric:pending.metric, period:assistant.periodFrom(question),
+        explain_profit:true, profit_branch:pending.branch_id};
     if (
       (previous?.recent_sales?.periodList && previous.intent !== 'customer_revenue') ||
       (previous?.sales_export && previous.intent === 'recent_sales')
