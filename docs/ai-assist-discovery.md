@@ -1,5 +1,15 @@
 # AI Assist capability discovery
 
+## Counter requests and list boundaries
+
+A counted basket with an explicit cash tender can enter the usual sales review even without a leading verb. Each line needs a quantity. The catalog still resolves names, prices and availability in the signed-in outlet. Use the returned item picker for unresolved products. A review token is a proposal. Never treat it as a payment or a completed sale. The model's single-item tool rejects compound commands.
+
+Recent receipt lists support a count on either side of the recency phrase, compound nouns such as sales receipts, a leading or trailing reporting period, and explicit newest-first sorting. Unrecognized restrictions must not be stripped to produce an unfiltered lookup. A connector should render returned entries in order and preserve the branch, reporting window and limit when following up.
+
+### Opt-in evaluation
+
+Run the workflow test with the name pattern `sealed checkout and receipt tasks` in a disposable test environment. Set `ASSIST_SEALED_TRIAL` to a private fresh directory containing only synthetic `sealed.json`, and `ASSIST_SEAL` to the previously recorded SHA-256 of that file. Use approved Bedrock access in the configured price region. The test sends real billable requests. Never supply production records or credentials in the dataset. Each batch has a JSON task array in `prompt` and a matching array of utterances in `words`. The harness compares ordered receipts and reviewed line amounts, checks business collection hashes and repeats checkout previews twice. It fails on any mismatch. Preserve the first run before debugging, retire its questions, and label any subsequent run as development replay. Review generated wording against labels separately. This test does not confirm checkout or establish production readiness.
+
 Call `GET /api/ask-posnic/capabilities` with the signed-in operator's existing bearer token and selected `X-Branch-Id`. The result is private to that operator and outlet. Refresh after a session, outlet, role, plan, feature or approval-mode change. Never cache across sessions.
 
 The success envelope contains `type: success` and a `data` object.

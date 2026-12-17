@@ -324,6 +324,9 @@ function actionPreview(plan, question) {
   if (
     plan.command === 'cash_sale' &&
     /\bcash\b/i.test(question) &&
+    // This tool can express exactly one line. Never approve a subset.
+    !/[,;+\n]|\b(?:and|or|aur|plus|except|without|discount|return|if|instead|only|not)\b/i.test(question) &&
+    (question.match(/\d+(?:\.\d+)?/g) || []).length === 1 &&
     /^[1-9]\d{0,3}$/.test(fields.quantity || '') &&
     fields.item?.length <= 120
   )
@@ -1005,6 +1008,7 @@ async function clarify(question, kind, context, ask = ai.ask) {
     if (plan.report==='stockValuation' && require('./ai-assist-stock-value').unsupported(question))return fallback;
     if (['negativeStock','zeroStock','depletedStock','missingSellingPrices','belowPurchaseCost','missingPurchaseCosts','missingProductImages','incompleteCatalog','duplicateProducts','catalogNameReview'].includes(plan.report) &&
         (plan.period || /\b(?:yesterday|last|between|except|excluding|category|supplier named)\b/i.test(question))) return fallback;
+    if (plan.report === 'latest' && /\b(?:\d+|two|three|four|five|six|seven|eight|nine|ten|receipts|bills|transactions)\b/i.test(question)) return fallback;
     if (plan.report === 'loyaltyPoints' && require('./ai-assist-loyalty').unsupported.test(question)) return fallback;
     return {
       tool: {

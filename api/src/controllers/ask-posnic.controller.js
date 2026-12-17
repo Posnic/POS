@@ -1201,7 +1201,7 @@ class AskPosnicController {
             : followup.intent || questionIntent;
       let period =
         followup.period ||
-        assistant.periodFrom(question, req.body?.period, preferences.default_period);
+        assistant.periodFrom(intent === 'recent_sales' && recent?.period ? recent.period : question, req.body?.period, preferences.default_period);
       let clarification,
         reportComponents = followup.components,
         modelPeriod,

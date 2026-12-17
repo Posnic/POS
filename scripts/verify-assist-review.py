@@ -720,6 +720,41 @@ def report_guard_checks(data, raw):
                 "Unverified report test")
 
 
+SEALED = "Retest/sealed-trial/"
+
+
+def verify_sealed_trial(trial, raw, attempts):
+    from datetime import datetime
+    dataset = json.loads(raw)
+    require(digest(raw) == trial["seal"] == "d88f871680b53b791f7c8da9d327c4a44d40fc12e987c1504befc6ea45a66985"
+            and trial["build"] == dataset["build"] and dataset["created"] < trial["started"]
+            and trial["mode"] == "ask", "Trial provenance")
+    tasks = [t for b in dataset["batches"] for t in json.loads(b["prompt"])]
+    require([t["id"] for t in tasks] == list(range(1, 101)) and
+            len({q.strip().lower() for b in dataset["batches"] for q in b["words"]}) == 100, "Trial tasks")
+    order = [(t["id"], p) for p in (1, 2, 3) for t in tasks if p == 1 or "basket" in t]
+    require([(a["id"], a["pass"]) for a in attempts] == order, "Trial coverage")
+    prices = {v["name"]: v["selling_price"] for v in trial["fixtures"]}
+    require(prices == {k: i+10 for i, k in enumerate(sorted({l["product"] for t in tasks for l in t.get("basket", [])}))},
+            "Trial catalog")
+    start = int(datetime.fromisoformat(trial["started"].replace("Z", "+00:00")).timestamp()*1000)
+    for a in attempts:
+        task = tasks[a["id"]-1]
+        if "basket" in task:
+            lines = sorted([l["product"], l["qty"], prices[l["product"]], prices[l["product"]]*l["qty"]]
+                           for l in task["basket"])
+            expected = dict(lines=lines, currency="INR", total=sum(row[3] for row in lines), review=True, cash=True)
+        else:
+            first = int(task["period"] == "yesterday only")
+            expected = [[f"TILL{i}", f"INR {40+i}.00"] for i in range(first, first+task["number"])]
+        require(a["before"] == a["after"] and re.fullmatch("[a-f0-9]{64}", a["before"])
+                and start <= a["started"] and a["ms"] >= 0, "Trial integrity")
+        start = a["started"]
+        require(a["expected"] == expected and a["ok"] is (200 <= a["status"] < 300 and a["actual"] == expected),
+                "Trial outcome")
+    require(any(c.get("input") for a in attempts for c in a["calls"]), "Trial provider")
+
+
 PRICING_PAGES = "Retest/pricing-pages/"
 
 
@@ -1667,6 +1702,36 @@ def verify(archive):
                 data["races"]["outlet"] = False
             return data
         reject("Receipt isolation", lambda: responsive_matrix(stale_sale, archive.read))
+    if any(k.startswith(SEALED) for k in names) or 'id="proof98"' in page:
+        trial = read(SEALED + "trial.json")
+        seal = archive.read(SEALED + "sealed.json")
+        log = archive.read(SEALED + "attempts.jsonl")
+        require(digest(log) == "603b286e2afb17fecfab247dd7bdfb09d71783ee5c00f90992236764dcce6337" and digest(archive.read(SEALED + "trial.json")) ==
+                "1d5173e34fd57716dc337dba3b3fee6126876091d280fdef0177209e4c1252f1", "Frozen trial")
+        attempts = [json.loads(line) for line in log.splitlines()]
+        verify_sealed_trial(trial, seal, attempts)
+        rerun = archive.read(SEALED + "replay/attempts.jsonl")
+        runinfo = read(SEALED + "replay/trial.json")
+        require(digest(rerun) == "b236530b8ddfc297547a4fabf6ed164fc37dc1d385c18e82b4fb9398177acd8a" and
+                digest(archive.read(SEALED + "replay/trial.json")) == "1c718f3c1a29f7f499150df6081a1ea548f5ca038ee435079637e85dcb1ac4f4" and
+                runinfo["started"] > trial["started"] and len(runinfo["sources"]) == 4,
+                "Replay provenance")
+        replay = [json.loads(line) for line in rerun.splitlines()]
+        verify_sealed_trial(runinfo, seal, replay)
+        for name, start, stop, step in (("Cash previews", 0, 100, 2), ("Receipts", 1, 100, 2), ("Combined", 0, 100, 1)):
+            row = f"<tr><td>{name}</td>"
+            for records in (attempts, replay):
+                subset = records[start:stop:step]
+                row += f'<td>{sum(a["ok"] for a in subset)}/{len(subset)}</td>'
+            require(row + "</tr>" in page, "Trial score")
+        require(b"154 passed, 154 total" in archive.read(SEALED + "unit.txt"), "Routing regressions")
+        altered = copy.deepcopy(attempts)
+        altered[0]["ok"] = not altered[0]["ok"]
+        reject("Trial outcome", lambda: verify_sealed_trial(trial, seal, altered))
+        require(workflow_rows(archive.read(SEALED + "workflow.tap").decode()) ==
+                workflow_rows(archive.read(PRICING_PAGES + "workflow.tap").decode()), "Trial regression suite")
+        require('id="proof98"' in page and page.count("<h3>Trial ") == 100 and
+                archive.read(SEALED + "revision.txt").decode() in page, "Trial dashboard")
     if any(k.startswith(PRICING_PAGES) for k in names) or 'id="proof97"' in page:
         def price_file(file):
             return archive.read(PRICING_PAGES + file)

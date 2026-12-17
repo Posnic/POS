@@ -34,6 +34,26 @@ test.each(['report','interpret'])('a read-only %s excludes stale commands and re
   }
 });
 
+test('a single-line provider command cannot select just part of a basket', async () => {
+  const command = {command:'cash_sale', arguments:{item:'Tea', quantity:'2'}};
+  for (const response of [command, {toolUse:{name:'cash_sale',input:command.arguments}}]) {
+    for (const question of ['Charge 2 Tea and a muffin to cash', '2 Tea, 3 Bread for cash', 'Charge 2 Tea plus jam in cash']) {
+      const ask = jest.fn().mockResolvedValue({status:true, data:{text:JSON.stringify(response)}});
+      const plan = await clarify(question, 'action', {mode:'ask', commands:['cash_sale']}, ask);
+      expect(ask).toHaveBeenCalled();
+      expect(plan.mode).not.toBe('model_action_preview');
+      expect(plan.proposedTool).toBeUndefined();
+    }
+  }
+});
+
+test('a latest-only model suggestion cannot truncate a plural receipt request', async () => {
+  const ask = jest.fn().mockResolvedValue({status:true, data:{text:JSON.stringify({report:'latest',period:null})}});
+  const plan = await clarify('Fetch 12 recent receipts for Pat', 'report', {mode:'ask', reportAllowed:true}, ask);
+  expect(ask).toHaveBeenCalled();
+  expect(plan.tool?.recent).toBeUndefined();
+});
+
 test('action discovery excludes unreachable reports from both provider formats', async () => {
   const ask = jest.fn().mockResolvedValue({ status: false });
   await clarify('Set up a department for spices', 'action', {

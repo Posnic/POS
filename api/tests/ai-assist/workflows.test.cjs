@@ -4540,6 +4540,12 @@ test('cash sale chat recognizes spoken quantities and preserves exact numbered i
   await item('PHONE',{name:'Phone X 3',selling_price:85});
   await item('SMALL',{name:'Phone',selling_price:45});
   await item('SIZE',{name:'2XL Shirt',selling_price:95});
+  for(const question of ['New sale: 2 Water, 3 Up, and 1 Phone — cash.', 'Two Water and three Up, cash please.', 'Please ring up a new sale with cash for 2 Water and 3 Up']){
+    const draft=await ask(question);
+    assert.ok(draft.cash_review,question);
+    assert.deepEqual(draft.receipt_summary.lines.map(l=>[l.item_name,l.qty]),[['Water',2],['Up',3],...(question.startsWith('New')?[['Phone',1]]:[])]);
+    assert.equal(draft.receipt_summary.total,question.startsWith('New')?105:60);
+  }
   let firstReview;
   for(const [question,expected] of [
     ['create sales Coke 300 ml and cash payment over','1 × Coke 300 ml @ 70.00'],
@@ -5867,6 +5873,12 @@ test('give last 4 sales follows yesterday and orders receipts by time instead of
     const print=await post('ask',{question:'print it',conversation_id:latest.conversation_id,receipt_context:latest.receipt_context});
     assert.equal(print.receipt_print.id,latest.receipt_context);
   }
+  for(const question of ["Could I see yesterday's latest 3 sales receipts, newest first?", 'Kal ke last 3 receipts dikhao', 'Pull up the three most recent bills from yesterday, please.']){
+    const result=await ask(question);
+    assert.deepEqual(result.recent_sales?.entries.map(e=>e.receipt),['Y5','Y4','Y3'],question);
+  }
+  for(const question of ['Last 3 sales receipts for Bob','Last 3 cash receipts','Refund last 2 sales receipts','Yesterday’s last 2 bills from today'])
+    assert.ok(!require('../../src/services/ask-posnic.service').recentRequest(question));
   assert.equal((await ask('last sale yesterday')).recent_sales.entries[0].receipt,'Y5');
   const first=await ask('Show sales yesterday');
   assert.equal(first.recent_sales.periodList,true);
@@ -6034,6 +6046,102 @@ if(process.env.ASSIST_PAYER_DIR)test('AI usage meter renders managed and mixed b
   await page.close();
  }
  fs.writeFileSync(path.join(dir,'browser.json'),JSON.stringify(runs));
+});
+
+// Opt-in release evaluation. The author file lives outside the repository.
+// Never send approvals or include the task labels in a question.
+if(process.env.ASSIST_SEALED_TRIAL)test('sealed checkout and receipt tasks exercise the signed-in API',async t=>{
+  const dir=process.env.ASSIST_SEALED_TRIAL;
+  const digest=x=>crypto.createHash('sha256').update(x).digest('hex');
+  const raw=fs.readFileSync(path.join(dir,'sealed.json'));
+  assert.equal(digest(raw),process.env.ASSIST_SEAL);
+  const dataset=JSON.parse(raw);
+  const tasks=dataset.batches.flatMap(b=>JSON.parse(b.prompt).map((task,i)=>({...task,question:b.words[i]})));
+  assert.equal(new Set(tasks.map(v=>v.question)).size,100);
+  assert.equal(tasks.length,100);
+  const dest=path.join(dir,'attempts.jsonl');
+  const rates=require('../../infra/ask-posnic-bedrock-pricing.json');
+  const ai=require('../../src/services/ai.service');
+  const original=ai.PROVIDERS.bedrock;
+  const runtime={POSNIC_MANAGED_AI_PROVIDER:'bedrock',POSNIC_AI_ASSIST_INCLUDED_BEDROCK:'1',POSNIC_MANAGED_AI_MODEL:rates.model};
+  const previous={...process.env};
+  t.after(()=>{for(const k of Object.keys(runtime))if(previous[k]===undefined)delete process.env[k];else process.env[k]=previous[k];});
+  Object.assign(process.env,runtime);
+  assert.equal(process.env.AWS_REGION,rates.region);
+  let calls=[];
+  t.mock.method(ai.PROVIDERS,'bedrock',async input=>{
+    assert.equal(input.model,rates.model);
+    const record={model:input.model,tools:(input.tools||[]).map(x=>x.toolSpec.name),
+      system:digest(input.system||''),request:digest(input.prompt||''),max:input.maxOutputTokens};
+    calls.push(record);
+    const start=performance.now();
+    try{
+      const response=await original(input);
+      Object.assign(record,{input:response.tokensIn,output:response.tokensOut,choice:response.text});
+      return response;
+    }catch(err){record.error=err.name;throw err;}
+    finally{record.ms=Math.round(performance.now()-start);}
+  });
+  await setMode('ask');
+  const catalog=[...new Set(tasks.flatMap(v=>(v.basket||[]).map(l=>l.product)))].sort();
+  const fixtures=catalog.map((name,i)=>({name,itemid:'QA'+i,company_price:5,selling_price:10+i,
+    available_quantity:100,track_inventory:true,tax:0,mrp_price:100}));
+  const customer=new ObjectId();
+  await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,cash_register_enable:false}});
+  const snapshot=async()=>digest(JSON.stringify(await Promise.all(['items','sales','transaction','stocklogs'].map(
+    name=>db.collection(name).find({}).sort({_id:1}).toArray()))));
+  const started=new Date().toISOString();
+  fs.writeFileSync(dest,'',{flag:'wx'});
+  fs.writeFileSync(path.join(dir,'trial.json'),JSON.stringify({started,build:dataset.build,seal:digest(raw),fixtures,rates,
+    sources:Object.fromEntries(['services/ask-posnic.service','services/ai-assist-cash-sales','services/ask-posnic-routing','controllers/ask-posnic.controller'].map(f=>[f,digest(fs.readFileSync(require.resolve('../../src/'+f)))])),
+    test:digest(fs.readFileSync(__filename)),route:'POST /api/ask-posnic/ask',mode:'ask'}));
+  let last=0;
+  for(let pass=1;pass<=3;pass++)for(const task of tasks){
+    if(pass>1&&!task.basket)continue;
+    const delay=1100-(Date.now()-last);
+    if(delay>0)await new Promise(resolve=>setTimeout(resolve,delay));
+    const day=require('moment-timezone').tz('Asia/Kolkata');
+    const prior=day.clone().subtract(1,'day').hour(12).minute(0).second(0).valueOf();
+    const rows=Array.from({length:26},(_,i)=>({...scope,sale_process:'Add',date:new Date(i===0?day.valueOf():prior-i*60000),
+      sales_id:'TILL'+i,items_total:40+i,items:[{item_name:'Tea',item_quantity:1,item_price:40+i}]}));
+    await db.collection('items').deleteMany({});
+    await db.collection('sales').deleteMany({});
+    await db.collection('items').insertMany(fixtures.map(x=>({...scope,...x})));
+    await db.collection('sales').insertMany([...rows,{...rows[0],_id:new ObjectId(),branch_id:otherBranch,sales_id:'OTHER'}]);
+    const before=await snapshot();
+    calls=[];
+    last=Date.now();
+    const response=await nativeFetch(url+assistant+'ask',{method:'POST',redirect:'error',headers:{
+      authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'},
+      body:JSON.stringify({question:task.question})});
+    const body=await response.json(),ms=Date.now()-last;
+    const after=await snapshot();
+    const data=body.data||{},bill=data.receipt_summary;
+    const actual=task.basket?{lines:bill?.lines?.map(l=>[l.item_name,l.qty,l.unit_price,l.line_total]).sort(),
+      currency:bill?.currency,total:bill?.total,review:!!data.cash_review,cash:!!bill&&!bill.payment_method&&!bill.credit&&!bill.allocation}:
+      data.recent_sales?.entries?.map(e=>[e.receipt,e.amount])||[];
+    let expected;
+    if(task.basket){
+      const lines=task.basket.map(l=>{
+        const price=fixtures.find(f=>f.name===l.product).selling_price;
+        return [l.product,l.qty,price,price*l.qty];
+      }).sort();
+      expected={lines,currency:'INR',total:lines.reduce((sum,l)=>sum+l[3],0),review:true,cash:true};
+    }else{
+      const offset=task.period==='yesterday only'?1:0;
+      expected=rows.slice(offset,offset+task.number).map(r=>[r.sales_id,'INR '+r.items_total+'.00']);
+    }
+    const ok=response.ok&&before===after&&require('node:util').isDeepStrictEqual(actual,expected);
+    fs.appendFileSync(dest,JSON.stringify({id:task.id,pass,started:last,ms,status:response.status,expected,actual,ok,
+      intent:data.intent,answer:data.answer||body.message,interpreted:data.interpreted_by,calls,before,after})+'\n');
+    assert.equal(before,after,'Unexpected business mutation');
+    if(task.id%20===0)console.log('Sealed pass',pass,task.id);
+  }
+  const attempts=fs.readFileSync(dest,'utf8').trim().split('\n').map(line=>JSON.parse(line));
+  assert.equal(attempts.length,200);
+  assert.ok(attempts.some(a=>a.calls.some(c=>c.input)));
+  assert.equal(attempts.filter(a=>!a.ok).length,0,'Unresolved business outcomes');
 });
 
 if(process.env.ASSIST_LOAD_PROOF)test('concurrent receipt lookups reconcile provider attempts, usage and empty replies',async t=>{

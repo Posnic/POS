@@ -137,6 +137,23 @@ const recentList = new RegExp(
     '(?:\\s+(?:for |from )?(today|yesterday|all[ -]time|(?:this|last|previous) (?:week|month|year)))?[?!.]*$',
   'i'
 );
+// Normalize only a complete read request. Unrecognized filters, reverse order,
+// extra actions and conflicting date windows must survive the anchored match.
+function receiptListText(question) {
+  const text = question.trim().toLowerCase().replace(/\s+/g, ' ')
+    .replace(/[?!.]+$/, '')
+    .replace(/^(?:(?:please|can you|could you|would you|can i|could i|let me|see|check|pull up|bring up|fetch|view|display|show(?: me)?|give(?: me)?|list|get|the) )+/, '')
+    .replace(/,? please$/, '')
+    .replace(/,? (?:(?:sorted )?(?:newest|latest|most recent) (?:first|on top|pehle)|(?:sorted )?(?:from )?newest to oldest|(?:in )?(?:reverse chronological|descending) order|starting (?:with|from) the latest|show me now|sabse naye pehle dikhao)$/, '')
+    .replace(/,? (?:dikha do|dikhao|dikhayiye|kattudungal|show panna)$/, '')
+    .replace(/^kal ke (?:sabse )?/, 'yesterday ')
+    .replace(/\bpichle /, 'last ')
+    .replace(/\b(?:sales? )?(receipts?|bills?)\b/, '$1')
+    .replace(/\bdo receipts$/, '2 receipts');
+  const leading = /^(today|yesterday|(?:this|last|previous) (?:week|month|year))(?:['’]s)? (.+)$/.exec(text);
+  return leading ? leading[2] + ' from ' + leading[1] : text;
+}
+
 function recentRequest(question) {
   // A trailing refusal narrows a lookup to read-only. Keep the full request
   // for the anchored matcher when the user adds any other instruction.
@@ -165,7 +182,10 @@ function recentRequest(question) {
     )
   )
     return { periodList: true };
-  const match = recentList.exec(question.trim());
+  const normalized = receiptListText(question);
+  const one = /^(?:last|latest|most recent) (?:receipt|bill|sale|transaction)(?: from (today|yesterday|(?:this|last|previous) (?:week|month|year)))?$/.exec(normalized);
+  if (one) return {count:'1', single:true, period:one[1]};
+  const match = recentList.exec(normalized);
   return match && { count: match[1] || match[2], period: match[4] };
 }
 function rankedBillCount(question) {

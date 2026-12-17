@@ -58,6 +58,22 @@ function pricedBasket(question) {
 }
 // Normalize only explicit checkout commands. Keep all basket text for outlet
 // resolution and pricing, including quantities, variants and quoted prices.
+// Counter shorthand requires an explicit cash tender and a quantity on
+// every line. Keep product spelling intact for outlet catalog resolution.
+function countedCashOrder(command) {
+  if (/^(?:(?:please|can you|could you|would you)\s+)*(?:sell|(?:add|create|record|make|do|process)\s+(?:(?:a|one|new)\s+)?sales?)\b/i.test(command)) return;
+  const text = command.trim().replace(/[.!?]+$/, '')
+    .replace(/^(?:(?:can you|could you|please) )+/i, '')
+    .replace(/^(?:ring up |(?:next|new) sale\s*[:—-]\s*|add |process |can i get )/i, '')
+    .replace(/^(?:a )?new sale with cash for (.+)$/i, '$1, cash');
+  const suffix = /(?:\s*[,—?!]\s*|\s+)(?:please[,—]?\s*)?(?:i['’]ll\s+)?(?:(?:quick )?(?:pay(?:ing)?|charge)(?: by| with| to)? |with |for )?cash(?: payment| transaction| sale)?(?:,? please|, now)?$/i.exec(text);
+  if (!suffix) return;
+  const order = text.slice(0, suffix.index).replace(/(?:,? please|,|[?!])$/i, '').trim();
+  if (/[;?!:%₹$]|\b(?:not|no|never|if|or|without|except|instead|cancel|refund|return|paid|credit|upi|card|discount|change|split|cash|purchase|sales?|report|yesterday|today|receipt|bills?|expense|balance)\b/i.test(order)) return;
+  const parts = order.split(/,\s*(?:and\s+)?|\s+and\s+/i);
+  if (parts.every(part => startsWithQuantity(part) || hasTrailingSpokenQuantity(part))) return order;
+}
+
 function checkoutCommand(question) {
   const command = question.trim()
     .replace(/^(?:uh|um|erm|hey)[,\s]+/i, '')
@@ -68,7 +84,8 @@ function checkoutCommand(question) {
   if (postfix && !/(?:^|\s)(?:if|or|not|don't|nahi|mat|ya|अगर|मत|नहीं|या|வேண்டாம்|அல்லது)(?:\s|$)/iu.test(postfix[1])) {
     return 'record sale for ' + postfix[1] + ' for cash';
   }
-  return command;
+  const counted = countedCashOrder(command);
+  return counted ? 'sell ' + counted + ' for cash' : command;
 }
 function parse(question) {
   question = checkoutCommand(question);
