@@ -2758,6 +2758,21 @@
     font-weight: 600;
 }
 #ai-assist-chat .assist-draft-warning .assist-inline-action:hover { background: #104891; }
+#ai-assist-chat table.assist-priced-lines:focus-visible {
+    outline:2px solid var(--bs-primary,#0969da); outline-offset:4px; border-radius:4px;
+}
+#ai-assist-chat table.assist-priced-lines { table-layout:fixed; }
+#ai-assist-chat .assist-priced-lines :is(td,th) { overflow-wrap:anywhere; }
+#ai-assist-chat .assist-priced-lines :is(td,th):first-child { width:44%; }
+#ai-assist-chat .assist-priced-lines :is(td,th):nth-child(2) { width:15%; }
+#ai-assist-chat .assist-priced-lines td { padding-block:9px; }
+#ai-assist-chat .assist-priced-lines tbody tr + tr { border-top:1px solid #8883; }
+#ai-assist-chat .assist-priced-lines b { font-weight:600; }
+#ai-assist-chat .assist-priced-lines small { margin-top:3px; line-height:1.35; }
+#ai-assist-chat .assist-record-actions button[data-back-to-cash] {
+    min-height:44px; flex:1 0 100%; margin:0; border-radius:9px; font-weight:600;
+    color:inherit; background:color-mix(in srgb,currentColor 6%,transparent);
+}
 #ai-assist-chat .assist-selling-unit { display:block; font-size:12px; opacity:.85; overflow-wrap:anywhere; }
 #ai-assist-chat .assist-unit-warning {
     border-inline-start:3px solid #cf8719; background:rgba(230,153,15,.1);

@@ -38,3 +38,24 @@ python scripts/verify-assist-review.py Acceptance-review.zip --sha256 EXPECTED_S
 ~~~
 
 The verifier checks the sealed baseline separately and recomputes provisional credit. Older bundles without the responsive matrix retain their earlier score.
+
+## Check receipt amounts and keyboard navigation
+
+Use a fresh PowerShell session with the three executable and script paths above. Run these commands at the repository root. The first test generates the synthetic receipt and register records. The second replays its API responses in the widget at four widths. The signed-in viewport checkout suite above exercises submission separately.
+
+~~~powershell
+$dest = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
+New-Item -ItemType Directory -Path $dest | Out-Null
+$env:ASSIST_PACK_PROOF = Join-Path $dest 'pack.json'
+$env:ASSIST_CAPTURE_DIR = $dest
+try {
+    node --test --test-name-pattern='selling units bind' api/tests/ai-assist/workflows.test.cjs
+    if ($LASTEXITCODE) { throw 'Receipt fixture failed' }
+    node --test --test-name-pattern='selling unit warnings|review priced items|cash previews use' api/tests/ai-assist/presentation.test.cjs
+    if ($LASTEXITCODE) { throw 'Receipt controls failed' }
+} finally {
+    Remove-Item Env:ASSIST_PACK_PROOF, Env:ASSIST_CAPTURE_DIR
+}
+~~~
+
+Inspect payment.json and the Items, Short and Exact screenshots. The table should show ₹24 and ₹45 with unit prices beneath them. Review items must keep the table in view after the next paint. Tab to Back to payment and press Enter. The amount field must regain focus with ₹60 still entered and ₹9 remaining. Choosing Exact cash should set ₹69. Neither navigation step may submit a sale. The automated accessibility scan covers the checkout card. Independent usability review remains separate.

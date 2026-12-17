@@ -4583,9 +4583,27 @@ $(function () {
         if(bill.bundle_offer && bill.bundle_name && Number.isSafeInteger(bill.bundle_count)){
             $('<div class="assist-bundle-label">').text(bill.bundle_count+' × '+bill.bundle_name).appendTo(card);
         }
-        const table=$('<table>').appendTo(card);
+        // The server includes tax and line discounts in each line amount.
+        // Only show these figures when they reconcile before any bill discount.
+        const minor=value=>{
+            if(!Number.isFinite(value)||value<0)return null;
+            const scaled=value*10**digits,rounded=Math.round(scaled);
+            return Number.isSafeInteger(rounded)&&Math.abs(scaled-rounded)<1e-6 ? rounded : null;
+        };
+        let lineSum=0;
+        const showAmounts=bill.lines.every(item=>{
+            const total=minor(item.line_total),tax=minor(item.line_tax);
+            if(total===null||tax===null||tax>total)return false;
+            lineSum+=total;
+            return Number.isSafeInteger(lineSum);
+        }) && minor(bill.total)!==null && (bill.discount_percent ?
+            minor(bill.subtotal)===lineSum && minor(bill.discount_value)!==null &&
+                lineSum-minor(bill.discount_value)===minor(bill.total) :
+            lineSum===minor(bill.total));
+        const table=$('<table>').toggleClass('assist-priced-lines',showAmounts).appendTo(card);
         const head=$('<tr>').appendTo($('<thead>').appendTo(table));
-        for(const label of [i18n.t('lang_item','Item'),i18n.t('lang_quantity_title','Qty'),i18n.t('lang_unit_price','Unit price')]){
+        const headingAmount=showAmounts?i18n.t('lang_line_total','Line total'):i18n.t('lang_unit_price','Unit price');
+        for(const label of [i18n.t('lang_item','Item'),i18n.t('lang_quantity_title','Qty'),headingAmount]){
             $('<th scope="col">').text(label).appendTo(head);
         }
         const money=value=>bill.currency+' '+Number(value).toFixed(bill.currencyDigits ?? 2);
@@ -4599,7 +4617,11 @@ $(function () {
                 i18n.t('lang_discount_amount','Discount amount')+' '+money(item.discount_amount):
                 i18n.t('lang_discount_percentage','Discount')+' '+item.discount_percentage+'%').appendTo(name);
             $('<td>').text(item.qty).appendTo(row);
-            $('<td>').text(money(item.unit_price)).appendTo(row);
+            const price=$('<td>').appendTo(row);
+            if(showAmounts){
+                $('<b>').text(money(item.line_total)).appendTo(price);
+                $('<small>').text(money(item.unit_price)+' '+i18n.t('lang_each','each')).appendTo(price);
+            }else price.text(money(item.unit_price));
         }
         const totals=$('<div class="assist-receipt-totals">').appendTo(card);
         if (bill.discount_percent) {
@@ -6750,7 +6772,7 @@ $(function () {
             const save=$('<button type="button">').text(i18n.t('lang_review_changes','Review changes')).appendTo(actions);
             $('<button type="button">').text(i18n.t('lang_cancel','Cancel')).appendTo(actions).on('click',()=>{
                 invalidate();editor.remove();editor=null;card.children('table,.assist-receipt-totals').add(tools).add(tender).add(prompt).add(choices).prop('hidden',false);
-                tools.find('button').not('[data-edit-split]').eq(add?1:0).trigger('focus');
+                tools.find('button').not('[data-edit-split],[data-back-to-cash]').eq(add?1:0).trigger('focus');
             });
             save.on('click',async()=>{
                 if(busy||revision!==turn)return;
@@ -7244,6 +7266,8 @@ $(function () {
             }
         }
         function revealPayment(){
+            // A queued first paint must not pull focus away from item review.
+            if(card.children('table').is(':focus') || tools.find('[data-back-to-cash]:focus').length)return;
             // Discount revisions and basket edits can finish after the message
             // has already scrolled. Keep the amount and the decision together.
             if (revision !== turn || !card[0].isConnected || host[0] !== feed[0] ||
@@ -7346,6 +7370,15 @@ $(function () {
             $('<button type="button" data-review-items>').text(i18n.t('lang_review_receipt_items','Review items'))
                 .appendTo(choices).on('click',()=>{
                     if(busy||editor||parking||revision!==turn||!card[0].isConnected)return;
+                    if(received.is(':visible:enabled') && !tools.find('[data-back-to-cash]').length){
+                        $('<button type="button" data-back-to-cash>').text(i18n.t('lang_back_to_payment','Back to payment'))
+                            .prependTo(tools).on('click',function(){
+                                if(busy||editor||parking||revision!==turn||!received.is(':visible:enabled'))return;
+                                $(this).remove();
+                                received[0].focus({preventScroll:true});
+                                tender[0].scrollIntoView({block:'center',inline:'nearest'});
+                            });
+                    }
                     receiptTable.attr('tabindex','-1')[0].focus({preventScroll:true});
                     card[0].scrollIntoView({block:'start',inline:'nearest'});
                 });

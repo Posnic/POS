@@ -1844,6 +1844,55 @@ def verify(archive):
             for width in widths:
                 for state in ("Package", "Basket"):
                     require(digest(pack_file(f"{state}-{width}.png")) in images, "Basket screenshots")
+        payment_review = "Retest/payment-review/"
+        if any(k.startswith(payment_review) for k in names) or 'id="proof102"' in page:
+            def checkout_file(file):
+                return archive.read(payment_review + file)
+
+            require(checkout_file("revision.txt").decode() in page and 'id="proof102"' in page and
+                    workflow_rows(checkout_file("full.tap").decode()) == rows101, "Checkout review revision")
+            for suite, count in (("ui", 39), ("till", 15)):
+                events = workflow_rows(checkout_file(suite + ".tap").decode())
+                require(len(events) == count, "Checkout suite size")
+                if suite == "ui":
+                    require({"review priced items and resume a partially entered cash payment without submitting",
+                             "cash previews use reconciled line totals and fall back to unit prices for incomplete amounts"}
+                            <= {r["title"] for r in events}, "Receipt amount tests")
+            keyboard = read(payment_review + "payment.json")
+            require([r["width"] for r in keyboard] == [320, 390, 768, 1440], "Keyboard layouts")
+            for r in keyboard:
+                require(r["violations"] == [] and r["exact"] == "69.00" and
+                        r["state"] == dict(focus=True, visible=True, overflow=0, prices=["INR 24.00", "INR 45.00"],
+                                           unit=["INR 12.00 each", "INR 15.00 each"]) and
+                        r["resumed"] == dict(focused=True, visible=True, value="60", requests=1), "Cash focus and totals")
+                for stage in ("Items", "Short", "Exact"):
+                    require(digest(checkout_file(f'{stage}-{r["width"]}.png')) in images, "Keyboard shots")
+            for width, height in ((320,568),(375,667),(390,844),(414,896),(568,320),(844,390),
+                                  (768,1024),(1024,768),(1280,720),(1440,900),(1920,1080)):
+                for mode in (("mini","full") if width in (320,568,768,1440) else ("mini",)):
+                    device = f"{width}-{height}-{mode}"
+                    key = f"till/Till-{device}-"
+                    run = read(payment_review + key + "records.json")
+                    require(run["device"] == device and device in page and run["viewport"]["width"] == width and
+                            run["viewport"]["height"] == height and run["beforeConfirmation"] == {
+                                "bills": 0, "stock": [["BULK",10],["C3",10],["P5",10]]}, "Till context")
+                    for stage in ("review","short","cash","receipt","actions","denied"):
+                        img = checkout_file(key + stage + ".png")
+                        require(digest(img) in images and int.from_bytes(img[16:20], "big") == width and
+                                int.from_bytes(img[20:24], "big") == height, "Till screenshot")
+                    for stage in ("review","short","cash"):
+                        frame = run[stage]
+                        require(frame["disabled"] == (stage == "short") and frame["audit"]["checks"] > 0 and
+                                frame["audit"]["violations"] == [] and not frame["panelOverflow"] and
+                                not frame["feedOverflow"] and all(frame["geometry"][n]["visible"] and
+                                frame["geometry"][n]["inside"] for n in ("cash","total","action")), "Till geometry")
+                    bill = run["receipt"]
+                    gross = 5*40 + 3*20
+                    net = gross - gross//10
+                    require(run["denied"] == 403 and bill["id"] in page and bill["status"] == "Paid" and
+                            [bill[k] for k in ("subtotal","discount","total","cash","change")] ==
+                            [gross,gross//10,net,250,250-net] and run["stock"] == [["BULK",10],["C3",7],["P5",5]] and
+                            digest(checkout_file(key + "invoice.pdf")) == run["pdf"]["hash"], "Till payment and stock")
         for name, start, stop, step in (("Cash previews", 0, 100, 2), ("Receipts", 1, 100, 2), ("Combined", 0, 100, 1)):
             row = f"<tr><td>{name}</td>"
             for records in (attempts, replay):

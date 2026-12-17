@@ -340,6 +340,74 @@ test('grouped components reconcile before rendering, restoring or enabling a pay
  if(process.env.ASSIST_GROUP_WEB)require('node:fs').writeFileSync(path.join(process.env.ASSIST_GROUP_WEB,'groups.json'),JSON.stringify(result,null,2));
 });
 
+test('cash previews use reconciled line totals and fall back to unit prices for incomplete amounts',async t=>{
+ const browser=await puppeteer.launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN||undefined});
+ t.after(()=>browser.close());
+ const {page,ask,panel}=await presentationFixture(browser,{width:320,height:640});
+ const line={item_id:'tea',item_name:'Iced tea',qty:2,unit_price:10,line_total:21,line_tax:1};
+ const bill={currency:'INR',customer:'Walk-in',currencyDigits:2,lines:[line],tax:1,total:18.9,subtotal:21,discount_percent:10,discount_value:2.1};
+ for(const [index,change] of [{},{subtotal:23},{total:20},{lines:[{...line,line_tax:22}]},
+    {lines:[{...line,line_total:21.001}]},{lines:[{...line,line_total:null}]},{discount_value:-1}].entries()){
+  await ask('Show receipt '+index,{intent:'cash_sale_action',cash_review:'preview-'+index,answer:'Review receipt',receipt_summary:{...bill,...change}});
+  const values=await page.$$eval(panel+' .assist-sale-review table',tables=>{
+   const table=tables.at(-1);
+   return [table.rows[0].cells[2].textContent,table.rows[1].cells[2].innerText,table.scrollWidth-table.clientWidth];
+  });
+  assert.deepEqual(values,index===0?['Line total','INR 21.00\nINR 10.00 each',0]:['Unit price','INR 10.00',0]);
+ }
+});
+
+if(process.env.ASSIST_PACK_PROOF)test('review priced items and resume a partially entered cash payment without submitting',async t=>{
+ const fs=require('node:fs');
+ const {picked}=JSON.parse(fs.readFileSync(process.env.ASSIST_PACK_PROOF,'utf8'));
+ const browser=await puppeteer.launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN||undefined});
+ t.after(()=>browser.close());
+ const checks=[];
+ for(const width of [320,390,768,1440]){
+  const {page,panel,ask}=await presentationFixture(browser,{width,height:width===320?590:840});
+  await ask('Sell two Soda and three Water for cash',picked);
+  const cash=panel+' .assist-cash-tender input',review=panel+' [data-review-items]',back=panel+' [data-back-to-cash]';
+  await page.waitForSelector(cash,{visible:true});
+  await page.type(cash,'60');
+  await page.focus(review);
+  await page.keyboard.press('Enter');
+  await page.waitForSelector(back,{visible:true});
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  const violations=[];
+  if(process.env.AXE_CORE_PATH){
+   await page.addScriptTag({path:process.env.AXE_CORE_PATH});
+   violations.push(...await page.evaluate(async()=> (await window.axe.run(document.querySelector('.assist-taking-cash'))).violations.map(v=>v.id)));
+   assert.deepEqual(violations,[]);
+  }
+  const state=await page.$eval(panel+' .assist-priced-lines',table=>{
+   const r=table.getBoundingClientRect(),f=table.closest('.assist-feed').getBoundingClientRect();
+   return {focus:document.activeElement===table,visible:r.top>=f.top-1&&r.bottom<=f.bottom+1,
+    overflow:table.scrollWidth-table.clientWidth,prices:[...table.querySelectorAll('td b')].map(b=>b.textContent),
+    unit:[...table.querySelectorAll('td:last-child small')].map(b=>b.textContent)};
+  });
+  assert.deepEqual(state,{focus:true,visible:true,overflow:0,prices:['INR 24.00','INR 45.00'],unit:['INR 12.00 each','INR 15.00 each']});
+  await capture(await page.$(panel),'Items-'+width+'.png');
+  for(let i=0;i<12 && !await page.$(back+':focus');i++)await page.keyboard.press('Tab');
+  assert.ok(await page.$(back+':focus'));
+  await page.keyboard.press('Enter');
+  const resumed=await page.$eval(cash,e=>{
+    const f=e.closest('.assist-feed').getBoundingClientRect(),r=e.getBoundingClientRect();
+    return {focused:document.activeElement===e,value:e.value,visible:r.top>=f.top&&r.bottom<=f.bottom,requests:window.prompts.length};
+  });
+  assert.deepEqual(resumed,{focused:true,value:'60',visible:true,requests:1});
+  await capture(await page.$(panel),'Short-'+width+'.png');
+  await page.click(panel+' [data-exact-cash]');
+  assert.equal(await page.$eval(cash,e=>e.value),'69.00');
+  await page.click(review);
+  await page.click(back);
+  assert.equal(await page.$eval(cash,e=>e.value),'69.00');
+  await capture(await page.$(panel),'Exact-'+width+'.png');
+  checks.push({width,violations,state,resumed,exact:await page.$eval(cash,e=>e.value)});
+  await page.close();
+ }
+ if(process.env.ASSIST_CAPTURE_DIR)fs.writeFileSync(path.join(process.env.ASSIST_CAPTURE_DIR,'payment.json'),JSON.stringify(checks));
+});
+
 if(process.env.ASSIST_PACK_PROOF)test('selling unit warnings preserve other basket lines on explicit replacement',async t=>{
  const fs=require('node:fs');
  const fixture=JSON.parse(fs.readFileSync(process.env.ASSIST_PACK_PROOF,'utf8'));
