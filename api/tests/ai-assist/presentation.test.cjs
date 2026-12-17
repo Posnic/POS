@@ -340,6 +340,38 @@ test('grouped components reconcile before rendering, restoring or enabling a pay
  if(process.env.ASSIST_GROUP_WEB)require('node:fs').writeFileSync(path.join(process.env.ASSIST_GROUP_WEB,'groups.json'),JSON.stringify(result,null,2));
 });
 
+if(process.env.ASSIST_PACK_PROOF)test('selling unit warnings preserve other basket lines on explicit replacement',async t=>{
+ const fs=require('node:fs');
+ const fixture=JSON.parse(fs.readFileSync(process.env.ASSIST_PACK_PROOF,'utf8'));
+ const browser=await puppeteer.launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN||undefined});
+ t.after(()=>browser.close());
+ const results=[];
+ for(const width of [320,390,768,1440]){
+  const {page,ask,panel}=await presentationFixture(browser,{width,height:800});
+  await ask(fixture.request,{answer:fixture.error.message,item_picker:fixture.error.item_picker});
+  const group=await page.waitForSelector(panel+' .assist-item-choice',{visible:true,timeout:4000});
+  const option=await group.waitForSelector('.assist-picker-item',{visible:true});
+  assert.match(await option.evaluate(e=>e.textContent),/bottle/);
+  assert.match(await group.evaluate(e=>e.textContent),/carton/);
+  const overflow=await group.evaluate(e=>e.scrollWidth-e.clientWidth);
+  assert.ok(overflow<=1);
+  await capture(await page.$(panel),'Package-'+width+'.png');
+  await page.evaluate(v=>window.reply=v,fixture.picked);
+  await option.focus();
+  await page.keyboard.press('Enter');
+  await page.waitForSelector(panel+' .assist-selling-unit',{visible:true,timeout:4000});
+  const sent=await page.evaluate(()=>window.prompts.at(-1).question);
+  const p=fixture.error.item_picker;
+  assert.ok(sent.includes('2 x '+p.choices[0].id) && sent.includes(p.lines[1]),sent);
+  assert.equal(await page.$eval(panel+' .assist-selling-unit',e=>e.textContent),'bottle');
+  await page.$eval(panel+' .assist-selling-unit',e=>e.closest('table').scrollIntoView({block:'start'}));
+  await capture(await page.$(panel),'Basket-'+width+'.png');
+  results.push({width,sent,overflow});
+  await page.close();
+ }
+ if(process.env.ASSIST_CAPTURE_DIR)fs.writeFileSync(path.join(process.env.ASSIST_CAPTURE_DIR,'controls.json'),JSON.stringify(results));
+});
+
 if(process.env.ASSIST_RECEIPT_CHOICE_PROOF)test('receipt period buttons submit scoped read requests without replacing a draft',async t=>{
  const fs=require('node:fs');
  const fixture=JSON.parse(fs.readFileSync(process.env.ASSIST_RECEIPT_CHOICE_PROOF,'utf8'));

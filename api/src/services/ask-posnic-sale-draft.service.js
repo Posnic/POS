@@ -69,6 +69,7 @@ function choice(row, channel) {
   return {
     ...(channel === 'pos' && String(row.open_price) !== 'true' && Number.isFinite(price) && price > 0
       ? { selling_price: price } : {}),
+    ...(channel === 'pos' && typeof row.unit === 'string' && row.unit.trim() ? {unit:row.unit.trim().slice(0,48)} : {}),
     id: String(row._id),
     name: row.variant_value && !String(row.name).toLowerCase().includes(String(row.variant_value).toLowerCase())
       ? row.name + ' (' + row.variant_value + ')' : row.name,
@@ -109,7 +110,7 @@ async function searchPage(model, items, text, channel, after) {
   };
   const find = (filter, limit=9) => catalogMatches(items
     .find(model.getContextMatch(filter), {
-      projection: { name: 1, ...(channel === 'pos' ? {selling_price: 1, open_price: 1} : {}), channel_hours: 1, variant_value: 1, itemid: 1, sku: 1, barcode_id: 1 },
+      projection: { name: 1, ...(channel === 'pos' ? {selling_price: 1, open_price: 1, unit: 1} : {}), channel_hours: 1, variant_value: 1, itemid: 1, sku: 1, barcode_id: 1 },
     })
     .sort({ name: 1, _id: 1 })
     .maxTimeMS(2000), limit, channel, model.timeZone);
@@ -140,6 +141,28 @@ async function searchPage(model, items, text, channel, after) {
   const choices = rows.slice(0,8).map(row => choice(row, channel));
   return {choices,...(rows.length>8 ? {next_after:choices[7].id} : {})};
 }
+// Unit aliases describe a single catalog selling unit. Never infer a pack
+// size or convert between weight, volume and pieces.
+const sellingUnits = [
+  ['carton','cartons'], ['pack','packs'], ['packet','packets'], ['box','boxes'],
+  ['can','cans'], ['bag','bags'], ['bottle','bottles'], ['piece','pieces','pc','pcs'],
+  ['kg','kilo','kilos','kilogram','kilograms'], ['g','gram','grams'],
+  ['l','liter','liters','litre','litres'], ['ml','milliliter','milliliters','millilitre','millilitres'],
+];
+function sellingUnit(word) {
+  return sellingUnits.find(group => group.includes(word.toLowerCase()));
+}
+function packageQuery(query) {
+  const prefix = /^([a-z]+)\s+of\s+(.+)$/i.exec(query);
+  const suffix = !prefix && /^(.+?)\s+([a-z]+)$/i.exec(query);
+  if (!prefix && !suffix) return;
+  const label = prefix ? prefix[2] : suffix[1];
+  const units = sellingUnit(prefix ? prefix[1] : suffix[2]);
+  // Keep numbered sizes such as "Milk 500 ml" intact.
+  if (!units || /\d$/.test(label)) return;
+  return {label,units};
+}
+
 async function matchItem(model, items, query, { allowMissing = false, forSale = false, channel } = {}) {
   const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const exact = new RegExp('^' + escaped + '$', 'i');
@@ -204,6 +227,23 @@ async function matchItem(model, items, query, { allowMissing = false, forSale = 
     const family = await findMatches([{ variant_parent_name: exact }]);
     if (family.length) throw chooseItem(query, family, forSale ? channel : undefined);
   }
+  if (!matches.length && forSale && channel === 'pos') {
+    const pack = packageQuery(query);
+    if (pack) {
+      const label = pack.label.replace(/[.*+?^$()|[\]{}\\]/g, '\\$&');
+      const name = new RegExp('^' + label + '$', 'i');
+      matches = await findMatches([{name, unit:new RegExp('^(?:' + pack.units.join('|') + ')$', 'i')}]);
+      if (!matches.length && !allowMissing) {
+        const otherUnits = await findMatches([{name}]);
+        if (otherUnits.length) {
+          const error = chooseItem(query, otherUnits, channel);
+          error.requestedUnit = pack.units[0];
+          error.message = 'No matching selling unit for "' + query + '". Check the catalog unit before choosing a replacement.';
+          throw error;
+        }
+      }
+    }
+  }
   if (!matches.length && allowMissing) return null;
   if (!matches.length) {
     const packageName =
@@ -238,6 +278,7 @@ async function resolveItems(model, linesText, channel, picker = false) {
         }
         error.picker = {
           choices: error.itemChoices,
+          ...(error.requestedUnit ? {requestedUnit:error.requestedUnit} : {}),
           query: row.query,
           quantity: row.qty,
           line: rows.indexOf(row),
@@ -346,4 +387,4 @@ async function validate(model, payload) {
       );
   }
 }
-module.exports = { CatalogReviewError, eligibleAlternative, parse, resolveItems, prepare, validate, matchItem, chooseItem, searchChoices, searchPage };
+module.exports = { sellingUnit, CatalogReviewError, eligibleAlternative, parse, resolveItems, prepare, validate, matchItem, chooseItem, searchChoices, searchPage };

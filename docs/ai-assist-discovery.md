@@ -321,6 +321,12 @@ node --test --test-name-pattern="report contract rejects incomplete" tests/ai-as
 The registry test exercises shared envelope validation for each report.
 Domain calculations and approval flows require their own workflow tests.
 
+## Cash checkout and selling units
+
+For POS cash previews, the catalog resolves exact product names before using a selling unit to narrow a search. A count can precede the product or follow it in spoken form. Repeated name and number pairs support counter shorthand. A lone numeric suffix stays in the product name.
+
+If the outlet has the product but cannot supply the requested unit, the clarification response can include `item_picker.requestedUnit` and a `unit` on each choice. Display both. A replacement keeps the numeric count and all other lines. Never infer a conversion ratio. Submit the selected ID for a new preview, display `receipt_summary.lines[].unit` when present and confirm only the reviewed basket. A changed catalog unit invalidates confirmation. Retry the same review ID if the outcome is uncertain.
+
 ## Future connector
 
 An MCP adapter can use this catalog for discovery after delegated authorization is implemented. The parameters describe planner input, not a generic execution API. The adapter must keep credentials outside prompts, validate inputs on the server, respect signed reviews, and independently verify mutations. External MCP and OAuth access are not enabled by this endpoint.

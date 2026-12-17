@@ -2758,4 +2758,9 @@
     font-weight: 600;
 }
 #ai-assist-chat .assist-draft-warning .assist-inline-action:hover { background: #104891; }
+#ai-assist-chat .assist-selling-unit { display:block; font-size:12px; opacity:.85; overflow-wrap:anywhere; }
+#ai-assist-chat .assist-unit-warning {
+    border-inline-start:3px solid #cf8719; background:rgba(230,153,15,.1);
+    padding:10px 12px; margin:0 0 12px; border-radius:6px; line-height:1.5;
+}
 #ai-assist-chat .assist-feed .assist-answer[tabindex="-1"]:focus-visible { outline:2px solid currentColor; outline-offset:-2px; border-radius:6px; }

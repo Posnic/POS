@@ -4593,6 +4593,7 @@ $(function () {
         for(const item of bill.lines){
             const row=$('<tr>').appendTo(rows);
             const name=$('<td>').text(item.item_name).appendTo(row);
+            if(typeof item.unit==='string' && item.unit)$('<small class="assist-selling-unit">').text(item.unit).appendTo(name);
             if(item.customer_price===true)$('<small class="assist-customer-price">').text(i18n.t('lang_customer_price','Customer price')).appendTo(name);
             if(item.discount_amount||item.discount_percentage)$('<small>').text(item.discount_amount?
                 i18n.t('lang_discount_amount','Discount amount')+' '+money(item.discount_amount):
@@ -6579,7 +6580,7 @@ $(function () {
             if(editor||busy||revision!==turn)return;
             editor=$('<div class="assist-cart-editor">').appendTo(card);
             const draft=bill.lines.map(row=>({
-                id:row.item_id,name:row.item_name,qty:String(row.qty),
+                id:row.item_id,name:row.item_name+(row.unit?' · '+row.unit:''),qty:String(row.qty),
                 fixed:!row.manual_discount && (row.discount_amount || row.discount_percentage),
                 original:row.manual_discount ? row.discount_percentage : 0,
                 percent:row.manual_discount ? String(row.discount_percentage) : ''
@@ -7661,6 +7662,11 @@ $(function () {
         host.addClass('assist-item-choice');
         const state={host,cart,picker};
         salePicker=state;
+        if(typeof picker.requestedUnit==='string' && picker.requestedUnit){
+            $('<p class="assist-unit-warning" role="status">')
+                .text('Requested unit: '+picker.requestedUnit+'. Choosing a replacement uses '+picker.quantity+' of its selling unit. No conversion is applied.')
+                .appendTo(host);
+        }
         const field=searchItems(host,picker.query,picker.choices,revision,(item,keyboardChoice)=>{
             if(salePicker!==state || sending || (cart && cart!==pendingCash))return;
             const lines=picker.lines.slice();
@@ -7731,7 +7737,7 @@ $(function () {
             choices.forEach(item=>{
                 const option=$('<button type="button" class="assist-inline-action assist-picker-item">').appendTo(list);
                 $('<strong>').text(item.name).appendTo(option);
-                if(item.code)$('<small>').text(item.code).appendTo(option);
+                if(item.code || item.unit)$('<small>').text([item.code,item.unit].filter(Boolean).join(' · ')).appendTo(option);
                 if(pricing && Number.isFinite(item.selling_price)){
                     const amount=pricing.cart?.currency?pricing.cart.currency+' '+item.selling_price.toFixed(pricing.cart.digits):String(item.selling_price);
                     const mismatch=pricing.quote!=null && Number(pricing.quote)!==item.selling_price;

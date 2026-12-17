@@ -181,12 +181,16 @@ async function chatLines(req, text, { deferChoices = false, forSale = false, cha
       }
     }
     parts = expanded;
+    // Only repeated name-count pairs indicate counter shorthand. A lone
+    // trailing number stays in the name. Exact numbered products still win.
+    const paired = forSale && channel === 'pos' && parts.length > 1 &&
+      parts.every(part=>/^[^\d,]+\s+[1-9]\d?$/.test(part) && !counted.test(part));
     if (lines.length + parts.length > 30)
       throw Object.assign(new Error('Enter up to 30 item lines.'), { statusCode: 400 });
     for (const part of parts) {
       const name = part.trim(),
         match = name.match(counted) || name.match(compact);
-      const tail = tailCount(name);
+      const tail = tailCount(name) || (paired && /^(.+?)\s+([1-9]\d?)$/.exec(name));
       const exact = (match || tail) && await lookup(name);
       // A quantity after a numbered product ("7 Up six") belongs to the whole name.
       const suffix = tail && !exact && !match?.[2] && (!match || await lookup(tail[1])) ? tail : null;

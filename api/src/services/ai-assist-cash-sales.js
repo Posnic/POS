@@ -6,7 +6,7 @@ const access = require('./ai-assist-access');
 const platform = require('./ask-posnic-platform.service');
 const money = require('../utils/currency');
 const drafts = require('./ask-posnic-sale-draft.service');
-const { chatLines, startsWithQuantity, hasTrailingSpokenQuantity, cartQuantity } = require('./ai-assist-order-lines');
+const { chatLines, spokenNumber, startsWithQuantity, hasTrailingSpokenQuantity, cartQuantity } = require('./ai-assist-order-lines');
 const { allowed } = require('./ai-assist-operator');
 const { computeLineTax } = require('./tax-engine');
 const dashboard = require('../controllers/dashboard.controller');
@@ -60,6 +60,19 @@ function pricedBasket(question) {
 // resolution and pricing, including quantities, variants and quoted prices.
 // Counter shorthand requires an explicit cash tender and a quantity on
 // every line. Keep product spelling intact for outlet catalog resolution.
+// Accept an explicitly labelled count after a product, including "Tea
+// three boxes". The unit remains part of the query for catalog validation.
+function counterLine(part, localCounts) {
+  const words = part.trim().split(/\s+/);
+  const unit = words.length > 2 && drafts.sellingUnit(words.at(-1)) ? words.pop() : '';
+  const last = words.at(-1);
+  const amount = localCounts?.get(last.toLowerCase()) ?? spokenNumber(last);
+  if (words.length > 1 && amount > 0 && !startsWithQuantity(part) && (unit || localCounts?.has(last.toLowerCase()))) {
+    return amount + ' ' + words.slice(0,-1).join(' ') + (unit ? ' '+unit : '');
+  }
+  return part;
+}
+
 function counterLanguage(command) {
   // Only interpret transliterated counts with an explicit cash ending.
   // Preserve units, product names and alternatives for the catalog picker.
@@ -71,7 +84,7 @@ function counterLanguage(command) {
   const order = command.slice(0,payment.index).replace(/^jaldi karo,\s*/i,'')
     .replace(/ (?:le lo|lelo|ke liye bill bana dijiye)$/i,'');
   const parts = order.split(/,\s*(?:aur )?|\s+aur\s+/i).map(part =>
-    part.replace(/^(\S+)(?=\s)/,word => counts.get(word.toLowerCase()) || word));
+    counterLine(part.replace(/^(\S+)(?=\s)/,word => counts.get(word.toLowerCase()) || word),counts));
   if (parts.some(part=>!startsWithQuantity(part))) return command;
   return parts.join(', ') + ', cash';
 }
@@ -87,8 +100,14 @@ function countedCashOrder(command) {
   if (!suffix) return;
   const order = text.slice(0, suffix.index).replace(/(?:,? please|,|[?!])$/i, '').trim();
   if (/[;?!:%₹$]|\b(?:not|no|never|if|or|without|except|instead|cancel|refund|return|paid|credit|upi|card|discount|change|split|cash|purchase|sales?|report|yesterday|today|receipt|bills?|expense|balance)\b/i.test(order)) return;
+  const labelled = /^([^,]+),\s*(\d+(?:\.\d{1,3})?)\s*(?:qty|quantity)$/i.exec(order);
+  if (labelled && !startsWithQuantity(labelled[1])) return labelled[2]+' x '+labelled[1];
   const parts = order.split(/,\s*(?:and\s+)?|\s+and\s+/i);
   if (parts.every(part => startsWithQuantity(part) || hasTrailingSpokenQuantity(part))) return order;
+  if (parts.length>1 && parts.every(part=>/^[^\d,]+\s+[1-9]\d?$/.test(part))) return order;
+  const labelledParts = parts.map(part=>counterLine(part));
+  if (labelledParts.every(part=>startsWithQuantity(part) || hasTrailingSpokenQuantity(part)))
+    return labelledParts.join(', ');
 }
 
 function checkoutCommand(question) {
@@ -443,13 +462,14 @@ function checkoutSummary(bill, offer) {
     total: bill.total,
     tax: bill.tax,
     lines: bill.lines.map(
-      ({ item_id, item_name, qty, unit_price, discount_amount, discount_percentage, manual_discount, price_rule }, index) => ({
+      ({ item_id, item_name, qty, unit, unit_price, discount_amount, discount_percentage, manual_discount, price_rule }, index) => ({
         line_total: rounded(rows[index].total),
         line_tax: rounded(rows[index].tax),
         ...(price_rule ? {customer_price:true} : {}),
         ...(manual_discount ? {manual_discount:true} : {}),
         item_id,
         item_name,
+        ...(typeof unit === 'string' && unit.trim() ? {unit:unit.trim().slice(0,48)} : {}),
         qty,
         unit_price,
         discount_amount,
@@ -567,7 +587,7 @@ async function prepareReview(req, linesText, quotedRupees, reviewId, discountPer
       (line) =>
         line.qty +
         ' × ' +
-        line.item_name +
+        line.item_name + (line.unit ? ' (' + line.unit + ')' : '') +
         ' @ ' +
         line.unit_price.toFixed(bill.currencyDigits ?? 2) + (line.price_rule ? ' (customer price)' : '') +
         (line.discount_amount

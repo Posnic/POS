@@ -6136,7 +6136,7 @@ if(process.env.ASSIST_SEALED_TRIAL)test('sealed checkout and receipt tasks exerc
   const started=new Date().toISOString();
   fs.writeFileSync(dest,'',{flag:'wx'});
   fs.writeFileSync(path.join(dir,'trial.json'),JSON.stringify({started,build:dataset.build,seal:digest(raw),fixtures,rates,
-    sources:Object.fromEntries(['services/ask-posnic.service','services/ai-assist-cash-sales','services/ai-assist-order-lines','services/ask-posnic-routing','services/ask-posnic-conversation','controllers/ask-posnic.controller'].map(f=>[f,digest(fs.readFileSync(require.resolve('../../src/'+f)))])),
+    sources:Object.fromEntries(['services/ask-posnic.service','services/ai-assist-cash-sales','services/ai-assist-order-lines','services/ask-posnic-sale-draft.service','services/ask-posnic-routing','services/ask-posnic-conversation','controllers/ask-posnic.controller'].map(f=>[f,digest(fs.readFileSync(require.resolve('../../src/'+f)))])),
     test:digest(fs.readFileSync(__filename)),route:'POST /api/ask-posnic/ask',mode:'ask'}));
   let last=0;
   for(let pass=1;pass<=3;pass++)for(const task of tasks){
@@ -37656,3 +37656,71 @@ if(process.env.ASSIST_INACTIVE_UI)for(const width of [320,768,1440])for(const st
     await panel.screenshot({path:path.join(dir,id+'-restored.png')});
   });
 }
+
+test('selling units bind checkout to catalog and preserve basket on replacement',async t=>{
+  const customer=new ObjectId();
+  await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,cash_register_enable:false}});
+  const register=new ObjectId(), tills=db.collection('cashregister');
+  const device=require('../../src/utils/device-id.util').getRequestDeviceId({ip:'127.0.0.1',headers:{'user-agent':'node'}});
+  const till=(await tills.insertOne({...scope,register_id:register,register_status:'Opened',current_user_id:owner,
+    lock_device_id:device,register_sales:[],opening_float:100})).insertedId;
+  t.after(async()=>{
+    await tills.deleteOne({_id:till});
+    await db.collection('branches').updateOne({_id:branch},{$set:{cash_register_enable:false,register:[]}});
+  });
+  await db.collection('branches').updateOne({_id:branch},{$set:{cash_register_enable:true,register:[{register_id:register}]}});
+  await item('WATER',{name:'Water',selling_price:15});
+  await item('SMALL',{name:'Phone',selling_price:45});
+  await item('BERRY',{name:'Berry',selling_price:20});
+  const oat=await item('OAT',{name:'Oat Drink',unit:'carton',selling_price:50});
+  await item('MINT',{name:'Mints',unit:'pack',selling_price:5});
+  await item('SODA',{name:'Soda',unit:'bottle',selling_price:12});
+  await item('OTHER-SODA',{name:'Soda',unit:'carton',branch_id:otherBranch});
+  const question='Oat Drink two cartons, Mints four packs, cash';
+  const review=await ask(question);
+  assert.deepEqual(review.receipt_summary.lines.map(l=>[l.item_name,l.qty,l.unit]),[['Oat Drink',2,'carton'],['Mints',4,'pack']]);
+  assert.equal(review.receipt_summary.total,120);
+  assert.deepEqual((await ask('Water 2, Phone 5, Berry 1, cash')).receipt_summary.lines.map(l=>l.qty),[2,5,1]);
+  const request='Two Soda cartons, 3 Water, cash';
+  const response=await nativeFetch(url+assistant+'ask',{method:'POST',
+  headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'},
+  body:JSON.stringify({question:request})});
+  const error=await response.json();
+  assert.equal(response.status,400,JSON.stringify(error));
+  const p=error.item_picker;
+  assert.equal(p.requestedUnit,'carton',JSON.stringify(error));
+  assert.deepEqual(p.choices.map(c=>[c.code,c.unit]),[['SODA','bottle']]);
+  assert.equal(p.quantity,2);
+  const lines=p.lines.slice();
+  lines[p.line]=p.quantity+' x '+p.choices[0].id;
+  const picked=await ask('Sell '+lines.join('\n')+' for cash');
+  assert.deepEqual(picked.receipt_summary.lines.map(l=>[l.item_name,l.qty]),[['Soda',2],['Water',3]]);
+  assert.equal(picked.receipt_summary.total,69);
+  const before=await db.collection('sales').countDocuments(scope);
+  assert.equal((await db.collection('items').updateOne({_id:oat},{$set:{unit:'box'}})).modifiedCount,1);
+  await post('cash-sales/'+review.cash_review+'/confirm',{}, {status:400});
+  assert.equal(await db.collection('sales').countDocuments(scope),before);
+  const snapshot=async()=>({
+    stock:await db.collection('items').find({...scope,itemid:{$in:['SODA','WATER']}},{projection:{_id:0,itemid:1,available_quantity:1}}).sort({itemid:1}).toArray(),
+    sales:await db.collection('sales').find(scope,{projection:{sales_total:1,payment_status:1,payment_mode:1,'items.item_name':1,'items.item_quantity':1}}).toArray(),
+    movements:await db.collection('stocklogs').find({},{projection:{_id:0,opening_balance:1,closing_balance:1}}).sort({closing_balance:1}).toArray(),
+    payments:(await tills.findOne({_id:till})).register_sales.map(({sales_id,register_amount})=>({sales_id,register_amount}))
+  });
+  const initial=await snapshot();
+  const route='cash-sales/'+picked.cash_review+'/confirm';
+  await post(route);
+  const saved=await snapshot();
+  await post(route);
+  const retried=await snapshot();
+  assert.deepEqual(retried,saved);
+  assert.deepEqual([initial.payments,initial.sales,initial.movements],[[],[],[]]);
+  assert.deepEqual(saved.payments.map(p=>p.register_amount),[69]);
+  assert.equal(saved.sales[0].payment_mode,'Cash');
+  assert.deepEqual(saved.sales[0].items.map(i=>i.item_quantity),[2,3]);
+  assert.deepEqual(initial.stock.map(i=>i.available_quantity),[10,10]);
+  assert.deepEqual(saved.stock.map(i=>i.available_quantity),[8,7]);
+  assert.deepEqual(saved.sales.map(i=>[i.sales_total,i.payment_status]),[[69,'Paid']]);
+  assert.deepEqual(saved.movements.map(m=>[m.opening_balance,m.closing_balance]),[[10,7],[10,8]]);
+  if(process.env.ASSIST_PACK_PROOF)fs.writeFileSync(process.env.ASSIST_PACK_PROOF,JSON.stringify({question,review,request,error,picked,before,initial,saved,retried}));
+});

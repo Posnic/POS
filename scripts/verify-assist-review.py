@@ -1791,6 +1791,59 @@ def verify(archive):
             for width in widths:
                 for state in ("period", "results"):
                     require(digest(receipt_file(f"Receipt-{state}-{width}.png")) in images, "Receipt screenshots")
+        packs = "Retest/pack-units/"
+        if any(k.startswith(packs) for k in names) or 'id="proof101"' in page:
+            def pack_file(file):
+                return archive.read(packs + file)
+
+            info = read(packs + "trial.json")
+            require(digest(pack_file("attempts.jsonl")) == "ab28d594c0bfb3efdb7a3278d53de872010c781b521edb3a3668abc9df375cf5" and
+                    digest(pack_file("trial.json")) == "e30cdca1847032f6ef815283c36cf1eb61c7c2482bdb5f663e6e10c1ec1fcb74" and
+                    len(info["sources"]) == 7 and info["started"] > read(periods + "trial.json")["started"],
+                    "Selling unit replay provenance")
+            attempts101 = [json.loads(line) for line in pack_file("attempts.jsonl").splitlines()]
+            verify_sealed_trial(info, seal, attempts101)
+            summary = (f'{sum(a["ok"] for a in attempts101[:100])}/100 first attempts · '
+                       f'{sum(a["ok"] for a in attempts101)}/200 including repeats.')
+            require(summary in page and pack_file("revision.txt").decode() in page and
+                    page.count("<h3>Order 0") == 99,
+                    "Selling unit replay page")
+            rows101 = workflow_rows(pack_file("full.tap").decode())
+            require(rows101[-1]["title"] == "selling units bind checkout to catalog and preserve basket on replacement" and
+                    rows101[:-1] ==
+                    workflow_rows(archive.read(periods + "full.tap").decode()) and
+                    b"232 passed, 232 total" in pack_file("unit.txt") and
+                    {"# pass 37", "# fail 0", "# skipped 0"} <= set(pack_file("ui.tap").decode().splitlines()),
+                    "Selling unit replay checks")
+            fixture = read(packs + "pack.json")
+            review = fixture["review"]["receipt_summary"]
+            picker = fixture["error"]["item_picker"]
+            require([(l["unit"], l["qty"]) for l in review["lines"]] == [("carton", 2), ("pack", 4)] and
+                    review["total"] == 2*50 + 4*5 and fixture["before"] == 0 and
+                    picker["requestedUnit"] == "carton" and picker["quantity"] == 2 and
+                    [(c["code"], c["unit"]) for c in picker["choices"]] == [("SODA", "bottle")], "Catalog units")
+            initial, saved = fixture["initial"], fixture["saved"]
+            require(saved == fixture["retried"] and all(initial[k] == [] for k in ("movements", "payments", "sales"))
+                    and len(saved["sales"]) == 1, "Checkout retry")
+            sale = saved["sales"][0]
+            expected_total = 2*12 + 3*15
+            require(sale["payment_status"] == "Paid" and sale["payment_mode"] == "Cash" and
+                    sale["sales_total"] == expected_total and
+                    saved["payments"] == [{"sales_id": sale["_id"], "register_amount": expected_total}] and
+                    [(l["item_name"], l["item_quantity"]) for l in sale["items"]] == [("Soda", 2), ("Water", 3)],
+                    "Replacement bill and register")
+            require([[(v["itemid"], v["available_quantity"]) for v in state["stock"]] for state in (initial, saved)] ==
+                    [[("SODA", 10), ("WATER", 10)], [("SODA", 8), ("WATER", 7)]] and
+                    [(m["opening_balance"], m["closing_balance"]) for m in saved["movements"]] == [(10, 7), (10, 8)],
+                    "Replacement stock")
+            widths = (320, 390, 768, 1440)
+            controls = read(packs + "controls.json")
+            require([r["width"] for r in controls] == list(widths) and
+                    all(r["overflow"] <= 1 and r["sent"] == "Sell 2 x " + picker["choices"][0]["id"] +
+                        "\n3 x Water for cash" for r in controls), "Keyboard replacement")
+            for width in widths:
+                for state in ("Package", "Basket"):
+                    require(digest(pack_file(f"{state}-{width}.png")) in images, "Basket screenshots")
         for name, start, stop, step in (("Cash previews", 0, 100, 2), ("Receipts", 1, 100, 2), ("Combined", 0, 100, 1)):
             row = f"<tr><td>{name}</td>"
             for records in (attempts, replay):
