@@ -50,6 +50,28 @@ for (const item of [...reports,...actions]) {
       omitted.push(gate);
     }
     const accepts = ajv.compile(item.outputSchema);
+    if(name==='stockValuation'){
+      assert.deepEqual(item.components,['Answer','Clarification','Metrics','Chart','Table']);
+      assert.ok(item.userActions.includes('Download filtered CSV'));
+      const valuation={count:1,digits:2,currency:'INR',fullNote:'Current outlet'};
+      const presentation={version:1,title:'Stock',layout:'visitHistory',paginate:true,valuation,
+        itemIds:['a'.repeat(24)],columns:['Name','SKU','Group','Quantity','Price (INR)','Cost (INR)','Retail (INR)','Status'],
+        rows:[['Tea','T','Drinks','1','2','2.00','—','Check retail']]};
+      const packet={intent:item.intent,presentation,pageHashes:['a'.repeat(64)]};
+      assert.ok(accepts(packet));
+      contract.checkReportViews(packet);
+      for(const change of [{itemIds:['missing']},{itemIds:Array(2).fill(presentation.itemIds[0])},
+          {valuation:{...valuation,digits:5}},{valuation:{...valuation,currency:'inr'}},{layout:'other'},
+          {rows:[['incomplete']]},{paginate:false}]){
+        const invalid={...packet,presentation:{...presentation,...change}};
+        assert.equal(accepts(invalid),false);
+        assert.throws(()=>contract.checkReportViews(invalid),{code:'ASSIST_INVALID_REPORT'});
+      }
+      assert.equal(accepts({...packet,pageHashes:['short']}),false);
+      for(const pageHashes of [null,[],['short'],['a'.repeat(64),'b'.repeat(64)]]){
+        assert.throws(()=>contract.checkReportViews({...packet,pageHashes}),{code:'ASSIST_INVALID_REPORT'});
+      }
+    }
     const view={version:1,title:'Totals',columns:['Metric','Value'],rows:[['Profit',12]]};
     for (const [body,expected] of [
       [{answer:'Done'},true],[{summary:'Result'},true],[{presentation:view},true],

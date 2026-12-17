@@ -1690,6 +1690,33 @@ $(function () {
           typeof pair[0]==='string' && !!pair[0].trim() &&
           (typeof pair[1]==='string' ? !!pair[1].trim() : Number.isFinite(pair[1]))));
     }
+    // Stock values are fixed-point strings. A missing decimal place must
+    // never shift a filtered total by a factor of ten.
+    function valuationRows(view, digits) {
+      if (!Array.isArray(view.itemIds) || view.itemIds.length!==view.rows.length ||
+          new Set(view.itemIds).size!==view.rows.length ||
+          !view.itemIds.every(id=>typeof id==='string' && /^[a-f0-9]{24}$/.test(id))) return false;
+      const amount=new RegExp('^(?:0|[1-9][0-9]*)'+(digits?'\\.[0-9]{'+digits+'}':'')+'$');
+      return view.rows.every(row=>Array.isArray(row) && row.length===8 &&
+        row.every(cell=>typeof cell==='string') &&
+        [5,6].every(i=>row[i]==='—' || amount.test(row[i])));
+    }
+
+    function valuationPreview(view, report) {
+      const intent=report?.intent;
+      if (view.valuation===undefined) return true;
+      const {count,currency,digits,fullNote}=view.valuation || {};
+      if (report.pageHashes!==undefined && (!Array.isArray(report.pageHashes) ||
+          report.pageHashes.length!==Math.ceil(count/200) ||
+          !report.pageHashes.every(hash=>typeof hash==='string' && /^[a-f0-9]{64}$/.test(hash)))) return false;
+      return intent==='stock_valuation' && view.layout==='visitHistory' && view.paginate===true &&
+        Number.isSafeInteger(count) && count>=0 && view.rows.length===Math.min(count,50) &&
+        Number.isInteger(digits) && digits>=0 && digits<=4 &&
+        typeof currency==='string' && /^[A-Z]{3}$/.test(currency) &&
+        typeof fullNote==='string' && !!fullNote.trim() && view.columns.length===8 &&
+        view.columns.slice(4,7).every(label=>typeof label==='string' && label.endsWith('('+currency+')')) &&
+        valuationRows(view,digits);
+    }
     function reportShape(view, report, paginate) {
         const intent=report?.intent;
         const employee=['employee_performance','employee_ranking'].includes(intent);
@@ -1700,7 +1727,7 @@ $(function () {
         const text=value=>typeof value==='string' && !!value.trim();
         return reportMetadata(view) && view.version===1 && text(view.title) && Array.isArray(view.columns) &&
             view.columns.length>=2 && view.columns.length<=width && view.columns.every(label=>typeof label==='string') &&
-            Array.isArray(view.rows) && view.rows.length<=limit && (view.rows.length>0 || text(view.note)) &&
+            Array.isArray(view.rows) && view.rows.length<=limit && valuationPreview(view,report) && (view.rows.length>0 || text(view.note)) &&
             view.rows.every(row=>Array.isArray(row) && row.length===view.columns.length &&
                 row.every(value=>value===null || typeof value==='string' || Number.isFinite(value)));
     }
@@ -2427,7 +2454,9 @@ $(function () {
                             }catch(error){
                                 if(!current())return;
                                 const stale=error.message.startsWith('Inventory changed');
-                                status.text((stale?'Inventory changed. Run the valuation again.':'Unable to load all products. Try again.')+' Showing the original preview.');
+                                const message=stale?'Inventory changed. Run the valuation again.':
+                                    !window.crypto?.subtle?error.message:'Unable to load all products. Try again.';
+                                status.text(message+' Showing the original preview.');
                                 box.attr('data-state',stale?'stale':'preview');
                                 load.prop('disabled',stale);
                             }
@@ -3659,7 +3688,36 @@ $(function () {
         if(seen.size)saveCsv(parts,'outstanding-purchase-orders');
         return seen.size;
     }
+    function valuationSnapshot(report) {
+        if(!window.crypto?.subtle)throw Error('Use a secure POS connection to verify this inventory report.');
+        const view=report.presentation;
+        const {count,digits}=view.valuation;
+        const preview=new Map(view.itemIds.map((id,i)=>[id,view.rows[i]]));
+        const changed=()=>{throw Error('Inventory changed. Run the valuation again before downloading.');};
+        let previous='', seen=0;
+        return async page=>{
+            if(!Array.isArray(page.rows) || page.rows.length!==Math.min(200,count-seen) ||
+                !page.rows.length || JSON.stringify(page.columns)!==JSON.stringify(view.columns) ||
+                !valuationRows(page,digits))changed();
+            const pairs=page.itemIds.map((id,i)=>{
+                if(id<=previous)changed();
+                previous=id;
+                const row=page.rows[i];
+                if(preview.has(id)){
+                    if(JSON.stringify(row)!==JSON.stringify(preview.get(id)))changed();
+                    preview.delete(id);
+                }
+                return [id,row];
+            });
+            seen+=pairs.length;
+            if(seen<count ? page.after!==previous : page.after!=null || preview.size)changed();
+            const bytes=new TextEncoder().encode(JSON.stringify([page.columns,pairs]));
+            const digest=await window.crypto.subtle.digest('SHA-256',bytes);
+            if(Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('')!==page.pageHash)changed();
+        };
+    }
     async function exportCatalog(report,current,collect){
+        const verify=report.intent==='stock_valuation' && report.presentation?.valuation && valuationSnapshot(report);
         const parts=['\uFEFF'];
         let count=0, after=null, roleScope, pageIndex=0;
         do {
@@ -3668,6 +3726,10 @@ $(function () {
             if(['stock_valuation','margin_review'].includes(report.intent) && (!page.pageHash || page.pageHash!==report.pageHashes?.[pageIndex++] ||
                 Boolean(page.after)!==(pageIndex<report.pageHashes.length)))
                 throw Error(report.intent==='margin_review'?'Prices changed. Run the pricing review again.':'Inventory changed. Run the valuation again before downloading.');
+            if(verify){
+                await verify(page);
+                if(!current())return 0;
+            }
             if(count && roleScope!==page.costVisible)throw Error('Report access changed. Run the report again.');
             if(!count){parts.push(csvRow(page.columns));roleScope=page.costVisible;}
             if(collect)collect(page);

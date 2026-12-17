@@ -29339,7 +29339,7 @@ if(process.env.VAL_DETAIL_DIR)for(const width of [320,390,768,1440])test('full v
   t.after(()=>browser.close());
   const question='Show current stock valuation.', panel='#ai-assist-chat', group=panel+' .assist-valuation', load=group+' .assist-load-stock';
   const result={width,question,docs};
-  for(const stale of [false,true]){
+  for(const stale of ['inconsistent',false,true]){
     const page=await browser.newPage(),touch=width<1024;
     page.setDefaultTimeout(9000);
     const errors=await require('./responsive-checkout.cjs').openTill(page,url,{width,height:width===320?568:850,isMobile:touch,hasTouch:touch},
@@ -29358,13 +29358,32 @@ if(process.env.VAL_DETAIL_DIR)for(const width of [320,390,768,1440])test('full v
     await page.type(search,'BIN200');
     assert.equal(await page.$$(panel+' tbody tr').then(rows=>rows.length),0);
     assert.equal(await page.$eval(group+' .assist-record-actions button',n=>n.getClientRects().length),0);
-    if(stale)await db.collection('items').updateOne({_id:docs[200]._id},{$set:{company_price:6}});
+    if(stale==='inconsistent'){
+      // Keep the original page digest but change a valid-looking amount after transport.
+      await page.evaluate(()=>{
+        const request=PosnicPro.request;
+        PosnicPro.request=(o,ok,...args)=>request.call(PosnicPro,o,response=>{
+          if(o.url==='ask-posnic/reports/catalog' && response.data?.after===null){
+            window.originalCost=response.data.rows[0][5];
+            response.data.rows[0][5]='900.00';
+          }
+          ok(response);
+        },...args);
+      });
+    }else if(stale)await db.collection('items').updateOne({_id:docs[200]._id},{$set:{company_price:6}});
     await click(load);
     await page.waitForFunction(sel=>document.querySelector(sel).dataset.state!=='preview',{},group);
     const state=await page.$eval(group,n=>n.dataset.state);
     assert.equal(state,stale?'stale':'complete');
     assert.deepEqual(pages.map(p=>p.rows.length),[200,3]);
     if(stale){
+      if(stale==='inconsistent'){
+        result.inconsistent={original:await page.evaluate(()=>window.originalCost),received:'900.00',
+          status:await page.$eval(group,n=>n.innerText),rows:await page.$$eval(panel+' tbody tr',rows=>rows.length)};
+        assert.equal(result.inconsistent.original,'4.67');
+        await page.$eval(group,n=>n.scrollIntoView({block:'center',behavior:'instant'}));
+        await page.screenshot({path:prefix+'-inconsistent.png'});
+      }
       result.stale=await page.$eval(group,n=>n.innerText);
       assert.match(result.stale,/Inventory changed/);
       assert.equal(await page.$$(panel+' tbody tr').then(rows=>rows.length),0);
@@ -29399,6 +29418,22 @@ if(process.env.VAL_DETAIL_DIR)for(const width of [320,390,768,1440])test('full v
         assert.equal(finished.size,count,JSON.stringify(result.downloads));
       };
       await cdp.send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:destination,eventsEnabled:true});
+      await page.evaluate(()=>{
+        const request=PosnicPro.request;
+        PosnicPro.request=(o,ok,...args)=>request.call(PosnicPro,o,response=>{
+          if(o.url==='ask-posnic/reports/catalog' && response.data?.after===null){
+            PosnicPro.request=request;
+            response.data.rows[0][6]='99.00';
+          }
+          ok(response);
+        },...args);
+      });
+      await click(panel+' button::-p-text(Download full CSV)');
+      const failure=await page.waitForSelector(panel+' [role=status][data-error=true]',{visible:true});
+      result.invalidDownload=await failure.evaluate(n=>n.innerText);
+      assert.match(result.invalidDownload,/Inventory changed/);
+      assert.deepEqual(result.downloads,[]);
+      assert.deepEqual(fs.readdirSync(destination),[]);
       await click(panel+' button::-p-text(Download full CSV)');
       await waitForDownloads(1);
       const file=path.join(destination,'stock_valuation.csv');
@@ -29459,6 +29494,10 @@ test('inventory valuation reconciles exact decimal extensions and scoped exports
   await setMode('read');
   const question='Show current stock valuation.';
   const empty=await ask(question);
+  const discover=async auth=>(await call(assistant+'capabilities?version=3',auth)).reports.find(r=>r.name==='stockValuation');
+  const advertised=await discover();
+  const accepts=new (require('ajv'))().compile(advertised.outputSchema);
+  assert.ok(accepts(empty),JSON.stringify(accepts.errors));
   assert.deepEqual(empty.presentation.rows,[],JSON.stringify(empty));
   const source=[];
   async function add(sku,fields){
@@ -29515,14 +29554,19 @@ test('inventory valuation reconciles exact decimal extensions and scoped exports
   const auth={bearer:staffToken};
   await post('reports/catalog',params,{...auth,status:403});
   await post('ask',{question},{...auth,status:403});
+  assert.equal(await discover(auth),undefined);
   await post('reports/catalog',{...params,report_branch:String(otherBranch)},{status:400});
   const users=db.collection('users');
   await users.updateOne({_id:cashier},{$set:{'access.dashboard.financials':true}});
   const saved=await post('ask',{question:'What is our inventory worth?'},auth);
+  assert.deepEqual((await discover(auth)).outputSchema,advertised.outputSchema);
+  assert.ok(accepts(saved),JSON.stringify(accepts.errors));
   const history=async()=>(await call(assistant+'history/'+saved.conversation_id,auth)).messages.at(-1).payload;
   assert.equal((await history()).intent,'stock_valuation');
   await users.updateOne({_id:cashier},{$set:{'access.dashboard.financials':false}});
   assert.equal((await history()).intent,'restricted');
+  assert.equal(await discover(auth),undefined);
+  await post('reports/catalog',params,{...auth,status:403});
   const branches=db.collection('branches');
   t.after(()=>branches.updateOne({_id:branch},{$set:{currency:'INR'}}));
   const precision=[];
@@ -29551,6 +29595,8 @@ test('inventory valuation reconciles exact decimal extensions and scoped exports
   await db.collection('items').updateOne({_id:first},{$inc:{selling_price:1}});
   const changed=await post('reports/catalog',params);
   assert.notEqual(changed.pageHash,large.pageHashes[0]);
+  for(const body of [report,large,followup,home,all])assert.ok(accepts(body),JSON.stringify(accepts.errors));
+  if(process.env.VAL_DETAIL_DIR)fs.writeFileSync(path.join(process.env.VAL_DETAIL_DIR,'stock-contract.json'),JSON.stringify(advertised));
   if(process.env.VALUATION_PROOF)fs.writeFileSync(process.env.VALUATION_PROOF,JSON.stringify({
     scope,question,empty,source,report,exported,precision,large,extra,pages,changed:changed.pageHash,followup,filtered,home,all},null,2));
 });

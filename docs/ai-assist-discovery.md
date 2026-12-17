@@ -251,6 +251,26 @@ section is invalid, rerun the report. An outstanding order report may still
 offer the fixed Purchase Orders destination. No rejected rows are used to
 build links or exports.
 
+The version 3 capability response describes `stockValuation` metadata,
+page fingerprints and row bindings in the report's output schema. Consumers
+must also compare counts, currencies and decimal scale with the actual rows.
+
+Stock valuation previews use one unique item ID per row and the outlet's
+declared precision (zero to four decimal places). An em dash means unavailable.
+Zero is a measured value. The browser checks each 200-item page against the
+original SHA-256 fingerprint over the column labels and ordered ID/row pairs,
+checks the continuation key and matches the ranked preview by ID. Search and
+both CSV paths discard an incomplete or changed snapshot. Use HTTPS or
+localhost for Web Crypto. This consistency check cannot replace authentication
+or the API's outlet and financial permission checks.
+
+Set `VAL_DETAIL_DIR` to a private output directory and run
+`node --test --test-name-pattern="full valuation search" tests/ai-assist/workflows.test.cjs`
+from api. The test exercises 203 synthetic products, changes a price in the
+test outlet and independently simulates an inconsistent second page on load
+and export. The presentation suite also checks malformed preview responses.
+
+
 Run the following from `api` with Chrome available. Set `ASSIST_BROWSER_BIN`
 to the installed executable if needed. Set `ASSIST_SINGLE_WEB` to an existing
 private output folder for captures at 320, 390, 768 and 1440 pixels.

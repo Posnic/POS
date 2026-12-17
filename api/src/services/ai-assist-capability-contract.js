@@ -46,6 +46,33 @@ const outputSchema = {
     {required:['presentation']},{required:['presentations'],properties:{presentations:{minItems:1}}},
   ],
 };
+// Only the detailed inventory table carries valuation metadata. Summary
+// and category views keep the common versioned report contract.
+const stockView = {
+  ...view,
+  if:{required:['valuation']},
+  then:{
+    required:['itemIds','layout','paginate'],
+    properties:{
+      layout:{const:'visitHistory'}, paginate:{const:true},
+      columns:{minItems:8,maxItems:8},
+      rows:{maxItems:50,items:{minItems:8,maxItems:8,items:{type:'string'}}},
+      itemIds:{type:'array',maxItems:50,uniqueItems:true,items:{type:'string',pattern:'^[a-f0-9]{24}$'}},
+      valuation:{
+        type:'object',required:['count','digits','currency','fullNote'],
+        properties:{count:{type:'integer',minimum:0,maximum:Number.MAX_SAFE_INTEGER},
+          digits:{type:'integer',minimum:0,maximum:4},currency:{type:'string',pattern:'^[A-Z]{3}$'},fullNote:text},
+        description:'One item ID per row. Cost and retail values at indexes 5 and 6 use exactly digits decimal places or an em dash for unavailable amounts.',
+      },
+    },
+  },
+};
+const stockOutput = {
+  ...outputSchema.properties,
+  presentation:stockView, presentations:{type:'array',items:stockView}, breakdown:view,
+  pageHashes:{type:'array',items:{type:'string',pattern:'^[a-f0-9]{64}$'},
+    description:'SHA-256 of the UTF-8 JSON array [columns, ordered pairs of item ID and row] for each page of up to 200 items.'},
+};
 const reportsByIntent = new Map([...domains.keys()].map(name=>[reportCapabilities[name].intent,name]));
 
 function report(name) {
@@ -57,13 +84,13 @@ function report(name) {
   if (parameters.properties.period) validation.push('Validate the supplied period');
   return structuredClone({
     id:'report.'+name, name, intent, description, category:domains.get(name), parameters,
-    outputSchema:{...outputSchema,properties:{...outputSchema.properties,intent:{const:intent}}}, operations:['read'], permissions:reportGates[name], subscription:'Cloud',
+    outputSchema:{...outputSchema,properties:{...(name==='stockValuation'?stockOutput:outputSchema.properties),intent:{const:intent}}}, operations:['read'], permissions:reportGates[name], subscription:'Cloud',
     tenantScope:'Signed-in company', outletScope:multiple.has(name)?'Authorised outlets':'Current outlet',
     risk:'read', access:'read', approval:'No write approval', validation,
     executionHandler:'ask.'+intent, verificationHandler:'verifyReport',
     idempotency:'Read only. A repeat request can create chat history and incur model charges.',
     reversal:'No business record changed', dependencies:['insights'],
-    components:reportCapabilities[name].components || ['Answer','Clarification'], userActions:['Ask a follow-up'],
+    components:reportCapabilities[name].components || ['Answer','Clarification'], userActions:reportCapabilities[name].userActions || ['Ask a follow-up'],
     errors:['Access denied','Ambiguous input','Report unavailable'],
     testReferences:['api/tests/ai-assist/discovery-matrix.cjs','api/tests/ai-assist/workflows.test.cjs'],
     status:'registered',
@@ -97,6 +124,34 @@ function reportMetadata(view) {
       (typeof pair[1]==='string' ? !!pair[1].trim() : Number.isFinite(pair[1]))));
 }
 
+// Stock values are fixed-point strings. A missing decimal place must
+// never shift a filtered total by a factor of ten.
+function valuationRows(view, digits) {
+  if (!Array.isArray(view.itemIds) || view.itemIds.length!==view.rows.length ||
+      new Set(view.itemIds).size!==view.rows.length ||
+      !view.itemIds.every(id=>typeof id==='string' && /^[a-f0-9]{24}$/.test(id))) return false;
+  const amount=new RegExp('^(?:0|[1-9][0-9]*)'+(digits?'\\.[0-9]{'+digits+'}':'')+'$');
+  return view.rows.every(row=>Array.isArray(row) && row.length===8 &&
+    row.every(cell=>typeof cell==='string') &&
+    [5,6].every(i=>row[i]==='—' || amount.test(row[i])));
+}
+
+function valuationPreview(view, report) {
+  const intent=report?.intent;
+  if (view.valuation===undefined) return true;
+  const {count,currency,digits,fullNote}=view.valuation || {};
+  if (report.pageHashes!==undefined && (!Array.isArray(report.pageHashes) ||
+      report.pageHashes.length!==Math.ceil(count/200) ||
+      !report.pageHashes.every(hash=>typeof hash==='string' && /^[a-f0-9]{64}$/.test(hash)))) return false;
+  return intent==='stock_valuation' && view.layout==='visitHistory' && view.paginate===true &&
+    Number.isSafeInteger(count) && count>=0 && view.rows.length===Math.min(count,50) &&
+    Number.isInteger(digits) && digits>=0 && digits<=4 &&
+    typeof currency==='string' && /^[A-Z]{3}$/.test(currency) &&
+    typeof fullNote==='string' && !!fullNote.trim() && view.columns.length===8 &&
+    view.columns.slice(4,7).every(label=>typeof label==='string' && label.endsWith('('+currency+')')) &&
+    valuationRows(view,digits);
+}
+
 function validView(view, data) {
   const {intent} = data;
   const paged = view?.paginate === true || Array.isArray(view?.orderIds);
@@ -108,7 +163,7 @@ function validView(view, data) {
     view?.layout==='visitHistory' ? (data.employee_ids?.length ? 11 : 9) : 8;
   if (!reportMetadata(view) || view.version!==1 || !nonempty(view.title) || !Array.isArray(view.columns) ||
       view.columns.length<2 || view.columns.length>width || !Array.isArray(view.rows) ||
-      view.rows.length>limit || (!view.rows.length && !nonempty(view.note))) return false;
+      view.rows.length>limit || !valuationPreview(view,data) || (!view.rows.length && !nonempty(view.note))) return false;
   for (const label of view.columns) if (typeof label!=='string') return false;
   for (const row of view.rows) {
     if (!Array.isArray(row) || row.length!==view.columns.length) return false;

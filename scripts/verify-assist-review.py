@@ -720,6 +720,55 @@ def report_guard_checks(data, raw):
                 "Unverified report test")
 
 
+VALUATION_PAGES = "Retest/valuation-pages/"
+
+
+def verify_valuation_pages(run, width, raw, images):
+    import csv
+    from decimal import Decimal, ROUND_HALF_UP
+
+    prefix = f"Val-{width}"
+    pages, docs = run["pages"], run["docs"]
+    require(run["width"] == width and run["question"] == "Show current stock valuation." and
+            len(docs) == 203 and [len(p["rows"]) for p in pages] == [200, 3] and
+            pages[0]["after"] == docs[199]["_id"] and pages[1]["after"] is None, "Valuation pages")
+    columns = pages[0]["columns"]
+    for page in pages:
+        pairs = list(zip(page["itemIds"], page["rows"]))
+        payload = json.dumps([columns, pairs], ensure_ascii=False, separators=(",", ":")).encode()
+        require(columns == page["columns"] and len(page["itemIds"]) == len(page["rows"]) and
+                digest(payload) == page["pageHash"], "Valuation fingerprint")
+    ids = [doc["_id"] for doc in docs]
+    require(ids == sorted(set(ids)) == pages[0]["itemIds"] + pages[1]["itemIds"], "Stock bindings")
+    rows = pages[0]["rows"] + pages[1]["rows"]
+    for i, (doc, row) in enumerate(zip(docs, rows)):
+        def value(price):
+            if price is None:
+                return "—"
+            return str((Decimal(doc["available_quantity"]) * Decimal(str(price))).quantize(
+                Decimal(".01"), rounding=ROUND_HALF_UP))
+
+        require(row[:2] == [doc["name"], f"BIN{i}"] and doc["itemid"] == row[1] and
+                row[5:7] == [value(doc["company_price"]), value(None if doc["open_price"] else doc["selling_price"])],
+                "Stock value arithmetic")
+    for suffix, expected in [("", rows), ("-reserve", rows[-3:]), ("-filtered", rows[-1:])]:
+        lines = raw(prefix + suffix + ".csv").decode("utf-8-sig").splitlines()
+        require(list(csv.reader(lines)) == [columns] + expected, "Valuation CSV")
+    require(run["matched"].splitlines() == ["Matched cost · INR 4.67 (2/3)", "Matched retail · INR 20.00 (2/3)"] and
+            run["BIN201"].splitlines() == ["Matched cost · Unavailable", "Matched retail · INR 10.00 (1/1)"] and
+            run["BIN202"].splitlines() == ["Matched cost · INR 0.00 (1/1)", "Matched retail · Unavailable"],
+            "Missing valuation amounts")
+    mismatch = run["inconsistent"]
+    require(mismatch["original"] == rows[200][5] == "4.67" and mismatch["received"] == "900.00" and
+            mismatch["rows"] == 0 and mismatch["status"] == run["stale"] and
+            "Showing the original preview" in run["stale"] and
+            run["invalidDownload"] == run["blocked"] == "Inventory changed. Run the valuation again before downloading." and
+            run["downloads"] == ["stock_valuation.csv"] + ["stock_valuation_filtered.csv"] * 2,
+            "Valuation rejection")
+    for stage in ("", "-reserve", "-changed", "-inconsistent"):
+        require(digest(raw(prefix + stage + ".png")) in images, "Valuation captures")
+
+
 PAYER_METER = "Retest/payer-meter/"
 
 
@@ -1571,6 +1620,46 @@ def verify(archive):
                 data["races"]["outlet"] = False
             return data
         reject("Receipt isolation", lambda: responsive_matrix(stale_sale, archive.read))
+    if any(k.startswith(VALUATION_PAGES) for k in names) or 'id="proof96"' in page:
+        def stock_file(file):
+            return archive.read(VALUATION_PAGES + file)
+        published = read(VALUATION_PAGES + "stock-contract.json")
+        published_view = published["outputSchema"]["properties"]["presentation"]["then"]["properties"]
+        require(published["id"] == "report.stockValuation" and published["operations"] == ["read"] and
+                published["permissions"] == ["catalogCostReportAllowed"] and
+                {"Metrics", "Table", "Chart"} <= set(published["components"]) and
+                {"Download filtered CSV", "Download full CSV"} <= set(published["userActions"]) and
+                published_view["itemIds"]["uniqueItems"] is True and
+                published_view["valuation"]["properties"]["digits"] == dict(type="integer", minimum=0, maximum=4),
+                "Stock capability")
+        for suite, count in (("contract", 2), ("ui", 35), ("final", 676)):
+            results = stock_file(suite + ".txt").decode().splitlines()
+            require({f"# pass {count}", "# fail 0", "# skipped 0"} <= set(results), "Stock regression checks")
+        require(workflow_rows(stock_file("workflow.tap").decode()) ==
+                workflow_rows(archive.read(PAYER_METER + "workflow.tap").decode()) and
+                {"  expected: 'stale'", "  actual: 'complete'"} <= set(stock_file("before.txt").decode().splitlines()),
+                "Stock baseline")
+
+        require(re.fullmatch("[0-9a-f]{40}", stock_file("revision.txt").decode()) and
+                {"# pass 7", "# fail 0", "# skipped 0"} <= set(stock_file("valuation.txt").decode().splitlines())
+                and "stock valuation enforces amount precision" in stock_file("contract.txt").decode(),
+                "Stock validation checks")
+        for width in (320, 390, 768, 1440):
+            stock_run = read(VALUATION_PAGES + f"Val-{width}.json")
+            verify_valuation_pages(stock_run, width, stock_file, images)
+            if width == 390:
+                from html import escape
+                ledger = "".join("<tr>" + "".join("<td>" + escape(row[i]) + "</td>" for i in (1, 0, 3, 4, 5, 6))
+                                 + "</tr>" for batch in stock_run["pages"] for row in batch["rows"])
+                require(page.count('id="reviewStock96"') == 1 and '<tbody>' + ledger + '</tbody>' in page,
+                        "Valuation product ledger")
+        altered = copy.deepcopy(stock_run)
+        altered["pages"][1]["rows"][0][5] = "900.00"
+        reject("Valuation fingerprint", lambda: verify_valuation_pages(altered, width, stock_file, images))
+        altered = copy.deepcopy(stock_run)
+        altered["docs"][200]["available_quantity"] = 3
+        reject("Stock value arithmetic", lambda: verify_valuation_pages(altered, width, stock_file, images))
+        reject("Valuation rejection", lambda: verify_valuation_pages(dict(stock_run, downloads=[]), width, stock_file, images))
     if any(k.startswith(PAYER_METER) for k in names) or 'id="proof95"' in page:
         mixed = read(PAYER_METER + "mixed.json")
         browser = read(PAYER_METER + "browser.json")

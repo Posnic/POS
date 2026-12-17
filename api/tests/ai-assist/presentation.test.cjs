@@ -36,6 +36,44 @@ async function presentationFixture(browser,viewport={width:860,height:840},mode=
   return {page,ask,panel,form,asset};
 }
 
+test('stock valuation enforces amount precision and item bindings before rendering or enabling actions',async t=>{
+ const {checkReportViews}=require('../../src/services/ai-assist-capability-contract');
+ const browser=await puppeteer.launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN});
+ t.after(()=>browser.close());
+ const {page,ask,panel}=await presentationFixture(browser,{width:390,height:840});
+ const errors=[];
+ page.on('pageerror',e=>errors.push(e.message));
+ const row=['Tea','T','Drinks','2','1.25','2.50','—','Check selling price'];
+ const view={version:1,title:'Inventory value',layout:'visitHistory',paginate:true,
+  columns:['Product','SKU','Category','Quantity','Unit cost (INR)','Cost (INR)','Retail (INR)','Status'],
+  rows:[row,['Milk','M','Dairy','0','—','0.00','0.00','Included']],itemIds:['1'.repeat(24),'2'.repeat(24)],
+  valuation:{digits:2,count:2,currency:'INR',fullNote:'Current stock'}};
+ const packet=changes=>({intent:'stock_valuation',answer:'Unverified amount',catalog_branch:'test-outlet',
+   presentation:{...view,...changes}});
+ const malformed=[{itemIds:null},{itemIds:view.itemIds.slice(1)},{itemIds:Array(2).fill(view.itemIds[0])},
+  {itemIds:['unresolved',view.itemIds[1]]},...['2.5','2.500','-1.25',null,0,'1e9','',{},'NaN'].map(value=>
+    ({rows:[[...row.slice(0,5),value,...row.slice(6)],view.rows[1]]})),
+  ...[{digits:5},{digits:'2'},{count:3},{currency:'USD'},{fullNote:null}].map(changes=>
+    ({valuation:{...view.valuation,...changes}}))];
+ for(const [i,changes] of malformed.entries()){
+  assert.throws(()=>checkReportViews(packet(changes)),{code:'ASSIST_INVALID_REPORT'});
+  await ask('Check inventory '+i,packet(changes));
+ }
+ assert.equal(await page.$$eval(panel+' .assist-business-report,'+panel+' .assist-record-actions button',els=>els.length),0);
+ assert.equal(await page.$$eval(panel+' .assist-answer',els=>els.filter(e=>e.textContent.includes('Some report sections')).length),malformed.length);
+ assert.doesNotMatch(await page.$eval(panel,n=>n.innerText),/Unverified amount/);
+ for(const digits of [0,1,2,3,4]){
+  const value=(2).toFixed(digits);
+  const valid=packet({rows:[[...row.slice(0,5),value,'—',row[7]],['Milk','M','Dairy','0','—',(0).toFixed(digits),(0).toFixed(digits),'Included']],
+    valuation:{...view.valuation,digits}});
+  valid.answer='Current stock';
+  checkReportViews(valid);
+  await ask('Refresh inventory '+digits,valid);
+ }
+ assert.equal(await page.$$eval(panel+' .assist-valuation',els=>els.length),5);
+ assert.deepEqual(errors,[]);
+});
+
 test('report contract rejects incomplete primary and valuation views before summary, actions and history',async t=>{
  const {checkReportViews}=require('../../src/services/ai-assist-capability-contract');
  const {reportCapabilities}=require('../../src/services/ai-assist-report-capabilities');

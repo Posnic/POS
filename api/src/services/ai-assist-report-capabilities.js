@@ -63,6 +63,8 @@ const reportCapabilities = {
     description:'Quote conversion funnel from quotations created during the selected period to invoicing, posted sales and full payment at the current outlet. No customer or employee filters.'},
 
   stockValuation:{intent:'stock_valuation',permission:'catalogCostReportAllowed',
+    components:['Answer','Clarification','Metrics','Chart','Table'],
+    userActions:['Ask a follow-up','Load all products','Search this report','Filter missing values','Download full CSV','Download filtered CSV'],
     description:'Current capital tied up in stock on shelves, inventory worth at purchase cost and potential fixed-price retail value. All tracked goods at the active outlet. No history, specific products, category filter, tax or forecasting.'},
   belowPurchaseCost: { intent:'below_purchase_cost', permission:'catalogCostReportAllowed',
     description:'Compare current fixed selling prices against recorded unit purchase costs for active products at this outlet. No historic sales, realized losses or category filters.' },
