@@ -97,12 +97,7 @@ router.post(
       !platform.capabilityAllowed(prefs, 'actions', req.user)
     )
       catalog.fail('Settings access is required.', 403);
-    const prior = await platform.previousAnswer(req, req.body.conversation_id);
-    if (
-      (prefs.store_conversations && prior?.restaurant_enable !== branch) ||
-      req.body.review_outlet !== branch
-    )
-      catalog.fail('Ask to enable Restaurant again in the current outlet.');
+    await require('../services/ai-assist-feature-review').consumeRestaurant(req);
     const conversation = req.body.conversation_id;
     const SettingsRepository = require('../repositories/settings.repository');
     const saved = await new SettingsRepository().saveGroup(
@@ -112,7 +107,10 @@ router.post(
       { level: 'branch' }
     );
     if (!saved.status) catalog.fail(saved.message);
+    const state = await beta.featureState(branch,platform.scope(req).license);
+    if (!state.restaurant) catalog.fail('Check Restaurant in Features. The change could not be verified.',409);
     const data = {
+      enabled_outlet: branch,
       intent: 'help',
       mode: 'feature_guide',
       feature: 'restaurant',

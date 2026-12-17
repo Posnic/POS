@@ -685,6 +685,40 @@ def report_guard_checks(data, raw):
                 "Unverified report test")
 
 
+def feature_authority(record, remember):
+    before = dict(restaurant=False, kiosk=False, events=0)
+    require(record["remember"] is remember and record["before"] == before, "Feature baseline")
+    rejected = [
+        ("missing approval", 400), ("superseded", 409), ("different token", 409),
+        ("wrong conversation", 409), ("wrong outlet", 400), ("new login", 409),
+        ("restricted employee", 403), ("authority removed during confirmation", 403),
+        ("read only", 403), ("actions revoked", 403), ("history setting changed", 409),
+        ("expired", 409),
+    ]
+    require(record["checks"] == [dict(reason=name, status=status, after=before)
+                                  for name, status in rejected], "Feature authorization")
+    require(record["parallel"] == [200, 409, 409] and record["replay"] == 409 and
+            record["after"] == dict(restaurant=True, kiosk=False, events=1), "Feature replay")
+
+
+def feature_screens(runs, raw, images):
+    require([(r["width"], r["remember"]) for r in runs] ==
+            [(320, False), (390, True), (768, False), (1440, True)], "Feature screens")
+    for index, run in enumerate(runs):
+        before = dict(restaurant=False, events=index)
+        require(run["before"] == before, "Feature initial state")
+        expired, enabled = run["steps"]
+        require(expired["status"] == 409 and not expired["applied"] and expired["actual"] == before
+                and "request a new review" in expired["answer"], "Feature stale response")
+        require(enabled["status"] == 200 and enabled["applied"] == ["enable", True] and
+                enabled["actual"] == dict(restaurant=True, events=index+1) and
+                "Restaurant is on." in enabled["answer"], "Feature readback")
+        require(expired["links"] + enabled["links"] == [dict(action=a, visible=True) for a in
+                ["#/settings/modules", "Reuse question", "#/settings/tableorder", "#/kot"]], "Feature links")
+        require(run["captures"] == [f"restaurant-{run['width']}-{n}.png" for n in ("expired", "review", "enabled")]
+                and all(hashlib.sha256(raw(file)).hexdigest() in images for file in run["captures"]), "Feature images")
+
+
 def contrast_ratio(sample):
     def rgba(css):
         require(css.startswith(("rgb(", "rgba(", "color(srgb ")), "Theme palette")
@@ -1035,6 +1069,24 @@ def verify(archive):
                 data["races"]["outlet"] = False
             return data
         reject("Receipt isolation", lambda: responsive_matrix(stale_sale, archive.read))
+    prefix = "Retest/feature-approval/"
+    if any(k.startswith(prefix) for k in names) or 'id="proof82"' in page:
+        for remember in (False, True):
+            record = read(prefix + f"activation-{str(remember).lower()}.json")
+            feature_authority(record, remember)
+        changed = copy.deepcopy(record)
+        changed["parallel"][1] = 200
+        reject("Feature replay", lambda: feature_authority(changed, True))
+        changed = copy.deepcopy(record)
+        changed["checks"][7]["after"]["restaurant"] = True
+        reject("Feature authorization", lambda: feature_authority(changed, True))
+        screens = read(prefix + "screens.json")
+        def feature_asset(name):
+            return archive.read(prefix + name)
+        feature_screens(screens, feature_asset, images)
+        changed = copy.deepcopy(screens)
+        changed[0]["steps"][0]["applied"] = ["enable"]
+        reject("Feature stale response", lambda: feature_screens(changed, feature_asset, images))
     prefix = "Retest/theme-contrast/"
     if any(k.startswith(prefix) for k in names) or 'id="proof81"' in page:
         for stage in ("before", "after"):

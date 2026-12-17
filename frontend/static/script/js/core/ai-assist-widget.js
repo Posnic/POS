@@ -343,7 +343,7 @@ $(function () {
             if(scope!==scopeRevision)throw Error('The active sign-in or outlet changed.');
         }
         const issuedScope=scopeRevision;
-        return new Promise((resolve,reject) => PosnicPro.request({ url:'ask-posnic/'+url, method:method||(data?'POST':'GET'), ...(['cash-sales/preview','cash-sales/calculate'].includes(url)||/^cash-sales\/[^/]+\/(?:confirm|hold|repair-stock)$/.test(url)||/^reviews\/[a-f0-9]{24}\/confirm$/i.test(url)?{quietStatuses:[400,409,422,429,500,502,503,504]}:url.startsWith('files/')?{quietStatuses:[400,409,503]}:url==='ask'?{quietStatuses:[400,409,429]}:['reports/sales','reports/earnings','reports/tax','reports/expenses','reports/purchase-review','reports/accounts','reports/registers','reports/settlements','reports/cash-flow','reports/business-health','reports/customer-profile','reports/payment-reminders/verify','expenses/decision'].includes(url)?{quietStatuses:[400,403,409,429,500,502,503,504]}:url.startsWith('history')?{quietStatuses:[400,403,404,429,500,502,503,504]}:{}), ...(data?{data:JSON.stringify(data)}:{}) },
+        return new Promise((resolve,reject) => PosnicPro.request({ url:'ask-posnic/'+url, method:method||(data?'POST':'GET'), ...(['restaurant/enable','cash-sales/preview','cash-sales/calculate'].includes(url)||/^cash-sales\/[^/]+\/(?:confirm|hold|repair-stock)$/.test(url)||/^reviews\/[a-f0-9]{24}\/confirm$/i.test(url)?{quietStatuses:[400,409,422,429,500,502,503,504]}:url.startsWith('files/')?{quietStatuses:[400,409,503]}:url==='ask'?{quietStatuses:[400,409,429]}:['reports/sales','reports/earnings','reports/tax','reports/expenses','reports/purchase-review','reports/accounts','reports/registers','reports/settlements','reports/cash-flow','reports/business-health','reports/customer-profile','reports/payment-reminders/verify','expenses/decision'].includes(url)?{quietStatuses:[400,403,409,429,500,502,503,504]}:url.startsWith('history')?{quietStatuses:[400,403,404,429,500,502,503,504]}:{}), ...(data?{data:JSON.stringify(data)}:{}) },
             r => r?.type==='success'?resolve(r.data):reject(Object.assign(new Error(r?.message || 'Request failed.'),{code:r?.code})),
             xhr => {
                 const error=Object.assign(new Error(xhr?.responseJSON?.message || 'AI Assist is unavailable.'),{code:xhr?.responseJSON?.code,status:xhr?.status,retrySeconds:xhr?.responseJSON?.retry_after_seconds,requestRoute:url,canRepairStock:xhr?.responseJSON?.can_repair_stock===true,reviewNumber:xhr?.responseJSON?.review_number,itemPicker:xhr?.responseJSON?.item_picker});
@@ -7927,20 +7927,48 @@ $(function () {
                     });
                 }
             }
-            if(r.restaurant_enable){
+            if(r.restaurant_enable && r.intent==='help' && r.feature==='restaurant' && r.mode==='feature_guide' &&
+                r.restaurant_enable===String(PosnicPro.local.get('branch_id_set')) &&
+                typeof r.restaurant_review==='string' && /^[a-f0-9]{64}$/.test(r.restaurant_review)){
+                const showResult=(answer,enabled=false)=>{
+                    line(answer);
+                    const result=feed.children('.assist-answer').last().addClass('assist-feature-result');
+                    const links=$('<div class="assist-feature-links">').appendTo(result);
+                    if(enabled){
+                        recordLink(links,'#/settings/tableorder',i18n.t('lang_restaurant','Restaurant'));
+                        recordLink(links,'#/kot',i18n.t('lang_kot_title','KOT - Kitchen Order'));
+                    }else{
+                        recordLink(links,'#/settings/modules',i18n.t('lang_features','Features'));
+                        $('<button type="button" class="assist-inline-action">').attr('data-prompt',question)
+                            .text(i18n.t('lang_reuse_question','Reuse question')).appendTo(links);
+                    }
+                    feed.scrollTop(feed[0].scrollHeight);
+                };
                 approvalButton(feed,'Enable Restaurant',revision,async button=>{
-                    const saved=await request('restaurant/enable',{review_outlet:r.restaurant_enable,conversation_id:r.conversation_id});
+                    let saved;
+                    try{
+                        saved=await request('restaurant/enable',{review_outlet:r.restaurant_enable,
+                            review_token:r.restaurant_review,conversation_id:r.conversation_id});
+                    }catch(error){
+                        if(revision!==turn)return;
+                        button.remove();
+                        showResult(error.status===403 ? error.message : 'Check Restaurant in Features. If it is off, request a new review.');
+                        return;
+                    }
                     if(revision!==turn || String(PosnicPro.local.get('branch_id_set'))!==r.restaurant_enable)return;
                     button.remove();
+                    if(saved?.enabled_outlet!==r.restaurant_enable || saved.feature!=='restaurant' ||
+                        saved.intent!=='help' || saved.page!=='settings/tableorder'){
+                        showResult('Open Features to verify Restaurant before using it.');
+                        return;
+                    }
                     const general=PosnicPro.features?._blob?.();
                     if(general){general.table_options=true;PosnicPro.local.set('general_settings',JSON.stringify(general));}
                     PosnicPro.local.set('table_options','enable');
                     $('#table_options').prop('checked',true);
                     PosnicPro.applyKotVisibility(true);
                     PosnicPro.settings?.applyModuleNav?.();
-                    line(saved.answer);
-                    recordLink(feed,'#/settings/tableorder',i18n.t('lang_restaurant','Restaurant'));
-                    recordLink(feed,'#/kot',i18n.t('lang_kot_title','KOT - Kitchen Order'));
+                    showResult(saved.answer,true);
                 });
             }
             const pages={'settings/modules':'Features','settings/tableorder':'Restaurant','settings/marketingmodule':'Marketing',kot:'KOT',items:'Items',onlineorders:'Online orders',customers:'Customers',quotes:'Quotations','sales/new':'New sale',sales:'Sales history',purchaseorders:'Purchase orders',suppliers:'Suppliers',inventorycounts:'Inventory counts','settings/taxmodule':'Tax settings'};

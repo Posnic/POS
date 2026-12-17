@@ -352,6 +352,9 @@
 #ai-assist-chat header button,.assist-tools button,.assist-queued-row button{display:inline-flex;align-items:center;justify-content:center}
 #ai-assist-chat .assist-feed:focus-visible{outline:2px solid currentColor;outline-offset:-3px;border-radius:6px}
 #ai-assist-chat .assist-feed{overflow-anchor:none;padding:12px 18px;min-height:0;flex:1;overflow:auto;overscroll-behavior:contain}
+#ai-assist-chat .assist-feature-result { padding:12px; border:1px solid color-mix(in srgb,currentColor 28%,transparent); border-radius:12px; }
+#ai-assist-chat .assist-feature-links { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
+#ai-assist-chat .assist-feature-links .assist-inline-action { min-height:44px; box-sizing:border-box; justify-content:center; padding:7px 10px; }
 .assist-user,.assist-answer{white-space:pre-wrap;overflow-wrap:anywhere;margin-bottom:14px}
 .assist-user{width:fit-content;max-width:88%;margin-left:auto;background:#8881;border-radius:14px;padding:8px 12px}
 #ai-assist-chat form{flex:none;background:inherit;margin:5px 10px 10px;padding:8px;border:1px solid #8885;border-radius:18px;box-shadow:0 2px 7px #00000008}

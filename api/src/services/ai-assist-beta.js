@@ -275,5 +275,6 @@ module.exports = {
   access,
   website,
   publishedKnowledge,
+  featureState,
   enabled,
 };

@@ -109,6 +109,12 @@ and database execution plans. Use `ASSIST_SCALE_BASELINE=1` only with the test
 files copied onto the earlier revision without the code indexes. That flag
 changes the assertions and sample count. It does not disable indexes.
 
+## Restaurant activation
+
+An authorised Cloud operator can request activation through chat. A review includes the active outlet, conversation and a single-use `restaurant_review` value. Show the change and require explicit approval. Submit that value as `review_token` with `review_outlet` and `conversation_id` to `POST /api/ask-posnic/restaurant/enable` under the same login. Keep the value out of prompts, logs and saved history.
+
+The latest review expires after five minutes even with chat history disabled. After an expired review, interrupted request or change of access, check Features before requesting a fresh review. The response must confirm the same `enabled_outlet` before enabling local navigation. To repeat the browser checks set `ASSIST_FEATURE_WEB` to a private output folder and run the workflow tests matching `Restaurant activation`.
+
 ## Future connector
 
 An MCP adapter can use this catalog for discovery after delegated authorization is implemented. The parameters describe planner input, not a generic execution API. The adapter must keep credentials outside prompts, validate inputs on the server, respect signed reviews, and independently verify mutations. External MCP and OAuth access are not enabled by this endpoint.

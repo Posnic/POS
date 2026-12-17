@@ -51,7 +51,7 @@ before(async()=>{
   app.use('/api/quotes',require('../../src/routes/quotes.routes'));
   app.use('/api/invoices',require('../../src/routes/invoices.routes'));
   if(process.env.EXCEL_REVIEW_DIR)app.get('/script/lazy/assist-jszip.js',(_,res)=>res.sendFile(path.resolve(__dirname,'../../../frontend/node_modules/jszip/dist/jszip.min.js'),{dotfiles:'allow'}));
-  if(process.env.ASSIST_PICKER_WEB||process.env.RECEIPT_BROWSER_DIR||process.env.ASSIST_SESSION_WEB||process.env.TAX_DESKTOP||process.env.BUSY_AUDIT_UI||process.env.BUNDLE_BROWSER||process.env.RESTORE_UI||process.env.DUPLICATE_UI_DIR||process.env.MERGE_GUARD_DIR||process.env.ASSIST_MANAGER_WEB||process.env.ASSIST_SHOP_PROOF||process.env.LINK_TAX_WEB||process.env.NET_MARGIN_WEB||process.env.VAL_DETAIL_DIR||process.env.ASSIST_RANK_DIR||process.env.ASSIST_LIMIT_DIR||process.env.COUPON_BROWSER||process.env.PROMO_SCREENS||process.env.ASSIST_SHEET_UX||process.env.EXCEL_REVIEW_DIR||process.env.CSV_REVIEW||process.env.EXPENSE_WEB||process.env.ACCOUNT_WEB||process.env.TAX_WEB||process.env.REGISTER_WEB||process.env.SCHEDULE_LIMIT_WEB||process.env.SCHEDULE_PREVIEW_WEB||process.env.OPS_WEB||process.env.REC_WEB||process.env.PERSONAL_WEB||process.env.PRICE_WEB||process.env.PRODUCT_WEB||process.env.SETTLEMENT_WEB||process.env.FLOW_WEB||process.env.PROFIT_WEB||process.env.EARNINGS_WEB||process.env.HEALTH_WEB||process.env.OUTLOOK_WEB||process.env.BUSINESS_WEB||process.env.ASSIST_PROFILE_UI||process.env.ASSIST_TRENDS_UI||process.env.ASSIST_EDIT_FOCUS||process.env.ASSIST_WALLET_UI||process.env.ASSIST_MATCH_UI||process.env.ASSIST_INACTIVE_UI||process.env.ASSIST_VISIT_UI||process.env.VISIT_WEB||process.env.DAY_PDF_UI||process.env.RECEIPT_UI||process.env.DASH_BENCH||process.env.CART_TIMINGS||process.env.SHARE_UI||process.env.CUSTOMER_UI||process.env.ASSIST_TENDER_GUARD||process.env.TENDER_WEB||process.env.DEAL_WEB||process.env.HISTORY_LOSS_DIR||process.env.ASSIST_HISTORY_DIR||process.env.ASSIST_TILL_DIR||process.env.ASSIST_DESKTOP_DIR||process.env.ASSIST_FIELD_UI||process.env.ASSIST_RECHECK_DIR)app.get('/_till',(_,res)=>res.type('html').send(
+  if(process.env.ASSIST_FEATURE_WEB||process.env.ASSIST_PICKER_WEB||process.env.RECEIPT_BROWSER_DIR||process.env.ASSIST_SESSION_WEB||process.env.TAX_DESKTOP||process.env.BUSY_AUDIT_UI||process.env.BUNDLE_BROWSER||process.env.RESTORE_UI||process.env.DUPLICATE_UI_DIR||process.env.MERGE_GUARD_DIR||process.env.ASSIST_MANAGER_WEB||process.env.ASSIST_SHOP_PROOF||process.env.LINK_TAX_WEB||process.env.NET_MARGIN_WEB||process.env.VAL_DETAIL_DIR||process.env.ASSIST_RANK_DIR||process.env.ASSIST_LIMIT_DIR||process.env.COUPON_BROWSER||process.env.PROMO_SCREENS||process.env.ASSIST_SHEET_UX||process.env.EXCEL_REVIEW_DIR||process.env.CSV_REVIEW||process.env.EXPENSE_WEB||process.env.ACCOUNT_WEB||process.env.TAX_WEB||process.env.REGISTER_WEB||process.env.SCHEDULE_LIMIT_WEB||process.env.SCHEDULE_PREVIEW_WEB||process.env.OPS_WEB||process.env.REC_WEB||process.env.PERSONAL_WEB||process.env.PRICE_WEB||process.env.PRODUCT_WEB||process.env.SETTLEMENT_WEB||process.env.FLOW_WEB||process.env.PROFIT_WEB||process.env.EARNINGS_WEB||process.env.HEALTH_WEB||process.env.OUTLOOK_WEB||process.env.BUSINESS_WEB||process.env.ASSIST_PROFILE_UI||process.env.ASSIST_TRENDS_UI||process.env.ASSIST_EDIT_FOCUS||process.env.ASSIST_WALLET_UI||process.env.ASSIST_MATCH_UI||process.env.ASSIST_INACTIVE_UI||process.env.ASSIST_VISIT_UI||process.env.VISIT_WEB||process.env.DAY_PDF_UI||process.env.RECEIPT_UI||process.env.DASH_BENCH||process.env.CART_TIMINGS||process.env.SHARE_UI||process.env.CUSTOMER_UI||process.env.ASSIST_TENDER_GUARD||process.env.TENDER_WEB||process.env.DEAL_WEB||process.env.HISTORY_LOSS_DIR||process.env.ASSIST_HISTORY_DIR||process.env.ASSIST_TILL_DIR||process.env.ASSIST_DESKTOP_DIR||process.env.ASSIST_FIELD_UI||process.env.ASSIST_RECHECK_DIR)app.get('/_till',(_,res)=>res.type('html').send(
     '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><body></body>'));
   if(process.env.INVOICE_BROWSER_DIR){
     const frontend=path.resolve(__dirname,'../../../frontend');
@@ -6765,6 +6765,183 @@ test('monthly tax payable after sales uses the Tax Payable report with eligible 
   assert.equal(reply.period,'month');assert.equal(reply.link,'#/taxpayable');assert.equal(reply.sales_export,undefined);
   await post('ask',{question:'this month tax payable'},{bearer:staffToken,status:403});
 });
+for(const remember of [true,false])test('Restaurant activation requires one fresh approval per login with history '+remember,async t=>{
+  const features=db.collection('branch_features'),reviews=db.collection('assist_feature_reviews');
+  const preferences=db.collection('ask_posnic_preferences'),audit=db.collection('ask_posnic_audit');
+  const key={license:String(license)},actor={...key,branch_id:String(branch),user_id:String(owner)};
+  const auditKey={...actor,event:'restaurant_enabled'};
+  await features.updateOne(scope,{$set:{table_options:false,module_kiosk_enable:false}},{upsert:true});
+  await preferences.updateOne(key,{$set:{store_conversations:remember}},{upsert:true});
+  t.after(async()=>{
+    await features.deleteOne(scope);
+    await preferences.deleteOne(key);
+    await db.collection('branches').updateOne({_id:branch},{$unset:{table_options:1}});
+    await reviews.deleteMany(actor);
+  });
+  const question='Turn on Restaurant for this shop';
+  const propose=async()=>{
+    const reply=await ask(question);
+    assert.equal(reply.restaurant_enable,String(branch));
+    assert.match(reply.restaurant_review,/^[a-f0-9]{64}$/);
+    if(remember)assert.match(reply.conversation_id,/^[a-f0-9]{24}$/);
+    else assert.ok(!await db.collection('ask_posnic_conversations').findOne(actor));
+    const pending=await reviews.findOne(actor);
+    assert.equal(pending.digest,crypto.createHash('sha256').update(reply.restaurant_review).digest('hex'));
+    assert.ok(pending.expires>new Date() && pending.expires<=new Date(Date.now()+300000));
+    return {review_outlet:String(branch),review_token:reply.restaurant_review,conversation_id:reply.conversation_id};
+  };
+  const state=async()=>({restaurant:(await features.findOne(scope)).table_options,
+    kiosk:(await features.findOne(scope)).module_kiosk_enable,events:await audit.countDocuments(auditKey)});
+  const before=await state(),checks=[];
+  assert.deepEqual(before,{restaurant:false,kiosk:false,events:0});
+  const denied=async(reason,body,status=409,bearer=token)=>{
+    const response=await post('restaurant/enable',body,{status,bearer,envelope:true});
+    assert.equal(response.type,'error');
+    const after=await state();
+    assert.deepEqual(after,before,reason);
+    checks.push({reason,status,after});
+  };
+  await denied('missing approval',{review_outlet:String(branch)},400);
+  const old=await propose();
+  const review=await propose();
+  await denied('superseded',old);
+  await denied('different token',{...review,review_token:'a'.repeat(64)});
+  await denied('wrong conversation',{...review,conversation_id:String(new ObjectId())});
+  await denied('wrong outlet',{...review,review_outlet:String(otherBranch)},400);
+  await denied('new login',review,409,jwt.sign({id:String(owner),jti:'next-session'},secret,{expiresIn:'1h'}));
+  await denied('restricted employee',review,403,staffToken);
+  const auth=require('../../src/middleware/auth'),validate=auth.revalidateOperator;
+  const users=db.collection('users'),original=await users.findOne({_id:owner});
+  const during=t.mock.method(auth,'revalidateOperator',async req=>{
+    await users.updateOne({_id:owner},{$set:{role:'cashier',usertype:'cashier',access:{}}});
+    return validate(req);
+  });
+  try{await denied('authority removed during confirmation',review,403);}
+  finally{during.mock.restore();await users.replaceOne({_id:owner},original);}
+  await features.updateOne(scope,{$set:{table_options:true}});
+  await post('restaurant/enable',review,{status:409});
+  assert.equal(await audit.countDocuments(auditKey),0);
+  await features.updateOne(scope,{$set:{table_options:false}});
+  const mode=value=>call(assistant+'access',{method:'PUT',body:{mode:value}});
+  await mode('read');
+  await denied('read only',review,403);
+  assert.equal((await ask(question)).restaurant_review,undefined);
+  await mode('ask');
+  await preferences.updateOne(key,{$set:{actions_enabled:false}});
+  await denied('actions revoked',review,403);
+  await preferences.updateOne(key,{$set:{actions_enabled:true,store_conversations:!remember}});
+  await denied('history setting changed',review);
+  await preferences.updateOne(key,{$set:{store_conversations:remember}});
+  await reviews.updateOne(actor,{$set:{expires:new Date(Date.now()-1)}});
+  await denied('expired',review);
+  const current=await propose();
+  const conversations=await db.collection('ask_posnic_conversations').find(actor).toArray();
+  assert.equal(Boolean(conversations.length),remember);
+  assert.ok(!JSON.stringify(conversations).includes(current.review_token));
+  const send=async()=>{
+    const response=await nativeFetch(url+assistant+'restaurant/enable',{method:'POST',redirect:'error',
+      headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'},
+      body:JSON.stringify(current)});
+    const body=await response.json();
+    if(response.ok)assert.equal(body.data.enabled_outlet,String(branch));
+    return response.status;
+  };
+  const parallel=(await Promise.all([send(),send(),send()])).sort();
+  assert.deepEqual(parallel,[200,409,409]);
+  const replay=await send();
+  assert.equal(replay,409);
+  assert.equal(await reviews.countDocuments(actor),0);
+  const after=await state();
+  assert.deepEqual(after,{restaurant:true,kiosk:false,events:1});
+  if(process.env.ASSIST_FEATURE_PROOF)require('node:fs').writeFileSync(require('node:path').join(
+    process.env.ASSIST_FEATURE_PROOF,'activation-'+remember+'.json'),
+    JSON.stringify({remember,question,before,checks,parallel,replay,after},null,2));
+});
+
+if(process.env.ASSIST_FEATURE_WEB)test('Restaurant activation in the widget reflects only verified settings',async t=>{
+  const {openTill}=require('./responsive-checkout.cjs');
+  const fs=require('node:fs'),path=require('node:path'),dir=process.env.ASSIST_FEATURE_WEB;
+  const browser=await require('puppeteer').launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN||undefined});
+  t.after(()=>browser.close());
+  const features=db.collection('branch_features'),prefs=db.collection('ask_posnic_preferences');
+  const actor={license:String(license),branch_id:String(branch),user_id:String(owner)};
+  const audits=()=>db.collection('ask_posnic_audit').countDocuments({...actor,event:'restaurant_enabled'});
+  const state=async()=>({restaurant:(await features.findOne(scope)).table_options,events:await audits()});
+  const reset=async()=>{
+    await features.deleteOne(scope);
+    await db.collection('branches').updateOne({_id:branch},{$unset:{table_options:1}});
+    await prefs.deleteOne({license:String(license)});
+  };
+  t.after(reset);
+  const runs=[];
+  for(const [width,height,remember] of [[320,568,false],[390,844,true],[768,1024,false],[1440,900,true]]){
+    await reset();
+    await features.updateOne(scope,{$set:{table_options:false}},{upsert:true});
+    await prefs.updateOne({license:String(license)},{$set:{store_conversations:remember}},{upsert:true});
+    const page=await browser.newPage();
+    page.setDefaultTimeout(8000);
+    const errors=await openTill(page,url,{width,height,isMobile:width<1024,hasTouch:width<1024},
+      {headers:{authorization:'Bearer '+token,'x-branch-id':String(branch)}});
+    await page.evaluate(()=>{
+      window.applied=[];
+      PosnicPro.local.set=(key,value)=>{if(key==='table_options')applied.push(value);};
+      PosnicPro.applyKotVisibility=value=>applied.push(value);
+    });
+    const panel=await page.$('#ai-assist-chat'),question='Enable restaurant mode for this outlet';
+    const box='textarea[aria-label="Message AI Assist"]';
+    const captures=[];
+    async function capture(name){
+      const file='restaurant-'+width+'-'+name+'.png';
+      await panel.screenshot({path:path.join(dir,file)});
+      captures.push(file);
+    }
+    const before=await state(),steps=[];
+    for(const expired of [true,false]){
+      if(expired)await page.type(box,question);
+      else{
+        await page.click('.assist-feature-links button[data-prompt]');
+        assert.equal(await page.$eval(box,el=>el.value),question);
+      }
+      await page.keyboard.press('Enter');
+      const button=await page.waitForSelector('button[data-pending-change]:enabled',{visible:true});
+      assert.equal(await button.evaluate(el=>el.innerText),'Enable Restaurant');
+      const prompt=await page.evaluate(()=>window.evidenceResult.json.data.answer);
+      assert.match(prompt,/Enable Restaurant/);
+      await button.focus();
+      if(!expired)await capture('review');
+      assert.deepEqual(await state(),before);
+      if(expired)await db.collection('assist_feature_reviews').updateOne(actor,{$set:{expires:new Date(0)}});
+      const response=page.waitForResponse(r=>r.url().endsWith('/restaurant/enable'));
+      await page.keyboard.press('Enter');
+      const status=(await response).status();
+      assert.equal(status,expired?409:200);
+      await page.waitForFunction(expired=>document.querySelector('.assist-feed').innerText.includes(
+        expired?'request a new review':'Restaurant is on.'),{},expired);
+      const actual=await state();
+      assert.deepEqual(actual,expired?before:{restaurant:true,events:before.events+1});
+      const applied=await page.evaluate(()=>window.applied);
+      assert.deepEqual(applied,expired?[]:['enable',true]);
+      assert.equal(await page.$('button[data-pending-change]'),null);
+      await capture(expired?'expired':'enabled');
+      const result=await page.$$eval('.assist-feature-result',els=>{
+        const card=els.at(-1),feed=card.closest('.assist-feed').getBoundingClientRect();
+        const links=Array.from(card.querySelectorAll('.assist-feature-links > *'),el=>{
+          const rect=el.getBoundingClientRect();
+          return {action:el.getAttribute('href')||el.innerText,visible:rect.top>=feed.top-1 && rect.bottom<=feed.bottom+1 && rect.height>=44};
+        });
+        return {answer:card.firstChild.textContent,links};
+      });
+      assert.deepEqual(result.links.map(l=>l.action),expired?['#/settings/modules','Reuse question']:['#/settings/tableorder','#/kot']);
+      assert.ok(result.links.every(l=>l.visible));
+      steps.push({prompt,status,actual,applied,...result});
+    }
+    assert.deepEqual(errors,[]);
+    runs.push({width,height,remember,question,before,steps,captures});
+    await page.close();
+  }
+  fs.writeFileSync(path.join(dir,'screens.json'),JSON.stringify(runs,null,2));
+});
+
 test('Restaurant activation reviews one outlet, checks access again and enables the real feature',async()=>{
   const features=db.collection('branch_features');
   await features.updateOne(scope,{$set:{table_options:false,module_kiosk_enable:false}},{upsert:true});
@@ -6773,7 +6950,7 @@ test('Restaurant activation reviews one outlet, checks access again and enables 
     const review=await ask(question);
     assert.equal(review.restaurant_enable,String(branch));
     assert.equal((await features.findOne(scope)).table_options,false);
-    const confirmation={review_outlet:String(branch),conversation_id:review.conversation_id};
+    const confirmation={review_outlet:String(branch),conversation_id:review.conversation_id,review_token:review.restaurant_review};
     await post('restaurant/enable',{...confirmation,review_outlet:String(otherBranch)},{status:400});
     await post('restaurant/enable',confirmation,{bearer:staffToken,status:403});
     cloud=false;
