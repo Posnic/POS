@@ -8441,25 +8441,38 @@ $(function () {
                 });
             }
             if(r.setting_review){
-                const {route,payload}=r.setting_review;
-                if(r.setting_approval?.review_token && ['receipt-footer','receipt-auto-print','response-language'].includes(route)){
+                const {route,payload}=r.setting_review, proof=r.setting_approval;
+                const field=new Map([['receipt-footer','footer'],['receipt-auto-print','enabled'],
+                    ['response-language','language']]).get(route);
+                const value=payload?.[field];
+                const current=()=>revision===turn && proof?.review_outlet===String(PosnicPro.local.get('branch_id_set'));
+                if(r.intent==='settings_action' && field && current() && /^[a-f0-9]{64}$/.test(proof?.review_token) &&
+                    proof.conversation_id===(r.conversation_id||'') &&
+                    (field==='enabled'?typeof value==='boolean':typeof value==='string' && value.trim())){
                     const apply=$('<button type="button" data-pending-setting><lang class="lang_apply_change">Apply change</lang></button>').appendTo(feed);
-                    const status=$('<small role="status">').insertAfter(apply);
+                    const status=$('<small role="status" data-setting-result tabindex="-1">').insertAfter(apply);
                     apply.on('click',async function(){
-                        if(this.disabled||revision!==turn||!access.cloud||access.mode==='read')return;
-                        apply.attr('aria-busy','true');refreshApprovalButtons();status.text('');
+                        if(this.disabled||!current()||changingAccess||!access.cloud||access.mode==='read')return;
+                        const focused=document.activeElement===this;
+                        apply.attr('aria-busy','true');refreshApprovalButtons();
+                        status.text('Checking the saved setting…');
+                        let verified=false;
                         try{
-                            await request(route,{...payload,...r.setting_approval},'PATCH');
-                            if(revision===turn){apply.remove();status.text(i18n.t('lang_setting_saved', 'Setting saved.'));}
-                        }catch(error){
-                            if(revision===turn){
-                                apply.remove();
-                                status.text('Change unconfirmed. Check the current setting before requesting a new review.');
-                            }
+                            const {confirmation}=await request(route,{[field]:value,review_token:proof.review_token,
+                                review_outlet:proof.review_outlet,conversation_id:proof.conversation_id},'PATCH');
+                            verified=confirmation?.schema===1 && confirmation.route===route &&
+                                confirmation.outlet===proof.review_outlet && confirmation.value===value;
+                        }catch{
+                            // Delivery may have failed after the write. Never resubmit automatically.
                         }
+                        apply.remove();
+                        if(!current()){status.remove();return;}
+                        status.text(verified?i18n.t('lang_setting_saved','Setting saved.'):
+                            'Change unconfirmed. Check the current setting before requesting a new review.');
+                        if(focused && document.activeElement===document.body)status.trigger('focus');
                     });
                     refreshApprovalButtons();
-                }
+                }else line('This setting review is unavailable. Ask again in the current outlet.');
             }
             if(r.action?.type==='stock_count'){
                 approvalButton(feed,r.action.label,revision,async()=>{

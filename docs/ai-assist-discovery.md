@@ -113,6 +113,8 @@ changes the assertions and sample count. It does not disable indexes.
 
 For response language, receipt footer and automatic receipt printing, show the returned question before offering Apply change. Only on confirmation, PATCH the allowlisted route from `setting_review` with its exact payload and the three fields of `setting_approval` at the top level. Use the original login and outlet. Keep this proof in memory only. Exclude it from transcripts, connector responses to models, logs and analytics.
 
+Only show success when the PATCH response includes `data.confirmation` with numeric `schema` 1, the same `route`, the reviewed `outlet` and exact typed `value`. For example, disabling automatic printing returns the boolean `false`. A missing or mismatched confirmation can follow a committed write. Check the effective setting before submitting another request. Run the `setting readback` tests to exercise this case.
+
 A new proposal for the same setting replaces the prior one for this login. The server checks the value, operator, outlet, conversation, current access and five-minute expiry, then claims the approval once. History can be disabled. If the request fails or delivery is uncertain, check the current setting before requesting a fresh approval. Never retry the same credential. Run the workflow tests matching `setting approval` with `ASSIST_SETTING_PROOF` and `ASSIST_SETTING_WEB` pointing to a private evidence directory for API and browser checks.
 
 ## Restaurant activation

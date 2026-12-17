@@ -685,6 +685,26 @@ def report_guard_checks(data, raw):
                 "Unverified report test")
 
 
+def settings_readback(records, screens, raw, images):
+    require([r["fault"] for r in records] == ["inherited", "wrong value", "unavailable", "none"],
+            "Setting data cases")
+    for row in records:
+        confirmed = row["fault"] == "none"
+        require(row["after"]["enabled"] is True and row["replay"] == 409 and
+                row["after"]["events"] == row["before"]["events"] + int(confirmed) and
+                (row["status"], row["result"]) == ((200, "success") if confirmed else (409, "error")),
+                "Setting readback")
+    require([r["fault"] for r in screens] == ["missing", "outlet", "route", "schema", "value", "none"],
+            "Setting response cases")
+    for i, row in enumerate(screens, 1):
+        expected = "Setting saved." if row["fault"] == "none" else "Change unconfirmed."
+        require(row["result"].startswith(expected) and row["stored"] == f"Welcome {i}" and
+                row["question"].endswith(row["stored"]) and row["answer"].endswith(row["stored"]),
+                "Setting response")
+        require(row["image"] == f"footer-{row['fault']}.png" and
+                hashlib.sha256(raw(row["image"])).hexdigest() in images, "Setting response image")
+
+
 def setting_authority(record, remember):
     require(record["remember"] is remember and record["before"] == "Original"
             and record["route"] == "PATCH receipt-footer", "Settings baseline")
@@ -1091,6 +1111,19 @@ def verify(archive):
                 data["races"]["outlet"] = False
             return data
         reject("Receipt isolation", lambda: responsive_matrix(stale_sale, archive.read))
+    prefix = "Retest/settings-readback/"
+    if any(k.startswith(prefix) for k in names) or 'id="proof84"' in page:
+        records = read(prefix + "readback.json")
+        screens = read(prefix + "responses.json")
+        def setting_file(name):
+            return archive.read(prefix + name)
+        settings_readback(records, screens, setting_file, images)
+        changed = copy.deepcopy(records)
+        changed[0]["status"] = 200
+        reject("Setting readback", lambda: settings_readback(changed, screens, setting_file, images))
+        changed = copy.deepcopy(screens)
+        changed[1]["result"] = "Setting saved."
+        reject("Setting response", lambda: settings_readback(records, changed, setting_file, images))
     prefix = "Retest/setting-approval/"
     if any(k.startswith(prefix) for k in names) or 'id="proof83"' in page:
         for remember in (False, True):

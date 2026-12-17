@@ -449,6 +449,18 @@ function normalizeRoles(input) {
   }, {});
 }
 
+// Partial updates must not reset other preferences or trigger retention changes.
+async function setResponseLanguage(req, language) {
+  const {license, user_id} = scope(req);
+  const preferences = await collection('ask_posnic_preferences');
+  const result = await preferences.updateOne({license}, {
+    $set: {response_language:language, updated_at:now(), updated_by:user_id},
+  }, {upsert:true});
+  if (!result.acknowledged) return null;
+  const stored = await preferences.findOne({license}, {projection:{response_language:1}});
+  return stored?.response_language;
+}
+
 async function savePreferences(req, input) {
   const s = scope(req);
   // Older clients omit this field; saving another setting must not shorten it.
@@ -1210,6 +1222,7 @@ module.exports = {
   saveFeedback,
   getPreferences,
   savePreferences,
+  setResponseLanguage,
   capabilityAllowed,
   normalizeRoles,
   normalizeQuestion,

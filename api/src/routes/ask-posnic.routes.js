@@ -290,30 +290,8 @@ function changeSetting(route) {
     await assistSettings.authorize(req, route, await platform.getPreferences(req));
     assistSettings.validate(route, req.body);
     await require('../services/ai-assist-feature-review').consumeSetting(req,route);
-    if (route === 'receipt-footer' || route === 'receipt-auto-print') {
-      req.params.group = 'preferences';
-      req.body =
-        route === 'receipt-footer'
-          ? { level: 'branch', footer_print: req.body.footer.trim() }
-          : { level: 'branch', printall: req.body.enabled };
-      return require('../controllers/settings-groups.controller').write(req, res);
-    }
-    const { language } = req.body,
-      scope = platform.scope(req);
-    const db = await require('../models/base.model').getDb();
-    await db.collection('ask_posnic_preferences').updateOne(
-      { license: scope.license },
-      {
-        $set: {
-          response_language: language,
-          updated_at: new Date(),
-          updated_by: scope.user_id,
-        },
-      },
-      { upsert: true }
-    );
-    await platform.audit(req, 'response_language_changed', { language });
-    res.json({ type: 'success', data: { language } });
+    const data = await assistSettings.applyReviewed(req, route);
+    res.json({ type: 'success', data });
   });
 }
 router.patch('/receipt-auto-print', changeSetting('receipt-auto-print'));

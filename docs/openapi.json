@@ -2284,14 +2284,71 @@
     },
     "/ask-posnic/receipt-auto-print": {
       "patch": {
-        "summary": "print",
+        "summary": "Change automatic receipt printing for this outlet",
         "operationId": "patch_ask_posnic_receipt_auto_print",
         "tags": [
           "AI Assist"
         ],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Verified setting. Match the outlet, route and value before reporting success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "data"
+                  ],
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "success"
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "confirmation"
+                      ],
+                      "properties": {
+                        "confirmation": {
+                          "type": "object",
+                          "required": [
+                            "schema",
+                            "route",
+                            "outlet",
+                            "value"
+                          ],
+                          "properties": {
+                            "schema": {
+                              "type": "integer",
+                              "enum": [
+                                1
+                              ]
+                            },
+                            "route": {
+                              "type": "string",
+                              "enum": [
+                                "receipt-auto-print"
+                              ]
+                            },
+                            "outlet": {
+                              "type": "string",
+                              "pattern": "^[a-f0-9]{24}$"
+                            },
+                            "value": {
+                              "type": "boolean"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           },
           "400": {
             "description": "Validation failed"
@@ -2299,23 +2356,124 @@
           "401": {
             "description": "Authentication required"
           },
+          "403": {
+            "description": "Operator, mode or outlet disallows this change"
+          },
+          "409": {
+            "description": "Review unavailable or save unconfirmed. Check the effective setting."
+          },
           "500": {
             "description": "Server error"
           }
         },
-        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+        "description": "Only after human approval, combine the exact setting_review payload and setting_approval from POST /ask-posnic/ask. Use the original login and outlet within five minutes. Keep the token out of model context and logs. Check the current setting after an uncertain response. Never retry automatically.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "review_token",
+                  "review_outlet",
+                  "conversation_id",
+                  "enabled"
+                ],
+                "properties": {
+                  "review_token": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$",
+                    "writeOnly": true
+                  },
+                  "review_outlet": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{24}$"
+                  },
+                  "conversation_id": {
+                    "type": "string",
+                    "pattern": "^([a-f0-9]{24})?$"
+                  },
+                  "enabled": {
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        }
       }
     },
     "/ask-posnic/receipt-footer": {
       "patch": {
-        "summary": "footer",
+        "summary": "Change the outlet receipt footer",
         "operationId": "patch_ask_posnic_receipt_footer",
         "tags": [
           "AI Assist"
         ],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Verified setting. Match the outlet, route and value before reporting success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "data"
+                  ],
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "success"
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "confirmation"
+                      ],
+                      "properties": {
+                        "confirmation": {
+                          "type": "object",
+                          "required": [
+                            "schema",
+                            "route",
+                            "outlet",
+                            "value"
+                          ],
+                          "properties": {
+                            "schema": {
+                              "type": "integer",
+                              "enum": [
+                                1
+                              ]
+                            },
+                            "route": {
+                              "type": "string",
+                              "enum": [
+                                "receipt-footer"
+                              ]
+                            },
+                            "outlet": {
+                              "type": "string",
+                              "pattern": "^[a-f0-9]{24}$"
+                            },
+                            "value": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 120,
+                              "pattern": "^(?!\\s*$)[^<>&\\x00-\\x1f]+$"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           },
           "400": {
             "description": "Validation failed"
@@ -2323,23 +2481,136 @@
           "401": {
             "description": "Authentication required"
           },
+          "403": {
+            "description": "Operator, mode or outlet disallows this change"
+          },
+          "409": {
+            "description": "Review unavailable or save unconfirmed. Check the effective setting."
+          },
           "500": {
             "description": "Server error"
           }
         },
-        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+        "description": "Only after human approval, combine the exact setting_review payload and setting_approval from POST /ask-posnic/ask. Use the original login and outlet within five minutes. Keep the token out of model context and logs. Check the current setting after an uncertain response. Never retry automatically.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "review_token",
+                  "review_outlet",
+                  "conversation_id",
+                  "footer"
+                ],
+                "properties": {
+                  "review_token": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$",
+                    "writeOnly": true
+                  },
+                  "review_outlet": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{24}$"
+                  },
+                  "conversation_id": {
+                    "type": "string",
+                    "pattern": "^([a-f0-9]{24})?$"
+                  },
+                  "footer": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120,
+                    "pattern": "^(?!\\s*$)[^<>&\\x00-\\x1f]+$"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        }
       }
     },
     "/ask-posnic/response-language": {
       "patch": {
-        "summary": "language",
+        "summary": "Change the account response language",
         "operationId": "patch_ask_posnic_response_language",
         "tags": [
           "AI Assist"
         ],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Verified setting. Match the outlet, route and value before reporting success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "data"
+                  ],
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "success"
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "confirmation"
+                      ],
+                      "properties": {
+                        "confirmation": {
+                          "type": "object",
+                          "required": [
+                            "schema",
+                            "route",
+                            "outlet",
+                            "value"
+                          ],
+                          "properties": {
+                            "schema": {
+                              "type": "integer",
+                              "enum": [
+                                1
+                              ]
+                            },
+                            "route": {
+                              "type": "string",
+                              "enum": [
+                                "response-language"
+                              ]
+                            },
+                            "outlet": {
+                              "type": "string",
+                              "pattern": "^[a-f0-9]{24}$"
+                            },
+                            "value": {
+                              "type": "string",
+                              "enum": [
+                                "auto",
+                                "en",
+                                "ta",
+                                "hi",
+                                "te",
+                                "ml",
+                                "kn",
+                                "ar",
+                                "fr",
+                                "es"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           },
           "400": {
             "description": "Validation failed"
@@ -2347,11 +2618,64 @@
           "401": {
             "description": "Authentication required"
           },
+          "403": {
+            "description": "Operator, mode or outlet disallows this change"
+          },
+          "409": {
+            "description": "Review unavailable or save unconfirmed. Check the effective setting."
+          },
           "500": {
             "description": "Server error"
           }
         },
-        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+        "description": "Only after human approval, combine the exact setting_review payload and setting_approval from POST /ask-posnic/ask. Use the original login and outlet within five minutes. Keep the token out of model context and logs. Check the current setting after an uncertain response. Never retry automatically.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "review_token",
+                  "review_outlet",
+                  "conversation_id",
+                  "language"
+                ],
+                "properties": {
+                  "review_token": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$",
+                    "writeOnly": true
+                  },
+                  "review_outlet": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{24}$"
+                  },
+                  "conversation_id": {
+                    "type": "string",
+                    "pattern": "^([a-f0-9]{24})?$"
+                  },
+                  "language": {
+                    "type": "string",
+                    "enum": [
+                      "auto",
+                      "en",
+                      "ta",
+                      "hi",
+                      "te",
+                      "ml",
+                      "kn",
+                      "ar",
+                      "fr",
+                      "es"
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        }
       }
     },
     "/ask-posnic/support": {

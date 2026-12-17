@@ -118,6 +118,39 @@ function scheduleOperation(method,route) {
   return method==='POST' && /^\/ask-posnic\/schedules\/:id\/(pause|resume|run)$/.exec(route)?.[1];
 }
 
+function reviewedSetting(route) {
+  const descriptor = {
+    'response-language': ['Change the account response language', 'language',
+      {type:'string', enum:Object.keys(require('../src/services/ai-assist-languages').names)}],
+    'receipt-footer': ['Change the outlet receipt footer', 'footer',
+      {type:'string', minLength:1, maxLength:120, pattern:'^(?!\\s*$)[^<>&\\x00-\\x1f]+$'}],
+    'receipt-auto-print': ['Change automatic receipt printing for this outlet', 'enabled', {type:'boolean'}],
+  }[route];
+  if (!descriptor) return null;
+  const [summary, field, value] = descriptor;
+  const outlet = {type:'string',pattern:'^[a-f0-9]{24}$'};
+  const record = properties => ({type:'object', required:Object.keys(properties), properties});
+  const content = schema => ({'application/json':{schema}});
+  const proof = {
+    review_token:{type:'string',pattern:'^[a-f0-9]{64}$',writeOnly:true},
+    review_outlet:outlet,
+    conversation_id:{type:'string',pattern:'^([a-f0-9]{24})?$'},
+  };
+  return {
+    summary,
+    description:'Only after human approval, combine the exact setting_review payload and setting_approval from POST /ask-posnic/ask. Use the original login and outlet within five minutes. Keep the token out of model context and logs. Check the current setting after an uncertain response. Never retry automatically.',
+    requestBody:{required:true, content:content({...record({...proof,[field]:value}),additionalProperties:false})},
+    responses:{
+      200:{description:'Verified setting. Match the outlet, route and value before reporting success.',
+        content:content(record({type:{type:'string',enum:['success']}, data:record({
+          confirmation:record({schema:{type:'integer',enum:[1]},route:{type:'string',enum:[route]},outlet,value}),
+        })}))},
+      403:{description:'Operator, mode or outlet disallows this change'},
+      409:{description:'Review unavailable or save unconfirmed. Check the effective setting.'},
+    },
+  };
+}
+
 function buildSpec(groups, validators) {
   const paths = {};
   let documented = 0;
@@ -133,7 +166,9 @@ function buildSpec(groups, validators) {
       const customerExport = r.method === 'POST' && g.primary+r.path === '/ask-posnic/reports/customer-profile';
       const salesExport = r.method === 'POST' && g.primary+r.path === '/ask-posnic/reports/sales';
       const purchaseExport = r.method === 'POST' && g.primary+r.path === '/ask-posnic/reports/purchase-review';
-      if (fields.length || scheduleAction || calculateCart || customerExport || purchaseExport || salesExport) documented++;
+      const setting = r.method === 'PATCH' && /^\/ask-posnic\/(receipt-footer|response-language|receipt-auto-print)$/.test(full)
+        ? reviewedSetting(full.split('/').pop()) : null;
+      if (fields.length || setting || scheduleAction || calculateCart || customerExport || purchaseExport || salesExport) documented++;
       else undocumented++;
 
       const inPath = [...full.matchAll(/\{(\w+)\}/g)].map((m) => m[1]);
@@ -240,6 +275,13 @@ function buildSpec(groups, validators) {
           'Adding validation improves both runtime safety and this document.';
       }
 
+
+      if (setting) {
+        op.summary = setting.summary;
+        op.description = setting.description;
+        op.requestBody = setting.requestBody;
+        Object.assign(op.responses, setting.responses);
+      }
 
       if (salesExport) {
         op.summary='Read sales for export or recheck the latest receipts';

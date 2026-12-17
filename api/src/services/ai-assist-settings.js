@@ -121,4 +121,35 @@ function validate(route, payload) {
     throw Object.assign(new Error('Choose an available response language.'), { statusCode: 400 });
 }
 
-module.exports = { parse, quotedFooter, authorize, validate };
+async function applyReviewed(req, route) {
+  const {branch_id, license} = platform.scope(req);
+  const unconfirmed = () => {
+    throw Object.assign(new Error('Check the current setting before requesting another change.'), {
+      statusCode: 409,
+    });
+  };
+  const receipt = value => ({schema: 1, route, outlet: branch_id, value});
+  if (route === 'response-language') {
+    const language = await platform.setResponseLanguage(req, req.body.language);
+    if (language !== req.body.language) unconfirmed();
+    await platform.audit(req, 'response_language_changed', {language});
+    return {language, confirmation: receipt(language)};
+  }
+
+  const field = route === 'receipt-footer' ? 'footer_print' : 'printall';
+  const expected = field === 'footer_print' ? req.body.footer.trim() : req.body.enabled;
+  const SettingsRepository = require('../repositories/settings.repository');
+  const settings = new SettingsRepository();
+  const context = {branchId: branch_id, licenseId: license};
+  const saved = await settings.saveGroup('preferences', {[field]: expected}, context, {level:'branch'});
+  if (!saved.status || saved.data?.level !== 'branch' || !saved.data.written.includes(field)) unconfirmed();
+
+  // An inherited default matching the requested value is not a verified outlet override.
+  const current = await settings.resolveGroup('preferences', context);
+  if (!current.status || current.data?.source?.[field] !== 'branch' ||
+      current.data.values?.[field] !== expected) unconfirmed();
+  await platform.audit(req, 'receipt_setting_changed', {route, field});
+  return {...saved.data, confirmation: receipt(current.data.values[field])};
+}
+
+module.exports = { parse, quotedFooter, authorize, validate, applyReviewed };

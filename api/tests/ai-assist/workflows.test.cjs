@@ -2697,11 +2697,129 @@ if(process.env.ASSIST_SETTING_WEB)test('setting approval in the widget reflects 
   fs.writeFileSync(path.join(dir,'screens.json'),JSON.stringify(runs,null,2));
 });
 
+function checkSettingContract(route,body,response){
+  const op=require('../../../docs/openapi.json').paths['/ask-posnic/'+route].patch;
+  const Ajv=require('ajv'),ajv=new Ajv();
+  const request=ajv.compile(op.requestBody.content['application/json'].schema);
+  const result=ajv.compile(op.responses[200].content['application/json'].schema);
+  assert.ok(request(body),ajv.errorsText(request.errors));
+  assert.ok(result(response),ajv.errorsText(result.errors));
+  const {review_token,...withoutToken}=body;
+  assert.equal(request(withoutToken),false);
+  assert.equal(result({type:'success',data:{}}),false);
+  const receipt=response.data.confirmation;
+  const field={'response-language':'language','receipt-auto-print':'enabled','receipt-footer':'footer'}[route];
+  assert.deepEqual(receipt,{schema:1,route,outlet:body.review_outlet,value:body[field]});
+  assert.equal(result({type:'success',data:{confirmation:{...receipt,route:'other'}}}),false);
+  assert.equal(result({type:'success',data:{confirmation:{...receipt,value:null}}}),false);
+  if(process.env.ASSIST_SETTING_PROOF)require('node:fs').writeFileSync(require('node:path').join(
+    process.env.ASSIST_SETTING_PROOF,route+'-contract.json'),
+    JSON.stringify({route,field,value:body[field],schema:receipt.schema,verified:true},null,2));
+}
+
+test('setting readback requires a persisted outlet override and one matching audit',async t=>{
+  const Repository=require('../../src/repositories/settings.repository');
+  const original=Repository.prototype.resolveGroup;
+  const actor={license:String(license),branch_id:String(branch),user_id:String(owner)};
+  const events=db.collection('ask_posnic_audit'),branches=db.collection('branches');
+  const audit={...actor,event:'receipt_setting_changed','detail.field':'printall'};
+  const state=async()=>({enabled:(await branches.findOne({_id:branch})).printall,
+    events:await events.countDocuments(audit)});
+  const evidence=[];
+  const question='add auto print for sales';
+  for(const fault of ['inherited','wrong value','unavailable','none']){
+    const before=await state();
+    const review=await ask(question);
+    const body={...review.setting_approval,...review.setting_review.payload};
+    const hook=t.mock.method(Repository.prototype,'resolveGroup',async function(...args){
+      const result=await original.apply(this,args);
+      if(args[0]!=='preferences')return result;
+      if(fault==='inherited')result.data.source.printall='account';
+      if(fault==='wrong value')result.data.values.printall=false;
+      if(fault==='unavailable')return {status:false};
+      return result;
+    });
+    const status=fault==='none'?200:409;
+    const response=await call(assistant+'receipt-auto-print',{method:'PATCH',body,status,envelope:true});
+    hook.mock.restore();
+    assert.ok(hook.mock.callCount()>0);
+    const after=await state();
+    assert.equal(after.enabled,true);
+    assert.equal(after.events,before.events+Number(status===200));
+    if(status===200)assert.deepEqual(response.data.confirmation,
+      {schema:1,route:'receipt-auto-print',outlet:String(branch),value:true});
+    else assert.equal(response.type,'error');
+    await call(assistant+'receipt-auto-print',{method:'PATCH',body,status:409});
+    assert.deepEqual(await state(),after);
+    evidence.push({question,answer:review.answer,fault,before,after,status,replay:409,result:response.type});
+  }
+  const off=await ask('turn off automatic receipt printing');
+  const saved=await call(assistant+'receipt-auto-print',{method:'PATCH',
+    body:{...off.setting_approval,...off.setting_review.payload}});
+  assert.equal(saved.confirmation.value,false);
+  assert.equal((await state()).enabled,false);
+  if(process.env.ASSIST_SETTING_PROOF)require('node:fs').writeFileSync(require('node:path').join(
+    process.env.ASSIST_SETTING_PROOF,'readback.json'),JSON.stringify(evidence,null,2));
+});
+
+if(process.env.ASSIST_SETTING_WEB)test('setting readback withholds success when the response is incomplete or for another change',async t=>{
+  const {openTill}=require('./responsive-checkout.cjs');
+  const fs=require('node:fs'),path=require('node:path'),dir=process.env.ASSIST_SETTING_WEB;
+  const browser=await require('puppeteer').launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN||undefined});
+  t.after(()=>browser.close());
+  const page=await browser.newPage();
+  page.setDefaultTimeout(8000);
+  const errors=await openTill(page,url,{width:390,height:844,isMobile:true,hasTouch:true},
+    {headers:{authorization:'Bearer '+token,'x-branch-id':String(branch)}});
+  await page.evaluate(()=>{
+    const send=PosnicPro.request;
+    window.patches=0;
+    PosnicPro.request=function(options,done,fail){
+      if(options.url!=='ask-posnic/receipt-footer')return send.call(this,options,done,fail);
+      window.patches++;
+      return send.call(this,options,res=>{
+        const data=res.data;
+        if(window.fault==='missing')delete data.confirmation;
+        if(window.fault==='outlet')data.confirmation.outlet='other';
+        if(window.fault==='route')data.confirmation.route='receipt-auto-print';
+        if(window.fault==='schema')data.confirmation.schema=2;
+        if(window.fault==='value')data.confirmation.value='different';
+        done(res);
+      },fail);
+    };
+  });
+  const runs=[],panel=await page.$('#ai-assist-chat');
+  for(const fault of ['missing','outlet','route','schema','value','none']){
+    await page.evaluate(f=>{window.fault=f;},fault);
+    const footer='Welcome '+(runs.length+1),question='Set receipt footer to '+footer;
+    await page.type('textarea[aria-label="Message AI Assist"]',question);
+    await page.keyboard.press('Enter');
+    const button=await page.waitForSelector('button[data-pending-setting]:enabled',{visible:true});
+    const answer=await page.evaluate(()=>window.evidenceResult.json.data.answer);
+    assert.ok(answer.includes(footer));
+    await button.focus();
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(()=>!document.querySelector('button[data-pending-setting]'));
+    const result=await page.evaluate(()=>[...document.querySelectorAll('.assist-feed [data-setting-result]')].at(-1).innerText);
+    assert.match(result,fault==='none'?/^Setting saved\./:/^Change unconfirmed/);
+    assert.equal(await page.evaluate(()=>window.patches),runs.length+1);
+    const stored=(await db.collection('branches').findOne({_id:branch})).footer_print;
+    assert.equal(stored,footer);
+    const image='footer-'+fault+'.png';
+    await panel.screenshot({path:path.join(dir,image)});
+    runs.push({fault,question,answer,result,stored,image});
+  }
+  assert.deepEqual(errors,[]);
+  fs.writeFileSync(path.join(dir,'responses.json'),JSON.stringify(runs,null,2));
+});
+
 test('settings review checks access at execution and saves the reply language',async()=>{
   await post('ask',{question:'Change response language to Tamil'},{bearer:staffToken,status:403});
   const proposal=await ask('Change response language to Tamil');assert.equal(proposal.setting_review.route,'response-language');
   const patch=opts=>call(assistant+proposal.setting_review.route,{method:'PATCH',body:{...proposal.setting_review.payload,...proposal.setting_approval},...opts});
-  await setMode('read');await patch({status:403});await setMode('ask');await patch({bearer:staffToken,status:403});await patch({});
+  await setMode('read');await patch({status:403});await setMode('ask');await patch({bearer:staffToken,status:403});
+  checkSettingContract('response-language',{...proposal.setting_review.payload,...proposal.setting_approval},
+    await patch({envelope:true}));
   assert.equal((await db.collection('ask_posnic_preferences').findOne({license:String(license)})).response_language,'ta');
 });
 test('receipt footer reviews preserve literal wording and check the outlet permission again on save',async()=>{
@@ -2725,7 +2843,8 @@ test('receipt footer reviews preserve literal wording and check the outlet permi
   await call(route,{method:'PATCH',body:{footer},status:403});
   await setMode('ask');
   await call(route,{method:'PATCH',body:{footer},bearer:staffToken,status:403});
-  await call(route,{method:'PATCH',body:{footer,...review.setting_approval}});
+  const approved={footer,...review.setting_approval};
+  checkSettingContract('receipt-footer',approved,await call(route,{method:'PATCH',body:approved,envelope:true}));
   assert.equal((await db.collection('branches').findOne({_id:branch})).footer_print,footer);
   const prefs=db.collection('ask_posnic_preferences');
   await prefs.updateOne({license:String(license)},{$set:{store_conversations:false}},{upsert:true});
@@ -5887,7 +6006,8 @@ test('auto print for sales reviews the branch preference and enforces permission
   await apply({enabled:true},{bearer:staffToken,status:403});await apply({enabled:'true'},{status:400});
   await apply({...review.setting_review.payload,...review.setting_approval});assert.equal((await branches.findOne({_id:branch})).printall,true);
   const off=await ask('turn off automatic receipt printing');
-  await apply({...off.setting_review.payload,...off.setting_approval});
+  const approved={...off.setting_review.payload,...off.setting_approval};
+  checkSettingContract('receipt-auto-print',approved,await apply(approved,{envelope:true}));
   assert.equal((await branches.findOne({_id:branch})).printall,false);
   cloud=false;assert.equal((await ask(q)).cloud_offer,'signup');await apply({enabled:true},{status:403});
 });
