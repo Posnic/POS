@@ -42,6 +42,37 @@ describe('follow-up history scope and retention', () => {
   });
 });
 
+describe('Search across published cloud and shop sources', () => {
+  const BaseModel = require('../../../src/models/base.model');
+  const req = { user: { _id: 'user', license: 'shop', branch_id: 'outlet' } };
+  afterEach(() => { delete BaseModel.prototype.getCollection; });
+
+  test.each([0, 499, 500, 1001])('finds a shop FAQ after %i published documents', async count => {
+    const faq = { _id: 'local', title: 'Who approves a refund?', kind: 'faq', content: 'The duty manager.' };
+    const find = jest.fn(async function* () {
+      for (let i = 0; i < count; i++)
+        yield { _id: i, title: 'Refund rules', content: 'A supervisor approves refund requests.' };
+      yield faq;
+    });
+    BaseModel.prototype.getCollection = jest.fn().mockResolvedValue({ find });
+    expect(await platform.retrieve(req, 'Who approves a REFUND')).toEqual([
+      expect.objectContaining({ exact: true, document_id: 'local', text: faq.content }),
+    ]);
+    expect(find).toHaveBeenCalledWith({ license: 'shop', status: 'published', visibility: 'customer' });
+  });
+
+  test('retains earlier relevant passages after scanning a later batch', async () => {
+    async function* find() {
+      yield { _id: 'need', title: 'Receipt', content: 'Align receipt printer paper.' };
+      for (let i = 0; i < 501; i++) yield { _id: i, title: 'Inventory', content: 'Count items.' };
+    }
+    BaseModel.prototype.getCollection = jest.fn().mockResolvedValue({ find });
+    expect(await platform.retrieve(req, 'receipt printer paper')).toEqual([
+      expect.objectContaining({ document_id: 'need' }),
+    ]);
+  });
+});
+
 describe('AI Assist capability policy', () => {
   const req = { user: { _id: 'user', license: 'shop', branch_id: 'outlet' } };
 

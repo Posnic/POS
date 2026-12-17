@@ -292,13 +292,24 @@ async function importBundle(req, bundle) {
 async function retrieve(req, question, limit = 3) {
   const s = scope(req);
   if (privateCredentialQuestion(question)) return [];
-  const docs = await (
-    await collection('ask_posnic_documents')
-  )
-    .find({ license: s.license, status: 'published', visibility: 'customer' })
-    .limit(500)
-    .toArray();
-  const lexical = rank(docs, question, limit);
+  // A 500-document central bundle can coexist with shop-authored sources.
+  // Stream the entire eligible library, keeping only the top documents
+  // between batches. Rerank together because batch-local IDFs differ.
+  const docs = await collection('ask_posnic_documents');
+  const cursor = docs.find({ license: s.license, status: 'published', visibility: 'customer' });
+  let batch = [];
+  let lexical = [];
+  let added = 0;
+  for await (const doc of cursor) {
+    batch.push(doc);
+    if (++added < 500) continue;
+    lexical = rank(batch, question, limit);
+    if (lexical[0]?.exact) return lexical.slice(0, 1);
+    const keep = new Set(lexical.map(match => match.document_id));
+    batch = batch.filter(source => keep.has(String(source._id)));
+    added = 0;
+  }
+  if (added) lexical = rank(batch, question, limit);
   if (lexical[0]?.exact || lexical[0]?.manual) return lexical.slice(0, 1);
   try {
     const database = await BaseModel.getDb(),
