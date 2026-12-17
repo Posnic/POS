@@ -1115,13 +1115,123 @@
         ],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Current draft quote. No sale or payment is created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "data"
+                  ],
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "success"
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "revision",
+                        "currency",
+                        "currencyDigits",
+                        "total",
+                        "tax"
+                      ],
+                      "properties": {
+                        "revision": {
+                          "type": "integer"
+                        },
+                        "currency": {
+                          "type": "string"
+                        },
+                        "currencyDigits": {
+                          "type": "integer"
+                        },
+                        "total": {
+                          "type": "number"
+                        },
+                        "tax": {
+                          "type": "number"
+                        },
+                        "line_pricing": {
+                          "type": "object",
+                          "required": [
+                            "version",
+                            "subtotal",
+                            "discount",
+                            "rounding",
+                            "lines"
+                          ],
+                          "properties": {
+                            "version": {
+                              "type": "integer",
+                              "enum": [
+                                1
+                              ]
+                            },
+                            "subtotal": {
+                              "type": "number"
+                            },
+                            "discount": {
+                              "type": "number"
+                            },
+                            "rounding": {
+                              "type": "number"
+                            },
+                            "lines": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "required": [
+                                  "item_id",
+                                  "qty",
+                                  "unit_price",
+                                  "line_total",
+                                  "line_tax"
+                                ],
+                                "properties": {
+                                  "item_id": {
+                                    "type": "string"
+                                  },
+                                  "item_name": {
+                                    "type": "string"
+                                  },
+                                  "qty": {
+                                    "type": "number"
+                                  },
+                                  "unit_price": {
+                                    "type": "number"
+                                  },
+                                  "line_total": {
+                                    "type": "number",
+                                    "description": "After product discounts and tax, before bill discount."
+                                  },
+                                  "line_tax": {
+                                    "type": "number"
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           },
           "400": {
             "description": "Validation failed"
           },
           "401": {
             "description": "Authentication required"
+          },
+          "403": {
+            "description": "Draft access denied or manager approval required."
           },
           "409": {
             "description": "Review changed, expired or already submitted."
@@ -1154,6 +1264,20 @@
                   "lines_text": {
                     "type": "string",
                     "description": "One quantity x product ID per line."
+                  },
+                  "discount_percent": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 100,
+                    "multipleOf": 0.01,
+                    "description": "Bill discount after product discounts. Subject to checkout approval rules."
+                  },
+                  "line_pricing_version": {
+                    "type": "integer",
+                    "enum": [
+                      1
+                    ],
+                    "description": "Request item amounts and the bill discount and rounding breakdown."
                   },
                   "line_discounts": {
                     "type": "array",

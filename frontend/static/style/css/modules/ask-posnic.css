@@ -825,10 +825,30 @@
 #ai-assist-chat .assist-tender-options button:focus-visible {outline:2px solid currentColor;outline-offset:1px}
 @media (pointer:coarse){#ai-assist-chat .assist-tender-options button{min-height:44px}}
 .assist-cart-item-name { overflow-wrap:anywhere; }
+#ai-assist-chat .assist-cart-pricing {
+    grid-column:1/-1; grid-row:2; display:flex; flex-wrap:wrap; align-items:baseline;
+    gap:4px 12px; font-size:13px; font-variant-numeric:tabular-nums; overflow-wrap:anywhere;
+}
+/* Keep controls stationary while the server replaces stale prices. */
+#ai-assist-chat .assist-cart-pricing { min-height:1.5em; }
+@media (pointer:coarse) {
+    #ai-assist-chat .assist-cart-row .assist-line-discount input,
+    #ai-assist-chat .assist-bill-discount input[type=number] { min-height:44px; }
+}
+#ai-assist-chat .assist-cart-pricing b { margin-inline-start:auto; font-weight:600; }
 #ai-assist-chat .assist-line-discount {
     grid-column:1/-1; display:flex; align-items:center; flex-wrap:wrap;
     gap:6px; justify-content:space-between; font-size:13px; margin:2px 0;
 }
+#ai-assist-chat .assist-bill-discount {
+    display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center;
+    border-top:1px solid #8884; padding-top:10px; gap:6px; font-size:13px; font-weight:600;
+}
+#ai-assist-chat .assist-bill-adjustment {
+    min-height:1.5em;
+    text-align:end; margin-top:5px; font-size:13px; font-variant-numeric:tabular-nums;
+}
+#ai-assist-chat .assist-bill-discount input,
 #ai-assist-chat .assist-line-discount input {
     width:10ch; min-height:36px; text-align:end; border:1px solid #8889;
     background:transparent; color:inherit; padding:5px 8px; border-radius:8px;

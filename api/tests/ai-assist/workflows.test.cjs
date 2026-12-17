@@ -1036,6 +1036,15 @@ test('draft cart reprices through checkout without changing a review at '+width,
     if(width<1024)await b.tap();else await b.click();
   };
   await click('Edit');
+  const linePrices=()=>page.$$eval('.assist-cart-pricing',els=>els.map(el=>({
+    unit:el.querySelector('span')?.textContent,total:el.querySelector('b')?.textContent,
+    overflow:el.scrollWidth>el.clientWidth+1
+  })));
+  const startLines=await linePrices();
+  assert.deepEqual(startLines,[
+    {unit:'INR 25.00 each',total:'Line total INR 50.00',overflow:false},
+    {unit:'INR 50.00 each',total:'Line total INR 45.00',overflow:false},
+  ]);
   const activeId=await page.$eval('.assist-sale-review',el=>window.jQuery(el).data('review'));
   const snapshot=async()=>({
     review:await db.collection('assist_cash_reviews').findOne({_id:new ObjectId(activeId)},{projection:{session:0}}),
@@ -1098,28 +1107,52 @@ test('draft cart reprices through checkout without changing a review at '+width,
   const quoteText=()=>page.$eval('.assist-draft-total strong',el=>el.textContent);
   await page.waitForFunction(()=>document.querySelector('.assist-draft-total strong')?.textContent==='INR 135.00');
   const current=await quoteText();
+  const finalLines=await linePrices();
+  assert.equal(finalLines[0].total,'Line total INR 90.00');
+  assert.deepEqual(finalLines[1],startLines[1]);
+  assert.equal(finalLines[0].overflow,false);
   const finished=page.waitForResponse(r=>r.url().endsWith('/cash-sales/calculate'));
   await cdp.send('Fetch.continueRequest',{requestId:delayed.requestId});
   const older=(await (await finished).json()).data;
   assert.equal(older.total,112.5);
+  assert.equal(older.line_pricing.version,1);
+  assert.equal(older.line_pricing.lines[0].line_total,67.5);
   await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
   const final=await quoteText();
   assert.equal(final,current);
+  assert.deepEqual(await linePrices(),finalLines);
   await cdp.send('Fetch.disable');
+  await page.type('.assist-bill-discount input','10');
+  await page.waitForFunction(()=>document.querySelector('.assist-draft-total strong')?.textContent==='INR 121.50');
+  const adjustment=await page.$eval('.assist-bill-adjustment',el=>el.textContent);
+  assert.equal(adjustment,'Bill discount −INR 13.50');
+  assert.deepEqual(await linePrices(),finalLines);
+  await page.$eval('.assist-bill-discount',el=>el.scrollIntoView({block:'center'}));
+  await page.screenshot({path:prefix+'-bill.png'});
+  await page.$eval('.assist-bill-discount input',el=>{
+    el.value='101';el.dispatchEvent(new Event('input',{bubbles:true}));
+  });
+  assert.equal(await quoteText(),'');
+  assert.equal(await page.$eval('.assist-bill-adjustment',el=>el.textContent),'');
+  await page.$eval('.assist-bill-discount input',el=>{
+    el.value='';el.dispatchEvent(new Event('input',{bubbles:true}));
+  });
   await setQuantity('99999.5');
   assert.ok(await page.$eval('.assist-cart-stepper button:last-child',el=>el.disabled));
   await setQuantity('0');
   assert.equal(await page.$eval('.assist-draft-total strong',el=>el.textContent),'');
+  assert.ok((await linePrices()).every(row=>!row.total&&!row.unit));
   await click('Cancel');
   const after=await snapshot();
   assert.deepEqual(after,before);
   assert.ok(await page.$eval('.assist-receipt-totals',el=>el.innerText.includes('95.00')));
   assert.deepEqual(errors,[]);
-  fs.writeFileSync(prefix+'.json',JSON.stringify({width,question,samples,requests,before,after,errors,race:{current,older,final},browser:await browser.version(),node:process.version},null,2));
+  fs.writeFileSync(prefix+'.json',JSON.stringify({width,question,samples,requests,before,after,errors,startLines,finalLines,adjustment,race:{current,older,final},browser:await browser.version(),node:process.version},null,2));
 });
 
 if(process.env.DEAL_WEB)for(const width of [320,390,768,1440])
-test('receipt editor limits a discount to one SKU at '+width,async t=>{
+for(const billDiscount of [false,true])
+test('receipt editor '+(billDiscount?'combines item and bill discounts at ':'limits a discount to one SKU at ')+width,async t=>{
   const customer=new ObjectId();
   await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
   await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,register:[],roundOff:false,stock_management:true}});
@@ -1131,7 +1164,7 @@ test('receipt editor limits a discount to one SKU at '+width,async t=>{
   page.setDefaultTimeout(6000);
   const errors=await require('./responsive-checkout.cjs').openTill(page,url,{width,height:width===320?568:850,isMobile:width<1024,hasTouch:width<=1024},
     {headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'}});
-  const prefix=process.env.DEAL_WEB+'/LineEditor-'+width;
+  const prefix=process.env.DEAL_WEB+(billDiscount?'/BillEditor-':'/LineEditor-')+width;
   const click=async text=>{
     const button=await page.waitForFunction(label=>Array.from(document.querySelectorAll('#ai-assist-chat button')).find(b=>b.offsetWidth&&b.textContent===label),{},text);
     await button.asElement().scrollIntoView();
@@ -1143,10 +1176,13 @@ test('receipt editor limits a discount to one SKU at '+width,async t=>{
   const discount='.assist-line-discount input';
   assert.equal((await page.$$(discount)).length,1);
   await page.type(discount,'10');
+  if(billDiscount)await page.type('.assist-bill-discount input','10');
+  const payable=billDiscount?81:90;
+  await page.waitForFunction(total=>document.querySelector('.assist-draft-total strong')?.textContent==='INR '+total,{},payable.toFixed(2));
   assert.equal(await page.$eval(discount,el=>el.getAttribute('aria-label')),'Item discount (%) Tea');
   await page.screenshot({path:prefix+'-edit.png'});
   await click('Review changes');
-  await page.waitForFunction(()=>document.querySelector('.assist-receipt-totals')?.innerText.includes('90.00'));
+  await page.waitForFunction(total=>document.querySelector('.assist-receipt-totals')?.innerText.includes(total),{},payable.toFixed(2));
   const summary=await page.$eval('.assist-sale-review',el=>{
     const row=el.querySelector('tbody tr small'),rect=row.getBoundingClientRect();
     return {text:el.innerText,overflow:el.scrollWidth-el.clientWidth,
@@ -1163,11 +1199,16 @@ test('receipt editor limits a discount to one SKU at '+width,async t=>{
   await page.waitForSelector('.assist-sale-saved',{visible:true});
   const sales=await db.collection('sales').find(scope,{projection:{sales_id:1,sales_total:1,cash_received:1,change_due:1,payment_status:1,'items.item_name':1,'items.total_amount':1,'items.item_discount_percentage':1,'items.item_discount':1}}).toArray();
   assert.equal(sales.length,1);
-  assert.equal(sales[0].change_due,10);
-  assert.equal(sales[0].sales_total,90);
+  assert.equal(sales[0].change_due,100-payable);
+  assert.equal(sales[0].sales_total,payable);
+  assert.equal(sales[0].cash_received,100);
+  const stock=await db.collection('items').find({},{projection:{_id:0,name:1,available_quantity:1,selling_price:1}}).sort({name:1}).toArray();
+  assert.deepEqual(stock,[{name:'Cake',available_quantity:9,selling_price:50},{name:'Tea',available_quantity:8,selling_price:25}]);
+  const movements=await db.collection('stocklogs').find({},{projection:{_id:0,opening_balance:1,closing_balance:1}}).sort({closing_balance:1}).toArray();
+  assert.deepEqual(movements,[{opening_balance:10,closing_balance:8},{opening_balance:10,closing_balance:9}]);
   assert.deepEqual(errors,[]);
   await page.screenshot({path:prefix+'-saved.png'});
-  fs.writeFileSync(prefix+'.json',JSON.stringify({question,width,summary,sales,errors},null,2));
+  fs.writeFileSync(prefix+'.json',JSON.stringify({question,width,summary,sales,stock,movements,errors},null,2));
 });
 
 test('paired mobile identity must match the JWT on reads, checkout and recovery',async()=>{

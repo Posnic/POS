@@ -142,6 +142,14 @@ async function authorize(req) {
 }
 function priceBasket(branch, lines, discountPercent = 0) {
   const currency = money.policy(branch);
+  const { amount, tax, rows } = pricedLines(currency, lines);
+  const header = require('./sale-header').calculateSaleHeader(
+    { extra_discount_type: 'percent', extra_discount: discountPercent }, amount, { roundOff: branch.roundOff, branchSettings:branch }
+  );
+  return {currency, amount, tax, header, rows};
+}
+
+function pricedLines(currency, lines) {
   let amount = 0,
     tax = 0;
   const rows = [];
@@ -163,10 +171,7 @@ function priceBasket(branch, lines, discountPercent = 0) {
     amount += priced.total;
     tax += priced.tax;
   }
-  const header = require('./sale-header').calculateSaleHeader(
-    { extra_discount_type: 'percent', extra_discount: discountPercent }, amount, { roundOff: branch.roundOff, branchSettings:branch }
-  );
-  return {currency, amount, tax, header, rows};
+  return { amount, tax, rows };
 }
 
 async function currentRegister(req, db, branch) {
@@ -232,7 +237,7 @@ function splitOptions(enabled) {
   }
   return [...options.values()].filter(Boolean);
 }
-async function snapshot(req, linesText, discountPercent = 0, tender, discounts = new Map(), choices, splitChoices, previousSplit) {
+async function snapshot(req, linesText, discountPercent = 0, tender, discounts = new Map(), choices, splitChoices, previousSplit, pricing) {
   const model = await dashboard.ensureContext(req),
     db = await Base.getDb();
   const branch = await db.collection('branches').findOne(
@@ -288,6 +293,11 @@ async function snapshot(req, linesText, discountPercent = 0, tender, discounts =
     line.manual_discount = true;
   }
   const {currency, amount, tax, header} = priceBasket(branch, draft.lines, discountPercent);
+  if (pricing) Object.assign(pricing, {
+    subtotal: header.beforeManualDiscountForDoc,
+    discount: money.fromMinor(money.toMinor(header.salesExtraDiscount,currency),currency),
+    rounding: header.roundOffForDoc,
+  });
   const manual = draft.lines.filter(line=>line.manual_discount);
   if ((discountPercent || manual.length) && sales.discountNeedsApproval(req, {
     sales_sub_total: amount, extra_discount: discountPercent, extra_discount_type: 'percent', items: manual,
@@ -368,6 +378,8 @@ async function calculate(req) {
   if (!edit?.review_id || !Number.isSafeInteger(edit.revision) || edit.revision < 0 ||
       typeof edit.lines_text !== 'string' || !edit.lines_text.trim())
     fail('Choose an active receipt and enter the items to recalculate.');
+  if (edit.line_pricing_version !== undefined && edit.line_pricing_version !== 1)
+    fail('Unsupported line pricing version.');
   return prepareReview(req, edit.lines_text, undefined, edit.review_id, 0, undefined, edit, undefined, true);
 }
 function revisionFilter(value) {
@@ -376,6 +388,11 @@ function revisionFilter(value) {
   return { revision: value };
 }
 function checkoutSummary(bill, offer) {
+  // Derive line amounts from the approved snapshot. Do not persist display
+  // fields on sale lines or let the browser supply tax or price arithmetic.
+  const currency = money.policy(bill);
+  const { rows } = pricedLines(currency, bill.lines);
+  const rounded = value => money.fromMinor(money.toMinor(value, currency), currency);
   return {
     ...(offer ? {bundle_offer:true} : {}),
     ...(offer?.name && offer.count ? {bundle_name:offer.name, bundle_count:offer.count} : {}),
@@ -392,7 +409,9 @@ function checkoutSummary(bill, offer) {
     total: bill.total,
     tax: bill.tax,
     lines: bill.lines.map(
-      ({ item_id, item_name, qty, unit_price, discount_amount, discount_percentage, manual_discount, price_rule }) => ({
+      ({ item_id, item_name, qty, unit_price, discount_amount, discount_percentage, manual_discount, price_rule }, index) => ({
+        line_total: rounded(rows[index].total),
+        line_tax: rounded(rows[index].tax),
         ...(price_rule ? {customer_price:true} : {}),
         ...(manual_discount ? {manual_discount:true} : {}),
         item_id,
@@ -443,7 +462,8 @@ async function prepareReview(req, linesText, quotedRupees, reviewId, discountPer
   }
   const choices=[],splitChoices=[];
   const inheritedSplit=original && tender===original.tender && tender?.split && !offer ? original.bill : undefined;
-  const bill = await snapshot(req, linesText, discountPercent, tender, discounts, choices, splitChoices, inheritedSplit);
+  const pricing = calculateOnly && edit.line_pricing_version === 1 ? {} : null;
+  const bill = await snapshot(req, linesText, discountPercent, tender, discounts, choices, splitChoices, inheritedSplit, pricing);
   if (edit?.split_payments && (bill.currency!==original.bill.currency || bill.total!==original.bill.total ||
       bill.currencyDigits!==original.bill.currencyDigits)) fail('The sale changed. Review the new total before splitting.',409);
   if (edit?.line_discounts?.some(change=>change.percent && !bill.lines.some(line=>line.item_id===change.item_id)))
@@ -482,7 +502,10 @@ async function prepareReview(req, linesText, quotedRupees, reviewId, discountPer
   // A keystroke must never save the cart, extend its lifetime or revise the conversation.
   if (calculateOnly) return {
     revision: edit.revision, currency: bill.currency, currencyDigits: bill.currencyDigits ?? 2,
-    total: bill.total, tax: bill.tax
+    total: bill.total, tax: bill.tax,
+    ...(pricing ? {
+      line_pricing: { version: 1, ...pricing, lines: checkoutSummary(bill, offer).lines }
+    } : {})
   };
   const db = await Base.getDb(),
     reviews = db.collection('assist_cash_reviews');

@@ -300,11 +300,30 @@ function buildSpec(groups, validators) {
             review_id:{type:'string',pattern:'^[a-fA-F0-9]{24}$'},
             revision:{type:'integer',minimum:0},
             lines_text:{type:'string',description:'One quantity x product ID per line.'},
+            discount_percent:{type:'number',minimum:0,maximum:100,multipleOf:0.01,description:'Bill discount after product discounts. Subject to checkout approval rules.'},
+            line_pricing_version:{type:'integer',enum:[1],description:'Request item amounts and the bill discount and rounding breakdown.'},
             line_discounts:{type:'array',items:{type:'object',required:['item_id','percent'],properties:{
               item_id:{type:'string'},percent:{type:'number',minimum:0,maximum:100}
             }}}
           }
         }}}};
+        const amount={type:'number'};
+        op.responses['200']={description:'Current draft quote. No sale or payment is created.',content:{'application/json':{schema:{
+          type:'object',required:['type','data'],properties:{
+            type:{type:'string',enum:['success']},
+            data:{type:'object',required:['revision','currency','currencyDigits','total','tax'],properties:{
+              revision:{type:'integer'},currency:{type:'string'},currencyDigits:{type:'integer'},total:amount,tax:amount,
+              line_pricing:{type:'object',required:['version','subtotal','discount','rounding','lines'],properties:{
+                version:{type:'integer',enum:[1]},subtotal:amount,discount:amount,rounding:amount,
+                lines:{type:'array',items:{type:'object',required:['item_id','qty','unit_price','line_total','line_tax'],properties:{
+                  item_id:{type:'string'},item_name:{type:'string'},qty:{type:'number'},unit_price:amount,
+                  line_total:{type:'number',description:'After product discounts and tax, before bill discount.'},line_tax:amount
+                }}}
+              }}
+            }}
+          }
+        }}}};
+        op.responses['403']={description:'Draft access denied or manager approval required.'};
         op.responses['409'] = {description:'Review changed, expired or already submitted.'};
       }
       if (scheduleAction==='save') {

@@ -6315,6 +6315,7 @@ $(function () {
                 for(const entry of draft){
                     const row=$('<div class="assist-cart-row">').appendTo(rows);
                     $('<strong class="assist-cart-item-name">').text(entry.name).appendTo(row);
+                    entry.price=$('<div class="assist-cart-pricing">').appendTo(row);
                     $('<button type="button" class="assist-cart-remove">').attr({'aria-label':i18n.t('lang_remove_item','Remove Item')+' '+entry.name,title:i18n.t('lang_remove_item','Remove Item')}).html(icon('trash')).appendTo(row).on('click',()=>{const index=draft.indexOf(entry);
                         draft.splice(index,1);draw();recalculate();
                         const next=rows.find('.assist-cart-remove').eq(Math.min(index,draft.length-1));
@@ -6366,6 +6367,10 @@ $(function () {
             });
             const actions=$('<div class="assist-record-actions">').appendTo(editor);
             const status=$('<div class="assist-cart-error" role="alert" tabindex="-1" hidden>').insertBefore(actions);
+            const billLabel=$('<label class="assist-bill-discount">').text('Bill discount (%)').insertBefore(lookup);
+            const billRate=$('<input type="number" min="0" max="100" step="0.01" inputmode="decimal" placeholder="0">')
+                .val(bill.discount_percent||'').appendTo(billLabel).on('input',recalculate);
+            const adjustment=$('<div class="assist-bill-adjustment">').insertBefore(lookup);
             const panel=$('<div class="assist-draft-total" role="status" aria-atomic="true">').insertBefore(lookup);
             const label=$('<span>').appendTo(panel);
             const amount=$('<strong>').appendTo(panel);
@@ -6375,18 +6380,55 @@ $(function () {
             function payload(){
                 const changes=draft.filter(row=>row.original!==undefined&&Number(row.percent)!==row.original)
                     .map(row=>({item_id:row.id,percent:Number(row.percent)}));
-                return {review_id:id,revision:version,...(changes.length?{line_discounts:changes}:{}),lines_text:draft.map(row=>row.qty+' x '+row.id).join('\n')};
+                const rate=Number(billRate.val());
+                return {review_id:id,revision:version,...(rate!==(bill.discount_percent||0)?{discount_percent:rate}:{}),
+                    ...(changes.length?{line_discounts:changes}:{}),lines_text:draft.map(row=>row.qty+' x '+row.id).join('\n')};
+            }
+            function showBreakdown(quote){
+                const pricing=quote.line_pricing;
+                const minor=n=>Math.round(n*10**digits);
+                const valid=n=>Number.isFinite(n)&&Number.isSafeInteger(minor(n));
+                if(pricing?.version!==1||![pricing.subtotal,pricing.discount,pricing.rounding,quote.total].every(valid)||
+                    pricing.subtotal<0||pricing.discount<0||pricing.discount>pricing.subtotal||Math.abs(pricing.rounding)>0.5||
+                    minor(pricing.subtotal)-minor(pricing.discount)+minor(pricing.rounding)!==minor(quote.total)||
+                    !showPrices(pricing.lines))return false;
+                const parts=[];
+                if(pricing.discount)parts.push('Bill discount −'+bill.currency+' '+pricing.discount.toFixed(digits));
+                if(pricing.rounding)parts.push('Rounding '+(pricing.rounding>0?'+':'')+pricing.rounding.toFixed(digits));
+                adjustment.text(parts.join(' · '));
+                return true;
+            }
+            function showPrices(lines){
+                if(!Array.isArray(lines)||lines.length!==draft.length)return false;
+                const byId=new Map(lines.map(line=>[line?.item_id,line]));
+                const valid=value=>Number.isFinite(value)&&value>=0&&Number.isSafeInteger(Math.round(value*10**digits));
+                if(byId.size!==draft.length||draft.some(entry=>{
+                    const line=byId.get(entry.id);
+                    return !line||line.qty!==Number(entry.qty)||!valid(line.unit_price)||
+                        !valid(line.line_total)||!valid(line.line_tax)||line.line_tax>line.line_total;
+                }))return false;
+                const money=value=>bill.currency+' '+value.toFixed(digits);
+                for(const entry of draft){
+                    const line=byId.get(entry.id);
+                    const group=entry.price.empty();
+                    $('<span>').text(money(line.unit_price)+' each').appendTo(group);
+                    if(line.line_tax)$('<span>').text('Tax '+money(line.line_tax)).appendTo(group);
+                    $('<b>').text('Line total '+money(line.line_total)).appendTo(group);
+                }
+                return true;
             }
             function invalidate(){
                 clearTimeout(timer);
                 sequence++;
+                adjustment.empty();
+                for(const entry of draft)entry.price.empty();
                 amount.empty();
             }
             function recalculate(){
                 invalidate();
                 status.prop('hidden',true).empty();
                 if(!draft.length){label.text('Add an item to see the total.');return;}
-                if(rows.find('input').get().some(input=>!input.validity.valid)){
+                if(rows.find('input').add(billRate).get().some(input=>!input.validity.valid)){
                     label.text('Check quantities and discounts.');return;
                 }
                 label.text('Calculating total…');
@@ -6394,10 +6436,11 @@ $(function () {
                 timer=setTimeout(async()=>{
                     if(!current()||ticket!==sequence)return;
                     try{
-                        const quote=await request('cash-sales/calculate',payload());
+                        const quote=await request('cash-sales/calculate',{...payload(),line_pricing_version:1});
                         if(!current()||ticket!==sequence)return;
                         if(quote?.revision!==version || quote.currency!==bill.currency || quote.currencyDigits!==digits ||
-                            !Number.isFinite(quote.total) || quote.total<0)throw Error('Review changes to check the total.');
+                            !Number.isFinite(quote.total) || quote.total<0 ||
+                            (quote.line_pricing!==undefined&&!showBreakdown(quote)))throw Error('Review changes to check the total.');
                         label.text((bill.allocation||bill.split_draft)&&quote.total!==bill.total?'Draft total · Check split payments':'Draft total');
                         amount.text(quote.currency+' '+quote.total.toFixed(digits));
                     }catch(error){
@@ -6405,6 +6448,8 @@ $(function () {
                     }
                 },80);
             }
+            showPrices(bill.lines);
+            if(Number.isFinite(bill.discount_value)&&bill.discount_value)adjustment.text('Bill discount −'+bill.currency+' '+bill.discount_value.toFixed(digits));
             label.text('Draft total');
             amount.text(bill.currency+' '+Number(bill.total).toFixed(digits));
             rows.on('input','input',recalculate);
@@ -6416,7 +6461,7 @@ $(function () {
             save.on('click',async()=>{
                 if(busy||revision!==turn)return;
                 if(!draft.length){field.trigger('focus');return;}
-                for(const el of rows.find('input').get())if(!el.reportValidity())return;
+                for(const el of rows.find('input').add(billRate).get())if(!el.reportValidity())return;
                 invalidate();label.text('Checking total…');
                 status.prop('hidden',true).empty();
                 const enabled=editor.find('input:enabled,button:enabled');
