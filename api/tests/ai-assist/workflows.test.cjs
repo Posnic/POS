@@ -6115,6 +6115,10 @@ test('list employees reads the outlet directory, hides private fields and checks
   await post('ask',{question:'list employee'},{bearer:staffToken,status:403});
   cloud=false;assert.equal((await ask('list employee')).cloud_offer,'signup');
 });
+if(process.env.ASSIST_OPERATOR_PROOF)test('multilingual operator report evaluation',async t=>{
+  await require('./operator-reports.cjs')(t,{db,scope,otherBranch,owner,post,staffToken});
+});
+
 test('employee sales and date follow-ups keep cashier identity separate from outlet totals',async()=>{
   const users=db.collection('users');
   await users.updateMany({license,username:'admin',_id:{$ne:owner}},{$set:{username:'previous test operator'}});

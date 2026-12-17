@@ -827,3 +827,46 @@ test('direct cashier queries retain the full tagged email address',()=>{
   const {salesRequest}=require('../../../src/services/ai-assist-employees');
   expect(salesRequest('Sales by river+pos@example.org today').name).toBe('river+pos@example.org');
 });
+
+describe('scoped seller discovery', () => {
+  const context = {mode:'read', reportAllowed:true, employeeReportAllowed:true, seller:{name:'Asha'}};
+  const answer = input => jest.fn().mockResolvedValue({status:true, data:{
+    text:JSON.stringify({toolUse:{name:'report',input}}),
+  }});
+  test.each([
+    {report:'employee',employeeName:'Ash'},
+    {report:'employee',employeeName:'Asha',branch:'all'},
+    {report:'employee',employeeName:'Asha',period:'next week'},
+    {report:'customerPurchases',customerName:'Asha'},
+    {report:'dailyTrend'},
+  ])('cannot change the employee or report %j', async input => {
+    const result = await clarify('What did Asha ring up?', 'report',context,answer(input));
+    expect(result.mode).toBe('clarification');
+    expect(result.tool).toBeUndefined();
+  });
+  test.each([
+    ['Kal Asha sales?',context.seller],
+    ['What did Asha ring up yesterday and today?',context.seller],
+    ['What did Asha and Sam ring up?',{ambiguous:true}],
+    ['What did Ashanti ring up?',context.seller],
+  ])('requires clarification before inference for %s', async (question,seller) => {
+    const ask=jest.fn();
+    expect((await clarify(question,'report',{...context,seller},ask)).mode).toBe('clarification');
+    expect(ask).not.toHaveBeenCalled();
+  });
+  test('preserves the user date and offers only a scoped read or clarification', async () => {
+    const ask=answer({report:'employee',employeeName:'Asha',period:'today'});
+    const result=await clarify('Kal Asha ne kitni sales ki?', 'report',context,ask);
+    expect(result.tool).toEqual({intent:'employee_sales',employeeName:'Asha',period:'yesterday'});
+    expect(ask.mock.calls[0][0].tools.map(t=>t.toolSpec.name)).toEqual(['report','clarify']);
+  });
+  test('a hint cannot grant report access', async () => {
+    const ask=answer({report:'employee',employeeName:'Asha'});
+    const result=await clarify('What did Asha ring up?', 'report',{...context,employeeReportAllowed:false},ask);
+    expect(result.tool).toBeUndefined();
+  });
+  test('a role distinguishes the name from the tender', () => {
+    const {reportIdentity}=require('../../../src/services/ai-assist-report-capabilities');
+    expect(reportIdentity('card takings for cashier Card','Card')).toEqual({name:'Card',filters:'card takings for cashier  '});
+  });
+});

@@ -578,6 +578,43 @@ function namedCalendarDate(text) {
   return names.some(name=>words.includes(name.toLowerCase()));
 }
 
+async function namedSeller(question, context, ask) {
+  const fallback = {mode:'clarification', suggestions:[],
+    answer:'Which cashier and reporting period should I use? Please give one username and a date range.'};
+  const {name} = context.seller;
+  const identity = reportIdentity(question, name);
+  if (!identity) return fallback;
+  let filters = identity.filters;
+  // Kal can also mean tomorrow. Only infer yesterday with past tense.
+  if (/\bkal\b|कल/i.test(filters)) {
+    if (!/(?:\b(?:thi|tha|kiye|kiya)\b|\bne\b.*\bki[?.! ]*$|थी|था|ने.*की)/i.test(filters)) return fallback;
+    filters = filters.replace(/\bkal\b|कल/gi, 'yesterday');
+  }
+  const period = reportWindow(filters, context.lastReport);
+  if (period === undefined) return fallback;
+  const {properties, required} = reportParameters('employee');
+  properties.employeeName.enum = [name];
+  const tools = [
+    toolSpec('report', reportCapabilities.employee.description, properties, required),
+    toolSpec('clarify', 'Unsupported or ambiguous request', {}, []),
+  ];
+  try {
+    const result = await ask({
+      feature:'assist_report_routing', tools,
+      system:'Identify whether the question asks for sales recorded by the named cashier. Interpret mixed languages. A time period and one payment method are supported. For a buyer, other filters, changes or uncertainty choose clarify. Without tools return JSON with report and employeeName or null.',
+      prompt:JSON.stringify({question, employeeName:name}),
+    }, context);
+    const parsed = result.status && ai.jsonFrom(result.data?.text);
+    const plan = parsed?.toolUse ? decodeTool(parsed.toolUse, tools) : parsed;
+    if (plan?.report !== 'employee' || plan.employeeName !== name ||
+        Object.keys(plan).some(k => !Object.hasOwn(properties,k)) ||
+        (plan.period != null && !periods.includes(plan.period))) return fallback;
+    return {tool:{intent:reportCapabilities.employee.intent, employeeName:name, period}};
+  } catch {
+    return fallback;
+  }
+}
+
 async function clarify(question, kind, context, ask = ai.ask) {
   // Ignore inherited or malformed flags, including on direct follow-up tools.
   context = { ...context };
@@ -602,6 +639,8 @@ async function clarify(question, kind, context, ask = ai.ask) {
     return {mode:'clarification',answer:'Changing product availability needs item read and write access and a mode that allows changes. Nothing changed.',suggestions:[]};
   const composite=require('./ai-assist-business-health').composite(question);
   const available = availableReports({...context,businessHealthAllowed:composite && context.businessHealthAllowed});
+  if (kind !== 'action' && available.employee && context.seller)
+    return namedSeller(question, context, ask);
   // Narrow performance comparisons to reports that preserve attribution.
   const teamComparison = /\b(?:employees|cashiers|salespeople|staff|operators)\b/i.test(question) &&
     /\b(?:sales|revenue|takings|turnover)\b/i.test(question) && /\b(?:compar(?:e|ing|ison)|across|among)\b/i.test(question) &&

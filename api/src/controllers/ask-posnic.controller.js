@@ -1212,9 +1212,12 @@ class AskPosnicController {
             /\b(?:this|that|same|earlier) (?:sale|bill|receipt|invoice|ticket)\b/i.test(question)) {
           receiptContext = (await platform.previousAnswer(req, req.body.conversation_id, { receiptTopic: true }))?.receipt_context;
         }
+        const grants = plannerReports(req, preferences);
         clarification = await routing.clarify(question, gap, {
           commands,
-          ...plannerReports(req, preferences),
+          ...grants,
+          seller: gap !== 'action' && grants.reportAllowed && grants.employeeReportAllowed
+            ? await employeeDirectory.sellerHint(req, question) : undefined,
           mode,
           currentReceipt: /^[a-f\d]{24}$/i.test(receiptContext || '')
             ? receiptContext

@@ -37,7 +37,9 @@ function salesRequest(question) {
   const match = pattern.exec(text);
   if (!match) return null;
   const [start, end] = match.indices.slice(1).find(Boolean);
-  const name = text.slice(start, end).replace(/^(?:employee|cashier|staff member)\s+/i, '').trim();
+  const name = text.slice(start, end)
+    .replace(/^(?:what (?:was|were|are|is)|show(?: me)?)\s+/i, '')
+    .replace(/^(?:employee|cashier|staff member)\s+/i, '').trim();
   return name &&
     /^[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N} ._@+'’-]{0,99}$/u.test(name) &&
     !/^(?:we|i|the shop|this outlet|day|hour|week|month|year|outlet|branch|employee|cashier|payment method|item|product|customer|category|staff|date)$/i.test(
@@ -53,6 +55,32 @@ function canRead(req) {
 function canCompare(req) {
   return canRead(req) && req.user.access?.report?.read === true && req.user.access?.sales?.read !== false &&
     require('../controllers/dashboard.controller').canSeeFinancials(req.user);
+}
+
+// Only resolve names already supplied by the operator. Do not send the
+// directory (or even the stored spelling of a username) to a provider.
+async function sellerHint(req, question) {
+  if (!canCompare(req) || !req.tenantContext?.branchId || !req.tenantContext.licenseId ||
+      !/\b(?:sales?|takings?|turnover|business|sell|sold|ring|rang|revenue|take|took|bikri)\b|बिक्री|बेचा|விற்பனை/iu.test(question) ||
+      !/\b(?:cashier|employee|operator|ring|rang|bring in|brought in|sold|ne|ki|take in|took in)\b|எவ்வளவு|ने|बिक्री/iu.test(question) ||
+      /\b(?:customer|buyer|supplier|refund|return|profit|products?|items?|compare|versus|vs|discount|commission|branch|outlet|except|excluding|void|cancel|create|edit|delete)\b/i.test(question)) return;
+  const tokens = [];
+  for (const match of question.matchAll(/[\p{L}\p{M}\p{N}_]+(?:[.+@'’_-][\p{L}\p{M}\p{N}_]+)*/gu)) {
+    const token = match[0].replace(/[’']s$/i, '');
+    if (token.length > 100 || !/\p{L}/u.test(token)) continue;
+    if (/^(?:card|cash|upi|cashier|staff|employee|operator|sales?|business|yesterday|today|kal|ने|की|कल|ki|ne|how|what|did|the|take|in|for|on|ring|up)$/i.test(token) &&
+        !/\b(?:employee|cashier|operator)\s+$/i.test(question.slice(0, match.index))) continue;
+    tokens.push(token);
+  }
+  if (!tokens.length || tokens.length > 32) return;
+  const {licenseId, branchId} = req.tenantContext;
+  const rows = await req.db.collection('users').find({
+    license:licenseId, 'branch_access.branch_id':{$in:[branchId,String(branchId)]},
+    username:{$in:tokens},
+  }, {projection:{username:1,_id:0},collation:{locale:'en',strength:2}})
+    .limit(2).maxTimeMS(2000).toArray();
+  if (rows.length > 1) return {ambiguous:true};
+  if (rows.length) return require('./ai-assist-report-capabilities').reportIdentity(question,rows[0].username);
 }
 
 async function answer(req, prefs) {
@@ -184,4 +212,4 @@ async function salesPerformance(req, model, range, period, intent, question, sel
     ...(views.length > 1 ? {presentations: views} : {presentation: views[0] || {...view, rows: []}})};
 }
 
-module.exports = { canCompare, salesPerformance, salesRequest, matches, canRead, answer, currentDirectoryForHistory };
+module.exports = { sellerHint, canCompare, salesPerformance, salesRequest, matches, canRead, answer, currentDirectoryForHistory };

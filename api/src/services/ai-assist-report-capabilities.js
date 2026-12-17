@@ -287,13 +287,18 @@ function reportIdentity(question,value) {
   const join=/[.+’'\p{Pd}]/u;
   const attached=chars=>word.test(chars[0] || '') ||
     (join.test(chars[0] || '') && word.test(chars[1] || ''));
+  let first;
   for (const match of question.matchAll(new RegExp(escaped,'giu'))) {
     const before=question.slice(0,match.index);
     const after=question.slice(match.index+match[0].length);
     const left=Array.from(before).reverse(), right=Array.from(after);
     if (attached(left) || (attached(right) && !/^['’]s(?![\p{L}\p{M}\p{N}_@])/iu.test(after))) continue;
-    return {name:match[0],filters:before+' '+after};
+    const identity = {name:match[0],filters:before+' '+after};
+    // A username may also be a filter, e.g. card takings for cashier Card.
+    if (/\b(?:cashier|employee|operator|customer)\s+$/i.test(before)) return identity;
+    first ||= identity;
   }
+  return first;
 }
 
 function availableReports(context) {
