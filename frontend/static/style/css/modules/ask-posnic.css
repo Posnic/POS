@@ -352,6 +352,51 @@
 #ai-assist-chat header button,.assist-tools button,.assist-queued-row button{display:inline-flex;align-items:center;justify-content:center}
 #ai-assist-chat .assist-feed:focus-visible{outline:2px solid currentColor;outline-offset:-3px;border-radius:6px}
 #ai-assist-chat .assist-feed{overflow-anchor:none;padding:12px 18px;min-height:0;flex:1;overflow:auto;overscroll-behavior:contain}
+#ai-assist-chat .assist-setting-card {
+  --rule: color-mix(in srgb,currentColor 19%,transparent);
+  padding: 14px 16px;
+  border: 1px solid var(--rule);
+  border-radius: 14px;
+  max-width: 560px;
+  white-space: normal;
+  font-size: 14px;
+  line-height: 1.45;
+  scroll-margin: 6px;
+}
+#ai-assist-chat .assist-setting-card .assist-setting-title {
+  display:flex; flex-wrap:wrap; justify-content:space-between; gap:6px 12px; align-items:center;
+}
+#ai-assist-chat .assist-setting-title strong { font-size:15px; font-weight:650; }
+#ai-assist-chat .assist-setting-title span {
+  font-size:12px; padding:3px 9px; border-radius:14px;
+  background:color-mix(in srgb,currentColor 7%,transparent);
+}
+#ai-assist-chat .assist-setting-card dl {
+  display:grid; gap:10px; margin:12px 0 0; padding-top:12px; border-top:1px solid var(--rule);
+}
+#ai-assist-chat .assist-setting-card dl > div {
+  display:grid; grid-template-columns: minmax(0,32%) minmax(0,1fr); gap:10px;
+}
+#ai-assist-chat .assist-setting-card :is(dt,dd,p) { margin:0; font:inherit; color:inherit; }
+#ai-assist-chat .assist-setting-card dd { white-space:pre-wrap; overflow-wrap:anywhere; }
+#ai-assist-chat .assist-setting-card dl > div:last-child dd { font-weight:650; }
+#ai-assist-chat .assist-setting-card p { margin-top:10px; font-size:13px; }
+#ai-assist-chat .assist-setting-actions:not(:empty) {
+  margin-top:14px; display:flex; flex-wrap:wrap; gap:8px;
+}
+#ai-assist-chat .assist-setting-actions button { min-height:44px; padding:8px 14px; scroll-margin:6px; }
+#ai-assist-chat .assist-setting-actions { scroll-margin:8px; }
+#ai-assist-chat .assist-setting-card[data-state="uncertain"] { padding-block:10px; }
+#ai-assist-chat .assist-setting-card[data-state="uncertain"] dl { margin-top:8px; padding-top:8px; gap:6px; }
+#ai-assist-chat [data-setting-result]:not(:empty) {
+  margin-top:12px; padding:10px 12px; font-size:13px; font-weight:550;
+  border-inline-start:3px solid var(--assist-accent);
+  background:color-mix(in srgb,var(--assist-accent) 7%,transparent);
+  border-radius:6px;
+}
+#ai-assist-chat [data-setting-result]:focus-visible { outline:2px solid currentColor;outline-offset:2px; }
+#ai-assist-chat [data-state="saved"] [data-setting-result] { border-color:#138461;background:rgba(19,132,97,.09); }
+#ai-assist-chat [data-state="uncertain"] [data-setting-result] { border-color:#b6790d;background:rgba(202,134,19,.09); }
 #ai-assist-chat .assist-feature-result { padding:12px; border:1px solid color-mix(in srgb,currentColor 28%,transparent); border-radius:12px; }
 #ai-assist-chat .assist-feature-links { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
 #ai-assist-chat .assist-feature-links .assist-inline-action { min-height:44px; box-sizing:border-box; justify-content:center; padding:7px 10px; }

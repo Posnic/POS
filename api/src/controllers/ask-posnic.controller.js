@@ -796,6 +796,16 @@ class AskPosnicController {
         await platform.saveMessage(req, conversation_id, 'assistant', data);
         return res.json({ type: 'success', data });
       }
+      const settings = require('../services/ai-assist-settings');
+      const statusRoute = settings.statusRoute(question);
+      if (statusRoute && req.assistAccess.cloud) {
+        await settings.authorize(req,statusRoute,preferences,req.user,true);
+        const state = await settings.snapshot(req,statusRoute,preferences);
+        const conversation_id = await platform.saveMessage(req,req.body.conversation_id,'user',{question});
+        const data = {conversation_id, intent:'setting_status', answer:state.title+' · '+state.scope+' — '+state.current};
+        await platform.saveMessage(req,conversation_id,'assistant',{...data,answer:state.title+' checked. Ask again for the current value.'});
+        return res.json({type:'success',data:{...data,setting_status:state}});
+      }
       if (conversation.outsideScope(question)) {
         if (!platform.capabilityAllowed(preferences, 'help', req.user))
           return res
@@ -830,7 +840,6 @@ class AskPosnicController {
           return res.json({ type: 'success', data });
         }
       }
-      const settings = require('../services/ai-assist-settings');
       const review =
         settings.parse(question) || (await settings.quotedFooter(req, question, preferences));
       if (review) {
@@ -883,6 +892,9 @@ class AskPosnicController {
           return res.json({ type: 'success', data });
         }
         settings.validate(review.route, review.payload);
+        const setting_status = req.user.access?.setting?.read !== false &&
+          platform.capabilityAllowed(preferences,'insights',req.user)
+          ? await settings.snapshot(req,review.route,preferences) : undefined;
         const answer =
           review.route === 'receipt-footer'
             ? 'Use this receipt footer at the current outlet? ' + review.payload.footer
@@ -900,7 +912,7 @@ class AskPosnicController {
         await platform.saveMessage(req, conversation_id, 'assistant', {...data, setting_route:review.route});
         const review_token = await require('../services/ai-assist-feature-review')
           .issueSetting(req,review,conversation_id,preferences);
-        return res.json({ type: 'success', data: { ...data, setting_review:review,
+        return res.json({ type: 'success', data: { ...data, setting_review:review, setting_status,
           setting_approval:{review_token,review_outlet:platform.scope(req).branch_id,conversation_id:conversation_id || ''} } });
       }
       const physical = await require('../services/ai-assist-physical-stock').fromChat(req,question,preferences);

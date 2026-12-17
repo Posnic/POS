@@ -3144,6 +3144,104 @@ $(function () {
             },
         };
     }
+    function settingCard(r,revision,question){
+        const proof=r.setting_approval, state=r.setting_status;
+        const review=r.setting_review;
+        const route=review?.route||state?.route;
+        const config=new Map([
+            ['receipt-footer',['footer','Receipt footer']],
+            ['receipt-auto-print',['enabled','Automatic receipt printing']],
+            ['response-language',['language','Response language']],
+        ]).get(route);
+        const outlet=String(PosnicPro.local.get('branch_id_set'));
+        const current=()=>revision===turn && outlet===String(PosnicPro.local.get('branch_id_set'));
+        const [field,title]=config||[];
+        const value=review?.payload?.[field];
+        const language=new Map(Object.entries({auto:'Automatic',en:'English',ta:'Tamil',hi:'Hindi',te:'Telugu',
+            ml:'Malayalam',kn:'Kannada',ar:'Arabic',fr:'French',es:'Spanish'}));
+        const proposed=field==='enabled'?(value?'On':'Off'):field==='language'?language.get(value):value;
+        const validState=state?.schema===1 && state.route===route && state.outlet===outlet &&
+            typeof state.current==='string' && state.current.trim() && state.current.length<=120;
+        if(!config || (state && !validState) || (review ?
+            r.intent!=='settings_action'||proof?.review_outlet!==outlet||!/^([a-f0-9]{64})$/.test(proof?.review_token)||
+            proof.conversation_id!==(r.conversation_id||'') || typeof proposed!=='string'||!proposed.trim()||
+            proposed.length>120 || (field==='enabled' && typeof value!=='boolean') :
+            r.intent!=='setting_status'||!validState||proof)){
+            line('This setting review is unavailable. Ask again in the current outlet.');
+            return;
+        }
+        const card=$('<section class="assist-setting-card assist-answer">').attr('aria-label',title).appendTo(feed);
+        const header=$('<div class="assist-setting-title">').appendTo(card);
+        $('<strong>').text(title).appendTo(header);
+        $('<span>').text(field==='language'?'Shop account':'This outlet').appendTo(header);
+        const list=$('<dl>').appendTo(card);
+        function row(key,text){
+            const entry=$('<div>').appendTo(list);
+            $('<dt>').text(key).appendTo(entry);
+            $('<dd dir="auto">').text(text).appendTo(entry);
+        }
+        if(validState)row(review?'Current':'Current value',state.current);
+        if(!review)return;
+        row('Proposed',proposed);
+        if(field==='enabled')$('<p>').text(value?'Future sales will use the selected receipt printer.':
+            'You can still print individual receipts.').appendTo(card);
+        const status=$('<div role="status" data-setting-result tabindex="-1">').appendTo(card);
+        const actions=$('<div class="assist-setting-actions">').appendTo(card);
+        const apply=$('<button type="button" data-pending-setting><lang class="lang_apply_change">Apply change</lang></button>').appendTo(actions);
+        const edit=$('<button type="button">').text('Edit request').appendTo(actions);
+        const reuse=field==='footer'?'Set receipt footer to '+value:question;
+        function finish(kind,message,focus){
+            actions.empty();
+            card.attr('data-state',kind);
+            list.find('dt').first().text(validState?'At review':'Requested');
+            list.find('dt').last().text(kind==='saved'?'Saved value':'Requested');
+            status.text(message);
+            if(kind==='uncertain' && validState){
+                $('<button type="button">').text('Check setting').appendTo(actions).on('click',function(){
+                    if(!current()||sending||!this.isConnected)return;
+                    this.disabled=true;
+                    queue.push({text:'Check '+title.toLowerCase()});renderQueue();drain();
+                });
+            }
+            if(focus && document.activeElement===document.body)status.trigger('focus');
+            if(focus)(actions.children().length?actions[0]:status[0]).scrollIntoView({block:'nearest'});
+        }
+        card.one('retireSetting',()=>{
+            if(apply.is('[aria-busy=true]')||!apply[0].isConnected)return;
+            finish('closed','Review closed. No change submitted.',false);
+        });
+        edit.on('click',()=>{
+            if(!current()||edit.prop('disabled'))return;
+            if(input.val().trim()){
+                status.text('Finish your draft before editing this request.');
+                input.trigger('focus');return;
+            }
+            card.trigger('retireSetting');
+            input.val(reuse).trigger('input').trigger('focus');
+        });
+        apply.on('click',async function(){
+            if(this.disabled||!current()||changingAccess||!access.cloud||access.mode==='read')return;
+            const focused=document.activeElement===this;
+            edit.prop('disabled',true);
+            apply.attr('aria-busy','true');refreshApprovalButtons();
+            status.text('Checking the saved setting…');
+            let verified=false;
+            try{
+                const {confirmation}=await request(route,{[field]:value,review_token:proof.review_token,
+                    review_outlet:proof.review_outlet,conversation_id:proof.conversation_id},'PATCH');
+                verified=confirmation?.schema===1 && confirmation.route===route &&
+                    confirmation.outlet===outlet && confirmation.value===value;
+            }catch{
+                // The write may have committed. Only offer a fresh read.
+            }
+            if(!current()){card.remove();return;}
+            if(verified)finish('saved',i18n.t('lang_setting_saved','Setting saved.'),focused);
+            else finish('uncertain',validState?'Change unconfirmed. Check before trying again.':
+                'Change unconfirmed. Verify the setting in POS.',focused);
+        });
+        refreshApprovalButtons();
+    }
+
     function answerLine(reply) {
         if(!completeBatch(reply))return;
         if(!consistentQuoteFunnel(reply)){
@@ -7700,6 +7798,7 @@ $(function () {
             if(client.surface==='desktop' && /\bback[ -]?ups?\b/i.test(question)){
                 try{client.local_backup=(await window.electronAPI.desktop.capabilities()).backup===true;}catch{ /* Older desktop shells may lack capabilities. */ }
             }
+            feed.find('.assist-setting-card').trigger('retireSetting');
             if(!pendingRefund)feed.find('.assist-refund-review').trigger('retireRefund');
             const r=await request('ask',{question,conversation_id:conversation,pricing_group_id:groupId,client,cart_review:cashReview,invoice_context:/^#\/?invoices\/([a-f0-9]{24})$/i.exec(location.hash)?.[1],receipt_context:receiptContext,customer_context:/^#\/?customers\/([a-f0-9]{24})$/i.exec(location.hash)?.[1],quote_context:/^#\/?quotes\/([a-f0-9]{24})$/i.exec(location.hash)?.[1],...modelRequest()});if(revision!==turn)return;
             if(!r || !validNameReport(r) || !draftControlValid(r)){
@@ -7730,7 +7829,13 @@ $(function () {
                 line('The review is incomplete or belongs to another outlet. Request a new review.');
                 return;
             }
-            if(!approvalView && !r.invoice_payment_review) {
+            if(r.setting_review || r.setting_status){
+                if(!['settings_action','setting_status'].includes(r.intent) || r.proposal || r.action ||
+                    r.cash_review || r.invoice_payment_review || r.restaurant_enable || r.receipt_print){
+                    line('Request a separate setting review.');return;
+                }
+                settingCard(r,revision,question);
+            }else if(!approvalView && !r.invoice_payment_review) {
                 if(r.cash_review)receiptReview(feed,r);else if(r.recent_sales)recentSales(r.recent_sales,r.scope);else if(r.sales_summary)salesSummary(r.sales_summary);else answerLine(r);
             }
             if(r.pricingSetup && r.catalog_kind==='group_pricing' && !r.proposal)pricingSetup(r);
@@ -8439,40 +8544,6 @@ $(function () {
                     line('Quotation saved. Open Quotations to review and convert it at checkout.');
                     draftLinks(feed,{quotation:saved.output.quotation});
                 });
-            }
-            if(r.setting_review){
-                const {route,payload}=r.setting_review, proof=r.setting_approval;
-                const field=new Map([['receipt-footer','footer'],['receipt-auto-print','enabled'],
-                    ['response-language','language']]).get(route);
-                const value=payload?.[field];
-                const current=()=>revision===turn && proof?.review_outlet===String(PosnicPro.local.get('branch_id_set'));
-                if(r.intent==='settings_action' && field && current() && /^[a-f0-9]{64}$/.test(proof?.review_token) &&
-                    proof.conversation_id===(r.conversation_id||'') &&
-                    (field==='enabled'?typeof value==='boolean':typeof value==='string' && value.trim())){
-                    const apply=$('<button type="button" data-pending-setting><lang class="lang_apply_change">Apply change</lang></button>').appendTo(feed);
-                    const status=$('<small role="status" data-setting-result tabindex="-1">').insertAfter(apply);
-                    apply.on('click',async function(){
-                        if(this.disabled||!current()||changingAccess||!access.cloud||access.mode==='read')return;
-                        const focused=document.activeElement===this;
-                        apply.attr('aria-busy','true');refreshApprovalButtons();
-                        status.text('Checking the saved setting…');
-                        let verified=false;
-                        try{
-                            const {confirmation}=await request(route,{[field]:value,review_token:proof.review_token,
-                                review_outlet:proof.review_outlet,conversation_id:proof.conversation_id},'PATCH');
-                            verified=confirmation?.schema===1 && confirmation.route===route &&
-                                confirmation.outlet===proof.review_outlet && confirmation.value===value;
-                        }catch{
-                            // Delivery may have failed after the write. Never resubmit automatically.
-                        }
-                        apply.remove();
-                        if(!current()){status.remove();return;}
-                        status.text(verified?i18n.t('lang_setting_saved','Setting saved.'):
-                            'Change unconfirmed. Check the current setting before requesting a new review.');
-                        if(focused && document.activeElement===document.body)status.trigger('focus');
-                    });
-                    refreshApprovalButtons();
-                }else line('This setting review is unavailable. Ask again in the current outlet.');
             }
             if(r.action?.type==='stock_count'){
                 approvalButton(feed,r.action.label,revision,async()=>{

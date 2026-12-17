@@ -2732,6 +2732,120 @@ for(const remember of [true,false])test('setting approval binds the exact reques
     JSON.stringify({remember,question,answer,route:'PATCH receipt-footer',before,checks,parallel,replay,after},null,2));
 });
 
+test('setting status checks use current values and permissions without issuing an approval',async()=>{
+  const route='receipt-auto-print';
+  const footer=await ask('Set receipt footer to Thanks for shopping');
+  await call(assistant+'receipt-footer',{method:'PATCH',body:{...footer.setting_review.payload,...footer.setting_approval}});
+  const review=await ask('add auto print for sales');
+  await call(assistant+route,{method:'PATCH',body:{...review.setting_review.payload,...review.setting_approval}});
+  const before=await db.collection('branches').findOne({_id:branch});
+  assert.equal(before.footer_print,'Thanks for shopping');
+  const pending=db.collection('assist_feature_reviews');
+  const count=await pending.countDocuments({});
+  await setMode('read');
+  try{
+    for(const [question,key,current] of [
+      ['Is auto print on?',route,'On'],
+      ['Check automatic receipt printing',route,'On'],
+      ['Show the current response language','response-language','Automatic'],
+      ['Check receipt footer','receipt-footer',before.footer_print||'No custom footer'],
+    ]){
+      const result=await ask(question);
+      assert.equal(result.intent,'setting_status',question);
+      assert.equal(result.setting_status.current,current);
+      assert.equal(result.setting_status.route,key);
+      assert.equal(result.setting_status.outlet,String(branch));
+      assert.ok(!result.setting_review && !result.setting_approval);
+    }
+    await post('ask',{question:'Check response language'},{bearer:staffToken,status:403});
+    await db.collection('users').updateOne({_id:owner},{$set:{'access.setting.read':false}});
+    await post('ask',{question:'Check receipt footer'},{status:403});
+    assert.deepEqual(await db.collection('branches').findOne({_id:branch}),before);
+    assert.equal(await pending.countDocuments({}),count);
+  }finally{
+    await db.collection('users').updateOne({_id:owner},{$set:{'access.setting.read':true}});
+    await setMode('ask');
+  }
+});
+
+if(process.env.ASSIST_SETTING_WEB)test('setting status check resolves a dropped response without retrying the write',async t=>{
+  const {openTill}=require('./responsive-checkout.cjs');
+  const dir=process.env.ASSIST_SETTING_WEB;
+  const browser=await require('puppeteer').launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN||undefined});
+  t.after(()=>browser.close());
+  const rows=[];
+  for(const [width,height] of [[320,568],[390,844],[768,1024],[1440,900]]){
+    const page=await browser.newPage();
+    page.setDefaultTimeout(9000);
+    await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}]);
+    const errors=await openTill(page,url,{width,height,isMobile:width<1024,hasTouch:width<1024},
+      {headers:{authorization:'Bearer '+token,'x-branch-id':String(branch)}});
+    await page.addScriptTag({path:process.env.AXE_CORE_PATH||require.resolve('axe-core/axe.min.js')});
+    const panel=await page.$('#ai-assist-chat'),box='textarea[aria-label="Message AI Assist"]';
+    const footer='Thank you for visiting store '+width,question='Set receipt footer to '+footer;
+    const states=[],methods=[];
+    page.on('request',r=>{if(r.url().endsWith('/receipt-footer'))methods.push(r.method());});
+    await page.evaluate(()=>{
+      const send=PosnicPro.request;
+      PosnicPro.request=function(options,done,fail){
+        if(options.url!=='ask-posnic/receipt-footer')return send.call(this,options,done,fail);
+        return send.call(this,options,()=>fail({status:0}),fail);
+      };
+    });
+    const capture=async(name)=>{
+      const image='review-'+width+'-'+name+'.png';
+      const result=await page.evaluate(async()=>{
+        const panel=document.querySelector('#ai-assist-chat');
+        const card=[...panel.querySelectorAll('.assist-setting-card')].at(-1);
+        const audit=await axe.run(card,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}});
+        const bounds=panel.querySelector('.assist-feed').getBoundingClientRect();
+        return {violations:audit.violations.map(v=>v.id),overflow:card.scrollWidth-card.clientWidth,
+          text:card.innerText,buttons:[...card.querySelectorAll('button')].map(b=>{
+            const r=b.getBoundingClientRect();
+            return {label:b.innerText,height:r.height,visible:r.bottom<=bounds.bottom+1 && r.top>=bounds.top-1};
+          })};
+      });
+      assert.deepEqual(result.violations,[]);
+      assert.ok(result.overflow<=1);
+      assert.ok(result.buttons.every(b=>b.height>=44 && b.visible),JSON.stringify(result.buttons));
+      await panel.screenshot({path:path.join(dir,image)});
+      states.push({name,image,...result});
+    };
+    const apply='button[data-pending-setting]:enabled';
+    await page.type(box,question);
+    await page.keyboard.press('Enter');
+    await page.waitForSelector(apply,{visible:true});
+    await page.focus(apply);
+    await page.keyboard.press('Tab');
+    assert.equal(await page.evaluate(()=>document.activeElement.innerText),'Edit request');
+    await page.keyboard.press('Enter');
+    assert.equal(await page.$eval(box,el=>el.value),question);
+    assert.deepEqual(methods,[]);
+    await page.keyboard.press('Enter');
+    await page.waitForSelector(apply,{visible:true});
+    await page.focus(apply);
+    await capture('proposed');
+    await page.keyboard.press('Enter');
+    const check='.assist-setting-card[data-state=uncertain] button';
+    await page.waitForSelector(check,{visible:true});
+    assert.equal((await db.collection('branches').findOne({_id:branch})).footer_print,footer);
+    await setMode('read');
+    await page.focus(check);
+    await capture('uncertain');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(()=>window.evidenceResult.json.data.intent==='setting_status');
+    await page.waitForFunction(text=>[...document.querySelectorAll('.assist-setting-card')].at(-1).innerText.includes('Current value') &&
+      [...document.querySelectorAll('.assist-setting-card')].at(-1).innerText.includes(text),{},footer);
+    await capture('checked');
+    assert.deepEqual(methods,['PATCH']);
+    assert.deepEqual(errors,[]);
+    rows.push({width,height,question,methods,states,footer});
+    await setMode('ask');
+    await page.close();
+  }
+  fs.writeFileSync(path.join(dir,'recovery.json'),JSON.stringify(rows,null,2));
+});
+
 if(process.env.ASSIST_SETTING_WEB)test('setting approval in the widget reflects only verified settings',async t=>{
   const {openTill}=require('./responsive-checkout.cjs');
   const fs=require('node:fs'),path=require('node:path'),dir=process.env.ASSIST_SETTING_WEB;
@@ -8454,7 +8568,8 @@ test('aggregation instructions read scoped totals without offering writes', asyn
   const ai=require('../../src/services/ai.service'), sales=db.collection('sales');
   const clock=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
   const bill=(days,amount,extra={})=>({...scope,sale_process:'Add',payment_status:'Paid',payment_mode:'Cash',
-    date:clock.clone().subtract(days,'days').add(2,'hours').toDate(),items_total:amount,sales_total:amount,...extra});
+    // The current period ends at the time of the request, including before 02:00.
+    date:clock.clone().subtract(days,'days').add(days ? 2 : 0,'hours').toDate(),items_total:amount,sales_total:amount,...extra});
   const saved=await sales.insertMany([bill(1,31.75),bill(1,10.55),bill(0,90),bill(1,400,{branch_id:otherBranch}),
     bill(1,600,{license:new ObjectId()}),bill(1,80,{training:true})]);
   t.after(()=>sales.deleteMany({_id:{$in:Object.values(saved.insertedIds)}}));

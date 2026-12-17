@@ -685,6 +685,27 @@ def report_guard_checks(data, raw):
                 "Unverified report test")
 
 
+def recovery_cards(rows, raw):
+    require([row["width"] for row in rows] == [320, 390, 768, 1440], "Recovery widths")
+    for row in rows:
+        width = row["width"]
+        expected = f"Thank you for visiting store {width}"
+        require(row["methods"] == ["PATCH"], "Repeated setting change")
+        require(row["footer"] == expected and row["question"] == "Set receipt footer to " + expected,
+                "Setting persistence")
+        states = row["states"]
+        require([state["name"] for state in states] == ["proposed", "uncertain", "checked"], "Recovery sequence")
+        for state, label, buttons in zip(states, ["Proposed", "Change unconfirmed", "Current value"],
+                                         [["Apply change", "Edit request"], ["Check setting"], []]):
+            require(label in state["text"] and expected in state["text"] and "This outlet" in state["text"],
+                    "Setting value")
+            require(state["overflow"] == 0 and state["violations"] == [], "Recovery layout")
+            require([b["label"] for b in state["buttons"]] == buttons and
+                    all(b["height"] >= 44 and b["visible"] for b in state["buttons"]), "Recovery controls")
+            name = f"review-{width}-{state['name']}.png"
+            require(state["image"] == name and raw(name).startswith(b"\x89PNG\r\n\x1a\n"), "Recovery capture")
+
+
 def route_contracts(record):
     require(record["paths"] == 898 and record["operations"] == 1031, "Route inventory")
     expected = {
@@ -1138,6 +1159,18 @@ def verify(archive):
                 data["races"]["outlet"] = False
             return data
         reject("Receipt isolation", lambda: responsive_matrix(stale_sale, archive.read))
+    prefix = "Retest/setting-recovery/"
+    if any(k.startswith(prefix) for k in names) or 'id="proof86"' in page:
+        recovery = read(prefix + "recovery.json")
+        def capture(name):
+            return archive.read(prefix + name)
+        recovery_cards(recovery, capture)
+        changed = copy.deepcopy(recovery)
+        changed[0]["methods"].append("PATCH")
+        reject("Repeated setting change", lambda: recovery_cards(changed, capture))
+        changed = copy.deepcopy(recovery)
+        changed[1]["states"][1]["buttons"][0]["visible"] = False
+        reject("Recovery controls", lambda: recovery_cards(changed, capture))
     prefix = "Retest/route-contracts/"
     if any(k.startswith(prefix) for k in names) or 'id="proof85"' in page:
         routes = read(prefix + "routes.json")

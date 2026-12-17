@@ -117,6 +117,10 @@ and database execution plans. Use `ASSIST_SCALE_BASELINE=1` only with the test
 files copied onto the earlier revision without the code indexes. That flag
 changes the assertions and sample count. It does not disable indexes.
 
+## Checking a setting after an interrupted save
+
+Use the authenticated Assist question endpoint with “Check receipt footer”, “Is auto print on?” or “Show the current response language”. A `setting_status` response reports the effective value and scope. It grants no approval. If the connection drops after submission, check the current value before requesting a fresh review. A matching value confirms current state only. It cannot identify who made a change. The receipt settings apply to the current outlet and the response language applies across the account.
+
 ## Settings approvals
 
 For response language, receipt footer and automatic receipt printing, show the returned question before offering Apply change. Only on confirmation, PATCH the allowlisted route from `setting_review` with its exact payload and the three fields of `setting_approval` at the top level. Use the original login and outlet. Keep this proof in memory only. Exclude it from transcripts, connector responses to models, logs and analytics.
