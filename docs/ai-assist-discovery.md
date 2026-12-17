@@ -13,6 +13,14 @@ The success envelope contains `type: success` and a `data` object.
 
 Read-only sessions have an empty action array. Community sessions have no Cloud planner entries. Local product guidance can still be available. The directory describes the planner's vocabulary. It does not enumerate every POS route or guarantee that a particular invoice, period or product is eligible.
 
+## Mapping operations to the POS API
+
+Use the current [OpenAPI paths](openapi.json) and resolve operations by `operationId`. The published paths avoid collisions between record IDs and filter names. For example, `get_sales_id_edit` reads `/sales/records/{id}/edit`. Its `x-legacy-path` records the route used by older tills. Both paths share the same handler and middleware. Send one request to the published path. Never retry a write against its legacy alias.
+
+The operation inventory describes available API routes. Only the signed-in session's capabilities authorize Assist actions. Never use GET to cancel a sale. The published cancellation operation is POST and requires the usual approval and outlet checks. Keep the operator's credentials in the application.
+
+When adding a compatibility path, register the canonical path first and the older path second in the same Express route array. Regenerate the reference with `node api/scripts/generate-api-docs.js`, then run `node scripts/build-assist-directory.cjs` at the repository root. Test with `node --test --test-name-pattern="public Assist operation directory" api/tests/ai-assist/workflows.test.cjs` and run `npm run docs:lint` in the API directory.
+
 ## Report parameters
 
 Use GET /api/ask-posnic/capabilities?version=2 for a JSON Schema in each report's parameters field.

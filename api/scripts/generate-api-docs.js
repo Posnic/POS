@@ -72,10 +72,17 @@ function parseRoutes(file) {
   // Matched against the whole file rather than line by line: roughly a fifth of
   // the routes put the path on the line after router.get(, and a line-based
   // parser silently drops every one of them.
-  const re = /router\.(get|post|put|patch|delete)\(\s*["']([^"']*)["']/g;
+  // For a pair of Express paths, publish the first and preserve the second
+  // as the compatibility path. Do not include line-commented examples.
+  const re = /^\s*router\.(get|post|put|patch|delete)\(\s*(?:["']([^"']*)["']|\[\s*["']([^"']+)["']\s*,\s*["']([^"']+)["']\s*\])/gm;
 
   for (const m of text.matchAll(re)) {
-    const [, method, routePath] = m;
+    const [, method, single, canonical, legacy] = m;
+    const routePath = single ?? canonical;
+    if (method === 'get' && file === 'sales.routes.js' && routePath === '/cancel/:id') {
+      // Old tills send a gated GET for cancellation. Never advertise a write as a read.
+      continue;
+    }
 
     // Walk forward from the path to the closing paren of this call, tracking
     // depth so a nested call in an inline handler does not end it early.
@@ -100,7 +107,7 @@ function parseRoutes(file) {
     const handler = names.length ? names[names.length - 1] : null;
     const middleware = names.slice(0, -1);
 
-    out.push({ method: method.toUpperCase(), path: routePath, middleware, handler });
+    out.push({ method: method.toUpperCase(), path: routePath, legacy, middleware, handler });
   }
   return out;
 }
@@ -201,8 +208,10 @@ function buildSpec(groups, validators) {
       // operationId has to be unique across the whole document, and the same
       // handler is mounted at several paths often enough that naming it after
       // the handler alone collides. Method plus path is unique by construction.
+      // Keep operation IDs stable for existing clients and the Assist directory.
+      const identity = r.legacy ? g.primary + r.legacy : full;
       const opId = (
-        r.method.toLowerCase() + full.replace(/[{}]/g, '').replace(/[^\w]+/g, '_')
+        r.method.toLowerCase() + identity.replace(/[:{}]/g, '').replace(/[^\w]+/g, '_')
       ).replace(/_+$/, '');
 
       const op = {
@@ -276,6 +285,7 @@ function buildSpec(groups, validators) {
       }
 
 
+      if (r.legacy) op['x-legacy-path'] = (g.primary + r.legacy).replace(/:(\w+)/g, '{$1}');
       if (setting) {
         op.summary = setting.summary;
         op.description = setting.description;
@@ -291,7 +301,7 @@ function buildSpec(groups, validators) {
             report_branch:{type:'string'},from:{type:'string',format:'date-time',nullable:true},
             to:{type:'string',format:'date-time'},tender:{type:'string',enum:['cash','card','credit card','debit card','upi']},
             latest:{type:'integer',minimum:1,maximum:100},after:{type:'string',pattern:'^[a-fA-F0-9]{24}$'}
-          },not:{required:['latest','after']}
+          },not:{type:'object',properties:{latest:{},after:{}},required:['latest','after']}
         }}}};
       }
 
@@ -508,7 +518,8 @@ function main() {
     s += '| Method | Path | Body documented | Handler |\n|---|---|---|---|\n';
     for (const r of routes) {
       const full = (primary + r.path).replace(/\/+$/, '') || '/';
-      const has = (r.method==='POST' && ['/ask-posnic/reports/sales','/ask-posnic/reports/customer-profile','/ask-posnic/reports/purchase-review','/ask-posnic/cash-sales/calculate'].includes(full)) ||
+      const has = (r.method==='PATCH' && /^\/ask-posnic\/(receipt-footer|response-language|receipt-auto-print)$/.test(full)) ||
+        (r.method==='POST' && ['/ask-posnic/reports/sales','/ask-posnic/reports/customer-profile','/ask-posnic/reports/purchase-review','/ask-posnic/cash-sales/calculate'].includes(full)) ||
         scheduleOperation(r.method,full) || r.middleware.some((m) => validators[m.split('.').pop()]);
       s += `| ${r.method} | \`${full}\` | ${has ? 'yes' : '—'} | ${r.handler ? `\`${r.handler}\`` : '—'} |\n`;
     }

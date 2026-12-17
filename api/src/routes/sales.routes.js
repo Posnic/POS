@@ -514,7 +514,7 @@ router.post(
   bindController(salesController.businessDiscountDecision)
 );
 router.get(
-  '/business-decisions/operation/:operationId',
+  ['/business-decisions/lookup/operation/:operationId', '/business-decisions/operation/:operationId'],
   businessDecisionLimit,
   bindController(salesController.businessDiscountDecision)
 );
@@ -530,7 +530,7 @@ router.post(
 );
 
 router.post(
-  '/:id/kotPrint',
+  ['/records/:id/kotPrint', '/:id/kotPrint'],
   ensureValidSaleIdParam,
   handleValidationErrors,
   bindController(salesController.counterKotPrint)
@@ -568,7 +568,7 @@ router.get(
   bindController(salesController.commissionReport)
 );
 router.post(
-  '/:id/approval',
+  ['/records/:id/approval', '/:id/approval'],
   ensureValidSaleIdParam,
   handleValidationErrors,
   bindController(salesController.decideOnOrder)
@@ -723,7 +723,7 @@ router.post(
 router.get('/salesPdf', bindController(salesController.salesPdf));
 
 // Permanent S3 invoice link (cloud): the key is the secret.
-router.post('/:id/invoiceLink', bindController(salesController.createInvoiceLink));
+router.post(['/records/:id/invoiceLink', '/:id/invoiceLink'], bindController(salesController.createInvoiceLink));
 
 // PHP: salesMailPdf() - Generate and email PDF invoice
 router.get(
@@ -945,7 +945,7 @@ router.get(
 
 // Single sale routes
 // Legacy edit screens request /sales/:id/edit expecting same payload as /sales/:id
-router.get('/:id/edit', ensureValidSaleIdParam, bindController(salesController.getOne));
+router.get(['/records/:id/edit', '/:id/edit'], ensureValidSaleIdParam, bindController(salesController.getOne));
 router.get('/:id', ensureValidSaleIdParam, bindController(salesController.getOne));
 router.put(
   '/:id',

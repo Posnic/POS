@@ -41,6 +41,8 @@ before(async()=>{
   app.use('/api/sales',require('../../src/routes/sales.routes'));
   app.use('/api/mobile/v1',require('../../src/routes/mobile-pos.routes'));
   app.use('/api/items',require('../../src/routes/items.routes'));
+  app.use('/api/customers',require('../../src/routes/customers.routes'));
+  app.use('/api/expenses',require('../../src/routes/expenses.routes'));
   app.use('/api/categories',require('../../src/routes/categories.routes'));
   app.use('/api/suppliers',require('../../src/routes/suppliers.routes'));
   app.use('/api/purchaseorders',require('../../src/routes/purchase-orders.routes'));
@@ -88,6 +90,94 @@ async function call(route,{method='GET',body,bearer=token,status=200,outlet=bran
 }
 const post=(route,body={},opts={})=>call(assistant+route,{method:'POST',body,...opts});
 const ask=question=>post('ask',{question});
+test('public Assist operation directory resolves canonical and legacy routes with the same JWT checks',async t=>{
+  const spec=require('../../../docs/openapi.json');
+  const inventory=require('../../src/services/assist-directory/inventory.json');
+  const paths=Object.keys(spec.paths);
+  const operations=paths.flatMap(path=>Object.entries(spec.paths[path]).map(([method,op])=>[method,path,op.operationId]));
+  assert.deepEqual(inventory.operations,operations);
+  assert.equal(new Set(operations.map(o=>o[2])).size,operations.length);
+  assert.equal(spec.paths['/sales/{id}'].delete,undefined);
+  assert.equal(spec.paths['/sales/cancel/{id}'].get,undefined);
+  assert.equal(spec.paths['/easy-table/{id}'],undefined);
+  const param=s=>s.startsWith('{');
+  const segments=paths.map(path=>path.split('/'));
+  for(const [i,left] of segments.entries())for(let j=0;j<i;j++){
+    const right=segments[j];
+    if(left.length!==right.length || left[1]!==right[1])continue;
+    if(!left.every((s,k)=>s===right[k] || param(s) || param(right[k])))continue;
+    const moreSpecific=(a,b)=>a.some((s,k)=>!param(s)&&param(b[k]));
+    assert.ok(!(moreSpecific(left,right)&&moreSpecific(right,left)),paths[i]+' overlaps '+paths[j]);
+  }
+  const results=[];
+  const id=String(new ObjectId());
+  const fill=path=>path.replace(/\{(\w+)\}/g,(_,name)=>({tier:'gold',category:'rent',type:'debit'}[name]||id));
+  for(const [method,path,operationId] of operations){
+    const old=spec.paths[path][method]['x-legacy-path'];
+    if(!old)continue;
+    const legacyId=method+old.replace(/[{}]/g,'').replace(/[^\w]+/g,'_');
+    assert.equal(operationId,legacyId);
+    const send=async(template,authenticated)=>{
+      const res=await nativeFetch(url+'/api'+fill(template),{method:method.toUpperCase(),redirect:'error',
+        headers:{...(authenticated?{authorization:'Bearer '+token}:{}),'x-branch-id':String(branch),
+          'content-type':'application/json'},body:method==='get'?undefined:'{}'});
+      const response=await res.text();
+      assert.match(res.headers.get('content-type')||'',/application\/json/,template+' '+res.status);
+      const json=JSON.parse(response);
+      return {status:res.status,type:json.type,keys:Object.keys(json.data||{}).sort()};
+    };
+    const anonymous=await send(path,false);
+    assert.ok([401,403].includes(anonymous.status),path);
+    assert.deepEqual(await send(old,false),anonymous);
+    if(path.endsWith('/invoiceLink')){
+      const s3=require('../../src/utils/s3');
+      const config=t.mock.method(s3,'s3Config',()=>({}));
+      t.mock.method(s3,'getS3Client',()=>assert.fail('No file upload for a missing sale'));
+      assert.equal((await send(path,true)).status,503);
+      assert.equal((await send(old,true)).status,503);
+      config.mock.mockImplementation(()=>({bucket:'isolated-fixture'}));
+    }
+    const signed=await send(path,true);
+    if(path.endsWith('/invoiceLink'))assert.equal(signed.status,404);
+    const expected=/^\/(customers|expenses|items)\//.test(path)?200:404;
+    assert.equal(signed.status,expected,path);
+    assert.deepEqual(await send(old,true),signed,path);
+    results.push({path,method,operationId,old,anonymous:anonymous.status,signed:signed.status});
+  }
+  assert.equal(results.length,11);
+  const sales=spec.paths['/ask-posnic/reports/sales'].post;
+  const Ajv=require('ajv');
+  const valid=new Ajv().compile(sales.requestBody.content['application/json'].schema);
+  const range={report_branch:String(branch),from:'2026-01-01T00:00:00Z',to:'2026-01-02T00:00:00Z'};
+  for(const [extra,status] of [[{},200],[{latest:1},200],[{latest:101},400],[{latest:1,after:id},400]]){
+    const body={...range,...extra};
+    assert.equal(valid(body),status===200);
+    await post('reports/sales',body,{status});
+  }
+  assert.equal(await db.collection('sales').countDocuments({_id:new ObjectId(id)}),0);
+  const edit=results.find(r=>r.operationId==='get_sales_id_edit');
+  const itemId=await item('ROUTE-1');
+  const fixture={...scope,sales_id:'TEST-42',sale_process:'Add',date:new Date(),
+    items_total:100,sales_total:100,total_amount:100,paid_amount:100,payment_status:'paid',payment_type:'cash',
+    items:[{item_id:itemId,item_name:'Drink ROUTE-1',item_quantity:2,item_price:50}]};
+  const receipts=db.collection('sales');
+  const own=(await receipts.insertOne({...fixture})).insertedId;
+  const other=(await receipts.insertOne({...fixture,branch_id:otherBranch,sales_id:'OTHER-42'})).insertedId;
+  const before=await receipts.findOne({_id:own});
+  const readbacks=[];
+  for(const template of [edit.path,edit.old]){
+    const read=(key,status)=>call('/api'+template.replace('{id}',String(key)),{status});
+    const saved=await read(own,200);
+    assert.equal(saved.sales_id,fixture.sales_id);
+    assert.equal(Number(saved.items_total),2*50);
+    await read(other,404);
+    assert.deepEqual(await receipts.findOne({_id:own}),before);
+    readbacks.push({template,receipt:saved.sales_id,total:Number(saved.items_total),otherOutlet:404,unchanged:true});
+  }
+  if(process.env.ASSIST_ROUTE_PROOF)fs.writeFileSync(path.join(process.env.ASSIST_ROUTE_PROOF,'routes.json'),
+    JSON.stringify({paths:paths.length,operations:operations.length,results,readbacks},null,2));
+});
+
 test('capability discovery follows the authenticated shop, role and approval mode',async t=>{
   const ai=require('../../src/services/ai.service');
   const inference=t.mock.method(ai,'ask',async()=>{throw Error('Discovery cannot invoke a model');});

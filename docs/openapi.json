@@ -1870,6 +1870,11 @@
                   }
                 },
                 "not": {
+                  "type": "object",
+                  "properties": {
+                    "latest": {},
+                    "after": {}
+                  },
                   "required": [
                     "latest",
                     "after"
@@ -10978,7 +10983,7 @@
         "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
       }
     },
-    "/customers/tier/{tier}": {
+    "/customers/filter/tier/{tier}": {
       "get": {
         "summary": "getCustomersByTier",
         "operationId": "get_customers_tier_tier",
@@ -11008,7 +11013,8 @@
           "500": {
             "description": "Server error"
           }
-        }
+        },
+        "x-legacy-path": "/customers/tier/{tier}"
       }
     },
     "/customers/{id}/summary": {
@@ -11862,147 +11868,6 @@
         }
       }
     },
-    "/easy-table": {
-      "get": {
-        "summary": "getAll",
-        "operationId": "get_easy_table",
-        "tags": [
-          "Easy tables"
-        ],
-        "responses": {
-          "200": {
-            "description": "Success"
-          },
-          "400": {
-            "description": "Validation failed"
-          },
-          "401": {
-            "description": "Authentication required"
-          },
-          "500": {
-            "description": "Server error"
-          }
-        }
-      },
-      "post": {
-        "summary": "create",
-        "operationId": "post_easy_table",
-        "tags": [
-          "Easy tables"
-        ],
-        "responses": {
-          "200": {
-            "description": "Success"
-          },
-          "400": {
-            "description": "Validation failed"
-          },
-          "401": {
-            "description": "Authentication required"
-          },
-          "500": {
-            "description": "Server error"
-          }
-        },
-        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
-      }
-    },
-    "/easy-table/{id}": {
-      "get": {
-        "summary": "getOne",
-        "operationId": "get_easy_table_id",
-        "tags": [
-          "Easy tables"
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success"
-          },
-          "400": {
-            "description": "Validation failed"
-          },
-          "401": {
-            "description": "Authentication required"
-          },
-          "500": {
-            "description": "Server error"
-          }
-        }
-      },
-      "put": {
-        "summary": "update",
-        "operationId": "put_easy_table_id",
-        "tags": [
-          "Easy tables"
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success"
-          },
-          "400": {
-            "description": "Validation failed"
-          },
-          "401": {
-            "description": "Authentication required"
-          },
-          "500": {
-            "description": "Server error"
-          }
-        },
-        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
-      },
-      "delete": {
-        "summary": "delete",
-        "operationId": "delete_easy_table_id",
-        "tags": [
-          "Easy tables"
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success"
-          },
-          "400": {
-            "description": "Validation failed"
-          },
-          "401": {
-            "description": "Authentication required"
-          },
-          "500": {
-            "description": "Server error"
-          }
-        }
-      }
-    },
     "/expenses/{id}/attachments": {
       "get": {
         "summary": "list",
@@ -12354,7 +12219,7 @@
         }
       }
     },
-    "/expenses/category/{category}": {
+    "/expenses/filter/category/{category}": {
       "get": {
         "summary": "getByCategory",
         "operationId": "get_expenses_category_category",
@@ -12384,10 +12249,11 @@
           "500": {
             "description": "Server error"
           }
-        }
+        },
+        "x-legacy-path": "/expenses/category/{category}"
       }
     },
-    "/expenses/type/{type}": {
+    "/expenses/filter/type/{type}": {
       "get": {
         "summary": "getByType",
         "operationId": "get_expenses_type_type",
@@ -12417,7 +12283,8 @@
           "500": {
             "description": "Server error"
           }
-        }
+        },
+        "x-legacy-path": "/expenses/type/{type}"
       }
     },
     "/expenses/{id}": {
@@ -14337,7 +14204,7 @@
         }
       }
     },
-    "/invoices/from-quote/{quoteId}": {
+    "/invoices/create/from-quote/{quoteId}": {
       "post": {
         "summary": "fromQuote",
         "operationId": "post_invoices_from_quote_quoteId",
@@ -14368,7 +14235,8 @@
             "description": "Server error"
           }
         },
-        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document.",
+        "x-legacy-path": "/invoices/from-quote/{quoteId}"
       }
     },
     "/invoices/{id}": {
@@ -15278,7 +15146,7 @@
         "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
       }
     },
-    "/items/category/{categoryId}": {
+    "/items/filter/category/{categoryId}": {
       "get": {
         "summary": "getByCategory",
         "operationId": "get_items_category_categoryId",
@@ -15308,7 +15176,8 @@
           "500": {
             "description": "Server error"
           }
-        }
+        },
+        "x-legacy-path": "/items/category/{categoryId}"
       }
     },
     "/items/search": {
@@ -16037,7 +15906,7 @@
         "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
       }
     },
-    "/items/priceHistory/{id}": {
+    "/items/history/prices/{id}": {
       "get": {
         "summary": "getPriceHistory",
         "operationId": "get_items_priceHistory_id",
@@ -16067,7 +15936,8 @@
           "500": {
             "description": "Server error"
           }
-        }
+        },
+        "x-legacy-path": "/items/priceHistory/{id}"
       }
     },
     "/items/bulkPriceHistory": {
@@ -22651,7 +22521,7 @@
         "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
       }
     },
-    "/sales/business-decisions/operation/{operationId}": {
+    "/sales/business-decisions/lookup/operation/{operationId}": {
       "get": {
         "summary": "businessDiscountDecision",
         "operationId": "get_sales_business_decisions_operation_operationId",
@@ -22681,7 +22551,8 @@
           "500": {
             "description": "Server error"
           }
-        }
+        },
+        "x-legacy-path": "/sales/business-decisions/operation/{operationId}"
       }
     },
     "/sales/business-decisions/{requestId}": {
@@ -22751,7 +22622,7 @@
         "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
       }
     },
-    "/sales/{id}/kotPrint": {
+    "/sales/records/{id}/kotPrint": {
       "post": {
         "summary": "counterKotPrint",
         "operationId": "post_sales_id_kotPrint",
@@ -22782,7 +22653,8 @@
             "description": "Server error"
           }
         },
-        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document.",
+        "x-legacy-path": "/sales/{id}/kotPrint"
       }
     },
     "/sales": {
@@ -22927,7 +22799,7 @@
         }
       }
     },
-    "/sales/{id}/approval": {
+    "/sales/records/{id}/approval": {
       "post": {
         "summary": "decideOnOrder",
         "operationId": "post_sales_id_approval",
@@ -22958,7 +22830,8 @@
             "description": "Server error"
           }
         },
-        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document.",
+        "x-legacy-path": "/sales/{id}/approval"
       }
     },
     "/sales/servingPeriods": {
@@ -23653,7 +23526,7 @@
         }
       }
     },
-    "/sales/{id}/invoiceLink": {
+    "/sales/records/{id}/invoiceLink": {
       "post": {
         "summary": "createInvoiceLink",
         "operationId": "post_sales_id_invoiceLink",
@@ -23684,7 +23557,8 @@
             "description": "Server error"
           }
         },
-        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document.",
+        "x-legacy-path": "/sales/{id}/invoiceLink"
       }
     },
     "/sales/salesMailPdf": {
@@ -24690,40 +24564,9 @@
           }
         },
         "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
-      },
-      "get": {
-        "summary": "cancel",
-        "operationId": "get_sales_cancel_id",
-        "tags": [
-          "Sales"
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success"
-          },
-          "400": {
-            "description": "Validation failed"
-          },
-          "401": {
-            "description": "Authentication required"
-          },
-          "500": {
-            "description": "Server error"
-          }
-        }
       }
     },
-    "/sales/{id}/edit": {
+    "/sales/records/{id}/edit": {
       "get": {
         "summary": "getOne",
         "operationId": "get_sales_id_edit",
@@ -24753,7 +24596,8 @@
           "500": {
             "description": "Server error"
           }
-        }
+        },
+        "x-legacy-path": "/sales/{id}/edit"
       }
     },
     "/sales/{id}": {
@@ -24832,37 +24676,6 @@
                 }
               }
             }
-          }
-        }
-      },
-      "delete": {
-        "summary": "delete",
-        "operationId": "delete_sales_id",
-        "tags": [
-          "Sales"
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success"
-          },
-          "400": {
-            "description": "Validation failed"
-          },
-          "401": {
-            "description": "Authentication required"
-          },
-          "500": {
-            "description": "Server error"
           }
         }
       }

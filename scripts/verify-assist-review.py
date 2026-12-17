@@ -685,6 +685,33 @@ def report_guard_checks(data, raw):
                 "Unverified report test")
 
 
+def route_contracts(record):
+    require(record["paths"] == 898 and record["operations"] == 1031, "Route inventory")
+    expected = {
+        "/customers/filter/tier/{tier}": "/customers/tier/{tier}",
+        "/expenses/filter/category/{category}": "/expenses/category/{category}",
+        "/expenses/filter/type/{type}": "/expenses/type/{type}",
+        "/items/filter/category/{categoryId}": "/items/category/{categoryId}",
+        "/items/history/prices/{id}": "/items/priceHistory/{id}",
+        "/invoices/create/from-quote/{quoteId}": "/invoices/from-quote/{quoteId}",
+        "/sales/business-decisions/lookup/operation/{operationId}": "/sales/business-decisions/operation/{operationId}",
+        **{"/sales/records/{id}/"+name: "/sales/{id}/"+name for name in ("kotPrint", "approval", "invoiceLink", "edit")},
+    }
+    require(record["readbacks"] == [
+        dict(template=path, receipt="TEST-42", total=2*50, otherOutlet=404, unchanged=True)
+        for path in ("/sales/records/{id}/edit", "/sales/{id}/edit")
+    ], "Sale edit parity")
+    rows = record["results"]
+    require(len(rows) == len(expected) and {row["path"]: row["old"] for row in rows} == expected,
+            "Route compatibility")
+    for row in rows:
+        lookup = row["path"].startswith(("/customers/", "/items/", "/expenses/"))
+        method = "get" if lookup or row["path"].endswith(("/edit", "/{operationId}")) else "post"
+        operation = method + row["old"].replace("-", "_").replace("/", "_").replace("{", "").replace("}", "")
+        require(row["method"] == method and row["operationId"] == operation, "Route identity")
+        require(row["anonymous"] == 401 and row["signed"] == (200 if lookup else 404), "Route status")
+
+
 def settings_readback(records, screens, raw, images):
     require([r["fault"] for r in records] == ["inherited", "wrong value", "unavailable", "none"],
             "Setting data cases")
@@ -1111,6 +1138,19 @@ def verify(archive):
                 data["races"]["outlet"] = False
             return data
         reject("Receipt isolation", lambda: responsive_matrix(stale_sale, archive.read))
+    prefix = "Retest/route-contracts/"
+    if any(k.startswith(prefix) for k in names) or 'id="proof85"' in page:
+        routes = read(prefix + "routes.json")
+        route_contracts(routes)
+        changed = copy.deepcopy(routes)
+        changed["results"][0]["anonymous"] = 200
+        reject("Route status", lambda: route_contracts(changed))
+        changed = copy.deepcopy(routes)
+        changed["readbacks"][1]["otherOutlet"] = 200
+        reject("Sale edit parity", lambda: route_contracts(changed))
+        changed = copy.deepcopy(routes)
+        changed["results"][1]["operationId"] = changed["results"][0]["operationId"]
+        reject("Route identity", lambda: route_contracts(changed))
     prefix = "Retest/settings-readback/"
     if any(k.startswith(prefix) for k in names) or 'id="proof84"' in page:
         records = read(prefix + "readback.json")
