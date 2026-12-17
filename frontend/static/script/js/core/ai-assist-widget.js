@@ -342,7 +342,7 @@ $(function () {
             await changingAccess;
             if(scope!==scopeRevision)throw Error('The active sign-in or outlet changed.');
         }
-        return new Promise((resolve,reject) => PosnicPro.request({ url:'ask-posnic/'+url, method:method||(data?'POST':'GET'), ...(['cash-sales/preview','cash-sales/calculate'].includes(url)||/^cash-sales\/[^/]+\/(?:confirm|hold|repair-stock)$/.test(url)||/^reviews\/[a-f0-9]{24}\/confirm$/i.test(url)?{quietStatuses:[400,409,422,429,500,502,503,504]}:url.startsWith('files/')?{quietStatuses:[400,409,503]}:url==='ask'?{quietStatuses:[400,409,429]}:['reports/sales','reports/earnings','reports/tax','reports/expenses','reports/accounts','reports/registers','reports/settlements','reports/cash-flow','reports/business-health','reports/customer-profile','reports/payment-reminders/verify','expenses/decision'].includes(url)?{quietStatuses:[400,403,409,429,500,502,503,504]}:url.startsWith('history')?{quietStatuses:[400,403,404,429,500,502,503,504]}:{}), ...(data?{data:JSON.stringify(data)}:{}) },
+        return new Promise((resolve,reject) => PosnicPro.request({ url:'ask-posnic/'+url, method:method||(data?'POST':'GET'), ...(['cash-sales/preview','cash-sales/calculate'].includes(url)||/^cash-sales\/[^/]+\/(?:confirm|hold|repair-stock)$/.test(url)||/^reviews\/[a-f0-9]{24}\/confirm$/i.test(url)?{quietStatuses:[400,409,422,429,500,502,503,504]}:url.startsWith('files/')?{quietStatuses:[400,409,503]}:url==='ask'?{quietStatuses:[400,409,429]}:['reports/sales','reports/earnings','reports/tax','reports/expenses','reports/purchase-review','reports/accounts','reports/registers','reports/settlements','reports/cash-flow','reports/business-health','reports/customer-profile','reports/payment-reminders/verify','expenses/decision'].includes(url)?{quietStatuses:[400,403,409,429,500,502,503,504]}:url.startsWith('history')?{quietStatuses:[400,403,404,429,500,502,503,504]}:{}), ...(data?{data:JSON.stringify(data)}:{}) },
             r => r?.type==='success'?resolve(r.data):reject(Object.assign(new Error(r?.message || 'Request failed.'),{code:r?.code})),
             xhr => reject(Object.assign(new Error(xhr?.responseJSON?.message || 'AI Assist is unavailable.'),{code:xhr?.responseJSON?.code,status:xhr?.status,retrySeconds:xhr?.responseJSON?.retry_after_seconds,requestRoute:url,canRepairStock:xhr?.responseJSON?.can_repair_stock===true,reviewNumber:xhr?.responseJSON?.review_number,itemPicker:xhr?.responseJSON?.item_picker}))));
     }
@@ -3544,6 +3544,34 @@ $(function () {
             if(location.hash===report.link) PosnicPro.settings.openSection('ai');
         });
     }
+    function purchaseExportViews(report){
+        const views=report.presentations ?? [report.presentation];
+        const expected=['supplier_performance','late_suppliers'].includes(report.intent)?2:1;
+        if(!report.scope?.branch_id || !/^[a-f0-9]{64}$/.test(report.purchase_export?.check) ||
+           !Array.isArray(views) || views.length!==expected || !views.every(v=>v?.version===1 &&
+             Array.isArray(v.columns) && v.columns.length>=2 && v.columns.length<=8 &&
+             v.columns.every(c=>typeof c==='string') && Array.isArray(v.rows) && v.rows.length>0 &&
+             v.rows.every(row=>Array.isArray(row) && row.length===v.columns.length &&
+               row.every(value=>value===null || typeof value==='string' || Number.isFinite(value)))))return [];
+        return views;
+    }
+    async function verifiedPurchaseRows(report,index,filter,current){
+        if(!current())return [];
+        const original=purchaseExportViews(report);
+        const selected=filter?.indices();
+        const {window,repeat,check}=report.purchase_export;
+        const verified=await request('reports/purchase-review',{
+            report_branch:report.scope.branch_id,intent:report.intent,window,repeat,check
+        });
+        if(!current())return [];
+        if(!original[index] || verified?.check!==check || verified.period!==report.period ||
+           JSON.stringify(verified.views)!==JSON.stringify(original))
+            throw Error('Report details could not be verified. Run the report again.');
+        if(filter && JSON.stringify(selected)!==JSON.stringify(filter.indices()))
+            throw Error('The filter changed. Download the new selection again.');
+        const rows=verified.views[index].rows;
+        return selected?selected.map(i=>rows[i]):rows;
+    }
     function reportActions(report){
         if(report.intent==='purchase_receive' || !consistentStockAge(report) || !consistentQuoteFunnel(report) || !consistentProfit(report) || !consistentForecast(report) || !consistentSalesTrend(report))return;
         if(report.intent==='settlement_review' && report.scope?.branch_id)return settlementActions(report);
@@ -3641,13 +3669,16 @@ $(function () {
         if(['supplier_performance','late_suppliers'].includes(report.intent) && report.scope){
             const actions=$('<div class="assist-record-actions">').appendTo(feed);
             recordLink(actions,'#/purchaseorders','Purchase orders');
-            for(const [i,view] of (report.presentations||[]).entries()){
+            const exportViews=purchaseExportViews(report);
+            if(!exportViews.length && Array.isArray(report.presentations) && report.presentations.some(v=>v?.rows?.length))
+                $('<small role="status">').text('Run the report again to verify these rows before downloading.').appendTo(actions);
+            for(const [i,view] of exportViews.entries()){
                 if(!view.rows?.length)continue;
                 const filter=filteredReports.get(view);
                 const label=i?'Delivery records CSV':'Supplier summary CSV';
                 downloadButton(actions,report.scope.branch_id,async current=>{
                     if(!current())return 0;
-                    const rows=filter?filter.indices().map(index=>view.rows[index]):view.rows;
+                    const rows=await verifiedPurchaseRows(report,i,filter,current);
                     if(rows.length)saveCsv(['\uFEFF',csvRow(['Due period',...view.columns]),...rows.map(row=>csvRow([report.period,...row]))],
                         i?'delivery_records':'supplier_performance');
                     return rows.length;
@@ -3665,13 +3696,18 @@ $(function () {
             const actions=$('<div class="assist-record-actions">').appendTo(feed);
             recordLink(actions,'#/purchaseorders','Purchase orders');
             recordLink(actions,'#/receivings','Purchases');
-            if(report.presentation?.rows?.length){
+            if(!purchaseExportViews(report).length){
+                if(report.presentation?.rows?.length)
+                    $('<small role="status">').text('Run the report again to verify these rows before downloading.').appendTo(actions);
+                return;
+            }
+            {
                 const filter=filteredReports.get(report);
                 const search=filter?.card.find('input[type=search]');
                 downloadButton(actions,report.scope.branch_id,async current=>{
                     if(!current())return 0;
-                    const {columns,rows}=report.presentation;
-                    const selected=filter?filter.indices().map(i=>rows[i]):rows;
+                    const {columns}=report.presentation;
+                    const selected=await verifiedPurchaseRows(report,0,filter,current);
                     if(selected.length)saveCsv(['\uFEFF',csvRow(columns),...selected.map(row=>csvRow(row))],'purchase_order_checks');
                     return selected.length;
                 },'Download review CSV');
@@ -3998,7 +4034,12 @@ $(function () {
             try{
                 const count=await download(current);
                 if(current())status.text(count?'CSV downloaded.':i18n.t('lang_no_records_to_export','No records to export'));
-            }catch(error){if(current())status.attr('data-error','true').text(error.message);}finally{
+            }catch(error){
+                if(current()){
+                    status.attr('data-error','true').text(error.message);
+                    status[0].scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
+                }
+            }finally{
                 if(sharedStatus)setDownloadBusy(actions,false);
                 else button.prop('disabled',false);
                 if(current() && button[0]===document.activeElement && sharedStatus)

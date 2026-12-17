@@ -219,6 +219,7 @@ test('report permissions refresh for every registered export after access is rem
     expenses:{},accounts:{intent:'receivable_ageing'},tax:{},'cash-flow':{},registers:{},earnings:{},
     'business-health':{},'customer-profile':{mode:'history'},'payment-reminders/verify':{perBill:true},
     'supplier-balances':{},'supplier-prices':{intent:'supplier_prices'},'purchase-orders':{page:1},
+    'purchase-review':{intent:'order_match',window:'',repeat:false},
     settlements:{},catalog:{intent:'incomplete_catalog'},sales:{}
   };
   assert.deepEqual(routes,Object.keys(cases).sort());
@@ -13702,7 +13703,7 @@ async function openReviewWidget(t,width,dir,prompt,buttonLabel='Preview full ref
     window.PosnicPro={i18n:{t:(_,fallback)=>fallback},local:{get:k=>k==='branch_id_set'?outlet:null},
       request:async(o,ok,fail)=>{
         const delivery=o.url.startsWith('ask-posnic/deliveries/');
-        if(!delivery && !o.url.startsWith('ask-posnic/cash-sales/') && !o.url.startsWith('ask-posnic/catalog/') && !o.url.startsWith('ask-posnic/history') && !o.url.startsWith('ask-posnic/reviews/') && !o.url.startsWith('ask-posnic/receipts/') && !['ask-posnic/expenses/decision','ask-posnic/reports/payment-reminders/verify','ask-posnic/reports/supplier-prices','ask-posnic/access','ask-posnic/ask','ask-posnic/invoices/payment','ask-posnic/quotes/invoice','ask-posnic/actions/draft','ask-posnic/actions/confirm'].includes(o.url))
+        if(!delivery && !o.url.startsWith('ask-posnic/cash-sales/') && !o.url.startsWith('ask-posnic/catalog/') && !o.url.startsWith('ask-posnic/history') && !o.url.startsWith('ask-posnic/reviews/') && !o.url.startsWith('ask-posnic/receipts/') && !['ask-posnic/expenses/decision','ask-posnic/reports/payment-reminders/verify','ask-posnic/reports/purchase-review','ask-posnic/reports/supplier-prices','ask-posnic/access','ask-posnic/ask','ask-posnic/invoices/payment','ask-posnic/quotes/invoice','ask-posnic/actions/draft','ask-posnic/actions/confirm'].includes(o.url))
           return ok({type:'success',data:{}});
         const res=await fetch('/api/'+o.url,{method:o.method,body:o.data,headers:{authorization:'Bearer '+token,'x-branch-id':outlet,'content-type':'application/json'}});
         const json=await res.json();
@@ -28960,7 +28961,31 @@ if(process.env.ASSIST_ORDER_MATCH)for(const width of [320,768,1440])test('purcha
       assert.equal(await button.evaluate(el=>el.textContent),'Download review CSV');
       assert.equal(await card.$$eval('tbody tr',rs=>rs.length),2);
     }
-    runs.push({question,answer:reply.answer,intent:reply.intent,period:reply.period,scope:reply.scope,rows,columns,links,csv,filtered});
+    const verified=await page.evaluate(()=>window.events.filter(e=>e.route==='ask-posnic/reports/purchase-review').at(-1));
+    assert.equal(verified.status,200);
+    assert.deepEqual(verified.response.views[0],reply.presentation);
+    let stale;
+    if(i===2){
+      await orders.updateOne({_id:list[3]._id},{$set:{po_id:'CHANGED'}});
+      try{
+        await page.evaluate(()=>{
+          window.exported=null;
+          [...document.querySelectorAll('button')].filter(b=>b.textContent==='Download review CSV').at(-1).click();
+        });
+        await page.waitForFunction(()=>window.events.at(-1)?.status===409);
+        stale=await page.evaluate(()=>({status:window.events.at(-1).status,file:window.exported,
+          message:[...document.querySelectorAll('.assist-record-actions [data-error]')].at(-1)?.textContent}));
+        assert.equal(stale.file,null);
+        assert.match(stale.message,/records or report dates changed/);
+        assert.ok(await page.evaluate(()=>{
+          const status=[...document.querySelectorAll('.assist-record-actions [data-error]')].at(-1);
+          const bounds=status.getBoundingClientRect(),feed=status.closest('.assist-feed').getBoundingClientRect();
+          return bounds.top>=feed.top-1 && bounds.bottom<=feed.bottom+1 && status.scrollWidth<=status.clientWidth+1;
+        }));
+        await panel.screenshot({path:path.join(dir,'OrderMatch-'+width+'-changed.png')});
+      } finally {await orders.updateOne({_id:list[3]._id},{$set:{po_id:'CURRENT'}});}
+    }
+    runs.push({question,answer:reply.answer,intent:reply.intent,period:reply.period,scope:reply.scope,rows,columns,links,csv,filtered,stale,verified});
   }
   const after=await state();
   assert.deepEqual(after,before);
@@ -28989,6 +29014,23 @@ test('purchase order checks reconcile split arrivals, returns, invoice values an
   const question='Match supplier invoices with purchase orders';
   const result=await ask(question);
   assert.equal(result.intent,'order_match',JSON.stringify(result));
+  const exportRequest={...result.purchase_export,intent:result.intent,report_branch:String(branch)};
+  const verify=(body,opts)=>post('reports/purchase-review',body,opts);
+  const verified=await verify(exportRequest);
+  assert.deepEqual(verified.views,[result.presentation]);
+  const current=await ask('Match supplier invoices with purchase orders this month');
+  const fresh=await verify({...exportRequest,...current.purchase_export});
+  assert.deepEqual(fresh.views,[current.presentation]);
+  assert.equal(verified.check,exportRequest.check);
+  await verify({...exportRequest,report_branch:String(otherBranch)},{status:403});
+  await verify({...exportRequest,window:'today plus extra'},{status:400});
+  await verify({...exportRequest,intent:'sales'},{status:400});
+  await verify({...exportRequest,check:'a'.repeat(64)},{status:409});
+  await verify({...exportRequest,intent:'order_exceptions'},{status:409});
+  await verify({...exportRequest,window:'last month'},{status:409});
+  await orders.updateOne({_id:list[0]._id},{$set:{po_id:'CHANGED'}});
+  try { await verify(exportRequest,{status:409}); }
+  finally { await orders.updateOne({_id:list[0]._id},{$set:{po_id:list[0].po_id}}); }
   const rows=Object.fromEntries(result.presentation.rows.map(r=>[r[0],r]));
   assert.equal(Object.keys(rows).length,5);
   assert.deepEqual(rows.SPLIT,['SPLIT','River','A, B','Matched','—']);
@@ -29002,6 +29044,7 @@ test('purchase order checks reconcile split arrivals, returns, invoice values an
   assert.equal(await orders.countDocuments(scope),7);
   assert.deepEqual(await orders.findOne({_id:list[1]._id}),list[1]);
   await db.collection('users').updateOne({_id:cashier},{$set:{'access.receiving.read':false}});
+  await verify(exportRequest,{bearer:staffToken,status:403});
   await post('ask',{question},{bearer:staffToken,status:403});
   const empty=await ask('Show purchase order discrepancies for last month');
   assert.equal(empty.period,'last_month');

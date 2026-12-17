@@ -279,6 +279,7 @@
 ["post","/ask-posnic/cash-sales/{id}/confirm","post_ask_posnic_cash_sales_id_confirm"],
 ["post","/ask-posnic/cash-sales/calculate","post_ask_posnic_cash_sales_calculate"],
 ["post","/ask-posnic/cash-sales/preview","post_ask_posnic_cash_sales_preview"],
+["post","/ask-posnic/reports/purchase-review","post_ask_posnic_reports_purchase_review"],
 ["post","/ask-posnic/reports/expenses","post_ask_posnic_reports_expenses"],
 ["post","/ask-posnic/reports/accounts","post_ask_posnic_reports_accounts"],
 ["post","/ask-posnic/reports/tax","post_ask_posnic_reports_tax"],

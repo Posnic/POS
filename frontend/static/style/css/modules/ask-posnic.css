@@ -2563,3 +2563,16 @@
     padding-block: 12px;
 }
 #assist_shop_status button { min-height: 44px; }
+
+#ai-assist-chat .assist-record-actions > small[data-error="true"] {
+    display: block;
+    flex-basis: 100%;
+    padding: 10px 12px;
+    border-inline-start: 3px solid #bb3745;
+    border-radius: 6px;
+    background: #fff1f1;
+    color: #85202e;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+    scroll-margin-block: 8px;
+}

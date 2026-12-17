@@ -209,6 +209,7 @@ router.post(
     res.json({ type: 'success', data });
   })
 );
+router.post('/reports/purchase-review', endpoint(require('../services/ai-assist-order-check').checkExport));
 router.post('/reports/expenses', endpoint(require('../services/ai-assist-spending').checkExport));
 router.post('/reports/accounts', endpoint(require('../services/ai-assist-open-accounts').checkExport));
 router.post('/reports/tax', endpoint(require('../services/ai-assist-tax-statement').checkExport));

@@ -131,7 +131,8 @@ function buildSpec(groups, validators) {
       const scheduleAction=scheduleOperation(r.method,g.primary+r.path);
       const calculateCart = r.method === 'POST' && g.primary+r.path === '/ask-posnic/cash-sales/calculate';
       const customerExport = r.method === 'POST' && g.primary+r.path === '/ask-posnic/reports/customer-profile';
-      if (fields.length || scheduleAction || calculateCart || customerExport) documented++;
+      const purchaseExport = r.method === 'POST' && g.primary+r.path === '/ask-posnic/reports/purchase-review';
+      if (fields.length || scheduleAction || calculateCart || customerExport || purchaseExport) documented++;
       else undocumented++;
 
       const inPath = [...full.matchAll(/\{(\w+)\}/g)].map((m) => m[1]);
@@ -228,6 +229,24 @@ function buildSpec(groups, validators) {
           'Adding validation improves both runtime safety and this document.';
       }
 
+
+      if (purchaseExport) {
+        op.summary='Verify purchase order and supplier delivery reports before CSV export';
+        op.description='Use the original operator session and outlet. Supply scope.branch_id as report_branch, the original intent, and window, repeat and check from purchase_export. The API rechecks access and recomputes all rows. Apply local filters only after successful verification.';
+        op.requestBody={required:true,content:{'application/json':{schema:{
+          type:'object',required:['report_branch','intent','window','repeat','check'],
+          properties:{
+            report_branch:{type:'string',description:'Original outlet ID'},
+            intent:{type:'string',enum:['order_match','order_exceptions','supplier_performance','late_suppliers']},
+            window:{type:'string',description:'Original relative period or an empty string for the default window'},
+            repeat:{type:'boolean',description:'Original repeated late deliveries filter'},
+            check:{type:'string',pattern:'^[a-f0-9]{64}$'}
+          }
+        }}}};
+        op.responses[200]={description:'Verified data.views, data.check and period when applicable.'};
+        op.responses[403]={description:'Access denied or outlet changed.'};
+        op.responses[409]={description:'Report changed or unavailable. Run the report again.'};
+      }
 
       if (customerExport) {
         op.summary='Verify customer report rows before CSV export';
@@ -405,7 +424,7 @@ function main() {
     s += '| Method | Path | Body documented | Handler |\n|---|---|---|---|\n';
     for (const r of routes) {
       const full = (primary + r.path).replace(/\/+$/, '') || '/';
-      const has = (r.method==='POST' && ['/ask-posnic/reports/customer-profile','/ask-posnic/cash-sales/calculate'].includes(full)) ||
+      const has = (r.method==='POST' && ['/ask-posnic/reports/customer-profile','/ask-posnic/reports/purchase-review','/ask-posnic/cash-sales/calculate'].includes(full)) ||
         scheduleOperation(r.method,full) || r.middleware.some((m) => validators[m.split('.').pop()]);
       s += `| ${r.method} | \`${full}\` | ${has ? 'yes' : '—'} | ${r.handler ? `\`${r.handler}\`` : '—'} |\n`;
     }

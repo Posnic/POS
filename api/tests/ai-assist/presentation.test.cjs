@@ -1948,3 +1948,38 @@ test('daily calendar exposes gaps, zero bills, real dates and all pages across w
   if(process.env.ASSIST_CAPTURE_DIR)fs.writeFileSync(path.join(process.env.ASSIST_CAPTURE_DIR,'Calendar-layouts.json'),JSON.stringify({snapshots,table,csv,errors,crossChecks,missing},null,2));
  }finally{await browser.close();}
 });
+
+test('purchase exports reject missing contracts, malformed views and a mismatched server readback',async()=>{
+ const browser=await puppeteer.launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN||undefined});
+ try{
+  const {page,ask}=await presentationFixture(browser);
+  const errors=[];
+  page.on('pageerror',error=>errors.push(error.message));
+  const view={version:1,title:'Delivery checks',columns:['Order','Supplier'],rows:[['A1','North']]};
+  const base={intent:'order_match',answer:'One order.',scope:{branch_id:'test-outlet'},presentation:view};
+  const purchase_export={check:'a'.repeat(64),window:'',repeat:false};
+  const buttons=()=>page.$$eval('.assist-record-actions button',nodes=>nodes.filter(n=>n.textContent==='Download review CSV').length);
+  await ask('Saved order report',base);
+  assert.equal(await buttons(),0);
+  for(const [i,patch] of [{version:99},{rows:[['A1']]},{rows:[[{},'North']]},{rows:[]}].entries()){
+   await ask('Invalid review '+i,{...base,purchase_export,presentation:{...view,...patch}});
+   assert.equal(await buttons(),0);
+  }
+  await page.evaluate(view=>{
+   const original=PosnicPro.request;
+   window.downloads=0;
+   URL.createObjectURL=()=>{window.downloads++;return 'blob:fixture';};
+   PosnicPro.request=(o,ok,fail)=>{
+    if(o.url!=='ask-posnic/reports/purchase-review')return original(o,ok,fail);
+    ok({type:'success',data:{check:JSON.parse(o.data).check,views:[{...view,rows:[['A1','Different supplier']]}]}});
+   };
+  },view);
+  await ask('Current order report',{...base,purchase_export});
+  assert.equal(await buttons(),1);
+  await page.evaluate(()=>[...document.querySelectorAll('.assist-record-actions button')].find(b=>b.textContent==='Download review CSV').click());
+  await page.waitForSelector('.assist-record-actions [data-error=true]');
+  assert.equal(await page.evaluate(()=>window.downloads),0);
+  assert.match(await page.$eval('.assist-record-actions [data-error=true]',el=>el.innerText),/could not be verified/);
+  assert.deepEqual(errors,[]);
+ }finally{await browser.close();}
+});

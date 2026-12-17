@@ -1,5 +1,6 @@
 'use strict';
 
+const {createHash}=require('node:crypto');
 const performance=require('./ai-assist-supplier-performance');
 const platform=require('./ask-posnic-platform.service');
 const pricing=require('./ai-assist-supplier-prices');
@@ -103,7 +104,7 @@ function reconcile(po) {
 function canRead(req,preferences) {
   return pricing.canRead(req,preferences) && require('./ai-assist-operator').allowed(req.user,'receiving','read');
 }
-async function fromChat(req,question,preferences,kind,prior) {
+async function read(req,question,preferences,kind,prior) {
   if(!canRead(req,preferences))throw Object.assign(new Error('Receiving and financial access are required.'),{statusCode:403});
   const {branchId,licenseId}=req.tenantContext;
   const scope={branch_id:String(branchId)};
@@ -160,9 +161,44 @@ async function fromChat(req,question,preferences,kind,prior) {
       note:(requested?'Order issue dates in this period. Includes later linked receipts. ':'Latest 100 issued orders. Uses linked receipts only. ')+
         (truncated?'Limited to the latest 100 orders. ':'')+'Quantities count arrivals before returns. Outstanding units can still be in transit. Invoice totals are checked against the recorded purchase when declared, using the POS tolerance of 0.50.'};
   }
+  if(data.presentation || data.presentations){
+    const window=requested?.toLowerCase() || '';
+    const repeat=data.repeat_late===true;
+    // Compare the complete reviewed result, including both delivery tables and their ordering.
+    // This digest never grants access. The server derives the shop and operator from the session.
+    // Ongoing periods end at the instant of each query. Compare outlet calendar
+    // dates and exact rows so a later click with identical records stays valid.
+    const range=scope.to?{...scope,to:moment.tz(scope.to,scope.timezone).format('YYYY-MM-DD')}:scope;
+    const check=createHash('sha256').update(JSON.stringify([
+      String(licenseId),String(req.user._id),range,kind,window,repeat,data.period,
+      data.presentation || data.presentations
+    ])).digest('hex');
+    data.purchase_export={window,repeat,check};
+  }
+  return data;
+}
+
+async function checkExport(req,res){
+  const {report_branch,intent:kind,window,repeat,check}=req.body || {};
+  if(report_branch!==String(req.tenantContext.branchId) || !req.assistAccess?.cloud)
+    return res.status(403).json({type:'error',message:'Return to the original outlet to download this report.'});
+  if(!intents.includes(kind) || typeof repeat!=='boolean' || typeof window!=='string' ||
+     (window && window.match(performance.calendar)?.[0]!==window) ||
+     typeof check!=='string' || !/^[a-f0-9]{64}$/.test(check))
+    return res.status(400).json({type:'error',message:'Request a new purchase report.'});
+  const preferences=await platform.getPreferences(req);
+  const result=await read(req,window,preferences,kind,{repeat_late:repeat});
+  if(result.purchase_export?.check!==check)
+    return res.status(409).json({type:'error',message:'Purchase records or report dates changed. Run the report again before downloading.'});
+  return res.json({type:'success',data:{check,period:result.period,views:result.presentations || [result.presentation]}});
+}
+
+async function fromChat(req,question,preferences,kind,prior) {
+  const data=await read(req,question,preferences,kind,prior);
   data.conversation_id=await platform.saveMessage(req,req.body.conversation_id,'user',{question});
   await platform.saveMessage(req,data.conversation_id,'assistant',data);
   await platform.audit(req,'question',{intent:kind});
   return data;
 }
-module.exports={discovery,intent,canRead,fromChat,intents:[...performance.intents,'order_match','order_exceptions']};
+const intents=[...performance.intents,'order_match','order_exceptions'];
+module.exports={discovery,intent,canRead,fromChat,checkExport,intents};
