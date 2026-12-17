@@ -1,6 +1,10 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
+// Discovery tests use stubbed access checks and must never start a database connection.
+const Base = require('../../src/models/base.model');
+test.mock.method(Base.prototype, 'initializeDB', async () => {});
+test.after(() => test.mock.restoreAll());
 const { catalog } = require('../../src/services/ai-assist-shop-models');
 
 function request(body, role = 'owner') {

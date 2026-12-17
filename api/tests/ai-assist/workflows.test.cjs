@@ -6248,7 +6248,18 @@ test('shop model controls reconcile authorization, visibility, default and disco
   const source=fs.readFileSync(path.join(root,'script/js/modules/js/settings.js'),'utf8');
   await page.addScriptTag({content:source.slice(source.indexOf('var assistShopLoad='))+'\nloadAssistShopModels();'});
   const toggle='.assist-shop-row input',action='.assist-shop-actions button:first-child',remove='.assist-shop-actions button:last-child';
+  const audits=[];
+  if(process.env.AXE_CORE_PATH)await page.addScriptTag({path:process.env.AXE_CORE_PATH});
   const snapshot=async label=>{
+    if(process.env.AXE_CORE_PATH){
+      const audit=await page.evaluate(async()=>{
+        const root=document.querySelector('#assist_model_editor[open]')||document.querySelector('#assist_shop_setup');
+        const result=await axe.run(root,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']}});
+        return {passes:result.passes.length,violations:result.violations.map(v=>[v.id,v.nodes.map(n=>n.target)])};
+      });
+      audits.push({label,...audit});
+      fs.writeFileSync(base+'-audit.json',JSON.stringify(audits,null,2));
+    }
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
     await page.screenshot({path:base+'-'+label+'.png'});
   };
@@ -6267,9 +6278,17 @@ test('shop model controls reconcile authorization, visibility, default and disco
   assert.equal(await page.$('#assist_shop_mode_notice'),null);
   await page.evaluate(()=>window.staff=true);
   await page.click(toggle);
-  await page.waitForFunction(()=>document.querySelector('.assist-shop-row input:checked:enabled')&&document.querySelector('#assist_shop_status').textContent.includes('changed'));
+  const waitForLock=async()=>{
+    await page.waitForSelector('#assist_shop_status button',{visible:true});
+    assert.equal(await page.evaluate(()=>!document.getElementById('assist_model_editor').open &&
+      !document.getElementById('assist_shop_key').value && !document.querySelector('.assist-shop-row,.assist-supplied-model') &&
+      document.getElementById('assist_shop_add').disabled && !document.getElementById('assist_shop_setup').dataset.scope),true);
+  };
+  await waitForLock();
   await snapshot('denied');
   await page.evaluate(()=>window.staff=false);
+  await page.click('#assist_shop_status button');
+  await page.waitForSelector(toggle+':checked:enabled');
   await page.click(action);
   await page.waitForFunction(()=>document.querySelector('.assist-shop-name')?.textContent.includes('Default for new chats'));
   await snapshot('default');
@@ -6294,6 +6313,7 @@ test('shop model controls reconcile authorization, visibility, default and disco
     await page.addScriptTag({path:path.join(root,'script/js/plugins/select2/select2.min.js')});
     const originalFetch=global.fetch;
     const choices=['example/alpha','example/beta'];
+    t.after(()=>db.collection('assist_shop_models').deleteMany({license:String(license),model:{$in:choices}}));
     let release;
     const held=new Promise(resolve=>{release=resolve;});
     t.after(()=>release());
@@ -6307,7 +6327,7 @@ test('shop model controls reconcile authorization, visibility, default and disco
     const attempted=[];
     provider.PROVIDERS.openrouter=async({key,model})=>{
       attempted.push(model);
-      if(key==='fixture-declined')throw Error('denied');
+      if(key!=='fixture-approved')throw Error('denied');
       return {text:'READY'};
     };
     const add='#assist_shop_add',dialog='#assist_model_editor',key='#assist_shop_key',save='#assist_shop_save';
@@ -6336,7 +6356,12 @@ test('shop model controls reconcile authorization, visibility, default and disco
     await page.type('.select2-container--open input.select2-search__field','beta');
     await page.keyboard.press('Enter');
     assert.equal(await page.$eval('#assist_shop_model',e=>e.value),'example/beta');
-    await page.type(key,'fixture-declined');
+    const enterCredential=async value=>{
+      await page.click(key);
+      await page.keyboard.sendCharacter(value);
+      assert.equal(await page.$eval(key,(el,expected)=>el.value===expected,value),true,'complete test credential entered');
+    };
+    await enterCredential('fixture-declined');
     await page.waitForSelector('#assist_shop_signin',{hidden:true});
     await page.waitForSelector(save,{visible:true});
     await page.click(save);
@@ -6344,22 +6369,26 @@ test('shop model controls reconcile authorization, visibility, default and disco
     assert.deepEqual(attempted,[]);
     await page.$eval('#assist_shop_timeout',e=>e.value='30');
     await page.click('#assist_model_editor-tab-0');
-    await page.click(save);
+    await page.waitForSelector(key,{visible:true});
+    const rejected=page.waitForResponse(r=>r.url().endsWith('/shop-models') && r.request().method()==='POST');
+    await page.focus(save);
+    await page.keyboard.press('Enter');
+    assert.equal((await rejected).status(),422);
     await wait('#assist_model_result','failed');
     await snapshot('declined');
     assert.deepEqual(attempted,['example/beta']);
     await page.evaluate(()=>window.staff=true);
     await page.click(save);
-    await wait('#assist_model_result','changed');
+    await waitForLock();
     assert.deepEqual(attempted,['example/beta']);
     await page.evaluate(()=>window.staff=false);
-    await page.keyboard.press('Escape');
-    await page.waitForFunction(()=>!document.querySelector('#assist_model_editor').open&&!document.querySelector('#assist_shop_key').value);
+    await page.click('#assist_shop_status button');
+    await page.waitForSelector(add+':enabled');
     await open();
     await page.waitForSelector('#assist_shop_model option[value="example/beta"]');
     assert.equal(await page.$eval('#assist_shop_model',el=>el.value),'');
     await page.select('#assist_shop_model','example/beta');
-    await page.type(key,'fixture-approved');
+    await enterCredential('fixture-approved');
     await page.click(save);
     await page.waitForSelector(dialog+'[open]',{hidden:true});
     await wait('.assist-shop-name','example/beta');
@@ -6370,6 +6399,19 @@ test('shop model controls reconcile authorization, visibility, default and disco
     await call(assistant+'shop-models/'+stored._id,{method:'DELETE'});
     assert.deepEqual(attempted,['example/beta','example/beta']);
     assert.deepEqual(errors,[]);
+    await open();
+    await enterCredential('fixture-cancelled');
+    await page.evaluate(()=>{
+      const get=PosnicPro.get;
+      try{
+        PosnicPro.get=(_url,_ok,fail)=>fail();
+        loadAssistShopModels();
+      }finally{PosnicPro.get=get;}
+    });
+    await waitForLock();
+    await snapshot('unavailable');
+    assert.deepEqual(attempted,['example/beta','example/beta']);
+    for(const audit of audits)assert.deepEqual(audit.violations,[],audit.label+JSON.stringify(audit.violations));
     fs.writeFileSync(base+'-editor.json',JSON.stringify({width,catalogs,attempted,connected:stored.model,errors},null,2));
   }
 

@@ -2531,3 +2531,35 @@
     outline:2px solid #1366cb;
     outline-offset:2px;
 }
+
+/* Keep model actions readable in the settings card and its dialog. */
+#assist_shop_setup .btn-primary,
+#assist_shop_setup .btn-outline-primary:is(:hover,:active) {
+    color: #fff;
+    background-color: #2454ba;
+    border-color: #2454ba;
+}
+#assist_shop_setup .btn-primary:is(:hover,:active) {
+    background-color: #173e92;
+    border-color: #173e92;
+}
+#assist_shop_setup .btn-outline-primary:not(:hover):not(:active) {
+    color: #17469e;
+    border-color: #6382bc;
+}
+#assist_shop_setup .btn-outline-danger:not(:hover):not(:active) {
+    color: #a22035;
+    border-color: #c46777;
+}
+#assist_shop_setup .btn:focus-visible {
+    outline: 3px solid #17469e;
+    outline-offset: 3px;
+}
+#assist_shop_status:has(button) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    padding-block: 12px;
+}
+#assist_shop_status button { min-height: 44px; }
