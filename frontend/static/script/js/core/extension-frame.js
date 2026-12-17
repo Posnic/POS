@@ -12,6 +12,7 @@
     "command",
     "recover",
     "receipt",
+    "productLabel",
     "sales",
     "salesReport",
     "exportReport",
