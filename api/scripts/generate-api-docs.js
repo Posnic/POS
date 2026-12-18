@@ -48,7 +48,7 @@ function readMounts() {
   // not their public path (Business is /business/v1, not /business-access).
   const app = fs.readFileSync(path.join(ROUTES_DIR, '..', '..', 'app.js'), 'utf8');
   for (const match of app.matchAll(
-    /app\.use\(\s*(\[[^\]]+\]|["\'][^"\']+["\'])\s*,\s*require\(['"]\.\/src\/routes\/([\w.-]+)['"]\)\s*\)/g
+    /app\.use\(\s*(\[[^\]]+\]|["'][^"']+["'])\s*,\s*require\(['"]\.\/src\/routes\/([\w.-]+)['"]\)\s*\)/g
   )) {
     const file = match[2].replace(/\.js$/, '') + '.js';
     const paths = [...match[1].matchAll(/['"]([^'"]+)['"]/g)].map((m) =>
@@ -233,7 +233,11 @@ function buildSpec(groups, validators) {
         op.summary = 'Discover AI Assist reports and actions for the current operator';
         op.description = 'Use the signed-in JWT and selected outlet. Refresh after changes to role, outlet or approval mode. These schemas describe planner arguments only. Submit natural language to POST /ask-posnic/ask. All execution and confirmation checks remain server-side.';
         op.parameters=[{in:'query',name:'version',required:false,schema:{type:'integer',enum:[1,2,3],default:1},
-          description:'Version 2 adds report schemas. Version 3 adds scoped operating contracts. Omit optional fields when unspecified.'}];
+          description:'Version 2 adds report schemas. Version 3 adds scoped operating contracts. Omit optional fields when unspecified.'},
+          {in:'query',name:'ids',required:false,style:'form',explode:false,
+            schema:{type:'array',minItems:1,maxItems:12,uniqueItems:true,
+              items:{type:'string',pattern:'^(report|action)\\.[A-Za-z][A-Za-z0-9_]{0,63}$'}},
+            description:'Version 3 only. Request specific contracts by ID, separated by commas. Unknown or unavailable IDs are omitted.'}];
         const text = { type: 'string' };
         const record = properties => ({type:'object',additionalProperties:false,required:Object.keys(properties),properties});
         const list = properties => ({type:'array',items:record(properties)});

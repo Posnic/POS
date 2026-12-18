@@ -243,7 +243,7 @@ function featureCatalog(req,preferences,mode) {
   );
 }
 
-async function discovery(req, preferences, version=1) {
+async function discovery(req, preferences, version=1, ids) {
     const mode = await require('../services/ai-assist-access').get(req);
     const cloud = req.assistAccess.cloud === true;
     const insights = cloud && platform.capabilityAllowed(preferences,'insights',req.user);
@@ -255,7 +255,14 @@ async function discovery(req, preferences, version=1) {
     const allowedActions = registry.manifest().filter(entry=>offered.includes(entry.name));
     if (version===3) {
       const contract = require('../services/ai-assist-capability-contract');
-      return {version, mode, reports:Object.keys(reports).map(contract.report), actions:allowedActions.map(contract.action)};
+      // Intersect with the current operator's catalog before materialising schemas.
+      // Unknown and unavailable IDs have the same empty result.
+      const visible = (kind,name) => !ids || ids.has(kind+'.'+name);
+      return {
+        version, mode,
+        reports:Object.keys(reports).filter(name=>visible('report',name)).map(contract.report),
+        actions:allowedActions.filter(entry=>visible('action',entry.name)).map(contract.action),
+      };
     }
     const actions = allowedActions
       .map(({name,category,description,inputSchema,risk,approval,outletScope,validation})=>({
@@ -277,7 +284,16 @@ class AskPosnicController {
     const version=req.query?.version ?? '1';
     if (!['1','2','3'].includes(version))
       return res.status(400).json({type:'error',message:'Choose capability version 1, 2 or 3.'});
-    return res.json({type:'success',data:await discovery(req,await platform.getPreferences(req),Number(version))});
+    const raw = req.query?.ids;
+    let ids;
+    if (raw !== undefined) {
+      const keys = typeof raw === 'string' && raw.length <= 864 ? raw.split(',') : [];
+      ids = new Set(keys);
+      if (version !== '3' || !keys.length || keys.length > 12 || ids.size !== keys.length ||
+          keys.some(key=>!/^(report|action)\.[A-Za-z][A-Za-z0-9_]{0,63}$/.test(key)))
+        return res.status(400).json({type:'error',message:'Use version 3 with 1 to 12 distinct, comma-separated report or action IDs.'});
+    }
+    return res.json({type:'success',data:await discovery(req,await platform.getPreferences(req),Number(version),ids)});
   }
 
 

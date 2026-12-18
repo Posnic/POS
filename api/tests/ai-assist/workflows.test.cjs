@@ -212,6 +212,31 @@ test('capability discovery follows the authenticated shop, role and approval mod
     return current;
   };
   const extendedCatalog=await contracts({},ownerView);
+  const select='?version=3&ids=action.cash_sale,report.total,report.unknown';
+  const selected=await get({},select);
+  assert.deepEqual(selected,{...extendedCatalog,
+    actions:extendedCatalog.actions.filter(a=>a.id==='action.cash_sale'),
+    reports:extendedCatalog.reports.filter(r=>r.id==='report.total')});
+  const size=value=>Buffer.byteLength(JSON.stringify(value));
+  assert.ok(size(selected)<size(extendedCatalog));
+  const catalog=[...extendedCatalog.actions,...extendedCatalog.reports];
+  const idsParam=require('../../../docs/openapi.json').paths['/ask-posnic/capabilities'].get.parameters.find(p=>p.name==='ids');
+  const checkIds=new (require('ajv'))().compile(idsParam.schema);
+  for(let offset=0;offset<catalog.length;offset+=12){
+    const batch=catalog.slice(offset,offset+12);
+    const ids=batch.map(c=>c.id);
+    assert.ok(checkIds(ids));
+    const response=await get({},'?version=3&ids='+ids.reverse().join(','));
+    assert.deepEqual([...response.actions,...response.reports],batch);
+  }
+  for(const query of ['?ids=report.total','?version=2&ids=action.cash_sale',
+    ...['','report.total&ids=report.tax','report.total,report.total','report.total,','sales',
+      'action.*',catalog.slice(0,13).map(c=>c.id).join(',')].map(ids=>'?version=3&ids='+ids)])
+    await get({status:400},query);
+  await get({outlet:otherBranch,status:403},select);
+  await get({bearer:'invalid',status:401},select);
+  if(process.env.ASSIST_CONTRACT_PROOF)fs.writeFileSync(path.join(process.env.ASSIST_CONTRACT_PROOF,'catalog.json'),
+    JSON.stringify({entries:catalog.length,full:size(extendedCatalog),selected:size(selected),query:select,contracts:selected}));
   for(const [name,axis] of [['dailyTrend','day'],['hourly','hour'],['weekdaySales','weekday']]){
     const report=extendedCatalog.reports.find(r=>r.name===name);
     assert.ok(report.components.includes('Table') && report.components.includes('Chart'));
@@ -235,6 +260,7 @@ test('capability discovery follows the authenticated shop, role and approval mod
   assert.ok(!staff.reports.some(x=>x.name==='total'||x.name==='tax'));
   const staffDetailed=await get({bearer:staffToken},'?version=2&mode=auto');
   await contracts({bearer:staffToken},staff);
+  assert.deepEqual((await get({bearer:staffToken},select)).actions,[]);
   assert.deepEqual(withoutSchemas(staffDetailed),staff.reports);
   assert.deepEqual(staffDetailed.actions,staff.actions);
   const info=await call(assistant+'status',{bearer:staffToken});
@@ -268,6 +294,7 @@ test('capability discovery follows the authenticated shop, role and approval mod
   assert.deepEqual(read.reports,ownerView.reports);
   const readDetailed=await get({},'?version=2');
   await contracts({},readDetailed);
+  assert.deepEqual(await get({},select),{...selected,mode:'read',actions:[]});
   assert.deepEqual(readDetailed.actions,[]);
   assert.deepEqual(readDetailed.reports,detailed.reports);
   await mode('ask');
@@ -290,6 +317,7 @@ test('capability discovery follows the authenticated shop, role and approval mod
     const community=await get();
     assert.deepEqual(community,{version:1,mode:'read',actions:[],reports:[]});
     await contracts({},community);
+    assert.deepEqual(await get({},select),{...community,version:3});
     assert.deepEqual(await get({},'?version=2'),{...community,version:2});
   }finally{cloud=true;}
   assert.equal(inference.mock.callCount(),0);

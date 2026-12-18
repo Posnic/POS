@@ -2753,6 +2753,24 @@
               "default": 1
             },
             "description": "Version 2 adds report schemas. Version 3 adds scoped operating contracts. Omit optional fields when unspecified."
+          },
+          {
+            "in": "query",
+            "name": "ids",
+            "required": false,
+            "style": "form",
+            "explode": false,
+            "schema": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 12,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "pattern": "^(report|action)\\.[A-Za-z][A-Za-z0-9_]{0,63}$"
+              }
+            },
+            "description": "Version 3 only. Request specific contracts by ID, separated by commas. Unknown or unavailable IDs are omitted."
           }
         ],
         "responses": {

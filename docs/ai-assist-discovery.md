@@ -113,6 +113,20 @@ contains the same operator-specific names as version 2. Match by the stable `id`
 as `report.total` or `action.cash_sale`. Use the category and description for display.
 A new session must discover its own list. Do not share cached results by customer.
 
+For a smaller tool context, fetch the version 1 list first. Prefix report names with
+`report.` and action names with `action.`, then request the relevant schemas together.
+
+```http
+GET /api/ask-posnic/capabilities?version=3&ids=report.total,action.cash_sale
+```
+
+Send one comma-separated list of up to 12 unique, case-sensitive IDs. Results follow
+catalog order. Match by ID and check both arrays. A missing or unavailable capability
+is omitted even if it appeared earlier. If the operator switches to read-only mode,
+this example can still return the sales total contract with an empty actions array.
+An empty selection, duplicates, repeated query parameters or an earlier version with
+`ids` returns HTTP 400. Omitting `ids` keeps full discovery.
+
 - `parameters` rejects additional properties, including company and outlet overrides.
   It describes planner arguments. The public ask route still takes a question.
 - `permissions` contains required server predicates. Report gates and action checks
