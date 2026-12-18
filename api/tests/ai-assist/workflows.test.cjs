@@ -17831,6 +17831,71 @@ if(process.env.METHOD_WEB_PROOF)for(const width of [320,390,768,1440])test('meth
   fs.writeFileSync(require('path').join(dir,'MethodProof-'+width+'.json'),JSON.stringify({width,before,summary,events,geometry,blocked:blocked.message,after,repeat:{duplicate:repeat.duplicate,sales_id:repeat.sales_id}},null,2));
 });
 
+if(process.env.ASSIST_HANDSET_ROOT && process.env.ASSIST_TENDER_GUARD)
+for(const width of [320,390,667,768])test('mobile split suggestion reconciles on replay at '+width,async t=>{
+  const stem='MobileSplit'+width,dir=process.env.ASSIST_HANDSET_PROOF;
+  const customer=new ObjectId();
+  await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,country:'India',currency:'INR',roundOff:false,register:[],stock_movement_log:true}});
+  const sku=await item('TEA',{selling_price:45.01});
+  const snapshot=async()=>({
+    stock:(await db.collection('items').findOne({_id:sku})).available_quantity,
+    sales:await db.collection('sales').find(scope,{projection:{sales_total:1,multi_payment:1,payment_status:1}}).toArray(),
+    movements:await db.collection('stocklogs').find({view_item_id:sku},{projection:{opening_balance:1,closing_balance:1,count:1}}).toArray()
+  });
+  const before=await snapshot();
+  const headers={authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'};
+  const events=[];
+  let confirmation;
+  const {page,login,btn}=await handsetFixture(t,width,async(route,request,pathname,body)=>{
+    const res=await nativeFetch(url+pathname,{method:request.method(),body:request.postData()||undefined,headers});
+    if(pathname.endsWith('/confirm'))confirmation={pathname,body};
+    events.push({pathname,status:res.status});
+    await route.fulfill({status:res.status,json:await res.json()});
+  },String(branch));
+  await login();
+  const question='Sell 2 TEA for cash';
+  const id=name=>page.getByTestId('assist-'+name);
+  await id('question').fill(question);
+  await btn('Send').click();
+  await id('tender').waitFor();
+  await btn('Split payment').click();
+  const fields=['Cash','Card','Upi'].map(name=>id('split-'+name));
+  const values=()=>Promise.all(fields.map(field=>field.inputValue()));
+  const allocate=id('split-allocate'),review=id('split-review');
+  await allocate.click();
+  assert.deepEqual(await values(),['30.01','30.01','30.00']);
+  for(const field of fields)await field.fill('');
+  await fields[0].fill('20.255');
+  assert.ok(await review.isDisabled());
+  assert.equal(await allocate.count(),0);
+  const zero={320:0xde6,390:0x1040,667:0x17e0,768:0x966}[width];
+  const cash='20.25'.replace(/[0-9]/g,n=>String.fromCodePoint(zero+Number(n)));
+  await fields[0].fill(cash);
+  await allocate.scrollIntoViewIfNeeded();
+  await page.screenshot({path:path.join(dir,stem+'.png')});
+  await allocate.click();
+  assert.deepEqual(await values(),[cash,'34.89','34.88']);
+  await review.click();
+  await id('split-summary').waitFor();
+  assert.deepEqual(await snapshot(),before);
+  await id('checkout-confirm').click();
+  await id('checkout-confirm').waitFor({state:'detached'});
+  assert.ok(confirmation);
+  const after=await snapshot();
+  assert.equal(after.sales.length,1);
+  assert.deepEqual(after.sales[0].multi_payment,{Cash:20.25,Card:34.89,Upi:34.88});
+  assert.equal(after.sales[0].payment_status,'Paid');
+  assert.equal(after.sales[0].sales_total,90.02);
+  assert.equal(after.stock,before.stock-2);
+  assert.equal(after.movements.length,1);
+  assert.equal(after.movements[0].closing_balance,after.stock);
+  const repeat=await post(confirmation.pathname.slice('/api/ask-posnic/'.length),confirmation.body);
+  assert.equal(repeat.duplicate,true);
+  assert.deepEqual(await snapshot(),after);
+  fs.writeFileSync(require('path').join(dir,stem+'.json'),JSON.stringify({question,cash,width,before,events,after,repeat:{duplicate:repeat.duplicate,sales_id:repeat.sales_id}},null,2));
+});
+
 for(const even of [false,true]){
 const dir=even?process.env.EVEN_WEB_PROOF:process.env.SPLIT_WEB_PROOF;
 if(dir)for(const width of [320,390,768,1440])test((even?'even ':'')+'split review reconciles three tenders against a persisted bill at '+width,async t=>{
