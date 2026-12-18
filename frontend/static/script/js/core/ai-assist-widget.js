@@ -2227,7 +2227,7 @@ $(function () {
                     const amount=moneyCell(row[index],index)??row[index].toLocaleString(reportLocale(),{maximumSignificantDigits:17});
                     const label=view.percentageColumn===index ? shareLabel(i,row[index]) : amount;
                     $('<b>').text(label).appendTo(bar);
-                    bar.attr('aria-label',name+' · '+view.columns[index]+' '+label+' · '+i18n.t('lang_view_in_table','View in table'))
+                    bar.attr('aria-description',view.columns[index]+' · '+i18n.t('lang_view_in_table','View in table'))
                         .toggleClass('is-negative',row[index]<0)
                         .on('focus pointerdown',()=>inspect(i))
                         .on('pointermove',e=>{if(chartHover(e))inspect(i);})
@@ -7837,7 +7837,7 @@ $(function () {
         const yes=i18n.t('lang_yes','Yes');
         const no=i18n.t('lang_no','No');
         const labels={
-            yes:method?'Confirm '+method+' received':bill?.credit?'Record credit sale':bill?.allocation?'Confirm split payments':yes==='Yes'?'Yes, cash received':yes,
+            yes:method?'Confirm '+method+' received':bill?.credit?'Record credit sale':bill?.allocation?'Confirm split payments':yes==='Yes'?'Confirm cash received':yes,
             no:no==='No'?'Not yet':no,
             cancel:i18n.t('lang_cancel','Cancel')
         };
@@ -8079,7 +8079,7 @@ $(function () {
             if(bill?.split_draft && answer!=='cancel')continue;
             const button=$('<button type="button">').text(label).appendTo(choices);
             if(answer==='cancel')button.attr('data-cancel-sale','');
-            if(answer==='yes')button.attr({'data-pending-change':'','aria-label':method?labels.yes:bill?.credit?'Record credit sale':bill?.allocation?'Confirm split payments':'Confirm cash received'});
+            if(answer==='yes')button.attr({'data-pending-change':'','aria-label':label});
             button.on('click',()=>reply(answer));
         }
         const receiptTable=card.children('table').first();

@@ -164,6 +164,8 @@ const receiptMethod = '(?:cash|upi|(?:(?:credit|debit)[ -])?card)';
 const qualifiedReceipt = new RegExp('\\b' + receiptMethod + '[ -](?:only[ -])?(?=(?:sales?|transactions?|receipts?|bills?)\\b)' +
     '|\\b(sales?|transactions?|receipts?|bills?)\\s+(?:paid\\s+)?(?:by|in|via|with|using)\\s+' + receiptMethod + '(?: only)?\\b','i');
 function recentRequest(question) {
+  // The short possessive asks for a figure. Keep explicit lists and reports.
+  if (/^(?:today|yesterday)['’]s\s+sales[?!.]*$/i.test(question.trim())) return null;
   const plain = question.replace(qualifiedReceipt,(_,noun)=>noun||'');
   return receiptLookup(plain);
 }

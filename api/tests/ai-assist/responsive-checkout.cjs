@@ -181,7 +181,7 @@ async function widget(browser,target,options,body,event) {
     await page.type('.assist-sale-review .assist-cash-tender input','250');
     await page.waitForFunction(()=>document.querySelector('.assist-cash-tender output')?.textContent.includes('16.00'));
     await check('cash');
-    await click('Yes, cash received');
+    await click('Confirm cash received');
     await page.waitForFunction(()=>document.querySelector('#ai-assist-chat')?.innerText.includes('Cash sale recorded.'));
     event.links=await page.$$eval('.assist-sale-saved + .assist-record-actions > *',links=>links.map(node=>{
       const r=node.getBoundingClientRect(),f=node.closest('.assist-feed').getBoundingClientRect();

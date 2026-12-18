@@ -139,6 +139,16 @@ function parse(question) {
   if(method)question=question.slice(0,electronic.index)+' for cash';
   const priced=pricedBasket(question);
   if(priced)return method?{...priced,tender:{method}}:priced;
+  // A counted addition can start a review. Existing cart edits are handled
+  // first by reviseFromChat. Never interpret stock movements as a checkout.
+  const countedSale=question.match(/^(?:please )?sell\s+(\S+)\s+(.+)$/i);
+  const spokenSale=countedSale && spokenNumber(countedSale[1]);
+  if (!method && (spokenSale || /^(?:please )?add\s/i.test(question))) {
+    const line=cartEdit(spokenSale ? 'add '+countedSale[1]+' '+countedSale[2] : question);
+    if (line?.adding && line.text && startsWithQuantity(line.text) &&
+        !/\b(?:to|from|for|into|at|more|new|stock|inventory|catalog|items?|products?|orders?|purchases?|customers?|employees?|suppliers?|cash|payments?|sales?|if|or|not|without|discount|tax|gst|points?|credit|price|balance|expenses?)\b|[%@₹$]/i.test(line.text))
+      return {orderText:line.text,addToCart:true};
+  }
   const split = /(?:[.,;]\s*|\s+(?:and\s+)?)(?:split(?:\s+(?:the\s+)?payment)?|pay(?:ing)?)\s+(.+)$/iu.exec(question);
   let tender = split ? splitTender(split[1]) || undefined : undefined, suffix;
   if (tender) {

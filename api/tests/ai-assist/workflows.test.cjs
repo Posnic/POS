@@ -1533,7 +1533,7 @@ test('receipt editor '+(billDiscount?'combines item and bill discounts at ':'lim
   assert.equal(await db.collection('sales').countDocuments(scope),0);
   await page.screenshot({path:prefix+'-review.png'});
   await page.type('.assist-cash-tender input','100');
-  await click('Yes, cash received');
+  await click('Confirm cash received');
   await page.waitForSelector('.assist-sale-saved',{visible:true});
   const sales=await db.collection('sales').find(scope,{projection:{sales_id:1,sales_total:1,cash_received:1,change_due:1,payment_status:1,'items.item_name':1,'items.total_amount':1,'items.item_discount_percentage':1,'items.item_discount':1}}).toArray();
   assert.equal(sales.length,1);
@@ -32665,6 +32665,71 @@ test('profit drivers reconcile rising revenue, returns and higher costs without 
     scope,question,records,costs,report,comparison,follow,opposite,extra,mixed,excluded,missing},null,2));
 });
 
+async function presentationFixture(t){
+  const customer=(await db.collection('customers').insertOne({...scope,name:'Walk-in'})).insertedId;
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,currency:'INR',roundOff:false,cash_register_enable:false}});
+  const pepsi=await item('PEPSI',{name:'Pepsi',selling_price:40,available_quantity:30});
+  const moment=require('moment-timezone');
+  await db.collection('sales').insertMany([0,1,2,3,4,5,6].map(n=>({...scope,sale_process:'Add',payment_status:'Paid',
+    date:n?moment.tz('Asia/Kolkata').startOf('month').subtract(n,'months').toDate():new Date(),
+    sales_total:100+n*10,items_total:100+n*10,tax:0,total_companyprice:50})));
+  const {question}=await budgetFixture(t);
+  await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$addToSet:{allowed_actions:{$each:['sale_draft','sale_checkout']}}});
+  await db.collection('sales').updateOne({...scope,sales_total:{$exists:false}},{$set:{sales_total:0,items_total:0,total_companyprice:0,tax:0}});
+  return {pepsi,questions:["Today's sales?",'Compare the last six months of sales.','Why has my profit decreased?',question,'Add five Pepsi.']};
+}
+
+function checkPresentation(r,i){
+  assert.equal(r.intent,['sales','monthly_sales','comparison','purchase_budget','cash_sale_action'][i],r.answer);
+  if(i===0)assert.match(r.answer,/today.*INR 100\.00/);
+  if(i===1)assert.deepEqual(r.presentation.rows.map(row=>row[1]),[160,150,140,130,120,110]);
+  if(i===2){
+    assert.match(r.answer,/Net profit fell by 10\.00 \(60\.00 to 50\.00\)/);
+    assert.equal(r.presentations.length,2);
+  }
+  if(i===3)assert.match(r.answer,/INR 300\.00 of 350\.00/);
+  if(i===4)assert.match(r.answer,/5 × Pepsi @ 40\.00\nTotal INR 200\.00/);
+}
+
+test('presentation choices preserve periods, quantities and draft boundaries',async t=>{
+  const {questions,pepsi}=await presentationFixture(t);
+  for(const [i,q] of questions.entries())checkPresentation(await ask(q),i);
+  for(const [i,q] of [[1,'Compare sales over the past 6 months'],[2,'How did my profit drop?'],[4,'Sell five Pepsi'],[4,'Add 5 Pepsi to my cart']])
+    checkPresentation(await ask(q),i);
+  assert.equal((await ask('Show sales today')).intent,'recent_sales');
+  const sales=require('../../src/services/ai-assist-monthly-sales');
+  for(const q of ['Compare sales over 6 months against 2024','Compare six months of sales for Paris','Compare 6 months sales vs 3 months'])
+    assert.throws(()=>sales.range(q,'UTC'),{statusCode:400});
+  const cart=require('../../src/services/ai-assist-cash-sales');
+  for(const q of ['Add five Pepsi to inventory','Add five more Pepsi','Add two employees','Add 10% discount','Add one new product'])
+    assert.equal(cart.parse(q),null,q);
+  assert.equal(await db.collection('sales').countDocuments(scope),8);
+  assert.equal((await db.collection('items').findOne({_id:pepsi})).available_quantity,30);
+});
+
+if(process.env.ASSIST_CHOICES)for(const width of [320,390,768,1440])
+test('presentation choices in signed widget at '+width,async t=>{
+  const dir=process.env.ASSIST_CHOICES;
+  const {questions,pepsi}=await presentationFixture(t);
+  const {page,panel,audit}=await openReviewWidget(t,width,dir,questions[0],false);
+  if(width>390)await page.click('#ai-assist-chat [data-do="expand"]');
+  const records=[];
+  for(const [i,question] of questions.entries()){
+    if(i){await page.type('#ai-assist-chat textarea',question);await page.keyboard.press('Enter');}
+    await page.waitForFunction(n=>window.events.filter(e=>e.route==='ask-posnic/ask').length===n,{timeout:5000},i+1);
+    const {response:r,status}=await page.evaluate(()=>window.events.filter(e=>e.route==='ask-posnic/ask').at(-1));
+    checkPresentation(r,i);
+    await audit('choice-'+i);
+    const screen='Choice-'+width+'-'+i+'.png';
+    await panel.screenshot({path:path.join(dir,screen)});
+    records.push({question,status,intent:r.intent,answer:r.answer,rows:r.presentation?.rows,screen});
+  }
+  const stock=(await db.collection('items').findOne({_id:pepsi})).available_quantity;
+  const bills=await db.collection('sales').countDocuments(scope);
+  assert.deepEqual([stock,bills],[30,8]);
+  fs.writeFileSync(path.join(dir,'Choice-'+width+'.json'),JSON.stringify({width,stock,bills,records},null,2));
+});
+
 async function budgetFixture(t){
   const prefs=db.collection('ask_posnic_preferences'),key={license:String(license)};
   const previous=await prefs.findOneAndUpdate(key,{$addToSet:{allowed_actions:'purchase_order'}},{upsert:true});
@@ -37158,7 +37223,7 @@ if(process.env.KEYBOARD_CART_DIR || process.env.PARK_BROWSER_DIR)for(const width
  assert.equal(active.length,1);
  const tender=active[0];
  assert.ok(await tender.evaluate(el=>document.activeElement===el));await page.keyboard.down('Control');await page.keyboard.press('a');await page.keyboard.up('Control');await tender.type('210');
- const button=await panel.evaluateHandle(panel=>Array.from(panel.querySelectorAll('button')).reverse().find(b=>b.innerText.includes('Yes, cash received')));
+ const button=await panel.evaluateHandle(panel=>Array.from(panel.querySelectorAll('button')).reverse().find(b=>b.innerText.includes('Confirm cash received')));
  assert.equal(await button.evaluate(el=>el.disabled),true);
  const keyboard=await tender.evaluate(field=>{
   const chat=document.querySelector('#ai-assist-chat'),vv=window.visualViewport;

@@ -2749,6 +2749,32 @@ def verify(archive):
                     require({"# fail 0","# skipped 0","# cancelled 0",f"# pass {total}"} <= set(lines), "Receipt tests "+file)
             check_receipt_filters()
 
+        choice_root = "Retest/choices/"
+        if 'id="proof131"' in page or any(k.startswith(choice_root) for k in names):
+            def verify_choices():
+                rev = archive.read(choice_root+"revision.txt").decode()
+                log = archive.read(choice_root+"checks.tap").decode()
+                require(re.fullmatch("[a-f0-9]{40}",rev) and rev in page and 'id="proof131"' in page and
+                        'data-view="proof131"' in page and "# pass 13\n" in log and "# fail 0\n" in log and
+                        "not ok" not in log and "preserve periods, quantities and draft boundaries" in log, "Choice run")
+                intents = ["sales","monthly_sales","comparison","purchase_budget","cash_sale_action"]
+                expected = ["INR 100.00","INR 810.00","60.00 to 50.00","INR 300.00 of 350.00","5 × Pepsi @ 40.00\nTotal INR 200.00"]
+                for width in (320,390,768,1440):
+                    stem = f"Choice-{width}"
+                    d = read(choice_root+stem+".json")
+                    require(d["width"]==width and f"signed widget at {width}\n" in log and
+                            d["stock"]==30 and d["bills"]==8 and len(d["records"])==5, "Choice state")
+                    require([r[1] for r in d["records"][1]["rows"]]==[160,150,140,130,120,110],"Monthly totals")
+                    for i,r in enumerate(d["records"]):
+                        require(r["question"] and r["status"]==200 and r["intent"]==intents[i] and
+                                expected[i] in r["answer"] and r["screen"]==f"{stem}-{i}.png" and
+                                digest(archive.read(choice_root+r["screen"])) in images, "Choice response")
+                        scan = read(choice_root+f"Audit-{width}-choice-{i}.json")
+                        require(scan["passes"] and not scan["violations"] and
+                                (not scan["incomplete"] or (scan["incomplete"]==["color-contrast"] and scan["inView"]
+                                 and all(row["passed"] for row in scan["inView"]))), "Choice accessibility")
+            verify_choices()
+
         budget_root = "Retest/budget-editor/"
         if 'id="proof130"' in page or any(k.startswith(budget_root) for k in names):
             def verify_budget_editor():

@@ -150,6 +150,7 @@ function classifyGap(question, intent) {
   }
   // Only a complete unqualified sales request may use the outlet-wide summary.
   const bare = text
+    .replace(/\b(today|yesterday)['’]s\b/g, '$1')
     .replace(/\b(?:today|yesterday|(?:this|last|previous) (?:week|month|year))\b/g, '')
     .replace(/[?!.]/g, '')
     .replace(/\s+/g, ' ')

@@ -8,7 +8,7 @@ function supported(text) {
 
 function matches(text) {
   return supported(text) && /\b(?:profits?|profitability|bottom line|earnings)\b/i.test(text) &&
-    /\b(?:why|explain|investigate|analyse|analyze|what (?:caused|drove|changed|happened))\b/i.test(text) &&
+    /\b(?:why|how (?:did|has|have|come)|explain|investigate|analyse|analyze|what (?:caused|drove|changed|happened))\b/i.test(text) &&
     /\b(?:increas\w*|decreas\w*|declin\w*|dropp?\w*|chang\w*|shrank|shrink\w*|fall\w*|fell|rose|ris\w*|lower|higher|less|more|up|down|worse|better|grew|growing|lost|loss)\b/i.test(text);
 }
 

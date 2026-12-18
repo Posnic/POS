@@ -345,7 +345,7 @@ module.exports = async function verifyRecheck({ db, scope, branchItems, green, b
           if(outage){
             await capture('verification','Bill '+sale.sales_id+' was saved.');
             assert.match(shots.at(-1).text,/Do not take another payment/);
-            assert.doesNotMatch(shots.at(-1).text,/Cash sale recorded|Yes, cash received/);
+            assert.doesNotMatch(shots.at(-1).text,/Cash sale recorded|Confirm cash received/);
           } else await capture('receipt','Cash sale recorded.');
           shots.at(-1).proof={before,committed,retry,replay,confirmationMs};
           if(outage){

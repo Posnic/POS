@@ -32,6 +32,16 @@ function followUp(text, previous) {
 function range(question, timezone, prior={}, at=new Date()) {
   const now=moment.tz(at,moment.tz.zone(timezone)?timezone:'UTC');
   const invalid=()=>{throw Object.assign(new Error('Choose 1 to 12 calendar months or a single year for the outlet sales trend.'),{statusCode:400});};
+  // Comparing months within a single series needs no second date range.
+  // Require the entire comparison to be understood before removing the verb.
+  const comparison=question.trim().match(/^(?:please\s+)?compare\s+(?:(?:my|our|the)\s+)?(.+?)[.!?]*$/i);
+  if (comparison) {
+    const metric='(?:sales|revenue|turnover|takings)';
+    const window='(?:(?:last|past|previous) )?(?:[0-9]+|'+words.slice(2).join('|')+') (?:(?:completed?|full|calendar) )*months';
+    const series=new RegExp('^(?:'+metric+' (?:(?:for|over|in|across) )?(?:the )?'+window+'|'+window+' (?:of )?'+metric+')$','i');
+    question=comparison[1].replace(/\s+/g,' ');
+    if (!series.test(question)) invalid();
+  }
   if (restricted.test(question) || /\b(?:since|between|until|weeks?|days?|compare|vs|versus|all time)\b/i.test(question)) invalid();
   if (/\b(?:quarter|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|yesterday|today|tomorrow|lifetime)\b/i.test(question.replace(/\bmay i\b/i,''))) invalid();
   const local=require('./ask-posnic.service').localPeriod(question);
