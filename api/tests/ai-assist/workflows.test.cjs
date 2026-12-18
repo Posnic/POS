@@ -394,6 +394,37 @@ test('inactive account states stop prepared schedules and outlet reads even with
     'account-states.json'),JSON.stringify(records,null,2));
 });
 
+test('knowledge review applies one decision per displayed version and rejects stale approval',async()=>{
+  await setMode('ask');
+  const docs=db.collection('ask_posnic_documents');
+  const draft=await post('documents',{title:'Opening checklist',content:'Count the drawer.'},{status:201});
+  const target=assistant+'documents/'+draft._id;
+  try{
+    const review=await call(target+'?review=1');
+    assert.match(review.review_version,/^[0-9a-f]{64}$/);
+    const publish=async()=>{
+      const result=await nativeFetch(url+target+'/status',{method:'PATCH',
+        headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'},
+        body:JSON.stringify({status:'published',review_version:review.review_version})});
+      return {status:result.status,body:await result.json()};
+    };
+    const decisions=await Promise.all([publish(),publish()]);
+    assert.deepEqual(decisions.map(row=>row.status).sort(),[200,409]);
+    assert.equal(decisions.find(row=>row.status===409).body.data,null);
+    const current=await call(target+'?review=1');
+    assert.equal(current.status,'published');
+    assert.notEqual(current.review_version,review.review_version);
+    const retired=await call(target+'/status',{method:'PATCH',body:{status:'retired',review_version:current.review_version}});
+    assert.equal(retired.status,'retired');
+    const retry=await publish();
+    assert.equal(retry.status,409);
+    const stored=await docs.findOne({_id:new ObjectId(draft._id)});
+    assert.equal(stored.status,'retired');
+    if(process.env.ASSIST_KNOWLEDGE_PROOF)fs.writeFileSync(path.join(process.env.ASSIST_KNOWLEDGE_PROOF,'concurrency.json'),
+      JSON.stringify({initial:review.status,simultaneous:decisions.map(row=>row.status),after:current.status,retry:retry.status,final:stored.status},null,2));
+  }finally{await docs.deleteOne({_id:new ObjectId(draft._id)});}
+});
+
 test('knowledge library pages preserve independent shop and shared cursors and literal title search',async t=>{
   const docs=db.collection('ask_posnic_documents');
   const batch=new ObjectId();
@@ -426,20 +457,40 @@ test('knowledge library pages preserve independent shop and shared cursors and l
   const asset=file=>path.resolve(__dirname,'../../../frontend/static',file);
   const section=fs.readFileSync(asset('../modules/settings_write.html'),'utf8').match(/<section id="ask-settings-knowledge"[\s\S]*?<\/dialog>[\s\S]*?<\/section>/)[0];
   const cases=[];
-  for(const width of [320,390,768,1440]){
+  for(const width of [320,390,667,768,1440]){
     const page=await browser.newPage();
     page.setDefaultTimeout(5000);
-    const headers={authorization:'Bearer '+token,'x-branch-id':String(branch)};
-    const errors=await require('./responsive-checkout.cjs').openTill(page,url,{width,height:850,isMobile:width<1024,hasTouch:width<1024},{headers});
+    // Each viewport represents a distinct signed-in admin, with its own request quota.
+    const users=db.collection('users'),admin=new ObjectId();
+    await users.insertOne({...await users.findOne({_id:owner}),_id:admin,username:'guide-'+admin});
+    t.after(()=>users.deleteOne({_id:admin}));
+    const bearer=jwt.sign({id:String(admin)},secret,{expiresIn:'1h'});
+    const headers={authorization:'Bearer '+bearer,'x-branch-id':String(branch)};
+    const reads=[];
+    page.on('response',response=>{
+      const target=new URL(response.url());
+      if(target.pathname.endsWith('/documents'))reads.push({status:response.status(),cache:response.headers()['cache-control']});
+    });
+    const errors=await require('./responsive-checkout.cjs').openTill(page,url,{width,height:width===667?320:850,isMobile:width<1024,hasTouch:width<1024},{headers});
     await page.evaluate(({section,headers})=>{
       document.body.innerHTML='<main id="v-pills-ai" class="p-3">'+section+'</main>';
       document.querySelector('section').hidden=false;
       PosnicPro.get=async(route,ok,fail)=>{
-        if(!route.startsWith('ask-posnic/documents?'))throw Error('Unexpected route');
+        if(!route.startsWith('ask-posnic/documents?')&&!route.endsWith('?review=1'))throw Error('Unexpected route');
         if(window.failShop&&route.includes('library=shop')){window.failShop=false;return fail();}
         const res=await fetch('/api/'+route,{headers});
         if(!res.ok)return fail();
         ok(await res.json());
+      };
+      window.decisions=[];
+      PosnicPro.request=async(options,ok,fail)=>{
+        if(options.method!=='PATCH'||!options.url.endsWith('/status'))throw Error('Unexpected update');
+        const res=await fetch('/api/'+options.url,{method:'PATCH',body:options.data,
+          headers:{...headers,'content-type':'application/json'}});
+        const result=await res.json();
+        window.decisions.push({status:res.status,decision:JSON.parse(options.data).status});
+        if(!res.ok)return fail({status:res.status,responseJSON:result});
+        ok(result);
       };
     },{section,headers});
     for(const file of ['bootstrap.min','modules/ask-posnic'])await page.addStyleTag({path:asset('style/css/'+file+'.css')});
@@ -457,6 +508,53 @@ test('knowledge library pages preserve independent shop and shared cursors and l
     await page.$eval(pager,el=>el.scrollIntoView({block:'center'}));
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     await page.screenshot({path:path.join(process.env.ASSIST_LIBRARY_WEB,'Pager-'+width+'.png')});
+    const selected=shop+' .ask-doc-review[data-id="'+rows[3]._id+'"]';
+    const open=async()=>{
+      await page.click(selected);
+      await page.waitForSelector('#ask_library_review[open]');
+      assert.equal(await page.$eval('#ask_library_title',el=>el.textContent),'Shop guide 3');
+    };
+    const decide=async state=>{
+      await page.click('#ask_library_status');
+      await page.waitForFunction((selector,state)=>!document.querySelector('#ask_library_review').open&&
+        document.activeElement===document.querySelector(selector)&&
+        document.activeElement?.closest('.ask-posnic-document')?.innerText.includes(state),{},selected,state);
+      assert.equal(await page.$eval(pager+' span',el=>el.textContent),'Page 2');
+      await wait(central,'Shared guide 219');
+      assert.equal((await docs.findOne({_id:rows[3]._id})).status,state);
+    };
+    await open();
+    if(width===320){
+      await docs.updateOne({_id:rows[3]._id},{$set:{content:'Open the register and count cash before closing.'}});
+      await page.click('#ask_library_status');
+      await page.waitForSelector('#ask_library_review [role=alert]:not([hidden])');
+      assert.equal(await page.$eval('#ask_library_status',el=>el.disabled),true);
+      assert.equal((await docs.findOne({_id:rows[3]._id})).status,'published');
+      await page.screenshot({path:path.join(process.env.ASSIST_LIBRARY_WEB,'Conflict.png')});
+      await page.click('#ask_library_close');
+      await open();
+    }
+    assert.equal(await page.$eval('#ask_library_text',el=>el.textContent),'Open the register and count cash before closing.');
+    const layout=await page.$eval('#ask_library_review',dialog=>{
+      const r=dialog.getBoundingClientRect();
+      return {inside:r.left>=0&&r.top>=0&&r.bottom<=innerHeight&&r.right<=innerWidth,
+        centered:Math.abs(r.top+r.height/2-innerHeight/2)<2&&Math.abs(r.left+r.width/2-innerWidth/2)<2,
+        reachable:Array.from(dialog.querySelectorAll('button')).every(button=>{
+          const b=button.getBoundingClientRect();
+          return b.height>=44&&button.contains(document.elementFromPoint(b.x+b.width/2,b.y+b.height/2));
+        })};
+    });
+    assert.deepEqual(layout,{inside:true,centered:true,reachable:true});
+    await page.screenshot({path:path.join(process.env.ASSIST_LIBRARY_WEB,'Review-'+width+'.png')});
+    await decide('retired');
+    await call(assistant+'documents/'+rows[3]._id,{bearer:staffToken,status:404});
+    await open();
+    await decide('published');
+    const article=await call(assistant+'documents/'+rows[3]._id,{bearer:staffToken});
+    assert.equal(article.content,'Open the register and count cash before closing.');
+    assert.equal(article.review_version,undefined);
+    const decisions=await page.evaluate(()=>window.decisions);
+    assert.deepEqual(decisions.map(d=>d.status),width===320?[409,200,200]:[200,200]);
     await page.click(shop+' .ask-library-pager button:first-child');
     await wait(shop,'Shop guide 11');
     await page.type('#ask_library_term','Tea [500] +');
@@ -474,7 +572,8 @@ test('knowledge library pages preserve independent shop and shared cursors and l
     await page.click(shop+' button');
     await wait(shop,'Shop guide 11');
     assert.deepEqual(errors,[]);
-    cases.push({width,shop:12,shared:shared.length,search:search.data[0].title,recovered:true});
+    assert.ok(reads.length>0&&reads.every(row=>row.status===200&&row.cache==='private, no-store'),JSON.stringify(reads));
+    cases.push({width,layout,reads,decisions,staffAfterRetire:404,staffAfterPublish:200,retainedPage:2,shop:12,shared:shared.length,search:search.data[0].title,recovered:true});
     await page.close();
   }
   fs.writeFileSync(path.join(process.env.ASSIST_LIBRARY_WEB,'pages.json'),JSON.stringify(cases,null,2));

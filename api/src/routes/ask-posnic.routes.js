@@ -355,6 +355,11 @@ router.post(
   archive.capture,
   controller.ask.bind(controller)
 );
+// Draft content and source lists belong only to the current operator's review.
+router.use('/documents', (req, res, next) => {
+  res.set('Cache-Control', 'private, no-store');
+  next();
+});
 router.get('/documents', controller.documents.bind(controller));
 router.get('/documents/:id', controller.document.bind(controller));
 router.post('/documents', controller.addDocument.bind(controller));

@@ -2695,11 +2695,11 @@ class AskPosnicController {
     try {
       return res.json({
         type: 'success',
-        data: await platform.setDocumentStatus(req, req.params.id, req.body?.status),
+        data: await platform.setDocumentStatus(req, req.params.id, req.body?.status, req.body?.review_version),
         message: 'Document updated',
       });
     } catch (error) {
-      return res.status(400).json({ type: 'error', message: error.message, data: null });
+      return res.status(error.statusCode === 409 ? 409 : 400).json({ type: 'error', message: error.message, data: null });
     }
   }
 

@@ -285,7 +285,7 @@ PosnicPro.askposnic = {
     loadDocumentPage: function (library, term, previous, focus) {
         var self = this, scope = self.scope;
         var list = $(library === 'shop' ? '#ask_posnic_documents' : '#ask_posnic_shared_documents');
-        var request = {}, query = { library: library, search: term };
+        var request = { library: library, term: term, previous: previous }, query = { library: library, search: term };
         if (previous.length) query.before = previous[previous.length - 1];
         var t = function (key, fallback) { return PosnicPro.i18n.t(key, fallback); };
         function current() { return list.data('request') === request && scope === self.scope; }
@@ -324,7 +324,10 @@ PosnicPro.askposnic = {
                     self.loadDocumentPage(library, term, previous.concat(response.next), true);
                 }).prop('disabled', !response.next).appendTo(bar);
             }
-            if (focus) list.find('button:enabled').first().trigger('focus');
+            if (focus) {
+                var target = list.find('.ask-doc-review').filter(function () { return this.dataset.id === focus; });
+                (target.length ? target : list.find('button:enabled').first()).trigger('focus');
+            }
         }, failed);
     },
     openScheduleDraft: function (draft) {
@@ -699,7 +702,6 @@ PosnicPro.askposnic = {
         $('#ask_posnic_thread').on('click', '.ask-citation', function () {
             var button = $(this);
             var request = self.sourceRequest = (self.sourceRequest || 0) + 1;
-            $('#ask_source_publish').remove();
             var query = '?revision=' + encodeURIComponent(button.attr('data-revision')) + '&chunk=' + encodeURIComponent(button.attr('data-chunk'));
             PosnicPro.get('ask-posnic/documents/' + encodeURIComponent(button.data('id')) + query, function (response) {
                 if (request !== self.sourceRequest) return;
@@ -729,28 +731,73 @@ PosnicPro.askposnic = {
                 self.loadDocuments();
             }
         }).on('input', function () { if (!this.value) self.loadDocuments(); });
-        $('#ask_posnic_documents,#ask_posnic_shared_documents').on('click', '.ask-doc-review', function () {
-            var id = $(this).attr('data-id');
-            var request = self.sourceRequest = (self.sourceRequest || 0) + 1;
-            $('#ask_source_publish').remove();
-            PosnicPro.get('ask-posnic/documents/' + encodeURIComponent(id) + '?review=1', function (response) {
-                if (request !== self.sourceRequest) return;
-                if (!response || !response.data) return PosnicPro.alert('error', response && response.message || 'Source is no longer available.');
-                var doc = response.data, status = doc.status === 'published' ? 'retired' : 'published';
-                $('#ask_source_title').text(doc.title + ' · ' + doc.status + ' · ' + doc.revision);
-                $('#ask_source_content').text(doc.content);
-                $('<button type="button" id="ask_source_publish" class="btn btn-primary m-3">').text(status === 'published' ? PosnicPro.i18n.t('lang_publish_source', 'Publish source') : PosnicPro.i18n.t('lang_retire_source', 'Retire source')).on('click', function () {
-                    var button = $(this).prop('disabled', true);
-                    PosnicPro.request({ url: 'ask-posnic/documents/' + encodeURIComponent(id) + '/status', method: 'PATCH', data: JSON.stringify({ status: status }) }, function (result) {
-                        button.prop('disabled', false);
-                        if (result && result.type === 'success') { $('#ask_source_modal').modal('hide'); self.loadDocuments(); }
-                        else PosnicPro.alert('error', result && result.message || 'Could not update the document.');
-                    }, function () { button.prop('disabled', false); PosnicPro.alert('error', PosnicPro.i18n.t('lang_could_not_update_the_document', 'Could not update the document.')); });
-                }).appendTo('#ask_source_modal .modal-content');
-                $('#ask_source_modal').modal('show');
-            });
+        $('#ask_source_modal').on('hidden.bs.modal', function () {
+            self.sourceRequest = (self.sourceRequest || 0) + 1;
         });
-        $('#ask_source_modal').on('hidden.bs.modal', function () { self.sourceRequest = (self.sourceRequest || 0) + 1; $('#ask_source_publish').remove(); });
+        var reviewDialog = $('#ask_library_review'), reviewAction = $('#ask_library_status');
+        var reviewClose = $('#ask_library_close'), reviewError = reviewDialog.find('[role=alert]');
+        var currentReview;
+        function clearReview() {
+            currentReview = null;
+            reviewDialog.find('#ask_library_title,#ask_library_meta,#ask_library_text').empty();
+            reviewError.prop('hidden', true).empty();
+            reviewAction.add(reviewClose).prop('disabled', false);
+        }
+        reviewClose.on('click', function () { reviewDialog[0].close(); });
+        reviewDialog.on('cancel', function (event) {
+            if (reviewClose.prop('disabled')) event.preventDefault();
+        }).on('close', clearReview);
+        $('#ask_posnic_documents,#ask_posnic_shared_documents').on('click', '.ask-doc-review', function () {
+            var list = $(this).closest('#ask_posnic_documents,#ask_posnic_shared_documents'), id = this.dataset.id;
+            var review = currentReview = { scope: self.scope, id: id, list: list, page: list.data('request') };
+            function active() {
+                return currentReview === review && self.scope === review.scope && list.data('request') === review.page;
+            }
+            function failed() {
+                if (active()) PosnicPro.alert('error', PosnicPro.i18n.t('lang_could_not_update_the_document', 'Could not update the document.'));
+            }
+            PosnicPro.get('ask-posnic/documents/' + encodeURIComponent(id) + '?review=1', function (response) {
+                if (!active()) return;
+                var doc = response && response.data;
+                if (!doc || doc._id !== id || !doc.review_version) return failed();
+                review.version = doc.review_version;
+                review.status = doc.status === 'published' ? 'retired' : 'published';
+                $('#ask_library_title').text(doc.title);
+                $('#ask_library_meta').text([doc.kind, doc.status, doc.revision].join(' · '));
+                $('#ask_library_text').text(doc.content);
+                reviewAction.text(review.status === 'published' ? PosnicPro.i18n.t('lang_publish_source', 'Publish source') :
+                    PosnicPro.i18n.t('lang_retire_source', 'Retire source'));
+                reviewDialog[0].showModal();
+                reviewDialog.find('.assist-dialog-body').scrollTop(0).trigger('focus');
+            }, failed);
+        });
+        reviewAction.on('click', function () {
+            var review = currentReview;
+            if (!review || this.disabled || !review.version || !reviewDialog[0].open) return;
+            if (review.scope !== self.scope || review.page !== review.list.data('request')) return reviewDialog[0].close();
+            reviewAction.add(reviewClose).prop('disabled', true);
+            reviewError.prop('hidden', true);
+            function failed(xhr) {
+                if (currentReview !== review) return;
+                reviewClose.prop('disabled', false);
+                var conflict = xhr && xhr.status === 409;
+                reviewAction.prop('disabled', !!conflict);
+                reviewError.text(xhr && xhr.responseJSON && xhr.responseJSON.message ||
+                    PosnicPro.i18n.t('lang_could_not_update_the_document', 'Could not update the document.')).prop('hidden', false);
+            }
+            PosnicPro.request({
+                url: 'ask-posnic/documents/' + encodeURIComponent(review.id) + '/status', method: 'PATCH',
+                data: JSON.stringify({ status: review.status, review_version: review.version })
+            }, function (result) {
+                if (currentReview !== review) return;
+                if (!result || result.type !== 'success' || result.data?._id !== review.id ||
+                    result.data.status !== review.status) return failed();
+                reviewDialog[0].close();
+                var page = review.page;
+                if (page && self.scope === review.scope && review.list.data('request') === page)
+                    self.loadDocumentPage(page.library, page.term, page.previous, review.id);
+            }, failed);
+        });
         $('#ask_doc_upload').on('click', function () {
             var file = $('#ask_doc_file')[0] && $('#ask_doc_file')[0].files[0];
             if (!file) return PosnicPro.alert('error', PosnicPro.i18n.t('lang_choose_a_pdf_markdown_or_text_file', 'Choose a PDF, Markdown, or text file.'));

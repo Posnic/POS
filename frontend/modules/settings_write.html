@@ -3684,7 +3684,20 @@
 <label for="ask_library_term"><lang class="lang_document_title">Document title</lang></label>
 <input id="ask_library_term" type="search" class="form-control" maxlength="120">
 <button id="ask_library_find" type="button" class="btn btn-primary"><lang class="lang_search">Search</lang></button>
-</div><h6 class="mt-4"><lang class="lang_ask_shop_knowledge">Your shop knowledge</lang></h6><p class="small text-muted"><lang class="lang_ask_shop_knowledge_hint">Private to this shop account and shared across its outlets. Drafts are excluded from answers until published.</lang></p><div id="ask_posnic_documents"></div><h6 class="mt-4"><lang class="lang_ask_shared_knowledge">Posnic knowledge</lang></h6><p class="small text-muted"><lang class="lang_ask_shared_knowledge_hint">Published guides and release notes imported from the approved Intranet bundle.</lang></p><div id="ask_posnic_shared_documents"></div></section>
+</div><h6 class="mt-4"><lang class="lang_ask_shop_knowledge">Your shop knowledge</lang></h6><p class="small text-muted"><lang class="lang_ask_shop_knowledge_hint">Private to this shop account and shared across its outlets. Drafts are excluded from answers until published.</lang></p><div id="ask_posnic_documents"></div><h6 class="mt-4"><lang class="lang_ask_shared_knowledge">Posnic knowledge</lang></h6><p class="small text-muted"><lang class="lang_ask_shared_knowledge_hint">Published guides and release notes imported from the approved Intranet bundle.</lang></p><div id="ask_posnic_shared_documents"></div>
+<dialog class="assist-settings-dialog" id="ask_library_review" aria-labelledby="ask_library_title" aria-describedby="ask_library_meta">
+<header><h5 id="ask_library_title"></h5></header>
+<div class="assist-dialog-body" tabindex="0">
+<strong id="ask_library_meta"></strong>
+<div id="ask_library_text"></div>
+</div>
+<div class="ask-review-actions">
+<p role="alert" hidden></p>
+<button type="button" class="btn btn-outline-secondary" id="ask_library_close"><lang class="lang_close">Close</lang></button>
+<button type="button" class="btn btn-primary" id="ask_library_status"></button>
+</div>
+</dialog>
+</section>
 <section id="ask-settings-access" class="ask-settings-panel" role="tabpanel" aria-labelledby="ask-tab-access" hidden=""><h5><lang class="lang_ask_tab_access">Access &amp; actions</lang></h5><p class="text-muted"><lang class="lang_ask_access_hint">Choose who can ask for help, view insights and prepare drafts. Every action still requires review and confirmation; normal Posnic permissions always apply.</lang></p><div class="form-row"><div class="form-group col-md-6"><div class="custom-control custom-switch"><input class="custom-control-input" type="checkbox" id="ask_pref_help" form="ask_posnic_preferences_form"><label class="custom-control-label" for="ask_pref_help"><lang class="lang_help">Help</lang></label></div></div>
 <div class="form-group col-md-6"><div class="custom-control custom-switch"><input class="custom-control-input" type="checkbox" id="ask_pref_insights" form="ask_posnic_preferences_form"><label class="custom-control-label" for="ask_pref_insights"><lang class="lang_insights">Insights</lang></label></div></div>
 <div class="form-group col-md-6"><div class="custom-control custom-switch"><input class="custom-control-input" type="checkbox" id="ask_pref_actions" form="ask_posnic_preferences_form"><label class="custom-control-label" for="ask_pref_actions"><lang class="lang_action_title">Actions</lang></label></div></div></div><div class="form-row"><div class="form-group col-md-6"><label for="ask_pref_help_roles"><lang class="lang_help_roles">Help roles</lang></label><select class="form-control" id="ask_pref_help_roles" multiple="" form="ask_posnic_preferences_form"><option value="owner"><lang class="lang_owner">Owner</lang></option><option value="admin"><lang class="lang_adminaccess_title">Admin</lang></option><option value="super_admin"><lang class="lang_super_admin">Super admin</lang></option><option value="manager"><lang class="lang_manager">Manager</lang></option><option value="cashier"><lang class="lang_cashier">Cashier</lang></option><option value="staff"><lang class="lang_staff">Staff</lang></option></select></div>

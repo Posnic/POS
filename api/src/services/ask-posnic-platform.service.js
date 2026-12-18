@@ -135,6 +135,14 @@ async function listDocuments(req, includeDrafts = false, page) {
     .toArray();
 }
 
+// Imports can replace text without changing the source's revision label.
+const reviewFields = ['title', 'revision', 'content', 'kind', 'page_map', 'status', 'visibility', 'updated_at'];
+function documentReviewVersion(doc) {
+  return crypto.createHash('sha256')
+    .update(JSON.stringify([doc._id, ...reviewFields.map(field => doc[field])]))
+    .digest('hex');
+}
+
 async function getDocument(req, id, options = {}) {
   if (!ObjectId.isValid(String(id))) return null;
   const doc = await (
@@ -145,7 +153,8 @@ async function getDocument(req, id, options = {}) {
       license: scope(req).license,
       ...(options.review === true ? {} : { status: 'published', visibility: 'customer' }),
     },
-    { projection: { title: 1, revision: 1, content: 1, kind: 1, page_map: 1, status: 1 } }
+    { projection: { title: 1, revision: 1, content: 1, kind: 1, page_map: 1, status: 1,
+      ...(options.review === true ? { visibility: 1, updated_at: 1 } : {}) } }
   );
   if (!doc || (options.revision !== undefined && String(options.revision) !== String(doc.revision)))
     return null;
@@ -159,20 +168,32 @@ async function getDocument(req, id, options = {}) {
         .filter((span) => pages.includes(span.page))
         .map((span) => ({ page: span.page, text: doc.content.slice(span.start, span.end) }))
     : [];
+  if (options.review === true) doc.review_version = documentReviewVersion(doc);
   return { ...doc, ...(sections.length ? { pages, sections } : {}) };
 }
 
-async function setDocumentStatus(req, id, status) {
+async function setDocumentStatus(req, id, status, reviewVersion) {
   if (!['draft', 'published', 'retired'].includes(status))
     throw new Error('Invalid document status.');
   const s = scope(req);
-  const result = await (
-    await collection('ask_posnic_documents')
-  ).findOneAndUpdate(
-    { _id: new ObjectId(id), license: s.license },
+  const docs = await collection('ask_posnic_documents');
+  const filter = { _id: new ObjectId(id), license: s.license };
+  const changed = () => Object.assign(new Error('Source changed. Review it again before saving.'), { statusCode: 409 });
+  if (reviewVersion !== undefined) {
+    const reviewed = await docs.findOne(filter, {
+      projection: Object.fromEntries(reviewFields.map(field => [field, 1])),
+    });
+    if (!reviewed || documentReviewVersion(reviewed) !== reviewVersion) throw changed();
+    // Keep the comparison atomic with publication even if another editor saves now.
+    for (const field of reviewFields)
+      filter[field] = field in reviewed ? { $eq: reviewed[field] } : { $exists: false };
+  }
+  const result = await docs.findOneAndUpdate(
+    filter,
     { $set: { status, updated_at: now(), published_at: status === 'published' ? now() : null } },
     { returnDocument: 'after', projection: { content: 0, chunks: 0 } }
   );
+  if (!result && reviewVersion !== undefined) throw changed();
   if (!result) throw new Error('Document not found.');
   if (status === 'published')
     await (

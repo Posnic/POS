@@ -3201,3 +3201,15 @@
 #ask-settings-knowledge .ask-library-search > *, #ask-settings-knowledge .ask-library-pager button,
 #ask-settings-knowledge .ask-posnic-document button { min-height:44px; }
 #ask-settings-knowledge .ask-library-search label { min-height:auto; }
+
+#ask_library_review[open] { display:flex; flex-direction:column; overflow:hidden; margin:auto; overflow-wrap:anywhere; }
+#ask_library_review .assist-dialog-body { overflow:auto; overscroll-behavior:contain; line-height:1.6; }
+#ask_library_meta { display:block; margin-bottom:12px; font-size:.875rem; }
+#ask_library_text { white-space:pre-wrap; }
+#ask_library_review .ask-review-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:10px; padding:16px 22px; border-top:1px solid var(--assist-border,#d7e0ea); }
+#ask_library_review .ask-review-actions button { min-height:44px; white-space:normal; }
+#ask_library_review [role=alert] { flex-basis:100%; margin:0; font-weight:600; }
+@media (max-height:480px) {
+    #ask_library_review header, #ask_library_review .assist-dialog-body, #ask_library_review .ask-review-actions { padding:8px 12px; }
+    #ask_library_review header { max-height:24vh; overflow:auto; }
+}
