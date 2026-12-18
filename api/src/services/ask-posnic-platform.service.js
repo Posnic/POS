@@ -113,6 +113,8 @@ async function listDocuments(req, includeDrafts = false, page) {
     .find(filter, {
       // Staff need published source labels, never indexing or operator metadata.
       projection: includeDrafts ? {
+        review_generation: 0,
+        last_review: 0,
         content: 0,
         chunks: 0,
         page_map: 0,
@@ -136,7 +138,7 @@ async function listDocuments(req, includeDrafts = false, page) {
 }
 
 // Imports can replace text without changing the source's revision label.
-const reviewFields = ['title', 'revision', 'content', 'kind', 'page_map', 'status', 'visibility', 'updated_at'];
+const reviewFields = ['title', 'revision', 'content', 'kind', 'page_map', 'status', 'visibility', 'updated_at', 'review_generation'];
 function documentReviewVersion(doc) {
   return crypto.createHash('sha256')
     .update(JSON.stringify([doc._id, ...reviewFields.map(field => doc[field])]))
@@ -154,7 +156,7 @@ async function getDocument(req, id, options = {}) {
       ...(options.review === true ? {} : { status: 'published', visibility: 'customer' }),
     },
     { projection: { title: 1, revision: 1, content: 1, kind: 1, page_map: 1, status: 1,
-      ...(options.review === true ? { visibility: 1, updated_at: 1 } : {}) } }
+      ...(options.review === true ? { visibility: 1, updated_at: 1, review_generation: 1 } : {}) } }
   );
   if (!doc || (options.revision !== undefined && String(options.revision) !== String(doc.revision)))
     return null;
@@ -168,55 +170,51 @@ async function getDocument(req, id, options = {}) {
         .filter((span) => pages.includes(span.page))
         .map((span) => ({ page: span.page, text: doc.content.slice(span.start, span.end) }))
     : [];
-  if (options.review === true) doc.review_version = documentReviewVersion(doc);
+  if (options.review === true) {
+    doc.review_version = documentReviewVersion(doc);
+    delete doc.review_generation;
+  }
   return { ...doc, ...(sections.length ? { pages, sections } : {}) };
 }
 
 async function setDocumentStatus(req, id, status, reviewVersion) {
   if (!['draft', 'published', 'retired'].includes(status))
     throw new Error('Invalid document status.');
+  if (reviewVersion === undefined)
+    throw Object.assign(new Error('Open the source for review before saving.'), { statusCode: 428 });
+  if (typeof reviewVersion !== 'string' || !/^[a-f0-9]{64}$/.test(reviewVersion))
+    throw new Error('Invalid source review version.');
   const s = scope(req);
   const docs = await collection('ask_posnic_documents');
   const filter = { _id: new ObjectId(id), license: s.license };
   const changed = () => Object.assign(new Error('Source changed. Review it again before saving.'), { statusCode: 409 });
-  if (reviewVersion !== undefined) {
-    const reviewed = await docs.findOne(filter, {
-      projection: Object.fromEntries(reviewFields.map(field => [field, 1])),
-    });
-    if (!reviewed || documentReviewVersion(reviewed) !== reviewVersion) throw changed();
-    // Keep the comparison atomic with publication even if another editor saves now.
-    for (const field of reviewFields)
-      filter[field] = field in reviewed ? { $eq: reviewed[field] } : { $exists: false };
+  const reviewed = await docs.findOne(filter, {
+    projection: Object.fromEntries(reviewFields.map(field => [field, 1])),
+  });
+  if (!reviewed || documentReviewVersion(reviewed) !== reviewVersion) throw changed();
+  for (const field of reviewFields)
+    filter[field] = field in reviewed ? { $eq: reviewed[field] } : { $exists: false };
+
+  // Keep the source decision and both indexing queues in a single write.
+  // A new generation consumes this review even if two decisions share a timestamp.
+  const fields = {
+    status, updated_at: '$$NOW', published_at: status === 'published' ? '$$NOW' : null,
+    review_generation: new ObjectId(),
+    last_review: { user_id: { $literal: s.user_id }, branch_id: { $literal: s.branch_id },
+      from: '$status', to: status, at: '$$NOW' },
+  };
+  if (status === 'published') {
+    for (const index of ['semantic', 'own_semantic']) {
+      const preserve = { $in: ['$' + index + '.state', ['processing', 'needs_review']] };
+      fields[index + '.state'] = { $cond: [preserve, '$' + index + '.state', 'pending'] };
+      fields[index + '.retry_at'] = { $cond: [preserve, '$' + index + '.retry_at', '$$REMOVE'] };
+    }
   }
-  const result = await docs.findOneAndUpdate(
-    filter,
-    { $set: { status, updated_at: now(), published_at: status === 'published' ? now() : null } },
-    { returnDocument: 'after', projection: { content: 0, chunks: 0 } }
-  );
-  if (!result && reviewVersion !== undefined) throw changed();
-  if (!result) throw new Error('Document not found.');
-  if (status === 'published')
-    await (
-      await collection('ask_posnic_documents')
-    ).updateOne(
-      {
-        _id: result._id,
-        license: s.license,
-        'semantic.state': { $nin: ['processing', 'needs_review'] },
-      },
-      { $set: { 'semantic.state': 'pending' }, $unset: { 'semantic.retry_at': '' } }
-    );
-  if (status === 'published')
-    await (
-      await collection('ask_posnic_documents')
-    ).updateOne(
-      {
-        _id: result._id,
-        license: s.license,
-        'own_semantic.state': { $nin: ['processing', 'needs_review'] },
-      },
-      { $set: { 'own_semantic.state': 'pending' }, $unset: { 'own_semantic.retry_at': '' } }
-    );
+  const result = await docs.findOneAndUpdate(filter, [{ $set: fields }], {
+    returnDocument: 'after',
+    projection: { title: 1, kind: 1, status: 1, revision: 1, updated_at: 1, published_at: 1 },
+  });
+  if (!result) throw changed();
   return result;
 }
 

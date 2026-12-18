@@ -2699,7 +2699,8 @@ class AskPosnicController {
         message: 'Document updated',
       });
     } catch (error) {
-      return res.status(error.statusCode === 409 ? 409 : 400).json({ type: 'error', message: error.message, data: null });
+      return res.status([409, 428].includes(error.statusCode) ? error.statusCode : 400)
+        .json({ type: 'error', message: error.message, data: null });
     }
   }
 

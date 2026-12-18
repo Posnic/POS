@@ -65,7 +65,8 @@ test('PDF pages survive publication and bundle import, with revision and tenant 
   const invalid = { ...bundle, documents: [{ ...bundle.documents[0], content: 'Changed without fresh page mapping' }] };
   await expect(platform.importBundle(req(), invalid)).rejects.toThrow(/no longer matches/);
   expect((await mockDb.collection('ask_posnic_documents').findOne({ _id: imported._id })).status).toBe('published');
-  await platform.setDocumentStatus(req(), String(doc._id), 'retired');
+  const reviewVersion = (await platform.getDocument(req(), String(doc._id), { review: true })).review_version;
+  await platform.setDocumentStatus(req(), String(doc._id), 'retired', reviewVersion);
   expect(await platform.getDocument(req(), String(doc._id), { revision: 'r1', chunk: '0' })).toBeNull();
 });
 
@@ -589,7 +590,8 @@ test('knowledge excludes other shops, internal drafts and retired sources; citat
   expect(await platform.getDocument(req('shop-b'), published._id)).toBeNull();
   expect(await platform.getDocument(req(), published._id)).toMatchObject({ content: doc.content });
   expect(await platform.retrieve(req(), 'Where can I find my zebras?')).toHaveLength(0);
-  await platform.setDocumentStatus(req(), published._id, 'retired');
+  const reviewVersion = (await platform.getDocument(req(), published._id, { review: true })).review_version;
+  await platform.setDocumentStatus(req(), published._id, 'retired', reviewVersion);
   expect(await platform.getDocument(req(), published._id)).toBeNull();
   expect(await platform.retrieve(req(), 'Export catalog')).toHaveLength(0);
 });

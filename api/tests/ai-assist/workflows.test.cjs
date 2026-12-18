@@ -394,6 +394,66 @@ test('inactive account states stop prepared schedules and outlet reads even with
     'account-states.json'),JSON.stringify(records,null,2));
 });
 
+test('source status requires fresh review and updates both indexing queues with its decision',async t=>{
+  await setMode('ask');
+  const spec=require('../../../docs/openapi.json').paths;
+  const patch=spec['/ask-posnic/documents/{id}/status'].patch;
+  const body=patch.requestBody.content['application/json'].schema;
+  assert.deepEqual(body.required,['status','review_version']);
+  for(const status of [400,403,409,428])assert.ok(patch.responses[status]);
+  const get=spec['/ask-posnic/documents/{id}'].get;
+  assert.ok(get.parameters.some(parameter=>parameter.name==='review'));
+  assert.deepEqual(get.responses[200].content['application/json'].schema.properties.data.properties.review_version,
+    body.properties.review_version);
+  const docs=db.collection('ask_posnic_documents');
+  const draft=await post('documents',{title:'Closing the till',content:'Count cash and record the closing balance.'},{status:201});
+  const selector={_id:new ObjectId(draft._id)};
+  t.after(()=>docs.deleteOne(selector));
+  const target=assistant+'documents/'+draft._id;
+  const request=(data,status)=>call(target+'/status',{method:'PATCH',body:data,status});
+  const read=()=>docs.findOne(selector);
+  const review=()=>call(target+'?review=1');
+  const initial=await read(),rejected=[];
+  for(const [value,expected] of [[undefined,428],[null,400],['',400],[123,400],['stale',400],['0'.repeat(64),409]]){
+    const data={status:'published'};
+    if(value!==undefined)data.review_version=value;
+    assert.equal(await request(data,expected),null);
+    assert.deepEqual(await read(),initial);
+    rejected.push({expected,unchanged:true});
+  }
+  const checks=[];
+  for(const [hosted,local] of [['processing','ready'],['ready','needs_review'],['ready','ready']]){
+    const retry=new Date('2027-03-12T00:00:00Z');
+    const current=await review();
+    // Search workers can change state while an administrator reads the guide.
+    await docs.updateOne(selector,{$set:{semantic:{state:hosted,retry_at:retry},own_semantic:{state:local,retry_at:retry}}});
+    const decision={status:'published',review_version:current.review_version};
+    const result=await request(decision,200);
+    assert.equal(result.status,'published');
+    assert.equal(result.semantic,undefined);
+    assert.equal(result.own_semantic,undefined);
+    const stored=await read();
+    assert.equal(stored.last_review.user_id,String(owner));
+    assert.equal(stored.last_review.branch_id,String(branch));
+    assert.equal(stored.last_review.from,current.status);
+    assert.equal(stored.last_review.to,stored.status);
+    assert.deepEqual(stored.last_review.at,stored.published_at);
+    assert.deepEqual(stored.updated_at,stored.published_at);
+    for(const [field,state] of [['semantic',hosted],['own_semantic',local]]){
+      assert.deepEqual(stored[field],state==='ready'?{state:'pending'}:{state,retry_at:retry});
+    }
+    assert.equal(await request(decision,409),null);
+    assert.deepEqual(await read(),stored);
+    const next=await review();
+    assert.notEqual(next.review_version,current.review_version);
+    assert.equal(next.review_generation,undefined);
+    checks.push({before:[hosted,local],after:[stored.semantic.state,stored.own_semantic.state],
+      from:stored.last_review.from,to:stored.status,retry:409,unchanged:true});
+  }
+  if(process.env.ASSIST_KNOWLEDGE_PROOF)fs.writeFileSync(path.join(process.env.ASSIST_KNOWLEDGE_PROOF,'versions.json'),
+    JSON.stringify({rejected,checks},null,2));
+});
+
 test('knowledge review applies one decision per displayed version and rejects stale approval',async()=>{
   await setMode('ask');
   const docs=db.collection('ask_posnic_documents');

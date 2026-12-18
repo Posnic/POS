@@ -747,7 +747,8 @@ tests are not a substitute for those features or for production acceptance.
 - `GET /api/ask-posnic/status`
 - `POST /api/ask-posnic/ask`
 - `GET|POST /api/ask-posnic/documents`
-- `PATCH /api/ask-posnic/documents/:id/status`
+- `GET /api/ask-posnic/documents/:id?review=1` returns the administrator review and its version.
+- `PATCH /api/ask-posnic/documents/:id/status` requires the [review version and an explicit decision](ai-assist-api.md#review-a-publication-change).
 - `POST /api/ask-posnic/documents/import-bundle`
 - `GET|DELETE /api/ask-posnic/history`
 - `POST /api/ask-posnic/feedback`

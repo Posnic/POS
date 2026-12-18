@@ -47,7 +47,7 @@ Staff need Help access and see published customer-facing sources only. Open a so
 
 ### Review a publication change
 
-Request `GET /ask-posnic/documents/{id}?review=1` as an administrator. Display the returned text, status and revision. After an explicit decision, send `PATCH /ask-posnic/documents/{id}/status` with the desired `status` and the unchanged `review_version` from the review response. The version identifies the displayed source even if an import reuses a revision label. The settings client requires it. Legacy requests without a version retain the older unconditional behavior.
+Request `GET /ask-posnic/documents/{id}?review=1` as an administrator. Display the returned text, status and revision. After an explicit decision, send `PATCH /ask-posnic/documents/{id}/status` with the desired `status` and the unchanged `review_version` from the review response. The version identifies the displayed source even if an import reuses a revision label. Every status change requires this value. Clients that omit it receive HTTP 428 and must open the review before submitting a decision. Malformed values return HTTP 400. A successful decision consumes the version.
 
 On HTTP 409, reopen the source and ask for a fresh decision. Do not retry the old decision against a new version. Keep the current library page and search when refreshing the row. Source responses use `Cache-Control: private, no-store`.
 

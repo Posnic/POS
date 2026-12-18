@@ -3580,14 +3580,81 @@
     },
     "/ask-posnic/documents": {
       "get": {
-        "summary": "controller",
+        "summary": "Browse shop or imported knowledge sources",
         "operationId": "get_ask_posnic_documents",
         "tags": [
           "AI Assist"
         ],
+        "parameters": [
+          {
+            "name": "library",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "shop",
+                "shared"
+              ]
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "description": "Literal title text. Requires library.",
+            "schema": {
+              "type": "string",
+              "maxLength": 120
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "description": "Use next from the previous page. Requires library.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-fA-F0-9]{24}$"
+            }
+          }
+        ],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Source summaries. A null next value marks the last page.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "_id": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string"
+                          },
+                          "revision": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "next": {
+                      "type": "string",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
           },
           "400": {
             "description": "Validation failed"
@@ -3595,10 +3662,14 @@
           "401": {
             "description": "Authentication required"
           },
+          "403": {
+            "description": "Help access required for staff"
+          },
           "500": {
             "description": "Server error"
           }
-        }
+        },
+        "description": "Choose a library for pages of eight sources, newest IDs first. Keep each library and title search paired with its own cursor. Without parameters the legacy list returns up to 200 recent sources."
       },
       "post": {
         "summary": "controller",
@@ -3625,7 +3696,7 @@
     },
     "/ask-posnic/documents/{id}": {
       "get": {
-        "summary": "controller",
+        "summary": "Read a published source or review it as an administrator",
         "operationId": "get_ask_posnic_documents_id",
         "tags": [
           "AI Assist"
@@ -3638,17 +3709,85 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "review",
+            "in": "query",
+            "description": "Use 1 for administrator review.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          },
+          {
+            "name": "revision",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "chunk",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Only administrator reviews include review_version.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "_id": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string"
+                        },
+                        "content": {
+                          "type": "string"
+                        },
+                        "revision": {
+                          "type": "string"
+                        },
+                        "review_version": {
+                          "type": "string",
+                          "pattern": "^[a-f0-9]{64}$"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           },
           "400": {
             "description": "Validation failed"
           },
           "401": {
             "description": "Authentication required"
+          },
+          "403": {
+            "description": "Access denied"
+          },
+          "404": {
+            "description": "Source or revision unavailable"
           },
           "500": {
             "description": "Server error"
@@ -3706,7 +3845,7 @@
     },
     "/ask-posnic/documents/{id}/status": {
       "patch": {
-        "summary": "controller",
+        "summary": "Change the publication status of a reviewed source",
         "operationId": "patch_ask_posnic_documents_id_status",
         "tags": [
           "AI Assist"
@@ -3731,11 +3870,48 @@
           "401": {
             "description": "Authentication required"
           },
+          "403": {
+            "description": "Administrator and write mode required"
+          },
+          "409": {
+            "description": "Review changed or already used. Reopen the guide for a new decision."
+          },
+          "428": {
+            "description": "A review version is required."
+          },
           "500": {
             "description": "Server error"
           }
         },
-        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+        "description": "Administrator only. Show the source from GET /ask-posnic/documents/{id}?review=1 and obtain an explicit decision. Send the unchanged review_version. Never retry a conflict with a new version automatically.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "status",
+                  "review_version"
+                ],
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "draft",
+                      "published",
+                      "retired"
+                    ]
+                  },
+                  "review_version": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$"
+                  }
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/ask-posnic/history/manage": {

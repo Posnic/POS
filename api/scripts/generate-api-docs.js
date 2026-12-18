@@ -470,6 +470,53 @@ function buildSpec(groups, validators) {
         }
       }
 
+      if (full === '/ask-posnic/documents' && r.method === 'GET') {
+        op.summary = 'Browse shop or imported knowledge sources';
+        op.description = 'Choose a library for pages of eight sources, newest IDs first. Keep each library and title search paired with its own cursor. Without parameters the legacy list returns up to 200 recent sources.';
+        op.parameters = [
+          { name: 'library', in: 'query', schema: { type: 'string', enum: ['shop', 'shared'] } },
+          { name: 'search', in: 'query', description: 'Literal title text. Requires library.', schema: { type: 'string', maxLength: 120 } },
+          { name: 'before', in: 'query', description: 'Use next from the previous page. Requires library.', schema: { type: 'string', pattern: '^[a-fA-F0-9]{24}$' } },
+        ];
+        op.responses[200] = { description: 'Source summaries. A null next value marks the last page.',
+          content: { 'application/json': { schema: { type: 'object', required: ['data'], properties: {
+            data: { type: 'array', items: { type: 'object', properties: {
+              _id: { type: 'string' }, title: { type: 'string' }, status: { type: 'string' }, revision: { type: 'string' },
+            } } }, next: { type: 'string', nullable: true },
+          } } } } };
+        op.responses[403] = { description: 'Help access required for staff' };
+      }
+      if (full === '/ask-posnic/documents/{id}' && r.method === 'GET') {
+        op.summary = 'Read a published source or review it as an administrator';
+        op.parameters.push(
+          { name: 'review', in: 'query', description: 'Use 1 for administrator review.', schema: { type: 'string', enum: ['1'] } },
+          { name: 'revision', in: 'query', schema: { type: 'string' } },
+          { name: 'chunk', in: 'query', schema: { type: 'integer', minimum: 0 } }
+        );
+        op.responses[200] = { description: 'Only administrator reviews include review_version.',
+          content: { 'application/json': { schema: { type: 'object', required: ['data'], properties: {
+            data: { type: 'object', properties: { _id: { type: 'string' }, title: { type: 'string' },
+              status: { type: 'string' }, content: { type: 'string' }, revision: { type: 'string' },
+              review_version: { type: 'string', pattern: '^[a-f0-9]{64}$' },
+            } },
+          } } } } };
+        op.responses[403] = { description: 'Access denied' };
+        op.responses[404] = { description: 'Source or revision unavailable' };
+      }
+      if (full === '/ask-posnic/documents/{id}/status' && r.method === 'PATCH') {
+        op.summary = 'Change the publication status of a reviewed source';
+        op.description = 'Administrator only. Show the source from GET /ask-posnic/documents/{id}?review=1 and obtain an explicit decision. Send the unchanged review_version. Never retry a conflict with a new version automatically.';
+        op.requestBody = { required: true, content: { 'application/json': { schema: {
+          type: 'object', required: ['status', 'review_version'], properties: {
+            status: { type: 'string', enum: ['draft', 'published', 'retired'] },
+            review_version: { type: 'string', pattern: '^[a-f0-9]{64}$' },
+          },
+        } } } };
+        op.responses[403] = { description: 'Administrator and write mode required' };
+        op.responses[409] = { description: 'Review changed or already used. Reopen the guide for a new decision.' };
+        op.responses[428] = { description: 'A review version is required.' };
+      }
+
       if (g.file === 'business-access.routes.js') {
         op.security = /^\/(context|sessions?|session\/rotate)/.test(r.path)
           ? [{ bearerAuth: [] }]
