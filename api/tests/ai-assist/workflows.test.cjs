@@ -30012,7 +30012,7 @@ test('open accounts align vendor credits and customer debt by local due day with
   if(process.env.ACCOUNTS_PROOF)fs.writeFileSync(process.env.ACCOUNTS_PROOF,JSON.stringify({scope,sales,purchases,runs,prior},null,2));
 });
 
-test('earnings statement separates gross net tax and expenses by currency across returns',async t=>{
+async function seedEarnings(){
   const date=require('moment-timezone').tz('Asia/Kolkata').startOf('month').subtract(1,'month');
   const bill=(sales_total,total_companyprice,tax,extra={})=>({...scope,date:date.toDate(),sales_total,total_companyprice,tax,
     payment_status:'Paid',sale_process:'Add',currencyCode:'INR',...extra});
@@ -30025,6 +30025,85 @@ test('earnings statement separates gross net tax and expenses by currency across
   const expenses=[expense(8.75),expense(0.322,{currencyCode:'KWD',currencyDigits:3}),expense(200,{type:'credit'}),expense(600,{is_deleted:true})];
   await db.collection('sales').insertMany(receipts);
   await db.collection('expenses').insertMany(expenses);
+  return {receipts,expenses,bill};
+}
+
+test('earnings statement arithmetic respects cost basis and scoped exclusions',()=>{
+  const {expenseBasis}=require('../../src/services/ai-assist-income-language');
+  assert.equal(expenseBasis('Deduct inventory cost and overheads from sales'),'profit');
+  assert.equal(expenseBasis('What share of each sale remains after cost of goods sold?'),'gross_profit');
+  assert.equal(expenseBasis('How much did I make after paying for merchandise before running costs?'),'gross_profit');
+  for(const question of ['Share of sales after COGS by branch','Deduct inventory cost and overheads from sales for employee Ali',
+    'What share of sales remains after COGS and rent?','Inventory left at cost','Schedule profit before shop expenses'])
+    assert.equal(expenseBasis(question),undefined);
+});
+
+if(process.env.ASSIST_EARNINGS_HTTP)test('earnings statement live routing and currency reconciliation',async()=>{
+  await seedEarnings();
+  const ai=require('../../src/services/ai.service');
+  // Synthetic regression prompts. Keep these distinct from unseen evaluation cases.
+  const inputs=[
+    ['What was left from last month’s takings after the merchandise cost, ahead of any overheads?', 'gross_profit'],
+    ['Last month how much did the store keep once we covered both goods and running costs?', 'profit'],
+    ['Last month, what proportion of revenue remained after stock cost but before overheads?', 'gross_margin'],
+    ['For last month show the percentage of turnover left after all the operating costs.', 'net_margin'],
+    ['Last month ka profit dukaan ke kharche se pehle dikhao','gross_profit'],
+    ['Pichle mahine maal aur dukaan ka kharcha kaat kar kitna bacha?', 'profit'],
+    ['पिछले महीने दुकान के खर्च घटाने से पहले की कमाई दिखाएं।','gross_profit'],
+    ['पिछले महीने सामान की लागत और बाकी खर्च काटकर कितना मुनाफा बचा?', 'profit'],
+    ['கடந்த மாதம் கடை செலவு கழிக்கும் முன் கிடைத்த லாபம் என்ன?', 'gross_profit'],
+    ['கடந்த மாதம் எல்லா செலவுகளையும் கழித்த பின் எவ்வளவு லாபம் மீதம் இருந்தது?', 'profit'],
+    ['Last month, what share of each sale was left after cost of goods sold?', 'gross_margin'],
+    ['Show last month’s net earnings as a percentage of revenue', 'net_margin'],
+    ['How much did we make last month after paying for stock but before shop expenses?', 'gross_profit'],
+    ['Last month, subtract cost of goods and operating expenses from our revenue', 'profit'],
+  ];
+  const rows=[],original=ai.PROVIDERS.bedrock;
+  const {model,region}=require('../../infra/ask-posnic-bedrock-pricing.json');
+  assert.equal(process.env.AWS_REGION,region);
+  const managed={POSNIC_MANAGED_AI_PROVIDER:'bedrock',POSNIC_AI_ASSIST_INCLUDED_BEDROCK:'1',POSNIC_MANAGED_AI_MODEL:model};
+  const previous=Object.fromEntries(Object.keys(managed).map(k=>[k,process.env[k]]));
+  const snapshot=async()=>Promise.all(['sales','expenses'].map(name=>db.collection(name).find({}).sort({_id:1}).toArray()));
+  const before=await snapshot();
+  try{
+    Object.assign(process.env,managed);
+    await setMode('ask');
+    for(const [question,expected] of inputs){
+      const calls=[];
+      ai.PROVIDERS.bedrock=async request=>{
+        assert.equal(request.model,model);
+        assert.ok(request.tools?.some(t=>t.toolSpec.name==='report'));
+        const start=performance.now(),data=await original(request);
+        calls.push({model:data.model,choice:JSON.parse(data.text),input:data.tokensIn,output:data.tokensOut,ms:Math.round(performance.now()-start)});
+        return data;
+      };
+      const start=performance.now();
+      const {intent,period,metrics,answer}=await ask(question);
+      rows.push({question,expected,calls,intent,period,answer,metrics,ms:Math.round(performance.now()-start)});
+    }
+  }finally{
+    ai.PROVIDERS.bedrock=original;
+    for(const [key,value] of Object.entries(previous)){
+      if(value===undefined)delete process.env[key];
+      else process.env[key]=value;
+    }
+  }
+  const after=await snapshot();
+  assert.deepEqual(after,before);
+  fs.writeFileSync(process.env.ASSIST_EARNINGS_HTTP,JSON.stringify({model,region,rows,before,after,unchanged:true,counts:before.map(a=>a.length)},null,2));
+  for(const row of rows){
+    assert.equal(row.intent,row.expected,row.question+' '+row.answer);
+    assert.equal(row.period,'last_month');
+    assert.match(row.answer,/USD .*missing/i);
+    assert.deepEqual(row.metrics.map(m=>m.value),{
+      gross_profit:['57.00','1.222'],profit:['48.25','0.900'],
+      gross_margin:['43.85%','36.53%'],net_margin:['37.12%','26.91%']
+    }[row.expected]);
+  }
+});
+
+test('earnings statement separates gross net tax and expenses by currency across returns',async t=>{
+  const {receipts,expenses,bill}=await seedEarnings();
   const runs=[];
   for (const question of ['Calculate gross profit last month','Calculate net profit last month','Prepare a financial performance summary for the business owner last month']){
     const reply=await ask(question);
@@ -30037,52 +30116,6 @@ test('earnings statement separates gross net tax and expenses by currency across
   }
   assert.deepEqual(runs[0].reply.metrics.map(m=>m.value),['57.00','1.222']);
   for (const run of runs.slice(1)) assert.deepEqual(run.reply.metrics.map(m=>m.value),['48.25','0.900']);
-  if(process.env.ASSIST_EARNINGS_HTTP){
-    const ai=require('../../src/services/ai.service');
-    const inputs=require('./independent/earnings-live.cjs');
-    const rows=[],original=ai.PROVIDERS.bedrock;
-    const {model,region}=require('../../infra/ask-posnic-bedrock-pricing.json');
-    assert.equal(process.env.AWS_REGION,region);
-    const managed={POSNIC_MANAGED_AI_PROVIDER:'bedrock',POSNIC_AI_ASSIST_INCLUDED_BEDROCK:'1',POSNIC_MANAGED_AI_MODEL:model};
-    const previous=Object.fromEntries(Object.keys(managed).map(k=>[k,process.env[k]]));
-    const snapshot=async()=>Promise.all(['sales','expenses'].map(name=>db.collection(name).find({}).sort({_id:1}).toArray()));
-    const before=await snapshot();
-    try{
-      Object.assign(process.env,managed);
-      await setMode('ask');
-      for(const [question,expected] of inputs){
-        const calls=[];
-        ai.PROVIDERS.bedrock=async request=>{
-          assert.equal(request.model,model);
-          assert.ok(request.tools?.some(t=>t.toolSpec.name==='report'));
-          const start=performance.now(),data=await original(request);
-          calls.push({model:data.model,choice:JSON.parse(data.text),input:data.tokensIn,output:data.tokensOut,ms:Math.round(performance.now()-start)});
-          return data;
-        };
-        const start=performance.now();
-        const {intent,period,metrics,answer}=await ask(question);
-        rows.push({question,expected,calls,intent,period,answer,metrics,ms:Math.round(performance.now()-start)});
-      }
-    }finally{
-      ai.PROVIDERS.bedrock=original;
-      for(const [key,value] of Object.entries(previous)){
-        if(value===undefined)delete process.env[key];
-        else process.env[key]=value;
-      }
-    }
-    const after=await snapshot();
-    assert.deepEqual(after,before);
-    fs.writeFileSync(process.env.ASSIST_EARNINGS_HTTP,JSON.stringify({rows,unchanged:true,counts:before.map(a=>a.length)},null,2));
-    for(const row of rows){
-      assert.equal(row.intent,row.expected,row.question+' '+row.answer);
-      assert.equal(row.period,'last_month');
-      assert.match(row.answer,/USD .*missing/i);
-      assert.deepEqual(row.metrics.map(m=>m.value),{
-        gross_profit:['57.00','1.222'],profit:['48.25','0.900'],
-        gross_margin:['43.85%','36.53%'],net_margin:['37.12%','26.91%']
-      }[row.expected]);
-    }
-  }
   const basisCases=[
     ['What did we earn before operating expenses last month?','gross_profit'],
     ['How much profit did we make after product costs but before shop expenses last month?','gross_profit'],
