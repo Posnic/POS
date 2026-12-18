@@ -1937,7 +1937,7 @@ class AskPosnicController {
             recentRange={start_date:null,end_date:new Date(),period:'all_time',label:'all time'};
           else recentRange=undefined;
         }
-        const inheritedTender = followup.measure ? previous?.scope?.tender
+        const inheritedTender = followup.measure || followup.keepReceiptTender ? previous?.scope?.tender
           : followup.intent === 'recorded_total' ? previous?.sales_export?.tender
           : ['receipt_average', 'sales_averages', 'daily_sales_average', 'employee_sales', 'customer_revenue'].includes(followup.intent)
             ? previous?.scope?.tender : null;
@@ -1966,7 +1966,7 @@ class AskPosnicController {
         // A zero-row result has no download limit. Retain only the requested
         // count for a date follow-up, without enabling an empty export.
         const emptyList = intent === 'recent_sales' && recent?.count && !recent.single &&
-          !report.scope?.invoice_selector && !report.scope?.tender && report.recent_sales?.entries?.length === 0;
+          !report.scope?.invoice_selector && report.recent_sales?.entries?.length === 0;
         await platform.saveMessage(req, conversationId, 'assistant', emptyList
           ? {...data, receipt_limit:require('../services/ai-assist-largest-bill').reportQuantity(recent.count)}
           : data);

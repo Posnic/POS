@@ -826,9 +826,11 @@ async function read(
     const limit = { $limit: count + (list.periodList ? 1 : 0) };
     // Sort the scoped match directly from the receipt index. Only move the
     // limit ahead of amount calculations when no remaining stage filters rows.
-    const recentPipeline = verifyReceipts && !tender
-      ? [pipeline[0], sort, limit, ...pipeline.slice(1)]
-      : [...pipeline, sort, limit];
+    // Tender and debt checks are row-local and preserve the date index order.
+    // Keep the cap after those checks so nonmatches never consume a slot.
+    const recentPipeline = resolvedEmployeeId ? [...pipeline, sort, limit]
+      : verifyReceipts && !tender ? [pipeline[0], sort, limit, ...pipeline.slice(1)]
+      : [pipeline[0], sort, ...pipeline.slice(1), limit];
     const rows = await sales
       .aggregate(
         recentPipeline,
@@ -868,7 +870,7 @@ async function read(
       : customerList
       ? (entries.length ? 'Invoices' : 'No invoices') + ' for ' + customerName + (customerProduct ? ' containing ' + invoiceSelector.value : '') + ' · ' + when + (more ? ' (latest 50)' : '')
       : list.single && rows.length
-        ? 'Latest recorded sale at ' + (branch.branch_name || 'this outlet')
+        ? 'Latest recorded sale at ' + (branch.branch_name || 'this outlet') + (tender ? ' · ' + when : '')
         : rows.length
           ? 'Latest sales at ' +
             (branch.branch_name || 'this outlet') +

@@ -2708,6 +2708,47 @@ def verify(archive):
                             any(title in line for line in log),"Adjustment regression")
             check_adjustment_cards()
 
+        filter_root = "Retest/receipt-filters/"
+        if 'id="proof121"' in page or any(k.startswith(filter_root) for k in names):
+            def check_receipt_filters():
+                require('id="reviewFilter121"' in page and 'data-view="proof121"' in page and
+                        re.fullmatch("[a-f0-9]{40}", archive.read(filter_root+"revision.txt").decode()), "Receipt links")
+                bench = read(filter_root+"bench.json")
+                before = read(filter_root+"before.json")
+                require(before["size"] == bench["size"] == 1000000 and bench["operators"] == 4 and
+                        bench["accounting"] == {"requests":84,"answered":84,"providerCalls":0}, "Receipt workload")
+                old = before["records"]["unpaid"]
+                require(old["plan"]["docs"] == 800000 and old["first"]["ids"] == bench["records"]["unpaid"]["first"]["ids"],
+                        "Invoice baseline")
+                eligible = {"cash":[], "card":[], "upi":[], "unpaid":[]}
+                for i in sorted(range(10000), key=lambda i:(i//2,-i)):
+                    if i%5 and i%43 and (i%11 or i%23 == 0):
+                        key = "unpaid" if i%23 == 0 else ("cash","card","upi","card","card","cash","upi")[i%7]
+                        eligible[key].append(f"LOAD-{i}")
+                for key,count in (("cash",4),("card",4),("upi",6),("unpaid",50)):
+                    row = bench["records"][key]
+                    require(row["limit"] == count and row["first"]["ids"] == eligible[key][:count] and
+                            row["plan"]["indexed"] and 0 < row["plan"]["docs"] < 10000 and
+                            len(row["samples"]) == 20 and min(row["samples"]) > 0, "Receipt lookup "+key)
+                trace = read(filter_root+"trace.json")
+                require([r["scope"].get("tender") for r in trace] ==
+                        ["cash","cash","card","debit card",None,"upi","upi","upi","cash","card","card","card"] and
+                        [r["ids"] for r in trace] == [[],["R-3","R-0"],["R-2","R-1"],["R-2"],["R-5","R-4"],
+                        ["R-4"],[],["R-4"],["R-3","R-0"],["R-2","R-1"],[],["R-2","R-1"]], "Receipt follow-ups")
+                cases = read(filter_root+"browser.json")
+                require([c["width"] for c in cases] == [320,390,768,1440], "Receipt sizes")
+                for c in cases:
+                    require(c["success"]["payload"] == c["retry"]["payload"] and c["retry"]["payload"]["tender"] == "card"
+                            and [r["receipt"] for r in c["retry"]["rows"]] == ["TILL-1"]
+                            and [line.split(",")[0] for line in c["csv"].splitlines()[1:]] == ['"TILL-3"','"TILL-1"']
+                            and "Run the sales report again" in c["message"], "Payment change during export")
+                    for state in ("export","changed"):
+                        require(digest(archive.read(filter_root+str(c["width"])+"-"+state+".png")) in images, "Receipt screenshot")
+                for file,total in (("before",1),("bench",1),("focus",5),("final",685)):
+                    lines = archive.read(filter_root+file+".tap").decode().splitlines()
+                    require({"# fail 0","# skipped 0","# cancelled 0",f"# pass {total}"} <= set(lines), "Receipt tests "+file)
+            check_receipt_filters()
+
         for name, start, stop, step in (("Cash previews", 0, 100, 2), ("Receipts", 1, 100, 2), ("Combined", 0, 100, 1)):
             row = f"<tr><td>{name}</td>"
             for records in (attempts, replay):

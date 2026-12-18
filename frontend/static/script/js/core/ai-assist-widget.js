@@ -4651,6 +4651,8 @@ $(function () {
             if(/^[a-f0-9]{24}$/i.test(row.id))$('<a>').attr('href','#/sales/'+row.id).text(row.receipt).appendTo(receipt);
             else receipt.text(row.receipt);
             if((report.periodList || report.single) && row.customer)$('<small>').text(row.customer).appendTo(receipt);
+            if(scope?.tender && !report.periodList && !report.single && row.payment)
+                $('<small>').text(row.payment).appendTo(receipt);
             const dateCell=$('<td>').appendTo(tr);
             for(const part of String(row.date).split(' ')){
                 if(dateCell.children().length)dateCell.append(' ');

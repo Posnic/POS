@@ -53,7 +53,7 @@ before(async()=>{
   app.use('/api/quotes',require('../../src/routes/quotes.routes'));
   app.use('/api/invoices',require('../../src/routes/invoices.routes'));
   if(process.env.EXCEL_REVIEW_DIR)app.get('/script/lazy/assist-jszip.js',(_,res)=>res.sendFile(path.resolve(__dirname,'../../../frontend/node_modules/jszip/dist/jszip.min.js'),{dotfiles:'allow'}));
-  if(process.env.STALE_TILL_WEB||process.env.ASSIST_DAMAGE_EXPORT||process.env.ASSIST_SETTING_WEB||process.env.ASSIST_FEATURE_WEB||process.env.ASSIST_PICKER_WEB||process.env.RECEIPT_BROWSER_DIR||process.env.ASSIST_SESSION_WEB||process.env.TAX_DESKTOP||process.env.BUSY_AUDIT_UI||process.env.BUNDLE_BROWSER||process.env.RESTORE_UI||process.env.DUPLICATE_UI_DIR||process.env.MERGE_GUARD_DIR||process.env.ASSIST_MANAGER_WEB||process.env.ASSIST_SHOP_PROOF||process.env.LINK_TAX_WEB||process.env.NET_MARGIN_WEB||process.env.VAL_DETAIL_DIR||process.env.ASSIST_RANK_DIR||process.env.ASSIST_LIMIT_DIR||process.env.COUPON_BROWSER||process.env.PROMO_SCREENS||process.env.ASSIST_SHEET_UX||process.env.EXCEL_REVIEW_DIR||process.env.CSV_REVIEW||process.env.EXPENSE_WEB||process.env.ACCOUNT_WEB||process.env.TAX_WEB||process.env.REGISTER_WEB||process.env.SCHEDULE_LIMIT_WEB||process.env.SCHEDULE_PREVIEW_WEB||process.env.OPS_WEB||process.env.REC_WEB||process.env.PERSONAL_WEB||process.env.PRICE_WEB||process.env.PRODUCT_WEB||process.env.SETTLEMENT_WEB||process.env.FLOW_WEB||process.env.PROFIT_WEB||process.env.EARNINGS_WEB||process.env.HEALTH_WEB||process.env.OUTLOOK_WEB||process.env.BUSINESS_WEB||process.env.ASSIST_PROFILE_UI||process.env.ASSIST_TRENDS_UI||process.env.ASSIST_EDIT_FOCUS||process.env.ASSIST_WALLET_UI||process.env.ASSIST_MATCH_UI||process.env.ASSIST_INACTIVE_UI||process.env.ASSIST_VISIT_UI||process.env.VISIT_WEB||process.env.DAY_PDF_UI||process.env.RECEIPT_UI||process.env.DASH_BENCH||process.env.CART_TIMINGS||process.env.SHARE_UI||process.env.CUSTOMER_UI||process.env.ASSIST_TENDER_GUARD||process.env.TENDER_WEB||process.env.DEAL_WEB||process.env.HISTORY_LOSS_DIR||process.env.ASSIST_HISTORY_DIR||process.env.ASSIST_TILL_DIR||process.env.ASSIST_DESKTOP_DIR||process.env.ASSIST_FIELD_UI||process.env.ASSIST_RECHECK_DIR||process.env.ASSIST_PRINT_WEB||process.env.SUPPLIER_RETURN_WEB||process.env.ASSIST_REPLY_WEB||process.env.ASSIST_VARIANCE_WEB||process.env.ASSIST_CONTEXT_WEB||process.env.ASSIST_ACTIVITY_WEB||process.env.STOCK_CARD_WEB)app.get('/_till',(_,res)=>res.type('html').send(
+  if(process.env.STALE_TILL_WEB||process.env.ASSIST_DAMAGE_EXPORT||process.env.ASSIST_SETTING_WEB||process.env.ASSIST_FEATURE_WEB||process.env.ASSIST_PICKER_WEB||process.env.RECEIPT_BROWSER_DIR||process.env.ASSIST_SESSION_WEB||process.env.TAX_DESKTOP||process.env.BUSY_AUDIT_UI||process.env.BUNDLE_BROWSER||process.env.RESTORE_UI||process.env.DUPLICATE_UI_DIR||process.env.MERGE_GUARD_DIR||process.env.ASSIST_MANAGER_WEB||process.env.ASSIST_SHOP_PROOF||process.env.LINK_TAX_WEB||process.env.NET_MARGIN_WEB||process.env.VAL_DETAIL_DIR||process.env.ASSIST_RANK_DIR||process.env.ASSIST_LIMIT_DIR||process.env.COUPON_BROWSER||process.env.PROMO_SCREENS||process.env.ASSIST_SHEET_UX||process.env.EXCEL_REVIEW_DIR||process.env.CSV_REVIEW||process.env.EXPENSE_WEB||process.env.ACCOUNT_WEB||process.env.TAX_WEB||process.env.REGISTER_WEB||process.env.SCHEDULE_LIMIT_WEB||process.env.SCHEDULE_PREVIEW_WEB||process.env.OPS_WEB||process.env.REC_WEB||process.env.PERSONAL_WEB||process.env.PRICE_WEB||process.env.PRODUCT_WEB||process.env.SETTLEMENT_WEB||process.env.FLOW_WEB||process.env.PROFIT_WEB||process.env.EARNINGS_WEB||process.env.HEALTH_WEB||process.env.OUTLOOK_WEB||process.env.BUSINESS_WEB||process.env.ASSIST_PROFILE_UI||process.env.ASSIST_TRENDS_UI||process.env.ASSIST_EDIT_FOCUS||process.env.ASSIST_WALLET_UI||process.env.ASSIST_MATCH_UI||process.env.ASSIST_INACTIVE_UI||process.env.ASSIST_VISIT_UI||process.env.VISIT_WEB||process.env.DAY_PDF_UI||process.env.RECEIPT_UI||process.env.DASH_BENCH||process.env.CART_TIMINGS||process.env.SHARE_UI||process.env.CUSTOMER_UI||process.env.ASSIST_TENDER_GUARD||process.env.TENDER_WEB||process.env.DEAL_WEB||process.env.HISTORY_LOSS_DIR||process.env.ASSIST_HISTORY_DIR||process.env.ASSIST_TILL_DIR||process.env.ASSIST_DESKTOP_DIR||process.env.ASSIST_FIELD_UI||process.env.ASSIST_RECHECK_DIR||process.env.ASSIST_PRINT_WEB||process.env.SUPPLIER_RETURN_WEB||process.env.ASSIST_REPLY_WEB||process.env.ASSIST_VARIANCE_WEB||process.env.ASSIST_CONTEXT_WEB||process.env.ASSIST_ACTIVITY_WEB||process.env.STOCK_CARD_WEB||process.env.RECEIPT_FILTER_WEB)app.get('/_till',(_,res)=>res.type('html').send(
     '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><body></body>'));
   if(process.env.INVOICE_BROWSER_DIR){
     const frontend=path.resolve(__dirname,'../../../frontend');
@@ -4912,6 +4912,98 @@ test('staff handset sends one unpaid KOT to the reviewed outlet table',async t=>
   await post(save,{},{status:403});
 });
 
+if(process.env.ASSIST_RECEIPT_LOAD)test('indexed receipt filters under concurrent outlet load',async t=>{
+  const sales=db.collection('sales'), size=1000000;
+  const end=Date.now()-3600000;
+  const records={};
+  const modes=['Cash','Card','UPI','Debit Card','Credit Card','Cash','UPI'];
+  const expected={cash:[],card:[],upi:[],unpaid:[]};
+  for(let offset=0;offset<size;offset+=5000){
+    const rows=[];
+    for(let i=offset;i<offset+5000;i++){
+      const remote=i%5===0,unpaid=i%23===0,split=i%11===0,deleted=i%43===0;
+      const amount=100+i%120,mode=modes[i%modes.length];
+      const row={...scope,branch_id:remote?otherBranch:branch,date:new Date(end-Math.floor(i/2)*60000),
+        sales_id:'LOAD-'+i,sale_process:'Add',sales_total:amount,items_total:amount,
+        payment_status:unpaid?'Unpaid':'Paid',payment_mode:unpaid?'Credit':mode,
+        items:[{item_name:'SKU-'+i%2000,item_price:amount,item_quantity:1,total_amount:amount}],
+        ...(deleted?{is_deleted:true}:{}),...(!unpaid&&split?{multi_payment:{Cash:50,Card:amount-50}}:{})};
+      rows.push(row);
+      if(!remote&&!deleted&&(unpaid||!split)&&i<10000){
+        const key=unpaid?'unpaid':mode.includes('Card')?'card':mode.toLowerCase();
+        expected[key].push(i);
+      }
+    }
+    await sales.insertMany(rows);
+  }
+  // Rows with the same minute use descending insertion IDs.
+  for(const values of Object.values(expected))values.sort((a,b)=>Math.floor(a/2)-Math.floor(b/2)||b-a);
+  await sales.createIndex({license:1,branch_id:1,date:-1,_id:-1});
+  await require('../../src/services/business-cloud-reports').ensureCloudReportingIndexes(db);
+  assert.equal(await sales.countDocuments({}),size);
+  const operators=await Promise.all(Array.from({length:4},async(_,i)=>{
+    const op=new ObjectId();
+    await db.collection('users').insertOne({...await db.collection('users').findOne({_id:owner}),_id:op,username:'load-'+i});
+    return jwt.sign({id:String(op)},secret,{expiresIn:'1h'});
+  }));
+  const file=process.env.ASSIST_RECEIPT_LOAD;
+  const log={size,operators:operators.length,node:process.version,mongo:(await db.admin().serverInfo()).version,
+    cpu:require('node:os').cpus()[0].model,records};
+  const prototype=Object.getPrototypeOf(sales),original=prototype.aggregate;
+  let query;
+  t.mock.method(prototype,'aggregate',function(pipeline,...args){
+    if(!query&&this.collectionName==='sales'&&pipeline.some(stage=>stage.$sort?.date===-1))query=pipeline;
+    return original.call(this,pipeline,...args);
+  });
+  for(const [key,question,limit] of [['unpaid','Find unpaid sales invoices',50],['cash','Show last 4 cash sales',4],
+    ['card','Last 4 sales by card',4],['upi','Show latest 6 UPI receipts',6]]){
+    const record=records[key]={question,limit,samples:[]};
+    query=null;
+    const measure=async bearer=>{
+      const start=performance.now();
+      const report=await post('ask',{question},{bearer});
+      const ms=performance.now()-start;
+      const ids=report.recent_sales?.entries.map(e=>e.receipt);
+      return {ms,ids,intent:report.intent,scope:report.scope,answer:report.answer};
+    };
+    const first=record.first=await measure(operators[0]);
+    const save=()=>fs.writeFileSync(file,JSON.stringify(log,null,2));
+    save();
+    if(query){
+      const plan=await original.call(sales,query).explain('executionStats');
+      const cursor=plan.stages?.[0]?.$cursor||plan;
+      const stats=cursor.executionStats;
+      record.plan={stages:query.map(s=>Object.keys(s)[0]),keys:stats.totalKeysExamined,docs:stats.totalDocsExamined,
+        ms:stats.executionTimeMillis,indexed:JSON.stringify(cursor.queryPlanner.winningPlan).includes('IXSCAN')};
+      save();
+    }
+    const ids=expected[key].slice(0,limit).map(i=>'LOAD-'+i);
+    assert.deepEqual(first.ids,ids,JSON.stringify(first));
+    assert.ok(record.plan.indexed&&record.plan.docs<5000,JSON.stringify(record.plan));
+    for(let n=0;n<5;n++){
+      const group=await Promise.all(operators.map(measure));
+      for(const sample of group){
+        assert.deepEqual(sample.ids,ids);
+        assert.deepEqual(sample.scope.branch_id,String(branch));
+        record.samples.push(sample.ms);
+      }
+    }
+    save();
+  }
+  // The HTTP response can precede the last operational counter update.
+  const metrics=db.collection('ask_posnic_metrics');
+  const filter={license:String(license)};
+  for(let attempt=0;attempt<100;attempt++){
+    const counts=await metrics.find(filter).toArray();
+    const sum=k=>counts.reduce((n,row)=>n+(row[k]||0),0);
+    log.accounting={requests:sum('requests'),answered:sum('answered'),providerCalls:sum('calls')};
+    if(log.accounting.requests===84)break;
+    await new Promise(resolve=>setTimeout(resolve,25));
+  }
+  fs.writeFileSync(file,JSON.stringify(log,null,2));
+  assert.deepEqual(log.accounting,{requests:84,answered:84,providerCalls:0});
+});
+
 test('receipt parity across sales history, summaries, comparisons and scheduled reports',async t=>{
   const today=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
   const records=[{}, {sale_process:'KOT'}, {sale_process:'Edit'}, ...['deleted','is_deleted','training','is_training'].map(k=>({[k]:true})),
@@ -6003,7 +6095,11 @@ test('give last 4 sales follows yesterday and orders receipts by time instead of
     const result=await ask(question);
     assert.deepEqual(result.recent_sales?.entries.map(e=>e.receipt),['Y5','Y4','Y3'],question);
   }
-  for(const question of ['Last 3 sales receipts for Bob','Last 3 cash receipts','Refund last 2 sales receipts','Yesterday’s last 2 bills from today'])
+  // A supported method must never fall back to these unfiltered receipts.
+  const filtered=await ask('Last 3 cash receipts');
+  assert.equal(filtered.scope?.tender,'cash');
+  assert.deepEqual(filtered.recent_sales.entries,[]);
+  for(const question of ['Last 3 sales receipts for Bob','Last 3 cash receipts for Bob','Refund last 2 sales receipts','Yesterday’s last 2 bills from today'])
     assert.ok(!require('../../src/services/ask-posnic.service').recentRequest(question));
   assert.equal((await ask('last sale yesterday')).recent_sales.entries[0].receipt,'Y5');
   const question='Please find 3 receipts in my usual sequence';
@@ -38753,6 +38849,115 @@ test('selling units bind checkout to catalog and preserve basket on replacement'
   assert.deepEqual(saved.sales.map(i=>[i.sales_total,i.payment_status]),[[69,'Paid']]);
   assert.deepEqual(saved.movements.map(m=>[m.opening_balance,m.closing_balance]),[[10,7],[10,8]]);
   if(process.env.ASSIST_PACK_PROOF)fs.writeFileSync(process.env.ASSIST_PACK_PROOF,JSON.stringify({question,review,request,error,picked,before,initial,saved,retried}));
+});
+
+if(process.env.RECEIPT_FILTER_WEB)test('filtered latest sales export rechecks the payment method before download',async t=>{
+  const browser=await require('puppeteer').launch({pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN});
+  t.after(()=>browser.close());
+  const dir=process.env.RECEIPT_FILTER_WEB,events=[];
+  const headers={authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'};
+  const sales=db.collection('sales');
+  await sales.insertMany(['Cash','Debit Card','UPI','Credit Card','Card','Cash'].map((payment_mode,i)=>({
+    ...scope,payment_mode,sales_id:'TILL-'+i,date:new Date(Date.now()-60000+i*1000),
+    sale_process:'Add',payment_status:'Paid',sales_total:60+i,items_total:60+i,
+    ...(i===4?{multi_payment:{Cash:12,Card:52}}:{})
+  })));
+  for(const width of [320,390,768,1440]){
+    const page=await browser.newPage();
+    page.setDefaultTimeout(8000);
+    const errors=await require('./responsive-checkout.cjs').openTill(page,url,{width,height:844},{headers});
+    await page.evaluate(()=>{
+      window.downloads=[];
+      const click=HTMLAnchorElement.prototype.click;
+      HTMLAnchorElement.prototype.click=function(){
+        if(this.download)return fetch(this.href).then(r=>r.text()).then(v=>downloads.push(v));
+        return click.call(this);
+      };
+    });
+    const card='.assist-sale-review:last-of-type';
+    const askList=async(question,expected)=>{
+      const request=page.waitForResponse(r=>r.url()===url+assistant+'ask');
+      await page.type('#ai-assist-chat form textarea',question);
+      await page.keyboard.press('Enter');
+      const report=(await (await request).json()).data;
+      assert.deepEqual(report.recent_sales?.entries.map(e=>e.receipt),expected,report.answer);
+      await page.waitForFunction((c,value)=>document.querySelector(c+' tbody a')?.textContent===value,{},card,expected[0]);
+      return {question,report};
+    };
+    const cash=await askList('Show the latest two cash sales',['TILL-5','TILL-0']);
+    const cards=await askList('Card instead',['TILL-3','TILL-1']);
+    const element=await page.$(card);
+    const save=async stage=>element.screenshot({path:path.join(dir,width+'-'+stage+'.png')});
+    const click=async()=>{
+      const wait=page.waitForResponse(r=>r.url()===url+assistant+'reports/sales');
+      await page.focus(card+' button');
+      await page.keyboard.press('Enter');
+      const res=await wait;
+      const payload=JSON.parse(res.request().postData());
+      assert.equal(payload.tender,'card');
+      assert.equal(payload.latest,2);
+      return {payload,rows:(await res.json()).data.rows};
+    };
+    const success=await click();
+    await page.waitForFunction(()=>downloads.length===1);
+    const csv=await page.evaluate(()=>downloads[0]);
+    assert.match(csv,/TILL-3.*63\.00[\s\S]+TILL-1.*61\.00/);
+    assert.doesNotMatch(csv,/TILL-[0245]/);
+    assert.deepEqual(await element.evaluate(c=>Array.from(c.querySelectorAll('tbody small'),s=>s.textContent)),['Credit Card · Paid','Debit Card · Paid']);
+    await save('export');
+    await sales.updateOne({...scope,sales_id:'TILL-3'},{$set:{payment_mode:'UPI'}});
+    const retry=await click();
+    await page.waitForSelector(card+' [data-error=true]');
+    assert.equal(await page.evaluate(()=>downloads.length),1);
+    await save('changed');
+    const message=await page.$eval(card+' [data-error=true]',el=>el.textContent);
+    assert.match(message,/receipts or report scope changed/);
+    await sales.updateOne({...scope,sales_id:'TILL-3'},{$set:{payment_mode:'Credit Card'}});
+    assert.deepEqual(errors,[]);
+    events.push({width,cash,cards,success,csv,retry,message});
+    await page.close();
+  }
+  fs.writeFileSync(path.join(dir,'browser.json'),JSON.stringify(events,null,2));
+});
+
+test('recent receipts retain method, limit and dates across corrections and empty windows',async()=>{
+  const today=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
+  const rows=['Cash','Credit Card','Debit Card','Cash','UPI','Cash','Cash','Cash'].map((payment_mode,i)=>({
+    ...scope,payment_mode,sales_id:'R-'+i,date:today.clone().subtract(1,'day').toDate(),
+    sale_process:'Add',payment_status:'Paid',sales_total:30,items_total:30,
+    ...[{}, {}, {}, {}, {}, {multi_payment:{Cash:10,UPI:20}}, {training:true}, {branch_id:otherBranch}][i]
+  }));
+  await db.collection('sales').insertMany(rows);
+  const trace=[];
+  let conversation_id;
+  const read=async(question,tender,ids)=>{
+    const r=await post('ask',{question,conversation_id});
+    conversation_id??=r.conversation_id;
+    trace.push({question,answer:r.answer,intent:r.intent,period:r.period,scope:r.scope,ids:r.recent_sales?.entries.map(e=>e.receipt)});
+    if(process.env.RECEIPT_FILTER_TRACE)fs.writeFileSync(process.env.RECEIPT_FILTER_TRACE,JSON.stringify(trace,null,2));
+    assert.equal(r.intent,'recent_sales',JSON.stringify(r));
+    assert.equal(r.scope.tender,tender,question);
+    assert.equal(r.scope.branch_id,String(branch));
+    assert.deepEqual(trace.at(-1).ids,ids.map(i=>'R-'+i),question);
+    return r;
+  };
+  await read('Show last two cash sales today','cash',[]);
+  await read('And yesterday?','cash',[3,0]);
+  await read('Card instead','card',[2,1]);
+  await read('Just debit card','debit card',[2]);
+  await read('All payment methods',undefined,[5,4]);
+  await read('Show latest sale paid by UPI','upi',[4]);
+  await read('What about today?','upi',[]);
+  await read('Yesterday','upi',[4]);
+  const list=await read('List all cash receipts yesterday','cash',[3,0]);
+  assert.equal(list.sales_export.tender,'cash');
+  await read('Only card','card',[2,1]);
+  await read('Today','card',[]);
+  await read('Since opening','card',[2,1]);
+  const service=require('../../src/services/ask-posnic.service');
+  for(const q of ['Refund latest card sale','last 3 cash and UPI bills','show cash sales except yesterday',
+    'last 4 cash sales and delete them','show last 4 sales by cashier','show last 4 cash sales by card'])
+    assert.equal(service.recentRequest(q),null,q);
 });
 
 test('receipt counts follow period and tender corrections without changing the measure',async t=>{

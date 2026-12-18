@@ -158,7 +158,17 @@ function receiptListText(question) {
   return leading ? leading[2] + ' from ' + leading[1] : text;
 }
 
+// Only remove a single payment qualifier attached to a receipt noun.
+// The complete remaining request must independently describe a receipt read.
+const receiptMethod = '(?:cash|upi|(?:(?:credit|debit)[ -])?card)';
+const qualifiedReceipt = new RegExp('\\b' + receiptMethod + '[ -](?:only[ -])?(?=(?:sales?|transactions?|receipts?|bills?)\\b)' +
+    '|\\b(sales?|transactions?|receipts?|bills?)\\s+(?:paid\\s+)?(?:by|in|via|with|using)\\s+' + receiptMethod + '(?: only)?\\b','i');
 function recentRequest(question) {
+  const plain = question.replace(qualifiedReceipt,(_,noun)=>noun||'');
+  return receiptLookup(plain);
+}
+
+function receiptLookup(question) {
   // A trailing refusal narrows a lookup to read-only. Keep the full request
   // for the anchored matcher when the user adds any other instruction.
   const lookup = question.replace(/[\s,]+(?:no (?:refunds?|returns?|changes?|edits?)|without (?:changing|editing|refunding) (?:it|anything))(?: please)?[.!?]*$/i,'');

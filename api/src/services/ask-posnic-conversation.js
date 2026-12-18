@@ -261,6 +261,22 @@ function resolve(question, previous) {
       intent: previous.intent, reuseReportWindow: true, period: previous.period,
       employee: { name: cashier[1], filters: previous.scope.tender || '' },
     };
+  // Reuse only plain receipt lists. Never drop a customer, employee or
+  // invoice constraint when a user changes a payment method or period.
+  if (previous?.intent==='recent_sales' && previous.scope?.branch_id && previous.scope.to &&
+      !previous.scope.invoice_selector && !previous.customer_id && !previous.employee_id) {
+    const changeMethod=tenderOnly.test(question.trim());
+    const changePeriod=periodOnly.test(question.trim()) || allTimeOnly.test(question.trim());
+    const list=previous.recent_sales;
+    const count=list?.single ? 1 : (list?.latest ?? previous.receipt_limit);
+    if ((changeMethod || (changePeriod && previous.scope.tender)) &&
+        (list?.periodList || (Number.isInteger(count) && count>=1 && count<=100))) {
+      const period=changeMethod ? previous.period : allTimeOnly.test(question.trim())?'all_time':assistant.periodFrom(question);
+      return {intent:'recent_sales',period,receiptBranch:previous.scope.branch_id,
+        reuseReportWindow:changeMethod,keepReceiptTender:!changeMethod,
+        recent:list?.periodList ? {periodList:true,period} : {count:String(count),single:list?.single===true,period}};
+    }
+  }
   if (tenderOnly.test(question.trim()) && tenderReports.has(previous?.intent) && previous.scope?.to)
     return { intent: previous.intent, reuseReportWindow: true, period: previous.period };
   if (downloadOnly.test(question.trim())) {

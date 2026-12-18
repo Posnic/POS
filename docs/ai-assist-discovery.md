@@ -1,5 +1,18 @@
 # AI Assist capability discovery
 
+## Recent receipts by payment method
+
+Ask for the latest receipts with a single payment method, for example
+“Show the last four cash sales” or “Latest two receipts paid by card”.
+Card includes credit and debit cards. A method filter lists fully paid,
+single-method receipts. Use the payment report for split collections.
+
+A date follow-up keeps the selected method and count, including after an
+empty result. “Card instead” changes the method within the same date range.
+“All payment methods” removes that filter. A latest-list CSV request sends
+the same outlet, time window, method and limit to the sales report endpoint
+and compares the returned receipts before download.
+
 ## Approving a physical stock change
 
 For a `physical_stock` review, display the reason, product, SKU, unit, outlet and
