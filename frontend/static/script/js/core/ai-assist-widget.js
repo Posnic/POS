@@ -1801,13 +1801,13 @@ $(function () {
     }
     function tableSort(host,spec,labels,refresh){
         const bar=$('<div class="assist-table-sort">').appendTo(host);
-        const label=$('<label>').text('Sort by').appendTo(bar);
+        const label=$('<label>').text(i18n.t('lang_sort_by', 'Sort by')).appendTo(bar);
         const list=$('<select>').appendTo(label);
-        $('<option value="">').text('Original order').appendTo(list);
+        $('<option value="">').text(i18n.t('lang_original_order', 'Original order')).appendTo(list);
         spec.columns.forEach((kind,i)=>{
             if(kind)$('<option>').val(String(i)).text(labels[i]).appendTo(list);
         });
-        const reverse=$('<button type="button" disabled>').text('Direction').appendTo(bar);
+        const reverse=$('<button type="button" disabled>').text(i18n.t('lang_direction', 'Direction')).appendTo(bar);
         const collator=new Intl.Collator(reportLocale(),{numeric:true,sensitivity:'base'});
         let descending=false;
         const update=()=>{
@@ -5714,7 +5714,7 @@ $(function () {
     function resetSearch(){
         clearTimeout(searchTimer);searchRevision++;found=[];searchCursor=null;searching=false;searchError='';
     }
-    const recentActions=$('<button type="button" class="assist-recent-actions">').text('Recent actions')
+    const recentActions=$('<button type="button" class="assist-recent-actions">').text(i18n.t('lang_recent_actions', 'Recent actions'))
         .prop('hidden',true).insertBefore(search.closest('.assist-search')).on('click',()=>{
             if(!access.cloud)return;
             drawer(false);
@@ -7013,7 +7013,7 @@ $(function () {
         const summary=pending.nextAll('.assist-business-report').first();
         if(!summary.length)return;
         const jump=$('<div class="assist-record-actions">').insertBefore(summary);
-        const card=$('<section class="assist-budget" aria-label="Purchase quantities">').appendTo(feed);
+        const card=$('<section class="assist-budget" aria-label="Purchase quantities" data-t-aria-label="lang_purchase_quantities">').appendTo(feed);
         const money=cents=>budget.currency+' '+(cents/100).toFixed(2);
         $('<strong>').text(budget.supplier || 'Adjust purchase quantities').appendTo(card);
         if(budget.supplier)card.attr('aria-label','Purchase quantities for '+budget.supplier);
@@ -7084,7 +7084,7 @@ $(function () {
                 alert[0].scrollIntoView({block:'nearest'});
             }
         });
-        $('<button type="button">').text('Adjust quantities').appendTo(jump).on('click',()=>{
+        $('<button type="button">').text(i18n.t('lang_adjust_quantities', 'Adjust quantities')).appendTo(jump).on('click',()=>{
             const field=list.find('input:enabled').first();
             if(field.length)field.trigger('focus');
             card[0].scrollIntoView({block:'start'});
@@ -7300,7 +7300,7 @@ $(function () {
                 }
                 feed.scrollTop(feed[0].scrollHeight);
             });
-            $('<button type="button">').text('Dismiss').appendTo(controls).on('click',()=>{
+            $('<button type="button">').text(i18n.t('lang_setup_dismiss', 'Dismiss')).appendTo(controls).on('click',()=>{
                 if(!controls.find('[data-pending-change]').length)return;
                 controls.remove();card.remove();line('Review dismissed. No save requested.');
             });
@@ -7309,7 +7309,7 @@ $(function () {
     }
     function workflowHistory(data,revision){
         if(!workflowPage(data))return line('Action history could not be verified. Request it again.');
-        const card=$('<section class="assist-workflows" aria-label="Recent actions">').appendTo(feed);
+        const card=$('<section class="assist-workflows" aria-label="Recent actions" data-t-aria-label="lang_recent_actions">').appendTo(feed);
         const generation=scopeRevision;
         const current=()=>generation===scopeRevision && revision===turn && card[0].isConnected && access.cloud;
         let busy=false;
@@ -7351,7 +7351,7 @@ $(function () {
                 $('<strong>').text(workflowTypes[row.type]).appendTo(info);
                 $('<small>').text(new Date(row.created_at).toLocaleString()+' · '+workflowStates[row.status]).appendTo(info);
                 const details=$('<div class="assist-workflow-result" role="status">');
-                const check=$('<button type="button">').text('Check status').appendTo(entry).on('click',()=>run(async()=>{
+                const check=$('<button type="button">').text(i18n.t('lang_business_check_status', 'Check status')).appendTo(entry).on('click',()=>run(async()=>{
                     details.empty().text('Checking…');
                     let outcome;
                     try{outcome=await request('actions/'+row.id);}
@@ -7364,23 +7364,23 @@ $(function () {
                     if(['stock_count','sale_draft'].includes(row.type) && outcome.expected===1 &&
                         (reopen || (outcome.resumable===true && ['needs_review','pending'].includes(outcome.status) && !outcome.saved.length))){
                         if(access.mode==='read'){
-                            details.text('Switch out of read-only mode to review this draft.');
+                            details.text(i18n.t('lang_switch_out_of_read_only_mode_to_review_thi', 'Switch out of read-only mode to review this draft.'));
                             return;
                         }
                         check.remove();
-                        details.text('Reviewing replaces any earlier approval link.');
+                        details.text(i18n.t('lang_reviewing_replaces_any_earlier_approval_li', 'Reviewing replaces any earlier approval link.'));
                         reviewSingleAction(details,row,revision,current,reopen);
                         return;
                     }
                     if(row.type==='purchase_order' && (outcome.status==='completed' || outcome.resumable===true || reopen)){
                         if(access.mode==='read' && outcome.status!=='completed'){
-                            details.text('Switch out of read-only mode to review remaining orders.');
+                            details.text(i18n.t('lang_switch_out_of_read_only_mode_to_review_rem', 'Switch out of read-only mode to review remaining orders.'));
                             return;
                         }
                         const host=$('<div class="assist-purchase-approval">').appendTo(feed);
                         await purchaseApproval(host,{purchase_action_id:row.id,purchase_order_count:outcome.expected},revision,outcome);
                         check.remove();
-                        details.text('See the status below.');
+                        details.text(i18n.t('lang_see_the_status_below', 'See the status below.'));
                         host[0].scrollIntoView({block:'nearest'});
                         return;
                     }
@@ -7481,7 +7481,7 @@ $(function () {
                     },{},true)?.addClass('assist-supplier-review');
                 }
                 controls.appendTo(feed);
-                approvalButton(controls,reopen?label:'Save remaining orders',revision,next=>confirmOrder(review.token,next,outcome.remaining)).trigger('focus');
+                approvalButton(controls,reopen?label:i18n.t('lang_save_remaining_orders', 'Save remaining orders'),revision,next=>confirmOrder(review.token,next,outcome.remaining)).trigger('focus');
             }).trigger('focus');
             return;
         }
@@ -9470,8 +9470,8 @@ $(function () {
                     }
                 }
             }else if(r.intent==='item_availability' && r.replacements?.options?.length){
-                const host=$('<div class="assist-basket-choices assist-replacements" role="group" aria-label="Check a replacement">').insertAfter(feed.children('.assist-answer').last());
-                $('<strong>').text('Check a replacement').appendTo(host);
+                const host=$('<div class="assist-basket-choices assist-replacements" role="group" aria-label="Check a replacement" data-t-aria-label="lang_check_a_replacement">').insertAfter(feed.children('.assist-answer').last());
+                $('<strong>').text(i18n.t('lang_check_a_replacement', 'Check a replacement')).appendTo(host);
                 const {basket,options}=r.replacements;
                 for(const [i,option] of options.entries()){
                     const label=option.qty+' × '+option.to;

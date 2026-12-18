@@ -557,6 +557,9 @@
   "Choose a supplier": [
     "src/repositories/purchase-order.repository.js"
   ],
+  "Choose a supplier from the current purchase request.": [
+    "src/controllers/ask-posnic.controller.js"
+  ],
   "Choose a supported return condition.": [
     "src/services/ai-assist-receipts.js"
   ],
@@ -568,6 +571,9 @@
   ],
   "Choose a valid Take Away order and branch": [
     "src/repositories/sale.repository.js"
+  ],
+  "Choose a valid action filter.": [
+    "src/controllers/ask-posnic.controller.js"
   ],
   "Choose a valid receipt.": [
     "src/services/ai-assist-receipts.js"
@@ -583,6 +589,12 @@
   ],
   "Choose an enabled venue and enter a room number (up to 40 characters).": [
     "src/repositories/sale.repository.js"
+  ],
+  "Choose an item again to check this basket.": [
+    "src/services/ai-assist-price-estimate.js"
+  ],
+  "Choose an item from the current purchase request.": [
+    "src/controllers/ask-posnic.controller.js"
   ],
   "Choose an outlet-wide profit review for one period without extra filters or changes.": [
     "src/controllers/ask-posnic.controller.js"
@@ -2726,6 +2738,12 @@
   "Supplier ID is required": [
     "src/models/setting.model.js"
   ],
+  "Supplier access is required to continue this selection.": [
+    "src/controllers/ask-posnic.controller.js"
+  ],
+  "Supplier access is required to search this supplier.": [
+    "src/controllers/ask-posnic.controller.js"
+  ],
   "Supplier added successfully": [
     "src/models/supplier-legacy.model.js"
   ],
@@ -3446,6 +3464,9 @@
   "Use the paired Cloud handset to check this print request.": [
     "src/services/ai-assist-receipts.js"
   ],
+  "Use version 3 with 1 to 12 distinct, comma-separated report or action IDs.": [
+    "src/controllers/ask-posnic.controller.js"
+  ],
   "User Data Exported": [
     "src/models/user.model.js"
   ],
@@ -3592,6 +3613,9 @@
   ],
   "You do not have access to the selected branch": [
     "src/services/user.service.js"
+  ],
+  "You do not have access to these AI Assist actions.": [
+    "src/controllers/ask-posnic.controller.js"
   ],
   "You do not have permission to manage this shop's handsets": [
     "src/routes/handsets.routes.js"
