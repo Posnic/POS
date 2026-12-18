@@ -54,6 +54,8 @@ const feedbackOnly =
 
 const explainMovement = /^(?:why(?: did (?:that|it|they|sales) (?:change|fall|drop|rise|increase|decrease))?|what (?:caused|drove) (?:that|the (?:change|drop|increase|decline))|explain (?:that|the (?:change|drop|increase|decline)))[?.!]*$/i;
 
+const countOnly = /^(?:(?:and|just|only|show me|what about|how about)\s+)*(?:how many(?: of those| bills| sales| receipts| transactions)?|(?:the )?(?:bill |transaction |receipt )?count)(?: instead)?[?.!]*$/i;
+const amountOnly = /^(?:(?:and|just|only|show me|what about|how about)\s+)*(?:how much|(?:the )?(?:total amount|sales amount|revenue))(?: instead)?[?.!]*$/i;
 const tenderOnly = /^(?:(?:and|what about|how about|show me|just|only)\s+)*(?:cash|(?:credit[ -]|debit[ -])?card|upi|all payment methods)(?: only| instead)?[?.!]*$/i;
 const teamMember = /^(?:just|only|what about|how about|same report for|show me)\s+(.{1,100}?)[?!.]*$/iu;
 const otherCashier = /^(?:and|what about|how about|same (?:report )?for)\s+(?:cashier|employee|staff member)\s+([\p{L}\p{N}][\p{L}\p{M}\p{N} ._@'’-]{0,99}?)[?!]*$/iu;
@@ -96,6 +98,7 @@ function needsContext(question) {
     earningsMeasure.test(question.trim()) ||
     otherCashier.test(question.trim()) ||
     teamMember.test(question.trim()) ||
+    countOnly.test(question.trim()) || amountOnly.test(question.trim()) ||
     tenderOnly.test(question.trim()) ||
     downloadOnly.test(question.trim()) ||
     visitWindow.test(question.trim()) ||
@@ -110,6 +113,25 @@ function needsContext(question) {
 
 function resolve(question, previous) {
   question = relativeFollowup(question);
+  // Carry the selected measure, never the previous result. Changing the
+  // payment filter retains the exact previous window and vice versa.
+  if (['recorded_total','sales'].includes(previous?.intent) && previous.scope?.branch_id && previous.scope.to &&
+      (previous.scope.measure === 'receipt_count' || previous.sales_export)) {
+    const isCount = previous.scope.measure === 'receipt_count';
+    if (countOnly.test(question.trim()) || (isCount && amountOnly.test(question.trim()))) {
+      return { intent:'recorded_total', measure:countOnly.test(question.trim()) ? 'receipt_count' : 'amount',
+        reuseReportWindow:true, keepTender:true, period:previous.period, receiptBranch:previous.scope.branch_id };
+    }
+  }
+  if (previous?.intent === 'recorded_total' && previous.scope?.measure === 'receipt_count' &&
+      previous.scope.branch_id && previous.scope.to) {
+    const count = { intent:'recorded_total', measure:'receipt_count', receiptBranch:previous.scope.branch_id };
+    const phrase = question.trim();
+    if (tenderOnly.test(phrase)) return {...count, reuseReportWindow:true, period:previous.period};
+    if (periodOnly.test(phrase) || allTimeOnly.test(phrase) || rollingPeriodOnly.test(phrase) ||
+        require('./ai-assist-largest-bill').calendarOnly.test(phrase))
+      return {...count, period:allTimeOnly.test(phrase) ? 'all_time' : assistant.periodFrom(phrase)};
+  }
   const visits=require('./ai-assist-customer-visits');
   if(previous?.scope?.from && previous.scope.to && previous.period &&
     (previous.intent==='customer_segments' || previous.intent==='repeat_buyers' ||

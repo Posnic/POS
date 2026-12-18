@@ -38168,3 +38168,111 @@ test('selling units bind checkout to catalog and preserve basket on replacement'
   assert.deepEqual(saved.movements.map(m=>[m.opening_balance,m.closing_balance]),[[10,7],[10,8]]);
   if(process.env.ASSIST_PACK_PROOF)fs.writeFileSync(process.env.ASSIST_PACK_PROOF,JSON.stringify({question,review,request,error,picked,before,initial,saved,retried}));
 });
+
+test('receipt counts follow period and tender corrections without changing the measure',async t=>{
+  const today=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
+  const sale=(payment_mode,days,extra={})=>({...scope,payment_mode,date:today.clone().subtract(days,'days').toDate(),
+    sale_process:'Add',payment_status:'Paid',sales_total:40,items_total:40,...extra});
+  const sales=db.collection('sales');
+  const rows=[sale('Cash',0),sale('Cash',1),sale('Cash',1,{currency_code:'KWD',currency_digits:3}),sale('Credit Card',1),
+    sale('Cash',1,{training:true}),sale('Cash',1,{branch_id:otherBranch}),sale('Cash',1,{license:new ObjectId()}),
+    sale('Cash',1,{payment_status:'Cancelled'})];
+  await sales.insertMany(rows);
+  const trace=[];
+  let conversation_id;
+  const turn=async(question,count,tender)=>{
+    const r=await post('ask',{question,conversation_id});
+    conversation_id??=r.conversation_id;
+    assert.equal(r.conversation_id,conversation_id);
+    trace.push({question,answer:r.answer,intent:r.intent,period:r.period,metrics:r.metrics,tender:r.scope?.tender,
+      from:r.scope?.from,to:r.scope?.to,exportable:!!r.sales_export});
+    if(process.env.COUNT_PROOF)fs.writeFileSync(process.env.COUNT_PROOF,JSON.stringify(trace,null,2));
+    if(count==null)return r;
+    assert.equal(r.answer.split(' recorded')[0],count+(count===1?' bill':' bills'),question+' '+r.answer);
+    assert.equal(r.scope.tender,tender);
+    assert.equal(r.scope.branch_id,String(branch));
+    assert.deepEqual(r.metrics,[{label:'Bills',value:String(count)}]);
+    assert.equal(r.sales_export,undefined);
+  };
+  await turn('How many bills today?',1);
+  await turn('And yesterday?',3);
+  await turn('Only cash',2,'cash');
+  await turn('What about today?',1,'cash');
+  await turn('Card instead',0,'card');
+  await turn('Yesterday',1,'card');
+  await turn('All payment methods',3);
+  await turn('Since opening',4);
+  const history=await call(assistant+'history/'+conversation_id);
+  assert.deepEqual(history.messages.filter(m=>m.role==='assistant').map(m=>m.payload.answer),trace.map(r=>r.answer));
+  const total=await turn('Show total sales today');
+  assert.doesNotMatch(total.answer,/^1 bill recorded/);
+  const period=await turn('And yesterday?');
+  assert.match(period.answer,/INR 80\.00.*KWD 40\.000/s);
+  await turn('How many of those?',3);
+  await turn('Only cash',2,'cash');
+  const amount=await turn('How much?');
+  assert.match(amount.answer,/yesterday .*cash-only.*INR 40\.00.*KWD 40\.000/s);
+  await turn('Just the count',2,'cash');
+  await turn('How many cash sales yesterday?',2,'cash');
+  await turn('How many card receipts today?',0,'card');
+  await turn('How many receipts yesterday?',3);
+  await turn('Last 7 days',4);
+  await turn('Cash only',3,'cash');
+  await turn(today.clone().subtract(1,'day').format('YYYY-MM-DD'),2,'cash');
+  await turn('Count receipts for the past 7 days',4);
+  const grant=financials=>db.collection('users').updateOne({_id:cashier},{$set:{'access.dashboard.financials':financials}});
+  await grant(true);
+  const staff=await post('ask',{question:'Count bills yesterday'},{bearer:staffToken});
+  assert.match(staff.answer,/^3 bills/);
+  await grant(false);
+  const denial=await post('ask',{question:'And today?',conversation_id:staff.conversation_id},
+    {bearer:staffToken,status:403,envelope:true});
+  assert.doesNotMatch(JSON.stringify(denial),/INR|KWD|bills recorded/);
+  const after=await sales.find({}).sort({_id:1}).toArray();
+  assert.deepEqual(after,rows);
+  if(process.env.COUNT_WEB)for(const width of [320,390,768,1440]){
+    const {page,panel}=await openReviewWidget(t,width,null,null,false,width===320?710:900);
+    const errors=[];page.on('pageerror',e=>errors.push(e.message));
+    await page.click('#ai-assist-launch');
+    const expected=[0,1,2,12,13].map(i=>trace[i]);
+    for(const [i,{question,answer}] of expected.entries()){
+      await page.focus('#ai-assist-chat textarea');
+      await page.keyboard.sendCharacter(question);await page.keyboard.press('Enter');
+      await page.waitForFunction(n=>window.events.filter(e=>e.route==='ask-posnic/ask').length>=n &&
+        !document.querySelector('.assist-pending'),{},i+1);
+      const visible=await panel.evaluate(el=>[...el.querySelectorAll('.assist-answer')].at(-1)?.textContent);
+      if(answer.includes('KWD')){
+        const cells=await panel.$$eval('.assist-business-report td',nodes=>nodes.map(n=>n.innerText));
+        assert.deepEqual(cells,['INR','1','INR 40.00','KWD','1','KWD 40.000']);
+      }else assert.ok(visible.includes(answer),visible.slice(-450));
+    }
+    const state=await page.evaluate(()=>{
+      const events=window.events.filter(e=>e.route==='ask-posnic/ask');
+      const el=document.querySelector('#ai-assist-chat');
+      return {requests:events.map(e=>({question:e.question,status:e.status,answer:e.response.answer})),
+        sameChat:events.every(e=>e.response.conversation_id===events[0].response.conversation_id),
+        overflow:el.scrollWidth-el.clientWidth};
+    });
+    assert.deepEqual(errors,[]);
+    assert.deepEqual(state.requests,expected.map(({question,answer})=>({question,answer,status:200})));
+    assert.equal(state.sameChat,true);
+    assert.equal(state.overflow,0);
+    const prefix=path.join(process.env.COUNT_WEB,'chat-'+width);
+    await panel.screenshot({path:prefix+'.png'});
+    const chatId=await page.evaluate(()=>window.events.find(e=>e.route==='ask-posnic/ask').response.conversation_id);
+    await page.click('#ai-assist-chat [data-do=history]');
+    await (await page.waitForSelector('[data-chat="'+chatId+'"]',{visible:true})).click();
+    await page.waitForFunction(id=>window.events.some(e=>e.route==='ask-posnic/history/'+id&&e.status===200),{},chatId);
+    const replay=await panel.$$eval('.assist-answer',nodes=>nodes.map(n=>n.textContent));
+    assert.equal(replay.at(-1),expected.at(-1).answer);
+    assert.deepEqual(replay.slice(0,3),expected.slice(0,3).map(r=>r.answer));
+    assert.deepEqual(errors,[]);
+    fs.writeFileSync(prefix+'.json',JSON.stringify({width,...state,errors,replay},null,2));
+    await page.close();
+  }
+  const project=row=>({date:row.date,method:row.payment_mode,currency:row.currency_code||'INR',amount:row.sales_total,
+    outlet:row.branch_id.equals(branch),company:row.license.equals(license),training:!!row.training,status:row.payment_status});
+  if(process.env.COUNT_PROOF)fs.writeFileSync(process.env.COUNT_PROOF,JSON.stringify({trace,
+    history:history.messages.filter(m=>m.role==='assistant').map(m=>m.payload.answer),
+    staff:staff.answer,denial:denial.message,before:rows.map(project),after:after.map(project)},null,2));
+});

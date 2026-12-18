@@ -494,7 +494,8 @@ async function read(
   sharedRange,
   customerName,
   employee,
-  recent
+  recent,
+  measure
 ) {
   const { licenseId, branchId } = req.tenantContext;
   if (!licenseId || !branchId)
@@ -967,7 +968,7 @@ async function read(
         { maxTimeMS: 10000 }
       )
       .toArray();
-    if (intent === 'recorded_total' && receiptCountRequest(question)) {
+    if (intent === 'recorded_total' && (measure === 'receipt_count' || receiptCountRequest(question))) {
       if (summaries.some(row => row.invalidReceipt)) throw receiptError();
       const bills = summaries.reduce((total, row) => total + row.count, 0);
       const label = ['week', 'month', 'year'].includes(when) ? 'this ' + when : when;
@@ -975,7 +976,8 @@ async function read(
         answer: bills + (bills === 1 ? ' bill' : ' bills') + ' recorded for ' + label + '.',
         period: range.period,
         metrics: [{ label: 'Bills', value: String(bills) }],
-        scope: { period_label: range.label, branch_id: String(branchId),
+        scope: { measure: 'receipt_count', ...(tender ? {tender} : {}),
+          period_label: range.label, branch_id: String(branchId),
           from: start?.toISOString() ?? null, to: end.toISOString(), timezone },
       };
     }

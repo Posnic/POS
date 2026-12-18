@@ -333,6 +333,16 @@ For `pricing_version: 1`, each `line_total` already includes line tax and line d
 
 Keep pricing fields read-only. When amounts conflict, show the operator a warning and request a fresh review before confirmation. Never post a browser-calculated replacement amount. Older unversioned responses may omit line amounts and show only unit prices.
 
+## Follow up on receipt volume
+
+Ask “How many bills today?” and then “And yesterday?” to change the date.
+“Only cash” keeps that date and counts paid cash-only receipts. “Card instead” changes the payment filter.
+“All payment methods” clears it. “How much?” shows revenue separately for each currency.
+“Just the count” returns to the number of receipts in the same window.
+
+These follow-ups depend on retained conversation history. Each turn checks current access and runs a new query.
+A count combines receipt numbers across currencies and has no revenue download.
+
 ## Declare report units
 
 Use a nonblank heading for every column. Column zero identifies the row.

@@ -1937,19 +1937,21 @@ class AskPosnicController {
             recentRange={start_date:null,end_date:new Date(),period:'all_time',label:'all time'};
           else recentRange=undefined;
         }
-        const inheritedTender = followup.intent === 'recorded_total' ? previous?.sales_export?.tender
+        const inheritedTender = followup.measure ? previous?.scope?.tender
+          : followup.intent === 'recorded_total' ? previous?.sales_export?.tender
           : ['receipt_average', 'sales_averages', 'daily_sales_average', 'employee_sales', 'customer_revenue'].includes(followup.intent)
             ? previous?.scope?.tender : null;
         const report = await require('../services/ai-assist-largest-bill').read(
           req,
           model,
           period,
-          inheritedTender && !followup.reuseReportWindow ? question + ' ' + inheritedTender : question,
+          inheritedTender && (!followup.reuseReportWindow || followup.keepTender) ? question + ' ' + inheritedTender : question,
           intent === 'sales' ? 'recorded_total' : intent,
           recentRange,
           customerName,
           employee,
-          invoiceCustomer || (followup.intent === 'customer_revenue' && previous?.recent_sales) ? {...recent, customerInvoices:true, periodList:true} : recent
+          invoiceCustomer || (followup.intent === 'customer_revenue' && previous?.recent_sales) ? {...recent, customerInvoices:true, periodList:true} : recent,
+          followup.measure
         );
         const data = {
           ...report,

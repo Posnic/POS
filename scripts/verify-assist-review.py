@@ -2255,6 +2255,55 @@ def verify(archive):
                             "Report unit display, replay and CSV")
             check_report_units()
 
+        count_root = "Retest/count-context/"
+        if 'id="proof111"' in page or any(k.startswith(count_root) for k in names):
+            def check_count_context():
+                def raw(name):
+                    return archive.read(count_root + name)
+                full = workflow_rows(raw("full.tap").decode())
+                test = "receipt counts follow period and tender corrections without changing the measure"
+                require('id="proof111"' in page and raw("revision.txt").decode() in page and
+                        full[:-1] == rows101 and full[-1]["title"] == test and
+                        [r["title"] for r in workflow_rows(raw("count.tap").decode())] == [test],
+                        "Receipt count workflow revision")
+                data = read(count_root + "count.json")
+                old = read(count_root + "before/count.json")
+                trace = data["trace"]
+                require(len(trace) == 21 and data["history"] == [r["answer"] for r in trace[:8]] and
+                        data["staff"].startswith("3 bills") and data["denial"] == "Your role cannot view sales totals."
+                        and old[1]["question"] == trace[1]["question"] and "INR 80.00" in old[1]["answer"]
+                        and len(data["before"]) == 8 and data["before"] == data["after"], "Receipt context and records")
+                posted = [r for r in data["before"] if r["company"] and r["outlet"] and
+                          not r["training"] and r["status"] == "Paid"]
+                require(len(posted) == 4, "Eligible receipts")
+                for i, event in enumerate(trace):
+                    tender = "cash" if i in (2,3,11,12,13,14,18,19) else "card" if i in (4,5,15) else None
+                    period = "custom" if i >= 17 else "today" if i in (0,3,4,8,15) else "all_time" if i == 7 else "yesterday"
+                    require(event.get("tender") == tender and event["period"] == period, "Filter continuity")
+                    receipts = [r for r in posted if (event["from"] or "") <= r["date"] <= event["to"]
+                                and (not tender or r["method"].lower().endswith(tender))]
+                    require(len(receipts) == [1,3,2,1,0,1,3,4,1,3,3,2,2,2,2,0,3,4,3,2,4][i], "Receipt window")
+                    if i in (8,9,12):
+                        for code in {r["currency"] for r in receipts}:
+                            amount = sum(r["amount"] for r in receipts if r["currency"] == code)
+                            require(code + (" %.3f" if code == "KWD" else " %.2f") % amount in event["answer"],
+                                    "Revenue per currency")
+                    else:
+                        n = len(receipts)
+                        require(event["metrics"] == [{"label":"Bills","value":str(n)}] and not event["exportable"]
+                                and event["answer"].startswith(str(n) + (" bill" if n==1 else " bills") + " recorded for ")
+                                and (not tender or tender+"-only" in event["answer"]), "Receipt count")
+                for w in (320,390,768,1440):
+                    browser = read(count_root + f"chat-{w}.json")
+                    require(browser["replay"] == [trace[i]["answer"] for i in (0,1,2)] + [
+                            "Receipts for yesterday (cash-only receipts) were recorded in 2 currencies.",
+                            trace[13]["answer"]], "Saved receipt history")
+                    require(browser["width"] == w and browser["sameChat"] and not browser["errors"] and
+                            browser["overflow"] == 0 and digest(raw(f"chat-{w}.png")) in images and
+                            browser["requests"] == [dict(question=trace[i]["question"], status=200,
+                                answer=trace[i]["answer"]) for i in (0,1,2,12,13)], "Receipt chat replay")
+            check_count_context()
+
         for name, start, stop, step in (("Cash previews", 0, 100, 2), ("Receipts", 1, 100, 2), ("Combined", 0, 100, 1)):
             row = f"<tr><td>{name}</td>"
             for records in (attempts, replay):

@@ -242,14 +242,14 @@ function investigatesSalesChange(question) {
     /\b(?:down|up|lower|higher|change[ds]?|declin\w*|decreas\w*|increas\w*|dropp?\w*|fall\w*|fell|rose|ris\w*|growth|grew)\b/.test(text);
 }
 
-// Only unqualified counts can share the posted-sales aggregate. Leave
-// employee, supplier, tender and product filters to their own reports.
+// Only consume filters the posted-receipt query can apply. Leave
+// employees, suppliers and products to their respective reports.
 function receiptCountRequest(question) {
   const text = String(question || '').toLowerCase().trim().replace(/[?!.]+$/, '').replace(/\s+/g, ' ');
-  const periods = text.match(/\b(?:today|yesterday|(?:this|last) (?:week|month|year))\b/g) || [];
+  const periods = text.match(/\b(?:today|yesterday|(?:this|last|previous) (?:week|month|year)|(?:last|past|previous) \d+ (?:days?|weeks?)|\d{4}-\d{2}-\d{2}|all[ -]time|lifetime|since opening)\b/g) || [];
   if (periods.length > 1) return false;
-  const request = text.replace(periods[0] || '', '').trim().replace(/ (?:for|in)$/, '');
-  return /^(?:please )?(?:show (?:me )?)?(?:(?:how many|count|(?:the )?number of) (?:sales|bills|receipts|transactions)(?: did we (?:make|record|have)| were (?:made|recorded|issued))?|(?:sale|bill|receipt|transaction) count)$/.test(request);
+  const request = text.replace(periods[0] || '', '').trim().replace(/ (?:for|in|on)(?: the)?$/, '');
+  return /^(?:please )?(?:show (?:me )?)?(?:(?:how many|count|(?:the )?number of) (?:(?:cash|upi|(?:credit |debit )?card) )?(?:sales|bills|receipts|transactions)(?: did we (?:make|record|have)| were (?:made|recorded|issued))?|(?:sale|bill|receipt|transaction) count)$/.test(request);
 }
 
 function intentFrom(question) {
