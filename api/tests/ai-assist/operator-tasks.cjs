@@ -4,6 +4,8 @@ const assert=require('node:assert/strict');
 const path=require('node:path'), fs=require('node:fs');
 const tasks={
   quotation:['Create a quotation for 2 x CLOVE','Approve quotation','Quotation saved.'],
+  quotationDismiss:['Create a quotation for 2 x CLOVE','Cancel','Review dismissed.'],
+  purchaseDismiss:['Buy 2 x CLOVE @ 8','Cancel','Review dismissed.'],
   uncertain:['Create a quotation for 2 x CLOVE','Approve quotation','Save not verified'],
   purchase:['Buy 2 x CLOVE @ 8','Save purchase order draft','Purchase order draft saved.'],
   expense:['Record INR 250 as an electricity expense.','Record expense','Expense recorded'],
@@ -121,11 +123,21 @@ async function run({page,panel,dir,name,width,db,scope,sku,audit}){
     }
     result.reviewAuditMs=Math.round(performance.now()-auditStart);
     assert.equal(result.scans[0].focus,action);
+    if(name.endsWith('Dismiss')){
+      assert.ok(result.scans[0].geometry.height>=44);
+      assert.equal(await panel.$$eval('[data-pending-change]',buttons=>buttons.length),1);
+    }
     await press('Enter');
     await page.waitForFunction(text=>document.querySelector('#ai-assist-chat').innerText.toLowerCase().includes(text.toLowerCase()),{timeout:4000},success);
     result.elapsedMs=Math.round(performance.now()-start)-result.reviewAuditMs;
     await inspect('outcome');
+    if(name.endsWith('Dismiss')){
+      result.confirmations=await page.evaluate(()=>window.events.filter(e=>e.route==='ask-posnic/actions/confirm').length);
+      assert.equal(result.confirmations,0);
+      assert.equal(await panel.$$eval('[data-pending-change],.assist-dismiss-draft',buttons=>buttons.length),0);
+    }
     if(name==='uncertain'){
+      assert.equal(await panel.$$eval('.assist-dismiss-draft',buttons=>buttons.length),0);
       assert.ok(!await page.evaluate(()=>document.querySelector('#ai-assist-chat').innerText.includes('Quotation saved.')));
       await press('Tab');
       await page.waitForFunction(()=>document.activeElement.matches('[data-check-draft]'),{timeout:2000});

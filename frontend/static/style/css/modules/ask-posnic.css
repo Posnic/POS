@@ -1331,9 +1331,11 @@
     font-size: .875rem;
     font-weight: 600;
 }
-#ai-assist-chat .assist-quotation-preview + button[data-pending-change],
+#ai-assist-chat .assist-purchase-approval > button.assist-dismiss-draft,
 #ai-assist-chat .assist-purchase-approval > button[data-pending-change] {
-    margin-block-start:10px;
+    min-height:44px;
+}
+#ai-assist-chat .assist-purchase-approval > button[data-pending-change] {
     font-weight:600;
 }
 @container (max-width: 520px) {
@@ -1346,7 +1348,7 @@
     }
     #ai-assist-chat .assist-quotation-preview .assist-planning-table td:last-child { font-weight:600; }
     #ai-assist-chat .assist-quotation-preview .assist-planning-table td[data-label]::before { font-weight:400; }
-    #ai-assist-chat .assist-quotation-preview + button[data-pending-change],
+    #ai-assist-chat .assist-purchase-approval > button.assist-dismiss-draft,
     #ai-assist-chat .assist-purchase-approval > button[data-pending-change] {
         width:100%;
     }

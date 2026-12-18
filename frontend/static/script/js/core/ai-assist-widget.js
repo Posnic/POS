@@ -7322,6 +7322,18 @@ $(function () {
         }
         return r.intent==='purchase_return_review' && supplierReturnReview(r);
     }
+    // Dismiss only an unsubmitted preview. Once saving starts the server may
+    // already have persisted it, so leave recovery to the status controls.
+    function dismissibleDraft(save,revision){
+        const dismiss=$('<button type="button" class="assist-dismiss-draft">')
+            .text(i18n.t('lang_cancel_title','Cancel')).insertAfter(save);
+        save.on('click',()=>{if(!save.is('[data-pending-change]'))dismiss.remove();});
+        dismiss.on('click',()=>{
+            if(revision!==turn || !save.is('[data-pending-change]') || !save[0].isConnected)return;
+            save.parent().remove();
+            decisionResult('Review dismissed. No save requested.',true).attr('tabindex','-1').trigger('focus');
+        });
+    }
     function approvalButton(host,label,revision,submit){
         const button=$('<button type="button" data-pending-change>').text(label).appendTo(host);
         refreshApprovalButtons();
@@ -9734,7 +9746,7 @@ $(function () {
                 const signed=draftEnvelope(r.purchase_review,'purchase_order',r.purchase_action_id);
                 if(!signed)throw Error('The review is incomplete or belongs to another outlet. Request a new review.');
                 renderSupplierOrders(signed.payload.orders,r.scope,i18n.t('lang_draft_for','Draft for '),'initial',signed.payload.review_currency);
-                purchaseApproval(feed,r,revision);
+                dismissibleDraft(purchaseApproval(feed,r,revision),revision);
                 feedback(r.exchange_id,r.feedback_state);
                 feed.scrollTop(feed[0].scrollHeight);
                 return;
@@ -10526,12 +10538,14 @@ $(function () {
             if(r.invoice_id && r.intent==='invoice_lookup')
                 recordLink(feed,'#/invoices/'+encodeURIComponent(r.invoice_id),'Open invoice');
             if(r.sale_review){
-                approvalButton(feed,'Approve quotation',revision,async button=>{
+                const controls=$('<div class="assist-record-actions">').appendTo(feed);
+                const save=approvalButton(controls,'Approve quotation',revision,async button=>{
                     return await confirmReviewed(button,r.sale_review,'sale_draft',r.quotation_draft_id,undefined,()=>revision===turn,saved=>{
-                        button.remove();
+                        controls.remove();
                         quotationResult(saved.output.quotation);
                     });
                 });
+                dismissibleDraft(save,revision);
             }
             if(r.intent==='purchase_budget' && r.budget_review)budgetEditor(r,revision,pending);
             if(r.action?.type==='stock_count'){
