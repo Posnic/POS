@@ -8172,16 +8172,35 @@ $(function () {
             }
             if(answer==='cancel'){
                 const status=card.children('.assist-cancel-status');
+                const returnToComposer=choices[0].contains(document.activeElement);
                 busy=true;
                 choices.find('button').prop('disabled',true);
                 try{
-                    await request('cash-sales/'+encodeURIComponent(id)+'/cancel',{revision:version});
+                    const result=await request('cash-sales/'+encodeURIComponent(id)+'/cancel',{revision:version});
                     if(revision!==turn)return;
-                    dismiss();status.remove();card.children('strong').first().text(i18n.t('lang_checkout_cancelled','Checkout cancelled.'));onFinish?.(false);
+                    if(result?.cancelled!==true)throw Error(i18n.t('lang_cancel_unverified','Cancellation could not be verified.'));
+                    dismiss();
+                    status.remove();
+                    const notice=card.children('strong').first().addClass('assist-checkout-cancelled')
+                        .attr('role','status').text(i18n.t('lang_checkout_cancelled','Checkout cancelled.'));
+                    if(returnToComposer && document.activeElement===document.body && !panel.prop('hidden')){
+                        input[0].focus({preventScroll:true});
+                        notice[0]?.scrollIntoView({block:'nearest',inline:'nearest'});
+                    }
+                    onFinish?.(false);
                 }catch(error){
                     if(revision!==turn)return;
-                    busy=false;choices.find('button').prop('disabled',false);refreshApprovalButtons();
+                    // The server may have cancelled the draft even if the reply
+                    // was interrupted. Only offer the same idempotent cancellation.
+                    busy=false;
+                    if(pendingCash?.id===key)pendingCash=null;
+                    tools.remove();tender.remove();prompt.remove();card.removeClass('assist-taking-cash');
+                    choices.children().not('[data-cancel-sale]').remove();
                     (status.length?status:$('<div class="assist-cancel-status" role="alert">').appendTo(card)).text(error.message);
+                    const retry=choices.find('[data-cancel-sale]').prop('disabled',false)
+                        .text(i18n.t('lang_retry_checkout_cancel','Retry cancellation'));
+                    if(returnToComposer && document.activeElement===document.body)retry.trigger('focus');
+                    revealReceiptAction(retry[0]);
                 }
                 return;
             }
@@ -8476,7 +8495,9 @@ $(function () {
             const room = area.height - 16;
             // With a software keyboard, prioritise the field and change due
             // if the entire decision cannot fit.
-            const end = bottom - top <= room ? bottom : tender[0].getBoundingClientRect().bottom;
+            const decisionsEnd = choices[0].getBoundingClientRect().bottom;
+            const end = decisionsEnd - top <= room ? decisionsEnd :
+                bottom - top <= room ? bottom : tender[0].getBoundingClientRect().bottom;
             const delta = end + 8 - area.bottom;
             if (delta > 0) feed[0].scrollTop += Math.ceil(delta);
             else if (top < area.top + 8 && end - top <= room)
@@ -8576,7 +8597,8 @@ $(function () {
                                 if(busy||editor||parking||revision!==turn||!target)return;
                                 $(this).remove();
                                 target.focus({preventScroll:true});
-                                (target===received[0]?tender:prompt)[0].scrollIntoView({block:'center',inline:'nearest'});
+                                if(target===received[0])revealPayment();
+                                else prompt[0].scrollIntoView({block:'center',inline:'nearest'});
                             });
                     }
                     (comparison.length?comparison:receiptTable).attr('tabindex','-1')[0].focus({preventScroll:true});
@@ -8853,7 +8875,7 @@ $(function () {
             input.trigger('focus');
         }
     });
-    input.on('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.originalEvent?.isComposing){e.preventDefault();composer.trigger('submit');}});
+    input.on('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.originalEvent?.isComposing){e.preventDefault();composer.trigger('submit',[true]);}});
     const queue=[];
     let editing=null;
     let queuePaused=false;
@@ -9086,12 +9108,12 @@ $(function () {
             enqueue({text:question});renderQueue();drain();
         });
     }
-    composer.on('submit',e=>{
+    composer.on('submit',(e,keyboardChoice=false)=>{
         e.preventDefault();const text=input.val().trim();if(!text||capture||input.val().length>1000)return;
         voiceMessage('');
         if(pendingCash?.awaitingResolution())return;
         const cards=feed.children('.assist-local-file').toArray();
-        input.val('').trigger('input');enqueue({text,attachment:cards.at(-1),cards,cashReview:pendingCash?.id});renderQueue();drain();
+        input.val('').trigger('input');enqueue({text,attachment:cards.at(-1),cards,cashReview:pendingCash?.id,keyboardChoice});renderQueue();drain();
     });
     function pricingSetup(report){
         const outlet=scopeRevision;
@@ -9319,7 +9341,10 @@ $(function () {
             if(r.item_picker)itemPicker($('<div class="assist-item-choice">').appendTo(feed),r.item_picker,revision);
             if(r.cash_review){
                 cashConfirmation(feed,r.cash_review,revision);
-                if(document.activeElement===pending[0]){
+                // Do not interrupt someone composing a follow-up or navigating away.
+                const fromComposer=keyboardChoice && document.activeElement===input[0] &&
+                    !input.val() && !queue.length && !panel.prop('hidden');
+                if(fromComposer || document.activeElement===pending[0]){
                     const cash=feed.find('.assist-sale-review .assist-cash-tender input:enabled').last();
                     (cash.length?cash:input).trigger('focus');
                 }

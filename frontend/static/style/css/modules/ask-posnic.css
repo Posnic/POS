@@ -2712,6 +2712,14 @@
 #ai-assist-chat .assist-taking-cash [data-exact-cash]:hover { background:#8882; }
 #ai-assist-chat .assist-taking-cash input:disabled ~ [data-exact-cash] { display:none; }
 #ai-assist-chat .assist-taking-cash [data-exact-cash]:focus-visible { outline:2px solid currentColor; outline-offset:2px; }
+#ai-assist-chat .assist-cancel-status {
+    margin-top:12px; padding:10px 12px; border-radius:8px; line-height:1.5;
+    color:#713b06; background:#fff4df; border-inline-start:3px solid #be6b09;
+    font-weight:600; overflow-wrap:anywhere;
+}
+#ai-assist-chat .assist-cash-decision [data-cancel-sale]:only-child {
+    grid-column:1/-1; min-height:44px; font-weight:600;
+}
 #ai-assist-chat .assist-cash-decision { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
 #ai-assist-chat .assist-cash-decision button {
     min-height:44px; justify-content:center; padding:7px 10px; border-radius:9px;

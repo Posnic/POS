@@ -22284,6 +22284,185 @@ test('selected customer credit sale books one unpaid receipt and preserves the n
     outstanding:bills[0].payment_pending,customer:bills[0].customer_name,status:bills[0].payment_status,stock,receiptCount:bills.length},null,2));
 });
 
+if(process.env.ASSIST_TASK_DIR)for(const width of [320,390,768,1440])
+test('cash task keeps decisions visible during keyboard underpayment recovery at '+width,async t=>{
+  const dir=process.env.ASSIST_TASK_DIR;
+  const {prompt,balances}=await compoundBasket();
+  const before=await balances();
+  const {page,panel,audit}=await openReviewWidget(t,width,dir,null,false,width<500?680:890);
+  await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}]);
+  const actions=[],states=[],errors=[];
+  page.on('pageerror',err=>errors.push(err.message));
+  const start=performance.now();
+  let inspection=0;
+  const press=async key=>{
+    await page.keyboard.press(key);
+    actions.push(key);
+  };
+  const field='.assist-cash-tender input';
+  const focus=async selector=>page.waitForFunction(s=>document.activeElement.matches(s),{timeout:3000},selector);
+  const capture=async stage=>{
+    const now=performance.now();
+    const state=await page.evaluate(()=>{
+      const feed=document.querySelector('.assist-feed').getBoundingClientRect();
+      const rect=el=>{
+        const {top,bottom,left,right,height}=el.getBoundingClientRect();
+        return {name:el.getAttribute('aria-label')||el.innerText||el.id,top,bottom,left,right,height,
+          visible:top>=feed.top && bottom<=feed.bottom && left>=0 && right<=innerWidth};
+      };
+      return {focus:document.activeElement.id||document.activeElement.innerText,stageText:document.querySelector('.assist-cash-tender output')?.textContent,
+        controls:[...document.querySelectorAll('.assist-cash-tender input,.assist-cash-tender button,.assist-cash-decision button,.assist-completed button,.assist-completed a')]
+          .filter(el=>el.offsetHeight).map(rect),
+        overflow:document.querySelector('.assist-feed').scrollWidth>document.querySelector('.assist-feed').clientWidth+1};
+    });
+    states.push({stage,...state});
+    await panel.screenshot({path:path.join(dir,width+'-'+stage+'.png')});
+    await audit(stage);
+    inspection+=performance.now()-now;
+  };
+  await press('Tab');
+  await focus('#ai-assist-launch');
+  await press('Enter');
+  await focus('#ai-assist-chat textarea');
+  await page.keyboard.type(prompt);
+  actions.push(prompt);
+  await press('Enter');
+  await page.waitForSelector(field,{visible:true});
+  await focus(field);
+  await page.keyboard.type('20');
+  actions.push('20');
+  await capture('short');
+  const pay='[aria-label="Confirm cash received"]';
+  assert.equal(await page.$eval(pay,b=>b.disabled),true);
+  assert.match(states[0].stageText,/Balance due.*30\.00/);
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+  await press('Tab');
+  await focus('[data-exact-cash]');
+  await press('Enter');
+  await focus(field);
+  await capture('corrected');
+  assert.match(states[1].stageText,/Change due.*0\.00/);
+  assert.equal(await page.$eval(pay,b=>b.disabled),false);
+  assert.deepEqual(await balances(),before);
+  await press('Tab');
+  await press('Tab');
+  await focus(pay);
+  await press('Enter');
+  await page.waitForSelector('.assist-sale-saved',{visible:true});
+  const elapsedMs=performance.now()-start-inspection;
+  await capture('complete');
+  const after=await balances();
+  const bills=await db.collection('sales').find(scope,{projection:{_id:0,sales_total:1,payment_status:1,cash_received:1,change_due:1}}).toArray();
+  const calls=await page.evaluate(()=>window.events.filter(e=>e.question||e.route.endsWith('/confirm'))
+    .map(e=>({question:e.question,route:e.route,status:e.status,answer:e.response.answer})));
+  fs.writeFileSync(path.join(dir,width+'-task.json'),JSON.stringify({width,actions,states,elapsedMs,errors,bills,calls,before,after,url:new URL(page.url()).pathname}));
+  assert.deepEqual(errors,[]);
+  assert.deepEqual(bills,[{sales_total:50,cash_received:50,change_due:0,payment_status:'Paid'}]);
+  assert.deepEqual(after,[8,9,10]);
+  assert.equal(calls.length,2);
+  assert.ok(calls.every(c=>c.status===200));
+  assert.equal(page.url(),url+'/fixture');
+  for(const state of states){
+    assert.ok(!state.overflow && state.controls.length>0,state.stage);
+    for(const control of state.controls)assert.ok(control.visible && control.height>=24,JSON.stringify(control));
+  }
+});
+
+if(process.env.ASSIST_TASK_DIR)for(const width of [320,390,768,1440])
+test('cash task cancels by keyboard and restores the composer without posting a sale at '+width,async t=>{
+  const dir=process.env.ASSIST_TASK_DIR;
+  const {prompt,balances}=await compoundBasket();
+  const snapshot=async()=>({stock:await balances(),sales:await db.collection('sales').countDocuments(scope),
+    payments:await db.collection('transaction').countDocuments(scope),movements:await db.collection('stocklogs').countDocuments(scope)});
+  const before=await snapshot();
+  const {page,panel,audit}=await openReviewWidget(t,width,dir,null,false,width<500?680:890);
+  const actions=[],errors=[];
+  page.on('pageerror',err=>errors.push(err.message));
+  const press=async key=>{await page.keyboard.press(key);actions.push(key);};
+  const start=performance.now();
+  await press('Tab');
+  await press('Enter');
+  await page.waitForSelector('#ai-assist-chat textarea:enabled',{visible:true});
+  await page.keyboard.type(prompt);
+  actions.push(prompt);
+  await press('Enter');
+  await page.waitForSelector('.assist-cash-tender input',{visible:true});
+  await page.waitForFunction(()=>document.activeElement.matches('.assist-cash-tender input'));
+  // Drop only the first acknowledgement after the real server write.
+  const interrupted=width===320 || width===768;
+  if(interrupted)await page.evaluate(()=>{
+    const request=window.PosnicPro.request;
+    window.PosnicPro.request=(options,ok,fail)=>request(options,response=>{
+      if(options.url.endsWith('/cancel')){
+        window.PosnicPro.request=request;
+        return ok({type:'success',data:{}});
+      }
+      ok(response);
+    },fail);
+  });
+  for(let n=0;n<4;n++)await press('Tab');
+  assert.ok(await page.evaluate(()=>document.activeElement.matches('[data-cancel-sale]')));
+  await press('Enter');
+  let inspection=0;
+  if(interrupted){
+    await page.waitForSelector('.assist-cancel-status',{visible:true});
+    const now=performance.now();
+    assert.ok(await page.evaluate(()=>document.activeElement.matches('[data-cancel-sale]')));
+    assert.equal(await page.$('.assist-cash-tender,[data-pending-change]'),null);
+    assert.equal(await page.$('.assist-checkout-cancelled'),null);
+    await audit('retry');
+    await panel.screenshot({path:path.join(dir,width+'-retry.png')});
+    inspection=performance.now()-now;
+    await press('Enter');
+  }
+  await page.waitForSelector('.assist-checkout-cancelled',{visible:true});
+  const elapsedMs=performance.now()-start-inspection;
+  await audit('cancelled');
+  await panel.screenshot({path:path.join(dir,width+'-cancelled.png')});
+  const result=await page.evaluate(()=>{
+    const notice=document.querySelector('.assist-checkout-cancelled'),area=document.querySelector('.assist-feed').getBoundingClientRect();
+    const box=notice.getBoundingClientRect();
+    return {message:notice.innerText,visible:box.top>=area.top && box.bottom<=area.bottom,
+      focused:document.activeElement.matches('#ai-assist-chat textarea'),review:window.events.find(e=>e.question).response.cash_review,
+      calls:window.events.filter(e=>e.question||e.route.endsWith('/cancel')).map(e=>({route:e.route,status:e.status,answer:e.response.answer}))};
+  });
+  const record=await db.collection('assist_cash_reviews').findOne({_id:new ObjectId(result.review)});
+  assert.equal(record.cancelled,true);
+  const refused=await post('cash-sales/'+result.review+'/confirm',{revision:0},{status:403,envelope:true});
+  const after=await snapshot();
+  fs.writeFileSync(path.join(dir,width+'-cancel.json'),JSON.stringify({width,actions,errors,elapsedMs,before,after,result,interrupted,
+    cancelled:record.cancelled,refused,url:new URL(page.url()).pathname}));
+  assert.deepEqual(errors,[]);
+  assert.deepEqual(before,after);
+  assert.equal(page.url(),url+'/fixture');
+  assert.equal(result.message,'Checkout cancelled.');
+  assert.ok(result.focused && result.visible);
+  assert.deepEqual(result.calls.map(c=>c.status),interrupted?[200,200,200]:[200,200]);
+  assert.equal(await page.$('.assist-cash-decision,.assist-cash-tender,.assist-draft-badge'),null);
+});
+
+if(process.env.ASSIST_TASK_DIR)test('cash task leaves a follow-up intact while checkout loads',async t=>{
+  const {prompt}=await compoundBasket();
+  const {page}=await openReviewWidget(t,390,process.env.ASSIST_TASK_DIR,null,false,680);
+  await page.click('#ai-assist-launch');
+  await page.evaluate(()=>{
+    const request=window.PosnicPro.request;
+    window.PosnicPro.request=(options,ok,fail)=>request(options,response=>{
+      if(options.url==='ask-posnic/ask')window.deliverCheckout=()=>ok(response);
+      else ok(response);
+    },fail);
+  });
+  await page.keyboard.type(prompt);
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(()=>typeof window.deliverCheckout==='function');
+  await page.keyboard.type('Add a note');
+  await page.evaluate(()=>window.deliverCheckout());
+  await page.waitForSelector('.assist-cash-tender input',{visible:true});
+  assert.equal(await page.evaluate(()=>document.activeElement.value),'Add a note');
+  assert.equal(await page.$eval('.assist-cash-tender input',el=>el.value),'');
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
 async function compoundBasket() {
   const customer=new ObjectId();
   await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
