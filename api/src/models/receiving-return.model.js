@@ -16,7 +16,9 @@ function allocate(value, returned, units, currency) {
   return { retained: (minor - credit) / currency.factor, returned: credit / currency.factor };
 }
 
-const reviewProjection = { items:1, receiving_status:1, stock_movement_pending:1, source_po_id:1, currencyDigits:1,
+const currencyProjection = { currencyCode:1, currency_code:1, currencySymbol:1, currency_symbol:1,
+  currency:1, currency_type:1, currency_text:1, currency_digits:1, currencyDigits:1 };
+const reviewProjection = { ...currencyProjection, items:1, receiving_status:1, stock_movement_pending:1, source_po_id:1,
   balance:1, due_amount:1, payment_status:1, receiving_id:1, receiving_number:1, supplier_id:1, supplier_name:1 };
 
 function reviewRevision(receipt) {
@@ -415,6 +417,7 @@ function matchesReview(receipt, returnId, payload) {
   const lines = event.returnValue;
   if (!Array.isArray(lines) || lines.length !== payload.lines.length || !lines.length) return false;
   const currency = money.snapshot(receipt);
+  if (payload.expected.unit !== undefined && payload.expected.unit !== (currency.currencyCode || currency.currencySymbol)) return false;
   if (currency.currencyDigits !== payload.expected.digits) return false;
   const byItem = new Map(lines.map(line=>[String(line.item_id),line]));
   if (byItem.size !== lines.length) return false;
@@ -432,4 +435,4 @@ function matchesReview(receipt, returnId, payload) {
     money.toMinor(event.excess_credit,currency) === split.excess;
 }
 
-module.exports = { matchesReview, dueFields:trackedDues, returnReceivingOrder, reviewProjection, reviewRevision, allocate, lineGross };
+module.exports = { currencyProjection, matchesReview, dueFields:trackedDues, returnReceivingOrder, reviewProjection, reviewRevision, allocate, lineGross };

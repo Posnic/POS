@@ -26685,6 +26685,26 @@ if(process.env.ASSIST_REPLY_WEB)test('approval readback in Chrome checks status 
   fs.writeFileSync(require('path').join(dir,'readback.json'),JSON.stringify(rows,null,2));
 });
 
+test('supplier return retains the third decimal through approval and retry',async()=>{
+  await call(assistant+'preferences',{method:'PUT',body:{allowed_actions:['purchase_return']}});
+  const receipts=db.collection('receivings'),sku=await item('PRECISION',{available_quantity:12});
+  const {insertedId}=await receipts.insertOne({...scope,date:new Date(),receiving_id:'KW-125',
+    receiving_status:'Received',currency_code:'KWD',currency_digits:3,balance:1.125,
+    items:[{item_id:String(sku),item_name:'Coffee',item_quantity:3,item_price:3.333,total_amount:10}]});
+  const preview=await ask('Return two coffee from purchase KW-125');
+  assert.deepEqual(preview.presentation.rows,[['Coffee',2,'6.667']]);
+  for(let attempt=0;attempt<2;attempt++){
+    const request={token:preview.purchase_return_token};
+    if(attempt===0)assert.equal((await post('actions/confirm',request)).status,'completed');
+    else await post('actions/confirm',request,{status:400});
+    const saved=await receipts.findOne({_id:insertedId});
+    assert.equal(saved.items_return.length,1);
+    assert.equal(saved.items_return_total,6.667);
+    assert.equal(saved.items_return[0].returnArray.excess_credit,5.542);
+    assert.equal(saved.items[0].item_quantity,1);
+  }
+});
+
 test('numbered supplier returns refuse ambiguous, deleted and foreign purchase numbers',async()=>{
   await call(assistant+'preferences',{method:'PUT',body:{allowed_actions:['purchase_return']}});
   const receipts=db.collection('receivings'),sku=await item('REF-UNIQUE');
@@ -26701,6 +26721,13 @@ test('numbered supplier returns refuse ambiguous, deleted and foreign purchase n
     assert.equal(response.link,'#/receivings');
     assert.ok(!response.purchase_return_token && !response.presentation);
   }
+  await receipts.updateOne({receiving_id:'ID-007'},{$set:{currency_code:'KWD',currency_digits:3}});
+  const preview=await ask('Send back one coffee from purchase ID-007');
+  assert.match(preview.presentation.title,/KWD$/);
+  assert.equal(preview.presentation.rows[0][2],'5.000');
+  await receipts.updateOne({receiving_id:'ID-007'},{$set:{currency_code:'BHD'}});
+  await post('actions/confirm',{token:preview.purchase_return_token},{status:400});
+  assert.equal((await receipts.findOne({receiving_id:'ID-007'})).items[0].item_quantity,2);
   const selected=await ask('Send back one coffee from purchase ID-007');
   assert.ok(selected.purchase_return_token);
   await receipts.updateOne({receiving_id:'ID-007'},{$set:{receiving_number:'NEW-007'}});
@@ -26719,7 +26746,7 @@ if(process.env.SUPPLIER_RETURN_WEB)test('numbered supplier return verifies stock
   for(const [width,height] of [[320,568],[390,844],[768,1024],[1440,900]]){
     const sku=await item('FILTER-'+width,{available_quantity:12});
     const number='GRN-00'+width;
-    const doc={...scope,receiving_id:'RCV-'+width,receiving_number:number,supplier_name:'Lake Foods',
+    const doc={...scope,receiving_id:'RCV-'+width,receiving_number:number,supplier_name:'Lake Foods',currencyCode:'INR',
       date:new Date('2025-02-11'),receiving_status:'Received',balance:3.15,due_amount:3.15,
       items:[{item_id:String(sku),item_name:'Filter coffee',item_quantity:3,item_price:3.33,total_amount:10}]};
     const ids=(await receipts.insertMany([{...doc},{...doc,branch_id:otherBranch},
@@ -26745,6 +26772,7 @@ if(process.env.SUPPLIER_RETURN_WEB)test('numbered supplier return verifies stock
     const result=await page.evaluate(()=>evidenceResult.json.data);
     assert.equal(result.link,'#/receivings/'+ids[0]+'/return',result.answer);
     assert.ok(result.purchase_return_token,result.answer);
+    assert.equal(result.presentation.title,'Return purchase RCV-'+width+' · INR');
     assert.deepEqual(result.presentation.rows,[['Filter coffee',2,'6.67']]);
     assert.deepEqual(result.presentation.stats,[['Total return credit','6.67'],['Applied to balance','3.15'],
       ['Excess credit','3.52'],['Remaining due','0.00']]);

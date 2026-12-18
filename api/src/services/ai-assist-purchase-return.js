@@ -94,8 +94,9 @@ async function prepareReturn(req,request,receipt,preferences,data) {
       stats.push(['Applied to balance',format(applied)],['Excess credit',format(split.excess)],
         ['Remaining due',format(outstanding-applied)]);
     }
-    const expected = {digits:currency.currencyDigits,credits,split};
-    data.presentation = {version:1,title:'Return purchase '+name,stats,columns:['Item','Return quantity','Return amount'],rows};
+    const unit = currency.currencyCode || currency.currencySymbol;
+    const expected = {digits:currency.currencyDigits,unit,credits,split};
+    data.presentation = {version:1,title:'Return purchase '+name+(unit ? ' · '+unit : ''),stats,columns:['Item','Return quantity','Return amount'],rows};
     const reference = receipt.receiving_number && receipt.receiving_number !== name ? ' ('+receipt.receiving_number+')' : '';
     data.answer = 'Confirm the goods going back to '+(receipt.supplier_name || 'the supplier')+' for purchase '+name+reference+'.';
     const review={answer:data.answer,presentation:data.presentation};
