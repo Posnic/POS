@@ -2946,12 +2946,17 @@ class ItemRepository extends BaseModel {
           {$sort:{available_quantity:1,name:1,_id:1}},
         ],{allowDiskUse:true})};
       }
-      const [pageResult] = await collection.aggregate([...watchlist,
+      const preview = context.assistStockPreview === true && resolvedBranch && resolvedLicense;
+      const pipeline = [...watchlist,
+        ...(preview ? [{ $project: { name: 1, item_name: 1, available_quantity: 1 } }] : []),
         { $facet: {
           count: [{ $count: 'total' }],
           items: [{ $sort: { available_quantity: 1, name: 1, _id: 1 } }, { $skip: skip }, { $limit: parsedLimit }],
         } },
-      ]).toArray();
+      ];
+      const [pageResult] = preview
+        ? await require('../utils/stock-report-query')(collection, pipeline)
+        : await collection.aggregate(pipeline).toArray();
       const total = pageResult.count[0]?.total || 0;
       const items = pageResult.items;
 

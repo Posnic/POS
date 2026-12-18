@@ -10089,9 +10089,78 @@ test('business review assembles outlet trends, sale categories and the payment b
   assert.equal(previous.intent,'business_performance');assert.equal(previous.period,'week');
 });
 
+test('stock health batches only identical pending reads and does not reuse outstanding or failed reads',async()=>{
+  const query=require('../../src/utils/stock-report-query');
+  const client={},calls=[];
+  let release,started;
+  const dispatched=new Promise(resolve=>{started=resolve;});
+  const hold=new Promise(resolve=>{release=resolve;});
+  const collection={client,namespace:'one.sales',aggregate(pipeline){
+    const id=calls.push(pipeline);
+    return {async toArray(){
+      if(id===1){started();await hold;}
+      return [id];
+    }};
+  }};
+  const run=(fields={},source=collection)=>query(source,[{$match:{...scope,date:new Date(0),...fields}}]);
+  const first=run(),second=run();
+  await dispatched;
+  try{
+    const reads=await Promise.all([run(),run({branch_id:otherBranch}),run({license:new ObjectId()}),
+      run({date:new Date(1)}),run({license:String(license)}),run({},{...collection,namespace:'two.sales'}),
+      run({},{...collection,client:{}})]);
+    assert.equal(new Set(reads.flat()).size,7);
+    assert.equal(calls.length,8);
+  }finally{release();}
+  assert.deepEqual(await Promise.all([first,second]),[[1],[1]]);
+  const fail={...collection,aggregate(){throw new Error('read interrupted');}};
+  const errors=await Promise.allSettled([run({},fail),run({},fail)]);
+  for(const r of errors)assert.equal(r.reason.message,'read interrupted');
+  assert.deepEqual(await run(),[9]);
+});
+
+test('stock health combines equal ranks with signed movement and refreshes changed balances',async()=>{
+  const tea=await item('T',{name:'Tea',available_quantity:4,qty:99});
+  const milk=await item('M',{name:'Milk',available_quantity:4});
+  const rice=await item('R',{name:'Rice',available_quantity:4});
+  const jam=await item('J',{name:'Jam',available_quantity:4});
+  const receipt={...scope,date:new Date(),sale_process:'Add',payment_status:'Paid'};
+  await db.collection('sales').insertOne({...receipt,items:[{item_id:tea,item_quantity:2},{item_id:milk,item_quantity:-1}]});
+  const report=()=>ask('Show inventory health today');
+  const before=await report();
+  const names=part=>part.rows.map(([name])=>name);
+  assert.deepEqual(names(before.presentations[1]),['Milk','Jam','Rice','Tea']);
+  assert.deepEqual(names(before.presentations[2]),['Jam','Rice']);
+  assert.equal(before.presentations[0].rows.find(([name])=>name==='Tea')[1],4);
+  await db.collection('items').updateOne({_id:rice},{$set:{available_quantity:0}});
+  await db.collection('sales').insertOne({...receipt,items:[{item_id:jam,item_quantity:3}]});
+  const after=await report();
+  assert.deepEqual(names(after.presentations[1]),['Milk','Tea','Jam']);
+  assert.deepEqual(after.presentations[2].rows,[]);
+  assert.equal(after.presentations[0].rows.find(([name])=>name==='Rice')[1],0);
+});
+
 test('stock health load verifies both rankings across catalog sizes and simultaneous users',
-  {skip:!process.env.ASSIST_STOCK_LOAD},async()=>{
+  {skip:!process.env.ASSIST_STOCK_LOAD},async t=>{
   const question='Show my inventory health today';
+  const collection=require('mongodb').Collection.prototype;
+  const aggregate=collection.aggregate;
+  let scans=0,previews=0,timings=[];
+  t.mock.method(collection,'aggregate',function(pipeline,...args){
+    if(this.collectionName==='sales' && pipeline.some(stage=>stage.$unionWith?.coll==='items'))scans++;
+    if(this.collectionName==='items' && pipeline.some(stage=>stage.$facet?.items))previews++;
+    const cursor=aggregate.call(this,pipeline,...args);
+    if(pipeline.some(stage=>stage.$unionWith?.coll==='items' || stage.$facet?.items)){
+      const read=cursor.toArray.bind(cursor);
+      cursor.toArray=async()=>{
+        const start=performance.now();
+        const rows=await read();
+        timings.push({source:this.collectionName,ms:performance.now()-start});
+        return rows;
+      };
+    }
+    return cursor;
+  });
   const users=db.collection('users');
   const second=new ObjectId();
   await users.insertOne({...await users.findOne({_id:owner}),_id:second,username:'inventory reviewer'});
@@ -10117,6 +10186,8 @@ test('stock health load verifies both rankings across catalog sizes and simultan
     const expected=Array.from({length:count/2},(_,i)=>2*i).sort((a,b)=>b%100-a%100||a-b)
       .slice(0,10).map(i=>['Tea SKU-'+String(i).padStart(6,'0'),0,1+i%100,'pack']);
     const samples=[];
+    scans=previews=0;
+    timings=[];
     let example;
     for(let round=0;round<10;round++)await Promise.all(actors.map(async (bearer,user)=>{
       const start=performance.now();
@@ -10130,7 +10201,9 @@ test('stock health load verifies both rankings across catalog sizes and simultan
       example=result.presentations.slice(1).map(({title,rows,stats})=>({title,rows,stats}));
     }));
     const sorted=samples.map(s=>s.ms).sort((a,b)=>a-b);
-    sizes.push({count,expected,example,samples,p50:sorted[9],p95:sorted[18],p99:sorted[19]});
+    assert.ok(scans>=10 && scans<=20);
+    assert.ok(previews>=10 && previews<=20);
+    sizes.push({count,scans,previews,timings,expected,example,samples,p50:sorted[9],p95:sorted[18],p99:sorted[19]});
     require('node:fs').writeFileSync(process.env.ASSIST_STOCK_LOAD,JSON.stringify({node:process.version,question,sizes}));
   }
   await post('ask',{question},{bearer:staffToken,status:403});

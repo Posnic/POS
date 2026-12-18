@@ -17,6 +17,7 @@ function scopedMatch(model, range) {
 const string = (value) => ({ $convert: { input: value, to: 'string', onError: '', onNull: '' } });
 const number = (value) => ({ $convert: { input: value, to: 'double', onError: 0, onNull: 0 } });
 const segments = require('./ai-assist-customer-segments');
+const stockQuery = require('../utils/stock-report-query');
 
 async function read(model, range, intent) {
   const match = scopedMatch(model, range);
@@ -83,9 +84,7 @@ async function read(model, range, intent) {
   } else if (intent === 'customer_segments') {
     return segments.read(model,sales,match);
   } else throw new Error('Unsupported commerce insight.');
-  const result = await sales
-    .aggregate(pipeline, { maxTimeMS: 15000, allowDiskUse: true })
-    .toArray();
+  const result = await stockQuery(sales, pipeline);
   const data = result[0] || {};
   if (intent === 'inventory_health') {
     return {

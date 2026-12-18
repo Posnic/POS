@@ -1859,7 +1859,7 @@ class AskPosnicController {
       async function outletLowStock() {
         const ItemService = require('../services/item.service');
         const result = await new ItemService().getLowStockItems(
-          { limit: 50 }, { branchId: model.branchId, licenseId: model.licenseId }
+          { limit: 50 }, { branchId: model.branchId, licenseId: model.licenseId, assistStockPreview: true }
         );
         if (!result?.status) throw new Error('Could not read current outlet stock.');
         return assistant.answerOverview('low_stock', {
