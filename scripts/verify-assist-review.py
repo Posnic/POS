@@ -2512,6 +2512,47 @@ def verify(archive):
                             and any("damaged return loss reconciles" in l for l in lines), "Return loss workflow checks")
             check_damage_loss()
 
+        earnings_root = "Retest/earnings-check/"
+        if 'id="proof117"' in page or any(k.startswith(earnings_root) for k in names):
+            def check_earnings_exports():
+                import csv
+                rev = archive.read(earnings_root+"revision.txt").decode()
+                require('id="proof117"' in page and re.fullmatch("[a-f0-9]{40}", rev) and rev in page, "Earnings revision")
+                damaged = read(earnings_root+"damage.json")
+                require([r["width"] for r in damaged]==[320,390,768,1440], "Damaged return widths")
+                for sample in damaged:
+                    rows = list(csv.reader(sample["csv"].splitlines()))
+                    require(len(rows)==2 and rows[1][:10]==["INR","0"]+["0.00"]*5+["7.25","0.00","-7.25"]
+                            and "7.25 at original cost" in sample["text"]
+                            and archive.read(earnings_root+sample["image"]).startswith(b"\x89PNG"), "Damage CSV")
+                records = read(earnings_root+"checks.json")
+                require(len(records)==96 and len({r["image"] for r in records})==96, "Earnings captures")
+                for r in records:
+                    layout = r["layout"]
+                    capture = archive.read(earnings_root+r["image"])
+                    require(layout["overflow"]<=1 and not layout["violations"] and layout["checks"]>0 and
+                            capture.startswith(b"\x89PNG\r\n\x1a\n"), "Earnings screenshot and layout")
+                for width in (320,390,768,1440):
+                    for intent in ("profit","financial_summary","gross_profit"):
+                        group = [r for r in records if r["width"]==width and r["key"]==intent]
+                        require(len(group)==8 and "Earnings changed" in group[-1]["status"], "Stale report rejection")
+                        errors = group[-2]["rejected"]
+                        faults = {"precision","gross","bills","duplicate","omitted","stale","changed tax"}
+                        gross = intent=="gross_profit"
+                        if not gross:
+                            faults.update(["net","expenses"])
+                        require(len(errors)==len(faults) and {e["fault"] for e in errors}==faults and
+                                all(e["files"]==1 and not e["disabled"] and "could not be verified" in e["error"]
+                                    for e in errors), "Invalid earnings export accepted")
+                        rows = list(csv.reader(group[-1]["csv"].splitlines()))
+                        expected = [["INR","2","55.00","25.00","130.00","73.00","57.00","8.75","48.25"],
+                                    ["KWD","1","0.000","0.110","3.345","2.123","1.222","0.322","0.900"],
+                                    ["USD","1","0.00","5.00","80.00","95.00","-15.00","0.00","-15.00"]]
+                        require([r[:-3] for r in rows[1:]]==[r[:7] if gross else r for r in expected]
+                                and rows[0][-4]==("Gross profit" if gross else "Net profit")
+                                and all(r[-1]=="Asia/Kolkata" for r in rows[1:]), "Earnings CSV mismatch")
+            check_earnings_exports()
+
         for name, start, stop, step in (("Cash previews", 0, 100, 2), ("Receipts", 1, 100, 2), ("Combined", 0, 100, 1)):
             row = f"<tr><td>{name}</td>"
             for records in (attempts, replay):

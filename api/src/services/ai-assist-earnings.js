@@ -152,6 +152,10 @@ async function read(req,model,intent,period,current,previous,explain=false) {
       }
       if (report.presentation && row.tax) report.presentation.note='Recorded sales tax excluded · '+fmt(row.tax)+'. '+(report.presentation.note||'');
     }
+    if (!gross && row.damage_loss && report.presentation && !previous) {
+      report.presentation.note=(report.presentation.note||'')+
+        ' Damaged returns reduce net profit by '+fmt(row.damage_loss)+' at original cost. They create no additional cash payment.';
+    }
     for (const view of report.presentations||[report.presentation]) if (view) {
       view.currencyDigits=digits;
       if (code) {

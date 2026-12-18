@@ -1,5 +1,9 @@
 # AI Assist capability discovery
 
+## Checking an earnings export
+
+Use **Download full CSV** on a gross profit, net profit or financial summary report over a secure connection. The API checks the signed-in user's current outlet, permissions, report period and figures again. The widget reconciles the amounts in each currency against the report and checks the complete file data against its original fingerprint. If costs or receipts changed, ask for a fresh report. A failed check saves no file.
+
 ## Damaged returns in earnings
 
 For a reviewed damaged return, the original receipt cost of the non-resalable units reduces net profit on the return date. The same loss appears separately in the net earnings export. A normal restock incurs no such loss. Cash flow reflects the refund only. This is a reporting calculation over saved returns and creates no extra debit. Verify the original cost and posting status before relying on figures if Assist withholds net profit. Older records with no condition cannot establish damage.

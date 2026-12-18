@@ -3733,10 +3733,12 @@ $(function () {
         category_performance:{url:'sales/categorySalesReportTable',fields:{name:'Category',item_quantity:'Quantity sold',total_amount:'Total'}},
         payment_mix:{url:'sales/paymentSalesTranscationReportTable',fields:{sales_id:'Receipt',payment_mode:'Payment method',report_amount:'Amount'}}
     };
-    function csvRow(values){
-        return values.map(value=>{
+    function csvRow(values, signedAmounts){
+        return values.map((value,index)=>{
             let text=String(value??'');
-            if(typeof value==='string'&&/^\s*[=+@-]|^[\t\r\n]/.test(text))text="'"+text;
+            // Keep verified fixed-point losses at the original precision.
+            const loss=signedAmounts instanceof Set && signedAmounts.has(index) && /^-\d+(?:\.\d{1,4})?$/.test(text);
+            if(!loss && typeof value==='string'&&/^\s*[=+@-]|^[\t\r\n]/.test(text))text="'"+text;
             return '"'+text.replace(/"/g,'""')+'"';
         }).join(',')+'\r\n';
     }
@@ -4018,6 +4020,65 @@ $(function () {
         const rows=verified.views[index].rows;
         return selected?selected.map(i=>rows[i]):rows;
     }
+    // Check each statement against the displayed figures and independently
+    // reproduce the server fingerprint before writing any CSV bytes.
+    async function verifyEarnings(report,file) {
+        const fail=()=>{throw Error('The earnings figures could not be verified. Run the report again.');};
+        const {branch_id,from,to}=report.scope;
+        const {gross,damage,check}=report.earnings_export;
+        if(typeof gross!=='boolean' || gross!==(report.intent==='gross_profit') ||
+           (damage!==undefined && (damage!==true || gross)) || !file || file.check!==check ||
+           !Array.isArray(file.rows) || !file.rows.length)fail();
+        const views=report.presentations||[report.presentation];
+        const seen=new Set();
+        for(const row of file.rows){
+            if(!Array.isArray(row) || row.length!==(gross?7:damage?10:9))fail();
+            const [code,bills,returns,tax,revenue,cogs,profit]=row;
+            if(typeof code!=='string' || !code || seen.has(code) || !Number.isSafeInteger(bills) || bills<0)fail();
+            seen.add(code);
+            const matches=views.filter(view=>view?.title?.endsWith(' · '+code));
+            if(matches.length!==1)fail();
+            const view=matches[0],digits=view.currencyDigits;
+            if(!Number.isInteger(digits) || digits<0 || digits>4)fail();
+            const pattern=new RegExp('^-?(?:0|[1-9][0-9]*)'+(digits?'\\.[0-9]{'+digits+'}':'')+'$');
+            const minor=(value,signed=false)=>{
+                if(typeof value!=='string' || value.length>24 || !pattern.test(value) || (!signed && value.startsWith('-')))fail();
+                return BigInt(value.replace('.',''));
+            };
+            const same=(pairs,label,value)=>{
+                const fields=pairs?.filter(pair=>pair[0]===label);
+                if(fields?.length!==1 || fields[0][1]!==value)fail();
+            };
+            minor(returns);
+            minor(tax);
+            if(minor(revenue)-minor(cogs)!==minor(profit,true))fail();
+            const simple=report.intent==='profit';
+            same(view.stats,'Bills',String(bills));
+            same(view.rows,simple?'Sales revenue':'Sales before tax',revenue);
+            same(view.rows,'Cost of goods sold',cogs);
+            same(report.intent==='financial_summary'?view.rows:view.stats,'Gross profit',profit);
+            if(!simple){
+                same(view.stats,'Sales tax excluded',tax);
+                same(view.stats,'Returns deducted',returns);
+            }
+            if(!gross){
+                const [expenses,net]=row.slice(-2);
+                const loss=damage?minor(row[7]):0n;
+                const excluded=expenses==='Excluded by outlet';
+                if(minor(profit,true)-loss-(excluded?0n:minor(expenses))!==minor(net,true))fail();
+                if(loss)same(view.rows,'Damaged returns',row[7]);
+                else if(view.rows.some(r=>r[0]==='Damaged returns'))fail();
+                if(!excluded)same(view.rows,'Cash book expenses',expenses);
+                else if(view.rows.some(r=>r[0]==='Cash book expenses'))fail();
+                same(view.stats,'Net profit',net);
+                if(!simple)same(view.rows,'Net profit',net);
+            }
+        }
+        if(!window.crypto?.subtle)throw Error('Use a secure POS connection to verify this report.');
+        const bytes=new TextEncoder().encode(JSON.stringify([branch_id,from,to,gross,file.rows]));
+        const digest=await window.crypto.subtle.digest('SHA-256',bytes);
+        if(Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('')!==check)fail();
+    }
     function reportActions(report,saved=false){
         if(report.intent==='purchase_receive' || !consistentStockAge(report) || !consistentQuoteFunnel(report) || !consistentProfit(report) || !consistentForecast(report) || !consistentSalesTrend(report))return;
         if(report.intent==='settlement_review' && report.scope?.branch_id)return settlementActions(report);
@@ -4238,9 +4299,10 @@ $(function () {
                 const headings=['Currency','Bills','Returns already deducted','Sales tax excluded','Sales before tax','Cost of goods sold','Gross profit'];
                 if(summary.damage)headings.push('Damaged returns');
                 if(!summary.gross)headings.push('Cash Book debits','Net profit');
-                if(verified?.check!==summary.check || !Array.isArray(verified.rows) || !verified.rows.length ||
-                    !verified.rows.every(r=>Array.isArray(r) && r.length===headings.length))throw Error('Run the earnings report again.');
-                const lines=verified.rows.map(row=>csvRow([...row.map((v,i)=>i>1 && /^-\d+(?:\.\d+)?$/.test(v)?Number(v):v),from,to,timezone]));
+                await verifyEarnings(report,verified);
+                if(!current())return 0;
+                const signed=new Set([6,headings.length-1]);
+                const lines=verified.rows.map(row=>csvRow([...row,from,to,timezone],signed));
                 saveCsv(['\uFEFF',csvRow([...headings,'From UTC','To UTC','Outlet time zone']),...lines],'earnings');
                 return lines.length;
             });

@@ -57,6 +57,40 @@ module.exports=async function checkProfit(t,{url,token,branch,db,verified,actual
     await page.waitForFunction(()=>window.exports.length===1);
     const csv=await page.evaluate(()=>window.exports[0].text());
     assert.match(csv,key==='gross_profit'?/Gross profit/:/Net profit/);
+    // Replay malformed copies locally after the signed HTTP download. A
+    // matching check string alone must never be enough to produce a file.
+    const file=verified.find(v=>v.reply.intent===key).file;
+    assert.ok(csv.includes('"-15.00"'));
+    const amounts=csv.trim().split(/\r?\n/).slice(1).map(line=>line.split(',').slice(0,-3).map(s=>JSON.parse(s)));
+    assert.deepEqual(amounts,file.rows.map(row=>row.map(String)));
+    const rejected=[];
+    for(const fault of ['precision','gross','bills','duplicate','omitted','stale','changed tax',...(key==='gross_profit'?[]:['net','expenses'])]){
+      const changed=structuredClone(file),row=changed.rows[0];
+      if(fault==='precision')row[4]+='0';
+      if(fault==='gross')row[6]='0.00';
+      if(fault==='bills')row[1]++;
+      if(fault==='duplicate')changed.rows.push(row);
+      if(fault==='omitted')changed.rows.pop();
+      if(fault==='stale')changed.check='0'.repeat(64);
+      if(fault==='changed tax')row[3]='25.01';
+      if(fault==='net')row[8]='50.00';
+      if(fault==='expenses')row[7]='Excluded by outlet';
+      await page.evaluate(data=>{
+        const original=PosnicPro.request;
+        PosnicPro.request=(o,ok,...rest)=>{
+          if(o.url!=='ask-posnic/reports/earnings')return original(o,ok,...rest);
+          PosnicPro.request=original;
+          ok({type:'success',data});
+        };
+      },changed);
+      await press();
+      await page.waitForFunction(()=>document.querySelector('.assist-record-actions [data-error]') || window.exports.length>1);
+      const state=await action.evaluate(b=>({disabled:b.disabled,files:window.exports.length,error:b.parentElement.querySelector('[data-error]')?.textContent}));
+      assert.deepEqual(state,{disabled:false,files:1,error:'The earnings figures could not be verified. Run the report again.'});
+      rejected.push({fault,...state});
+    }
+    await capture(key+'-verification',await action.evaluateHandle(button=>button.parentElement));
+    screens.at(-1).rejected=rejected;
     const sale=key==='current'?newBill:receipts[0];
     const sales=db.collection('sales');
     try{
