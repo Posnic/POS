@@ -3074,3 +3074,15 @@
     background:var(--theme-card-bg,#fff); max-width:76ch; line-height:1.6; padding:10px 12px;
     border-inline-start:3px solid #90afe2;
 }
+
+#ai-assist-chat .assist-supplier-choices {
+    display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr));
+    gap:8px; margin:10px 0;
+}
+#ai-assist-chat .assist-supplier-choices button {
+    min-height:44px; padding:10px 12px; text-align:start; white-space:normal;
+    border:1px solid #90afe2; border-radius:10px; background:#eff5ff;
+    color:#17448c; font-weight:600; overflow-wrap:anywhere;
+}
+#ai-assist-chat .assist-supplier-choices button:hover { background:#dceaff; }
+#ai-assist-chat .assist-supplier-choices button:focus-visible { outline:2px solid #2758ad; outline-offset:2px; }

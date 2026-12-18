@@ -23054,6 +23054,116 @@ test('supplier purchase protects reviewed currency and preserves multilingual ba
   },null,2));
 });
 
+async function supplierChoiceFixture(t){
+  const prefs=db.collection('ask_posnic_preferences'),key={license:String(license)};
+  const previous=await prefs.findOneAndUpdate(key,{$addToSet:{allowed_actions:'purchase_order'}},{upsert:true});
+  t.after(()=>previous?prefs.replaceOne(key,previous):prefs.deleteOne(key));
+  const vendors=db.collection('suppliers'),orders=db.collection('purchase_orders');
+  const north=new ObjectId(),west=new ObjectId();
+  const inserted=await vendors.insertMany([{...scope,_id:north,name:'Orchid',company_name:'Orchid North'},
+    {...scope,_id:west,name:'Orchid',company_name:'Orchid West'},
+    {...scope,name:'Orchid',company_name:'Orchid Hidden',is_deleted:true},
+    {...scope,name:'Orchid',branch_id:otherBranch,company_name:'Orchid Outside'}]);
+  t.after(()=>vendors.deleteMany({_id:{$in:Object.values(inserted.insertedIds)}}));
+  await item('FIZZ',{supplier_id:west,supplier_name:'Orchid West'});
+  return {vendors,orders,north,west,question:'Buy 3 x FIZZ @ 12.50 from Orchid'};
+}
+
+test('supplier choices retain priced lines, reject stale selections and require an independent approval',async t=>{
+  const {vendors,orders,north,west,question}=await supplierChoiceFixture(t);
+  const before=await orders.countDocuments(scope);
+  const initial=await ask(question);
+  const choices=[{id:String(north),name:'Orchid North'},{id:String(west),name:'Orchid West'}];
+  assert.deepEqual(initial.supplier_picker,{version:1,choices});
+  assert.ok(!initial.purchase_review);
+  const incomplete=await ask('Prepare a purchase order for Orch');
+  assert.deepEqual(incomplete.supplier_picker,initial.supplier_picker);
+  const one=await ask('Prepare a purchase order for Orchid W');
+  assert.deepEqual(one.supplier_picker.choices,[choices[1]]);
+  assert.ok(!one.pending_supplier);
+  const pick=(supplier_selection,options)=>post('ask',{question,supplier_selection},options);
+  await pick(choices[1],{bearer:staffToken,status:403});
+  await pick({id:'invalid',name:'Orchid West'},{status:400});
+  const wrong=await pick(choices[0]);
+  assert.match(wrong.answer,/not assigned/);
+  assert.ok(!wrong.purchase_review);
+  const stale=await pick({...choices[0],name:'Orchid West'});
+  assert.match(stale.answer,/selection changed/);
+  const review=await pick(choices[1]);
+  assert.ok(review.purchase_review);
+  assert.equal(review.presentation.stats[0][1],'37.50');
+  await vendors.updateOne({_id:west},{$set:{is_deleted:true}});
+  const retry=await pick(choices[1]);
+  assert.match(retry.answer,/selection changed/);
+  assert.ok(!retry.purchase_review);
+  await post('actions/confirm',{token:review.purchase_review},{status:400});
+  assert.equal(await orders.countDocuments(scope),before);
+});
+
+if(process.env.ASSIST_SUPPLIER_PROOF)for(const width of [320,390,768,1440])
+test('supplier choices review a keyboard selection and recover a changed supplier at '+width,async t=>{
+  const {vendors,orders,north,west,question}=await supplierChoiceFixture(t);
+  const inventory=async()=>({
+    units:(await db.collection('items').findOne({...scope,itemid:'FIZZ'})).available_quantity,
+    movements:await db.collection('stocklogs').countDocuments(scope),
+    deliveries:await db.collection('receivings').countDocuments(scope)
+  });
+  const initialStock=await inventory();
+  const dir=process.env.ASSIST_SUPPLIER_PROOF;
+  const before=await orders.countDocuments(scope);
+  const {page,panel,audit}=await openReviewWidget(t,width,dir,question,false,width===320?680:920);
+  page.setDefaultTimeout(5500);
+  const box='.assist-supplier-choices',btn=box+' button:last-child';
+  const capture=async stage=>{
+    await audit('supplier-'+stage);
+    await panel.screenshot({path:path.join(dir,'Supplier-'+width+'-'+stage+'.png')});
+  };
+  await page.waitForSelector(btn);
+  const names=await page.$$eval(box+' button',bs=>bs.map(b=>b.textContent));
+  assert.deepEqual(names,['Orchid North','Orchid West']);
+  await page.focus(box+' button:first-child');
+  await capture('options');
+  await vendors.updateOne({_id:north},{$set:{is_deleted:true}});
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(()=>document.querySelector('.assist-feed').textContent.includes('selection changed'));
+  assert.equal(await page.$('.assist-purchase-approval'),null);
+  await page.waitForSelector(btn);
+  const current=await page.$$eval(box+' button',bs=>bs.map(b=>b.textContent));
+  assert.deepEqual(current,['Orchid West']);
+  await page.focus(btn);
+  await capture('changed');
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('.assist-purchase-approval button');
+  const review=await page.$eval('.assist-business-report',el=>el.innerText);
+  assert.match(review,/Orchid West/);
+  assert.match(review,/37.50/);
+  assert.equal(await orders.countDocuments(scope),before);
+  await page.$eval('.assist-purchase-approval button',b=>b.scrollIntoView({block:'nearest'}));
+  await capture('review');
+  const pending=await orders.countDocuments(scope);
+  await page.click('button[data-pending-change]');
+  await page.waitForFunction(()=>document.querySelector('.assist-feed').textContent.includes('Purchase order draft saved.'));
+  const order=await orders.findOne(scope);
+  assert.equal(String(order.supplier_id),String(west));
+  assert.equal(order.status,'draft');
+  assert.equal(order.grand_total,37.5);
+  assert.equal(order.items.length,1);
+  const line=order.items[0];
+  assert.deepEqual([line.qty_ordered,line.unit_cost,line.qty_received],[3,12.5,0]);
+  await page.waitForSelector('a[href="#/purchaseorders/'+order._id+'"]',{visible:true});
+  await capture('saved');
+  const approval=await page.evaluate(()=>window.events.filter(e=>e.question).at(-1).response.purchase_review);
+  await post('actions/confirm',{token:approval},{status:400});
+  const after=await orders.countDocuments(scope);
+  assert.equal(after,before+1);
+  const finalStock=await inventory();
+  assert.deepEqual(finalStock,initialStock);
+  const trace=await page.evaluate(()=>window.events.filter(e=>e.question || e.route==='ask-posnic/actions/confirm')
+    .map(e=>({question:e.question,choice:e.body?.supplier_selection?.name,route:e.route,status:e.status,answer:e.response?.answer})));
+  const saved={supplier:order.supplier_name,status:order.status,qty:line.qty_ordered,cost:line.unit_cost,total:order.grand_total,received:line.qty_received};
+  fs.writeFileSync(path.join(dir,'Supplier-'+width+'.json'),JSON.stringify({question,names,current,review,before,pending,after,initialStock,finalStock,saved,trace}));
+});
+
 test('named supplier orders retain the supplier through quantity and price follow-ups',async t=>{
   const prefs=db.collection('ask_posnic_preferences'),key={license:String(license)};
   const previous=await prefs.findOneAndUpdate(key,{$addToSet:{allowed_actions:'purchase_order'}},{upsert:true});

@@ -4488,7 +4488,7 @@ $(function () {
             });
             return;
         }
-        if(report.intent==='purchase_line' && !report.purchase_review && report.link==='#/receivings/new'){
+        if(report.intent==='purchase_line' && !report.supplier_picker && !report.purchase_review && report.link==='#/receivings/new'){
             recordLink($('<div class="assist-record-actions">').appendTo(feed),report.link,i18n.t('lang_new_purchase','New Purchase'));
             return;
         }
@@ -9044,7 +9044,7 @@ $(function () {
             send('Give customer '+customer+' '+Number(rate.val())+'% off');
         });
     }
-    async function send(question,attachment,cards=[],cashReview,label,groupId,keyboardChoice,selection,route=selectedRoute()){
+    async function send(question,attachment,cards=[],cashReview,label,groupId,keyboardChoice,selection,route=selectedRoute(),supplierSelection){
         if(pendingCash?.awaitingResolution())return;
         const named=namedDocument(question,cards);
         if(named?.card)attachment=named.card;
@@ -9054,7 +9054,7 @@ $(function () {
             (/\b(?:photo|image|picture|scan|attached|uploaded)\b/i.test(question)||attachment&&/\bfrom\b/i.test(question))&&
             !/\b(?:how|never|not|don't|without|cancel)\b/i.test(question);
         const local=importPhoto||named||fileQuestion(question)&&(attachment||/\b(above|attached|uploaded|this|that)\b|\bpage\s+\d+\b|\b(?:the|my) (?:pdf|file|document|spreadsheet)\b/i.test(question));
-        feed.find('.assist-wallet-refresh,.assist-profile-switch,.assist-price-setup,.assist-period-selection').remove();
+        feed.find('.assist-wallet-refresh,.assist-profile-switch,.assist-price-setup,.assist-period-selection,.assist-supplier-choices').remove();
         const revision=turn;sending=true;line(label||question,true,!!local);
         const pending=$('<span class="assist-pending" role="status" aria-label="AI Assist is responding" data-t-aria-label="lang_ai_assist_is_responding"><i></i><i></i><i></i></span>').appendTo(feed);
         feed.scrollTop(feed[0].scrollHeight);
@@ -9155,7 +9155,7 @@ $(function () {
                 if(revision!==turn||!pending[0].isConnected){clearInterval(elapsedTimer);return;}
                 waiting.text(i18n.t('lang_assist_response_wait','Waiting for response')+' · '+elapsed());
             },1000);
-            const r=await request('ask',{question,conversation_id:conversation,pricing_group_id:groupId,client,cart_review:cashReview,invoice_context:/^#\/?invoices\/([a-f0-9]{24})$/i.exec(location.hash)?.[1],receipt_context:receiptContext,customer_context:/^#\/?customers\/([a-f0-9]{24})$/i.exec(location.hash)?.[1],quote_context:/^#\/?quotes\/([a-f0-9]{24})$/i.exec(location.hash)?.[1],...(selected?.params||modelRequest())});if(revision!==turn)return;
+            const r=await request('ask',{question,conversation_id:conversation,pricing_group_id:groupId,supplier_selection:supplierSelection,client,cart_review:cashReview,invoice_context:/^#\/?invoices\/([a-f0-9]{24})$/i.exec(location.hash)?.[1],receipt_context:receiptContext,customer_context:/^#\/?customers\/([a-f0-9]{24})$/i.exec(location.hash)?.[1],quote_context:/^#\/?quotes\/([a-f0-9]{24})$/i.exec(location.hash)?.[1],...(selected?.params||modelRequest())});if(revision!==turn)return;
             clearInterval(elapsedTimer);
             if(performance.now()-started>=1000){
                 $('<small class="assist-request-duration">').text(i18n.t('lang_assist_response_time','Response received in {time}').replace('{time}',elapsed())).insertBefore(pending);
@@ -9792,6 +9792,27 @@ $(function () {
                 if(!attachment&&!label&&!groupId&&question)
                     $('<button type="button" data-revise-review>').text(i18n.t('lang_edit_request', 'Edit request')).appendTo(review).on('click',()=>discard(true));
                 $('<button type="button" data-discard-review>').text(i18n.t('lang_cancel_title', 'Cancel')).appendTo(review).on('click',()=>discard(false));
+            }
+            if(r.supplier_picker){
+                const {version,choices}=r.supplier_picker;
+                if(version!==1 || r.intent!=='purchase_line' || r.purchase_review || r.purchase_picker ||
+                    !Array.isArray(choices) || !choices.length || choices.length>12 ||
+                    choices.some(c=>typeof c?.name!=='string' || !c.name.trim() || c.name.length>160 ||
+                        typeof c.id!=='string' || !/^[a-f0-9]{24}$/.test(c.id)) ||
+                    new Set(choices.map(c=>c.id)).size!==choices.length ||
+                    new Set(choices.map(c=>c.name.trim().toLowerCase())).size!==choices.length){
+                    line('Check the supplier in New Purchase before continuing.');
+                    return;
+                }
+                const host=$('<div class="assist-supplier-choices" role="group">')
+                    .attr('aria-label',i18n.t('lang_choose_a_supplier','Choose a supplier')).appendTo(feed);
+                for(const {id,name} of choices){
+                    $('<button type="button" class="assist-inline-action">').text(name).appendTo(host).on('click',()=>{
+                        if(revision!==turn || sending || !host[0].isConnected)return;
+                        host.remove();
+                        send(question,null,[],null,name,null,true,null,route,{id,name});
+                    });
+                }
             }
             if(r.purchase_picker){
                 const picker=r.purchase_picker;

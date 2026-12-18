@@ -638,6 +638,12 @@ class AskPosnicController {
           const catalog = require('../services/ask-posnic-sale-draft.service');
           const items = await model.getCollection('items');
           data = { intent: 'purchase_line', link: '#/receivings/new' };
+          const selection=req.body.supplier_selection;
+          const suggest=require('../services/ai-assist-operator').allowed(req.user,'supplier','read');
+          if (selection!=null && (!namedOrder || !suggest || typeof selection.id!=='string' ||
+              !/^[a-f0-9]{24}$/.test(selection.id) || typeof selection.name!=='string' ||
+              !selection.name.trim() || selection.name.length>160))
+            return res.status(400).json({type:'error',message:'Choose a supplier from the current purchase request.'});
           let payload, line, lines;
           const currency = await inventoryChat.purchaseCurrency(model);
           try {
@@ -650,9 +656,9 @@ class AskPosnicController {
               }
               data.answer='Check the purchase currency. Enter '+(pendingPurchase?'the unit cost':'the order')+' in '+(currency||'the outlet currency')+'.';
             } else if (namedOrder && !purchase) {
-              data = await inventoryChat.startSupplierOrder(model, supplier, preferences);
+              data = await inventoryChat.startSupplierOrder(model, supplier, preferences,{suggest,selection});
             } else {
-              if (supplier) data.pending_supplier = await inventoryChat.orderSupplier(model, supplier);
+              if (supplier) data.pending_supplier = await inventoryChat.orderSupplier(model, supplier,{suggest,selection});
               lines = purchase ? await inventoryChat.purchaseLines(req, purchase)
                 : [{ ...pendingPurchase, cost }, ...(pendingPurchase.remaining || [])];
               const reviewed = purchase ? [] : [...(pendingPurchase.reviewed || [])];
@@ -681,7 +687,10 @@ class AskPosnicController {
             }
           } catch (error) {
             payload = null;
-            if (line && Array.isArray(error.itemChoices)) {
+            if (error.code==='SUPPLIER_SELECTION' && error.picker) {
+              data.supplier_picker=error.picker;
+              data.answer=error.message;
+            } else if (line && Array.isArray(error.itemChoices)) {
               const choices = error.itemChoices.length ? error.itemChoices : await catalog.searchChoices(model, items, line.item);
               const basket = [...(purchase ? [] : pendingPurchase.reviewed || []), ...lines];
               data.purchase_picker = { choices, query: line.item, quantity: line.qty, cost: line.cost,

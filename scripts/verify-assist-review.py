@@ -2775,6 +2775,39 @@ def verify(archive):
                                  and all(row["passed"] for row in scan["inView"]))), "Choice accessibility")
             verify_choices()
 
+        vendor_root = "Retest/supplier-selection/"
+        if 'id="proof138"' in page or any(k.startswith(vendor_root) for k in names):
+            def verify_supplier_selection():
+                rev=archive.read(vendor_root+"revision.txt").decode()
+                log=archive.read(vendor_root+"checks.tap").decode()
+                require(re.fullmatch("[a-f0-9]{40}",rev) and rev in page and 'id="proof138"' in page and
+                        'data-view="proof138"' in page and log.count("# fail 0\n")==2 and "not ok" not in log and
+                        "# pass 6\n" in log and "# pass 10\n" in log and "supplier choices retain priced lines" in log
+                        and "purchase recovery retains" in log, "Supplier choice checks")
+                for width in (320,390,768,1440):
+                    packet=read(vendor_root+f"Supplier-{width}.json")
+                    events=packet["trace"]
+                    require(f"recover a changed supplier at {width}\n" in log and
+                            packet["names"]==["Orchid North","Orchid West"] and packet["current"]==["Orchid West"]
+                            and [e.get("choice") for e in events]==[None,"Orchid North","Orchid West",None]
+                            and all(e["status"]==200 for e in events)
+                            and all(e["question"]==packet["question"]=="Buy 3 x FIZZ @ 12.50 from Orchid" and
+                                    e["route"]=="ask-posnic/ask" for e in events[:3])
+                            and "selection changed" in events[1]["answer"] and events[3]["route"]=="ask-posnic/actions/confirm",
+                            "Supplier choice and explicit approval")
+                    require(packet["initialStock"]==packet["finalStock"]==dict(units=10,movements=0,deliveries=0)
+                            and packet["before"]==packet["pending"]==0 and packet["after"]==1
+                            and "37.50" in packet["review"] and "Orchid West" in packet["review"]
+                            and packet["saved"]==dict(supplier="Orchid West",status="draft",qty=3,cost=12.5,
+                                                       total=3*1250/100,received=0),"Verified supplier order")
+                    for key in ("options","changed","review","saved"):
+                        require(digest(archive.read(vendor_root+f"Supplier-{width}-{key}.png")) in images,"Supplier screen")
+                        scan=read(vendor_root+f"Audit-{width}-supplier-{key}.json")
+                        require(scan["passes"] and not scan["violations"] and
+                                (not scan["incomplete"] or (scan["incomplete"]==["color-contrast"] and scan["inView"]
+                                 and all(x["passed"] for x in scan["inView"]))),"Supplier accessibility")
+            verify_supplier_selection()
+
         section_root = "Retest/dashboard-sections/"
         if 'id="proof137"' in page or any(k.startswith(section_root) for k in names):
             def verify_dashboard_sections():
