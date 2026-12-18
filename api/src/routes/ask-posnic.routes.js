@@ -319,6 +319,7 @@ router.get(
         ...req.assistAccess,
         ...await files.recoverySummary(req),
         scheduleOwner: controller.scheduleOwner(req),
+        reviewOperator: String(req.user._id),
         models: {
           ...models.options(req),
           shop: visible,

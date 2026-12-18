@@ -14396,6 +14396,101 @@ test('purchase recovery refuses changed financial rows even with the same record
   assert.deepEqual(await snapshot(),{orders:[[0,'Tea supplier',4,16]],stock:[10,10]});
 });
 
+if(process.env.ASSIST_FILE_REVIEW)for(const width of [320,390,768,1440])
+test('document order approval checks the signed preview and actual records at '+width,async t=>{
+  const dir=process.env.ASSIST_FILE_REVIEW;
+  await call(assistant+'preferences',{method:'PUT',body:{allowed_actions:['sale_draft','purchase_order']}});
+  const sku=await item('DOC-TEA',{supplier_id:new ObjectId(),supplier_name:'Hill Farm',name:'Tea',tax:10,tax_type:'exclusive'});
+  const snapshot=async()=>({
+    quotes:await db.collection('quotes').countDocuments(scope),
+    orders:await db.collection('purchase_orders').countDocuments(scope),
+    stock:(await db.collection('items').findOne({_id:sku})).available_quantity,
+    sales:await db.collection('sales').countDocuments(scope),
+    payments:await db.collection('transaction').countDocuments(scope),
+    movements:await db.collection('stocklogs').countDocuments({...scope,view_item_id:sku})
+  });
+  const evidence=[];
+  for(const purchase of [true,false]){
+    const before=await snapshot(),type=purchase?'purchase_order':'sale_draft';
+    const base=path.join(dir,'Document-'+type+'-'+width);
+    const instruction=purchase?'2 x DOC-TEA @ 12.50':'2 x DOC-TEA';
+    const {page,panel,waitText}=await openReviewWidget(t,width,dir,null,false);
+    page.setDefaultTimeout(5000);
+    await page.click('#ai-assist-launch');
+    const errors=[];
+    page.on('pageerror',e=>errors.push(e.message));
+    await page.evaluate(()=>{
+      const request=window.PosnicPro.request;
+      window.PosnicPro.request=(o,ok,fail)=>request(o,result=>{
+        if(o.url.endsWith('/draft') && !window.modifiedReview){
+          window.modifiedReview=true;
+          result=structuredClone(result);
+          const data=result.data.payload;
+          if(data.orders)data.orders[0].supplier_name='Different supplier';
+          else data.customer_name='Different customer';
+        }
+        ok(result);
+      },fail);
+    });
+    const click=async text=>{
+      const handle=await page.waitForFunction(text=>[...document.querySelectorAll('.assist-local-file button')].find(el=>el.innerText===text&&!el.disabled&&el.getClientRects().length),{},text);
+      await handle.asElement().click();
+    };
+    try{
+      await page.waitForSelector('#ai-assist-chat [data-do=attach]:enabled');
+      fs.writeFileSync(base+'.txt',instruction);
+      await (await panel.$('input[type=file]')).uploadFile(base+'.txt');
+      await click(purchase?'Purchase order':'Sales quotation');
+      await click('Extracted item text');
+      assert.equal(await page.$eval('.assist-document-editor textarea[aria-label]',el=>el.value),instruction);
+      await click('Items');
+      const field='.assist-document-editor textarea[maxlength]';
+      await page.$eval(field,(el,v)=>{el.value=v;el.dispatchEvent(new Event('input',{bubbles:true}));},instruction);
+      const review='Review item lines in POS',result='.assist-document-result';
+      await click(review);
+      await waitText(result,'could not verify');
+      assert.equal(await page.$(result+' [data-pending-change]'),null);
+      await click(review);
+      await page.waitForSelector(result+' [data-pending-change]');
+      await page.$eval(field,el=>{el.value+=' ';el.dispatchEvent(new Event('input',{bubbles:true}));});
+      assert.equal(await page.$(result+' [data-pending-change]'),null);
+      await click(review);
+      const button=await page.waitForSelector(result+' [data-pending-change]');
+      const preview=await page.$eval(result,el=>el.innerText);
+      assert.match(preview,purchase?/Hill Farm[\s\S]*Tea[\s\S]*25[.]00/:/Tea[\s\S]*Tax[\s\S]*10[.]00[\s\S]*110[.]00/);
+      assert.deepEqual(await snapshot(),before);
+      await button.evaluate(el=>el.scrollIntoView({block:'end'}));
+      assert.ok(await page.$eval(result,el=>el.scrollWidth<=el.clientWidth+1));
+      await panel.screenshot({path:base+'-review.png'});
+      await button.evaluate(el=>{el.click();el.click();});
+      await waitText(result,purchase?'Purchase order draft saved':'Quotation saved');
+      await panel.screenshot({path:base+'-saved.png'});
+      const after=await snapshot();
+      assert.deepEqual(after,{...before,orders:before.orders+Number(purchase),quotes:before.quotes+Number(!purchase)});
+      const calls=await page.evaluate(()=>window.events.filter(e=>e.route.includes('/actions/')).map(e=>({route:e.route,status:e.status,id:e.response?.id})));
+      assert.equal(calls.filter(e=>e.route.endsWith('confirm')).length,1);
+      assert.equal(calls.at(-1).id,calls.at(-2).id);
+      assert.equal(await db.collection('ask_posnic_audit').countDocuments({_id:'action_confirmed:'+calls.at(-1).id}),1);
+      const recordId=await page.evaluate(()=>{
+        const output=window.events.find(e=>e.route.endsWith('/confirm')).response.output;
+        return (output.quotation || output.purchase_orders[0]).id;
+      });
+      const record=await db.collection(purchase?'purchase_orders':'quotes').findOne({...scope,_id:new ObjectId(recordId)});
+      assert.equal(String(record.items[0].item_id),String(sku));
+      const total=purchase?record.grand_total:record.total;
+      assert.equal(total,purchase?25:110);
+      assert.equal(purchase?record.items[0].qty_ordered:record.items[0].qty,2);
+      if(!purchase)assert.equal(record.tax_total,10);
+      assert.deepEqual(errors,[]);
+      evidence.push({type,instruction,calls,preview,total,before,after,audit:1});
+    }catch(e){
+      console.log(width,type,errors,await panel.evaluate(el=>el.innerText.slice(-600)));
+      throw e;
+    }finally{await page.close();}
+  }
+  fs.writeFileSync(path.join(dir,'Document-'+width+'.json'),JSON.stringify(evidence,null,2));
+});
+
 if(process.env.ASSIST_STEP_PROOF)
 test('purchase recovery withholds a remaining draft with mismatched line arithmetic',async t=>{
   const {question,snapshot}=await twoSupplierOrder(t);
@@ -14418,7 +14513,7 @@ test('purchase recovery withholds a remaining draft with mismatched line arithme
   }finally{await db.command({collMod:'purchase_orders',validator:{}});}
   await page.click('button::-p-text(Review remaining orders)');
   await waitText('.assist-draft-warning','Save not verified');
-  assert.equal(await page.$('.assist-supplier-review'),null);
+  assert.equal(await page.$('.assist-supplier-review[data-review-phase=recovery]'),null);
   assert.equal(await page.$('.assist-purchase-approval [data-pending-change]'),null);
   assert.deepEqual(await snapshot(),{orders:[[0,'Tea supplier',2,16]],stock:[10,10]});
 });
@@ -14433,7 +14528,7 @@ test('purchase recovery timeline verifies both supplier steps at '+width,async t
   const capture=async(stage,n)=>{
     const timeline=await page.waitForSelector('.assist-task',{timeout:4000});
     await page.evaluate(stage=>{
-      const el=document.querySelector(stage==='review'?'.assist-supplier-review':'.assist-task');
+      const el=document.querySelector(stage==='review'?'.assist-supplier-review[data-review-phase=recovery]':'.assist-task');
       el.scrollIntoView({block:'start'});
     },stage);
     const details=await timeline.evaluate(e=>({count:e.querySelector('progress').value,events:[...e.querySelectorAll('li')].map(l=>l.innerText),overflow:e.scrollWidth>e.clientWidth+1}));
@@ -14447,6 +14542,11 @@ test('purchase recovery timeline verifies both supplier steps at '+width,async t
     const button=await page.waitForFunction(label=>[...document.querySelectorAll('.assist-feed button')].find(b=>b.textContent===label&&!b.disabled),{timeout:4000},label);
     await button.evaluate(b=>{b.click();b.click()});
   };
+  await page.waitForSelector('.assist-supplier-review[data-review-phase=initial]');
+  const originals=await page.$$eval('.assist-supplier-review[data-review-phase=initial]',cards=>cards.map(c=>c.innerText));
+  assert.equal(originals.length,2);
+  assert.match(originals[0],/Tea supplier[\s\S]*16[.]00[\s\S]*Tea tin/);
+  assert.match(originals[1],/Cup supplier[\s\S]*12[.]00[\s\S]*Paper cup/);
   await capture('ready',0);
   await db.command({collMod:'purchase_orders',validator:{ask_posnic_step:{$ne:1}}});
   try{
@@ -14456,8 +14556,8 @@ test('purchase recovery timeline verifies both supplier steps at '+width,async t
   await capture('partial',1);
   const first=await orders.findOne(scope);
   await press('Review remaining orders');
-  await page.waitForSelector('.assist-supplier-review',{timeout:4000}).catch(async()=>assert.fail(await page.$eval('.assist-feed',e=>e.innerText)));
-  const remaining=await page.$eval('.assist-supplier-review',e=>e.innerText);
+  await page.waitForSelector('.assist-supplier-review[data-review-phase=recovery]',{timeout:4000}).catch(async()=>assert.fail(await page.$eval('.assist-feed',e=>e.innerText)));
+  const remaining=await page.$eval('.assist-supplier-review[data-review-phase=recovery]',e=>e.innerText);
   assert.match(remaining,/Cup supplier/);assert.match(remaining,/12\.00/);assert.doesNotMatch(remaining,/Tea supplier/);
   await capture('review',1);
   await press('Save remaining orders');
@@ -25426,6 +25526,7 @@ if(process.env.PURCHASE_LANGUAGE_DIR)for(const [width,question] of [
   const review=await page.evaluate(()=>window.events.filter(e=>e.question).at(-1).response);
   assert.deepEqual(review.presentation.rows,[['Green Tea',8,12.5]]);
   assert.deepEqual(review.presentation.stats,[['Draft total · INR','100.00']]);
+  assert.match(await page.$eval('.assist-supplier-review',e=>e.innerText),/Hill Farm[\s\S]*INR[\s\S]*100[.]00[\s\S]*Green Tea/);
   await capture('review');
   assert.ok(await page.$eval('button[data-pending-change]',button=>{
     const box=button.getBoundingClientRect();

@@ -95,12 +95,15 @@ async function prepareReturn(req,request,receipt,preferences,data) {
         ['Remaining due',format(outstanding-applied)]);
     }
     const expected = {digits:currency.currencyDigits,credits,split};
-    const draft = await platform.createDraft(req,'purchase_return',{id:String(receipt._id),revision:returns.reviewRevision(receipt),lines,expected});
-    data.purchase_action_id = draft.id;
-    data.purchase_return_token = draft.token;
     data.presentation = {version:1,title:'Return purchase '+name,stats,columns:['Item','Return quantity','Return amount'],rows};
     const reference = receipt.receiving_number && receipt.receiving_number !== name ? ' ('+receipt.receiving_number+')' : '';
     data.answer = 'Confirm the goods going back to '+(receipt.supplier_name || 'the supplier')+' for purchase '+name+reference+'.';
+    const review={answer:data.answer,presentation:data.presentation};
+    const draft = await platform.createDraft(req,'purchase_return',{
+      id:String(receipt._id),revision:returns.reviewRevision(receipt),lines,expected,review
+    });
+    data.purchase_action_id = draft.id;
+    data.purchase_return_token = draft.token;
   }
 }
 

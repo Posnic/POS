@@ -19,7 +19,7 @@ async function presentationFixture(browser,viewport={width:860,height:840},mode=
     window.prompts=[];window.PosnicPro={i18n:{t:(k,v)=>v},local:{get:k=>k==='branch_id_set'?'test-outlet':null},request:(o,ok)=>{
       if(o.url==='ask-posnic/access'){
         if(o.type==='PUT'||o.method==='PUT')mode=JSON.parse(o.data).mode;
-        return ok({type:'success',data:{cloud:true,mode,models:{},voice:false}});
+        return ok({type:'success',data:{cloud:true,mode,models:{},voice:false,reviewOperator:'d'.repeat(24)}});
       }
       if(o.url!=='ask-posnic/ask')return ok({type:'success',data:{}});
       const data=JSON.parse(o.data);window.prompts.push(data);
@@ -1977,10 +1977,14 @@ test('purchase review displays the signed draft amount before saving',async()=>{
    PosnicPro.request=(o,ok)=>{
     if(!o.url.includes('actions/'))return original(o,ok);
     window.actions.push(o.url);
-    if(o.url.endsWith('/draft'))return ok({type:'success',data:{id:'a'.repeat(24),token:'fixture',payload:{
-     skipped_without_supplier:[],orders:[{supplier_name:'Bulk Foods',order_total_cents:302,line_totals_cents:[101,101,100],
-      items:[1.005,1.005,1.004].map((qty_ordered,i)=>({item_name:['Rice','Wheat','Barley'][i],unit:'kg',qty_ordered,unit_cost:1}))}]
-    }}});
+    if(o.url.endsWith('/draft')){
+      const id='a'.repeat(24),type='purchase_order',expires=Date.now()+600000;
+      const payload={skipped_without_supplier:[],orders:[{supplier_name:'Bulk Foods',order_total_cents:302,line_totals_cents:[101,101,100],
+        items:[1.005,1.005,1.004].map((qty_ordered,i)=>({item_id:String(i+1).repeat(24),item_name:['Rice','Wheat','Barley'][i],unit:'kg',qty_ordered,unit_cost:1}))}]};
+      const body={type,expires,draft_id:id,user_id:'d'.repeat(24),branch_id:'test-outlet',payload};
+      const token=window.btoa(JSON.stringify(body)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'')+'.'+'x'.repeat(43);
+      return ok({type:'success',data:{id,type,payload,token,expires_at:new Date(expires).toISOString()}});
+    }
     return ok({type:'success',data:{id:'a'.repeat(24),type:'purchase_order',status:'completed',output:{purchase_orders:[{id:'123456789012345678901234',po_id:'PO-001'}]}}});
    };
   });
@@ -2989,8 +2993,9 @@ test('draft approvals withhold uncertain outcomes and route the operator to the 
  try{
   for(const [name,label,review,completion,href,success] of cases){
    for(const fault of ['valid','empty','different draft','different type','pending','missing record','network','mixed controls','read only',
+     ...(name==='return'?['changed credit','changed receipt','wrong quantity','wrong total','wrong operator','expired review']:[]),
      ...(name==='quotation'?['missing envelope','wrong outlet','changed amount','wrong total','wrong tax']:[]),
-     ...(name==='order'?['recovered','wrong recovery','missing step','missing resume flag','duplicate records']:[])]){
+     ...(name==='order'?['recovered','wrong recovery','missing step','missing resume flag','duplicate records','duplicate numbers','wrong operator','wrong draft ID','expired review','missing envelope','wrong outlet','wrong total','wrong line','wrong quantity','wrong count','resumed subset']:[])]){
     const width=fault==='valid'?768:fault==='missing record'?320:fault==='read only'?1280:440;
     const {page,ask,panel}=await presentationFixture(browser,{width,height:800},fault==='read only'?'read':'ask');
     const errors=[];
@@ -3000,6 +3005,7 @@ test('draft approvals withhold uncertain outcomes and route the operator to the 
     if(fault==='different type')saved.type='campaign';
     if(fault==='pending')saved.status='executing';
     if(fault==='missing record')saved.output=name==='order'?{purchase_orders:[]}:name==='return'?{purchase_id:other,return_id:record}:{quotation:{quote_id:'Q-009'}};
+    if(fault==='duplicate numbers')saved.output={purchase_orders:[...completion.output.purchase_orders,{id:other,po_id:'PO-010 '}]};
     if(fault==='duplicate records')saved.output={purchase_orders:[...completion.output.purchase_orders,...completion.output.purchase_orders]};
     await page.evaluate(({saved,fault,id,other})=>{
      document.body.style.cssText='font:15px system-ui';
@@ -3022,21 +3028,50 @@ test('draft approvals withhold uncertain outcomes and route the operator to the 
      };
     },{saved,fault,id,other});
     const payload={...review,answer:'Review the '+name+' before confirming.'};
+    if(name==='return'){
+      const presentation={version:1,title:'Return purchase GRN-3',columns:['Item','Return quantity','Return amount'],
+        stats:[['Total return credit',fault==='wrong total'?'1.00':'8.00']],rows:[['Tea',fault==='wrong quantity'?3:2,'8.00']]};
+      const envelope={type:'purchase_return',draft_id:id,user_id:fault==='wrong operator'?other:'d'.repeat(24),
+        branch_id:'test-outlet',expires:fault==='expired review'?1:Date.now()+600000,
+        payload:{id:fault==='changed receipt'?other:record,lines:[{item_id:other,return_quantity:2}],
+          expected:{digits:2,credits:[800],split:null},review:{answer:payload.answer,presentation}}};
+      payload.purchase_return_token=Buffer.from(JSON.stringify(envelope)).toString('base64url')+'.'+'x'.repeat(43);
+      if(fault==='changed credit')presentation.rows[0][2]='9.00';
+      payload.presentation=presentation;
+    }
     if(name==='quotation'){
       // Exercise the public review envelope. Only the isolated API test signs
       // and verifies a real draft. The browser fixture checks displayed data.
       const expires=Date.now()+600000;
       const quote={customer_name:'Walk-in',total:fault==='wrong total'?85:84,tax_total:fault==='wrong tax'?3:4,
         lines:[{item_id:other,item_name:'Tea',qty:2,unit_price:40,tax_type:'exclusive',tax_value:5}]};
-      const envelope={type:'sale_draft',payload:quote,branch_id:fault==='wrong outlet'?'different':'test-outlet',expires};
-      payload.sale_review=fault==='missing envelope'?'preview':Buffer.from(JSON.stringify(envelope)).toString('base64url')+'.fixture';
+      const envelope={type:'sale_draft',draft_id:id,user_id:'d'.repeat(24),payload:quote,branch_id:fault==='wrong outlet'?'different':'test-outlet',expires};
+      payload.sale_review=fault==='missing envelope'?'preview':Buffer.from(JSON.stringify(envelope)).toString('base64url')+'.'+'s'.repeat(43);
       if(fault==='changed amount')quote.lines[0].unit_price=42;
       payload.quotation_review={id,type:envelope.type,payload:quote,expires_at:new Date(expires).toISOString()};
     }
-    if(fault==='duplicate records')payload.purchase_order_count=2;
+    const multiple=['duplicate records','duplicate numbers'].includes(fault);
+    if(name==='order'){
+      const orders=['Hill Farm','City Drinks'].slice(0,multiple?2:1).map(supplier_name=>({
+        supplier_name,order_total_cents:fault==='wrong total'?300:302,
+        line_totals_cents:fault==='wrong line'?[100,102]:[101,201],
+        items:[{item_id:record,item_name:'Rice',qty_ordered:fault==='wrong quantity'?3:1.005,unit_cost:1},
+          {item_id:other,item_name:'Tea',qty_ordered:2,unit_cost:1.005}]
+      }));
+      const envelope={draft_id:fault==='wrong draft ID'?other:id,user_id:fault==='wrong operator'?other:'d'.repeat(24),
+        branch_id:fault==='wrong outlet'?'elsewhere':'test-outlet',expires:fault==='expired review'?1:Date.now()+600000,
+        type:'purchase_order',payload:{orders},...(fault==='resumed subset'?{resume_steps:[1]}:{})};
+      payload.purchase_order_count=fault==='wrong count'?2:orders.length;
+      payload.purchase_review=fault==='missing envelope'?'preview':Buffer.from(JSON.stringify(envelope)).toString('base64url')+'.'+'s'.repeat(43);
+      payload.answer='Stale supplier and wrong total 9999';
+    }
     if(fault==='mixed controls')payload.setting_review={route:'receipt-auto-print',payload:{enabled:true}};
     await ask('Prepare a '+name,payload);
-    const invalid=['mixed controls','missing envelope','wrong outlet','changed amount','wrong total','wrong tax'].includes(fault);
+    const invalid=['changed credit','changed receipt','mixed controls','missing envelope','wrong outlet','changed amount','wrong total','wrong tax','wrong operator','wrong draft ID','expired review','wrong line','wrong quantity','wrong count','resumed subset'].includes(fault);
+    if(name==='order' && !invalid){
+      assert.doesNotMatch(await page.$eval(panel,el=>el.innerText),/Stale supplier/);
+      assert.match(await page.$eval('.assist-supplier-review',el=>el.innerText),/Hill Farm[\s\S]*3[.]02[\s\S]*Rice[\s\S]*1[.]01[\s\S]*Tea[\s\S]*2[.]01/);
+    }
     if(name==='quotation' && !invalid)
       assert.match(await page.$eval('.assist-quotation-preview',el=>el.innerText),/84.00 including 4.00 tax/);
     if(invalid){
@@ -3049,7 +3084,7 @@ test('draft approvals withhold uncertain outcomes and route the operator to the 
       assert.ok(!await page.$eval(panel,(x,text)=>x.innerText.includes(text),success));
     }else{
       const button=await page.waitForSelector(panel+' [data-pending-change]');
-      assert.equal(await button.evaluate(x=>x.innerText),fault==='duplicate records'?'Save 2 purchase order drafts':label);
+      assert.equal(await button.evaluate(x=>x.innerText),multiple?'Save 2 purchase order drafts':label);
       await button.evaluate(x=>{ x.click(); x.click(); });
       if(fault==='recovered'){
         await page.waitForSelector('a[href="#/purchaseorders/'+record+'"]');

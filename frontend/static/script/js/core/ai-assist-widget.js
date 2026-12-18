@@ -3363,9 +3363,7 @@ $(function () {
     }
 
     function purchaseReviewTotal(order) {
-        // Older servers omit the signed review amount and round each line locally.
-        const cents=order.order_total_cents ?? order.items.reduce(
-            (sum,row)=>sum+Math.round(row.qty_ordered*row.unit_cost*100),0);
+        const cents=order.order_total_cents;
         if(!Number.isSafeInteger(cents) || cents<0)throw new Error('Check the purchase order total.');
         return (cents/100).toFixed(2);
     }
@@ -6915,7 +6913,8 @@ $(function () {
     function savedOrders(rows,count){
         return orderCount(count) && Array.isArray(rows) && rows.length===count &&
             rows.every(row=>draftId(row?.id) && draftText(row.po_id)) &&
-            new Set(rows.map(row=>row.id)).size===count;
+            new Set(rows.map(row=>row.id)).size===count &&
+            new Set(rows.map(row=>row.po_id.trim())).size===count;
     }
     function verifyDraftReply(saved,type,id,expected){
         const out=saved?.output;
@@ -6928,6 +6927,8 @@ $(function () {
     }
     // A lost acknowledgement must never turn into a second approval.
     async function confirmOnce(token,type,id,expected,current){
+        if(!draftEnvelope(token,type,id))
+            throw Error('The review is incomplete or belongs to another outlet. Request a new review.');
         const scope=scopeRevision;
         try{
             return await request('actions/confirm',{token});
@@ -7098,6 +7099,31 @@ $(function () {
         approvalButton(controls,'Cancel',revision,()=>decide('cancel'));
         feed.scrollTop(feed[0].scrollHeight);
     }
+    function supplierReturnReview(r){
+        const signed=draftEnvelope(r.purchase_return_token,'purchase_return',r.purchase_action_id);
+        const plan=signed?.payload,view=r.presentation;
+        if(!draftId(plan?.id) || r.link!=='#/receivings/'+plan.id+'/return' ||
+            !draftText(r.answer) || plan.review?.answer!==r.answer || !view ||
+            JSON.stringify(plan.review.presentation)!==JSON.stringify(view) ||
+            !Array.isArray(view.rows) || !Array.isArray(view.stats) || !Array.isArray(plan.lines) ||
+            !plan.lines.length || view.rows.length!==plan.lines.length)return false;
+        const {credits,digits,split}=plan.expected||{};
+        if(!Number.isInteger(digits) || digits<0 || digits>4 || !Array.isArray(credits) ||
+            credits.length!==plan.lines.length)return false;
+        const amount=(text,minor)=>Number.isSafeInteger(minor) && minor>=0 &&
+            typeof text==='string' && text===(minor/10**digits).toFixed(digits);
+        if(!plan.lines.every((line,i)=>{
+            const row=view.rows[i];
+            return draftId(line?.item_id) && Array.isArray(row) && draftText(row[0]) &&
+                Number.isFinite(line.return_quantity) && line.return_quantity>0 &&
+                row[1]===line.return_quantity && amount(row[2],credits[i]);
+        }))return false;
+        const total=credits.reduce((sum,v)=>sum+v,0);
+        if(!amount(view.stats[0]?.[1],total))return false;
+        if(split===null)return view.stats.length===1;
+        return view.stats.length===4 && amount(view.stats[1]?.[1],split?.applied) &&
+            amount(view.stats[2]?.[1],split.excess) && split.applied+split.excess===total;
+    }
     function draftControlValid(r){
         const fields=['sale_review','purchase_review','purchase_return_token'].filter(k=>Object.hasOwn(r,k));
         if(!fields.length)return true;
@@ -7107,8 +7133,12 @@ $(function () {
         if(r.sale_review)return r.intent==='sale_draft_action' &&
             reviewBound({...r.quotation_review,token:r.sale_review},'sale_draft',r.quotation_draft_id);
         if(!draftId(r.purchase_action_id))return false;
-        if(r.purchase_review)return r.intent==='purchase_line' && orderCount(r.purchase_order_count);
-        return r.intent==='purchase_return_review' && /^#\/receivings\/[a-f0-9]{24}\/return$/.test(r.link);
+        if(r.purchase_review){
+            const signed=draftEnvelope(r.purchase_review,'purchase_order',r.purchase_action_id);
+            return r.intent==='purchase_line' && !r.action && !signed?.resume_steps &&
+                validPurchaseOrders(signed?.payload?.orders,r.purchase_order_count);
+        }
+        return r.intent==='purchase_return_review' && supplierReturnReview(r);
     }
     function approvalButton(host,label,revision,submit){
         const button=$('<button type="button" data-pending-change>').text(label).appendTo(host);
@@ -7229,6 +7259,9 @@ $(function () {
             source:action.source||'low_stock',schedule_id:action.schedule_id,lookback_days:action.lookback_days,coverage_days:action.coverage_days
         }});
         if(revision!==turn)return;
+        if(!reviewBound(draft,'purchase_order',draft?.id) ||
+            !validPurchaseOrders(draft.payload?.orders,draft.payload?.orders?.length))
+            throw Error('Purchase amounts do not match. Review the order again.');
         let budgetLabel;
         if(action.budget){
             const {quantities,limit}=action.budget;
@@ -7269,22 +7302,7 @@ $(function () {
         if(draft.payload.deferred?.length)businessReport({
             version:1,title:i18n.t('lang_deferred_products', 'Deferred products'),columns:['Item','Need','Reason'],rows:draft.payload.deferred,paginate:true
         },scope,true);
-        for(const order of draft.payload.orders){
-            const total=purchaseReviewTotal(order);
-            const amounts=order.line_totals_cents;
-            if(amounts!==undefined && (!Array.isArray(amounts) || amounts.length!==order.items.length ||
-                !amounts.every((v,i)=>purchaseLineMatches(order.items[i],v)) ||
-                amounts.reduce((sum,v)=>sum+v,0)!==order.order_total_cents))
-                throw new Error('Purchase amounts do not match. Review the order again.');
-            businessReport({
-                stats:[['Draft total',total]],
-                version:1,layout:'stockPlanning',title:i18n.t('lang_draft_for', 'Draft for ')+order.supplier_name,
-                columns:['Item','Quantity','Unit cost',...(amounts?['Line total']:[])],
-                rows:order.items.map((item,i)=>[[item.item_name,item.barcode_id!==item.item_name && item.barcode_id].filter(Boolean).join(' · '),[item.qty_ordered,item.unit].filter(Boolean).join(' '),
-                    Number(item.unit_cost).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:8}),
-                    ...(amounts?[(amounts[i]/100).toFixed(2)]:[])])
-            },{outlet:scope?.outlet},true)?.addClass('assist-supplier-review');
-        }
+        renderSupplierOrders(draft.payload.orders,scope,i18n.t('lang_draft_for', 'Draft for '),'planning',draft.payload.review_currency);
         if(draft.payload.skipped_without_supplier.length){
             line('Supplier needed: '+draft.payload.skipped_without_supplier.join(', '));
         }
@@ -7362,17 +7380,57 @@ $(function () {
     }
     // Check that the displayed review matches the envelope sent back to POS.
     // Only the API verifies the signature, permissions and current record state.
-    function reviewBound(review,type,id){
+    // Only the API authenticates the signature and authorises writes. The UI
+    // must show the exact draft being submitted, including after a resume.
+    function draftEnvelope(token,type,id){
         try{
-            const [body,signature,extra]=review.token.split('.');
+            if(!draftId(id) || typeof token!=='string' || token.length>2097152 ||
+                !/^[A-Za-z0-9_-]+[.][A-Za-z0-9_-]{43}$/.test(token))return null;
+            const body=token.split('.')[0];
             const bytes=Uint8Array.from(atob(body.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
-            const signed=JSON.parse(new TextDecoder().decode(bytes));
-            return !!signature && extra===undefined && draftId(id) && review.id===id &&
-                (signed.draft_id===undefined || signed.draft_id===id) &&
-                signed.type===type && review.type===type && signed.branch_id===String(branch) &&
-                signed.expires===Date.parse(review.expires_at) &&
-                JSON.stringify(signed.payload)===JSON.stringify(review.payload);
-        }catch{return false;}
+            const signed=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
+            if(signed.draft_id!==id || signed.type!==type || !draftId(access.reviewOperator) ||
+                signed.user_id!==access.reviewOperator || signed.branch_id!==String(branch) ||
+                String(PosnicPro.local.get('branch_id_set'))!==signed.branch_id ||
+                !Number.isSafeInteger(signed.expires) || signed.expires<=Date.now())return null;
+            return signed;
+        }catch{return null;}
+    }
+    function reviewBound(review,type,id){
+        const signed=draftEnvelope(review?.token,type,id);
+        return !!signed && review.id===id && review.type===type &&
+            signed.expires===Date.parse(review.expires_at) &&
+            JSON.stringify(signed.payload)===JSON.stringify(review.payload);
+    }
+    function validPurchaseOrders(orders,count){
+        return orderCount(count) && Array.isArray(orders) && orders.length===count &&
+            orders.every(order=>draftText(order?.supplier_name) && Array.isArray(order.items) &&
+                order.items.length>0 && order.items.length<=500 &&
+                Array.isArray(order.line_totals_cents) && order.line_totals_cents.length===order.items.length &&
+                Number.isSafeInteger(order.order_total_cents) &&
+                order.items.every((item,i)=>draftId(item?.item_id) && draftText(item.item_name) &&
+                    purchaseLineMatches(item,order.line_totals_cents[i])) &&
+                order.line_totals_cents.reduce((a,b)=>a+b,0)===order.order_total_cents);
+    }
+    function renderSupplierOrders(orders,scope,prefix,phase,currency){
+        const cards=[];
+        for(const order of orders){
+            const card=businessReport({
+                version:1,layout:'stockPlanning',title:prefix+order.supplier_name,
+                stats:[[currency?'Draft total · '+currency:'Draft total',purchaseReviewTotal(order)]],
+                columns:['Item','Quantity','Unit cost','Line total'],
+                rows:order.items.map((item,i)=>[
+                    [item.item_name,item.barcode_id!==item.item_name && item.barcode_id].filter(Boolean).join(' · '),
+                    [item.qty_ordered,item.unit].filter(Boolean).join(' '),
+                    item.unit_cost.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:8}),
+                    (order.line_totals_cents[i]/100).toFixed(2)])
+            },{outlet:scope?.outlet},true);
+            if(!card){
+                cards.forEach(c=>c.remove());
+                throw Error('Purchase amounts do not match. Review the order again.');
+            }
+            cards.push(card.addClass('assist-supplier-review').attr('data-review-phase',phase));
+        }
     }
     function worksheetView(items){
         if(!Array.isArray(items) || !items.length || !items.every(p=>draftId(p?.item_id) &&
@@ -7593,24 +7651,12 @@ $(function () {
                     review.recovery?.remaining!==outcome.remaining || !Array.isArray(review.recovery.saved) ||
                     review.recovery.saved.length!==rows.length ||
                     !review.recovery.saved.every((r,i)=>r?.id===rows[i].id && r.step===rows[i].step && r.po_id===rows[i].po_id) ||
-                    !Array.isArray(orders) || orders.length!==outcome.remaining ||
-                    !orders.every(order=>draftText(order?.supplier_name) && Array.isArray(order.items) && order.items.length &&
-                        Array.isArray(order.line_totals_cents) && order.line_totals_cents.length===order.items.length &&
-                        Number.isSafeInteger(order.order_total_cents) &&
-                        order.items.every((item,i)=>draftId(item?.item_id) && draftText(item.item_name) &&
-                            purchaseLineMatches(item,order.line_totals_cents[i])) &&
-                        order.line_totals_cents.reduce((a,b)=>a+b,0)===order.order_total_cents))
+                    !validPurchaseOrders(orders,outcome.remaining))
                     return uncertain(reviewButton);
                 reviewButton.remove();
                 track(reopen?'Ready for review':'Remaining orders ready for review');
                 const controls=$('<div class="assist-purchase-approval">');
-                for(const order of orders){
-                    businessReport({version:1,layout:'stockPlanning',paginate:true,title:(reopen?'Order · ':'Remaining · ')+order.supplier_name,
-                        stats:[['Draft total',purchaseReviewTotal(order)]],columns:['Item','Quantity','Unit cost','Line total'],
-                        rows:order.items.map((item,i)=>[[item.item_name,item.barcode_id].filter(Boolean).join(' · '),
-                            item.qty_ordered,item.unit_cost,(order.line_totals_cents[i]/100).toFixed(2)])
-                    },{},true)?.addClass('assist-supplier-review');
-                }
+                renderSupplierOrders(orders,{},reopen?'Order · ':'Remaining · ','recovery',review.payload.review_currency);
                 controls.appendTo(feed);
                 approvalButton(controls,reopen?label:i18n.t('lang_save_remaining_orders', 'Save remaining orders'),revision,next=>confirmOrder(review.token,next,outcome.remaining)).trigger('focus');
             }).trigger('focus');
@@ -7619,6 +7665,8 @@ $(function () {
         if(historyOutcome)return checkOrders($('<span>').appendTo(host),historyOutcome);
         track('Ready for review');
         async function confirmOrder(token,button,expected=count){
+            if(!draftEnvelope(token,'purchase_order',reply.purchase_action_id))
+                throw Error('The review is incomplete or belongs to another outlet. Request a new review.');
             track('Saving approved drafts…');
             let saved;
             try{
@@ -7630,7 +7678,7 @@ $(function () {
             }
             if(revision!==turn)return;
             if(!verifyDraftReply(saved,'purchase_order',reply.purchase_action_id,expected) ||
-                linked.size+expected!==count || saved.output.purchase_orders.some(row=>linked.has(row.id)))
+                linked.size+expected!==count || saved.output.purchase_orders.some(row=>linked.has(row.id) || [...linked.values()].some(po=>po.trim()===row.po_id.trim())))
                 return uncertain(button);
             button.remove();
             track('All drafts verified',count);
@@ -8808,10 +8856,12 @@ $(function () {
         const isPdf=/\.pdf$/i.test(file.name);
         const hasText=typeof localText==='string';
         let run=0;
-        const actions=$('<div class="assist-file-actions">').appendTo(host),editor=$('<div>').appendTo(host);
+        const actions=$('<div class="assist-file-actions">').appendTo(host),editor=$('<div class="assist-document-editor">').appendTo(host);
         const saleOptions=access.restaurant?[['kot','Kitchen order']]:[['cash_sale','Cash sale'],['sale_draft','Sales quotation']];
         for(const [type,label] of [...saleOptions,['purchase_order','Purchase order']]){
-            $('<button type="button">').text(label).appendTo(actions).on('click',async()=>{
+            const choice=$('<button type="button" aria-pressed="false">').text(label).appendTo(actions).on('click',async()=>{
+                actions.children().attr('aria-pressed','false');
+                choice.attr('aria-pressed','true');
                 const ticket=++run,purchase=type==='purchase_order';
                 const current=()=>revision===turn&&ticket===run&&attachment[0].isConnected;
                 editor.empty();
@@ -8828,15 +8878,23 @@ $(function () {
                 if(!current())return;
                 if(!isPdf)status.text(i18n.t('lang_scan_the_image_below_or_enter_item_lines', 'Scan the image below or enter item lines.'));
                 if(extracted)status.text(extracted.lines?'Check every suggested line against the document.':'No item lines recognized. Enter the lines from the document.');
-                if(extracted?.source){
-                    const source=$('<details><summary>Extracted document text</summary></details>').appendTo(editor);
-                    $('<pre>').text(extracted.source).appendTo(source);
+                const modes=$('<div class="assist-document-modes">').appendTo(editor);
+                const rowsMode=$('<button type="button">').text(i18n.t('lang_items','Items')).appendTo(modes);
+                const sourceMode=$('<button type="button">').text(i18n.t('lang_extracted_item_text','Extracted item text')).appendTo(modes);
+                const form=$('<div>').appendTo(editor);
+                const extra=$('<div>').appendTo(editor);
+                function selectMode(source){
+                    rowsMode.attr('aria-pressed',String(!source));
+                    sourceMode.attr('aria-pressed',String(source));
+                    form.prop('hidden',source);
+                    extra.prop('hidden',!source);
                 }
-                const fieldLabel=$('<label>').text(purchase?'Quantity x SKU @ unit cost':'Quantity x SKU or exact item name').appendTo(editor);
+                rowsMode.on('click',()=>selectMode(false));
+                sourceMode.on('click',()=>selectMode(true));
+                selectMode(false);
+                const fieldLabel=$('<label>').text(purchase?'Quantity x SKU @ unit cost':'Quantity x SKU or exact item name').appendTo(form);
                 const field=$('<textarea rows="4" maxlength="10000">').attr('placeholder',purchase?'2 x LIME-300 @ 45':'2 x LIME-300').val(extracted?.lines||'').appendTo(fieldLabel);
-                $('<small>').text(purchase?'Use the supplier’s unit cost in shop currency. Orders are grouped by catalog supplier.':type==='kot'?'Match dishes to this outlet’s menu before choosing a table in KOT.':'POS uses current catalog prices and taxes for the reviewed rows.').appendTo(editor);
-                const extra=$('<details><summary>Read text on this device</summary></details>').appendTo(editor);
-                if(!extracted?.lines)extra.prop('open',true);
+                $('<small>').text(purchase?'Use the supplier’s unit cost in shop currency. Orders are grouped by catalog supplier.':type==='kot'?'Match dishes to this outlet’s menu before choosing a table in KOT.':'POS uses current catalog prices and taxes for the reviewed rows.').appendTo(form);
                 const page=$('<input type="number" min="1" value="1" aria-label="PDF page number" data-t-aria-label="lang_pdf_page_number">').appendTo(extra).prop('hidden',!isPdf);
                 const language=printedLanguage(extra);
                 const scan=$('<button type="button">').text(i18n.t('lang_scan_locally', 'Scan locally')).appendTo(extra);
@@ -8853,7 +8911,7 @@ $(function () {
                     }catch(error){if(current())report.text(error.message||'Local scan failed.');}
                     finally{scan.prop('disabled',false);}
                 });
-                const useText=text=>{field.val(text).trigger('input');extra.prop('open',false);field.trigger('focus');};
+                const useText=text=>{field.val(text).trigger('input');selectMode(false);field.trigger('focus');};
                 $('<button type="button">').text(i18n.t('lang_use_text_without_ai', 'Use text without AI')).appendTo(extra).on('click',()=>{
                     const rows=localOrderRows(raw.val(),purchase);
                     field.val('').trigger('input');
@@ -8878,12 +8936,13 @@ $(function () {
                     }catch(error){if(current())report.text(error.message);}
                     finally{format.prop('disabled',false);}
                 });
-                const preview=$('<button type="button">').text(i18n.t('lang_review_item_lines_in_pos', 'Review item lines in POS')).appendTo(editor);
-                const result=$('<div>').appendTo(editor);
+                const preview=$('<button type="button">').text(i18n.t('lang_review_item_lines_in_pos', 'Review item lines in POS')).appendTo(form);
+                const result=$('<div class="assist-document-result" aria-live="polite">').appendTo(form);
                 field.on('input',()=>result.empty());
+                raw.on('input',()=>result.empty());
                 preview.on('click',async()=>{
                     const lines=field.val().trim();if(!lines){field.trigger('focus');return;}
-                    preview.prop('disabled',true);result.empty();field.prop('disabled',true);
+                    preview.prop('disabled',true);result.empty();field.prop('disabled',true);sourceMode.prop('disabled',true);
                     try{
                         if(type==='kot'){
                             const order=await request('restaurant/review-lines',{lines_text:lines});
@@ -8897,7 +8956,7 @@ $(function () {
                             const bill=await request('cash-sales/preview',{lines_text:lines});
                             if(!current()||lines!==field.val().trim())return;
                             receiptReview(result,bill);
-                            const lock=value=>{preview.add(field).add(actions.find('button')).prop('disabled',value);extra.prop('hidden',value);};
+                            const lock=value=>{preview.add(field).add(actions.find('button')).prop('disabled',value);modes.prop('hidden',value);};
                             cashConfirmation(result,bill.cash_review,revision,()=>lock(true),saved=>{
                                 if(saved){actions.find('button').prop('disabled',false);}else lock(false);
                             });
@@ -8905,31 +8964,50 @@ $(function () {
                         }
                         const draft=await request('actions/draft',{type,payload:{source:isPdf?'pdf':'document',lines_text:lines}});
                         if(!current())return;
+                        if(!reviewBound(draft,type,draft?.id) ||
+                            (purchase?!validPurchaseOrders(draft.payload?.orders,draft.payload?.orders?.length):!quotationView(draft.payload)))
+                            throw Error('I could not verify this review. Open the original record in POS to check it.');
                         const payload=draft.payload;
+                        const group=name=>$('<div class="assist-document-group">').append($('<strong>').text(name)).appendTo(result);
+                        const row=(host,name,amount)=>{
+                            $('<div>').append($('<span>').text(name),$('<b>').text(amount)).appendTo(host);
+                        };
                         if(purchase){
                             for(const order of payload.orders){
-                                $('<strong>').text(order.supplier_name).appendTo(result);
-                                for(const row of order.items)$('<div>').text(row.qty_ordered+' × '+row.item_name+' @ '+row.unit_cost).appendTo(result);
-                                $('<div>').text('Order total: '+purchaseReviewTotal(order)).appendTo(result);
+                                const box=group(order.supplier_name);
+                                order.items.forEach((item,i)=>row(box,item.qty_ordered+' × '+item.item_name+' @ '+item.unit_cost,
+                                    (order.line_totals_cents[i]/100).toFixed(2)));
+                                row(box,'Order total',purchaseReviewTotal(order));
                             }
                         }else{
-                            for(const row of payload.lines)$('<div>').text(row.qty+' × '+row.item_name+' @ '+row.unit_price).appendTo(result);
-                            $('<strong>').text('Total: '+payload.total).appendTo(result);
+                            const box=group(payload.customer_name);
+                            for(const [name,qty,price,,amount] of quotationView(payload).rows)row(box,qty+' × '+name+' @ '+price,amount);
+                            row(box,'Tax',payload.tax_total.toFixed(2));
+                            row(box,'Total',payload.total.toFixed(2));
                         }
                         approvalButton(result,purchase?'Save purchase order draft':'Save sales quotation',revision,async button=>{
+                            if(!reviewBound(draft,type,draft.id) || lines!==field.val().trim())
+                                throw Error('The review is incomplete or belongs to another outlet. Request a new review.');
                             preview.prop('disabled',true);field.prop('disabled',true);actions.find('button').prop('disabled',true);
                             try{
-                                extra.prop('hidden',true);
+                                modes.prop('hidden',true);
                                 const type=purchase?'purchase_order':'sale_draft';
                                 const saved=await confirmOnce(draft.token,type,draft.id,payload.orders?.length,current);
                                 if(!current())return;
                                 if(!verifyDraftReply(saved,type,draft.id,payload.orders?.length))return uncertainDraft(button,type);
-                                result.empty().text(purchase?'Purchase order draft saved. Open Purchase Orders to review and receive it.':'Quotation saved. Open Quotations to continue to checkout.');
+                                button.remove();
+                                status.remove();
+                                fieldLabel.add(fieldLabel.next('small')).add(preview).remove();
+                                $('<p class="assist-document-success">').text(purchase?'Purchase order draft saved. Open Purchase Orders to review and receive it.':'Quotation saved. Open Quotations to continue to checkout.').appendTo(result);
                                 draftLinks(result,purchase?{purchase_orders:saved.output.purchase_orders}:{quotation:saved.output.quotation});
-                            }catch(error){if(current()){result.empty().text(error.message);preview.prop('disabled',false);field.prop('disabled',false);actions.find('button').prop('disabled',false);}}
+                                result.find('a').first().trigger('focus');
+                            }catch(error){if(current()){result.empty().text(error.message);modes.prop('hidden',false);preview.prop('disabled',false);field.prop('disabled',false);actions.find('button').prop('disabled',false);}}
                         });
                     }catch(error){if(current())result.text(error.message);}
-                    finally{if(current()){preview.prop('disabled',false);field.prop('disabled',false);}}
+                    finally{if(current()){
+                        preview.prop('disabled',false);field.prop('disabled',false);sourceMode.prop('disabled',false);
+                        result[0].scrollIntoView({block:'nearest'});
+                    }}
                 });
                 feed.scrollTop(feed[0].scrollHeight);
             });
@@ -9430,6 +9508,15 @@ $(function () {
                 return;
             }
             conversation=r.conversation_id;
+            if(r.purchase_review){
+                const signed=draftEnvelope(r.purchase_review,'purchase_order',r.purchase_action_id);
+                if(!signed)throw Error('The review is incomplete or belongs to another outlet. Request a new review.');
+                renderSupplierOrders(signed.payload.orders,r.scope,i18n.t('lang_draft_for','Draft for '),'initial',signed.payload.review_currency);
+                purchaseApproval(feed,r,revision);
+                feedback(r.exchange_id,r.feedback_state);
+                feed.scrollTop(feed[0].scrollHeight);
+                return;
+            }
             if(r.invoice_list || r.intent==='cancelled_invoices'){
                 feed.find('.assist-invoice-list .assist-record-actions button').remove();
                 const newest=cancelledInvoiceList(r);
@@ -10115,7 +10202,6 @@ $(function () {
                         {purchaseSupplier:r.pending_supplier,purchaseCurrency:picker.currency});
                 },'purchases/search',null,r.pending_supplier).trigger('focus').trigger('select');
             }
-            if(r.purchase_review)purchaseApproval(feed,r,revision);
             if(r.purchase_return_token){
                 const editLink=feed.find('a').filter(function(){return this.getAttribute('href')===r.link;}).last();
                 approvalButton(feed,'Confirm supplier return',revision,async button=>{
