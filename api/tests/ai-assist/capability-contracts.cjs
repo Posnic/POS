@@ -141,6 +141,25 @@ for (const item of [...reports,...actions]) {
     item.permissions=contract.report(name).permissions;
   } else {
     const entry = entries.find(e=>e.name===name);
+    const parity=(args,expected)=>{
+      assert.equal(check(args),expected,id+' discovery '+JSON.stringify(args));
+      assert.equal(!!registry.decode({name,input:args},entry.inputSchema.json),expected,id+' decoder '+JSON.stringify(args));
+    };
+    parity(input,true);
+    for(const invalid of [null,[],false,1,'', {...input,unknown:'x'}])parity(invalid,false);
+    for(const [key,field] of Object.entries(parameters.properties)){
+      for(const valid of field.enum||['Two bottles'])parity({...input,[key]:valid},true);
+      for(const invalid of ['', '  ', '\n',false,1,{},[],null,...(field.enum?['invalid']:[])])
+        parity({...input,[key]:invalid},false);
+    }
+    if(name==='receipt_review'){
+      for(const operation of ['editor','return'])for(const target of ['current','latest']){
+        const args={operation,target,goods:'2 pens and one tea'};
+        parity(args,operation==='return');
+        const tool=registry.tools(operation,new Set([target])).operations.find(t=>t.toolSpec.name===name);
+        assert.equal(!!registry.decode({name,input:args},tool.toolSpec.inputSchema.json),operation==='return');
+      }
+    }
     const allowed = deny=>registry.available({
       enabled:true,actions:entry.action && deny!==entry.action?[entry.action]:[],
       permissions:(resource,op)=>resource+'.'+op!==deny,

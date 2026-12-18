@@ -212,6 +212,13 @@ test('capability discovery follows the authenticated shop, role and approval mod
     return current;
   };
   const extendedCatalog=await contracts({},ownerView);
+  const receiptCatalog=await get({},'?version=3&ids=action.receipt_review');
+  const receiptSchema=receiptCatalog.actions[0].parameters;
+  const acceptsReceipt=new (require('ajv'))().compile(receiptSchema);
+  const partialReturn={operation:'return',target:'latest',goods:'one pen and two teas'};
+  assert.ok(acceptsReceipt(partialReturn));
+  assert.ok(!acceptsReceipt({...partialReturn,goods:'  '}));
+  assert.ok(!acceptsReceipt({...partialReturn,operation:'editor'}));
   const select='?version=3&ids=action.cash_sale,report.total,report.unknown';
   const selected=await get({},select);
   assert.deepEqual(selected,{...extendedCatalog,
@@ -288,6 +295,7 @@ test('capability discovery follows the authenticated shop, role and approval mod
   }
   const mode=value=>call(assistant+'access',{method:'PUT',body:{mode:value}});
   await mode('read');
+  assert.equal((await get({},'?version=3&mode=auto&ids=action.receipt_review')).actions.length,0);
   const read=await get({},'?mode=auto&actions=true');
   assert.equal(read.mode,'read');
   assert.deepEqual(read.actions,[]);

@@ -143,8 +143,15 @@ function action(entry) {
     outputSchema, operations, permissions, subscription, tenantScope, access, executionHandler,
     verificationHandler, idempotency, reversal, dependencies, components, userActions,
     errors, testReferences, status} = entry;
+  // Discovery spans all supported operations. The provider receives only the
+  // fields for this request, and execution still checks the selected receipt.
+  const parameters=structuredClone(inputSchema.json);
+  parameters.additionalProperties=false;
+  for(const field of Object.values(parameters.properties)){
+    if(field.type==='string' && !field.enum)field.pattern='\\S';
+  }
   return structuredClone({
-    id:'action.'+name, name, category, description, parameters:{...inputSchema.json,additionalProperties:false},
+    id:'action.'+name, name, category, description, parameters,
     risk, approval, outletScope, review:validation[0], validation, outputSchema, operations,
     permissions:[...permissions,...entry.checks.map(key=>'policy.'+key)], subscription, tenantScope, access, executionHandler, verificationHandler,
     idempotency, reversal, dependencies, components, userActions, errors, testReferences, status,

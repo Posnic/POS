@@ -13,7 +13,7 @@ const literal = { type: 'string', description: 'Copy the exact value supplied by
 
 // Discovery only. Execution still requires a validated preview and the POS handler's
 // current permissions, outlet, approval and transaction checks.
-function definitions(operation, targets) {
+function definitions(operation, targets, discovery = false) {
   return [
     {
       group: 'commercial',
@@ -325,7 +325,7 @@ function definitions(operation, targets) {
         {
           operation: { type: 'string', enum: operation ? [operation] : ['return', 'editor'] },
           target: { type: 'string', enum: targets?.size ? [...targets] : ['current', 'latest'] },
-          ...(operation === 'return'
+          ...(operation === 'return' || (discovery && operation === undefined)
             ? {
                 goods: {
                   type: 'string',
@@ -383,7 +383,9 @@ function tools(operation, targets) {
 
 function decode({ name, input }, schema) {
   const entry = byName.get(name);
-  if (!entry || schema.required.some((key) => !Object.hasOwn(input, key))) return null;
+  if (!entry || !schema || !input || typeof input !== 'object' || Array.isArray(input)) return null;
+  if (name === 'receipt_review' && input.operation !== 'return' && Object.hasOwn(input, 'goods')) return null;
+  if (schema.required.some((key) => !Object.hasOwn(input, key))) return null;
   for (const [key, value] of Object.entries(input)) {
     const field = schema.properties[key];
     if (
@@ -408,10 +410,19 @@ module.exports = {
   toolName: (command) => byCommand.get(command),
   explicitOnly: (name) => byName.get(name)?.explicitOnly === true,
   manifest: (operation, targets) =>
-    definitions(operation, targets).map(({ tool, ...policy }) => structuredClone({
-      ...bound.get(tool.toolSpec.name).contract,
-      ...policy,
-      ...tool.toolSpec,
-      command: policy.alias || tool.toolSpec.name,
-    })),
+    definitions(operation, targets, true).map(({ tool, ...policy }) => {
+      const { name, inputSchema } = tool.toolSpec;
+      // General discovery covers both operations. A request-specific editor
+      // schema must never accept a selection of goods to return.
+      if (name === 'receipt_review' && operation === undefined) {
+        inputSchema.json.if = { required: ['goods'] };
+        inputSchema.json.then = { properties: { operation: { const: 'return' } } };
+      }
+      return structuredClone({
+        ...bound.get(name).contract,
+        ...policy,
+        ...tool.toolSpec,
+        command: policy.alias || name,
+      });
+    }),
 };
