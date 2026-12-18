@@ -929,27 +929,34 @@ if(process.env.ASSIST_CART_SCALE)test('cart price latency and availability under
   const ids=[];
   for(const [i,name] of names.entries())ids.push(await item(name,{selling_price:10+i,negative_stock:'false'}));
   const question='Sell '+names.map(name=>'1 '+name).join(', ')+' for cash';
-  const {page,panel}=await openReviewWidget(t,390,dir,question,false);
   const entries=db.collection('items');
-  await page.waitForSelector('.assist-cash-tender input',{visible:true,timeout:5000}).catch(async e=>{
-    throw Error(e.message+' '+await panel.evaluate(n=>n.innerText));
-  });
-  await page.evaluate(()=>[...document.querySelectorAll('.assist-record-actions button')].find(b=>b.textContent==='Edit').click());
-  await page.waitForSelector('.assist-cart-stepper input');
-  const data={question,products,names,initial:await page.evaluate(()=>window.events.find(e=>e.question).response.receipt_summary),
-    browser:await page.browser().version(),node:process.version,mongo:(await db.admin().serverInfo()).version,
-    cpu:require('node:os').cpus()[0].model,runs:[]};
-  assert.equal(data.initial.total,145);
   for(let i=10;i<products;i+=1000){
     await entries.insertMany(Array.from({length:Math.min(1000,products-i)},(_,j)=>({...scope,
       name:names[(i+j)%10]+' pack '+(i+j),itemid:'SHOP-'+(i+j),selling_price:12,available_quantity:8,track_inventory:true})));
   }
   assert.equal(await entries.countDocuments(scope),products);
   const client=db.client;
-  let finds=0;
-  function count(e){if(e.command.find==='items')finds++;}
+  let finds=0,aggregates=0;
+  function count(e){
+    if(e.command.find==='items')finds++;
+    if(e.command.aggregate==='items')aggregates++;
+  }
   client.on('commandStarted',count);
   t.after(()=>client.off('commandStarted',count));
+  const opened=performance.now();
+  const {page,panel}=await openReviewWidget(t,390,dir,question,false);
+  await page.waitForSelector('.assist-cash-tender input',{visible:true,timeout:25000}).catch(async e=>{
+    throw Error(e.message+' '+await panel.evaluate(n=>n.innerText));
+  });
+  const initialRead={ms:performance.now()-opened,finds,aggregates};
+  assert.equal(initialRead.finds,0);
+  assert.equal(initialRead.aggregates,2);
+  await page.evaluate(()=>[...document.querySelectorAll('.assist-record-actions button')].find(b=>b.textContent==='Edit').click());
+  await page.waitForSelector('.assist-cart-stepper input');
+  const data={question,products,names,initialRead,initial:await page.evaluate(()=>window.events.find(e=>e.question).response.receipt_summary),
+    browser:await page.browser().version(),node:process.version,mongo:(await db.admin().serverInfo()).version,
+    cpu:require('node:os').cpus()[0].model,runs:[]};
+  assert.equal(data.initial.total,145);
   const step=async qty=>{
     finds=0;
     const measure=await page.evaluate(async qty=>{
@@ -2030,6 +2037,24 @@ test('sales instructions explain checkout directly in both editions without prep
 const setMode=mode=>call(assistant+'access',{method:'PUT',body:{mode}});
 const upload=(csv,opts={})=>post('files/preview',{extension:'csv',data:Buffer.from(csv).toString('base64')},opts);
 const confirm=(id,opts={})=>post('files/'+id+'/confirm',{},opts);
+test('cart exact lookup preserves scoped codes, translations, choices and variant families',async()=>{
+  const drafts=require('../../src/services/ask-posnic-sale-draft.service');
+  const model={branchId:branch,licenseId:license,getContextMatch:filter=>({...scope,...filter}),getCollection:async name=>db.collection(name)};
+  const first=await item('CART-A',{name:'Tea (L)+',barcode_id:12345,translations:[{name:'Chai XL'}]});
+  const second=await item('CART-B',{name:'Milk',itemid:'012345'});
+  await item('CART-C',{name:'Tea (L)+',branch_id:'other'});
+  await item('CART-D',{name:'Tea (L)+',available_for_sale:false});
+  await item('CART-E',{name:'Milk',is_active:false});
+  await item('CART-F',{variant_parent_name:'Cocoa',variant_value:'Dark'});
+  const items=await model.getCollection('items');
+  const misses=await drafts.batchExact(model,items,['2 Milk','Dark Cocoa','Cocoa','Cocoa Dark','box of Milk'],'pos',true);
+  assert.deepEqual([...misses.keys()],['2 Milk']);
+  const lines=await drafts.resolveItems(model,'1 x tea (L)+\n2 x Chai XL\n3 x 12345\n4 x 012345','pos',true);
+  assert.deepEqual(lines.map(l=>[String(l.item._id),l.qty]),[[String(first),6],[String(second),4]]);
+  await item('CART-G',{name:'Milk'});
+  await assert.rejects(drafts.resolveItems(model,'1 x Chai XL\n2 x Milk','pos',true),
+    e=>e.picker?.line===1 && e.picker.quantity===2 && e.picker.choices.length===2);
+});
 async function item(sku,extra={}){
   const result=await db.collection('items').insertOne({...scope,name:'Drink '+sku,itemid:sku,selling_price:50,
     mrp_price:100,company_price:25,available_quantity:10,track_inventory:true,tax:0,...extra});

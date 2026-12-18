@@ -190,15 +190,63 @@ const saleProjection = {
     items_expiry_date: 1,
 };
 const savedItem = /^@item:([a-f0-9]{24})$/i;
-async function matchItem(model, items, query, { allowMissing = false, forSale = false, channel } = {}) {
-  const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const exact = new RegExp('^' + escaped + '$', 'i');
+function exactConditions(query,exact) {
   const alternatives = [
     ...salesSearch.conditions(['name'], query, exact),
     ...salesSearch.exactNumericCodes(query),
     { sku: query },
   ];
   if (ObjectId.isValid(query)) alternatives.push({ _id: new ObjectId(query) });
+  return alternatives;
+}
+
+// A cart often contains several exact names. Scan the scoped catalog once,
+// then let MongoDB apply the same per-line comparisons as the single lookup.
+// A non-unique result always goes back through the normal choice flow.
+async function batchExact(model,items,raw,channel,checkMissing=false) {
+  const queries=[...new Set(raw.filter(q=>q && q.length<=200 && !savedItem.test(q)))];
+  const result=new Map();
+  if(queries.length<2 || queries.length>32 || typeof items.aggregate!=='function')return result;
+  const escaped=queries.map(q=>q.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'));
+  const names=new RegExp('^(?:'+escaped.join('|')+')$','i');
+  const codes=[...new Set(queries.flatMap(salesSearch.exactCodeValues))];
+  const conditions=[...salesSearch.conditions(['name'],'',names),
+    ...salesSearch.pickerCodeFields.map(field=>({[field]:{$in:codes}}))];
+  const objectIds=queries.filter(q=>ObjectId.isValid(q)).map(q=>new ObjectId(q));
+  if(objectIds.length)conditions.push({_id:{$in:objectIds}});
+  const families=[names];
+  const facets={};
+  queries.forEach((q,i)=>{
+    const exact=new RegExp('^'+escaped[i]+'$','i');
+    const terms=exactConditions(q,exact);
+    if(checkMissing){
+      const variants=variantConditions(q);
+      families.push(...variants.map(v=>v.variant_parent_name));
+      terms.push({variant_parent_name:exact},...variants);
+    }
+    facets['line'+i]=[{$match:{$or:terms}},{$limit:checkMissing?1:2},
+      {$project:checkMissing?{_id:1}:saleProjection}];
+  });
+  if(checkMissing)conditions.push({variant_parent_name:{$in:families}});
+  const [groups]=await items.aggregate([
+    {$match:model.getContextMatch({...sellableCatalog(channel),$or:conditions})},
+    {$facet:facets}
+  ],{maxTimeMS:5000}).toArray();
+  queries.forEach((q,i)=>{
+    const hits=groups['line'+i];
+    if(checkMissing){
+      // Packaged items also have a unit lookup beyond exact and variant checks.
+      if(!hits.length && !packageQuery(q) && !/^(packets?|boxes|box|bottles?|cans?|bags?|packs?)\s+of\s+/i.test(q))
+        result.set(q,null);
+    }else if(hits.length===1 && !hits[0].channel_hours)result.set(q,hits[0]);
+  });
+  return result;
+}
+
+async function matchItem(model, items, query, { allowMissing = false, forSale = false, channel } = {}) {
+  const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const exact = new RegExp('^' + escaped + '$', 'i');
+  const alternatives = exactConditions(query,exact);
   const filter = forSale ? sellableCatalog(channel) : { ...activeCatalog(), is_deleted: { $ne: true } };
   const findMatches = (conditions) => catalogMatches(items
     .find(
@@ -284,6 +332,7 @@ async function resolveItems(model, linesText, channel, picker = false) {
       distinct.length, channel, model.timeZone);
     for (const item of matches) resolved.set(String(item._id), item);
   }
+  const typed=await batchExact(model,items,rows.map(row=>row.query),channel);
   for (const [index, row] of rows.entries()) {
     let item;
     try {
@@ -294,7 +343,7 @@ async function resolveItems(model, linesText, channel, picker = false) {
           { unavailableLine: index + 1 }
         );
       } else {
-        item = await matchItem(model, items, row.query, { forSale: true, channel });
+        item = typed.get(row.query) || await matchItem(model, items, row.query, { forSale: true, channel });
       }
     } catch (error) {
       if (picker && error.itemChoices) {
@@ -414,4 +463,4 @@ async function validate(model, payload) {
       );
   }
 }
-module.exports = { sellingUnit, CatalogReviewError, eligibleAlternative, parse, resolveItems, prepare, validate, matchItem, chooseItem, searchChoices, searchPage };
+module.exports = { batchExact, sellingUnit, CatalogReviewError, eligibleAlternative, parse, resolveItems, prepare, validate, matchItem, chooseItem, searchChoices, searchPage };

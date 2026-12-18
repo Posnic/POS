@@ -160,6 +160,16 @@ async function chatLines(req, text, { deferChoices = false, forSale = false, cha
     const row = input.trim();
     if (!row) continue;
     let parts = row.split(separator);
+    if(forSale && channel==='pos' && !lookupItem && parts.length>1 && parts.length<=30){
+      // Check for catalog names containing numbers and conjunctions before
+      // interpreting them as quantities. Cache only proven misses for this order.
+      const count=row.match(counted)||row.match(compact);
+      const probes=[row,count?.[3],...parts].filter(q=>q && !packageSize.test(q) && !cache.has(q));
+      model ??= await dashboard.ensureContext(req);
+      items ??= await model.getCollection('items');
+      const missing=await drafts.batchExact(model,items,probes,channel,true);
+      for(const query of missing.keys())cache.set(query,null);
+    }
     // A named dish can itself contain a conjunction and a number.
     if (parts.length > 1 && (await catalogLine(row))) parts = [row];
     if (lines.length + parts.length > 30)
