@@ -1890,19 +1890,20 @@ $(function () {
             const list = $('<dl>').appendTo(card);
             const statTicks=trendTicks(view);
             const compareMetrics=view.layout==='performanceReview';
+            const groupMetrics=salesTrend || intent==='business_performance' || compareMetrics;
             for (const pair of view.stats.slice(0, 8)) {
                 if (!Array.isArray(pair) || pair.length !== 2 || !pair.every(scalar)) continue;
                 const cell = $('<div>').appendTo(list);
                 $('<dt>').text(pair[0]).appendTo(cell);
                 let display=pair[1];
                 // Group KPI digits without rounding the original amount or changing its export.
-                if((intent==='business_performance'||compareMetrics) && /^-?\d+(?:\.\d{1,4})?$/.test(String(display))){
+                if(groupMetrics && /^-?\d+(?:\.\d{1,4})?$/.test(String(display))){
                     const digits=String(display).split('.')[1]?.length||0;
                     const n=Number(display);
                     if(Number.isSafeInteger(Math.round(n*10**digits)) && n.toFixed(digits)===String(display))
                         display=n.toLocaleString(reportLocale(),{minimumFractionDigits:digits,maximumFractionDigits:digits});
                 }
-                if((intent==='business_performance'||compareMetrics) && String(display).length>=9){
+                if(groupMetrics && String(display).length>=9){
                     cell.addClass('assist-wide-stat').toggleClass('assist-long-stat',String(display).length>11);
                 }
                 const value=$('<dd>').text(display).appendTo(cell);
@@ -2377,6 +2378,9 @@ $(function () {
                     });
             }
         }
+        // Render only the requested view. Subsequent pager actions open the table.
+        const preferredChart=ranking && view.ranking.preferPareto===true ? 'pareto' :
+            calendar && (view.calendar.preferred===true || view.rows.length>31) ? 'calendar' : null;
         if (searchable || (paginate && view.rows.length > pageSize)) {
             const nav = $('<div class="assist-record-actions" role="group">').attr('aria-label', view.title + ' pages').appendTo(card);
             pages=nav;
@@ -2645,14 +2649,14 @@ $(function () {
                 });
                 nav.addClass('assist-table-pages');
             }
-            function go(start) {
+            function go(start,chart=false) {
                 const pagerFocused = document.activeElement;
                 offset = start;
                 customerSales?.update(matches);
                 range.text(matches.length ? (offset + 1) + '–' + Math.min(offset + pageSize, matches.length) + ' of ' + matches.length : '0 results');
                 previous.prop('disabled', offset === 0);
                 next.prop('disabled', offset + pageSize >= matches.length);
-                draw(false);
+                draw(chart);
                 // Keep keyboard navigation inside the report at either boundary.
                 if (pagerFocused === next[0] && next[0].disabled && !previous[0].disabled) previous[0].focus();
                 if (pagerFocused === previous[0] && previous[0].disabled && !next[0].disabled) next[0].focus();
@@ -2669,16 +2673,15 @@ $(function () {
             }
             previous.on('click', () => turnPage(offset - pageSize));
             next.on('click', () => turnPage(offset + pageSize));
-            go(0);
+            go(0,preferredChart || false);
         } else {
-            draw(hourly?'hourly':chartable);
+            draw(preferredChart || (hourly?'hourly':chartable));
         }
         if(supplierReport)filteredReports.set(view,{card,select:supplierSelect,state:deliveryState,indices:()=>matches.slice()});
         if((report?.action?.source==='demand' && view.layout==='stockPlanning') ||
             (report && ['order_match','order_exceptions'].includes(intent))){
             filteredReports.set(report,{card,indices:()=>matches.slice()});
         }
-        if(calendar && (view.calendar.preferred===true||view.rows.length>31))draw('calendar');
         if(hourly && intent==='busy_hours' && scope?.branch_id){
             const actions=$('<div class="assist-record-actions assist-hour-export">').appendTo(card);
             downloadButton(actions,scope.branch_id,current=>{
@@ -2699,7 +2702,6 @@ $(function () {
                 return lines.length;
             },'Download daily CSV');
         }
-        if(ranking && view.ranking.preferPareto===true)draw('pareto');
         if (typeof view.note === 'string') $('<p class="assist-report-note">').text(view.note).appendTo(card);
         return card;
     }

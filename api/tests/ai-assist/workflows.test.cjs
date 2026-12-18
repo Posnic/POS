@@ -1021,7 +1021,7 @@ if(process.env.ASSIST_CATALOG_SCALE)test('outlet catalog scale with concurrent p
   }
   await require('./catalog-scale.cjs')({db,scope,otherBranch,post,operators});
 });
-if(process.env.ASSIST_RECEIPT_SCALE)test('indexed receipt scale with concurrent outlet users',async()=>{
+if(process.env.ASSIST_RECEIPT_SCALE)test(process.env.ASSIST_CALENDAR_SCALE?'indexed receipt scale with interactive sales calendars':'indexed receipt scale with concurrent outlet users',async()=>{
   const admin=await db.collection('users').findOne({_id:owner});
   const operators=[token];
   for(let i=1;i<4;i++){
@@ -1029,7 +1029,7 @@ if(process.env.ASSIST_RECEIPT_SCALE)test('indexed receipt scale with concurrent 
     await db.collection('users').insertOne({...admin,_id,username:'benchmark'+i});
     operators.push(jwt.sign({id:String(_id)},secret,{expiresIn:'1h'}));
   }
-  await require('./receipt-scale.cjs')({db,scope,branch,otherBranch,post,operators});
+  await require('./receipt-scale.cjs')({db,scope,branch,otherBranch,post,operators,url});
 });
 if(process.env.ASSIST_CALENDAR_CHECK)test('localized activity dates resist contradictory planner dates across outlets',async t=>{
   const zone='Asia/Kolkata';

@@ -258,6 +258,12 @@ test('stock valuation enforces amount precision and item bindings before renderi
  assert.deepEqual(errors,[]);
 });
 
+function seriesFixture(axis,digits,currency='INR'){
+ const label={day:'2026-04-01',hour:'12:00',weekday:'Wednesday'}[axis];
+ return require('../../src/services/ask-posnic-trends.service').answer(
+  [{label,amount:3,transactions:1,currency,digits}],axis,'month','UTC').presentation;
+}
+
 test('report units stay distinct in live replies, saved reports and CSV',async t=>{
  const {checkReportViews}=require('../../src/services/ai-assist-capability-contract');
  const {reportCapabilities}=require('../../src/services/ai-assist-report-capabilities');
@@ -323,7 +329,12 @@ test('report units stay distinct in live replies, saved reports and CSV',async t
  }
  const registry=[];
  for(const [name,{intent}] of Object.entries(reportCapabilities)){
-  for(const digits of [0,2,3,4])checkReportViews({intent,presentation:{...view,currencyDigits:digits,rows:[['Tea',3,75,3],['Rice',1,25,1]]}});
+  const axis=reportCapabilities[name].seriesAxis;
+  for(const digits of [0,2,3,4]){
+   const sample={...view,currencyDigits:digits,rows:[['Tea',3,75,3],['Rice',1,25,1]]};
+   if(axis)assert.throws(()=>checkReportViews({intent,presentation:sample}),{code:'ASSIST_INVALID_REPORT'});
+   checkReportViews({intent,presentation:axis?seriesFixture(axis,digits):sample});
+  }
   for(const {presentation} of failures){
    assert.throws(()=>checkReportViews({intent,presentation}),{code:'ASSIST_INVALID_REPORT'},name);
    assert.throws(()=>checkReportViews({intent,presentations:[view,presentation]}),{code:'ASSIST_INVALID_REPORT'},name);
@@ -345,9 +356,12 @@ test('report contract rejects incomplete primary and valuation views before summ
   {...table,paginate:1},{...table,note:3}];
  const records=[];
  for(const [name,{intent}] of Object.entries(reportCapabilities)){
-  checkReportViews({intent,presentation:table});
-  checkReportViews({intent,presentations:[table,part]});
-  for(const view of invalid)for(const packet of [{presentation:view},{presentations:[part,view]}])
+  const axis=reportCapabilities[name].seriesAxis;
+  const primary=axis?seriesFixture(axis,2):table;
+  if(axis)assert.throws(()=>checkReportViews({intent,presentation:table}),{code:'ASSIST_INVALID_REPORT'});
+  checkReportViews({intent,presentation:primary});
+  checkReportViews({intent,presentations:[primary,axis?seriesFixture(axis,3,'KWD'):part]});
+  for(const view of invalid)for(const packet of [{presentation:view},{presentations:[primary,view]}])
    assert.throws(()=>checkReportViews({intent,...packet}),{code:'ASSIST_INVALID_REPORT'},name);
   records.push({name,intent,accepted:2,rejected:invalid.length*2});
  }

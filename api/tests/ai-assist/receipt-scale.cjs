@@ -4,7 +4,7 @@ const assert=require('node:assert/strict');
 const {ObjectId}=require('mongodb');
 const fs=require('node:fs'),os=require('node:os');
 
-module.exports=async function benchmark({db,scope,branch,otherBranch,post,operators}){
+module.exports=async function benchmark({db,scope,branch,otherBranch,post,operators,url}){
   assert.equal(db.databaseName,'assist_workflows');
   const size=Number(process.env.ASSIST_SCALE_SIZE||1000000);
   assert.ok([1000,100000,1000000].includes(size));
@@ -15,6 +15,9 @@ module.exports=async function benchmark({db,scope,branch,otherBranch,post,operat
   const start=require('moment-timezone')(now).tz('Asia/Kolkata').startOf('day').valueOf();
   const ids=Array.from({length:1000},()=>new ObjectId());
   const expected=[];
+  const days=new Map();
+  const dayMs=86400000;
+  const labels=Array.from({length:30},(_,i)=>new Date(start-(i+1)*dayMs+43200000).toISOString().slice(0,10));
   let today=0,bills=0;
   for(let batch=0;batch<size;batch+=1000){
     const docs=[];
@@ -35,6 +38,11 @@ module.exports=async function benchmark({db,scope,branch,otherBranch,post,operat
       if(slot===12)document.branch_id=String(branch),document.license=String(scope.license);
       docs.push(document);
       if(slot<13){
+        if(process.env.ASSIST_CALENDAR_SCALE && date<start && date>=start-30*dayMs){
+          const day=labels[Math.floor((start-date-1)/dayMs)];
+          const [value,count]=days.get(day)||[0,0];
+          days.set(day,[value+amount,count+1]);
+        }
         if(date>=start){today+=amount;bills++;}
         if(n>=size-100)expected.unshift(document.sales_id);
       }
@@ -58,7 +66,9 @@ module.exports=async function benchmark({db,scope,branch,otherBranch,post,operat
     const sorted=[...times].sort((a,b)=>a-b);
     return Object.fromEntries([50,95,99].map(q=>['p'+q,sorted[Math.ceil(q*sorted.length/100)-1]]));
   };
-  for(const question of ['last sale','give last 4 sales','Show total sales today']){
+  if(process.env.ASSIST_CALENDAR_SCALE){
+    await require('./calendar-scale.cjs')({url,branch,operators,days,results,client});
+  }else for(const question of ['last sale','give last 4 sales','Show total sales today']){
     const summary=question.startsWith('Show');
     const limit=question==='last sale'?1:4;
     async function execute(index){

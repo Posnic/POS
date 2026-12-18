@@ -2749,6 +2749,53 @@ def verify(archive):
                     require({"# fail 0","# skipped 0","# cancelled 0",f"# pass {total}"} <= set(lines), "Receipt tests "+file)
             check_receipt_filters()
 
+        cal_root = "Retest/calendar-load/"
+        if 'id="proof125"' in page or any(k.startswith(cal_root) for k in names):
+            def check_calendar_load():
+                from datetime import datetime, timezone
+                rev = archive.read(cal_root+"revision.txt").decode()
+                require('data-view="proof125"' in page and 'id="proof125"' in page and
+                        re.fullmatch("[a-f0-9]{40}",rev) and rev in page, "Calendar revision")
+                for run,size in (("before",100000),("after",100000),("million",1000000)):
+                    data = read(cal_root+run+".json")
+                    require(data["completed"] and data["size"]==data["saleCountBefore"]==
+                            data["saleCountAfter"]==size and data["operators"]==4, "Calendar fixture")
+                    totals = {}
+                    # Ten receipts per five-minute slot. Compute the prior 30 days
+                    # from the synthetic sequence and exclude out-of-scope records.
+                    for n in range(size-1,-1,-1):
+                        ms = data["now"]-((size-1-n)//10)*300000
+                        if ms<data["start"]-30*86400000: break
+                        if ms>=data["start"] or n%20>=13: continue
+                        day = datetime.fromtimestamp(ms/1000+19800,timezone.utc).date().isoformat()
+                        values = totals.setdefault(day,[0,0])
+                        values[0] += (n%195+5)*2
+                        values[1] += 1
+                    c=data["calendar"]
+                    require(len(totals)==30 and c["expected"]==[[k,*totals[k]] for k in sorted(totals)]
+                            and c["question"]=="Show a sales calendar from "+min(totals)+" to "+max(totals),
+                            "Calendar source reconciliation")
+                    require([r["width"] for r in c["samples"]]==[w for w in (390,768,1440) for _ in range(8)],
+                            "Calendar samples")
+                    for r in c["samples"]:
+                        amount,bills=totals[r["selected"]]
+                        require(r["row"]==[r["selected"],f"{amount:,.2f}",str(bills)] and
+                                r["discarded"]==int(run=="before") and r["database"] and
+                                all(0<=r[k]<60000 for k in ("api","render","interactive","feedback","table")) and
+                                r["heapAfter"]>0 and r["heapBefore"]>0, "Calendar drill down")
+                        if run!="before":
+                            require(r["headline"]==format(sum(x[0] for x in totals.values()),",.2f"), "Sales KPI")
+                    for field in ("api","render","interactive","feedback","table"):
+                        seq=sorted(r[field] for r in c["samples"])
+                        require(re.search(f'data-sample="{run}-{field}">[^<]+</td><td>{seq[11]:.1f}</td><td>{seq[22]:.1f}</td><td>{seq[23]:.1f}</td>'.replace(".", r"\."), page),
+                                "Calendar distribution")
+                for w in (390,768,1440):
+                    for state in ("overview","calendar","table"):
+                        require(digest(archive.read(cal_root+str(w)+"-"+state+".png")) in images, "Calendar capture")
+                for label,count in (("ui",40),("before",1),("after",1),("million",1)):
+                    log = archive.read(cal_root+label+".tap").decode().splitlines()
+                    require({f"# pass {count}","# fail 0","# skipped 0","# cancelled 0"} <= set(log),"Calendar tests")
+            check_calendar_load()
         series_root = "Retest/series-contracts/"
         if 'id="proof124"' in page or any(k.startswith(series_root) for k in names):
             series_revision = archive.read(series_root+"revision.txt").decode()
