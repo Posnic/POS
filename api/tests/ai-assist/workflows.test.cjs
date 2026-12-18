@@ -626,7 +626,7 @@ test('report permissions refresh for every registered export after access is rem
     'business-health':{},'customer-profile':{mode:'history'},'payment-reminders/verify':{perBill:true},
     'supplier-balances':{},'supplier-prices':{intent:'supplier_prices'},'purchase-orders':{page:1},
     'purchase-review':{intent:'order_match',window:'',repeat:false},
-    settlements:{},catalog:{intent:'incomplete_catalog'},sales:{}
+    settlements:{},catalog:{intent:'incomplete_catalog'},sales:{},'item-options':{query:'CONTROL'}
   };
   assert.deepEqual(routes,Object.keys(cases).sort());
   const users=db.collection('users');
@@ -639,6 +639,9 @@ test('report permissions refresh for every registered export after access is rem
     {...scope,license:new ObjectId(),name:'Other company',itemid:'FOREIGN-CONTROL',selling_price:null}
   ]);
   const before=await post('reports/catalog',catalogBody,auth);
+  const search=()=>post('reports/item-options',cases['item-options'],auth);
+  const visible=await search();
+  assert.deepEqual(visible.choices.map(choice=>choice.code),['LOCAL-CONTROL']);
   assert.deepEqual(before.rows.map(row=>row[1]),['LOCAL-CONTROL']);
   await users.updateOne({_id:cashier},{$set:{access:{item:{read:false},sales:{read:false},report:{read:false}}}});
   await call(assistant+'status',auth);
@@ -654,6 +657,7 @@ test('report permissions refresh for every registered export after access is rem
   await users.updateOne({_id:cashier},{$set:{'access.item.read':true}});
   const restored=await post('reports/catalog',catalogBody,auth);
   assert.deepEqual(restored.rows,before.rows);
+  assert.deepEqual(await search(),visible);
   if(process.env.REPORT_PERMISSION_PROOF)fs.writeFileSync(process.env.REPORT_PERMISSION_PROOF,
     JSON.stringify({catalogBefore:200,sessionAfterRemoval:200,catalogRestored:200,visible:before.rows.map(row=>row[1]),results},null,2));
 });
@@ -19957,6 +19961,31 @@ test('basket search widget pages past the first matches and preserves all other 
   assert.equal(await page.$(box),null);
   assert.equal(await db.collection('sales').countDocuments(scope),0);
   fs.writeFileSync(path.join(dir,width+'-result.json'),JSON.stringify({prompt,result}));
+  const follow='What about four?';
+  await page.waitForSelector('#ai-assist-chat textarea:enabled');
+  await page.type('#ai-assist-chat textarea',follow);
+  await page.keyboard.press('Enter');
+  await page.waitForSelector(field,{visible:true});
+  assert.deepEqual(await page.$$eval(option,els=>els.map(el=>el.querySelector('strong').innerText)),['Rice','Mango 10']);
+  await page.keyboard.type('No match');
+  await waitText(box,'No matching items');
+  await page.keyboard.down('Control');await page.keyboard.press('a');await page.keyboard.up('Control');
+  await page.keyboard.press('Backspace');
+  await waitText(box,'Mango 10');
+  await page.waitForFunction(selector=>{
+    const rect=document.querySelector('.assist-feed').getBoundingClientRect();
+    const picker=document.querySelector(selector).getBoundingClientRect();
+    return picker.top>=rect.top && picker.bottom<=rect.bottom;
+  },{},box);
+  await capture('clarify');
+  await page.click(option+':last-child');
+  await waitText('.assist-feed','Estimated total');
+  await page.waitForFunction(()=>window.events.filter(e=>e.question).at(-1)?.response?.presentation?.rows?.[0]?.[1]===4);
+  const revised=await page.evaluate(()=>window.events.filter(e=>e.question).at(-1).response);
+  assert.deepEqual(revised.presentation.rows,[['Mango 10',4,'INR 0.00','INR 40.00']]);
+  await capture('revised');
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+  fs.writeFileSync(path.join(dir,width+'-revision.json'),JSON.stringify({follow,revised}));
 });
 
 test('inventory conversation follows a product through repricing and cash review without switching IDs',async()=>{
@@ -20050,6 +20079,58 @@ test('inventory conversation widget confirms the selected product only after a c
   assert.deepEqual(bills.map(b=>[b.sales_total,b.payment_status,b.cash_received,b.change_due]),[[84,'Paid',100,16]]);
   assert.equal((await db.collection('items').findOne({_id:id})).available_quantity,1);
   fs.writeFileSync(path.join(dir,width+'-workflow.json'),JSON.stringify({calls,bills}));
+});
+
+test('basket references select exact previous lines by position and reprice before checkout',async()=>{
+  await setMode('ask');
+  const customer=new ObjectId();
+  await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,currency:'INR',roundOff:false,register:[],stock_management:true}});
+  const tea=await item('T-1',{name:'Tea',selling_price:12});
+  const milk=await item('M-1',{name:'Milk',available_quantity:8,selling_price:25});
+  const list=async()=>ask('Check availability for 2 Tea and 1 Milk');
+  const follow=(r,question)=>post('ask',{question,conversation_id:r.conversation_id});
+  const both=await list();
+  const invalid=await follow(both,'Sell three of the third item for cash');
+  assert.match(invalid.answer,/outside the previous list/);
+  assert.equal(invalid.cash_review,undefined);
+  const price=await follow(both,'How much for three of the first one?');
+  assert.deepEqual(price.presentation.rows,[['Tea',3,'INR 0.00','INR 36.00']]);
+  assert.equal((await follow(await list(),'Are four of the last item in stock?')).presentation.rows[0][0],'Milk');
+  const before=await list();
+  await db.collection('items').updateOne({_id:milk},{$set:{name:'Milk pack',selling_price:29}});
+  const review=await follow(before,'Sell two of the second one for cash');
+  assert.equal(review.intent,'cash_sale_action',review.answer);
+  assert.deepEqual(review.receipt_summary.lines.map(l=>[l.item_id,l.qty]),[[String(milk),2]]);
+  assert.equal(review.receipt_summary.total,58);
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+  for(const [id,expected] of [[tea,10],[milk,8]])
+    assert.equal((await db.collection('items').findOne({_id:id})).available_quantity,expected);
+});
+
+test('basket references preserve the operation, current outlet and role during clarification',async()=>{
+  await setMode('read');
+  const tea=await item('T-1',{name:'Tea',selling_price:12});
+  const milk=await item('M-1',{name:'Milk',available_quantity:2,selling_price:25});
+  await item('M-2',{name:'Milk',license:new ObjectId()});
+  const askStaff=(question,params={},status=200)=>post('ask',{question,...params},{bearer:staffToken,status});
+  const start=await askStaff('Check availability for 2 Tea and 1 Milk');
+  const context={conversation_id:start.conversation_id};
+  await db.collection('users').updateOne({_id:cashier},{$set:{'access.sales.read':false}});
+  await askStaff('What is the unit price?',context,403);
+  const pick=await askStaff('What about four?',context);
+  assert.deepEqual(pick.basket_picker.choices.map(i=>i.id),[String(tea),String(milk)]);
+  assert.equal(pick.basket_picker.quantity,4);
+  assert.equal(pick.basket_picker.enquiry,'availability');
+  const lines='4 x @item:'+milk;
+  await askStaff('Is milk available?',{...context,basket_selection:{enquiry:'price',lines}},403);
+  const checked=await askStaff('Check stock',{...context,basket_selection:{enquiry:'availability',lines}});
+  assert.deepEqual(checked.presentation.rows,[['Milk',4,2,'Short by 2']]);
+  const again=await askStaff('Check availability for 2 Tea and 1 Milk');
+  await db.collection('users').updateOne({_id:cashier},{$set:{'access.item.read':false}});
+  await askStaff('Are six of those available?',{conversation_id:again.conversation_id},403);
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+  await setMode('ask');
 });
 
 test('basket follow-up rechecks permissions and never replaces an unavailable or ambiguous selection',async()=>{

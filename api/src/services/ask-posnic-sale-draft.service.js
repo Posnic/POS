@@ -463,4 +463,4 @@ async function validate(model, payload) {
       );
   }
 }
-module.exports = { batchExact, sellingUnit, CatalogReviewError, eligibleAlternative, parse, resolveItems, prepare, validate, matchItem, chooseItem, searchChoices, searchPage };
+module.exports = { choice, batchExact, sellingUnit, CatalogReviewError, eligibleAlternative, parse, resolveItems, prepare, validate, matchItem, chooseItem, searchChoices, searchPage };

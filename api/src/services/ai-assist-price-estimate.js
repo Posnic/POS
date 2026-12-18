@@ -104,25 +104,34 @@ async function followUp(req,text) {
   const quantityOnly=ref && (revision || (price && !/\d/.test(ref))) && countedItem(ref+' them');
   const counted=quantityOnly?.name==='them' ? quantityOnly : ref && countedItem(ref);
   const target=counted ? counted.name.replace(/^of /,'') : ref;
-  if (ref && !/^(?:it|that|this|these|those|them|the same|the same items?)$/.test(target)) return null;
+  const ordinal=/^(?:the )?(first|second|third|fourth|fifth|last|[1-9]\d?(?:st|nd|rd|th)) (?:one|item|line)$/.exec(target);
+  if (ref && !ordinal && !/^(?:it|that|this|these|those|them|the same|the same items?)$/.test(target)) return null;
   const prior=await platform.previousAnswer(req,req.body.conversation_id,{requireLastMessage:true});
   if (!['price_estimate','item_availability'].includes(prior?.intent) ||
       prior.scope?.branch_id!==String(req.tenantContext.branchId)) return null;
-  if (revision && !counted) return null;
+  if (revision && !counted && !ordinal) return null;
   if (prior.presentations?.length>1)
     return {clarify:'Do you mean the requested product or an alternative? Give the item name or code.'};
-  const selected=prior.basket_context;
+  let selected=prior.basket_context;
   if (!Array.isArray(selected) || !selected.length || selected.length>30 ||
       selected.some(row=>!row || !/^[a-f0-9]{24}$/.test(row.id))) return null;
-  if (selected.length>1 && (counted || unit || /^(?:it|this|that)$/.test(target)))
-    return {clarify:'Which item do you mean? Give the item name or code and the quantity you want.'};
+  const kind=sale?'sale':stock?'stock':available || (revision && prior.intent==='item_availability') ? 'availability':'price';
+  if (ordinal) {
+    const position=({first:1,second:2,third:3,fourth:4,fifth:5,last:selected.length})[ordinal[1]] ||
+      Number.parseInt(ordinal[1],10);
+    if (!selected[position-1]) return {kind,clarify:'That line is outside the previous list. Choose an item by name or code.'};
+    selected=[selected[position-1]];
+  }
+  const choose=selected.length>1 && (counted || unit || /^(?:it|this|that)$/.test(target));
+  if (choose && sale)
+    return {kind,clarify:'Which item do you mean? Give the item name or code and the quantity you want.'};
   if (sale && !counted && selected.some(row=>!row.qty))
     return {clarify:'How many should I sell? Include the quantity and payment method, for example “Sell two of them for cash”.'};
   const lines=selected.map(row=>[row.id,counted?.quantity ?? (unit || stock ? 1 : row.qty ?? 1)]);
   if (lines.some(([,qty])=>!Number.isFinite(qty) || qty<=0 || qty>100000 || !/^\d+(?:\.\d{1,3})?$/.test(String(qty))))
     return {clarify:'Enter a positive quantity with up to three decimal places.'};
-  return {lines:lines.map(([id,qty])=>qty+' x @item:'+id).join('\n'),
-    kind:sale?'sale':stock?'stock':available || (revision && prior.intent==='item_availability') ? 'availability':'price'};
+  return {lines:lines.map(([id,qty])=>qty+' x @item:'+id).join('\n'),kind,
+    chooseQuantity:choose ? counted?.quantity ?? 1 : undefined};
 }
 
 // Searching for a quote is a read operation. Keep it available to users
@@ -165,7 +174,9 @@ async function fromChat(req,question,prefs,selected) {
   if (!req.assistAccess.cloud) return null;
   const follow=selected ? null : await followUp(req,text);
   const onHand=follow ? follow.kind==='stock' : selected ? selected.enquiry==='stock' : onHandItem(text);
-  const stockQuery=follow ? follow.kind!=='price' : Boolean(onHand || availability || alternatives || (selected && selected.enquiry!=='price'));
+  const stockQuery=follow ? follow.kind!=='price' : selected ? selected.enquiry!=='price' :
+    Boolean(onHand || availability || alternatives);
+  const wantsAlternatives=selected ? selected.enquiry==='alternatives' : Boolean(alternatives);
   const query=follow ? follow.lines : selected ? selected.items :
     onHand || (availability || alternatives)?.[1].replace(/\s+in stock$/i,'') || basket(question);
   if (!query && !follow) return null;
@@ -182,7 +193,17 @@ async function fromChat(req,question,prefs,selected) {
   try {
     if (follow?.kind==='sale')
       return await require('./ai-assist-cash-sales').reviewSelection(req,question,lines);
-    if (onHand) {
+    if (follow?.chooseQuantity) {
+      // Rehydrate names and codes only after checking the current operator.
+      // Never guess which previous item a singular reference denotes.
+      const items=await drafts.resolveItems(model,lines,'pos',true);
+      const quantity=follow.chooseQuantity;
+      basket_picker={enquiry:follow.kind,quantity,query:'',line:0,lines:[''],
+        choices:items.map(({item})=>publicChoice(drafts.choice(item,'pos')))};
+      response={intent:'price_estimate_help',answer:follow.kind==='availability'
+        ? 'Which item should I check for '+quantity+' in stock?'
+        : 'Which item should I price for a quantity of '+quantity+'?'};
+    } else if (onHand) {
       const snapshotItems=await drafts.resolveItems(model,lines,'pos',true);
       context=snapshotItems.map(({item})=>({id:String(item._id)}));
       response={...stockSnapshot(snapshotItems,outletDay(branch)),scope:{outlet:branch.branch_name,branch_id:String(branch._id)}};
@@ -211,7 +232,6 @@ async function fromChat(req,question,prefs,selected) {
           : 'The requested quantities are in stock.';
       response={intent:'item_availability',answer,summary:answer,scope:{outlet:branch.branch_name,branch_id:String(branch._id)},
         presentation:{version:1,title:'Stock availability',layout:'basketCheck',columns:['Item','Requested','On hand','Availability'],rows}};
-      const wantsAlternatives=Boolean(alternatives || selected?.enquiry==='alternatives');
       const options=await stockAlternatives(model,items,wantsAlternatives,today);
       if (options.length) {
         response.presentations=[response.presentation,{version:1,title:'In-stock alternatives',layout:'basketCheck',
@@ -246,7 +266,7 @@ async function fromChat(req,question,prefs,selected) {
     if (!selected && availability && /^do (?:we|you) have /i.test(text) && picker && !picker.choices.length) return null;
     response={intent:'price_estimate_help',answer:error.message};
     if (picker) {
-      const enquiry=onHand ? 'stock' : alternatives || selected?.enquiry==='alternatives' ? 'alternatives' :
+      const enquiry=onHand ? 'stock' : wantsAlternatives ? 'alternatives' :
         stockQuery ? 'availability' : 'price';
       basket_picker={enquiry,query:picker.query,line:picker.line,quantity:picker.quantity,
         lines:picker.lines,choices:picker.choices.map(publicChoice)};
@@ -259,7 +279,7 @@ async function fromChat(req,question,prefs,selected) {
         index===picker.line ? (choice.code || choice.name) : line.replace(/^\d+(?:\.\d+)? x /,'')).join(', '));
     } else if(picker?.choices?.length) {
       response.answer='Which item should I use for '+picker.quantity+' × '+picker.query+'?';
-      response.suggestions=picker.choices.slice(0,5).map(choice=>((alternatives || selected?.enquiry==='alternatives')?'Find alternatives for ':stockQuery?'Check availability for ':'Calculate the total for ')+picker.lines.map((line,index)=>
+      response.suggestions=picker.choices.slice(0,5).map(choice=>(wantsAlternatives?'Find alternatives for ':stockQuery?'Check availability for ':'Calculate the total for ')+picker.lines.map((line,index)=>
         index===picker.line ? picker.quantity+' x '+(choice.code || choice.name) : line).join(', '));
     }
   }

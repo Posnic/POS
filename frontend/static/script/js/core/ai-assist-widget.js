@@ -8929,7 +8929,13 @@ $(function () {
             const bounds=feed[0].getBoundingClientRect();
             const footer=host.closest('.assist-cart-editor').find('.assist-cart-footer')[0];
             const bottom=footer?Math.min(bounds.bottom,footer.getBoundingClientRect().top):bounds.bottom;
-            const overflow=first.getBoundingClientRect().bottom-bottom;
+            // Keep short clarification lists together with the question. Otherwise
+            // the composer can cover a second option even on a tall phone.
+            const answer=host.prevAll('.assist-answer').first()[0];
+            const end=list[0].getBoundingClientRect().bottom;
+            const fits=endpoint==='reports/item-options' && answer &&
+                end-answer.getBoundingClientRect().top+16<=bottom-bounds.top;
+            const overflow=(fits?end:first.getBoundingClientRect().bottom)-bottom;
             // Keep the query visible, even if a long result occupies several lines.
             const room=search[0].getBoundingClientRect().top-bounds.top-6;
             if(overflow>0&&room>0)feed[0].scrollTop+=Math.min(overflow+8,room);
@@ -8994,10 +9000,11 @@ $(function () {
             const query=search.val().trim();
             list.empty().removeAttr('aria-busy');
             if(query)timer=setTimeout(()=>loadPage(query,[],false),180);
+            else if(!initial && choices?.length && endpoint==='reports/item-options')show(choices);
         });
-        if(initial){
+        if(initial || (choices?.length && endpoint==='reports/item-options')){
             show(choices);
-            if(choices.length>=4&&endpoint!=='physical-stock/search')
+            if(initial&&choices.length>=4&&endpoint!=='physical-stock/search')
                 pageButton($('<div class="assist-picker-pages">').appendTo(list),'lang_search_all_matches','Search all matches',
                     ()=>loadPage(initial.trim(),[],true));
         }
@@ -9381,7 +9388,8 @@ $(function () {
                     if(sending || !host[0].isConnected)return;
                     const lines=picker.lines.map((line,index)=>index===picker.line ?
                         picker.quantity+' x @item:'+item.id : line).join('\n');
-                    const label=(picker.enquiry==='price'?'Check price':'Check stock')+' · '+item.name;
+                    const action=picker.enquiry==='price'?'Check price':picker.enquiry==='alternatives'?'Find alternatives':'Check stock';
+                    const label=action+' · '+(picker.enquiry==='stock'?'':picker.quantity+' × ')+item.name;
                     send(label,null,[],null,label,null,keyboard,null,route,{basketSelection:{enquiry:picker.enquiry,lines}});
                 },'reports/item-options').trigger('focus').trigger('select');
             }else if(r.suggestions?.length){
