@@ -286,15 +286,23 @@ The budget check subtracts only that managed portion. A historical row's
 last payer cannot identify who paid for each call. Unattributed usage
 continues to count until the monthly window rolls over.
 
-The existing authenticated `items/aiSpend` response reports shop spending
-and adds `managed_calls` and `legacy_calls` for the current outlet. Settings
-discards responses after an outlet change. Provider estimates are separate
-from actual invoices.
+The authenticated `GET /api/items/aiSpend` response keeps `total` as the
+rounded recorded estimate. The `budget` object reports the UTC month and
+amounts in the outlet currency. Its `counted` amount includes `recorded`,
+`pending` reservations and `unconfirmed_voice`. The current `remaining` amount
+is null without a limit. Even a positive balance may be too small for the
+next request's reservation. Check `exhausted` before displaying a full meter.
+The provider's invoice determines actual charges.
 
-From api, run `node --test --test-name-pattern="shop cap separates|AI usage meter renders" tests/ai-assist/workflows.test.cjs`
+If `unavailable` is true, hide old figures and offer a retry. Do not interpret
+empty features as a zero balance in this state. Discard stale responses after
+an outlet change or newer refresh.
+
+From api, run `node --test --test-name-pattern="monthly AI spend under|monthly budget retries|shop cap separates|AI usage meter renders|silent voice recovery|concurrent capped shop" tests/ai-assist/workflows.test.cjs`
 with ASSIST_PAYER_DIR set to an empty evidence directory and ASSIST_BROWSER_BIN
-pointing to Chrome to include the responsive Settings replay. The replay uses
-the signed test response with an example cap and a separate managed-only fixture.
+pointing to Chrome. The benchmark records local HTTP durations at concurrency
+four under pending, unavailable and released conditions. The browser replays
+test responses and a managed-only compatibility fixture.
 The optional concurrent receipt test writes ASSIST_LOAD_PROOF. It uses controlled
 responses unless ASSIST_LOAD_PROVIDER is bedrock, which incurs provider charges.
 

@@ -332,16 +332,16 @@ async function spentThisMonth(context, window = scope(context)) {
   for (const row of rows) {
     // Old rows only identify the most recent payer. Deduct exclusively
     // the managed portion recorded atomically alongside the gross counter.
-    const gross = (Number(row.cost_minor) || 0) * 1e6 + (Number(row.cost_microminor_adjustment) || 0);
+    const gross = Number(row.cost_minor ?? 0) * 1e6 + Number(row.cost_microminor_adjustment ?? 0);
     const sponsored = row.managed_cost_microminor ?? 0;
-    const calls = Number(row.calls) || 0;
+    const calls = Number(row.calls ?? 0);
     const tracked = row.attributed_calls ?? 0;
     const managed = row.managed_calls ?? 0;
-    const seconds = Number(row.seconds) || 0;
+    const seconds = Number(row.seconds ?? 0);
     const managedSeconds = row.managed_seconds ?? 0;
     if (![gross, sponsored, calls, tracked, managed].every(n => Number.isSafeInteger(n) && n >= 0) ||
         sponsored > gross || managed > tracked || tracked > calls ||
-        !Number.isFinite(managedSeconds) || managedSeconds < 0 || managedSeconds > seconds)
+        !Number.isFinite(seconds) || !Number.isFinite(managedSeconds) || managedSeconds < 0 || managedSeconds > seconds)
       throw new Error('Invalid AI usage counters');
     managedCalls += managed;
     legacyCalls += calls - tracked;
@@ -386,7 +386,7 @@ async function withinCap(context, cap, estimate) {
   for (let attempt = 0; attempt < 16; attempt++) {
     const guard = await guards.findOne({ _id }, { projection: { revision: 1, reserved: 1, unconfirmedVoice: 1 } });
     const { total } = await spentThisMonth(context, window);
-    const room = capMinor * 1e6 - Math.round(total * 1e6) - (guard?.reserved || 0) - (guard?.unconfirmedVoice || 0);
+    const room = capMinor * 1e6 - commitment(total, guard);
     const result = { ok: room > 0 && room >= amount, spent: total, cap: capMinor };
     if (!result.ok || !estimate) return result;
     try {
@@ -415,14 +415,36 @@ async function closeUnconfirmedVoice({ _id, token, amount }) {
   );
 }
 
-async function voiceExposure(context) {
+// Share the exact limit calculation between admission and the display.
+// Costs are stored in millionths of one minor unit. Never round separate
+// components before comparing them with the cap.
+function commitment(total, guard) {
+  const reserved = guard?.reserved ?? 0;
+  const voice = guard?.unconfirmedVoice ?? 0;
+  const used = Math.round(total * 1e6) + reserved + voice;
+  if (![reserved, voice, used].every(n => Number.isSafeInteger(n) && n >= 0))
+    throw new Error('Invalid AI budget counters');
+  return used;
+}
+
+async function monthlySnapshot(context) {
+  if (!context?.licenseId || !context.branchId) throw new Error('Select a shop and outlet.');
   await require('./voice-meter').recoverSilent(context);
   const window = scope(context);
   const db = await BaseModel.getDb();
-  const guard = await db.collection('ai_usage_holds').findOne({
-    _id: JSON.stringify([String(window.license), window.branch_id, window.month]),
-  }, { projection: { unconfirmedVoice: 1 } });
-  return (guard?.unconfirmedVoice || 0) / 1e8;
+  const _id = JSON.stringify([String(window.license), window.branch_id, window.month]);
+  const holds = db.collection('ai_usage_holds');
+  // A reservation may settle while usage is loading. Retry a changed
+  // revision instead of presenting numbers from different snapshots.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const guard = await holds.findOne({ _id }, { projection: { revision: 1, reserved: 1, unconfirmedVoice: 1 } });
+    const spend = await spentThisMonth(context, window);
+    const latest = await holds.findOne({ _id }, { projection: { revision: 1 } });
+    if (guard?.revision !== latest?.revision) continue;
+    return { spend, month: window.month, used: commitment(spend.total, guard) / 1e8,
+      pending: (guard?.reserved ?? 0) / 1e8, voice: (guard?.unconfirmedVoice ?? 0) / 1e8 };
+  }
+  throw new Error('AI budget busy');
 }
 
 async function releaseHold({ _id, token, amount }) {
@@ -501,7 +523,8 @@ module.exports = {
   withinCap,
   releaseHold,
   closeUnconfirmedVoice,
-  voiceExposure,
+  monthlySnapshot,
+  voiceExposure: async context => (await monthlySnapshot(context)).voice,
   record,
   costMinor,
   costMicrominor,

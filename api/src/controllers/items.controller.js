@@ -3052,19 +3052,18 @@ class ItemsController extends BaseController {
 
   async aiSpend(req, res) {
     try {
-      await this.ensureContext(req);
-      const context = {
-        branchId: this.model?.branchId || req.query?.branch_id || null,
-        licenseId: this.model?.licenseId || null,
-      };
-      if (!context.branchId) return this.success(res, { features: [] });
+      res.set('Cache-Control', 'private, no-store');
+      const { branchId, licenseId } = await this.ensureContext(req);
+      const context = { branchId, licenseId };
 
-      const [spend, currency, settings, exposure] = await Promise.all([
-        budget.spentThisMonth(context),
+      const [snapshot, currency, settings] = await Promise.all([
+        budget.monthlySnapshot(context),
         budget.currencyOf(context),
         ai.settingsFor(context, 'voice_order_live'),
-        budget.voiceExposure(context),
       ]);
+      const { spend, month, pending, voice, used } = snapshot;
+      const limit = settings.cap ? Math.round(Number(settings.cap) * 100) : 0;
+      const room = limit * 1e6 - Math.round(used * 1e8);
       const features = Object.entries(spend.byFeature || {})
         .sort((a, b) => b[1] - a[1])
         .map(([feature, minor]) => {
@@ -3081,12 +3080,17 @@ class ItemsController extends BaseController {
       return this.success(res, {
         features,
         total: (spend.total / 100).toFixed(2),
+        budget: {
+          month, pending, unconfirmed_voice: voice, counted: used, recorded: Math.round(spend.total * 1e6) / 1e8,
+          remaining: limit ? Math.max(0, room) / 1e8 : null,
+          exhausted: Boolean(limit && room <= 0),
+        },
         managed_calls: spend.managedCalls,
         legacy_calls: spend.legacyCalls,
         currency: { code: currency.code, symbol: currency.symbol },
         cap: settings.cap ? Number(settings.cap).toFixed(2) : null,
         voice: {
-          unconfirmed: exposure,
+          unconfirmed: voice,
           per_minute: (budget.voiceMinuteMinor(settings.model, currency.rate) / 100).toFixed(2),
         },
         approximate: true,
@@ -3094,7 +3098,7 @@ class ItemsController extends BaseController {
     } catch (error) {
       console.error('Error in aiSpend:', error);
       /* A meter that cannot be read is not a broken settings page. */
-      return this.success(res, { features: [] });
+      return this.success(res, { unavailable: true, features: [] });
     }
   }
 }

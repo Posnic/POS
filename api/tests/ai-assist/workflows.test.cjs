@@ -6347,6 +6347,81 @@ test('free-form requests use the model receipt tool and real item details',async
   }
 });
 
+if(process.env.ASSIST_PAYER_DIR)test('monthly AI spend under concurrent reads returns scoped totals or explicit unavailability',async t=>{
+  const budget=require('../../src/services/ai-budget');
+  const context={licenseId:String(license),branchId:String(branch)};
+  const entry={feature:'assist_report_routing',model:'gpt-4o-mini',tokensIn:10000,tokensOut:1000,payer:'shop'};
+  await budget.record(entry,context);
+  const {hold}=await budget.withinCap(context,1,entry);
+  const guards=db.collection('ai_usage_holds');
+  const usage=db.collection('ai_usage');
+  const where={...hold.window,feature:entry.feature};
+  t.after(async()=>{
+    await guards.deleteOne({_id:hold._id});
+    await usage.deleteOne(where);
+  });
+  const results=[];
+  for(const state of ['pending','unavailable','released']){
+    if(state==='unavailable')await guards.updateOne({_id:hold._id},{$set:{reserved:-1}});
+    if(state==='released'){
+      await guards.updateOne({_id:hold._id},{$set:{reserved:hold.amount}});
+      await budget.releaseHold(hold);
+    }
+    const durations=[];
+    const start=performance.now();
+    for(let i=0;i<25;i++)await Promise.all(Array.from({length:4},async()=>{
+      const since=performance.now();
+      const response=await call('/api/items/aiSpend');
+      durations.push(performance.now()-since);
+      if(state==='unavailable')assert.deepEqual(response,{features:[],unavailable:true});
+      else{
+        assert.equal(response.budget.recorded,0.1848);
+        assert.equal(response.budget.counted,state==='pending'?0.3696:0.1848);
+        assert.equal(response.budget.pending,state==='pending'?0.1848:0);
+      }
+    }));
+    const elapsed=performance.now()-start;
+    const sorted=durations.slice().sort((a,b)=>a-b);
+    results.push({state,concurrency:4,elapsed,durations,p50:sorted[49],p95:sorted[94],p99:sorted[98]});
+  }
+  fs.writeFileSync(path.join(process.env.ASSIST_PAYER_DIR,'latency.json'),JSON.stringify({node:process.version,results}));
+});
+
+test('monthly budget retries a concurrent settlement and rejects unreliable usage without changing the cap',async t=>{
+  const budget=require('../../src/services/ai-budget');
+  const context={licenseId:String(license),branchId:String(branch)};
+  const shop={feature:'assist_report_routing',model:'gpt-4o-mini',tokensIn:10000,tokensOut:1000,payer:'shop'};
+  const {hold}=await budget.withinCap(context,1,shop);
+  const guards=db.collection('ai_usage_holds');
+  const proto=Object.getPrototypeOf(guards),read=proto.findOne;
+  let reads=0;
+  const mock=t.mock.method(proto,'findOne',async function(filter,...rest){
+    const row=await read.call(this,filter,...rest);
+    if(this.collectionName==='ai_usage_holds' && filter._id===hold._id && ++reads===1){
+      await budget.record({...shop,hold},context);
+      await budget.releaseHold(hold);
+    }
+    return row;
+  });
+  const snapshot=await budget.monthlySnapshot(context);
+  mock.mock.restore();
+  assert.equal(reads,4);
+  assert.equal(snapshot.pending,0);
+  assert.equal(snapshot.used,0.1848);
+  const guard={_id:hold._id};
+  await guards.updateOne(guard,{$set:{reserved:-1}});
+  await assert.rejects(budget.monthlySnapshot(context),/Invalid AI budget/);
+  await assert.rejects(budget.withinCap(context,1,shop),/Invalid AI budget/);
+  await guards.updateOne(guard,{$set:{reserved:0}});
+  const record={...hold.window,feature:shop.feature};
+  const usage=db.collection('ai_usage');
+  await usage.updateOne(record,{$set:{cost_minor:'unknown'}});
+  await assert.rejects(budget.monthlySnapshot(context),/Invalid AI usage/);
+  await assert.rejects(budget.withinCap(context,1,shop),/Invalid AI usage/);
+  await usage.deleteOne(record);
+  await guards.deleteOne(guard);
+});
+
 test('shop cap separates concurrent managed and own-key calls on the same feature',async t=>{
  const budget=require('../../src/services/ai-budget');
  const context={licenseId:String(license),branchId:String(branch)};
@@ -6371,28 +6446,51 @@ test('shop cap separates concurrent managed and own-key calls on the same featur
  assert.equal(result.managedCalls,5);
  assert.equal(result.legacyCalls,1);
  assert.equal((await budget.spentThisMonth(other)).total,18.48);
- const attempts=await Promise.all(Array.from({length:8},()=>budget.withinCap(context,1.16,shop)));
+ let cap=1.16;
+ const ai=require('../../src/services/ai.service');
+ t.mock.method(ai._repo(),'resolveGroup',async group=>({status:true,data:{values:
+   group==='preferences'?{ai_provider:'openai',ai_model:'gpt-4o-mini',ai_monthly_cap:cap}:{}}}));
+ const attempts=await Promise.all(Array.from({length:8},()=>budget.withinCap(context,cap,shop)));
  const admitted=attempts.filter(a=>a.ok);
  assert.equal(admitted.length,1);
  assert.equal(admitted[0].hold.amount,18480000);
+ const pending=await call('/api/items/aiSpend');
+ assert.deepEqual(pending.budget,{month:scopeKey.month,counted:1.1588,recorded:0.974,pending:0.1848,unconfirmed_voice:0,remaining:0.0012,exhausted:false});
+ assert.equal((await budget.withinCap(context,cap,shop)).ok,false);
+ assert.equal((await budget.monthlySnapshot(other)).pending,0);
  await budget.releaseHold(admitted[0].hold);
  const meter=await call('/api/items/aiSpend');
+ assert.equal(meter.budget.remaining,0.186);
+ assert.equal(meter.budget.counted,0.974);
+ assert.equal(meter.budget.pending,0);
+ assert.equal(meter.budget.exhausted,false);
  assert.equal(meter.total,'0.97',JSON.stringify(meter));
  assert.deepEqual(meter.features.find(r=>r.feature===feature),{feature,spent:'0.97',calls:6,seconds:0});
  assert.equal(meter.managed_calls,5);
  assert.equal(meter.legacy_calls,1);
  assert.doesNotMatch(JSON.stringify(meter),/gpt-|tokens_|last_model|license|branch_id/);
+ const voiceHold=await budget.withinCap(context,cap,{model:'gpt-realtime-mini',...budget.voiceTokens(5)});
+ assert.ok(voiceHold.ok);
+ await budget.closeUnconfirmedVoice(voiceHold.hold);
+ cap=1;
+ const voice=await call('/api/items/aiSpend');
+ assert.equal(voice.budget.unconfirmed_voice,0.1144);
+ assert.equal(voice.budget.counted,1.0884);
+ assert.equal(voice.budget.exhausted,true);
+ assert.equal((await budget.withinCap(context,cap)).ok,false);
  await usage.updateOne(filter,{$set:{managed_cost_microminor:2e9}});
+ const unavailable=await call('/api/items/aiSpend');
+ assert.deepEqual(unavailable,{unavailable:true,features:[]});
  await assert.rejects(budget.withinCap(context,1.16,shop),/Invalid AI usage/);
  if(process.env.ASSIST_PAYER_DIR)fs.writeFileSync(path.join(process.env.ASSIST_PAYER_DIR,'mixed.json'),
-   JSON.stringify({meter,admitted:admitted.length,attempts:attempts.length,shopMinor:result.total,
+   JSON.stringify({meter,pending,voice,unavailable,admitted:admitted.length,attempts:attempts.length,shopMinor:result.total,
      recorded:{calls:row.calls,input:row.tokens_in,output:row.tokens_out,managed:row.managed_cost_microminor,
      gross:row.cost_minor*1e6+row.cost_microminor_adjustment}}));
 });
 
 if(process.env.ASSIST_PAYER_DIR)test('AI usage meter renders managed and mixed bills without stale outlet totals',async t=>{
  const dir=process.env.ASSIST_PAYER_DIR;
- const {meter}=JSON.parse(fs.readFileSync(path.join(dir,'mixed.json')));
+ const {meter,pending,voice,unavailable}=JSON.parse(fs.readFileSync(path.join(dir,'mixed.json')));
  const root=path.resolve(__dirname,'../../../frontend');
  const source=fs.readFileSync(path.join(root,'static/script/js/modules/js/settings.js'),'utf8');
  const start=source.indexOf('PosnicPro.settings.ai = {');
@@ -6418,7 +6516,9 @@ if(process.env.ASSIST_PAYER_DIR)test('AI usage meter renders managed and mixed b
   });
   await page.addScriptTag({content:script});
   const stages=[];
-  for(const [state,data] of [['mixed',{...meter,cap:'1.16'}],['managed',{...meter,total:'0.00',features:[],legacy_calls:0}]]){
+  for(const [state,data] of [['mixed',meter],['pending',pending],['voice',voice],['unavailable',unavailable],
+    ['managed',{...meter,cap:null,budget:undefined,total:'0.00',features:[],legacy_calls:0}]]){
+
    const observed=await page.evaluate(data=>{
     PosnicPro.settings.ai.loadSpend();
     window.receive({data});
@@ -6426,11 +6526,24 @@ if(process.env.ASSIST_PAYER_DIR)test('AI usage meter renders managed and mixed b
     return {text:panel.innerText,overflow:panel.scrollWidth-panel.clientWidth,visible:panel.clientWidth>0 && panel.getBoundingClientRect().top>=0 && panel.getBoundingClientRect().right<=innerWidth};
    },data);
    assert.ok(observed.visible && observed.overflow<=1,JSON.stringify(observed));
-   assert.match(observed.text,/Posnic-managed calls · 5/);
+   if(state!=='unavailable')assert.match(observed.text,/Posnic-managed calls · 5/);
    if(state==='mixed'){
     assert.match(observed.text,/84%/);
     assert.match(observed.text,/Report selection/);
     assert.match(observed.text,/Older calls/);
+    assert.match(observed.text,/0[.]18/);
+   }else if(state==='pending'){
+    assert.match(observed.text,/Reserved for requests/);
+    assert.match(observed.text,/INR 0[.]0012/);
+    assert.match(observed.text,/INR 1[.]1588/);
+    assert.doesNotMatch(observed.text,/Limit reached/);
+   }else if(state==='voice'){
+    assert.match(observed.text,/Unconfirmed voice/);
+    assert.match(observed.text,/Limit reached/);
+    assert.doesNotMatch(observed.text,/Reserved for requests/);
+   }else if(state==='unavailable'){
+    assert.match(observed.text,/Monthly usage is unavailable/);
+    assert.doesNotMatch(observed.text,/0[.]97|Counted toward|Limit reached/);
    }else{
     assert.doesNotMatch(observed.text,/Older calls|0\.97|Report selection|84%/);
     assert.match(observed.text,/0\.00/);
@@ -6438,7 +6551,22 @@ if(process.env.ASSIST_PAYER_DIR)test('AI usage meter renders managed and mixed b
    const image=state+'-'+width+'.png';
    await (await page.$('#ai_spend_row')).screenshot({path:path.join(dir,image)});
    stages.push({...observed,image});
+   if(state==='unavailable'){
+    await page.click('#ai_spend_table button');
+    await page.evaluate(data=>window.receive({data}),meter);
+    assert.match(await page.$eval('#ai_spend_row',e=>e.innerText),/0[.]97/);
+   }
   }
+  const latest=await page.evaluate(({meter,voice})=>{
+   PosnicPro.settings.ai.loadSpend();
+   const slow=window.receive;
+   PosnicPro.settings.ai.loadSpend();
+   window.receive({data:meter});
+   slow({data:voice});
+   return document.querySelector('#ai_spend_row').innerText;
+  },{meter,voice});
+  assert.doesNotMatch(latest,/Limit reached/);
+  assert.match(latest,/0[.]18/);
   const hidden=await page.evaluate(data=>{
    PosnicPro.settings.ai.loadSpend();
    window.outlet='two';
