@@ -14234,7 +14234,8 @@ if(process.env.ASSIST_HANDSET_ROOT)for(const width of [320,390,667,768])test('mo
  fs.writeFileSync(path.join(dir,'PhonePay-'+width+'.json'),JSON.stringify({width,question,initial,calls,before,after,operator:String(owner),result,review,refreshed,screens,errors,verifiedText},null,2));
 });
 
-if(process.env.ASSIST_HANDSET_ROOT)for(const width of [320,390,667,768])test('mobile supplier delivery verifies partial quantities, edit, cancellation and completion at '+width,async t=>{
+if(process.env.ASSIST_HANDSET_ROOT)for(const fault of ['transport','missing','contradictory'])
+for(const width of [320,390,667,768])test('mobile supplier delivery verifies partial quantities, edit, cancellation and completion at '+width+' '+fault,async t=>{
  const pref=db.collection('ask_posnic_preferences'),key={license:String(license)};
  await pref.updateOne(key,{$set:{allowed_actions:['purchase_receive']}},{upsert:true});
  const branches=db.collection('branches');
@@ -14253,20 +14254,28 @@ if(process.env.ASSIST_HANDSET_ROOT)for(const width of [320,390,667,768])test('mo
  };
  const question='Receive a delivery from Town Supply',calls=[],screens=[],errors=[];
  const before=await read();
- let lost=width===667;
- const {page,login,btn,dir}=await handsetFixture(t,width,async(route,request,pathname,body)=>{
+ let lost=width===667,finishing=false;
+ const {page,login,btn,dir:root}=await handsetFixture(t,width,async(route,request,pathname,body)=>{
    const res=await nativeFetch(url+pathname,{method:request.method(),body:request.postData()||undefined,
      headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'}});
    const json=await res.json(),data=json.data;
    const confirm=pathname.endsWith('/deliveries/confirm');
    const lookup=pathname.endsWith('/deliveries/status');
+   const dropped=(confirm&&lost)||(lookup&&finishing&&fault==='transport'&&width===768);
+   const altered=lookup&&finishing&&fault!=='transport';
    if(confirm||lookup||pathname.endsWith('/deliveries/review')||pathname.endsWith('/ask')){
     calls.push({pathname,status:res.status,question:body.question,lines:body.lines,reference:data?.reference,
-      pending:data?.pending,items:data?.items,intent:data?.intent,answer:data?.answer,recorded:data?.receiving_status,verified:data?.verified,lost:(confirm&&lost)||(lookup&&width===768)});
+      pending:data?.pending,items:data?.items,intent:data?.intent,answer:data?.answer,recorded:data?.receiving_status,verified:data?.verified,lost:dropped,altered});
    }
-   if((confirm&&lost)||(lookup&&width===768))return route.fulfill({status:504,json:{}});
+   if(altered){
+     if(fault==='missing')delete data.verified;
+     else data.receiving_status='Partial';
+   }
+   if(dropped)return route.fulfill({status:504,json:{}});
    return route.fulfill({status:res.status,json});
  },String(branch));
+ const dir=fault==='transport'?root:path.join(root,fault);
+ fs.mkdirSync(dir,{recursive:true});
  page.on('pageerror',e=>errors.push(e.message));
  await login();
  const active=page.getByTestId('assist-latest-turn').getByTestId('assist-delivery');
@@ -14317,23 +14326,28 @@ if(process.env.ASSIST_HANDSET_ROOT)for(const width of [320,390,667,768])test('mo
  assert.equal(await page.getByTestId('delivery-result').first().innerText(),partial);
  assert.match(await active.innerText(),/Outstanding · 6\.5/);
  await field.fill('6.5');await button('Review').click();
- lost=width===390||width===768;
+ finishing=true;
+ lost=fault==='transport'&&(width===390||width===768);
  await confirm.click();
  await result.waitFor();
  const final=await result.innerText();
- assert.match(final,width===768?/uncertain/:/Delivery complete/);
+ const uncertain=fault!=='transport'||width===768;
+ assert.match(final,uncertain?/uncertain/:/Delivery complete/);
+ if(uncertain)assert.doesNotMatch(final,/Delivery complete|remaining items stay open/);
  const lookups=calls.filter(c=>c.pathname.endsWith('/deliveries/status'));
- assert.equal(lookups.length,width===320?0:1);
- assert.ok(lookups.every(c=>c.verified===true&&c.recorded===(width===667?'Partial':'Received')));
+ assert.deepEqual(calls.filter(c=>/\/(confirm|status)$/.test(c.pathname)).map(c=>c.pathname.split('/').at(-1)),
+   ['confirm','status','confirm','status']);
+ assert.equal(lookups.length,2);
+ assert.ok(lookups.every((c,i)=>c.verified===true&&c.recorded===(i===0?'Partial':'Received')));
  assert.equal(await active.getByRole('button').count(),0);
  assert.doesNotMatch(await page.getByTestId('assist-latest-turn').innerText(),/Choose the open purchase/);
- if(width===768)assert.doesNotMatch(await active.innerText(),/Increase quantity/);
+ if(uncertain)assert.doesNotMatch(await active.innerText(),/Increase quantity/);
  await capture('final',result);
  const after=await read();
  assert.deepEqual(after,{state:'Received',qty:10,stock:20,total:125,movements:[...middle.movements,{qty:6.5,operator:String(owner)}]});
  assert.equal(calls.filter(x=>x.pathname.endsWith('/confirm')).length,2);
  assert.deepEqual(errors,[]);
- fs.writeFileSync(path.join(dir,'GoodsMobile-'+width+'.json'),JSON.stringify({question,width,operator:String(owner),before,middle,after,partial,final,calls,errors,screens},null,2));
+ fs.writeFileSync(path.join(dir,'GoodsMobile-'+width+'.json'),JSON.stringify({fault,question,width,operator:String(owner),before,middle,after,partial,final,calls,errors,screens},null,2));
 });
 
 if(process.env.ASSIST_HANDSET_ROOT)for(const width of [320,390,667,768])test('mobile sales outlook reconciles forecasts, restores exports and rejects inconsistent ranges at '+width,async t=>{

@@ -2749,6 +2749,48 @@ def verify(archive):
                     require({"# fail 0","# skipped 0","# cancelled 0",f"# pass {total}"} <= set(lines), "Receipt tests "+file)
             check_receipt_filters()
 
+        handset_root = "Retest/mobile-delivery/"
+        if 'id="proof129"' in page or any(k.startswith(handset_root) for k in names):
+            def verify_mobile_deliveries():
+                for file in ("mobile.txt","revision.txt"):
+                    sha = archive.read(handset_root+file).decode()
+                    require(re.fullmatch("[a-f0-9]{40}",sha) and sha in page,"Mobile receiving revision")
+                bundles = read(handset_root+"bundles.json")
+                require(set(bundles)=={"web","ios","android"} and all(
+                    re.fullmatch("[a-f0-9]{64}",b["sha256"]) and b["size"]>0 for b in bundles.values()),
+                    "Mobile receiving build records")
+                checks = archive.read(handset_root+"mobile.txt.log").decode()
+                tap = archive.read(handset_root+"signed.txt").decode()
+                require("pass 224\n" in checks and "fail 0\n" in checks and "Attribution check passed" in checks and
+                        "# pass 13\n" in tap and "# fail 0\n" in tap and "not ok" not in tap and
+                        'data-view="proof129"' in page and 'id="proof129"' in page, "Mobile receiving tests")
+                for mode in ("transport","missing","contradictory"):
+                    key = handset_root+mode+"/"
+                    for width in (320,390,667,768):
+                        stem = f"GoodsMobile-{width}"
+                        d = read(key+stem+".json")
+                        require(d["fault"]==mode and d["width"]==width and not d["errors"] and
+                                f"completion at {width} {mode}\n" in tap, "Mobile receiving case")
+                        movements = [dict(operator=d["operator"],qty=q) for q in (3.5,6.5)]
+                        for i,(stage,state) in enumerate(zip(("before","middle","after"),("Open","Partial","Received"))):
+                            qty = sum(m["qty"] for m in movements[:i])
+                            require(d[stage]==dict(state=state,total=125,qty=qty,stock=10+qty,movements=movements[:i]),
+                                    "Mobile receiving balances")
+                        actions = [e for e in d["calls"] if e["pathname"].endswith(("/confirm","/status"))]
+                        require([e["pathname"] for e in actions]==["/api/ask-posnic/deliveries/"+r for r in
+                                ("confirm","status")]*2 and all(e["status"]==200 for e in d["calls"]) and
+                                [e["recorded"] for e in actions]==["Partial","Partial","Received","Received"] and
+                                all(actions[n]["verified"] is True for n in (1,3)) and
+                                [e["altered"] for e in actions]==[False,False,False,mode!="transport"] and
+                                [e["lost"] for e in actions]==[width==667,False,mode=="transport" and width in (390,768),
+                                                            mode=="transport" and width==768], "Mobile delivery requests")
+                        uncertain = mode!="transport" or width==768
+                        require(("Delivery complete" in d["final"])!=uncertain and ("uncertain" in d["final"])==uncertain
+                                and "remaining items stay open" in d["partial"] and
+                                d["screens"]==[stem+"-"+stage+".png" for stage in ("quantity","review","partial","final")]
+                                and all(digest(archive.read(key+f)) in images for f in d["screens"]), "Mobile delivery outcome")
+            verify_mobile_deliveries()
+
         delivery_root = "Retest/delivery-check/"
         if 'id="proof128"' in page or any(k.startswith(delivery_root) for k in names):
             def check_delivery_receipts():
