@@ -180,3 +180,18 @@ test('narrow print limits the page only on the selected 80 mm roll', () => {
     assert.equal(fitDocument(doc,{roll:'58', rollDots:512}).width,48000);
     assert.equal(fitDocument(doc,{roll:'80'}).width,72000);
 });
+
+test('designed receipts measure the selected print head before fitting the page', () => {
+    const dom = new JSDOM('<article class="rd-document" data-receipt-design="80"></article>');
+    const doc = dom.window.document;
+    const receipt = doc.querySelector('article');
+    receipt.getBoundingClientRect = () => ({
+        height: Math.abs(parseFloat(dom.window.getComputedStyle(receipt).maxWidth) - 63.5 * 96 / 25.4) < 0.1 ? 400 : 200
+    });
+    assert.deepEqual(fitDocument(doc, { roll: '80', rollDots: 512 }), { width: 64000, height: 106100 });
+    assert.equal(doc.querySelector('#rd-fitted-paper').textContent.includes('64mm'), true);
+    assert.deepEqual(fitDocument(doc, { roll: '80' }), { width: 72000, height: 53200 });
+    receipt.setAttribute('data-receipt-design', '58');
+    assert.equal(fitDocument(doc, { roll: '58', rollDots: 512 }).width, 48000);
+    dom.window.close();
+});

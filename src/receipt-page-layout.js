@@ -13,10 +13,22 @@
     // centring 72 mm content on that page adds another unwanted 4 mm offset.
     // The printer itself supplies the unprintable sides of the physical roll.
     var width = { '58': 48, '80': 72, '112': 104 }[format];
+    if (format === '80' && options && options.rollDots === 512) width = 64;
+    // Reflow the design before measuring height. A preview can switch back
+    // to standard paper, so remove the previous constraint on every refit.
+    var headLimit = doc.getElementById('rd-print-head-limit');
+    if (headLimit) headLimit.remove();
+    // Chromium rounds the paper box and glyph advances independently.
+    // Leave half a millimetre inside the head for the rightmost amount.
+    if (receipt && format === '80') {
+      headLimit = doc.createElement('style');
+      headLimit.id = 'rd-print-head-limit';
+      headLimit.textContent = '.rd-document[data-receipt-design="80"]{max-width:' + (width - 0.5) + 'mm!important;}';
+      (doc.body || doc.head).appendChild(headLimit);
+    }
     // Plain HTML slips have no designer marker. Constrain their containing
     // block before measuring so auto margins cannot centre on the full roll.
     if (!receipt) {
-      if (format === '80' && options.rollDots === 512) width = 64;
       receipt = doc.body;
       var layout = doc.getElementById('posnic-roll-layout') || doc.createElement('style');
       layout.id = 'posnic-roll-layout';
