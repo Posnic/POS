@@ -10,7 +10,7 @@ $(document).ready(function () {
         // Navigation must not interrupt an open dialog or an active editor.
         // Search widgets can retarget keyboard events away from their input.
         var active = document.activeElement;
-        if (document.querySelector('.modal.show, .select2-container--open') ||
+        if (document.querySelector('#posnic-lock.is-open, .modal.show, .select2-container--open, dialog[open]') ||
             (active && (active.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName)) &&
                 !(event && (event.ctrlKey || event.metaKey)))) return false;
         var u = PosnicPro.userACL;
@@ -24,7 +24,7 @@ $(document).ready(function () {
     Mousetrap.stopCallback = function (event, element, combo, sequence) {
         if ((event.ctrlKey || event.metaKey) &&
             /^(?:ctrl|meta)\+(?:shift\+)?(?:[1-9]|d|g)$/.test(combo) &&
-            !document.querySelector('.modal.show, .select2-container--open')) return false;
+            !document.querySelector('.modal.show, .select2-container--open, #sale_keys[open]')) return false;
         return originalStopCallback.call(this, event, element, combo, sequence);
     };
 
@@ -359,44 +359,359 @@ $(document).ready(function () {
         }
     };
 
+    // Use the live controls so branch settings, confirmations and feature flags still apply.
+    function saleControl(label, selector, focusOnly) {
+        return {
+            label: label, needs: 'write',
+            target: function () {
+                return $('#sales_new').find(selector).filter(':visible').not(':disabled,.disabled,[aria-disabled=true]').first()[0];
+            },
+            run: function () {
+                var el = this.target();
+                if (!el) return;
+                if (focusOnly) el.focus();
+                else el.click();
+            }
+        };
+    }
+    Object.assign(TILL_KEYS, {
+        'Alt+C': saleControl('Find customer', '#sales_new_customer_name', true),
+        'Alt+U': saleControl('Customer details', '#sales_customer_btn'),
+        'Alt+B': saleControl('Scan with camera', '#camera_scan_btn'),
+        'Alt+Q': saleControl('Quick sale', '#quick_sale_btn'),
+        'Alt+W': saleControl('Read weight', '#sales_read_weight_btn_top'),
+        'Alt+1': saleControl('Items', '#home-tab-justified'),
+        'Alt+2': saleControl('Categories', '#profile-tab-justified'),
+        'Alt+3': saleControl('Parked sales', '#parked-tab-justified'),
+        'Alt+4': saleControl('Recent sales', '#contact-tab-justified'),
+        'Alt+L': saleControl('Focus cart row · Enter to edit', 'tr[data-sale-edit]', true),
+        'Alt+5': saleControl('Add discount', '#sale_add_discount'),
+        'Alt+6': saleControl('Add charge', '#sale_add_charge'),
+        'Alt+7': saleControl('Coupon code', '#sales_coupon_code', true),
+        'Alt+8': saleControl('Sale note', '#click_sales_description'),
+        'Alt+9': saleControl('Payment note', '#click_payment_description'),
+        'Alt+R': saleControl('Focus return', '#check_button', true),
+        'Alt+0': saleControl('Focus cash drawer · Enter to open', '#sale_open_drawer', true),
+        'Alt+P': saleControl('Redeem loyalty points', '#sales_loyalty_redeem_points', true),
+        'Alt+N': saleControl('Discount note', '#click_discount_description'),
+        'Alt+X': saleControl('Focus close sale', '#closeSaleButton', true),
+        'Alt+S': saleControl('Save as quote', '#saveQuoteButton'),
+        'Alt+I': saleControl('Save as invoice', '#saveInvoiceButton'),
+        'Alt+O': saleControl('Billing outlets', '#billing_outlets_open')
+    });
+
+    function allowed(binding, configuring) {
+        var acl = window.PosnicPro && PosnicPro.userACL;
+        return (!binding.needs || (acl && acl.sales && acl.sales[binding.needs] === true)) &&
+            (!binding.module || (acl && acl[binding.module] && acl[binding.module].write === true)) &&
+            (configuring || !binding.target || !!binding.target());
+    }
+    function saleBlocked() {
+        return document.querySelector('#posnic-lock.is-open, .modal.show, .infobar-settings-sidebar.sidebarshow, .infobar-settings-sidebar.sidebarview, .select2-container--open, .swal2-container, dialog[open]');
+    }
+    const navigation = {
+        "sales/new": "S / CTRL+1",
+        "sales": "CTRL+2 / A",
+        "salereport": "CTRL+3 / F",
+        "receivings/new": "CTRL+4 / P",
+        "receivings": "CTRL+5 / Z",
+        "receivingreport": "CTRL+6 / H",
+        "customers/new": "CTRL+7 / C",
+        "customers": "CTRL+8 / J",
+        "customerreport": "CTRL+9 / V",
+        "items/new": "CTRL+SHIFT+1 / I",
+        "items": "CTRL+SHIFT+2 / M",
+        "itemreport": "CTRL+SHIFT+3 / N",
+        "suppliers/new": "CTRL+SHIFT+4 / Y",
+        "suppliers": "CTRL+SHIFT+5 / O",
+        "supplierreport": "CTRL+SHIFT+6 / Q",
+        "users/new": "CTRL+SHIFT+7 / U",
+        "users": "CTRL+SHIFT+8 / W",
+        "userreport": "CTRL+SHIFT+9 / T",
+        "expenses/new": "CTRL+D / E",
+        "expenses": "L",
+        "branches": "B",
+        "categories": "R",
+        "stocklogs": "K",
+        "settings": "CTRL+G / G",
+        "dashboard": "HOME / D"
+};
+    const defaults = Object.keys(TILL_KEYS);
+    const choices = ['F2','F3','F4','F6','F7','F8','F9'].concat(
+        Array.from('ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789', c => 'Alt+' + c));
+    function profile() {
+        try {
+            const user = PosnicPro.local.get('userid'), branch = PosnicPro.local.get('branch_id_set');
+            if (user && branch) return 'posnic.keys.v1.' + JSON.stringify([user, branch]);
+        } catch (_) { /* No personal shortcuts before sign-in. */ }
+        return '';
+    }
+    function mapping() {
+        const scope = profile();
+        const result = new Map(defaults.map(key => [key, key]));
+        if (!scope) return result;
+        try {
+            for (const [id, key] of Object.entries(JSON.parse(localStorage.getItem(scope) || '{}'))) {
+                if ((!defaults.includes(id) && !id.startsWith('page:') && !/^focus:[a-z_-]+:[a-z_-]+$/i.test(id)) || !choices.includes(key) ||
+                    (defaults.includes(key) && id !== key) || [...result.values()].includes(key)) continue;
+                result.set(id, key);
+            }
+        } catch (_) { /* Storage unavailable or invalid. Keep the built-in keys. */ }
+        return result;
+    }
+    function pages() {
+        return PosnicPro.palette?.shortcutPages?.() || [];
+    }
+    function openPage(hash) {
+        if (!pages().some(page => page.hash === hash)) return;
+        if (location.hash === '#/sales/new') {
+            if (hash === 'customers/new' || hash === 'items/new') {
+                const create = TILL_KEYS[hash === 'customers/new' ? 'F3' : 'F6'];
+                if (allowed(create)) create.run();
+                return;
+            }
+        }
+        hasher.setHash(hash);
+    }
+    function visibleControls() {
+        const controls = [];
+        $('.page_loader:visible').find('button,a[href],input,select,textarea,[tabindex="0"]')
+            .filter(':visible').not(':disabled,.disabled,[aria-disabled=true],[type=password]').each(function () {
+                if (this.closest('dialog,[inert],[aria-hidden=true]') || this.id === 'sale_keys_open') return;
+                const name = this.getAttribute('aria-label') || this.title || this.placeholder ||
+                    this.getAttribute('data-original-title') || this.labels?.[0]?.textContent || this.textContent;
+                if (!name?.trim()) return;
+                const element = this;
+                const page = element.closest('.page_loader');
+                // Never persist labels, field values or record-specific identifiers.
+                const stable = [page.id, element.id].every(value => /^[a-z_-]+$/i.test(value)) &&
+                    document.getElementById(element.id) === element && !element.closest('tbody');
+                controls.push({ id: stable ? 'focus:' + page.id + ':' + element.id : null, label: name.trim().replace(/\s+/g, ' ').slice(0, 90), key: 'Focus',
+                    run() {
+                        if (!$(element).is(':visible') || element.disabled) return;
+                        element.focus();
+                        element.scrollIntoView?.({ block: 'nearest' });
+                    } });
+            });
+        return controls;
+    }
+    function showSaleKeys(manage) {
+        const dialog = document.getElementById('sale_keys');
+        if (!dialog || saleBlocked()) return;
+        const scope = profile(), route = location.hash;
+        const currentControls = visibleControls();
+        const list = $('#sale_keys_list').empty(), search = $(dialog).find('input').val('');
+        const group = $('#keys_group'), editor = $('#keys_editor'), message = $('#keys_result').text('');
+        const action = $('#keys_action'), choice = $('#keys_choice').empty();
+        const editButton = $('#keys_manage');
+        let editing = manage === true;
+        const defaultGuide = route === '#/sales/new' ? 'sale' : (currentControls.length ? 'page' : 'nav');
+        let guideGroup = defaultGuide, guideQuery = '';
+        group.val(editing ? 'sale' : defaultGuide);
+        for (const key of choices) choice.append(new Option(key, key));
+        function render() {
+            const keys = mapping(), mode = group.val();
+            const editable = mode !== 'fixed';
+            $('#sale_keys_title lang').prop('hidden', editing);
+            $('#keys_edit_title').prop('hidden', !editing);
+            group.find('option[value="fixed"]').prop('disabled', editing);
+            editor.prop('hidden', !editing || !editable);
+            editButton.text(editing ? 'Back to shortcuts' : 'Edit shortcuts').attr('aria-expanded', String(editing));
+            const entries = [];
+            if (mode === 'sale') {
+                for (const id of defaults) {
+                    const binding = TILL_KEYS[id];
+                    if (!allowed(binding, editing || route !== '#/sales/new')) continue;
+                    entries.push({ id, label: binding.label, key: keys.get(id), original: id,
+                        run: route !== '#/sales/new' ? null : () => { if (allowed(binding)) binding.run(); } });
+                }
+            } else if (mode === 'page') {
+                for (const control of currentControls) {
+                    entries.push({ ...control, key: keys.get(control.id) || 'Focus' });
+                }
+            }
+            else if (mode === 'nav') {
+                for (const page of pages()) {
+                    const id = 'page:' + page.hash;
+                    entries.push({ id, label: page.name, key: keys.get(id) || navigation[page.hash] || 'Open',
+                        original: navigation[page.hash] || '', run: () => openPage(page.hash) });
+                }
+            } else {
+                for (const [label, key] of [['Shortcut guide','Alt+/'],['Universal search','Ctrl+K'],
+                    ['Lock screen','Ctrl+L'],['Complete sale','Ctrl+Enter'],['Focus payment method','Alt+1-9'],
+                    ['Select payment method','Space'],['Confirm tender amount','Enter'],['Close guide','Esc']])
+                    entries.push({ label, key });
+            }
+            const selected = action.val();
+            $('#keys_context').text(mode === 'page' ? 'Focus a control, then press Enter or Space to use it. Only stable controls can have a personal key.' :
+                mode === 'fixed' ? 'These shortcuts are fixed. Payment keys work only in the payment panel.' :
+                mode === 'nav' ? 'Page shortcuts keep their original keys too.' :
+                (editing ? 'Choose an action and press a shortcut in the key list.' : ''));
+            action.empty();
+            list.empty();
+            const empty = $('<p class="text-muted p-2">No matching actions</p>');
+            const filtered = entries.filter(entry => [entry.label, entry.key, entry.original].join(' ')
+                .toLowerCase().includes(search.val().trim().toLowerCase()));
+            for (const entry of filtered) {
+                const edit = editing && editable && !!entry.id;
+                if (edit) action.append(new Option(entry.label, entry.id));
+                const row = $('<button type="button" class="btn btn-light text-left w-100 mb-1">').text(entry.label);
+                $('<kbd class="float-right">').text(['Open', 'Focus'].includes(entry.key) && edit ? 'Assign' : entry.key).prependTo(row);
+                if (entry.original && (edit || entry.original !== entry.key))
+                    $('<small class="text-muted ml-2">').text('Default: ' + entry.original).appendTo(row);
+                if (entry.id) row.data('shortcutId', entry.id);
+                row.prop('disabled', editing ? !edit : !entry.run).on('click', function () {
+                    if (edit) { action.val(entry.id).trigger('change'); choice.trigger('focus'); return; }
+                    dialog.close();
+                    if (location.hash === route && profile() === scope && !saleBlocked()) entry.run();
+                }).appendTo(list);
+            }
+            if (!filtered.length) list.append(empty);
+            if (filtered.some(item => item.id === selected)) action.val(selected);
+            action.trigger('change');
+        }
+        function validate() {
+            const id = action.val(), key = choice.val();
+            const conflict = [...mapping()].find(([other, value]) => other !== id && value === key);
+            const reserved = defaults.includes(key) && key !== id;
+            const owner = reserved ? key : conflict?.[0];
+            const error = !scope ? 'Sign in to save shortcuts.' : !id ? 'Select an action.' : owner ?
+                key + ' belongs to ' + (TILL_KEYS[owner]?.label || currentControls.find(item => item.id === owner)?.label || pages().find(p => 'page:' + p.hash === owner)?.name || 'another page') + '.' : '';
+            message.text(error).toggleClass('text-danger', !!error);
+            $('#keys_save').prop('disabled', !!error || !key);
+            $('#keys_reset').prop('disabled', !scope || !id || !mapping().has(id) || mapping().get(id) === id);
+            return !error;
+        }
+        function save(reset) {
+            if (!scope || scope !== profile() || !action.val() || (!reset && !validate())) return;
+            const keys = mapping(), id = action.val();
+            if (reset) keys.delete(id);
+            else keys.set(id, choice.val());
+            try {
+                localStorage.setItem(scope, JSON.stringify(Object.fromEntries([...keys].filter(([a,b]) => a !== b))));
+            } catch (_) { message.text('Could not save shortcuts on this device.'); return; }
+            search.val('');
+            render();
+            labelTillButtons();
+            message.text(reset ? 'Default restored.' : 'Shortcut saved.').removeClass('text-danger');
+        }
+        action.off('.keys').on('change.keys', () => {
+            const keys = mapping();
+            choice.val(keys.get(action.val()) || choices.find(key => !defaults.includes(key) && ![...keys.values()].includes(key)));
+            validate();
+        });
+        choice.off('.keys').on('change.keys', validate).on('keydown.keys', function (event) {
+            if (event.ctrlKey || event.metaKey || event.shiftKey || event.originalEvent?.isComposing) return;
+            const key = event.altKey ? 'Alt+' + String(event.key).toUpperCase() : event.key;
+            if (choices.includes(key)) {
+                event.preventDefault();
+                choice.val(key).trigger('change');
+            }
+        });
+        $('#keys_save').off('.keys').on('click.keys', () => save(false));
+        $('#keys_reset').off('.keys').on('click.keys', () => save(true));
+        editButton.off('.keys').on('click.keys', () => {
+            if (!editing) {
+                guideGroup = group.val();
+                guideQuery = search.val();
+                const first = list.find('button:enabled').first().data('shortcutId');
+                if (guideGroup === 'fixed') group.val(defaultGuide);
+                search.val('');
+                editing = true;
+                render();
+                if (first && action.find('option').toArray().some(option => option.value === first))
+                    action.val(first).trigger('change');
+                (action.val() ? action : group).trigger('focus');
+            } else {
+                editing = false;
+                group.val(guideGroup);
+                search.val(guideQuery);
+                render();
+                search.trigger('focus');
+            }
+        });
+        group.off('.keys').on('change.keys', () => { search.val(''); render(); });
+        search.off('.keys').on('input.keys', render).on('keydown.keys', function (event) {
+            if (event.key === 'Escape') {
+                event.preventDefault();
+                dialog.close();
+                return;
+            }
+            if (event.key === 'ArrowDown' || event.key === 'Enter') {
+                event.preventDefault();
+                list.find('button:enabled').first().trigger('focus');
+            }
+        });
+        render();
+        dialog.showModal();
+        search.trigger('focus');
+    }
+    if (window.PosnicPro) PosnicPro.showKeys = showSaleKeys;
+    $(document).on('click', '#sale_keys_open,[data-key-guide]', () => showSaleKeys(false));
+    $(document).on('click', '[data-key-settings]', () => showSaleKeys(true));
+    $(window).on('hashchange', () => document.querySelector('#sale_keys[open]')?.close());
+    $(document).on('click', '#sale_keys_close', function () { this.closest('dialog').close(); });
+
     /* Label the buttons with their key, or nobody will ever learn them. */
     function labelTillButtons() {
-        var pairs = [['#holdSaleButton', 'F4'], ['#clearSaleButton', 'F8'], ['#save_submit', 'F9']];
+        const keys = mapping();
+        var pairs = [['#sales_customer_add_new', 'F3'], ['#sales_new_customer_name', 'Alt+C'], ['#sales_new_item_name', 'F2'], ['#holdSaleButton', 'F4'], ['#clearSaleButton', 'F8'], ['#save_submit', 'F9']];
         for (var i = 0; i < pairs.length; i++) {
             var el = $(pairs[i][0]);
             if (!el.length) continue;
-            var existing = (el.attr('title') || '').replace(/\s*\(F\d+\)\s*$/, '');
-            el.attr('title', (existing || el.text().trim()) + ' (' + pairs[i][1] + ')');
+            var existing = (el.attr('title') || '').replace(/\s*\((?:F\d+|Alt\+[A-Z0-9])\)\s*$/, '');
+            const key = keys.get(pairs[i][1]);
+            el.attr('aria-keyshortcuts', key).attr('title', (existing || el.attr('aria-label') || el.text().trim()) + ' (' + key + ')');
         }
     }
     $(document).on('shown.bs.modal hidden.bs.modal', labelTillButtons);
     setInterval(labelTillButtons, 4000);   // the cart re-renders constantly
 
     $(document).bind('keydown', function (e) {
-        if (window.location.hash.slice(1) !== '/sales/new') return;
-
         var key = e.key || (e.originalEvent && e.originalEvent.key) ||
-            ({ 113: 'F2', 114: 'F3', 115: 'F4', 117: 'F6', 119: 'F8', 120: 'F9' })[e.which || e.keyCode];
-        var binding = TILL_KEYS[key];
-        if (!binding) return;
-
-        /*
-         * Not while a dialog is open.
-         *
-         * The payment dialog has its own buttons and its own Enter handling;
-         * a stray F9 behind it is how one press becomes two sales.
-         */
-        if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.repeat) return;
-        if (document.querySelector('.modal.show, .infobar-settings-sidebar.sidebarshow, .select2-container--open')) return;
-
-        try {
-            var acl = PosnicPro['userACL'] && PosnicPro['userACL'].sales;
-            if (binding.needs && !(acl && acl[binding.needs] === true)) return;
-            if (binding.module && !(PosnicPro.userACL[binding.module] && PosnicPro.userACL[binding.module].write === true)) return;
-        } catch (err) {
-            return;   // no ACL loaded yet: do nothing rather than guess
+            ({ 113: 'F2', 114: 'F3', 115: 'F4', 117: 'F6', 118: 'F7', 119: 'F8', 120: 'F9' })[e.which || e.keyCode];
+        var native = e.originalEvent || e;
+        if (e.ctrlKey || e.metaKey || e.shiftKey || e.repeat || native.repeat || native.isComposing ||
+            e.isDefaultPrevented()) return;
+        // Tender owns its own keys. Focus only, never apply or submit a payment.
+        if (document.querySelector('#infobar-settings-sidebar-tender-details.sidebarview')) {
+            if (!e.altKey || document.querySelector('#posnic-lock.is-open, .modal.show, .select2-container--open, .swal2-container, dialog[open]')) return;
+            var digit = /^Digit[1-9]$/.test(native.code) ? native.code.slice(-1) : key;
+            if (!/^[1-9]$/.test(digit)) return;
+            var method = $('#payment_id .btn-payment-method:visible').get(Number(digit) - 1);
+            if (!method || method.disabled || method.getAttribute('aria-disabled') === 'true') return;
+            e.preventDefault();
+            method.focus();
+            return false;
         }
-
+        if (saleBlocked()) return;
+        if (e.altKey) {
+            var code = native.code || '';
+            if (code === 'Slash' || key === '/') {
+                e.preventDefault();
+                showSaleKeys();
+                return false;
+            }
+            key = 'Alt+' + (/^(Key[A-Z]|Digit[0-9])$/.test(code) ? code.slice(-1) : String(key).toUpperCase());
+        }
+        if (!choices.includes(key)) return;
+        const match = [...mapping()].find(pair => pair[1] === key);
+        if (!match) return;
+        if (match[0].startsWith('focus:')) {
+            const control = visibleControls().find(item => item.id === match[0]);
+            if (!control) return;
+            e.preventDefault();
+            control.run();
+            return false;
+        }
+        if (match[0].startsWith('page:')) {
+            e.preventDefault();
+            openPage(match[0].slice(5));
+            return false;
+        }
+        if (window.location.hash.slice(1) !== '/sales/new') return;
+        var binding = TILL_KEYS[match[0]];
+        if (!allowed(binding)) return;
         e.preventDefault();
         binding.run();
         return false;
@@ -405,7 +720,8 @@ $(document).ready(function () {
     $(document).bind("keydown", function (e) {
         var hash = window.location.hash.slice(1);
         if (aclCan('sales', 'write', e) && hash === "/sales/new") {
-            if (e.ctrlKey && e.keyCode === 13) {
+            if (e.ctrlKey && e.keyCode === 13 && !e.altKey && !e.metaKey && !e.shiftKey && !saleBlocked() &&
+                !e.isDefaultPrevented() && !e.repeat && !(e.originalEvent && (e.originalEvent.repeat || e.originalEvent.isComposing))) {
                 // Call the New Sale submit handler directly to avoid triggering
                 // multiple hidden/duplicate .save_return_submit buttons, which
                 // can create duplicate sales for a single key press.
