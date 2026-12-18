@@ -2967,3 +2967,61 @@ test('draft approvals withhold uncertain outcomes and route the operator to the 
   if(process.env.ASSIST_CAPTURE_DIR)require('node:fs').writeFileSync(path.join(process.env.ASSIST_CAPTURE_DIR,'drafts.json'),JSON.stringify(results,null,2));
  }finally{await browser.close();}
 });
+
+test('average bill points use the source period and open the correct receipt aggregate',async t=>{
+ const browser=await puppeteer.launch({pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN});
+ t.after(()=>browser.close());
+ const trends=require(path.join(root,'api/src/services/ask-posnic-trends.service'));
+ const results=[];
+ for(const [width,digits,currency] of [[320,0,'JPY'],[390,2,'INR'],[768,3,'KWD'],[1440,4,'CLF']]){
+  const {page,ask}=await presentationFixture(browser,{width,height:920});
+  const failures=[];
+  page.on('pageerror',e=>failures.push(e.message));
+  const factor=10**digits;
+  for(const interval of ['day','hour']){
+   const labels=interval==='day'?['2026-04-01','2026-04-02','2026-04-03']:['09:00','10:00','11:00'];
+   const source=labels.map((label,i)=>({label,amount:[201,0,451][i]/factor,transactions:[2,1,3][i],digits,currency}));
+   const intent=interval==='day'?'daily_sales':'hourly_sales';
+   const report={intent,...trends.answer(source,interval,'week','UTC')};
+   const question='Show sales by '+interval;
+   await ask(question,report);
+   const card=(await page.$$('.assist-business-report')).at(-1);
+   const slider=await card.$('.assist-spark input[aria-label="Average bill by '+interval+'"]');
+   assert.ok(slider,interval);
+   const samples=[];
+   for(const [key,index,amount] of [['Home',0,101],['ArrowRight',1,0],['End',2,150]]){
+    await slider.focus();
+    await page.keyboard.press(key);
+    const readout=await slider.evaluate(el=>el.getAttribute('aria-valuetext'));
+    assert.equal(readout,labels[index]+' · '+(amount/factor).toFixed(digits));
+    assert.equal(await card.$$eval('.assist-spark input',els=>els.every(e=>e.value===els[0].value)),true);
+    samples.push(readout);
+   }
+   assert.equal(report.presentation.stats[2][1],(109/factor).toFixed(digits));
+   await slider.focus();
+   await page.keyboard.press('Home');
+   await slider.evaluate(el=>el.parentNode.querySelector('button').focus());
+   await page.keyboard.press('Enter');
+   const selected=await card.$eval('tr.assist-selected-row',tr=>tr.cells[0].textContent);
+   assert.equal(selected,labels[0]);
+   assert.ok(await card.evaluate(e=>e.scrollWidth<=e.clientWidth+1));
+   results.push({width,question,intent,source,headline:report.presentation.stats[2][1],samples,selected});
+   if(process.env.ASSIST_CAPTURE_DIR){
+    await card.evaluate(e=>e.scrollIntoView({block:'start'}));
+    await capture(await page.$('#ai-assist-chat'),'Average-'+interval+'-'+width+'.png');
+   }
+   const gap=structuredClone(source);
+   gap[2].label=interval==='day'?'2026-04-05':'13:00';
+   await ask('After a gap',{intent,...trends.answer(gap,interval,'week','UTC')});
+   assert.equal(await (await page.$$('.assist-business-report')).at(-1).$('.assist-spark'),null);
+   const broken=structuredClone(report);
+   broken.presentation.stats[2][1]='999';
+   const before=(await page.$$('.assist-business-report')).length;
+   await ask('Check again',broken);
+   assert.equal((await page.$$('.assist-business-report')).length,before);
+  }
+  assert.deepEqual(failures,[]);
+  await page.close();
+ }
+ if(process.env.ASSIST_CAPTURE_DIR)require('node:fs').writeFileSync(path.join(process.env.ASSIST_CAPTURE_DIR,'averages.json'),JSON.stringify(results,null,2));
+});

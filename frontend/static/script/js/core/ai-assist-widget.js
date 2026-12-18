@@ -830,12 +830,29 @@ $(function () {
         if (!ticks.every((tick, i) => Number.isFinite(tick) && (!i || tick > ticks[i-1]))) return false;
         return ticks;
     }
-    function statTrend(cell,view,column,ticks) {
+    // Derive the point from that bucket's verified totals. The headline
+    // remains the weighted average over the whole reporting window.
+    function billAverageTrend(view) {
+        const digits=view.currencyDigits;
+        const values=[];
+        for(const [,amount,count] of view.rows){
+            if(!Number.isSafeInteger(count) || count<=0)return null;
+            const divisor=BigInt(count);
+            const minor=BigInt(amount.toFixed(digits).replace('.',''));
+            const rounded=(minor+divisor/2n)/divisor;
+            const value=Number(rounded)/10**digits;
+            if(BigInt(value.toFixed(digits).replace('.',''))!==rounded)return null;
+            values.push(value);
+        }
+        return values;
+    }
+    function statTrend(cell,view,column,ticks,average=false) {
         const rows=view.rows;
         if(!ticks || ticks.length<3 || ticks.length>64 ||
             ticks.some((v,i)=>i && v!==ticks[i-1]+1) || rows.some(r=>r.includes('Partial')))return;
-        const values=rows.map(row=>row[column]);
-        if(!values.every(Number.isFinite))return;
+        const label=average?'Average bill':view.columns[column];
+        const values=average?billAverageTrend(view):rows.map(row=>row[column]);
+        if(!values || !values.every(Number.isFinite))return;
         const min=Math.min(0,...values), max=Math.max(0,...values), span=max-min;
         if(!Number.isFinite(span) || !span)return;
         const last=rows.length-1;
@@ -848,7 +865,7 @@ $(function () {
         shape('line',{x1:4,x2:116,y1:zero,y2:zero,stroke:'currentColor',opacity:.35});
         shape('polyline',{points:coords.map(p=>p.join(',')).join(' '),fill:'none',stroke:'currentColor','stroke-width':2,'vector-effect':'non-scaling-stroke'});
         const dot=shape('circle',{r:3,fill:'currentColor'});
-        const slider=$('<input type="range" min="0" step="1">').attr({max:last,'aria-label':view.columns[column]+' by '+view.timeAxis}).appendTo(wrap);
+        const slider=$('<input type="range" min="0" step="1">').attr({max:last,'aria-label':label+' by '+view.timeAxis}).appendTo(wrap);
         const readout=$('<button type="button" class="assist-metric-row">').appendTo(wrap);
         readout.on('click',()=>cell.closest('.assist-business-report').find('.assist-data-pane')
             .triggerHandler('openMetric',[slider[0].valueAsNumber]));
@@ -857,7 +874,7 @@ $(function () {
         const fmt=new Intl.NumberFormat(reportLocale(),{minimumFractionDigits:digits,maximumFractionDigits:digits??4});
         function select(i) {
             const value=rows[i][0]+' · '+fmt.format(values[i]);
-            readout.text(value).attr('aria-label','View row for '+view.columns[column]+' · '+value);
+            readout.text(value).attr('aria-label','View row for '+label+' · '+value);
             slider.val(i).attr('aria-valuetext',value);
             dot.attr({cx:coords[i][0],cy:coords[i][1]});
         }
@@ -1901,6 +1918,9 @@ $(function () {
                 }
                 const column=view.columns.indexOf(pair[0]);
                 if(column>0 && !view.projection) statTrend(value,view,column,statTicks);
+                else if(salesTrend && ['daily_sales','hourly_sales'].includes(intent) &&
+                    pair===view.stats[2] && pair[0]==='Average bill' && !view.projection)
+                    statTrend(value,view,view.currencyColumn,statTicks,true);
             }
         }
         if(intent==='business_performance' && view.timeAxis==='day' && view.profitBasis)profitCalculation(card,view);

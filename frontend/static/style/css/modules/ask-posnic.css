@@ -1430,6 +1430,17 @@
     .assist-sales-series .assist-planning-table tbody tr {
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
+    .assist-sales-series .assist-planning-table tbody tr {
+        padding: 10px;
+        border-radius: 8px;
+        gap: 6px 12px;
+    }
+    .assist-sales-series .assist-planning-table tbody tr.assist-selected-row {
+        background: color-mix(in srgb, var(--bs-primary,#3569ad) 9%, transparent);
+    }
+    .assist-sales-series .assist-planning-table tbody tr.assist-selected-row td {
+        background: transparent;
+    }
 }
 @container (max-width: 430px) {
     .assist-sales-series dl:has(> div:nth-child(3):last-child) {
@@ -2901,3 +2912,49 @@
     color:inherit; border:1px solid #8997a9; background:transparent;
 }
 #ai-assist-chat .assist-expense-card :is(input,button):focus-visible {outline:2px solid #2172d4; outline-offset:2px;}
+
+#ai-assist-chat .assist-sales-series dl:has(.assist-spark) {
+    clear: both;
+    padding-block-start: 6px;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
+}
+#ai-assist-chat .assist-sales-series dl:has(.assist-spark) > div {
+    grid-column: auto;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+@container (max-width: 610px) {
+    #ai-assist-chat .assist-sales-series dl:has(.assist-spark) {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    #ai-assist-chat .assist-sales-series dl:has(.assist-spark) dt {
+        float: inline-start;
+        margin-block-start: 3px;
+        margin-inline-end: 8px;
+    }
+    #ai-assist-chat .assist-sales-series dl:has(.assist-spark) dd {
+        margin: 0;
+        text-align: end;
+        font-variant-numeric: tabular-nums;
+    }
+    #ai-assist-chat .assist-sales-series .assist-spark {
+        clear: both;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(122px, 54%);
+        align-items: center;
+        gap: 10px;
+        max-width: none;
+    }
+    #ai-assist-chat .assist-sales-series .assist-spark input[type=range] {
+        grid-column: 1 / 2;
+        grid-row: 1 / 2;
+        top: 50%;
+        transform: translateY(-50%);
+        height: 44px;
+    }
+    #ai-assist-chat .assist-sales-series .assist-spark .assist-metric-row {
+        min-height: 44px;
+        margin: 0;
+        background: color-mix(in srgb, currentColor 5%, transparent);
+    }
+}

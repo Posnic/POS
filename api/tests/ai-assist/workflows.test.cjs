@@ -54,7 +54,7 @@ before(async()=>{
   app.use('/api/quotes',require('../../src/routes/quotes.routes'));
   app.use('/api/invoices',require('../../src/routes/invoices.routes'));
   if(process.env.EXCEL_REVIEW_DIR)app.get('/script/lazy/assist-jszip.js',(_,res)=>res.sendFile(path.resolve(__dirname,'../../../frontend/node_modules/jszip/dist/jszip.min.js'),{dotfiles:'allow'}));
-  if(process.env.STALE_TILL_WEB||process.env.ASSIST_DAMAGE_EXPORT||process.env.ASSIST_SETTING_WEB||process.env.ASSIST_FEATURE_WEB||process.env.ASSIST_PICKER_WEB||process.env.RECEIPT_BROWSER_DIR||process.env.ASSIST_SESSION_WEB||process.env.TAX_DESKTOP||process.env.BUSY_AUDIT_UI||process.env.BUNDLE_BROWSER||process.env.RESTORE_UI||process.env.DUPLICATE_UI_DIR||process.env.MERGE_GUARD_DIR||process.env.ASSIST_MANAGER_WEB||process.env.ASSIST_SHOP_PROOF||process.env.LINK_TAX_WEB||process.env.NET_MARGIN_WEB||process.env.VAL_DETAIL_DIR||process.env.ASSIST_RANK_DIR||process.env.ASSIST_LIMIT_DIR||process.env.COUPON_BROWSER||process.env.PROMO_SCREENS||process.env.ASSIST_SHEET_UX||process.env.EXCEL_REVIEW_DIR||process.env.CSV_REVIEW||process.env.EXPENSE_WEB||process.env.ACCOUNT_WEB||process.env.TAX_WEB||process.env.REGISTER_WEB||process.env.SCHEDULE_LIMIT_WEB||process.env.SCHEDULE_PREVIEW_WEB||process.env.OPS_WEB||process.env.REC_WEB||process.env.PERSONAL_WEB||process.env.PRICE_WEB||process.env.PRODUCT_WEB||process.env.SETTLEMENT_WEB||process.env.FLOW_WEB||process.env.PROFIT_WEB||process.env.EARNINGS_WEB||process.env.HEALTH_WEB||process.env.OUTLOOK_WEB||process.env.BUSINESS_WEB||process.env.ASSIST_PROFILE_UI||process.env.ASSIST_TRENDS_UI||process.env.ASSIST_EDIT_FOCUS||process.env.ASSIST_WALLET_UI||process.env.ASSIST_MATCH_UI||process.env.ASSIST_INACTIVE_UI||process.env.ASSIST_VISIT_UI||process.env.VISIT_WEB||process.env.DAY_PDF_UI||process.env.RECEIPT_UI||process.env.DASH_BENCH||process.env.CART_TIMINGS||process.env.SHARE_UI||process.env.CUSTOMER_UI||process.env.ASSIST_TENDER_GUARD||process.env.TENDER_WEB||process.env.DEAL_WEB||process.env.HISTORY_LOSS_DIR||process.env.ASSIST_HISTORY_DIR||process.env.ASSIST_TILL_DIR||process.env.ASSIST_DESKTOP_DIR||process.env.ASSIST_FIELD_UI||process.env.ASSIST_RECHECK_DIR||process.env.ASSIST_PRINT_WEB||process.env.SUPPLIER_RETURN_WEB||process.env.ASSIST_REPLY_WEB||process.env.ASSIST_VARIANCE_WEB||process.env.ASSIST_CONTEXT_WEB||process.env.ASSIST_ACTIVITY_WEB||process.env.STOCK_CARD_WEB||process.env.RECEIPT_FILTER_WEB)app.get('/_till',(_,res)=>res.type('html').send(
+  if(process.env.STALE_TILL_WEB||process.env.ASSIST_DAMAGE_EXPORT||process.env.ASSIST_SETTING_WEB||process.env.ASSIST_FEATURE_WEB||process.env.ASSIST_PICKER_WEB||process.env.RECEIPT_BROWSER_DIR||process.env.ASSIST_SESSION_WEB||process.env.TAX_DESKTOP||process.env.BUSY_AUDIT_UI||process.env.BUNDLE_BROWSER||process.env.RESTORE_UI||process.env.DUPLICATE_UI_DIR||process.env.MERGE_GUARD_DIR||process.env.ASSIST_MANAGER_WEB||process.env.ASSIST_SHOP_PROOF||process.env.LINK_TAX_WEB||process.env.NET_MARGIN_WEB||process.env.VAL_DETAIL_DIR||process.env.ASSIST_RANK_DIR||process.env.ASSIST_LIMIT_DIR||process.env.COUPON_BROWSER||process.env.PROMO_SCREENS||process.env.ASSIST_SHEET_UX||process.env.EXCEL_REVIEW_DIR||process.env.CSV_REVIEW||process.env.EXPENSE_WEB||process.env.ACCOUNT_WEB||process.env.TAX_WEB||process.env.REGISTER_WEB||process.env.SCHEDULE_LIMIT_WEB||process.env.SCHEDULE_PREVIEW_WEB||process.env.OPS_WEB||process.env.REC_WEB||process.env.PERSONAL_WEB||process.env.PRICE_WEB||process.env.PRODUCT_WEB||process.env.SETTLEMENT_WEB||process.env.FLOW_WEB||process.env.PROFIT_WEB||process.env.EARNINGS_WEB||process.env.HEALTH_WEB||process.env.OUTLOOK_WEB||process.env.BUSINESS_WEB||process.env.ASSIST_PROFILE_UI||process.env.ASSIST_TRENDS_UI||process.env.ASSIST_EDIT_FOCUS||process.env.ASSIST_WALLET_UI||process.env.ASSIST_MATCH_UI||process.env.ASSIST_INACTIVE_UI||process.env.ASSIST_VISIT_UI||process.env.VISIT_WEB||process.env.DAY_PDF_UI||process.env.RECEIPT_UI||process.env.DASH_BENCH||process.env.CART_TIMINGS||process.env.SHARE_UI||process.env.CUSTOMER_UI||process.env.ASSIST_TENDER_GUARD||process.env.TENDER_WEB||process.env.DEAL_WEB||process.env.HISTORY_LOSS_DIR||process.env.ASSIST_HISTORY_DIR||process.env.ASSIST_TILL_DIR||process.env.ASSIST_DESKTOP_DIR||process.env.ASSIST_FIELD_UI||process.env.ASSIST_RECHECK_DIR||process.env.ASSIST_PRINT_WEB||process.env.SUPPLIER_RETURN_WEB||process.env.ASSIST_REPLY_WEB||process.env.ASSIST_VARIANCE_WEB||process.env.ASSIST_CONTEXT_WEB||process.env.ASSIST_ACTIVITY_WEB||process.env.STOCK_CARD_WEB||process.env.ASSIST_AVERAGE_WEB||process.env.RECEIPT_FILTER_WEB)app.get('/_till',(_,res)=>res.type('html').send(
     '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><body></body>'));
   if(process.env.INVOICE_BROWSER_DIR){
     const frontend=path.resolve(__dirname,'../../../frontend');
@@ -38850,6 +38850,65 @@ test('selling units bind checkout to catalog and preserve basket on replacement'
   assert.deepEqual(saved.sales.map(i=>[i.sales_total,i.payment_status]),[[69,'Paid']]);
   assert.deepEqual(saved.movements.map(m=>[m.opening_balance,m.closing_balance]),[[10,7],[10,8]]);
   if(process.env.ASSIST_PACK_PROOF)fs.writeFileSync(process.env.ASSIST_PACK_PROOF,JSON.stringify({question,review,request,error,picked,before,initial,saved,retried}));
+});
+
+if(process.env.ASSIST_AVERAGE_WEB)test('daily bill inspection follows signed outlet data into the browser',async t=>{
+  const browser=await require('puppeteer').launch({pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN});
+  t.after(()=>browser.close());
+  const headers={authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'};
+  const start=require('moment-timezone').tz('Asia/Kolkata').subtract(1,'month').startOf('month').hour(11);
+  const input=[[105,120.01],[99.99],[60,80,90]];
+  const days=input.map((_,i)=>start.clone().add(i,'days').format('YYYY-MM-DD'));
+  const rows=input.flatMap((prices,i)=>prices.map((amount,j)=>({
+    ...scope,sales_id:'BILL-'+i+'-'+j,date:start.clone().add(i,'days').add(j,'minutes').toDate(),
+    sale_process:'Add',payment_mode:'Cash',payment_status:'Paid',sales_total:amount,items_total:amount
+  })));
+  const sales=db.collection('sales');
+  await sales.insertMany([...rows,{...rows[0],sales_id:'OTHER',branch_id:otherBranch,items_total:999,sales_total:999}]);
+  const question='Show daily sales last month';
+  const proof=[];
+  for(const width of [320,390,768,1440]){
+    const page=await browser.newPage();
+    page.setDefaultTimeout(10000);
+    const errors=await require('./responsive-checkout.cjs').openTill(page,url,{width,height:900},{headers});
+    if(width>=768)await page.click('#ai-assist-chat [data-do=expand]');
+    const request=page.waitForResponse(r=>r.url()===url+assistant+'ask');
+    await page.type('#ai-assist-chat form textarea',question);
+    await page.keyboard.press('Enter');
+    const res=await request;
+    const report=(await res.json()).data;
+    assert.equal(res.status(),200);
+    assert.equal(report.intent,'daily_sales',report.answer);
+    assert.equal(report.scope.branch_id,String(branch));
+    assert.deepEqual(report.presentation.rows,[[days[0],225.01,2],[days[1],99.99,1],[days[2],230,3]]);
+    assert.deepEqual(report.presentation.stats[2],['Average bill','92.50']);
+    const slider=await page.waitForSelector('.assist-spark [aria-label="Average bill by day"]');
+    await slider.focus();
+    await page.keyboard.press('Home');
+    assert.equal(await slider.evaluate(e=>e.getAttribute('aria-valuetext')),days[0]+' · 112.51');
+    const button=await slider.evaluateHandle(e=>e.parentNode.querySelector('button'));
+    await button.evaluate(e=>e.scrollIntoView({block:'center'}));
+    const target=await button.evaluate(e=>{
+      const a=e.getBoundingClientRect();
+      const hit=document.elementFromPoint(a.x+a.width/2,a.y+a.height/2);
+      return {width:a.width,height:a.height,visible:hit===e,hit:hit?.tagName};
+    });
+    assert.ok(target.visible && target.width>=44 && target.height>=34,JSON.stringify(target));
+    const panel=await page.$('#ai-assist-chat');
+    const dir=process.env.ASSIST_AVERAGE_WEB;
+    await panel.screenshot({path:path.join(dir,width+'-daily.png')});
+    await button.click();
+    await page.waitForSelector('tr.assist-selected-row');
+    const selected=await page.$eval('tr.assist-selected-row',el=>[...el.cells].map(c=>c.textContent));
+    assert.deepEqual(selected,[days[0],'225.01','2']);
+    await panel.screenshot({path:path.join(dir,width+'-source.png')});
+    assert.deepEqual(errors,[]);
+    proof.push({width,question,status:res.status(),intent:report.intent,answer:report.answer,days,input,
+      stats:report.presentation.stats,rows:report.presentation.rows,selected,target});
+    await page.close();
+  }
+  assert.equal(await sales.countDocuments({}),7);
+  fs.writeFileSync(path.join(process.env.ASSIST_AVERAGE_WEB,'verified.json'),JSON.stringify(proof,null,2));
 });
 
 if(process.env.RECEIPT_FILTER_WEB)test('filtered latest sales export rechecks the payment method before download',async t=>{

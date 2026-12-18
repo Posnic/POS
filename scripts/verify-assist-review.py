@@ -2749,6 +2749,49 @@ def verify(archive):
                     require({"# fail 0","# skipped 0","# cancelled 0",f"# pass {total}"} <= set(lines), "Receipt tests "+file)
             check_receipt_filters()
 
+        avg_root = "Retest/average-bills/"
+        if 'id="proof123"' in page or any(k.startswith(avg_root) for k in names):
+            def check_average_bills():
+                from decimal import Decimal, ROUND_HALF_UP
+                require('data-view="proof123"' in page and 'id="proof123"' in page and
+                        re.fullmatch("[a-f0-9]{40}", archive.read(avg_root+"revision.txt").decode()), "Bill trend identity")
+                def rounded(amount, count, digits):
+                    return str((Decimal(str(amount))/count).quantize(Decimal(1).scaleb(-digits), rounding=ROUND_HALF_UP))
+
+                widths = [320, 390, 768, 1440]
+                cases = read(avg_root+"verified.json")
+                require([r["width"] for r in cases] == widths, "Bill trend viewport coverage")
+                for case in cases:
+                    source = case["input"]
+                    require(source == [[105,120.01],[99.99],[60,80,90]] and case["status"] == 200 and
+                            case["intent"] == "daily_sales" and case["question"] == "Show daily sales last month",
+                            "Bill trend API fixture")
+                    totals = [sum(Decimal(str(v)) for v in row) for row in source]
+                    count = sum(map(len,source))
+                    require(case["rows"] == [[day,float(total),len(row)] for day,total,row in zip(case["days"],totals,source)]
+                            and case["selected"] == [case["days"][0],str(totals[0]),"2"]
+                            and case["stats"][2] == ["Average bill",rounded(sum(totals),count,2)]
+                            and case["target"]["visible"] and case["target"]["hit"] == "BUTTON", "Bill trend drill down")
+                    for state in ("daily","source"):
+                        require(digest(archive.read(avg_root+str(case["width"])+"-"+state+".png")) in images,
+                                "Bill trend screenshots")
+                series = read(avg_root+"averages.json")
+                require([(r["width"],r["intent"]) for r in series] ==
+                        [(w,axis) for w in widths for axis in ("daily_sales","hourly_sales")], "Bill trend axes")
+                for case in series:
+                    src = case["source"]
+                    digits = dict(zip(widths,[0,2,3,4]))[case["width"]]
+                    total = sum(Decimal(str(r["amount"])) for r in src)
+                    require(len(src) == 3 and [r["transactions"] for r in src] == [2,1,3] and
+                            case["headline"] == rounded(total,6,digits) and case["selected"] == src[0]["label"] and
+                            case["samples"] == [r["label"]+" · "+rounded(r["amount"],r["transactions"],digits) for r in src],
+                            "Bill trend minor-unit arithmetic")
+                for key, count in (("api",2),("ui",40)):
+                    log = archive.read(avg_root+key+".tap").decode().splitlines()
+                    require({"# fail 0","# cancelled 0","# skipped 0",f"# pass {count}"} <= set(log),
+                            "Bill trend regression suite")
+            check_average_bills()
+
         for name, start, stop, step in (("Cash previews", 0, 100, 2), ("Receipts", 1, 100, 2), ("Combined", 0, 100, 1)):
             row = f"<tr><td>{name}</td>"
             for records in (attempts, replay):
