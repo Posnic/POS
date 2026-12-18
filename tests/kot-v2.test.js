@@ -397,3 +397,13 @@ test('cancellation reason shortcut fills the reason without submitting the order
  assert.equal(d.querySelector('[name=reason]').value,'Item unavailable');assert.equal(h.calls.filter(c=>c.method==='post').length,0);
  }finally{h.close();}
 });
+
+test('entering the restaurant route does not drop the initial table response',async()=>{
+ const h=setup();
+ try {
+  h.app.showDataTablePage();
+  h.w.dispatchEvent(new h.w.HashChangeEvent('hashchange'));
+  await flush();
+  assert.equal(h.app.state.floor.length,2);
+ } finally { h.close(); }
+});

@@ -435,3 +435,48 @@ test('personal keys isolate cashiers and branches, protect defaults and recheck 
     assert.equal(routes.length, 3);
   } finally { w.close(); }
 });
+
+test('creation keys focus only, follow the visible page, and keep dialogs isolated', async () => {
+  const { JSDOM } = require('jsdom');
+  const dom = new JSDOM(`<div class="page_loader" id="purchaseorders_new">
+    <input id="po_item_search"><input id="po_supplier_name"><input class="po-line-qty">
+    <button id="po_save_ordered">Create</button></div>
+    <div id="kot_v2" class="page_loader" hidden>
+    <button class="kv2-table">A</button><button class="kv2-table">B</button></div>
+    <dialog id="captain-payments"><button data-action="record" class="cp-primary">Record</button></dialog>`
+    + fs.readFileSync(path.join(__dirname, '../frontend/modals/shortcuts.html'), 'utf8'),
+    { url:'https://shop.example/#/purchaseorders/new', runScripts:'outside-only' });
+  const w = dom.window, d = w.document;
+  try {
+    const $ = w.$ = w.jQuery = require('jquery')(w);
+    $.expr.pseudos.visible = el => !el.closest('[hidden]');
+    w.Mousetrap = { bind() {}, stopCallback() {} };
+    w.PosnicPro = {userACL:{}, palette:{shortcutPages:()=>[{hash:'items/new',name:'Add Item'},{hash:'sales',name:'History'}]}};
+    w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+    w.HTMLDialogElement.prototype.close = function () { this.open = false; };
+    let clicks = 0;
+    $('button').on('click', () => clicks++);
+    w.eval(source);
+    d.dispatchEvent(new w.Event('DOMContentLoaded',{bubbles:true}));
+    await new Promise(resolve => w.setTimeout(resolve,20));
+    const press = (key, opts={}) => d.activeElement.dispatchEvent(new w.KeyboardEvent('keydown',{key,bubbles:true,cancelable:true,...opts}));
+    press('F2'); assert.equal(d.activeElement.id,'po_item_search');
+    press('F3'); assert.equal(d.activeElement.id,'po_supplier_name');
+    press('F7'); assert.equal(d.activeElement.className,'po-line-qty');
+    press('F9',{repeat:true}); assert.equal(d.activeElement.className,'po-line-qty');
+    press('F9'); assert.equal(d.activeElement.id,'po_save_ordered');
+    press('m',{altKey:true});
+    assert.equal($('#keys_group').val(),'create');
+    assert.equal($('#sale_keys_list button').length,1);
+    assert.match($('#sale_keys_list').text(),/Add Item/);
+    d.getElementById('sale_keys').close();
+    d.getElementById('purchaseorders_new').hidden = true;
+    d.getElementById('kot_v2').hidden = false;
+    press('F7'); assert.equal(d.activeElement.textContent,'A');
+    press('ArrowRight'); assert.equal(d.activeElement.textContent,'B');
+    const payment = d.getElementById('captain-payments');
+    payment.open = true; d.activeElement.blur();
+    press('F9'); assert.equal(d.activeElement.dataset.action,'record');
+    assert.equal(clicks,0);
+  } finally { w.close(); }
+});
