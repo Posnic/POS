@@ -135,7 +135,7 @@ const reportCapabilities = {
   total: {calendarActivity:true, intent: 'recorded_total', description: 'Show total sales' },
   afterHours:{intent:'after_hours',permission:'employeeReportAllowed',description:'Check posted sales recorded while the shop was closed, outside opening times or after trading hours. Ask for normal hours first.'},
   accessDenials:{intent:'access_denials',permission:'employeeReportAllowed',description:'Identify blocked or unauthorised action attempts, requests refused due to missing permissions or forbidden access. No assumption of misconduct.'},
-  staffCommission:{intent:'staff_commission',permission:'employeeReportAllowed',description:'Estimate staff sales commissions at one percentage of posted sales after returns. Ask for the rate when missing. No payment.'},
+  staffCommission:{intent:'staff_commission',permission:'employeeReportAllowed',description:'Estimate commissions for the team or one exact employee username at one percentage of posted sales after returns. Ask for the rate when missing. No payment.'},
   shiftPerformance:{intent:'shift_performance',permission:'employeeReportAllowed',description:'Compare revenue, bills and average ticket per staff shift by matching sellers to clocked timecards.'},
   staffAttendance: {calendarActivity:true, intent:'staff_attendance',permission:'employeeReportAllowed',description:'Staff timecards, attendance, clock-in and clock-out times and worked minutes by shift.'},
   staffSignals:{intent:'staff_signals',permission:'employeeReportAllowed',description:'Review unusual employee activity by day, including repeated overrides, voids, refunds, denied actions and permission changes.'},

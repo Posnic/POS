@@ -35710,10 +35710,63 @@ test('staff activity reports isolate shifts, approvals, audit events and repeate
  if(process.env.STAFF_ACTIVITY_PROOF)fs.writeFileSync(process.env.STAFF_ACTIVITY_PROOF,JSON.stringify({scope,events,shifts,runs,follow},null,2));
 });
 
+test('commission estimates keep one seller across rate and date changes, ambiguity and reassignment',async()=>{
+ const users=db.collection('users');
+ await users.updateOne({_id:owner},{$set:{username:'Mira','access.report.read':true,'access.user.read':true,'access.sales.read':true}});
+ await users.updateOne({_id:cashier},{$set:{username:'Ravi Kumar'}});
+ const now=require('moment-timezone').tz('Asia/Kolkata');
+ const bill=(user_id,date,sales_total,extra={})=>({...scope,date,user_id,sale_process:'Add',payment_status:'Paid',
+    currencyCode:'INR',currencyDigits:2,sales_total,...extra});
+ const last=now.clone().subtract(1,'month').startOf('month').toDate();
+ const sales=[bill(owner,last,750),bill(String(cashier),last,200,{sale_process:'PartialReturn',items_total:120.10}),
+   bill(cashier,last,300,{sale_process:'FullReturn'}),bill(cashier,now.toDate(),55),
+   bill(cashier,last,700,{branch_id:otherBranch}),bill(cashier,last,400,{license:new ObjectId()})];
+ await db.collection('sales').insertMany(sales);
+ const q='Calculate sales commissions for employee Ravi Kumar last month';
+ const start=await ask(q);
+ assert.match(start.answer,/What commission rate.*Ravi Kumar/);
+ const next=question=>post('ask',{question,conversation_id:start.conversation_id});
+ const changedDate=await next('Today');
+ assert.match(changedDate.answer,/What commission rate.*Ravi Kumar.*today/);
+ const previous=await next('Last month');
+ assert.match(previous.answer,/What commission rate.*Ravi Kumar.*last month/);
+ const estimate=await next('Use 5%');
+ assert.deepEqual(estimate.presentation?.rows,[['Ravi Kumar',1,'INR 120.10','INR 6.01']],estimate.answer);
+ assert.deepEqual(estimate.employee_ids,[String(cashier)]);
+ const today=await next('Today');
+ assert.deepEqual(today.presentation?.rows,[['Ravi Kumar',1,'INR 55.00','INR 2.75']],today.answer);
+ const change=await next('Try 10 percent');
+ assert.deepEqual(change.presentation?.rows,[['Ravi Kumar',1,'INR 55.00','INR 5.50']],change.answer);
+ for(const query of ['Calculate sales commissions for employee RAVI KUMAR at 5% last month',
+   'Calculate staff commissions at 5% for Ravi Kumar last month',
+   "Calculate employee Ravi Kumar's sales commissions at 5% last month",
+   'Estimate cashier Ravi Kumar commissions at 5% last month',
+   'Calculate sales commissions for employee Ravi Kumar at 5% for last month']){
+    const r=await ask(query);
+    assert.deepEqual(r.presentation?.rows,estimate.presentation.rows,r.answer);
+ }
+ for(const name of ['Ravi Ku','Ravi Kumar and Mira','Unknown']){
+   const miss=await ask(q.replace('Ravi Kumar',name));
+   assert.equal(miss.presentation,undefined);
+   const retry=await post('ask',{question:'Use 5%',conversation_id:miss.conversation_id});
+   assert.equal(retry.presentation,undefined,retry.answer);
+ }
+ await post('ask',{question:q},{bearer:staffToken,status:403});
+ await users.updateOne({_id:owner},{$set:{username:'RAVI KUMAR'}});
+ const ambiguous=await ask(q.replace('last month','at 5% last month'));
+ assert.equal(ambiguous.presentation,undefined);
+ assert.match(ambiguous.answer,/more than one|multiple/i);
+ await users.updateOne({_id:cashier},{$set:{username:'Ravi New',branch_access:[{branch_id:otherBranch}]}});
+ const stale=await next('Use 8%');
+ assert.equal(stale.presentation,undefined,stale.answer);
+ assert.doesNotMatch(JSON.stringify(await call(assistant+'history/'+start.conversation_id)),/INR 120.10|INR 55.00/);
+ assert.deepEqual(await db.collection('sales').find({_id:{$in:sales.map(r=>r._id)}}).sort({_id:1}).toArray(),sales);
+});
+
 test('staff sales reconcile timecards, refunds, commission rounding, exclusions and permissions',async()=>{
  const users=db.collection('users');
  await users.updateOne({_id:owner},{$set:{username:'Mira','access.report.read':true,'access.user.read':true,'access.sales.read':true}});
- await users.updateOne({_id:cashier},{$set:{username:'Ravi'}});
+ await users.updateOne({_id:cashier},{$set:{username:'Ravikant'}});
  const local=require('moment-timezone').tz('Asia/Kolkata').subtract(1,'month').startOf('month');
  const at=h=>local.clone().add(h,'hours').toDate();
  const bill=(user_id,h,sales_total,extra={})=>({...scope,date:at(h),user_id,sale_process:'Add',payment_status:'Paid',
@@ -35732,7 +35785,7 @@ test('staff sales reconcile timecards, refunds, commission rounding, exclusions 
  assert.equal(report.intent,'shift_performance',report.answer);
  assert.deepEqual(report.presentation.rows.map(r=>[r[0],...r.slice(3)]),[
    ['Mira',2,'INR 80.00','INR 40.00'],['Mira',1,'INR 20.00','INR 20.00'],['Mira',0,'—','—'],
-   ['Ravi',1,'INR 50.01','INR 50.01'],['Ravi',1,'KWD 1.235','KWD 1.235']]);
+   ['Ravikant',1,'INR 50.01','INR 50.01'],['Ravikant',1,'KWD 1.235','KWD 1.235']]);
  assert.match(report.answer,/2 unmatched.*1 bill matched overlapping/);
  const request='Calculate employee sales commissions last month';
  const review=await ask(request);
@@ -35741,12 +35794,14 @@ test('staff sales reconcile timecards, refunds, commission rounding, exclusions 
  const estimate=await post('ask',{question:'Use 2.5%',conversation_id:review.conversation_id});
  assert.equal(estimate.intent,'staff_commission',estimate.answer);
  assert.equal(estimate.period,'last_month');
- assert.deepEqual(estimate.presentation.rows,[['Mira',5,'INR 140.00','INR 3.50'],['Ravi',1,'INR 50.01','INR 1.25'],['Ravi',1,'KWD 1.235','KWD 0.031']]);
+ assert.deepEqual(estimate.presentation.rows,[['Mira',5,'INR 140.00','INR 3.50'],['Ravikant',1,'INR 50.01','INR 1.25'],['Ravikant',1,'KWD 1.235','KWD 0.031']]);
  const direct=await ask('Calculate staff commissions at 2.5% last month');
  assert.deepEqual(direct.presentation?.rows,estimate.presentation.rows,direct.answer);
+ const ravi=await ask('Calculate sales commissions for employee Ravikant at 5% last month');
+ assert.deepEqual(ravi.presentation?.rows,[['Ravikant',1,'INR 50.01','INR 2.50'],['Ravikant',1,'KWD 1.235','KWD 0.062']],ravi.answer);
  const invalid=[];
  for(const q of ['Calculate staff commissions at 101% last month','Calculate employee commissions at 2% and 4% last month',
-   'Calculate employee commissions at -3% last month','Calculate sales commissions for employee Ravi at 5% last month']){
+   'Calculate employee commissions at -3% last month','Calculate sales commissions for employee Unknown at 5% last month']){
     const reply=await ask(q);
     assert.equal(reply.intent,'staff_commission',reply.answer);
     assert.equal(reply.presentation,undefined);
@@ -35759,7 +35814,7 @@ test('staff sales reconcile timecards, refunds, commission rounding, exclusions 
  const history=()=>call(assistant+'history/'+review.conversation_id);
  assert.match(JSON.stringify(await history()),/INR 3.50/);
  await users.updateOne({_id:cashier},{$set:{branch_access:[{branch_id:otherBranch}]}});
- assert.doesNotMatch(JSON.stringify(await history()),/INR 3.50|Ravi|KWD/);
+ assert.doesNotMatch(JSON.stringify(await history()),/INR 3.50|Ravikant|KWD/);
  const transferred=await ask('Calculate staff commissions at 2.5% last month');
  assert.deepEqual(transferred.presentation.rows,[['Mira',5,'INR 140.00','INR 3.50']]);
  await users.updateOne({_id:cashier},{$set:{branch_access:[{branch_id:branch}]}});
