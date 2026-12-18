@@ -278,18 +278,54 @@ PosnicPro.askposnic = {
         sales.addSale.cartOrderSubmit();
     },
     loadDocuments: function () {
-        var self = this;
-        PosnicPro.get('ask-posnic/documents', function (response) {
-            var docs = response && response.data || [];
-            function render(rows) { return rows.length ? rows.map(function (doc) {
-                var action = '<button class="btn btn-sm btn-outline-primary ask-doc-review" data-id="' + self.esc(doc._id) + '">' + PosnicPro.i18n.t('lang_review_title', 'Review') + '</button>';
+        var term = String($('#ask_library_term').val() || '').trim();
+        this.loadDocumentPage('shop', term, []);
+        this.loadDocumentPage('shared', term, []);
+    },
+    loadDocumentPage: function (library, term, previous, focus) {
+        var self = this, scope = self.scope;
+        var list = $(library === 'shop' ? '#ask_posnic_documents' : '#ask_posnic_shared_documents');
+        var request = {}, query = { library: library, search: term };
+        if (previous.length) query.before = previous[previous.length - 1];
+        var t = function (key, fallback) { return PosnicPro.i18n.t(key, fallback); };
+        function current() { return list.data('request') === request && scope === self.scope; }
+        function control(label, callback) {
+            return $('<button type="button" class="btn btn-outline-primary">').text(label).on('click', callback);
+        }
+        function failed() {
+            if (!current()) return;
+            list.removeAttr('aria-busy').empty();
+            control(t('lang_retry', 'Retry'), function () {
+                self.loadDocumentPage(library, term, previous, true);
+            }).appendTo(list);
+        }
+        list.data('request', request).attr('aria-busy', 'true').text(t('lang_loading_3', 'Loading…'));
+        PosnicPro.get('ask-posnic/documents?' + $.param(query), function (response) {
+            if (!current()) return;
+            if (!response || !Array.isArray(response.data)) return failed();
+            var docs = response.data;
+            function render(rows) { return rows.map(function (doc) {
+                var action = '<button type="button" class="btn btn-sm btn-outline-primary ask-doc-review" data-id="' + self.esc(doc._id) + '">' + PosnicPro.i18n.t('lang_review_title', 'Review') + '</button>';
                 var searchState = doc.semantic && ({ ready: 'Semantic search ready', pending: 'Search indexing queued', processing: 'Search indexing in progress', needs_review: 'Search indexing needs operator review' })[doc.semantic.state];
                 if ($('#ask_pref_own_semantic').is(':checked') && doc.own_semantic) searchState = ({ ready: 'Own-key search ready', pending: 'Own-key indexing queued', processing: 'Own-key indexing in progress', needs_review: 'Own-key indexing needs operator review' })[doc.own_semantic.state];
                 return '<div class="ask-posnic-document"><div><strong>' + self.esc(doc.title) + '</strong><small>' + self.esc(doc.kind + ' · ' + doc.status + ' · ' + doc.revision) + '</small>' + (searchState ? '<small>' + self.esc(searchState) + '</small>' : '') + '</div>' + action + '</div>';
-            }).join('') : '<p class="text-muted"><lang class="lang_no_knowledge_documents_yet">No knowledge documents yet.</lang></p>'; }
-            $('#ask_posnic_documents').html(render(docs.filter(function (doc) { return doc.origin !== 'posnic-intranet'; })));
-            $('#ask_posnic_shared_documents').html(render(docs.filter(function (doc) { return doc.origin === 'posnic-intranet'; })));
-        });
+            }).join(''); }
+            list.removeAttr('aria-busy').empty();
+            if (docs.length) list.html(render(docs));
+            else $('<p role="status">').text(term ? t('lang_no_records', 'No Records') :
+                t('lang_no_knowledge_documents_yet', 'No knowledge documents yet.')).appendTo(list);
+            if (previous.length || response.next) {
+                var bar = $('<div class="ask-library-pager">').appendTo(list);
+                control(t('lang_previous', 'Previous'), function () {
+                    self.loadDocumentPage(library, term, previous.slice(0, -1), true);
+                }).prop('disabled', !previous.length).appendTo(bar);
+                $('<span role="status">').text(t('lang_page', 'Page') + ' ' + (previous.length + 1)).appendTo(bar);
+                control(t('lang_next', 'Next'), function () {
+                    self.loadDocumentPage(library, term, previous.concat(response.next), true);
+                }).prop('disabled', !response.next).appendTo(bar);
+            }
+            if (focus) list.find('button:enabled').first().trigger('focus');
+        }, failed);
     },
     openScheduleDraft: function (draft) {
         var self=this, form=$('#ask_posnic_schedule_form');
@@ -686,6 +722,13 @@ PosnicPro.askposnic = {
                 else PosnicPro.alert('error', response.message || 'Could not save the document.');
             });
         });
+        $('#ask_library_find').on('click', function () { self.loadDocuments(); });
+        $('#ask_library_term').on('keydown', function (event) {
+            if (event.key === 'Enter' && !event.originalEvent?.isComposing) {
+                event.preventDefault();
+                self.loadDocuments();
+            }
+        }).on('input', function () { if (!this.value) self.loadDocuments(); });
         $('#ask_posnic_documents,#ask_posnic_shared_documents').on('click', '.ask-doc-review', function () {
             var id = $(this).attr('data-id');
             var request = self.sourceRequest = (self.sourceRequest || 0) + 1;

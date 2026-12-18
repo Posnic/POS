@@ -98,15 +98,21 @@ async function saveDocument(req, input) {
   return { ...doc, _id: result.insertedId };
 }
 
-async function listDocuments(req, includeDrafts = false) {
+async function listDocuments(req, includeDrafts = false, page) {
   const s = scope(req);
   const filter = {
     license: s.license,
     ...(includeDrafts ? {} : { status: 'published', visibility: 'customer' }),
   };
+  if (page) {
+    filter.origin = page.library === 'shared' ? 'posnic-intranet' : { $ne: 'posnic-intranet' };
+    if (page.before) filter._id = { $lt: new ObjectId(page.before) };
+    if (page.search) filter.title = new RegExp(page.search.replace(/[.*+?^{}$()|[\]\\]/g, '\\$&'), 'i');
+  }
   return (await collection('ask_posnic_documents'))
     .find(filter, {
-      projection: {
+      // Staff need published source labels, never indexing or operator metadata.
+      projection: includeDrafts ? {
         content: 0,
         chunks: 0,
         page_map: 0,
@@ -120,10 +126,12 @@ async function listDocuments(req, includeDrafts = false) {
         'own_semantic.claim': 0,
         'own_semantic.execution_owner': 0,
         'own_semantic.operation': 0,
+      } : {
+        title: 1, kind: 1, revision: 1, status: 1, visibility: 1, origin: 1, updated_at: 1, published_at: 1,
       },
     })
-    .sort({ updated_at: -1 })
-    .limit(200)
+    .sort(page ? { _id: -1 } : { updated_at: -1, _id: -1 })
+    .limit(page ? page.size + 1 : 200)
     .toArray();
 }
 

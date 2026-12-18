@@ -35,6 +35,16 @@ AI Assist retrieves published Posnic guidance and approved shop knowledge within
 
 For document-assisted drafts, send the same selection as `assist_model` to `POST /ask-posnic/actions/format-document-text` along with `type` (`sale_draft` or `purchase_order`) and up to 6,000 characters of locally extracted item text. Review the proposed lines before recording the transaction.
 
+## Browse knowledge sources
+
+Use `GET /ask-posnic/documents?library=shop` for the shop's own sources and `GET /ask-posnic/documents?library=shared` for imported Posnic guides. Both use the signed-in shop. The shared list covers guides already imported into this shop. It does not query the Intranet directly.
+
+Each page returns up to eight source summaries in `data`, ordered by descending document ID. When `next` contains an ID, pass it as `before` on the next request. Stop at `next: null`. Keep a separate cursor history for each library. To filter titles, add a URL-encoded `search` value of up to 120 characters. Search ignores case and treats punctuation literally. Reset both cursor histories when the search or signed-in context changes.
+
+For example, `GET /ask-posnic/documents?library=shop&search=Tea%20%5B500%5D` finds shop titles containing “Tea [500]”. The legacy request without query parameters still returns at most 200 recently updated sources across both libraries.
+
+Staff need Help access and see published customer-facing sources only. Open a source with `GET /ask-posnic/documents/{id}`. An administrator can review drafts and internal sources with `?review=1` even when Help is disabled. A 403 means the client should clear the affected list and refresh access. A 404 means the requested source is unavailable. Uploads create drafts and recheck permissions after extraction.
+
 ## Manage shop models
 
 A Cloud shop administrator with branch write permission can manage the shop’s connections in AI Assist settings. Keep the included model and centrally assigned models separate. The controls below apply to customer-owned connections.

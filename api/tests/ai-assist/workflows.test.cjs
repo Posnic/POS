@@ -54,7 +54,7 @@ before(async()=>{
   app.use('/api/quotes',require('../../src/routes/quotes.routes'));
   app.use('/api/invoices',require('../../src/routes/invoices.routes'));
   if(process.env.EXCEL_REVIEW_DIR)app.get('/script/lazy/assist-jszip.js',(_,res)=>res.sendFile(path.resolve(__dirname,'../../../frontend/node_modules/jszip/dist/jszip.min.js'),{dotfiles:'allow'}));
-  if(process.env.STALE_TILL_WEB||process.env.ASSIST_DAMAGE_EXPORT||process.env.ASSIST_SETTING_WEB||process.env.ASSIST_FEATURE_WEB||process.env.ASSIST_PICKER_WEB||process.env.RECEIPT_BROWSER_DIR||process.env.ASSIST_SESSION_WEB||process.env.TAX_DESKTOP||process.env.BUSY_AUDIT_UI||process.env.BUNDLE_BROWSER||process.env.RESTORE_UI||process.env.DUPLICATE_UI_DIR||process.env.MERGE_GUARD_DIR||process.env.ASSIST_MANAGER_WEB||process.env.ASSIST_SHOP_PROOF||process.env.LINK_TAX_WEB||process.env.NET_MARGIN_WEB||process.env.VAL_DETAIL_DIR||process.env.ASSIST_RANK_DIR||process.env.ASSIST_LIMIT_DIR||process.env.COUPON_BROWSER||process.env.PROMO_SCREENS||process.env.ASSIST_SHEET_UX||process.env.EXCEL_REVIEW_DIR||process.env.CSV_REVIEW||process.env.EXPENSE_WEB||process.env.ACCOUNT_WEB||process.env.TAX_WEB||process.env.REGISTER_WEB||process.env.SCHEDULE_LIMIT_WEB||process.env.SCHEDULE_PREVIEW_WEB||process.env.OPS_WEB||process.env.REC_WEB||process.env.PERSONAL_WEB||process.env.PRICE_WEB||process.env.PRODUCT_WEB||process.env.SETTLEMENT_WEB||process.env.FLOW_WEB||process.env.PROFIT_WEB||process.env.EARNINGS_WEB||process.env.HEALTH_WEB||process.env.OUTLOOK_WEB||process.env.BUSINESS_WEB||process.env.ASSIST_PROFILE_UI||process.env.ASSIST_TRENDS_UI||process.env.ASSIST_EDIT_FOCUS||process.env.ASSIST_WALLET_UI||process.env.ASSIST_MATCH_UI||process.env.ASSIST_INACTIVE_UI||process.env.ASSIST_VISIT_UI||process.env.VISIT_WEB||process.env.DAY_PDF_UI||process.env.RECEIPT_UI||process.env.DASH_BENCH||process.env.CART_TIMINGS||process.env.SHARE_UI||process.env.CUSTOMER_UI||process.env.ASSIST_TENDER_GUARD||process.env.TENDER_WEB||process.env.DEAL_WEB||process.env.HISTORY_LOSS_DIR||process.env.ASSIST_HISTORY_DIR||process.env.ASSIST_TILL_DIR||process.env.ASSIST_DESKTOP_DIR||process.env.ASSIST_FIELD_UI||process.env.ASSIST_RECHECK_DIR||process.env.ASSIST_PRINT_WEB||process.env.SUPPLIER_RETURN_WEB||process.env.ASSIST_REPLY_WEB||process.env.ASSIST_VARIANCE_WEB||process.env.ASSIST_CONTEXT_WEB||process.env.ASSIST_ACTIVITY_WEB||process.env.STOCK_CARD_WEB||process.env.ASSIST_AVERAGE_WEB||process.env.RECEIPT_FILTER_WEB)app.get('/_till',(_,res)=>res.type('html').send(
+  if(process.env.STALE_TILL_WEB||process.env.ASSIST_DAMAGE_EXPORT||process.env.ASSIST_SETTING_WEB||process.env.ASSIST_FEATURE_WEB||process.env.ASSIST_PICKER_WEB||process.env.RECEIPT_BROWSER_DIR||process.env.ASSIST_SESSION_WEB||process.env.TAX_DESKTOP||process.env.BUSY_AUDIT_UI||process.env.BUNDLE_BROWSER||process.env.RESTORE_UI||process.env.DUPLICATE_UI_DIR||process.env.MERGE_GUARD_DIR||process.env.ASSIST_MANAGER_WEB||process.env.ASSIST_SHOP_PROOF||process.env.LINK_TAX_WEB||process.env.NET_MARGIN_WEB||process.env.VAL_DETAIL_DIR||process.env.ASSIST_RANK_DIR||process.env.ASSIST_LIMIT_DIR||process.env.COUPON_BROWSER||process.env.PROMO_SCREENS||process.env.ASSIST_SHEET_UX||process.env.EXCEL_REVIEW_DIR||process.env.CSV_REVIEW||process.env.EXPENSE_WEB||process.env.ACCOUNT_WEB||process.env.TAX_WEB||process.env.REGISTER_WEB||process.env.SCHEDULE_LIMIT_WEB||process.env.SCHEDULE_PREVIEW_WEB||process.env.OPS_WEB||process.env.REC_WEB||process.env.PERSONAL_WEB||process.env.PRICE_WEB||process.env.PRODUCT_WEB||process.env.SETTLEMENT_WEB||process.env.FLOW_WEB||process.env.PROFIT_WEB||process.env.EARNINGS_WEB||process.env.HEALTH_WEB||process.env.OUTLOOK_WEB||process.env.BUSINESS_WEB||process.env.ASSIST_PROFILE_UI||process.env.ASSIST_TRENDS_UI||process.env.ASSIST_EDIT_FOCUS||process.env.ASSIST_WALLET_UI||process.env.ASSIST_MATCH_UI||process.env.ASSIST_INACTIVE_UI||process.env.ASSIST_VISIT_UI||process.env.VISIT_WEB||process.env.DAY_PDF_UI||process.env.RECEIPT_UI||process.env.DASH_BENCH||process.env.CART_TIMINGS||process.env.SHARE_UI||process.env.CUSTOMER_UI||process.env.ASSIST_TENDER_GUARD||process.env.TENDER_WEB||process.env.DEAL_WEB||process.env.HISTORY_LOSS_DIR||process.env.ASSIST_HISTORY_DIR||process.env.ASSIST_LIBRARY_WEB||process.env.ASSIST_TILL_DIR||process.env.ASSIST_DESKTOP_DIR||process.env.ASSIST_FIELD_UI||process.env.ASSIST_RECHECK_DIR||process.env.ASSIST_PRINT_WEB||process.env.SUPPLIER_RETURN_WEB||process.env.ASSIST_REPLY_WEB||process.env.ASSIST_VARIANCE_WEB||process.env.ASSIST_CONTEXT_WEB||process.env.ASSIST_ACTIVITY_WEB||process.env.STOCK_CARD_WEB||process.env.ASSIST_AVERAGE_WEB||process.env.RECEIPT_FILTER_WEB)app.get('/_till',(_,res)=>res.type('html').send(
     '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><body></body>'));
   if(process.env.INVOICE_BROWSER_DIR){
     const frontend=path.resolve(__dirname,'../../../frontend');
@@ -392,6 +392,173 @@ test('inactive account states stop prepared schedules and outlet reads even with
   }
   if(process.env.ASSIST_ROLE_DIR)fs.writeFileSync(require('node:path').join(process.env.ASSIST_ROLE_DIR,
     'account-states.json'),JSON.stringify(records,null,2));
+});
+
+test('knowledge library pages preserve independent shop and shared cursors and literal title search',async t=>{
+  const docs=db.collection('ask_posnic_documents');
+  const batch=new ObjectId();
+  const rows=Array.from({length:220},(_,i)=>({
+    _id:new ObjectId(),license:String(license),batch,
+    title:i===0?'Tea [500] + mint':i<12?'Shop guide '+i:'Shared guide '+i,
+    ...(i>=12?{origin:'posnic-intranet'}:{}),
+    kind:'faq',revision:'1',content:'Use the register.',visibility:'customer',status:'published',
+    updated_at:new Date('2026-01-01')
+  }));
+  await docs.insertMany(rows);
+  t.after(()=>docs.deleteMany({batch}));
+  const read=(suffix,status=200)=>call(assistant+'documents?'+suffix,{envelope:true,status,bearer:staffToken});
+  for(const suffix of ['library=unknown','library=shop&before=bad','library=shared&search='+'x'.repeat(121)])await read(suffix,400);
+  const shared=[];
+  let next;
+  do{
+    const result=await read('library=shared'+(next?'&before='+next:''));
+    assert.ok(result.data.length<=8);
+    shared.push(...result.data.map(row=>row._id));
+    next=result.next;
+    assert.ok(shared.length<=208);
+  }while(next);
+  assert.deepEqual(shared,rows.slice(12).reverse().map(row=>String(row._id)));
+  const search=await read('library=shop&search='+encodeURIComponent('tea [500] +'));
+  assert.deepEqual(search.data.map(row=>row.title),[rows[0].title]);
+  if(!process.env.ASSIST_LIBRARY_WEB)return;
+  const browser=await require('puppeteer').launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN});
+  t.after(()=>browser.close());
+  const asset=file=>path.resolve(__dirname,'../../../frontend/static',file);
+  const section=fs.readFileSync(asset('../modules/settings_write.html'),'utf8').match(/<section id="ask-settings-knowledge"[\s\S]*?<\/dialog>[\s\S]*?<\/section>/)[0];
+  const cases=[];
+  for(const width of [320,390,768,1440]){
+    const page=await browser.newPage();
+    page.setDefaultTimeout(5000);
+    const headers={authorization:'Bearer '+token,'x-branch-id':String(branch)};
+    const errors=await require('./responsive-checkout.cjs').openTill(page,url,{width,height:850,isMobile:width<1024,hasTouch:width<1024},{headers});
+    await page.evaluate(({section,headers})=>{
+      document.body.innerHTML='<main id="v-pills-ai" class="p-3">'+section+'</main>';
+      document.querySelector('section').hidden=false;
+      PosnicPro.get=async(route,ok,fail)=>{
+        if(!route.startsWith('ask-posnic/documents?'))throw Error('Unexpected route');
+        if(window.failShop&&route.includes('library=shop')){window.failShop=false;return fail();}
+        const res=await fetch('/api/'+route,{headers});
+        if(!res.ok)return fail();
+        ok(await res.json());
+      };
+    },{section,headers});
+    for(const file of ['bootstrap.min','modules/ask-posnic'])await page.addStyleTag({path:asset('style/css/'+file+'.css')});
+    await page.addScriptTag({path:asset('script/js/modules/js/ask_posnic.js')});
+    await page.evaluate(()=>{PosnicPro.askposnic.bind();PosnicPro.askposnic.loadDocuments();});
+    const shop='#ask_posnic_documents',central='#ask_posnic_shared_documents';
+    const wait=(target,title)=>page.waitForFunction((target,title)=>document.querySelector(target+' strong')?.textContent===title,{},target,title);
+    await wait(shop,'Shop guide 11');
+    await wait(central,'Shared guide 219');
+    await page.click(shop+' .ask-library-pager button:last-child');
+    await wait(shop,'Shop guide 3');
+    await wait(central,'Shared guide 219');
+    const pager=shop+' .ask-library-pager';
+    assert.equal(await page.$eval(pager+' button:last-child',el=>el.disabled),true);
+    await page.$eval(pager,el=>el.scrollIntoView({block:'center'}));
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    await page.screenshot({path:path.join(process.env.ASSIST_LIBRARY_WEB,'Pager-'+width+'.png')});
+    await page.click(shop+' .ask-library-pager button:first-child');
+    await wait(shop,'Shop guide 11');
+    await page.type('#ask_library_term','Tea [500] +');
+    await page.keyboard.press('Enter');
+    await wait(shop,rows[0].title);
+    await page.waitForSelector(central+' [role=status]');
+    assert.equal((await page.$$(shop+' strong')).length,1);
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    await page.$eval('#ask_library_term',el=>el.scrollIntoView({block:'start'}));
+    await page.screenshot({path:path.join(process.env.ASSIST_LIBRARY_WEB,'Library-'+width+'.png')});
+    await page.evaluate(()=>{window.failShop=true;});
+    await page.focus('#ask_library_term');
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(()=>document.querySelector('#ask_posnic_documents button')?.textContent==='Retry');
+    await page.click(shop+' button');
+    await wait(shop,'Shop guide 11');
+    assert.deepEqual(errors,[]);
+    cases.push({width,shop:12,shared:shared.length,search:search.data[0].title,recovered:true});
+    await page.close();
+  }
+  fs.writeFileSync(path.join(process.env.ASSIST_LIBRARY_WEB,'pages.json'),JSON.stringify(cases,null,2));
+});
+
+test('knowledge library respects role and shop help settings while preserving owner review',async t=>{
+  await setMode('ask');
+  const docs=db.collection('ask_posnic_documents'),prefs=db.collection('ask_posnic_preferences');
+  const title='Register guide '+new ObjectId();
+  t.after(()=>docs.deleteMany({title}));
+  const article=await post('documents',{title,content:'Count cash at close.',status:'published'},{status:201});
+  const draft=await post('documents',{title,content:'Draft only.'},{status:201});
+  const internal=await post('documents',{title,content:'Internal only.',visibility:'internal',status:'published'},{status:201});
+  const foreign=new ObjectId();
+  await docs.insertOne({_id:foreign,title,license:String(new ObjectId()),visibility:'customer',status:'published'});
+  const list=async(bearer,status=200)=>call(assistant+'documents',{bearer,status});
+  const read=async(id,bearer,status=200)=>call(assistant+'documents/'+id+'?review=1',{bearer,status});
+  const visible=async()=> (await list(staffToken)).filter(row=>row.title===title);
+  const rows=await visible();
+  assert.deepEqual(rows.map(row=>row._id),[article._id]);
+  assert.ok(Object.keys(rows[0]).every(k=>['_id','title','kind','revision','status','visibility','updated_at','published_at'].includes(k)));
+  assert.equal((await read(article._id,staffToken)).content,'Count cash at close.');
+  for(const id of [internal._id,draft._id,foreign])await read(id,staffToken,404);
+  await read(foreign,token,404);
+  const results=[];
+  for(const policy of [{help_enabled:false},{help_enabled:true,roles:{help:['admin']}}]){
+    await prefs.updateOne({license:String(license)},{$set:policy},{upsert:true});
+    assert.equal(await list(staffToken,403),null);
+    for(const library of ['shop','shared']){
+      assert.equal(await call(assistant+'documents?library='+library,{bearer:staffToken,status:403}),null);
+    }
+    assert.equal(await read(article._id,staffToken,403),null);
+    const review=(await list(token)).filter(row=>row.title===title);
+    assert.deepEqual(review.map(row=>row._id).sort(),[article._id,draft._id,internal._id].sort());
+    assert.equal((await read(draft._id,token)).content,'Draft only.');
+    results.push({policy,staffList:403,staffDetail:403,adminSources:review.length});
+  }
+  await prefs.updateOne({license:String(license)},{$set:{roles:{help:['cashier']}}});
+  assert.deepEqual(await visible(),rows);
+  if(process.env.ASSIST_KNOWLEDGE_PROOF)fs.writeFileSync(path.join(process.env.ASSIST_KNOWLEDGE_PROOF,'library.json'),
+    JSON.stringify({publishedFields:Object.keys(rows[0]),results,restored:true,foreign:404},null,2));
+});
+
+test('knowledge extraction rechecks shop, operator and write access before saving the draft',async t=>{
+  const service=require('../../src/services/knowledge-document.service');
+  const extract=service.extract,docs=db.collection('ask_posnic_documents'),users=db.collection('users');
+  const title='Cashier guide '+new ObjectId()+'.txt';
+  t.after(()=>docs.deleteMany({title}));
+  let change;
+  t.mock.method(service,'extract',async file=>{
+    const result=await extract(file);
+    await change();
+    return result;
+  });
+  const results=[];
+  for(const [name,update] of [
+    ['role',()=>users.updateOne({_id:owner},{$set:{usertype:'cashier'}})],
+    ['inactive',()=>users.updateOne({_id:owner},{$set:{status:'inactive'}})],
+    ['readOnly',()=>setMode('read')],
+    ['cloud',()=>{cloud=false;}],
+    ['unchanged',()=>{}]
+  ]){
+    await users.updateOne({_id:owner},{$set:{usertype:'admin',status:'active'}});
+    cloud=true;
+    await setMode('ask');
+    change=update;
+    const form=new FormData();
+    form.append('file',new Blob(['Count cash at close.'],{type:'text/plain'}),title);
+    const response=await nativeFetch(url+assistant+'documents/upload',{method:'POST',body:form,
+      headers:{authorization:'Bearer '+token,'x-branch-id':String(branch)}});
+    const body=await response.json();
+    const saved=await docs.find({title}).toArray();
+    const allowed=name==='unchanged';
+    assert.equal(response.status,allowed?201:403,name+' '+body.message);
+    assert.equal(saved.length,allowed?1:0,name);
+    if(allowed){
+      assert.equal(saved[0].status,'draft');
+      assert.equal(saved[0].content,'Count cash at close.');
+      assert.equal(saved[0].license,String(license));
+    }else assert.equal(body.data,null);
+    results.push({name,status:response.status,drafts:saved.length});
+  }
+  assert.equal(service.extract.mock.callCount(),results.length);
+  if(process.env.ASSIST_KNOWLEDGE_PROOF)fs.writeFileSync(path.join(process.env.ASSIST_KNOWLEDGE_PROOF,'uploads.json'),JSON.stringify(results,null,2));
 });
 
 test('demoted operator cannot edit shop configuration or submit knowledge uploads with an existing login',async()=>{

@@ -3191,3 +3191,13 @@
 #ai-assist-chat .assist-draft-changes button[data-cash-shortfall]:is(:empty,[hidden]) { display:none; }
 #ai-assist-chat .assist-draft-changes button[data-cash-shortfall]:hover { background:#647ad51a; }
 #ai-assist-chat .assist-draft-changes button[data-cash-shortfall]:focus-visible { outline:2px solid currentColor; outline-offset:2px; }
+
+.ask-library-search { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; align-items:center; margin:20px 0; }
+.ask-library-search label { grid-column:1/-1; margin:0; font-weight:600; }
+.ask-library-pager { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; margin:16px 0; }
+.ask-library-pager span { font-variant-numeric:tabular-nums; }
+#ask-settings-knowledge .ask-posnic-document { align-items:center; overflow-wrap:anywhere; }
+#ask-settings-knowledge .ask-posnic-document small { color:inherit; }
+#ask-settings-knowledge .ask-library-search > *, #ask-settings-knowledge .ask-library-pager button,
+#ask-settings-knowledge .ask-posnic-document button { min-height:44px; }
+#ask-settings-knowledge .ask-library-search label { min-height:auto; }

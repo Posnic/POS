@@ -2582,9 +2582,28 @@ class AskPosnicController {
 
   async documents(req, res) {
     try {
+      // Administrators manage drafts even when staff Help is switched off.
+      const review = isOwner(req);
+      if (!review && !platform.capabilityAllowed(await platform.getPreferences(req), 'help', req.user))
+        return res.status(403).json({
+          type: 'error', message: 'Help is not enabled for your role.', data: null,
+        });
+      const { library, before, search = '' } = req.query || {};
+      if (library !== undefined || before !== undefined || search !== '') {
+        if (!['shop', 'shared'].includes(library) ||
+            (before !== undefined && (typeof before !== 'string' || !/^[a-f0-9]{24}$/i.test(before))) ||
+            typeof search !== 'string' || search.length > 120)
+          return res.status(400).json({ type: 'error', message: 'Invalid knowledge page.', data: null });
+        const size = 8;
+        const rows = await platform.listDocuments(req, review, { library, before, search: search.trim(), size });
+        return res.json({
+          type: 'success', data: rows.slice(0, size),
+          next: rows.length > size ? String(rows[size - 1]._id) : null,
+        });
+      }
       return res.json({
         type: 'success',
-        data: await platform.listDocuments(req, isOwner(req)),
+        data: await platform.listDocuments(req, review),
         message: 'Knowledge documents',
       });
     } catch (error) {
@@ -2638,6 +2657,15 @@ class AskPosnicController {
         .json({ type: 'error', message: 'Owner access is required.', data: null });
     try {
       const extracted = await knowledgeDocument.extract(req.file);
+      // Upload and extraction may outlive the operator's original access.
+      const beta = require('../services/ai-assist-beta');
+      const { branchId, licenseId } = req.tenantContext;
+      const [access, enabled] = await Promise.all([beta.access(), beta.enabled(branchId, licenseId)]);
+      const user = await require('../middleware/auth').revalidateOperator(req);
+      if (!access.cloud || !enabled || !require('../services/ai-assist-operator').activeOperator(user) ||
+          !isShopAdmin(user))
+        return res.status(403).json({ type: 'error', message: 'AI Assist access changed.', data: null });
+      await require('../services/ai-assist-access').requireMode(req, 'settings');
       const data = await platform.saveDocument(req, {
         title: req.body?.title || req.file?.originalname,
         revision: req.body?.revision,
@@ -2653,6 +2681,8 @@ class AskPosnicController {
         data: { ...data, pages: extracted.pages },
       });
     } catch (error) {
+      if (error.statusCode === 403)
+        return res.status(403).json({ type: 'error', message: error.message, data: null });
       return res.status(400).json({ type: 'error', message: error.message, data: null });
     }
   }
