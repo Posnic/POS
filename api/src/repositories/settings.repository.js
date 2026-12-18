@@ -376,7 +376,11 @@ class SettingsRepository extends BaseModel {
           if (value !== null && typeof value !== 'boolean')
             return { status: false, message: 'Exact numeric search must be on or off' };
           accepted[key] = value;
-        } else if (['sales_search_fields', 'sales_search_display_fields'].includes(key)) {
+        } else if (
+          ['sales_search_fields', 'sales_search_display_fields', 'sales_customer_fields'].includes(
+            key
+          )
+        ) {
           try {
             accepted[key] = require('../helpers/sales-search-fields').validate(key, value);
           } catch (error) {

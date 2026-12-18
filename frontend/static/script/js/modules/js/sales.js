@@ -2007,6 +2007,13 @@ PosnicPro.sales = {
         PosnicPro.sales.customerViewDisplay();
     },
     openTenderModel: function (methodsReady, focusTender) {
+        if (window.location.hash === '#/sales/new' && !$('#sales_new_customer_id').val() &&
+            String($('#sales_new_customer_name').val() || '').trim() &&
+            PosnicPro.checkoutCustomerFields?.()?.some(field => field.endsWith(':required'))) {
+            if (PosnicPro.userACL?.customer?.write) hasher.setHash('sales/customers/new');
+            else PosnicPro.alert('warning', 'Select a saved customer or use Walk-in.');
+            return;
+        }
         if (!PosnicPro.sales.paymentOnlyMode && PosnicPro.sales.saleProcess !== 'KOT' && PosnicPro.saleExtensions?.dispatch('checkout')) return;
 
         // Load methods from this till's API each time. Startup may still be
@@ -12978,7 +12985,18 @@ PosnicPro.sales.setCustomerPopup = function (open, returnFocus) {
         $('#sales_customer_detail_name').text($('#sales_new_customer_name').val() || 'Walk-in customer');
         $('#sales_customer_status').text($('#sales_new_customer_id').val() ? '' : 'New customer will be saved with the sale.');
         PosnicPro.sales.updateCustomerGst();
-        $('#sales_new_customer_phone').trigger('focus');
+        const fresh = !$('#sales_new_customer_id').val();
+        const fields = fresh ? PosnicPro.checkoutCustomerFields?.() : null;
+        ['phone', 'email', 'address'].forEach(function (field) {
+            const input = $('#sales_new_customer_' + field);
+            const hidden = !!fields && !fields.includes(field) && !fields.includes(field + ':required');
+            if (field === 'address') input.prop('hidden', hidden);
+            else input.closest('label').prop('hidden', hidden);
+        });
+        $('#sale_full_customer').prop('hidden', !fresh || !PosnicPro.userACL?.customer?.write);
+        $('#sales_customer_popup input:not([type=hidden]),#sales_customer_popup button').filter(function () {
+            return !this.closest('[hidden]');
+        }).first().trigger('focus');
     } else {
         $('#sales_customer_results .autocomplete-suggestions').hide();
         if (returnFocus) $('#sales_customer_btn').trigger('focus');
@@ -12997,8 +13015,14 @@ $(document).on('keydown', '#sales_customer_popup', function (e) {
         PosnicPro.sales.setCustomerPopup(false, true);
     }
 });
-$(document).on('click', '#sales_customer_add_new', function () {
-    PosnicPro.sales.setCustomerPopup(true);
+$(document).on('click', '#sales_customer_add_new,#sale_full_customer', function () {
+    if (PosnicPro.userACL?.customer?.write && PosnicPro.userACL?.sales?.write && window.location.hash === '#/sales/new') {
+        $('#sales_customer_search').prop('hidden', true);
+        PosnicPro.sales.setCustomerPopup(false);
+        hasher.setHash('sales/customers/new');
+    } else {
+        PosnicPro.sales.setCustomerPopup(true);
+    }
 });
 $('#sales_new_customer_name').on('focus input', function () {
     $('.toggle-customer-user').hide();

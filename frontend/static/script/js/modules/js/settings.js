@@ -900,6 +900,12 @@ PosnicPro.settings = {
                         $('[name="sales_search_fields"]').prop('disabled', !this.checked);
                     }).triggerHandler('change.salesSearch');
                 $('#sales_exact_numeric_codes').prop('checked', data.sales_exact_numeric_codes === true);
+                $('[data-checkout-field]').each(function () {
+                    const config = data.sales_customer_fields;
+                    const field = this.dataset.checkoutField;
+                    this.value = !Array.isArray(config) ? 'optional' : config.includes(field + ':required') ?
+                        'required' : config.includes(field) ? 'optional' : 'hidden';
+                });
                 var searchFields = data.sales_search_fields || ['name', 'sku', 'barcode', 'plu'];
                 var displayFields = data.sales_search_display_fields || ['sku', 'category', 'price', 'stock', 'image'];
                 $('[name="sales_search_fields"]').each(function () { this.checked = searchFields.indexOf(this.value) >= 0; });
@@ -2263,6 +2269,9 @@ if ($wrapper.length) {
                 discount_amount: $('#discount_amount').val(),
                 sales_prefix: $('#sales_prefix').val(),
                 sales_exact_numeric_codes: $('#sales_exact_numeric_codes').is(':checked'),
+                sales_customer_fields: $('[data-checkout-field]').map(function () {
+                    return this.value === 'hidden' ? null : this.dataset.checkoutField + (this.value === 'required' ? ':required' : '');
+                }).get(),
                 sales_search_fields: $('#sales_search_custom_fields').is(':checked')
                     ? $('[name="sales_search_fields"]:checked').map(function () { return this.value; }).get() : null,
                 sales_search_display_fields: $('#sales_search_custom_display').is(':checked')
@@ -2518,6 +2527,7 @@ if ($("#sale_quick_edit").is(":checked")) {
                     first_run_done: PosnicPro.features.keepFirstRunFlag(),
                     first_run_decided: PosnicPro.features.keepFirstRunFlag(null, 'first_run_decided')
                 };
+                PosnicPro.checkoutCustomerFields?.(JSON.parse(params.data).sales_customer_fields);
                 var generalNow = JSON.stringify(generalSettings);
                 PosnicPro.local.set('general_settings', generalNow);
                 /* Menus rebuild only when a SWITCH moved - the string is the

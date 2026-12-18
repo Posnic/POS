@@ -448,6 +448,22 @@ const processSale = async (
             data
           )
         : null;
+    if (customerPlan?.pending && Array.isArray(context.branchSettings?.sales_customer_fields)) {
+      for (const field of context.branchSettings.sales_customer_fields) {
+        if (!field.endsWith(':required')) continue;
+        const name = field.split(':')[0];
+        // Birth dates and city belong to the customer record only.
+        if (
+          ['date_of_birth', 'city'].includes(name) ||
+          !String(data['customer_' + name] || '').trim()
+        )
+          return {
+            status: false,
+            data: null,
+            message: 'Complete Add customer before taking payment.',
+          };
+      }
+    }
     if (customerPlan) data.customer_id = String(customerPlan.id);
     const pricingBranch = context.branchSettings || {};
     const pricingCustomer = data.customer_id

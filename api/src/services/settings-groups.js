@@ -119,6 +119,7 @@ const PREFERENCES = [
   'default_supplier',
   'default_tax',
   'sales_prefix',
+  'sales_customer_fields',
   'sales_search_fields',
   'sales_exact_numeric_codes',
   'sales_search_display_fields',
