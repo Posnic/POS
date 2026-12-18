@@ -53,7 +53,7 @@ before(async()=>{
   app.use('/api/quotes',require('../../src/routes/quotes.routes'));
   app.use('/api/invoices',require('../../src/routes/invoices.routes'));
   if(process.env.EXCEL_REVIEW_DIR)app.get('/script/lazy/assist-jszip.js',(_,res)=>res.sendFile(path.resolve(__dirname,'../../../frontend/node_modules/jszip/dist/jszip.min.js'),{dotfiles:'allow'}));
-  if(process.env.STALE_TILL_WEB||process.env.ASSIST_DAMAGE_EXPORT||process.env.ASSIST_SETTING_WEB||process.env.ASSIST_FEATURE_WEB||process.env.ASSIST_PICKER_WEB||process.env.RECEIPT_BROWSER_DIR||process.env.ASSIST_SESSION_WEB||process.env.TAX_DESKTOP||process.env.BUSY_AUDIT_UI||process.env.BUNDLE_BROWSER||process.env.RESTORE_UI||process.env.DUPLICATE_UI_DIR||process.env.MERGE_GUARD_DIR||process.env.ASSIST_MANAGER_WEB||process.env.ASSIST_SHOP_PROOF||process.env.LINK_TAX_WEB||process.env.NET_MARGIN_WEB||process.env.VAL_DETAIL_DIR||process.env.ASSIST_RANK_DIR||process.env.ASSIST_LIMIT_DIR||process.env.COUPON_BROWSER||process.env.PROMO_SCREENS||process.env.ASSIST_SHEET_UX||process.env.EXCEL_REVIEW_DIR||process.env.CSV_REVIEW||process.env.EXPENSE_WEB||process.env.ACCOUNT_WEB||process.env.TAX_WEB||process.env.REGISTER_WEB||process.env.SCHEDULE_LIMIT_WEB||process.env.SCHEDULE_PREVIEW_WEB||process.env.OPS_WEB||process.env.REC_WEB||process.env.PERSONAL_WEB||process.env.PRICE_WEB||process.env.PRODUCT_WEB||process.env.SETTLEMENT_WEB||process.env.FLOW_WEB||process.env.PROFIT_WEB||process.env.EARNINGS_WEB||process.env.HEALTH_WEB||process.env.OUTLOOK_WEB||process.env.BUSINESS_WEB||process.env.ASSIST_PROFILE_UI||process.env.ASSIST_TRENDS_UI||process.env.ASSIST_EDIT_FOCUS||process.env.ASSIST_WALLET_UI||process.env.ASSIST_MATCH_UI||process.env.ASSIST_INACTIVE_UI||process.env.ASSIST_VISIT_UI||process.env.VISIT_WEB||process.env.DAY_PDF_UI||process.env.RECEIPT_UI||process.env.DASH_BENCH||process.env.CART_TIMINGS||process.env.SHARE_UI||process.env.CUSTOMER_UI||process.env.ASSIST_TENDER_GUARD||process.env.TENDER_WEB||process.env.DEAL_WEB||process.env.HISTORY_LOSS_DIR||process.env.ASSIST_HISTORY_DIR||process.env.ASSIST_TILL_DIR||process.env.ASSIST_DESKTOP_DIR||process.env.ASSIST_FIELD_UI||process.env.ASSIST_RECHECK_DIR||process.env.ASSIST_PRINT_WEB||process.env.SUPPLIER_RETURN_WEB||process.env.ASSIST_REPLY_WEB||process.env.ASSIST_VARIANCE_WEB||process.env.ASSIST_CONTEXT_WEB||process.env.ASSIST_ACTIVITY_WEB)app.get('/_till',(_,res)=>res.type('html').send(
+  if(process.env.STALE_TILL_WEB||process.env.ASSIST_DAMAGE_EXPORT||process.env.ASSIST_SETTING_WEB||process.env.ASSIST_FEATURE_WEB||process.env.ASSIST_PICKER_WEB||process.env.RECEIPT_BROWSER_DIR||process.env.ASSIST_SESSION_WEB||process.env.TAX_DESKTOP||process.env.BUSY_AUDIT_UI||process.env.BUNDLE_BROWSER||process.env.RESTORE_UI||process.env.DUPLICATE_UI_DIR||process.env.MERGE_GUARD_DIR||process.env.ASSIST_MANAGER_WEB||process.env.ASSIST_SHOP_PROOF||process.env.LINK_TAX_WEB||process.env.NET_MARGIN_WEB||process.env.VAL_DETAIL_DIR||process.env.ASSIST_RANK_DIR||process.env.ASSIST_LIMIT_DIR||process.env.COUPON_BROWSER||process.env.PROMO_SCREENS||process.env.ASSIST_SHEET_UX||process.env.EXCEL_REVIEW_DIR||process.env.CSV_REVIEW||process.env.EXPENSE_WEB||process.env.ACCOUNT_WEB||process.env.TAX_WEB||process.env.REGISTER_WEB||process.env.SCHEDULE_LIMIT_WEB||process.env.SCHEDULE_PREVIEW_WEB||process.env.OPS_WEB||process.env.REC_WEB||process.env.PERSONAL_WEB||process.env.PRICE_WEB||process.env.PRODUCT_WEB||process.env.SETTLEMENT_WEB||process.env.FLOW_WEB||process.env.PROFIT_WEB||process.env.EARNINGS_WEB||process.env.HEALTH_WEB||process.env.OUTLOOK_WEB||process.env.BUSINESS_WEB||process.env.ASSIST_PROFILE_UI||process.env.ASSIST_TRENDS_UI||process.env.ASSIST_EDIT_FOCUS||process.env.ASSIST_WALLET_UI||process.env.ASSIST_MATCH_UI||process.env.ASSIST_INACTIVE_UI||process.env.ASSIST_VISIT_UI||process.env.VISIT_WEB||process.env.DAY_PDF_UI||process.env.RECEIPT_UI||process.env.DASH_BENCH||process.env.CART_TIMINGS||process.env.SHARE_UI||process.env.CUSTOMER_UI||process.env.ASSIST_TENDER_GUARD||process.env.TENDER_WEB||process.env.DEAL_WEB||process.env.HISTORY_LOSS_DIR||process.env.ASSIST_HISTORY_DIR||process.env.ASSIST_TILL_DIR||process.env.ASSIST_DESKTOP_DIR||process.env.ASSIST_FIELD_UI||process.env.ASSIST_RECHECK_DIR||process.env.ASSIST_PRINT_WEB||process.env.SUPPLIER_RETURN_WEB||process.env.ASSIST_REPLY_WEB||process.env.ASSIST_VARIANCE_WEB||process.env.ASSIST_CONTEXT_WEB||process.env.ASSIST_ACTIVITY_WEB||process.env.STOCK_CARD_WEB)app.get('/_till',(_,res)=>res.type('html').send(
     '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><body></body>'));
   if(process.env.INVOICE_BROWSER_DIR){
     const frontend=path.resolve(__dirname,'../../../frontend');
@@ -29919,8 +29919,9 @@ test('spoken damage reports reduce stock once without withdrawing the item',asyn
     assert.ok(review.stock_review,question+JSON.stringify(review));
     assert.deepEqual(await state(),before);
     const route='physical-stock/'+review.stock_review+'/confirm';
-    const receipt=await post(route),after=await state();
-    await post(route);
+    const approval={stock_snapshot:review.stock_snapshot};
+    const receipt=await post(route,approval),after=await state();
+    await post(route,approval);
     assert.deepEqual(await state(),after);
     const opening=before.product.available_quantity;
     assert.deepEqual(after.product,{...before.product,available_quantity:opening-3});
@@ -30135,6 +30136,84 @@ test('count variance discovery, signed requests and saved reports use the same o
     access:blocked.messages.at(-1).payload.intent,failures},null,2));
 });
 
+if(process.env.STOCK_CARD_WEB)test('stock review keyboard controls reconcile typed count, cancelled loss and interrupted damage',async t=>{
+  const dir=process.env.STOCK_CARD_WEB;
+  const browser=await require('puppeteer').launch({pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN});
+  t.after(()=>browser.close());
+  const headers={authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'};
+  const evidence=[];
+  for(const width of [320,390,768,1440]){
+    const sku='PACK-'+width;
+    const id=await item(sku,{unit:'kg',available_quantity:10,item_weight_machine_based:true});
+    const page=await browser.newPage();
+    page.setDefaultTimeout(7000);
+    const errors=await require('./responsive-checkout.cjs').openTill(page,url,{width,height:844},{headers});
+    const current=async()=>(await db.collection('items').findOne({_id:id})).available_quantity;
+    const entries=()=>db.collection('stocklogs').find({...scope,view_item_id:id}).sort({created_date:1}).toArray();
+    for(const [mode,question] of [['loss','Record loss 2 SKU '+sku],['damage','Record damage 0.25 SKU '+sku],['count','Counted 0 SKU '+sku]]){
+      const event={mode,width,question,before:await current(),states:[]};
+      const response=page.waitForResponse(r=>r.url()===url+assistant+'ask');
+      await page.type('#ai-assist-chat form textarea',question);
+      await page.keyboard.press('Enter');
+      const review=(await (await response).json()).data;
+      assert.equal(review.stock_snapshot?.mode,mode,JSON.stringify(review));
+      event.review=review;
+      const card='.assist-adjustment:last-of-type';
+      await page.waitForSelector(card+' .assist-transfer-confirm');
+      const capture=async state=>{
+        const element=await page.$(card);
+        const text=await element.evaluate(el=>{
+          if(el.scrollWidth>el.clientWidth+1)throw Error('Clipped adjustment');
+          return el.innerText;
+        });
+        const image=width+'-'+mode+'-'+state+'.png';
+        await element.screenshot({path:path.join(dir,image)});
+        event.states.push({state,image,text,balance:await current(),logs:(await entries()).length});
+      };
+      await capture('preview');
+      const act=async(action,expected=200)=>{
+        const endpoint=assistant+'physical-stock/'+review.stock_review+'/'+action;
+        const result=page.waitForResponse(r=>r.url()===url+endpoint);
+        await page.focus(card+' button:'+(action==='cancel'?'last-child':'first-child'));
+        await page.keyboard.press('Enter');
+        const res=await result;
+        assert.equal(res.status(),expected);
+        const body=JSON.parse(res.request().postData());
+        assert.deepEqual(body,action==='cancel'?{}:{stock_snapshot:review.stock_snapshot});
+        await page.waitForFunction(c=>document.querySelector(c+' [role=status]')===document.activeElement,{},card);
+        return {endpoint,status:expected,body,receipt:(await res.json()).data};
+      };
+      if(mode==='damage'){
+        const prototype=Object.getPrototypeOf(db.collection('stocklogs')),original=prototype.updateOne;
+        const fault=t.mock.method(prototype,'updateOne',async function(filter,update,...rest){
+          if(this.collectionName==='stocklogs'&&filter.reference===review.stock_review)throw Error('Test interruption');
+          return original.call(this,filter,update,...rest);
+        });
+        try{event.fault=await act('confirm',503);}finally{fault.mock.restore();}
+        await capture('interrupted');
+        assert.match(event.states.at(-1).text,/Retry adjustment/);
+        assert.equal(await current(),9.75);
+        assert.deepEqual(await entries(),[]);
+      }
+      event.result=await act(mode==='loss'?'cancel':'confirm');
+      await capture('result');
+      assert.equal(event.result.receipt.reference,review.stock_review);
+      assert.match(event.states.at(-1).text,mode==='loss'?/Cancelled/:/Stock log verified/);
+      assert.equal(await current(),{loss:10,damage:9.75,count:0}[mode]);
+      event.journal=await entries();
+      assert.equal(event.journal.length,{loss:0,damage:1,count:2}[mode]);
+      if(mode!=='loss'){
+        assert.equal(event.journal.at(-1).reference,review.stock_review);
+        assert.equal(event.journal.at(-1).closing_balance,await current());
+      }
+      evidence.push(event);
+    }
+    assert.deepEqual(errors,[]);
+    await page.close();
+  }
+  fs.writeFileSync(path.join(dir,'browser.json'),JSON.stringify(evidence,null,2));
+});
+
 test('physical stock review applies damage, loss and counts once with branch isolation',async()=>{
   const items=db.collection('items'),logs=db.collection('stocklogs');
   const a=await item('TEA',{name:'Green tea',unit:'packs'});
@@ -30155,26 +30234,35 @@ test('physical stock review applies damage, loss and counts once with branch iso
   }
   await post('ask',{question:'Mark 2 Green tea as damaged'},{bearer:staffToken,status:403});
   const cancelled=await preview('Mark 2 Green tea as damaged');
-  await post(cancelled+'cancel');
-  assert.equal((await post(cancelled+'confirm')).state,'cancelled');
+  events.at(-1).receipt=await post(cancelled+'cancel');
+  const approve=(route,options)=>post(route+'confirm',{stock_snapshot:events.at(-1).r.stock_snapshot},options);
+  assert.equal((await approve(cancelled)).state,'cancelled');
   const stale=await preview('Record damage 2 SKU TEA');
   await items.updateOne({_id:a},{$inc:{available_quantity:1}});
-  await post(stale+'confirm',{},{status:409});
+  await approve(stale,{status:409});
   assert.equal(await balance(),11);
   await items.updateOne({_id:a},{$inc:{available_quantity:-1}});
   assert.deepEqual(await read(),[]);
   const adjust=await preview('Write off 2 Green tea as damaged');
   await setMode('read');
-  await post(adjust+'confirm',{},{status:403});
+  await approve(adjust,{status:403});
   await setMode('ask');
-  events.at(-1).receipt=await post(adjust+'confirm');
-  await post(adjust+'confirm');
+  const snap=events.at(-1).r.stock_snapshot;
+  for(const patch of [null,{version:2},{mode:'count'},{after:0},{itemId:String(other)},{branch:String(otherBranch)},{sku:'OTHER'}])
+    await post(adjust+'confirm',{stock_snapshot:patch && {...snap,...patch}},{status:409});
+  assert.equal(await balance(),10);
+  assert.deepEqual(await read(),[]);
+  events.at(-1).receipt=await approve(adjust);
+  assert.deepEqual(events.at(-1).receipt.stock_snapshot,snap);
+  assert.equal(events.at(-1).receipt.reference,events.at(-1).r.stock_review);
+  await approve(adjust);
   assert.equal(await balance(),8);
   assert.equal((await ask('Mark 9 Green tea as damaged')).stock_review,undefined);
   for(const [question,expected] of [['Record loss 1 SKU TEA',7],['I counted 5 Green tea',5],['Physical count for SKU TEA is 6',6],['Counted 0 Green tea',0]]){
     const path=await preview(question);
-    events.at(-1).receipt=await post(path+'confirm');
-    await post(path+'confirm');
+    events.at(-1).receipt=await approve(path);
+    assert.deepEqual(events.at(-1).receipt.stock_snapshot,events.at(-1).r.stock_snapshot);
+    await approve(path);
     assert.equal(await balance(),expected);
   }
   const question='Identify inventory discrepancies.';
@@ -30206,10 +30294,11 @@ test('physical stock review rechecks manager policy and recovers one interrupted
   const prepared=await post('ask',{question},{bearer:staffToken});
   const route='physical-stock/'+prepared.stock_review+'/confirm';
   await branches.updateOne({_id:branch},{$set:{'inventory_policy.approvalActions':['damage']}});
-  await post(route,{},{bearer:staffToken,status:403});
-  await post(route,{},{status:404});
+  await post(route,{stock_snapshot:prepared.stock_snapshot},{bearer:staffToken,status:403});
+  await post(route,{stock_snapshot:prepared.stock_snapshot},{status:404});
   assert.deepEqual(await posted(),[]);
-  assert.equal((await post('ask',{question},{bearer:staffToken})).manager,true);
+  const managerReview=await post('ask',{question},{bearer:staffToken});
+  assert.equal(managerReview.manager,true);
   const adjustment=await ask(question);
   const confirm='physical-stock/'+adjustment.stock_review+'/confirm';
   const collection=Object.getPrototypeOf(db.collection('stocklogs'));
@@ -30222,7 +30311,8 @@ test('physical stock review rechecks manager policy and recovers one interrupted
     }
     return original.call(this,filter,update,options);
   });
-  try{await post(confirm,{},{status:503});}finally{mock.mock.restore();}
+  const approval={stock_snapshot:adjustment.stock_snapshot};
+  try{await post(confirm,approval,{status:503});}finally{mock.mock.restore();}
   assert.ok(interrupted);
   assert.deepEqual(await posted(),[]);
   const current=async()=>(await db.collection('items').findOne({_id:id})).available_quantity;
@@ -30230,15 +30320,21 @@ test('physical stock review rechecks manager policy and recovers one interrupted
   const blocked=await ask(question);
   assert.equal(blocked.stock_review,undefined);
   assert.match(blocked.answer,/unfinished/);
-  const recovered=await post(confirm);
+  const recovered=await post(confirm,approval);
   assert.equal(recovered.state,'complete');
-  await post(confirm);
+  await post(confirm,approval);
   const journal=await posted();
   assert.equal(journal.length,1);
   assert.equal(journal[0].count,'-0.2');
   assert.equal(await current(),3.9);
+  const logs=db.collection('stocklogs');
+  await logs.updateOne({_id:journal[0]._id},{$set:{closing_balance:4}});
+  await post(confirm,approval,{status:409});
+  assert.equal(await current(),3.9);
+  await logs.updateOne({_id:journal[0]._id},{$set:{closing_balance:3.9}});
+  assert.deepEqual(await post(confirm,approval),recovered);
   if(process.env.COUNT_PROOF)fs.writeFileSync(process.env.COUNT_PROOF+'.recovery.json',
-    JSON.stringify({question,interrupted,recovered,journal,balance:await current()},null,2));
+    JSON.stringify({question,managerReview,adjustment,interrupted,recovered,journal,balance:await current()},null,2));
 });
 
 test('inventory valuation localizes chat, filters and CSV without changing the underlying money',async()=>{
@@ -34035,7 +34131,7 @@ test('unusual stock adjustments reconcile till and mobile journals with scoped S
   assert.equal((await call('/api/items/stockAdjustment',{method:'POST',body:action})).updated,1);
   const draft=await ask('Record damage 6 SKU TEA-O');
   assert.ok(draft.stock_review,JSON.stringify(draft));
-  const receipt=await post('physical-stock/'+draft.stock_review+'/confirm');
+  const receipt=await post('physical-stock/'+draft.stock_review+'/confirm',{stock_snapshot:draft.stock_snapshot});
   const before=await items.findOne({_id:tea});
   assert.equal(before.available_quantity,0);
   const records=await logs.find({view_item_id:{$in:[tea,String(tea),salt,rice]}}).sort({_id:1}).toArray();

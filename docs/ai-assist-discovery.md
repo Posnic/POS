@@ -1,5 +1,21 @@
 # AI Assist capability discovery
 
+## Approving a physical stock change
+
+For a `physical_stock` review, display the reason, product, SKU, unit, outlet and
+balances in the version 1 `stock_snapshot`. Quantities are integers in thousandths
+of the stock unit. Damage and loss remove units. A count sets the new balance,
+including zero. If `manager` is true, direct approval to Stock Counts.
+
+Pass the original snapshot under `stock_snapshot` to
+`POST /api/ask-posnic/physical-stock/:id/confirm`. Clients with an older
+preview need to refresh and review again. Cancel with an empty JSON object
+at `/cancel`. After a lost response or service interruption, retry only the
+same ID and snapshot. Check the matching reference, complete state and
+snapshot before showing success. A conflict calls for checking Stock Counts
+before preparing a replacement. The API reconciles both balances and the
+signed change with the outlet stock log, including on retries.
+
 ## Approving a branch transfer
 
 Use the sending outlet and specify the quantity, product or SKU, and both outlet names.

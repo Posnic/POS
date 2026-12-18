@@ -2638,6 +2638,76 @@ def verify(archive):
                             ("# pass 684" if name=="final" else "# pass 1") in log, "Transfer tests")
             check_transfer_cards()
 
+        adjust_root = "Retest/adjustment-check/"
+        if 'id="proof120"' in page or any(k.startswith(adjust_root) for k in names):
+            def check_adjustment_cards():
+                widths = (320,390,768,1440)
+                require(all('id="'+k+'"' in page for k in ("proof120","reviewAdjust120","reviewCount120")) and
+                        re.fullmatch("[a-f0-9]{40}",archive.read(adjust_root+"revision.txt").decode()),"Adjustment links")
+                cases = read(adjust_root+"browser.json")
+                expected = {"loss":[("preview",10,0),("result",10,0)],
+                            "damage":[("preview",10,0),("interrupted",9.75,0),("result",9.75,1)],
+                            "count":[("preview",9.75,1),("result",0,2)]}
+                require([(c["width"],c["mode"]) for c in cases] == [(w,m) for w in widths for m in expected]
+                        and len({c["review"]["stock_review"] for c in cases}) == 12, "Adjustment coverage")
+                for c in cases:
+                    w,mode,review,result = c["width"],c["mode"],c["review"],c["result"]
+                    snap,ref = review["stock_snapshot"],review["stock_review"]
+                    states,receipt = c["states"],result["receipt"]
+                    require([(f["state"],f["balance"],f["logs"]) for f in states] == expected[mode] and
+                            c["before"] == states[0]["balance"] and result["status"] == 200 and
+                            snap["before"] == c["before"]*1000 and snap["version"] == 1 and
+                            snap["sku"] == f"PACK-{w}" and snap["mode"] == mode and snap["unit"] == "kg" and
+                            snap["quantity"] == dict(loss=2000,damage=250,count=0)[mode] and
+                            snap["after"] == dict(loss=8000,damage=9750,count=0)[mode] and
+                            ref == receipt["reference"] and result["endpoint"] == "/api/ask-posnic/physical-stock/"+ref+
+                            ("/cancel" if mode=="loss" else "/confirm"),"Adjustment request")
+                    for f in states:
+                        require(f["image"] == f"{w}-{mode}-{f['state']}.png" and
+                                digest(archive.read(adjust_root+f["image"])) in images,"Adjustment capture")
+                    require(len(c["journal"]) == states[-1]["logs"] and "Confirm adjustment" in states[0]["text"],
+                            "Adjustment journal size")
+                    if mode=="loss":
+                        require(receipt["state"]=="cancelled" and result["body"]=={} and "Cancelled" in states[-1]["text"],
+                                "Loss cancellation")
+                        continue
+                    if mode=="damage":
+                        fault = c["fault"]
+                        require(fault["status"]==503 and fault["endpoint"]==result["endpoint"] and
+                                fault["body"]==result["body"] and "Retry adjustment" in states[1]["text"] and
+                                "Stock log verified" not in states[1]["text"], "Interrupted stock log")
+                    log = c["journal"][-1]
+                    require(receipt["state"]=="complete" and result["body"]=={"stock_snapshot":snap} and
+                            receipt["stock_snapshot"]==snap and "Stock log verified" in states[-1]["text"] and
+                            log["reference"]==ref and log["action"]==mode and log["view_item_id"]==snap["itemId"] and
+                            log["branch_id"]==snap["branch"] and log["opening_balance"]==c["before"] and
+                            log["closing_balance"]==states[-1]["balance"] and
+                            float(log["count"])==log["closing_balance"]-log["opening_balance"],"Adjustment stock effect")
+                faults = read(adjust_root+"faults.json")
+                require([(f["width"],f["state"]) for f in faults]==[(w,m) for w in widths for m in ("manager","mismatch")],
+                        "Adjustment refusal matrix")
+                for f in faults:
+                    require(digest(archive.read(adjust_root+f["image"])) in images and
+                            ("manager must approve" if f["state"]=="manager" else "Status unverified") in f["text"] and
+                            "Confirm adjustment" not in f["text"] and "Stock log verified" not in f["text"],"Review refusal")
+                stock = read(adjust_root+"count.json")
+                recovery = read(adjust_root+"count.json.recovery.json")
+                require(stock["other"]==10 and recovery["balance"]==3.9 and recovery["interrupted"] is True and
+                        recovery["managerReview"]["manager"] is True and len(recovery["journal"])==1 and
+                        recovery["journal"][0]["reference"]==recovery["recovered"]["reference"] and
+                        recovery["journal"][0]["count"]=="-0.2","Adjustment recovery")
+                require([(j["action"],j["opening_balance"],j["closing_balance"]) for j in stock["journal"]] ==
+                        [("damage",10,8),("loss",8,7),("count",7,5),("count",5,6),("count",6,0)] and
+                        [j["reference"] for j in stock["journal"]] ==
+                        [e["receipt"]["reference"] for e in stock["events"] if e.get("receipt",{}).get("state")=="complete"],
+                        "Damage, loss and recount ledger")
+                for file,total,title in [("count",4,"stock review keyboard"),("faults",1,"adjustment cards withhold"),
+                                         ("final",684,"physical stock review applies damage")]:
+                    log=archive.read(adjust_root+file+".tap").decode().splitlines()
+                    require({"# fail 0","# skipped 0","# cancelled 0",f"# pass {total}"}<=set(log) and
+                            any(title in line for line in log),"Adjustment regression")
+            check_adjustment_cards()
+
         for name, start, stop, step in (("Cash previews", 0, 100, 2), ("Receipts", 1, 100, 2), ("Combined", 0, 100, 1)):
             row = f"<tr><td>{name}</td>"
             for records in (attempts, replay):

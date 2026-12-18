@@ -402,7 +402,7 @@ $(function () {
             if(scope!==scopeRevision)throw Error('The active sign-in or outlet changed.');
         }
         const issuedScope=scopeRevision;
-        return new Promise((resolve,reject) => PosnicPro.request({ url:'ask-posnic/'+url, method:method||(data?'POST':'GET'), ...(['receipt-footer','receipt-auto-print','response-language','restaurant/enable','cash-sales/preview','cash-sales/calculate'].includes(url)||/^cash-sales\/[^/]+\/(?:confirm|hold|repair-stock)$/.test(url)||/^reviews\/[a-f0-9]{24}\/confirm$/i.test(url)?{quietStatuses:[400,409,422,429,500,502,503,504]}:url.startsWith('files/')?{quietStatuses:[400,409,503]}:url==='ask'?{quietStatuses:[400,409,429]}:['reports/sales','reports/earnings','reports/tax','reports/expenses','reports/purchase-review','reports/accounts','reports/registers','reports/settlements','reports/cash-flow','reports/business-health','reports/customer-profile','reports/payment-reminders/verify','expenses/decision'].includes(url)?{quietStatuses:[400,403,409,429,500,502,503,504]}:url.startsWith('history')?{quietStatuses:[400,403,404,429,500,502,503,504]}:{}), ...(data?{data:JSON.stringify(data)}:{}) },
+        return new Promise((resolve,reject) => PosnicPro.request({ url:'ask-posnic/'+url, method:method||(data?'POST':'GET'), ...(/^(?:physical-stock|transfers)\/[a-f0-9]+\/(?:confirm|cancel)$/.test(url)?{quietStatuses:[400,403,404,409,429,500,502,503,504]}:['receipt-footer','receipt-auto-print','response-language','restaurant/enable','cash-sales/preview','cash-sales/calculate'].includes(url)||/^cash-sales\/[^/]+\/(?:confirm|hold|repair-stock)$/.test(url)||/^reviews\/[a-f0-9]{24}\/confirm$/i.test(url)?{quietStatuses:[400,409,422,429,500,502,503,504]}:url.startsWith('files/')?{quietStatuses:[400,409,503]}:url==='ask'?{quietStatuses:[400,409,429]}:['reports/sales','reports/earnings','reports/tax','reports/expenses','reports/purchase-review','reports/accounts','reports/registers','reports/settlements','reports/cash-flow','reports/business-health','reports/customer-profile','reports/payment-reminders/verify','expenses/decision'].includes(url)?{quietStatuses:[400,403,409,429,500,502,503,504]}:url.startsWith('history')?{quietStatuses:[400,403,404,429,500,502,503,504]}:{}), ...(data?{data:JSON.stringify(data)}:{}) },
             r => r?.type==='success'?resolve(r.data):reject(Object.assign(new Error(r?.message || 'Request failed.'),{code:r?.code})),
             xhr => {
                 const error=Object.assign(new Error(xhr?.responseJSON?.message || 'AI Assist is unavailable.'),{code:xhr?.responseJSON?.code,status:xhr?.status,retrySeconds:xhr?.responseJSON?.retry_after_seconds,requestRoute:url,unavailableLine:xhr?.responseJSON?.unavailable_line,canRepairStock:xhr?.responseJSON?.can_repair_stock===true,reviewNumber:xhr?.responseJSON?.review_number,itemPicker:xhr?.responseJSON?.item_picker});
@@ -6585,6 +6585,80 @@ $(function () {
         recordLink($('<div class="assist-record-actions">').appendTo(box),href,'Open '+title);
         box.trigger('focus');
     }
+    function adjustmentCard(reply,revision){
+        const id=reply.stock_review,s=reply.stock_snapshot;
+        const label={damage:'Damage',loss:'Loss',count:'Physical count'}[s?.mode];
+        const active=()=>s?.branch===String(PosnicPro.local.get('branch_id_set'));
+        const view=reply.presentation;
+        if(reply.intent!=='physical_stock'||typeof id!=='string'||!/^[a-f0-9]{64}$/.test(id)||
+           typeof reply.manager!=='boolean'||s?.version!==1||!active()||typeof label!=='string'||
+           ![s.itemId,s.branch].every(v=>typeof v==='string'&&/^[a-f0-9]{24}$/.test(v))||
+           ![s.name,s.sku,s.unit,s.outlet].every(draftText)||
+           ![s.quantity,s.before,s.after].every(Number.isSafeInteger)||s.after<0||s.quantity>999999999||
+           (s.mode==='count'?s.after!==s.quantity:s.quantity<=0||s.before-s.quantity!==s.after)||
+           view?.version!==1||view.title!==label+' · '+s.outlet||
+           JSON.stringify(view.rows)!==JSON.stringify([[s.name+' · '+s.sku,s.before/1000,(s.after-s.before)/1000,s.after/1000]])){
+            line('The adjustment could not be verified. Request a new stock review.');
+            return;
+        }
+        const card=$('<section class="assist-business-report assist-transfer assist-adjustment" aria-label="Stock adjustment">').appendTo(feed);
+        const heading=$('<strong>').text(label+' · '+s.outlet).appendTo(card);
+        $('<div>').text(s.name+' · '+s.sku).appendTo(card);
+        const action=$('<b>').text((s.mode==='count'?'Counted ':'Remove ')+s.quantity/1000+' '+s.unit).appendTo(card);
+        const balances=$('<div class="assist-transfer-legs">').appendTo(card);
+        const delta=(s.after-s.before)/1000;
+        for(const [key,value] of [['On hand',s.before/1000],['Change',(delta>0?'+':'')+delta],['After',s.after/1000]]){
+            const row=$('<div>').appendTo(balances);
+            $('<strong>').text(key).appendTo(row);
+            $('<span>').text(value+' '+s.unit).appendTo(row);
+        }
+        const status=$('<div role="status" tabindex="-1">').text(reply.manager?'A manager must approve this in Stock Counts.':
+            'Review expires in 10 minutes. Stock has not changed.').appendTo(card);
+        const controls=$('<div class="assist-record-actions">').appendTo(card);
+        const openCounts=()=>recordLink(controls,'#/inventorycounts','Open Stock Counts');
+        function stop(title,message,check=false){
+            controls.empty();
+            action.remove();
+            balances.remove();
+            heading.text(label+' · '+title);
+            if(check)openCounts();
+            status.text(message).trigger('focus');
+        }
+        async function decide(choice){
+            if(!active())return stop('Outlet changed','Request a new preview from the original outlet.');
+            controls.empty();
+            const cancel=choice==='cancel';
+            status.text(cancel?'Cancelling…':'Checking the stock log…');
+            try{
+                const result=await request('physical-stock/'+id+'/'+choice,cancel?{}:{stock_snapshot:s});
+                if(revision!==turn)return;
+                if(!active()||result?.reference!==id)throw Object.assign(Error(),{status:409});
+                if(result.state==='cancelled'&&!result.stock_snapshot)
+                    return stop('Cancelled','This adjustment was cancelled.');
+                if(cancel||result.state!=='complete'||!Object.keys(s).every(k=>result.stock_snapshot?.[k]===s[k]))throw Object.assign(Error(),{status:409});
+                heading.text(label+' recorded · '+s.outlet);
+                action.remove();
+                balances.find('strong').first().text('Before');
+                status.text('Stock log verified. Reference '+id).trigger('focus');
+                openCounts();
+            }catch(error){
+                if(revision!==turn)return;
+                if(!cancel&&active()&&(!error.status||error.status>=500)){
+                    action.hide();balances.hide();
+                    status.text('Adjustment unverified. Retry this same review to check the stock log.').trigger('focus');
+                    approvalButton(controls,'Retry adjustment',revision,()=>{
+                        action.show();balances.show();
+                        return decide('confirm');
+                    });
+                    openCounts();
+                }else stop('Status unverified','Check Stock Counts before starting another adjustment.',true);
+            }
+        }
+        if(reply.manager)openCounts();
+        else approvalButton(controls,'Confirm adjustment',revision,()=>decide('confirm')).addClass('assist-transfer-confirm');
+        approvalButton(controls,'Cancel',revision,()=>decide('cancel'));
+        feed.scrollTop(feed[0].scrollHeight);
+    }
     function stockTransferCard(reply,revision){
         const id=reply.transfer_review, snapshot=reply.transfer_snapshot, plan=snapshot?.plan;
         const validId=v=>typeof v==='string' && /^[a-f0-9]{24}$/.test(v);
@@ -8522,6 +8596,12 @@ $(function () {
                 line('I could not verify this review. Open the original record in POS to check it.');
                 return;
             }
+            if(r.stock_review!=null || r.stock_snapshot!=null){
+                conversation=r.conversation_id;
+                adjustmentCard(r,revision);
+                feedback(r.exchange_id,r.feedback_state);
+                return;
+            }
             if(r.transfer_review!=null || r.transfer_snapshot!=null || (r.intent==='stock_transfer' && r.presentation)){
                 conversation=r.conversation_id;
                 stockTransferCard(r,revision);
@@ -8888,25 +8968,6 @@ $(function () {
             }
             if(r.intent==='inventory_variance'||r.open_counts||r.manager===true)
                 recordLink(feed,'#/inventorycounts','Open Stock Counts');
-            if(r.stock_review){
-                const controls=$('<div class="assist-record-actions">').appendTo(feed);
-                async function decide(action){
-                    controls.find('button').removeAttr('data-pending-change').prop('disabled',true);
-                    try{
-                        const result=await request('physical-stock/'+encodeURIComponent(r.stock_review)+'/'+action,{});
-                        controls.remove();
-                        if(revision===turn){
-                            line(result.answer);
-                            feed.scrollTop(feed[0].scrollHeight);
-                        }
-                    }finally{
-                        controls.find('button').attr('data-pending-change','');
-                        refreshApprovalButtons();
-                    }
-                }
-                if(!r.manager)approvalButton(controls,'Confirm adjustment',revision,()=>decide('confirm')).addClass('assist-transfer-confirm');
-                approvalButton(controls,'Cancel',revision,()=>decide('cancel'));
-            }
             if(r.pendingVariants){
                 const draft=r.pendingVariants;
                 const box=$('<form class="assist-variants" aria-label="Product variants">').appendTo(feed);

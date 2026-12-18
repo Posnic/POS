@@ -1,6 +1,8 @@
 'use strict';
 
 const {randomUUID}=require('node:crypto');
+const {isDeepStrictEqual}=require('node:util');
+const {ObjectId}=require('mongodb');
 const inventory=require('./mobile-inventory');
 const platform=require('./ask-posnic-platform.service');
 const access=require('./ai-assist-access');
@@ -177,10 +179,18 @@ async function fromChat(req,text,prefs){
     throw e;
   }
   const manager=review.approvalRequired&&!['owner','admin','super_admin'].includes(String(req.user.usertype||req.user.role).toLowerCase());
-  return {intent,stock_review:review.operationId,manager,answer:manager?'Manager approval required in Stock Counts.':'Review the inventory change. Stock has not changed.',
+  return {intent,stock_review:review.operationId,manager,
+    stock_snapshot:snapshot(c,mode,{...review.lines[0],sku:p.itemid,unit:p.unit}),answer:manager?'Manager approval required in Stock Counts.':'Review the inventory change. Stock has not changed.',
     presentation:{version:1,title:reasons[mode]+' · '+c.branch.branch_name,layout:'visitHistory',
       columns:['Product','On hand','Change','After'],rows:[[p.name+' · '+p.itemid,before/1000,(after-before)/1000,after/1000]],
       note:(mode==='count'?'Physical count sets the balance to '+after/1000:'Remove '+quantity/1000)+' '+(p.unit||'units')+'. Review expires in 10 minutes.'}};
+}
+
+// Quantities stay in thousandths throughout review and confirmation.
+function snapshot(c,mode,line){
+  const {itemId,name,sku,unit,quantity,expected}=line;
+  return {version:1,branch:String(c.branchId),outlet:c.branch.branch_name,itemId,name,sku,
+    unit:unit||'units',mode,quantity,before:expected,after:mode==='count'?quantity:expected-quantity};
 }
 
 async function decide(req,res){
@@ -191,12 +201,24 @@ async function decide(req,res){
     const doc=await req.db.collection('inventory_operations').findOne({_id:id,license:c.license,branch_id:c.branchId,
       userId:c.userId,'assistReview.session':access.session(req)});
     if(!doc)fail('This inventory review is unavailable.',404);
+    const reviewed=snapshot(c,doc.mode,doc.lines[0]);
+    if(action==='confirm' && (doc.lines.length!==1 || !isDeepStrictEqual(req.body?.stock_snapshot,reviewed)))
+      fail('The inventory preview changed. Request a fresh review.',409);
     const result=action==='cancel'?await inventory.cancel({...req,body:{reason:'Cancelled in AI Assist'}}):await inventory.confirm(req);
-    if(result.state==='cancelled')return res.json({type:'success',data:{answer:'Inventory review cancelled.',state:result.state}});
+    if(result.state==='cancelled')return res.json({type:'success',data:{reference:id,answer:'Inventory review cancelled.',state:result.state}});
     const l=result.lines[0];
-    if(result.state!=='complete'||!result.applied.includes(l.itemId)||!Number.isSafeInteger(l.actualClosing))
+    if(action!=='confirm'||result.state!=='complete'||result.operationId!==id||result.mode!==doc.mode||
+       result.lines.length!==1||l.itemId!==reviewed.itemId||!result.applied.includes(l.itemId)||
+       l.actualOpening!==reviewed.before||l.actualClosing!==reviewed.after)
       fail('Stock changed. Check the current balance and prepare a new review.',409);
-    return res.json({type:'success',data:{state:result.state,answer:reasons[result.mode]+' recorded for '+l.name+'. Balance changed from '+l.actualOpening/1000+' to '+l.actualClosing/1000+'.'}});
+    const logs=await req.db.collection('stocklogs').find({license:c.license,branch_id:c.branchId,
+      reference:id,stocklog:true},{projection:{view_item_id:1,action:1,opening_balance:1,closing_balance:1,count:1}}).limit(2).toArray();
+    const log=logs[0];
+    if(logs.length!==1 || !new ObjectId(l.itemId).equals(log.view_item_id) || log.action!==doc.mode ||
+       log.opening_balance!==l.actualOpening/1000 || log.closing_balance!==l.actualClosing/1000 ||
+       log.count!==String((l.actualClosing-l.actualOpening)/1000))
+      fail('Stock log could not be reconciled. Check Stock Counts before starting another adjustment.',409);
+    return res.json({type:'success',data:{reference:id,stock_snapshot:reviewed,state:result.state,answer:reasons[result.mode]+' recorded for '+l.name+'. Balance changed from '+l.actualOpening/1000+' to '+l.actualClosing/1000+'.'}});
   }catch(e){
     const status=e.statusCode||e.status;
     return res.status(status||503).json({type:'error',message:status?e.message:'Could not verify the adjustment. Retry this review to reconcile its stock log.'});

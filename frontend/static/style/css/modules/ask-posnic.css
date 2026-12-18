@@ -2088,6 +2088,12 @@
   #ask_schedule_editor .assist-schedule-footer .btn { min-height:44px; }
 }
 
+#ai-assist-chat .assist-feed .assist-adjustment .assist-record-actions > a:first-child:not(:only-child) {
+  background:#2549ad;
+  color:#fff;
+  border-color:#2549ad;
+}
+#ai-assist-chat .assist-feed .assist-adjustment .assist-record-actions > a + button:enabled,
 #ai-assist-chat .assist-feed .assist-record-actions button.assist-transfer-confirm + button:enabled {
   color: inherit;
   border-color: currentColor;
@@ -2106,6 +2112,9 @@
   gap:8px;
   padding:12px 0;
   border-block-start:1px solid color-mix(in srgb,currentColor 18%,transparent);
+}
+#ai-assist-chat .assist-adjustment .assist-transfer-legs > div {
+  grid-template-columns:minmax(5em,1fr) minmax(0,2fr);
 }
 #ai-assist-chat .assist-transfer-legs span {
   text-align:end;

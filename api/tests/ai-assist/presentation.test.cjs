@@ -36,6 +36,53 @@ async function presentationFixture(browser,viewport={width:860,height:840},mode=
   return {page,ask,panel,form,asset};
 }
 
+if(process.env.STOCK_CARD_WEB)test('adjustment cards withhold stale approvals and mismatched receipts',async t=>{
+ const fs=require('node:fs'),dir=process.env.STOCK_CARD_WEB;
+ const {managerReview,adjustment,recovered}=JSON.parse(fs.readFileSync(path.join(dir,'count.json.recovery.json'),'utf8'));
+ const browser=await puppeteer.launch({executablePath:process.env.ASSIST_BROWSER_BIN,pipe:true});
+ t.after(()=>browser.close());
+ const runs=[];
+ for(const width of [320,390,768,1440]){
+  const {page,ask}=await presentationFixture(browser,{width,height:844});
+  const snap=adjustment.stock_snapshot;
+  await page.evaluate(({branch,recovered})=>{
+   const original=PosnicPro.request;
+   PosnicPro.local.get=k=>k==='branch_id_set'?branch:null;
+   window.sent=[];
+   PosnicPro.request=(o,ok,fail)=>{
+    if(!o.url.startsWith('ask-posnic/physical-stock/'))return original(o,ok,fail);
+    sent.push(o.url);
+    ok({type:'success',data:{...recovered,stock_snapshot:{...recovered.stock_snapshot,after:0}}});
+   };
+  },{branch:snap.branch,recovered});
+  for(const [i,patch] of [null,{version:2},{after:0},{quantity:-1},{branch:'other'},{sku:'other'}].entries()){
+   await ask('Review '+i,{...adjustment,stock_snapshot:patch&&{...snap,...patch}});
+  }
+  assert.equal(await page.$('.assist-adjustment'),null);
+  const card='.assist-adjustment:last-of-type';
+  const snapCard=async state=>{
+   const element=await page.$(card);
+   const text=await element.evaluate(el=>el.innerText);
+   const image=width+'-'+state+'.png';
+   await element.screenshot({path:path.join(dir,image)});
+   runs.push({width,state,text,image});
+  };
+  await ask('Manager review',managerReview);
+  assert.equal(await page.$(card+' .assist-transfer-confirm'),null);
+  assert.equal(await page.$eval(card+' a',a=>a.hash),'#/inventorycounts');
+  await snapCard('manager');
+  await ask('Confirm damage',adjustment);
+  await page.focus(card+' .assist-transfer-confirm');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(c=>document.querySelector(c)?.innerText.includes('Status unverified'),{},card);
+  await snapCard('mismatch');
+  assert.doesNotMatch(runs.at(-1).text,/recorded|Stock log verified|Retry adjustment/);
+  assert.deepEqual(await page.evaluate(()=>window.sent),['ask-posnic/physical-stock/'+adjustment.stock_review+'/confirm']);
+  await page.close();
+ }
+ fs.writeFileSync(path.join(dir,'faults.json'),JSON.stringify(runs,null,2));
+});
+
 if(process.env.MOVE_STOCK_PROOF)test('stock transfer cards verify both branches, confirmations and cancellation against the API capture',async t=>{
  const fs=require('node:fs');
  const {question,review,first,cancelled,results}=JSON.parse(fs.readFileSync(process.env.MOVE_STOCK_PROOF,'utf8'));
