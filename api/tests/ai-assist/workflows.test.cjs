@@ -26372,6 +26372,76 @@ test('approval readback recovers the exact committed supplier event without appr
   assert.deepEqual(await read(),stored);
 });
 
+if(process.env.QUOTE_HANDSET)test('mobile quotation checks tax and recovers a committed draft without resubmission',async t=>{
+  const dir=process.env.QUOTE_HANDSET;
+  await call(assistant+'preferences',{method:'PUT',body:{allowed_actions:['sale_draft']}});
+  const sku=await item('QUOTE-TEA',{name:'Tea',tax:10,tax_type:'exclusive'});
+  const shop=require('../../src/utils/mobile-shop-id')(license),rows=[];
+  const snapshot=async()=>({
+    stock:(await db.collection('items').findOne({_id:sku})).available_quantity,
+    quotes:await db.collection('quotes').countDocuments(scope),
+    movements:await db.collection('stocklogs').countDocuments({...scope,view_item_id:sku}),
+    sales:await db.collection('sales').countDocuments(scope),
+    payments:await db.collection('transaction').countDocuments(scope),
+  });
+  for(const width of [320,390,768,1024]){
+    const trace=[],before=await snapshot(),question='Create a quotation for 2 x QUOTE-TEA';
+    let id,number;
+    const {page,login,btn}=await handsetFixture(t,width,async(route,request,pathname)=>{
+      const pairing=request.headers()['x-posnic-assist-scope'];
+      assert.equal(pairing,[shop,branch,owner].join('.'));
+      const res=await nativeFetch(url+pathname,{method:request.method(),body:request.postData()||undefined,
+        headers:{authorization:'Bearer '+token,'content-type':'application/json','x-posnic-assist-scope':pairing}});
+      const json=await res.json();
+      if(pathname.endsWith('/ask'))id=json.data.quotation_draft_id;
+      if(pathname.includes('/actions/')){
+        trace.push(request.method());
+        if(pathname.endsWith('/confirm')){
+          number=json.data.output.quotation.quote_id;
+          if(width!==320)return route.fulfill({status:504,json:{}});
+        }else if(width===390&&trace.length===2)return route.fulfill({status:503,json:{}});
+      }
+      return route.fulfill({status:res.status,json});
+    },String(branch),{id:shop,staffId:String(owner)});
+    await login();
+    await page.getByTestId('assist-question').fill(question);
+    await btn('Send').click();
+    const card=page.getByTestId('quotation-review');
+    try{
+      await card.waitFor();
+      const preview=await card.innerText();
+      assert.match(preview,/110\.00/);
+      assert.match(preview,/\b10\.00/);
+      assert.ok(await card.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+      assert.deepEqual(await snapshot(),before);
+      await btn('Save').scrollIntoViewIfNeeded();
+      await page.screenshot({path:path.join(dir,'preview-'+width+'.png')});
+      await btn('Save').click();
+      if(width===390)await btn('Refresh').click();
+      await page.waitForFunction(()=>/Done · \S+/.test(document.body.innerText));
+      assert.ok((await page.locator('body').innerText()).includes('Done · '+number));
+      await page.getByText('Done · '+number,{exact:true}).scrollIntoViewIfNeeded();
+      await page.screenshot({path:path.join(dir,'saved-'+width+'.png')});
+      assert.deepEqual(trace,width===320?['POST']:width===390?['POST','GET','GET']:['POST','GET']);
+      const after=await snapshot();
+      assert.deepEqual(after,{...before,quotes:before.quotes+1});
+      assert.equal(await db.collection('ask_posnic_audit').countDocuments({_id:'action_confirmed:'+id}),1);
+      const quote=await db.collection('quotes').findOne({...scope,quote_id:number});
+      assert.ok(quote);
+      assert.equal(quote.items.length,1);
+      const line=quote.items[0];
+      assert.equal(String(line.item_id),String(sku));
+      const actual={qty:line.qty,price:line.unit_price,tax:line.tax_amount,lineTotal:line.line_total,taxTotal:quote.tax_total,total:quote.total};
+      const expected={qty:2,price:50,tax:10,lineTotal:110,taxTotal:10,total:110};
+      assert.deepEqual(actual,expected);
+      rows.push({width,question,preview,trace,before,after,number,audit:1,actual,expected});
+    }catch(error){
+      console.log(width,trace,(await page.locator('body').innerText()).slice(-500));
+      throw error;
+    }finally{await page.close();}
+  }
+  fs.writeFileSync(path.join(dir,'quotation.json'),JSON.stringify(rows,null,2));
+});
 if(process.env.ASSIST_REPLY_WEB)test('approval readback in Chrome checks status without a second submission',async t=>{
   const {openTill}=require('./responsive-checkout.cjs');
   const dir=process.env.ASSIST_REPLY_WEB;
