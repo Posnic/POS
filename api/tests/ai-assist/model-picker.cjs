@@ -50,12 +50,15 @@ const results=[];
      const panel=document.querySelector('#ai-assist-chat');
      const audit=await axe.run(panel,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']},resultTypes:['violations']});
      const focus=document.activeElement,b=focus.getBoundingClientRect();
-     return {axe:axe.version,violations:audit.violations.map(v=>v.id),passes:audit.passes.length,
+     const menu=panel.querySelector('.assist-picker:not([hidden])')?.getBoundingClientRect();
+     const gap=menu?panel.querySelector('.assist-tools').getBoundingClientRect().top-menu.bottom:null;
+     return {gap,axe:axe.version,violations:audit.violations.map(v=>v.id),passes:audit.passes.length,
       visible:focus.contains(document.elementFromPoint(b.x+b.width/2,b.y+b.height/2)),
       overflow:[panel,...panel.querySelectorAll('.assist-picker,.assist-picker-row,.assist-tools')].some(el=>el.scrollWidth>el.clientWidth+2)};
     });
     row.reviews.push({name,...state});
     await page.screenshot({path:path.join(output,'Model-'+width+'-'+name+'.png')});
+    assert.ok(state.gap===null || state.gap>=4,JSON.stringify(state));
     assert.deepEqual(state.violations,[]);assert.ok(state.visible&&!state.overflow,JSON.stringify(state));
    };
    const task=async(name,fn)=>{

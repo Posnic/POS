@@ -2978,7 +2978,7 @@ test('draft approvals withhold uncertain outcomes and route the operator to the 
  const browser=await puppeteer.launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN||undefined});
  const id='a'.repeat(24),record='b'.repeat(24),other='c'.repeat(24);
  const cases=[
-  ['quotation','Approve quotation',{intent:'sale_draft_action',quotation_draft_id:id,sale_review:'preview'},
+  ['quotation','Approve quotation',{intent:'sale_draft_action',quotation_draft_id:id},
    {type:'sale_draft',output:{quotation:{id:record,quote_id:'Q-009'}}},'#/quotes','Quotation saved.'],
   ['order','Save purchase order draft',{intent:'purchase_line',purchase_action_id:id,purchase_order_count:1,purchase_review:'preview'},
    {type:'purchase_order',output:{purchase_orders:[{id:record,po_id:'PO-010'}]}},'#/purchaseorders','Purchase order draft saved.'],
@@ -2989,6 +2989,7 @@ test('draft approvals withhold uncertain outcomes and route the operator to the 
  try{
   for(const [name,label,review,completion,href,success] of cases){
    for(const fault of ['valid','empty','different draft','different type','pending','missing record','network','mixed controls','read only',
+     ...(name==='quotation'?['missing envelope','wrong outlet','changed amount','wrong total','wrong tax']:[]),
      ...(name==='order'?['recovered','wrong recovery','missing step','missing resume flag','duplicate records']:[])]){
     const width=fault==='valid'?768:fault==='missing record'?320:fault==='read only'?1280:440;
     const {page,ask,panel}=await presentationFixture(browser,{width,height:800},fault==='read only'?'read':'ask');
@@ -3021,10 +3022,24 @@ test('draft approvals withhold uncertain outcomes and route the operator to the 
      };
     },{saved,fault,id,other});
     const payload={...review,answer:'Review the '+name+' before confirming.'};
+    if(name==='quotation'){
+      // Exercise the public review envelope. Only the isolated API test signs
+      // and verifies a real draft. The browser fixture checks displayed data.
+      const expires=Date.now()+600000;
+      const quote={customer_name:'Walk-in',total:fault==='wrong total'?85:84,tax_total:fault==='wrong tax'?3:4,
+        lines:[{item_id:other,item_name:'Tea',qty:2,unit_price:40,tax_type:'exclusive',tax_value:5}]};
+      const envelope={type:'sale_draft',payload:quote,branch_id:fault==='wrong outlet'?'different':'test-outlet',expires};
+      payload.sale_review=fault==='missing envelope'?'preview':Buffer.from(JSON.stringify(envelope)).toString('base64url')+'.fixture';
+      if(fault==='changed amount')quote.lines[0].unit_price=42;
+      payload.quotation_review={id,type:envelope.type,payload:quote,expires_at:new Date(expires).toISOString()};
+    }
     if(fault==='duplicate records')payload.purchase_order_count=2;
     if(fault==='mixed controls')payload.setting_review={route:'receipt-auto-print',payload:{enabled:true}};
     await ask('Prepare a '+name,payload);
-    if(fault==='mixed controls'){
+    const invalid=['mixed controls','missing envelope','wrong outlet','changed amount','wrong total','wrong tax'].includes(fault);
+    if(name==='quotation' && !invalid)
+      assert.match(await page.$eval('.assist-quotation-preview',el=>el.innerText),/84.00 including 4.00 tax/);
+    if(invalid){
       assert.equal((await page.$$(panel+' [data-pending-change], [data-pending-setting]')).length,0);
       assert.match(await page.$eval(panel,x=>x.innerText),/could not verify this review/);
     }else if(fault==='read only'){
@@ -3051,7 +3066,7 @@ test('draft approvals withhold uncertain outcomes and route the operator to the 
       assert.equal((await page.$$(panel+' [data-pending-change]')).length,0);
     }
     const attempts=await page.evaluate(()=>window.attempts);
-    assert.equal(attempts,['mixed controls','read only'].includes(fault)?0:1);
+    assert.equal(attempts,invalid||fault==='read only'?0:1);
     assert.deepEqual(errors,[]);
     const file='Draft-'+name+'-'+fault.replaceAll(' ','-')+'.png';
     await capture(await page.$(panel),file);

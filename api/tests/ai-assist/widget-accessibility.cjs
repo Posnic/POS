@@ -52,6 +52,28 @@ const results=[];
   button.clientWidth>0 && button.scrollWidth<=button.clientWidth+1 && button.scrollHeight<=button.clientHeight+1));
  await p.click('[data-picker=model]');
  await scan('floating');
+ // A rotation must keep the search input focused and every result reachable.
+ const rotate=async(w,h)=>{
+   await p.setViewport({width:w,height:h});
+   await p.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+   const layout=await p.evaluate(()=>{
+     const panel=document.querySelector('#ai-assist-chat');
+     const menu=panel.querySelector('.assist-picker');
+     const rect=menu.getBoundingClientRect();
+     const first=menu.querySelector('button.assist-picker-row');
+     const last=menu.querySelector('button.assist-picker-row:last-child');
+     return {search:document.activeElement.matches('.assist-picker input'),
+       gap:panel.querySelector('.assist-tools').getBoundingClientRect().top-rect.bottom,
+       header:rect.top-panel.querySelector('header').getBoundingClientRect().bottom,
+       overflow:menu.scrollWidth-menu.clientWidth,
+       rowsVisible:first.getBoundingClientRect().top>=rect.top && last.getBoundingClientRect().bottom<=rect.bottom};
+   });
+   row.rotation.push({width:w,height:h,...layout});
+   return layout.search && layout.gap>=4 && layout.header>=0 && layout.overflow<=1 && layout.rowsVisible;
+ };
+ row.rotation=[];
+ const rotated=await rotate(width===667?320:667,width===667?568:320);
+ row.checks.rotation=await rotate(width,height) && rotated;
  row.checks.floating=await p.evaluate(()=>{
  const popup=document.querySelector('.assist-picker').getBoundingClientRect(),panel=document.querySelector('#ai-assist-chat').getBoundingClientRect();
  return popup.top>=panel.top&&popup.bottom<=panel.bottom&&popup.left>=panel.left&&popup.right<=panel.right;
@@ -130,5 +152,5 @@ const results=[];
  await p.close();
  }
  } finally{await browser.close();fs.writeFileSync(path.join(output,'Access-check.json'),JSON.stringify(results,null,2));}
- for(const r of results){assert.equal(r.states.length,8);assert.deepEqual(r.errors,[]);assert.ok(Object.values(r.checks).every(Boolean));for(const s of r.states){assert.equal(s.violations.length+s.overflow.length,0);}}
+ for(const r of results){assert.equal(r.states.length,8);assert.deepEqual(r.errors,[]);assert.ok(Object.values(r.checks).every(Boolean));for(const s of r.states){assert.equal(s.violations.length+s.overflow.length,0);assert.deepEqual(s.incomplete,[]);}}
 })().catch(e=>{console.error(e);process.exitCode=1});

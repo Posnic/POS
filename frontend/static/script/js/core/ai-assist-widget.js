@@ -215,7 +215,22 @@ $(function () {
         const description=[selected,model?.[2],i18n.t('lang_assist_choose_model','Choose model')].filter(Boolean).join(' · ');
         modelTrigger.text(selected).attr({'title':description,'aria-label':description});
     }
+    // Translated mode labels and provider names can wrap onto several lines.
+    // Anchor the popup above the actual toolbar, even after a workspace resize.
+    const pickerTools=composer.find('.assist-tools')[0];
+    function fitPicker(){
+        if(!openPicker || !pickerTools.getClientRects().length)return;
+        const formTop=composer[0].getBoundingClientRect().top;
+        const headerBottom=panel.find('header')[0].getBoundingClientRect().bottom;
+        const edge=formTop-headerBottom>=360?formTop-7:pickerTools.getBoundingClientRect().top-5;
+        const bottom=composer[0].getBoundingClientRect().bottom-edge;
+        const room=edge-panel[0].getBoundingClientRect().top-8;
+        const belowHeader=edge-headerBottom-5;
+        picker.css({bottom:Math.ceil(bottom),maxHeight:Math.max(0,Math.floor(Math.min(440,belowHeader>=160?belowHeader:room)))});
+    }
+    const pickerResize=typeof ResizeObserver==='function'?new ResizeObserver(fitPicker):null;
     function closePicker(restore=false){
+        pickerResize?.disconnect();
         const trigger=openPicker==='model'?modelTrigger:accessTrigger;
         picker.prop('hidden',true).empty();openPicker=null;
         input.removeAttr('inert');
@@ -230,6 +245,8 @@ $(function () {
         trigger.attr('aria-expanded','true');
         const heading=isModel?i18n.t('lang_assist_choose_model','Choose model'):i18n.t('lang_assist_approval_mode','Approval mode');
         picker.attr('aria-label',heading).toggleClass('assist-model-picker',isModel).prop('hidden',false);
+        fitPicker();
+        for(const el of [panel[0],composer[0],pickerTools])pickerResize?.observe(el);
         $('<strong>').text(heading).appendTo(picker);
         if(isModel&&effortLevels().length){
             const group=$('<fieldset class="assist-effort">').appendTo(picker);
@@ -10309,7 +10326,7 @@ $(function () {
                         Number.isInteger(err.retrySeconds) && err.retrySeconds>0 && err.retrySeconds<=60;
                     const readyAt=throttled?Date.now()+err.retrySeconds*1000:0;
                     if(err.itemPicker)itemPicker(correction,err.itemPicker,revision);
-                    const edit=$('<button type="button" class="assist-inline-action"><span aria-hidden="true">✎</span><lang class="lang_edit_request">Edit request</lang></button>').appendTo(correction);
+                    const edit=$('<button type="button" class="assist-inline-action">'+icon('edit')+'<lang class="lang_edit_request">Edit request</lang></button>').appendTo(correction);
                     edit.on('click',()=>{
                         edit.prop('hidden',true);
                         const field=$('<textarea rows="2" maxlength="1000" aria-label="Correct request" data-t-aria-label="lang_correct_request">').val(question).appendTo(correction);
