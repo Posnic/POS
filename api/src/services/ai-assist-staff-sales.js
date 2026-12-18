@@ -123,7 +123,7 @@ async function read(req,model,scope,intent,period,question,followup){
     }
   }
   const cursor=req.db.collection('sales').aggregate([
-    ...model.employeeReceiptStages({$gte:start,$lte:end}),
+    ...model.employeeReceiptStages({$gte:start,$lte:end},seller?.id),
     ...(seller?[{$match:{seller:seller.id}}]:[]),
     ...require('./ai-assist-employee-amounts').employeeAmounts(branch),
     {$project:{date:1,seller:1,amount:1,invalidReceipt:1,currencyCode:1,currencyDigits:1,refund_reconciliation_pending:1}}

@@ -59,7 +59,7 @@ async function read({req,model,range,period,intent,question,names,branch,home,se
     ?await clockedTime(req,names,dates):{staff:new Map(),note:'Selling days count days with recorded bills, not time worked.'};
   if(filters!==question && !time.staff.size)return clarify(time.note+' A reliable hourly rate is unavailable.');
   const sales=req.db.collection('sales').aggregate([
-    ...model.employeeReceiptStages(dates),
+    ...model.employeeReceiptStages(dates,selection?.id),
     ...require('./ai-assist-employee-amounts').employeeAmounts(branch),
     {$match:{seller:{$in:[...names.keys()]}}},
     {$project:{date:1,seller:1,amount:1,invalidReceipt:1,currencyCode:1,currencyDigits:1,currency_code:1,currency_digits:1,discount:1,sale_extra_discount:1,extra_discount:1,

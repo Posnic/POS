@@ -750,7 +750,7 @@ async function read(
   }
   const pipeline = [
     ...(resolvedEmployeeId
-      ? [...model.employeeReceiptStages(match.date), { $match: {seller: resolvedEmployeeId} },
+      ? [...model.employeeReceiptStages(match.date,resolvedEmployeeId), { $match: {seller: resolvedEmployeeId} },
         ...require('./ai-assist-employee-amounts').employeeAmounts(branch)]
       : verifyReceipts ? [{ $match: match }, ...validatedStages]
       : [{ $match: match }, ...recordedAmounts({invoiceTotal:unpaid || (collections && !net), grossCollections:collections && !net})]),

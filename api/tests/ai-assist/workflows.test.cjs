@@ -4918,6 +4918,96 @@ test('staff handset sends one unpaid KOT to the reviewed outlet table',async t=>
   await post(save,{},{status:403});
 });
 
+if(process.env.ASSIST_SELLER_LOAD)test('named seller reports read only matching receipts under concurrent outlet load',async t=>{
+  const sales=db.collection('sales'),users=db.collection('users');
+  // A busy outlet with both BSON and text seller IDs, older creator-only bills,
+  // explicit sellers who differ from the creator and off-outlet receipts.
+  const size=1000000,operators=[],actors=Array.from({length:180},()=>new ObjectId());
+  const start=require('moment-timezone').tz('Asia/Kolkata').subtract(1,'month').startOf('month').valueOf();
+  const monthMinutes=require('moment-timezone').tz(start,'Asia/Kolkata').daysInMonth()*1440;
+  const expected={bills:0,paise:0};
+  await users.updateOne({_id:cashier},{$set:{username:'Ira North'}});
+  const profile=await users.findOne({_id:owner});
+  for(let i=0;i<4;i++){
+    const _id=new ObjectId();
+    await users.insertOne({...profile,_id,username:'reviewer-'+i,
+      access:{...profile.access,report:{read:true},user:{read:true}}});
+    operators.push(jwt.sign({id:String(_id)},secret,{expiresIn:'1h'}));
+  }
+  for(let offset=0;offset<size;offset+=5000){
+    const batch=[];
+    for(let i=offset;i<offset+5000;i++){
+      const selected=i%181===0,id=selected?cashier:actors[i%actors.length];
+      const actor=i%2?String(id):id,legacy=i%17===0,remote=i%5===0,foreign=i%23===0;
+      const outlet=remote?otherBranch:branch,returned=i%41===0,partial=i%19===0;
+      const price=8000+(i%500),remaining=partial?price-2300:price;
+      const row={license:foreign?otherBranch:license,date:new Date(start+(i%112000)*60000),
+        sales_id:'STAFF-'+i,payment_status:'Paid',sales_total:price/100,items_total:remaining/100,
+        ...(legacy?{branch:outlet,created_by:actor,total:price/100}:
+          {branch_id:outlet,user_id:actor,created_by:cashier,sale_process:returned?'FullReturn':partial?'PartialReturn':'Add'}),
+        items:[{item_name:'Tea '+i%100,item_quantity:1,total_amount:price/100}]};
+      batch.push(row);
+      if(selected&&!remote&&!foreign&&i%112000<monthMinutes&&(legacy||!returned)){
+        expected.bills++;expected.paise+=legacy?price:remaining;
+      }
+    }
+    await sales.insertMany(batch);
+  }
+  await sales.createIndex({license:1,branch_id:1,date:-1,_id:-1});
+  assert.equal(await sales.countDocuments({}),size);
+  const question='Calculate staff commissions for Ira North at 5% last month';
+  const proto=Object.getPrototypeOf(sales),aggregate=proto.aggregate;
+  let pipeline;
+  const startFetch=global.fetch;
+  let providerCalls=0;
+  t.mock.method(global,'fetch',async(target,options)=>{
+    if(!['/access','/archive','/archive/rating'].some(suffix=>new URL(target).pathname.endsWith(suffix)))providerCalls++;
+    return startFetch(target,options);
+  });
+  t.mock.method(proto,'aggregate',function(stages,...args){
+    if(this.collectionName==='sales' && stages.some(s=>s.$set?.seller))pipeline=stages;
+    return aggregate.call(this,stages,...args);
+  });
+  const log={size,expected,question,start:new Date(start),monthMinutes,operators:operators.length,node:process.version,mongo:(await db.admin().serverInfo()).version,
+    cpu:require('node:os').cpus()[0].model};
+  const save=()=>fs.writeFileSync(process.env.ASSIST_SELLER_LOAD,JSON.stringify(log,null,2));
+  async function measure(bearer){
+    const began=performance.now();
+    const r=await post('ask',{question},{bearer});
+    const ms=performance.now()-began;
+    const money=p=>'INR '+(p/100).toFixed(2);
+    assert.deepEqual(r.presentation?.rows,[['Ira North',expected.bills,money(expected.paise),money(Math.floor((expected.paise+10)/20))]],r.answer);
+    return {ms,rows:r.presentation.rows};
+  }
+  async function explain(){
+    const plan=await aggregate.call(sales,pipeline).explain('executionStats');
+    const cursor=plan.stages?.[0]?.$cursor||plan,stats=cursor.executionStats;
+    return {keys:stats.totalKeysExamined,docs:stats.totalDocsExamined,ms:stats.executionTimeMillis,
+      indexes:[...new Set(Array.from(JSON.stringify(cursor.queryPlanner.winningPlan).matchAll(/"indexName":"([^"]+)"/g),m=>m[1]))]};
+  }
+  log.first=await measure(operators[0]);
+  log.before=await explain();save();
+  const migration=require('../../src/db/migrations/index').find(m=>m.id==='005-seller-receipts');
+  const {runMigrations}=require('../../src/db/migrations');
+  const begin=performance.now();
+  log.applied=await runMigrations(db,[migration]);
+  log.buildMs=performance.now()-begin;
+  assert.deepEqual(log.applied.applied,[migration.id]);
+  assert.deepEqual(await runMigrations(db,[migration]),{applied:[]});
+  await migration.up(db); // A restart between index creation and the ledger write must be safe.
+  log.after=await explain();save();
+  assert.ok(log.after.indexes.includes('seller_receipt_date'),JSON.stringify(log.after));
+  assert.ok(log.after.docs<5000,JSON.stringify(log.after));
+  log.samples=[];
+  for(let n=0;n<10;n++)log.samples.push(...await Promise.all(operators.map(measure)));
+  const sorted=log.samples.map(x=>x.ms).sort((a,b)=>a-b);
+  for(const p of [50,95,99])log['p'+p]=sorted[Math.ceil(sorted.length*p/100)-1];
+  log.unexpectedRequests=providerCalls;
+  save();
+  assert.equal(providerCalls,0);
+  assert.ok(log.p95<2000);
+});
+
 if(process.env.ASSIST_RECEIPT_LOAD)test('indexed receipt filters under concurrent outlet load',async t=>{
   const sales=db.collection('sales'), size=1000000;
   const end=Date.now()-3600000;

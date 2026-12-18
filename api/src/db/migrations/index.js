@@ -36,4 +36,16 @@ module.exports = [
         require('../../services/search-providers').providers.filter((p) => p.route === 'users')
       ),
   },
+  {
+    id: '005-seller-receipts',
+    description: 'Bound employee reports by license, seller and receipt date',
+    async up(db) {
+      const sales = db.collection('sales');
+      // Include the legacy creator to filter old receipts before fetching their lines.
+      await sales.createIndex(
+        { license: 1, user_id: 1, date: -1, created_by: 1 },
+        { name: 'seller_receipt_date' }
+      );
+    },
+  },
 ];

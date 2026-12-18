@@ -299,7 +299,7 @@ class DashboardModel extends BaseModel {
     }
   }
 
-  employeeReceiptStages(dateRange) {
+  employeeReceiptStages(dateRange, sellerId) {
     const { branch_id: outlet, ...context } = this.getContextMatch({ date: dateRange });
     // Use the saved branch_id when present. Older Node receipts used branch.
     const { $and, ...flags } = postedSales();
@@ -311,6 +311,12 @@ class DashboardModel extends BaseModel {
       ],
     }];
     if (outlet) predicates.push({ $or: [{ branch_id: outlet }, { branch_id: null, branch: outlet }] });
+    // Narrow before converting IDs. The canonical seller check downstream still
+    // applies, and the creator only owns receipts without an explicit seller.
+    if (sellerId && ObjectId.isValid(String(sellerId))) {
+      const ids = [String(sellerId), new ObjectId(String(sellerId))];
+      predicates.push({ $or: [{ user_id: { $in: ids } }, { user_id: null, created_by: { $in: ids } }] });
+    }
     return [
       { $match: { ...context, ...flags, $and: predicates } },
       { $set: { seller: { $convert: { input: { $ifNull: ['$user_id', '$created_by'] },
