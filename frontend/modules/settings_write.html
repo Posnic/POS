@@ -6,6 +6,7 @@
         <div class="breadcrumbbar">
             <div class="row align-items-center">
                 <div class="col-12 settings-page-heading">
+                    <button type="button" class="btn btn-sm btn-outline-primary float-right" data-key-settings data-search-aliases="keyboard shortcuts hotkeys"><lang class="lang_shortcut_title">Shortcut Keys</lang></button>
                     <h4 class="page-title mb-0" id="settings_page_title"><lang class="lang_generalset">Core Settings</lang></h4>
                     <small class="text-muted settings-core-hint"><lang class="lang_generalset_hint">How this shop works day to day - sale screen, receivings, inventory, receipt printing and payments.</lang></small>
                 </div>
@@ -4657,6 +4658,33 @@
                                                     <label for="sale_redirect_seconds"><lang class="lang_sale_redirect_seconds">Return to New Sale after (seconds)</lang></label>
                                                     <input class="form-control" style="max-width:180px" type="number" id="sale_redirect_seconds" name="sale_redirect_seconds" min="0" max="300" step="1" required aria-describedby="sale_redirect_help">
                                                     <small id="sale_redirect_help" class="form-text text-muted"><lang class="lang_sale_redirect_help">0 = immediately. Applies after a successful sale. Receipt printing continues. Click the completion panel to pause a countdown.</lang></small>
+                                                </fieldset>
+                                                <fieldset class="border rounded p-3 mb-4" id="checkout_customer_settings">
+                                                    <legend class="h6">Add customer during a sale</legend>
+                                                    <p>Choose what cashiers ask when creating a customer. Name is required. Walk-in sales and saved customers are unaffected.</p>
+                                                    <div class="row">
+                                                    <div class="col-md-6 mb-2"><label for="sale_ask_phone"><lang class="lang_phone_title">Phone</lang></label>
+                                                        <select class="form-control" id="sale_ask_phone" data-checkout-field="phone" data-search-aliases="sale customer details|checkout customer|birthday">
+                                                            <option value="optional">Optional</option><option value="hidden">Hidden</option><option value="required">Required</option>
+                                                        </select></div>
+                                                    <div class="col-md-6 mb-2"><label for="sale_ask_email"><lang class="lang_email_title">Email</lang></label>
+                                                        <select class="form-control" id="sale_ask_email" data-checkout-field="email" data-search-aliases="sale customer details|checkout customer|birthday">
+                                                            <option value="optional">Optional</option><option value="hidden">Hidden</option><option value="required">Required</option>
+                                                        </select></div>
+                                                    <div class="col-md-6 mb-2"><label for="sale_ask_date_of_birth"><lang class="lang_date_of_birth">Date of birth</lang></label>
+                                                        <select class="form-control" id="sale_ask_date_of_birth" data-checkout-field="date_of_birth" data-search-aliases="sale customer details|checkout customer|birthday">
+                                                            <option value="optional">Optional</option><option value="hidden">Hidden</option><option value="required">Required</option>
+                                                        </select></div>
+                                                    <div class="col-md-6 mb-2"><label for="sale_ask_address"><lang class="lang_address_title">Address</lang></label>
+                                                        <select class="form-control" id="sale_ask_address" data-checkout-field="address" data-search-aliases="sale customer details|checkout customer|birthday">
+                                                            <option value="optional">Optional</option><option value="hidden">Hidden</option><option value="required">Required</option>
+                                                        </select></div>
+                                                    <div class="col-md-6 mb-2"><label for="sale_ask_city"><lang class="lang_city_title">City</lang></label>
+                                                        <select class="form-control" id="sale_ask_city" data-checkout-field="city" data-search-aliases="sale customer details|checkout customer|birthday">
+                                                            <option value="optional">Optional</option><option value="hidden">Hidden</option><option value="required">Required</option>
+                                                        </select></div>
+                                                    </div>
+                                                    <small class="text-muted">Keep birthdays optional unless needed. Adding a birthday does not send a message.</small>
                                                 </fieldset>
 <fieldset class="border rounded p-3 mb-4">
                                                     <legend class="h6"><lang class="lang_sales_item_search">Sales item search</lang></legend>

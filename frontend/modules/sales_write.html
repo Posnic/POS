@@ -12,7 +12,8 @@
                     <h4 class="page-title break_title"><span id="sales-text-change"><lang class="lang_addvariant_title">New</lang></span>
                         <lang class="lang_printsale">&nbsp;Sale</lang>
                     </h4>
-                    <div id="sale-header-actions" class="sale-header-actions"><button type="button" id="sale_open_drawer" style="display:none" class="btn btn-outline-secondary btn-sm" data-search-aliases="open cash drawer|till drawer"><lang class="lang_open_cash_drawer">Open cash drawer</lang></button><button type="button" id="billing_outlets_open" style="display:none" class="btn btn-outline-secondary btn-sm" onclick="PosnicPro.billingoutlets.show()"><lang class="lang_billing_outlets">Billing outlets</lang></button></div>
+                    <div id="sale-header-actions" class="sale-header-actions"><button type="button" class="btn btn-outline-secondary btn-sm" id="sale_keys_open" aria-haspopup="dialog" aria-keyshortcuts="Alt+/"><lang class="lang_shortcut_title">Shortcut Keys</lang> <kbd>Alt /</kbd></button>
+                        <button type="button" id="sale_open_drawer" style="display:none" class="btn btn-outline-secondary btn-sm" data-search-aliases="open cash drawer|till drawer"><lang class="lang_open_cash_drawer">Open cash drawer</lang></button><button type="button" id="billing_outlets_open" style="display:none" class="btn btn-outline-secondary btn-sm" onclick="PosnicPro.billingoutlets.show()"><lang class="lang_billing_outlets">Billing outlets</lang></button></div>
                 </div>
                 <div class="sale-header-time">
                     <input type="text" id="time-format" name="date"
@@ -190,6 +191,7 @@
                                   <div class="sales-customer-gst" hidden><label for="sales_place_of_supply_select"><lang class="lang_place_of_supply_if_different">Place of supply (if different)</lang></label><input type="hidden" id="sales_place_of_supply"><select id="sales_place_of_supply_select" class="form-control"><option value=""><lang class="lang_same_as_customer_branch">Same as customer / branch</lang></option></select></div>
                                   <textarea name="sales_new_customer_address" id="sales_new_customer_address" aria-label="Customer address" data-t-aria-label="lang_rd_customer_address" class="form-control mt-2" maxlength="500" rows="2"></textarea>
                                 </details>
+                                <button type="button" id="sale_full_customer" hidden class="btn btn-link">Add customer with more details</button>
                                 <button type="button" id="sales_customer_done" class="btn btn-primary"><lang class="lang_done">Done</lang></button>
                                 <a href="javascript:void(0)" class="sales-customer-pop-action sales-customer-walkin"
                                     id="sales_customer_walkin">
@@ -925,6 +927,7 @@
                                                 </div>
                                             </div>
 
+                                            <small class="d-block text-muted mb-2">Alt + 1–9 to focus a payment method · Space to select · Enter in the amount field to confirm</small>
                                             <div class="row btn-group-toggle" data-toggle="buttons" id="payment_id">
                                                 <!--  payment methods fields -->
                                             </div>

@@ -971,3 +971,18 @@ test('attachment waits for the auth socket before injection and fails closed on 
   await expect(client.inject()).rejects.toThrow('Readiness timed out');
   expect(order).toEqual([]);
 });
+
+test('a stalled first load gets one refresh before pairing and none on later navigation', async () => {
+  const timeout = Object.assign(new Error('not ready'), { name: 'TimeoutError' });
+  const waitForFunction = jest.fn().mockRejectedValueOnce(timeout).mockResolvedValueOnce(true)
+    .mockRejectedValue(timeout);
+  const reload = jest.fn().mockResolvedValue(undefined);
+  const inject = jest.fn();
+  const client = { pupPage: { waitForFunction, reload }, inject };
+  service._recoverNavigationDuringInjection(client);
+  await client.inject();
+  expect(inject).toHaveBeenCalledTimes(1);
+  await expect(client.inject()).rejects.toBe(timeout);
+  expect(reload).toHaveBeenCalledTimes(1);
+  expect(inject).toHaveBeenCalledTimes(1);
+});

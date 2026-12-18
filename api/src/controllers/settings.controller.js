@@ -622,7 +622,11 @@ class SettingController extends BaseController {
        * pressed Save. See utils/bill-number.js.
        */
       try {
-        for (const key of ['sales_search_fields', 'sales_search_display_fields']) {
+        for (const key of [
+          'sales_search_fields',
+          'sales_search_display_fields',
+          'sales_customer_fields',
+        ]) {
           if (data[key] !== undefined)
             require('../helpers/sales-search-fields').validate(key, data[key]);
         }

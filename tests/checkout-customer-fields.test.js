@@ -1,0 +1,61 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const { JSDOM } = require('jsdom');
+const jquery = require('jquery');
+const { validate } = require('../api/src/helpers/sales-search-fields');
+const read = file => fs.readFileSync('frontend/' + file, 'utf8');
+
+test('checkout field choices match server validation, including name-only checkout', () => {
+    const dom = new JSDOM(read('modules/settings_write.html'));
+    const fields = [...dom.window.document.querySelectorAll('[data-checkout-field]')];
+    assert.equal(fields.length, 5);
+    const check = value => validate('sales_customer_fields', value);
+    for (const el of fields) {
+        assert.deepEqual([...el.options].map(o => o.value), ['optional', 'hidden', 'required']);
+        for (const key of [el.dataset.checkoutField, el.dataset.checkoutField + ':required'])
+            assert.deepEqual(check([key]), [key]);
+    }
+    assert.deepEqual(check([]), []);
+    assert.equal(check(null), null);
+    for (const bad of [['email', 'email:required'], ['unknown'], [null], 'phone'])
+        assert.throws(() => check(bad));
+    dom.window.close();
+});
+
+test('sale opens full form, requires DOB, excludes hidden details and restores normal form', () => {
+    const dom = new JSDOM(read('modules/sales_write.html') + read('modals/customer.html'),
+        { runScripts: 'outside-only', url: 'https://example.test/#/sales/customers/new' });
+    const w = dom.window, $ = w.$ = jquery(w);
+    const calls = [];
+    w.PosnicPro = {
+        checkoutCustomerFields: () => ['phone', 'date_of_birth:required'],
+        showAddModal() {},
+        getFormData: form => Object.fromEntries(new w.FormData(form[0])),
+        request: params => calls.push(JSON.parse(params.data))
+    };
+    $.fn.select2 = () => [];
+    const src = read('static/script/js/modules/js/customers.js');
+    w.eval('PosnicPro.customers = {' + src.slice(src.indexOf('    saleFields: function'), src.indexOf('    viewCustomer: function')) + '};');
+    const c = w.PosnicPro.customers;
+    c.addCustomerButton = () => {};
+    c.setPhone = v => $('#customer_phone').val(v);
+    $('#customer_kra_field').prop('hidden', true);
+    $('#sales_new_customer_id').val('');
+    $('#sales_new_customer_name').val('Ana Silva');
+    $('#sales_new_customer_email').val('old@example.test');
+    c.triggerModules();
+    assert.equal($('#customer_name').val(), 'Ana Silva');
+    assert.equal($('#customer_email').closest('.form-row').prop('hidden'), true);
+    assert.equal($('#customer_date_of_birth').prop('required'), true);
+    assert.equal(c.customer(), false);
+    assert.equal(calls.length, 0);
+    $('#customer_date_of_birth').val('1995-11-18');
+    c.customer();
+    assert.equal(calls[0].date_of_birth, '1995-11-18');
+    assert.equal('email' in calls[0], false);
+    c.saleFields(false);
+    assert.equal($('#customer_email').prop('disabled'), false);
+    assert.equal($('#customer_date_of_birth').prop('required'), false);
+    dom.window.close();
+});
