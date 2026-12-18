@@ -261,20 +261,21 @@ class WhatsAppService extends EventEmitter {
           // The upstream injector dereferences Socket immediately; wait for it
           // in this same browser rather than failing a first-time connection.
           if (client.pupPage?.waitForFunction) {
-            const waitUntilReady = (timeout) => client.pupPage.waitForFunction(
-              () => {
-                try {
-                  // Runs in WhatsApp's page, not in Node.
-                  // eslint-disable-next-line no-undef
-                  const page = window;
-                  const loadWebModule = page.require?.bind(page);
-                  return !!(loadWebModule && loadWebModule('WAWebSocketModel')?.Socket);
-                } catch (_) {
-                  return false;
-                }
-              },
-              { timeout, polling: 250 }
-            );
+            const waitUntilReady = (timeout) =>
+              client.pupPage.waitForFunction(
+                () => {
+                  try {
+                    // Runs in WhatsApp's page, not in Node.
+                    // eslint-disable-next-line no-undef
+                    const page = window;
+                    const loadWebModule = page.require?.bind(page);
+                    return !!(loadWebModule && loadWebModule('WAWebSocketModel')?.Socket);
+                  } catch (_) {
+                    return false;
+                  }
+                },
+                { timeout, polling: 250 }
+              );
             // Only refresh a stalled first load, before the connector installs
             // navigation listeners. Never reload during pairing or after login.
             if (initial && attempt === 0 && typeof client.pupPage.reload === 'function') {

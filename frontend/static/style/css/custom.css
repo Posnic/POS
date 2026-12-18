@@ -7790,10 +7790,10 @@ tr.s-doc-purchase-row:hover td { background: rgba(9, 105, 218, 0.05); }
 #sales_new .sale-header-actions .btn { min-height:44px; padding:8px 12px; margin:0; white-space:normal; }
 #sales_new #sale_keys_open {
     display:inline-flex; align-items:center; gap:6px; min-height:28px; padding:3px 8px;
-    font-size:13px; line-height:18px; border:0; border-radius:4px; background:#586b84; color:white;
+    font-size:13px; line-height:18px; border:0; border-radius:4px; background:var(--theme-shortcut-bg, #586b84); color:white;
 }
-#sales_new #sale_keys_open kbd { background:#223047; padding:1px 5px; line-height:16px; font-size:12px; }
-#sales_new #sale_keys_open:hover { background:#40536c; }
+#sales_new #sale_keys_open kbd { background:var(--theme-shortcut-key-bg, #223047); padding:1px 5px; line-height:16px; font-size:12px; }
+#sales_new #sale_keys_open:hover { background:var(--theme-shortcut-hover, #40536c); }
 #sales_new #sale_keys_open:focus-visible { outline:2px solid #315fd5; outline-offset:2px; }
 #sale_keys #keys_choice { background:transparent; cursor:pointer; text-align:center; font-weight:600; }
 #sale_keys #sale_keys_list button:enabled { color:inherit; }
