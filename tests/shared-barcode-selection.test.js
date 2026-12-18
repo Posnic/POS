@@ -33,7 +33,7 @@ test('fresh barcode choice cannot reuse a stale cached price for the same ID',()
  t.pos.sales.itemCache._map.B={at:Date.now(),json:JSON.stringify(item('B',{selling_price:1.2}))};
  t.pos.sales.addSalesLineItems=row=>added.push(row);
  t.pos.sales.itemsMenu.clickEffect=()=>{};
- const start=source.indexOf('    addToLineItemsList: function (item_id)');
+ const start=source.indexOf('    addToLineItemsList: function (item_id,');
  const end=source.indexOf('    clickEffect:',start);
  t.pos.sales.itemsMenu.addToLineItemsList=vm.runInNewContext('({'+source.slice(start,end)+'}).addToLineItemsList',{PosnicPro:t.pos,$:t.$,window:{location:{hash:''}}});
  t.pos.get=(p,cb)=>{if(typeof p==='string'){fetched.push(p);cb({type:'success',data:rows[1]});}else cb({suggestions:rows});};

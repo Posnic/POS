@@ -56,4 +56,52 @@ function stages() {
     },
   ];
 }
-module.exports = { stages };
+// The shelf only needs sort keys and family membership until the page is known.
+// Join by the indexed category ID, then enforce the same ownership/deletion rules.
+function shelfStages() {
+  const [, sortKeys, order] = stages();
+  return [
+    {
+      $project: {
+        category_id: 1,
+        license: 1,
+        branch_id: 1,
+        category_name: 1,
+        itemid: 1,
+        name: 1,
+        variant_group_id: 1,
+      },
+    },
+    {
+      $lookup: {
+        from: 'categories',
+        localField: 'category_id',
+        foreignField: '_id',
+        as: '_orderedCategory',
+      },
+    },
+    {
+      $set: {
+        _orderedCategory: {
+          $filter: {
+            input: '$_orderedCategory',
+            as: 'c',
+            cond: {
+              $and: [
+                { $eq: ['$$c._id', '$category_id'] },
+                { $eq: ['$$c.license', '$license'] },
+                { $eq: ['$$c.branch_id', '$branch_id'] },
+                { $not: [{ $in: ['$$c.del_status', [1, '1', true]] }] },
+                { $ne: ['$$c.is_deleted', true] },
+              ],
+            },
+          },
+        },
+      },
+    },
+    sortKeys,
+    { $unset: '_orderedCategory' },
+    order,
+  ];
+}
+module.exports = { stages, shelfStages };

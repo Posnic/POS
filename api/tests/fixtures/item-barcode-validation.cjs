@@ -373,6 +373,13 @@ test('Core Settings exact numeric toggle survives reload and controls real Sales
   expect((await reload()).sales_exact_numeric_codes).toBe(false);
   expect(await search()).toEqual(['11','110','111']);
   // Include an existing grouped override: a legacy-only write would leave Sales stale.
+  expect((await reload()).sales_ask_quantity).toBe(false);
+  expect((await model.updateCommonSettings({sales_ask_quantity:true})).status).toBe(true);
+  expect((await reload()).sales_ask_quantity).toBe(true);
+  expect((await model.updateCommonSettings({sales_ask_quantity:'false'})).status).toBe(false);
+  expect((await reload()).sales_ask_quantity).toBe(true);
+  expect((await model.updateCommonSettings({sales_ask_quantity:false})).status).toBe(true);
+  expect((await reload()).sales_ask_quantity).toBe(false);
   await settings.saveGroup('preferences',{sales_exact_numeric_codes:false},ctx);
   expect((await model.updateCommonSettings({sales_exact_numeric_codes:true})).status).toBe(true);
   expect((await reload()).sales_exact_numeric_codes).toBe(true);

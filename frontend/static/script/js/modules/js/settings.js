@@ -654,6 +654,7 @@ PosnicPro.settings = {
                     // Store general settings including hardware_weight_machine_enable
                     var generalSettings = {
                         sale_redirect_seconds: PosnicPro.saleRedirectSeconds(),
+                        sales_ask_quantity: response.data.sales_ask_quantity === true,
                         stock_management: response.data['stock_management'] !== false,
                         table_options: response.data['table_options'] === true,
                         hardware_weight_machine_enable: response.data['hardware_weight_machine_enable'] || false,
@@ -893,6 +894,7 @@ PosnicPro.settings = {
                         $('[name="sales_search_fields"]').prop('disabled', !this.checked);
                     }).triggerHandler('change.salesSearch');
                 $('#sales_exact_numeric_codes').prop('checked', data.sales_exact_numeric_codes === true);
+                $('#sales_ask_quantity').prop('checked', data.sales_ask_quantity === true);
                 $('[data-checkout-field]').each(function () {
                     const config = data.sales_customer_fields;
                     const field = this.dataset.checkoutField;
@@ -1034,6 +1036,7 @@ PosnicPro.settings = {
                 // Store general settings including hardware_weight_machine_enable
                 var generalSettings = {
                     sale_redirect_seconds: data.sale_redirect_seconds,
+                    sales_ask_quantity: data.sales_ask_quantity === true,
                     stock_management: data.stock_management !== false,
                     table_options: data.table_options === true,
                     hardware_weight_machine_enable: data.hardware_weight_machine_enable || false,
@@ -2262,6 +2265,7 @@ if ($wrapper.length) {
                 discount_amount: $('#discount_amount').val(),
                 sales_prefix: $('#sales_prefix').val(),
                 sales_exact_numeric_codes: $('#sales_exact_numeric_codes').is(':checked'),
+                sales_ask_quantity: $('#sales_ask_quantity').is(':checked'),
                 sales_customer_fields: $('[data-checkout-field]').map(function () {
                     return this.value === 'hidden' ? null : this.dataset.checkoutField + (this.value === 'required' ? ':required' : '');
                 }).get(),
@@ -2486,6 +2490,7 @@ if ($("#sale_quick_edit").is(":checked")) {
                     stock_management: $('#stock_management').is(':checked'),
                     table_options: $('#table_options').is(':checked'),
                     sale_redirect_seconds: Number($('#sale_redirect_seconds').val()),
+                    sales_ask_quantity: $('#sales_ask_quantity').is(':checked'),
                     hardware_weight_machine_enable: $('#hardware_weight_machine_enable').is(':checked'),
                     till_lock_enable: $('#till_lock_enable').is(':checked'),
                     till_lock_idle_minutes: parseInt($('#till_lock_idle_minutes').val(), 10) || 0,

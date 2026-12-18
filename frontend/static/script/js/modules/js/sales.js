@@ -8041,7 +8041,7 @@ PosnicPro.sales.itemsMenu = {
                                     '<div style="width:62%;aspect-ratio:1/1;' + _shapeCss + 'background:' + _tileColor + ';display:flex;align-items:center;justify-content:center;color:#fff;font-size:34px;font-weight:700;">' + _initial + '</div>' +
                                     '</div></div>';
                             }
-                            var product = '<div class="wsk-cp cbutton--effect-novak" id="' + getItemdata[i]['id'] + '" onclick="PosnicPro.sales.itemsMenu.addToLineItemsList(this.id)">' +
+                            var product = '<div class="wsk-cp cbutton--effect-novak" id="' + getItemdata[i]['id'] + '" onclick="PosnicPro.sales.itemsMenu.addToLineItemsList(this.id, true)">' +
                                 '<div class="wsk-cp-product">' +
                                 '<div class="description-prod">' +
                                 '<p data-searchval="' + _escName + '" data-toggle="tooltip" title="' + _escName + '">' + _escName + '</p>' +
@@ -8624,9 +8624,9 @@ PosnicPro.sales.itemsMenu = {
 
     pickVariant: function (item_id) {
         PosnicPro.sales.itemsMenu.variantPop.close();
-        PosnicPro.sales.itemsMenu.addToLineItemsList(item_id);
+        PosnicPro.sales.itemsMenu.addToLineItemsList(item_id, true);
     },
-    addToLineItemsList: function (item_id) {
+    addToLineItemsList: function (item_id, manualPick) {
         PosnicPro.sales.itemCache.get(item_id, function (item) {
             // Browsing includes sold-out products; it must not authorize a sale.
             var tracked = item.track_inventory === true || item.track_inventory === 'true';
@@ -8649,6 +8649,10 @@ PosnicPro.sales.itemsMenu = {
                 });
             }
             PosnicPro.sales.itemsMenu.clickEffect();
+            if (manualPick && PosnicPro.sales.SaleAction !== 'return' && PosnicPro.sales.shouldAskQuantity()) {
+                PosnicPro.sales.askSearchQuantity(Object.assign({}, item, { _searchDetailsLoaded: true }), item_id);
+                return;
+            }
             PosnicPro.sales.addSalesLineItems(item);
         });
     },
@@ -11687,7 +11691,7 @@ PosnicPro.sales.renderRecentItems = function () {
             var l = PosnicPro.sales._recentGet('recent_items');
             var it = l[$(this).data('i')];
             $('#sales_recent_items').hide();
-            if (it) { PosnicPro.sales.itemsMenu.addToLineItemsList(it.id); }
+            if (it) { PosnicPro.sales.itemsMenu.addToLineItemsList(it.id, true); }
         });
     }
     var input = $('#sales_new_item_name');
@@ -12124,6 +12128,11 @@ PosnicPro.sales.weighEntry = async function (item, options) {
     finally { active = false; clearInterval(timer); }
 };
 
+PosnicPro.sales.shouldAskQuantity = function () {
+    try { return JSON.parse(PosnicPro.local.get('general_settings') || '{}').sales_ask_quantity === true; }
+    catch (_) { return false; }
+};
+
 PosnicPro.sales.askSearchQuantity = function (item, id) {
     if (id && !item._searchDetailsLoaded) {
         PosnicPro.sales.itemCache.get(id, function (details) {
@@ -12154,6 +12163,20 @@ PosnicPro.sales.askSearchQuantity = function (item, id) {
     var scaleOn = settings.hardware_weight_machine_enable === true || settings.hardware_weight_machine_enable === 'true';
     var readScale = weighed && scaleOn && window.WeightBridge && window.WeightBridge.isAvailable();
     var request = PosnicPro.sales._searchQuantityRequest = (PosnicPro.sales._searchQuantityRequest || 0) + 1;
+    if (item._sellingUnitChosen) id = item.id;
+    function add(details, qty) {
+        var current = Number($('#touchsale_item_qty' + id).val()) || 0;
+        if (PosnicPro.sales.SaleAction !== 'return' && (details.track_inventory === true || details.track_inventory === 'true') && details.negative_stock !== true && details.negative_stock !== 'true' && qty + current > Number(details.available_quantity || 0)) {
+            PosnicPro.alert('error', PosnicPro.i18n.t('lang_some_items_are_out_of_stock', 'Some items are out of stock.'));
+            $('#sales_new_item_name').focus(); return;
+        }
+        PosnicPro.sales.addSalesLineItems(Object.assign({}, details, { item_quantity: qty, _quantityConfirmed: true }));
+        if (!$('.modal.show:visible, .swal2-modal:visible').length) $('#sales_new_item_name').focus();
+    }
+    if (!weighed && PosnicPro.sales.SaleAction !== 'return' && settings.sales_ask_quantity !== true) {
+        add(item, 1);
+        return;
+    }
     swal({
         title: PosnicPro.i18n.t('lang_quantity', 'Quantity'),
         text: item.item_name || item.name || '', input: 'text', inputValue: readScale ? '' : '1', animation: false,
@@ -12194,17 +12217,7 @@ PosnicPro.sales.askSearchQuantity = function (item, id) {
         if (!result || result.dismiss) { $('#sales_new_item_name').focus(); return; }
         var qty = Number(typeof result === 'string' || typeof result === 'number' ? result : result.value);
         if (!Number.isFinite(qty) || qty <= 0 || qty > 100000) return;
-        if (item._sellingUnitChosen) id = item.id;
-        function add(details) {
-            var current = Number($('#touchsale_item_qty' + id).val()) || 0;
-            if (PosnicPro.sales.SaleAction !== 'return' && (details.track_inventory === true || details.track_inventory === 'true') && details.negative_stock !== true && details.negative_stock !== 'true' && qty + current > Number(details.available_quantity || 0)) {
-                PosnicPro.alert('error', PosnicPro.i18n.t('lang_some_items_are_out_of_stock', 'Some items are out of stock.'));
-                $('#sales_new_item_name').focus(); return;
-            }
-            PosnicPro.sales.addSalesLineItems(Object.assign({}, details, { item_quantity: qty, _quantityConfirmed: true }));
-            if (!$('.modal.show:visible, .swal2-modal:visible').length) $('#sales_new_item_name').focus();
-        }
-        add(item);
+        add(item, qty);
     }).catch(function () { $('#sales_new_item_name').focus(); });
 };
 
@@ -12281,7 +12294,8 @@ $(function () {
             }
         },
         autoSelectFirst: false,
-        tabDisabled: false,
+        // Devbridge still selects on Tab. Suppress native focus traversal after a pick.
+        tabDisabled: true,
         triggerSelectOnValidInput: false,
         formatResult: function (suggestion, currentValue) {
             var act = suggestion.data && suggestion.data.__action;
