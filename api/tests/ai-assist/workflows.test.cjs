@@ -26698,6 +26698,12 @@ test('supplier return retains the third decimal through approval and retry',asyn
     if(attempt===0)assert.equal((await post('actions/confirm',request)).status,'completed');
     else await post('actions/confirm',request,{status:400});
     const saved=await receipts.findOne({_id:insertedId});
+    const details=await call('/api/receivings/returnReceivingProductDetails?receiving_id='+insertedId);
+    const register=await call('/api/receivings/returnReceivingReportTable?starting_date=2000/01/01+12:00+AM&ending_date=2099/12/31+11:59+PM&branch='+branch+'&search=KW-125');
+    const line=details.list[0],entry=register.list[0];
+    assert.deepEqual([line.currency_unit,line.currencyDigits,line.total_amount],['KWD',3,6.667]);
+    assert.deepEqual([entry.currency_unit,entry.currency_digits,entry.return,entry.applied_to_balance,entry.excess_credit],
+      ['KWD',3,6.667,1.125,5.542]);
     assert.equal(saved.items_return.length,1);
     assert.equal(saved.items_return_total,6.667);
     assert.equal(saved.items_return[0].returnArray.excess_credit,5.542);
@@ -26806,7 +26812,29 @@ if(process.env.SUPPLIER_RETURN_WEB)test('numbered supplier return verifies stock
     });
     await page.waitForSelector('#view_returnreceivingproductdetails tbody tr');
     const rendered=await page.$$eval('#view_returnreceivingproductdetails tbody tr td',cells=>cells.map(c=>c.innerText.trim()));
-    assert.deepEqual(rendered,['1','Filter coffee','2','6.67']);
+    assert.deepEqual(rendered,['1','Filter coffee','2','INR 6.67']);
+    // Exercise the report renderer and CSV handoff with mixed currencies on one page.
+    const mixed=await page.evaluate(()=>{
+      const fixtures=[
+        {currency_unit:'KWD',currency_digits:3,return:6.667,applied_to_balance:1.125,excess_credit:5.542},
+        {currency_unit:'JPY',currency_digits:0,return:120,applied_to_balance:0,excess_credit:120},
+        {currency_unit:'INR',currency_digits:2,return:5}
+      ].map((r,i)=>({...r,id:String(i),receiving_id:'PO-'+i,count:1}));
+      const table=$('<table id="view_returnreceivingreport"><tbody></tbody></table>').appendTo('body');
+      $('<input id="return_receiving_branch_value" value="test"><input class="view_return_receiving_report_daterange" value="start-end">').appendTo('body');
+      const original=PosnicPro.get;
+      let csv;
+      PosnicPro.get=(_,cb)=>cb({type:'success',data:{total:3,list:fixtures,current_page:1,per_page:10,total_pages:1}});
+      PosnicPro.JSONToCSVConvertor=rows=>{csv=rows;};
+      try {
+        PosnicPro.returnreceivingreport.returnreceivingreportTable();
+        PosnicPro.returnreceivingreport.returnreceivingreportTable('returnreceivingreportexport');
+        return {cells:table.find('td.text-right').toArray().map(c=>[...c.querySelectorAll('.number')].map(n=>n.textContent)),csv};
+      } finally {PosnicPro.get=original;}
+    });
+    assert.deepEqual(mixed.cells,[['6.667','1.125','5.542'],['120','0','120'],['5.00']]);
+    assert.deepEqual(mixed.csv.map(r=>[r.Currency,r.ReturnAmount,r.AppliedToBalance,r.ExcessCredit]),
+      [['KWD',6.667,1.125,5.542],['JPY',120,0,120],['INR',5,'','']]);
     const report=await call('/api/receivings/returnReceivingProductDetails?receiving_id='+link.split('/')[2]);
     assert.equal(report.custom_details.receiving_id,doc.receiving_id);
     assert.equal(report.list[0].total_amount,6.67);
@@ -26830,7 +26858,7 @@ if(process.env.SUPPLIER_RETURN_WEB)test('numbered supplier return verifies stock
     }
     assert.deepEqual(errors,[]);
     rows.push({width,height,question,answer:result.answer,preview:result.presentation,before,after,
-      rendered,reported:report.list[0].total_amount,applied:event.applied_to_balance,excess:event.excess_credit,audit:audit.event,action:draft.type,replay:400,othersUnchanged:true});
+      mixedFixture:mixed,rendered,reported:report.list[0].total_amount,applied:event.applied_to_balance,excess:event.excess_credit,audit:audit.event,action:draft.type,replay:400,othersUnchanged:true});
     await page.close();
   }
   fs.writeFileSync(require('path').join(dir,'supplier.json'),JSON.stringify(rows,null,2));

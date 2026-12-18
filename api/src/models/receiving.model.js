@@ -480,6 +480,12 @@ receivingSchema.statics.pendingSupplierReportPage = async function (data, option
   }
 };
 
+// Preserve the receipt's currency across both report pipelines. Never infer
+// historical precision from the shop's current settings.
+const returnCurrencyFields = Object.fromEntries(
+  Object.keys(require('./receiving-return.model').currencyProjection).map(field => [field, '$' + field])
+);
+
 receivingSchema.statics.returnReceivingReportPage = async function (value = {}, options = {}) {
   try {
     const BaseModel = require('./base.model');
@@ -575,7 +581,7 @@ receivingSchema.statics.returnReceivingReportPage = async function (value = {}, 
           },
           applied: { $first: '$items_return.returnArray.applied_to_balance' },
           excess: { $first: '$items_return.returnArray.excess_credit' },
-          digits: { $first: '$currencyDigits' },
+          receiptCurrency: { $first: returnCurrencyFields },
           amount: {
             $sum: {
               $convert: {
@@ -603,7 +609,8 @@ receivingSchema.statics.returnReceivingReportPage = async function (value = {}, 
 
     const list = (aggResults || []).map((doc) => {
       const id = doc._id || {};
-      const digits = Number.isInteger(doc.digits) && doc.digits >= 0 && doc.digits <= 4 ? doc.digits : 2;
+      const currency = require('../utils/currency').snapshot(doc.receiptCurrency);
+      const digits = currency.currencyDigits;
       return {
         date: id.date ? formatDate(id.date) : null,
         id: id.id ? id.id.toString?.() || id.id : '',
@@ -612,6 +619,7 @@ receivingSchema.statics.returnReceivingReportPage = async function (value = {}, 
         payment_mode: id.payment_mode || '',
         return: Number((doc.amount || 0).toFixed(digits)),
         currency_digits: digits,
+        currency_unit: currency.currencyCode || currency.currencySymbol,
         applied_to_balance: doc.applied ?? null,
         excess_credit: doc.excess ?? null,
         count: doc.count || 0,
@@ -721,7 +729,7 @@ receivingSchema.statics.returnReceivingProductReportPage = async function (
             $mergeObjects: [
               { $ifNull: ['$items_return.returnArray.returnValue', {}] },
               {
-                currencyDigits: '$currencyDigits',
+                receiptCurrency: returnCurrencyFields,
                 supplier_name: '$supplier_name',
                 supplier_phone: '$supplier_phone',
                 supplier_email: '$supplier_email',
@@ -784,7 +792,8 @@ receivingSchema.statics.returnReceivingProductReportPage = async function (
       const taxAmount =
         taxType === 'exclusive' ? (subtotal * taxRate) / 100 : itemPrice * qty - baseSubtotal;
 
-      const digits = require('../utils/currency').snapshot(row).currencyDigits;
+      const currency = require('../utils/currency').snapshot(row.receiptCurrency);
+      const digits = currency.currencyDigits;
       const gross = row.total_amount != null && String(row.total_amount).trim() && Number.isFinite(Number(row.total_amount))
         ? Number(row.total_amount) : subtotal + taxAmount;
       const credited = Number(gross.toFixed(digits));
@@ -805,6 +814,7 @@ receivingSchema.statics.returnReceivingProductReportPage = async function (
         name: row.item_name || '',
         total_amount: credited,
         currencyDigits: digits,
+        currency_unit: currency.currencyCode || currency.currencySymbol,
         item_quantity: qty,
         item_price: itemPrice,
         item_code: row.item_code || '',
@@ -812,9 +822,9 @@ receivingSchema.statics.returnReceivingProductReportPage = async function (
         tax_type: taxType,
         item_discount: discountValue,
         item_discount_percentage: discountPercent,
-        subtotal: parseFloat(subtotal.toFixed(2)),
-        receiving_discount: parseFloat(discountAmount.toFixed(2)),
-        receiving_tax: parseFloat(taxAmount.toFixed(2)),
+        subtotal: parseFloat(subtotal.toFixed(digits)),
+        receiving_discount: parseFloat(discountAmount.toFixed(digits)),
+        receiving_tax: parseFloat(taxAmount.toFixed(digits)),
         finaltotal: credited,
         supplier_name: row.supplier_name || '',
         supplier_phone: row.supplier_phone || '',

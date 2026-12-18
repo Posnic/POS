@@ -1,3 +1,23 @@
+// Format only the new cell. A global number formatter changes other rows
+// when the report includes receipts with different currency precisions.
+function renderReceivingCredit(cell, row, value, fallback) {
+    var digits = row.currency_digits ?? row.currencyDigits;
+    if (!Number.isInteger(digits) || digits < 0 || digits > 4) digits = 2;
+    var unit = row.currency_unit || fallback || '';
+    function money(target, amount) {
+        target.text(unit ? unit + ' ' : '');
+        $('<span class="number">').text(amount).appendTo(target).number(true, digits);
+    }
+    money(cell, value);
+    if (row.applied_to_balance == null || row.excess_credit == null) return;
+    function split(label, amount) {
+        var note = $('<small class="d-block text-muted">').text(label + ' ').appendTo(cell);
+        money($('<span>').appendTo(note), amount);
+    }
+    split(PosnicPro.i18n?.t('lang_applied_to_balance', 'Applied to balance') ?? 'Applied to balance', row.applied_to_balance);
+    split(PosnicPro.i18n?.t('lang_excess_credit', 'Excess credit') ?? 'Excess credit', row.excess_credit);
+}
+
 PosnicPro.returnreceivingreport = {
     showModuleDetails: function (id) {
         $(".infobar-settings-sidebar-overlay").css({"background": "rgba(0,0,0,0.4)", "position": "fixed"});
@@ -125,9 +145,14 @@ PosnicPro.returnreceivingreport = {
                         for (var i = 0; i < response.data.list.length; i++) {
                             var row = response.data.list[i];
                             var row_no = (table.data('current_page') - 1) * table.data('per_page') + i + 1;
-                            var trow = '<tr> <td scope="row">' + row_no + '</td> <td><a href="#/returnreceivingreport/' + row.id + '/details"><i data-toggle="tooltip" class="table_model_item">' + row.receiving_id + '</i></a></td> <td>' + row.date + '</td> <td>' + row.supplier_name + '</td> <td>' + row.payment_mode + '</td><td>' + row.count + '</td><td class="text-right">' + currency + '&nbsp;<span class="number">' + row.return + '</span></td></tr>';
-                            $('#view_returnreceivingreport').children('tbody').append(trow);
-                            $('span.number').number(true, 2);
+                            var line = $('<tr>').appendTo(table.children('tbody'));
+                            $('<td scope="row">').text(row_no).appendTo(line);
+                            $('<a class="table_model_item">').attr('href', '#/returnreceivingreport/' + encodeURIComponent(row.id) + '/details')
+                                .text(row.receiving_id).appendTo($('<td>').appendTo(line));
+                            ['date', 'supplier_name', 'payment_mode', 'count'].forEach(function (field) {
+                                $('<td>').text(row[field] ?? '').appendTo(line);
+                            });
+                            renderReceivingCredit($('<td class="text-right">').appendTo(line), row, row.return, currency);
                         }
                     } else {
                         var returnreport = [];
@@ -140,7 +165,8 @@ PosnicPro.returnreceivingreport = {
                             let mode = val.payment_mode;
                             let count = val.count;
                             let amount = val.return;
-                            returnreport.push({ReceivingId: id, Date: date, SupplierName: supplier, PaymentMethod: mode, NoofItem: count, ReturnAmount: amount});
+                            returnreport.push({ReceivingId: id, Date: date, SupplierName: supplier, PaymentMethod: mode, NoofItem: count, ReturnAmount: amount, Currency: val.currency_unit || '',
+                                AppliedToBalance: val.applied_to_balance ?? '', ExcessCredit: val.excess_credit ?? ''});
 
                         });
                         PosnicPro.JSONToCSVConvertor(returnreport, 'return-reports', true);
@@ -208,27 +234,27 @@ PosnicPro.returnreceivingproductreport = {
                     }
                     var currency = PosnicPro.local.get('currencySign');
 
-                    var addrowHTMLLine = ' <tr id="return_col"> ' +
-                            '<td data-toggle="tooltip" title="' + val.item_name + '">' + val.item_name + '</td>' +
-                            '<td class="text-right">' + currency + '&nbsp;<span class="number">' + price + '</span> </td>' +
-                            '<td class="text-center">' + val.item_quantity + '</td>' +
-                            '<td class="text-right">' + val.tax + '% </td>' +
-                            '<td class="text-right">' + currency + '&nbsp;<span class="number">' + val.total_amount + '</span> </td>' +
-                            '</tr>';
-                    $('#return_receiving_product_table tbody').append(addrowHTMLLine);
-                    $('span.number').number(true, 2);
+                    var line = $('<tr id="return_col">').appendTo('#return_receiving_product_table tbody');
+                    $('<td data-toggle="tooltip">').attr('title', val.item_name).text(val.item_name).appendTo(line);
+                    renderReceivingCredit($('<td class="text-right">').appendTo(line), val, price, currency);
+                    $('<td class="text-center">').text(val.item_quantity).appendTo(line);
+                    $('<td class="text-right">').text(val.tax + '%').appendTo(line);
+                    renderReceivingCredit($('<td class="text-right">').appendTo(line), val, val.total_amount, currency);
+                    var digits = Number.isInteger(val.currencyDigits) ? val.currencyDigits : 2;
+                    $('#return_receiving_product_tax_view, #receiving_return_discount_value, #return_receiving_product_subtotal_amount_view, #return_receiving_product_total_amount_view')
+                        .siblings('.display-currency').text(val.currency_unit || currency || '');
                     $('.discount-print-hideshow,.tax-print-hideshow').hide();
                     if (val.receiving_tax > 0) {
                         $('.tax-print-hideshow').show();
-                        $('#return_receiving_product_tax_view').number(val.receiving_tax, 2);
+                        $('#return_receiving_product_tax_view').number(val.receiving_tax, digits);
                     }
 
                     if (val.receiving_discount > 0) {
                         $('.discount-print-hideshow').show();
-                        $('#receiving_return_discount_value').number(val.receiving_discount, 2);
+                        $('#receiving_return_discount_value').number(val.receiving_discount, digits);
                     }
-                    $('#return_receiving_product_subtotal_amount_view').number(val.subtotal, 2);
-                    $('#return_receiving_product_total_amount_view').number(val.finaltotal, 2);
+                    $('#return_receiving_product_subtotal_amount_view').number(val.subtotal, digits);
+                    $('#return_receiving_product_total_amount_view').number(val.finaltotal, digits);
 
 
                 });
@@ -308,9 +334,14 @@ PosnicPro.returnreceivingproductreport = {
                         for (var i = 0; i < response.data.list.length; i++) {
                             var row = response.data.list[i];
                             var row_no = (table.data('current_page') - 1) * table.data('per_page') + i + 1;
-                            var trow = '<tr> <td scope="row">' + row_no + '</td> <td><a href="#/returnreceivingreport/' + row.return_id + '"><i data-toggle="tooltip" class="table_model_item">' + row.return_id + '</i></a></td><td>' + row.return_date + '</td><td>' + row.name + '</td><td>' + row.supplier_name + '</td> <td class="text-center">' + row.item_quantity + '</td>  <td class="text-right">' + currency + '&nbsp;<span class="number">' + row.total_amount + '</span></td></tr>';
-                            $('#view_returnreceivingproductreport').children('tbody').append(trow);
-                            $('span.number').number(true, 2);
+                            var line = $('<tr>').appendTo(table.children('tbody'));
+                            $('<td scope="row">').text(row_no).appendTo(line);
+                            $('<a class="table_model_item">').attr('href', '#/returnreceivingreport/' + encodeURIComponent(row.return_id))
+                                .text(row.return_id).appendTo($('<td>').appendTo(line));
+                            ['return_date', 'name', 'supplier_name', 'item_quantity'].forEach(function (field) {
+                                $('<td>').text(row[field] ?? '').appendTo(line);
+                            });
+                            renderReceivingCredit($('<td class="text-right">').appendTo(line), row, row.total_amount, currency);
                         }
                     } else {
                         var returnproductreport = [];
@@ -322,7 +353,7 @@ PosnicPro.returnreceivingproductreport = {
                             var supplier = val.supplier_name;
                             var noofreturn = val.item_quantity;
                             var total = val.total_amount;
-                            returnproductreport.push({ReturnId: id, Date: date, ItemName: name, SupplierName: supplier, NoofReturn: noofreturn, ReturnTotal: total});
+                            returnproductreport.push({ReturnId: id, Date: date, ItemName: name, SupplierName: supplier, NoofReturn: noofreturn, ReturnTotal: total, Currency: val.currency_unit || ''});
                         });
                         PosnicPro.JSONToCSVConvertor(returnproductreport, 'return-product-reports', true);
                         PosnicPro.returnreceivingproductreport.returnreceivingproductreportTable();
@@ -392,9 +423,7 @@ PosnicPro.returnreceivingproductdetails = {
                     $('<td scope="row">').text(row_no).appendTo(line);
                     $('<td>').text(row.name).appendTo(line);
                     $('<td class="export-date">').text(row.item_quantity).appendTo(line);
-                    var amount = $('<td class="text-right">').text((currency || '') + ' ').appendTo(line);
-                    $('<span class="number">').text(row.total_amount).appendTo(amount)
-                        .number(true, Number.isInteger(row.currencyDigits) ? row.currencyDigits : 2);
+                    renderReceivingCredit($('<td class="text-right">').appendTo(line), row, row.total_amount, currency);
                 }
 
                 $('.return_receiving_product_view_name').text(response.data.custom_details.receiving_id);
