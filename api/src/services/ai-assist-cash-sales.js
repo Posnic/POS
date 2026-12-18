@@ -726,6 +726,17 @@ async function propose(req, question, { orderText, tender, priced, addToCart }) 
     }
     throw error;
   }
+  return saveReview(req,question,review,tender);
+}
+
+// Resolved references must never be reparsed as product names or bundle offers.
+async function reviewSelection(req,question,linesText) {
+  await authorize(req);
+  const review=await prepareReview(req,linesText);
+  return saveReview(req,question,review);
+}
+
+async function saveReview(req,question,review,tender) {
   const { cash_review, answer, receipt_summary } = review;
   const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
     question,
@@ -1127,4 +1138,4 @@ async function search(req, res) {
   );
   return res.json({ type: 'success', data });
 }
-module.exports = { repairStock, currentRegister, checkoutStatus, priceBasket, parse, creditRequest, propose, reviseFromChat, preview, calculate, confirm, cancel, search };
+module.exports = { repairStock, currentRegister, checkoutStatus, priceBasket, parse, creditRequest, propose, reviewSelection, reviseFromChat, preview, calculate, confirm, cancel, search };

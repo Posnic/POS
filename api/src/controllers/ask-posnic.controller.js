@@ -2746,6 +2746,10 @@ class AskPosnicController {
         const catalogRead = catalogHistory.canReadHistory(req, message.payload, preferences, destinations);
         const capability = help ? 'help' : action || intent === 'purchase_receive' || intent === 'purchase_line' || catalogRead !== null ? 'actions' : 'insights';
         const allowed =
+          (!['item_availability','price_estimate','price_estimate_help'].includes(intent) ||
+            (req.assistAccess.cloud && require('../services/ai-assist-operator').allowed(req.user,'item','read') &&
+             (intent==='item_availability' || require('../services/ai-assist-operator').allowed(req.user,'sales','read')) &&
+             (!message.payload.scope || message.payload.scope.branch_id===platform.scope(req).branch_id))) &&
           (intent!==quoteFunnel.intent || (quoteFunnel.canRead(req,preferences) && message.payload.scope?.branch_id===platform.scope(req).branch_id)) &&
           (!outletReport || (historyGrants[outletReport.permission]===true && message.payload.scope?.branch_id===platform.scope(req).branch_id)) &&
           (intent!=='expiry_pricing' || (canReadReorderReport(req,preferences) && message.payload.scope?.branch_id===platform.scope(req).branch_id)) &&
@@ -2896,7 +2900,7 @@ class AskPosnicController {
                       : intent === 'employee_list'
                         ? currentDirectory &&
                           message.payload.scope?.branch_id === platform.scope(req).branch_id
-                        : Boolean(outletReport) || intent === 'branch_count' || intent === 'branch_stock' || intent === 'low_stock' || ['out_of_stock','negative_stock','zero_stock'].includes(intent) || financials));
+                        : Boolean(outletReport) || intent === 'item_availability' || intent === 'branch_count' || intent === 'branch_stock' || intent === 'low_stock' || ['out_of_stock','negative_stock','zero_stock'].includes(intent) || financials));
         if (!allowed)
           return {
             role: message.role,
@@ -2908,6 +2912,11 @@ class AskPosnicController {
               mode: 'direct',
             },
           };
+        if (message.payload.basket_context) {
+          const payload={...message.payload};
+          delete payload.basket_context;
+          return {...message,payload};
+        }
         if (message.payload.sales_export && !require('../services/ai-assist-invoice-list').canExport(req, preferences)) {
           const { sales_export, ...payload } = message.payload;
           return { ...message, payload };

@@ -3,7 +3,7 @@
 const { catalogNumber, catalogExpression, outletDay, expiryIssue } = require('./ai-assist-sale-values');
 const platform = require('./ask-posnic-platform.service');
 const { allowed } = require('./ai-assist-operator');
-const { chatLines } = require('./ai-assist-order-lines');
+const { chatLines, countedItem } = require('./ai-assist-order-lines');
 const drafts = require('./ask-posnic-sale-draft.service');
 const { priceBasket } = require('./ai-assist-cash-sales');
 const dashboard = require('../controllers/dashboard.controller');
@@ -85,30 +85,78 @@ function stockSnapshot(items,today) {
       columns:['Item','On hand','Status'],rows}};
 }
 
+// Resolve only an explicit reference to the immediately preceding result.
+// Saved references carry product identity and requested quantity, never a
+// reusable quote, available balance, approval or payment instruction.
+async function followUp(req,text) {
+  if (!req.body.conversation_id || req.body.cart_review) return null;
+  const input=text.toLowerCase().replace(/^(?:please |can you |could you )/,'').replace(/\s+/g,' ');
+  const sale=/^(?:sell|ring up) (.+?) (?:for |in )?cash$/.exec(input);
+  const price=/^(?:how much (?:for|is|are)|(?:check|show) the price (?:of|for)|price (?:of|for)) (.+)$/.exec(input);
+  const stock=/^how (?:much|many)(?: of (?:it|them|those))? (?:is |are )?(?:left|in stock|on hand|remaining)$/.test(input);
+  const unit=/^(?:what(?:'s| is) )?(?:its|the unit) price$/.test(input);
+  const available=/^(?:are|is) (.+?) (?:available|in stock)$/.exec(input);
+  const revision=/^(?:what|how) about (.+)$/.exec(input);
+  const ref=(sale || price || available || revision)?.[1];
+  if (!ref && !stock && !unit) return null;
+  // Bare numeric price lookups may be barcodes. A revision or a spoken
+  // number can change the count without naming the product again.
+  const quantityOnly=ref && (revision || (price && !/\d/.test(ref))) && countedItem(ref+' them');
+  const counted=quantityOnly?.name==='them' ? quantityOnly : ref && countedItem(ref);
+  const target=counted ? counted.name.replace(/^of /,'') : ref;
+  if (ref && !/^(?:it|that|this|these|those|them|the same|the same items?)$/.test(target)) return null;
+  const prior=await platform.previousAnswer(req,req.body.conversation_id,{requireLastMessage:true});
+  if (!['price_estimate','item_availability'].includes(prior?.intent) ||
+      prior.scope?.branch_id!==String(req.tenantContext.branchId)) return null;
+  if (revision && !counted) return null;
+  if (prior.presentations?.length>1)
+    return {clarify:'Do you mean the requested product or an alternative? Give the item name or code.'};
+  const selected=prior.basket_context;
+  if (!Array.isArray(selected) || !selected.length || selected.length>30 ||
+      selected.some(row=>!row || !/^[a-f0-9]{24}$/.test(row.id))) return null;
+  if (selected.length>1 && (counted || unit || /^(?:it|this|that)$/.test(target)))
+    return {clarify:'Which item do you mean? Give the item name or code and the quantity you want.'};
+  if (sale && !counted && selected.some(row=>!row.qty))
+    return {clarify:'How many should I sell? Include the quantity and payment method, for example “Sell two of them for cash”.'};
+  const lines=selected.map(row=>[row.id,counted?.quantity ?? (unit || stock ? 1 : row.qty ?? 1)]);
+  if (lines.some(([,qty])=>!Number.isFinite(qty) || qty<=0 || qty>100000 || !/^\d+(?:\.\d{1,3})?$/.test(String(qty))))
+    return {clarify:'Enter a positive quantity with up to three decimal places.'};
+  return {lines:lines.map(([id,qty])=>qty+' x @item:'+id).join('\n'),
+    kind:sale?'sale':stock?'stock':available || (revision && prior.intent==='item_availability') ? 'availability':'price'};
+}
+
 async function fromChat(req,question,prefs,selected) {
   const text=question.trim().replace(/[?.!]+$/, '').trim();
   const availability=/^(?:do (?:we|you) have (?:enough (?:stock )?(?:for )?)?|(?:check|show) (?:stock )?availability (?:of|for) )(.+)$/i.exec(text) ||
     /^(?:are|is) (.+?) (?:available|in stock)$/i.exec(text);
   const alternatives=/^(?:(?:please )?(?:show|find|recommend|suggest) (?:an? |some )?)?(?:in-stock )?(?:substitutes?|alternatives?) (?:to|for) (.+)$/i.exec(text);
-  const onHand=selected ? null : onHandItem(text);
-  const stockQuery=onHand || availability || alternatives || (selected && selected.enquiry!=='price');
-  const query=selected ? selected.items : onHand || (stockQuery ? stockQuery[1].replace(/\s+in stock$/i,'') : basket(question));
-  if (!query || !req.assistAccess.cloud) return null;
+  if (!req.assistAccess.cloud) return null;
+  const follow=selected ? null : await followUp(req,text);
+  const onHand=follow ? follow.kind==='stock' : !selected && onHandItem(text);
+  const stockQuery=follow ? follow.kind!=='price' : Boolean(onHand || availability || alternatives || (selected && selected.enquiry!=='price'));
+  const query=follow ? follow.lines : selected ? selected.items :
+    onHand || (availability || alternatives)?.[1].replace(/\s+in stock$/i,'') || basket(question);
+  if (!query && !follow) return null;
   const explicitBasket = /^(?:check|show) (?:stock )?availability (?:of|for) \d+(?:\.\d+)?\s+/i.test(text);
   if (availability && !explicitBasket && /\b(?:employees?|branches|payments?|transactions?|sales?|invoices?|expir(?:ed|ing)|low stock|overdue)\b/i.test(query)) return null;
   if (!allowed(req.user,'item','read') || (!stockQuery && !allowed(req.user,'sales','read')) || !platform.capabilityAllowed(prefs,'insights',req.user))
     throw Object.assign(new Error(stockQuery ? 'Your role needs item read access and AI Assist insights to check stock.' : 'Your role needs item and sales read access and AI Assist insights to check checkout prices.'),{statusCode:403});
+  if (follow?.clarify) return {intent:'price_estimate_help',answer:follow.clarify,conversation_id:req.body.conversation_id};
   const model=await dashboard.ensureContext(req);
   const branch=await req.db.collection('branches').findOne({_id:req.tenantContext.branchId,license:req.tenantContext.licenseId},{projection:{branch_name:1,time_zone:1,currency:1,currencyCode:1,currency_code:1,currencyDigits:1,currency_digits:1,roundOff:1}});
   if (!branch) throw Object.assign(new Error('Choose an available outlet.'),{statusCode:403});
-  const lines=onHand && !/,|\s+and\s+/i.test(query) ? '1 x '+onHand : await chatLines(req,query,{forSale:true,deferChoices:true,channel:'pos'});
-  let response;
+  const lines=follow ? follow.lines : onHand && !/,|\s+and\s+/i.test(query) ? '1 x '+onHand : await chatLines(req,query,{forSale:true,deferChoices:true,channel:'pos'});
+  let response,context;
   try {
+    if (follow?.kind==='sale')
+      return await require('./ai-assist-cash-sales').reviewSelection(req,question,lines);
     if (onHand) {
       const snapshotItems=await drafts.resolveItems(model,lines,'pos',true);
+      context=snapshotItems.map(({item})=>({id:String(item._id)}));
       response={...stockSnapshot(snapshotItems,outletDay(branch)),scope:{outlet:branch.branch_name,branch_id:String(branch._id)}};
     } else if (stockQuery) {
       const items=await drafts.resolveItems(model,lines,'pos',true);
+      context=items.map(({item,qty})=>({id:String(item._id),qty}));
       const today=outletDay(branch);
       const rows=items.map(({item,qty})=>{
         const tracked=String(item.track_inventory)==='true';
@@ -143,6 +191,7 @@ async function fromChat(req,question,prefs,selected) {
       }
     } else {
       const draft=await drafts.prepare(model,{lines_text:lines},true,'pos',{requireStock:false});
+      context=draft.lines.map(({item_id,qty})=>({id:item_id,qty}));
       const {currency,header,tax,rows}=priceBasket(branch,draft.lines);
       const label=currency.currencyCode || branch.currency || '';
       const money=require('../utils/currency');
@@ -156,6 +205,10 @@ async function fromChat(req,question,prefs,selected) {
           ...(header.roundOffForDoc ? {note:'Outlet rounding adjustment '+format(header.roundOffForDoc)+'.'} : {})}};
     }
   } catch (error) {
+    context=undefined;
+    if (follow && error.unavailableLine)
+      return {intent:'price_estimate_help',answer:'A previously selected item is unavailable at this outlet. Choose an active product before continuing.',conversation_id:req.body.conversation_id};
+    if (follow?.kind==='sale') throw error;
     if (!error.picker && !/today.s price|catalog discount|catalog price|unique item|sellable item|item lines|quantity/i.test(error.message)) throw error;
     const picker=error.picker;
     if (availability && /^do (?:we|you) have /i.test(text) && picker && !picker.choices.length) return null;
@@ -171,7 +224,7 @@ async function fromChat(req,question,prefs,selected) {
     }
   }
   const conversation_id=await platform.saveMessage(req,req.body.conversation_id,'user',{question});
-  await platform.saveMessage(req,conversation_id,'assistant',response);
+  await platform.saveMessage(req,conversation_id,'assistant',context ? {...response,basket_context:context} : response);
   return {...response,conversation_id};
 }
 
