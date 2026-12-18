@@ -1914,36 +1914,25 @@ PosnicPro = {
        second, older copy used to sit here - a duplicate object key, so the
        later definition silently won and edits here changed nothing. */
     JSONToCSVConvertor: function (JSONData, ReportTitle, ShowLabel) {
-        //If JSONData is not an object then JSON.parse will parse the JSON string in an Object
-        var arrData = typeof JSONData != 'object' ? JSON.parse(JSONData) : JSONData;
-        var array = arrData;
-        var fields = Object.keys(array[0]).filter(field => field !== '_id');
-        var replacer = function (key, value) {
-            return value === null ? '' : value;
-        };
-        var csv = array.map(function (row) {
-            return fields.map(function (fieldname) {
-                return JSON.stringify(row[fieldname], replacer);
-            }).join(',');
-        });
-        csv.unshift(fields.join(',')); // add header column
-        var CSV = csv.join('\r\n');
-        if (CSV === '') {
-            PosnicPro.alert('warning', PosnicPro.i18n.t('lang_invalid_data', 'Invalid data...!!!'));
-            return false;
+        var rows = typeof JSONData === 'string' ? JSON.parse(JSONData) : JSONData;
+        if (!Array.isArray(rows) || !rows.length) return false;
+        var fields = Object.keys(rows[0]).filter(field => field !== '_id');
+        if (!fields.length) return false;
+        function cell(value) {
+            if (value == null) return '';
+            if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+            var text = typeof value === 'object' ? JSON.stringify(value) : String(value);
+            // Keep spreadsheet formulas inert while retaining signed numeric amounts.
+            if (/^\s*[=+@-]/.test(text) && !/^[+-]\d+(\.\d+)?$/.test(text)) text = "'" + text;
+            return '"' + text.replace(/"/g, '""') + '"';
         }
-        //Generate a file name
-        var fileName = ReportTitle.replace(/ /g, "_");
-        //Initialize file format you want csv or xls
-        var uri = 'data:text/csv;charset=utf-8,' + CSV;
-        excel = encodeURI(uri); //Links to CSV 
-        var link = document.createElement("a");
-        link.setAttribute('href', excel);
-        link.style = "visibility:hidden";
-        link.download = fileName + ".csv";
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
+        var lines = [fields.map(cell).join(',')];
+        rows.forEach(function (row) {
+            lines.push(fields.map(field => cell(row[field])).join(','));
+        });
+        var blob = new Blob(['\ufeff', lines.join('\r\n')], {type: 'text/csv;charset=utf-8;'});
+        PosnicPro.reportExport._download(blob, ReportTitle.replace(/ /g, '_') + '.csv');
+        return true;
     },
 
     /*Import files*/

@@ -486,86 +486,95 @@ const returnCurrencyFields = Object.fromEntries(
   Object.keys(require('./receiving-return.model').currencyProjection).map(field => [field, '$' + field])
 );
 
-receivingSchema.statics.returnReceivingReportPage = async function (value = {}, options = {}) {
-  try {
-    const BaseModel = require('./base.model');
-    const baseModel = new BaseModel('receivings');
-    const { ObjectId } = require('mongodb');
+async function supplierReturnQuery(value, options, byItem = false) {
+  const BaseModel = require('./base.model');
+  const baseModel = new BaseModel('receivings');
+  const { ObjectId } = require('mongodb');
 
-    const fromDate = baseModel.startingDate(
-      value.starting_date,
-      BaseModel.currentTimeZone || 'Asia/Kolkata'
-    );
-    const toDate = baseModel.endingDate(
-      value.ending_date,
-      BaseModel.currentTimeZone || 'Asia/Kolkata'
-    );
+  const fromDate = baseModel.startingDate(
+    value.starting_date,
+    BaseModel.currentTimeZone || 'Asia/Kolkata'
+  );
+  const toDate = baseModel.endingDate(
+    value.ending_date,
+    BaseModel.currentTimeZone || 'Asia/Kolkata'
+  );
 
-    const branchIds = [];
-    if (Array.isArray(value.branchid)) {
-      value.branchid.forEach((id) => {
-        if (id && ObjectId.isValid(id)) {
-          branchIds.push(new ObjectId(id));
-        }
-      });
-    }
+  const branchIds = [];
+  if (Array.isArray(value.branchid)) {
+    value.branchid.forEach((id) => {
+      if (id && ObjectId.isValid(id)) {
+        branchIds.push(new ObjectId(id));
+      }
+    });
+  }
 
-    let licenseId = value.license || BaseModel.license;
-    if (typeof licenseId === 'string' && ObjectId.isValid(licenseId)) {
-      licenseId = new ObjectId(licenseId);
-    }
+  let licenseId = value.license || BaseModel.license;
+  if (typeof licenseId === 'string' && ObjectId.isValid(licenseId)) {
+    licenseId = new ObjectId(licenseId);
+  }
 
-    const matchFilter = {
-      receiving_status: { $in: ['PartialReturn', 'FullReturn'] },
-    };
-    if (branchIds.length) matchFilter.branch_id = { $in: branchIds };
-    if (licenseId) matchFilter.license = licenseId;
+  const matchFilter = {
+    is_deleted: { $ne: true },
+    receiving_status: { $in: ['PartialReturn', 'FullReturn'] },
+  };
+  if (!licenseId || !branchIds.length) throw new Error('Branch access required');
+  matchFilter.branch_id = { $in: branchIds };
+  matchFilter.license = licenseId;
 
-    if (value.supplierId) matchFilter.supplier_id = value.supplierId;
-    const limit = parseInt(options.limit, 10) > 0 ? parseInt(options.limit, 10) : 5;
-    const page = parseInt(options.page, 10) > 0 ? parseInt(options.page, 10) : 1;
-    const skip = (page - 1) * limit;
+  if (value.supplierId) matchFilter.supplier_id = value.supplierId;
+  const limit = parseInt(options.limit, 10) > 0 ? parseInt(options.limit, 10) : 5;
+  const page = parseInt(options.page, 10) > 0 ? parseInt(options.page, 10) : 1;
+  const skip = (page - 1) * limit;
 
-    const collection = await baseModel.getCollection('receivings');
+  const collection = await baseModel.getCollection('receivings');
 
-    const unwindStages = [
-      { $unwind: '$items_return' },
-      { $unwind: '$items_return.returnArray' },
-      { $unwind: '$items_return.returnArray.returnValue' },
-      {
-        $set: {
-          eventDate: {
-            $convert: {
-              input: {
-                $ifNull: [
-                  '$items_return.returnArray.returnDate',
-                  '$items_return.returnArray.returnValue.return_date',
-                ],
-              },
-              to: 'date',
-              onNull: null,
-              onError: null,
+  const unwindStages = [
+    { $unwind: { path: '$items_return', includeArrayIndex: 'eventIndex' } },
+    { $unwind: { path: '$items_return.returnArray', includeArrayIndex: 'returnIndex' } },
+    { $unwind: { path: '$items_return.returnArray.returnValue', includeArrayIndex: 'lineIndex' } },
+    {
+      $set: {
+        eventDate: {
+          $convert: {
+            input: {
+              $ifNull: [
+                '$items_return.returnArray.returnDate',
+                '$items_return.returnArray.returnValue.return_date',
+              ],
             },
+            to: 'date',
+            onNull: null,
+            onError: null,
           },
         },
       },
-      { $match: { eventDate: { $gte: new Date(fromDate), $lte: new Date(toDate) } } },
-    ];
+    },
+    { $match: { eventDate: { $gte: new Date(fromDate), $lte: new Date(toDate) } } },
+  ];
 
-    if (value.search) {
-      const literal = new RegExp(value.search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
-      unwindStages.push({
-        $match: {
-          $or: [
-            { receiving_id: literal },
-            { supplier_name: literal },
-            { 'items_return.returnArray.returnId': literal },
-            { 'items_return.returnArray.returnValue.return_id': literal },
-          ],
-        },
-      });
-    }
+  if (value.search) {
+    const literal = new RegExp(value.search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+    const textFilter = {
+      $match: {
+        $or: [
+          { receiving_id: literal },
+          { supplier_name: literal },
+          { 'items_return.returnArray.returnId': literal },
+          { 'items_return.returnArray.returnValue.return_id': literal },
+        ],
+      },
+    };
+    // Searching a line reference in the register must retain the entire credit.
+    if (byItem) unwindStages.push(textFilter);
+    else unwindStages.splice(2, 0, textFilter);
+  }
+  return { collection, matchFilter, unwindStages, skip, page, limit };
+}
 
+receivingSchema.statics.returnReceivingReportPage = async function (value = {}, options = {}) {
+  try {
+    const { collection, matchFilter, unwindStages, skip, page, limit } = await supplierReturnQuery(value, options);
     const listPipeline = [
       { $match: matchFilter },
       ...unwindStages,
@@ -575,6 +584,8 @@ receivingSchema.statics.returnReceivingReportPage = async function (value = {}, 
             id: '$_id',
             date: '$eventDate',
             event: '$items_return.returnArray.returnId',
+            eventIndex: '$eventIndex',
+            returnIndex: '$returnIndex',
             receiving_id: '$receiving_id',
             supplier_name: '$supplier_name',
             payment_mode: '$payment_mode',
@@ -598,8 +609,8 @@ receivingSchema.statics.returnReceivingReportPage = async function (value = {}, 
       {
         $sort:
           options.sort === 'new' || options.sort === 'old'
-            ? { '_id.date': options.sort === 'old' ? 1 : -1, '_id.id': -1 }
-            : { amount: -1, '_id.id': -1 },
+            ? { '_id.date': options.sort === 'old' ? 1 : -1, '_id.id': -1, '_id.eventIndex': -1, '_id.returnIndex': -1 }
+            : { amount: -1, '_id.id': -1, '_id.eventIndex': -1, '_id.returnIndex': -1 },
       },
       { $skip: skip },
       { $limit: limit },
@@ -618,6 +629,7 @@ receivingSchema.statics.returnReceivingReportPage = async function (value = {}, 
         supplier_name: id.supplier_name || '',
         payment_mode: id.payment_mode || '',
         return: Number((doc.amount || 0).toFixed(digits)),
+        return_id: id.event || '',
         currency_digits: digits,
         currency_unit: currency.currencyCode || currency.currencySymbol,
         applied_to_balance: doc.applied ?? null,
@@ -635,6 +647,8 @@ receivingSchema.statics.returnReceivingReportPage = async function (value = {}, 
             id: '$_id',
             receiving_id: '$receiving_id',
             event: '$items_return.returnArray.returnId',
+            eventIndex: '$eventIndex',
+            returnIndex: '$returnIndex',
             date: '$eventDate',
           },
         },
@@ -962,139 +976,44 @@ receivingSchema.statics.productBasedReceivingReturnReportPage = async function (
   options = {}
 ) {
   try {
-    const BaseModel = require('./base.model');
-    const baseModel = new BaseModel('receivings');
-    const { ObjectId } = require('mongodb');
-
-    const fromDate = baseModel.startingDate(
-      value.starting_date,
-      BaseModel.currentTimeZone || 'Asia/Kolkata'
-    );
-    const toDate = baseModel.endingDate(
-      value.ending_date,
-      BaseModel.currentTimeZone || 'Asia/Kolkata'
-    );
-
-    const branchIds = [];
-    if (Array.isArray(value.branchid)) {
-      value.branchid.forEach((id) => {
-        if (id && ObjectId.isValid(id)) {
-          branchIds.push(new ObjectId(id));
-        }
-      });
-    }
-
-    let licenseId = BaseModel.license;
-    if (typeof licenseId === 'string' && ObjectId.isValid(licenseId)) {
-      licenseId = new ObjectId(licenseId);
-    }
-
-    const matchFilter = {
-      receiving_status: { $in: ['PartialReturn', 'FullReturn'] },
-      updated_date: { $gte: new Date(fromDate), $lte: new Date(toDate) },
-    };
-    if (branchIds.length) matchFilter.branch_id = { $in: branchIds };
-    if (licenseId) matchFilter.license = licenseId;
-
-    const limit = parseInt(options.limit, 10) > 0 ? parseInt(options.limit, 10) : 5;
-    const page = parseInt(options.page, 10) > 0 ? parseInt(options.page, 10) : 1;
-    const skip = (page - 1) * limit;
-
-    const collection = await baseModel.getCollection('receivings');
-
-    const unwindStages = [
-      { $unwind: '$items_return' },
-      { $unwind: '$items_return.returnArray' },
-      { $unwind: '$items_return.returnArray.returnValue' },
-    ];
-
-    const listPipeline = [
-      { $match: matchFilter },
-      ...unwindStages,
-      {
-        $group: {
-          _id: {
-            item_id: '$items_return.returnArray.returnValue.item_id',
-            item_name: '$items_return.returnArray.returnValue.item_name',
-            item_code: '$items_return.returnArray.returnValue.item_code',
-            supplier_id: '$supplier_id',
-            supplier_name: '$supplier_name',
-            return_id: '$items_return.returnArray.returnValue.return_id',
-            return_date: '$updated_date',
-          },
-          total_quantity: { $sum: '$items_return.returnArray.returnValue.item_quantity' },
-          total_amount: {
-            $sum: {
-              $multiply: [
-                '$items_return.returnArray.returnValue.item_price',
-                '$items_return.returnArray.returnValue.item_quantity',
-              ],
-            },
-          },
-          count: { $sum: 1 },
-        },
-      },
-      { $sort: { total_amount: -1 } },
-      { $skip: skip },
-      { $limit: limit },
-    ];
-
-    const aggResults = await collection.aggregate(listPipeline).toArray();
-
-    const list = (aggResults || []).map((doc) => {
-      const id = doc._id || {};
-      const formatDate = (date) => {
-        if (!date) return '';
-        const d = new Date(date);
-        return (
-          d
-            .toLocaleDateString('en-US', {
-              month: '2-digit',
-              day: '2-digit',
-              year: 'numeric',
-            })
-            .replace(/\//g, '/') +
-          ' ' +
-          d
-            .toLocaleTimeString('en-US', {
-              hour: '2-digit',
-              minute: '2-digit',
-              hour12: true,
-            })
-            .toLowerCase()
-            .replace(/\s/g, ' ')
-        );
-      };
-
+    const { collection, matchFilter, unwindStages, skip, page, limit } = await supplierReturnQuery(value, options, true);
+    // Page actual return lines. A SKU can occur on several different credits.
+    const source = [{ $match: matchFilter }, ...unwindStages];
+    const sort = ['new', 'old'].includes(options.sort)
+      ? { eventDate: options.sort === 'old' ? 1 : -1 } : { amount: -1 };
+    const docs = await collection.aggregate([
+      ...source,
+      { $project: {
+        eventIndex: 1, returnIndex: 1, lineIndex: 1, eventDate: 1, supplier_id: 1, supplier_name: 1,
+        receiptCurrency: returnCurrencyFields,
+        line: '$items_return.returnArray.returnValue',
+        amount: { $convert: {
+          input: '$items_return.returnArray.returnValue.total_amount', to: 'double', onError: null, onNull: null,
+        } },
+      } },
+      { $sort: { ...sort, _id: -1, eventIndex: -1, returnIndex: -1, lineIndex: 1 } },
+      { $skip: skip }, { $limit: limit },
+    ]).toArray();
+    const list = docs.map((doc) => {
+      const currency = require('../utils/currency').snapshot(doc.receiptCurrency);
+      const line = doc.line;
       return {
-        _id: id.item_id?.toString() || '',
-        name: id.item_name || '',
-        total_amount: parseFloat((doc.total_amount || 0).toFixed(2)),
-        item_quantity: doc.total_quantity || 0,
-        item_code: id.item_code || '',
-        count: doc.count || 0,
-        supplier_id: id.supplier_id?.toString() || '',
-        supplier_name: id.supplier_name || '',
-        return_id: id.return_id?.toString() || '',
-        return_date: formatDate(id.return_date),
+        _id: String(line.item_id || ''),
+        name: line.item_name || '',
+        currencyDigits: currency.currencyDigits,
+        currency_unit: currency.currencyCode || currency.currencySymbol,
+        total_amount: Number.isFinite(doc.amount) ? Number(doc.amount.toFixed(currency.currencyDigits)) : null,
+        item_quantity: line.item_quantity,
+        item_code: line.item_code || '',
+        count: 1,
+        supplier_id: String(doc.supplier_id || ''),
+        supplier_name: doc.supplier_name || '',
+        return_id: String(line.return_id || ''),
+        return_date: formatDate(doc.eventDate),
       };
     });
-
-    const countPipeline = [
-      { $match: matchFilter },
-      ...unwindStages,
-      {
-        $group: {
-          _id: {
-            item_id: '$items_return.returnArray.returnValue.item_id',
-          },
-        },
-      },
-      { $count: 'total' },
-    ];
-
-    const countDocs = await collection.aggregate(countPipeline).toArray();
-    const total = (countDocs[0] && countDocs[0].total) || 0;
+    const [count] = await collection.aggregate([...source, { $count: 'total' }]).toArray();
+    const total = count?.total || 0;
 
     return {
       status: true,

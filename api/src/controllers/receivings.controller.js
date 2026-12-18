@@ -878,13 +878,22 @@ class ReceivingsController extends BaseController {
       const page = parseInt(req.query.page) > 0 ? parseInt(req.query.page) : 1;
       const options = { limit, page };
 
-      const branches = req.query['branch[]'] || req.query.branch || [];
+      const branch = req.tenantContext?.branchId || req.user.branch_id;
+      const branches = permittedReportBranches(req.query.branch || req.query['branch[]']
+        ? req : { user: req.user, tenantContext: req.tenantContext, query: { branch: String(branch) } });
+      if (!branches || !req.user.license) return this.error(res, 'Branch access required', 403);
       const data = {
-        branchid: Array.isArray(branches) ? branches : [branches],
+        branchid: branches,
+        license: req.user.license,
         starting_date: req.query.starting_date || '',
         ending_date: req.query.ending_date || '',
+        search: String(req.query.search || '').trim().slice(0, 120),
       };
-
+      if (req.query.supplierId) {
+        if (!ObjectId.isValid(req.query.supplierId)) return this.error(res, 'Invalid supplier ID', 400);
+        data.supplierId = new ObjectId(req.query.supplierId);
+      }
+      options.sort = req.query.sort;
       const result = await Receiving.productBasedReceivingReturnReportPage(data, options);
       if (result.status === true) {
         return this.success(

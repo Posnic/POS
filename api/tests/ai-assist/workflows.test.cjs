@@ -26255,9 +26255,29 @@ test('purchase return register preserves the credit split at the time of each re
   const expected=[[1.125,1.375],[0,1.25]];
   assert.deepEqual(persisted.items_return.map(r=>[r.returnArray.applied_to_balance,r.returnArray.excess_credit]),expected);
   const reportUrl='/api/receivings/returnReceivingReportTable?starting_date=2000/01/01+12:00+AM&ending_date=2099/12/31+11:59+PM&branch='+branch+'&search=CREDIT-SPLIT';
+  const productUrl=reportUrl.replace('returnReceivingReportTable','productBasedReceivingReturnDetails');
+  await receipts.updateOne({_id:insertedId},{$set:{updated_date:new Date('1998-01-01')}});
+  for(const page of [1,2]){
+    const product=await call(productUrl+'&limit=1&page='+page);
+    assert.equal(product.total,2);
+    assert.equal(product.total_pages,2);
+    assert.equal(product.list[0].total_amount,page===1?2.5:1.25);
+  }
+  await call(productUrl.replace(String(branch),'invalid'),{status:403});
+  assert.equal((await call(productUrl.replace('CREDIT-SPLIT','OTHER-RECEIPT'))).total,0);
   const register=await call(reportUrl);
   assert.deepEqual(register.list.map(r=>[r.applied_to_balance,r.excess_credit]),expected);
   await receipts.updateOne({_id:insertedId},{$unset:{'items_return.0.returnArray.applied_to_balance':'','items_return.0.returnArray.excess_credit':''}});
+  const multi={...scope,receiving_id:'MULTI-RETURN',receiving_status:'FullReturn',items_return:[{returnArray:{
+    returnId:'WHOLE-15',returnDate:new Date(),returnValue:[
+      {return_id:'FIRST-LINE',item_id:'one',total_amount:10},
+      {return_id:'OTHER-LINE',item_id:'two',total_amount:5}
+    ]}}]};
+  await receipts.insertOne(multi);
+  const whole=await call(reportUrl.replace('CREDIT-SPLIT','FIRST-LINE'));
+  assert.deepEqual(whole.list.map(row=>[row.return_id,row.count,row.return]),[['WHOLE-15',2,15]]);
+  const filtered=await call(productUrl.replace('CREDIT-SPLIT','FIRST-LINE'));
+  assert.deepEqual(filtered.list.map(row=>[row.return_id,row.total_amount]),[['FIRST-LINE',10]]);
   const legacy=await call(reportUrl);
   assert.equal(legacy.list[0].applied_to_balance,null);
   assert.equal(legacy.list[0].excess_credit,null);
@@ -26700,6 +26720,8 @@ test('supplier return retains the third decimal through approval and retry',asyn
     const saved=await receipts.findOne({_id:insertedId});
     const details=await call('/api/receivings/returnReceivingProductDetails?receiving_id='+insertedId);
     const register=await call('/api/receivings/returnReceivingReportTable?starting_date=2000/01/01+12:00+AM&ending_date=2099/12/31+11:59+PM&branch='+branch+'&search=KW-125');
+    const products=await call('/api/receivings/productBasedReceivingReturnDetails?starting_date=2000/01/01+12:00+AM&ending_date=2099/12/31+11:59+PM&branch='+branch+'&search=KW-125');
+    assert.deepEqual(products.list.map(r=>[r.currency_unit,r.currencyDigits,r.total_amount]),[['KWD',3,6.667]]);
     const line=details.list[0],entry=register.list[0];
     assert.deepEqual([line.currency_unit,line.currencyDigits,line.total_amount],['KWD',3,6.667]);
     assert.deepEqual([entry.currency_unit,entry.currency_digits,entry.return,entry.applied_to_balance,entry.excess_credit],
@@ -26739,6 +26761,80 @@ test('numbered supplier returns refuse ambiguous, deleted and foreign purchase n
   await receipts.updateOne({receiving_id:'ID-007'},{$set:{receiving_number:'NEW-007'}});
   await post('actions/confirm',{token:selected.purchase_return_token},{status:400});
   assert.equal((await db.collection('items').findOne({_id:sku})).available_quantity,10);
+});
+
+if(process.env.SUPPLIER_RETURN_WEB)test('supplier return CSV buttons download every filtered credit with original precision',async t=>{
+  const path=require('path'),root=path.resolve(__dirname,'../../../frontend');
+  const {openTill}=require('./responsive-checkout.cjs');
+  const dir=fs.mkdtempSync(path.join(process.env.SUPPLIER_RETURN_WEB,'download-'));
+  const browser=await require('puppeteer').launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN||undefined});
+  t.after(()=>browser.close());
+  const page=await browser.newPage();
+  const errors=await openTill(page,url,{width:768,height:900},{headers:{authorization:'Bearer '+token,'x-branch-id':String(branch)}});
+  const cdp=await page.createCDPSession();
+  await cdp.send('Page.setDownloadBehavior',{behavior:'allow',downloadPath:dir});
+  const supplier='Café #5, "Tea"';
+  const doc={...scope,supplier_name:supplier,receiving_id:'CSV-193',currency_code:'KWD',currency_digits:3,
+    receiving_status:'FullReturn',items_return:[1,2].map(i=>({returnArray:{
+      returnId:'RET-'+i,returnDate:new Date('2026-04-0'+i),applied_to_balance:1.125,excess_credit:5.542,
+      returnValue:[{item_name:'Tea',item_id:'SKU-1',return_id:'RET-'+i,item_quantity:2,item_price:3.333,total_amount:6.667}]
+    }}))};
+  await db.collection('receivings').insertMany([doc,{...doc,receiving_id:'OTHER-193'},{...doc,license:new ObjectId()},{...doc,branch_id:otherBranch}]);
+  const src=fs.readFileSync(path.join(root,'static/script/js/core/PosnicPro.js'),'utf8');
+  const slice=(start,end)=>src.slice(src.indexOf(start),src.indexOf(end,src.indexOf(start)));
+  await page.addScriptTag({content:'Object.assign(PosnicPro,{reportExport:{'+slice('_download: function (blob','csv: function (elId')+'},'+slice('JSONToCSVConvertor: function','/*Import files*/')+'});'});
+  await page.addScriptTag({path:path.join(root,'static/script/js/modules/js/report_receivingreturn.js')});
+  await page.addScriptTag({path:path.join(root,'static/script/js/jquery.number.min.js')});
+  await page.evaluate((template,branch)=>{
+    $('#ai-assist-chat').hide();
+    const parsed=new DOMParser().parseFromString(template,'text/html');
+    $('<input id="return_receiving_branch_value">').val(branch).appendTo('body');
+    $('<input class="view_return_receiving_report_daterange" value="2026/04/01 12:00 AM-2026/04/30 11:59 PM"><input id="return-report-query" value="CSV-193">').appendTo('body');
+    PosnicPro.appendReportTableBody=PosnicPro.paging=()=>{};
+    for(const kind of ['','product']){
+      const name='returnreceiving'+kind+'report';
+      document.body.append(document.importNode(parsed.getElementById(name+'_exportbtn'),true));
+      $('<select><option selected>1</option></select>').attr('id','view_'+name+'_per_page').appendTo('body');
+      $('<table><tbody></tbody></table>').attr('id','view_'+name).data('current_page',1).appendTo('body');
+      PosnicPro[name][name+'Table']();
+    }
+  },fs.readFileSync(path.join(root,'modules/returnreceivingReport.html'),'utf8'),String(branch));
+  for(const kind of ['','product']){
+    const name='returnreceiving'+kind+'report',button='#'+name+'_exportbtn';
+    await page.waitForSelector(button+':enabled',{visible:true,timeout:5000});
+    assert.equal(await page.$$eval('#view_'+name+' tbody tr',rows=>rows.length),1);
+    const warnings=await page.evaluate(name=>{
+      const original=PosnicPro.get,warnings=[];
+      PosnicPro.alert=(_,message)=>warnings.push(message);
+      const button=document.getElementById(name+'_exportbtn');
+      PosnicPro.get=(_,ok,fail)=>fail({responseJSON:{message:'Network unavailable'}});
+      button.click();
+      PosnicPro.get=(_,ok)=>ok({type:'success',data:{total:2,list:[{}]}});
+      button.click();
+      PosnicPro.get=original;
+      return warnings;
+    },name);
+    assert.deepEqual(warnings,['Network unavailable','Run the report first, then export it.']);
+    assert.equal(await page.$eval(button,b=>b.disabled),false);
+    await page.click(button);
+    const file=path.join(dir,kind?'return-product-reports.csv':'return-reports.csv');
+    for(let attempt=0;attempt<100 && !fs.existsSync(file);attempt++)await new Promise(resolve=>setTimeout(resolve,50));
+    const [header,...lines]=fs.readFileSync(file,'utf8').trim().split('\r\n');
+    assert.equal(lines.length,2);
+    assert.ok(header.includes('"Currency"'));
+    for(const line of lines){
+      assert.ok(line.includes('"Café #5, ""Tea"""'),line);
+      assert.ok(line.endsWith(kind?',6.667,"KWD"':',6.667,"KWD",1.125,5.542'),line);
+    }
+    if(kind)assert.deepEqual(lines.map(line=>line.split(',')[0]).sort(),['"RET-1"','"RET-2"']);
+    await page.evaluate(name=>{
+      $('#return-report-query').val('NOT-FOUND');
+      PosnicPro[name][name+'Table']();
+    },name);
+    await page.waitForSelector(button+'[hidden]:disabled',{timeout:4000});
+    await page.evaluate(()=>{$('#return-report-query').val('CSV-193');});
+  }
+  assert.deepEqual(errors,[]);
 });
 
 if(process.env.SUPPLIER_RETURN_WEB)test('numbered supplier return verifies stock, ledger and credit after browser approval',async t=>{
