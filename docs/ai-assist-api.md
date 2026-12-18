@@ -41,6 +41,8 @@ Use `GET /ask-posnic/documents?library=shop` for the shop's own sources and `GET
 
 When a help question matches several FAQ titles after normalization, AI Assist prefers a published shop answer over an imported guide. Within each library the most recent publication wins, with the highest document ID breaking ties. Only customer-visible sources qualify. Retiring an answer lets the next eligible FAQ take its place on the next lookup.
 
+To read a shop citation, send its `revision`, `chunk` and `source_version` to `GET /ask-posnic/documents/{id}` under the current sign-in. A 404 means the cited source is unavailable or changed, even if a replacement kept the same revision. A 403 means Help is unavailable to this user. Display the returned page sections when present, otherwise display the article text. Hosted and historical citations without a source version are labels only. The source version cannot authorize publication.
+
 Each page returns up to eight source summaries in `data`, ordered by descending document ID. When `next` contains an ID, pass it as `before` on the next request. Stop at `next: null`. Keep a separate cursor history for each library. To filter titles, add a URL-encoded `search` value of up to 120 characters. Search ignores case and treats punctuation literally. Reset both cursor histories when the search or signed-in context changes.
 
 For example, `GET /ask-posnic/documents?library=shop&search=Tea%20%5B500%5D` finds shop titles containing “Tea [500]”. The legacy request without query parameters still returns at most 200 recently updated sources across both libraries.

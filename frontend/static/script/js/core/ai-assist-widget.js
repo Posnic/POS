@@ -402,7 +402,7 @@ $(function () {
             if(scope!==scopeRevision)throw Error('The active sign-in or outlet changed.');
         }
         const issuedScope=scopeRevision;
-        return new Promise((resolve,reject) => PosnicPro.request({ url:'ask-posnic/'+url, method:method||(data?'POST':'GET'), ...(/^(?:physical-stock|transfers)\/[a-f0-9]+\/(?:confirm|cancel)$/.test(url)?{quietStatuses:[400,403,404,409,429,500,502,503,504]}:['receipt-footer','receipt-auto-print','response-language','restaurant/enable','cash-sales/preview','cash-sales/calculate'].includes(url)||/^cash-sales\/[^/]+\/(?:confirm|hold|repair-stock)$/.test(url)||/^reviews\/[a-f0-9]{24}\/confirm$/i.test(url)?{quietStatuses:[400,409,422,429,500,502,503,504]}:url.startsWith('files/')?{quietStatuses:[400,409,503]}:url==='ask'?{quietStatuses:[400,409,429]}:['reports/sales','reports/earnings','reports/tax','reports/expenses','reports/purchase-review','reports/accounts','reports/registers','reports/settlements','reports/cash-flow','reports/business-health','reports/customer-profile','reports/payment-reminders/verify','expenses/decision'].includes(url)?{quietStatuses:[400,403,409,429,500,502,503,504]}:url.startsWith('history')?{quietStatuses:[400,403,404,429,500,502,503,504]}:{}), ...(data?{data:JSON.stringify(data)}:{}) },
+        return new Promise((resolve,reject) => PosnicPro.request({ url:'ask-posnic/'+url, method:method||(data?'POST':'GET'), ...(/^(?:physical-stock|transfers)\/[a-f0-9]+\/(?:confirm|cancel)$/.test(url)?{quietStatuses:[400,403,404,409,429,500,502,503,504]}:['receipt-footer','receipt-auto-print','response-language','restaurant/enable','cash-sales/preview','cash-sales/calculate'].includes(url)||/^cash-sales\/[^/]+\/(?:confirm|hold|repair-stock)$/.test(url)||/^reviews\/[a-f0-9]{24}\/confirm$/i.test(url)?{quietStatuses:[400,409,422,429,500,502,503,504]}:url.startsWith('files/')?{quietStatuses:[400,409,503]}:url==='ask'?{quietStatuses:[400,409,429]}:['reports/sales','reports/earnings','reports/tax','reports/expenses','reports/purchase-review','reports/accounts','reports/registers','reports/settlements','reports/cash-flow','reports/business-health','reports/customer-profile','reports/payment-reminders/verify','expenses/decision'].includes(url)?{quietStatuses:[400,403,409,429,500,502,503,504]}:(url.startsWith('history')||url.startsWith('documents/'))?{quietStatuses:[400,403,404,429,500,502,503,504]}:{}), ...(data?{data:JSON.stringify(data)}:{}) },
             r => r?.type==='success'?resolve(r.data):reject(Object.assign(new Error(r?.message || 'Request failed.'),{code:r?.code})),
             xhr => {
                 const error=Object.assign(new Error(xhr?.responseJSON?.message || 'AI Assist is unavailable.'),{code:xhr?.responseJSON?.code,status:xhr?.status,retrySeconds:xhr?.responseJSON?.retry_after_seconds,requestRoute:url,unavailableLine:xhr?.responseJSON?.unavailable_line,canRepairStock:xhr?.responseJSON?.can_repair_stock===true,reviewNumber:xhr?.responseJSON?.review_number,itemPicker:xhr?.responseJSON?.item_picker});
@@ -3624,6 +3624,51 @@ $(function () {
         refreshApprovalButtons();
     }
 
+    function openSource(opener, citation) {
+        if(reportWorkspace || !opener.isConnected)return;
+        const dialog=$('<dialog class="assist-source-reader">').attr('aria-label',citation.title).appendTo(panel);
+        const top=$('<div class="assist-source-heading">').appendTo(dialog);
+        $('<strong dir="auto">').text(citation.title).appendTo(top);
+        const close=$('<button type="button" autofocus>').html(icon('close'))
+            .attr('aria-label',i18n.t('lang_close','Close')).appendTo(top);
+        const body=$('<div class="assist-source-body" tabindex="0" role="region">')
+            .attr('aria-label',i18n.t('lang_reference_title','Reference')).appendTo(dialog);
+        function finish(restore=true) {
+            if(reportWorkspace!==finish)return;
+            reportWorkspace=null;
+            if(dialog[0].open)dialog[0].close();
+            dialog.remove();
+            if(restore && opener.isConnected)opener.focus({preventScroll:true});
+        }
+        reportWorkspace=finish;
+        close.on('click',()=>finish());
+        dialog.on('cancel',e=>{e.preventDefault();finish();}).on('close',()=>finish())
+            .on('keydown',e=>e.stopPropagation());
+        dialog[0].showModal();
+        async function load(){
+            if(body.find('button').length)close.trigger('focus');
+            body.empty().attr('aria-busy','true');
+            const status=$('<p role="status">').text(i18n.t('lang_assist_response_wait','Waiting for response')).appendTo(body);
+            try{
+                const query=new URLSearchParams({revision:citation.revision,chunk:citation.chunk,source_version:citation.source_version});
+                const source=await request('documents/'+citation.document_id+'?'+query);
+                if(reportWorkspace!==finish)return;
+                if(source?.source_version!==citation.source_version || source._id!==citation.document_id ||
+                   source.title!==citation.title || typeof source.content!=='string')throw Error();
+                status.remove();
+                const sections=source.sections?.length?source.sections:[{text:source.content}];
+                for(const section of sections){
+                    if(section.page!=null)$('<strong>').text(i18n.t('lang_page','Page')+' '+section.page).appendTo(body);
+                    $('<p dir="auto">').text(section.text).appendTo(body);
+                }
+            }catch{
+                if(reportWorkspace!==finish)return;
+                status.text(i18n.t('lang_unavailable','Unavailable'));
+                $('<button type="button">').text(i18n.t('lang_retry','Retry')).one('click',load).appendTo(body);
+            }finally{body.attr('aria-busy','false');}
+        }
+        load();
+    }
     function answerLine(reply) {
         if(!completeBatch(reply))return;
         if(!consistentQuoteFunnel(reply)){
@@ -3683,13 +3728,24 @@ $(function () {
         for(const [index,citation] of citations.entries()){
             if(used.size&&!used.has(index))continue;
             const title=String(citation?.title||'').trim().replace(/\s+/g,' ');
-            if(title)titles.set(title.toLowerCase(),title);
+            if(!title)continue;
+            const readable=/^[a-f0-9]{24}$/.test(citation.document_id) &&
+                /^[a-f0-9]{64}$/.test(citation.source_version) && Number.isSafeInteger(citation.chunk);
+            const key=readable?citation.document_id:title.toLowerCase();
+            if(!titles.has(key))titles.set(key,{title,citation,readable});
         }
         if(!titles.size)return;
-        const details=$('<details class="assist-references">').appendTo(feed);
-        $('<summary>').text(i18n.t('lang_reference_title','Reference')+' ('+titles.size+')').appendTo(details);
-        const list=$('<ul>').appendTo(details);
-        for(const title of titles.values())$('<li>').text(title).appendTo(list);
+        const sources=$('<div class="assist-references">').appendTo(feed);
+        $('<span>').text(i18n.t('lang_reference_title','Reference')).appendTo(sources);
+        for(const {title,citation,readable} of titles.values()){
+            if(!readable){
+                $('<span dir="auto">').text(title).appendTo(sources);
+                continue;
+            }
+            const button=$('<button type="button" aria-haspopup="dialog">').html(icon('folder'))
+                .on('click',function(){openSource(this,citation);}).appendTo(sources);
+            $('<span dir="auto">').text(title).appendTo(button);
+        }
     }
     function reset() {
         reportWorkspace?.(false);

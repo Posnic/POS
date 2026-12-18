@@ -1784,6 +1784,7 @@ class AskPosnicController {
             hostedKnowledge?.citations ||
             matches.map((match) => ({
               document_id: match.document_id,
+              source_version: match.source_version,
               title: match.title,
               revision: match.revision,
               chunk: match.chunk,
@@ -2621,6 +2622,7 @@ class AskPosnicController {
     const data = await platform.getDocument(req, req.params.id, {
       revision: req.query?.revision,
       chunk: req.query?.chunk,
+      sourceVersion: req.query?.source_version,
       review,
     });
     return res.status(data ? 200 : 404).json({

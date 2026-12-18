@@ -145,6 +145,13 @@ function documentReviewVersion(doc) {
     .digest('hex');
 }
 
+// A shared guide can be replaced without changing its public revision label.
+function sourceVersion(doc) {
+  return crypto.createHash('sha256')
+    .update(JSON.stringify([doc._id, doc.title, doc.revision, doc.content, doc.page_map]))
+    .digest('hex');
+}
+
 async function getDocument(req, id, options = {}) {
   if (!ObjectId.isValid(String(id))) return null;
   const doc = await (
@@ -173,6 +180,10 @@ async function getDocument(req, id, options = {}) {
   if (options.review === true) {
     doc.review_version = documentReviewVersion(doc);
     delete doc.review_generation;
+  }
+  if (!options.review) {
+    doc.source_version = sourceVersion(doc);
+    if (options.sourceVersion !== undefined && options.sourceVersion !== doc.source_version) return null;
   }
   return { ...doc, ...(sections.length ? { pages, sections } : {}) };
 }
@@ -427,7 +438,7 @@ async function currentMatches(req, matches) {
     )
       continue;
     if (match.manual) {
-      if (manualAnswer(doc) === match.text) kept.push(match);
+      if (manualAnswer(doc) === match.text) kept.push({ ...match, source_version: sourceVersion(doc) });
       continue;
     }
     const text = match.exact ? doc.content : (doc.chunks || chunks(doc.content))[match.chunk];
@@ -436,7 +447,7 @@ async function currentMatches(req, matches) {
       text.includes(match.text) &&
       (!match.context || contextForChunk(doc, match.chunk) === match.context)
     )
-      kept.push({ ...match, pages: pageMap.forChunk(doc, match.chunk) });
+      kept.push({ ...match, source_version: sourceVersion(doc), pages: pageMap.forChunk(doc, match.chunk) });
   }
   return kept;
 }

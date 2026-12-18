@@ -478,6 +478,7 @@ test('published FAQ answers prefer current shop policy across library pages and 
     assert.equal(verified,true);
     assert.equal(citations.length,1);
     assert.equal(citations[0].title,expected.title);
+    assert.match(citations[0].source_version,/^[a-f0-9]{64}$/);
     results.push({answer,mode,citations,verified});
   };
   const status=async (doc,status)=>{
@@ -491,6 +492,48 @@ test('published FAQ answers prefer current shop policy across library pages and 
     const {page,panel}=await openReviewWidget(t,width,dir,question,false);
     await page.waitForFunction(text=>document.body.innerText.includes(text),{},latest.content);
     await panel.screenshot({path:path.join(dir,'FAQ-'+width+'.png')});
+    const opener='.assist-references button',reader='.assist-source-reader';
+    await page.waitForSelector(opener);
+    await page.focus(opener);
+    await page.keyboard.press('Enter');
+    const waitSource=text=>page.waitForFunction((sel,value)=>document.querySelector(sel)?.innerText.includes(value),{},reader,text);
+    await waitSource(latest.content);
+    assert.ok(await page.$eval(reader,d=>d.open && d.contains(document.activeElement) &&
+      d.scrollWidth<=d.clientWidth && d.getBoundingClientRect().bottom<=innerHeight));
+    await page.screenshot({path:path.join(dir,'Source-'+width+'.png')});
+    await page.keyboard.press('Escape');
+    await page.waitForSelector(reader,{hidden:true});
+    assert.ok(await page.$eval(opener,b=>document.activeElement===b));
+    if(width===390){
+      await docs.updateOne({_id:latest._id},{$set:{content:'Replacement with the same revision.'}});
+      await page.click(opener);
+      await waitSource('Unavailable');
+      assert.ok(!(await page.$eval(reader,d=>d.textContent)).includes('Replacement'));
+      assert.equal(await page.evaluate(()=>window.events.filter(e=>e.route.startsWith('ask-posnic/documents/')).at(-1).status),404);
+      await page.screenshot({path:path.join(dir,'Changed-'+width+'.png')});
+      await docs.updateOne({_id:latest._id},{$set:{content:latest.content}});
+      await page.click(reader+' .assist-source-body button');
+      await waitSource(latest.content);
+      await page.click(reader+' .assist-source-heading button');
+      await page.waitForSelector(reader,{hidden:true});
+    }
+    if(width===320 || width===768){
+      const prefs=db.collection('ask_posnic_preferences');
+      const policy=await prefs.findOne({license:String(license)});
+      if(width===320)await status(latest,'retired');
+      else await prefs.updateOne({license:String(license)},{$set:{help_enabled:false}},{upsert:true});
+      try{
+        await page.click(opener);
+        await waitSource('Unavailable');
+        assert.equal(await page.evaluate(()=>window.events.filter(e=>e.route.startsWith('ask-posnic/documents/')).at(-1).status),
+          width===320?404:403);
+        assert.ok(!(await page.$eval(reader,d=>d.textContent)).includes(latest.content));
+      }finally{
+        if(width===320)await status(latest,'published');
+        else if(policy)await prefs.replaceOne({_id:policy._id},policy);
+        else await prefs.deleteOne({license:String(license)});
+      }
+    }
     await page.close();
   }
   await status(latest,'retired');
@@ -2487,7 +2530,8 @@ test('grounded chat lists only verified sources and invalidates a retired passag
   const text='Prepare a winter catalogue by selecting seasonal goods.';
   const {insertedIds}=await docs.insertMany([
     {...common,title:'Prepare winter catalogue',content:'Winter catalogue printing is optional. Prepare a winter catalogue preview.'},
-    {...common,title:'Seasonal products',content:text},
+    {...common,title:'Seasonal products',kind:'pdf',
+      ...require('../../src/services/knowledge-page-map').fromPages([{num:3,text}],5)},
   ]);
   t.after(()=>docs.deleteMany({_id:{$in:Object.values(insertedIds)}}));
   t.mock.method(ai,'available',async()=>true);
@@ -2515,6 +2559,13 @@ test('grounded chat lists only verified sources and invalidates a retired passag
     assert.equal(reply.source,'Seasonal products');
     assert.equal(reply.answer,text+' [1]');
     assert.deepEqual(reply.citations.map(c=>c.document_id),[String(insertedIds[1])]);
+    const [citation]=reply.citations;
+    assert.match(citation.source_version,/^[a-f0-9]{64}$/);
+    assert.deepEqual(citation.pages,[3]);
+    const query=new URLSearchParams({revision:citation.revision,chunk:citation.chunk,source_version:citation.source_version});
+    const source=await call(assistant+'documents/'+citation.document_id+'?'+query,{bearer:staffToken});
+    assert.equal(source.source_version,citation.source_version);
+    assert.deepEqual(source.sections,[{page:3,text}]);
     assert.equal(calls.length,2);
   }
   retire=true;
@@ -17759,7 +17810,7 @@ async function openReviewWidget(t,width,dir,prompt,buttonLabel='Preview full ref
     window.PosnicPro={i18n:{t:(_,fallback)=>fallback},local:{get:k=>k==='branch_id_set'?outlet:null},
       request:async(o,ok,fail)=>{
         const delivery=o.url.startsWith('ask-posnic/deliveries/');
-        if(!delivery && !/^ask-posnic\/actions\/[a-f0-9]{24}(?:\/resume)?$/.test(o.url) && !o.url.startsWith('ask-posnic/actions?') && !o.url.startsWith('ask-posnic/cash-sales/') && !o.url.startsWith('ask-posnic/catalog/') && !o.url.startsWith('ask-posnic/history') && !o.url.startsWith('ask-posnic/reviews/') && !o.url.startsWith('ask-posnic/receipts/') && !['ask-posnic/purchases/search','ask-posnic/reports/item-options','ask-posnic/reports/catalog','ask-posnic/expenses/decision','ask-posnic/reports/payment-reminders/verify','ask-posnic/reports/purchase-review','ask-posnic/reports/sales','ask-posnic/reports/supplier-prices','ask-posnic/access','ask-posnic/ask','ask-posnic/invoices/payment','ask-posnic/quotes/invoice','ask-posnic/actions/draft','ask-posnic/actions/confirm'].includes(o.url))
+        if(!delivery && !(o.method==='GET' && /^ask-posnic\/documents\/[a-f0-9]{24}\?revision=[^&]+&chunk=\d+&source_version=[a-f0-9]{64}$/.test(o.url)) && !/^ask-posnic\/actions\/[a-f0-9]{24}(?:\/resume)?$/.test(o.url) && !o.url.startsWith('ask-posnic/actions?') && !o.url.startsWith('ask-posnic/cash-sales/') && !o.url.startsWith('ask-posnic/catalog/') && !o.url.startsWith('ask-posnic/history') && !o.url.startsWith('ask-posnic/reviews/') && !o.url.startsWith('ask-posnic/receipts/') && !['ask-posnic/purchases/search','ask-posnic/reports/item-options','ask-posnic/reports/catalog','ask-posnic/expenses/decision','ask-posnic/reports/payment-reminders/verify','ask-posnic/reports/purchase-review','ask-posnic/reports/sales','ask-posnic/reports/supplier-prices','ask-posnic/access','ask-posnic/ask','ask-posnic/invoices/payment','ask-posnic/quotes/invoice','ask-posnic/actions/draft','ask-posnic/actions/confirm'].includes(o.url))
           return ok({type:'success',data:{}});
         const res=await fetch('/api/'+o.url,{method:o.method,body:o.data,headers:{authorization:'Bearer '+token,'x-branch-id':outlet,'content-type':'application/json'}});
         const json=await res.json();

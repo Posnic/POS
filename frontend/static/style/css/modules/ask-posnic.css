@@ -1095,9 +1095,38 @@
   #ai-assist-chat header button { width: 30px; }
 }
 
-#ai-assist-chat .assist-references { margin: 2px 0 8px; font-size: 0.875em; }
-#ai-assist-chat .assist-references summary { width: fit-content; cursor: pointer; }
-#ai-assist-chat .assist-references ul { margin: 4px 0; padding-inline-start: 1.5em; }
+#ai-assist-chat .assist-references {
+  display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:4px 0 10px;
+  font-size:.9em; overflow-wrap:anywhere;
+}
+#ai-assist-chat .assist-references > span:first-child { font-weight:600; }
+#ai-assist-chat .assist-references button, #ai-assist-chat .assist-source-reader button {
+  min-height:44px; min-width:44px; max-width:100%; display:inline-flex; align-items:center;
+  justify-content:center; gap:8px; padding:8px 12px; border:1px solid var(--bs-border-color,#bac8d6);
+  border-radius:10px; color:inherit; background:color-mix(in srgb,var(--assist-accent,#286ab7) 6%,var(--theme-card-bg,#fff));
+  font:inherit; font-weight:500; cursor:pointer; white-space:normal; text-align:start; overflow-wrap:anywhere;
+}
+#ai-assist-chat .assist-references svg { flex:none; }
+#ai-assist-chat :is(.assist-references,.assist-source-reader) button:hover { border-color:var(--assist-accent,#286ab7); }
+#ai-assist-chat :is(.assist-references,.assist-source-reader) :focus-visible {
+  outline:2px solid var(--assist-accent,#286ab7); outline-offset:-3px;
+}
+#ai-assist-chat .assist-source-reader[open] {
+  position:fixed; inset:0; box-sizing:border-box; margin:auto; padding:0; width:min(600px,94vw);
+  max-height:85dvh; display:flex; flex-direction:column; border:1px solid var(--bs-border-color,#bac8d6);
+  border-radius:16px; background:var(--theme-card-bg,#fff); color:inherit; font:inherit;
+  box-shadow:0 16px 60px #101c3833; overflow-wrap:anywhere;
+}
+.assist-source-reader::backdrop { background:rgb(12 24 42 / 45%); }
+#ai-assist-chat .assist-source-heading {
+  display:flex; align-items:center; gap:12px; justify-content:space-between; padding:12px 14px 12px 20px;
+  border-bottom:1px solid var(--bs-border-color,#d4dce6);
+}
+#ai-assist-chat .assist-source-heading strong { max-height:20dvh; overflow:auto; font-size:1.1em; }
+#ai-assist-chat .assist-source-body { overflow:auto; overscroll-behavior:contain; padding:20px; line-height:1.65; }
+#ai-assist-chat .assist-source-body p { white-space:pre-wrap; margin:0 0 12px; }
+#ai-assist-chat .assist-source-body p:last-child { margin-bottom:0; }
+
 
 #v-pills-ai { --assist-border:var(--border-color,#d7e0ea); }
 #v-pills-ai .assist-settings-title { display:flex;align-items:center;gap:14px;padding:8px 0 22px; }

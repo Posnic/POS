@@ -491,12 +491,15 @@ function buildSpec(groups, validators) {
         op.parameters.push(
           { name: 'review', in: 'query', description: 'Use 1 for administrator review.', schema: { type: 'string', enum: ['1'] } },
           { name: 'revision', in: 'query', schema: { type: 'string' } },
+          { name: 'source_version', in: 'query', description: 'Match a published citation or return 404 if its content changed.',
+            schema: { type: 'string', pattern: '^[a-f0-9]{64}$' } },
           { name: 'chunk', in: 'query', schema: { type: 'integer', minimum: 0 } }
         );
         op.responses[200] = { description: 'Only administrator reviews include review_version.',
           content: { 'application/json': { schema: { type: 'object', required: ['data'], properties: {
             data: { type: 'object', properties: { _id: { type: 'string' }, title: { type: 'string' },
               status: { type: 'string' }, content: { type: 'string' }, revision: { type: 'string' },
+              source_version: { type: 'string', pattern: '^[a-f0-9]{64}$' },
               review_version: { type: 'string', pattern: '^[a-f0-9]{64}$' },
             } },
           } } } } };

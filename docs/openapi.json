@@ -3729,6 +3729,15 @@
             }
           },
           {
+            "name": "source_version",
+            "in": "query",
+            "description": "Match a published citation or return 404 if its content changed.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          },
+          {
             "name": "chunk",
             "in": "query",
             "schema": {
@@ -3765,6 +3774,10 @@
                         },
                         "revision": {
                           "type": "string"
+                        },
+                        "source_version": {
+                          "type": "string",
+                          "pattern": "^[a-f0-9]{64}$"
                         },
                         "review_version": {
                           "type": "string",
