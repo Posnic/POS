@@ -49,6 +49,11 @@
 
   var ACTIONS = [
     {
+      name: 'Keyboard shortcuts', group: 'Settings', keywords: 'key bindings hotkeys keyboard shortcuts cashier',
+      visible: () => typeof PosnicPro.showKeys === 'function',
+      run: () => PosnicPro.showKeys(true),
+    },
+    {
       name: 'Print shelf / product labels', nameKey: 'lang_print_shelf_labels', group: 'Inventory',
       keywords: 'label design company name move layout MRP discount price barcode QR sticker',
       visible: function () { return aclCan('item', 'read'); },
@@ -64,12 +69,12 @@
       },
     },
     {
-      name: 'Add customer to current sale', keywords: 'new customer client birthday F3',
+      name: 'Add customer to current sale', keywords: 'new customer client birthday',
       visible: function () { return location.hash === '#/sales/new' && aclCan('sales', 'write') && aclCan('customer', 'write'); },
       run: function () { hasher.setHash('sales/customers/new'); },
     },
     {
-      name: 'Create product during sale', keywords: 'new item product F6',
+      name: 'Create product during sale', keywords: 'new item product',
       visible: function () { return location.hash === '#/sales/new' && aclCan('sales', 'write') && aclCan('item', 'write'); },
       run: function () { hasher.setHash('items/new/sale'); },
     },
@@ -907,14 +912,18 @@
       () => {},
     );
   }
-  PosnicPro.palette = { open, close, takeItem, resetSession, toggle: () => (opened ? close() : open()) };
+  function shortcutPages() {
+    return commands().filter(entry => entry.hash && !entry.control && !entry.run)
+      .map(({ hash, name, group }) => ({ hash, name, group }));
+  }
+  PosnicPro.palette = { shortcutPages, open, close, takeItem, resetSession, toggle: () => (opened ? close() : open()) };
   document.addEventListener('click', (e) => {
     if (e.target.closest('#posnic-header-search, #posnic-mobile-search')) open();
   });
   document.addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
       e.preventDefault();
-      if (!e.repeat) PosnicPro.palette.toggle();
+      if (!e.repeat && !document.querySelector('#sale_keys[open]')) PosnicPro.palette.toggle();
     }
   });
   window.addEventListener('hashchange', () => {

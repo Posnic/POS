@@ -268,7 +268,7 @@ test('sale create shortcuts resolve through the real router to the intended modu
 test('sale guide filters live actions, protects the cart and respects permissions', async () => {
   const { JSDOM } = require('jsdom');
   const html = fs.readFileSync(path.join(__dirname, '../frontend/modules/sales_write.html'), 'utf8');
-  const dom = new JSDOM(html, { url: 'https://shop.example/#/sales/new', runScripts: 'outside-only' });
+  const dom = new JSDOM(html + fs.readFileSync(path.join(__dirname, '../frontend/modals/shortcuts.html'), 'utf8'), { url: 'https://shop.example/#/sales/new', runScripts: 'outside-only' });
   const w = dom.window;
   try {
     const d = w.document;
@@ -320,5 +320,84 @@ test('sale guide filters live actions, protects the cart and respects permission
     w.PosnicPro.userACL.sales.write = false;
     press('5');
     assert.equal(discounts, 2);
+  } finally { w.close(); }
+});
+
+test('personal keys isolate cashiers and branches, protect defaults and recheck page access', async () => {
+  const { JSDOM } = require('jsdom');
+  const html = fs.readFileSync(path.join(__dirname, '../frontend/modals/shortcuts.html'), 'utf8');
+  const dom = new JSDOM(html + '<div id="items" class="page_loader"><button id="example">Remove product</button></div>', {
+    url: 'https://shop.example/#/sales/new', runScripts: 'outside-only'
+  });
+  const w = dom.window;
+  try {
+    const $ = w.$ = w.jQuery = require('jquery')(w);
+    $.expr.pseudos.visible = () => true;
+    const dialog = $('#sale_keys')[0];
+    dialog.showModal = () => { dialog.open = true; };
+    dialog.close = () => { dialog.open = false; };
+    const local = { userid: 'a', branch_id_set: 'one' };
+    const routes = [];
+    let pages = [{ hash: 'items', name: 'Products' }];
+    w.PosnicPro = { userACL: { sales: { write: true }, customer: { write: true } },
+      local: { get: k => local[k] }, palette: { shortcutPages: () => pages } };
+    w.hasher = { setHash: value => routes.push(value) };
+    w.Mousetrap = { bind() {}, stopCallback() {} };
+    w.eval(source);
+    w.document.dispatchEvent(new w.Event('DOMContentLoaded', { bubbles: true }));
+    await new Promise(resolve => w.setTimeout(resolve, 20));
+    const key = (key, altKey = false) => $(w.document).trigger($.Event('keydown', { key, altKey }));
+    w.PosnicPro.showKeys(true);
+    $('#keys_action').val('F3').trigger('change');
+    $('#keys_choice').val('F9').trigger('change');
+    assert.equal($('#keys_save').prop('disabled'), true);
+    $('#keys_choice').val('F7').trigger('change');
+    $('#keys_save').click();
+    assert.match($('#keys_result').text(), /saved/);
+    const customerRow = $('#sale_keys_list button').filter((_, el) => el.textContent.includes('Add customer'));
+    assert.equal(customerRow.find('kbd').text(), 'F7');
+    assert.match(customerRow.find('small').text(), /F3/);
+    $('#keys_group').val('nav').trigger('change');
+    $('#keys_choice').val('F7').trigger('change');
+    assert.equal($('#keys_save').prop('disabled'), true);
+    $('#keys_choice').val('Alt+J').trigger('change');
+    $('#keys_save').click();
+    dialog.close();
+    key('F3'); key('F7'); key('j', true);
+    assert.deepEqual(routes, ['sales/customers/new', 'items']);
+    pages = [];
+    key('j', true);
+    local.userid = 'b';
+    key('F7'); key('j', true);
+    local.userid = 'a';
+    local.branch_id_set = 'two';
+    key('F7');
+    assert.equal(routes.length, 2);
+    local.branch_id_set = 'one';
+    w.history.replaceState(null, '', '#/items');
+    key('F7');
+    assert.equal(routes.length, 2);
+    let clicks = 0;
+    $('#example').click(() => clicks++);
+    key('/', true);
+    $('#sale_keys_list button').first().click();
+    assert.equal(w.document.activeElement.id, 'example');
+    assert.equal(clicks, 0);
+    w.PosnicPro.showKeys(true);
+    $('#keys_group').val('page').trigger('change');
+    $('#keys_choice').val('Alt+Z').trigger('change');
+    $('#keys_save').click();
+    dialog.close();
+    $('#example').trigger('blur');
+    key('z', true);
+    assert.equal(w.document.activeElement.id, 'example');
+    assert.equal(clicks, 0);
+    w.PosnicPro.showKeys(true);
+    $('#keys_action').val('F3').trigger('change');
+    $('#keys_reset').click();
+    dialog.close();
+    w.history.replaceState(null, '', '#/sales/new');
+    key('F3'); key('F7');
+    assert.equal(routes.length, 3);
   } finally { w.close(); }
 });

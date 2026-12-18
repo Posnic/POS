@@ -246,14 +246,7 @@ PosnicPro.settings = {
         }
     },
     showShortcut: function () {
-        $('#shortcutkey').modal('show');
-        $(document).ready(function () {
-            $("#shortcutkey").on("keypress", function (e) {
-                if ((e.keyCode <= '122')) {
-                    $('#shortcutkey').modal('hide');
-                }
-            });
-        });
+        PosnicPro.showKeys(true);
     },
     restoreDetails: function (id) {
         PosnicPro.settings.restoreTableData(id);
