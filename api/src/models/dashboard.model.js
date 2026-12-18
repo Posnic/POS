@@ -423,11 +423,11 @@ class DashboardModel extends BaseModel {
     }
   }
 
-  async getDashboardBestSellingProductsModel(data) {
+  async getDashboardBestSellingProductsModel(data, fullRanking = false) {
     try {
       const salesCollection = await this.getCollection('sales');
-      const fromTimestamp = BaseModel.startingDate(data.starting_date, this.timeZone);
-      const toTimestamp = BaseModel.endingDate(data.ending_date, this.timeZone);
+      const fromTimestamp = fullRanking ? data.starting_date : BaseModel.startingDate(data.starting_date, this.timeZone);
+      const toTimestamp = fullRanking ? data.ending_date : BaseModel.endingDate(data.ending_date, this.timeZone);
       const match = this.getContextMatch({
         date: {
           $gte: new Date(fromTimestamp || 0),
@@ -455,10 +455,10 @@ class DashboardModel extends BaseModel {
         } },
         { $match: { total_qty: { $gt: 0 } } },
         { $sort: { total_qty: -1, name: 1, _id: 1 } },
-        { $limit: 5 },
+        ...(fullRanking ? [] : [{ $limit: 5 }]),
       ];
 
-      const result = await salesCollection.aggregate(pipeline).toArray();
+      const result = await salesCollection.aggregate(pipeline, {allowDiskUse:true,maxTimeMS:15000}).toArray();
       const bestSellingProducts = result.map((item) => ({
         item_name: item.name || item.sku || (typeof item._id === 'string' ? item._id : 'Unnamed item'),
         ...(item._id?.id ? { item_id: item._id.id } : {}),

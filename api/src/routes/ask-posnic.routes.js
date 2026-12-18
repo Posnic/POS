@@ -60,7 +60,7 @@ modePolicy.post([
   '/reports/cash-flow', '/reports/registers', '/reports/earnings', '/reports/business-health',
   '/reports/customer-profile', '/reports/payment-reminders/verify', '/reports/supplier-balances',
   '/reports/supplier-prices', '/reports/purchase-orders', '/reports/settlements',
-  '/reports/catalog', '/reports/sales', '/reports/item-options',
+  '/reports/product-ranking', '/reports/catalog', '/reports/sales', '/reports/item-options',
 ], continueToHandler);
 const settingsGuard = access.guard('settings');
 modePolicy.use(['/schedules', '/shop-models'], (req, res, next) =>
@@ -220,6 +220,7 @@ router.post('/reports/supplier-balances', endpoint(require('../services/ai-assis
 router.post('/reports/supplier-prices', endpoint(require('../services/ai-assist-supplier-prices').exportRows));
 router.post('/reports/purchase-orders', endpoint(require('../services/ai-assist-outstanding-orders').exportRows));
 router.post('/reports/settlements', endpoint(require('../services/ai-assist-settlements').compare));
+router.post('/reports/product-ranking', endpoint(require('../services/ai-assist-product-ranking').exportRows));
 router.post('/reports/catalog', endpoint(require('../services/ai-assist-catalog-review').exportRows));
 router.post('/reports/item-options', endpoint(require('../services/ai-assist-price-estimate').search));
 router.post(

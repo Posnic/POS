@@ -15395,7 +15395,7 @@ async function handsetFixture(t,width,forward,branchId,identity={}){
     if(pathname.endsWith('/users/kioskMobileLogin'))return route.fulfill({json:{token:'local-fixture'}});
     if(pathname.endsWith('/mobile/v1/bootstrap'))return route.fulfill({json:{shop:{...trainingShop,id:'shop1',...identity,...(branchId?{branchId}:{}),
       capabilities:{...trainingShop.capabilities,saleSync:true,aiAssist:true}},items:[]}});
-    if(!/^\/api\/ask-posnic\/(ask|access|reports\/(?:tax|business-health|item-options|catalog)|schedules(?:\/[a-f0-9]{24}(?:\/(?:pause|run|resume))?)?|checkout\/preview|cash-sales\/(?:search|preview|calculate|[a-f0-9]{24}\/(?:confirm|status|repair-stock))|quotes\/invoice|invoices\/payment|catalog\/[a-f0-9]{24}|reviews\/[a-f0-9]{24}\/(?:confirm|cancel)|supplier-payments\/(?:review|confirm|status)|deliveries\/(?:review|confirm|status)|history\/(?:manage|[a-f0-9]{24})|actions\/(?:confirm|[a-f0-9]{24})|receipts\/[a-f0-9]{24}\/refund-(preview|confirm|status))$/.test(pathname))return route.fulfill({status:404,json:{}});
+    if(!/^\/api\/ask-posnic\/(ask|access|reports\/(?:tax|business-health|item-options|catalog|product-ranking)|schedules(?:\/[a-f0-9]{24}(?:\/(?:pause|run|resume))?)?|checkout\/preview|cash-sales\/(?:search|preview|calculate|[a-f0-9]{24}\/(?:confirm|status|repair-stock))|quotes\/invoice|invoices\/payment|catalog\/[a-f0-9]{24}|reviews\/[a-f0-9]{24}\/(?:confirm|cancel)|supplier-payments\/(?:review|confirm|status)|deliveries\/(?:review|confirm|status)|history\/(?:manage|[a-f0-9]{24})|actions\/(?:confirm|[a-f0-9]{24})|receipts\/[a-f0-9]{24}\/refund-(preview|confirm|status))$/.test(pathname))return route.fulfill({status:404,json:{}});
     const body=request.postDataJSON()||{};
     return forward(route,request,pathname,body);
   });
@@ -18171,7 +18171,7 @@ async function openReviewWidget(t,width,dir,prompt,buttonLabel='Preview full ref
     window.PosnicPro={i18n:{t:(_,fallback)=>fallback},local:{get:k=>k==='branch_id_set'?outlet:null},
       request:async(o,ok,fail)=>{
         const delivery=o.url.startsWith('ask-posnic/deliveries/');
-        if(!delivery && !(o.method==='GET' && /^ask-posnic\/documents\/[a-f0-9]{24}\?revision=[^&]+&chunk=\d+&source_version=[a-f0-9]{64}$/.test(o.url)) && !/^ask-posnic\/actions\/[a-f0-9]{24}(?:\/resume)?$/.test(o.url) && !o.url.startsWith('ask-posnic/actions?') && !o.url.startsWith('ask-posnic/cash-sales/') && !o.url.startsWith('ask-posnic/catalog/') && !o.url.startsWith('ask-posnic/history') && !o.url.startsWith('ask-posnic/reviews/') && !o.url.startsWith('ask-posnic/receipts/') && !['ask-posnic/checkout/preview','ask-posnic/purchases/search','ask-posnic/reports/item-options','ask-posnic/reports/catalog','ask-posnic/expenses/decision','ask-posnic/reports/payment-reminders/verify','ask-posnic/reports/purchase-review','ask-posnic/reports/sales','ask-posnic/reports/supplier-prices','ask-posnic/access','ask-posnic/ask','ask-posnic/invoices/payment','ask-posnic/quotes/invoice','ask-posnic/actions/draft','ask-posnic/actions/confirm'].includes(o.url))
+        if(!delivery && !(o.method==='GET' && /^ask-posnic\/documents\/[a-f0-9]{24}\?revision=[^&]+&chunk=\d+&source_version=[a-f0-9]{64}$/.test(o.url)) && !/^ask-posnic\/actions\/[a-f0-9]{24}(?:\/resume)?$/.test(o.url) && !o.url.startsWith('ask-posnic/actions?') && !o.url.startsWith('ask-posnic/cash-sales/') && !o.url.startsWith('ask-posnic/catalog/') && !o.url.startsWith('ask-posnic/history') && !o.url.startsWith('ask-posnic/reviews/') && !o.url.startsWith('ask-posnic/receipts/') && !['ask-posnic/checkout/preview','ask-posnic/purchases/search','ask-posnic/reports/item-options','ask-posnic/reports/product-ranking','ask-posnic/reports/catalog','ask-posnic/expenses/decision','ask-posnic/reports/payment-reminders/verify','ask-posnic/reports/purchase-review','ask-posnic/reports/sales','ask-posnic/reports/supplier-prices','ask-posnic/access','ask-posnic/ask','ask-posnic/invoices/payment','ask-posnic/quotes/invoice','ask-posnic/actions/draft','ask-posnic/actions/confirm'].includes(o.url))
           return ok({type:'success',data:{}});
         const res=await fetch('/api/'+o.url,{method:o.method,body:o.data,headers:{authorization:'Bearer '+token,'x-branch-id':outlet,'content-type':'application/json'}});
         const json=await res.json();
@@ -44631,4 +44631,134 @@ test('stock snapshots distinguish exact zero and depleted quantities at page bou
     assert.equal(after,null);
     assert.deepEqual(received,rows);
   }
+});
+
+async function rankedFixture(kind){
+  const margin=kind==='margin', best=kind==='best';
+  const question=margin?'Which products have the highest profit margins?':
+    best?'What are my best-selling products?':'What are my worst-selling products?';
+  const products=Array.from({length:margin?503:15},(_,i)=>({...scope,_id:new ObjectId(),name:'Product '+i,
+    itemid:'SKU'+i,track_inventory:true,available_quantity:10,unit:'pack'}));
+  await db.collection('items').insertMany(products);
+  const items=products.slice(0,margin?503:14).map((p,i)=>({item_id:String(p._id),item_name:p.name,item_sku:p.itemid,
+    item_quantity:i+1,total_amount:1000,company_price_total:i+1,tax_amount:0}));
+  const sale={...scope,date:new Date(),sale_process:'Add',payment_status:'Paid',currencyCode:'INR',currencyDigits:2,items};
+  const {insertedId}=await db.collection('sales').insertOne(sale);
+  const expected=margin?products.map((p,i)=>['INR',p.name,i+1,1000,i+1,(999-i)/10]):
+    best?products.slice(0,14).map((p,i)=>[p.name,i+1]).reverse():
+    [['Product 14',0,10,'pack'],...products.slice(0,14).map((p,i)=>[p.name,i+1,10,'pack'])];
+  const change=()=>db.collection('sales').updateOne({_id:insertedId},{$set:margin?{'items.502.company_price_total':505}:
+    best?{'items.0.item_quantity':0.5}:{'items.13.item_quantity':15}});
+  const verify=csv=>{
+    const rows=csv.replace(/^\uFEFF/,'').trim().split(/\r?\n/);
+    assert.equal(rows.length,expected.length+1);
+    rows.shift();
+    for(const row of expected)assert.equal(rows.shift(),row.map(v=>'"'+v+'"').join(','));
+  };
+  return {question,expected,change,verify};
+}
+
+test('ranked CSV checks scoped totals before and after changes',async()=>{
+  for(const kind of ['best','worst','margin']){
+    const {question,expected,change}=await rankedFixture(kind);
+    const report=await ask(question);
+    assert.equal(report.ranking_export?.count,expected.length,JSON.stringify(report).slice(0,390));
+    const {from,to}=report.scope;
+    const body={intent:report.intent,from,to,report_branch:String(branch),check:report.ranking_export.check};
+    const data=await post('reports/product-ranking',body);
+    for(const [i,row] of expected.entries())assert.deepEqual(data.rows[i],row);
+    await post('reports/product-ranking',{...body,report_branch:String(otherBranch)},{status:403});
+    await post('reports/product-ranking',{...body,from:'invalid'},{status:400});
+    await change();
+    await post('reports/product-ranking',body,{status:409});
+    await db.collection('sales').deleteMany(scope);
+    await db.collection('items').deleteMany(scope);
+  }
+});
+
+if(process.env.ASSIST_HANDSET_ROOT)for(const kind of ['best','worst','margin'])for(const width of [320,390,667,768])
+test('ranked CSV '+kind+' on mobile verifies every page at '+width,async t=>{
+  const {question,expected,change,verify}=await rankedFixture(kind);
+  const shop=require('../../src/utils/mobile-shop-id')(license);
+  const trace=[];
+  const {page,login,btn,dir}=await handsetFixture(t,width,async(route,request,pathname,body)=>{
+    const res=await nativeFetch(url+pathname,{method:request.method(),body:request.postData()||undefined,
+      headers:{authorization:'Bearer '+token,'x-posnic-assist-scope':request.headers()['x-posnic-assist-scope'],'content-type':'application/json'}});
+    const json=await res.json();
+    if(!pathname.endsWith('/access'))trace.push({pathname,status:res.status,body,data:json.data});
+    await route.fulfill({status:res.status,json});
+  },String(branch),{id:shop,staffId:String(owner)});
+  const base=path.join(dir,kind+'Mobile-'+width);
+  const capture=async (phase,el)=>{
+    await el.evaluate(node=>node.scrollIntoView({block:'center'}));
+    await page.screenshot({path:base+'-'+phase+'.png'});
+  };
+  try{
+    await login();
+    await page.getByTestId('assist-question').fill(question);
+    await btn('Send').click();
+    const save=btn('Save full report as CSV');
+    await save.waitFor();
+    assert.deepEqual(trace[0].data.ranking_export.count,expected.length);
+    await capture('preview',save);
+    const pending=page.waitForEvent('download');
+    await save.click();
+    await (await pending).saveAs(base+'.csv');
+    verify(fs.readFileSync(base+'.csv','utf8'));
+    await capture('saved',save);
+    await change();
+    let second=false;
+    page.on('download',()=>{second=true});
+    await save.click();
+    const message=page.getByText(/figures changed/).last();
+    await message.waitFor();
+    await capture('changed',message);
+    assert.equal(second,false);
+    assert.deepEqual(trace.slice(1).map(x=>x.status),[200,409]);
+    fs.writeFileSync(base+'.json',JSON.stringify({question,expected,trace},null,2));
+  }catch(err){
+    console.log('RANKING',trace.map(e=>e.pathname), (await page.locator('body').innerText()).slice(-460));
+    throw err;
+  }
+});
+
+if(process.env.ASSIST_STOCK_WEB)for(const kind of ['best','worst','margin'])for(const width of [320,390,768,1440])
+test('ranked CSV '+kind+' on web verifies every page at '+width,async t=>{
+  const {question,expected,change,verify}=await rankedFixture(kind);
+  const dir=process.env.ASSIST_STOCK_WEB,base=path.join(dir,kind+'Web-'+width);
+  const {page,panel,audit,clickText,waitText}=await openReviewWidget(t,width,dir,question,false,width<500?700:910);
+  const capture=async phase=>{
+    if(phase!=='preview'){
+      await page.$eval('.assist-ranking-download',el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+      assert.ok(await page.$eval('.assist-ranking-download button',el=>{
+        const rect=el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2));
+      }));
+    }
+    await audit('ranked-'+kind+'-'+phase);
+    assert.ok(await page.$eval('.assist-feed',el=>el.scrollWidth<=el.clientWidth+1));
+    await panel.screenshot({path:base+'-'+phase+'.png'});
+  };
+  await waitText('.assist-ranking-download','Download full CSV').catch(async error=>{
+    console.log('ranking controls',await page.evaluate(()=>[document.body.innerText.slice(-420),window.events.map(e=>e.route)]));
+    throw error;
+  });
+  await capture('preview');
+  await clickText('Download full CSV');
+  await waitText('.assist-ranking-download','CSV downloaded.');
+  await page.waitForFunction(()=>!!window.exported);
+  const csv=await page.evaluate(()=>window.exported);
+  verify(csv);
+  fs.writeFileSync(base+'.csv',csv);
+  await capture('saved');
+  await change();
+  await page.evaluate(()=>{window.exported=null});
+  await clickText('Download full CSV');
+  await waitText('.assist-ranking-download','Product ranking changed');
+  await capture('changed');
+  assert.equal(await page.evaluate(()=>window.exported),null);
+  const trace=await page.evaluate(()=>window.events.filter(e=>e.route!=='ask-posnic/access'));
+  assert.deepEqual(trace[0].response.ranking_export.count,expected.length);
+  assert.deepEqual(trace[1].response.rows,expected);
+  fs.writeFileSync(base+'.json',JSON.stringify({question,expected,trace},null,2));
 });

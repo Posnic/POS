@@ -19,7 +19,7 @@ const number = (value) => ({ $convert: { input: value, to: 'double', onError: 0,
 const segments = require('./ai-assist-customer-segments');
 const stockQuery = require('../utils/stock-report-query');
 
-async function read(model, range, intent) {
+async function read(model, range, intent, fullRanking = false) {
   const match = scopedMatch(model, range);
   const sales = await model.getCollection('sales');
   let pipeline;
@@ -74,10 +74,10 @@ async function read(model, range, intent) {
         },
       },
       { $match: { stock: { $gt: 0 }, ...(intent === 'no_sale_items' ? { units: 0 } : {}) } },
-      { $facet: {
+      ...(fullRanking ? [rank] : [{ $facet: {
         rows: top, count,
         ...(combined ? { unsoldRows: [unsold, ...top], unsoldCount: [unsold, ...count] } : {}),
-      } },
+      } }]),
     ];
   } else if (intent === 'category_performance') {
     return require('./ai-assist-category-revenue').read(model,sales,match);
@@ -85,6 +85,7 @@ async function read(model, range, intent) {
     return segments.read(model,sales,match);
   } else throw new Error('Unsupported commerce insight.');
   const result = await stockQuery(sales, pipeline);
+  if (fullRanking) return stockRows({rows:result,count:[{value:result.length}]});
   const data = result[0] || {};
   if (intent === 'inventory_health') {
     return {

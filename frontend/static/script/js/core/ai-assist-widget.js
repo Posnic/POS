@@ -4052,7 +4052,6 @@ $(function () {
         for(const order of output.purchase_orders||[])recordLink(actions,'#/purchaseorders/'+encodeURIComponent(order.id),order.po_id||i18n.t('lang_purchase_orders','Purchase orders'));
     }
     const reportTables={
-        top_items:{url:'sales/itemSalesReportTable',fields:{name:'Item',item_quantity:'Quantity sold',sales_count:'Sales',total_amount:'Total'}},
         category_performance:{url:'sales/categorySalesReportTable',fields:{name:'Category',item_quantity:'Quantity sold',total_amount:'Total'}},
         payment_mix:{url:'sales/paymentSalesTranscationReportTable',fields:{sales_id:'Receipt',payment_mode:'Payment method',report_amount:'Amount'}}
     };
@@ -4617,6 +4616,25 @@ $(function () {
                 const lines=view.rows.map(row=>csvRow([...row.map((v,i)=>i && /^-\d+(\.\d+)?$/.test(v)?Number(v):v),view.currency,asOf||from,asOf||to,timezone,view.note]));
                 saveCsv(['\uFEFF',csvRow([...view.columns,'Currency','From UTC','To UTC','Outlet time zone','Coverage']),...lines],'registers');
                 return lines.length;
+            });
+            return;
+        }
+        if(report.ranking_export && report.scope?.branch_id){
+            const actions=$('<div class="assist-record-actions assist-ranking-download">').appendTo(feed);
+            if(report.link==='#/itemReport')recordLink(actions,report.link,i18n.t('lang_view_report','View report'));
+            downloadButton(actions,report.scope.branch_id,async current=>{
+                const {check,count,digest}=report.ranking_export;
+                const {branch_id,from,to}=report.scope;
+                const result=await request('reports/product-ranking',{intent:report.intent,report_branch:branch_id,from,to,check});
+                if(!current())return 0;
+                const bytes=new TextEncoder().encode(JSON.stringify([result.columns,result.rows]));
+                const hash=await window.crypto.subtle.digest('SHA-256',bytes);
+                if(result.check!==check || result.rows.length!==count ||
+                    Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('')!==digest)
+                    throw Error('Product ranking changed. Run the report again.');
+                if(!current())return 0;
+                saveCsv(['\uFEFF',csvRow(result.columns),...result.rows.map(row=>csvRow(row))],report.intent);
+                return count;
             });
             return;
         }

@@ -2156,7 +2156,7 @@ class AskPosnicController {
         if (!followup.teamSelection.newPeriod) range={start_date:from?new Date(from):null,end_date:new Date(to)};
       }
       if (intent === 'comparison' && period === 'today') range.end_date = new Date();
-      if (['tax_payable','business_performance', 'daily_discounts', 'daily_refunds', 'daily_sales', 'hourly_sales', 'busy_hours', 'weekday_sales', 'commerce_review', 'slow_items', 'no_sale_items',
+      if (['tax_payable','business_performance', 'daily_discounts', 'daily_refunds', 'daily_sales', 'hourly_sales', 'busy_hours', 'weekday_sales', 'commerce_review', 'top_items', 'slow_items', 'no_sale_items',
         'customer_segments', 'category_performance', 'product_profit', 'product_loss', 'product_margin', opportunities.intent, ...earnings.intents, ...employeeReportIntents].includes(intent) && require('../services/ai-assist-largest-bill').hasExplicitWindow(question)) {
         const outlet = question.includes('/') ? await (await model.getCollection('branches')).findOne(
           {_id:req.tenantContext.branchId,license:req.tenantContext.licenseId},{projection:{client_dateformat:1}}
@@ -2245,6 +2245,22 @@ class AskPosnicController {
           message: 'Your current session does not include that report period.',
           data: null,
         });
+      const ranking = require('../services/ai-assist-product-ranking');
+      if (ranking.intents.includes(intent)) {
+        const {allowed}=require('../services/ai-assist-operator');
+        if(!dashboardController.canSeeFinancials(req.user) || !allowed(req.user,'sales','read') ||
+          (intent!=='top_items' && !allowed(req.user,'item','read')))
+          return res.status(403).json({type:'error',message:'Product ranking access is required.'});
+        const {answer}=await ranking.read(model,filtered,intent,period);
+        const data={intent,period,...answer,mode:'direct',conversation_id:conversationId,
+          ...(modelTool ? { interpreted_by:'model' } : {}),
+          ...(sessionWindow ? {answer:'Current session only · '+sessionWindow+'\n\n'+answer.answer} : {}),
+          scope:{branch_id:String(model.branchId),outlet:req.tenantContext?.branchName || req.user?.branch_name || 'Current outlet',
+            from:new Date(filtered.start_date).toISOString(),to:new Date(filtered.end_date).toISOString(),timezone:model.timeZone}};
+        await platform.saveMessage(req,conversationId,'assistant',data);
+        await platform.audit(req,'question',{intent,period,report:data.source});
+        return res.json({type:'success',data});
+      }
       if (employeeReport) {
         if (!employeeDirectory.canCompare(req))
           return res.status(403).json({type:'error',message:'Employee and financial report access are required.'});
@@ -2335,7 +2351,7 @@ class AskPosnicController {
       }
       if (
         ['business_performance', 'inventory_health', 'commerce_review','payment_mix'].includes(intent) ||
-        ['slow_items', 'no_sale_items', 'category_performance', 'customer_segments', 'product_profit', 'product_loss', 'product_margin', opportunities.intent].includes(
+        ['category_performance', 'customer_segments', opportunities.intent].includes(
           intent
         )
       ) {

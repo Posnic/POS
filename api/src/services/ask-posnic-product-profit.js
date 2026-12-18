@@ -39,7 +39,7 @@ function reconciledReturn() {
   ]};
 }
 
-async function productProfit(model, range, period, intent='product_profit') {
+async function productProfit(model, range, period, intent='product_profit', exportGroups) {
   const opportunities=intent==='profit_opportunities';
   const gap={$subtract:['$cost',{$subtract:['$amount','$tax']}]};
   const below={$gt:[gap,0]};
@@ -105,7 +105,7 @@ async function productProfit(model, range, period, intent='product_profit') {
     if (margin && row.metric===null) {group.zeroRevenue++;continue;}
     if (losses && Number(row.gross)>=0) continue;
     group.count++;
-    if (group.rows.length<500) {
+    if (exportGroups || group.rows.length<500) {
       const label=row.label || row._id.id;
       const sku=row.sku===row.firstSku ? String(row.sku??'').trim() : '';
       group.rows.push([label,Number(row.units),Number(row.revenue),Number(row.cost),Number(row.metric),sku]);
@@ -115,10 +115,12 @@ async function productProfit(model, range, period, intent='product_profit') {
   for (const [currency,group] of currencies) {
     const names=new Map();
     for(const [name] of group.rows) names.set(name,(names.get(name)||0)+1);
-    const rows=group.rows.map(([name,units,revenue,cost,metric,sku])=>[
+    const ranked=group.rows.map(([name,units,revenue,cost,metric,sku])=>[
       names.get(name)>1 && sku && sku!==name ? name+' · '+sku : name,units,Number(revenue.toFixed(group.digits)),Number(cost.toFixed(group.digits)),
       Number(metric.toFixed(margin ? 2 : group.digits)),
     ]);
+    if(exportGroups)exportGroups.push({currency:currency || 'Outlet currency',ranked,incomplete:group.incomplete,zeroRevenue:group.zeroRevenue});
+    const rows=ranked.slice(0,500);
     const coverage=group.incomplete ? group.incomplete+(group.incomplete===1 ? ' product has' : ' products have')+' incomplete or unallocated receipt data and cannot be ranked.' : '';
     presentations.push({version:1,title:title+' · '+(currency || 'Outlet currency'),
       columns:['Product','Units','Revenue before tax','Recorded cost',margin ? 'Gross margin (%)' : 'Gross profit'],rows,currencyDigits:group.digits,
