@@ -161,16 +161,14 @@ test('the buttons say which key they are', () => {
   // on the button itself rather than in a manual.
   assert.match(source, /labelTillButtons/);
   assert.ok(source.includes("'#holdSaleButton', 'F4'"));
-  assert.ok(source.includes("'#save_submit', 'F9'"));
+  assert.ok(source.includes("'#sales_new .change-pay-text', 'F9'"));
 });
 
-test('completing a sale goes through the one submit path', () => {
-  // There are duplicate hidden submit buttons in the markup; triggering them
-  // by class created two sales from one press, which is why the existing
-  // Ctrl+Enter handler calls the function directly. F9 must do the same.
+test('F9 opens payment through the visible Pay control without submitting a sale', () => {
   const at = source.indexOf('F9:');
-  assert.ok(source.slice(at, at + 400).includes('cartOrderSubmit'),
-    'F9 must call the submit handler directly, not click a button');
+  const action = source.slice(at, source.indexOf('\n        }', at));
+  assert.match(action, /change-pay-text:visible/);
+  assert.doesNotMatch(action, /cartOrderSubmit/);
 });
 
 /*
@@ -317,6 +315,11 @@ test('sale guide filters live actions, protects the cart and respects permission
     press('Enter', { ctrlKey: true, altKey: false, keyCode: 13 });
     assert.equal(submits, 0);
     tender.removeClass('sidebarview');
+    let payments = 0;
+    $('#sales_new .change-pay-text').on('click', event => { event.preventDefault(); payments++; });
+    press('F9', { altKey: false });
+    assert.equal(payments, 1);
+    assert.equal(submits, 0);
     w.PosnicPro.userACL.sales.write = false;
     press('5');
     assert.equal(discounts, 2);

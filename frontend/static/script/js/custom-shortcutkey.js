@@ -348,13 +348,11 @@ $(document).ready(function () {
             run: function () { $('#clearSaleButton').trigger('click'); }
         },
         F9: {
-            label: 'Complete sale',
+            label: 'Open payment',
             needs: 'write',
             run: function () {
-                if (window.PosnicPro && PosnicPro.sales && PosnicPro.sales.addSale &&
-                    typeof PosnicPro.sales.addSale.cartOrderSubmit === 'function') {
-                    PosnicPro.sales.addSale.cartOrderSubmit();
-                }
+                const pay = $('#sales_new .change-pay-text:visible').first();
+                if (pay.length && !pay.is('.disabled, [aria-disabled="true"]')) pay.trigger('click');
             }
         }
     };
@@ -655,7 +653,7 @@ $(document).ready(function () {
     /* Label the buttons with their key, or nobody will ever learn them. */
     function labelTillButtons() {
         const keys = mapping();
-        var pairs = [['#sales_customer_add_new', 'F3'], ['#sales_new_customer_name', 'Alt+C'], ['#sales_new_item_name', 'F2'], ['#holdSaleButton', 'F4'], ['#clearSaleButton', 'F8'], ['#save_submit', 'F9']];
+        var pairs = [['#sales_customer_add_new', 'F3'], ['#sales_new_customer_name', 'Alt+C'], ['#sales_new_item_name', 'F2'], ['#holdSaleButton', 'F4'], ['#clearSaleButton', 'F8'], ['#sales_new .change-pay-text', 'F9']];
         for (var i = 0; i < pairs.length; i++) {
             var el = $(pairs[i][0]);
             if (!el.length) continue;
