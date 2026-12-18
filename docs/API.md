@@ -15,8 +15,8 @@ behind the tenant hostname.
 Postman, Insomnia or Bruno, point Swagger UI or Redoc at it, or generate a
 client from it. It is OpenAPI 3.0.3.
 
-**116 of 1032 endpoints carry a request schema** (11%), recovered from
-their `express-validator` middleware. The remaining 916 are listed with
+**117 of 1032 endpoints carry a request schema** (11%), recovered from
+their `express-validator` middleware. The remaining 915 are listed with
 path, method and handler but no body, because inventing a schema is worse than
 admitting the gap.
 

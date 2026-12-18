@@ -90,6 +90,23 @@ function canPrepare(req, type) {
   return false;
 }
 
+async function validateQuotation(req,model,payload) {
+  if (payload.customer_id) {
+    const current = await require('../services/ai-assist-named-quote').resolve(
+      req, model, payload.customer_name
+    );
+    if (current.customer_id !== payload.customer_id || current.customer_name !== payload.customer_name)
+      throw new Error('The customer changed. Review a new quotation.');
+  }
+  await require('../services/ask-posnic-sale-draft.service').validate(model,payload);
+  const math=require('../services/document-math');
+  const parsed=math.normalizeLines(payload.lines,'sales draft');
+  if(parsed.error)throw new Error(parsed.error);
+  const totals=math.computeTotals({lines:parsed.lines,charges:[],discount:null});
+  if(payload.total!==totals.total || payload.tax_total!==totals.tax_total)
+    throw new Error('Quotation amounts changed. Prepare a new quotation.');
+}
+
 const historyTypes=['purchase_order','purchase_return','stock_count','sale_draft'];
 function historyRequest(question){
   const q=question.trim().replace(/[.!?]+$/,'').replace(/\s+/g,' ').toLowerCase();
@@ -3167,17 +3184,7 @@ class AskPosnicController {
             return { campaign: result.data };
           }
           if (type === 'sale_draft') {
-            if (payload.customer_id) {
-              const current = await require('../services/ai-assist-named-quote').resolve(
-                req, await dashboardController.ensureContext(req), payload.customer_name
-              );
-              if (current.customer_id !== payload.customer_id || current.customer_name !== payload.customer_name)
-                throw new Error('The customer changed. Review a new quotation.');
-            }
-            await require('../services/ask-posnic-sale-draft.service').validate(
-              await dashboardController.ensureContext(req),
-              payload
-            );
+            await validateQuotation(req,await dashboardController.ensureContext(req),payload);
             const result = await new (require('../repositories/quote.repository'))().upsertQuote(
               payload,
               '',
@@ -3249,18 +3256,18 @@ class AskPosnicController {
             model
           );
         if (type === 'sale_draft')
-          return require('../services/ask-posnic-sale-draft.service').validate(model, payload);
+          return validateQuotation(req,model,payload);
         if (type === 'supplier_message')
           return require('../services/ask-posnic-supplier-message.service').validate(
             model,
             payload
           );
-      });
+      },req.body?.reopen===true);
       return res
         .status(201)
         .json({ type: 'success', message: 'Review the remaining work before confirming.', data });
     } catch (error) {
-      return res.status(400).json({ type: 'error', message: error.message, data: null });
+      return res.status(error.statusCode===403?403:400).json({ type: 'error', message: error.message, data: null });
     }
   }
 

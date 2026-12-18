@@ -7098,6 +7098,83 @@ $(function () {
                 typeof row.created_at==='string' && Number.isFinite(Date.parse(row.created_at))) &&
             (page.next===null || (page.entries.length===5 && page.next===page.entries[4].id));
     }
+    // Check that the displayed review matches the envelope sent back to POS.
+    // Only the API verifies the signature, permissions and current record state.
+    function reviewBound(review,type,id){
+        try{
+            const [body,signature,extra]=review.token.split('.');
+            const bytes=Uint8Array.from(atob(body.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
+            const signed=JSON.parse(new TextDecoder().decode(bytes));
+            return !!signature && extra===undefined && draftId(id) && review.id===id &&
+                signed.type===type && review.type===type && signed.branch_id===String(branch) &&
+                signed.expires===Date.parse(review.expires_at) &&
+                JSON.stringify(signed.payload)===JSON.stringify(review.payload);
+        }catch{return false;}
+    }
+    function worksheetView(items){
+        if(!Array.isArray(items) || !items.length || !items.every(p=>draftId(p?.item_id) &&
+            draftText(p.item_name) && typeof p.barcode_id==='string' && typeof p.unit==='string' &&
+            Number.isFinite(p.expected_quantity)))return null;
+        return {version:1,title:i18n.t('lang_stock_count_worksheet','Stock count worksheet'),layout:'visitHistory',
+            columns:['Product','SKU','Expected','Unit'],
+            rows:items.map(p=>[p.item_name,p.barcode_id,p.expected_quantity,p.unit]),
+            note:'Saving creates a worksheet. Stock levels stay unchanged.'};
+    }
+    function quotationView(payload){
+        if(!draftText(payload?.customer_name) || !Array.isArray(payload.lines) || !payload.lines.length)return null;
+        let sum=0,taxes=0;
+        const rows=[];
+        for(const item of payload.lines){
+            if(!draftId(item?.item_id) || !draftText(item.item_name) || !Number.isFinite(item.qty) || item.qty<=0 ||
+                !Number.isFinite(item.unit_price) || item.unit_price<0 || !Number.isFinite(item.tax_value) ||
+                item.tax_value<0 || item.tax_value>100 || typeof item.tax_type!=='string')return null;
+            const gross=Math.round(item.qty*item.unit_price*100)/100;
+            const exclusive=/^ex/i.test(item.tax_type);
+            const tax=Math.round((exclusive?gross*item.tax_value/100:gross-gross/(1+item.tax_value/100))*100);
+            const amount=Math.round(gross*100)+(exclusive?tax:0);
+            taxes+=tax;sum+=amount;
+            rows.push([item.item_name,item.qty,item.unit_price,(tax/100).toFixed(2),(amount/100).toFixed(2)]);
+        }
+        if(!Number.isSafeInteger(sum) || sum/100!==payload.total || taxes/100!==payload.tax_total)return null;
+        return {version:1,title:'Quotation · '+payload.customer_name,layout:'visitHistory',
+            columns:['Product','Qty','Unit price','Tax','Total'],rows,
+            note:'Total '+payload.total.toFixed(2)+' including '+payload.tax_total.toFixed(2)+' tax. No payment or stock change.'};
+    }
+    function reviewSingleAction(host,row,revision,current,reopen){
+        const count=row.type==='stock_count';
+        approvalButton(host,count?'Review worksheet':'Review quotation',revision,async open=>{
+            const draft=await request('actions/'+row.id+'/resume',{reopen});
+            if(!current())return;
+            if(!reviewBound(draft,row.type,row.id) || draft.recovery?.remaining!==1 ||
+                !Array.isArray(draft.recovery.saved) || draft.recovery.saved.length)
+                throw Error('Review could not be verified. Refresh recent actions.');
+            const view=count?worksheetView(draft.payload.items):quotationView(draft.payload);
+            const card=view && businessReport(view,{},true);
+            if(!card)throw Error('Review details do not match. Prepare a new draft.');
+            open.remove();
+            const controls=$('<div class="assist-record-actions">').appendTo(feed);
+            approvalButton(controls,count?'Save worksheet':'Approve quotation',revision,async button=>{
+                const expected=count?view.rows.length:undefined;
+                const saved=await confirmOnce(draft.token,row.type,row.id,expected,current);
+                if(!current())return;
+                if(!verifyDraftReply(saved,row.type,row.id,expected))return uncertainDraft(button,row.type);
+                controls.remove();
+                if(count){
+                    line('Worksheet saved for '+expected+(expected===1?' product.':' products.'));
+                    recordLink(feed,'#/inventorycounts','Open Stock Counts');
+                }else{
+                    line('Quotation saved. Open Quotations to review and convert it at checkout.');
+                    draftLinks(feed,{quotation:saved.output.quotation});
+                }
+                feed.scrollTop(feed[0].scrollHeight);
+            });
+            $('<button type="button">').text('Dismiss').appendTo(controls).on('click',()=>{
+                if(!controls.find('[data-pending-change]').length)return;
+                controls.remove();card.remove();line('Review dismissed. No save requested.');
+            });
+            card[0].scrollIntoView({block:'start'});
+        });
+    }
     function workflowHistory(data,revision){
         if(!workflowPage(data))return line('Action history could not be verified. Request it again.');
         const card=$('<section class="assist-workflows" aria-label="Recent actions">').appendTo(feed);
@@ -7151,7 +7228,19 @@ $(function () {
                     if(outcome?.id!==row.id || outcome.type!==row.type || !orderCount(outcome.expected) ||
                         !Array.isArray(outcome.saved) || outcome.remaining!==outcome.expected-outcome.saved.length)
                         throw Error('The action could not be verified.');
-                    if(row.type==='purchase_order' && (outcome.status==='completed' || outcome.resumable===true)){
+                    const reopen=outcome.reopenable===true && outcome.status==='pending' && !outcome.saved.length;
+                    if(['stock_count','sale_draft'].includes(row.type) && outcome.expected===1 &&
+                        (reopen || (outcome.resumable===true && ['needs_review','pending'].includes(outcome.status) && !outcome.saved.length))){
+                        if(access.mode==='read'){
+                            details.text('Switch out of read-only mode to review this draft.');
+                            return;
+                        }
+                        check.remove();
+                        details.text('Reviewing replaces any earlier approval link.');
+                        reviewSingleAction(details,row,revision,current,reopen);
+                        return;
+                    }
+                    if(row.type==='purchase_order' && (outcome.status==='completed' || outcome.resumable===true || reopen)){
                         if(access.mode==='read' && outcome.status!=='completed'){
                             details.text('Switch out of read-only mode to review remaining orders.');
                             return;
@@ -7211,6 +7300,7 @@ $(function () {
             if(revision!==turn)return;
             const complete=outcome?.status==='completed';
             const rows=outcome?.saved;
+            const reopen=outcome?.reopenable===true && outcome.status==='pending' && rows?.length===0;
             if(outcome?.id!==reply.purchase_action_id || outcome.type!=='purchase_order' || outcome.expected!==count ||
                 !Array.isArray(rows) || outcome.remaining!==count-rows.length ||
                 (rows.length && !savedOrders(rows,rows.length)) ||
@@ -7218,7 +7308,7 @@ $(function () {
                     (!i || row.step>rows[i-1].step)) ||
                 [...linked].some(([id,po])=>!rows.some(row=>row.id===id && row.po_id===po)) ||
                 (complete ? outcome.remaining!==0 || outcome.resumable!==false :
-                    !['partial','needs_review','pending'].includes(outcome.status) || outcome.resumable!==true || !orderCount(outcome.remaining)))
+                    !['partial','needs_review','pending'].includes(outcome.status) || (!reopen && outcome.resumable!==true) || !orderCount(outcome.remaining)))
                 return uncertain(button);
             showSaved(rows);
             button.remove();
@@ -7229,13 +7319,14 @@ $(function () {
                 feed.scrollTop(feed[0].scrollHeight);
                 return;
             }
-            track('Interrupted after '+rows.length+' of '+count+' drafts',rows.length);
-            if(count===1)line('No purchase order draft saved. Review the remaining order.');
-            approvalButton(host,'Review remaining orders',revision,async reviewButton=>{
-                const review=await request(path+'/resume',{});
+            if(reopen)line('Reviewing replaces the previous approval. The original expiry still applies.');
+            else track('Interrupted after '+rows.length+' of '+count+' drafts',rows.length);
+            if(!reopen && count===1)line('No purchase order draft saved. Review the remaining order.');
+            approvalButton(host,reopen?'Review purchase orders':'Review remaining orders',revision,async reviewButton=>{
+                const review=await request(path+'/resume',reopen?{reopen:true}:{});
                 if(revision!==turn)return;
                 const orders=review?.payload?.orders;
-                if(review?.id!==reply.purchase_action_id || review.type!=='purchase_order' || !draftText(review.token) ||
+                if(!reviewBound(review,'purchase_order',reply.purchase_action_id) ||
                     review.recovery?.remaining!==outcome.remaining || !Array.isArray(review.recovery.saved) ||
                     review.recovery.saved.length!==rows.length ||
                     !review.recovery.saved.every((r,i)=>r?.id===rows[i].id && r.step===rows[i].step && r.po_id===rows[i].po_id) ||
@@ -7248,17 +7339,17 @@ $(function () {
                         order.line_totals_cents.reduce((a,b)=>a+b,0)===order.order_total_cents))
                     return uncertain(reviewButton);
                 reviewButton.remove();
-                track('Remaining orders ready for review');
+                track(reopen?'Ready for review':'Remaining orders ready for review');
                 const controls=$('<div class="assist-purchase-approval">');
                 for(const order of orders){
-                    businessReport({version:1,layout:'stockPlanning',paginate:true,title:'Remaining · '+order.supplier_name,
+                    businessReport({version:1,layout:'stockPlanning',paginate:true,title:(reopen?'Order · ':'Remaining · ')+order.supplier_name,
                         stats:[['Draft total',purchaseReviewTotal(order)]],columns:['Item','Quantity','Unit cost','Line total'],
                         rows:order.items.map((item,i)=>[[item.item_name,item.barcode_id].filter(Boolean).join(' · '),
                             item.qty_ordered,item.unit_cost,(order.line_totals_cents[i]/100).toFixed(2)])
                     },{},true)?.addClass('assist-supplier-review');
                 }
                 controls.appendTo(feed);
-                approvalButton(controls,'Save remaining orders',revision,next=>confirmOrder(review.token,next,outcome.remaining)).trigger('focus');
+                approvalButton(controls,reopen?label:'Save remaining orders',revision,next=>confirmOrder(review.token,next,outcome.remaining)).trigger('focus');
             }).trigger('focus');
             return;
         }
@@ -9736,10 +9827,8 @@ $(function () {
                 approvalButton(feed,r.action.label,revision,async()=>{
                     const draft=await request('actions/draft',{type:'stock_count'});
                     if(revision!==turn)return;
-                    businessReport({version:1,title:i18n.t('lang_stock_count_worksheet', 'Stock count worksheet'),layout:'visitHistory',
-                        columns:['Product','SKU','Expected','Unit'],
-                        rows:draft.payload.items.map(p=>[p.item_name,p.barcode_id,p.expected_quantity,p.unit]),
-                        note:'Saving creates a worksheet. Stock levels stay unchanged.'},r.scope,true);
+                    const view=worksheetView(draft?.payload?.items);
+                    if(!view || !businessReport(view,r.scope,true))return line('Worksheet details could not be verified.');
                     const actions=$('<div class="assist-record-actions">').appendTo(feed);
                     approvalButton(actions,'Save worksheet',revision,async button=>{
                         const saved=await confirmOnce(draft.token,'stock_count',draft.id,draft.payload.items.length,()=>revision===turn);

@@ -899,6 +899,9 @@ async function confirmDraft(req, token, execute) {
       if (result.type === 'purchase_order')
         payload = { ...payload, orders: result.resume_steps.map((step) => payload.orders[step]) };
     }
+    if (['purchase_order','stock_count','sale_draft'].includes(result.type) &&
+        !require('node:util').isDeepStrictEqual(JSON.parse(JSON.stringify(payload)),decoded.payload))
+      throw new Error('The draft changed since approval. Review a new draft before saving.');
     const output =
       typeof execute === 'function' ? await execute(result.type, payload, result) : null;
     await verifyActionOutput(result, s, payload, output);
@@ -990,11 +993,38 @@ async function savedActionRecords(draft, s, conflicts=[]) {
   return saved;
 }
 
-async function resumeDraft(req, id, validate) {
+// Only unsubmitted drafts can replace a lost review. Keep the original deadline
+// and rotate the nonce atomically so another open tab cannot confirm it too.
+function canReopen(draft) {
+  return draft.status==='pending' && !draft.resume_steps && !draft.confirmed_at &&
+    ['stock_count','sale_draft','purchase_order'].includes(draft.type) &&
+    draft.expires_at instanceof Date && draft.expires_at.getTime()>Date.now();
+}
+
+async function resumeDraft(req, id, validate, reopen=false) {
   if (!/^[a-f0-9]{24}$/i.test(String(id || ''))) throw new Error('Action not found.');
   const s = scope(req),
     drafts = await collection('ask_posnic_action_drafts');
   const draft = await drafts.findOne({ _id: new ObjectId(id), ...s });
+  if (reopen) {
+    if (!draft || !canReopen(draft)) throw new Error('This pending review is no longer available.');
+    const {payload,type,expires_at}=draft;
+    const remaining=require('./ask-posnic-action-identity').records(draft).length;
+    const conflicts=[];
+    if((await savedActionRecords(draft,s,conflicts)).length || conflicts.length)
+      throw new Error('A saved record exists. Check the action status before continuing.');
+    await validate(payload,type);
+    const nonce=crypto.randomBytes(16).toString('hex');
+    const body=Buffer.from(JSON.stringify({...s,type,payload,nonce,expires:expires_at.getTime()})).toString('base64url');
+    const token=body+'.'+sign(body);
+    if(token.length>MAX_ACTION_TOKEN)throw new Error('Split this action into smaller drafts.');
+    const updated=await drafts.updateOne({_id:draft._id,...s,type,status:'pending',nonce:draft.nonce,
+      expires_at:{$eq:expires_at,$gt:now()},resume_steps:{$exists:false},confirmed_at:{$exists:false}},
+      {$set:{nonce,reviewed_at:now()}});
+    if(updated.modifiedCount!==1)throw new Error('The review changed or expired. Refresh recent actions.');
+    await audit(req,'action_reopened',{draft_id:id,type}).catch(()=>{});
+    return {id,type,payload,token,expires_at,recovery:{saved:[],remaining}};
+  }
   // Executing workers may still write. Elapsed time alone cannot prove they
   // stopped, so only a recorded failure can release a batch for another review.
   if (
@@ -1146,6 +1176,7 @@ async function actionOutcome(req, id, permitted) {
     expected: refs.length,
     remaining: refs.length - saved.length,
     resumable,
+    ...(canReopen(draft) && !saved.length && {reopenable:true}),
   };
 }
 

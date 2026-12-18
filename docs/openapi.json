@@ -4218,7 +4218,7 @@
     },
     "/ask-posnic/actions/{id}/resume": {
       "post": {
-        "summary": "controller",
+        "summary": "Review a pending or interrupted action",
         "operationId": "post_ask_posnic_actions_id_resume",
         "tags": [
           "AI Assist"
@@ -4237,6 +4237,9 @@
           "200": {
             "description": "Success"
           },
+          "201": {
+            "description": "New review with token, expiry, type, action ID, payload and remaining step count."
+          },
           "400": {
             "description": "Validation failed"
           },
@@ -4247,7 +4250,22 @@
             "description": "Server error"
           }
         },
-        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+        "description": "Read the action status first. When reopenable is true, send reopen=true to replace a pending approval for a quotation, stock count or purchase order. This invalidates the previous review and keeps its expiry. When resumable is true, omit reopen to review remaining steps after interruption. Show the returned payload and request separate approval before confirming. Never store the returned token in history.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "reopen": {
+                    "type": "boolean",
+                    "default": false
+                  }
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/ask-posnic/supplier-messages": {

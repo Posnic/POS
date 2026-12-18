@@ -2775,6 +2775,52 @@ def verify(archive):
                                  and all(row["passed"] for row in scan["inView"]))), "Choice accessibility")
             verify_choices()
 
+        reopen_root = "Retest/draft-reopen/"
+        if 'id="proof135"' in page or any(k.startswith(reopen_root) for k in names):
+            def verify_reopened_drafts():
+                rev = archive.read(reopen_root+"revision.txt").decode()
+                log = archive.read(reopen_root+"checks.tap").decode()
+                require(re.fullmatch("[a-f0-9]{40}",rev) and rev in page and 'id="proof135"' in page and
+                        'data-view="proof135"' in page and "# pass 19\n" in log and "# pass 23\n" in log and
+                        log.count("# fail 0\n")==2 and "not ok" not in log and
+                        "checks the quoted amount" in log and "rejects stale approval" in log and
+                        "named quotation binds" in log and "stopped worker recovery" in log, "Reopen tests")
+                for width in (320,390,768,1440):
+                    stem = f"Reopen-{width}"
+                    reviews = read(reopen_root+stem+".json")
+                    require(f"real history controls at {width}\n" in log and len(reviews)==3,"Reopen width")
+                    state = dict(orders=[],stock=[10,10],quotes=0,counts=0)
+                    for row,kind in zip(reviews,["sale_draft","stock_count","purchase_order"]):
+                        require(row["type"]==kind and row["before"]==state and row["quoteTotal"]==2*50 and
+                                row["prompt"] in page and "Tea tin" in row["text"],"Reopen baseline")
+                        def luminance(values):
+                            require(len(values)==4 and values[3]==255 and
+                                    all(type(x) is int and 0<=x<=255 for x in values),"Button channels")
+                            channels=[x/255 for x in values[:3]]
+                            return sum(k*(x/12.92 if x<=0.04045 else ((x+0.055)/1.055)**2.4)
+                                       for k,x in zip([0.2126,0.7152,0.0722],channels))
+                        hover=row["hover"]
+                        low,high=sorted(luminance(hover[k]) for k in ["foreground","background"])
+                        require(hover["hovered"] is True and hover["label"]==row["save"] and
+                                (high+0.05)/(low+0.05)>=4.5,"Approval contrast")
+                        if kind=="sale_draft":
+                            state["quotes"]=1
+                            require("100.00" in row["text"],"Quotation total")
+                        elif kind=="stock_count":
+                            state["counts"]=1
+                            require(row["expectedStock"]==[10,10],"Count quantities")
+                        else:
+                            state["orders"]=[[0,"Tea supplier",2,2*8],[1,"Cup supplier",3,3*4]]
+                            require("16.00" in row["text"] and "12.00" in row["text"] and
+                                    digest(archive.read(reopen_root+stem+"-second.png")) in images,"Order review")
+                        require(row["after"]==state and row["screen"]==f"{stem}-{kind}.png" and
+                                digest(archive.read(reopen_root+row["screen"])) in images,"Reopen result")
+                        scan = read(reopen_root+f"Audit-{width}-reopen-{kind}.json")
+                        require(scan["passes"] and not scan["violations"] and
+                                (not scan["incomplete"] or (scan["incomplete"]==["color-contrast"] and scan["inView"]
+                                 and all(row["passed"] for row in scan["inView"]))), "Recovery accessibility")
+            verify_reopened_drafts()
+
         history_root = "Retest/workflow-history/"
         if 'id="proof134"' in page or any(k.startswith(history_root) for k in names):
             def verify_workflow_history():

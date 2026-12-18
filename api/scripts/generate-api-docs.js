@@ -171,12 +171,13 @@ function buildSpec(groups, validators) {
       const scheduleAction=scheduleOperation(r.method,g.primary+r.path);
       const calculateCart = r.method === 'POST' && g.primary+r.path === '/ask-posnic/cash-sales/calculate';
       const customerExport = r.method === 'POST' && g.primary+r.path === '/ask-posnic/reports/customer-profile';
+      const reviewAction = r.method === 'POST' && full === '/ask-posnic/actions/{id}/resume';
       const actionHistory = r.method === 'GET' && full === '/ask-posnic/actions';
       const salesExport = r.method === 'POST' && g.primary+r.path === '/ask-posnic/reports/sales';
       const purchaseExport = r.method === 'POST' && g.primary+r.path === '/ask-posnic/reports/purchase-review';
       const setting = r.method === 'PATCH' && /^\/ask-posnic\/(receipt-footer|response-language|receipt-auto-print)$/.test(full)
         ? reviewedSetting(full.split('/').pop()) : null;
-      if (fields.length || setting || scheduleAction || calculateCart || customerExport || purchaseExport || salesExport || actionHistory) documented++;
+      if (fields.length || setting || scheduleAction || calculateCart || customerExport || purchaseExport || salesExport || actionHistory || reviewAction) documented++;
       else undocumented++;
 
       const inPath = [...full.matchAll(/\{(\w+)\}/g)].map((m) => m[1]);
@@ -294,6 +295,14 @@ function buildSpec(groups, validators) {
         Object.assign(op.responses, setting.responses);
       }
 
+      if (reviewAction) {
+        op.summary='Review a pending or interrupted action';
+        op.description='Read the action status first. When reopenable is true, send reopen=true to replace a pending approval for a quotation, stock count or purchase order. This invalidates the previous review and keeps its expiry. When resumable is true, omit reopen to review remaining steps after interruption. Show the returned payload and request separate approval before confirming. Never store the returned token in history.';
+        op.requestBody={content:{'application/json':{schema:{type:'object',properties:{
+          reopen:{type:'boolean',default:false}
+        }}}}};
+        op.responses['201']={description:'New review with token, expiry, type, action ID, payload and remaining step count.'};
+      }
       if (actionHistory) {
         op.summary='List recent AI Assist actions for this operator and outlet';
         op.description='Returns workflow_history.entries with id, type, created_at and status. Send next as before for the next five entries. Check GET /ask-posnic/actions/{id} for verified business records before attempting recovery.';

@@ -319,6 +319,10 @@
   color: var(--theme-btn-primary-text, #fff);
 }
 #ai-assist-chat .assist-feed button:is([data-pending-change], [data-pending-setting], [data-pending-file]):enabled:hover {
+  /* Keep primary labels legible while the pointer is over a review action. */
+  background: var(--assist-accent);
+  border-color: var(--assist-accent);
+  color: var(--theme-btn-primary-text, #fff);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--assist-accent) 25%, transparent);
 }
 #ai-assist-chat .assist-feed .assist-expense-review button:last-child:enabled {
@@ -719,7 +723,7 @@
     font-weight: 650;
     border-radius: 10px;
 }
-#ai-assist-chat .assist-record-actions > button:not(.assist-inline-action):enabled:hover {
+#ai-assist-chat .assist-record-actions > button:not(.assist-inline-action,[data-pending-change],[data-pending-setting],[data-pending-file]):enabled:hover {
     background: color-mix(in srgb, currentColor 10%, var(--theme-card-bg, #fff));
     border-color: currentColor;
 }

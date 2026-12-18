@@ -12792,6 +12792,142 @@ async function twoSupplierOrder(t){
   return {question:'Buy 2 TEA-REC @ 8 and 3 CUP-REC @ 4',orders,snapshot};
 }
 
+test('pending review checks the quoted amount and binds approval to the exact reviewed lines',async t=>{
+  await db.collection('quotes').deleteMany(scope);
+  await item('REV-Q',{selling_price:45,tax:10,tax_type:'exclusive'});
+  const draft=await ask('Create a quotation for 2 x REV-Q');
+  const drafts=db.collection('ask_posnic_action_drafts');
+  const key={_id:new ObjectId(draft.quotation_draft_id)};
+  const path='actions/'+draft.quotation_draft_id+'/resume';
+  const original=await drafts.findOne(key);
+  assert.equal(original.payload.total,99);
+  await drafts.updateOne(key,{$set:{'payload.total':98}});
+  await post(path,{reopen:true},{status:400});
+  await drafts.updateOne(key,{$set:{'payload.total':99}});
+  const review=await post(path,{reopen:true},{status:201});
+  // A valid but different quantity with correspondingly valid totals still
+  // cannot use the earlier approval.
+  await drafts.updateOne(key,{$set:{'payload.lines.0.qty':3,'payload.total':148.5,'payload.tax_total':13.5}});
+  await post('actions/confirm',{token:review.token},{status:400});
+  assert.equal(await db.collection('quotes').countDocuments(scope),0);
+});
+
+test('pending review replacement keeps expiry and rejects stale approval, changed stock and expired drafts',async t=>{
+  const {question,snapshot}=await twoSupplierOrder(t);
+  const quote=await ask(question);
+  const route='actions/'+quote.purchase_action_id;
+  const drafts=db.collection('ask_posnic_action_drafts'),key={_id:new ObjectId(quote.purchase_action_id)};
+  const first=await drafts.findOne(key);
+  await post(route+'/resume',{},{status:400});
+  const replacement=await post(route+'/resume',{reopen:true},{status:201});
+  assert.equal(replacement.expires_at,first.expires_at.toISOString());
+  assert.notEqual(replacement.token,quote.purchase_review);
+  await post('actions/confirm',{token:quote.purchase_review},{status:400});
+  assert.deepEqual(await snapshot(),{orders:[],stock:[10,10]});
+  await call(assistant+'preferences',{method:'PUT',body:{allowed_actions:['stock_count','purchase_order']}});
+  await db.collection('branches').updateOne({_id:branch},{$set:{stock_management:true}});
+  const sheet=await post('actions/draft',{type:'stock_count'},{status:201});
+  await db.collection('items').updateOne({...scope,name:'Tea tin'},{$set:{available_quantity:11}});
+  await post('actions/'+sheet.id+'/resume',{reopen:true},{status:400});
+  await db.collection('items').updateOne({...scope,name:'Tea tin'},{$set:{supplier_name:'Changed supplier'}});
+  await post(route+'/resume',{reopen:true},{status:400});
+  await drafts.updateOne(key,{$set:{expires_at:new Date(0)}});
+  assert.equal((await call(assistant+route)).reopenable,undefined);
+  await post(route+'/resume',{reopen:true},{status:400});
+  assert.deepEqual(await snapshot(),{orders:[],stock:[11,10]});
+});
+
+if(process.env.ASSIST_REOPEN_PROOF)for(const width of [320,390,768,1440])
+test('pending review reopening through real history controls at '+width,async t=>{
+  const dir=process.env.ASSIST_REOPEN_PROOF;
+  for(const name of ['quotes','inventory_counts'])await db.collection(name).deleteMany(scope);
+  const {question,snapshot}=await twoSupplierOrder(t);
+  await call(assistant+'preferences',{method:'PUT',body:{allowed_actions:['sale_draft','stock_count','purchase_order']}});
+  await db.collection('branches').updateOne({_id:branch},{$set:{stock_management:true}});
+  const state=async()=>({...await snapshot(),
+    quotes:await db.collection('quotes').countDocuments(scope),counts:await db.collection('inventory_counts').countDocuments(scope)});
+  const evidence=[];
+  for(const [type,prompt,open,save,success] of [
+    ['sale_draft','Create a quotation for 2 x TEA-REC','Review quotation','Approve quotation','Quotation saved.'],
+    ['stock_count','Create a stocktaking session.','Review worksheet','Save worksheet','Worksheet saved for 2 products.'],
+    ['purchase_order',question,'Review purchase orders','Save 2 purchase order drafts','All drafts verified']
+  ]){
+    const before=await state();
+    const draft=type==='stock_count'?await post('actions/draft',{type},{status:201}):await ask(prompt);
+    assert.ok(draft.token||draft.sale_review||draft.purchase_review,draft.answer);
+    const {page,panel,audit,waitText}=await openReviewWidget(t,width,dir,'Show my recent AI Assist actions',false);
+    page.setDefaultTimeout(4600);
+    const click=label=>page.click('button::-p-text('+label+')');
+    try{
+      await page.waitForSelector('.assist-workflow-row button');
+      await page.click('.assist-workflow-row button');
+      await waitText('.assist-feed',open);
+      await click(open);
+      await waitText('.assist-feed',save);
+      await page.$eval('.assist-business-report',e=>e.scrollIntoView({block:'start'}));
+      const primary='.assist-feed [data-pending-change]';
+      await page.hover(primary);
+      const hover=await page.$eval(primary,button=>{
+        const css=getComputedStyle(button);
+        const canvas=document.createElement('canvas').getContext('2d');
+        const rgb=color=>{
+          canvas.clearRect(0,0,1,1);
+          canvas.fillStyle=color;
+          canvas.fillRect(0,0,1,1);
+          return Array.from(canvas.getImageData(0,0,1,1).data);
+        };
+        return {background:rgb(css.backgroundColor),foreground:rgb(css.color),label:button.textContent,hovered:button.matches(':hover')};
+      });
+      assert.equal(hover.hovered,true);
+      assert.equal(hover.label,save);
+      const luminance=rgba=>{
+        assert.equal(rgba[3],255);
+        const [r,g,b]=rgba.map(n=>n/255).map(x=>x<=0.04045?x/12.92:((x+0.055)/1.055)**2.4);
+        return 0.2126*r+0.7152*g+0.0722*b;
+      };
+      const a=luminance(hover.background),b=luminance(hover.foreground);
+      assert.ok((Math.max(a,b)+0.05)/(Math.min(a,b)+0.05)>=4.5,JSON.stringify(hover));
+      await audit('reopen-'+type);
+      await page.$eval('.assist-business-report',e=>e.scrollIntoView({block:'start'}));
+      const screen='Reopen-'+width+'-'+type+'.png';
+      await panel.screenshot({path:path.join(dir,screen)});
+      if(type==='purchase_order'){
+        await page.$$eval('.assist-supplier-review',els=>els.at(-1).scrollIntoView({block:'start'}));
+        await panel.screenshot({path:path.join(dir,'Reopen-'+width+'-second.png')});
+      }
+      const text=await page.$$eval('.assist-business-report',els=>els.map(e=>e.innerText).join(' '));
+      assert.match(text,/Tea tin/);
+      assert.deepEqual(await state(),before);
+      if(type==='sale_draft'){
+        await click('Dismiss');
+        await waitText('.assist-feed','Review dismissed.');
+        assert.deepEqual(await state(),before);
+        await click('Refresh');
+        await page.waitForSelector('.assist-workflow-row button');
+        await page.click('.assist-workflow-row button');
+        await waitText('.assist-feed',open);
+        await click(open);
+        await waitText('.assist-feed',save);
+      }
+      await click(save);
+      await waitText('.assist-feed',success);
+      const after=await state();
+      const expected=structuredClone(before);
+      if(type==='stock_count')expected.counts++;
+      else if(type==='sale_draft')expected.quotes++;
+      else expected.orders=[[0,'Tea supplier',2,16],[1,'Cup supplier',3,12]];
+      assert.deepEqual(after,expected);
+      const quote=await db.collection('quotes').findOne(scope);
+      assert.equal(quote.total,100);
+      assert.equal(await db.collection('sales').countDocuments(scope),0);
+      const sheet=await db.collection('inventory_counts').findOne(scope);
+      const expectedStock=sheet?.items.map(p=>p.expected_quantity);
+      if(type!=='sale_draft')assert.deepEqual(expectedStock,[10,10]);
+      evidence.push({type,prompt,open,save,screen,before,after,text,hover,quoteTotal:quote.total,expectedStock});
+    }catch(error){throw Error(error.message+' '+await page.$eval('.assist-feed',e=>e.innerText.slice(-450)));}
+  }
+  fs.writeFileSync(path.join(dir,'Reopen-'+width+'.json'),JSON.stringify(evidence));
+});
 test('workflow history scopes and pages recent actions without exposing approvals',async t=>{
   const {question}=await twoSupplierOrder(t);
   const ids=[];
@@ -12897,6 +13033,7 @@ test('purchase recovery withholds a remaining draft with mismatched line arithme
   });
   await db.command({collMod:'purchase_orders',validator:{ask_posnic_step:{$ne:1}}});
   try{
+    await waitText('.assist-feed','Save 2 purchase order drafts');
     await page.click('button::-p-text(Save 2 purchase order drafts)');
     await waitText('.assist-task','Interrupted');
   }finally{await db.command({collMod:'purchase_orders',validator:{}});}
@@ -35385,6 +35522,7 @@ test('named quotation binds one scoped customer and rechecks identity before sav
   const restricted=await ask(question);
   await users.updateOne({_id:owner},{$set:{'access.customer.read':false}});
   await post('ask',{question},{status:403});
+  await post('actions/'+restricted.quotation_draft_id+'/resume',{reopen:true},{status:403});
   await post('actions/confirm',{token:restricted.sale_review},{status:403});
   assert.doesNotMatch(JSON.stringify((await call(assistant+'history/'+restricted.conversation_id)).messages.filter(m=>m.role==='assistant')),/Mina Rao/);
   await users.updateOne({_id:owner},{$set:{'access.customer.read':true}});
