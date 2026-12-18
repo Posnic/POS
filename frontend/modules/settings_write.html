@@ -3717,7 +3717,7 @@
                                     -->
                                     <div id="ai_configured" class="ai-key-status" style="max-width:460px; display:none;">
                                         <span class="ai-key-badge"><i class="feather icon-check-circle"></i><lang class="lang_ai_configured">AI is set up</lang></span>
-                                        <span class="ai-key-hint"><span id="ai_configured_provider"></span> <lang class="lang_text_6">·</lang> <lang class="lang_ai_cap">Monthly limit</lang>: <span id="ai_configured_cap"></span><span id="ai_configured_spent_wrap" style="display:none;"> <lang class="lang_text_6">·</lang> <lang class="lang_ai_spent_short">Spent so far</lang> <span id="ai_configured_spent"></span></span></span>
+                                        <span class="ai-key-hint"><span id="ai_configured_provider"></span> <lang class="lang_text_6">·</lang> <lang class="lang_ai_cap">Monthly limit</lang>: <span id="ai_configured_cap"></span><span id="ai_configured_spent_wrap" style="display:none;"> <lang class="lang_text_6">·</lang> <lang class="lang_ai_own_key_total">Counted toward your limit</lang> <span id="ai_configured_spent"></span></span></span>
                                         <span class="ai-key-actions">
                                             <button type="button" class="btn btn-outline-secondary btn-sm" id="ai_edit"><i class="feather icon-edit mr-1"></i><lang class="lang_ai_edit">Edit</lang></button>
                                             <button type="button" class="btn btn-outline-danger btn-sm" id="ai_remove_all"><i class="feather icon-x mr-1"></i><lang class="lang_ai_key_remove">Remove</lang></button>
@@ -3852,13 +3852,22 @@
                                         with the calls and the minutes behind each figure, in the shop's
                                         own currency, and the limit as a bar. Approximate, and said so.
                                     -->
-                                    <div class="form-group" id="ai_spend_row" style="max-width:460px; display:none;">
-                                        <label><lang class="lang_ai_monthly_usage">AI usage this month</lang> <span class="text-muted font-weight-normal">(<lang class="lang_ai_spent_approx">approximate</lang>)</span></label>
+                                    <div class="form-group" id="ai_spend_row" role="region" aria-labelledby="ai_spend_heading" style="display:none;">
+                                        <div class="ai-spend-header">
+                                            <strong id="ai_spend_heading" tabindex="-1"><lang class="lang_ai_monthly_usage">AI usage this month</lang></strong>
+                                            <span><lang class="lang_ai_spent_approx">approximate</lang></span>
+                                        </div>
+                                        <div id="ai_spend_status" role="status" aria-atomic="true"></div>
+                                        <div id="ai_spend_overview">
+                                            <div class="ai-spend-total">
+                                                <div id="ai_spend_balance"><span><lang class="lang_ai_cap_remaining">Available this month</lang></span><strong id="ai_spend_remaining"></strong></div>
+                                                <div><span id="ai_spend_counted"><lang class="lang_ai_own_key_total">Counted toward your limit</lang></span><strong id="ai_spend_total"></strong></div>
+                                            </div>
+                                            <div class="ai-spend-meter" id="ai_spend_meter" role="meter" aria-labelledby="ai_spend_counted" aria-valuemin="0" aria-valuemax="100" style="display:none;"><div class="ai-spend-meter-bar" id="ai_spend_meter_bar"></div></div>
+                                            <small id="ai_spend_meter_text"></small>
+                                        </div>
                                         <div id="ai_spend_table" class="ai-spend-table"></div>
-                                        <div class="ai-spend-total"><span><lang class="lang_ai_own_key_total">Counted toward your limit</lang></span><strong id="ai_spend_total"></strong></div>
-                                        <div class="ai-spend-meter" id="ai_spend_meter" style="display:none;"><div class="ai-spend-meter-bar" id="ai_spend_meter_bar"></div></div>
-                                        <small class="form-text text-muted" id="ai_spend_meter_text"></small>
-                                        <small class="form-text text-muted"><lang class="lang_ai_spent_note">Estimated from what each call reported, at list prices, in your currency at a rounded rate. Live voice is counted by the minute of open line while the call is on. Your provider's dashboard is the final word on the bill.</lang></small>
+                                        <small class="ai-spend-note"><lang class="lang_ai_spent_note">Estimated from what each call reported, at list prices, in your currency at a rounded rate. Live voice is counted by the minute of open line while the call is on. Your provider's dashboard is the final word on the bill.</lang></small>
                                     </div>
 
 

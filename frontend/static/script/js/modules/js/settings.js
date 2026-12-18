@@ -10113,7 +10113,7 @@ PosnicPro.settings.ai = {
         $('#ai_key_status').toggle(on && saved && !replacing);
         $('#ai_api_key').toggle(on && (!saved || replacing));
         $('#ai_key_cancel').toggle(on && saved && replacing);
-        $('#ai_spend_row').toggle($('#ai_spend_table').children().length > 0);
+        $('#ai_spend_row').toggle($('#ai_spend_table').children().length > 0 || !!$('#ai_spend_status').text() || !!$('#ai_spend_total').text());
         /*
          * SET UP: with a key saved, the provider, the key, the how-to and the
          * limit are answered questions, and the form folds to one line that
@@ -10216,27 +10216,58 @@ PosnicPro.settings.ai = {
         var current = function () {
             return sequence === panel.spendSequence && panel === $('#ai_spend_table')[0] && outlet === PosnicPro.local.get('branch_id_set');
         };
-        $('#ai_spend_table').empty();
-        $('#ai_spend_row,#ai_configured_spent_wrap,#ai_spend_meter').hide();
-        $('#ai_spend_total,#ai_spend_meter_text,#ai_configured_spent,#ai_live_voice_rate').empty();
-        $('#ai_spend_row .ai-spend-total,#ai_spend_row > small').show();
+        var region = $('#ai_spend_row');
+        var status = $('#ai_spend_status');
+        var title = $('#ai_spend_heading');
+        if (panel.contains(document.activeElement)) title.trigger('focus');
+        $(panel).empty();
+        $('#ai_spend_overview,#ai_configured_spent_wrap,#ai_spend_meter,#ai_spend_row > small').hide();
+        $('#ai_spend_total,#ai_spend_remaining,#ai_spend_meter_text,#ai_configured_spent,#ai_live_voice_rate').empty();
+        $('#ai_spend_meter').removeAttr('aria-valuenow aria-valuetext');
+        region.show();
+        status.text(PosnicPro.i18n.t('lang_ai_usage_loading', 'Checking monthly usage…'));
+        var active = function () {
+            if (current()) return true;
+            if (panel.spendSequence === sequence && panel === $('#ai_spend_table')[0]) {
+                status.empty();
+                region.hide();
+            }
+            return false;
+        };
         var unavailable = function () {
-            if (!current()) return;
-            var message = $('<div class="border rounded p-3" role="status">').appendTo($(panel).empty());
-            $('<div class="mb-2">').text(PosnicPro.i18n.t('lang_ai_spend_unavailable',
-                'Monthly usage is unavailable. Check again before relying on your remaining limit.')).appendTo(message);
-            $('<button type="button" class="btn btn-outline-primary btn-sm">')
-                .text(PosnicPro.i18n.t('lang_retry', 'Retry')).appendTo(message)
+            if (!active()) return;
+            status.text(PosnicPro.i18n.t('lang_ai_spend_unavailable',
+                'Monthly usage is unavailable. Check again before relying on your remaining limit.'));
+            $('<button type="button" class="ai-usage-retry">')
+                .text(PosnicPro.i18n.t('lang_retry', 'Retry')).appendTo($(panel).empty())
                 .on('click', function () { if (current()) PosnicPro.settings.ai.loadSpend(); });
-            $('#ai_spend_row .ai-spend-total,#ai_spend_row > small,#ai_spend_meter,#ai_configured_spent_wrap').hide();
             PosnicPro.settings.ai.syncRows();
         };
         PosnicPro.get('items/aiSpend', {}, function (response) {
-            if (!current()) return;
+            if (!active()) return;
             var data = (response && response.data) || {};
             if (data.unavailable || !Array.isArray(data.features)) return unavailable();
             var rows = data.features;
             var limit = data.budget || {};
+            var valid = function (value) {
+                return (typeof value === 'number' || (typeof value === 'string' && value.trim())) &&
+                    Number.isFinite(Number(value)) && Number(value) >= 0;
+            };
+            if (!valid(data.total) || (data.cap != null && !valid(data.cap)) ||
+                rows.some(function (row) { return !row || !valid(row.spent); })) return unavailable();
+            if (data.budget) {
+                var parts = [limit.recorded, limit.pending, limit.unconfirmed_voice, limit.unconfirmed_requests ?? 0];
+                if (!parts.every(valid) || !valid(limit.counted)) return unavailable();
+                var units = function (value) { return Math.round(Number(value) * 1e8); };
+                var used = units(limit.counted);
+                var sum = parts.reduce(function (acc, value) { return acc + units(value); }, 0);
+                if (!Number.isSafeInteger(used) || sum !== used) return unavailable();
+                if (Number(data.cap) > 0 && (!valid(limit.remaining) ||
+                    units(limit.remaining) !== Math.max(0, units(data.cap) - used) ||
+                    limit.exhausted !== (used >= units(data.cap)))) return unavailable();
+            }
+            $('#ai_spend_overview,#ai_spend_row > small').show();
+            status.empty();
             var host = $('#ai_spend_table').empty();
             var sym = PosnicPro.settings.ai.currencySymbol(data);
             var esc = PosnicPro.escapeHtml;
@@ -10245,17 +10276,16 @@ PosnicPro.settings.ai = {
                     .replace('{amount}', sym + ' ' + data.voice.per_minute));
             }
             var managed = Number(data.managed_calls) || 0;
-            if (!rows.length && !managed && !limit.pending && !limit.unconfirmed_voice && !limit.unconfirmed_requests && !data.cap) {
-                $('#ai_configured_spent_wrap').hide();
-                PosnicPro.settings.ai.syncRows();
-                return;
+            if (!rows.length && !managed && !Number(limit.counted ?? data.total)) {
+                $('<p class="ai-spend-empty">').text(PosnicPro.i18n.t('lang_ai_usage_empty',
+                    'No AI usage recorded this month.')).appendTo(host);
             }
             var showMinutes = rows.some(function (row) { return row.seconds > 0; });
             var html = '<table class="ai-spend"><thead><tr>'
-                + '<th>' + esc(PosnicPro.i18n.t('lang_ai_spend_feature', 'What')) + '</th>'
+                + '<th>' + esc(PosnicPro.i18n.t('lang_ai_usage_feature', 'Feature')) + '</th>'
                 + '<th class="num">' + esc(PosnicPro.i18n.t('lang_ai_spend_calls', 'Calls')) + '</th>'
                 + (showMinutes ? '<th class="num">' + esc(PosnicPro.i18n.t('lang_ai_spend_minutes', 'Minutes')) + '</th>' : '')
-                + '<th class="num">' + esc(PosnicPro.i18n.t('lang_ai_spend_cost', 'About')) + '</th>'
+                + '<th class="num">' + esc(PosnicPro.i18n.t('lang_ai_usage_estimate', 'Estimate')) + '</th>'
                 + '</tr></thead><tbody>';
             for (var i = 0; i < rows.length; i += 1) {
                 var row = rows[i];
@@ -10268,7 +10298,7 @@ PosnicPro.settings.ai = {
             html += '</tbody></table>';
             if (rows.length) host.html(html);
             if (managed) {
-                $('<div class="border rounded p-2 mt-2 mb-2">').append(
+                $('<div class="ai-spend-managed">').append(
                     $('<strong>').text(PosnicPro.i18n.t('lang_ai_managed_calls', 'Posnic-managed calls') + ' · ' + managed),
                     $('<small class="d-block mt-1">').text(PosnicPro.i18n.t('lang_ai_managed_limit', 'These calls are tracked separately from your own API key limit.'))
                 ).appendTo(host);
@@ -10283,24 +10313,23 @@ PosnicPro.settings.ai = {
                 if (n > 0 && n < 0.0001) return '< ' + sym + ' 0.0001';
                 return sym + ' ' + Number(n).toFixed(4).replace(/(\.\d{2}\d?)0$/, '$1').replace(/(\.\d{2})0$/, '$1');
             }
-            if (limit.pending || limit.unconfirmed_voice || limit.unconfirmed_requests || (cap && limit.remaining != null)) {
-                var summary = $('<div class="border rounded p-3 my-2">').appendTo(host);
+            var hasBalance = cap > 0 && limit.remaining != null;
+            $('#ai_spend_balance').toggle(hasBalance);
+            if (hasBalance) $('#ai_spend_remaining').text(limit.exhausted ?
+                PosnicPro.i18n.t('lang_ai_cap_reached', 'Limit reached') : amount(limit.remaining));
+            if (limit.pending || limit.unconfirmed_voice || limit.unconfirmed_requests) {
+                var summary = $('<div class="ai-spend-breakdown">').prependTo(host);
                 function entry(key, label, value) {
-                    var line = $('<div class="d-flex justify-content-between flex-wrap mb-1">').appendTo(summary);
-                    $('<span class="mr-2">').text(PosnicPro.i18n.t(key, label)).appendTo(line);
-                    $('<strong>').text(value).appendTo(line);
+                    var line = $('<div>').appendTo(summary);
+                    $('<span>').text(PosnicPro.i18n.t(key, label)).appendTo(line);
+                    $('<strong>').text(amount(value)).appendTo(line);
                 }
-                if (limit.pending || limit.unconfirmed_voice || limit.unconfirmed_requests) {
-                    entry('lang_ai_spend_recorded', 'Recorded usage', amount(limit.recorded ?? data.total));
-                    if (limit.pending) entry('lang_ai_spend_pending', 'Reserved for requests', amount(limit.pending));
-                    if (limit.unconfirmed_requests) entry('lang_ai_unconfirmed_requests', 'Unconfirmed requests', amount(limit.unconfirmed_requests));
-                    if (limit.unconfirmed_voice) entry('lang_ai_voice_pending', 'Unconfirmed voice', amount(limit.unconfirmed_voice));
-                    $('<small class="d-block mb-2">').text(PosnicPro.i18n.t('lang_ai_spend_commitments',
-                        'Reservations and unconfirmed usage reduce the available limit. Check the provider’s records before retrying an interrupted request.')).appendTo(summary);
-                }
-                if (cap && limit.remaining != null) entry('lang_ai_cap_remaining', 'Available this month',
-                    limit.exhausted ? PosnicPro.i18n.t('lang_ai_cap_reached', 'Limit reached') :
-                        amount(limit.remaining));
+                entry('lang_ai_spend_recorded', 'Recorded usage', limit.recorded);
+                if (limit.pending) entry('lang_ai_spend_pending', 'Reserved for requests', limit.pending);
+                if (limit.unconfirmed_requests) entry('lang_ai_unconfirmed_requests', 'Unconfirmed requests', limit.unconfirmed_requests);
+                if (limit.unconfirmed_voice) entry('lang_ai_voice_pending', 'Unconfirmed voice', limit.unconfirmed_voice);
+                $('<small>').text(PosnicPro.i18n.t('lang_ai_spend_commitments',
+                    'Reservations and unconfirmed usage reduce the available limit. Check the provider’s records before retrying an interrupted request.')).appendTo(summary);
             }
             $('#ai_spend_total').text(amount(total));
             if (cap > 0) {
@@ -10314,6 +10343,8 @@ PosnicPro.settings.ai = {
                 $('#ai_spend_meter').hide();
                 $('#ai_spend_meter_text').text(PosnicPro.i18n.t('lang_ai_spend_no_cap', 'No monthly limit is set.'));
             }
+            $('#ai_spend_meter').attr({'aria-valuenow': cap > 0 ? pct : null,
+                'aria-valuetext': cap > 0 ? $('#ai_spend_meter_text').text() : null});
             $('#ai_configured_spent').text('\u2248 ' + amount(total));
             $('#ai_configured_spent_wrap').show();
             PosnicPro.settings.ai.syncRows();

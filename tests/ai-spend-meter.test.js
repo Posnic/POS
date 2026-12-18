@@ -64,7 +64,11 @@ test('the meter is drawn from the answer: the shop currency, a label per feature
     assert.match(JS, new RegExp(`${feature}: PosnicPro\\.i18n\\.t\\('lang_ai_feature_${feature}'`), `${feature} has no name a shopkeeper reads`);
   }
   assert.match(loadSpend, /row\.seconds > 0 \? \(row\.seconds \/ 60\)\.toFixed\(1\) : ''/, 'seconds of voice are not shown as minutes');
-  assert.match(loadSpend, /\$\('#ai_spend_total'\)\.text\(sym \+ ' ' \+ \(data\.total \|\| '0\.00'\)\)/);
+  assert.ok(loadSpend.includes("$('#ai_spend_total').text(amount(total))"));
+  assert.ok(loadSpend.includes('limit.counted != null ? limit.counted : data.total'));
+  assert.ok(loadSpend.includes('sum !== used'));
+  assert.ok(loadSpend.includes('units(limit.remaining) !== Math.max(0, units(data.cap) - used)'));
+  assert.match(pane, /role="meter" aria-labelledby="ai_spend_counted"/);
   assert.match(loadSpend, /Math\.min\(100, Math\.round\(\(total \/ cap\) \* 100\)\)/, 'the bar is not the share of the limit');
   assert.match(loadSpend, /toggleClass\('is-near', pct >= 80\)/, 'the bar does not warn as the limit nears');
   assert.match(loadSpend, /lang_ai_spend_no_cap/, 'a shop with no limit is told nothing');
@@ -73,7 +77,8 @@ test('the meter is drawn from the answer: the shop currency, a label per feature
 test('the folded line and the live switch say the money: spent so far, and the price of a minute', () => {
   assert.ok(pane.includes('id="ai_configured_spent"'), 'the folded line does not say what was spent');
   assert.ok(pane.indexOf('id="ai_configured_spent_wrap"') > pane.indexOf('id="ai_configured_cap"'), 'spent is not beside the limit on the folded line');
-  assert.match(loadSpend, /\$\('#ai_configured_spent'\)\.text\('\\u2248 ' \+ sym \+ ' ' \+ \(data\.total \|\| '0\.00'\)\)/);
+  assert.ok(loadSpend.includes("$('#ai_configured_spent').text('\\u2248 ' + amount(total))"));
+  assert.match(pane, /id="ai_configured_spent_wrap"[^\n]*lang_ai_own_key_total/);
   assert.ok(pane.includes('id="ai_live_voice_rate"'), 'the live switch does not say its price');
   assert.ok(pane.indexOf('id="ai_live_voice_rate"') < pane.indexOf('lang_ai_live_voice_hint">'), 'the price comes after the long hint, where nobody reads it');
   assert.match(loadSpend, /data\.voice\.per_minute/, 'the price of a minute is not taken from the server');

@@ -6567,7 +6567,7 @@ if(process.env.ASSIST_PAYER_DIR)test('AI usage meter renders managed and mixed b
  assert.ok(start>0);
  const script=source.slice(start,source.indexOf('\n};',start)+3);
  const html=fs.readFileSync(path.join(root,'modules/settings_write.html'),'utf8');
- const markup=html.match(/<div class="form-group" id="ai_spend_row"[\s\S]*?<\/small>\s*<\/div>/)[0];
+ const markup=html.match(/<div class="form-group" id="ai_spend_row"[\s\S]*?class="ai-spend-note">[\s\S]*?<\/small>\s*<\/div>/)[0];
  const browser=await require('puppeteer').launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN});
  t.after(()=>browser.close());
  const runs=[];
@@ -6576,8 +6576,9 @@ if(process.env.ASSIST_PAYER_DIR)test('AI usage meter renders managed and mixed b
   const errors=[];
   page.on('pageerror',e=>errors.push(e.message));
   await page.setViewport({width,height:850});
-  await page.setContent('<div id="v-pills-ai" style="padding:12px">'+markup+'</div>');
-  for(const name of ['bootstrap.min.css','custom.css'])await page.addStyleTag({path:path.join(root,'static/style/css',name)});
+  await page.setContent('<div id="v-pills-ai" style="padding:12px"><span id="ai_configured_spent_wrap"><span id="ai_configured_spent"></span></span>'+markup+'</div>');
+  if(process.env.ASSIST_AXE_PATH)await page.addScriptTag({path:process.env.ASSIST_AXE_PATH});
+  for(const name of ['bootstrap.min.css','theme-variables.css','custom.css'])await page.addStyleTag({path:path.join(root,'static/style/css',name)});
   await page.addScriptTag({path:path.join(root,'static/script/js/jquery.min.js')});
   await page.evaluate(()=>{
     window.outlet='one';
@@ -6586,17 +6587,42 @@ if(process.env.ASSIST_PAYER_DIR)test('AI usage meter renders managed and mixed b
   });
   await page.addScriptTag({content:script});
   const stages=[];
-  for(const [state,data] of [['mixed',meter],['pending',pending],['voice',voice],['uncertain',uncertain],['unavailable',unavailable],
+  const blank={...meter,total:'0.00',managed_calls:0,legacy_calls:0,features:[],budget:undefined,cap:null};
+  for(const theme of ['light','dark','comfort','brown','terminal','dosblue','macos','cleanlight','softdark','warmnight','github'])for(const [state,data] of [['mixed',meter],['pending',pending],['voice',voice],['uncertain',uncertain],['unavailable',unavailable],
+    ['empty',blank],['emptyCap',{...blank,cap:'5.00',budget:{recorded:0,pending:0,unconfirmed_voice:0,counted:0,remaining:5,exhausted:false}}],
+    ['inconsistent',{...pending,budget:{...pending.budget,remaining:10}}],
+    ['legacy',{...blank,total:'1.05',features:[{feature:'voice_order_live',seconds:95,calls:2,spent:'1.05'}]}],
     ['managed',{...meter,cap:null,budget:undefined,total:'0.00',features:[],legacy_calls:0}]]){
 
+   await page.evaluate(theme=>document.documentElement.dataset.theme=theme,theme);
    const observed=await page.evaluate(data=>{
     PosnicPro.settings.ai.loadSpend();
     window.receive({data});
     const panel=document.querySelector('#ai_spend_row');
-    return {text:panel.innerText,overflow:panel.scrollWidth-panel.clientWidth,visible:panel.clientWidth>0 && panel.getBoundingClientRect().top>=0 && panel.getBoundingClientRect().right<=innerWidth};
+    return {bounds:panel.getBoundingClientRect().toJSON(),text:panel.innerText,overflow:panel.scrollWidth-panel.clientWidth,visible:panel.clientWidth>0 && panel.getBoundingClientRect().top>=0 && panel.getBoundingClientRect().right<=innerWidth};
    },data);
    assert.ok(observed.visible && observed.overflow<=1,JSON.stringify(observed));
-   if(state!=='unavailable')assert.match(observed.text,/Posnic-managed calls · 5/);
+   const failure=['unavailable','inconsistent'].includes(state);
+   if(!failure&&data.managed_calls)assert.match(observed.text,/Posnic-managed calls · 5/);
+   const access=await page.evaluate(async()=>{
+     const meter=document.querySelector('#ai_spend_meter');
+     const violations=window.axe?(await window.axe.run('#ai_spend_row',{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}})).violations.map(v=>[v.id,v.nodes.map(n=>n.target)]):null;
+     const width=meter.getBoundingClientRect().width;
+     const bar=document.querySelector('#ai_spend_meter_bar').getBoundingClientRect().width;
+     const values=Array.from(document.querySelectorAll('.ai-spend-total strong'),e=>e.getBoundingClientRect());
+     return {violations,bar,width,aligned:!values[0].width||values[0].x===values[1].x||values[0].top===values[1].top,
+       percent:meter.offsetHeight?meter.getAttribute('aria-valuenow'):null,
+       title:meter.getAttribute('aria-valuetext'),folded:$('#ai_configured_spent').text(),total:$('#ai_spend_total').text()};
+   });
+   if(process.env.ASSIST_AXE_PATH)assert.deepEqual(access.violations,[],JSON.stringify({state,width,theme,access}));
+   if(!failure)assert.equal(access.folded,'≈ '+access.total);
+   if(data.cap && !failure){
+     assert.equal(access.title.includes(access.percent+'%'),true);
+     assert.ok(access.width>0 && Math.abs(access.bar-access.width*Number(access.percent)/100)<0.1,JSON.stringify(access));
+     assert.equal(access.aligned,true,JSON.stringify(access));
+     assert.equal(access.percent,state==='pending'?'99.9':String(Math.min(100,Math.round(data.budget.counted*100/data.cap))));
+   }else assert.equal(access.percent,null);
+   observed.access=access;
    if(state==='mixed'){
     assert.match(observed.text,/84%/);
     assert.match(observed.text,/Report selection/);
@@ -6616,18 +6642,29 @@ if(process.env.ASSIST_PAYER_DIR)test('AI usage meter renders managed and mixed b
     assert.match(observed.text,/Unconfirmed voice/);
     assert.match(observed.text,/Limit reached/);
     assert.doesNotMatch(observed.text,/Reserved for requests/);
-   }else if(state==='unavailable'){
+   }else if(state==='legacy'){
+    assert.match(observed.text,/1[.]05/);
+    assert.match(observed.text,/1[.]6/);
+   }else if(state==='empty'||state==='emptyCap'){
+    assert.match(observed.text,/No AI usage recorded/);
+    assert.match(observed.text,state==='empty'?/No monthly limit/:/INR 5[.]00/);
+   }else if(failure){
+    assert.equal(access.folded,'');
     assert.match(observed.text,/Monthly usage is unavailable/);
     assert.doesNotMatch(observed.text,/0[.]97|Counted toward|Limit reached/);
    }else{
     assert.doesNotMatch(observed.text,/Older calls|0\.97|Report selection|84%/);
     assert.match(observed.text,/0\.00/);
    }
-   const image=state+'-'+width+'.png';
+   const image=state+'-'+theme+'-'+width+'.png';
    await (await page.$('#ai_spend_row')).screenshot({path:path.join(dir,image)});
    stages.push({...observed,image});
-   if(state==='unavailable'){
-    await page.click('#ai_spend_table button');
+   if(failure){
+    await page.focus('#ai_spend_table button');
+    assert.ok(await page.$eval('#ai_spend_table button',b=>b.getBoundingClientRect().height>=44));
+    await page.keyboard.press('Enter');
+    assert.ok(await page.evaluate(()=>document.activeElement.id==='ai_spend_heading' &&
+      $('#ai_spend_status').text().includes('Checking') && !$('#ai_spend_total').text()));
     await page.evaluate(data=>window.receive({data}),meter);
     assert.match(await page.$eval('#ai_spend_row',e=>e.innerText),/0[.]97/);
    }

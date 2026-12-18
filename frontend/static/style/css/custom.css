@@ -6943,56 +6943,97 @@ tr.s-doc-purchase-row:hover td { background: rgba(9, 105, 218, 0.05); }
  * with the limit as a bar. Theme variables only, as for the block above.
  */
 #v-pills-ai #ai_spend_row {
+    max-width: 36rem;
+    padding: clamp(12px, 3vw, 22px);
+    border: 1px solid var(--theme-border-color, #cdd5e1);
+    border-radius: 12px;
+    background: var(--theme-card-bg, #fff);
+    color: var(--theme-text-primary, #182338);
+    font-size: 14px;
+    line-height: 1.5;
     overflow-wrap: anywhere;
+    font-variant-numeric: tabular-nums;
 }
+#v-pills-ai .ai-spend-header,
+#v-pills-ai .ai-spend-breakdown > div,
+#v-pills-ai .ai-spend-total {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 4px 12px;
+}
+#v-pills-ai .ai-spend-header strong { font-size: 16px; }
+#v-pills-ai .ai-spend-header span {
+    background: rgba(105,128,170,.12);
+    padding: 2px 8px;
+    border-radius: 8px;
+    font-size: 12px;
+}
+#v-pills-ai #ai_spend_row small {
+    display: block;
+    font-size: 13px;
+    margin-top: 6px;
+    color: var(--theme-text-secondary, #475467);
+}
+#v-pills-ai #ai_spend_status:not(:empty),
+#v-pills-ai .ai-spend-empty { margin: 14px 0 8px; }
+#v-pills-ai #ai_spend_table button {
+    min-height: 44px;
+    padding-inline: 20px;
+    font-weight: 600;
+    color: var(--theme-primary-contrast, #fff);
+    background: var(--theme-primary-dark, #284bb1);
+    border: 0;
+    border-radius: 8px;
+}
+#v-pills-ai #ai_spend_row :focus-visible { outline: 2px solid var(--theme-text-primary, #182338); outline-offset: 3px; }
+#v-pills-ai #ai_spend_overview { margin: 16px 0; }
+#v-pills-ai .ai-spend-total {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 122px), 1fr));
+    align-items: stretch;
+}
+#v-pills-ai .ai-spend-total > div {
+    min-width: 0;
+    display: grid;
+    grid-row: span 2;
+    grid-template-rows: subgrid;
+    align-content: start;
+}
+#v-pills-ai .ai-spend-total span { font-size: 13px; }
+#v-pills-ai .ai-spend-total strong { display:block; font-size: clamp(16px, 4.5vw, 19px); line-height: 1.35; }
+#v-pills-ai .ai-spend-meter {
+    height: 8px;
+    margin-top: 12px;
+    border-radius: 6px;
+    background: rgba(127,127,127,.2);
+    overflow: hidden;
+}
+#v-pills-ai .ai-spend-breakdown, #v-pills-ai .ai-spend-managed,
+#v-pills-ai #ai_spend_row .ai-spend-note {
+    border-top: 1px solid var(--theme-border-color, #d9dfe8);
+    padding-top: 12px;
+    margin-top: 12px;
+}
+#v-pills-ai .ai-spend-breakdown > div + div { margin-top: 6px; }
 #v-pills-ai table.ai-spend {
     width: 100%;
     border-collapse: collapse;
-    font-size: 12.5px;
-    margin-bottom: 4px;
+    font-size: 13px;
+    margin: 14px 0;
 }
 #v-pills-ai table.ai-spend th,
-#v-pills-ai table.ai-spend td {
-    padding: 5px 6px;
-    border-bottom: 1px solid rgba(127, 127, 127, 0.18);
-    text-align: left;
-}
-#v-pills-ai table.ai-spend th {
-    font-weight: 600;
-    font-size: 11px;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-    color: var(--theme-text-muted, #5b6577);
-}
-#v-pills-ai table.ai-spend .num {
-    text-align: right;
-    white-space: normal;
-    font-variant-numeric: tabular-nums;
-}
-#v-pills-ai .ai-spend-total {
-    display: flex;
-    justify-content: space-between;
-    align-items: baseline;
-    padding: 6px 6px 2px;
-    font-size: 13px;
-}
-#v-pills-ai .ai-spend-total strong {
-    font-size: 15px;
-    font-variant-numeric: tabular-nums;
-}
-#v-pills-ai .ai-spend-meter {
-    height: 6px;
-    margin: 6px 6px 2px;
-    border-radius: 3px;
-    background: rgba(127, 127, 127, 0.18);
-    overflow: hidden;
-}
+#v-pills-ai table.ai-spend td { padding: 8px 4px; text-align: start; }
+#v-pills-ai table.ai-spend th { font-weight: 600; background: rgba(105,128,170,.1); }
+#v-pills-ai table.ai-spend .num { text-align: end; white-space: normal; }
 #v-pills-ai .ai-spend-meter-bar {
     height: 100%;
     width: 0;
     border-radius: 3px;
+    /* An outlet refresh must never animate from another outlet's balance. */
     background: var(--theme-success-color, #1b7a3d);
-    transition: width 0.3s ease;
+    transition: none;
 }
 #v-pills-ai .ai-spend-meter-bar.is-near {
     background: var(--theme-danger-color, #b42318);
