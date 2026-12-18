@@ -17863,15 +17863,81 @@ for(const width of [320,390,667,768])test('mobile split suggestion reconciles on
   const fields=['Cash','Card','Upi'].map(name=>id('split-'+name));
   const values=()=>Promise.all(fields.map(field=>field.inputValue()));
   const allocate=id('split-allocate'),review=id('split-review');
-  await allocate.click();
+  const scan=async stage=>{
+    const editor=id('split-editor');
+    assert.ok(await editor.evaluate(el=>el.scrollWidth<=el.clientWidth));
+    if(!process.env.AXE_CORE_PATH)return;
+    const result=await editor.evaluate(async el=>{
+      const audit=await window.axe.run(el,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']}});
+      // Scroll clipped text into the chat viewport before repeating contrast checks.
+      const rechecked=[];
+      for(const issue of audit.incomplete.filter(rule=>rule.id==='color-contrast')){
+        for(const node of issue.nodes){
+          const target=document.querySelector(node.target[0]);
+          if(!target||!el.contains(target))throw Error('Missing split editor target');
+          target.scrollIntoView({block:'center',behavior:'instant'});
+          await new Promise(resolve=>requestAnimationFrame(resolve));
+          const check=await window.axe.run(target,{runOnly:['color-contrast']});
+          // Only accept the independent measurement for visible, opaque, solid text.
+          const bounds=target.getBoundingClientRect();
+          const center=document.elementFromPoint(bounds.x+bounds.width/2,bounds.y+bounds.height/2);
+          const button=target.closest('button');
+          const fg=getComputedStyle(target).color;
+          let bg;
+          for(let layer=target;layer;layer=layer.parentElement){
+            const style=getComputedStyle(layer);
+            if(style.opacity!=='1'||style.backgroundImage!=='none'||style.filter!=='none')throw Error('Layered contrast needs review');
+            if(!bg&&style.backgroundColor!=='rgba(0, 0, 0, 0)')bg=style.backgroundColor;
+          }
+          const luminance=rgb=>{
+            if(!/^rgb\(\d+, \d+, \d+\)$/.test(rgb))throw Error('Indirect colour needs review');
+            return rgb.match(/\d+/g).reduce((sum,v,i)=>{
+              const c=Number(v)/255;
+              return sum+[0.2126,0.7152,0.0722][i]*(c<=0.04045?c/12.92:((c+0.055)/1.055)**2.4);
+            },0);
+          };
+          const a=luminance(fg),b=luminance(bg),ratio=(Math.max(a,b)+0.05)/(Math.min(a,b)+0.05);
+          rechecked.push({target:node.target[0],fg,bg,ratio,visible:!!(target.contains(center)||button?.contains(center)),
+            passed:check.passes.some(rule=>rule.id==='color-contrast'),
+            pending:check.incomplete.map(r=>r.id),violations:check.violations.map(r=>r.id)});
+        }
+      }
+      return {rechecked,version:window.axe.version,passes:audit.passes.map(r=>r.id),
+        incomplete:audit.incomplete.map(r=>r.id),violations:audit.violations.map(r=>[r.id,r.nodes.map(n=>n.failureSummary)])};
+    });
+    fs.writeFileSync(path.join(dir,stem+'-'+stage+'.json'),JSON.stringify(result,null,2));
+    assert.deepEqual(result.violations,[]);
+    assert.deepEqual(result.incomplete.filter(rule=>rule!=='color-contrast'),[]);
+    assert.ok(result.rechecked.every(r=>r.visible&&r.ratio>=4.5&&!r.violations.length));
+  };
+  if(process.env.AXE_CORE_PATH)await page.addScriptTag({path:process.env.AXE_CORE_PATH});
+  assert.match(await allocate.innerText(),/Split evenly/i);
+  await allocate.focus();
+  await page.keyboard.press('Enter');
   assert.deepEqual(await values(),['30.01','30.01','30.00']);
   for(const field of fields)await field.fill('');
   await fields[0].fill('20.255');
   assert.ok(await review.isDisabled());
   assert.equal(await allocate.count(),0);
+  const warning=id('split-error-Cash');
+  assert.match(await warning.innerText(),/Maximum decimal places: 2/);
+  await warning.scrollIntoViewIfNeeded();
+  await page.screenshot({path:path.join(dir,stem+'-error.png')});
+  await scan('invalid');
+  await fields[0].fill('0');
+  assert.match(await warning.innerText(),/above zero/);
+  await fields[0].fill('90.02');
+  assert.equal(await warning.count(),0);
+  assert.ok(await review.isDisabled());
+  assert.match(await id('split-balance').innerText(),/at least two payment methods/);
+  await fields[0].fill('90.05');
+  assert.match(await id('split-balance').innerText(),/Reduce the split by.*0[.]03/);
+  assert.equal(events.filter(e=>e.pathname.includes('/cash-sales/')).length,0);
   const zero={320:0xde6,390:0x1040,667:0x17e0,768:0x966}[width];
   const cash='20.25'.replace(/[0-9]/g,n=>String.fromCodePoint(zero+Number(n)));
   await fields[0].fill(cash);
+  assert.match(await allocate.innerText(),/Allocate the remaining amount/i);
+  await scan('corrected');
   await allocate.scrollIntoViewIfNeeded();
   await page.screenshot({path:path.join(dir,stem+'.png')});
   await allocate.click();
