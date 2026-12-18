@@ -16106,7 +16106,8 @@ async function openReviewWidget(t,width,dir,prompt,buttonLabel='Preview full ref
         const res=await fetch('/api/'+o.url,{method:o.method,body:o.data,headers:{authorization:'Bearer '+token,'x-branch-id':outlet,'content-type':'application/json'}});
         const json=await res.json();
         if(delivery){
-          const lost=o.url.endsWith('/confirm');
+          const lost=o.url.endsWith('/confirm') && window.deliveryMode==='lost';
+          if(o.url.endsWith('/status') && window.deliveryMode==='unverified' && json.data)delete json.data.verified;
           const altered=!!(window.changePreview && json.data?.items);
           if(altered){json.data.items[0].qty+=1;window.changePreview=false;}
           window.events.push({route:o.url,status:res.status,altered,lines:JSON.parse(o.data).lines,reference:json.data?.reference,
@@ -16605,8 +16606,11 @@ if(dir)for(const width of [320,390,768,1440])test((even?'even ':'')+'split revie
 });
 }
 
-if(process.env.DELIVERY_WEB_PROOF)for(const width of [320,390,768,1440])test('web delivery resolves a lost response without receiving the omitted SKU at '+width,async t=>{
-  const dir=process.env.DELIVERY_WEB_PROOF,question='Record goods received from a supplier.';
+if(process.env.DELIVERY_WEB_PROOF)for(const mode of ['lost','normal','unverified'])
+for(const width of [320,390,768,1440])test('web delivery reconciles stock without receiving the omitted SKU at '+width+' '+mode,async t=>{
+  const dir=mode==='lost'?process.env.DELIVERY_WEB_PROOF:path.join(process.env.DELIVERY_WEB_PROOF,mode);
+  fs.mkdirSync(dir,{recursive:true});
+  const question='Record goods received from a supplier.';
   await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$set:{allowed_actions:['purchase_receive']}},{upsert:true});
   const branches=db.collection('branches');
   const old=await branches.findOneAndUpdate({_id:branch},{$set:{stock_management:true,stock_management_log:true}});
@@ -16637,7 +16641,15 @@ if(process.env.DELIVERY_WEB_PROOF)for(const width of [320,390,768,1440])test('we
   const field=card+' input';
   await page.waitForSelector(field);
   assert.equal((await page.$$(field)).length,2);
-  await page.type(field,'2.125');
+  await page.evaluate(value=>{window.deliveryMode=value},mode);
+  for(const value of ['','0','-1','1e0','2.1251','99']){
+    await page.$eval(field,(el,v)=>{el.value=v},value);
+    await page.click(card+' [type=submit]');
+    assert.ok(await page.$eval(card+' [role=status]',el=>el.textContent.includes('Enter')));
+    assert.equal(await page.evaluate(()=>window.events.filter(e=>e.route.includes('/deliveries/')).length),1);
+  }
+  await page.$eval(field,el=>{el.value=''});
+  await page.type(field,'2,125');
   await capture('entry');
   await page.evaluate(()=>window.changePreview=true);
   await page.click(card+' [type=submit]');
@@ -16650,18 +16662,26 @@ if(process.env.DELIVERY_WEB_PROOF)for(const width of [320,390,768,1440])test('we
   assert.deepEqual(await read(),before);
   await capture('review');
   await page.$eval(button,el=>{el.click();el.click()});
-  await page.waitForSelector(card+' strong[role=status]');
+  const uncertain=mode==='unverified';
+  await page.waitForSelector(card+(uncertain?' [role=alert]':' strong[role=status]'));
+  assert.equal(await page.$(button),null);
   const result=await page.$eval(card,el=>el.innerText);
-  assert.match(result,/Partial delivery recorded/);
-  await capture('recorded');
+  assert.doesNotMatch(result,/Confirm the quantities physically received/);
+  if(uncertain){
+    assert.match(result,/Unable to verify delivery/);
+    assert.doesNotMatch(result,/Partial delivery recorded|Delivery complete/);
+  }else assert.match(result,/Partial delivery recorded/);
+  await capture(uncertain?'unverified':'recorded');
   const after=await read();
   assert.deepEqual(before,{stock:[10,10],received:[0,0],total:120,status:'Open',movements:[]});
   assert.deepEqual(after,{stock:[12.125,10],received:[2.125,0],total:120,status:'Partial',movements:[{product:String(tea),qty:2.125,user:String(owner)}]});
   const events=await page.evaluate(()=>window.events.filter(x=>x.route.includes('/deliveries/')));
   assert.deepEqual(events.map(e=>e.route.split('/').at(-1)),['review','review','review','confirm','status']);
-  assert.ok(events[1].altered && events[3].lost && events[4].verified);
+  assert.ok(events[1].altered);
+  assert.equal(events[3].lost,mode==='lost');
+  assert.equal(events[4].verified,uncertain?undefined:true);
   assert.doesNotMatch(result,/Choose the open purchase/);
-  fs.writeFileSync(path.join(dir,'GoodsWeb-'+width+'.json'),JSON.stringify({width,question,result,tea,milk,owner,before,after,events,screens},null,2));
+  fs.writeFileSync(path.join(dir,'GoodsWeb-'+width+'.json'),JSON.stringify({mode,width,question,result,tea,milk,owner,before,after,events,screens},null,2));
 });
 
 test('damaged return retains condition when another conversation opens the same sale',async()=>{

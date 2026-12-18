@@ -2749,6 +2749,40 @@ def verify(archive):
                     require({"# fail 0","# skipped 0","# cancelled 0",f"# pass {total}"} <= set(lines), "Receipt tests "+file)
             check_receipt_filters()
 
+        delivery_root = "Retest/delivery-check/"
+        if 'id="proof128"' in page or any(k.startswith(delivery_root) for k in names):
+            def check_delivery_receipts():
+                rev = archive.read(delivery_root+"revision.txt").decode()
+                log = archive.read(delivery_root+"checked/web.tap").decode()
+                require(re.fullmatch("[a-f0-9]{40}",rev) and rev in page and 'id="proof128"' in page and
+                        'data-view="proof128"' in page and "# pass 14\n" in log and "# fail 0\n" in log and
+                        "not ok" not in log, "Delivery run")
+                for mode in ("normal","lost","unverified"):
+                    key = delivery_root+mode+"/"
+                    for width in (320,390,768,1440):
+                        stem = f"GoodsWeb-{width}"
+                        d = read(key+stem+".json")
+                        missing = mode=="unverified"
+                        require(d["mode"]==mode and d["width"]==width and
+                                f"omitted SKU at {width} {mode}\n" in log and d["tea"]!=d["milk"] and
+                                d["before"]==dict(stock=[10,10],received=[0,0],total=120,status="Open",movements=[]) and
+                                d["after"]==dict(stock=[12.125,10],received=[2.125,0],total=120,status="Partial",
+                                                 movements=[dict(product=d["tea"],user=d["owner"],qty=2.125)]),
+                                "Delivery balances")
+                        ev = d["events"]
+                        require([e["route"] for e in ev]==["ask-posnic/deliveries/"+r for r in
+                                ("review","review","review","confirm","status")] and all(e["status"]==200 for e in ev)
+                                and ev[1]["altered"] is True and ev[2]["altered"] is False
+                                and ev[1]["lines"]==ev[2]["lines"]==[dict(item_id=d["tea"],qty="2.125")]
+                                and ev[3]["lost"] is (mode=="lost") and ev[4].get("verified") is (None if missing else True)
+                                and ev[3]["receipt"]==ev[4]["receipt"]=="Partial", "Delivery requests")
+                        require(("Partial delivery recorded" in d["result"])!=missing and
+                                ("Unable to verify delivery" in d["result"])==missing and
+                                "Confirm the quantities" not in d["result"] and "Open Purchases" in d["result"] and
+                                d["screens"]==[stem+"-"+stage+".png" for stage in ("entry","review","unverified" if missing else "recorded")]
+                                and all(digest(archive.read(key+f)) in images for f in d["screens"]), "Delivery outcome")
+            check_delivery_receipts()
+
         meter_root = "Retest/domain-cost/"
         if 'id="proof127"' in page or any(k.startswith(meter_root) for k in names):
             def check_domain_cost():

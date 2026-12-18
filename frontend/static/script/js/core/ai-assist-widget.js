@@ -2712,10 +2712,15 @@ $(function () {
             String(PosnicPro.local.get('branch_id_set'))===reply.scope.branch_id && access.mode!=='read' && !changingAccess;
         const actions=host=>$('<div class="assist-record-actions">').appendTo(host);
         const button=(host,text,fn)=>$('<button type="button">').text(text).on('click',fn).appendTo(host);
+        const validChoices=reply.deliveries.length<=25 && reply.deliveries.every(d=>
+            typeof d?.id==='string' && /^[a-f0-9]{24}$/.test(d.id) &&
+            typeof d.signature==='string' && /^[a-f0-9]{64}$/.test(d.signature) &&
+            typeof d.reference==='string' && d.reference.trim() && typeof d.supplier==='string' && d.supplier.trim()) &&
+            new Set(reply.deliveries.map(d=>d.id)).size===reply.deliveries.length;
         function choose(){
             card.empty();
-            $('<div>').text(instruction).appendTo(card);
-            if(reply.deliveries.length && current()){
+            $('<div>').text(validChoices?instruction:'Check the open purchases in Purchases before receiving.').appendTo(card);
+            if(validChoices && reply.deliveries.length && current()){
                 const select=$('<select aria-label="Open purchase" data-t-aria-label="lang_open_purchase">').appendTo(card);
                 reply.deliveries.forEach((d,i)=>$('<option>').val(i).text(d.reference+' · '+d.supplier).appendTo(select));
                 button(actions(card),'Enter received quantities',async function(){
@@ -2728,7 +2733,10 @@ $(function () {
                         if(!current())return;
                         if(data?.reference!==choice.reference || (data.supplier||'Unknown supplier')!==choice.supplier ||
                             !Array.isArray(data.pending) || !data.pending.length || data.pending.length>100 ||
-                            !data.pending.every(p=>p?.item_id && p.name && Number.isFinite(p.remaining) && p.remaining>0) ||
+                            !data.pending.every(p=>typeof p?.item_id==='string' && /^[a-f0-9]{24}$/i.test(p.item_id) &&
+                                typeof p.name==='string' && p.name.trim() && typeof p.sku==='string' &&
+                                Number.isFinite(p.remaining) && p.remaining>0 && Number.isSafeInteger(Math.round(p.remaining*1000)) &&
+                                Math.round(p.remaining*1000)/1000===p.remaining) ||
                             new Set(data.pending.map(p=>p.item_id)).size!==data.pending.length)
                             throw Error('Check the purchase and its outstanding quantities in Purchases.');
                         edit(choice,data);
@@ -2756,12 +2764,20 @@ $(function () {
                 e.preventDefault();
                 if(!current()||review.prop('disabled'))return;
                 const entered=fields.map(field=>field.val().trim().replace(',','.'));
+                const invalid=entered.findIndex((value,i)=>value && (!/^\d{1,9}(?:\.\d{1,3})?$/.test(value) ||
+                    Number(value)<=0 || Number(value)>data.pending[i].remaining));
+                if(invalid>=0 || !entered.some(Boolean)){
+                    status.text(invalid>=0?'Enter a positive quantity up to the pending amount, with at most three decimal places.':'Enter at least one received quantity.');
+                    fields[Math.max(0,invalid)].trigger('focus');
+                    return;
+                }
+                status.empty();
                 const lines=data.pending.map((p,i)=>({item_id:p.item_id,qty:entered[i]})).filter(l=>l.qty);
                 review.prop('disabled',true);
                 try{
                     const preview=await request('deliveries/review',{...choice,lines});
                     if(!current()||!form[0].isConnected)return;
-                    if(preview?.reference!==data.reference || preview.supplier!==data.supplier || !preview.token ||
+                    if(preview?.reference!==data.reference || preview.supplier!==data.supplier || typeof preview.token!=='string' || !preview.token.trim() ||
                         !Array.isArray(preview.items) || !lines.length || preview.items.length!==lines.length ||
                         !preview.items.every((item,i)=>{
                             const original=data.pending.find(p=>p.item_id===lines[i].item_id);
@@ -2774,22 +2790,21 @@ $(function () {
                     approvalButton(controls,'Confirm delivery',revision,async()=>{
                         if(!current())return;
                         controls.find('button').prop('disabled',true);
+                        form.find('small').remove();
                         try{
                             const body={token:preview.token};
                             const expected=preview.items.length===data.pending.length && preview.items.every(i=>i.qty===i.remaining)?'Received':'Partial';
-                            let result;
                             try{
-                                result=await request('deliveries/confirm',body);
-                                if(result?.receiving_status!==expected)throw Error();
+                                await request('deliveries/confirm',body);
                             }catch(error){
-                                if(!current())return;
                                 if(error.status>=400 && error.status<500 && error.status!==408)throw error;
-                                result=await request('deliveries/status',body);
-                                if(result?.verified!==true || result.receiving_status!==expected)throw Error();
                             }
                             if(!current())return;
+                            // Reconcile the signed receipt and every stock movement, even after HTTP success.
+                            const result=await request('deliveries/status',body);
+                            if(!current())return;
+                            if(result?.verified!==true || result.receiving_status!==expected)throw Error();
                             controls.empty();
-                            form.find('small').remove();
                             $('<strong role="status">').text(result.receiving_status==='Partial'?'Partial delivery recorded. Remaining items stay open.':'Delivery complete.').appendTo(form);
                         }catch(e){
                             if(!current())return;
