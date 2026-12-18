@@ -2362,6 +2362,7 @@ $(function () {
             const planning = salesTrend || productEarnings || ['stockPlanning','visitHistory','customerSegments','basketCheck'].includes(view.layout);
             if (compactCatalog || planning) table.addClass('assist-product-metrics');
             if (planning) table.addClass('assist-planning-table');
+            if (intent==='schedule_management' && view.columns.length===5) table.addClass('assist-run-history');
             if (adjustmentReview && view.columns.length>=9)
                 table.addClass('assist-adjustment-table');
             if (['reversal_review','refund_patterns','cancellation_patterns'].includes(intent))

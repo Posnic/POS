@@ -27686,6 +27686,73 @@ test('schedule activity shows only personal recorded outcomes and distinguishes 
  if(process.env.ASSIST_ACTIVITY_WEB)fs.writeFileSync(path.join(process.env.ASSIST_ACTIVITY_WEB,'filters.json'),JSON.stringify(results));
 });
 
+test('schedule usage reconciles daily sales and separates model costs from handoff time',async t=>{
+  const runner=require('../../src/services/ask-posnic-runner.service');
+  const col=db.collection('ask_posnic_schedules');
+  const provider=t.mock.method(require('../../src/services/ai.service'),'ask',async()=>{throw Error('Unexpected provider request');});
+  await db.collection('branch_features').updateOne(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true}},{upsert:true});
+  const approved=await post('schedules',{report:'sales',frequency:'daily',hour:23,minute:55,timezone:'Asia/Kolkata',
+    destination:'owner@example.invalid',channel:'email'},{status:201});
+  const _id=new ObjectId(approved._id);
+  const start=Date.parse('2025-11-01T18:25:00Z');
+  await col.updateOne({_id},{$set:{next_run_at:new Date(start)}});
+  const sale={...scope,sale_process:'Add',payment_status:'Paid',payment_mode:'Cash',currencyCode:'INR'};
+  const receipts=Array.from({length:30},(_,i)=>({...sale,date:new Date(start+(i-1)*86400000-60000),sales_total:i+0.25}));
+  await db.collection('sales').insertMany(receipts);
+  const answers=[];
+  const send=async(_,report)=>{
+    answers.push(report.metrics.find(m=>m.label==='Sales').value);
+    return {status:'sent',provider:'smtp',reference:'isolated'};
+  };
+  for(let i=0;i<receipts.length;i++){
+    const args={db,at:new Date(start+i*86400000),send,context:{licenseId:String(license),branchId:String(branch)}};
+    assert.deepEqual(await runner.sweep(args),[{id:String(_id),status:'sent'}]);
+    assert.equal(answers[i],'INR '+i+'.25');
+    assert.deepEqual(await runner.sweep(args),[]);
+  }
+  assert.equal(provider.mock.callCount(),0);
+  const {activity}=await col.findOne({_id});
+  assert.equal(activity.length,30);
+  for(const {usage,status} of activity){
+    assert.equal(status,'sent');
+    assert.equal(usage.model_calls,0);
+    assert.equal(usage.cost_microminor,0);
+    assert.equal(usage.duration_ms,usage.prepare_ms+usage.delivery_ms);
+    assert.ok(usage.prepare_ms>=0 && usage.delivery_ms>=0);
+  }
+  const question='Show my scheduled report activity';
+  const view=(await ask(question)).presentation;
+  assert.deepEqual(view.columns.slice(-2),['Run time','Model calls']);
+  assert.deepEqual(view.rows.map(row=>row.slice(-2)),activity.slice().reverse().map(e=>[e.usage.duration_ms+' ms','0']));
+  assert.doesNotMatch(JSON.stringify(view),/microminor|owner@|isolated/);
+  if(process.env.ASSIST_ACTIVITY_WEB)fs.writeFileSync(path.join(process.env.ASSIST_ACTIVITY_WEB,'daily.json'),
+    JSON.stringify({receipts,answers,activity,question,view,transport:'Isolated acknowledgement. No email sent.'}));
+});
+
+test('parallel scheduled model measurements keep failed calls unpriced and currencies separate',async()=>{
+  const metrics=require('../../src/services/ask-posnic-metrics.service');
+  const context={licenseId:String(license)};
+  const sample=async (price,currency,failed=false)=>{
+    const meter=metrics.scheduledRun(license);
+    await meter.run(async()=>{
+      const run=()=>metrics.providerCall('assist_report_routing',context,async()=>{
+        if(failed)throw Error('No acknowledgement');
+        return {text:'test'};
+      });
+      if(failed)await assert.rejects(run,/acknowledgement/);
+      else{
+        await run();
+        await metrics.record(context,'cost',{calls:1,cost_microminor:price},{currency});
+      }
+    });
+    return meter.snapshot();
+  };
+  const results=await Promise.all([sample(100,'USD'),sample(500,'INR'),sample(null,null,true)]);
+  assert.deepEqual(results.map(row=>[row.model_calls,row.cost_microminor,row.currency]),
+    [[1,100,'USD'],[1,500,'INR'],[1,undefined,undefined]]);
+  if(process.env.ASSIST_ACTIVITY_WEB)fs.writeFileSync(path.join(process.env.ASSIST_ACTIVITY_WEB,'simulated.json'),JSON.stringify(results));
+});
+
 test('a recurring report requires approval, retries preparation and suspends after uncertain delivery',async t=>{
   const runner=require('../../src/services/ask-posnic-runner.service');
   const col=db.collection('ask_posnic_schedules');
@@ -27717,6 +27784,9 @@ test('a recurring report requires approval, retries preparation and suspends aft
   assert.equal(end.enabled,false);
   assert.equal(end.run_attempts,2);
   assert.deepEqual(end.activity.map(e=>e.status),['failed','needs_review']);
+  assert.deepEqual(end.activity.map(e=>e.usage.model_calls),[0,0]);
+  assert.equal(end.activity[0].usage.delivery_ms,undefined);
+  assert.ok(end.activity[1].usage.delivery_ms>=0);
   assert.equal(end.last_delivery,undefined);
   assert.equal(senderCalls,1);
   const questionHistory='Show my scheduled report activity';

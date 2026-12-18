@@ -198,6 +198,7 @@ function scheduleView(rows,question,context){
   const timestamp=date=>date instanceof Date && Number.isFinite(+date)
     ?moment(date).tz(zone).format('YYYY-MM-DD HH:mm Z'):null;
   const timeline=activityQuestion(question);
+  const measured=timeline && rows.some(row=>Array.isArray(row.activity) && row.activity.some(event=>event?.usage));
   const filters=new Set();
   const unsent=/\b(?:not|never|wasn['’]?t|weren['’]?t|isn['’]?t|aren['’]?t|hasn['’]?t|haven['’]?t) (?:been )?(?:sent|delivered)\b/i.test(question);
   if(unsent || /\b(?:fail(?:ed|ures?)?|unsuccessful|issues?)\b/i.test(question))
@@ -231,7 +232,13 @@ function scheduleView(rows,question,context){
       if(!at || !status){omitted++;continue;}
       if(filters.size && !filters.has(event.status))continue;
       if(range && (event.at<range.start_date || event.at>range.end_date))continue;
-      entries.push({at:+event.at,values:[at,name,status]});
+      const values=[at,name,status];
+      if(measured){
+        const {duration_ms:ms,model_calls:calls}=event.usage || {};
+        const display=n=>Number.isSafeInteger(n)&&n>=0;
+        values.push(display(ms)?ms+' ms':'—',display(calls)?String(calls):'—');
+      }
+      entries.push({at:+event.at,values});
     }
   }
   if(timeline)entries.sort((a,b)=>b.at-a.at);
@@ -239,16 +246,17 @@ function scheduleView(rows,question,context){
     unsent?'Showing delivery issues and queued events. Later retries may have succeeded.':'',
     'Times in '+zone+'.',entries.length>100?'Showing 100 of '+entries.length+'.':'',
     omitted?'Some activity records could not be verified.':'',
+    measured?'Run time includes delivery handoff. Model calls exclude messaging. A dash means no measurement.':'',
     'Queued or sent does not confirm receipt. Check unconfirmed deliveries before retrying.'].filter(Boolean).join(' ');
   return {version:1,layout:'visitHistory',paginate:true,
     title:timeline?['Schedule activity',cadenceFilter,period].filter(Boolean).join(' · '):'Your schedules',
-    columns:timeline?['Recorded','Report','Event']:['Report','State','Latest activity','Next run'],
+    columns:timeline?['Recorded','Report','Event',...(measured?['Run time','Model calls']:[])]:['Report','State','Latest activity','Next run'],
     rows:entries.slice(0,100).map(entry=>timeline?entry.values:entry),note};
 }
 
 async function managementSummary(context,question=''){
   const rows=await list(context,true,{_id:0,report:1,frequency:1,enabled:1,last_status:1,
-    next_run_at:1,run_phase:1,'activity.at':1,'activity.status':1});
+    next_run_at:1,run_phase:1,'activity.at':1,'activity.status':1,'activity.usage.duration_ms':1,'activity.usage.model_calls':1});
   const enabled=rows.filter(row=>row.enabled===true).length;
   const paused=rows.filter(row=>row.enabled===false).length;
   const attention=rows.filter(row=>row.last_status==='needs_review').length;
@@ -399,8 +407,8 @@ function nextRun(schedule, from = new Date()) {
 
 // Store a bounded timeline on the schedule so each transition and its evidence
 // commit together. Never copy report data, addresses or provider references here.
-function activity(status, at) {
-  return { $push: { activity: { $each: [{status,at}], $slice: -50 } } };
+function activity(status, at, meter) {
+  return { $push: { activity: { $each: [{status,at,...(meter ? {usage:meter.snapshot()} : {})}], $slice: -50 } } };
 }
 
 async function requestRun(context,id,revision) {
@@ -537,7 +545,7 @@ async function save(context, input, resume) {
           stock_digest:'',...(!doc.stock_alert?{stock_alert:''}:{}),
           ...(!doc.expiry_alert?{expiry_alert:''}:{}),...(!doc.proposal_limit?{proposal_limit:''}:{})},
       },
-      { returnDocument: 'after' }
+      { returnDocument: 'after', projection: { 'activity.usage': 0 } }
     );
     if (!result)
       throw new Error(
@@ -560,7 +568,7 @@ async function save(context, input, resume) {
     const existing = await col.findOne(
       { _id: doc._id, license: doc.license, branch_id: doc.branch_id, user_id: doc.user_id,
         create_fingerprint: doc.create_fingerprint },
-      { projection: { create_fingerprint: 0, execution_owner: 0, running_claim: 0, recovery: 0 } }
+      { projection: { create_fingerprint: 0, execution_owner: 0, running_claim: 0, recovery: 0, 'activity.usage': 0 } }
     );
     if (!existing) throw Object.assign(new Error('This submission was cancelled or used for different schedule details.'), { status: 409 });
     return existing;
@@ -572,7 +580,7 @@ async function list(context, mine = false, projection) {
     .find(
       { license: String(context.licenseId || ''), branch_id: String(context.branchId || ''),
         ...(mine ? { user_id: String(context.userId), source: { $ne: 'messaging' } } : {}) },
-      { projection: projection || { create_fingerprint: 0, execution_owner: 0, running_claim: 0, recovery: 0 } }
+      { projection: projection || { create_fingerprint: 0, execution_owner: 0, running_claim: 0, recovery: 0, 'activity.usage': 0 } }
     )
     .sort({ created_at: -1, _id: -1 })
     .toArray();
@@ -692,16 +700,17 @@ async function runDue(context, buildReport, deliver, at = new Date(), beforeDeli
     );
     if (!claim) continue;
     const claimed = { ...scope, _id: schedule._id, running_claim: claim.running_claim, enabled:true };
+    const meter = require('./ask-posnic-metrics.service').scheduledRun(scope.license);
     let delivering = false;
     try {
-      const report = await buildReport(claim);
+      const report = await meter.run(() => buildReport(claim));
       const checkpoint=claim.report==='stockout_alert' ? {stock_checked_until:report.stockCheckedUntil,stock_after_id:report.stockAfterId} : {};
       if (claim.report==='stockout_alert' && (!(report.stockCheckedUntil instanceof Date) ||
           !(report.stockCheckedUntil<=at && (report.stockCheckedUntil>claim.stock_checked_until ||
             (+report.stockCheckedUntil===+claim.stock_checked_until && report.stockAfterId &&
               String(report.stockAfterId)>String(claim.stock_after_id||''))))))
         throw new Error('Invalid stock checkpoint.');
-      if (beforeDelivery) await beforeDelivery(claim, report);
+      if (beforeDelivery) await meter.run(() => beforeDelivery(claim, report));
       let quiet=monitors.get(claim.report)?.conditional && report.quiet===true;
       if(claim.exceptions_only && monitors.get(claim.report)?.exceptions){
         if(typeof report.needsAttention!=='boolean')throw new Error('The report could not verify exception counts.');
@@ -723,7 +732,7 @@ async function runDue(context, buildReport, deliver, at = new Date(), beforeDeli
       }
       if (quiet) {
         const updated=await col.updateOne({...claimed,enabled:true},{
-          ...activity('no_changes',at),
+          ...activity('no_changes',at,meter),
           $set:{...checkpoint,last_run_at:at,last_status:'no_changes',last_error:null,next_run_at:nextRun(claim,at)},
           $unset:{running_at:'',running_claim:'',run_phase:'',preparation_failures:'',retry_period_at:''},
         });
@@ -737,7 +746,8 @@ async function runDue(context, buildReport, deliver, at = new Date(), beforeDeli
       if (permission.matchedCount !== 1)
         throw new Error('Delivery was paused or its claim changed.');
       delivering = true;
-      const receipt = await deliver(claim, report);
+      meter.delivering();
+      const receipt = await meter.run(() => deliver(claim, report));
       if (
         !receipt ||
         !['sent', 'queued'].includes(receipt.status) ||
@@ -765,7 +775,7 @@ async function runDue(context, buildReport, deliver, at = new Date(), beforeDeli
       // would skip a delivery when the preceding job starts just before it.
       const following = nextRun(claim, at);
       const updated = await col.updateOne(claimed, {
-        ...activity(status,at),
+        ...activity(status,at,meter),
         $set: {
           ...checkpoint,
           next_run_at: following,
@@ -793,7 +803,7 @@ async function runDue(context, buildReport, deliver, at = new Date(), beforeDeli
       const stop=failures>limit;
       const status=delivering?'needs_review':stop?'suspended':'failed';
       const updated=await col.updateOne(claimed, {
-        ...activity(status,at),
+        ...activity(status,at,meter),
         $set: {
           last_run_at: at,
           last_status: status,

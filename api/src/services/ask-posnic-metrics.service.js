@@ -9,6 +9,32 @@ const DAY = 86400000;
 const indexed = new WeakMap();
 const { AsyncLocalStorage } = require('node:async_hooks');
 const exchange = new AsyncLocalStorage();
+const scheduled = new AsyncLocalStorage();
+
+// Keep simultaneous workers separate. A deterministic report has no model
+// charge. A provider attempt without a settled price must never look free.
+function scheduledRun(license) {
+  const start = performance.now();
+  const usage = { license: String(license), calls: 0, settled: 0, cost: 0 };
+  let handoff;
+  return {
+    run: work => scheduled.run(usage, work),
+    delivering() { handoff = performance.now(); },
+    snapshot() {
+      const end = performance.now();
+      const duration = Math.round(end - start);
+      const prepare = Math.round((handoff ?? end) - start);
+      const event = { duration_ms: duration, prepare_ms: prepare, model_calls: usage.calls };
+      if (handoff != null) event.delivery_ms = duration - prepare;
+      if (!usage.invalid && usage.settled === usage.calls && Number.isSafeInteger(usage.cost)) {
+        event.cost_microminor = usage.cost;
+        if (usage.currency) event.currency = usage.currency;
+      }
+      return event;
+    },
+  };
+}
+
 const domains = new Set(['Sales','Inventory','Products','Customers','Finance','Purchasing',
   'Employees','Promotions','Unclassified','OutsideChat']);
 const FIELDS = {
@@ -116,6 +142,20 @@ async function record(context, kind, values, dimensions) {
   try {
     const at = new Date();
     if (kind === 'cost') {
+      const job = scheduled.getStore();
+      if (job) {
+        if (job.license !== String(context.licenseId) ||
+            !Number.isSafeInteger(values.calls) || values.calls <= 0 ||
+            !Number.isSafeInteger(values.cost_microminor) || values.cost_microminor < 0 ||
+            !/^[A-Z]{3}$/.test(dimensions?.currency || '') ||
+            (job.currency && job.currency !== dimensions.currency)) {
+          job.invalid = true;
+        } else {
+          job.currency = dimensions.currency;
+          job.cost += values.cost_microminor;
+          job.settled += values.calls;
+        }
+      }
       // Budget settlement runs independently. Only its best-effort telemetry
       // waits for the final POS response, including calls that finish late.
       const current = exchange.getStore();
@@ -179,6 +219,11 @@ function observe(req, res, next) {
 
 async function providerCall(feature, context, run) {
   if (!require('./ai-assist-usage').isAssistFeature(feature)) return run();
+  const job = scheduled.getStore();
+  if (job) {
+    if (job.license === String(context?.licenseId)) job.calls++;
+    else job.invalid = true;
+  }
   const start = performance.now();
   let succeeded = false;
   try {
@@ -195,4 +240,4 @@ async function providerCall(feature, context, run) {
   }
 }
 
-module.exports = { COLLECTION, FIELDS, write, record, observe, providerCall, latencySummary };
+module.exports = { COLLECTION, FIELDS, write, record, observe, providerCall, latencySummary, scheduledRun };
