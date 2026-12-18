@@ -1790,9 +1790,62 @@ $(function () {
       });
     }
 
+    // A report may request only registered column types. Original row indexes
+    // remain the authority for item identity, filters, approvals and exports.
+    function catalogSortValid(spec,pricing){
+        if(spec===undefined)return true; // previously saved reports
+        const columns=pricing?['text','text','decimal','decimal','percent','money','money','text']:
+            ['text','text','text',null,'decimal','money','money','text'];
+        return spec?.version===1 && Object.keys(spec).length===2 && Array.isArray(spec.columns) &&
+            spec.columns.length===columns.length && spec.columns.every((v,i)=>v===columns[i]);
+    }
+    function tableSort(host,spec,labels,refresh){
+        const bar=$('<div class="assist-table-sort">').appendTo(host);
+        const label=$('<label>').text('Sort by').appendTo(bar);
+        const list=$('<select>').appendTo(label);
+        $('<option value="">').text('Original order').appendTo(list);
+        spec.columns.forEach((kind,i)=>{
+            if(kind)$('<option>').val(String(i)).text(labels[i]).appendTo(list);
+        });
+        const reverse=$('<button type="button" disabled>').text('Direction').appendTo(bar);
+        const collator=new Intl.Collator(reportLocale(),{numeric:true,sensitivity:'base'});
+        let descending=false;
+        const update=()=>{
+            const none=list.val()==='',text=spec.columns[Number(list.val())]==='text';
+            const direction=none?'Direction':text?(descending?'Z → A':'A → Z'):(descending?'High first':'Low first');
+            reverse.attr('data-order',descending?'descending':'ascending').prop('disabled',none).text(direction).attr('aria-label',none?direction:direction+' · Reverse sort order');
+            refresh();
+        };
+        list.on('change',()=>{descending=spec.columns[Number(list.val())]!=='text';update();});
+        reverse.on('click',()=>{descending=!descending;update();});
+        return (indices,rows)=>{
+            if(list.val()==='')return false;
+            const col=Number(list.val()),kind=spec.columns[col];
+            // Compare signed decimals exactly, including unit prices with more
+            // fractional places than the outlet's final currency precision.
+            const keys=new Map();
+            for(const i of indices){
+                const raw=rows[i][col].trim();
+                if(kind==='text'){keys.set(i,raw||null);continue;}
+                const value=kind==='percent'?raw.replace(/%$/,''):raw;
+                const match=/^(-?)(\d{0,48})(?:\.(\d{0,10})0{0,40})?$/.exec(value);
+                const key=match && (match[2] || match[3]) ?
+                    BigInt(match[1]+(match[2]||'0')+(match[3]||'').padEnd(10,'0')):null;
+                keys.set(i,key);
+            }
+            indices.sort((a,b)=>{
+                const x=keys.get(a),y=keys.get(b);
+                if(x===null || y===null)return x===y?a-b:x===null?1:-1;
+                const delta=kind==='text'?collator.compare(x,y):x<y?-1:x>y?1:0;
+                return (descending?-delta:delta) || a-b;
+            });
+            return true;
+        };
+    }
     function catalogPreview(view, report) {
       const pricing=view.marginScenario!==undefined;
-      if (!pricing && view.valuation===undefined) return true;
+      if (!pricing && view.valuation===undefined) return view.sortControl===undefined;
+      if (!catalogSortValid(view.sortControl,pricing)) return false;
       if (pricing && view.valuation!==undefined) return false;
       const {count,currency,digits,fullNote}=(pricing?view.marginScenario:view.valuation) || {};
       if (report?.pageHashes!==undefined && (!Array.isArray(report.pageHashes) ||
@@ -2318,6 +2371,9 @@ $(function () {
                 view.columns[6]==='SKU' && view.columns[7]==='Unit';
             const headings=reorder ? view.columns.slice(0,6) : view.columns;
             for (const label of headings) $('<th scope="col">').text(label).appendTo(head);
+            const sort=card.find('.assist-table-sort select').val();
+            if(sort)head.children().eq(Number(sort)).attr('aria-sort',
+                card.find('.assist-table-sort button').attr('data-order'));
             const body = $('<tbody>').appendTo(table);
             for (const index of matches.slice(offset,offset+pageSize)) {
                 const row = view.rows[index];
@@ -2328,6 +2384,7 @@ $(function () {
                 row.forEach((value, column) => {
                     if(reorder && column>=6)return;
                     const cell = $('<td>').appendTo(tr);
+                    if(sort===String(column))cell.addClass('assist-sorted-value');
                     if(directory){
                         const [title,...details]=String(value??'').split('\n');
                         $('<span>').text(title).appendTo(cell);
@@ -2535,7 +2592,7 @@ $(function () {
                     supplierSelect.on('change',()=>search.trigger('input'));
                 }
                 const catalog=pricing || (intent==='stock_valuation' && view.valuation);
-                let excluded=0, totals, updateSelection;
+                let excluded=0, totals, updateSelection, sortRows;
                 if(catalog){
                     const generation=scopeRevision;
                     const current=()=>generation===scopeRevision && card[0].isConnected &&
@@ -2554,13 +2611,14 @@ $(function () {
                                 search.trigger('input');
                             });
                     }
+                    if(view.sortControl)sortRows=tableSort(box,view.sortControl,view.columns,()=>search.trigger('input'));
                     totals=$('<output>').appendTo(box);
                     const filtered=$('<div class="assist-record-actions" hidden>').appendTo(box);
                     downloadButton(filtered,report.catalog_branch,async active=>{
                         // The preview is ranked. Catalog pages arrive in ID order.
                         // Validate the complete snapshot before saving any matching rows.
                         const selection=matches;
-                        const wanted=new Set(selection.map(i=>view.itemIds[i]));
+                        const wanted=new Map(selection.map((i,order)=>[view.itemIds[i],order]));
                         if(!wanted.size || wanted.size!==selection.length || view.rows.length!==catalog.count)
                             throw Error('Load the full report before exporting.');
                         const parts=['\uFEFF',csvRow(view.columns)];
@@ -2569,18 +2627,23 @@ $(function () {
                             if(page.itemIds?.length!==page.rows.length || JSON.stringify(page.columns)!==JSON.stringify(view.columns))
                                 throw Error('Run the report again.');
                             page.rows.forEach((row,i)=>{
-                                if(wanted.delete(page.itemIds[i]))parts.push(csvRow(row));
+                                const order=wanted.get(page.itemIds[i]);
+                                if(order===undefined)return;
+                                wanted.delete(page.itemIds[i]);
+                                if(JSON.stringify(row)!==JSON.stringify(view.rows[selection[order]]))
+                                    throw Error('Products changed. Refresh the report before downloading.');
+                                parts[order+2]=csvRow(row);
                             });
                         });
-                        if(!valid())throw Error('The filter changed. Download the new selection.');
+                        if(!valid())throw Error('The filter or sort order changed. Download the new selection.');
                         if(checked!==catalog.count || wanted.size)throw Error('Run the report again.');
                         saveCsv(parts,intent+'_filtered');
                         return selection.length;
                     },'Download filtered CSV');
-                    updateSelection=show=>{
+                    updateSelection=(show,sorted)=>{
                         filtered.prop('hidden',!show || view.rows.length!==catalog.count);
                         filtered.find('[role=status]').empty();
-                        filtered.find('button').text('Download filtered CSV ('+matches.length+')');
+                        filtered.find('button').text((sorted?'Download sorted CSV (':'Download filtered CSV (')+matches.length+')');
                     };
                     if(catalog.count>view.rows.length){
                         box.attr('data-state','preview');
@@ -2675,8 +2738,9 @@ $(function () {
                             return currency+' '+(digits?raw.slice(0,-digits)+'.'+raw.slice(-digits):raw)+' ('+known+'/'+matches.length+')';
                         };
                         totals.empty();
+                        const sorted=sortRows?.(matches,view.rows);
                         const show=matches.length>0 && Boolean(excluded || terms.some(Boolean));
-                        updateSelection(show);
+                        updateSelection(show || (sorted && matches.length),sorted);
                         if(show && pricing){
                             const offers=matches.filter(i=>view.rows[i][7]==='Review increase').length;
                             totals.text('Suggested increases · '+offers+'    /    Needs review · '+(matches.length-offers));

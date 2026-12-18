@@ -16432,7 +16432,7 @@ async function openReviewWidget(t,width,dir,prompt,buttonLabel='Preview full ref
     window.PosnicPro={i18n:{t:(_,fallback)=>fallback},local:{get:k=>k==='branch_id_set'?outlet:null},
       request:async(o,ok,fail)=>{
         const delivery=o.url.startsWith('ask-posnic/deliveries/');
-        if(!delivery && !/^ask-posnic\/actions\/[a-f0-9]{24}(?:\/resume)?$/.test(o.url) && !o.url.startsWith('ask-posnic/actions?') && !o.url.startsWith('ask-posnic/cash-sales/') && !o.url.startsWith('ask-posnic/catalog/') && !o.url.startsWith('ask-posnic/history') && !o.url.startsWith('ask-posnic/reviews/') && !o.url.startsWith('ask-posnic/receipts/') && !['ask-posnic/expenses/decision','ask-posnic/reports/payment-reminders/verify','ask-posnic/reports/purchase-review','ask-posnic/reports/sales','ask-posnic/reports/supplier-prices','ask-posnic/access','ask-posnic/ask','ask-posnic/invoices/payment','ask-posnic/quotes/invoice','ask-posnic/actions/draft','ask-posnic/actions/confirm'].includes(o.url))
+        if(!delivery && !/^ask-posnic\/actions\/[a-f0-9]{24}(?:\/resume)?$/.test(o.url) && !o.url.startsWith('ask-posnic/actions?') && !o.url.startsWith('ask-posnic/cash-sales/') && !o.url.startsWith('ask-posnic/catalog/') && !o.url.startsWith('ask-posnic/history') && !o.url.startsWith('ask-posnic/reviews/') && !o.url.startsWith('ask-posnic/receipts/') && !['ask-posnic/reports/catalog','ask-posnic/expenses/decision','ask-posnic/reports/payment-reminders/verify','ask-posnic/reports/purchase-review','ask-posnic/reports/sales','ask-posnic/reports/supplier-prices','ask-posnic/access','ask-posnic/ask','ask-posnic/invoices/payment','ask-posnic/quotes/invoice','ask-posnic/actions/draft','ask-posnic/actions/confirm'].includes(o.url))
           return ok({type:'success',data:{}});
         const res=await fetch('/api/'+o.url,{method:o.method,body:o.data,headers:{authorization:'Bearer '+token,'x-branch-id':outlet,'content-type':'application/json'}});
         const json=await res.json();
@@ -30986,6 +30986,120 @@ test('stock ageing reconciles FIFO receipt layers, fractional costs and unknown 
   if(process.env.ASSIST_AGE)require('node:fs').writeFileSync(process.env.ASSIST_AGE,JSON.stringify({question,items,logs,result,empty,off,restricted:restricted.messages.at(-1).payload}));
 });
 
+test('catalog sorting contracts reject column swaps, unsupported controls and versions',async()=>{
+  const {checkReportViews}=require('../../src/services/ai-assist-capability-contract');
+  await item('TEA-SORT',{company_price:15,selling_price:16,track_inventory:true});
+  for(const question of ['Show current stock valuation.','Recommend pricing changes to improve profit.']){
+    const packet=await ask(question);
+    const view=packet.presentation;
+    assert.equal(view.sortControl.version,1);
+    const contract=(await call(assistant+'capabilities?version=3')).reports.find(c=>c.intent===packet.intent);
+    const accepts=new (require('ajv'))().compile(contract.outputSchema);
+    assert.ok(accepts(packet),JSON.stringify(accepts.errors));
+    assert.ok(contract.userActions.includes('Sort products'));
+    for(const corrupt of [x=>x.version++,x=>x.columns.reverse(),x=>x.columns[1]='action',x=>x.url='unsupported']){
+      const bad=structuredClone(packet);
+      corrupt(bad.presentation.sortControl);
+      assert.equal(accepts(bad),false);
+      assert.throws(()=>checkReportViews(bad));
+    }
+  }
+});
+
+if(process.env.ASSIST_SORT_PROOF)for(const width of [320,390,768,1440])
+test('catalog sorting preserves row identity, amount order and CSV across pages at '+width,async t=>{
+  const dir=process.env.ASSIST_SORT_PROOF;
+  await setMode('read');
+  const items=db.collection('items');
+  const docs=Array.from({length:203},(_,i)=>({...scope,name:(i>=199?'Reserve ':'Shelf ')+i,
+    itemid:'SORT'+i,available_quantity:2,track_inventory:true,tax:0,company_price:i<199?10:[2,100,null,11][i-199],
+    selling_price:i<199?11:1}));
+  await items.insertMany(docs);
+  const results=[];
+  for(const [kind,question,column] of [['stock','Show current stock valuation.',5],['pricing','Recommend pricing changes to improve profit.',6]]){
+    const {page,panel,audit}=await openReviewWidget(t,width,dir,question,false);
+    page.setDefaultTimeout(6500);
+    const box='.assist-valuation',order=box+' .assist-table-sort',list=order+' select';
+    const card='.assist-business-report:has(.assist-valuation)';
+    const rows=()=>page.$$eval(card+' tbody tr',els=>els.map(tr=>[...tr.cells].map(td=>td.textContent.trim())));
+    const selection=async()=>{
+      const first=await rows();
+      if(kind==='stock')return first;
+      assert.equal(first.length,3);
+      await page.click(card+' .assist-table-pages button::-p-text(Next)');
+      const last=await rows();
+      assert.equal(last.length,1);
+      await page.click(card+' .assist-table-pages button::-p-text(Previous)');
+      return first.concat(last);
+    };
+    const capture=async stage=>{
+      await page.$eval(order,e=>e.scrollIntoView({block:'start'}));
+      await audit('sort-'+kind+'-'+stage);
+      await panel.screenshot({path:path.join(dir,'Sort-'+width+'-'+kind+'-'+stage+'.png')});
+    };
+    try{
+      await page.waitForSelector(list);
+      await page.select(list,String(column));
+      assert.equal(await page.$eval(card+' [aria-sort]',e=>e.getAttribute('aria-sort')),'descending');
+      assert.equal(await page.$eval(box+' [hidden] button',e=>e.getClientRects().length),0);
+      await page.click(box+' .assist-load-stock');
+      await page.waitForSelector(box+'[data-state=complete]');
+      const top=(await rows())[0];
+      assert.equal(top[1],'SORT200');
+      await page.type(card+' .assist-report-filter input','Reserve');
+      const desc=await selection();
+      assert.deepEqual(desc.map(r=>r[1]),['SORT200','SORT202','SORT199','SORT201']);
+      await capture('high');
+      await page.click(order+' button');
+      const asc=await selection();
+      assert.deepEqual(asc.map(r=>r[1]),['SORT199','SORT202','SORT200','SORT201']);
+      await capture('low');
+      const download=box+' button::-p-text(Download sorted CSV)';
+      await page.click(download);
+      await page.waitForFunction(()=>!!window.exported);
+      const csv=await page.evaluate(()=>window.exported);
+      assert.deepEqual(csv.match(/SORT\d+/g),asc.map(r=>r[1]));
+      if(kind==='pricing'){
+        await page.select(list,'4');
+        assert.deepEqual((await selection()).map(r=>r[4]),['-100.00%','-1000.00%','-9900.00%','-']);
+      }
+      await page.select(list,'0');
+      assert.deepEqual((await selection()).map(r=>r[1]),['SORT199','SORT200','SORT201','SORT202']);
+      await page.select(list,'');
+      assert.equal(await page.$(card+' [aria-sort]'),null);
+      assert.equal(await page.$eval(order+' button',e=>e.disabled),true);
+      await page.select(list,String(column));
+      await page.evaluate(()=>{
+        window.exported=null;
+        const request=window.PosnicPro.request;
+        window.PosnicPro.request=(o,ok,fail)=>request(o,response=>{
+          if(o.url!=='ask-posnic/reports/catalog')return ok(response);
+          window.PosnicPro.request=request;
+          window.releasePage=()=>ok(response);
+        },fail);
+      });
+      await page.click(download);
+      await page.waitForFunction(()=>!!window.releasePage);
+      await page.click(order+' button');
+      await page.evaluate(()=>window.releasePage());
+      await page.waitForSelector(box+' [data-error=true]');
+      const changed=await page.$eval(box+' [data-error=true]',e=>e.textContent);
+      assert.match(changed,/changed/i);
+      assert.equal(await page.evaluate(()=>window.exported),null);
+      await page.click(order+' button');
+      await items.updateOne({_id:docs[202]._id},{$set:{company_price:17}});
+      await page.click(download);
+      await page.waitForFunction(b=>/^(Inventory|Prices) changed/.test(document.querySelector(b+' [data-error=true]')?.textContent),{},box);
+      const failure=await page.waitForSelector(box+' [data-error=true]');
+      const message=await failure.evaluate(e=>e.textContent);
+      assert.match(message,/changed/i);
+      assert.equal(await page.evaluate(()=>window.exported),null);
+      await items.updateOne({_id:docs[202]._id},{$set:{company_price:11}});
+      results.push({kind,question,column,top,desc,asc,csv,message,changed});
+    }catch(e){throw Error(e.message+' '+await page.$eval('.assist-feed',el=>el.innerText.slice(-450)));}
+  }
+  fs.writeFileSync(path.join(dir,'Sort-'+width+'.json'),JSON.stringify(results));
+});
 if(process.env.VAL_DETAIL_DIR)for(const width of [320,390,768,1440])test('full valuation search checks every page and reconciles filtered amounts at '+width,async t=>{
   await setMode('read');
   const dir=process.env.VAL_DETAIL_DIR, prefix=path.join(dir,'Val-'+width);

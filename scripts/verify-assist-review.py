@@ -2775,6 +2775,44 @@ def verify(archive):
                                  and all(row["passed"] for row in scan["inView"]))), "Choice accessibility")
             verify_choices()
 
+        sort_root = "Retest/catalog-sort/"
+        if 'id="proof136"' in page or any(k.startswith(sort_root) for k in names):
+            def verify_catalog_sort():
+                rev = archive.read(sort_root+"revision.txt").decode()
+                log = archive.read(sort_root+"checks.tap").decode()
+                require(re.fullmatch("[a-f0-9]{40}",rev) and rev in page and 'id="proof136"' in page and
+                        'data-view="proof136"' in page and "# pass 9\n" in log and "# pass 8\n" in log and
+                        log.count("# fail 0\n")==2 and "not ok" not in log and
+                        "column swaps" in log and "high precision amounts" in log and
+                        "margin filters reconcile" in log, "Catalog sort tests")
+                import csv, io
+                for width in (320,390,768,1440):
+                    stem=f"Sort-{width}"
+                    d=read(sort_root+stem+".json")
+                    require(len(d)==2 and f"CSV across pages at {width}\n" in log,"Sort coverage")
+                    for report,kind,col in zip(d,["stock","pricing"],[5,6]):
+                        require(report["kind"]==kind and report["column"]==col and report["question"] in page and
+                                "sort order changed" in report["changed"] and "changed" in report["message"],"Sort scope")
+                        rows=report["asc"]
+                        require([r[1] for r in rows]==["SORT199","SORT202","SORT200","SORT201"] and
+                                report["desc"]==[rows[i] for i in [2,1,0,3]] and report["top"]==rows[2],"Product order")
+                        parsed=list(csv.reader(io.StringIO(report["csv"])))
+                        require(len(parsed)==5 and [r[1] for r in parsed[1:]]==[r[1] for r in rows],"CSV order")
+                        for index,cost in enumerate([2,11,100,None]):
+                            expected="—" if kind=="stock" else "-"
+                            if cost is not None:
+                                cents=cost*200 if kind=="stock" else (cost*400+2)//3-100
+                                expected=f"{cents/100:.2f}"
+                            require(rows[index][col]==expected and parsed[index+1][col].lstrip("'")==expected,
+                                    "Recalculated amount")
+                        for stage in ["high","low"]:
+                            require(digest(archive.read(sort_root+f"{stem}-{kind}-{stage}.png")) in images,"Sort screen")
+                            scan=read(sort_root+f"Audit-{width}-sort-{kind}-{stage}.json")
+                            require(scan["passes"] and not scan["violations"] and
+                                    (not scan["incomplete"] or (scan["incomplete"]==["color-contrast"] and scan["inView"]
+                                     and all(x["passed"] for x in scan["inView"]))),"Sort accessibility")
+            verify_catalog_sort()
+
         reopen_root = "Retest/draft-reopen/"
         if 'id="proof135"' in page or any(k.startswith(reopen_root) for k in names):
             def verify_reopened_drafts():

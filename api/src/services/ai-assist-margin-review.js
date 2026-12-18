@@ -98,6 +98,7 @@ async function read(req,items,match,page,bps){
     answer:'Gross margin scenario at '+goal+' for this outlet. Suggested increases: '+offers+'. Items to check: '+review+'. No prices changed.',
     presentation:{version:1,title:'Pricing opportunities',layout:'priceComparison',paginate:true,...data(preview),
       stats:[['Target margin',goal],['Products checked',checked],['Suggested increases',offers],['Check details',review]],
+      sortControl:require('./ai-assist-table-controls').sortControl('margin_review'),
       marginScenario:{count:offers+review,currency:code,digits,fullNote},
       note:fullNote+
         (offers+review>50?' Showing 50 rows. Download the full CSV for all results.':'')}};

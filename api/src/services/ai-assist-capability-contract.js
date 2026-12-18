@@ -4,6 +4,7 @@ const {reportCapabilities, reportGates, reportParameters} = require('./ai-assist
 
 // Classification is explicit. A new planner report must declare its domain before
 // becoming discoverable in the extended API. Never infer scope from user text.
+const {sortControl,validSort}=require('./ai-assist-table-controls');
 const series = require('./ai-assist-series-contract');
 const groups = {
   Customers: 'paymentReminders overdueCustomers customerBalances receivableAgeing lowerSpend spendingGroups retentionOpportunities customerBreakdown customerRanking loyaltyPoints customerMatches lapsedCustomers repeatBuyers returningCustomers customerStatement customerPurchases customerSuggestions customer',
@@ -63,6 +64,7 @@ const stockView = {
       columns:{minItems:8,maxItems:8},
       rows:{maxItems:50,items:{minItems:8,maxItems:8,items:{type:'string'}}},
       itemIds:{type:'array',maxItems:50,uniqueItems:true,items:{type:'string',pattern:'^[a-f0-9]{24}$'}},
+      sortControl:{const:sortControl('stock_valuation')},
       valuation:{
         type:'object',required:['count','digits','currency','fullNote'],
         properties:{count:{type:'integer',minimum:0,maximum:Number.MAX_SAFE_INTEGER},
@@ -87,6 +89,7 @@ const marginView = {
       layout:{const:'priceComparison'}, paginate:{const:true},
       columns:stockView.then.properties.columns, rows:stockView.then.properties.rows,
       itemIds:stockView.then.properties.itemIds,
+      sortControl:{const:sortControl('margin_review')},
       marginScenario:{...stockView.then.properties.valuation,
         description:'Result count excludes products already at target. Suggested price and increase use currency precision or a dash when review is required.'},
     },
@@ -175,7 +178,8 @@ function catalogRows(view, digits, pricing) {
 
 function catalogPreview(view, report) {
   const pricing=view.marginScenario!==undefined;
-  if (!pricing && view.valuation===undefined) return true;
+  if (!pricing && view.valuation===undefined) return view.sortControl===undefined;
+  if (!validSort(view.sortControl,report?.intent)) return false;
   if (pricing && view.valuation!==undefined) return false;
   const {count,currency,digits,fullNote}=(pricing?view.marginScenario:view.valuation) || {};
   if (report?.pageHashes!==undefined && (!Array.isArray(report.pageHashes) ||

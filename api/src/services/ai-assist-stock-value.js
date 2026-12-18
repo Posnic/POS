@@ -216,6 +216,7 @@ async function read(req,items,match,exportPage,category,basis='cost',locale='en'
       if(groups.length>7)data.breakdown.rows[7][0]=labels.other;
     }
   }
+  data.presentation.sortControl=require('./ai-assist-table-controls').sortControl('stock_valuation');
   data.presentation.valuation={count,currency,digits,fullNote:labels?labels.note:fullNote};
   return data;
 }

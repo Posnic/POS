@@ -220,6 +220,26 @@ test('pricing previews reconcile decimal increases and refuse inconsistent targe
  assert.deepEqual(errors,[]);
 });
 
+test('table controls sort high precision amounts, ties, zero and unavailable values without changing item links',async t=>{
+ const browser=await puppeteer.launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN});
+ t.after(()=>browser.close());
+ const {page,ask}=await presentationFixture(browser,{width:390,height:840});
+ const prices=['9007199254740992.0000000001','—','0','9007199254740992.0000000002','0.000000000000','1'];
+ const view={version:1,title:'Stock valuation',layout:'visitHistory',paginate:true,
+   columns:['Product','SKU','Category','Quantity','Unit cost (INR)','Cost (INR)','Retail (INR)','Status'],
+   rows:prices.map((price,i)=>['Product '+i,'SKU'+i,'Goods','0',price,price==='—'?'—':'0.00','0.00','']),
+   itemIds:prices.map((_,i)=>String(i+1).repeat(24)),
+   sortControl:require('../../src/services/ai-assist-table-controls').sortControl('stock_valuation'),
+   valuation:{digits:2,count:prices.length,currency:'INR',fullNote:'Current stock'}};
+ await ask('Show stock valuation',{intent:'stock_valuation',answer:'Stock value',catalog_branch:'test-outlet',presentation:view});
+ const links=()=>page.$$eval('.assist-catalog-table tbody tr',rows=>rows.map(tr=>tr.querySelector('a').getAttribute('href').split('/').at(-1)));
+ await page.select('.assist-table-sort select','4');
+ assert.deepEqual(await links(),[3,0,5,2,4,1].map(i=>view.itemIds[i]));
+ await page.click('.assist-table-sort button');
+ assert.deepEqual(await links(),[2,4,5,0,3,1].map(i=>view.itemIds[i]));
+ assert.equal(await page.$('.assist-table-sort option[value="3"]'),null);
+});
+
 test('stock valuation enforces amount precision and item bindings before rendering or enabling actions',async t=>{
  const {checkReportViews}=require('../../src/services/ai-assist-capability-contract');
  const browser=await puppeteer.launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN});
@@ -234,7 +254,9 @@ test('stock valuation enforces amount precision and item bindings before renderi
   valuation:{digits:2,count:2,currency:'INR',fullNote:'Current stock'}};
  const packet=changes=>({intent:'stock_valuation',answer:'Unverified amount',catalog_branch:'test-outlet',
    presentation:{...view,...changes}});
- const malformed=[{itemIds:null},{itemIds:view.itemIds.slice(1)},{itemIds:Array(2).fill(view.itemIds[0])},
+ const malformed=[{sortControl:{version:2,columns:[]}},{sortControl:{version:1,columns:Array(8).fill('money')}},
+   {sortControl:{...require('../../src/services/ai-assist-table-controls').sortControl('stock_valuation'),action:'save'}},
+   {itemIds:null},{itemIds:view.itemIds.slice(1)},{itemIds:Array(2).fill(view.itemIds[0])},
   {itemIds:['unresolved',view.itemIds[1]]},...['2.5','2.500','-1.25',null,0,'1e9','',{},'NaN'].map(value=>
     ({rows:[[...row.slice(0,5),value,...row.slice(6)],view.rows[1]]})),
   ...[{digits:5},{digits:'2'},{count:3},{currency:'USD'},{fullNote:null}].map(changes=>
