@@ -150,3 +150,21 @@ and serial for the entire test.
    and `finish` sequence. Verify both references and the final audit. The
    native run requires one successful login. The web run requires two.
    Capture each stage. Remove the reverse mapping when finished.
+
+### Android order status timeout and stale reply
+
+Set `ASSIST_STALE_READ=1` alongside the native restart flags above. Use
+the isolated database only. Complete the restart and cancellation steps.
+After the second approval, the fixture verifies the real completed order
+status on three reads and changes only the first two replies to the client.
+
+1. Check the timeout screen. The first verified order number must stay
+   visible. The second number and approval controls must be absent.
+2. Refresh the individual order. The test now delivers an earlier state
+   with zero receipts. Expect an unconfirmed save notice and the first
+   verified number. No approval or preparation control may appear.
+3. Refresh the same order again. Check both numbers against the records.
+   Capture all three states before signalling `finish`. Compare the
+   delivered statuses (504, 200, 200) with the three completed responses
+   in `evidence.retryReads`. The final trace must contain no additional
+   confirmation or resume request.

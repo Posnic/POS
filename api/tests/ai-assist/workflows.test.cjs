@@ -39,12 +39,31 @@ before(async()=>{
   if(process.env.ASSIST_HANDSET_DIST)app.use(express.static(process.env.ASSIST_HANDSET_DIST));
   app.use(express.json({limit:'2mb'}));app.use(require('../../src/db/request-db').attachDb);
   if(process.env.ASSIST_ANDROID_PROOF){
+    let completedReads=0;
     app.use('/api',(req,res,next)=>{
       const start=performance.now();
       const route=req.path;
       const json=res.json.bind(res);
       res.json=body=>{
         const log={route,status:res.statusCode,ms:Math.round(performance.now()-start)};
+        // Deliver two controlled read failures only after a real completed batch.
+        if(process.env.ASSIST_ANDROID_BUDGET==='1' && process.env.ASSIST_STALE_READ==='1' &&
+           process.env.ASSIST_BUDGET_RECOVERY==='restart' && req.method==='GET' &&
+           /^\/ask-posnic\/actions\/[a-f0-9]{24}$/.test(route) && log.status===200 && body.data?.status==='completed'){
+          const data=body.data;
+          log.completedReceipts=data.saved.map(row=>row.po_id);
+          completedReads++;
+          if(completedReads===1){
+            log.injected='timeout';
+            log.deliveredStatus=504;
+            res.status(504);
+            body={};
+          }else if(completedReads===2){
+            log.injected='stale';
+            body={data:{...data,status:'pending',remaining:data.expected,saved:[],resumable:false,reopenable:true}};
+            log.deliveredSaved=body.data.saved;
+          }
+        }
         if(route==='/ask-posnic/access' && req.query.check==='revision'){
           log.recheck=true;
           log.revisionOnly=Object.keys(body.data||{}).join(',')==='accessRevision';
@@ -45360,6 +45379,7 @@ if(process.env.ASSIST_ANDROID_PROOF)test(process.env.ASSIST_MOBILE_BUDGET==='1'?
     const mode=process.env.ASSIST_BUDGET_RECOVERY;
     const restart=mode==='restart',partial=restart||mode==='partial',lost=mode==='lost';
     const nativeRestart=restart && process.env.ASSIST_ANDROID_BUDGET==='1';
+    const stale=nativeRestart && process.env.ASSIST_STALE_READ==='1';
     let intermediate,retained,relaunch;
     const readTrace=()=>fs.readFileSync(path.join(dir,'trace.jsonl'),'utf8').trim().split('\n').map(JSON.parse);
     if(partial){
@@ -45411,7 +45431,7 @@ if(process.env.ASSIST_ANDROID_PROOF)test(process.env.ASSIST_MOBILE_BUDGET==='1'?
     assert.deepEqual(trace.filter(r=>r.route==='/ask-posnic/ask').map(r=>r.question),
       restart?[question,'Show my unfinished purchase orders']:[question]);
     if(restart)assert.equal(trace.filter(r=>r.route==='/users/kioskMobileLogin' && r.status===200).length,nativeRestart?1:2);
-    assert.deepEqual(calls.map(r=>r.status),restart?[201,400,200,200,200,201,200,201,200,200]:partial?[201,400,200,201,200,200]:lost?[201,200,200,200]:[201,200]);
+    assert.deepEqual(calls.map(r=>r.status),restart?[201,400,200,200,200,201,200,201,200,200,...(stale?[200,200]:[])]:partial?[201,400,200,201,200,200]:lost?[201,200,200,200]:[201,200]);
     const action=saved[0].ask_posnic_action_id;
     assert.match(action,/^[a-f0-9]{24}$/);
     assert.ok(saved.every(row=>row.ask_posnic_action_id===action));
@@ -45439,8 +45459,16 @@ if(process.env.ASSIST_ANDROID_PROOF)test(process.env.ASSIST_MOBILE_BUDGET==='1'?
       quantities:draft.payload.budget.quantities,limit:draft.payload.budget.limit};
     const status='/ask-posnic/actions/'+action,confirm='/ask-posnic/actions/confirm';
     assert.deepEqual(calls.map(c=>c.route),['/ask-posnic/actions/draft',confirm,
-      ...(restart?[status,'/ask-posnic/actions',status,status+'/resume',status,status+'/resume',confirm,status]:partial?[status,status+'/resume',confirm,status]:lost?[status,status]:[])]);
+      ...(restart?[status,'/ask-posnic/actions',status,status+'/resume',status,status+'/resume',confirm,status,...(stale?[status,status]:[])]:partial?[status,status+'/resume',confirm,status]:lost?[status,status]:[])]);
     if(nativeRestart)evidence.relaunch=relaunch;
+    if(stale){
+      const reads=calls.slice(-3);
+      assert.deepEqual(reads.map(c=>c.injected),['timeout','stale',undefined]);
+      assert.deepEqual(reads.map(c=>c.deliveredStatus??c.status),[504,200,200]);
+      assert.deepEqual(reads[1].deliveredSaved,[]);
+      for(const read of reads)assert.deepEqual([...read.completedReceipts].sort(),refs.map(row=>row.po_id).sort());
+      evidence.retryReads=reads;
+    }
     evidence.unchangedCollections=ledgers;
     if(partial){
       assert.deepEqual(draft.resume_steps,[1]);
