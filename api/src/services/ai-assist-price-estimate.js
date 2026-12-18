@@ -47,13 +47,52 @@ async function stockAlternatives(model, items, explicitlyRequested, today) {
   return rows;
 }
 
+// Resolve a count without assuming a minimum selling quantity. Preserve
+// numbers in product names and keep historical and aggregate questions separate.
+function onHandItem(text) {
+  const input=text.replace(/^(?:please\s+|(?:can|could) you\s+)+/i,'').replace(/\s+/g,' ').trim();
+  const match=/^(?:(?:check|show(?: me)?|what(?:'s| is))\s+)?(?:the )?(?:current )?stock(?: on hand)? (?:of|for) (.+)$/i.exec(input)
+    || /^how much stock (?:is left|do we have|is available) (?:of|for) (.+)$/i.exec(input)
+    || /^how (?:many|much) (.+?) (?:do (?:we|you) have(?: left| in stock| on hand)?|(?:is|are) (?:in stock|left|on hand|remaining))$/i.exec(input)
+    || /^how (?:many|much) (.+?) left$/i.exec(input)
+    || /^(.+?) stock on hand$/i.exec(input);
+  const name=match?.[1].trim().replace(/^units? of /i,'');
+  if (/^(?:(?:our|the|current|all|total) )*(?:stock|items|products|goods|merchandise|money|staff|features|shops|locations)$/i.test(name)) return null;
+  if (!name || name.length>200 || /\b(?:yesterday|last (?:week|month|year)|branches|outlets|employees|invoices|sales|payments|customers|orders|suppliers|receipts|returns|transactions|cash|profit|revenue|inventory|low stock|expiring|expired|all items|all products)\b/i.test(name)) return null;
+  return name;
+}
+
+function stockRow(item,today) {
+  const tracked=String(item.track_inventory)==='true';
+  const value=catalogNumber(item.available_quantity);
+  const known=tracked && Number.isFinite(value);
+  const unit=typeof item.unit==='string' ? item.unit.trim() : '';
+  const amount=known ? [String(value),unit].filter(Boolean).join(' ') : '—';
+  const state=!tracked ? 'Quantity not tracked' : !known ? 'Quantity unknown' :
+    value<0 ? 'Negative stock' : value===0 ? 'Out of stock' : 'In stock';
+  const expiry=expiryIssue(item.items_expiry_date,today);
+  const status=expiry ? (known && value>=0 ? expiry : state+' · '+expiry) : state;
+  return [item.name,amount,status];
+}
+
+function stockSnapshot(items,today) {
+  const rows=items.map(({item})=>stockRow(item,today));
+  const [name,amount,status]=rows[0];
+  const answer=rows.length===1 ? [name,amount!=='—' && amount+' on hand',status].filter(Boolean).join(' · ')+'.' :
+    'Current stock for '+rows.length+' items.';
+  return {intent:'item_availability',answer,summary:answer,
+    presentation:{version:1,title:'Current stock',layout:'basketCheck',
+      columns:['Item','On hand','Status'],rows}};
+}
+
 async function fromChat(req,question,prefs,selected) {
-  const text=question.trim().replace(/[?.!]$/, '');
+  const text=question.trim().replace(/[?.!]+$/, '').trim();
   const availability=/^(?:do (?:we|you) have (?:enough (?:stock )?(?:for )?)?|(?:check|show) (?:stock )?availability (?:of|for) )(.+)$/i.exec(text) ||
     /^(?:are|is) (.+?) (?:available|in stock)$/i.exec(text);
   const alternatives=/^(?:(?:please )?(?:show|find|recommend|suggest) (?:an? |some )?)?(?:in-stock )?(?:substitutes?|alternatives?) (?:to|for) (.+)$/i.exec(text);
-  const stockQuery=availability || alternatives || (selected && selected.enquiry!=='price');
-  const query=selected ? selected.items : stockQuery ? stockQuery[1].replace(/\s+in stock$/i,'') : basket(question);
+  const onHand=selected ? null : onHandItem(text);
+  const stockQuery=onHand || availability || alternatives || (selected && selected.enquiry!=='price');
+  const query=selected ? selected.items : onHand || (stockQuery ? stockQuery[1].replace(/\s+in stock$/i,'') : basket(question));
   if (!query || !req.assistAccess.cloud) return null;
   const explicitBasket = /^(?:check|show) (?:stock )?availability (?:of|for) \d+(?:\.\d+)?\s+/i.test(text);
   if (availability && !explicitBasket && /\b(?:employees?|branches|payments?|transactions?|sales?|invoices?|expir(?:ed|ing)|low stock|overdue)\b/i.test(query)) return null;
@@ -62,10 +101,13 @@ async function fromChat(req,question,prefs,selected) {
   const model=await dashboard.ensureContext(req);
   const branch=await req.db.collection('branches').findOne({_id:req.tenantContext.branchId,license:req.tenantContext.licenseId},{projection:{branch_name:1,time_zone:1,currency:1,currencyCode:1,currency_code:1,currencyDigits:1,currency_digits:1,roundOff:1}});
   if (!branch) throw Object.assign(new Error('Choose an available outlet.'),{statusCode:403});
-  const lines=await chatLines(req,query,{forSale:true,deferChoices:true,channel:'pos'});
+  const lines=onHand && !/,|\s+and\s+/i.test(query) ? '1 x '+onHand : await chatLines(req,query,{forSale:true,deferChoices:true,channel:'pos'});
   let response;
   try {
-    if (stockQuery) {
+    if (onHand) {
+      const snapshotItems=await drafts.resolveItems(model,lines,'pos',true);
+      response={...stockSnapshot(snapshotItems,outletDay(branch)),scope:{outlet:branch.branch_name,branch_id:String(branch._id)}};
+    } else if (stockQuery) {
       const items=await drafts.resolveItems(model,lines,'pos',true);
       const today=outletDay(branch);
       const rows=items.map(({item,qty})=>{
@@ -118,7 +160,11 @@ async function fromChat(req,question,prefs,selected) {
     const picker=error.picker;
     if (availability && /^do (?:we|you) have /i.test(text) && picker && !picker.choices.length) return null;
     response={intent:'price_estimate_help',answer:error.message};
-    if(picker?.choices?.length) {
+    if (onHand && picker?.choices?.length) {
+      response.answer='Which item should I check for '+picker.query+'?';
+      response.suggestions=picker.choices.slice(0,5).map(choice=>'Check stock for '+picker.lines.map((line,index)=>
+        index===picker.line ? (choice.code || choice.name) : line.replace(/^\d+(?:\.\d+)? x /,'')).join(', '));
+    } else if(picker?.choices?.length) {
       response.answer='Which item should I use for '+picker.quantity+' × '+picker.query+'?';
       response.suggestions=picker.choices.slice(0,5).map(choice=>((alternatives || selected?.enquiry==='alternatives')?'Find alternatives for ':stockQuery?'Check availability for ':'Calculate the total for ')+picker.lines.map((line,index)=>
         index===picker.line ? picker.quantity+' x '+(choice.code || choice.name) : line).join(', '));

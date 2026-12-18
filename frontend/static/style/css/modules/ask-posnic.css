@@ -1422,6 +1422,11 @@
     .assist-data-pane .assist-barcode-table td:last-child { grid-column:2 / -1; font-family:monospace; }
     .assist-data-pane .assist-promotion-table td:last-child { grid-column: 1 / -1; text-align: start; }
     .assist-data-pane .assist-planning-table td { text-align: start; font-variant-numeric: tabular-nums; }
+    /* The first cell labels the entire row. Give the remaining two values
+       the full width, with more space for descriptive stock states. */
+    .assist-data-pane .assist-planning-table tbody tr:has(> td:nth-child(3):last-child) {
+        grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    }
 }
 @container (max-width: 520px) {
     .assist-data-pane .assist-adjustment-table td:nth-child(2) { grid-column:span 2; }

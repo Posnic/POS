@@ -19873,6 +19873,89 @@ async function verifyStockValues(){
 
 }
 
+test('stock on hand reports exact current quantities, units and expiry without quoting a sale',async()=>{
+  await setMode('read');
+  const entries=db.collection('items');
+  const rice=await item('RICE-1',{name:'Loose Rice',unit:'kg',available_quantity:0.375});
+  await item('RICE-2',{name:'Loose Rice',unit:'kg',available_quantity:888,branch_id:otherBranch});
+  await item('RICE-3',{name:'Loose Rice',unit:'kg',available_quantity:999,license:new ObjectId()});
+  await item('OR-1',{name:'Orange 250 ml',variant_parent_name:'Orange',variant_value:'250 ml',available_quantity:3});
+  await item('OR-2',{name:'Orange 500 ml',variant_parent_name:'Orange',variant_value:'500 ml',available_quantity:0});
+  await item('OPEN',{name:'Loose Sugar',track_inventory:false,available_quantity:99});
+  await item('OLD',{name:'7 Up',available_quantity:12,items_expiry_date:'2020-01-01'});
+  await item('BAD',{name:'Green Tea',available_quantity:'unknown'});
+  const snapshots=async()=>Promise.all(['sales','transaction','stocklogs','items'].map(k=>db.collection(k).find({}).sort({_id:1}).toArray()));
+  const before=await snapshots();
+  const turns=[];
+  const check=async(q,name,amount,state)=>{
+    const reply=await ask(q);
+    turns.push({q,reply});
+    assert.equal(reply.intent,'item_availability',q+' '+reply.answer);
+    assert.equal(reply.scope.branch_id,String(branch));
+    assert.deepEqual(reply.presentation.rows,[[name,amount,state]]);
+    assert.equal(reply.proposal,undefined);
+    assert.doesNotMatch(reply.answer,/Short by|888|999/);
+    return reply;
+  };
+  for(const q of ['How much Loose Rice do we have left?','How much stock is left for RICE-1?',
+    'Please check stock for Loose Rice','How much Loose Rice is in stock?',
+    'Could you check stock for RICE-1?', 'How many units of Loose Rice are left?','Loose Rice stock on hand',
+    'What is the current stock of Loose Rice?']){
+    const result=await check(q,'Loose Rice','0.375 kg','In stock');
+    assert.match(result.answer,/0.375 kg/);
+  }
+  await check('How many 7 Up are left?','7 Up','12','Expired');
+  await check('How much Loose Sugar do we have?','Loose Sugar','—','Quantity not tracked');
+  await check('Stock of Green Tea','Green Tea','—','Quantity unknown');
+  for(const question of ['How many employees do we have?','How many outlets do we have?',
+    'How much cash do we have left?','How much stock do we have left?']){
+    const result=await ask(question);
+    assert.ok(!['item_availability','price_estimate_help'].includes(result.intent),question);
+  }
+  const pick=await ask('How many Orange do we have in stock?');
+  assert.equal(pick.suggestions?.length,2,pick.answer);
+  await check(pick.suggestions.find(s=>s.includes('OR-2')),'Orange 500 ml','0','Out of stock');
+  const choices=await ask('Check stock for Loose Rice and Orange');
+  const several=await ask(choices.suggestions.find(s=>s.includes('OR-1')));
+  assert.deepEqual(several.presentation.rows,[['Loose Rice','0.375 kg','In stock'],['Orange 250 ml','3','In stock']]);
+  await db.collection('users').updateOne({_id:cashier},{$set:{'access.item.read':false}});
+  await post('ask',{question:'Stock for Loose Rice'},{bearer:staffToken,status:403});
+  await post('ask',{question:'Stock for Loose Rice'},{outlet:otherBranch,status:403});
+  await setMode('ask');
+  assert.deepEqual(await snapshots(),before);
+  await entries.updateOne({_id:rice},{$set:{available_quantity:-2}});
+  await check('Stock for Loose Rice','Loose Rice','-2 kg','Negative stock');
+  if(process.env.ASSIST_HAND_PROOF)fs.writeFileSync(process.env.ASSIST_HAND_PROOF,JSON.stringify({turns,pick}));
+});
+
+if(process.env.ASSIST_STOCK_SCREEN)for(const width of [320,390,768,1440])
+test('inventory snapshot widget handles partial units and unavailable quantities at '+width,async t=>{
+  const dir=process.env.ASSIST_STOCK_SCREEN;
+  await item('RICE-1',{name:'Loose Rice',unit:'kg',available_quantity:0.375});
+  await item('SALT-1',{name:'Sea Salt',available_quantity:0});
+  await item('TEA-1',{name:'Green Tea',available_quantity:'unknown'});
+  const {page,waitText,panel,audit}=await openReviewWidget(t,width,dir,'Check stock for Loose Rice, Sea Salt and Green Tea',false,width<=390?640:850);
+  await waitText('.assist-feed','Quantity unknown');
+  const info=await page.evaluate(()=>{
+    const feed=document.querySelector('.assist-feed');
+    return {text:feed.innerText,overflow:feed.scrollWidth-feed.clientWidth,reply:window.events.find(e=>e.question).response};
+  });
+  assert.match(info.text,/0.375 kg/);
+  assert.match(info.text,/Out of stock/);
+  assert.ok(info.overflow<=1);
+  assert.equal(info.reply.intent,'item_availability');
+  const fits=await page.evaluate(()=>{
+    const status=document.querySelector('.assist-planning-table tbody tr:nth-child(2) td:last-child');
+    const range=document.createRange();
+    range.selectNodeContents(status);
+    return range.getClientRects().length===1;
+  });
+  assert.ok(fits,'Stock status fits on one line');
+  await audit('stock-on-hand');
+  await panel.screenshot({path:path.join(dir,'Snapshot-'+width+'.png')});
+  fs.writeFileSync(path.join(dir,'Snapshot-'+width+'.json'),JSON.stringify(info));
+});
+
 test('basket availability resolves duplicate lines, scoped variants, untracked and depleted stock', async () => {
   await setMode('read');
   const soda=await item('AVL-1',{name:'Spark Soda',available_quantity:3});
