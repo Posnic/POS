@@ -43,3 +43,24 @@ test('fresh barcode choice cannot reuse a stale cached price for the same ID',()
  assert.equal(added[0].item_id,'B');
  assert.deepEqual(fetched,['items/B']);
 });
+
+test('slow barcode input needs explicit Enter and resolves once even across a pause', () => {
+ const dom = new JSDOM('<input id="sales_new_item_name">');
+ const $ = require('jquery')(dom.window);
+ const found = [];
+ let now = 1000;
+ const context = {jQuery:$, $, Date:{now:()=>now}, setTimeout, clearTimeout, PosnicPro:{sales:{addByBarcode:value=>found.push(value)}}};
+ vm.runInNewContext(fs.readFileSync('frontend/static/script/js/jquery.scannerdetection.js','utf8'),context);
+ const start = source.indexOf("$('#sales_new_item_name').scannerDetection");
+ vm.runInNewContext(source.slice(start, source.indexOf('\n});',start)+4), context);
+ const input = $('input');
+ for (const digit of '82821123') {
+   input.trigger($.Event('keypress',{which:digit.charCodeAt(0)}));
+   now += 75;
+ }
+ assert.deepEqual(found,[]);
+ input.trigger($.Event('keydown',{which:13}));
+ assert.deepEqual(found,['82821123']);
+ assert.equal(input.val(),'');
+ dom.window.close();
+});

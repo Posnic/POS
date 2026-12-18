@@ -118,6 +118,7 @@
 #user_form_upload:has(#apiMethod:checked) .profilebox { display: none; }
 .record-grid > .form-group > label { display: block; }
 .record-grid .iti { display: block; width: 100%; }
+#customer_add_form .record-grid > .form-group:has(#customer_name),
 #supplier_add .record-grid > .form-group:has(#supplier_name) { grid-column: auto; }
 #user_form_upload .record-grid > .form-group:has(#users_email) { grid-column: 1 / -1; }
 #record-sales-panel-0 { max-width: 1200px; }

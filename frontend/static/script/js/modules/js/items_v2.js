@@ -276,8 +276,8 @@
             var nameInput = document.getElementById('iv2-name'); nameInput.focus(); nameInput.select();
             nameInput.dispatchEvent(new Event('input', { bubbles: true }));
     }
-    function open(initialName) {
-        var fromSale = root.location.hash === '#/items/new/sale';
+    function open(initialName, source) {
+        var fromSale = source === 'sale' || root.location.hash === '#/items/new/sale';
         var backLink = document.querySelector('#items_v2 .iv2-back');
         backLink.href = fromSale ? '#/sales/new' : '#/items';
         backLink.textContent = fromSale ? P.i18n.t('lang_back_to_sale', 'Back to sale') : P.i18n.t('lang_back_to_items', 'Back to items');

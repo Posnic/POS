@@ -495,6 +495,9 @@
   "Company settings access required.": [
     "src/routes/settings-groups.routes.js"
   ],
+  "Complete Add customer before taking payment.": [
+    "src/services/sale.service.js"
+  ],
   "Conflicting duplicate items in CSV. Nothing was imported.": [
     "src/repositories/item.repository.js"
   ],
