@@ -11,7 +11,7 @@ module.exports=async function benchmark({db,scope,branch,otherBranch,post,operat
   const baseline=process.env.ASSIST_SCALE_BASELINE==='1';
   const sales=db.collection('sales');
   const foreign=new ObjectId();
-  const now=Date.now()-10000;
+  const now=process.env.ASSIST_SERIES_LOAD?Date.parse('2026-04-01T06:30:00Z'):Date.now()-10000;
   const start=require('moment-timezone')(now).tz('Asia/Kolkata').startOf('day').valueOf();
   const ids=Array.from({length:1000},()=>new ObjectId());
   const expected=[];
@@ -38,7 +38,7 @@ module.exports=async function benchmark({db,scope,branch,otherBranch,post,operat
       if(slot===12)document.branch_id=String(branch),document.license=String(scope.license);
       docs.push(document);
       if(slot<13){
-        if(process.env.ASSIST_CALENDAR_SCALE && date<start && date>=start-30*dayMs){
+        if((process.env.ASSIST_CALENDAR_SCALE || process.env.ASSIST_SERIES_LOAD) && date<start && date>=start-30*dayMs){
           const day=labels[Math.floor((start-date-1)/dayMs)];
           const [value,count]=days.get(day)||[0,0];
           days.set(day,[value+amount,count+1]);
@@ -66,7 +66,9 @@ module.exports=async function benchmark({db,scope,branch,otherBranch,post,operat
     const sorted=[...times].sort((a,b)=>a-b);
     return Object.fromEntries([50,95,99].map(q=>['p'+q,sorted[Math.ceil(q*sorted.length/100)-1]]));
   };
-  if(process.env.ASSIST_CALENDAR_SCALE){
+  if(process.env.ASSIST_SERIES_LOAD){
+    await require('./concurrent-series.cjs')({db,sales,client,operators,branch,license:scope.license,days,post,results,persist});
+  }else if(process.env.ASSIST_CALENDAR_SCALE){
     await require('./calendar-scale.cjs')({url,branch,operators,days,results,client});
   }else for(const question of ['last sale','give last 4 sales','Show total sales today']){
     const summary=question.startsWith('Show');

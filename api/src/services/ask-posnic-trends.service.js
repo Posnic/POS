@@ -5,7 +5,7 @@ const { postedSales } = require('../helpers/reportable-sales');
 
 const { currencyCode, currencySymbol, currencyFractionDigits } = require('../utils/currency-label');
 const moment = require('moment-timezone');
-const {receiptValueStages, invalidReceiptValue, checkedAmount} = require('./ai-assist-recorded-sales');
+const {receiptAmountExpression, invalidReceiptValue, checkedAmount} = require('./ai-assist-recorded-sales');
 
 const intervals = { sales_forecast:'month', weekly_sales:'week', monthly_sales:'month', daily_sales: 'day', hourly_sales: 'hour', weekday_sales: 'weekday', busy_hours: 'traffic' };
 const weekdays = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
@@ -53,17 +53,21 @@ async function read(model, range, interval, allowInvalidGroups=false, outlet) {
     .aggregate(
       [
         { $match: match },
-        ...receiptValueStages(),
+        // Keep item lines and payment detail out of the per-receipt projection.
+        { $project: {
+          _id: 0, tick, code, digits: { $ifNull: ['$currencyDigits', '$currency_digits'] },
+          receiptAmount: receiptAmountExpression(),
+        } },
         {
           $group: {
             _id: {
               currency: { $cond: [
-                { $eq: [{ $ifNull: [code, ''] }, ''] }, { $literal: outletCurrency }, code,
+                { $eq: [{ $ifNull: ['$code', ''] }, ''] }, { $literal: outletCurrency }, '$code',
               ] },
-              tick,
+              tick: '$tick',
             },
-            digits: { $max: {$ifNull:['$currencyDigits','$currency_digits']} },
-            recordedCode: { $max: code },
+            digits: { $max: '$digits' },
+            recordedCode: { $max: '$code' },
             transactions: { $sum: 1 },
             invalid: { $max: { $cond: [invalidReceiptValue(), 1, 0] } },
             amount: { $sum: '$receiptAmount' },

@@ -18,16 +18,21 @@ const {toMinor, fromMinor} = require('../utils/currency');
 // Preserve invalid receipts through outlet, date, tender and customer filtering.
 // An incomplete amount must invalidate the relevant report, never silently
 // reduce its bill count or fall back to the original price after a return.
+function receiptAmountExpression() {
+  const value = { $cond: [
+    { $eq: ['$sale_process', 'PartialReturn'] }, '$items_total', reportSaleValue(null),
+  ] };
+  return { $let: {
+    vars: { value },
+    in: { $cond: [
+      { $in: [{ $type: '$$value' }, ['decimal', 'double', 'int', 'long', 'string']] },
+      { $convert: { input: '$$value', to: 'decimal', onError: null, onNull: null } }, null,
+    ] },
+  } };
+}
+
 function receiptValueStages() {
-  return [
-    { $set: { receiptValue: { $cond: [
-      { $eq: ['$sale_process', 'PartialReturn'] }, '$items_total', reportSaleValue(null),
-    ] } } },
-    { $set: { receiptAmount: { $cond: [
-      { $in: [{ $type: '$receiptValue' }, ['decimal', 'double', 'int', 'long', 'string']] },
-      { $convert: { input: '$receiptValue', to: 'decimal', onError: null, onNull: null } }, null,
-    ] } } },
-  ];
+  return [{ $set: { receiptAmount: receiptAmountExpression() } }];
 }
 
 function invalidReceiptValue() {
@@ -97,4 +102,4 @@ async function receiptSessionDates(req, db) {
     now = new Date();
   return from && Number.isFinite(+from) && from <= now ? { $gte: from, $lte: now } : null;
 }
-module.exports = { recordedSales, recordedAmounts, receiptSessionDates, receiptValueStages, invalidReceiptValue, receiptError, checkedAmount };
+module.exports = { recordedSales, recordedAmounts, receiptSessionDates, receiptAmountExpression, receiptValueStages, invalidReceiptValue, receiptError, checkedAmount };

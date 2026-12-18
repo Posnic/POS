@@ -2749,6 +2749,62 @@ def verify(archive):
                     require({"# fail 0","# skipped 0","# cancelled 0",f"# pass {total}"} <= set(lines), "Receipt tests "+file)
             check_receipt_filters()
 
+        load_root = "Retest/parallel-calendar/"
+        if 'id="proof126"' in page or any(k.startswith(load_root) for k in names):
+            def check_parallel_calendar():
+                from datetime import datetime, timezone
+                revision = archive.read(load_root+"revision.txt").decode()
+                require(re.fullmatch("[a-f0-9]{40}",revision) and revision in page and
+                        'data-view="proof126"' in page and 'id="proof126"' in page, "Concurrent report revision")
+                expected = {}
+                end = datetime(2026,4,1,6,30,tzinfo=timezone.utc).timestamp()
+                for i in range(100000):
+                    n = 999999-i
+                    day = datetime.fromtimestamp(end-(i//10)*300+19800,timezone.utc).date().isoformat()
+                    if "2026-03-02"<=day<="2026-03-31" and n%20<13:
+                        pair = expected.setdefault(day,[0,0])
+                        pair[0] += (n%195+5)*2
+                        pair[1] += 1
+                days = sorted(expected)
+                for run in ("before","after","verified"):
+                    dataset = read(load_root+run+".json")
+                    series = dataset["series"]
+                    require(dataset["completed"] and dataset["operators"]==4 and
+                            dataset["size"]==dataset["saleCountBefore"]==dataset["saleCountAfter"]==1000000 and
+                            series["rows"]==[[d,*expected[d]] for d in days] and series["conversations"]==42 and
+                            series["questions"]==["Show a sales calendar from "+days[-k]+" to "+days[-1] for k in (1,7,30)],
+                            "Concurrent calendar fixture")
+                    waves = series["waves"]
+                    require([w["stage"] for w in waves]==["warm"]+["load"]*8+["invalid","restored"],"Report waves")
+                    for wave in waves:
+                        group = wave["requests"]
+                        require(len(wave["database"])==4 and wave["peak"] in range(1,5) and
+                                [r["n"] for r in group]==([30,7,30,1] if wave["stage"] in ("invalid","restored") else [30]*4),
+                                "Report windows")
+                        for request in group:
+                            if wave["stage"]=="invalid" and request["n"]==30:
+                                require(request["status"]==409 and "receipt" in request["message"] and
+                                        "answer" not in request and "amount" not in request, "Invalid receipt handling")
+                            else:
+                                subset = days[-request["n"]:]
+                                require(request["status"]==200 and request["answer"] and
+                                        request["amount"]==sum(expected[d][0] for d in subset) and
+                                        request["count"]==sum(expected[d][1] for d in subset), "Calendar totals")
+                    require(all(w["peak"]==4 for w in waves[1:9]),"Concurrent queries")
+                    for key,values in (("http",[r["elapsed"] for w in waves[1:9] for r in w["requests"]]),
+                                       ("db",[t for w in waves[1:9] for t in w["database"]])):
+                        ordered=sorted(values)
+                        require(0<ordered[0]<=ordered[-1]<60000 and
+                                f'data-times="{run}-{key}">{ordered[15]:.1f}</td><td>{ordered[30]:.1f}</td><td>{ordered[31]:.1f}</td>' in page,
+                                "Concurrent timings")
+                require(series["history"]=={"stored":[10,11,10,11],"unanswered":2} and
+                        series["plan"]["totalDocsExamined"]==77760 and
+                        series["plan"]["index"] in ("license_1_branch_id_1_date_-1","license_1_branch_id_1_date_-1__id_-1"),
+                        "Outlet index and saved responses")
+                for key,n in (("before",1),("after",1),("verified",1),("api",31)):
+                    lines = archive.read(load_root+key+".tap").decode().splitlines()
+                    require({f"# pass {n}","# fail 0","# skipped 0","# cancelled 0"}<=set(lines),"Concurrent regression")
+            check_parallel_calendar()
         cal_root = "Retest/calendar-load/"
         if 'id="proof125"' in page or any(k.startswith(cal_root) for k in names):
             def check_calendar_load():
