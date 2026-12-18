@@ -39,7 +39,7 @@ before(async()=>{
   if(process.env.ASSIST_HANDSET_DIST)app.use(express.static(process.env.ASSIST_HANDSET_DIST));
   app.use(express.json({limit:'2mb'}));app.use(require('../../src/db/request-db').attachDb);
   if(process.env.ASSIST_ANDROID_PROOF){
-    let completedReads=0;
+    let completedReads=0, lostCancelId, lostCancelRead=false;
     app.use('/api',(req,res,next)=>{
       const start=performance.now();
       const route=req.path;
@@ -62,6 +62,26 @@ before(async()=>{
             log.injected='stale';
             body={data:{...data,status:'pending',remaining:data.expected,saved:[],resumable:false,reopenable:true}};
             log.deliveredSaved=body.data.saved;
+          }
+        }
+        // The Android build talks directly to this isolated API. Drop only
+        // successful responses after the real cancellation is persisted.
+        const recovery=process.env.ASSIST_BUDGET_RECOVERY;
+        if(process.env.ASSIST_ANDROID_BUDGET==='1' && ['cancel-lost','cancel-retry','cancel-refresh'].includes(recovery) &&
+           log.status===200 && body.data?.status==='cancelled'){
+          const action='/ask-posnic/actions/'+body.data.id;
+          if(!lostCancelId && req.method==='POST' && route===action+'/cancel'){
+            lostCancelId=body.data.id;
+            log.injected='cancel-response-timeout';
+          }else if(recovery!=='cancel-lost' && !lostCancelRead && req.method==='GET' &&
+                   route===action && body.data.id===lostCancelId){
+            lostCancelRead=true;
+            log.injected='cancel-status-timeout';
+          }
+          if(log.injected){
+            log.deliveredStatus=504;
+            res.status(504);
+            body={};
           }
         }
         if(route==='/ask-posnic/access' && req.query.check==='revision'){
@@ -45548,7 +45568,7 @@ if(process.env.ASSIST_ANDROID_PROOF)test(process.env.ASSIST_MOBILE_BUDGET==='1'?
     const stale=nativeRestart && process.env.ASSIST_STALE_READ==='1';
     let intermediate,retained,relaunch;
     const readTrace=()=>fs.readFileSync(path.join(dir,'trace.jsonl'),'utf8').trim().split('\n').map(JSON.parse);
-    if(['cancel','cancel-lost','cancel-retry'].includes(mode)){
+    if(['cancel','cancel-lost','cancel-retry','cancel-refresh'].includes(mode)){
       fs.writeFileSync(path.join(dir,'checked'),'1');
       await wait('finish');
       const calls=readTrace().filter(r=>r.route.startsWith('/ask-posnic/actions/'));
@@ -45558,8 +45578,12 @@ if(process.env.ASSIST_ANDROID_PROOF)test(process.env.ASSIST_MOBILE_BUDGET==='1'?
       const actionPath='/ask-posnic/actions/'+id;
       assert.deepEqual(decisions.map(r=>[r.route,r.status]),[
         [actionPath+'/cancel',200],...(mode==='cancel'?[]:[[actionPath,200]]),
-        ...(mode==='cancel-retry'?[[actionPath+'/cancel',200]]:[])
+        ...(mode==='cancel-retry'?[[actionPath+'/cancel',200]]:mode==='cancel-refresh'?[[actionPath,200]]:[])
       ]);
+      if(process.env.ASSIST_ANDROID_BUDGET==='1'){
+        assert.deepEqual(decisions.map(r=>r.deliveredStatus??r.status),
+          mode==='cancel'?[200]:mode==='cancel-lost'?[504,200]:[504,504,200]);
+      }
       if(!quotation)assert.deepEqual([calls[0].route,calls[0].status],['/ask-posnic/actions/draft',201]);
       assert.ok(!calls.some(r=>r.route.endsWith('/confirm')));
       const draft=await db.collection('ask_posnic_action_drafts').findOne({_id:new ObjectId(id)});
