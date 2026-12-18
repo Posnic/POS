@@ -72,7 +72,35 @@ test account described above. Do not run the web test on this same fixture.
    Create `finish` and compare both numbers with evidence.refs in verified.json.
    The test must pass. It checks persisted quantities, one shared approval and
    exactly one matching audit event with the correct operator, license and outlet.
-   It compares stock quantities and record counts for payments, receivings,
+   It compares product stock quantities and full records for payments, receivings,
    stock logs, inventory operations, expenses and sales at all three stages.
 5. Remove the fixture port mapping and unset the three test environment variables.
    To interrupt a pending fixture, create `abort` in its evidence directory.
+
+### Interrupted supplier batch on Android
+
+Use a new native Android purchase budget fixture with the additional variable
+`ASSIST_BUDGET_RECOVERY=partial`. The test temporarily rejects the second
+supplier insert in the disposable database. Never use a shared database.
+
+1. With the soft keyboard open, verify that the complete question and Send
+   control are visible above it. Tap Send without dismissing the keyboard.
+   Follow the purchase budget steps through the first approval.
+2. Expect the first supplier's saved order number, the other supplier's
+   outstanding amount and a Review remaining button. Capture this state.
+   Create `interrupted` and wait for `restored`.
+3. Select Review remaining. Confirm that only one draft is offered for
+   approval. Capture the review, create `reviewed` and wait for
+   `approvedCheck`. The fixture checks that review made no additional order.
+4. Save once. Capture the two distinct order numbers and confirm the approval
+   button has disappeared. Create `finish`. Compare the order numbers with
+   verified.json and check that the fixture passed.
+5. Verify the first order remained unchanged in every field, both supplier
+   steps exist once, the approval audit covers the second order and the
+   recovery audit identifies the first. Clear the additional variable and
+   remove the port mapping.
+
+For mobile web set the same variable in both processes. Use `lost` instead
+of `partial` in both processes to discard the first confirmation response
+and the following status response at the browser boundary. The server must
+see one confirmation and two reads.

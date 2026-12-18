@@ -45332,11 +45332,18 @@ if(process.env.ASSIST_ANDROID_PROOF)test(process.env.ASSIST_MOBILE_BUDGET==='1'?
     // Android's shell input method accepts ASCII currency codes.
     const question=process.env.ASSIST_ANDROID_BUDGET==='1'?original.replace('₹','INR '):original;
     const orders=db.collection('purchase_orders');
-    const state=async()=>({orders:await orders.countDocuments(scope),
-      // Each isolated run owns the entire database, including records without an outlet ID.
-      effects:Object.fromEntries(await Promise.all(['payments','receivings','stocklogs','inventory_operations','expenses','sales']
-        .map(async name=>[name,await db.collection(name).countDocuments({})]))),
-      stock:await Promise.all(products.map(async _id=>(await db.collection('items').findOne({_id})).available_quantity))});
+    const ledgers=['payments','receivings','stocklogs','inventory_operations','expenses','sales'];
+    const snapshot=async()=>Object.fromEntries(await Promise.all(
+      ledgers.map(async name=>[name,await db.collection(name).find({}).sort({_id:1}).toArray()])));
+    const baseline=await snapshot();
+    const state=async()=>{
+      // Unchanged counts alone cannot catch edits or replacements.
+      const rows=await snapshot();
+      assert.deepEqual(rows,baseline);
+      return {orders:await orders.countDocuments(scope),
+        effects:Object.fromEntries(ledgers.map(name=>[name,rows[name].length])),
+        stock:await Promise.all(products.map(async _id=>(await db.collection('items').findOne({_id})).available_quantity))};
+    };
     const before=await state();
     fs.writeFileSync(path.join(dir,'ready.json'),JSON.stringify({url,question}));
     const until=Date.now()+900000;
@@ -45407,7 +45414,24 @@ if(process.env.ASSIST_ANDROID_PROOF)test(process.env.ASSIST_MOBILE_BUDGET==='1'?
     const status='/ask-posnic/actions/'+action,confirm='/ask-posnic/actions/confirm';
     assert.deepEqual(calls.map(c=>c.route),['/ask-posnic/actions/draft',confirm,
       ...(partial?[status,status+'/resume',confirm,status]:lost?[status,status]:[])]);
-    if(partial)assert.deepEqual(draft.resume_steps,[1]);
+    evidence.unchangedCollections=ledgers;
+    if(partial){
+      assert.deepEqual(draft.resume_steps,[1]);
+      const events=await db.collection('ask_posnic_audit').find({
+        'detail.draft_id':action,event:{$in:['action_failed','action_recovery_review']}
+      }).sort({_id:1}).toArray();
+      assert.deepEqual(events.map(e=>e.event),['action_failed','action_recovery_review']);
+      for(const e of events){
+        for(const field of ['license','branch_id','user_id'])assert.equal(e[field],audit[field]);
+      }
+      const [failure,review]=events;
+      assert.ok(failure.at<=review.at && review.at<=audit.at);
+      const retainedRefs=[{step:0,id:String(retained._id),po_id:retained.po_id}];
+      assert.deepEqual(review.detail.saved,retainedRefs);
+      assert.deepEqual(review.detail.remaining,[1]);
+      assert.deepEqual(draft.reviewed_saved,retainedRefs);
+      evidence.recovery={failed:failure.at,reviewed:review.at,saved:retainedRefs,remaining:review.detail.remaining};
+    }
     fs.writeFileSync(path.join(dir,'verified.json'),JSON.stringify({question,before,preview,intermediate,retained:retained?.po_id,after,actual,calls,evidence},null,2));
     return;
   }
