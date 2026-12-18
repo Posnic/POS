@@ -19286,6 +19286,71 @@ if(process.env.ASSIST_HANDSET_ROOT)for(const width of [320,390,768])test('handse
   }
 });
 
+if(process.env.ASSIST_HANDSET_ROOT)for(const width of [320,390,768])test('mobile refund quantity correction retires the prior approval at '+width,async t=>{
+  const {snapshot,before,sku}=await prepareRefundTask('CORR'+width);
+  await db.collection('branches').updateOne({_id:branch},{$set:{cash_register_enable:false,register:[],currency:'INR'}});
+  const trace=[],errors=[];
+  const {page,login,dir,btn}=await handsetFixture(t,width,async(route,request,pathname,body)=>{
+    const res=await nativeFetch(url+pathname,{method:request.method(),body:request.postData()||undefined,
+      headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'}});
+    const json=await res.json(),data=json.data;
+    trace.push({pathname,status:res.status,question:body.question,answer:data?.answer,selection:body.selection,
+      effects:data?.stock_effects,amount:data?.return_amount,items:data?.items});
+    await route.fulfill({status:res.status,json});
+  });
+  page.on('pageerror',err=>errors.push(err.message));
+  const capture=async(stage,control)=>{
+    await page.getByTestId('assist-refund').evaluate(e=>e.scrollIntoView({block:'center'}));
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+    if(stage==='review')assert.ok(await control.evaluate(e=>{
+      const r=e.getBoundingClientRect();
+      return [r.top+3,r.bottom-3].every(y=>e.contains(document.elementFromPoint(r.x+r.width/2,y)));
+    }));
+    await page.screenshot({path:path.join(dir,'Correct-'+width+'-'+stage+'.png')});
+  };
+  try{
+    await login();
+    const askMobile=async text=>{
+      await page.getByTestId('assist-question').fill(text);
+      await btn('Send').click();
+    };
+    await askMobile('Return one Assam breakfast tea from the latest receipt');
+    const first=page.getByRole('button',{name:/Confirm refund.*16.67/});
+    await first.waitFor();
+    await capture('first',first);
+    await askMobile('Actually, make it two instead');
+    const confirm=page.getByRole('button',{name:/Confirm refund.*33.33/});
+    await confirm.waitFor();
+    assert.equal(await first.count(),0);
+    assert.equal(await page.getByTestId('previous-refund').count(),1);
+    assert.equal(await page.getByTestId('assist-refund').count(),1);
+    await capture('review',confirm);
+    assert.deepEqual(await snapshot(),before);
+    await confirm.click();
+    const recorded=page.getByText('Refund recorded',{exact:true});
+    await recorded.waitFor();
+    await capture('saved',recorded);
+    const after=await snapshot();
+    assert.deepEqual(after,{...before,stock:7,refunded:33.33,returns:1,payments:1,audit:[33.33]});
+    assert.deepEqual(trace.filter(e=>e.selection).map(e=>e.selection),[1,2].map(quantity=>[{key:String(sku),quantity}]));
+    assert.equal(trace.filter(e=>e.pathname.endsWith('confirm')).length,1);
+    const receiptCalls=trace.filter(e=>e.pathname.includes('/receipts/'));
+    assert.equal(receiptCalls.length,3);
+    assert.equal(new Set(receiptCalls.map(e=>e.pathname.split('/').at(-2))).size,1);
+    assert.deepEqual(receiptCalls.slice(0,2).map(e=>e.amount),[16.67,33.33]);
+    await askMobile('Show total sales today');
+    await page.getByText('Show total sales today',{exact:true}).last().waitFor();
+    await page.getByText(/INR 16[.]67 across 1 bill/).waitFor();
+    assert.equal(await recorded.count(),1);
+    assert.deepEqual(await snapshot(),after);
+    assert.deepEqual(errors,[]);
+    fs.writeFileSync(path.join(dir,'Correct-'+width+'.json'),JSON.stringify({width,before,after,trace,errors},null,2));
+  }catch(error){
+    console.log(JSON.stringify({errors,steps:trace.map(e=>[e.pathname,e.status]),screen:(await page.locator('body').innerText()).slice(-400)}));
+    throw error;
+  }
+});
+
 async function prepareRefundTask(width){
   const name='Assam breakfast tea';
   const sku=await item('TEA-'+width,{name,selling_price:20,tax_type:'inclusive',available_quantity:8});
