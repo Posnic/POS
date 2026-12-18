@@ -2347,9 +2347,12 @@ class AskPosnicController {
         const sections=performance ? catalog.performance.sections :
           intent==='inventory_health' ? catalog.stockHealth.sections : null;
         const components = sections || reportComponents || [intent];
+        const [lowStock, movement] = intent === 'inventory_health'
+          ? await Promise.all([outletLowStock(), insights.read(model, filtered, intent)])
+          : [];
         if (!performance) for (const component of components) {
           if (component === 'low_stock') {
-            parts.push(await outletLowStock());
+            parts.push(lowStock ?? await outletLowStock());
             continue;
           }
           if (component === 'payment_mix') {
@@ -2370,7 +2373,7 @@ class AskPosnicController {
             parts.push(await require('../services/ask-posnic-product-profit').productProfit(model, filtered, period, component));
             continue;
           }
-          const result = await insights.read(model, filtered, component);
+          const result = movement?.[component] ?? await insights.read(model, filtered, component);
           parts.push(insights.answer(result, component, sessionWindow ? 'the current session' : period, question));
         }
         const report =

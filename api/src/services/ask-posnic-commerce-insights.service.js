@@ -22,16 +22,23 @@ async function read(model, range, intent) {
   const match = scopedMatch(model, range);
   const sales = await model.getCollection('sales');
   let pipeline;
-  if (['slow_items', 'no_sale_items'].includes(intent)) {
-    // Aggregate sales once, then join the scoped catalog by union/group. This
+  if (['slow_items', 'no_sale_items', 'inventory_health'].includes(intent)) {
+    // Restrict the sort to the requested top ten in each facet. Both
+    // inventory-health rankings use the same sales and stock observations.
+    const rank = { $sort: { units: 1, stock: -1, label: 1, _id: 1 } };
+    const top = [rank, { $limit: 10 }];
+    const count = [{ $count: 'value' }];
+    const unsold = { $match: { units: 0 } };
+    const combined = intent === 'inventory_health';
+    // Group sales and scoped catalog entries once by product ID. This
     // includes unsold stock without running a sales query for every item.
     pipeline = [
       { $match: match },
       { $unwind: '$items' },
       {
-        $group: {
+        $project: {
           _id: string({ $ifNull: ['$items.item_id', '$items.item'] }),
-          units: { $sum: reportStockUnits() },
+          units: reportStockUnits(),
         },
       },
       {
@@ -44,18 +51,15 @@ async function read(model, range, intent) {
                 track_inventory: { $in: [true, 'true'] },
               }),
             },
-            { $set: { stock: number('$available_quantity') } },
-            { $match: { stock: { $gt: 0 } } },
             {
               $project: {
                 _id: string('$_id'),
                 label: '$name',
-                stock: 1,
+                stock: number('$available_quantity'),
                 unit: { $ifNull: ['$unit', ''] },
-                catalog: { $literal: 1 },
-                units: { $literal: 0 },
               },
             },
+            { $match: { stock: { $gt: 0 } } },
           ],
         },
       },
@@ -66,12 +70,13 @@ async function read(model, range, intent) {
           stock: { $max: '$stock' },
           label: { $max: '$label' },
           unit: { $max: '$unit' },
-          catalog: { $max: '$catalog' },
         },
       },
-      { $match: { catalog: 1, ...(intent === 'no_sale_items' ? { units: 0 } : {}) } },
-      { $sort: { units: 1, stock: -1, label: 1, _id: 1 } },
-      { $facet: { rows: [{ $limit: 10 }], count: [{ $count: 'value' }] } },
+      { $match: { stock: { $gt: 0 }, ...(intent === 'no_sale_items' ? { units: 0 } : {}) } },
+      { $facet: {
+        rows: top, count,
+        ...(combined ? { unsoldRows: [unsold, ...top], unsoldCount: [unsold, ...count] } : {}),
+      } },
     ];
   } else if (intent === 'category_performance') {
     return require('./ai-assist-category-revenue').read(model,sales,match);
@@ -82,6 +87,16 @@ async function read(model, range, intent) {
     .aggregate(pipeline, { maxTimeMS: 15000, allowDiskUse: true })
     .toArray();
   const data = result[0] || {};
+  if (intent === 'inventory_health') {
+    return {
+      slow_items: stockRows(data),
+      no_sale_items: stockRows({ rows: data.unsoldRows, count: data.unsoldCount }),
+    };
+  }
+  return stockRows(data);
+}
+
+function stockRows(data) {
   return {
     rows: (data.rows || []).map((row) => ({
       id: row._id,

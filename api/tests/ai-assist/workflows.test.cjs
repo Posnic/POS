@@ -10089,6 +10089,53 @@ test('business review assembles outlet trends, sale categories and the payment b
   assert.equal(previous.intent,'business_performance');assert.equal(previous.period,'week');
 });
 
+test('stock health load verifies both rankings across catalog sizes and simultaneous users',
+  {skip:!process.env.ASSIST_STOCK_LOAD},async()=>{
+  const question='Show my inventory health today';
+  const users=db.collection('users');
+  const second=new ObjectId();
+  await users.insertOne({...await users.findOne({_id:owner}),_id:second,username:'inventory reviewer'});
+  const actors=[token,jwt.sign({id:String(second)},secret,{expiresIn:'1h'})];
+  const sizes=[];
+  await item('FOREIGN',{name:'Other branch',branch_id:otherBranch,available_quantity:9999});
+  await item('EMPTY',{available_quantity:0});
+  await item('SERVICE',{track_inventory:false,available_quantity:9998});
+  let offset=0;
+  for(const count of [100,1000,10000,100000]){
+    while(offset<count){
+      const products=[],receipts=[];
+      for(const end=Math.min(count,offset+2000);offset<end;offset++){
+        const _id=new ObjectId(),itemid='SKU-'+String(offset).padStart(6,'0');
+        products.push({...scope,_id,itemid,name:'Tea '+itemid,track_inventory:true,available_quantity:1+offset%100,
+          company_price:25,selling_price:40,unit:'pack'});
+        if(offset%2)receipts.push({...scope,date:new Date(),sale_process:'Add',payment_status:'Paid',
+          items:[{item_id:_id,item_quantity:1+offset%5}]});
+      }
+      await db.collection('items').insertMany(products);
+      await db.collection('sales').insertMany(receipts);
+    }
+    const expected=Array.from({length:count/2},(_,i)=>2*i).sort((a,b)=>b%100-a%100||a-b)
+      .slice(0,10).map(i=>['Tea SKU-'+String(i).padStart(6,'0'),0,1+i%100,'pack']);
+    const samples=[];
+    let example;
+    for(let round=0;round<10;round++)await Promise.all(actors.map(async (bearer,user)=>{
+      const start=performance.now();
+      const result=await post('ask',{question},{bearer});
+      samples.push({user,round,ms:performance.now()-start});
+      assert.equal(result.intent,'inventory_health');
+      for(const [index,total] of [[1,count],[2,count/2]]){
+        assert.deepEqual(result.presentations[index].stats,[['Eligible products',total]]);
+        assert.deepEqual(result.presentations[index].rows,expected);
+      }
+      example=result.presentations.slice(1).map(({title,rows,stats})=>({title,rows,stats}));
+    }));
+    const sorted=samples.map(s=>s.ms).sort((a,b)=>a-b);
+    sizes.push({count,expected,example,samples,p50:sorted[9],p95:sorted[18],p99:sorted[19]});
+    require('node:fs').writeFileSync(process.env.ASSIST_STOCK_LOAD,JSON.stringify({node:process.version,question,sizes}));
+  }
+  await post('ask',{question},{bearer:staffToken,status:403});
+});
+
 test('inventory health returns scoped stock rows and rejects a cashier without financial access',async()=>{
   await item('ASSIST-SHELF',{name:'Shelf rice',available_quantity:7});
   await item('OTHER-SHELF',{name:'Other outlet rice',available_quantity:9,branch_id:otherBranch});
@@ -25534,6 +25581,10 @@ test('worst sellers include unsold legacy stock and rank packs by inventory unit
   }
   const unsold=await ask('Which products have not sold today?');
   assert.deepEqual(unsold.presentation.rows,[expected[0]]);
+  const health=await ask('Show inventory health today');
+  assert.deepEqual(health.presentations[1].rows,expected);
+  assert.deepEqual(health.presentations[2].rows,unsold.presentation.rows);
+  assert.deepEqual(health.presentations[2].stats,unsold.presentation.stats);
   if(process.env.WORST_SELLERS_PROOF)fs.writeFileSync(process.env.WORST_SELLERS_PROOF,JSON.stringify({prompts,rows:expected,unsold:unsold.presentation},null,2));
 });
 
