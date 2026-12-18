@@ -7788,7 +7788,19 @@ tr.s-doc-purchase-row:hover td { background: rgba(9, 105, 218, 0.05); }
 #sales_new .sale-header-actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
 #sales_new .sale-header-actions:empty { display:none; }
 #sales_new .sale-header-actions .btn { min-height:44px; padding:8px 12px; margin:0; white-space:normal; }
-#sales_new .sale-header-time { margin-inline-start:auto; }
+#sales_new #sale_keys_open { min-height:32px; padding:4px 9px; font-size:14px; }
+#sales_new .sale-header-time { margin-inline-start:auto; display:flex; align-items:center; gap:8px; max-width:100%; }
+#sales_new .sale-header-time input { min-width:0; }
+#sales_new .sale-drawer-icon {
+    flex:0 0 36px; height:36px; padding:0; margin:0; border-radius:8px;
+    color:inherit; border:1px solid transparent; background:transparent;
+}
+#sales_new .sale-drawer-icon[hidden] { display:none; }
+#sales_new .sale-drawer-icon:hover, #sales_new .sale-drawer-icon:focus-visible {
+    background:rgba(72,102,220,.1); border-color:currentColor;
+}
+#sales_new .sale-drawer-icon:focus-visible { outline:2px solid currentColor; outline-offset:2px; }
+@media (pointer:coarse) { #sales_new .sale-drawer-icon { flex-basis:44px; height:44px; } }
 #billing_outlet_context:has(#billing_outlet_label:not(:empty)), #billing_outlet_context:has(#billing_outlet_charge:not(:empty)) { margin-bottom:8px; }
 @media(max-width:575px) { #sales_new .sale-header { gap:8px; } #sales_new .sale-header-main { gap:8px; } #sales_new .sale-header-actions { gap:6px; } }
 /* Item languages: an expandable workspace, not an enable/disable switch. */

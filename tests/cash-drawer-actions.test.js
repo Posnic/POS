@@ -53,6 +53,59 @@ test('disabled auto opening has no side effect; manual opening remains available
   await f.actions.afterSale('sale-1');
   assert.equal(f.calls.length, 2);
 });
+test('manual access is checked again on every command, independently of auto opening', async () => {
+  const f = fixture();
+  f.config.manualOpen = false;
+  assert.equal((await f.actions.manual()).skipped, true);
+  await f.actions.afterSale('auto-only');
+  assert.equal(f.calls.length, 1);
+  f.config.autoOpenOnSale = false;
+  await f.actions.manual();
+  await f.actions.afterSale('both-off');
+  assert.equal(f.calls.length, 1);
+  f.config.manualOpen = true;
+  await f.actions.manual();
+  assert.equal(f.calls.length, 2);
+});
+
+test('sale drawer icon needs a configured desktop, permission and manual access', async t => {
+  const { JSDOM } = require('jsdom');
+  const read = file => fs.readFileSync(path.join(__dirname, '../frontend', file), 'utf8');
+  const { window: w } = new JSDOM(read('modules/sales_write.html'), { runScripts: 'outside-only' });
+  t.after(() => w.close());
+  w.$ = require('jquery')(w);
+  w.PosnicPro = { userACL: { sales: { write: true } } };
+  const src = read('static/script/js/modules/js/sales.js');
+  w.eval(src.slice(0, src.indexOf('/* Array Declaration */')) + '};');
+  const sales = w.PosnicPro.sales;
+  const icon = w.document.querySelector('.sale-header-time #sale_open_drawer');
+  assert.equal(icon.getAttribute('aria-label'), 'Open cash drawer');
+  assert.ok(icon.querySelector('svg'));
+  await sales.refreshDrawer();
+  assert.equal(icon.hidden, true);
+  let config = {}, calls = 0;
+  w.electronAPI = { cashDrawer: {
+    loadConfig: async () => config, manual: () => { calls++; }
+  } };
+  await sales.refreshDrawer();
+  assert.equal(icon.hidden, true);
+  config = { method: 'printer', printerName: 'Till' };
+  await sales.refreshDrawer();
+  assert.equal(icon.hidden, false);
+  await sales.openDrawer();
+  config.manualOpen = false;
+  await sales.refreshDrawer();
+  assert.equal(icon.hidden, true);
+  await sales.openDrawer();
+  assert.equal(calls, 1);
+  config = { method: 'serial', port: 'COM4' };
+  await sales.refreshDrawer();
+  assert.equal(icon.hidden, false);
+  w.PosnicPro.userACL.sales.write = false;
+  await sales.refreshDrawer();
+  assert.equal(icon.hidden, true);
+});
+
 test('uncertain spool submission is not retried automatically', async () => {
   const f = fixture();
   f.manager.openCashDrawerViaPrinter = async () => {
