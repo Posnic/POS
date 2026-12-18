@@ -90,6 +90,35 @@ function canPrepare(req, type) {
   return false;
 }
 
+const historyTypes=['purchase_order','purchase_return','stock_count','sale_draft'];
+function historyRequest(question){
+  const q=question.trim().replace(/[.!?]+$/,'').replace(/\s+/g,' ').toLowerCase();
+  const match=/^(?:(?:please|show me|show|check|list|open|view|find|what are|which are|my|the|our|ai assist) )*(?:(recent|unfinished|interrupted|incomplete|pending|past) )?(?:ai assist )?(?:(purchase orders?|purchase returns?|stock counts?|quotations?|quotes?|actions?|tasks?|workflows?|orders?)(?: history| activity| drafts?)?|history of (?:my )?(actions|workflows|tasks))$/.exec(q);
+  if(!match)return null;
+  const [,status,subject]=match;
+  const unfinished=['unfinished','interrupted','incomplete','pending'].includes(status);
+  const type=/^purchase order/.test(subject)?'purchase_order':/^purchase return/.test(subject)?'purchase_return':
+    /^stock count/.test(subject)?'stock_count':/^quot/.test(subject)?'sale_draft':'';
+  // Keep ordinary POS order lists and outstanding deliveries in their own workflows.
+  if(type || /^orders?/.test(subject)){
+    if(!/\b(?:ai assist|interrupted|unfinished|incomplete)\b/.test(q))return null;
+    if(!type && !/\bai assist\b/.test(q))return null;
+  }
+  if(!status && !/\b(?:history|activity|my|ai assist)\b/.test(q))return null;
+  return {type:type||(/^orders?/.test(subject)?'purchase_order':''),unfinished};
+}
+
+async function historyResponse(req,res,preferences,{type='',unfinished=false,before}){
+  const allowed=historyTypes.filter(key=>(!type||key===type) &&
+    preferences.allowed_actions.includes(key) && canPrepare(req,key));
+  if(!req.assistAccess.cloud || !platform.capabilityAllowed(preferences,'actions',req.user) || !allowed.length)
+    return res.status(403).json({type:'error',message:'You do not have access to these AI Assist actions.'});
+  const history=await platform.actionHistory(req,allowed,{before,unfinished});
+  return res.json({type:'success',data:{intent:'workflow_history',mode:'direct',
+    answer:unfinished?'Unfinished AI Assist actions in this outlet':'Recent AI Assist actions in this outlet',
+    workflow_history:{...history,types:allowed,filter:type,unfinished}}});
+}
+
 function purchaseOrdersAllowed(req, preferences) {
   return req.assistAccess.cloud && canPrepare(req, 'purchase_order') &&
     preferences.allowed_actions?.includes('purchase_order') &&
@@ -411,6 +440,8 @@ class AskPosnicController {
       }
 
       const preferences = await platform.getPreferences(req);
+      const historyQuery=historyRequest(question);
+      if(historyQuery && req.assistAccess.cloud)return await historyResponse(req,res,preferences,historyQuery);
       const workflows = require('../services/ai-assist-workflows');
       // In a list of report dimensions, "daily" and "weekday" describe grouping.
       // Explicit schedule verbs or delivery details cannot match this closed grammar.
@@ -3167,6 +3198,13 @@ class AskPosnicController {
     } catch (error) {
       return res.status(error.statusCode === 403 ? 403 : 400).json({ type: 'error', message: error.message, data: null });
     }
+  }
+
+  async actionHistory(req,res) {
+    const {type='',unfinished='0',before}=req.query;
+    if((type!=='' && !historyTypes.includes(type)) || !['0','1'].includes(unfinished))
+      return res.status(400).json({type:'error',message:'Choose a valid action filter.'});
+    return historyResponse(req,res,await platform.getPreferences(req),{type,unfinished:unfinished==='1',before});
   }
 
   async actionOutcome(req, res) {

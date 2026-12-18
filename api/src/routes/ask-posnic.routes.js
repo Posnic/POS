@@ -398,6 +398,7 @@ router.post('/expenses/decision', endpoint(require('../services/ai-assist-expens
 router.post('/invoices/payment', endpoint(require('../services/ai-assist-invoice-payment').confirm));
 router.post('/quotes/invoice', endpoint(require('../services/ai-assist-quote-invoice').confirm));
 router.post('/actions/confirm', controller.confirmDraft.bind(controller));
+router.get('/actions', endpoint(controller.actionHistory.bind(controller)));
 router.get('/actions/:id', controller.actionOutcome.bind(controller));
 router.post('/actions/:id/resume', controller.resumeDraft.bind(controller));
 router.get('/supplier-messages', controller.supplierMessages.bind(controller));

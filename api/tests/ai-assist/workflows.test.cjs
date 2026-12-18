@@ -12792,6 +12792,71 @@ async function twoSupplierOrder(t){
   return {question:'Buy 2 TEA-REC @ 8 and 3 CUP-REC @ 4',orders,snapshot};
 }
 
+test('workflow history scopes and pages recent actions without exposing approvals',async t=>{
+  const {question}=await twoSupplierOrder(t);
+  const ids=[];
+  for(let i=0;i<7;i++)ids.unshift((await ask(question)).purchase_action_id);
+  const drafts=db.collection('ask_posnic_action_drafts');
+  const {_id,...doc}=await drafts.findOne({_id:new ObjectId(ids[0])});
+  for(const field of ['user_id','branch_id','license'])
+    await drafts.insertOne({...doc,[field]:String(new ObjectId()),token:String(new ObjectId())});
+  const first=(await ask('Show my unfinished purchase orders')).workflow_history;
+  assert.deepEqual(first.entries.map(r=>r.id),ids.slice(0,5));
+  assert.deepEqual(Object.keys(first.entries[0]).sort(),['created_at','id','status','type']);
+  assert.equal(first.next,ids[4]);
+  const next=(await call(assistant+'actions?unfinished=1&type=purchase_order&before='+first.next)).workflow_history;
+  assert.deepEqual(next.entries.map(r=>r.id),ids.slice(5));
+  assert.equal(next.next,null);
+  await drafts.updateOne({_id},{$set:{expires_at:new Date(0)}});
+  assert.equal((await call(assistant+'actions')).workflow_history.entries[0].status,'expired');
+  assert.equal((await call(assistant+'actions?unfinished=1')).workflow_history.entries[0].id,ids[1]);
+  for(const invalid of ['before=bad','type=unknown','unfinished=true'])await call(assistant+'actions?'+invalid,{status:400});
+});
+
+if(process.env.ASSIST_HISTORY_PROOF)for(const width of [320,390,768,1440])
+test('workflow history recovers interrupted purchase after reopening at '+width,async t=>{
+  const dir=process.env.ASSIST_HISTORY_PROOF;
+  const {question,snapshot}=await twoSupplierOrder(t);
+  const review=await ask(question);
+  await db.command({collMod:'purchase_orders',validator:{ask_posnic_step:{$ne:1}}});
+  try{await post('actions/confirm',{token:review.purchase_review},{status:400});}
+  finally{await db.command({collMod:'purchase_orders',validator:{}});}
+  const {page,panel,audit,waitText}=await openReviewWidget(t,width,dir,null,false);
+  page.setDefaultTimeout(5500);
+  const stages=[];
+  const capture=async(stage,selector)=>{
+    await page.$eval(selector,e=>e.scrollIntoView({block:'start'}));
+    await audit('history-'+stage);
+    const screen='History-'+width+'-'+stage+'.png';
+    await panel.screenshot({path:path.join(dir,screen)});
+    stages.push({stage,screen,...await snapshot()});
+  };
+  try{
+    await page.click('#ai-assist-launch');
+    await page.click('#ai-assist-chat [data-do=history]');
+    await page.click('.assist-recent-actions');
+    await page.waitForSelector('.assist-workflow-row button');
+    await capture('list','.assist-workflow-row');
+    await page.click('.assist-workflow-row button');
+    await waitText('.assist-task','Interrupted');
+    await page.click('button::-p-text(Review remaining orders)');
+    await page.waitForSelector('.assist-supplier-review');
+    await capture('review','.assist-supplier-review');
+    await page.click('button::-p-text(Save remaining orders)');
+    await waitText('.assist-task','All drafts verified');
+    await capture('verified','.assist-task');
+    await page.click('button::-p-text(Refresh)');
+    await waitText('.assist-workflow-row','Completed');
+    await page.click('.assist-workflow-row button');
+    await waitText('.assist-feed','Verified from Purchase Orders');
+    assert.equal(await page.$('.assist-workflow-row button'),null);
+  }catch(error){throw Error(error.message+' '+await page.$eval('.assist-feed',e=>e.innerText.slice(-350)));}
+  for(const s of stages){
+    assert.deepEqual(s.stock,[10,10]);
+    assert.deepEqual(s.orders,[[0,'Tea supplier',2,16],[1,'Cup supplier',3,12]].slice(0,s.stage==='verified'?2:1));
+  }
+  fs.writeFileSync(path.join(dir,'History-'+width+'.json'),JSON.stringify({width,question,stages}));
+});
 test('purchase recovery refuses changed financial rows even with the same record identity',async t=>{
   const {question,orders,snapshot}=await twoSupplierOrder(t);
   const review=await ask(question);
@@ -16230,7 +16295,7 @@ async function openReviewWidget(t,width,dir,prompt,buttonLabel='Preview full ref
     window.PosnicPro={i18n:{t:(_,fallback)=>fallback},local:{get:k=>k==='branch_id_set'?outlet:null},
       request:async(o,ok,fail)=>{
         const delivery=o.url.startsWith('ask-posnic/deliveries/');
-        if(!delivery && !/^ask-posnic\/actions\/[a-f0-9]{24}(?:\/resume)?$/.test(o.url) && !o.url.startsWith('ask-posnic/cash-sales/') && !o.url.startsWith('ask-posnic/catalog/') && !o.url.startsWith('ask-posnic/history') && !o.url.startsWith('ask-posnic/reviews/') && !o.url.startsWith('ask-posnic/receipts/') && !['ask-posnic/expenses/decision','ask-posnic/reports/payment-reminders/verify','ask-posnic/reports/purchase-review','ask-posnic/reports/sales','ask-posnic/reports/supplier-prices','ask-posnic/access','ask-posnic/ask','ask-posnic/invoices/payment','ask-posnic/quotes/invoice','ask-posnic/actions/draft','ask-posnic/actions/confirm'].includes(o.url))
+        if(!delivery && !/^ask-posnic\/actions\/[a-f0-9]{24}(?:\/resume)?$/.test(o.url) && !o.url.startsWith('ask-posnic/actions?') && !o.url.startsWith('ask-posnic/cash-sales/') && !o.url.startsWith('ask-posnic/catalog/') && !o.url.startsWith('ask-posnic/history') && !o.url.startsWith('ask-posnic/reviews/') && !o.url.startsWith('ask-posnic/receipts/') && !['ask-posnic/expenses/decision','ask-posnic/reports/payment-reminders/verify','ask-posnic/reports/purchase-review','ask-posnic/reports/sales','ask-posnic/reports/supplier-prices','ask-posnic/access','ask-posnic/ask','ask-posnic/invoices/payment','ask-posnic/quotes/invoice','ask-posnic/actions/draft','ask-posnic/actions/confirm'].includes(o.url))
           return ok({type:'success',data:{}});
         const res=await fetch('/api/'+o.url,{method:o.method,body:o.data,headers:{authorization:'Bearer '+token,'x-branch-id':outlet,'content-type':'application/json'}});
         const json=await res.json();

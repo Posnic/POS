@@ -2775,6 +2775,34 @@ def verify(archive):
                                  and all(row["passed"] for row in scan["inView"]))), "Choice accessibility")
             verify_choices()
 
+        history_root = "Retest/workflow-history/"
+        if 'id="proof134"' in page or any(k.startswith(history_root) for k in names):
+            def verify_workflow_history():
+                rev = archive.read(history_root+"revision.txt").decode()
+                log = archive.read(history_root+"checks.tap").decode()
+                require(re.fullmatch("[a-f0-9]{40}",rev) and rev in page and 'id="proof134"' in page and
+                        'data-view="proof134"' in page and "# pass 13\n" in log and "# fail 0\n" in log and
+                        "not ok" not in log and "changed financial rows" in log and "mismatched line arithmetic" in log and
+                        "scopes and pages recent actions" in log and "public Assist operation directory" in log,
+                        "Purchase recovery tests")
+                for width in (320,390,768,1440):
+                    stem = f"History-{width}"
+                    d = read(history_root+stem+".json")
+                    require(d["width"]==width and f"after reopening at {width}\n" in log and
+                            d["question"]=="Buy 2 TEA-REC @ 8 and 3 CUP-REC @ 4","History request")
+                    orders = [[0,"Tea supplier",2,2*8],[1,"Cup supplier",3,3*4]]
+                    require(len(d["stages"])==3,"Recovery stage count")
+                    for row,stage,count in zip(d["stages"],["list","review","verified"],[1,1,2]):
+                        require(row["stage"]==stage and row["orders"]==orders[:count] and
+                                row["stock"]==[10,10] and
+                                row["screen"]==f"{stem}-{stage}.png" and
+                                digest(archive.read(history_root+row["screen"])) in images,"Recovery step")
+                        scan = read(history_root+f"Audit-{width}-history-{stage}.json")
+                        require(scan["passes"] and not scan["violations"] and
+                                (not scan["incomplete"] or (scan["incomplete"]==["color-contrast"] and scan["inView"]
+                                 and all(row["passed"] for row in scan["inView"]))), "Recovery accessibility")
+            verify_workflow_history()
+
         recovery_root = "Retest/purchase-recovery/"
         if 'id="proof133"' in page or any(k.startswith(recovery_root) for k in names):
             def verify_purchase_recovery():

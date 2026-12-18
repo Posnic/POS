@@ -171,11 +171,12 @@ function buildSpec(groups, validators) {
       const scheduleAction=scheduleOperation(r.method,g.primary+r.path);
       const calculateCart = r.method === 'POST' && g.primary+r.path === '/ask-posnic/cash-sales/calculate';
       const customerExport = r.method === 'POST' && g.primary+r.path === '/ask-posnic/reports/customer-profile';
+      const actionHistory = r.method === 'GET' && full === '/ask-posnic/actions';
       const salesExport = r.method === 'POST' && g.primary+r.path === '/ask-posnic/reports/sales';
       const purchaseExport = r.method === 'POST' && g.primary+r.path === '/ask-posnic/reports/purchase-review';
       const setting = r.method === 'PATCH' && /^\/ask-posnic\/(receipt-footer|response-language|receipt-auto-print)$/.test(full)
         ? reviewedSetting(full.split('/').pop()) : null;
-      if (fields.length || setting || scheduleAction || calculateCart || customerExport || purchaseExport || salesExport) documented++;
+      if (fields.length || setting || scheduleAction || calculateCart || customerExport || purchaseExport || salesExport || actionHistory) documented++;
       else undocumented++;
 
       const inPath = [...full.matchAll(/\{(\w+)\}/g)].map((m) => m[1]);
@@ -293,6 +294,15 @@ function buildSpec(groups, validators) {
         Object.assign(op.responses, setting.responses);
       }
 
+      if (actionHistory) {
+        op.summary='List recent AI Assist actions for this operator and outlet';
+        op.description='Returns workflow_history.entries with id, type, created_at and status. Send next as before for the next five entries. Check GET /ask-posnic/actions/{id} for verified business records before attempting recovery.';
+        op.parameters=[
+          {in:'query',name:'before',schema:{type:'string',pattern:'^[a-f0-9]{24}$'}},
+          {in:'query',name:'unfinished',schema:{type:'string',enum:['0','1'],default:'0'}},
+          {in:'query',name:'type',schema:{type:'string',enum:['purchase_order','purchase_return','stock_count','sale_draft']}}
+        ];
+      }
       if (salesExport) {
         op.summary='Read sales for export or recheck the latest receipts';
         op.description='Use the original report scope. For recent sales send recent_sales.latest to get scope and rows ordered by date and receipt ID descending. Check the outlet, dates, timezone, tender and every row against the displayed report before saving. Omit latest for a paginated export.';

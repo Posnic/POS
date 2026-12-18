@@ -4124,6 +4124,65 @@
         "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
       }
     },
+    "/ask-posnic/actions": {
+      "get": {
+        "summary": "List recent AI Assist actions for this operator and outlet",
+        "operationId": "get_ask_posnic_actions",
+        "tags": [
+          "AI Assist"
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "before",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{24}$"
+            }
+          },
+          {
+            "in": "query",
+            "name": "unfinished",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "0",
+                "1"
+              ],
+              "default": "0"
+            }
+          },
+          {
+            "in": "query",
+            "name": "type",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "purchase_order",
+                "purchase_return",
+                "stock_count",
+                "sale_draft"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Returns workflow_history.entries with id, type, created_at and status. Send next as before for the next five entries. Check GET /ask-posnic/actions/{id} for verified business records before attempting recovery."
+      }
+    },
     "/ask-posnic/actions/{id}": {
       "get": {
         "summary": "controller",

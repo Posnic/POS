@@ -1084,6 +1084,26 @@ async function supplierReturnOutcome(req, draft, s, drafts) {
   return {...result,status:'completed',remaining:0,saved:[{step:0,...output}]};
 }
 
+// This is a directory of action attempts, never proof of a business write.
+// Return no saved tokens, draft payloads, customer details or failure text.
+async function actionHistory(req,types,{before,unfinished}={}) {
+  if (before!==undefined && (typeof before!=='string' || !/^[a-f0-9]{24}$/.test(before)))
+    throw Object.assign(new Error('Invalid action cursor.'),{statusCode:400});
+  const wall=scope(req);
+  const filter={...wall,type:{$in:types},...(before && {_id:{$lt:new ObjectId(before)}})};
+  if (unfinished) filter.$or=[{status:{$in:['needs_review','executing']}},
+    {status:'pending',expires_at:{$gt:new Date()}},{status:'pending',resume_steps:{$exists:true}}];
+  const drafts=await collection('ask_posnic_action_drafts');
+  const rows=await drafts.find(filter,{projection:{type:1,status:1,created_at:1,expires_at:1,
+    attempted:{$ne:[{$type:'$resume_steps'},'missing']}}}).sort({_id:-1}).limit(6).toArray();
+  const entries=rows.slice(0,5).map(row=>({
+    id:String(row._id),type:row.type,created_at:row.created_at,
+    status:row.status==='pending' ? row.attempted?'needs_review':
+      row.expires_at>new Date()?'pending':'expired' : row.status
+  }));
+  return {version:1,branch_id:wall.branch_id,entries,next:rows.length>5?entries[4].id:null};
+}
+
 async function actionOutcome(req, id, permitted) {
   if (!/^[a-f0-9]{24}$/i.test(String(id || ''))) return null;
   const s = scope(req);
@@ -1261,6 +1281,7 @@ module.exports = {
   resumeDraft,
   confirmDraft,
   actionOutcome,
+  actionHistory,
   audit,
   auditFileImport,
   listAudit,

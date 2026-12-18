@@ -5585,7 +5585,14 @@ $(function () {
     function resetSearch(){
         clearTimeout(searchTimer);searchRevision++;found=[];searchCursor=null;searching=false;searchError='';
     }
+    const recentActions=$('<button type="button" class="assist-recent-actions">').text('Recent actions')
+        .insertBefore(search.closest('.assist-search')).on('click',()=>{
+            drawer(false);
+            input.trigger('focus');
+            enqueue({text:'Show my recent AI Assist actions'});renderQueue();drain();
+        });
     function openHistory(){
+        recentActions.prop('hidden',!access.cloud);
         historyRevision++;resetSearch();drawer(true);search.val('').trigger('focus');recent=[];
         return searchQuestions(null);
     }
@@ -7078,7 +7085,111 @@ $(function () {
             card.toggleClass('is-complete',n===total);
         };
     }
-    function purchaseApproval(host,reply,revision){
+    const workflowTypes={purchase_order:'Purchase order',purchase_return:'Supplier return',stock_count:'Stock count',sale_draft:'Quotation'};
+    const workflowStates={pending:'Awaiting approval',expired:'Expired',executing:'In progress',needs_review:'Needs review',completed:'Completed'};
+    function workflowPage(data){
+        const page=data?.workflow_history;
+        return data?.intent==='workflow_history' && page?.version===1 && page.branch_id===String(branch) &&
+            Array.isArray(page.types) && page.types.length>0 && page.types.every(type=>Object.hasOwn(workflowTypes,type)) &&
+            (page.filter==='' || page.types.includes(page.filter)) && typeof page.unfinished==='boolean' &&
+            Array.isArray(page.entries) && page.entries.length<=5 &&
+            page.entries.every((row,i)=>draftId(row?.id) && (!i || row.id<page.entries[i-1].id) &&
+                page.types.includes(row.type) && Object.hasOwn(workflowStates,row.status) &&
+                typeof row.created_at==='string' && Number.isFinite(Date.parse(row.created_at))) &&
+            (page.next===null || (page.entries.length===5 && page.next===page.entries[4].id));
+    }
+    function workflowHistory(data,revision){
+        if(!workflowPage(data))return line('Action history could not be verified. Request it again.');
+        const card=$('<section class="assist-workflows" aria-label="Recent actions">').appendTo(feed);
+        const generation=scopeRevision;
+        const current=()=>generation===scopeRevision && revision===turn && card[0].isConnected && access.cloud;
+        let busy=false;
+        function draw(page,cursors){
+            card.empty();
+            const heading=$('<h3 tabindex="-1">').text(page.unfinished?'Unfinished actions':'Recent actions').appendTo(card);
+            $('<small>').text('Your AI Assist drafts in this outlet · '+page.types.map(t=>workflowTypes[t]).join(', ')).appendTo(card);
+            const status=$('<div role="status">').appendTo(card);
+            const controls=$('<div class="assist-record-actions">').appendTo(card);
+            async function run(task){
+                if(busy || !current())return;
+                busy=true;
+                card.attr('aria-busy','true');
+                const buttons=card.find('button:enabled').prop('disabled',true);
+                try{await task();}
+                catch(error){if(current())status.text(error.message||'Unable to load actions. Try again.');}
+                finally{busy=false;buttons.prop('disabled',false);card.removeAttr('aria-busy');}
+            }
+            function navigate(label,unfinished,stack){
+                $('<button type="button">').text(label).appendTo(controls).on('click',()=>run(async()=>{
+                    const params=new URLSearchParams({unfinished:unfinished?'1':'0',type:page.filter});
+                    if(stack.length)params.set('before',stack.at(-1));
+                    const next=await request('actions?'+params);
+                    if(!current())return;
+                    if(!workflowPage(next) || next.workflow_history.filter!==page.filter ||
+                        next.workflow_history.unfinished!==unfinished)throw Error('Unable to verify the action list.');
+                    draw(next.workflow_history,stack);
+                    card.find('h3').trigger('focus');
+                }));
+            }
+            navigate(page.unfinished?'All actions':'Unfinished',!page.unfinished,[]);
+            navigate('Refresh',page.unfinished,[]);
+            if(cursors.length)navigate('Previous',page.unfinished,cursors.slice(0,-1));
+            if(page.next)navigate('Next',page.unfinished,[...cursors,page.next]);
+            status.text(page.entries.length?'Page '+(cursors.length+1):'No matching actions in this outlet.');
+            for(const row of page.entries){
+                const entry=$('<div class="assist-workflow-row">').appendTo(card);
+                const info=$('<div>').appendTo(entry);
+                $('<strong>').text(workflowTypes[row.type]).appendTo(info);
+                $('<small>').text(new Date(row.created_at).toLocaleString()+' · '+workflowStates[row.status]).appendTo(info);
+                const details=$('<div class="assist-workflow-result" role="status">');
+                const check=$('<button type="button">').text('Check status').appendTo(entry).on('click',()=>run(async()=>{
+                    details.empty().text('Checking…');
+                    let outcome;
+                    try{outcome=await request('actions/'+row.id);}
+                    finally{details.empty();}
+                    if(!current())return;
+                    if(outcome?.id!==row.id || outcome.type!==row.type || !orderCount(outcome.expected) ||
+                        !Array.isArray(outcome.saved) || outcome.remaining!==outcome.expected-outcome.saved.length)
+                        throw Error('The action could not be verified.');
+                    if(row.type==='purchase_order' && (outcome.status==='completed' || outcome.resumable===true)){
+                        if(access.mode==='read' && outcome.status!=='completed'){
+                            details.text('Switch out of read-only mode to review remaining orders.');
+                            return;
+                        }
+                        const host=$('<div class="assist-purchase-approval">').appendTo(feed);
+                        await purchaseApproval(host,{purchase_action_id:row.id,purchase_order_count:outcome.expected},revision,outcome);
+                        check.remove();
+                        details.text('See the status below.');
+                        host[0].scrollIntoView({block:'nearest'});
+                        return;
+                    }
+                    if(outcome.status!=='completed'){
+                        details.text(row.status==='expired' && outcome.status==='pending'?'This approval expired. Start a new request.':
+                            outcome.status==='pending'?'No confirmation yet. Review the original request before proceeding.':
+                            outcome.status==='executing'?'Still in progress. Check again before retrying.':
+                            'Check the original record in POS before trying again.');
+                        return;
+                    }
+                    const [saved]=outcome.saved;
+                    if(outcome.expected!==1 || outcome.remaining!==0 || saved?.step!==0 ||
+                        outcome.resumable!==false)throw Error('The saved record could not be verified.');
+                    if(row.type==='sale_draft' && draftId(saved.id) && draftText(saved.quote_id))
+                        recordLink(details,'#/quotes/'+saved.id,'Open '+saved.quote_id);
+                    else if(row.type==='stock_count' && draftId(saved.id) && Number.isInteger(saved.item_count) && saved.item_count>0)
+                        recordLink(details,'#/inventorycounts','Stock counts · '+saved.item_count+' items');
+                    else if(row.type==='purchase_return' && draftId(saved.purchase_id) && draftId(saved.return_id))
+                        recordLink(details,'#/receivings','View purchases');
+                    else throw Error('The saved record could not be verified.');
+                }));
+                check.attr('aria-label','Check status · '+workflowTypes[row.type]+' · '+new Date(row.created_at).toLocaleString());
+                details.appendTo(entry);
+            }
+        }
+        draw(data.workflow_history,[]);
+        card[0].scrollIntoView({block:'start'});
+    }
+
+    function purchaseApproval(host,reply,revision,historyOutcome){
         const count=reply.purchase_order_count;
         const label=count>1?'Save '+count+' purchase order drafts':'Save purchase order draft';
         if(host.is(feed))host=$('<div class="assist-purchase-approval">').appendTo(host);
@@ -7093,6 +7204,65 @@ $(function () {
             track('Save not verified. Check Purchase Orders.');
             uncertainDraft(button,'purchase_order');
         };
+        async function checkOrders(button,existing,expected=count){
+            track('Checking saved orders…');
+            const path='actions/'+reply.purchase_action_id;
+            const outcome=existing || await request(path).catch(()=>null);
+            if(revision!==turn)return;
+            const complete=outcome?.status==='completed';
+            const rows=outcome?.saved;
+            if(outcome?.id!==reply.purchase_action_id || outcome.type!=='purchase_order' || outcome.expected!==count ||
+                !Array.isArray(rows) || outcome.remaining!==count-rows.length ||
+                (rows.length && !savedOrders(rows,rows.length)) ||
+                !rows.every((row,i)=>Number.isInteger(row.step) && row.step>=0 && row.step<count &&
+                    (!i || row.step>rows[i-1].step)) ||
+                [...linked].some(([id,po])=>!rows.some(row=>row.id===id && row.po_id===po)) ||
+                (complete ? outcome.remaining!==0 || outcome.resumable!==false :
+                    !['partial','needs_review','pending'].includes(outcome.status) || outcome.resumable!==true || !orderCount(outcome.remaining)))
+                return uncertain(button);
+            showSaved(rows);
+            button.remove();
+            if(complete){
+                track('Verified from Purchase Orders',count);
+                if(expected<count)host.appendTo(feed);
+                line(count===1?'Purchase order draft saved.':'Purchase order drafts saved.');
+                feed.scrollTop(feed[0].scrollHeight);
+                return;
+            }
+            track('Interrupted after '+rows.length+' of '+count+' drafts',rows.length);
+            if(count===1)line('No purchase order draft saved. Review the remaining order.');
+            approvalButton(host,'Review remaining orders',revision,async reviewButton=>{
+                const review=await request(path+'/resume',{});
+                if(revision!==turn)return;
+                const orders=review?.payload?.orders;
+                if(review?.id!==reply.purchase_action_id || review.type!=='purchase_order' || !draftText(review.token) ||
+                    review.recovery?.remaining!==outcome.remaining || !Array.isArray(review.recovery.saved) ||
+                    review.recovery.saved.length!==rows.length ||
+                    !review.recovery.saved.every((r,i)=>r?.id===rows[i].id && r.step===rows[i].step && r.po_id===rows[i].po_id) ||
+                    !Array.isArray(orders) || orders.length!==outcome.remaining ||
+                    !orders.every(order=>draftText(order?.supplier_name) && Array.isArray(order.items) && order.items.length &&
+                        Array.isArray(order.line_totals_cents) && order.line_totals_cents.length===order.items.length &&
+                        Number.isSafeInteger(order.order_total_cents) &&
+                        order.items.every((item,i)=>draftId(item?.item_id) && draftText(item.item_name) &&
+                            purchaseLineMatches(item,order.line_totals_cents[i])) &&
+                        order.line_totals_cents.reduce((a,b)=>a+b,0)===order.order_total_cents))
+                    return uncertain(reviewButton);
+                reviewButton.remove();
+                track('Remaining orders ready for review');
+                const controls=$('<div class="assist-purchase-approval">');
+                for(const order of orders){
+                    businessReport({version:1,layout:'stockPlanning',paginate:true,title:'Remaining · '+order.supplier_name,
+                        stats:[['Draft total',purchaseReviewTotal(order)]],columns:['Item','Quantity','Unit cost','Line total'],
+                        rows:order.items.map((item,i)=>[[item.item_name,item.barcode_id].filter(Boolean).join(' · '),
+                            item.qty_ordered,item.unit_cost,(order.line_totals_cents[i]/100).toFixed(2)])
+                    },{},true)?.addClass('assist-supplier-review');
+                }
+                controls.appendTo(feed);
+                approvalButton(controls,'Save remaining orders',revision,next=>confirmOrder(review.token,next,outcome.remaining)).trigger('focus');
+            }).trigger('focus');
+            return;
+        }
+        if(historyOutcome)return checkOrders($('<span>').appendTo(host),historyOutcome);
         track('Ready for review');
         async function confirmOrder(token,button,expected=count){
             track('Saving approved drafts…');
@@ -7102,62 +7272,7 @@ $(function () {
             }catch(error){
                 if(revision!==turn)return;
                 if(!draftId(reply.purchase_action_id) || [401,403].includes(error.status))return uncertain(button);
-                track('Checking saved orders…');
-                const path='actions/'+reply.purchase_action_id;
-                const outcome=await request(path).catch(()=>null);
-                if(revision!==turn)return;
-                const complete=outcome?.status==='completed';
-                const rows=outcome?.saved;
-                if(outcome?.id!==reply.purchase_action_id || outcome.type!=='purchase_order' || outcome.expected!==count ||
-                    !Array.isArray(rows) || outcome.remaining!==count-rows.length ||
-                    (rows.length && !savedOrders(rows,rows.length)) ||
-                    !rows.every((row,i)=>Number.isInteger(row.step) && row.step>=0 && row.step<count &&
-                        (!i || row.step>rows[i-1].step)) ||
-                    [...linked].some(([id,po])=>!rows.some(row=>row.id===id && row.po_id===po)) ||
-                    (complete ? outcome.remaining!==0 || outcome.resumable!==false :
-                        !['partial','needs_review','pending'].includes(outcome.status) || outcome.resumable!==true || !orderCount(outcome.remaining)))
-                    return uncertain(button);
-                showSaved(rows);
-                button.remove();
-                if(complete){
-                    track('Verified from Purchase Orders',count);
-                    if(expected<count)host.appendTo(feed);
-                    line(count===1?'Purchase order draft saved.':'Purchase order drafts saved.');
-                    feed.scrollTop(feed[0].scrollHeight);
-                    return;
-                }
-                track('Interrupted after '+rows.length+' of '+count+' drafts',rows.length);
-                if(count===1)line('No purchase order draft saved. Review the remaining order.');
-                approvalButton(host,'Review remaining orders',revision,async reviewButton=>{
-                    const review=await request(path+'/resume',{});
-                    if(revision!==turn)return;
-                    const orders=review?.payload?.orders;
-                    if(review?.id!==reply.purchase_action_id || review.type!=='purchase_order' || !draftText(review.token) ||
-                        review.recovery?.remaining!==outcome.remaining || !Array.isArray(review.recovery.saved) ||
-                        review.recovery.saved.length!==rows.length ||
-                        !review.recovery.saved.every((r,i)=>r?.id===rows[i].id && r.step===rows[i].step && r.po_id===rows[i].po_id) ||
-                        !Array.isArray(orders) || orders.length!==outcome.remaining ||
-                        !orders.every(order=>draftText(order?.supplier_name) && Array.isArray(order.items) && order.items.length &&
-                            Array.isArray(order.line_totals_cents) && order.line_totals_cents.length===order.items.length &&
-                            Number.isSafeInteger(order.order_total_cents) &&
-                            order.items.every((item,i)=>draftId(item?.item_id) && draftText(item.item_name) &&
-                                purchaseLineMatches(item,order.line_totals_cents[i])) &&
-                            order.line_totals_cents.reduce((a,b)=>a+b,0)===order.order_total_cents))
-                        return uncertain(reviewButton);
-                    reviewButton.remove();
-                    track('Remaining orders ready for review');
-                    const controls=$('<div class="assist-purchase-approval">');
-                    for(const order of orders){
-                        businessReport({version:1,layout:'stockPlanning',paginate:true,title:'Remaining · '+order.supplier_name,
-                            stats:[['Draft total',purchaseReviewTotal(order)]],columns:['Item','Quantity','Unit cost','Line total'],
-                            rows:order.items.map((item,i)=>[[item.item_name,item.barcode_id].filter(Boolean).join(' · '),
-                                item.qty_ordered,item.unit_cost,(order.line_totals_cents[i]/100).toFixed(2)])
-                        },{},true)?.addClass('assist-supplier-review');
-                    }
-                    controls.appendTo(feed);
-                    approvalButton(controls,'Save remaining orders',revision,next=>confirmOrder(review.token,next,outcome.remaining)).trigger('focus');
-                }).trigger('focus');
-                return;
+                return checkOrders(button,null,expected);
             }
             if(revision!==turn)return;
             if(!verifyDraftReply(saved,'purchase_order',reply.purchase_action_id,expected) ||
@@ -8883,6 +8998,7 @@ $(function () {
             if(performance.now()-started>=1000){
                 $('<small class="assist-request-duration">').text(i18n.t('lang_assist_response_time','Response received in {time}').replace('{time}',elapsed())).insertBefore(pending);
             }
+            if(r?.intent==='workflow_history')return workflowHistory(r,revision);
             if(!r || !budgetReportValid(r) || !validNameReport(r) || !draftControlValid(r)){
                 line('I could not verify this review. Open the original record in POS to check it.');
                 return;
