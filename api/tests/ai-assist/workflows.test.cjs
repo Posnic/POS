@@ -35710,6 +35710,65 @@ test('staff activity reports isolate shifts, approvals, audit events and repeate
  if(process.env.STAFF_ACTIVITY_PROOF)fs.writeFileSync(process.env.STAFF_ACTIVITY_PROOF,JSON.stringify({scope,events,shifts,runs,follow},null,2));
 });
 
+test('shift and commission drilldowns retain seller identity across time windows and outlet reassignment',async()=>{
+ const users=db.collection('users'),shifts=db.collection('shifts');
+ await users.updateOne({_id:owner},{$set:{username:'Neel West','access.report.read':true,'access.user.read':true,'access.sales.read':true}});
+ await users.updateOne({_id:cashier},{$set:{username:'Uma East'}});
+ const midnight=require('moment-timezone').tz('Asia/Kolkata').subtract(2,'days').startOf('day');
+ const at=hour=>midnight.clone().add(hour,'hours').toDate();
+ const shift=(user_id,from,to,extra={})=>({...scope,user_id,clock_in:at(from),clock_out:at(to),status:'closed',...extra});
+ const sale=(user_id,h,sales_total,extra={})=>({...scope,user_id,date:at(h),sales_total,currencyCode:'INR',currencyDigits:2,
+   sale_process:'Add',payment_status:'Paid',...extra});
+ await shifts.insertMany([shift(owner,0,12),shift(String(cashier),-3,4),shift(cashier,4,7),
+   shift(cashier,-3,10,{branch_id:otherBranch}),shift(cashier,-3,10,{license:new ObjectId()})]);
+ await db.collection('sales').insertMany([sale(owner,1,900),sale(cashier,-3,10),sale(String(cashier),3,30),
+   sale(cashier,4,12.355,{currencyCode:'KWD',currencyDigits:3}),sale(cashier,7,44),sale(cashier,1,500,{branch_id:otherBranch})]);
+ const q='Compare performance across shifts for employee Uma East last 7 days';
+ const report=await ask(q);
+ const expected=[['Uma East',2,'INR 40.00','INR 20.00'],['Uma East',1,'KWD 12.355','KWD 12.355']];
+ function verify(r){
+   assert.equal(r.intent,'shift_performance',r.answer);
+   assert.deepEqual(r.presentation?.rows.map(row=>[row[0],...row.slice(3)]),expected,r.answer);
+   assert.deepEqual(r.employee_ids,[String(cashier)]);
+   assert.match(r.answer,/1 unmatched bill/);
+ }
+ verify(report);
+ verify(await ask("Compare Uma East's shift performance last 7 days"));
+ const next=(r,question)=>post('ask',{question,conversation_id:r.conversation_id});
+ const all=await ask('Compare performance across shifts last 7 days');
+ verify(await next(all,'Just Uma East'));
+ // Apply seller scope before the team timecard cap and before validating unrelated shifts.
+ await shifts.insertMany(Array.from({length:501},()=>shift(owner,0,1)));
+ verify(await ask(q));
+ const capped=await ask('Compare performance across shifts last 7 days');
+ assert.match(capped.answer,/More than 500 shifts/);
+ assert.equal(capped.presentation,undefined);
+ const empty=await next(report,'Today');
+ assert.deepEqual(empty.presentation?.rows,[],empty.answer);
+ assert.match(empty.answer,/Uma East/);
+ verify(await next(report,'Last 14 days'));
+ const commission=await ask('Calculate staff commissions at 5% last 7 days');
+ const one=await next(commission,'Just Uma East');
+ const lines=[['Uma East',3,'INR 84.00','INR 4.20'],['Uma East',1,'KWD 12.355','KWD 0.618']];
+ assert.deepEqual(one.presentation?.rows,lines,one.answer);
+ const longer=await next(one,'Last 14 days');
+ assert.deepEqual(longer.presentation?.rows,lines,longer.answer);
+ const other=await next(longer,'What about cashier Neel West?');
+ assert.deepEqual(other.presentation?.rows,[['Neel West',1,'INR 900.00','INR 45.00']],other.answer);
+ const missing=await ask(q.replace('Uma East','Uma'));
+ assert.equal(missing.presentation,undefined);
+ assert.equal((await next(missing,'Today')).presentation,undefined);
+ await post('ask',{question:q},{bearer:staffToken,status:403});
+ await users.updateOne({_id:cashier},{$set:{branch_access:[{branch_id:otherBranch}]}});
+ await users.updateOne({_id:owner},{$set:{username:'Uma East'}});
+ const stale=await next(report,'Last 7 days');
+ assert.equal(stale.presentation,undefined,stale.answer);
+ if(process.env.STAFF_SELECTION_PROOF)fs.writeFileSync(process.env.STAFF_SELECTION_PROOF,JSON.stringify({
+   q,report,empty,one,longer,other,missing,stale,capped
+ },null,2));
+ assert.doesNotMatch(JSON.stringify(await call(assistant+'history/'+report.conversation_id)),/KWD 12.355|INR 40.00/);
+});
+
 test('commission estimates keep one seller across rate and date changes, ambiguity and reassignment',async()=>{
  const users=db.collection('users');
  await users.updateOne({_id:owner},{$set:{username:'Mira','access.report.read':true,'access.user.read':true,'access.sales.read':true}});

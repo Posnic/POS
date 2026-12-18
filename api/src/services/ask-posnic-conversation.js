@@ -178,8 +178,11 @@ function resolve(question, previous) {
   }
   const exception=require('./ai-assist-outlet-exceptions').resolve(question,previous,periodOnly.test(question.trim())||allTimeOnly.test(question.trim()));
   if(exception)return exception;
-  const commission=require('./ai-assist-staff-sales').resolve(question,previous,periodOnly.test(question.trim())||allTimeOnly.test(question.trim()));
-  if(commission)return commission;
+  const member=otherCashier.exec(question.trim())?.[1] ||
+    (/^(?:just|only|same report for)\s/i.test(question.trim()) && teamMember.exec(question.trim())?.[1]);
+  const staffSales=require('./ai-assist-staff-sales').resolve(question,previous,
+    periodOnly.test(question.trim())||allTimeOnly.test(question.trim())||rollingPeriodOnly.test(question.trim()),member);
+  if(staffSales)return staffSales;
   if(['business_review','business_health'].includes(previous?.intent) && periodOnly.test(question.trim()))
     return {intent:previous.intent,period:assistant.periodFrom(question),reviewBranch:previous.scope?.branch_id};
   const monthly=require('./ai-assist-monthly-sales').followUp(question,previous);

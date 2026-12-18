@@ -15,33 +15,48 @@ function topic(q){
   if(/\bshifts?\b/i.test(q) && /\b(?:compare|comparing|comparison|performance|per shift|by shift|across shifts|shift breakdown)\b/i.test(q) &&
     !/\b(?:create|edit|assign|schedule|change|swap|payout|payroll)\b/i.test(q))return 'shift_performance';
 }
-// A missing rate must never drop a named seller on the next turn.
-function sellerFilter(question,employees){
-  const normalize=s=>s.normalize('NFC').trim().replace(/\s+/g,' ').toLowerCase();
+// Match names consistently across employee reports and follow-up requests.
+const normalize=s=>s.normalize('NFC').trim().replace(/\s+/g,' ').toLowerCase();
+function sellerFilter(question,employees,commission){
   const text=normalize(question).replace(/[?!.]+$/,'')
-    .replace(/\b(?:for\s+)?(?:today|yesterday|(?:this|last|previous)\s+(?:week|month|year)|all time)\b/g,' ')
+    .replace(/\b(?:for\s+)?(?:today|yesterday|(?:this|last|previous)\s+(?:week|month|year)|(?:last|past|previous)\s+\d+\s+(?:days?|weeks?)|all time)\b/g,' ')
     .replace(/(?:\b(?:at|using|with)\s+)?\d+(?:\.\d+)?\s*(?:%|percent\b)/g,' ')
     .replace(/\s+/g,' ').trim();
   const subject=text.replace(/^(?:please )?(?:calculate|estimate|work out|show(?: me)?|give me|what is|how much is) (?:the )?/,'')
     .replace(/ please$/,'');
   // Only an explicit group or an unqualified report may expand to all sellers.
   const group=/^(?:(?:the|our|my|all|each|every) )?(?:staff|team|employees?|cashiers?|sellers?|salespeople|operators?|sales reps?)$/;
-  const before=subject.match(/^(.+?) (?:sales )?commissions?$/)?.[1];
-  const after=subject.match(/\bcommissions? (?:for |of |by )?(.+)$/)?.[1];
-  if(/^(?:sales )?commissions?$/.test(subject) || (before && group.test(before)) || (after && group.test(after)))return;
-  const target=(after ?? before ?? '').replace(/^(?:the )?(?:employee|seller|cashier|staff member) /,'').replace(/['’]s$/,'');
+  let target;
+  if(commission){
+    const before=subject.match(/^(.+?) (?:sales )?commissions?$/)?.[1];
+    const after=subject.match(/\bcommissions? (?:for |of |by )?(.+)$/)?.[1];
+    if(/^(?:sales )?commissions?$/.test(subject) || (before && group.test(before)) || (after && group.test(after)))return;
+    target=after ?? before;
+  }else{
+    const request=subject.replace(/^(?:compare|comparing|comparison of) /,'');
+    target=request.match(/\bfor (.+)$/)?.[1] ??
+      request.match(/^(.+?)(?:['’]s)? (?:shift (?:performance|sales|revenue)|(?:sales|revenue|performance) (?:across|by|per) shifts?)$/)?.[1];
+    if(!target && !/\b(?:employee|seller|cashier|staff member)\s|['’]s\b/.test(request))return;
+    if(target && group.test(target))return;
+  }
+  return lookupSeller(target,employees);
+}
+function lookupSeller(text,employees){
+  const target=normalize(text || '').replace(/^(?:the )?(?:employee|seller|cashier|staff member) /,'').replace(/['’]s$/,'');
   if(!target)return {error:'Please include one employee username or ask for all employees.'};
   const matches=employees.filter(u=>u.username && normalize(u.username)===target);
-  if(matches.length!==1)return {error:matches.length?'More than one employee matches that username. Check the employee directory before estimating commissions.':
-    'I couldn’t match that exact username in this outlet. Include one employee’s full username, rate and period.'};
+  if(matches.length!==1)return {error:matches.length?'More than one employee matches that username. Check the employee directory before running the report.':
+    'I couldn’t match that exact username in this outlet. Include one employee’s full username and period.'};
   return {id:String(matches[0]._id),name:matches[0].username};
 }
-function resolve(question,previous,periodOnly){
-  if(previous?.intent!=='staff_commission'||!previous.scope?.branch_id)return;
-  const commissionSeller=previous.commissionSeller;
-  if(follow.test(question.trim()))return {commissionSeller,intent:previous.intent,period:previous.period,
-    teamSelection:{branch:previous.scope.branch_id,from:previous.scope.from,to:previous.scope.to}};
-  if(periodOnly)return {commissionSeller,intent:previous.intent,commissionBps:previous.commissionBps,commissionBranch:previous.scope.branch_id};
+function resolve(question,previous,periodOnly,member){
+  if(!['staff_commission','shift_performance'].includes(previous?.intent)||!previous.scope?.branch_id)return;
+  const {intent,commissionBps,scope}=previous;
+  const seller=scope.selected_employee || previous.commissionSeller;
+  const teamSelection={branch:scope.branch_id,from:scope.from,to:scope.to};
+  if(periodOnly)return {intent,seller,commissionBps,teamSelection:{...teamSelection,newPeriod:true}};
+  if(intent==='staff_commission' && follow.test(question.trim()))return {intent,seller,period:previous.period,teamSelection};
+  if(member)return {intent,period:previous.period,commissionBps,member,teamSelection};
 }
 function format(amount,setting){
   return setting.currencyCode+' '+fromMinor(amount,setting).toFixed(setting.currencyDigits);
@@ -54,12 +69,11 @@ async function read(req,model,scope,intent,period,question,followup){
   const base={scope,employee_ids:[],metrics:[]};
   const stop=answer=>({...base,answer});
   const commission=intent==='staff_commission';
-  if(followup.commissionBranch && followup.commissionBranch!==String(branch_id))
-    throw Object.assign(new Error('Reopen this report in the original outlet.'),{statusCode:403});
-  if(commission)base.commissionSeller={unresolved:true};
-  if(commission && !followup.teamSelection && !followup.commissionBranch && !discovery(question))
+  // Preserve an unresolved selection on clarification so a date never widens it to all staff.
+  scope.selected_employee={unresolved:true};
+  if(commission && !followup.teamSelection && !discovery(question))
     return stop('Do you want a commission estimate for all outlet employees? Include the sales percentage and period.');
-  if(/\b(?:only|except|exclude|excluding|without|profit|margin|tax|gst|cash|card|upi|tiered|tiers|above|below|targets?|over|minimum|deduct|unpaid|payout|payroll|named|group by|other outlets?|all (?:outlets?|branches))\b/i.test(question))
+  if(!followup.member && /\b(?:only|except|exclude|excluding|without|profit|margin|tax|gst|cash|card|upi|tiered|tiers|above|below|targets?|over|minimum|deduct|unpaid|payout|payroll|named|group by|other outlets?|all (?:outlets?|branches))\b/i.test(question))
     return stop('This comparison uses posted sales for the current outlet. Remove the additional filters to continue.');
   const start=scope.from?new Date(scope.from):new Date(0),end=new Date(Math.min(Date.now(),+new Date(scope.to)));
   const branch=await req.db.collection('branches').findOne({_id:branch_id,license});
@@ -68,18 +82,16 @@ async function read(req,model,scope,intent,period,question,followup){
   const employees=await req.db.collection('users').find({license,'branch_access.branch_id':{$in:[branch_id,String(branch_id)]}},
     {projection:{username:1}}).toArray();
   const names=new Map(employees.map(u=>[String(u._id),u.username||'Unnamed employee']));
-  let rate,seller;
+  const seller=followup.member ? lookupSeller(followup.member,employees) :
+    followup.teamSelection ? followup.seller : sellerFilter(question,employees,commission);
+  if(seller){
+    if(!seller.id || names.get(seller.id)!==seller.name)
+      return stop(seller.error || 'Please repeat the report request with the current employee username and period.');
+    scope.selected_employee=seller;
+    base.employee_ids=[seller.id];
+  }else delete scope.selected_employee;
+  let rate;
   if(commission){
-    seller=followup.commissionSeller;
-    if(!seller && !followup.commissionBranch && !followup.teamSelection)seller=sellerFilter(question,employees);
-    if(seller){
-      if(!seller.id || names.get(seller.id)!==seller.name){
-        return stop(seller.error || 'Please repeat the commission request with the current employee username, rate and period.');
-      }
-      base.commissionSeller=seller;
-      base.employee_ids=[seller.id];
-    }
-    if(!seller)delete base.commissionSeller;
     const rates=question.match(ratePattern)||[];
     rate=rates.length===1?Math.round(parseFloat(rates[0])*100):followup.commissionBps;
     if(/(?:\d\s*,\s*\d|[-+]\s*\d+|(?:\d|\.)\s*(?:to|or|and|\u2013)\s*\d+\s*%)/i.test(question.replace(/\b\d{4}-\d{1,2}-\d{1,2}\b/g,''))||
@@ -87,13 +99,11 @@ async function read(req,model,scope,intent,period,question,followup){
       return stop('What commission rate should I use for '+(seller?seller.name+' in ':'')+String(period).replace(/_/g,' ')+'? Enter one percentage, such as 2.5%. I’ll estimate it on posted sales after returns. No payout will be recorded.');
     base.commissionBps=rate;
   }
-  const mention=question.match(/\b(?:for (?:employee |cashier |seller )?|employee |cashier |seller )([\p{L}\p{N}._'-]+)/iu)?.[1];
-  if(!commission && mention && !/^(?:the|a|sales|all|each|every|commission[s]?|staff|this|last|today|yesterday|previous|my|our|employees?|cashiers?|sellers?|team|performance|shifts?|\d+)$/i.test(mention))
-    return stop('This report covers the outlet team. Ask for all employees, then search the report by username.');
   const shifts=new Map(),records=new Map(),digits=new Map();
   const local=date=>moment(date).tz(scope.timezone).format('YYYY-MM-DD HH:mm');
   if(!commission){
-    const list=await req.db.collection('shifts').find({license,branch_id,clock_in:{$lte:end},
+    const filter=seller?{user_id:{$in:[seller.id,employees.find(u=>String(u._id)===seller.id)._id]}}:{};
+    const list=await req.db.collection('shifts').find({license,branch_id,...filter,clock_in:{$lte:end},
       $or:[{clock_out:{$gt:start}},{clock_out:null}]},{projection:{clock_in:1,clock_out:1,user_id:1,status:1}})
       .sort({clock_in:1,_id:1}).limit(501).toArray();
     if(list.length>500)return stop('More than 500 shifts overlap this period. Select a shorter period.');
@@ -155,7 +165,7 @@ async function read(req,model,scope,intent,period,question,followup){
   const note=(commission?'Estimated on posted receipt totals after returns, including applicable tax and credit sales. Rounded once per seller and currency. No payout recorded.':
     'Bills are matched to the seller from clock-in up to, but excluding, clock-out. Only sales in this period count. Shift times use '+scope.timezone+'.')+
     ' Unassigned sellers are excluded.';
-  return {...base,employee_ids:seller?[seller.id]:[...new Set(ids)],answer:(commission?'Commission estimate'+(seller?' for '+seller.name:'')+' at '+rate/100+'%':'Shift comparison')+
+  return {...base,employee_ids:seller?[seller.id]:[...new Set(ids)],answer:(commission?'Commission estimate'+(seller?' for '+seller.name:'')+' at '+rate/100+'%':'Shift comparison'+(seller?' for '+seller.name:''))+
       ' · '+count+(count===1?' matched bill at ':' matched bills at ')+scope.outlet+'.'+excluded,
     presentation:{version:1,title:(commission?'Sales commissions':'Sales by shift')+' · '+String(period).replace(/_/g,' '),
       columns:commission?['Employee','Bills','Sales','Estimate at '+rate/100+'%']:['Employee','Clock in','Clock out','Bills','Sales','Average bill'],
