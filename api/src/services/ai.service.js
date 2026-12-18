@@ -217,6 +217,15 @@ const PROVIDERS = {
     });
     const body = await response.json();
     const usage = body.usage || {};
+    // Compatible endpoints may omit the breakdown. Where supplied, the
+    // provider's aggregate and subsets must agree before releasing the cap.
+    const { prompt_tokens: input, completion_tokens: output, total_tokens: total } = usage;
+    const invalidSubset = (n, limit) =>
+      n !== undefined && (!Number.isSafeInteger(n) || n < 0 || n > limit);
+    if ((total !== undefined && (!Number.isSafeInteger(total) || total !== input + output)) ||
+        invalidSubset(usage.prompt_tokens_details?.cached_tokens, input) ||
+        invalidSubset(usage.completion_tokens_details?.reasoning_tokens, output))
+      throw Object.assign(new Error('Inconsistent inference usage'), { name: 'InvalidProviderUsage' });
     return {
       text: String(body.choices?.[0]?.message?.content || '').trim(),
       tokensIn: usage.prompt_tokens,
@@ -887,6 +896,7 @@ async function ask(request, context) {
         [400, 401, 403, 404, 413, 422, 429].includes(error.$metadata?.httpStatusCode);
       if (hold) {
         if (rejected) await budget.releaseHold(hold).catch(() => {});
+        else await budget.closeUnconfirmedRequest(hold).catch(() => {});
       } else if (rejected) await managedCredits.release(context, reservation).catch(() => {});
       else await managedCredits.markUncertain(context, reservation).catch(() => {});
     }

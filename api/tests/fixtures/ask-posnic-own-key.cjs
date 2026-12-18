@@ -90,6 +90,21 @@ test('concurrent reservations cannot overdraw the independent monthly budget and
   assert.equal(ledger.held, 75e6); assert.equal(ledger.spent, 1e6);
 });
 
+test('inconsistent embedding totals preserve both limits without confirming spend', async () => {
+  const request = () => embedding.embed(db, 'query', context, preferences, {
+    settingsFor: async () => ({...await settingsFor(), cap: 1}),
+    fetch: async () => ({ok:true,json:async()=>({...await okResponse().json(),usage:{prompt_tokens:200,total_tokens:20}})})
+  });
+  await assert.rejects(request(),error=>error.uncertain);
+  const amount=Math.ceil(8192*0.02*8800);
+  assert.equal((await db.collection(embedding.ledgerCollection).findOne({})).held,amount);
+  const state=await budget.monthlySnapshot(context);
+  assert.equal(state.pending,0);
+  assert.equal(state.requests,amount/1e8);
+  assert.equal(state.used,state.requests);
+  assert.equal(state.spend.total,0);
+});
+
 test('known rejection releases its hold while timeout and malformed usage retain holds', async () => {
   await assert.rejects(embedding.embed(db, 'query', context, preferences, { settingsFor, fetch: async () => ({ ok: false, status: 401 }) }), (e) => !e.uncertain);
   assert.equal((await db.collection(embedding.ledgerCollection).findOne({})).held, 0);

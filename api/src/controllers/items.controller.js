@@ -3061,7 +3061,7 @@ class ItemsController extends BaseController {
         budget.currencyOf(context),
         ai.settingsFor(context, 'voice_order_live'),
       ]);
-      const { spend, month, pending, voice, used } = snapshot;
+      const { spend, month, pending, voice, used, requests } = snapshot;
       const limit = settings.cap ? Math.round(Number(settings.cap) * 100) : 0;
       const room = limit * 1e6 - Math.round(used * 1e8);
       const features = Object.entries(spend.byFeature || {})
@@ -3081,6 +3081,7 @@ class ItemsController extends BaseController {
         features,
         total: (spend.total / 100).toFixed(2),
         budget: {
+          ...(requests ? { unconfirmed_requests: requests } : {}),
           month, pending, unconfirmed_voice: voice, counted: used, recorded: Math.round(spend.total * 1e6) / 1e8,
           remaining: limit ? Math.max(0, room) / 1e8 : null,
           exhausted: Boolean(limit && room <= 0),

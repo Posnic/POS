@@ -289,7 +289,12 @@ continues to count until the monthly window rolls over.
 The authenticated `GET /api/items/aiSpend` response keeps `total` as the
 rounded recorded estimate. The `budget` object reports the UTC month and
 amounts in the outlet currency. Its `counted` amount includes `recorded`,
-`pending` reservations and `unconfirmed_voice`. The current `remaining` amount
+active `pending` reservations, `unconfirmed_voice` and optional
+`unconfirmed_requests` (zero when absent). A timeout or inconsistent
+token statement from a capped text or embedding call leaves its reservation
+counted once for the month. The unconfirmed amount is an estimate. Check
+the provider account before repeating a request. A definite rejection
+releases the reservation. The current `remaining` amount
 is null without a limit. Even a positive balance may be too small for the
 next request's reservation. Check `exhausted` before displaying a full meter.
 The provider's invoice determines actual charges.

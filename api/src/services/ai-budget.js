@@ -384,7 +384,7 @@ async function withinCap(context, cap, estimate) {
   // Read the revision first. A concurrent settlement must post usage before
   // releasing its hold, so we can briefly overcount but never miss both.
   for (let attempt = 0; attempt < 16; attempt++) {
-    const guard = await guards.findOne({ _id }, { projection: { revision: 1, reserved: 1, unconfirmedVoice: 1 } });
+    const guard = await guards.findOne({ _id }, { projection: { revision: 1, reserved: 1, unconfirmedVoice: 1, unconfirmedRequests: 1 } });
     const { total } = await spentThisMonth(context, window);
     const room = capMinor * 1e6 - commitment(total, guard);
     const result = { ok: room > 0 && room >= amount, spent: total, cap: capMinor };
@@ -415,6 +415,18 @@ async function closeUnconfirmedVoice({ _id, token, amount }) {
   );
 }
 
+// Unconfirmed requests are a subset of reserved so older admission
+// readers still count them. Retire the active token exactly once. A late
+// cleanup must not release an amount whose provider outcome is unknown.
+async function closeUnconfirmedRequest({ _id, token, amount }) {
+  const db = await BaseModel.getDb();
+  const field = 'holds.' + token;
+  await db.collection('ai_usage_holds').updateOne(
+    { _id, [field]: amount },
+    { $inc: { revision: 1, unconfirmedRequests: amount }, $unset: { [field]: '' } }
+  );
+}
+
 // Share the exact limit calculation between admission and the display.
 // Costs are stored in millionths of one minor unit. Never round separate
 // components before comparing them with the cap.
@@ -422,7 +434,8 @@ function commitment(total, guard) {
   const reserved = guard?.reserved ?? 0;
   const voice = guard?.unconfirmedVoice ?? 0;
   const used = Math.round(total * 1e6) + reserved + voice;
-  if (![reserved, voice, used].every(n => Number.isSafeInteger(n) && n >= 0))
+  const uncertain = guard?.unconfirmedRequests ?? 0;
+  if (uncertain > reserved || ![reserved, voice, uncertain, used].every(n => Number.isSafeInteger(n) && n >= 0))
     throw new Error('Invalid AI budget counters');
   return used;
 }
@@ -437,12 +450,13 @@ async function monthlySnapshot(context) {
   // A reservation may settle while usage is loading. Retry a changed
   // revision instead of presenting numbers from different snapshots.
   for (let attempt = 0; attempt < 3; attempt++) {
-    const guard = await holds.findOne({ _id }, { projection: { revision: 1, reserved: 1, unconfirmedVoice: 1 } });
+    const guard = await holds.findOne({ _id }, { projection: { revision: 1, reserved: 1, unconfirmedVoice: 1, unconfirmedRequests: 1 } });
     const spend = await spentThisMonth(context, window);
     const latest = await holds.findOne({ _id }, { projection: { revision: 1 } });
     if (guard?.revision !== latest?.revision) continue;
     return { spend, month: window.month, used: commitment(spend.total, guard) / 1e8,
-      pending: (guard?.reserved ?? 0) / 1e8, voice: (guard?.unconfirmedVoice ?? 0) / 1e8 };
+      requests: (guard?.unconfirmedRequests ?? 0) / 1e8,
+      pending: ((guard?.reserved ?? 0) - (guard?.unconfirmedRequests ?? 0)) / 1e8, voice: (guard?.unconfirmedVoice ?? 0) / 1e8 };
   }
   throw new Error('AI budget busy');
 }
@@ -523,6 +537,7 @@ module.exports = {
   withinCap,
   releaseHold,
   closeUnconfirmedVoice,
+  closeUnconfirmedRequest,
   monthlySnapshot,
   voiceExposure: async context => (await monthlySnapshot(context)).voice,
   record,

@@ -6422,6 +6422,68 @@ test('monthly budget retries a concurrent settlement and rejects unreliable usag
   await guards.deleteOne(guard);
 });
 
+test('uncertain model costs retain the cap once across provider failures, retries and concurrent cleanup',async t=>{
+ const budget=require('../../src/services/ai-budget');
+ const ai=require('../../src/services/ai.service');
+ const ctx={licenseId:String(new ObjectId()),branchId:String(new ObjectId())};
+ const feature='description',prompt='Describe tea';
+ let calls=0,cap=2,reply;
+ t.mock.method(ai._repo(),'resolveGroup',async group=>({status:true,data:{values:
+   group==='preferences'?{ai_provider:'openai',ai_model:'gpt-4o-mini',ai_monthly_cap:cap}:
+   group==='secrets'?{ai_api_key:'fixture'}:{}}}));
+ const nativeFetch=global.fetch;
+ t.mock.method(global,'fetch',async(url,options)=>{
+   if(url!=='https://api.openai.com/v1/chat/completions')return nativeFetch(url,options);
+   calls++;
+   assert.equal(JSON.parse(options.body).max_tokens,4000);
+   if(reply==='timeout')throw new Error('timeout');
+   if(typeof reply==='number')return {ok:false,status:reply};
+   return {ok:true,json:async()=>({choices:[{message:{content:'Tea'}}],usage:reply})};
+ });
+ const invoke=()=>ai.ask({prompt,feature},ctx);
+ const amount=Math.ceil(((prompt.length+128)*0.15+4000*0.6)*8800);
+ const events=[];
+ const valid={prompt_tokens:100,completion_tokens:20,total_tokens:120,prompt_tokens_details:{cached_tokens:50},completion_tokens_details:{reasoning_tokens:5}};
+ let expected=0;
+ for(reply of [429,'timeout',503,{...valid,total_tokens:121},{...valid,prompt_tokens_details:{cached_tokens:101}},
+    {...valid,completion_tokens_details:{reasoning_tokens:21}},{}]){
+   assert.equal((await invoke()).status,false);
+   if(reply!==429)expected+=amount;
+   const check=await budget.monthlySnapshot(ctx);
+   assert.equal(check.pending,0);
+   assert.equal(check.requests,expected/1e8);
+   assert.equal(check.used,check.requests);
+   assert.equal(check.spend.total,0);
+   events.push({reply,expected,check});
+ }
+ reply=valid;
+ cap=expected/1e8+0.01;
+ assert.equal((await invoke()).status,false);
+ assert.equal(calls,7);
+ cap=2;
+ assert.equal((await invoke()).status,true);
+ assert.equal(calls,8);
+ const cost=Math.ceil((100*0.15+20*0.6)*8800);
+ const room=await budget.withinCap(ctx,cap,{model:'gpt-4o-mini',tokensIn:100,tokensOut:20});
+ await Promise.all(Array.from({length:12},()=>budget.closeUnconfirmedRequest(room.hold)));
+ await budget.releaseHold(room.hold);
+ const snapshot=await budget.monthlySnapshot(ctx);
+ assert.equal(snapshot.pending,0);
+ assert.equal(snapshot.requests,(expected+cost)/1e8);
+ assert.equal(snapshot.used,(expected+2*cost)/1e8);
+ assert.equal(snapshot.spend.details.description.calls,1);
+ assert.equal((await budget.monthlySnapshot({...ctx,branchId:String(otherBranch)})).used,0);
+ const guards=db.collection('ai_usage_holds');
+ const guard=await guards.findOne({_id:room.hold._id});
+ assert.deepEqual(guard.holds,{});
+ assert.equal(guard.reserved,expected+cost);
+ await guards.updateOne({_id:guard._id},{$inc:{unconfirmedRequests:1}});
+ await assert.rejects(budget.monthlySnapshot(ctx),/Invalid AI budget/);
+ await assert.rejects(budget.withinCap(ctx,cap,valid),/Invalid AI budget/);
+ if(process.env.ASSIST_PAYER_DIR)fs.writeFileSync(path.join(process.env.ASSIST_PAYER_DIR,'uncertain.json'),
+   JSON.stringify({feature,prompt,calls,amount,cost,events,snapshot}));
+});
+
 test('shop cap separates concurrent managed and own-key calls on the same feature',async t=>{
  const budget=require('../../src/services/ai-budget');
  const context={licenseId:String(license),branchId:String(branch)};
@@ -6478,19 +6540,27 @@ test('shop cap separates concurrent managed and own-key calls on the same featur
  assert.equal(voice.budget.counted,1.0884);
  assert.equal(voice.budget.exhausted,true);
  assert.equal((await budget.withinCap(context,cap)).ok,false);
+ cap=2;
+ const interrupted=await budget.withinCap(context,cap,shop);
+ await budget.closeUnconfirmedRequest(interrupted.hold);
+ const uncertain=await call('/api/items/aiSpend');
+ assert.equal(uncertain.budget.counted,1.2732);
+ assert.equal(uncertain.budget.remaining,0.7268);
+ assert.equal(uncertain.budget.unconfirmed_requests,0.1848);
+ assert.equal(uncertain.budget.pending,0);
  await usage.updateOne(filter,{$set:{managed_cost_microminor:2e9}});
  const unavailable=await call('/api/items/aiSpend');
  assert.deepEqual(unavailable,{unavailable:true,features:[]});
  await assert.rejects(budget.withinCap(context,1.16,shop),/Invalid AI usage/);
  if(process.env.ASSIST_PAYER_DIR)fs.writeFileSync(path.join(process.env.ASSIST_PAYER_DIR,'mixed.json'),
-   JSON.stringify({meter,pending,voice,unavailable,admitted:admitted.length,attempts:attempts.length,shopMinor:result.total,
+   JSON.stringify({meter,pending,voice,uncertain,unavailable,admitted:admitted.length,attempts:attempts.length,shopMinor:result.total,
      recorded:{calls:row.calls,input:row.tokens_in,output:row.tokens_out,managed:row.managed_cost_microminor,
      gross:row.cost_minor*1e6+row.cost_microminor_adjustment}}));
 });
 
 if(process.env.ASSIST_PAYER_DIR)test('AI usage meter renders managed and mixed bills without stale outlet totals',async t=>{
  const dir=process.env.ASSIST_PAYER_DIR;
- const {meter,pending,voice,unavailable}=JSON.parse(fs.readFileSync(path.join(dir,'mixed.json')));
+ const {meter,pending,voice,uncertain,unavailable}=JSON.parse(fs.readFileSync(path.join(dir,'mixed.json')));
  const root=path.resolve(__dirname,'../../../frontend');
  const source=fs.readFileSync(path.join(root,'static/script/js/modules/js/settings.js'),'utf8');
  const start=source.indexOf('PosnicPro.settings.ai = {');
@@ -6516,7 +6586,7 @@ if(process.env.ASSIST_PAYER_DIR)test('AI usage meter renders managed and mixed b
   });
   await page.addScriptTag({content:script});
   const stages=[];
-  for(const [state,data] of [['mixed',meter],['pending',pending],['voice',voice],['unavailable',unavailable],
+  for(const [state,data] of [['mixed',meter],['pending',pending],['voice',voice],['uncertain',uncertain],['unavailable',unavailable],
     ['managed',{...meter,cap:null,budget:undefined,total:'0.00',features:[],legacy_calls:0}]]){
 
    const observed=await page.evaluate(data=>{
@@ -6537,6 +6607,11 @@ if(process.env.ASSIST_PAYER_DIR)test('AI usage meter renders managed and mixed b
     assert.match(observed.text,/INR 0[.]0012/);
     assert.match(observed.text,/INR 1[.]1588/);
     assert.doesNotMatch(observed.text,/Limit reached/);
+   }else if(state==='uncertain'){
+    assert.match(observed.text,/Unconfirmed requests/);
+    assert.match(observed.text,/INR 0[.]1848/);
+    assert.match(observed.text,/INR 0[.]7268/);
+    assert.doesNotMatch(observed.text,/Reserved for requests|Limit reached/);
    }else if(state==='voice'){
     assert.match(observed.text,/Unconfirmed voice/);
     assert.match(observed.text,/Limit reached/);

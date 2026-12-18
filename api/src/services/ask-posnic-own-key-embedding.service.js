@@ -150,6 +150,7 @@ async function embed(db, text, context, preferences, dependencies = {}) {
       data.data?.length !== 1 ||
       data.data[0].index !== 0 ||
       !validVector(data.data[0].embedding) ||
+      (data.usage?.prompt_tokens !== undefined && data.usage.prompt_tokens !== tokens) ||
       !Number.isInteger(tokens) ||
       tokens < 1 ||
       tokens > 8192
@@ -183,6 +184,8 @@ async function embed(db, text, context, preferences, dependencies = {}) {
     }
     return data.data[0].embedding;
   } catch (_error) {
+    if (sent && !completed && room.hold)
+      await meter.closeUnconfirmedRequest(room.hold).catch(() => {});
     throw Object.assign(
       new Error(
         completed
