@@ -7788,6 +7788,8 @@ tr.s-doc-purchase-row:hover td { background: rgba(9, 105, 218, 0.05); }
 #sales_new .sale-header-actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
 #sales_new .sale-header-actions:empty { display:none; }
 #sales_new .sale-header-actions .btn { min-height:44px; padding:8px 12px; margin:0; white-space:normal; }
+#sales_new #sale_keys_open { min-height: 32px; padding: 4px 9px; font-size: 14px; }
+#sales_new .sale-header { margin-bottom: 6px; }
 #sales_new .sale-header-time { margin-inline-start:auto; }
 #billing_outlet_context:has(#billing_outlet_label:not(:empty)), #billing_outlet_context:has(#billing_outlet_charge:not(:empty)) { margin-bottom:8px; }
 @media(max-width:575px) { #sales_new .sale-header { gap:8px; } #sales_new .sale-header-main { gap:8px; } #sales_new .sale-header-actions { gap:6px; } }

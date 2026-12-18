@@ -71,8 +71,14 @@
                                 'flex:1 1 0;padding:9px 6px;border:1px solid #cfd6dd;border-radius:6px;' +
                                 'background:#f6f8fb;cursor:pointer;font-size:13px;');
                             b.onclick = function () {
-                                user.value = role[0];
-                                pass.value = role[0];
+                                // The development sandbox publishes its own accounts above the form.
+                                var box = location.hostname === 'develop.posnic.io' && user.form && user.form.previousElementSibling;
+                                var published = box && box.querySelector('code');
+                                var address = box && Array.from(box.querySelectorAll('table code')).find(function (entry) {
+                                    return entry.textContent.trim() === role[0] + '@develop.posnic.io';
+                                });
+                                user.value = address && published ? address.textContent.trim() : role[0];
+                                pass.value = address && published ? published.textContent.trim() : role[0];
                                 var go = document.getElementById('login_button');
                                 if (go) { go.click(); }
                             };

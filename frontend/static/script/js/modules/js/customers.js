@@ -394,7 +394,7 @@ PosnicPro.customers = {
             const input = $('#customer_' + field);
             const required = !!fields?.includes(field + ':required');
             const hidden = !!fields && !required && !fields.includes(field);
-            const row = input.closest('.form-row');
+            const row = input.closest('.form-group, .form-row');
             row.prop('hidden', hidden);
             input.toggleClass('checkout-mandatory', required).prop('required', required).prop('disabled', hidden);
             if (hidden) input.val('');
@@ -407,30 +407,17 @@ PosnicPro.customers = {
     triggerModules: function () {
         PosnicPro.showAddModal('customer');
         PosnicPro.customers.addCustomerButton();
-        let hash = window.location.hash.slice(1);
-        if (hash === '/sales/customers/new') {
-            const fresh = !$('#sales_new_customer_id').val();
-            const typed = fresh ? String($('#sales_new_customer_name').val() || '').trim() : '';
-            const phone = /^\+?[0-9][0-9 ()-]{5,}$/.test(typed);
-            $('#customer_name').val(phone ? '' : typed);
-            PosnicPro.customers.setPhone(phone ? typed : fresh ? $('#sales_new_customer_phone').val() : '');
-            ['email', 'address'].forEach(function (field) {
-                $('#customer_' + field).val(fresh ? $('#sales_new_customer_' + field).val() : '');
-            });
-            $('#customer_city').val('');
-            PosnicPro.customers.saleFields(true);
-            $('#customer_name').trigger('focus');
-        } else {
-            let regex = /^[a-z\s]+$/i;
-            let salesValue = $('#sales_new_customer_name').val();
-            if (regex.test(salesValue)) {
-                $('#customer_name').val($('#sales_new_customer_name').val());
-                PosnicPro.customers.setPhone('');
-            } else {
-                $('#customer_name').val('Mob' + $('#sales_new_customer_name').val());
-                PosnicPro.customers.setPhone($('#sales_new_customer_name').val());
-            }
-        }
+        const fresh = !$('#sales_new_customer_id').val() && $('#sales_new_customer_name').val() !== $('.default-customer-name').first().val();
+        const typed = fresh ? String($('#sales_new_customer_name').val() || '').trim() : '';
+        const phone = /^\+?[0-9][0-9 ()-]{5,}$/.test(typed);
+        $('#customer_name').val(phone ? '' : typed);
+        PosnicPro.customers.setPhone(phone ? typed : fresh ? $('#sales_new_customer_phone').val() : '');
+        ['email', 'address'].forEach(function (field) {
+            $('#customer_' + field).val(fresh ? $('#sales_new_customer_' + field).val() : '');
+        });
+        $('#customer_city').val('');
+        PosnicPro.customers.saleFields(true);
+        $('#customer_name').trigger('focus');
         $('#customer_reset').show();
         $('.customer_edit_reset').hide();
     },
