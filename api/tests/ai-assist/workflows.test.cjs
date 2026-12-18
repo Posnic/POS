@@ -12777,6 +12777,121 @@ test('delivery report reconciles posted units with legacy entries and excludes d
   if(process.env.INBOUND_TABLE_PROOF)fs.writeFileSync(process.env.INBOUND_TABLE_PROOF,JSON.stringify({postedUnits:posted.item_quantity,stockAfter:13,legacyUnits:1.25,deletedUnits:900,report:response.presentation,summary:response.summary},null,2));
 });
 
+async function twoSupplierOrder(t){
+  if(!await db.listCollections({name:'purchase_orders'}).hasNext())await db.createCollection('purchase_orders');
+  const prefs=db.collection('ask_posnic_preferences'),key={license:String(license)};
+  const previous=await prefs.findOneAndUpdate(key,{$addToSet:{allowed_actions:'purchase_order'}},{upsert:true});
+  t.after(()=>previous?prefs.replaceOne(key,previous):prefs.deleteOne(key));
+  const tea=await item('TEA-REC',{supplier_id:new ObjectId(),supplier_name:'Tea supplier',name:'Tea tin'});
+  const cup=await item('CUP-REC',{supplier_id:new ObjectId(),supplier_name:'Cup supplier',name:'Paper cup'});
+  const orders=db.collection('purchase_orders');
+  const snapshot=async()=>({
+    orders:(await orders.find(scope).sort({ask_posnic_step:1}).toArray()).map(r=>[r.ask_posnic_step,r.supplier_name,r.items[0].qty_ordered,r.grand_total]),
+    stock:await Promise.all([tea,cup].map(async _id=>(await db.collection('items').findOne({_id})).available_quantity))
+  });
+  return {question:'Buy 2 TEA-REC @ 8 and 3 CUP-REC @ 4',orders,snapshot};
+}
+
+test('purchase recovery refuses changed financial rows even with the same record identity',async t=>{
+  const {question,orders,snapshot}=await twoSupplierOrder(t);
+  const review=await ask(question);
+  const route='actions/'+review.purchase_action_id;
+  await db.command({collMod:'purchase_orders',validator:{ask_posnic_step:{$ne:1}}});
+  try{await post('actions/confirm',{token:review.purchase_review},{status:400});}
+  finally{await db.command({collMod:'purchase_orders',validator:{}});}
+  const original=await orders.findOne(scope);
+  const changes={supplier_name:'Other',supplier_id:new ObjectId(),'items.0.item_id':new ObjectId(),
+    'items.0.qty_ordered':4,'items.0.unit_cost':4,'items.0.line_total':12,
+    grand_total:17,total:17,additional_total:1,additional_costs:[{label:'Fee',amount:1}],is_deleted:true};
+  for(const [field,value] of Object.entries(changes)){
+    await orders.updateOne({_id:original._id},{$set:{[field]:value}});
+    const status=await call(assistant+route);
+    assert.deepEqual([status.status,status.resumable,status.saved],['needs_review',false,[]],field);
+    await post(route+'/resume',{},{status:400});
+    await orders.replaceOne({_id:original._id},original);
+  }
+  const resume=await post(route+'/resume',{},{status:201});
+  await orders.updateOne({_id:original._id},{$set:{'items.0.qty_ordered':4,'items.0.unit_cost':4}});
+  await post('actions/confirm',{token:resume.token},{status:400});
+  assert.deepEqual(await snapshot(),{orders:[[0,'Tea supplier',4,16]],stock:[10,10]});
+});
+
+if(process.env.ASSIST_STEP_PROOF)
+test('purchase recovery withholds a remaining draft with mismatched line arithmetic',async t=>{
+  const {question,snapshot}=await twoSupplierOrder(t);
+  const {page,waitText}=await openReviewWidget(t,390,process.env.ASSIST_STEP_PROOF,question,false);
+  await page.evaluate(()=>{
+    const request=window.PosnicPro.request;
+    window.PosnicPro.request=(o,ok,fail)=>request(o,response=>{
+      if(o.url.endsWith('/resume')){
+        response=structuredClone(response);
+        response.data.payload.orders[0].items[0].qty_ordered=4;
+      }
+      ok(response);
+    },fail);
+  });
+  await db.command({collMod:'purchase_orders',validator:{ask_posnic_step:{$ne:1}}});
+  try{
+    await page.click('button::-p-text(Save 2 purchase order drafts)');
+    await waitText('.assist-task','Interrupted');
+  }finally{await db.command({collMod:'purchase_orders',validator:{}});}
+  await page.click('button::-p-text(Review remaining orders)');
+  await waitText('.assist-draft-warning','Save not verified');
+  assert.equal(await page.$('.assist-supplier-review'),null);
+  assert.equal(await page.$('.assist-purchase-approval [data-pending-change]'),null);
+  assert.deepEqual(await snapshot(),{orders:[[0,'Tea supplier',2,16]],stock:[10,10]});
+});
+
+if(process.env.ASSIST_STEP_PROOF)for(const width of [320,390,768,1440])
+test('purchase recovery timeline verifies both supplier steps at '+width,async t=>{
+  const dir=process.env.ASSIST_STEP_PROOF;
+  const {question,orders,snapshot}=await twoSupplierOrder(t);
+  const before=await snapshot();
+  const {page,panel,waitText,audit}=await openReviewWidget(t,width,dir,question,false);
+  const stages=[];
+  const capture=async(stage,n)=>{
+    const timeline=await page.waitForSelector('.assist-task',{timeout:4000});
+    await page.evaluate(stage=>{
+      const el=document.querySelector(stage==='review'?'.assist-supplier-review':'.assist-task');
+      el.scrollIntoView({block:'start'});
+    },stage);
+    const details=await timeline.evaluate(e=>({count:e.querySelector('progress').value,events:[...e.querySelectorAll('li')].map(l=>l.innerText),overflow:e.scrollWidth>e.clientWidth+1}));
+    assert.equal(details.count,n);assert.equal(details.overflow,false);
+    await audit('recovery-'+stage);
+    const screen='Recovery-'+width+'-'+stage+'.png';
+    await panel.screenshot({path:path.join(dir,screen)});
+    stages.push({stage,screen,...details,...await snapshot()});
+  };
+  const press=async label=>{
+    const button=await page.waitForFunction(label=>[...document.querySelectorAll('.assist-feed button')].find(b=>b.textContent===label&&!b.disabled),{timeout:4000},label);
+    await button.evaluate(b=>{b.click();b.click()});
+  };
+  await capture('ready',0);
+  await db.command({collMod:'purchase_orders',validator:{ask_posnic_step:{$ne:1}}});
+  try{
+    await press('Save 2 purchase order drafts');
+    await waitText('.assist-task','Interrupted');
+  }finally{await db.command({collMod:'purchase_orders',validator:{}});}
+  await capture('partial',1);
+  const first=await orders.findOne(scope);
+  await press('Review remaining orders');
+  await page.waitForSelector('.assist-supplier-review',{timeout:4000}).catch(async()=>assert.fail(await page.$eval('.assist-feed',e=>e.innerText)));
+  const remaining=await page.$eval('.assist-supplier-review',e=>e.innerText);
+  assert.match(remaining,/Cup supplier/);assert.match(remaining,/12\.00/);assert.doesNotMatch(remaining,/Tea supplier/);
+  await capture('review',1);
+  await press('Save remaining orders');
+  await waitText('.assist-task','All drafts verified');
+  await capture('saved',2);
+  assert.deepEqual(await orders.findOne({_id:first._id}),first);
+  const expected=[[0,'Tea supplier',2,16],[1,'Cup supplier',3,12]];
+  for(const [i,state] of stages.entries())assert.deepEqual([state.orders,state.stock],[expected.slice(0,[0,1,1,2][i]),[10,10]]);
+  const calls=await page.evaluate(()=>window.events.filter(e=>e.route.startsWith('ask-posnic/actions/')).map(e=>[e.route.split('/').pop().replace(/^[a-f0-9]{24}$/,'status'),e.status]));
+  assert.deepEqual(calls,[['confirm',400],['status',200],['resume',201],['confirm',200]]);
+  const links=await page.$$eval('.assist-feed a[href^="#/purchaseorders/"]',els=>els.map(e=>e.getAttribute('href')));
+  assert.deepEqual(links,(await orders.find(scope).sort({ask_posnic_step:1}).toArray()).map(o=>'#/purchaseorders/'+o._id));
+  fs.writeFileSync(path.join(dir,'Recovery-'+width+'.json'),JSON.stringify({width,question,before,stages,remaining,calls,links},null,2));
+});
+
 test('purchase recovery retains a received supplier order and saves only the missing draft',async t=>{
   const prefs=db.collection('ask_posnic_preferences'),key={license:String(license)};
   const previous=await prefs.findOneAndUpdate(key,{$addToSet:{allowed_actions:'purchase_order'}},{upsert:true});
@@ -16115,7 +16230,7 @@ async function openReviewWidget(t,width,dir,prompt,buttonLabel='Preview full ref
     window.PosnicPro={i18n:{t:(_,fallback)=>fallback},local:{get:k=>k==='branch_id_set'?outlet:null},
       request:async(o,ok,fail)=>{
         const delivery=o.url.startsWith('ask-posnic/deliveries/');
-        if(!delivery && !o.url.startsWith('ask-posnic/cash-sales/') && !o.url.startsWith('ask-posnic/catalog/') && !o.url.startsWith('ask-posnic/history') && !o.url.startsWith('ask-posnic/reviews/') && !o.url.startsWith('ask-posnic/receipts/') && !['ask-posnic/expenses/decision','ask-posnic/reports/payment-reminders/verify','ask-posnic/reports/purchase-review','ask-posnic/reports/sales','ask-posnic/reports/supplier-prices','ask-posnic/access','ask-posnic/ask','ask-posnic/invoices/payment','ask-posnic/quotes/invoice','ask-posnic/actions/draft','ask-posnic/actions/confirm'].includes(o.url))
+        if(!delivery && !/^ask-posnic\/actions\/[a-f0-9]{24}(?:\/resume)?$/.test(o.url) && !o.url.startsWith('ask-posnic/cash-sales/') && !o.url.startsWith('ask-posnic/catalog/') && !o.url.startsWith('ask-posnic/history') && !o.url.startsWith('ask-posnic/reviews/') && !o.url.startsWith('ask-posnic/receipts/') && !['ask-posnic/expenses/decision','ask-posnic/reports/payment-reminders/verify','ask-posnic/reports/purchase-review','ask-posnic/reports/sales','ask-posnic/reports/supplier-prices','ask-posnic/access','ask-posnic/ask','ask-posnic/invoices/payment','ask-posnic/quotes/invoice','ask-posnic/actions/draft','ask-posnic/actions/confirm'].includes(o.url))
           return ok({type:'success',data:{}});
         const res=await fetch('/api/'+o.url,{method:o.method,body:o.data,headers:{authorization:'Bearer '+token,'x-branch-id':outlet,'content-type':'application/json'}});
         const json=await res.json();
@@ -32417,7 +32532,10 @@ if(process.env.ASSIST_MOBILE_SCATTER)test('handset compares complete months by b
     }
     for(const i of [0,3,1,2,4,5])await pick(i);
     const timeline=page.getByTestId('report-timeline');
-    await timeline.evaluate(e=>e.scrollIntoView({block:'center'}));
+    await page.evaluate(stage=>{
+      const el=document.querySelector(stage==='review'?'.assist-supplier-review':'.assist-task');
+      el.scrollIntoView({block:'start'});
+    },stage);
     const visible=await timeline.evaluate(e=>{
       const r=e.getBoundingClientRect();
       return [r.top+2,r.bottom-2].every(y=>e.contains(document.elementFromPoint(r.left+r.width/2,y)));

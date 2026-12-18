@@ -2775,6 +2775,39 @@ def verify(archive):
                                  and all(row["passed"] for row in scan["inView"]))), "Choice accessibility")
             verify_choices()
 
+        recovery_root = "Retest/purchase-recovery/"
+        if 'id="proof133"' in page or any(k.startswith(recovery_root) for k in names):
+            def verify_purchase_recovery():
+                rev = archive.read(recovery_root+"revision.txt").decode()
+                log = archive.read(recovery_root+"checks.tap").decode()
+                require(re.fullmatch("[a-f0-9]{40}",rev) and rev in page and 'id="proof133"' in page and
+                        'data-view="proof133"' in page and "# pass 52\n" in log and "# fail 0\n" in log and
+                        "not ok" not in log and "changed financial rows" in log and "mismatched line arithmetic" in log and
+                        "stopped worker recovery cannot certify" in log and "retains a received supplier order" in log,
+                        "Purchase recovery tests")
+                for width in (320,390,768,1440):
+                    stem = f"Recovery-{width}"
+                    d = read(recovery_root+stem+".json")
+                    require(d["width"]==width and f"both supplier steps at {width}\n" in log and
+                            d["question"]=="Buy 2 TEA-REC @ 8 and 3 CUP-REC @ 4" and
+                            d["before"]==dict(orders=[],stock=[10,10]) and
+                            d["calls"]==[["confirm",400],["status",200],["resume",201],["confirm",200]] and
+                            "Cup supplier" in d["remaining"] and "Tea supplier" not in d["remaining"] and
+                            "12.00" in d["remaining"] and len(d["links"])==len(set(d["links"]))==2 and
+                            all(re.fullmatch("#/purchaseorders/[a-f0-9]{24}",url) for url in d["links"]), "Recovery approval")
+                    orders = [[0,"Tea supplier",2,2*8],[1,"Cup supplier",3,3*4]]
+                    require(len(d["stages"])==4,"Recovery stage count")
+                    for row,stage,count in zip(d["stages"],["ready","partial","review","saved"],[0,1,1,2]):
+                        require(row["stage"]==stage and row["count"]==count and row["orders"]==orders[:count] and
+                                row["stock"]==[10,10] and not row["overflow"] and
+                                row["screen"]==f"{stem}-{stage}.png" and
+                                digest(archive.read(recovery_root+row["screen"])) in images,"Recovery step")
+                        scan = read(recovery_root+f"Audit-{width}-recovery-{stage}.json")
+                        require(scan["passes"] and not scan["violations"] and
+                                (not scan["incomplete"] or (scan["incomplete"]==["color-contrast"] and scan["inView"]
+                                 and all(row["passed"] for row in scan["inView"]))), "Recovery accessibility")
+            verify_purchase_recovery()
+
         def verify_budget_editor(budget_root, panel, passed):
             if f'id="{panel}"' not in page and not any(k.startswith(budget_root) for k in names):
                 return

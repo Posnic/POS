@@ -49,11 +49,34 @@ test('process evidence rejects live, foreign, legacy and unverifiable identities
   assert.equal(execution.requireStopped({ ...execution.current(), pid: child.pid, instance: 'exited-test' }), true);
 });
 
+test('stopped worker recovery cannot certify a purchase with a changed line amount',async()=>{
+  const product=new ObjectId();
+  const draft=await platform.createDraft(request,'purchase_order',{orders:[{
+    supplier_name:'Market',items:[{item_id:product,qty_ordered:3,unit_cost:4}]
+  }]});
+  const filter={_id:new ObjectId(draft.id)};
+  await db.collection('ask_posnic_action_drafts').updateOne(filter,{$set:{status:'executing',execution_owner:stopped}});
+  const orders=db.collection('purchase_orders');
+  const record=await identity.insertOnce(orders,{license,branch_id:branch,po_id:'PO-01',
+    supplier_name:'Market',total:12,grand_total:12,additional_total:0,additional_costs:[],
+    items:[{item_id:product,qty_ordered:3,unit_cost:4,line_total:11}]},{askPosnicAction:{id:draft.id,step:0}});
+  const preview=()=>recovery.recoverAction(db,context,draft.id,{...options,apply:false});
+  assert.equal((await preview()).status,'needs_review');
+  await orders.updateOne({_id:record.insertedId},{$set:{'items.0.line_total':12}});
+  assert.equal((await preview()).status,'completed');
+  await orders.updateOne({_id:record.insertedId},{$set:{'items.0.unit_cost':6,'items.0.qty_ordered':2}});
+  const result=await recovery.recoverAction(db,context,draft.id,options);
+  assert.equal(result.status,'needs_review');
+  assert.equal(result.saved,0);
+  assert.equal((await db.collection('ask_posnic_action_drafts').findOne(filter)).status,'needs_review');
+  await assert.rejects(platform.resumeDraft(request,draft.id,async()=>{}),/saved record changed/);
+});
+
 test('completed action recovery reads deterministic output identities without creating records', async () => {
-  const draft = await platform.createDraft(request, 'stock_count', { items: [] });
+  const draft = await platform.createDraft(request, 'stock_count', { items: [{item_id:String(new ObjectId()),expected_quantity:2}] });
   const row = await db.collection('ask_posnic_action_drafts').findOne({ _id: new ObjectId(draft.id) });
   await db.collection('ask_posnic_action_drafts').updateOne({ _id: row._id }, { $set: { status: 'executing', execution_owner: stopped } });
-  await db.collection('inventory_counts').insertOne({ _id: identity.records(row)[0].id, license, branch_id: branch, ask_posnic_action_id: draft.id, ask_posnic_step: 0 });
+  await db.collection('inventory_counts').insertOne({ _id: identity.records(row)[0].id, license, branch_id: branch, ask_posnic_action_id: draft.id, ask_posnic_step: 0, items: row.payload.items });
   const preview = await recovery.recoverAction(db, context, draft.id, { ...options, apply: false });
   assert.equal(preview.status, 'completed');
   assert.equal((await db.collection('ask_posnic_action_drafts').findOne({ _id: row._id })).status, 'executing');
@@ -63,7 +86,7 @@ test('completed action recovery reads deterministic output identities without cr
 });
 
 test('an interrupted action with no saved output gets a new review but keeps the original record identity', async () => {
-  const draft = await platform.createDraft(request, 'stock_count', { items: [{ name: 'Tea' }] });
+  const draft = await platform.createDraft(request, 'stock_count', { items: [{ item_id:String(new ObjectId()),name:'Tea',expected_quantity:4 }] });
   await db.collection('ask_posnic_action_drafts').updateOne({ _id: new ObjectId(draft.id) }, { $set: { status: 'executing', execution_owner: stopped } });
   assert.equal((await recovery.recoverAction(db, context, draft.id, options)).remaining, 1);
   let validated = false;

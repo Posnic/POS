@@ -958,24 +958,9 @@ async function verifyActionOutput(draft, s, payload, output) {
   }
 }
 
-function matchesApprovedRows(draft,row) {
-  if (row.is_deleted === true) return false;
-  if (!['sale_draft','stock_count'].includes(draft.type)) return true;
-  const quote = draft.type === 'sale_draft';
-  const approved = quote ? draft.payload.lines : draft.payload.items;
-  if (!Array.isArray(row.items) || !row.items.length || row.items.length !== approved?.length) return false;
-  if (quote && (!row.quote_id || row.total !== draft.payload.total ||
-      row.tax_total !== draft.payload.tax_total || String(row.customer_id || '') !== String(draft.payload.customer_id || ''))) return false;
-  return row.items.every((item,i)=>{
-    const line = approved[i];
-    if (!item.item_id || String(item.item_id)!==String(line.item_id)) return false;
-    return quote ? item.qty===Number(line.qty) && item.unit_price===Number(line.unit_price) :
-      item.expected_quantity===Number(line.expected_quantity);
-  });
-}
-
 async function savedActionRecords(draft, s, conflicts=[]) {
-  const refs = require('./ask-posnic-action-identity').records(draft);
+  const identity = require('./ask-posnic-action-identity');
+  const refs = identity.records(draft);
   const wall = {
     license: new ObjectId(s.license),
     branch_id: new ObjectId(s.branch_id),
@@ -987,11 +972,9 @@ async function savedActionRecords(draft, s, conflicts=[]) {
       await collection(ref.collection)
     ).findOne(
       { _id: ref.id, ...wall, ask_posnic_step: ref.step },
-      { projection: { _id: 1, po_id: 1, quote_id: 1, is_deleted:1,
-        ...(draft.type==='sale_draft' && {total:1,tax_total:1,customer_id:1,'items.item_id':1,'items.qty':1,'items.unit_price':1}),
-        ...(draft.type==='stock_count' && {'items.item_id':1,'items.expected_quantity':1}) } }
+      { projection: identity.outputProjection(draft.type) }
     );
-    if (row && !matchesApprovedRows(draft,row)) {
+    if (row && !identity.matchesApprovedRows(draft,row)) {
       conflicts.push(ref.step);
       continue;
     }
