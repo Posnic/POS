@@ -4161,14 +4161,16 @@ $(function () {
         if(!window.crypto?.subtle)throw Error('Use a secure POS connection to verify this report.');
         const view=report.presentation;
         const pricing=report.intent==='margin_review';
-        const {count,digits}=pricing?view.marginScenario:view.valuation;
+        const stock=['negative_stock','zero_stock','out_of_stock'].includes(report.intent);
+        const {count,digits}=stock?{count:view.stockCount}:pricing?view.marginScenario:view.valuation;
         const preview=new Map(view.itemIds.map((id,i)=>[id,view.rows[i]]));
-        const changed=()=>{throw Error(pricing?'Prices changed. Run the pricing review again.':'Inventory changed. Run the valuation again before downloading.');};
+        const changed=()=>{throw Error(pricing?'Prices changed. Run the pricing review again.':'Inventory changed. Run the report again before downloading.');};
         let previous='', seen=0;
         return async page=>{
             if(!Array.isArray(page.rows) || page.rows.length!==Math.min(200,count-seen) ||
                 !page.rows.length || JSON.stringify(page.columns)!==JSON.stringify(view.columns) ||
-                !catalogRows(page,digits,pricing))changed();
+                !(stock ? Array.isArray(page.itemIds) && page.itemIds.length===page.rows.length &&
+                    page.itemIds.every(id=>/^[a-f0-9]{24}$/.test(id)) : catalogRows(page,digits,pricing)))changed();
             const pairs=page.itemIds.map((id,i)=>{
                 if(id<=previous)changed();
                 previous=id;
@@ -4189,15 +4191,17 @@ $(function () {
     async function exportCatalog(report,current,collect){
         const pricing=report.intent==='margin_review';
         if(pricing && !report.presentation?.marginScenario)throw Error('Run the pricing review again to verify current prices.');
-        const verify=(pricing || (report.intent==='stock_valuation' && report.presentation?.valuation)) && catalogSnapshot(report);
+        const stock=['negative_stock','zero_stock','out_of_stock'].includes(report.intent);
+        if(stock && !Number.isSafeInteger(report.presentation?.stockCount))throw Error('Run the inventory report again.');
+        const verify=(stock || pricing || (report.intent==='stock_valuation' && report.presentation?.valuation)) && catalogSnapshot(report);
         const parts=['\uFEFF'];
         let count=0, after=null, roleScope, pageIndex=0;
         do {
             const page=await request('reports/catalog',{report_branch:report.catalog_branch,intent:report.intent,after,gaps:report.gaps,category:report.category,bps:report.bps,stockLocale:report.stockLocale});
             if(!current())return 0;
-            if(['stock_valuation','margin_review'].includes(report.intent) && (!page.pageHash || page.pageHash!==report.pageHashes?.[pageIndex++] ||
+            if((stock || ['stock_valuation','margin_review'].includes(report.intent)) && (!page.pageHash || page.pageHash!==report.pageHashes?.[pageIndex++] ||
                 Boolean(page.after)!==(pageIndex<report.pageHashes.length)))
-                throw Error(report.intent==='margin_review'?'Prices changed. Run the pricing review again.':'Inventory changed. Run the valuation again before downloading.');
+                throw Error(report.intent==='margin_review'?'Prices changed. Run the pricing review again.':'Inventory changed. Run the report again before downloading.');
             if(verify){
                 await verify(page);
                 if(!current())return 0;

@@ -15395,7 +15395,7 @@ async function handsetFixture(t,width,forward,branchId,identity={}){
     if(pathname.endsWith('/users/kioskMobileLogin'))return route.fulfill({json:{token:'local-fixture'}});
     if(pathname.endsWith('/mobile/v1/bootstrap'))return route.fulfill({json:{shop:{...trainingShop,id:'shop1',...identity,...(branchId?{branchId}:{}),
       capabilities:{...trainingShop.capabilities,saleSync:true,aiAssist:true}},items:[]}});
-    if(!/^\/api\/ask-posnic\/(ask|access|reports\/(?:tax|business-health|item-options)|schedules(?:\/[a-f0-9]{24}(?:\/(?:pause|run|resume))?)?|checkout\/preview|cash-sales\/(?:search|preview|calculate|[a-f0-9]{24}\/(?:confirm|status|repair-stock))|quotes\/invoice|invoices\/payment|catalog\/[a-f0-9]{24}|reviews\/[a-f0-9]{24}\/(?:confirm|cancel)|supplier-payments\/(?:review|confirm|status)|deliveries\/(?:review|confirm|status)|history\/(?:manage|[a-f0-9]{24})|actions\/(?:confirm|[a-f0-9]{24})|receipts\/[a-f0-9]{24}\/refund-(preview|confirm|status))$/.test(pathname))return route.fulfill({status:404,json:{}});
+    if(!/^\/api\/ask-posnic\/(ask|access|reports\/(?:tax|business-health|item-options|catalog)|schedules(?:\/[a-f0-9]{24}(?:\/(?:pause|run|resume))?)?|checkout\/preview|cash-sales\/(?:search|preview|calculate|[a-f0-9]{24}\/(?:confirm|status|repair-stock))|quotes\/invoice|invoices\/payment|catalog\/[a-f0-9]{24}|reviews\/[a-f0-9]{24}\/(?:confirm|cancel)|supplier-payments\/(?:review|confirm|status)|deliveries\/(?:review|confirm|status)|history\/(?:manage|[a-f0-9]{24})|actions\/(?:confirm|[a-f0-9]{24})|receipts\/[a-f0-9]{24}\/refund-(preview|confirm|status))$/.test(pathname))return route.fulfill({status:404,json:{}});
     const body=request.postDataJSON()||{};
     return forward(route,request,pathname,body);
   });
@@ -44513,4 +44513,122 @@ test('mixed pricing preview agrees with web checkout at '+width,async t=>{
   assert.equal(after.movements.length,2);
   await capture('saved');
   fs.writeFileSync(path.join(dir,'Web-'+width+'.json'),JSON.stringify({prompt,before,footer,after},null,2));
+});
+
+async function stockExportFixture(){
+  const question='Find products with negative inventory.';
+  const products=Array.from({length:207},(_,i)=>({...scope,_id:new ObjectId(),name:'Rice '+i,itemid:'R'+i,
+    track_inventory:true,available_quantity:i===206?'-0.375':i-207}));
+  await db.collection('items').insertMany(products);
+  await item('ZERO',{available_quantity:0});
+  await item('OTHER',{available_quantity:-1,branch_id:otherBranch});
+  await item('NOT-TRACKED',{available_quantity:-2,track_inventory:false});
+  const expected=products.map(p=>[p.name,p.itemid,Number(p.available_quantity)]);
+  const change=()=>db.collection('items').updateOne({_id:products.at(-1)._id},{$set:{available_quantity:-0.5}});
+  const verify=csv=>{
+    const rows=csv.replace(/^\uFEFF/,'').trim().split(/\r?\n/);
+    assert.equal(rows.length,208);
+    assert.equal(rows.shift(),'"Product","SKU","On hand"');
+    assert.deepEqual(rows,expected.map(row=>row.map(v=>'"'+v+'"').join(',')));
+  };
+  return {question,expected,change,verify};
+}
+
+if(process.env.ASSIST_HANDSET_ROOT)for(const width of [320,390,667,768])
+test('stock CSV on mobile verifies every page at '+width,async t=>{
+  const {question,expected,change,verify}=await stockExportFixture();
+  const shop=require('../../src/utils/mobile-shop-id')(license);
+  const trace=[];
+  const {page,login,btn,dir}=await handsetFixture(t,width,async(route,request,pathname,body)=>{
+    const res=await nativeFetch(url+pathname,{method:request.method(),body:request.postData()||undefined,
+      headers:{authorization:'Bearer '+token,'x-posnic-assist-scope':request.headers()['x-posnic-assist-scope'],'content-type':'application/json'}});
+    const json=await res.json();
+    if(!pathname.endsWith('/access'))trace.push({pathname,status:res.status,body,data:json.data});
+    await route.fulfill({status:res.status,json});
+  },String(branch),{id:shop,staffId:String(owner)});
+  const base=path.join(dir,'StockMobile-'+width);
+  const capture=async (phase,el)=>{
+    await el.evaluate(node=>node.scrollIntoView({block:'center'}));
+    await page.screenshot({path:base+'-'+phase+'.png'});
+  };
+  try{
+    await login();
+    await page.getByTestId('assist-question').fill(question);
+    await btn('Send').click();
+    const save=btn('Save full report as CSV');
+    await save.waitFor();
+    assert.deepEqual(trace[0].data.presentation.rows,expected.slice(0,50));
+    await capture('preview',save);
+    const pending=page.waitForEvent('download');
+    await save.click();
+    await (await pending).saveAs(base+'.csv');
+    verify(fs.readFileSync(base+'.csv','utf8'));
+    await capture('saved',save);
+    await change();
+    let second=false;
+    page.on('download',()=>{second=true});
+    await save.click();
+    const message=page.getByText(/figures changed/).last();
+    await message.waitFor();
+    await capture('changed',message);
+    assert.equal(second,false);
+    assert.deepEqual(trace.slice(1).map(x=>x.data.rows.length),[200,7,200,7]);
+    fs.writeFileSync(base+'.json',JSON.stringify({question,expected,trace},null,2));
+  }catch(err){
+    console.log('STOCK',trace.map(e=>e.pathname), (await page.locator('body').innerText()).slice(-460));
+    throw err;
+  }
+});
+
+if(process.env.ASSIST_STOCK_WEB)for(const width of [320,390,768,1440])
+test('stock CSV on web verifies every page at '+width,async t=>{
+  const {question,expected,change,verify}=await stockExportFixture();
+  const dir=process.env.ASSIST_STOCK_WEB,base=path.join(dir,'StockWeb-'+width);
+  const {page,panel,audit,clickText,waitText}=await openReviewWidget(t,width,dir,question,false,width<500?700:910);
+  const capture=async phase=>{
+    await audit('stock-'+phase);
+    assert.ok(await page.$eval('.assist-feed',el=>el.scrollWidth<=el.clientWidth+1));
+    await panel.screenshot({path:base+'-'+phase+'.png'});
+  };
+  await waitText('.assist-record-actions','Download full CSV');
+  await capture('preview');
+  await clickText('Download full CSV');
+  await waitText('.assist-record-actions','CSV downloaded.');
+  await page.waitForFunction(()=>!!window.exported);
+  const csv=await page.evaluate(()=>window.exported);
+  verify(csv);
+  fs.writeFileSync(base+'.csv',csv);
+  await capture('saved');
+  await change();
+  await page.evaluate(()=>{window.exported=null});
+  await clickText('Download full CSV');
+  await waitText('.assist-record-actions','Inventory changed');
+  await capture('changed');
+  assert.equal(await page.evaluate(()=>window.exported),null);
+  const trace=await page.evaluate(()=>window.events.filter(e=>e.route!=='ask-posnic/access'));
+  assert.deepEqual(trace[0].response.presentation.rows,expected.slice(0,50));
+  assert.deepEqual(trace.slice(1).map(e=>e.response.rows.length),[200,7,200,7]);
+  fs.writeFileSync(base+'.json',JSON.stringify({question,expected,trace},null,2));
+});
+
+test('stock snapshots distinguish exact zero and depleted quantities at page boundaries',async()=>{
+  const {expected}=await stockExportFixture();
+  const zero=['Drink ZERO','ZERO',0];
+  for(const [question,rows] of [['Show products with exactly zero stock',[zero]],
+      ['Show all out-of-stock products',[...expected,zero]]]){
+    const report=await ask(question);
+    assert.equal(report.presentation.stockCount,rows.length);
+    const received=[];
+    let after=null;
+    for(const digest of report.pageHashes){
+      const page=await post('reports/catalog',{intent:report.intent,report_branch:String(branch),after});
+      const pairs=page.itemIds.map((id,i)=>[id,page.rows[i]]);
+      assert.equal(require('node:crypto').createHash('sha256').update(JSON.stringify([page.columns,pairs])).digest('hex'),digest);
+      assert.equal(page.pageHash,digest);
+      received.push(...page.rows);
+      after=page.after;
+    }
+    assert.equal(after,null);
+    assert.deepEqual(received,rows);
+  }
 });

@@ -40,7 +40,7 @@ async function depletedStock(items, match, exportPage, model, intent) {
   const balance = stockBalances[intent];
   const { branch_id: outlet, ...catalog } = match;
   const demo = await require('./demo-data').filter({ branchId:model.branchId, licenseId:model.licenseId });
-  const [result] = await items.aggregate([
+  const cursor = items.aggregate([
     {$match:{...catalog,...demo,
       $or:[{'branch_access.branch_id':outlet},{'branch_access.0':{$exists:false},branch_id:outlet}],
       track_inventory:{$in:[true,'true']},
@@ -48,16 +48,40 @@ async function depletedStock(items, match, exportPage, model, intent) {
       ...(exportPage?.after ? {_id:{$gt:exportPage.after}} : {})}},
     {$set:{onHand:{$convert:{input:'$available_quantity',to:'double',onError:null,onNull:null}}}},
     {$match:{onHand:{$gte:-Number.MAX_VALUE,...balance.filter}}},
-    reportPage({onHand:1,name:1,_id:1},exportPage,{name:1,itemid:1,sku:1,onHand:1}),
-  ]).toArray();
-  const count=result.count[0]?.value || 0;
+    {$sort:{_id:1}},
+    ...(exportPage ? [{$limit:201}] : []),
+    {$project:{name:1,itemid:1,sku:1,onHand:1}}
+  ],{maxTimeMS:15000,allowDiskUse:true});
+  const columns=['Product','SKU','On hand'];
+  const fingerprint=batch=>require('node:crypto').createHash('sha256')
+    .update(JSON.stringify([columns,batch])).digest('hex');
+  // Keep the most depleted items in the preview, but hash every export
+  // page in cursor order so an off-screen stock change cannot go unnoticed.
+  const preview=[], batch=[], pageHashes=[];
+  const compare=(a,b)=>a[1][2]-b[1][2] || Buffer.compare(Buffer.from(a[1][0]),Buffer.from(b[1][0])) ||
+    a[0].localeCompare(b[0]);
+  let count=0;
+  for await(const item of cursor){
+    const pair=[String(item._id),[String(item.name || 'Unnamed product'),String(item.itemid || item.sku || '—'),item.onHand]];
+    count++;
+    if(exportPage){preview.push(pair);continue;}
+    batch.push(pair);
+    if(batch.length===200){pageHashes.push(fingerprint(batch));batch.length=0;}
+    if(preview.length<50 || compare(pair,preview[49])<0){
+      preview.push(pair);
+      preview.sort(compare);
+      if(preview.length>50)preview.pop();
+    }
+  }
+  if(batch.length)pageHashes.push(fingerprint(batch));
+  const table={columns,itemIds:preview.map(p=>p[0]),rows:preview.map(p=>p[1])};
+  if(exportPage)return {presentation:table,pageHash:fingerprint(preview.slice(0,200))};
   return {
+    pageHashes,
     intent, source:'Outlet item catalog', link:'#/items',
     answer:count ? count + (count===1?' product is':' products are') + ' '+balance.label+' at this outlet.' :
       'No active tracked products have '+balance.description+' at this outlet.',
-    presentation:{version:1,title:balance.title,columns:['Product','SKU','On hand'],
-      itemIds:result.preview.map(item=>String(item._id)),
-      rows:result.preview.map(item=>[item.name || 'Unnamed product',item.itemid || item.sku || '—',item.onHand]),
+    presentation:{version:1,title:balance.title,...table,stockCount:count,
       note:count>50?'Showing the first 50 products. Download the full CSV for all matching items.':'Active tracked products with '+balance.description+'.'}
   };
 }
@@ -215,7 +239,7 @@ async function exportRows(req,res) {
   const prefs = await platform.getPreferences(req);
   const report = await readReport(req,prefs,intent,{after:after ? new ObjectId(after) : null},req.body?.category,req.body?.bps,undefined,req.body?.stockLocale,req.body.gaps);
   const {rows,columns,itemIds}=report.presentation;
-  return res.json({type:'success',data:{columns,...(intent===valuation.intent || intent===margin.intent?{itemIds:itemIds.slice(0,200)}:{}),...(report.pageHash?{pageHash:report.pageHash}:{}),costVisible:dashboard.canSeeFinancials(req.user),rows:rows.slice(0,200),after:rows.length>200 ? itemIds[199] : null}});
+  return res.json({type:'success',data:{columns,...(intent===valuation.intent || intent===margin.intent || Object.hasOwn(stockBalances,intent)?{itemIds:itemIds.slice(0,200)}:{}),...(report.pageHash?{pageHash:report.pageHash}:{}),costVisible:dashboard.canSeeFinancials(req.user),rows:rows.slice(0,200),after:rows.length>200 ? itemIds[199] : null}});
 }
 
 async function readReport(req, preferences, intent, exportPage,category,bps,basis,locale,gaps) {
