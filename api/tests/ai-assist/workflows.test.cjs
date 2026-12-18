@@ -6882,6 +6882,82 @@ if(process.env.ASSIST_SEALED_TRIAL)test('sealed checkout and receipt tasks exerc
   assert.equal(attempts.filter(a=>!a.ok).length,0,'Unresolved business outcomes');
 });
 
+if(process.env.ASSIST_LIVE_PAINT)test('live receipt latency measures visible answers and usable links in the browser',async t=>{
+  const ai=require('../../src/services/ai.service');
+  const pricing=require('../../infra/ask-posnic-bedrock-pricing.json');
+  assert.equal(process.env.AWS_REGION,pricing.region);
+  assert.equal(process.env.POSNIC_MANAGED_AI_MODEL,pricing.model);
+  const previousProvider=process.env.POSNIC_MANAGED_AI_PROVIDER;
+  t.after(()=>{process.env.POSNIC_MANAGED_AI_PROVIDER=previousProvider;});
+  process.env.POSNIC_MANAGED_AI_PROVIDER='bedrock';
+  assert.equal(process.env.POSNIC_AI_ASSIST_INCLUDED_BEDROCK,'1');
+  const dir=process.env.ASSIST_LIVE_PAINT;
+  const sales=db.collection('sales');
+  const {insertedId}=await sales.insertOne({...scope,sale_process:'Add',date:new Date(),sales_id:'LOOKUP',
+    items_total:14,items:[{item_name:'Tea',item_quantity:2,item_price:7}]});
+  const before=await sales.find().toArray();
+  const calls=[],samples=[],errors=[];
+  const run=ai.PROVIDERS.bedrock;
+  t.mock.method(ai.PROVIDERS,'bedrock',async input=>{
+    assert.equal(input.model,pricing.model);
+    const start=performance.now(),result=await run(input);
+    calls.push({duration:performance.now()-start,input:result.tokensIn,output:result.tokensOut,choice:result.text});
+    return result;
+  });
+  const question='Pull up whatever we just rang through';
+  const save=()=>fs.writeFileSync(path.join(dir,'paint.json'),JSON.stringify({question,pricing,calls,samples,errors,before}));
+  for(const width of [390,1440]){
+    const {page,panel}=await openReviewWidget(t,width,dir,null,false,840);
+    page.on('pageerror',e=>errors.push(e.message));
+    await page.click('#ai-assist-launch');
+    for(let i=0;i<12;i++){
+      if(i)await page.click('#ai-assist-chat [data-do="fresh"]');
+      await page.waitForSelector('.assist-sale-review',{hidden:true});
+      await page.type('#ai-assist-chat textarea',question);
+      await page.evaluate(()=>{
+        document.addEventListener('keydown',()=>{window.submitted=performance.now();},{capture:true,once:true});
+      });
+      await page.keyboard.press('Enter');
+      try{
+        await page.waitForSelector('.assist-sale-review tbody a',{visible:true});
+      }catch(error){
+        save();
+        await panel.screenshot({path:path.join(dir,'failed-'+width+'.png')});
+        throw error;
+      }
+      const paint=await page.evaluate(async()=>{
+        await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
+        const link=document.querySelector('.assist-sale-review tbody a');
+        const rect=link.getBoundingClientRect();
+        const hit=document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2);
+        const result=window.events.filter(e=>e.question).at(-1);
+        return {interactiveMs:performance.now()-window.submitted,visible:link.contains(hit),
+          text:link.closest('section').innerText,href:link.getAttribute('href'),status:result.status,
+          entry:result.response.recent_sales.entries[0],interpreted:result.response.interpreted_by};
+      });
+      samples.push({width,...paint});
+      save();
+      if(!i)await panel.screenshot({path:path.join(dir,'lookup-'+width+'.png')});
+      assert.equal(paint.visible,true);
+      assert.equal(paint.status,200);
+      assert.equal(paint.interpreted,'model');
+      assert.equal(paint.href,'#/sales/'+insertedId);
+      assert.equal(paint.entry.receipt,'LOOKUP');
+      assert.equal(paint.entry.amount,'INR 14.00');
+      assert.deepEqual(paint.entry.lines,[{name:'Tea',qty:2,price:7}]);
+      assert.match(paint.text,/LOOKUP/);
+      assert.match(paint.text,/14\.00/);
+      assert.equal(samples.length,calls.length);
+    }
+    await page.close();
+  }
+  const after=await sales.find().toArray();
+  assert.deepEqual(after,before);
+  assert.deepEqual(errors,[]);
+  assert.equal(calls.length,24);
+  fs.writeFileSync(path.join(dir,'paint.json'),JSON.stringify({question,pricing,calls,samples,errors,before,after}));
+});
+
 if(process.env.ASSIST_LOAD_PROOF)test('concurrent receipt lookups reconcile provider attempts, usage and empty replies',async t=>{
   const ai=require('../../src/services/ai.service');
   const env=['POSNIC_MANAGED_AI_PROVIDER','POSNIC_AI_ASSIST_INCLUDED_BEDROCK','POSNIC_MANAGED_AI_MODEL'];
@@ -17095,7 +17171,7 @@ if(process.env.ASSIST_QUEUE_ROOT)for(const width of [320,390,768,1440])test('que
 });
 
 async function openReviewWidget(t,width,dir,prompt,buttonLabel='Preview full refund',height=920){
-  const dashboardStyles=process.env.ASSIST_CHECKOUT_THEMES || process.env.ASSIST_CHECKOUT_VIDEO;
+  const dashboardStyles=process.env.ASSIST_CHECKOUT_THEMES || process.env.ASSIST_CHECKOUT_VIDEO || process.env.ASSIST_LIVE_PAINT;
   const browser=await require('puppeteer').launch({headless:true,executablePath:process.env.ASSIST_BROWSER_BIN||undefined,pipe:true});
   t.after(()=>browser.close());
   const page=await browser.newPage();
