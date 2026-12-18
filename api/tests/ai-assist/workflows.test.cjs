@@ -565,6 +565,87 @@ for(const mode of ['read','ask'])for(const batch of [0,1,2]){
   });
 }
 
+// Audit the registered router independently of its runtime exemption list.
+// This checks the mode boundary only. Service-level authorization and
+// persistence have separate tests using the real business handlers.
+const reviewOnlyOperations = new Set([
+  'PUT /access', 'DELETE /history', 'DELETE /history/:id',
+  ...[
+    'ask', 'dictate', 'support', 'feedback', 'exchanges/:id/rating',
+    'cash-sales/search', 'cash-sales/calculate', 'cash-sales/preview',
+    'cash-sales/:id/status', 'cash-sales/:id/cancel',
+    'receipts/:id/refund-status', 'receipts/:id/refund-preview',
+    'restaurant/tickets/preview', 'restaurant/review-lines', 'restaurant/cart-line',
+    'purchases/search', 'physical-stock/search', 'reviews/:id/cancel', 'files/preview',
+    'deliveries/review', 'deliveries/status', 'supplier-payments/review', 'supplier-payments/status',
+    'reports/purchase-review', 'reports/expenses', 'reports/accounts', 'reports/tax',
+    'reports/cash-flow', 'reports/registers', 'reports/earnings', 'reports/business-health',
+    'reports/customer-profile', 'reports/payment-reminders/verify', 'reports/supplier-balances',
+    'reports/supplier-prices', 'reports/purchase-orders', 'reports/settlements',
+    'reports/catalog', 'reports/sales', 'reports/item-options',
+  ].map(path => 'POST /' + path),
+]);
+
+// Each batch gets its own signed-in operator from beforeEach. Keep the real
+// request limit in place for both the read and ask passes.
+const batches = 4;
+for (let batch = 0; batch < batches; batch++) {
+  test('registered Assist mode policy covers every non-GET operation · ' + batch, async t => {
+    const router = require('../../src/routes/ask-posnic.routes');
+    const operations = [];
+    const registered = new Set();
+    for (const { route } of router.stack) {
+      if (!route) continue;
+      for (const verb of Object.keys(route.methods)) {
+        if (verb === 'get') continue;
+        const method = verb.toUpperCase();
+        const key = method + ' ' + route.path;
+        assert.ok(!registered.has(key), 'Duplicate registration ' + key);
+        registered.add(key);
+        for (const action of route.path.includes(':action') ? ['confirm', 'cancel'] : ['']) {
+          const pattern = route.path.replace(':action', action);
+          assert.doesNotMatch(pattern.replaceAll(':id', ''), /:/, 'Add a fixture for ' + key);
+          operations.push({ route, method, pattern, key });
+        }
+      }
+    }
+    assert.ok(registered.size >= 80);
+    for (const key of reviewOnlyOperations) assert.ok(registered.has(key), 'Unknown exception ' + key);
+    const group = operations.filter((_, index) => index % batches === batch);
+    assert.ok(group.length * 2 + 2 <= 60, 'Increase mode matrix batch count');
+    const calls = [];
+    for (const route of new Set(group.map(op => op.route))) {
+      if (route.path === '/access') continue; // Use the real mode setter in both passes.
+      t.mock.method(route.stack[0], 'handle', (req, res) => {
+        const dispatched = req.method + ' ' + req.route.path;
+        calls.push(dispatched);
+        res.json({ data: { dispatched } });
+      });
+    }
+    const results = [];
+    for (const mode of ['read', 'ask']) {
+      await setMode(mode);
+      for (const { method, pattern, key } of group) {
+        const allowed = mode === 'ask' || reviewOnlyOperations.has(key);
+        const status = allowed ? 200 : 403;
+        const before = calls.length;
+        const body = key === 'PUT /access' ? { mode } : {};
+        const path = pattern.slice(1).replaceAll(':id', String(new ObjectId()));
+        const response = await call(assistant + path, { method, status, body, envelope: true });
+        if (!allowed) assert.match(response.message, /Read only is on/, key);
+        if (key === 'PUT /access') assert.equal(response.data.mode, mode);
+        const dispatched = calls.slice(before);
+        assert.deepEqual(dispatched, allowed && key !== 'PUT /access' ? [key] : [], key);
+        results.push({ method, pattern, mode, status, dispatched });
+      }
+    }
+    if (process.env.ASSIST_MODE_AUDIT) {
+      fs.writeFileSync(path.join(process.env.ASSIST_MODE_AUDIT, 'batch-' + batch + '.json'),
+        JSON.stringify({ registered: registered.size, expanded: operations.length, results }, null, 2));
+    }
+  });
+}
+
 test('business commits enforce read only before service dispatch and reopen after mode change',async t=>{
   const router=require('../../src/routes/ask-posnic.routes');
   const paths=[
