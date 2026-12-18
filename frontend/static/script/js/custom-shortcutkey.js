@@ -412,8 +412,13 @@ $(document).ready(function () {
             (!binding.module || (acl && acl[binding.module] && acl[binding.module].write === true)) &&
             (configuring || !binding.target || !!binding.target());
     }
+    // SweetAlert retains its empty wrapper after a quantity prompt closes.
+    function promptOpen() {
+        return Array.from(document.querySelectorAll('.swal2-container')).some(box =>
+            !box.querySelector('.swal2-hide') || box.querySelector('.swal2-show'));
+    }
     function saleBlocked() {
-        return document.querySelector('#posnic-lock.is-open, .modal.show, .infobar-settings-sidebar.sidebarshow, .infobar-settings-sidebar.sidebarview, .select2-container--open, .swal2-container, dialog[open]');
+        return promptOpen() || document.querySelector('#posnic-lock.is-open, .modal.show, .infobar-settings-sidebar.sidebarshow, .infobar-settings-sidebar.sidebarview, .select2-container--open, dialog[open]');
     }
     const navigation = {
         "sales/new": "S / CTRL+1",
@@ -563,10 +568,10 @@ $(document).ready(function () {
                     entries.push({ label, key });
             }
             const selected = action.val();
-            $('#keys_context').text(editing ? 'Select an action, click the key field and press your shortcut. Tab to Save. Letters and digits stay available for typing in fields.' : mode === 'page' ? 'Focus a control, then press Enter or Space to use it. Only stable controls can have a personal key.' :
+            $('#keys_context').text(editing ? 'Select an action and press your new shortcut. Tab to Save key, then press Enter.' : mode === 'page' ? 'Focus a control, then press Enter or Space to use it. Only stable controls can have a personal key.' :
                 mode === 'fixed' ? 'These shortcuts are fixed. Payment keys work only in the payment panel.' :
                 mode === 'nav' ? 'Page shortcuts keep their original keys too.' :
-                '');
+                'Enter on empty search opens payment for the cart. Check the method and amount, then press Enter again to confirm.');
             action.empty();
             list.empty();
             const empty = $('<p class="text-muted p-2">No matching actions</p>');
@@ -620,8 +625,12 @@ $(document).ready(function () {
         }
         action.off('.keys').on('change.keys', () => {
             const keys = mapping();
-            choice.val(keys.get(action.val()) || '');
+            $('#keys_current').text(keys.get(action.val()) || '');
+            choice.val('').prop('disabled', !action.val());
             validate();
+        });
+        action.on('change.keys', event => {
+            if (event.originalEvent && action.val()) choice.trigger('focus');
         });
         choice.off('.keys').on('change.keys', validate).on('keydown.keys', function (event) {
             if (event.key === 'Tab' || event.key === 'Escape') return;
@@ -644,7 +653,7 @@ $(document).ready(function () {
                 render();
                 if (first && action.find('option').toArray().some(option => option.value === first))
                     action.val(first).trigger('change');
-                (action.val() ? action : group).trigger('focus');
+                (action.val() ? choice : group).trigger('focus');
             } else {
                 editing = false;
                 group.val(guideGroup);
@@ -698,13 +707,13 @@ $(document).ready(function () {
             e.isDefaultPrevented()) return;
         // Tender owns its own keys. Focus only, never apply or submit a payment.
         if (document.querySelector('#infobar-settings-sidebar-tender-details.sidebarview')) {
-            if (e.ctrlKey || e.metaKey || e.shiftKey || document.querySelector('#posnic-lock.is-open, .modal.show, .select2-container--open, .swal2-container, dialog[open]')) return;
+            if (e.ctrlKey || e.metaKey || e.shiftKey || promptOpen() || document.querySelector('#posnic-lock.is-open, .modal.show, .select2-container--open, dialog[open]')) return;
             if (!e.altKey) {
                 if (key !== ' ' || !$(e.target).is('#payment_id label.btn-payment-mode') || $(e.target).find('input:disabled').length) return;
                 e.preventDefault();
                 e.target.click();
                 if ($(e.target).hasClass('active') && !$(e.target).hasClass('qr_active') &&
-                    !document.querySelector('.modal.show, .swal2-container')) $('#tendered_amount:visible:enabled').trigger('focus');
+                    !promptOpen() && !document.querySelector('.modal.show')) $('#tendered_amount:visible:enabled').trigger('focus');
                 return false;
             }
             var digit = /^Digit[1-9]$/.test(native.code) ? native.code.slice(-1) : key;

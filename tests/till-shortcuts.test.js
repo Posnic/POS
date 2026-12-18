@@ -350,6 +350,10 @@ test('personal keys isolate cashiers and branches, protect defaults and recheck 
     w.document.dispatchEvent(new w.Event('DOMContentLoaded', { bubbles: true }));
     await new Promise(resolve => w.setTimeout(resolve, 20));
     const key = (key, altKey = false) => $(w.document).trigger($.Event('keydown', { key, altKey }));
+    const prompt = $('<div class="swal2-container"><div class="swal2-modal swal2-show"></div></div>').appendTo('body');
+    key('/', true);
+    assert.equal(dialog.open, false);
+    prompt.children().removeClass('swal2-show').addClass('swal2-hide').hide();
     key('/', true);
     assert.equal($('#keys_manage').text(), 'Edit shortcuts');
     $('#sale_keys input').val('Add customer').trigger('input');
@@ -359,6 +363,10 @@ test('personal keys isolate cashiers and branches, protect defaults and recheck 
     const record = (key, options = {}) => $('#keys_choice')[0].dispatchEvent(
       new w.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...options }));
     assert.equal($('#keys_choice')[0].readOnly, true);
+    assert.equal(w.document.activeElement.id, 'keys_choice');
+    assert.equal($('#keys_choice').val(), '');
+    assert.equal($('#keys_current').text(), 'F3');
+    assert.equal($('#keys_save').prop('disabled'), true);
     record('k', { ctrlKey: true });
     assert.equal($('#keys_save').prop('disabled'), true);
     record('F9');

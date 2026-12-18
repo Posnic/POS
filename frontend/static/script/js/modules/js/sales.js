@@ -14018,6 +14018,13 @@ PosnicPro.sales.saleDoneTimer = {
 
         var $card = self._card();
         if (!$card.length) { return; }
+        // The tender input is now hidden. A fresh Enter can start the next sale.
+        var nextSale = $('#newsalespage .sale-done-primary:visible').get(0);
+        if (nextSale && $('#infobar-settings-sidebar-tender-details').hasClass('sidebarview') &&
+            !$('.modal.show:visible, .swal2-modal:visible').length &&
+            (document.activeElement === document.body || $(document.activeElement).closest('#tenderpage').length)) {
+            nextSale.focus();
+        }
         var seconds = PosnicPro.saleRedirectSeconds();
 
         /*
@@ -14131,7 +14138,7 @@ $(document).on('click', '#newsalespage .sale-done-primary', function () {
             $('#infobar-settings-sidebar-tender-details').hasClass('sidebarview')) return;
         if (document.activeElement && document.activeElement !== document.body &&
             /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) &&
-            document.activeElement !== input) return;
+            document.activeElement !== input && !document.activeElement.closest('#infobar-settings-sidebar-tender-details')) return;
         input.focus();
     }, 0);
 });

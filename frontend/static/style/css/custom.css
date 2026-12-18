@@ -7782,6 +7782,9 @@ tr.s-doc-purchase-row:hover td { background: rgba(9, 105, 218, 0.05); }
 #billing_outlets_page .form-control:focus { border-color:var(--theme-primary-color,#0969da); outline:2px solid var(--theme-primary-color,#0969da); outline-offset:1px; }
 
 /* One compact row for the sale title and its secondary actions. */
+#sales_new .contentbar > .breadcrumbbar:has(.sale-header) {
+    height:auto; min-height:0; margin-bottom:0 !important; padding-bottom:12px !important;
+}
 #sales_new .sale-header { display:flex; align-items:center; justify-content:space-between; gap:12px 20px; flex-wrap:wrap; }
 #sales_new .sale-header-main { display:flex; align-items:center; gap:12px; flex-wrap:wrap; min-width:0; }
 #sales_new .sale-header .page-title { margin:0; flex:none; }
@@ -7789,13 +7792,20 @@ tr.s-doc-purchase-row:hover td { background: rgba(9, 105, 218, 0.05); }
 #sales_new .sale-header-actions:empty { display:none; }
 #sales_new .sale-header-actions .btn { min-height:44px; padding:8px 12px; margin:0; white-space:normal; }
 #sales_new #sale_keys_open {
-    display:inline-flex; align-items:center; gap:6px; min-height:28px; padding:3px 8px;
+    display:inline-flex; align-items:center; gap:6px; min-height:26px; padding:2px 8px;
     font-size:13px; line-height:18px; border:0; border-radius:4px; background:var(--theme-shortcut-bg, #586b84); color:white;
 }
 #sales_new #sale_keys_open kbd { background:var(--theme-shortcut-key-bg, #223047); padding:1px 5px; line-height:16px; font-size:12px; }
 #sales_new #sale_keys_open:hover { background:var(--theme-shortcut-hover, #40536c); }
 #sales_new #sale_keys_open:focus-visible { outline:2px solid #315fd5; outline-offset:2px; }
-#sale_keys #keys_choice { background:transparent; cursor:pointer; text-align:center; font-weight:600; }
+#sale_keys .key-editor-row { display:flex; gap:10px; align-items:end; flex-wrap:wrap; }
+#sale_keys .key-editor-row label { flex:1 1 175px; min-width:0; margin:0; font-size:13px; font-weight:600; }
+#sale_keys .key-editor-row .form-control { margin-top:4px; }
+#sale_keys #keys_choice { cursor:text; text-align:center; font-weight:600; border:1px dashed var(--theme-primary-color, #506fe4); }
+#sale_keys #keys_choice::placeholder { color:inherit; opacity:.85; }
+#sale_keys #keys_choice:focus { border-style:solid; }
+#sale_keys #keys_manage { font-weight:600; }
+#sale_keys #keys_result:empty { margin:0; }
 #sale_keys #sale_keys_list button:enabled { color:inherit; }
 #sale_keys #sale_keys_list button:focus-visible { outline:2px solid #315fd5; outline-offset:-2px; }
 #sale_keys #keys_choice:focus { caret-color:transparent; outline:2px solid #315fd5; outline-offset:1px; }
