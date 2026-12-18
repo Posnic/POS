@@ -313,17 +313,22 @@
     min-height: 44px;
     vertical-align: middle;
 }
+#ai-assist-chat .assist-feed button:is([data-pending-change], [data-pending-setting], [data-pending-file]):focus-visible {
+  outline:2px solid var(--assist-focus);
+  outline-offset:2px;
+}
 #ai-assist-chat .assist-feed button:is([data-pending-change], [data-pending-setting], [data-pending-file]):enabled {
-  background: var(--assist-accent);
-  border-color: var(--assist-accent);
+  min-height:44px;
+  background: var(--assist-confirm,var(--assist-accent));
+  border-color: var(--assist-confirm,var(--assist-accent));
   color: var(--theme-btn-primary-text, #fff);
 }
 #ai-assist-chat .assist-feed button:is([data-pending-change], [data-pending-setting], [data-pending-file]):enabled:hover {
   /* Keep primary labels legible while the pointer is over a review action. */
-  background: var(--assist-accent);
-  border-color: var(--assist-accent);
+  background: var(--assist-confirm,var(--assist-accent));
+  border-color: var(--assist-confirm,var(--assist-accent));
   color: var(--theme-btn-primary-text, #fff);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--assist-accent) 25%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--assist-confirm,var(--assist-accent)) 25%, transparent);
 }
 #ai-assist-chat .assist-feed .assist-expense-review button:last-child:enabled {
   color: inherit;
@@ -413,8 +418,9 @@
     border-color:var(--assist-focus);
     box-shadow:0 0 0 1px var(--assist-focus);
 }
+#ai-assist-chat .assist-feed input::placeholder,
 #ai-assist-chat > form > textarea::placeholder {
-    color:color-mix(in srgb,currentColor 76%,var(--theme-card-bg,#fff));
+    color:color-mix(in srgb,currentColor 76%,var(--theme-card-bg,#fff)) !important;
     opacity:1;
 }
 #ai-assist-chat textarea{display:block;box-sizing:border-box;width:100%;background:transparent;color:inherit;min-height:52px;max-height:120px;border:0;outline:none!important;box-shadow:none;resize:none;padding:5px 7px;font:inherit}
@@ -1294,7 +1300,26 @@
     font-size: .875rem;
     font-weight: 600;
 }
-#ai-assist-chat .assist-quotation-preview + button[data-pending-change] { min-height:44px; }
+#ai-assist-chat .assist-quotation-preview + button[data-pending-change],
+#ai-assist-chat .assist-purchase-approval > button[data-pending-change] {
+    margin-block-start:10px;
+    font-weight:600;
+}
+@container (max-width: 520px) {
+    #ai-assist-chat .assist-quotation-preview .assist-planning-table tbody tr {
+        grid-template-columns:repeat(2,minmax(0,1fr));
+        gap:4px 12px;
+    }
+    #ai-assist-chat .assist-quotation-preview .assist-planning-table td:is(:nth-child(3),:last-child) {
+        text-align:end;
+    }
+    #ai-assist-chat .assist-quotation-preview .assist-planning-table td:last-child { font-weight:600; }
+    #ai-assist-chat .assist-quotation-preview .assist-planning-table td[data-label]::before { font-weight:400; }
+    #ai-assist-chat .assist-quotation-preview + button[data-pending-change],
+    #ai-assist-chat .assist-purchase-approval > button[data-pending-change] {
+        width:100%;
+    }
+}
 @media (max-height:650px) {
     #ai-assist-chat .assist-quotation-preview { padding:10px; }
     #ai-assist-chat .assist-quotation-preview h3 { font-size:14px; line-height:1.3; }
@@ -3053,6 +3078,28 @@
 }
 #ai-assist-chat .assist-feed .assist-answer[tabindex="-1"]:focus-visible { outline:2px solid currentColor; outline-offset:-2px; border-radius:6px; }
 
+#ai-assist-chat .assist-feed .assist-decision-result {
+    display:flex;
+    align-items:flex-start;
+    gap:9px;
+    padding:12px;
+    margin:8px 0;
+    line-height:1.5;
+    border-radius:10px;
+    background:color-mix(in srgb, #139262 10%, var(--theme-card-bg, #fff));
+}
+#ai-assist-chat .assist-feed .assist-decision-result.is-cancelled {
+    background:color-mix(in srgb, currentColor 7%, var(--theme-card-bg, #fff));
+}
+#ai-assist-chat .assist-decision-copy { min-width:0; overflow-wrap:anywhere; }
+#ai-assist-chat .assist-decision-result > span { display:flex; flex:none; margin-top:2px; }
+#ai-assist-chat .assist-decision-result > span svg { width:17px; height:17px; }
+#ai-assist-chat .assist-decision-result + :is(.assist-record-actions,.assist-purchase-approval) a {
+    min-height:44px;
+    display:inline-flex;
+    align-items:center;
+    font-weight:600;
+}
 #ai-assist-chat .assist-expense-card {
     padding:14px; margin:0 0 14px; border:1px solid #cbd5e1; border-radius:14px;
     display:grid; gap:10px; overflow-wrap:anywhere; line-height:1.5;

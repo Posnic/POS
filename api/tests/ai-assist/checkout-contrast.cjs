@@ -4,8 +4,8 @@ const fs=require('node:fs');
 const path=require('node:path');
 const assert=require('node:assert/strict');
 
-module.exports=async function checkoutContrast(page,panel,width,stage){
-  const dir=process.env.ASSIST_CHECKOUT_THEMES;
+module.exports=async function checkoutContrast(page,panel,width,stage,reviewDir){
+  const dir=reviewDir || process.env.ASSIST_CHECKOUT_THEMES;
   const themes=['light','dark','comfort','brown','terminal','dosblue','macos','cleanlight','softdark','warmnight','github'];
   const samples=[];
   for(const theme of themes){
@@ -23,7 +23,7 @@ module.exports=async function checkoutContrast(page,panel,width,stage){
         sum+[.2126,.7152,.0722][i]*(v<=.04045?v/12.92:((v+.055)/1.055)**2.4),0);
       const ratio=(a,b)=>(Math.max(lum(a),lum(b))+.05)/(Math.min(lum(a),lum(b))+.05);
       const controls=[];
-      for(const el of root.querySelectorAll('.assist-draft-changes [aria-hidden],.assist-cash-tender :is(label,input,output,button),.assist-cash-decision button:enabled,.assist-sale-saved,.assist-cancel-status,.assist-completed :is(button,a)')){
+      for(const el of root.querySelectorAll('.assist-feed button[data-pending-change]:enabled,.assist-draft-changes [aria-hidden],.assist-cash-tender :is(label,input,output,button),.assist-cash-decision button:enabled,.assist-sale-saved,.assist-cancel-status,.assist-completed :is(button,a)')){
         if(!el.offsetHeight)continue;
         const layers=[];
         for(let e=el;e;e=e.parentElement){
@@ -43,6 +43,15 @@ module.exports=async function checkoutContrast(page,panel,width,stage){
           const surface=rgb();
           paint(style.outlineColor);
           metric.outline=ratio(rgb(),surface);
+        }
+        if(el.matches('input[placeholder]') && !el.value){
+          const placeholder=getComputedStyle(el,'::placeholder');
+          ctx.clearRect(0,0,1,1);
+          paint('white');layers.forEach(paint);
+          ctx.globalAlpha=Number(placeholder.opacity);
+          paint(placeholder.color);
+          ctx.globalAlpha=1;
+          controls.push({name:'Placeholder',bg,fg:rgb(),ratio:ratio(rgb(),bg)});
         }
         controls.push(metric);
       }

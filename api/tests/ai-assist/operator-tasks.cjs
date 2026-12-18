@@ -64,6 +64,9 @@ async function run({page,panel,dir,name,width,db,scope,sku,audit}){
   });
   result.viewport=await page.evaluate(()=>({width:innerWidth,height:innerHeight,zoom:window.testPageZoom}));
   result.before=await snapshot();
+  const collection=name==='purchase'?'purchase_orders':['quotation','uncertain'].includes(name)?'quotes':null;
+  const recordIds=async()=> (await db.collection(collection).find(scope,{projection:{_id:1}}).toArray()).map(row=>String(row._id));
+  const existing=new Set(collection?await recordIds():[]);
   const start=performance.now();
   async function press(key){
     result.keys.push(key);
@@ -113,6 +116,9 @@ async function run({page,panel,dir,name,width,db,scope,sku,audit}){
     }
     const auditStart=performance.now();
     await inspect('review');
+    if(process.env.ASSIST_REVIEW_THEMES && ['quotation','purchase','cash'].includes(name)){
+      await require('./checkout-contrast.cjs')(page,panel,width,name,process.env.ASSIST_REVIEW_THEMES);
+    }
     result.reviewAuditMs=Math.round(performance.now()-auditStart);
     assert.equal(result.scans[0].focus,action);
     await press('Enter');
@@ -130,6 +136,20 @@ async function run({page,panel,dir,name,width,db,scope,sku,audit}){
       const calls=await page.evaluate(()=>window.events.map(e=>e.route));
       assert.equal(calls.filter(route=>route==='ask-posnic/actions/confirm').length,1);
       assert.equal(calls.filter(route=>/^ask-posnic\/actions\/[a-f0-9]{24}$/.test(route)).length,2);
+    }
+    if(['quotation','purchase','expense','uncertain'].includes(name)){
+      result.record=await page.$eval('.assist-decision-result + :is(.assist-record-actions,.assist-purchase-approval) a',link=>{
+        const box=link.getBoundingClientRect(),feed=link.closest('.assist-feed').getBoundingClientRect();
+        return {label:link.innerText,href:link.getAttribute('href'),height:box.height,
+          visible:box.top>=feed.top-1 && box.bottom<=feed.bottom+1 && link.contains(document.elementFromPoint(box.left+box.width/2,box.top+box.height/2))};
+      });
+      assert.ok(result.record.visible && result.record.height>=44,JSON.stringify(result.record));
+      assert.match(result.record.href,name==='expense'?/^#\/expenses$/:name==='purchase'?/^#\/purchaseorders\/[a-f0-9]{24}$/:/^#\/quotes\/[a-f0-9]{24}$/);
+      if(collection){
+        const created=(await recordIds()).filter(id=>!existing.has(id));
+        assert.deepEqual(created,[result.record.href.split('/').pop()]);
+        result.record.newDocument=true;
+      }
     }
     result.after=await snapshot();
     const expected={...result.before};

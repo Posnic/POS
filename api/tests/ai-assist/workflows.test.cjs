@@ -18176,7 +18176,8 @@ if(process.env.ASSIST_QUEUE_ROOT)for(const width of [320,390,768,1440])test('que
 });
 
 async function openReviewWidget(t,width,dir,prompt,buttonLabel='Preview full refund',height=920,zoom){
-  const dashboardStyles=process.env.ASSIST_CHECKOUT_THEMES || process.env.ASSIST_CHECKOUT_VIDEO || process.env.ASSIST_LIVE_PAINT;
+  const dashboardStyles=process.env.ASSIST_TASK_REVIEW || process.env.ASSIST_ZOOM_REVIEW ||
+    process.env.ASSIST_CHECKOUT_THEMES || process.env.ASSIST_CHECKOUT_VIDEO || process.env.ASSIST_LIVE_PAINT;
   const browser=await require('puppeteer').launch({...(zoom?{enableExtensions:[zoom.extension]}:{}),headless:true,executablePath:process.env.ASSIST_BROWSER_BIN||undefined,pipe:true});
   t.after(()=>browser.close());
   const page=await browser.newPage();

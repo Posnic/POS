@@ -4102,6 +4102,20 @@ $(function () {
         });
         receiptPrint(actions,{id,number,auto},turn,true);
     }
+    // Only use this after the saved record or cancellation has been verified.
+    function decisionResult(text,cancelled=false){
+        const status=line(text).addClass('assist-decision-result').attr('role','status');
+        status.wrapInner('<div class="assist-decision-copy">');
+        if(!cancelled)status.prepend($('<span aria-hidden="true">').html(icon('check')));
+        else status.addClass('is-cancelled');
+        feed.scrollTop(feed[0].scrollHeight);
+        return status;
+    }
+    function quotationResult(quotation){
+        decisionResult('Quotation saved. Open Quotations to review and convert it at checkout.');
+        draftLinks(feed,{quotation});
+        feed.scrollTop(feed[0].scrollHeight);
+    }
     function draftLinks(host,output){
         if(!output)return;
         const actions=$('<div class="assist-record-actions">').appendTo(host);
@@ -6917,7 +6931,7 @@ $(function () {
                         saved.verified!==(decision==='verify') || (saved.verified && !saved.already)))
                     throw Error('Could not verify the expense decision. Check Cash Book before retrying.');
                 controls.remove();note.remove();state.text(fields.day+' · Cash Book · '+(saved.cancelled?'Cancelled':'Recorded'));
-                line(saved.cancelled?'Expense cancelled.':saved.already?'This expense is already in Cash Book.':'Expense recorded in Cash Book.');
+                decisionResult(saved.cancelled?'Expense cancelled.':saved.already?'This expense is already in Cash Book.':'Expense recorded in Cash Book.',saved.cancelled);
                 if(!saved.cancelled){
                     const link=recordLink($('<div class="assist-record-actions">').appendTo(feed),'#/expenses','Open Cash Book');
                     feed.scrollTop(feed[0].scrollHeight);
@@ -7323,7 +7337,9 @@ $(function () {
                 if(focused && revision===turn && document.activeElement===document.body && feed.is(':visible')){
                     const answer=feed.children('.assist-answer').last()[0];
                     if(answer && answer!==prior)answer.setAttribute('tabindex','-1');
-                    const target=answer && answer!==prior ? answer : this.isConnected && !this.disabled ? this : input[0];
+                    const record=answer?.matches('.assist-decision-result')
+                        ? $(answer).next('.assist-record-actions,.assist-purchase-approval').find('a[href]')[0] : null;
+                    const target=answer && answer!==prior ? (record || answer) : this.isConnected && !this.disabled ? this : input[0];
                     target.focus();
                 }
             }
@@ -7618,7 +7634,8 @@ $(function () {
             const tax=Math.round((exclusive?gross*item.tax_value/100:gross-gross/(1+item.tax_value/100))*100);
             const amount=Math.round(gross*100)+(exclusive?tax:0);
             taxes+=tax;sum+=amount;
-            rows.push([item.item_name,item.qty,item.unit_price,(tax/100).toFixed(2),(amount/100).toFixed(2)]);
+            const price=item.unit_price.toFixed(2);
+            rows.push([item.item_name,item.qty,Number(price)===item.unit_price?price:String(item.unit_price),(tax/100).toFixed(2),(amount/100).toFixed(2)]);
         }
         if(!Number.isSafeInteger(sum) || sum/100!==payload.total || taxes/100!==payload.tax_total)return null;
         return {version:1,title:'Quotation · '+payload.customer_name,layout:'visitHistory',
@@ -7646,8 +7663,7 @@ $(function () {
                         line('Worksheet saved for '+expected+(expected===1?' product.':' products.'));
                         recordLink(feed,'#/inventorycounts','Open Stock Counts');
                     }else{
-                        line('Quotation saved. Open Quotations to review and convert it at checkout.');
-                        draftLinks(feed,{quotation:saved.output.quotation});
+                        quotationResult(saved.output.quotation);
                     }
                     feed.scrollTop(feed[0].scrollHeight);
                 });
@@ -7768,6 +7784,10 @@ $(function () {
         if(host.is(feed))host=$('<div class="assist-purchase-approval">').appendTo(host);
         const track=count>1?taskTimeline(host,'Purchase order drafts',count):()=>{};
         const linked=new Map();
+        function orderResult(){
+            const status=decisionResult(count===1?'Purchase order draft saved.':'Purchase order drafts saved.');
+            if(count===1 && host.is('.assist-purchase-approval'))host.insertAfter(status);
+        }
         const showSaved=rows=>{
             const fresh=rows.filter(row=>!linked.has(row.id));
             if(fresh.length)draftLinks(host,{purchase_orders:fresh});
@@ -7799,7 +7819,7 @@ $(function () {
             if(complete){
                 track('Verified from Purchase Orders',count);
                 if(expected<count)host.appendTo(feed);
-                line(count===1?'Purchase order draft saved.':'Purchase order drafts saved.');
+                orderResult();
                 feed.scrollTop(feed[0].scrollHeight);
                 return;
             }
@@ -7846,7 +7866,7 @@ $(function () {
             button.remove();
             track('All drafts verified',count);
             if(expected<count)host.appendTo(feed);
-            line(count===1?'Purchase order draft saved.':'Purchase order drafts saved.');
+            orderResult();
             showSaved(saved.output.purchase_orders);
             feed.scrollTop(feed[0].scrollHeight);
         }
@@ -10468,8 +10488,7 @@ $(function () {
                 approvalButton(feed,'Approve quotation',revision,async button=>{
                     return await confirmReviewed(button,r.sale_review,'sale_draft',r.quotation_draft_id,undefined,()=>revision===turn,saved=>{
                         button.remove();
-                        line('Quotation saved. Open Quotations to review and convert it at checkout.');
-                        draftLinks(feed,{quotation:saved.output.quotation});
+                        quotationResult(saved.output.quotation);
                     });
                 });
             }
