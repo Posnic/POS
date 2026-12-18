@@ -4890,12 +4890,13 @@ $(function () {
                         form?.remove();button.remove();
                         returnTables.get(payload)?.remove();
                         returnTables.delete(payload);
-                        status.text('Refund recorded · '+result.return_id+' · '+amount);
+                        status.text('Refund recorded · '+result.return_id+' · '+amount+
+                            (quote.stock_effects?.some(e=>e.damaged)?' · Damaged units kept out of stock.':''));
                         recordLink(actions,'#/sales/'+result.sale_id+'/returnprint','Refund receipt');
                         if(quote.items.some((line,i)=>line.quantity!==quote.available[i]?.quantity) || quote.items.length!==quote.available.length){
-                            draft=undefined;
+                            draft=quote.damage_requested?{selection:[],damage:true}:undefined;
                             preview.prop('hidden',false).text('Preview remaining refund').prop('disabled',false);
-                            saleLink.prop('hidden',false);
+                            saleLink.prop('hidden',!!quote.damage_requested);
                         }else preview.remove();
                         focusReview();
                         return true;
@@ -4954,7 +4955,7 @@ $(function () {
                         pendingRefund=recovery;
                         saleLink.prop('hidden',true);
                         checking=true;
-                        details.find('button,input').prop('disabled',true);preview.prop('disabled',true);
+                        details.find('button,input,select').prop('disabled',true);preview.prop('disabled',true);
                         status.text('Recording refund…');
                         try{
                             const result=await request(receipt+'confirm',review);
@@ -5013,6 +5014,8 @@ $(function () {
                             }
                             return true;
                         }
+                        const effects=new Map((quote.stock_effects||[]).map(e=>[e.key,e]));
+                        const impact=(effect)=>effect?.damaged?'Damaged · No restock':effect?.tracked?'Stock +'+effect.restock:effect?'Stock not tracked':'';
                         const fields=quote.available.map(line=>{
                             const row=$('<div class="assist-refund-line">').appendTo(form);
                             const description=$('<div>').appendTo(row);
@@ -5029,8 +5032,19 @@ $(function () {
                             const input=$('<input type="number" inputmode="decimal" min="0" step="0.001" required>')
                                 .attr({max:line.quantity,'aria-label':'Return quantity for '+line.name}).val(draft?(draft.selection.find(item=>item.key===line.key)?.quantity ?? 0):line.quantity).appendTo(stepper);
                             const plus=step(1,'Increase','+');
+                            const effect=effects.get(line.key);
+                            let condition;
+                            if(quote.can_mark_damaged){
+                                condition=$('<select class="assist-condition">').attr('aria-label','Condition of '+line.name).appendTo(row);
+                                $('<option value="good">').text(effect?.tracked===false?'Good':effect?'Restock +'+effect.restock:'Good').appendTo(condition);
+                                $('<option value="damaged">').text('Damaged · No restock').appendTo(condition);
+                                condition.val(effect?.damaged || quote.damage_requested?'damaged':'good');
+                                condition.on('change',()=>input.trigger('input'));
+                                input.on('input',()=>condition.find('option:first').text('Good'));
+                            }else if(effect)$('<small>').text(impact(effect)).appendTo(description);
                             function refresh(){
                                 const value=input[0].valueAsNumber;
+                                condition?.prop('disabled',input.prop('disabled') || !(value>0));
                                 minus.prop('disabled',input.prop('disabled') || !(value>0));
                                 plus.prop('disabled',input.prop('disabled') || value>=line.quantity);
                             }
@@ -5049,7 +5063,7 @@ $(function () {
                                 }
                             }).on('wheel',event=>{if(document.activeElement===input[0])event.preventDefault();});
                             refresh();
-                            return {key:line.key,input,lock:disabled=>{input.prop('disabled',disabled);refresh();}};
+                            return {key:line.key,input,condition,lock:disabled=>{input.prop('disabled',disabled);refresh();}};
                         });
                         const update=$('<button type="submit">').text('Preview selected items').appendTo(form);
                         function unlock(){
@@ -5058,7 +5072,12 @@ $(function () {
                             preview.prop('disabled',false);
                             fields.forEach(field=>field.lock(false));
                         }
-                        function compactReview(){
+                        function compactReview(current){
+                            const changes=new Map((current.stock_effects||[]).map(e=>[e.key,e]));
+                            for(const field of fields){
+                                const change=changes.get(field.key);
+                                field.condition?.find('option:first').text(change?.tracked && !change.damaged?'Restock +'+change.restock:'Good');
+                            }
                             if(!draft)return;
                             preview.prop('hidden',true);
                             form.children().prop('hidden',true);
@@ -5069,6 +5088,8 @@ $(function () {
                                 const line=quote.available[index];
                                 if(qty>0){
                                     $('<strong>').text(qty+' × '+line.name).appendTo(summary);
+                                    const effect=changes.get(line.key);
+                                    if(effect)$('<span>').text(impact(effect)).appendTo(summary);
                                     if(line.returned>0)showBalance(summary,line);
                                 }
                                 const balance=Math.round((line.quantity-qty)*1000)/1000;
@@ -5089,7 +5110,7 @@ $(function () {
                         }
                         if(!choosing){
                             offerConfirmation(quote,unlock);
-                            compactReview();
+                            compactReview(quote);
                             if(event.originalEvent?.detail===0)focusReview();
                         }else if(details.is(':visible')){
                             title.attr('tabindex','-1')[0].focus({preventScroll:true});
@@ -5105,7 +5126,8 @@ $(function () {
                         });
                         form.on('submit',async event=>{
                             event.preventDefault();
-                            const selection=fields.map(({key,input})=>({key,quantity:input[0].valueAsNumber})).filter(line=>line.quantity>0);
+                            const selection=fields.map(({key,input,condition})=>({key,quantity:input[0].valueAsNumber,
+                                ...(condition?.val()==='damaged'?{condition:'damaged'}:{})})).filter(line=>line.quantity>0);
                             if(!selection.length){
                                 status.text('Choose at least one item to return.');
                                 if(fields.length)focusReview(fields[0].input.attr({'aria-invalid':'true','aria-describedby':status[0].id}));
@@ -5118,7 +5140,7 @@ $(function () {
                                 const partial=await request(endpoint,{selection,refund_turn:payload.refund_turn,expected_return_count:quote.expected_return_count,expected_version:quote.expected_version ?? draft?.expected_version});
                                 if(!active())return;
                                 offerConfirmation(partial,unlock);
-                                compactReview();
+                                compactReview(partial);
                                 status.text('Refund for selected items: '+partial.currency+' '+Number(partial.return_amount).toFixed(partial.currencyDigits ?? 2)+'.');
                                 if(details[0].isConnected && details.is(':visible')){
                                     const bounds=feed[0].getBoundingClientRect();
@@ -5143,7 +5165,7 @@ $(function () {
             }
             const href='#/sales/'+payload.receipt_context+(returning?'/return':'/edit');
             const label=returning?i18n.t('lang_return_sale','Return Sale'):i18n.t('lang_edit_this_bill','Edit this bill');
-            const saleLink=recordLink(actions,href,label).on('click',event=>{
+            const saleLink=recordLink(actions,href,label).prop('hidden',!!payload.refund_request?.damage).on('click',event=>{
                 if(!event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey)setOpen(false);
             });
         }

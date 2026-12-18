@@ -16531,6 +16531,105 @@ if(process.env.DELIVERY_WEB_PROOF)for(const width of [320,390,768,1440])test('we
   fs.writeFileSync(path.join(dir,'GoodsWeb-'+width+'.json'),JSON.stringify({width,question,result,tea,milk,owner,before,after,events,screens},null,2));
 });
 
+test('damaged return retains condition when another conversation opens the same sale',async()=>{
+  const {sku,before,snapshot}=await prepareRefundTask('history');
+  const result=await ask('Please take back broken items from my latest bill');
+  assert.equal(result.intent,'sale_return');
+  assert.equal(result.refund_request.damage,true);
+  const route='receipts/'+result.receipt_context+'/refund-preview';
+  const other=await ask('refund my latest bill');
+  const choose=turn=>post(route,{refund_turn:turn,choose_only:true});
+  assert.equal((await choose(other.refund_turn)).damage_requested,undefined);
+  const prior=await choose(result.refund_turn);
+  assert.equal(prior.damage_requested,true);
+  assert.deepEqual(prior.stock_effects,[]);
+  assert.equal(prior.review_id,undefined);
+  const body={refund_turn:result.refund_turn,expected_return_count:0,selection:[{key:String(sku),quantity:1}]};
+  await post(route,body,{status:409});
+  body.selection[0].condition='damaged';
+  const quote=await post(route,body);
+  assert.equal(quote.stock_effects[0].restock,0);
+  assert.deepEqual(await snapshot(),before);
+});
+
+test('damaged return excludes only selected goods from resale and requires renewed inventory permission',async()=>{
+  const ids=await Promise.all(['A','B'].map(code=>item('DAM-'+code,{name:'Bottle '+code,selling_price:20,tax_type:'inclusive',available_quantity:8})));
+  await call('/api/sales',{method:'POST',body:{sales_total:40,payment_mode:'Cash',multi_payment:{Cash:40},
+    billing_transaction_id:'condition-review',items:ids.map((id,i)=>({item_id:String(id),item_name:'Bottle '+i,item_quantity:1,
+      item_price_total:20,sale_inline_item_price:20,tax:0,tax_type:'inclusive'}))}});
+  await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$addToSet:{allowed_actions:'sale_refund'}},{upsert:true});
+  const read=()=>db.collection('sales').findOne({...scope,billing_transaction_id:'condition-review'});
+  const stock=()=>Promise.all(ids.map(async id=>(await db.collection('items').findOne({_id:id})).available_quantity));
+  const sale=await read(),route='receipts/'+sale._id+'/refund-';
+  const selection=ids.map(id=>({key:String(id),quantity:1}));
+  const preview=(lines,status=200)=>post(route+'preview',{selection:lines,expected_return_count:0},{status});
+  await preview([{...selection[0],condition:'unknown'}],400);
+  const ordinary=await preview(selection);
+  selection[0].condition='damaged';
+  const review=await preview(selection);
+  assert.deepEqual(review.stock_effects.map(e=>[e.damaged,e.restock]),[[true,0],[false,1]]);
+  const confirm=(id,status=200)=>post(route+'confirm',{review_id:id,condition:'good',selection:[]},{status});
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.item.write':false,role:'cashier',usertype:'cashier'}});
+  await preview(selection,403);
+  await confirm(review.review_id,403);
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.item.write':true,role:'admin',usertype:'admin'}});
+  await db.collection('items').updateOne({_id:ids[1]},{$set:{track_inventory:false}});
+  await confirm(ordinary.review_id,409);
+  await db.collection('items').updateOne({_id:ids[1]},{$set:{track_inventory:true}});
+  assert.deepEqual(await stock(),[7,7]);
+  assert.equal((await read()).items_return.length,0);
+  const first=await confirm(review.review_id);
+  const retry=await confirm(review.review_id);
+  assert.equal(retry.duplicate,true);
+  assert.equal(first.return_id,retry.return_id);
+  assert.deepEqual(await stock(),[7,8]);
+  const saved=await read();
+  assert.equal(saved.items_return_total,40);
+  assert.equal(saved.return_refund_transactions.length,1);
+  const returned=saved.items_return[0].returnArray.returnValue;
+  assert.equal(returned[0].refund_condition,'damaged');
+  assert.equal(returned[0].restocked_quantity,0);
+  const audit=await db.collection('audit_log').find({'details.return_id':first.return_id}).toArray();
+  assert.equal(audit.length,1);
+  assert.equal(audit[0].details.items[0].condition,'damaged');
+  if(process.env.ASSIST_DAMAGE_DIR)fs.writeFileSync(path.join(process.env.ASSIST_DAMAGE_DIR,'mixed.json'),
+    JSON.stringify({effects:review.stock_effects,stock:await stock(),refunded:saved.items_return_total,
+      payments:saved.return_refund_transactions.length,first:first.return_id,replay:retry.return_id,audit:audit[0].details.items}));
+});
+if(process.env.ASSIST_DAMAGE_DIR)for(const width of [320,390,768,1440])test('damaged return preview and confirmation at '+width,async t=>{
+  const dir=process.env.ASSIST_DAMAGE_DIR;
+  const {snapshot,before}=await prepareRefundTask('D'+width);
+  const prompt='Return damaged tea from the last sale';
+  const {page,panel,root,approve,waitText,audit}=await openReviewWidget(t,width,dir,prompt,'Choose items to return');
+  const picker=root+' .assist-condition';
+  await page.waitForSelector(picker);
+  assert.equal(await page.$(approve),null);
+  assert.equal(await page.$eval(root+' input',e=>e.valueAsNumber),0);
+  assert.equal(await page.$eval(picker,e=>e.value),'damaged');
+  await page.click(root+' [data-refund-step="1"]');
+  await page.click(root+' [data-refund-step="1"]');
+  await page.select(picker,'good');
+  await page.select(picker,'damaged');
+  assert.equal(await page.$(approve),null);
+  await page.click(root+' button[type=submit]');
+  await waitText(approve,'33.33');
+  assert.equal(await page.$eval(picker,e=>e.value),'damaged');
+  assert.deepEqual(await snapshot(),before);
+  assert.match(await page.$eval(root,e=>e.innerText),/Damaged · No restock/);
+  await audit('damage');
+  await page.$eval(root,e=>e.scrollIntoView({block:'center'}));
+  assert.ok(await page.$eval(root,e=>e.scrollWidth<=e.clientWidth+1));
+  await panel.screenshot({path:path.join(dir,'Damage-'+width+'.png')});
+  await page.click(approve);
+  await waitText(root,'Refund recorded');
+  await waitText(root,'Damaged units kept out of stock');
+  const after=await snapshot();
+  assert.deepEqual(after,{...before,refunded:33.33,returns:1,payments:1,audit:[33.33]});
+  const trace=await page.evaluate(()=>window.events.map(e=>({route:e.route,status:e.status,answer:e.response?.answer,
+    selection:e.body?.selection,effects:e.response?.stock_effects,amount:e.response?.return_amount})));
+  fs.writeFileSync(path.join(dir,'Damage-'+width+'.json'),JSON.stringify({width,prompt,before,after,trace}));
+});
+
 async function prepareRefundTask(width){
   const name='Assam breakfast tea';
   const sku=await item('TEA-'+width,{name,selling_price:20,tax_type:'inclusive',available_quantity:8});

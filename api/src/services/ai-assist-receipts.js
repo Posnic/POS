@@ -32,6 +32,8 @@ function wholeReceipt(question) {
 }
 
 function reference(question) {
+  if (/^(?:(?:please|can you|i want to)\s+)*(?:refund|return|take back)\s+(?:the\s+)?(?:damaged|broken|defective|faulty|spoiled|expired)\s+.+?\s+(?:from|on|of|against)\s+(?:(?:my|the)\s+)?(?:last|latest|previous|most recent)\s+(?:sales?|bills?|invoices?|receipts?)[.!?]*$/i.test(question.trim()))
+    return {field:'return',damage:true};
   const whole = wholeReceipt(question);
   if (whole) return whole;
   if (/\b(?:cancel|void)\b/i.test(question) && /\b(?:refund|return|money back)\b/i.test(question) &&
@@ -178,8 +180,8 @@ async function refreshReturnHistory(req,rows) {
           payload.presentation=old.presentation;
           payload.answer=bill+' · Preview the selected items again to verify the refund amount.';
         } else {
-          payload.refund_request={selection:[],expected_return_count:sale.items_return};
-          payload.answer=bill+' · Choose the items and quantities from the current receipt.';
+          payload.refund_request={selection:[],expected_return_count:sale.items_return,...(draft.damage ? {damage:true} : {})};
+          payload.answer=bill+(draft.damage ? ' · Choose damaged units to exclude from resale.' : ' · Choose the items and quantities from the current receipt.');
         }
       }
     }
@@ -339,7 +341,7 @@ async function saveRefundFence(req,result,conversation_id,prefs) {
   const turn={conversation_id:retained?conversation_id:String(new ObjectId()),nonce:require('node:crypto').randomUUID()};
   const draft=result.refund_request;
   await reviews.replaceOne({_id:refundFenceId(req,result.receipt_context)},{
-    turn,retained,manual:draft?.selection?.length===0,
+    turn,retained,manual:draft?.selection?.length===0,damage:draft?.damage===true,
     selection:selectionDigest(draft?.selection),count:draft?.expected_return_count,
     expires:new Date(Date.now()+30*60000)
   },{upsert:true});
@@ -353,10 +355,10 @@ async function currentRefundTurn(req, turn, id, fence) {
   if (!turn || typeof turn.nonce!=='string' || typeof turn.conversation_id!=='string') return false;
   if(fence && !fence.retained && fence.turn.nonce===turn.nonce &&
       fence.turn.conversation_id===turn.conversation_id)
-    return (await platform.getPreferences(req)).store_conversations===false;
+    return (await platform.getPreferences(req)).store_conversations===false ? {damage:fence.damage} : null;
   const last=await platform.previousAnswer(req,turn.conversation_id,{requireLastMessage:true});
   return last?.intent==='sale_return' && last.receipt_context===String(id) &&
-    last.refund_turn?.nonce===turn.nonce;
+    last.refund_turn?.nonce===turn.nonce && {damage:last.refund_request?.damage===true};
 }
 
 async function previewRefund(req, res) {
@@ -365,7 +367,8 @@ async function previewRefund(req, res) {
   const fence=await refundFence(db,req,saleId);
   const legacy=req.body?.refund_turn===undefined;
   const turn=legacy?fence?.turn:req.body.refund_turn;
-  if ((!legacy || fence) && !await currentRefundTurn(req,turn,saleId,fence))
+  const context=(!legacy || fence) ? await currentRefundTurn(req,turn,saleId,fence) : {};
+  if (!context)
     return res.status(409).json({message:'Use the latest return request in this chat.'});
   const prefs = await platform.getPreferences(req);
   if (!req.assistAccess.cloud || req.assistAccess.restaurant || !allowed(req.user, 'sales', 'read') ||
@@ -379,6 +382,8 @@ async function previewRefund(req, res) {
   const lines = (sale.items || []).filter(line => Number(line.item_quantity) > 0);
   const orderLine = require('../utils/order-line');
   const expectedCount = (sale.items_return || []).length;
+  const canExclude = allowed(req.user,'item','write') && req.body?.client?.surface !== 'mobile';
+  const damaged = new Set();
   let selected = lines;
   if (req.body?.selection !== undefined) {
     if (req.body.expected_return_count !== expectedCount)
@@ -394,14 +399,26 @@ async function previewRefund(req, res) {
       if (!line || !Number.isFinite(quantity) || quantity <= 0 || quantity > Number(line.item_quantity) ||
           Math.abs(Math.round(quantity*1000)-quantity*1000)>1e-8)
         return res.status(400).json({message:'Choose an available quantity for each receipt line.'});
+      if (entry.condition !== undefined && entry.condition !== 'damaged')
+        return res.status(400).json({message:'Choose a supported return condition.'});
+      if (entry.condition === 'damaged') {
+        if (!canExclude) return res.status(403).json({message:'Item write access is required for damaged returns on the web.'});
+        damaged.add(entry.key);
+      }
       byKey.delete(entry.key);
       selected.push({...line,item_quantity:quantity});
     }
   }
+  if (context.damage && !canExclude)
+    return res.status(403).json({message:'Review damaged goods on the web with item write permission.'});
+  if (context.damage && !req.body?.choose_only && !damaged.size)
+    return res.status(409).json({message:'Mark the damaged items before previewing, or start a new return.'});
   const branch = await db.collection('branches').findOne({ _id:filter.branch_id, license:filter.license }, {projection:{currency:1,register:1,cash_register_enable:1}});
   await require('../controllers/sales.controller').ensureContext(req);
   const result = await require('./sale.service').returnSalesOrder({
-    sales_id: String(sale._id), items_return: selected,
+    sales_id: String(sale._id), items_return: selected.map(line=>({
+      ...line, refund_condition:damaged.has(orderLine.key(line)) ? 'damaged' : undefined
+    })),
     expected_return_count: expectedCount,
     round_off_check: Number(sale.sales_round_off || 0) !== 0,
   }, { preview:true });
@@ -409,6 +426,9 @@ async function previewRefund(req, res) {
   if (refundVersion.version(sale)!==result.data.receipt_version ||
       (req.body?.expected_version!==undefined && req.body.expected_version!==result.data.receipt_version))
     return res.status(409).json({message:'The receipt changed. Ask for a new return review.'});
+  const effects = new Map(result.data.stock_effects.map(effect=>[effect.key,effect]));
+  if (selected.some(line=>!effects.has(orderLine.key(line))))
+    return res.status(409).json({message:'Review the item identities in Sales History.'});
   const labels = await refundLabels(db,filter,lines,orderLine);
   const mobile = req.body?.client?.surface === 'mobile';
   // Handsets show selected lines again on a separate confirmation screen.
@@ -438,12 +458,20 @@ async function previewRefund(req, res) {
         receipt:sale.sales_id,currency,currencyDigits:result.data.currencyDigits
       },
       count:expectedCount, amount:result.data.return_amount, receiptVersion:result.data.receipt_version,
-      lines:selected.map(line=>({item_id:orderLine.product(line), ...orderLine.identity(line), item_quantity:line.item_quantity})),
+      lines:selected.map(line=>{
+        const effect=effects.get(orderLine.key(line));
+        return {item_id:orderLine.product(line), ...orderLine.identity(line), item_quantity:line.item_quantity,
+          reviewed_restock:effect.restock, reviewed_tracking:effect.tracked,
+          ...(effect.damaged ? {refund_condition:'damaged'} : {})};
+      }),
       rounded:Number(sale.sales_round_off || 0)!==0,
       expires:new Date(Date.now()+15*60000) });
     reviewId=String(review.insertedId);
   }
   const {receipt_version, line_balances, ...quote} = result.data;
+  quote.can_mark_damaged=canExclude;
+  if (context.damage) quote.damage_requested=true;
+  if (req.body?.choose_only) quote.stock_effects=[];
   const balances = new Map(line_balances.map(row => [row.key, row]));
   const available = lines.map(line => {
     const key = orderLine.key(line), quantity = Number(line.item_quantity);
@@ -477,6 +505,9 @@ async function resolveRefund(req,res,readOnly) {
   const review=await db.collection('assist_refund_reviews').findOne({_id:new ObjectId(req.body.review_id),
     sale:saleId, session:access.session(req), expires:{$gt:new Date()}});
   if (!review) return res.status(409).json({message:'Preview the refund again.'});
+  const hasDamage=review.lines?.some(line=>line.refund_condition==='damaged');
+  if (hasDamage && !allowed(req.user,'item','write'))
+    return res.status(403).json({message:'Item write access is required for damaged returns.'});
   const filter=await saleFilter(req,db,{includeFullyReturned:true});
   const sale=await db.collection('sales').findOne({...filter,_id:saleId},{projection:{
     ...refundVersion.projection,sale_process:1,cashregister_id:1,
@@ -522,7 +553,7 @@ async function resolveRefund(req,res,readOnly) {
     return res.status(409).json({message:'Resume your register before recording this refund.'});
   if (readOnly) return res.json({type:'success',data:{state:'ready',summary}});
   req.body={sales_id:String(saleId),items_return:review.lines,expected_return_count:review.count,
-    round_off_check:review.rounded,return_register_id:register,reason:'Confirmed in AI Assist'};
+    round_off_check:review.rounded,return_register_id:register,reason:hasDamage?'Damaged goods excluded from resale':'Confirmed in AI Assist'};
   req.assistRefundReviewId=review._id;
   req.assistExpectedRefund=review.amount;
   req.assistRefundVersion=review.receiptVersion;
@@ -624,6 +655,8 @@ async function propose(req, question, ref, prefs) {
         ? 'Open Sales History, select the intended bill and choose Return Sale. Review the remaining quantities and refund before confirming.'
         : 'Open Sales History, select the intended bill and choose Edit this bill. Posnic Cloud can look up the bill for you.';
       result.cloud_offer = req.assistAccess.state === 'expired' ? 'renew' : 'signup';
+    } else if (returning && ref.damage && (!allowed(req.user,'item','write') || req.body.client?.surface==='mobile')) {
+      result.answer='For damaged goods, use AI Assist on the web with item write permission. Keep these goods out of sellable stock.';
     } else if (ref.clarifyOperation) {
       result.answer = 'Do you want to refund a completed sale or cancel an unpaid order? For a refund, specify the bill and which items to return.';
       result.mode = 'clarification';
@@ -742,7 +775,10 @@ async function propose(req, question, ref, prefs) {
           ? (currentId ? 'This receipt could not be found in your sales history.' : 'No recorded sale was found in this outlet.')
           : 'There are no recorded sales available to edit in this outlet.';
     }
-    if (result.refund_request) {
+    if (ref.damage && result.intent==='sale_return' && result.receipt_context) {
+      result.refund_request={selection:[],damage:true};
+      result.answer='Choose the damaged items and quantities. Damaged units will stay out of sellable stock. Review the refund before confirming.';
+    } else if (result.refund_request) {
       result.answer = result.refund_request.selection.length
         ? keepSummary || 'Review the selected items and quantities before confirming the refund.'
         : ref.fromModel && !ref.goods

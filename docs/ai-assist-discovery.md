@@ -453,3 +453,24 @@ Use the opaque line key for selection. After a partial return, request a fresh
 preview before the next confirmation. The server retains authority over the
 amount, receipt version, approval and allowed quantities. Display balances
 are informational and must never be submitted as authority for a refund.
+
+### Damaged goods in the web refund review
+
+For a damaged return from the latest sale, AI Assist starts with zero units
+selected. Choose the returned quantities and review each line's condition.
+For a mixed-condition SKU, return the damaged quantity first and start a new
+review for the sellable units. Separate damaged goods physically. This flow
+does not create a disposal order or a separate loss journal.
+
+The existing receipt refund preview accepts `condition: "damaged"` on selected
+lines. Omit the field for ordinary returns. Check `can_mark_damaged` before
+offering the option. On a quantity-only chooser, `stock_effects` is empty.
+A priced review includes the line key, tracking flag, damage flag and planned
+restock in inventory units. Require a fresh preview after edits. A damaged
+return needs item write access in addition to normal refund authority.
+Native mobile users should use the web review for damaged goods.
+
+Confirmation uses the server-held review. Damaged units are excluded from
+restocking and marked in the saved return and refund audit. A changed tracking
+policy invalidates the reviewed effect. Reconcile uncertain responses through
+refund status before retrying the same confirmation.

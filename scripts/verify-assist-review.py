@@ -2405,6 +2405,51 @@ def verify(archive):
                                     == [16.67,33.33], "Refund confirmation amounts")
             check_return_balances()
 
+        damage_root = "Retest/damaged-goods/"
+        if 'id="proof114"' in page or any(k.startswith(damage_root) for k in names):
+            def check_damage():
+                for width in (320,375,390,414,568,844,768,1024,1280,1440,1920):
+                    key=damage_root+f"keyboard/KeyRefund-{width}"
+                    row=read(key+".json")
+                    require(row["before"]==row["reviewed"] and row["after"]["stock"]==6 and
+                            row["after"]["audit"]==[16.67] and row["width"]==width and
+                            [s["stage"] for s in row["steps"]]==["review","error","partial","saved"] and
+                            all(s["visible"] and s["focused"] and key+"-"+s["stage"]+".png" in names
+                                for s in row["steps"]), "Keyboard return review")
+                revision = archive.read(damage_root+"revision.txt").decode()
+                require(re.fullmatch("[a-f0-9]{40}",revision) and revision in page and
+                        'id="proof114"' in page, "Damage review identity")
+                for env, count in (("release",40),("replica",15)):
+                    root=damage_root+env+"/"
+                    suite=archive.read(root+"ui.tap").decode().splitlines()
+                    require({f"# pass {count}", "# fail 0", "# skipped 0", "# cancelled 0"} <= set(suite)
+                            and not any(row.startswith("not ok ") for row in suite)
+                            and sum(" - damaged return " in row for row in suite)==6, "Damaged return tests")
+                    mixed=read(root+"mixed.json")
+                    require(mixed["first"] and mixed["first"]==mixed["replay"] and mixed["payments"]==1
+                            and mixed["stock"]==[7,8] and mixed["refunded"]==40 and
+                            [(e["key"],e["damaged"],e["restock"]) for e in mixed["effects"]]==
+                            [(mixed["audit"][0]["item_id"],True,0),(mixed["audit"][1]["item_id"],False,1)]
+                            and mixed["audit"][0]["condition"]=="damaged" and
+                            mixed["audit"][0]["restocked_quantity"]==0, "Mixed return stock and audit")
+                    for width in (320,390,768,1440):
+                        key=root+f"Damage-{width}"
+                        report=read(key+".json")
+                        trace=report["trace"]
+                        require(report["width"]==width and report["prompt"] and
+                                digest(archive.read(key+".png")) in images and
+                                not read(root+f"Audit-{width}-damage.json")["violations"], "Damage screen")
+                        require([e["route"].split("/")[-1] for e in trace]==
+                                ["access","ask","refund-preview","refund-preview","refund-confirm"] and
+                                all(e["status"]==200 for e in trace) and trace[1]["answer"] and not trace[2]["effects"]
+                                and trace[3]["selection"]==[dict(key=trace[3]["effects"][0]["key"],quantity=2,condition="damaged")]
+                                and trace[3]["effects"][0]["damaged"] and trace[3]["effects"][0]["restock"]==0
+                                and trace[3]["amount"]==trace[4]["amount"]==33.33, "Damaged item authorization and amount")
+                        require(report["before"]==dict(stock=5,paid=50,refunded=0,payments=0,returns=0,audit=[])
+                                and report["after"]==dict(stock=5,paid=50,refunded=33.33,payments=1,returns=1,audit=[33.33]),
+                                "Damaged item should not re-enter sellable stock")
+            check_damage()
+
         for name, start, stop, step in (("Cash previews", 0, 100, 2), ("Receipts", 1, 100, 2), ("Combined", 0, 100, 1)):
             row = f"<tr><td>{name}</td>"
             for records in (attempts, replay):

@@ -5135,6 +5135,7 @@ class SalesRepository {
       const returnObjId = new MongooseObjectId();
       const returnId = 'RFS' + returnObjId.toHexString();
       const itemsReturn = [];
+      const effects = [];
       let itemsTotalAmount = 0;
 
       const available = { $ifNull: ['$available_quantity', 0] };
@@ -5208,11 +5209,18 @@ class SalesRepository {
         const taxAmount = components.tax_amount ?? (igst || cgst + sgst);
         const taxValue = toNumberSafe(taxSource, 0);
 
+        // Only a server-held Assist review can change the native restock policy.
+        const damaged = (preview || expectedRefund !== undefined) && item.refund_condition === 'damaged';
+        const tracked = itemDoc.track_inventory === true || itemDoc.track_inventory === 'true';
+        const restock = tracked && !damaged
+          ? require('../helpers/selling-units').stockQuantity(originalLine || item, qty) : 0;
+        effects.push({key:normalizeReturnItemKey(item), tracked, restock, damaged});
         const returnPrefixId = `${returnId}-${itemsReturn.length + 1}`;
 
         itemsReturn.push({
           unit_conversion: originalLine && originalLine.unit_conversion,
           item_status: process,
+          ...(damaged ? {refund_condition:'damaged', restocked_quantity:0} : {}),
           return: returnFlag,
           item_name: originalLine?.item_name || item.item_name,
           item_sku:
@@ -5319,7 +5327,10 @@ class SalesRepository {
       const receiptVersion = preview || expectedVersion
         ? require('../utils/refund-version').version(saleDocument)
         : undefined;
-      if (expectedRefund !== undefined && (round(returnItemsTotalAmount, currencyDigits) !== expectedRefund || receiptVersion !== expectedVersion ||
+      const changedStock = expectedRefund !== undefined && returnItems.some((line,i) =>
+        line.reviewed_restock !== undefined && (line.reviewed_restock !== effects[i]?.restock ||
+          line.reviewed_tracking !== effects[i]?.tracked));
+      if (expectedRefund !== undefined && (changedStock || round(returnItemsTotalAmount, currencyDigits) !== expectedRefund || receiptVersion !== expectedVersion ||
           !['paid','completed'].includes(String(saleDocument.payment_status).toLowerCase()))) {
         await releaseReturnLock();
         return {status:false,statusCode:409,message:'The refund changed. Preview it again before confirming.'};
@@ -5330,6 +5341,7 @@ class SalesRepository {
           return_amount: round(returnItemsTotalAmount, currencyDigits),
           expected_return_count: priorCount, receipt_version:receiptVersion,
           // Use the same line identity and precision as the over-return check.
+          stock_effects: effects,
           line_balances: Array.from(remainingQtyByItem, ([key, remaining]) => {
             const returned = previouslyReturnedQtyByItem.get(key) || 0;
             return { key, remaining, returned, purchased: roundQty(remaining + returned) };
@@ -5412,6 +5424,7 @@ class SalesRepository {
         const stockLogsRepository = new StockLogsRepository();
 
         for (const item of returnItems) {
+          if (expectedRefund !== undefined && item.refund_condition === 'damaged') continue;
           const rawItemId = item.item_id || item.item || item.id;
           if (!rawItemId || !MongooseObjectId.isValid(String(rawItemId))) {
             continue;
@@ -5850,6 +5863,7 @@ class SalesRepository {
           currencyDigits,
           return_amount: round(returnItemsTotalAmount, currencyDigits),
           returned_items: itemsReturn.map((item) => ({
+            ...(item.refund_condition ? {condition:item.refund_condition, restocked_quantity:0} : {}),
             item_id: item.item_id,
             item_name: item.item_name,
             quantity: item.item_quantity,
