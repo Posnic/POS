@@ -2304,6 +2304,59 @@ def verify(archive):
                                 answer=trace[i]["answer"]) for i in (0,1,2,12,13)], "Receipt chat replay")
             check_count_context()
 
+        usage_root = "Retest/inference-meter/"
+        if 'id="proof112"' in page or any(k.startswith(usage_root) for k in names):
+            def check_provider_usage():
+                from decimal import Decimal
+                def raw(name):
+                    return archive.read(usage_root + name)
+                full = workflow_rows(raw("full.tap").decode())
+                test = "Google usage reconciles model defaults, reasoning, incomplete statements and monthly limits"
+                require('id="proof112"' in page and raw("revision.txt").decode() in page and
+                        full[:-2] == rows101 and full[-2]["title"] ==
+                        "receipt counts follow period and tender corrections without changing the measure" and
+                        full[-1]["title"] == test and [r["title"] for r in workflow_rows(raw("meter.tap").decode())] == [test]
+                        and [r["title"] for r in workflow_rows(raw("live.tap").decode())] ==
+                        ["concurrent receipt lookups reconcile provider attempts, usage and empty replies"],
+                        "Inference meter workflow revision")
+                live = read(usage_root + "live.json")
+                verify_meter_load(live, True)
+                for kind, field in (("input","in"),("output","out")):
+                    price = read(usage_root + kind + ".json")
+                    offer, = price["terms"]["OnDemand"].values()
+                    rate, = offer["priceDimensions"].values()
+                    require(price["product"]["sku"] == live["pricing"][kind+"Sku"] and
+                            price["product"]["attributes"]["regionCode"] == "ap-south-1" and
+                            price["product"]["attributes"]["usagetype"] == live["pricing"][kind+"UsageType"] and
+                            rate["unit"] == "1K tokens" and Decimal(rate["pricePerUnit"]["USD"])*1000 ==
+                            Decimal(str(live["pricing"][field])), "Bedrock price lookup")
+                require(live["usd"]/24 == live["usdPerCompletion"] and
+                        f'data-rate="{live["usdPerCompletion"]}"' in page, "Per-request estimate")
+                old = read(usage_root + "before/meter.json")["results"][0]
+                data = read(usage_root + "meter.json")
+                rows = data["results"]
+                model = "gemini-3.1-flash-lite"
+                require(old["metadata"] == rows[0]["metadata"] and not old["onlyAnswer"] and
+                        old["usage"]["input"] + old["usage"]["output"] == 106 and
+                        data["requests"] == [{"model":model,"max":4000}]*9 and len(rows) == 16,
+                        "Google baseline and model")
+                incoming = outgoing = 0
+                for row in rows[:3]:
+                    counts = row["metadata"]
+                    incoming += counts["promptTokenCount"] + counts.get("toolUsePromptTokenCount",0)
+                    outgoing += counts.get("candidatesTokenCount",0) + counts.get("thoughtsTokenCount",0)
+                    cost = (incoming*25 + outgoing*150)*88
+                    require(row["usage"]["micro"] == cost and row["usage"]["model"] == model and
+                            row["usage"]["input"] == incoming and row["usage"]["output"] == outgoing,
+                            "Google ledger accumulation")
+                require([r["onlyAnswer"] for r in rows] == [True,True]+[False]*14 and
+                        [r["ok"] for r in rows] == [True,True]+[False]*14 and
+                        [r["sent"] for r in rows] == [1]*3+[1,0]*6+[0] and
+                        all(r["usage"] is None for r in rows[3:-1]) and rows[-1]["usage"] == rows[2]["usage"] and
+                        data["managedUsage"] == dict(price={"in":0.25,"out":1.5},held=54,released=0,
+                            state="reconciled",micro=1496000,actual=1496000), "Provider budget and replay")
+            check_provider_usage()
+
         for name, start, stop, step in (("Cash previews", 0, 100, 2), ("Receipts", 1, 100, 2), ("Combined", 0, 100, 1)):
             row = f"<tr><td>{name}</td>"
             for records in (attempts, replay):

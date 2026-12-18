@@ -97,7 +97,7 @@ async function ensureAccount(context) {
   return account;
 }
 
-async function reserve(context, { feature, model, promptChars, maxOutputTokens }) {
+async function reserve(context, { feature, model, provider, promptChars, maxOutputTokens }) {
   const key = scope(context);
   const db = await BaseModel.getDb();
   const account = await ensureAccount(context);
@@ -105,7 +105,7 @@ async function reserve(context, { feature, model, promptChars, maxOutputTokens }
     account.currency && account.exchange_rate
       ? { code: account.currency, rate: account.exchange_rate }
       : await budget.currencyOf(context);
-  const unitPrice = { ...budget.priceFor(model) };
+  const unitPrice = { ...budget.priceFor(model, provider) };
   const worstMinor = Math.max(
     1,
     Math.ceil(

@@ -38276,3 +38276,78 @@ test('receipt counts follow period and tender corrections without changing the m
     history:history.messages.filter(m=>m.role==='assistant').map(m=>m.payload.answer),
     staff:staff.answer,denial:denial.message,before:rows.map(project),after:after.map(project)},null,2));
 });
+
+test('Google usage reconciles model defaults, reasoning, incomplete statements and monthly limits',async t=>{
+  const ai=require('../../src/services/ai.service'),budget=require('../../src/services/ai-budget');
+  const model='gemini-3.1-flash-lite';
+  const ctx={licenseId:String(new ObjectId()),branchId:String(new ObjectId())};
+  let cap=100,chosen='';
+  t.mock.method(ai._repo(),'resolveGroup',async group=>({status:true,data:{values:
+    group==='preferences'?{ai_provider:'google',ai_model:chosen,ai_monthly_cap:cap}:
+    group==='secrets'?{ai_api_key:'fixture'}:{}}}));
+  const requests=[],results=[];
+  let reply;
+  t.mock.method(global,'fetch',async(target,opts)=>{
+    const body=JSON.parse(opts.body);
+    requests.push({model:new URL(target).pathname.split('/').pop().split(':')[0],max:body.generationConfig.maxOutputTokens});
+    return Response.json(reply);
+  });
+  const usage=async(context)=> {
+    const filter={license:context.licenseId,branch_id:context.branchId};
+    const r=await db.collection('ai_usage').findOne(filter);
+    return r && {calls:r.calls,input:r.tokens_in,output:r.tokens_out,model:r.last_model,
+      micro:r.cost_minor*1e6+r.cost_microminor_adjustment};
+  };
+  async function run(name,metadata,parts,context=ctx){
+    reply={usageMetadata:metadata,candidates:[{content:{parts}}]};
+    const start=requests.length;
+    const r=await ai.ask({feature:'description',prompt:'Describe tea'},context);
+    results.push({name,metadata,ok:r.status,onlyAnswer:r.data?.text==='Tea',sent:requests.length-start,usage:await usage(context)});
+    if(process.env.GOOGLE_PROOF)fs.writeFileSync(process.env.GOOGLE_PROOF,JSON.stringify({requests,results},null,2));
+    return r;
+  }
+  const final={text:'Tea'},hidden={thought:true,text:'fixture marker'};
+  const normal={promptTokenCount:100,candidatesTokenCount:6,thoughtsTokenCount:90,toolUsePromptTokenCount:4,totalTokenCount:200};
+  const first=await run('reasoning',normal,[hidden,final]);
+  assert.equal(first.data?.text==='Tea',true);
+  assert.deepEqual(requests[0],{model,max:4000});
+  assert.deepEqual(await usage(ctx),{calls:1,input:104,output:96,model,micro:1496000});
+  chosen=model;
+  cap=0.56;
+  assert.equal((await run('plain',{promptTokenCount:100,candidatesTokenCount:10},[final])).status,true);
+  assert.equal((await run('empty',{promptTokenCount:100,thoughtsTokenCount:12,totalTokenCount:112},[hidden])).status,false);
+  assert.deepEqual(await usage(ctx),{calls:3,input:304,output:118,model,micro:2226400});
+  for(const [i,patch] of [{totalTokenCount:201},{thoughtsTokenCount:-1},{toolUsePromptTokenCount:'4'},
+    {thoughtsTokenCount:1.5},{candidatesTokenCount:null},{thoughtsTokenCount:Number.MAX_SAFE_INTEGER}].entries()){
+    const outlet={...ctx,branchId:String(new ObjectId())};
+    const r=await run('invalid-'+i,{...normal,...patch},[final],outlet);
+    assert.equal(r.status,false);
+    assert.equal(await usage(outlet),null);
+    const blocked=await run('reserved-'+i,normal,[final],outlet);
+    assert.equal(blocked.status,false);
+    assert.equal(results.at(-1).sent,0);
+  }
+  cap=0.5;
+  assert.equal((await run('over budget',normal,[final])).status,false);
+  assert.equal(results.at(-1).sent,0);
+  assert.equal(requests.length,9);
+  assert.deepEqual(budget.priceFor(model,'google'),{in:0.25,out:1.5});
+  assert.deepEqual(budget.priceFor('gemini-2.5-flash-lite','google'),{in:0.1,out:0.4});
+  assert.notDeepEqual(budget.priceFor(model,'openai'),budget.priceFor(model,'google'));
+  const managed=require('../../src/services/managed-ai-credits.service');
+  const account={license:ctx.licenseId,month:budget.monthKey()};
+  await db.collection(managed.COLLECTION).insertOne({...account,allowance_minor:100,used_minor:0,reserved_minor:0,
+    currency:'INR',exchange_rate:88,holds:{}});
+  const reservation=await managed.reserve(ctx,{feature:'description',provider:'google',model,promptChars:312,maxOutputTokens:4000});
+  assert.equal(reservation.ok,true);
+  const booked=await db.collection(managed.COLLECTION).findOne(account);
+  assert.equal(booked.reserved_minor,54);
+  const settle=()=>managed.reconcile(ctx,reservation,{model,tokensIn:104,tokensOut:96});
+  await Promise.all([settle(),settle()]);
+  const balance=await db.collection(managed.COLLECTION).findOne(account);
+  const audit=await db.collection(managed.RESERVATIONS).findOne({_id:reservation.id});
+  const managedUsage={price:audit.unit_price,held:booked.reserved_minor,released:balance.reserved_minor,
+    state:audit.status,micro:balance.used_microminor,actual:audit.actual_microminor};
+  assert.deepEqual(managedUsage,{price:{in:0.25,out:1.5},held:54,released:0,state:'reconciled',micro:1496000,actual:1496000});
+  if(process.env.GOOGLE_PROOF)fs.writeFileSync(process.env.GOOGLE_PROOF,JSON.stringify({requests,results,managedUsage},null,2));
+});

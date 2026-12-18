@@ -64,7 +64,14 @@ const PRICES = {
 const FALLBACK_PRICE = { in: 5, out: 25 };
 const REALTIME_FALLBACK_MODEL = 'gpt-realtime';
 
-function priceFor(model) {
+function priceFor(model, provider) {
+  // Native generateContent, standard text/image input, USD per million.
+  // https://ai.google.dev/gemini-api/docs/pricing (checked 2026-12-18).
+  if (provider === 'google') {
+    if (model === 'gemini-3.1-flash-lite') return {in:0.25, out:1.5};
+    if (model === 'gemini-2.5-flash-lite') return {in:0.1, out:0.4};
+    return FALLBACK_PRICE;
+  }
   const name = String(model || '');
   if (
     name === BEDROCK_PRICE.model &&
@@ -195,8 +202,8 @@ const monthKey = (at = new Date()) =>
  * @param {{model: string, tokensIn: number, tokensOut: number, rate?: number}} call
  *   `rate` is units of the shop's currency per US dollar; absent means rupees.
  */
-function costMinor({ model, tokensIn, tokensOut, rate }) {
-  const price = priceFor(model);
+function costMinor({ model, provider, tokensIn, tokensOut, rate }) {
+  const price = priceFor(model, provider);
   const usd = ((Number(tokensIn) || 0) * price.in + (Number(tokensOut) || 0) * price.out) / 1e6;
   const perDollar = Number(rate) > 0 ? Number(rate) : USD_TO_INR;
   return Math.round(usd * perDollar * 100);
@@ -215,8 +222,8 @@ function decimalFraction(value) {
 
 // Managed allowances retain sub-cent usage between calls. Rounding each small
 // RAG answer to whole cents would make an unlimited number of calls appear free.
-function costMicrominor({ model, tokensIn, tokensOut, rate, unitPrice }) {
-  const price = unitPrice || priceFor(model);
+function costMicrominor({ model, provider, tokensIn, tokensOut, rate, unitPrice }) {
+  const price = unitPrice || priceFor(model, provider);
   if (![price.in, price.out].every((value) => Number.isFinite(value) && value >= 0))
     throw new Error('Invalid model unit price.');
   const perDollar = Number(rate) > 0 ? Number(rate) : USD_TO_INR;
@@ -439,11 +446,11 @@ async function releaseHold({ _id, token, amount }) {
  * `calls` is one unless said otherwise: a stretch of voice line is metered
  * as seconds on the call that opened it, not as a call of its own.
  */
-async function record({ feature, model, tokensIn, tokensOut, payer, seconds, calls, hold }, context) {
+async function record({ feature, model, provider, tokensIn, tokensOut, payer, seconds, calls, hold }, context) {
   const db = await BaseModel.getDb();
   const currency = hold?.currency || await currencyOf(context);
-  const minor = costMinor({ model, tokensIn, tokensOut, rate: currency.rate });
-  const precise = costMicrominor({ model, tokensIn, tokensOut, rate: currency.rate });
+  const minor = costMinor({ model, provider, tokensIn, tokensOut, rate: currency.rate });
+  const precise = costMicrominor({ model, provider, tokensIn, tokensOut, rate: currency.rate });
   const callCount = calls == null ? 1 : Number(calls) || 0;
   await db.collection(usageCollection).updateOne(
     { ...(hold?.window || scope(context)), feature: String(feature || 'unknown') },

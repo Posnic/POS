@@ -333,6 +333,21 @@ For `pricing_version: 1`, each `line_total` already includes line tax and line d
 
 Keep pricing fields read-only. When amounts conflict, show the operator a warning and request a fresh review before confirmation. Never post a browser-calculated replacement amount. Older unversioned responses may omit line amounts and show only unit prices.
 
+## Google usage and budgets
+
+An empty model name on the native Google adapter selects `gemini-3.1-flash-lite`.
+Explicit model IDs stay unchanged. Check [model availability](https://ai.google.dev/gemini-api/docs/deprecations) before selecting a legacy ID.
+
+The spending meter uses [standard text and image prices](https://ai.google.dev/gemini-api/docs/pricing) checked on 18 December 2026.
+The estimated USD costs per million input and output tokens are $0.25 and $1.50 for 3.1 Flash-Lite, and $0.10 and $0.40 for 2.5 Flash-Lite.
+Other Google models use the existing fallback estimate. Actual billing depends on the provider account and discounts.
+
+Prompt tokens include cached inputs. Tool prompt tokens are additional input.
+Reasoning and candidate tokens both count as output. Only answer text goes to the shop.
+When a capped response has incomplete or inconsistent usage, its reservation remains pending.
+A valid usage statement still counts when there is no usable answer.
+See [GenerateContent usage fields](https://ai.google.dev/api/generate-content#UsageMetadata).
+
 ## Follow up on receipt volume
 
 Ask “How many bills today?” and then “And yesterday?” to change the date.

@@ -71,6 +71,25 @@ const MAX_IMAGE_BYTES = 6 * 1024 * 1024;
 const MAX_IMAGES = 6;
 const MAX_PROMPT_CHARS = 24000;
 const MAX_OUTPUT_TOKENS = 4000;
+const GOOGLE_DEFAULT = 'gemini-3.1-flash-lite';
+
+// GenerateContent reports prompt and tool inputs separately, as it does
+// answer and reasoning outputs. A cached prefix is already in the prompt.
+function googleUsage(usage, text) {
+  if (!usage) return {};
+  const { promptTokenCount: prompt, toolUsePromptTokenCount: tools = 0,
+    candidatesTokenCount: answer = 0, thoughtsTokenCount: thoughts = 0,
+    totalTokenCount: total } = usage;
+  const valid = [prompt,tools,answer,thoughts].every(n=>Number.isSafeInteger(n) && n>=0);
+  if (valid && prompt>0 && (!text || answer>0) &&
+      (usage.candidatesTokenCount!==undefined || total!==undefined)) {
+    const tokensIn = prompt + tools;
+    const tokensOut = answer + thoughts;
+    if (Number.isSafeInteger(tokensIn + tokensOut) &&
+        (total===undefined || total===tokensIn + tokensOut)) return {tokensIn,tokensOut};
+  }
+  throw Object.assign(new Error('Incomplete Google usage'), {name:'InvalidProviderUsage'});
+}
 const TIMEOUT_MS = 90000;
 
 /**
@@ -206,7 +225,7 @@ const PROVIDERS = {
   },
 
   /* Google, generateContent. Takes base64 inline, which is what arrives. */
-  async google({ prompt, system, images, key, model }) {
+  async google({ prompt, system, images, key, model, maxTokens = MAX_OUTPUT_TOKENS, timeout = TIMEOUT_MS }) {
     const parts = [
       ...images.map((image) => ({
         inline_data: { mime_type: image.mimeType, data: image.data },
@@ -214,7 +233,7 @@ const PROVIDERS = {
       { text: prompt },
     ];
 
-    const name = model || 'gemini-2.0-flash';
+    const name = model || GOOGLE_DEFAULT;
     const response = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
         name
@@ -225,9 +244,9 @@ const PROVIDERS = {
         body: JSON.stringify({
           contents: [{ parts }],
           ...(system ? { system_instruction: { parts: [{ text: system }] } } : {}),
-          generationConfig: { maxOutputTokens: MAX_OUTPUT_TOKENS },
+          generationConfig: { maxOutputTokens: maxTokens },
         }),
-        signal: AbortSignal.timeout(TIMEOUT_MS),
+        signal: AbortSignal.timeout(timeout),
       }
     );
     if (!response.ok) throw Object.assign(new Error('Provider rejected request'), {
@@ -235,12 +254,10 @@ const PROVIDERS = {
     });
     const body = await response.json();
     const said = body.candidates?.[0]?.content?.parts || [];
-    const usage = body.usageMetadata || {};
-    return {
-      text: String(said.map((part) => part.text || '').join('')).trim(),
-      tokensIn: usage.promptTokenCount,
-      tokensOut: usage.candidatesTokenCount,
-    };
+    const text = said.filter(part=>!part.thought && typeof part.text==='string')
+      .map(part=>part.text).join('').trim();
+    const { tokensIn, tokensOut } = googleUsage(body.usageMetadata, text);
+    return { text, tokensIn, tokensOut };
   },
 };
 
@@ -704,7 +721,9 @@ async function ask(request, context) {
       data: null,
     };
   }
-  const { provider, key, model, cap, enabled } = settings;
+  const { provider, key, cap, enabled } = settings;
+  const model = settings.model || (provider === 'google' ? GOOGLE_DEFAULT : settings.model);
+  const pricing = provider === 'google' ? { provider } : {};
   const mode = modeFor(settings);
 
   /* The Features switch, checked first. A shopkeeper who turned AI off
@@ -760,7 +779,7 @@ async function ask(request, context) {
       // Reserve prompt bytes, message framing and the configured output ceiling.
       // Image token counts depend on provider-specific resizing.
       const room = await budget.withinCap(context, cap, {
-        model,
+        ...pricing, model,
         tokensIn: Buffer.byteLength(prompt + String(request.system || '')) + 128 + images.length * 4096,
         tokensOut: settings.shopOptions?.maxTokens || MAX_OUTPUT_TOKENS,
       });
@@ -786,7 +805,7 @@ async function ask(request, context) {
   try {
     if (mode === 'managed' && !usesIncludedInference(context, feature)) {
       reservation = await managedCredits.reserve(context, {
-        feature,
+        ...pricing, feature,
         model,
         promptChars: require('./ai-managed-input').managedInputAllowance({
           prompt, system: request.system, tools,
@@ -835,6 +854,7 @@ async function ask(request, context) {
           model,
           tokensIn: answer?.tokensIn || 0,
           tokensOut: answer?.tokensOut || 0,
+          ...pricing,
           payer: mode === 'managed' ? 'posnic' : 'shop',
           ...(hold ? { hold } : {}),
         },
