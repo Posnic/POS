@@ -45,6 +45,10 @@ before(async()=>{
       const json=res.json.bind(res);
       res.json=body=>{
         const log={route,status:res.statusCode,ms:Math.round(performance.now()-start)};
+        if(route==='/ask-posnic/access' && req.query.check==='revision'){
+          log.recheck=true;
+          log.revisionOnly=Object.keys(body.data||{}).join(',')==='accessRevision';
+        }
         if(route==='/ask-posnic/ask'){
           log.question=req.body.question;
           log.response=body.data;
@@ -45254,6 +45258,38 @@ if(process.env.ASSIST_ANDROID_PROOF)test('native Android AI Assist against isola
   }});
   if(process.env.ASSIST_ANDROID_CHECKOUT==='1')return androidCheckout(dir);
   const {question,expected,change}=await breakdownFixture('payments');
+  if(process.env.ASSIST_ANDROID_IDLE==='1'){
+    const grant=async read=>{
+      const result=await db.collection('users').updateOne({_id:owner},{$set:{
+        'access.dashboard.financials':true,'access.report.read':true,'access.sales.read':read
+      }});
+      assert.equal(result.matchedCount,1);
+    };
+    const records=()=>fs.readFileSync(path.join(dir,'trace.jsonl'),'utf8').trim().split('\n').map(JSON.parse);
+    await grant(true);
+    fs.writeFileSync(path.join(dir,'ready.json'),JSON.stringify({url,question,expected}));
+    const until=Date.now()+1200000;
+    const wait=async name=>{
+      while(!fs.existsSync(path.join(dir,name)) && Date.now()<until)await new Promise(r=>setTimeout(r,200));
+      assert.ok(fs.existsSync(path.join(dir,name)),name);
+    };
+    await wait('revoke');
+    assert.ok(records().some(r=>r.response?.intent==='payment_mix'));
+    await grant(false);
+    const before=records().length;
+    fs.writeFileSync(path.join(dir,'revoked'),String(before));
+    await wait('finish');
+    const after=records().slice(before);
+    const cleared=JSON.parse(fs.readFileSync(path.join(dir,'cleared.json'),'utf8'));
+    assert.ok(cleared.labels.includes('Search items'));
+    assert.doesNotMatch(cleared.labels.join(' '),/Chat history|INR|KWD|CSV|Payment breakdown/);
+    assert.ok(cleared.observedMs>0 && cleared.observedMs<45000);
+    assert.ok(records().slice(0,before).some(r=>r.recheck && r.revisionOnly && r.status===200));
+    assert.ok(after.some(r=>r.route==='/ask-posnic/access' && r.status===200));
+    assert.ok(after.some(r=>r.route==='/ask-posnic/ask' && r.status===403 && !r.response));
+    assert.ok(!after.some(r=>r.response || r.rows));
+    return;
+  }
   fs.writeFileSync(path.join(dir,'ready.json'),JSON.stringify({url,question,expected}));
   const until=Date.now()+1200000;
   let changed=false,granted=false;
