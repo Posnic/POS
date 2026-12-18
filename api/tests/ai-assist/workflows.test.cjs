@@ -15395,7 +15395,7 @@ async function handsetFixture(t,width,forward,branchId,identity={}){
     if(pathname.endsWith('/users/kioskMobileLogin'))return route.fulfill({json:{token:'local-fixture'}});
     if(pathname.endsWith('/mobile/v1/bootstrap'))return route.fulfill({json:{shop:{...trainingShop,id:'shop1',...identity,...(branchId?{branchId}:{}),
       capabilities:{...trainingShop.capabilities,saleSync:true,aiAssist:true}},items:[]}});
-    if(!/^\/api\/ask-posnic\/(ask|access|reports\/(?:tax|business-health)|schedules(?:\/[a-f0-9]{24}(?:\/(?:pause|run|resume))?)?|checkout\/preview|cash-sales\/(?:search|preview|calculate|[a-f0-9]{24}\/(?:confirm|status|repair-stock))|quotes\/invoice|invoices\/payment|catalog\/[a-f0-9]{24}|reviews\/[a-f0-9]{24}\/(?:confirm|cancel)|supplier-payments\/(?:review|confirm|status)|deliveries\/(?:review|confirm|status)|history\/(?:manage|[a-f0-9]{24})|actions\/(?:confirm|[a-f0-9]{24})|receipts\/[a-f0-9]{24}\/refund-(preview|confirm|status))$/.test(pathname))return route.fulfill({status:404,json:{}});
+    if(!/^\/api\/ask-posnic\/(ask|access|reports\/(?:tax|business-health|item-options)|schedules(?:\/[a-f0-9]{24}(?:\/(?:pause|run|resume))?)?|checkout\/preview|cash-sales\/(?:search|preview|calculate|[a-f0-9]{24}\/(?:confirm|status|repair-stock))|quotes\/invoice|invoices\/payment|catalog\/[a-f0-9]{24}|reviews\/[a-f0-9]{24}\/(?:confirm|cancel)|supplier-payments\/(?:review|confirm|status)|deliveries\/(?:review|confirm|status)|history\/(?:manage|[a-f0-9]{24})|actions\/(?:confirm|[a-f0-9]{24})|receipts\/[a-f0-9]{24}\/refund-(preview|confirm|status))$/.test(pathname))return route.fulfill({status:404,json:{}});
     const body=request.postDataJSON()||{};
     return forward(route,request,pathname,body);
   });
@@ -44303,4 +44303,99 @@ test('checkout preview uses outlet calendar, precision and sales permissions',as
   const result=await post('checkout/preview',body,{status:400,envelope:true});
   assert.match(result.message,/expiry date/);
   assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
+if(process.env.ASSIST_HANDSET_ROOT)for(const width of [320,390,667,768])
+test('mobile stock choices recheck alternatives and checkout at '+width,async t=>{
+  const customer=new ObjectId(),shop=require('../../src/utils/mobile-shop-id')(license);
+  await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,currency:'INR',roundOff:false,register:[],stock_management:true}});
+  const {a,b,c,d,balances,prompt}=await replacementBasket();
+  const ids=[a,b,c,d];
+  await db.collection('branches').updateOne({_id:branch},{$set:{country:'India',stock_movement_log:true}});
+  const snapshot=async()=>({
+    stock:await balances(),
+    sales:await db.collection('sales').find(scope,{projection:{sales_total:1,sales_id:1,payment_status:1,cash_received:1,change_due:1,partial_balance:1,payment_pending:1}}).toArray(),
+    movements:await db.collection('stocklogs').find({view_item_id:{$in:ids}},
+      {projection:{view_item_id:1,opening_balance:1,closing_balance:1}}).toArray(),
+  });
+  const before=await snapshot(),trace=[];
+  const {page,login,btn,dir}=await handsetFixture(t,width,async(route,request,pathname,body)=>{
+    const res=await nativeFetch(url+pathname,{method:request.method(),body:request.postData()||undefined,
+      headers:{authorization:'Bearer '+token,'x-posnic-assist-scope':request.headers()['x-posnic-assist-scope'],'content-type':'application/json'}});
+    const json=await res.json(),data=json.data;
+    trace.push({pathname,status:res.status,body,answer:data?.answer||json.message,intent:data?.intent,
+      rows:data?.presentation?.rows,options:data?.replacements?.options,review:data?.cash_review,revision:data?.revision,total:data?.receipt_summary?.total,allocation:data?.receipt_summary?.allocation});
+    await route.fulfill({status:res.status,json});
+  },String(branch),{id:shop,staffId:String(owner)});
+  const id=key=>page.getByTestId('assist-'+key);
+  const send=async question=>{await id('question').fill(question);await btn('Send').click()};
+  const capture=async (phase,el)=>{
+    await el.evaluate(node=>node.scrollIntoView({block:'center'}));
+    await page.screenshot({path:path.join(dir,'Stock-'+width+'-'+phase+'.png')});
+  };
+  try{
+    await login();
+    await send(prompt);
+    await id('replace-1').waitFor();
+    assert.deepEqual(trace.at(-1).options.map(o=>o.id),[String(b),String(c)]);
+    assert.match(await id('replace-1').innerText(),/On hand 4 .*Unit price .*30/);
+    await capture('options',id('replace-1'));
+    await db.collection('items').updateOne({_id:c},{$set:{available_quantity:0}});
+    await id('replace-1').click();
+    await page.getByText('Out of stock',{exact:true}).first().waitFor();
+    const recheck=trace.at(-1);
+    assert.deepEqual(recheck.rows,[['Lime Fizz',2,0,'Out of stock'],['Bread',1,10,'Available']]);
+    assert.equal(recheck.body.basket_selection.lines,'2 x @item:'+c+'\n1 x @item:'+d);
+    assert.equal(recheck.review,undefined);
+    await capture('recheck',page.getByText('Out of stock',{exact:true}).first());
+    await id('replace-0').click();
+    await page.getByText(/requested quantities are in stock/).first().waitFor();
+    assert.deepEqual(trace.at(-1).rows,[['Apple Fizz',2,6,'Available'],['Bread',1,10,'Available']]);
+    await capture('available',page.getByText(/requested quantities are in stock/).first());
+    const ready=await snapshot();
+    assert.deepEqual(ready,{...before,stock:[1,6,0,10]});
+    await send('Sell them for cash');
+    await id('tender').fill('100');
+    assert.equal(trace.at(-1).total,58);
+    await page.getByText(/42[.]00/).first().waitFor();
+    await capture('confirm',id('checkout-confirm'));
+    assert.deepEqual(await snapshot(),ready);
+    await id('checkout-confirm').click();
+    await id('checkout-confirm').waitFor({state:'detached'});
+    const after=await snapshot();
+    assert.deepEqual(after.stock,[1,4,0,9]);
+    assert.equal(after.sales.length,1);
+    const [sale]=after.sales;
+    assert.equal(sale.sales_total,2*23+12);
+    assert.deepEqual([sale.cash_received,sale.change_due,sale.partial_balance,sale.payment_pending],[100,42,58,0]);
+    assert.equal(sale.payment_status,'Paid');
+    assert.deepEqual(after.movements.map(m=>[String(m.view_item_id),m.opening_balance,m.closing_balance]).sort(),
+      [[String(b),6,4],[String(d),10,9]].sort());
+    await capture('saved',page.getByText(sale.sales_id,{exact:false}).first());
+    await send('Check availability for 2 Apple Fizz and 1 Bread');
+    await page.getByText(/requested quantities are in stock/).last().waitFor();
+    await send('What about four?');
+    await id('item-search').fill('Pear');
+    const pear=page.getByRole('button',{name:/Pear Fizz/}).last();
+    await pear.waitFor();
+    await capture('search',pear);
+    await pear.click();
+    await id('item-search').waitFor({state:'detached'});
+    assert.equal(trace.at(-1).body.basket_selection.lines,'4 x @item:'+a);
+    assert.deepEqual(trace.at(-1).rows,[['Pear Fizz',4,1,'Short by 3']]);
+    assert.deepEqual(await snapshot(),after);
+    assert.ok(trace.some(e=>e.pathname.endsWith('/reports/item-options')));
+    assert.ok(!trace.some(e=>e.pathname.endsWith('/cash-sales/search')));
+    const confirms=trace.filter(e=>e.pathname.endsWith('/confirm'));
+    assert.equal(confirms.length,1);
+    const replay=await post(confirms[0].pathname.slice(assistant.length),confirms[0].body);
+    assert.equal(replay.duplicate,true);
+    assert.equal(replay.sales_id,String(sale._id));
+    assert.deepEqual(await snapshot(),after);
+    fs.writeFileSync(path.join(dir,'Stock-'+width+'.json'),JSON.stringify({width,trace,before,ready,after,ids,replay:replay.sales_id},null,2));
+  }catch(error){
+    console.log('CASE',JSON.stringify(trace.slice(-2)),(await page.locator('body').innerText()).slice(-490));
+    throw error;
+  }
 });
