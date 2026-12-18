@@ -3,7 +3,7 @@
 jest.mock('../../../src/controllers/dashboard.controller',()=>({}));
 jest.mock('../../../src/services/ask-posnic-sale-draft.service',()=>({}));
 jest.mock('../../../src/services/ask-posnic-catalog',()=>({}));
-const {literalGoods,resolve} = require('../../../src/services/ai-assist-return-selection');
+const {literalGoods,resolve,correction,revise} = require('../../../src/services/ai-assist-return-selection');
 const lines=['Tea','Tea Gold','Soda','Chips'].map((item_name,i)=>({item_id:String(i+1),item_name,item_quantity:3}));
 const codes=new Map([['1','T-001'],['2','T-002']]);
 test.each(['and','plus','&','और','aur','மற்றும்'])('resolves both lines joined by %s or neither',join=>{
@@ -72,4 +72,35 @@ test.each(['Refund the last checkout in full except Tea','Refund the last checko
   'Do not refund the previous ticket in full','Refund one item on the last bill in full',
   'Refund the last receipt in full if paid by card','Refund everything on the last bill except one Soda'])('never infer all lines from incomplete scope: %s',question=>{
   expect(resolve(literalGoods(question,'everything',lines,codes),lines,codes,0).selection).toEqual([]);
+});
+
+describe('revising a partial return',()=>{
+  const prior={selection:[{key:'1',quantity:1.25}],expected_version:'v1',expected_return_count:1};
+  const edit=(text,previous=prior,items=lines)=>revise(correction(text),previous,items,codes,1,'v1').selection;
+  test.each([
+    ['make it two',2],['One more please',2.25],['Return one more tea',2.25],
+    ['Refund one fewer',0.25],['Change the quantity of SKU T-001 to 2.125',2.125],
+    ['Reduce that by 0.125',1.125],['make it दो',2],['make it இரண்டு',2],
+  ])('%s revises just the selected line',(text,quantity)=>{
+    expect(edit(text)).toEqual([{key:'1',quantity}]);
+    expect(prior.selection[0].quantity).toBe(1.25);
+  });
+  test.each(['make it 4','one less Soda','reduce it by 2','make it 0','make tea gold two',
+    'set the quantity of tea to 2.0001','change the quantity of tea to a few'])('%s needs manual selection',text=>{
+    expect(edit(text)).toEqual([]);
+  });
+  test('an ambiguous pronoun or duplicate name cannot choose a line',()=>{
+    const two={...prior,selection:[...prior.selection,{key:'3',quantity:1}]};
+    expect(edit('make it 2',two)).toEqual([]);
+    expect(edit('one more soda',two)).toEqual([prior.selection[0],{key:'3',quantity:2}]);
+    const literal=[...lines,{item_id:'5',item_name:'One More Tea',item_quantity:1}];
+    expect(edit('Return one more tea',prior,literal)).toEqual([]);
+    const duplicate=[...lines,{item_id:'5',item_name:'Tea',item_quantity:3}];
+    expect(edit('one more tea',prior,duplicate)).toEqual([]);
+    expect(edit('one more SKU T-001',prior,duplicate)).toEqual([{key:'1',quantity:2.25}]);
+  });
+  test('a different receipt version or return count invalidates the edit',()=>{
+    expect(edit('make it 2',{...prior,expected_version:'v0'})).toEqual([]);
+    expect(edit('make it 2',{...prior,expected_return_count:0})).toEqual([]);
+  });
 });

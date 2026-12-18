@@ -8557,6 +8557,100 @@ test('older refund clients cannot reuse superseded reviews even with history off
   if(process.env.REFUND_EPOCH_PROOF)fs.writeFileSync(process.env.REFUND_EPOCH_PROOF,JSON.stringify({before,attempts,final},null,2));
 });
 
+test('refund quantity conversation preserves other lines and invalidates previous approvals',async t=>{
+  const prices=[30,40,50],names=['Tea','Cola','Chips'];
+  const ids=await Promise.all(names.map((name,i)=>item('ADJ-'+i,{name,selling_price:prices[i],tax_type:'inclusive'})));
+  async function sale(transaction){
+    await call('/api/sales',{method:'POST',body:{billing_transaction_id:transaction,sales_total:180,payment_mode:'Cash',multi_payment:{Cash:180},
+      items:ids.map((id,i)=>({item_id:String(id),item_name:names[i],item_quantity:i?1:3,
+        item_price_total:prices[i]*(i?1:3),sale_inline_item_price:prices[i],tax:0,tax_type:'inclusive'}))}});
+    return String((await db.collection('sales').findOne({...scope,billing_transaction_id:transaction}))._id);
+  }
+  await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$addToSet:{allowed_actions:'sale_refund'}},{upsert:true});
+  const first=await sale('adjust-first'),route='receipts/'+first+'/refund-';
+
+  const events=[],provider=[];
+  if(process.env.ASSIST_QUANTITY_BEDROCK==='1'){
+    const ai=require('../../src/services/ai.service'),run=ai.PROVIDERS.bedrock;
+    const config={POSNIC_MANAGED_AI_PROVIDER:'bedrock',POSNIC_AI_ASSIST_INCLUDED_BEDROCK:'1',
+      POSNIC_MANAGED_AI_MODEL:'global.amazon.nova-2-lite-v1:0'};
+    for(const [key,value] of Object.entries(config)){
+      const old=process.env[key];
+      t.after(()=>{if(old===undefined)delete process.env[key];else process.env[key]=old;});
+      process.env[key]=value;
+    }
+    t.mock.method(ai.PROVIDERS,'bedrock',async input=>{
+      const start=performance.now();
+      const answer=await run(input);
+      provider.push({model:input.model,turn:events.length,ms:Math.round(performance.now()-start),
+        input:answer.tokensIn,output:answer.tokensOut,choice:answer.text});
+      return answer;
+    });
+  }
+  const proof={events,provider};
+  if(process.env.ASSIST_REFUND_QUANTITY)t.after(()=>fs.writeFileSync(process.env.ASSIST_REFUND_QUANTITY,JSON.stringify(proof,null,2)));
+  let conversation_id,previous;
+  async function turn(question,expected){
+    const start=performance.now();
+    const reply=await post('ask',{question,conversation_id});
+    conversation_id=reply.conversation_id;
+    const actual=ids.map(id=>reply.refund_request?.selection.find(s=>s.key===String(id))?.quantity||0);
+    const result={question,intent:reply.intent,answer:reply.answer,expected,actual,
+      originalBill:reply.receipt_context===first,elapsedMs:Math.round(performance.now()-start)};
+    events.push(result);
+    assert.equal(reply.intent,'sale_return',question);
+    assert.equal(result.originalBill,true);
+    assert.deepEqual(actual,expected,question);
+    const body={...reply.refund_request,refund_turn:reply.refund_turn};
+    if(previous){
+      await post(route+'confirm',previous,{status:409});
+      result.priorApprovalRejected=true;
+    }
+    const preview=await post(route+'preview',body);
+    result.expectedAmount=prices.reduce((total,price,index)=>total+price*expected[index],0);
+    result.preview=preview.return_amount;
+    assert.equal(result.preview,result.expectedAmount);
+    previous={review_id:preview.review_id};
+  }
+  await turn('Return one tea from the last sale',[1,0,0]);
+  const second=await sale('adjust-second');
+  const snapshot=async()=>({
+    bills:await Promise.all([first,second].map(async id=>{
+      const doc=await db.collection('sales').findOne({_id:new ObjectId(id)});
+      return {bill:id,returned:doc.items_return_total||0,payments:(doc.return_refund_transactions||[]).map(p=>p.amount)};
+    })),
+    stock:await Promise.all(ids.map(async _id=>(await db.collection('items').findOne({_id})).available_quantity)),
+    movements:await db.collection('stocklogs').countDocuments({view_item_id:{$in:ids}}),
+    audit:await db.collection('audit_log').countDocuments({entity_id:{$in:[first,second]},'details.return_id':{$exists:true}})
+  });
+  const before=await snapshot();
+  proof.before=before;
+  await turn('Actually, make it two instead',[2,0,0]);
+  await turn('Return one more tea',[3,0,0]);
+  await turn('Reduce it by two',[1,0,0]);
+  await turn('Also return cola',[1,1,0]);
+  await turn('Set the quantity of tea to 3',[3,1,0]);
+  await turn('One less tea',[2,1,0]);
+  assert.deepEqual(await snapshot(),before);
+  await post(route+'confirm',previous);
+  assert.equal((await post(route+'confirm',previous)).duplicate,true);
+  proof.after=await snapshot();
+  assert.deepEqual(proof.after,{bills:[{bill:first,returned:100,payments:[100]},{bill:second,returned:0,payments:[]}],
+    stock:[6,9,8],movements:8,audit:1});
+  const stale=await post('ask',{question:'Make it three',conversation_id});
+  assert.deepEqual(stale.refund_request?.selection,[]);
+  const multiple=await ask('Return one tea and one cola from the latest sale');
+  const nextRoute='receipts/'+second+'/refund-';
+  const pending=await post(nextRoute+'preview',{...multiple.refund_request,refund_turn:multiple.refund_turn});
+  const ambiguous=await post('ask',{conversation_id:multiple.conversation_id,question:'Make it two'});
+  assert.equal(ambiguous.receipt_context,second);
+  assert.deepEqual(ambiguous.refund_request.selection,[]);
+  assert.match(ambiguous.answer,/Choose the items/);
+  await post(nextRoute+'confirm',{review_id:pending.review_id},{status:409});
+  proof.ambiguity={answer:ambiguous.answer,selection:ambiguous.refund_request.selection,previousStatus:409};
+  assert.deepEqual(await snapshot(),proof.after);
+});
+
 test('refund corrections retain the intended bill and retire old approvals',async()=>{
   const prices=[30,40,50],names=['Tea','Cola','Chips'];
   const ids=await Promise.all(names.map((name,i)=>item('FIX-'+i,{name,selling_price:prices[i],tax_type:'inclusive'})));
@@ -18783,6 +18877,19 @@ for(const width of [320,390,768,1440])test('web delivery reconciles stock withou
   fs.writeFileSync(path.join(dir,'GoodsWeb-'+width+'.json'),JSON.stringify({mode,width,question,result,tea,milk,owner,before,after,events,screens},null,2));
 });
 
+test('damaged return quantity changes keep the condition and require item selection',async()=>{
+  const {snapshot,before}=await prepareRefundTask('adjust-damage');
+  const first=await ask('Please take back broken items from my latest bill');
+  const second=await post('ask',{question:'Make it two',conversation_id:first.conversation_id});
+  assert.equal(second.receipt_context,first.receipt_context);
+  assert.equal(second.refund_request.damage,true);
+  assert.deepEqual(second.refund_request.selection,[]);
+  const preview=await post('receipts/'+second.receipt_context+'/refund-preview',{refund_turn:second.refund_turn,choose_only:true});
+  assert.equal(preview.damage_requested,true);
+  assert.equal(preview.review_id,undefined);
+  assert.deepEqual(await snapshot(),before);
+});
+
 test('damaged return retains condition when another conversation opens the same sale',async()=>{
   const {sku,before,snapshot}=await prepareRefundTask('history');
   const result=await ask('Please take back broken items from my latest bill');
@@ -19263,6 +19370,43 @@ if(process.env.ASSIST_REFUND_KEYBOARD)for(const [width,height] of [[320,568],[37
   assert.deepEqual(after,{paid:50,stock:6,refunded:16.67,returns:1,payments:1,audit:[16.67]});
   fs.writeFileSync(file+'.json',JSON.stringify({width,height,expanded,prompt,steps,keys,elapsedMs:Date.now()-start-excluded,before,reviewed,after},null,2));
 });
+if(process.env.ASSIST_REFUND_CHAT)for(const width of [320,390,768,1440])test('refund conversation changes the reviewed quantity at '+width,async t=>{
+  const dir=process.env.ASSIST_REFUND_CHAT;
+  const {snapshot,before,name}=await prepareRefundTask(width);
+  const prompt='Return one '+name+' from the latest receipt';
+  const {page,panel,root,audit,approve,waitText,clickText}=await openReviewWidget(t,width,dir,prompt,'Preview selected refund',width===320?568:850);
+  const capture=async stage=>{
+    await audit(stage);
+    assert.ok(await panel.evaluate(p=>p.scrollWidth<=p.clientWidth+1));
+    await panel.screenshot({path:path.join(dir,stage+'-'+width+'.png')});
+  };
+  await waitText(approve,'16.67');
+  await capture('one');
+  const follow='Actually, make it two instead';
+  await page.type('#ai-assist-chat > form textarea',follow);
+  await page.keyboard.press('Enter');
+  await waitText(root,'Previous refund review closed');
+  await page.waitForFunction(()=>[...document.querySelectorAll('.assist-record-actions button')].some(b=>b.textContent==='Preview selected refund'&&!b.hidden));
+  assert.equal(await page.$(approve),null);
+  await clickText('Preview selected refund');
+  await waitText(approve,'33.33');
+  assert.equal(await page.$eval(root+' input',el=>el.valueAsNumber),2);
+  assert.deepEqual(await snapshot(),before);
+  await page.focus(approve);
+  await capture('two');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(()=>document.querySelector('.assist-feed').innerText.includes('Refund recorded'));
+  await capture('saved');
+  const after=await snapshot();
+  assert.deepEqual(after,{paid:50,refunded:33.33,returns:1,payments:1,stock:7,audit:[33.33]});
+  const requests=await page.evaluate(()=>window.events.filter(e=>e.route.endsWith('/ask')||e.route.includes('/refund-'))
+    .map(e=>({route:e.route.split('/').pop(),status:e.status,answer:e.response?.answer,
+      quantity:e.body?.selection?.[0]?.quantity,amount:e.response?.return_amount})));
+  assert.deepEqual(requests.map(r=>r.route),['ask','refund-preview','ask','refund-preview','refund-confirm']);
+  assert.deepEqual(requests.filter(r=>r.route==='refund-preview').map(r=>r.quantity),[1,2]);
+  fs.writeFileSync(path.join(dir,'checkout-'+width+'.json'),JSON.stringify({width,prompt,follow,before,requests,after},null,2));
+});
+
 if(process.env.ASSIST_REFUND_STEPS)for(const width of [320,390,768,1440])test('refund quantity controls distinguish same-name products at '+width,async t=>{
   const dir=process.env.ASSIST_REFUND_STEPS;
   const name='Breakfast tea';

@@ -76,25 +76,30 @@ function literalGoods(question, goods, lines, skus) {
   return value;
 }
 
-function resolve(requested, lines, skus, count) {
-  const manual = {expected_return_count:count,selection:[]};
-  if (!requested) return manual;
-  const clean = value => String(value).trim().replace(/\s+/g,' ').toLowerCase();
+const clean = value => String(value).trim().replace(/\s+/g,' ').toLowerCase();
+function receiptIndex(lines, skus) {
   const rows = lines.map(line => {
     const key=orderLine.key(line);
     return {key,name:clean(line.item_name || ''),sku:clean(skus.get(key) || ''),max:Number(line.item_quantity)};
   });
-  if (!rows.length || rows.some(r=>!r.key) || new Set(rows.map(r=>r.key)).size!==rows.length) return manual;
-  if(requested===entireReceipt){
-    if(rows.some(r=>!Number.isFinite(r.max)||r.max<=0))return manual;
-    return {expected_return_count:count,selection:rows.map(({key,max})=>({key,quantity:max}))};
-  }
   const match = query => {
     const sku = /^sku\s+(.+)$/i.exec(query);
     if (sku) return rows.filter(r=>r.sku===sku[1]);
     const exact = rows.filter(r=>r.name===query || r.sku===query);
     return exact.length ? exact : rows.filter(r=>r.name && r.name+'s'===query);
   };
+  return {rows,match};
+}
+
+function resolve(requested, lines, skus, count) {
+  const manual = {expected_return_count:count,selection:[]};
+  if (!requested) return manual;
+  const {rows,match}=receiptIndex(lines,skus);
+  if (!rows.length || rows.some(r=>!r.key) || new Set(rows.map(r=>r.key)).size!==rows.length) return manual;
+  if(requested===entireReceipt){
+    if(rows.some(r=>!Number.isFinite(r.max)||r.max<=0))return manual;
+    return {expected_return_count:count,selection:rows.map(({key,max})=>({key,quantity:max}))};
+  }
   const excluded=exclusion.exec(clean(requested));
   if(excluded){
     const phrase=excluded[1];
@@ -154,12 +159,37 @@ function correction(text){
   const add=/^(?:also (?:return|refund) (.+)|(?:return|refund) (.+?) (?:too|as well))$/i.exec(q);
   if(keep)return {operation:'keep',goods:keep[1]};
   if(add)return {operation:'add',goods:add[1]||add[2]};
+  const relative=/^(?:refund|return|take back) (.+? (?:more|less|fewer)\b.*)$/i.exec(q);
+  const edit=require('./ai-assist-order-lines').cartQuantity(relative?.[1] || q);
+  if(edit)return {operation:'quantity',goods:edit.text,count:edit.count,direction:edit.direction,literal:relative?.[1]};
 }
 
 function revise(change, prior, lines, skus, count, version){
   const manual={expected_return_count:count,selection:[]};
   if(!prior?.selection?.length || prior.expected_version!==version || prior.expected_return_count!==count)
     return manual;
+  if(change.operation==='quantity'){
+    // A correction may only change one already selected receipt line.
+    // Match against the entire bill so a duplicate name cannot silently
+    // identify one SKU just because it was selected on the previous turn.
+    const {rows,match}=receiptIndex(lines,skus);
+    // A relative phrase can itself be a product label, e.g. "One More Tea".
+    if(change.literal && match(clean(change.literal)).length)return manual;
+    const target=clean(change.goods);
+    const implicit=/^(?:it|that|this|(?:the )?(?:qty|quantity))$/.test(target);
+    if(implicit && prior.selection.length!==1)return manual;
+    if(new Set(rows.map(r=>r.key)).size!==rows.length)return manual;
+    const matches=implicit ? rows.filter(r=>r.key===prior.selection[0].key) : match(target);
+    if(matches.length!==1 || !matches[0].key || !Number.isFinite(change.count) || change.count<=0)return manual;
+    const row=matches[0];
+    const current=prior.selection.find(s=>s.key===row.key);
+    if(!current || !Number.isFinite(row.max))return manual;
+    const mills=value=>Math.round(value*1000);
+    const units=change.direction ? mills(current.quantity)+change.direction*mills(change.count) : mills(change.count);
+    if(!Number.isSafeInteger(units)||units<=0||units/1000>row.max||mills(change.count)/1000!==change.count)return manual;
+    const selection=prior.selection.map(s=>s.key===row.key?{key:s.key,quantity:units/1000}:s);
+    return {expected_return_count:count,selection};
+  }
   if(exclusion.test(change.goods))return manual;
   const changes=resolve(change.goods,lines,skus,count).selection;
   if(!changes.length)return manual;

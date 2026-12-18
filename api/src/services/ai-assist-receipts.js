@@ -650,7 +650,7 @@ async function propose(req, question, ref, prefs) {
   if (ref.field === 'editor' || ref.field === 'return') {
     const returning = ref.field === 'return';
     const result = { intent: 'receipt_help' };
-    let keepSummary;
+    let keepSummary,quantitySummary;
     if (!req.assistAccess.cloud) {
       if (!platform.capabilityAllowed(prefs, 'help', req.user))
         throw Object.assign(new Error('AI Assist help is disabled for your role.'), {
@@ -755,6 +755,15 @@ async function propose(req, question, ref, prefs) {
               ? returnSelection.revise(ref.change,ref.prior,remaining,skus,sale.items_return,refundVersion.version(sale))
               : returnSelection.resolve(requested,remaining,skus,sale.items_return);
             result.refund_request = draft;
+            if(ref.change?.operation==='quantity'){
+              const number=String(sale.sales_id || sale._id);
+              if(draft.selection.length){
+                const lines=draft.selection.map(s=>s.quantity+' × '+labels.get(s.key));
+                quantitySummary='Updated return for bill '+number+' — '+lines.join(', ')+'. Preview the amount before confirming.';
+              }else{
+                quantitySummary='I couldn’t apply that quantity to one selected item on bill '+number+'. Choose the items and available quantities again. No refund was submitted.';
+              }
+            }
             if (draft.selection.length && !ref.fromModel && (ref.change || returnSelection.isExclusion(requested))) {
               const selected=new Map(draft.selection.map(line=>[line.key,line.quantity]));
               const kept=remaining.flatMap(line=>{
@@ -784,6 +793,8 @@ async function propose(req, question, ref, prefs) {
     }
     if (result.refund_request?.damage) {
       result.answer='Choose the damaged items and quantities. Damaged units will stay out of sellable stock. Review the refund before confirming.';
+    } else if (quantitySummary) {
+      result.answer=quantitySummary;
     } else if (result.refund_request) {
       result.answer = result.refund_request.selection.length
         ? keepSummary || 'Review the selected items and quantities before confirming the refund.'
