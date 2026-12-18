@@ -90,3 +90,34 @@ includes automation, screenshot captures and earlier scans. The final capture
 can precede the last assertion. A failed request can be an intentional fault.
 Compare each task with its workflow assertions and TAP result. These measurements
 do not establish human completion rates, native accessibility or provider speed.
+
+### Contrast follow-up and dialog focus
+
+The opt-in handset task audit uses the Chromium build from Playwright with
+screenshot styles enabled. Run its controls with the same environment.
+
+~~~powershell
+node --test api/tests/ai-assist/handset-contrast.test.cjs
+~~~
+
+The scanner treats icon fonts and text over SVG charts as incomplete in
+some layouts. For each incomplete contrast target the audit records the
+original selector and its reason, then checks the rendered background.
+Black and white text-fill probes identify pixels where a glyph paints.
+A transparent probe samples the underlying background without changing the
+layout. The test compares the computed opaque sRGB foreground to every
+sampled background using relative luminance. It applies a minimum ratio of
+3 for Feather icons and 4.5 for text and placeholders, without rounding.
+When a target has no painted pixels, the probe scrolls it into view and
+then restores all previous scroll positions. The archived screenshot
+always shows the original state before probing.
+
+Inspect each screen's samples alongside its review array. An index refers to
+the corresponding color-contrast target. A fail result fails the workflow.
+Disabled controls, no-visible-ink and review results are never counted as
+passes. The probe does not establish native contrast, real screen-reader
+behavior, font legibility or overall WCAG conformance.
+
+The model picker tests check search focus, isolation of the background
+shop, and focus restoration on Escape and Done. Changing the effort or
+closing a draft must preserve the existing request and model scope.

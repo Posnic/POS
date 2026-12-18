@@ -16,7 +16,8 @@ module.exports = async function observeTask(t, page, dir) {
     JSON.stringify(task, null, 2));
   t.after(() => {
     persist();
-    const failures = task.screens.filter(screen => screen.violations.length || screen.overflow > 1);
+    const failures = task.screens.filter(screen => screen.violations.length || screen.overflow > 1 ||
+      screen.samples.some(sample => sample.state === 'fail'));
     if (failures.length || task.errors.length)
       throw new Error('Handset task audit failed. See task-' + file + '.json');
   });
@@ -61,7 +62,7 @@ module.exports = async function observeTask(t, page, dir) {
         passed: result.passes.map(r => r.id),
         incomplete: result.incomplete.map(r => r.id),
         review: result.incomplete.map(r => ({
-          id: r.id, targets: r.nodes.map(n => n.target),
+          id: r.id, targets: r.nodes.map(n => n.target), reasons: r.nodes.map(n => n.failureSummary),
         })),
         violations: result.violations.map(r => ({
           id: r.id, impact: r.impact,
@@ -69,6 +70,8 @@ module.exports = async function observeTask(t, page, dir) {
         })),
       };
     });
+    const targets = audit.review.find(rule => rule.id === 'color-contrast')?.targets ?? [];
+    audit.samples = await require('./handset-contrast.cjs').measure(page, capture, targets);
     task.screens.push({ file: path.basename(options.path), ms, scanMs: elapsed() - ms, ...audit });
     persist();
     return image;

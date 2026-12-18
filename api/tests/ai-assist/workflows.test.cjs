@@ -17332,6 +17332,14 @@ if(process.env.ASSIST_HANDSET_ROOT)for(const width of [320,390,667,768])test('mo
     await trigger.waitFor();
     assert.match(await trigger.innerText(),/Shop account/);
     await trigger.click();
+    const dialog=page.getByRole('dialog',{name:'Choose model'});
+    await dialog.waitFor();
+    assert.ok(await search.evaluate(el=>el===document.activeElement));
+    assert.ok(await trigger.evaluate(el=>!!el.closest('[inert]')));
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({state:'detached'});
+    assert.ok(await trigger.evaluate(el=>el===document.activeElement&&!el.closest('[inert]')));
+    await trigger.click();
     await search.fill('unknown model');
     await page.getByText('No matching models').waitFor();
     await search.fill('atlas openai');
@@ -17343,6 +17351,8 @@ if(process.env.ASSIST_HANDSET_ROOT)for(const width of [320,390,667,768])test('mo
     await page.getByText('Medium',{exact:true}).click();
     await capture('effort');
     await btn('Done').click();
+    await dialog.waitFor({state:'detached'});
+    assert.ok(await trigger.evaluate(el=>el===document.activeElement&&!el.closest('[inert]')));
     assert.match(await trigger.innerText(),/Posnic.*Medium/);
     await ask('Show sales today');
     await page.waitForFunction(()=>document.body.innerText.includes('Show sales today'));
