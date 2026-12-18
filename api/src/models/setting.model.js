@@ -208,6 +208,14 @@ class SettingModel extends BaseModel {
         };
       }
 
+      const fieldSettings = this.branchId
+        ? await (
+            await this.getCollection('branch')
+          ).findOne(
+            { _id: this.normalizeId(this.branchId), ...licenseFilter },
+            { projection: { sales_customer_fields: 1 } }
+          )
+        : null;
       const defaultCustomer = {
         customer_id: customer._id?.toString?.() || customer._id,
         customer_name: customer.name || '',
@@ -228,6 +236,7 @@ class SettingModel extends BaseModel {
           customer_id: customer._id?.toString?.() || customer._id,
           customer_name: customer.name || '',
           customer: defaultCustomer,
+          sales_customer_fields: fieldSettings?.sales_customer_fields ?? null,
         },
         message: 'success',
       };
@@ -1453,7 +1462,7 @@ class SettingModel extends BaseModel {
             }
           : {}),
         ...Object.fromEntries(
-          ['sales_search_fields', 'sales_search_display_fields']
+          ['sales_search_fields', 'sales_search_display_fields', 'sales_customer_fields']
             .filter((key) => data[key] !== undefined)
             .map((key) => [key, require('../helpers/sales-search-fields').validate(key, data[key])])
         ),
@@ -1730,6 +1739,7 @@ class SettingModel extends BaseModel {
         discount_percentage: 'discount_percentage',
         discount_amount: 'discount_amount',
         sales_prefix: 'sales_prefix',
+        sales_customer_fields: 'sales_customer_fields',
         sales_search_fields: 'sales_search_fields',
         sales_search_display_fields: 'sales_search_display_fields',
         bill_number_reset: 'bill_number_reset',

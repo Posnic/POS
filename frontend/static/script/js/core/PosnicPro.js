@@ -456,6 +456,16 @@ PosnicPro = {
             stack: 1
         });
     },
+    checkoutCustomerFields: function (value) {
+        const branch = PosnicPro.local.get('branch_id_set');
+        if (!branch) return null;
+        const key = 'checkout_customer_fields_' + branch;
+        if (value !== undefined) PosnicPro.local.set(key, JSON.stringify(value));
+        try {
+            const saved = JSON.parse(PosnicPro.local.get(key) || 'null');
+            return Array.isArray(saved) ? saved : null;
+        } catch (_) { return null; }
+    },
     defaultcustomerSet: function () {
         /*
          * A branch without a configured default customer sells to Walk-In -
@@ -468,6 +478,7 @@ PosnicPro = {
         } catch (e) { return; }
         // Even with no stored id the server now answers: it finds or
         // creates this branch's Walk-in and heals the branch pointer.
+        var requestedBranch = PosnicPro.local.get('branch_id_set');
         var defId = (customerDefaultData && customerDefaultData.customer_id) || '';
         var params = {
             url: 'setting/getDefaultCustomer',
@@ -475,6 +486,8 @@ PosnicPro = {
         };
         PosnicPro.get(params, function (response) {
             if (response.type === 'success') {
+                if (requestedBranch !== PosnicPro.local.get('branch_id_set')) return;
+                PosnicPro.checkoutCustomerFields?.(response.data.sales_customer_fields);
                 var responseData = response.data.customer;
                 PosnicPro.local.set('defaultcustomer', JSON.stringify(response.data['customer']));
                 $('.default-customer-id').val(responseData['customer_id']);
