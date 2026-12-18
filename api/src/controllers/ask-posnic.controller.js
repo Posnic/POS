@@ -3108,10 +3108,17 @@ class AskPosnicController {
         data: null,
       });
     try {
-      const payload = await require('../services/ask-posnic-sale-draft.service').prepare(
-        await dashboardController.ensureContext(req),
-        { lines_text: req.body?.lines_text }, true, 'pos'
+      const model = await dashboardController.ensureContext(req);
+      const outlet = await req.db.collection('branches').findOne(
+        { _id: req.tenantContext.branchId, license: req.tenantContext.licenseId },
+        { projection: { currency: 1, currencyCode: 1, currency_code: 1, currencyDigits: 1, currency_digits: 1, time_zone: 1 } }
       );
+      if (!outlet) throw new Error('Outlet unavailable.');
+      const payload = await require('../services/ask-posnic-sale-draft.service').prepare(
+        model, { lines_text: req.body?.lines_text }, true, 'pos', { branch: outlet }
+      );
+      payload.currency = outlet.currency;
+      payload.currencyDigits = require('../utils/currency').policy(outlet).currencyDigits;
       return res.json({
         type: 'success',
         message: 'Review the basket before checkout.',
