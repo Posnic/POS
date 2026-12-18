@@ -361,6 +361,9 @@ async function currentRefundTurn(req, turn, id, fence) {
     last.refund_turn?.nonce===turn.nonce && {damage:last.refund_request?.damage===true};
 }
 
+function supportsConditions(req) {
+  return req.body?.client?.surface !== 'mobile' || req.body.client.refund_conditions === true;
+}
 async function previewRefund(req, res) {
   if (!ObjectId.isValid(req.params.id)) return res.status(400).json({ message: 'Choose a valid receipt.' });
   const db = await Base.getDb(), saleId=new ObjectId(req.params.id);
@@ -382,7 +385,7 @@ async function previewRefund(req, res) {
   const lines = (sale.items || []).filter(line => Number(line.item_quantity) > 0);
   const orderLine = require('../utils/order-line');
   const expectedCount = (sale.items_return || []).length;
-  const canExclude = allowed(req.user,'item','write') && req.body?.client?.surface !== 'mobile';
+  const canExclude = allowed(req.user,'item','write') && supportsConditions(req);
   const damaged = new Set();
   let selected = lines;
   if (req.body?.selection !== undefined) {
@@ -402,7 +405,7 @@ async function previewRefund(req, res) {
       if (entry.condition !== undefined && entry.condition !== 'damaged')
         return res.status(400).json({message:'Choose a supported return condition.'});
       if (entry.condition === 'damaged') {
-        if (!canExclude) return res.status(403).json({message:'Item write access is required for damaged returns on the web.'});
+        if (!canExclude) return res.status(403).json({message:'Damaged returns need item write access and a current app.'});
         damaged.add(entry.key);
       }
       byKey.delete(entry.key);
@@ -410,7 +413,7 @@ async function previewRefund(req, res) {
     }
   }
   if (context.damage && !canExclude)
-    return res.status(403).json({message:'Review damaged goods on the web with item write permission.'});
+    return res.status(403).json({message:'Use a current app or the web with item write permission for damaged goods.'});
   if (context.damage && !req.body?.choose_only && !damaged.size)
     return res.status(409).json({message:'Mark the damaged items before previewing, or start a new return.'});
   const branch = await db.collection('branches').findOne({ _id:filter.branch_id, license:filter.license }, {projection:{currency:1,register:1,cash_register_enable:1}});
@@ -432,9 +435,11 @@ async function previewRefund(req, res) {
   const labels = await refundLabels(db,filter,lines,orderLine);
   const mobile = req.body?.client?.surface === 'mobile';
   // Handsets show selected lines again on a separate confirmation screen.
-  const reviewItems = mobile ? selected.map(line => ({
-    name:labels.get(orderLine.key(line)), quantity:Number(line.item_quantity)
-  })) : result.data.items;
+  const summaryItems = selected.map(line => ({
+    name:labels.get(orderLine.key(line)), quantity:Number(line.item_quantity),
+    ...(damaged.has(orderLine.key(line)) ? {damaged_key:orderLine.key(line)} : {})
+  }));
+  const reviewItems = mobile ? summaryItems : result.data.items;
   const currency=sale.currencyCode || sale.currency_code || branch?.currency || '';
   let reviewId;
   const permitted = !req.body?.choose_only && canRecordRefund(req,prefs) && await access.get(req) !== 'read';
@@ -454,7 +459,7 @@ async function previewRefund(req, res) {
       // A web response can also be lost after the native return commits.
       // Store only display fields for subsequent read-only status checks.
       snapshot:{
-        items:selected.map(line=>({name:labels.get(orderLine.key(line)),quantity:Number(line.item_quantity)})),
+        items:summaryItems,
         receipt:sale.sales_id,currency,currencyDigits:result.data.currencyDigits
       },
       count:expectedCount, amount:result.data.return_amount, receiptVersion:result.data.receipt_version,
@@ -655,7 +660,7 @@ async function propose(req, question, ref, prefs) {
         ? 'Open Sales History, select the intended bill and choose Return Sale. Review the remaining quantities and refund before confirming.'
         : 'Open Sales History, select the intended bill and choose Edit this bill. Posnic Cloud can look up the bill for you.';
       result.cloud_offer = req.assistAccess.state === 'expired' ? 'renew' : 'signup';
-    } else if (returning && ref.damage && (!allowed(req.user,'item','write') || req.body.client?.surface==='mobile')) {
+    } else if (returning && ref.damage && (!allowed(req.user,'item','write') || !supportsConditions(req))) {
       result.answer='For damaged goods, use AI Assist on the web with item write permission. Keep these goods out of sellable stock.';
     } else if (ref.clarifyOperation) {
       result.answer = 'Do you want to refund a completed sale or cancel an unpaid order? For a refund, specify the bill and which items to return.';
@@ -713,7 +718,7 @@ async function propose(req, question, ref, prefs) {
       const candidates = await db.collection('sales').find(filter, {
         sort: { date: -1, _id: -1 },
         projection: returning
-          ? { sales_id:1, sale_process:1, ...(ref.requested || ref.fromModel ? selectedProjection :
+          ? { sales_id:1, sale_process:1, ...(ref.requested || ref.fromModel || ref.damage ? selectedProjection :
               {payment_status:1,'items.item_name':1,'items.item_quantity':1}) }
           : { sales_id: 1 },
       }).limit(ref.number ? 2 : 1).toArray();
@@ -739,7 +744,9 @@ async function propose(req, question, ref, prefs) {
         result.receipt_context = String(sale._id);
         if (returning) {
           result.presentation = returnReview(remaining);
-          if (ref.requested || ref.fromModel) {
+          if (ref.damage) {
+            result.refund_request={selection:[],damage:true,expected_return_count:sale.items_return};
+          } else if (ref.requested || ref.fromModel) {
             const skus = new Map();
             const keys = require('../utils/order-line');
             const labels = await refundLabels(db,filter,remaining,keys,skus);
@@ -775,8 +782,7 @@ async function propose(req, question, ref, prefs) {
           ? (currentId ? 'This receipt could not be found in your sales history.' : 'No recorded sale was found in this outlet.')
           : 'There are no recorded sales available to edit in this outlet.';
     }
-    if (ref.damage && result.intent==='sale_return' && result.receipt_context) {
-      result.refund_request={selection:[],damage:true};
+    if (result.refund_request?.damage) {
       result.answer='Choose the damaged items and quantities. Damaged units will stay out of sellable stock. Review the refund before confirming.';
     } else if (result.refund_request) {
       result.answer = result.refund_request.selection.length

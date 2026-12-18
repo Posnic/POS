@@ -2450,6 +2450,47 @@ def verify(archive):
                                 "Damaged item should not re-enter sellable stock")
             check_damage()
 
+        mobile_damage_root = "Retest/mobile-damage/"
+        if 'id="proof115"' in page or any(k.startswith(mobile_damage_root) for k in names):
+            def check_mobile_damage():
+                root = mobile_damage_root
+                build = read(root+"build.json")
+                require('id="proof115"' in page and all(re.fullmatch("[a-f0-9]{40}", build[k]) and
+                        build[k] in page for k in ("api","mobile")) and
+                        archive.read(root+"revision.txt").decode()==build["api"], "Mobile return revisions")
+                for os, extension in (("web",".js"),("android",".hbc"),("ios",".hbc")):
+                    files = build["bundles"][os]
+                    require(files and all(f["size"]>0 and f["name"].endswith(extension) and
+                            re.fullmatch("[a-f0-9]{64}",f["sha256"]) and f["sha256"] in page
+                            for f in files), "Mobile build identity")
+                log = archive.read(root+"mobile.log").decode().splitlines()
+                require({"ℹ pass 223","ℹ fail 0","ℹ skipped 0","Attribution check passed."} <= set(log),
+                        "Mobile return client suite")
+                suite = archive.read(root+"candidate.tap").decode().splitlines()
+                require({"# pass 15","# fail 0","# skipped 0","# cancelled 0"} <= set(suite) and
+                        sum(" - handset damaged return " in line for line in suite)==3 and
+                        any(" - mobile damaged return preserves" in line for line in suite), "Mobile API suite")
+                for width in (320,390,768):
+                    key=root+f"Damage-{width}"
+                    data=read(key+".json")
+                    require(data["width"]==width and not data["errors"] and
+                            all(digest(archive.read(key+"-"+phase+".png")) in images
+                                for phase in ("edit","review","saved")), "Mobile damage captures")
+                    trace=data["trace"]
+                    require([step["pathname"].split("/")[-1] for step in trace]==
+                            ["access","ask","refund-preview","refund-preview","refund-confirm"] and
+                            all(step["status"]==200 for step in trace) and trace[1]["question"] and trace[1]["answer"],
+                            "Mobile damage operations")
+                    preview=trace[3]
+                    sku=preview["items"][0]["damaged_key"]
+                    require(preview["selection"]==[dict(key=sku,quantity=2,condition="damaged")] and
+                            preview["effects"]==[dict(key=sku,tracked=True,restock=0,damaged=True)] and
+                            preview["items"][0]["quantity"]==2 and preview["amount"]==trace[4]["amount"]==33.33 and
+                            data["before"]==dict(paid=50,stock=5,payments=0,returns=0,refunded=0,audit=[]) and
+                            data["after"]==dict(paid=50,stock=5,payments=1,returns=1,refunded=33.33,audit=[33.33]),
+                            "Mobile damage reconciliation")
+            check_mobile_damage()
+
         for name, start, stop, step in (("Cash previews", 0, 100, 2), ("Receipts", 1, 100, 2), ("Combined", 0, 100, 1)):
             row = f"<tr><td>{name}</td>"
             for records in (attempts, replay):

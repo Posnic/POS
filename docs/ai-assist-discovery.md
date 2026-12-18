@@ -454,7 +454,7 @@ preview before the next confirmation. The server retains authority over the
 amount, receipt version, approval and allowed quantities. Display balances
 are informational and must never be submitted as authority for a refund.
 
-### Damaged goods in the web refund review
+### Damaged goods in web and mobile refund reviews
 
 For a damaged return from the latest sale, AI Assist starts with zero units
 selected. Choose the returned quantities and review each line's condition.
@@ -468,7 +468,14 @@ offering the option. On a quantity-only chooser, `stock_effects` is empty.
 A priced review includes the line key, tracking flag, damage flag and planned
 restock in inventory units. Require a fresh preview after edits. A damaged
 return needs item write access in addition to normal refund authority.
-Native mobile users should use the web review for damaged goods.
+The mobile app advertises `client.refund_conditions: true` together with
+`client.surface: "mobile"` on the question and refund previews. Older mobile
+clients should use the web review. The capability flag only describes the UI.
+The server checks permissions independently and binds mobile reviews to the
+register. Use `damage_requested` to initialise the selection, send only
+positive quantities, and verify each `items[].damaged_key` and quantity
+against the selection. The same markers appear in the recovery summary.
+A mismatched preview must never offer confirmation.
 
 Confirmation uses the server-held review. Damaged units are excluded from
 restocking and marked in the saved return and refund audit. A changed tracking
