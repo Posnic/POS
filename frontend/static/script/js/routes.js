@@ -173,7 +173,7 @@ $(document).ready(function () {
         });
     });
     crossroads.addRoute('{page}/new/{name}', function (module, name) {
-        withModule(module, function () { PosnicPro[module].triggerAddNew(module); });
+        withModule(module, function () { PosnicPro[module].triggerAddNew(module, name); });
     });
     crossroads.addRoute('{page}/default/{name}', function (module, name) {
         withModule(module, function () { PosnicPro[module].triggerDefault(name); });

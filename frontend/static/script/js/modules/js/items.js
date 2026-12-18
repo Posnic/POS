@@ -970,9 +970,9 @@ PosnicPro.items = {
         PosnicPro.items.closeDoc();
         PosnicPro.items.loadList(1);
     },
-    triggerAddNew: function () {
+    triggerAddNew: function (module, source) {
         var itemname = $('#sales_new_item_name').val() || $('#receiving_add_item_name').val() || '';
-        PosnicPro.items_v2.showAdd(itemname);
+        PosnicPro.items_v2.showAdd(itemname, source);
     },
     /*
      * Modifier groups on the item form (V2): Restaurant-mode only. The

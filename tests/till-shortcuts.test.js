@@ -356,9 +356,14 @@ test('personal keys isolate cashiers and branches, protect defaults and recheck 
     $('#keys_manage').click();
     assert.equal($('#keys_action').val(), 'F3');
     assert.equal($('#keys_editor').prop('hidden'), false);
-    $('#keys_choice').val('F9').trigger('change');
+    const record = (key, options = {}) => $('#keys_choice')[0].dispatchEvent(
+      new w.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...options }));
+    assert.equal($('#keys_choice')[0].readOnly, true);
+    record('k', { ctrlKey: true });
     assert.equal($('#keys_save').prop('disabled'), true);
-    $('#keys_choice').val('F7').trigger('change');
+    record('F9');
+    assert.equal($('#keys_save').prop('disabled'), true);
+    record('F7');
     $('#keys_save').click();
     assert.match($('#keys_result').text(), /saved/);
     const customerRow = $('#sale_keys_list button').filter((_, el) => el.textContent.includes('Add customer'));
@@ -373,13 +378,17 @@ test('personal keys isolate cashiers and branches, protect defaults and recheck 
     $('#keys_group').val('nav').trigger('change');
     $('#keys_choice').val('F7').trigger('change');
     assert.equal($('#keys_save').prop('disabled'), true);
-    $('#keys_choice').val('Alt+J').trigger('change');
+    record('j', { ctrlKey: true, shiftKey: true });
+    assert.equal($('#keys_choice').val(), 'Ctrl+Shift+J');
     $('#keys_save').click();
     dialog.close();
-    key('F3'); key('F7'); key('j', true);
+    const custom = () => w.document.dispatchEvent(new w.KeyboardEvent('keydown', {
+      key: 'J', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true
+    }));
+    key('F3'); key('F7'); custom();
     assert.deepEqual(routes, ['sales/customers/new', 'items']);
     pages = [];
-    key('j', true);
+    custom();
     local.userid = 'b';
     key('F7'); key('j', true);
     local.userid = 'a';
@@ -398,11 +407,15 @@ test('personal keys isolate cashiers and branches, protect defaults and recheck 
     assert.equal(clicks, 0);
     w.PosnicPro.showKeys(true);
     $('#keys_group').val('page').trigger('change');
-    $('#keys_choice').val('Alt+Z').trigger('change');
+    record('z');
     $('#keys_save').click();
     dialog.close();
     $('#example').trigger('blur');
-    key('z', true);
+    const input = $('<input>').appendTo(w.document.body).trigger('focus');
+    input[0].dispatchEvent(new w.KeyboardEvent('keydown', { key: 'z', bubbles: true, cancelable: true }));
+    assert.equal(w.document.activeElement, input[0]);
+    input.trigger('blur');
+    key('z');
     assert.equal(w.document.activeElement.id, 'example');
     assert.equal(clicks, 0);
     w.PosnicPro.showKeys(true);

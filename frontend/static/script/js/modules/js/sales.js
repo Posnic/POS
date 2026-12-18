@@ -180,6 +180,7 @@ PosnicPro.sales = {
         var displayPage = 'sales';
         $('#' + displayPage + '_new').show();
         db.saleAutoFocus.get('1').then(function (data) {
+                if ($('#infobar-settings-sidebar-tender-details').hasClass('sidebarview')) return;
             if (PosnicPro.sales._focusAfterCompletedSale || (data && data.addSale === true)) {
                 PosnicPro.sales._focusAfterCompletedSale = false;
                 $('#sales_new_item_name').focus();
@@ -2028,7 +2029,7 @@ PosnicPro.sales = {
             String($('#sales_new_customer_name').val() || '').trim() &&
             PosnicPro.checkoutCustomerFields?.()?.some(field => field.endsWith(':required'))) {
             if (PosnicPro.userACL?.customer?.write) hasher.setHash('sales/customers/new');
-            else PosnicPro.alert('warning', 'Select a saved customer or use Walk-in.');
+            else PosnicPro.alert('warning', PosnicPro.i18n.t('lang_select_a_saved_customer_or_use_walk_in', 'Select a saved customer or use Walk-in.'));
             return;
         }
         if (!PosnicPro.sales.paymentOnlyMode && PosnicPro.sales.saleProcess !== 'KOT' && PosnicPro.saleExtensions?.dispatch('checkout')) return;
@@ -2514,7 +2515,9 @@ PosnicPro.sales = {
             $('.tables-list-hide-show').show();
             $('#infobar-settings-sidebar-tender-details').show();
             if (PosnicPro.askposnic) PosnicPro.askposnic.checkoutPaymentReady();
-            if (focusTender) $('#tendered_amount').focus();
+            if (focusTender || $('#payment_id .payment_mode:checked').length) {
+                $('#tendered_amount:visible:enabled').trigger('focus').trigger('select');
+            }
         }
     },
     paymentMethodEnabled: function (name) {
@@ -8637,6 +8640,7 @@ PosnicPro.sales.itemsMenu = {
             let hash = window.location.hash.slice(1);
             if (hash === '/sales/new') {
                 db.saleAutoFocus.get('1').then(function (data) {
+                if ($('#infobar-settings-sidebar-tender-details').hasClass('sidebarview')) return;
                     if (data && data.addSale === true) {
                         $('#sales_new_item_name').focus();
                     } else {
@@ -9148,6 +9152,7 @@ PosnicPro.sales.recentMenu = {
 
         if (isKotEditFlow || PosnicPro.sales.EditRecentSaleParams.sale_process !== 'Hold') {
             db.saleAutoFocus.get('1').then(function (data) {
+                if ($('#infobar-settings-sidebar-tender-details').hasClass('sidebarview')) return;
                 if (data && data.editSale === true) {
                     $('#sales_new_item_name').focus();
                 } else {
@@ -9184,6 +9189,7 @@ PosnicPro.sales.recentMenu = {
             }
         } else {
             db.saleAutoFocus.get('1').then(function (data) {
+                if ($('#infobar-settings-sidebar-tender-details').hasClass('sidebarview')) return;
                 if (data && data.holdSale === true) {
                     $('#sales_new_item_name').focus();
                 } else {
@@ -11403,9 +11409,17 @@ $('#sales_new_item_name').scannerDetection({
         validScan = true;
         PosnicPro.sales.addByBarcode(barcode);
     },
-    onError: function (string, qty) {
+    onError: function (string, terminated) {
         PosnicPro.sales._searchScanPending = false;
-        $('#sales_new_item_name').val($('#sales_new_item_name').val() + string).trigger('input');
+        // Slow keystrokes can miss the scanner timing threshold even on explicit Enter.
+        var search = $('#sales_new_item_name');
+        var value = search.val() + string;
+        if (terminated && /^\d{7,}$/.test(value)) {
+            search.val('');
+            PosnicPro.sales.addByBarcode(value);
+            return;
+        }
+        search.val(value).trigger('input');
     }
 });
 

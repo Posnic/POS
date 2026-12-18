@@ -7788,7 +7788,18 @@ tr.s-doc-purchase-row:hover td { background: rgba(9, 105, 218, 0.05); }
 #sales_new .sale-header-actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
 #sales_new .sale-header-actions:empty { display:none; }
 #sales_new .sale-header-actions .btn { min-height:44px; padding:8px 12px; margin:0; white-space:normal; }
-#sales_new #sale_keys_open { min-height:32px; padding:4px 9px; font-size:14px; }
+#sales_new #sale_keys_open {
+    display:inline-flex; align-items:center; gap:6px; min-height:28px; padding:3px 8px;
+    font-size:13px; line-height:18px; border:0; border-radius:4px; background:#586b84; color:white;
+}
+#sales_new #sale_keys_open kbd { background:#223047; padding:1px 5px; line-height:16px; font-size:12px; }
+#sales_new #sale_keys_open:hover { background:#40536c; }
+#sales_new #sale_keys_open:focus-visible { outline:2px solid #315fd5; outline-offset:2px; }
+#sale_keys #keys_choice { background:transparent; cursor:pointer; text-align:center; font-weight:600; }
+#sale_keys #sale_keys_list button:enabled { color:inherit; }
+#sale_keys #sale_keys_list button:focus-visible { outline:2px solid #315fd5; outline-offset:-2px; }
+#sale_keys #keys_choice:focus { caret-color:transparent; outline:2px solid #315fd5; outline-offset:1px; }
+#sale_keys[open] { max-height:92vh; overflow:auto; }
 #sales_new .sale-header-time { margin-inline-start:auto; display:flex; align-items:center; gap:8px; max-width:100%; }
 #sales_new .sale-header-time input { min-width:0; }
 #sales_new .sale-drawer-icon {

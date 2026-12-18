@@ -1,29 +1,30 @@
 <dialog id="sale_keys" aria-labelledby="sale_keys_title" class="bg-white border-0 rounded shadow p-3" style="width:min(720px,96vw);color:inherit">
-    <button type="button" class="close" aria-label="Close" id="sale_keys_close">&times;</button>
+    <button type="button" class="close" aria-label="Close" data-t-aria-label="lang_close_title" id="sale_keys_close"><lang class="lang_text">&times;</lang></button>
     <div class="d-flex align-items-center flex-wrap mb-2" style="gap:8px">
-        <h5 id="sale_keys_title" class="mb-0"><lang class="lang_shortcut_title">Shortcut Keys</lang><span id="keys_edit_title" hidden>Edit shortcuts</span></h5>
-        <button type="button" id="keys_manage" class="btn btn-link" aria-controls="keys_editor" aria-expanded="false">Edit shortcuts</button>
+        <h5 id="sale_keys_title" class="mb-0"><lang class="lang_shortcut_title">Shortcut Keys</lang><span id="keys_edit_title" hidden><lang class="lang_edit_shortcuts">Edit shortcuts</lang></span></h5>
+        <button type="button" id="keys_manage" class="btn btn-link" aria-controls="keys_editor" aria-expanded="false"><lang class="lang_edit_shortcuts">Edit shortcuts</lang></button>
     </div>
     <div class="d-flex flex-wrap mb-2" style="gap:8px">
-        <input autofocus type="search" class="form-control" style="flex:1 1 180px" placeholder="Find an action or key" aria-label="Find an action or key">
-        <select id="keys_group" class="form-control w-auto" aria-label="Shortcut group">
-            <option value="sale">New sale</option>
-            <option value="page">On this page</option>
-            <option value="nav">All pages</option>
-            <option value="fixed">System &amp; payment</option>
+        <input autofocus type="search" class="form-control" style="flex:1 1 180px" placeholder="Find an action or key" data-t-placeholder="lang_find_an_action_or_key" aria-label="Find an action or key" data-t-aria-label="lang_find_an_action_or_key">
+        <select id="keys_group" class="form-control w-auto" aria-label="Shortcut group" data-t-aria-label="lang_shortcut_group">
+            <option value="sale"><lang class="lang_new_sale">New sale</lang></option>
+            <option value="page"><lang class="lang_on_this_page">On this page</lang></option>
+            <option value="nav"><lang class="lang_all_pages">All pages</lang></option>
+            <option value="fixed"><lang class="lang_system_payment">System &amp; payment</lang></option>
         </select>
     </div>
     <small id="keys_context" class="d-block text-muted mb-2"></small>
     <div id="keys_editor" hidden>
-        <small class="d-block mb-2">Personal shortcuts for this branch on this device.</small>
+        <small class="d-block mb-2"><lang class="lang_personal_shortcuts_for_this_branch_on_this">Personal shortcuts for this branch on this device.</lang></small>
         <div class="d-flex flex-wrap mb-2" style="gap:8px">
-            <select id="keys_action" class="form-control" style="flex:1 1 170px" aria-label="Action"></select>
-            <select id="keys_choice" class="form-control w-auto" aria-label="My key"></select>
-            <button type="button" id="keys_save" class="btn btn-primary">Save key</button>
-            <button type="button" id="keys_reset" class="btn btn-light">Reset key</button>
+            <select id="keys_action" class="form-control" style="flex:1 1 170px" aria-label="Action" data-t-aria-label="lang_action"></select>
+            <input id="keys_choice" class="form-control" style="flex:1 1 145px;min-width:0" type="text" readonly autocomplete="off"
+                placeholder="Press a key" data-t-placeholder="lang_press_a_key" aria-label="Record shortcut" data-t-aria-label="lang_record_shortcut" aria-describedby="keys_context keys_result">
+            <button type="button" id="keys_save" class="btn btn-primary"><lang class="lang_save_key">Save key</lang></button>
+            <button type="button" id="keys_reset" class="btn btn-light"><lang class="lang_reset_key">Reset key</lang></button>
         </div>
-        <p id="keys_result" class="small" role="status"></p>
+        <p id="keys_result" aria-live="polite" class="small" role="status"></p>
     </div>
     <div id="sale_keys_list" style="max-height:48vh;overflow:auto"></div>
-    <small class="d-block text-muted mt-2">Alt = Option on Mac · Tab to move · Enter to choose · Esc to close</small>
+    <small class="d-block text-muted mt-2"><lang class="lang_alt_option_on_mac_tab_to_move_enter_to_cho">Alt = Option on Mac · Tab to move · Enter to choose · Esc to close</lang></small>
 </dialog>
