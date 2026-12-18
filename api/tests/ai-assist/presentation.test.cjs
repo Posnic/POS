@@ -36,6 +36,69 @@ async function presentationFixture(browser,viewport={width:860,height:840},mode=
   return {page,ask,panel,form,asset};
 }
 
+if(process.env.MOVE_STOCK_PROOF)test('stock transfer cards verify both branches, confirmations and cancellation against the API capture',async t=>{
+ const fs=require('node:fs');
+ const {question,review,first,cancelled,results}=JSON.parse(fs.readFileSync(process.env.MOVE_STOCK_PROOF,'utf8'));
+ const browser=await puppeteer.launch({executablePath:process.env.ASSIST_BROWSER_BIN,pipe:true});
+ t.after(()=>browser.close());
+ const evidence=[];
+ for(const width of [320,390,768,1440]){
+  const {page,panel,ask}=await presentationFixture(browser,{width,height:844});
+  const {source}=review.transfer_snapshot.plan;
+  await page.evaluate(branch=>{
+   const api=window.PosnicPro, original=api.request, old=api.local.get;
+   window.outlet=branch;
+   api.local.get=k=>k==='branch_id_set'?window.outlet:old(k);
+   window.sent=[];
+   api.request=(o,ok,fail)=>{
+    if(!o.url.startsWith('ask-posnic/transfers/'))return original(o,ok,fail);
+    sent.push({url:o.url,data:JSON.parse(o.data)});
+    setTimeout(()=>ok({type:'success',data:window.decision}),25);
+   };
+  },source.branch);
+  for(const patch of [{transfer_snapshot:null},{transfer_review:'bad'},{presentation:{...review.presentation,rows:[]}},
+     {transfer_snapshot:{version:1,plan:{...review.transfer_snapshot.plan,quantity:25}}}]){
+   await ask('Check '+await page.evaluate(()=>prompts.length),{...review,...patch});
+  }
+  assert.equal(await page.$$eval('.assist-transfer-confirm',buttons=>buttons.length),0);
+  const card='.assist-transfer:last-of-type';
+  const captureState=async state=>{
+   const element=await page.$(card);
+   const text=await element.evaluate(c=>{
+    if(c.scrollWidth>c.clientWidth+1)throw Error('Overflow');
+    return c.innerText;
+   });
+   await capture(element,'transfer-'+width+'-'+state+'.png');
+   evidence.push({width,state,text});
+  };
+  for(const state of ['cancel','recorded','replay','mismatch','outlet']){
+   const reply=state==='cancel'?first:review;
+   const posted=results.find(r=>!r.replay);
+   const decision={cancel:cancelled,recorded:posted,replay:results.find(r=>r.replay),
+    mismatch:{...posted,plan:{...posted.plan,source:{...source,after:51}}},outlet:posted}[state];
+   await page.evaluate(r=>{window.decision=r},decision);
+   await ask(question+' '+state,reply);
+   if(state==='recorded')await captureState('preview');
+   const button=card+' button:'+(state==='cancel'?'last-child':'first-child');
+   await page.focus(button);
+   if(state==='outlet')await page.evaluate(()=>{window.outlet='changed'});
+   await page.keyboard.press('Enter');
+   await page.waitForFunction(c=>!document.querySelector(c+' button'),{},card);
+   await captureState(state);
+   const label={cancel:'Transfer cancelled',recorded:'Transfer recorded',replay:'Transfer already recorded',
+    mismatch:'Transfer status unverified',outlet:'Outlet changed'}[state];
+   assert.ok(evidence.at(-1).text.startsWith(label),evidence.at(-1).text);
+   assert.equal(evidence.at(-1).text.includes('→'),['recorded','replay'].includes(state));
+   assert.equal(await page.evaluate(()=>document.activeElement.getAttribute('role')),'status');
+  }
+  const sent=await page.evaluate(()=>window.sent);
+  assert.deepEqual(sent,[{url:'ask-posnic/transfers/'+first.transfer_review+'/cancel',data:{}},
+   ...Array(3).fill({url:'ask-posnic/transfers/'+review.transfer_review+'/confirm',data:{transfer_snapshot:review.transfer_snapshot}})]);
+  await page.close();
+ }
+ if(process.env.ASSIST_CAPTURE_DIR)fs.writeFileSync(path.join(process.env.ASSIST_CAPTURE_DIR,'cards.json'),JSON.stringify(evidence,null,2));
+});
+
 test('gross profit calculation reconciles every currency before rendering a dashboard',async t=>{
  const {checkReportViews}=require('../../src/services/ai-assist-capability-contract');
  const browser=await puppeteer.launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN});

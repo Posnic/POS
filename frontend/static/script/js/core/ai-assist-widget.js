@@ -6585,6 +6585,73 @@ $(function () {
         recordLink($('<div class="assist-record-actions">').appendTo(box),href,'Open '+title);
         box.trigger('focus');
     }
+    function stockTransferCard(reply,revision){
+        const id=reply.transfer_review, snapshot=reply.transfer_snapshot, plan=snapshot?.plan;
+        const validId=v=>typeof v==='string' && /^[a-f0-9]{24}$/.test(v);
+        const leg=p=>validId(p?.branch) && validId(p.item) && draftText(p.outlet) &&
+            [p.before,p.after].every(n=>Number.isSafeInteger(n) && n>=0);
+        const active=()=>plan?.source?.branch===String(PosnicPro.local.get('branch_id_set'));
+        const view=reply.presentation;
+        if(reply.intent!=='stock_transfer' || !validId(id) || snapshot?.version!==1 ||
+            !leg(plan?.source) || !leg(plan.destination) || !active() ||
+            plan.source.branch===plan.destination.branch || plan.source.item===plan.destination.item ||
+            ![plan.name,plan.sku,plan.unit].every(draftText) ||
+            !Number.isSafeInteger(plan.quantity) || plan.quantity<=0 ||
+            plan.source.before-plan.source.after!==plan.quantity ||
+            plan.destination.after-plan.destination.before!==plan.quantity ||
+            view?.version!==1 || view.title!==plan.name+' · '+plan.sku ||
+            JSON.stringify(view.rows)!==JSON.stringify([plan.source,plan.destination].map(p=>
+                [p.outlet,String(p.before),(p.after>p.before?'+':'')+(p.after-p.before),String(p.after)]))){
+            line('Could not verify the stock transfer. Request a new preview from the sending outlet.');
+            return;
+        }
+        const card=$('<section class="assist-business-report assist-transfer" aria-label="Stock transfer">').appendTo(feed);
+        const heading=$('<strong>').text('Review stock transfer').appendTo(card);
+        $('<div>').text(plan.name+' · '+plan.sku).appendTo(card);
+        $('<b>').text(plan.quantity+' '+plan.unit).appendTo(card);
+        const rows=$('<div class="assist-transfer-legs">').appendTo(card);
+        for(const [label,p] of [['From',plan.source],['To',plan.destination]]){
+            const row=$('<div>').appendTo(rows);
+            $('<small>').text(label).appendTo(row);
+            $('<strong>').text(p.outlet).appendTo(row);
+            $('<span>').text(p.before+' → '+p.after).attr('aria-label','Before '+p.before+', after '+p.after).appendTo(row);
+        }
+        const status=$('<div role="status" tabindex="-1">').text('Stock stays unchanged until you confirm. Review expires after 10 minutes.').appendTo(card);
+        const controls=$('<div class="assist-record-actions">').appendTo(card);
+        const finish=(title,message,recorded=false)=>{
+            if(!recorded)rows.find('span').remove();
+            controls.remove();
+            heading.text(title);
+            status.text(message).trigger('focus');
+        };
+        async function decide(action){
+            if(!active())return finish('Outlet changed','Request a new preview from the sending outlet.');
+            controls.find('button').removeAttr('data-pending-change').prop('disabled',true);
+            const cancel=action==='cancel';
+            status.text(cancel?'Cancelling…':'Checking both outlets…');
+            try{
+                const result=await request('transfers/'+id+'/'+action,cancel?{}:{transfer_snapshot:snapshot});
+                if(revision!==turn)return;
+                if(!active() || result?.reference!==id || result.cancelled!==cancel)throw Error();
+                if(cancel){
+                    if(result.plan!=null || result.replay!=null)throw Error();
+                    return finish('Transfer cancelled','No stock moved.');
+                }
+                const saved=result.plan;
+                if(typeof result.replay!=='boolean' ||
+                    !['quantity','name','sku','unit'].every(k=>saved?.[k]===plan[k]) ||
+                    !['source','destination'].every(side=>['branch','item','outlet','before','after']
+                        .every(k=>saved[side]?.[k]===plan[side][k])))throw Error();
+                finish(result.replay?'Transfer already recorded':'Transfer recorded',
+                    (result.replay?'No additional stock moved. ':'')+'Reference '+id,true);
+            }catch{
+                if(revision===turn)finish('Transfer status unverified','Check the stock log before retrying. Reference '+id);
+            }
+        }
+        approvalButton(controls,'Confirm transfer',revision,()=>decide('confirm')).addClass('assist-transfer-confirm');
+        approvalButton(controls,'Cancel',revision,()=>decide('cancel'));
+        feed.scrollTop(feed[0].scrollHeight);
+    }
     function draftControlValid(r){
         const fields=['sale_review','purchase_review','purchase_return_token'].filter(k=>Object.hasOwn(r,k));
         if(!fields.length)return true;
@@ -8455,6 +8522,12 @@ $(function () {
                 line('I could not verify this review. Open the original record in POS to check it.');
                 return;
             }
+            if(r.transfer_review!=null || r.transfer_snapshot!=null || (r.intent==='stock_transfer' && r.presentation)){
+                conversation=r.conversation_id;
+                stockTransferCard(r,revision);
+                feedback(r.exchange_id,r.feedback_state);
+                return;
+            }
             if(!completeReportGroup(r)){
                 showReportProblem(r);
                 return;
@@ -8815,12 +8888,12 @@ $(function () {
             }
             if(r.intent==='inventory_variance'||r.open_counts||r.manager===true)
                 recordLink(feed,'#/inventorycounts','Open Stock Counts');
-            if(r.transfer_review||r.stock_review){
+            if(r.stock_review){
                 const controls=$('<div class="assist-record-actions">').appendTo(feed);
                 async function decide(action){
                     controls.find('button').removeAttr('data-pending-change').prop('disabled',true);
                     try{
-                        const result=await request((r.stock_review?'physical-stock/':'transfers/')+encodeURIComponent(r.stock_review||r.transfer_review)+'/'+action,{});
+                        const result=await request('physical-stock/'+encodeURIComponent(r.stock_review)+'/'+action,{});
                         controls.remove();
                         if(revision===turn){
                             line(result.answer);
@@ -8831,7 +8904,7 @@ $(function () {
                         refreshApprovalButtons();
                     }
                 }
-                if(!r.manager)approvalButton(controls,r.stock_review?'Confirm adjustment':'Confirm transfer',revision,()=>decide('confirm')).addClass('assist-transfer-confirm');
+                if(!r.manager)approvalButton(controls,'Confirm adjustment',revision,()=>decide('confirm')).addClass('assist-transfer-confirm');
                 approvalButton(controls,'Cancel',revision,()=>decide('cancel'));
             }
             if(r.pendingVariants){

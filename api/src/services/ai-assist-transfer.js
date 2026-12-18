@@ -21,7 +21,7 @@ async function fromChat(req,text) {
   if (!product) return {intent,answer:'Which product should I transfer? Include the product name or SKU with the quantity and both branch names. No stock moved.'};
   try {
     const {id,plan}=await transfers.preview(ctx,{unit,quantity:Number(m[1]),field:/\bsku\s+/i.test(m[2])?'itemid':'name',product,from:m[3],to:m[4]});
-    return {intent,transfer_review:id,answer:'Review this stock transfer before moving inventory.',
+    return {intent,transfer_review:id,transfer_snapshot:{version:1,plan},answer:'Review this stock transfer before moving inventory.',
       presentation:{version:1,layout:'visitHistory',title:plan.name+' · '+plan.sku,
         columns:['Branch','On hand','Change','After'],rows:[plan.source,plan.destination].map(p=>
           [p.outlet,String(p.before),(p.after>p.before?'+':'')+(p.after-p.before),String(p.after)]),
@@ -36,11 +36,11 @@ async function decide(req,res) {
   try {
     if (!['cancel','confirm'].includes(req.params.action)) return res.sendStatus(404);
     const cancel=req.params.action==='cancel';
-    const {plan,replay}=await transfers.decide(await context(req),req.params.id,cancel);
+    const {plan,replay}=await transfers.decide(await context(req),req.params.id,cancel,req.body?.transfer_snapshot);
     const answer=cancel?'Transfer cancelled. No stock moved.':
       (replay?'Already recorded. No additional stock moved. ':'Transfer recorded. ')+plan.name+' · '+plan.quantity+' '+plan.unit+
         ' from '+plan.source.outlet+' to '+plan.destination.outlet+'. Reference '+req.params.id;
-    return res.json({type:'success',data:{answer,replay,plan}});
+    return res.json({type:'success',data:{answer,replay,plan,reference:req.params.id,cancelled:cancel}});
   } catch(e) {
     return res.status(e.statusCode||500).json({type:'error',message:e.statusCode?e.message:'Check the stock log before retrying this transfer.'});
   }

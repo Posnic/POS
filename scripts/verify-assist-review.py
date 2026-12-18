@@ -2593,6 +2593,51 @@ def verify(archive):
                             (name!="final" or "# pass 684" in log),"Till regression checks")
             check_open_tills()
 
+        move_root = "Retest/transfer-check/"
+        if 'id="proof119"' in page or any(k.startswith(move_root) for k in names):
+            def check_transfer_cards():
+                d = read(move_root + "transfer.json")
+                ref = d["review"]["transfer_review"]
+                snapshot = d["review"]["transfer_snapshot"]
+                plan = snapshot["plan"]
+                require('id="reviewMove119"' in page and 'id="proof119"' in page and
+                        re.fullmatch("[a-f0-9]{40}",archive.read(move_root+"revision.txt").decode()) and
+                        d["audit"]["_id"] == ref and d["audit"]["plan"] == plan and
+                        snapshot["version"] == 1 and plan["quantity"] == 50 and plan["sku"] == "T-04" and
+                        d["before"] == [100,10] and d["after"] == [50,60] and
+                        d["rollback"] == dict(balances=d["before"],logs=[]), "Transfer plan and rollback")
+                require(len(d["journal"]) == 2 and sorted(r["replay"] for r in d["results"]) == [False,True] and
+                        all(r["reference"] == ref and r["cancelled"] is False and r["plan"] == plan for r in d["results"]) and
+                        d["cancelled"]["cancelled"] is True and d["cancelled"]["reference"] ==
+                        d["first"]["transfer_review"] != ref, "Transfer decisions")
+                for i,side in enumerate(["source","destination"]):
+                    leg = plan[side]
+                    log = next(row for row in d["journal"] if row["branch_id"] == leg["branch"])
+                    require(log["reference"] == ref and log["view_item_id"] == leg["item"] and
+                            log["process"] == ["Transfer Out","Transfer In"][i] and
+                            d["before"][i] == leg["before"] == int(log["opening_balance"]) and
+                            d["after"][i] == leg["after"] == int(log["closing_balance"]) and
+                            leg["after"]-leg["before"] == int(log["count"]), "Stock log reconciliation")
+                labels = dict(cancel="Transfer cancelled",preview="Review stock transfer",recorded="Transfer recorded",
+                              replay="Transfer already recorded",mismatch="Transfer status unverified",outlet="Outlet changed")
+                cards = read(move_root+"cards.json")
+                require([(c["width"],c["state"]) for c in cards] ==
+                        [(w,k) for w in (320,390,768,1440) for k in labels], "Transfer browser coverage")
+                for card in cards:
+                    state, text = card["state"], card["text"]
+                    raw = archive.read(move_root+f'transfer-{card["width"]}-{state}.png')
+                    require(digest(raw) in images and text.startswith(labels[state]) and
+                            ("Confirm transfer" in text) == (state == "preview") and
+                            text.count("→") == (2 if state in ("preview","recorded","replay") else 0) and
+                            (state not in ("recorded","replay","mismatch") or ref in text), "Transfer card")
+                for name, title in [("web","stock transfer cards verify"),("transfer","approved branch transfer"),
+                                    ("final","approved branch transfer")]:
+                    log = archive.read(move_root+name+".tap").decode().splitlines()
+                    require({"# fail 0","# skipped 0","# cancelled 0"} <= set(log) and
+                            any(title in line for line in log) and
+                            ("# pass 684" if name=="final" else "# pass 1") in log, "Transfer tests")
+            check_transfer_cards()
+
         for name, start, stop, step in (("Cash previews", 0, 100, 2), ("Receipts", 1, 100, 2), ("Combined", 0, 100, 1)):
             row = f"<tr><td>{name}</td>"
             for records in (attempts, replay):

@@ -2094,6 +2094,28 @@
   background: transparent;
 }
 
+#ai-assist-chat .assist-business-report.assist-transfer {
+  display:grid;
+  gap:10px;
+  overflow-wrap:anywhere;
+}
+#ai-assist-chat .assist-transfer-legs > div {
+  display:grid;
+  grid-template-columns:3em minmax(0,1fr) minmax(0,auto);
+  align-items:center;
+  gap:8px;
+  padding:12px 0;
+  border-block-start:1px solid color-mix(in srgb,currentColor 18%,transparent);
+}
+#ai-assist-chat .assist-transfer-legs span {
+  text-align:end;
+  font-variant-numeric:tabular-nums;
+}
+#ai-assist-chat .assist-transfer [role=status] {
+  font-size:0.95em;
+  line-height:1.5;
+}
+
 #ai-assist-chat .assist-physical-form {
   display:grid;
   gap:12px;

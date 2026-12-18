@@ -1,5 +1,20 @@
 # AI Assist capability discovery
 
+## Approving a branch transfer
+
+Use the sending outlet and specify the quantity, product or SKU, and both outlet names.
+The stock transfer response includes a version 1 `transfer_snapshot` with the reviewed
+plan. Show both balances before confirmation. Send that snapshot unchanged in
+`POST /api/ask-posnic/transfers/:id/confirm` as `{"transfer_snapshot": …}`.
+Older clients must refresh and request a new preview. A missing or changed plan
+cannot approve a transfer. Cancellation uses the same review ID with `/cancel`
+and an empty object.
+
+An authorised retry can return the original result with `replay: true`. Verify the
+reference, both legs, quantity, product and unit before displaying a receipt.
+If the outcome is uncertain, check both stock logs using the review ID before
+requesting another transfer. Always use the operator's signed-in session.
+
 ## Open till monitoring
 
 Ask “Which tills were left open?” to check the current outlet. The default threshold is 24 elapsed hours. “Show tills open for 12 hours” uses a shorter window. The check includes the exact threshold and lists missing, future or conflicting timestamps separately. Use the filters to inspect either group. A CSV includes the full snapshot. Run the report again if a drawer closed while you were reviewing it.

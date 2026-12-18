@@ -29833,13 +29833,20 @@ test('approved branch transfer conserves stock, rolls back failures and resists 
   const prepare=async()=>{
     const preview=await ask(question);
     assert.ok(preview.transfer_review,JSON.stringify(preview));
+    const {version,plan}=preview.transfer_snapshot;
+    assert.equal(version,1);
+    assert.deepEqual([plan.source.branch,plan.destination.branch,plan.source.item,plan.destination.item],
+      [branch,destination,a,b].map(String));
+    assert.deepEqual([plan.quantity,plan.source.before,plan.source.after,plan.destination.before,plan.destination.after],[50,100,50,10,60]);
     return preview;
   };
   const before=await balances();
   const route=(r,op='confirm')=>'transfers/'+r.transfer_review+'/'+op;
   const first=await prepare();
   await post(route(first),{},{bearer:staffToken,status:403});
-  await post(route(first,'cancel'));
+  const cancelled=await post(route(first,'cancel'));
+  assert.equal(cancelled.cancelled,true);
+  assert.equal(cancelled.reference,first.transfer_review);
   const replica=process.env.ASSIST_REFUND_REPLICA==='1';
   await post(route(first),{},{status:replica?409:503});
   const review=await prepare();
@@ -29848,11 +29855,19 @@ test('approved branch transfer conserves stock, rolls back failures and resists 
     assert.deepEqual(await balances(),before);
     return;
   }
+  const approval={transfer_snapshot:review.transfer_snapshot};
+  const {plan}=review.transfer_snapshot;
+  for(const snapshot of [undefined,{version:2,plan},{version:1,plan:{...plan,quantity:40}},
+    {version:1,plan:{...plan,destination:{...plan.destination,item:String(a)}}}]){
+    await post(route(review),{transfer_snapshot:snapshot},{status:409});
+  }
+  assert.deepEqual(await balances(),before);
+  assert.deepEqual(await logs(),[]);
   await users.updateOne({_id:owner},{$pull:{branch_access:{branch_id:destination}}});
-  await post(route(review),{},{status:409});
+  await post(route(review),approval,{status:409});
   await grant();
   await items.updateOne({_id:b},{$inc:{available_quantity:1}});
-  await post(route(review),{},{status:409});
+  await post(route(review),approval,{status:409});
   await items.updateOne({_id:b},{$inc:{available_quantity:-1}});
   const Repo=require('../../src/repositories/stock-log.repository');
   const original=Repo.prototype.createStockLog;
@@ -29861,11 +29876,17 @@ test('approved branch transfer conserves stock, rolls back failures and resists 
     if (data.process==='Transfer In') {injected=true;return {status:false};}
     return original.call(this,data,...rest);
   };
-  try {await post(route(review),{},{status:503});} finally {Repo.prototype.createStockLog=original;}
+  try {await post(route(review),approval,{status:503});} finally {Repo.prototype.createStockLog=original;}
   assert.equal(injected,true);
   const rollback={balances:await balances(),logs:await logs()};
   assert.deepEqual(rollback,{balances:before,logs:[]});
-  const results=await Promise.all([post(route(review)),post(route(review))]);
+  const results=await Promise.all([post(route(review),approval),post(route(review),approval)]);
+  for(const result of results){
+    assert.equal(result.cancelled,false);
+    assert.equal(result.reference,review.transfer_review);
+    assert.deepEqual(result.plan,plan);
+  }
+  await post(route(review),{},{status:409});
   assert.deepEqual(results.map(r=>r.replay).sort(),[false,true]);
   const after=await balances(), journal=await logs();
   assert.deepEqual(after,[50,60]);
@@ -29876,7 +29897,7 @@ test('approved branch transfer conserves stock, rolls back failures and resists 
   await items.updateOne({_id:a},{$set:{branch_access:[{branch_id:branch},{branch_id:destination}]}});
   assert.equal((await ask(question)).transfer_review,undefined);
   if(process.env.MOVE_STOCK_PROOF)fs.writeFileSync(process.env.MOVE_STOCK_PROOF,JSON.stringify({
-    question,clarification,review,before,rollback,results,after,journal,audit},null,2));
+    question,clarification,review,first,cancelled,before,rollback,results,after,journal,audit},null,2));
 });
 
 test('spoken damage reports reduce stock once without withdrawing the item',async()=>{

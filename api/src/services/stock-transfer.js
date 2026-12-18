@@ -70,7 +70,7 @@ async function preview(ctx,order) {
   return {id:String(insertedId),plan};
 }
 
-async function decide(ctx,id,cancel) {
+async function decide(ctx,id,cancel,snapshot) {
   if (!ObjectId.isValid(id)) fail('Invalid transfer.');
   const db=await Base.getDb();
   const drafts=db.collection('stock_transfer_reviews');
@@ -85,6 +85,8 @@ async function decide(ctx,id,cancel) {
     const branches=await scope(db,ctx,options);
     const draft=await drafts.findOne({...filter,expires:{$gt:new Date()}},options);
     if (!draft || !branches.some(b=>String(b._id)===draft.plan.destination.branch)) fail('Transfer unavailable. Check access or request a new review.');
+    if (snapshot?.version!==1 || !isDeepStrictEqual(snapshot.plan,draft.plan))
+      fail('The transfer preview does not match this approval. Request a fresh review.');
     if (draft.completed) return {plan:draft.plan,replay:true};
     const plan=await resolve(db,ctx,branches,draft.order,options);
     if (!isDeepStrictEqual(plan,draft.plan)) fail('The balances or products changed. Review the transfer again.');
