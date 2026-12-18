@@ -18021,13 +18021,13 @@ if(process.env.ASSIST_QUEUE_ROOT)for(const width of [320,390,768,1440])test('que
   fs.writeFileSync(prefix+'.json',JSON.stringify({width,waiting,paused:paused.length,complete,errors,scans},null,2));
 });
 
-async function openReviewWidget(t,width,dir,prompt,buttonLabel='Preview full refund',height=920){
+async function openReviewWidget(t,width,dir,prompt,buttonLabel='Preview full refund',height=920,zoom){
   const dashboardStyles=process.env.ASSIST_CHECKOUT_THEMES || process.env.ASSIST_CHECKOUT_VIDEO || process.env.ASSIST_LIVE_PAINT;
-  const browser=await require('puppeteer').launch({headless:true,executablePath:process.env.ASSIST_BROWSER_BIN||undefined,pipe:true});
+  const browser=await require('puppeteer').launch({...(zoom?{enableExtensions:[zoom.extension]}:{}),headless:true,executablePath:process.env.ASSIST_BROWSER_BIN||undefined,pipe:true});
   t.after(()=>browser.close());
   const page=await browser.newPage();
   page.setDefaultTimeout(18000);
-  await page.setViewport({width,height});
+  await page.setViewport(zoom?{width:1280,height:960}:{width,height});
   await page.setRequestInterception(true);
   page.on('request',r=>{
     if(dashboardStyles && r.url().startsWith(url+'/static/fonts/')){
@@ -18039,6 +18039,7 @@ async function openReviewWidget(t,width,dir,prompt,buttonLabel='Preview full ref
     return r.url().startsWith(url+'/api/ask-posnic/') ? r.continue() : r.abort();
   });
   await page.goto(url+'/fixture');
+  if(zoom)await zoom.apply(browser,page);
   const assets=file=>path.resolve(__dirname,'../../../frontend/static',file);
   await page.addScriptTag({path:assets('script/js/jquery.min.js')});
   if(dashboardStyles){
@@ -43452,9 +43453,10 @@ test('priced additions retain a live cart, validate the chosen SKU and settle th
     before,after,lines,payments,logs,issued,mode:receipt.payment_mode,tender:receipt.cash_received,change:receipt.change_due,applied:receipt.partial_balance,pending:receipt.payment_pending,sale:receipt.sales_id,total:receipt.sales_total,paid:receipt.payment_status,duplicate:replay.duplicate},null,2));
 });
 
-if(process.env.ASSIST_TASK_REVIEW){
+if(process.env.ASSIST_TASK_REVIEW||process.env.ASSIST_ZOOM_REVIEW){
   const review=require('./operator-tasks.cjs');
-  for(const width of [320,768,1440])for(const name of Object.keys(review.tasks)){
+  const zoomDir=process.env.ASSIST_ZOOM_REVIEW;
+  for(const width of zoomDir?[320,640,1280]:[320,768,1440])for(const name of Object.keys(review.tasks)){
     test('operator task '+name+' at '+width,async t=>{
       const customer=(await db.collection('customers').insertOne({...scope,name:'Walk-in'})).insertedId;
       await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,currency:'INR',country:'India',roundOff:false,register:[],stock_movement_log:true}});
@@ -43464,9 +43466,10 @@ if(process.env.ASSIST_TASK_REVIEW){
         await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$set:{allowed_actions:['expense_create']}},{upsert:true});
       }
       await setMode('ask');
-      const dir=process.env.ASSIST_TASK_REVIEW;
-      const {page,panel}=await openReviewWidget(t,width,dir,null,false,width===320?640:900);
-      await review.run({page,panel,dir,name,width,db,scope,sku});
+      const dir=zoomDir||process.env.ASSIST_TASK_REVIEW;
+      const zoom=zoomDir?review.pageZoom(dir,width):null;
+      const {page,panel,audit}=await openReviewWidget(t,width,dir,null,false,width===320?640:900,zoom);
+      await review.run({page,panel,dir,name,width,db,scope,sku,audit});
     });
   }
 }

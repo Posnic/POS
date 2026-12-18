@@ -2999,6 +2999,7 @@
     line-height: 1.5;
     overflow-wrap: anywhere;
 }
+#ai-assist-chat .assist-draft-warning > strong:focus-visible,
 #ai-assist-chat .assist-draft-warning:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 #ai-assist-chat .assist-draft-warning .assist-record-actions { margin: 0; }
 #ai-assist-chat .assist-draft-warning .assist-inline-action {

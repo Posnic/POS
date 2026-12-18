@@ -3929,6 +3929,17 @@ $(function () {
         const gap=node.getBoundingClientRect().bottom-feed[0].getBoundingClientRect().bottom;
         if(gap>-8)feed[0].scrollTop+=Math.ceil(gap+8);
     }
+    function revealCompletedReceipt(status){
+        const actions=status.next('.assist-record-actions')[0];
+        // At high zoom the actions can fill a second row. Keep the focused
+        // receipt number visible and let Tab reveal the next action.
+        if(actions && status[0]===document.activeElement &&
+            actions.getBoundingClientRect().bottom-status[0].getBoundingClientRect().top+16>feed[0].clientHeight){
+            status[0].scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
+            return;
+        }
+        revealReceiptAction(actions);
+    }
     async function receiptPrint(host,receipt,revision,compact=false){
         const button=$('<button type="button" class="assist-print-action" data-pending-receipt>').appendTo(host);
         if(compact)button.addClass('assist-inline-action');
@@ -6965,8 +6976,16 @@ $(function () {
         const [href,title]=pages[type];
         const box=$('<div class="assist-draft-warning" role="alert" tabindex="-1">').insertAfter(button);
         button.remove();
-        $('<strong>').text(i18n.t('lang_save_not_verified', 'Save not verified')).appendTo(box);
+        const heading=$('<strong>').text(i18n.t('lang_save_not_verified', 'Save not verified')).appendTo(box);
         const message=$('<div>').text('Check '+title+' before trying again. The record may already exist.').appendTo(box);
+        function focusWarning(){
+            // A warning can exceed the entire transcript at high zoom.
+            // Focus its heading so both the status and focus ring stay visible.
+            if(box[0].offsetHeight>feed[0].clientHeight){
+                heading.attr('tabindex','-1').trigger('focus');
+                heading[0].scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
+            }else box.trigger('focus');
+        }
         const actions=$('<div class="assist-record-actions">').appendTo(box);
         if(recovery){
             const label=i18n.t('lang_check_status','Check status');
@@ -6977,7 +6996,7 @@ $(function () {
                 if(!recovery.active()){
                     message.text('This review is no longer active. Check '+title+' for the saved record.');
                     check.remove();
-                    box.trigger('focus');
+                    focusWarning();
                     return;
                 }
                 check.attr({'aria-disabled':'true','aria-busy':'true'}).text(i18n.t('lang_checking_status','Checking status…'));
@@ -6999,7 +7018,7 @@ $(function () {
             });
         }
         recordLink(actions,href,'Open '+title);
-        box.trigger('focus');
+        focusWarning();
     }
     function adjustmentCard(reply,revision){
         const id=reply.stock_review,s=reply.stock_snapshot;
@@ -8341,7 +8360,7 @@ $(function () {
                         const status=completedReceipt(card,saved,bill,'Stock history restored for '+number+'. Payment unchanged.');
                         saleActions(saved.sales_id,number,card,false);
                         status.trigger('focus');
-                        revealReceiptAction(status.next('.assist-record-actions')[0]);
+                        revealCompletedReceipt(status);
                     }catch(error){
                         if(revision!==turn)return;
                         note.text(' '+(error.status===403?'Check access and review the sale in Sales History.':'Could not verify stock history. Check Sales History before continuing.'));
@@ -8506,8 +8525,7 @@ $(function () {
                 const receiptStatus=completedReceipt(destination,saved,bill);
                 if(fromControls && document.activeElement===document.body)receiptStatus.trigger('focus');
                 saleActions(receiptContext,saved.sale_number||receiptContext,destination,!checking && saved.print===true && !saved.duplicate && access.mode==='auto');
-                const actions = receiptStatus.next('.assist-record-actions')[0];
-                revealReceiptAction(actions);
+                revealCompletedReceipt(receiptStatus);
                 onFinish?.(true);
             }catch(error){
                 if(revision!==turn)return;

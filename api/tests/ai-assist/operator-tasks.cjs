@@ -1,4 +1,4 @@
-/* global PosnicPro, axe, document, getComputedStyle, innerWidth, window */
+/* global Node, chrome, innerHeight, PosnicPro, axe, document, getComputedStyle, innerWidth, window */
 'use strict';
 const assert=require('node:assert/strict');
 const path=require('node:path'), fs=require('node:fs');
@@ -10,20 +10,46 @@ const tasks={
   expenseCancel:['Record INR 250 as an electricity expense.','Cancel','cancelled'],
   cash:['Sell 2 CLOVE for cash','Confirm cash received','Cash sale recorded'],
 };
-async function run({page,panel,dir,name,width,db,scope,sku}){
+// Exercise Chromium page zoom in a fresh browser profile. Changing just the
+// device scale factor leaves the CSS viewport and reflow behaviour unchanged.
+function pageZoom(dir,width){
+  const extension=fs.mkdtempSync(path.resolve(dir,'zoom-'));
+  fs.writeFileSync(path.join(extension,'manifest.json'),JSON.stringify({
+    name:'Page zoom fixture',manifest_version:3,version:'1.0',background:{service_worker:'worker.js'}
+  }));
+  fs.writeFileSync(path.join(extension,'worker.js'),'chrome.runtime.onInstalled.addListener(()=>{});');
+  return {extension,async apply(browser,page){
+    const worker=await (await browser.waitForTarget(t=>t.type()==='service_worker',{timeout:5000})).worker();
+    const factor=1280/width;
+    const actual=await worker.evaluate(async value=>{
+      const [tab]=await chrome.tabs.query({active:true});
+      await chrome.tabs.setZoom(tab.id,value);
+      return chrome.tabs.getZoom(tab.id);
+    },factor);
+    assert.ok(Math.abs(actual-factor)<0.001);
+    await page.waitForFunction(w=>innerWidth===w&&innerHeight===w*0.75,{},width);
+    await page.evaluate(value=>{window.testPageZoom=value;},actual);
+  }};
+}
+async function run({page,panel,dir,name,width,db,scope,sku,audit}){
   const [question,action,success]=tasks[name];
   const id=name+'-'+width;
   const errors=[];
   page.on('pageerror',e=>errors.push(e.message));
   await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}]);
-  await page.addScriptTag({path:process.env.AXE_CORE_PATH});
+  if(!process.env.ASSIST_AXE_PATH)await page.addScriptTag({path:process.env.AXE_CORE_PATH});
   await page.evaluate(lose=>{
     document.documentElement.lang='en';
     document.title='Isolated till';
     if(lose){
       const send=PosnicPro.request;
+      let firstCheck=true;
       PosnicPro.request=(o,ok,fail)=>send(o,data=>{
         if(o.url==='ask-posnic/actions/confirm')return fail({status:504});
+        if(firstCheck&&/^ask-posnic\/actions\/[a-f0-9]{24}$/.test(o.url)){
+          firstCheck=false;
+          return fail({status:504});
+        }
         ok(data);
       },fail);
     }
@@ -36,6 +62,7 @@ async function run({page,panel,dir,name,width,db,scope,sku}){
     expenses:await db.collection('expenses').countDocuments(scope),
     sales:await db.collection('sales').countDocuments(scope),
   });
+  result.viewport=await page.evaluate(()=>({width:innerWidth,height:innerHeight,zoom:window.testPageZoom}));
   result.before=await snapshot();
   const start=performance.now();
   async function press(key){
@@ -51,8 +78,12 @@ async function run({page,panel,dir,name,width,db,scope,sku}){
       const bounds=active.getBoundingClientRect();
       const box=root.getBoundingClientRect();
       const style=getComputedStyle(active);
+      const feed=root.querySelector('.assist-feed').getBoundingClientRect();
+      const geometry={start:bounds.top,end:bounds.bottom,feedTop:feed.top,feedBottom:feed.bottom,
+        width:bounds.width,height:bounds.height,complete:!active.closest('.assist-feed')||
+        (bounds.top>=feed.top-1&&bounds.bottom<=feed.bottom+1)};
       const audit=await axe.run(root,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']},resultTypes:['violations','incomplete']});
-      return {focus:active.getAttribute('aria-label')||active.innerText?.slice(0,50),
+      return {geometry,focus:active.getAttribute('aria-label')||active.innerText?.slice(0,50),
         inside:root.contains(active),visible:active.contains(document.elementFromPoint(bounds.x+bounds.width/2,bounds.y+bounds.height/2)),
         outline:style.outlineStyle,shadow:style.boxShadow,overflow:Math.max(0,root.scrollWidth-root.clientWidth,box.right-innerWidth),
         axe:axe.version,violations:audit.violations.map(v=>[v.id,v.nodes.map(n=>n.target)]),
@@ -60,7 +91,8 @@ async function run({page,panel,dir,name,width,db,scope,sku}){
         motion:root.getAnimations({subtree:true}).filter(a=>a.playState==='running').length};
     });
     result.scans.push({stage,...data});
-    await panel.screenshot({path:path.join(dir,id+'-'+stage+'.png')});
+    await page.screenshot({path:path.join(dir,id+'-'+stage+'.png')});
+    await audit(name+'-'+stage);
   }
   try{
     await press('Tab');await press('Enter');
@@ -70,7 +102,14 @@ async function run({page,panel,dir,name,width,db,scope,sku}){
     await page.waitForFunction(label=>[...document.querySelectorAll('#ai-assist-chat button:enabled')].some(b=>(b.getAttribute('aria-label')||b.innerText)===label),{timeout:3500},action);
     for(let n=0;n<16;n++){
       if(await page.evaluate(label=>(document.activeElement.getAttribute('aria-label')||document.activeElement.innerText)===label,action))break;
-      await press('Shift+Tab');
+      // Cash entry can receive focus ahead of the approval button. Follow
+      // the document order from the actual starting control in either case.
+      const forward=await page.evaluate(label=>{
+        const target=[...document.querySelectorAll('#ai-assist-chat button:enabled')]
+          .find(b=>(b.getAttribute('aria-label')||b.innerText)===label);
+        return Boolean(document.activeElement.compareDocumentPosition(target)&Node.DOCUMENT_POSITION_FOLLOWING);
+      },action);
+      await press(forward?'Tab':'Shift+Tab');
     }
     const auditStart=performance.now();
     await inspect('review');
@@ -80,6 +119,18 @@ async function run({page,panel,dir,name,width,db,scope,sku}){
     await page.waitForFunction(text=>document.querySelector('#ai-assist-chat').innerText.toLowerCase().includes(text.toLowerCase()),{timeout:4000},success);
     result.elapsedMs=Math.round(performance.now()-start)-result.reviewAuditMs;
     await inspect('outcome');
+    if(name==='uncertain'){
+      assert.ok(!await page.evaluate(()=>document.querySelector('#ai-assist-chat').innerText.includes('Quotation saved.')));
+      await press('Tab');
+      await page.waitForFunction(()=>document.activeElement.matches('[data-check-draft]'),{timeout:2000});
+      await inspect('check');
+      await press('Enter');
+      await page.waitForFunction(()=>document.querySelector('#ai-assist-chat').innerText.includes('Quotation saved.'));
+      await inspect('recovered');
+      const calls=await page.evaluate(()=>window.events.map(e=>e.route));
+      assert.equal(calls.filter(route=>route==='ask-posnic/actions/confirm').length,1);
+      assert.equal(calls.filter(route=>/^ask-posnic\/actions\/[a-f0-9]{24}$/.test(route)).length,2);
+    }
     result.after=await snapshot();
     const expected={...result.before};
     if(name==='cash'){expected.sales++;expected.stock-=2;}
@@ -93,7 +144,7 @@ async function run({page,panel,dir,name,width,db,scope,sku}){
     assert.ok(result.returned);
     assert.deepEqual(errors,[]);
     for(const scan of result.scans){
-      assert.ok((scan.outline!=='none' || scan.shadow!=='none') && scan.inside && scan.visible && scan.overflow<1 && scan.motion===0,JSON.stringify(scan));
+      assert.ok((scan.outline!=='none' || scan.shadow!=='none') && scan.inside && scan.visible && scan.geometry.complete && scan.overflow<1 && scan.motion===0,JSON.stringify(scan));
       assert.deepEqual(scan.violations,[]);
     }
     result.passed=true;
@@ -103,4 +154,4 @@ async function run({page,panel,dir,name,width,db,scope,sku}){
     fs.writeFileSync(path.join(dir,id+'.json'),JSON.stringify(result,null,2));
   }
 }
-module.exports={run,tasks};
+module.exports={run,tasks,pageZoom};
