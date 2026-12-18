@@ -32846,6 +32846,52 @@ test('editable budget validates supplier totals and saves only approved quantiti
   fs.writeFileSync(path.join(dir,'Plan-'+width+'.json'),JSON.stringify({width,question,answer,products,before,reviewed,after,actual,calls,screens},null,2));
 });
 
+if(process.env.ASSIST_BUDGET_EDITOR)
+test('purchase budget withholds approval on swapped amounts and recovers on fresh review',async t=>{
+  const dir=process.env.ASSIST_BUDGET_EDITOR;
+  const {products,question}=await budgetFixture(t);
+  await db.collection('items').updateMany({_id:{$in:products}},{$set:{supplier_id:new ObjectId(),supplier_name:'Market'}});
+  const {page,panel,waitText,audit}=await openReviewWidget(t,390,dir,question,false);
+  const state=async()=>({orders:await db.collection('purchase_orders').countDocuments(scope),
+    stock:await Promise.all(products.map(async _id=>(await db.collection('items').findOne({_id})).available_quantity))});
+  const before=await state();
+  const button='.assist-budget button';
+  await page.waitForSelector(button);
+  await page.evaluate(()=>{
+    const request=window.PosnicPro.request;
+    window.PosnicPro.request=(o,ok,fail)=>request(o,response=>{
+      if(o.url==='ask-posnic/actions/draft' && !window.swapped){
+        response=structuredClone(response);
+        const order=response.data.payload.orders[0];
+        window.swapped={original:[...order.line_totals_cents],total:order.order_total_cents,
+          displayed:order.line_totals_cents.reverse()};
+      }
+      ok(response);
+    },fail);
+  });
+  await page.click(button);
+  await waitText('.assist-budget [role=alert]','The purchase review differs from your selection. No order was saved.');
+  const swapped=await page.evaluate(()=>window.swapped);
+  assert.deepEqual(swapped,{original:[10000,20000],displayed:[20000,10000],total:30000});
+  const save='.assist-feed > .assist-purchase-approval [data-pending-change]';
+  assert.equal(await page.$(save),null);
+  assert.equal(await page.$('.assist-supplier-review'),null);
+  await audit('budget-refused');
+  await panel.screenshot({path:path.join(dir,'Refused.png')});
+  await page.click(button);
+  await page.waitForSelector(save,{timeout:4000});
+  await waitText('.assist-feed','Drafts total · INR 300.00 of 350.00');
+  assert.ok(await page.$eval('.assist-budget [role=alert]',el=>el.hidden && !el.textContent));
+  await audit('budget-recovered');
+  await panel.screenshot({path:path.join(dir,'Recovered.png')});
+  const after=await state();
+  assert.deepEqual(after,before);
+  const calls=await page.evaluate(()=>window.events.filter(e=>e.route.startsWith('ask-posnic/actions/'))
+    .map(e=>[e.route,e.status]));
+  assert.deepEqual(calls,[['ask-posnic/actions/draft',201],['ask-posnic/actions/draft',201]]);
+  fs.writeFileSync(path.join(dir,'Recovery.json'),JSON.stringify({question,swapped,before,after,calls},null,2));
+});
+
 test('budgeted purchasing allocates full shortages before partial lines and rechecks live costs',async()=>{
   const inputs=[
     ['SOAP',0,5,60],['TEA',0,4,40],['MILK',1,5,20],['RICE',2,8,30],['UNKNOWN',0,3,null],

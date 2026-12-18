@@ -1823,6 +1823,56 @@ $(function () {
             view.rows.every(row=>Array.isArray(row) && row.length===view.columns.length &&
                 row.every(value=>value===null || typeof value==='string' || Number.isFinite(value)));
     }
+    // Check the entire estimate before exposing any text, export or editor.
+    // The server separately recomputes the signed plan on draft and approval.
+    function budgetReportValid(reply){
+        if(reply.intent!=='purchase_budget')return reply.budget_review===undefined;
+        const {presentation:view,scope,budget_review:review}=reply;
+        const budget=scope?.budget;
+        if(!budget || !Number.isSafeInteger(budget.limit) || budget.limit<=0 ||
+            typeof budget.fast!=='boolean' || typeof budget.currency!=='string' || !/^[A-Z]{3}$/.test(budget.currency) ||
+            scope.branch_id!==String(branch) || reply.link!=='#/purchaseorders' ||
+            Object.keys(reply).some(k=>k!=='budget_review' && (/_review$|_snapshot$|_token$|_action_id$/.test(k) ||
+                ['action','proposal','receipt_print','refund_request','restaurant_enable','presentations','split_amounts','invoice_list'].includes(k))))return false;
+        if(view===undefined)return review===undefined && typeof reply.answer==='string' && !!reply.answer.trim();
+        if(!reportShape(view,reply,true) || view.layout!=='stockPlanning' || view.paginate!==true ||
+            view.currency!==budget.currency || !view.rows.length ||
+            view.columns.join('|')!=='Item|Need|Buy|Unit cost|Spend|Status' ||
+            !Array.isArray(view.stats) || view.stats.length!==4 ||
+            !['Budget','Estimated spend','Unallocated','Fully covered'].every((label,i)=>
+                Array.isArray(view.stats[i]) && view.stats[i].length===2 && view.stats[i][0]===label))return false;
+        const cap=view.stats[0][1];
+        if(typeof cap!=='string' || !/^\d{1,16}(?:\.\d{1,4})?$/.test(cap))return false;
+        const digits=cap.split('.')[1]?.length||0;
+        if(view.currencyDigits!==undefined && view.currencyDigits!==digits)return false;
+        const minor=value=>{
+            if(typeof value!=='string' || !/^\d{1,16}(?:\.\d{1,4})?$/.test(value) ||
+                (value.split('.')[1]?.length||0)!==digits)return NaN;
+            const n=Number(value.replace('.',''));
+            return Number.isSafeInteger(n)?n:NaN;
+        };
+        if(minor(cap)!==budget.limit)return false;
+        let spent=0,covered=0;
+        for(const [item,need,buy,cost,total,status] of view.rows){
+            const unit=cost==='—'?0:minor(cost);
+            if(typeof item!=='string' || !item.trim() || !Number.isSafeInteger(need) || need<=0 ||
+                !Number.isSafeInteger(buy) || buy<0 || buy>need || (!unit && (buy || cost!=='—')) ||
+                !Number.isSafeInteger(need*unit) || minor(total)!==buy*unit ||
+                status!==(!unit?'Check cost':!buy?'Deferred':buy<need?'Partial':'Covered'))return false;
+            spent+=buy*unit;
+            if(spent>budget.limit)return false;
+            if(buy===need)covered++;
+        }
+        if(minor(view.stats[1][1])!==spent || minor(view.stats[2][1])!==budget.limit-spent ||
+            view.stats[3][1]!==covered+' / '+view.rows.length)return false;
+        if(review===undefined)return true;
+        const products=review?.products;
+        return digits===2 && review?.version===1 && typeof review.snapshot==='string' && /^[a-f0-9]{64}$/.test(review.snapshot) &&
+            Array.isArray(products) && products.length===view.rows.length &&
+            products.every(p=>typeof p?.id==='string' && /^[a-f0-9]{24}$/.test(p.id) && typeof p.supplier==='string') &&
+            new Set(products.map(p=>p.id)).size===products.length &&
+            products.some((p,i)=>p.supplier.trim() && view.rows[i][3]!=='—');
+    }
     function completeReportGroup(reply){
         const views=reply.presentations;
         const hasReport=views!==undefined || reply.presentation!==undefined ||
@@ -5425,7 +5475,7 @@ $(function () {
                         }
                         // Historical editor availability belongs to a previous access check.
                         let payload=message.payload;
-                        if(message.role==='assistant' && !completeReportGroup(payload)){
+                        if(message.role==='assistant' && (!budgetReportValid(payload) || !completeReportGroup(payload))){
                             showReportProblem(payload);
                             continue;
                         }
@@ -6805,20 +6855,7 @@ $(function () {
     function budgetEditor(report,revision,pending){
         const {scope,presentation:view,budget_review:review}=report;
         const budget=scope?.budget,products=review?.products;
-        const valid=revision===turn && access.cloud && access.mode!=='read' && scope?.branch_id===String(branch) &&
-            view?.version===1 && view.layout==='stockPlanning' && Array.isArray(view.rows) && review.version===1 &&
-            /^[a-f0-9]{64}$/.test(review.snapshot) && Number.isSafeInteger(budget?.limit) && budget.limit>0 &&
-            typeof budget.fast==='boolean' && /^[A-Z]{3}$/.test(budget.currency) && budget.currency===view.currency &&
-            Array.isArray(products) && products.length>0 && products.length<=500 && products.length===view.rows.length &&
-            products.every((p,i)=>{
-                const row=view.rows[i];
-                return /^[a-f0-9]{24}$/.test(p?.id) && typeof p.supplier==='string' && Array.isArray(row) && row.length===6 &&
-                    typeof row[0]==='string' && Number.isSafeInteger(row[1]) && row[1]>0 &&
-                    Number.isSafeInteger(row[2]) && row[2]>=0 && row[2]<=row[1] &&
-                    (row[3]==='—' ? !row[2] : typeof row[3]==='string' && /^\d+\.\d{2}$/.test(row[3]) &&
-                        Number.isSafeInteger(Number(row[3].replace('.',''))*row[1]));
-            }) && new Set(products.map(p=>p.id)).size===products.length;
-        if(!valid)return;
+        if(revision!==turn || !access.cloud || access.mode==='read' || !budgetReportValid(report))return;
         const summary=pending.nextAll('.assist-business-report').first();
         if(!summary.length)return;
         const jump=$('<div class="assist-record-actions">').insertBefore(summary);
@@ -6826,18 +6863,21 @@ $(function () {
         const money=cents=>budget.currency+' '+(cents/100).toFixed(2);
         $('<strong>').text('Adjust purchase quantities').appendTo(card);
         $('<small>').text('Whole units · Before tax and shipping · Set to zero to skip').appendTo(card);
+        if(products.some((p,i)=>!p.supplier.trim() && view.rows[i][2]>0))
+            $('<small>').text('The estimate includes items without a supplier. These are skipped below. Assign a supplier in Items and refresh the plan to include them.').appendTo(card);
         const list=$('<div class="assist-budget-lines">').appendTo(card);
         const fields=products.map((p,i)=>{
             const [name,need,buy,price]=view.rows[i];
             const row=$('<label>').appendTo(list);
             const info=$('<span>').text(name).appendTo(row);
-            const enabled=Boolean(p.supplier && price!=='—');
+            const enabled=Boolean(p.supplier.trim() && price!=='—');
             $('<small>').text(!enabled?'Check cost or supplier in Items':p.supplier+' · '+price+' each · Need '+need).appendTo(info);
             const field=$('<input inputmode="numeric" autocomplete="off">').prop('disabled',!enabled)
                 .val(enabled?buy:0).attr('aria-label','Order quantity for '+name).appendTo(row);
             return {field,need,enabled,unit:enabled?Number(price.replace('.','')):0};
         });
         const status=$('<div role="status">').appendTo(card);
+        const alert=$('<div role="alert" class="assist-budget-error" hidden>').appendTo(card);
         const controls=$('<div class="assist-purchase-approval">').appendTo(card);
         function update(){
             let spend=0;
@@ -6862,6 +6902,7 @@ $(function () {
             const quantities=update();
             if(!quantities || scope.branch_id!==String(branch))throw Error('Refresh the purchase plan.');
             const selection={version:1,snapshot:review.snapshot,limit:budget.limit,currency:budget.currency,fast:budget.fast,quantities};
+            alert.empty().prop('hidden',true);
             const estimate=status.text();
             status.text('Rechecking stock, supplier costs and budget…');
             fields.forEach(({field})=>field.prop('disabled',true));
@@ -6878,7 +6919,14 @@ $(function () {
                     list.find('input:enabled').first().trigger('focus');
                 });
                 status.text(estimate);
-            }catch(error){resume();throw error;}
+            }catch(error){
+                if(revision!==turn || !button[0].isConnected)return;
+                resume();
+                alert.text(error.message+' No order was saved. Check the quantities and select Review orders again. If this continues, request a fresh purchase plan.').prop('hidden',false);
+                button.attr('data-pending-change','');
+                update();
+                alert[0].scrollIntoView({block:'nearest'});
+            }
         });
         $('<button type="button">').text('Adjust quantities').appendTo(jump).on('click',()=>{
             const field=list.find('input:enabled').first();
@@ -6903,18 +6951,21 @@ $(function () {
             if(!Array.isArray(draft.payload?.orders) || !draft.payload.orders.length || draft.payload.skipped_without_supplier?.length!==0)
                 throw Error('Refresh the purchase plan and check suppliers.');
             for(const order of draft.payload.orders){
-                if(!Array.isArray(order.items) || !order.items.length)throw Error('Check the supplier order.');
+                if(!Array.isArray(order.items) || !order.items.length || !Array.isArray(order.line_totals_cents) ||
+                    order.line_totals_cents.length!==order.items.length)throw Error('Check the supplier order.');
                 const start=left;
-                for(const item of order.items){
+                for(const [index,item] of order.items.entries()){
                     const i=ids.get(item.item_id);
+                    const name=item.item_name+(item.barcode_id?' · '+item.barcode_id:'')+(item.unit?' ('+item.unit+')':'');
                     const unit=Math.round(item.unit_cost*100);
-                    if(i===undefined || item.qty_ordered!==quantities[i] || order.supplier_name!==action.products[i].supplier ||
+                    if(i===undefined || name!==action.rows[i][0] || order.line_totals_cents[index]!==unit*item.qty_ordered ||
+                        item.qty_ordered!==quantities[i] || order.supplier_name!==action.products[i].supplier ||
                         Number(action.rows[i][3])!==item.unit_cost || unit<=0 || unit/100!==item.unit_cost || !Number.isSafeInteger(unit*item.qty_ordered))
                         throw Error('The purchase review differs from your selection.');
                     ids.delete(item.item_id);
                     left-=unit*item.qty_ordered;
                 }
-                if(order.order_total_cents!==undefined && order.order_total_cents!==start-left)
+                if(order.order_total_cents!==start-left)
                     throw Error('Check the supplier order total.');
             }
             if(ids.size || left<0)throw Error('Check the purchase budget and selected products.');
@@ -8744,7 +8795,7 @@ $(function () {
             if(performance.now()-started>=1000){
                 $('<small class="assist-request-duration">').text(i18n.t('lang_assist_response_time','Response received in {time}').replace('{time}',elapsed())).insertBefore(pending);
             }
-            if(!r || !validNameReport(r) || !draftControlValid(r)){
+            if(!r || !budgetReportValid(r) || !validNameReport(r) || !draftControlValid(r)){
                 line('I could not verify this review. Open the original record in POS to check it.');
                 return;
             }

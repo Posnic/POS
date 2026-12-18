@@ -2865,6 +2865,59 @@ test('daily calendar exposes gaps, zero bills, real dates and all pages across w
  }finally{await browser.close();}
 });
 
+test('purchase budget verifies line amounts, currency precision and controls before rendering',async()=>{
+ const browser=await puppeteer.launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN||undefined});
+ try{
+  const {page,ask}=await presentationFixture(browser);
+  const errors=[];
+  page.on('pageerror',error=>errors.push(error.message));
+  const base={intent:'purchase_budget',answer:'Proposed spending',link:'#/purchaseorders',
+   scope:{branch_id:'test-outlet',budget:{currency:'INR',limit:5000,fast:false}},
+   budget_review:{version:1,snapshot:'a'.repeat(64),products:['a','b'].map(id=>({id:id.repeat(24),supplier:'Market'}))},
+   presentation:{version:1,title:'Purchase plan',layout:'stockPlanning',paginate:true,currency:'INR',currencyDigits:2,
+    columns:['Item','Need','Buy','Unit cost','Spend','Status'],
+    rows:[['Tea',2,2,'10.50','21.00','Covered'],['Milk',3,1,'20.00','20.00','Partial']],
+    stats:[['Budget','50.00'],['Estimated spend','41.00'],['Unallocated','9.00'],['Fully covered','1 / 2']]}};
+  for(const [name,change] of Object.entries({
+   wrongScope:r=>r.scope.branch_id='other',
+   duplicate:r=>r.budget_review.products[1].id='a'.repeat(24),
+   overBudget:r=>{r.scope.budget.limit=4000;r.presentation.stats[0][1]='40.00'},
+   invalidCost:r=>r.presentation.rows[0][3]='—',
+   unsafe:r=>r.presentation.rows[0][1]=Number.MAX_SAFE_INTEGER,
+   spend:r=>r.presentation.rows[1][4]='21.00',
+   precision:r=>r.presentation.currencyDigits=3,
+   currency:r=>r.presentation.currency='USD',
+   remaining:r=>r.presentation.stats[2][1]='8.00',
+   status:r=>r.presentation.rows[1][5]='Covered',
+   coverage:r=>r.presentation.stats[3][1]='2 / 2',
+   estimate:r=>r.presentation.stats[1][1]='40.00',
+   shifted:r=>r.presentation.columns.reverse(),
+   missing:r=>delete r.presentation,
+   mixed:r=>r.stock_review={},
+   unrelated:r=>r.intent='monthly_sales'
+  })){
+   const r=structuredClone(base);change(r);
+   await ask(name,r);
+   assert.equal(await page.$('.assist-budget,.assist-business-report,.assist-record-actions'),null,name);
+   assert.equal(await page.$eval('.assist-feed',el=>el.innerText.includes('Proposed spending')),false,name);
+  }
+  for(const [code,digits] of [['JPY',0],['KWD',3]]){
+   const r=structuredClone(base);delete r.budget_review;
+   const v=r.presentation;
+   v.currency=r.scope.budget.currency=code;v.currencyDigits=digits;
+   r.scope.budget.limit=50*10**digits;
+   v.rows=[['Tea',2,2,(10).toFixed(digits),(20).toFixed(digits),'Covered'],['Milk',1,0,'—',(0).toFixed(digits),'Check cost']];
+   v.stats.slice(0,3).forEach((s,i)=>s[1]=[50,20,30][i].toFixed(digits));
+   await ask(code,r);
+   assert.equal(await page.$('.assist-budget'),null);
+   assert.equal((await page.$$('.assist-business-report')).length,code==='JPY'?1:2);
+  }
+  await ask('adjust',base);
+  assert.ok(await page.$('.assist-budget'));
+  assert.deepEqual(errors,[]);
+ }finally{await browser.close()}
+});
+
 test('purchase exports reject missing contracts, malformed views and a mismatched server readback',async()=>{
  const browser=await puppeteer.launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN||undefined});
  try{

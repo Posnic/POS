@@ -148,7 +148,7 @@ async function plan(req,model,settings,question,prior){
       'No eligible items need replenishment.')+' '+money(left)+' '+code+' remains. No order was created.'+
       (unassigned?' Assign suppliers to '+unassigned+' funded products before ordering them.':'')+
       (missing?' '+missing+' items need a valid purchase cost.':'')+(result.excluded?' '+result.excluded+' invalid stock records excluded.':''),
-    ...(lines.length?{presentation:{version:1,layout:'stockPlanning',paginate:true,currency:code,
+    ...(lines.length?{presentation:{version:1,layout:'stockPlanning',paginate:true,currency:code,currencyDigits:currency.currencyDigits,
       warning:'Estimate before tax and shipping. Budget '+money(limit)+' '+code+'. '+result.excluded+' stock records excluded.',
       title:(fast?'Fast-moving products · ':'Purchase plan · ')+code,stats:[['Budget',money(limit)],['Estimated spend',money(limit-left)],['Unallocated',money(left)],['Fully covered',full+' / '+lines.length]],
       columns:['Item','Need','Buy','Unit cost','Spend','Status'],

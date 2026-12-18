@@ -2775,37 +2775,50 @@ def verify(archive):
                                  and all(row["passed"] for row in scan["inView"]))), "Choice accessibility")
             verify_choices()
 
-        budget_root = "Retest/budget-editor/"
-        if 'id="proof130"' in page or any(k.startswith(budget_root) for k in names):
-            def verify_budget_editor():
-                rev = archive.read(budget_root+"revision.txt").decode()
-                log = archive.read(budget_root+"checks.tap").decode()
-                require(re.fullmatch("[a-f0-9]{40}",rev) and rev in page and 'id="proof130"' in page and
-                        'data-view="proof130"' in page and "# pass 10\n" in log and "# fail 0\n" in log and
-                        "not ok" not in log and "reject stale or excessive quantities" in log, "Budget run")
-                for width in (320,390,768,1440):
-                    stem = f"Plan-{width}"
-                    d = read(budget_root+stem+".json")
-                    require(d["width"]==width and f"only approved quantities at {width}\n" in log and
-                            len(set(d["products"]))==5 and "INR 300.00 of 350.00" in d["answer"] and
-                            d["before"]==d["reviewed"]==dict(orders=0,stock=[0]*5) and
-                            d["after"]==dict(orders=2,stock=[0]*5), "Budget state")
-                    calls = d["calls"]
-                    expected = [[2,3,0],[1,3,0]]
-                    require(calls==[dict(route="ask-posnic/actions/draft",status=201,quantities=q) for q in expected]+
-                            [dict(route="ask-posnic/actions/confirm",status=200)], "Budget confirmations")
-                    require(d["actual"]==[[d["products"][index],qty,qty*price,1] for index,price,qty in
-                            zip([3,0,1],[20,40,60],calls[1]["quantities"]) if qty] and
-                            sum(line[2] for line in d["actual"])==140, "Budget saved amounts")
-                    stages = ["blocked","edited","review","saved"]
-                    require(d["screens"]==[stem+"-"+stage+".png" for stage in stages] and
-                            all(digest(archive.read(budget_root+f)) in images for f in d["screens"]), "Budget captures")
-                    for stage in stages:
-                        scan = read(budget_root+f"Audit-{width}-budget-{stage}.json")
-                        require(scan["passes"] and not scan["violations"] and
-                                (not scan["incomplete"] or (scan["incomplete"]==["color-contrast"] and scan["inView"]
-                                 and all(row["passed"] for row in scan["inView"]))), "Budget accessibility")
-            verify_budget_editor()
+        def verify_budget_editor(budget_root, panel, passed):
+            if f'id="{panel}"' not in page and not any(k.startswith(budget_root) for k in names):
+                return
+            rev = archive.read(budget_root+"revision.txt").decode()
+            log = archive.read(budget_root+"checks.tap").decode()
+            require(re.fullmatch("[a-f0-9]{40}",rev) and rev in page and f'id="{panel}"' in page and
+                    f'data-view="{panel}"' in page and f"# pass {passed}\n" in log and "# fail 0\n" in log and
+                    "not ok" not in log and "reject stale or excessive quantities" in log, "Budget run")
+            if panel=="proof132":
+                recovery = read(budget_root+"Recovery.json")
+                require("approval on swapped amounts" in log and "currency precision and controls" in log and
+                        recovery["before"]==recovery["after"]==dict(orders=0,stock=[0]*5) and
+                        recovery["swapped"]==dict(original=[10000,20000],displayed=[20000,10000],total=30000) and
+                        recovery["calls"]==[["ask-posnic/actions/draft",201]]*2, "Budget recovery")
+                for state in ("Refused","Recovered"):
+                    scan = read(budget_root+f"Audit-390-budget-{state.lower()}.json")
+                    require(digest(archive.read(budget_root+state+".png")) in images and
+                            scan["passes"] and not scan["violations"] and
+                            (not scan["incomplete"] or (scan["incomplete"]==["color-contrast"] and scan["inView"]
+                             and all(row["passed"] for row in scan["inView"]))), "Purchase recovery audit")
+            for width in (320,390,768,1440):
+                stem = f"Plan-{width}"
+                d = read(budget_root+stem+".json")
+                require(d["width"]==width and f"only approved quantities at {width}\n" in log and
+                        len(set(d["products"]))==5 and "INR 300.00 of 350.00" in d["answer"] and
+                        d["before"]==d["reviewed"]==dict(orders=0,stock=[0]*5) and
+                        d["after"]==dict(orders=2,stock=[0]*5), "Budget state")
+                calls = d["calls"]
+                expected = [[2,3,0],[1,3,0]]
+                require(calls==[dict(route="ask-posnic/actions/draft",status=201,quantities=q) for q in expected]+
+                        [dict(route="ask-posnic/actions/confirm",status=200)], "Budget confirmations")
+                require(d["actual"]==[[d["products"][index],qty,qty*price,1] for index,price,qty in
+                        zip([3,0,1],[20,40,60],calls[1]["quantities"]) if qty] and
+                        sum(line[2] for line in d["actual"])==140, "Budget saved amounts")
+                stages = ["blocked","edited","review","saved"]
+                require(d["screens"]==[stem+"-"+stage+".png" for stage in stages] and
+                        all(digest(archive.read(budget_root+f)) in images for f in d["screens"]), "Budget captures")
+                for stage in stages:
+                    scan = read(budget_root+f"Audit-{width}-budget-{stage}.json")
+                    require(scan["passes"] and not scan["violations"] and
+                            (not scan["incomplete"] or (scan["incomplete"]==["color-contrast"] and scan["inView"]
+                             and all(row["passed"] for row in scan["inView"]))), "Budget accessibility")
+        verify_budget_editor("Retest/budget-editor/", "proof130", 10)
+        verify_budget_editor("Retest/budget-checks/", "proof132", 9)
 
         handset_root = "Retest/mobile-delivery/"
         if 'id="proof129"' in page or any(k.startswith(handset_root) for k in names):
