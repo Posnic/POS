@@ -4968,7 +4968,47 @@ $(function () {
         const due=subtotal-discount;
         return due+rounding===payable && (!rounding || Math.round(due/factor)*factor===payable);
     }
-    function receiptReview(host,result,question=true){
+    // Compare adjacent server previews only. Never infer a change from a
+    // transcript, a different review, or an unverified local edit.
+    function draftChanges(card,result,bill,previous,money){
+        if(!previous || !result.cash_review || result.cash_review!==previous.id ||
+            result.revision!==previous.version+1 || bill.currency!==previous.bill.currency ||
+            (bill.currencyDigits??2)!==(previous.bill.currencyDigits??2))return;
+        const index=lines=>new Map(lines.map(line=>[line.item_id,line]));
+        const before=index(previous.bill.lines),after=index(bill.lines);
+        if(before.size!==previous.bill.lines.length || after.size!==bill.lines.length)return;
+        const changes=[];
+        const add=(label,from,to)=>{if(from!==to)changes.push([label,from,to]);};
+        for(const id of new Set([...before.keys(),...after.keys()])){
+            if(!id)return;
+            const old=before.get(id),next=after.get(id);
+            const name=(next||old).item_name;
+            add(name,Number(old?.qty||0),Number(next?.qty||0));
+            if(old && next)add(name+' · '+i18n.t('lang_unit_price','Unit price'),money(old.unit_price),money(next.unit_price));
+        }
+        add(i18n.t('lang_discount_title','Discount'),(previous.bill.discount_percent||0)+'%',(bill.discount_percent||0)+'%');
+        if(previous.bill.allocation && bill.allocation){
+            const paid=new Map(Object.entries(previous.bill.allocation));
+            const revised=new Map(Object.entries(bill.allocation));
+            for(const method of new Set([...paid.keys(),...revised.keys()])){
+                add(paymentLabel(method),money(paid.get(method)??0),money(revised.get(method)??0));
+            }
+        }
+        add(i18n.t('lang_total','Total'),money(previous.bill.total),money(bill.total));
+        if(!changes.length)return;
+        const panel=$('<div class="assist-draft-changes" role="group">')
+            .attr('aria-label',i18n.t('lang_review_changes','Review changes')).appendTo(card);
+        const grid=$('<dl>').appendTo(panel);
+        for(const [label,from,to] of changes){
+            $('<dt>').text(label).appendTo(grid);
+            const values=$('<dd dir="ltr">').attr('aria-label',
+                i18n.t('lang_before','Before')+' '+from+', '+i18n.t('lang_after','After')+' '+to).appendTo(grid);
+            $('<span>').text(from).appendTo(values);
+            $('<span aria-hidden="true">').text(' → ').appendTo(values);
+            $('<b>').text(to).appendTo(values);
+        }
+    }
+    function receiptReview(host,result,question=true,previous=pendingCash?.preview){
         const bill=result.receipt_summary;
         const amount = value => (typeof value === 'number' || typeof value === 'string' && value.trim() !== '') && Number.isFinite(Number(value));
         const digits = bill?.currencyDigits ?? 2;
@@ -4989,8 +5029,12 @@ $(function () {
         const cancelled=result.checkout_status==='cancelled' || result.answer==='Checkout cancelled.';
         const archived=!question && !cancelled && !result.parked_sale && !result.sale_number;
         const heading=archived ? (result.checkout_status==='superseded'?'Earlier checkout review':'Checkout review') :
-            cancelled ? i18n.t('lang_checkout_cancelled','Checkout cancelled.') : i18n.t('lang_sales_receipt_2','Sales Receipt');
+            cancelled ? i18n.t('lang_checkout_cancelled','Checkout cancelled.') :
+            question ? i18n.t('lang_new_sale','New sale') : i18n.t('lang_sales_receipt_2','Sales Receipt');
         $('<strong>').text(heading).appendTo(card);
+        if(question && !cancelled){
+            $('<span class="assist-draft-badge">').text(i18n.t('lang_draft','Draft')).prependTo(card);
+        }
         if(archived){
             const notice=result.checkout_status==='superseded'?'See the later review in this conversation.' :
                 bill.split_draft?'The payment split was incomplete at this revision.' :
@@ -5009,6 +5053,10 @@ $(function () {
             $('<th scope="col">').text(label).appendTo(head);
         }
         const money=value=>bill.currency+' '+Number(value).toFixed(bill.currencyDigits ?? 2);
+        if(question && !cancelled){
+            draftChanges(card,result,bill,previous,money);
+            card.children('.assist-draft-changes').insertBefore(table);
+        }
         const rows=$('<tbody>').appendTo(table);
         for(const item of bill.lines){
             const row=$('<tr>').appendTo(rows);
@@ -7602,8 +7650,9 @@ $(function () {
                             !parts.every(p=>bill.allocation[p.method]===Number(p.amount)))
                             throw new Error('Payment details changed. Reopen the receipt to check the amounts.');
                         form.remove();
+                        const previous=pendingCash?.preview;
                         context?.replace();
-                        const next=receiptReview(host,result);
+                        const next=receiptReview(host,result,true,previous);
                         if(!next)return;
                         cashConfirmation(host,id,revision,context?.onStart,context?.onFinish);
                         next.attr('tabindex','-1').trigger('focus');
@@ -7714,7 +7763,9 @@ $(function () {
             card.addClass('assist-taking-cash');
             tools.insertBefore(card.children('.assist-receipt-totals'));
         }
-        const dismiss=(keepStatus=false)=>{returnNotice?.remove();card.removeClass('assist-taking-cash');if(!keepStatus)paymentStatus.remove();editor?.remove();tender.remove();card.children('table,.assist-receipt-totals').prop('hidden',false);tools.remove();prompt.remove();choices.remove();if(pendingCash?.id===key)pendingCash=null;};
+        const dismiss=(keepStatus=false)=>{
+            card.children('.assist-draft-badge,.assist-draft-changes').remove();
+            returnNotice?.remove();card.removeClass('assist-taking-cash');if(!keepStatus)paymentStatus.remove();editor?.remove();tender.remove();card.children('table,.assist-receipt-totals').prop('hidden',false);tools.remove();prompt.remove();choices.remove();if(pendingCash?.id===key)pendingCash=null;};
         function editCart(add,quantityChange){
             if(editor||busy||revision!==turn)return;
             editor=$('<div class="assist-cart-editor">').appendTo(card);
@@ -7924,7 +7975,7 @@ $(function () {
                     if(revision!==turn||!card[0].isConnected)return;
                     const previous=tenderForRevision();
                     dismiss();const next=$('<div>').insertBefore(card);card.remove();
-                    const reviewed=receiptReview(next,updated);
+                    const reviewed=receiptReview(next,updated,true,{id,version,bill});
                     cashConfirmation(next,id,revision,onStart,onFinish,previous);
                     if(reviewed?.length){
                         const heading=reviewed.children('strong').first().attr('tabindex','-1');
@@ -7992,7 +8043,7 @@ $(function () {
         let parking=false;
         function chooseHold(enabled) {
             parking=enabled;
-            card.children('strong').first().text(enabled?'Hold sale':i18n.t('lang_sales_receipt_2','Sales Receipt'));
+            card.children('strong').first().text(enabled?'Hold sale':i18n.t('lang_new_sale','New sale'));
             prompt.toggle(!enabled);
             tools.toggle(!enabled);
             tender.toggle(!enabled);
@@ -8359,7 +8410,7 @@ $(function () {
                 if (revision !== turn || !card[0].isConnected) return;
                 const previous=refreshing ? null : tenderForRevision();
                 dismiss(); card.remove();
-                const updatedCard=receiptReview(host,updated);
+                const updatedCard=receiptReview(host,updated,true,{id,version,bill});
                 if(!updatedCard)return;
                 cashConfirmation(host,id,revision,onStart,onFinish,previous);
                 if(refreshing){
@@ -8496,7 +8547,7 @@ $(function () {
             revealReceiptAction(retry[0]||paymentStatus[0]);
             return true;
         }
-        pendingCash={id:key,reply,dismiss,tenderForRevision,interpret,reviseDiscount,editQuantity,suspend,resume,offerReturn,paused:()=>selecting,awaitingResolution,currency:bill?.currency,digits};
+        pendingCash={id:key,preview:{id,version,bill},reply,dismiss,tenderForRevision,interpret,reviseDiscount,editQuantity,suspend,resume,offerReturn,paused:()=>selecting,awaitingResolution,currency:bill?.currency,digits};
         for(const [answer,label] of Object.entries(labels)){
             if(bill?.split_draft && answer!=='cancel')continue;
             const button=$('<button type="button">').text(label).appendTo(choices);
@@ -8505,20 +8556,25 @@ $(function () {
             button.on('click',()=>reply(answer));
         }
         const receiptTable=card.children('table').first();
+        const comparison=card.children('.assist-draft-changes');
         if(receiptTable.length){
-            $('<button type="button" data-review-items>').text(i18n.t('lang_review_receipt_items','Review items'))
+            $('<button type="button" data-review-items>').text(comparison.length ?
+                i18n.t('lang_review_changes','Review changes') : i18n.t('lang_review_receipt_items','Review items'))
                 .appendTo(choices).on('click',()=>{
                     if(busy||editor||parking||revision!==turn||!card[0].isConnected)return;
-                    if(received.is(':visible:enabled') && !tools.find('[data-back-to-cash]').length){
+                    const destination=()=>received.is(':visible:enabled')?received[0]:
+                        prompt.filter(':visible').attr('tabindex','-1')[0];
+                    if(destination() && !tools.find('[data-back-to-cash]').length){
                         $('<button type="button" data-back-to-cash>').text(i18n.t('lang_back_to_payment','Back to payment'))
                             .prependTo(tools).on('click',function(){
-                                if(busy||editor||parking||revision!==turn||!received.is(':visible:enabled'))return;
+                                const target=destination();
+                                if(busy||editor||parking||revision!==turn||!target)return;
                                 $(this).remove();
-                                received[0].focus({preventScroll:true});
-                                tender[0].scrollIntoView({block:'center',inline:'nearest'});
+                                target.focus({preventScroll:true});
+                                (target===received[0]?tender:prompt)[0].scrollIntoView({block:'center',inline:'nearest'});
                             });
                     }
-                    receiptTable.attr('tabindex','-1')[0].focus({preventScroll:true});
+                    (comparison.length?comparison:receiptTable).attr('tabindex','-1')[0].focus({preventScroll:true});
                     card[0].scrollIntoView({block:'start',inline:'nearest'});
                 });
         }

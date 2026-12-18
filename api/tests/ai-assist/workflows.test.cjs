@@ -17193,6 +17193,17 @@ if(process.env.METHOD_WEB_PROOF)for(const width of [320,390,768,1440])test('meth
   await page.click(submit);
   await page.waitForSelector(confirm,{visible:true});
   await capture('edited');
+  await page.focus('[data-review-items]');
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('[data-back-to-cash]',{visible:true});
+  const summary=await page.$$eval('.assist-draft-changes dt',terms=>terms.map(term=>[term.textContent,term.nextElementSibling.textContent]));
+  assert.deepEqual(summary,[['Cash','INR 20.25 → INR 24.75'],['Voucher 24','INR 39.75 → INR 35.25']]);
+  await capture('comparison');
+  await page.focus('[data-back-to-cash]');
+  await page.keyboard.press('Enter');
+  assert.ok(await page.evaluate(()=>document.activeElement.matches('.assist-payment-question')));
+  await page.keyboard.press('Enter');
+  assert.equal(await page.evaluate(()=>window.events.filter(e=>e.route.endsWith('/confirm')).length),0);
   await setEnabled(false);
   const revised=await page.evaluate(()=>window.events.at(-1).response);
   assert.equal(revised.revision,2);
@@ -17217,7 +17228,7 @@ if(process.env.METHOD_WEB_PROOF)for(const width of [320,390,768,1440])test('meth
   const repeat=await post(last.route.slice('ask-posnic/'.length),last.body);
   assert.equal(repeat.duplicate,true);
   assert.deepEqual(await snapshot(),after);
-  fs.writeFileSync(require('path').join(dir,'MethodProof-'+width+'.json'),JSON.stringify({width,before,events,geometry,blocked:blocked.message,after,repeat:{duplicate:repeat.duplicate,sales_id:repeat.sales_id}},null,2));
+  fs.writeFileSync(require('path').join(dir,'MethodProof-'+width+'.json'),JSON.stringify({width,before,summary,events,geometry,blocked:blocked.message,after,repeat:{duplicate:repeat.duplicate,sales_id:repeat.sales_id}},null,2));
 });
 
 for(const even of [false,true]){
@@ -22085,16 +22096,25 @@ test('compound cart widget carries a revised bill to payment at '+width,async t=
     await panel.screenshot({path:path.join(dir,width+'-'+name+'.png')});
   };
   await page.waitForSelector('.assist-cash-tender input',{visible:true});
-  const showBill=()=>page.evaluate(()=>Array.from(document.querySelectorAll('.assist-sale-review')).at(-1).scrollIntoView({block:'start'}));
-  await showBill();
-  await capture('initial');
+  const reviewByKeyboard=async changed=>{
+    const selector=changed?'.assist-draft-changes':'.assist-sale-review table';
+    await page.focus('[data-review-items]');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(s=>document.activeElement.matches(s),{},selector);
+    assert.equal(await page.$$eval('.assist-draft-badge',nodes=>nodes.length),1);
+    await capture(changed?'revised':'initial');
+    await page.focus('[data-back-to-cash]');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(()=>document.activeElement.matches('.assist-cash-tender input'));
+  };
+  await reviewByKeyboard(false);
   await page.waitForSelector('#ai-assist-chat textarea:enabled');
   await page.type('#ai-assist-chat textarea',question);
   await page.keyboard.press('Enter');
-  await page.waitForFunction(()=>window.events.some(e=>e.response?.receipt_summary?.total===63));
-  await showBill();
-  await capture('revised');
-  await page.waitForSelector('.assist-cash-tender input:enabled',{visible:true});
+  await page.waitForSelector('.assist-draft-changes',{visible:true});
+  await reviewByKeyboard(true);
+  const comparison=await page.$$eval('.assist-draft-changes dt',terms=>terms.map(term=>[term.textContent,term.nextElementSibling.textContent]));
+  assert.deepEqual(comparison,[['Bread','1 → 0'],['Milk','0 → 2'],['Discount','0% → 10%'],['Total','INR 50.00 → INR 63.00']]);
   await page.type('.assist-cash-tender input:enabled','100');
   await waitText('.assist-cash-tender','37.00');
   await capture('payment');
@@ -22109,6 +22129,7 @@ test('compound cart widget carries a revised bill to payment at '+width,async t=
   assert.equal(calls.length,3);
   assert.ok(calls.every(e=>e.status===200));
   const bills=await db.collection('sales').find(scope,{projection:{sales_id:1,sales_total:1,payment_status:1,cash_received:1,change_due:1}}).toArray();
+  assert.equal(await page.$$eval('.assist-draft-badge,.assist-draft-changes',nodes=>nodes.length),0);
   const total=(2*20+2*15)*90/100;
   const reviewId=await page.evaluate(()=>window.events.find(e=>e.response?.receipt_summary?.total===63).response.cash_review);
   const replay=await post('cash-sales/'+reviewId+'/confirm',{revision:1,cash_received:'100'});
@@ -22127,7 +22148,7 @@ test('compound cart widget carries a revised bill to payment at '+width,async t=
   assert.deepEqual(after,[8,10,8]);
   const movements=await db.collection('stocklogs').find({view_item_id:{$in:ids}},{projection:{view_item_id:1,opening_balance:1,closing_balance:1}}).toArray();
   assert.deepEqual(movements.map(m=>[String(m.view_item_id),m.opening_balance,m.closing_balance]).sort(),[0,2].map(i=>[String(ids[i]),10,8]).sort());
-  fs.writeFileSync(path.join(dir,width+'-workflow.json'),JSON.stringify({prompt,calls,bills,before,after,movements,ids,total,recorded,replay:replay.sales_id}));
+  fs.writeFileSync(path.join(dir,width+'-workflow.json'),JSON.stringify({prompt,calls,bills,before,after,movements,ids,total,recorded,replay:replay.sales_id,comparison}));
 });
 
 test('spoken quantity corrections reprice only the selected draft line before a single approved checkout',async()=>{
