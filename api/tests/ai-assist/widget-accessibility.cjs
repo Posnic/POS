@@ -61,7 +61,21 @@ const results=[];
  await scan('expanded');
  await p.focus('[data-picker=model]');await key('Enter');
  await scan('models');
+ // In Windows contrast themes selection and keyboard focus must remain distinct.
+ const session=await p.createCDPSession();
+ await session.send('Emulation.setEmulatedMedia',{features:[{name:'forced-colors',value:'active'}]});
  await key('ArrowUp');
+ row.checks.contrastTheme=await p.evaluate(()=>{
+  const selected=document.querySelector('.assist-picker-row[aria-pressed=true]');
+  const focused=document.activeElement;
+  const border=getComputedStyle(selected), ring=getComputedStyle(focused);
+  return window.matchMedia('(forced-colors: active)').matches && selected!==focused &&
+    border.borderInlineStartStyle==='solid' && parseFloat(border.borderInlineStartWidth)>=4 &&
+    ring.outlineStyle==='solid' && parseFloat(ring.outlineWidth)>=2;
+ });
+ await p.screenshot({path:path.join(output,'Access-'+width+'-contrast.png')});
+ await session.send('Emulation.setEmulatedMedia',{features:[]});
+ await session.detach();
  row.checks.lastModel=await p.evaluate(()=>document.activeElement.innerText.includes('Model two'));
  await key('Escape');
  row.checks.restore=await focus('[data-picker=model]');

@@ -3156,3 +3156,15 @@
 #ai-assist-chat .assist-draft-changes dd :is(span,b) {display:inline-block;max-width:100%}
 #ai-assist-chat .assist-draft-changes dd [aria-hidden] {padding-inline:4px}
 #ai-assist-chat .assist-payment-question:focus {outline:2px solid currentColor;outline-offset:2px}
+
+/* Contrast themes suppress the fill that distinguishes a selected model. */
+@media (forced-colors: active) {
+    #ai-assist-chat .assist-picker-row[aria-pressed=true] {
+        border-inline-start: 4px solid Highlight;
+        padding-inline-start: 5px;
+    }
+    #ai-assist-chat .assist-picker :is(button, input, a):focus-visible {
+        outline: 2px solid Highlight;
+        outline-offset: -2px;
+    }
+}
