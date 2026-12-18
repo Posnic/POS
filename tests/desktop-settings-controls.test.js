@@ -67,7 +67,15 @@ test('the cash drawer uses existing persisted field names and preserves other co
   assert.equal(p.$('[data-field="drawerAuto"]').prop('checked'), true);
   p.$('[data-field="drawerAuto"]').prop('checked', false);
   await p.click('save-devices');
-  assert.deepEqual(p.calls[0], ['drawer', { method: 'printer', printerName: 'Counter', pin: 1, autoOpenOnSale: false, existingField: 'kept' }]);
+  assert.deepEqual(p.calls[0], ['drawer', { method: 'printer', printerName: 'Counter', pin: 1, manualOpen: true, autoOpenOnSale: false, existingField: 'kept' }]);
+});
+
+test('hardware settings can hide the sales icon without turning off automatic opening', async t => {
+  const p = page(t); await p.load('hardware');
+  p.$('[data-field="drawerManual"]').prop('checked', false);
+  await p.click('save-devices');
+  assert.equal(p.calls[0][1].manualOpen, false);
+  assert.equal(p.calls[0][1].autoOpenOnSale, true);
 });
 
 test('viewing kitchen settings never starts the worker; resuming preserves paper, copies and target metadata', async t => {
@@ -88,7 +96,7 @@ test('changing automatic drawer opening keeps an existing serial connection', as
   await p.load('hardware');
   p.$('[data-field="drawerAuto"]').prop('checked', true);
   await p.click('save-devices');
-  assert.deepEqual(p.calls[0], ['drawer', { ...original, autoOpenOnSale: true }]);
+  assert.deepEqual(p.calls[0], ['drawer', { ...original, manualOpen: true, autoOpenOnSale: true }]);
   p.$('[data-field="drawerPrinter"]').val('Kitchen');
   await p.click('save-devices');
   assert.equal(p.calls[1][1].method, 'printer');

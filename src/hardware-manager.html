@@ -555,6 +555,10 @@
                             </div>
                         </div>
                         <div style="display:flex;align-items:center;gap:10px;padding:12px 20px;background:#fff;border-radius:10px;box-shadow:0 2px 6px rgba(0,0,0,0.08);">
+                            <input type="checkbox" id="cdManualOpen" checked style="width:20px;height:20px;">
+                            <label for="cdManualOpen" style="cursor:pointer;font-weight:600;">Allow manual opening from Sales</label>
+                        </div>
+                        <div style="display:flex;align-items:center;gap:10px;padding:12px 20px;background:#fff;border-radius:10px;">
                             <input type="checkbox" id="cdAutoOpen" style="width:20px;height:20px;">
                             <label for="cdAutoOpen" style="cursor:pointer;font-weight:600;color:#2c3e50;font-size:15px;">Auto-open on every sale</label>
                         </div>
@@ -1607,7 +1611,9 @@
             const autoOpen    = document.getElementById('cdAutoOpen').checked;
             const printerName = document.getElementById('cdPrinterSelect').value;
 
-            const config = { method: 'printer', printerName, pin, autoOpenOnSale: autoOpen };
+            const previous = await cd().loadConfig() || {};
+            const method = printerName === (previous.printerName || '') ? previous.method || 'printer' : 'printer';
+            const config = { ...previous, method, printerName, pin, manualOpen: document.getElementById('cdManualOpen').checked, autoOpenOnSale: autoOpen };
             const result = await cd().saveConfig(config);
             cdShowStatus(result.success ? '✅ Settings saved!' : `❌ ${result.error}`, result.success ? 'success' : 'error');
         }
@@ -2380,6 +2386,7 @@
                 const pinRadio = document.querySelector(`input[name="cdPin"][value="${cfg.pin || 0}"]`);
                 if (pinRadio) pinRadio.checked = true;
 
+                document.getElementById('cdManualOpen').checked = cfg.manualOpen !== false;
                 document.getElementById('cdAutoOpen').checked = !!cfg.autoOpenOnSale;
 
                 if (cfg.printerName) {

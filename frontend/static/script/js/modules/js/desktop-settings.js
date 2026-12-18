@@ -25,6 +25,7 @@
         case "cash_drawer": return PosnicPro.i18n.t('lang_desktop_cash_drawer', 'Cash drawer');
         case "printer": return PosnicPro.i18n.t('lang_printer', 'Printer');
         case "drawer_pin": return PosnicPro.i18n.t('lang_desktop_drawer_pin', 'Drawer connector pin');
+        case "drawer_manual": return PosnicPro.i18n.t('lang_desktop_drawer_manual', 'Allow manual opening from Sales');
         case "drawer_auto": return PosnicPro.i18n.t('lang_desktop_drawer_auto', 'Open the cash drawer after a sale');
         case "save": return PosnicPro.i18n.t('lang_desktop_save', 'Save settings');
         case "drawer_test": return PosnicPro.i18n.t('lang_desktop_drawer_test', 'Test cash drawer');
@@ -201,7 +202,7 @@
             var loaded = await Promise.all([api.cashDrawer.loadConfig(), api.printer.list()]);
             data = loaded[0] || {}; printers = loaded[1] || []; states[key] = data;
             return card(t('receipts', 'Receipts and documents'), '<p>' + esc(t('print_location', 'Choose printers, paper and copies in Core Settings → Print → Printer Settings.')) + '</p>' + button('print-settings', t('printer_settings', 'Printer Settings')) + ' ' + open('hardware:receipt', t('test_printers', 'Test printers & view print history'))) +
-                card(t('cash_drawer', 'Cash drawer'), '<div class="desktop-settings-grid">' + field('drawerPrinter', t('printer', 'Printer'), select('drawerPrinter', printerChoices(printers, data.printerName), data.printerName || '')) + field('drawerPin', t('drawer_pin', 'Drawer connector pin'), select('drawerPin', { '0': 'Pin 2', '1': 'Pin 5' }, data.pin || 0)) + '</div>' + check('drawerAuto', t('drawer_auto', 'Open the cash drawer after a sale'), !!data.autoOpenOnSale) + button('save-devices', t('save', 'Save settings'), true) + ' ' + open('hardware:cash', t('drawer_test', 'Test cash drawer'))) +
+                card(t('cash_drawer', 'Cash drawer'), '<div class="desktop-settings-grid">' + field('drawerPrinter', t('printer', 'Printer'), select('drawerPrinter', printerChoices(printers, data.printerName), data.printerName || '')) + field('drawerPin', t('drawer_pin', 'Drawer connector pin'), select('drawerPin', { '0': 'Pin 2', '1': 'Pin 5' }, data.pin || 0)) + '</div>' + check('drawerManual', t('drawer_manual', 'Allow manual opening from Sales'), data.manualOpen !== false) + check('drawerAuto', t('drawer_auto', 'Open the cash drawer after a sale'), !!data.autoOpenOnSale) + button('save-devices', t('save', 'Save settings'), true) + ' ' + open('hardware:cash', t('drawer_test', 'Test cash drawer'))) +
                 card(t('other_devices', 'Other devices'), '<p>' + esc(t('device_tools_help', 'Open the device panel to connect, calibrate or test hardware. These tools also remain available from the desktop menu.')) + '</p><div class="desktop-actions">' + open('hardware:weight', t('scales', 'Weighing scale')) + open('hardware:scanner', t('scanner', 'Barcode scanner')) + open('hardware:mobile', t('mobile', 'Mobile devices')) + '</div>');
         }
         if (key === 'app') {
@@ -288,8 +289,9 @@
         if (name === 'save-devices') {
             var previous = states[key], printerName = value(key, 'drawerPrinter');
             var method = printerName === (previous.printerName || '') ? (previous.method || 'printer') : 'printer';
-            var drawer = Object.assign({}, previous, { printerName: printerName, pin: Number(value(key, 'drawerPin')), autoOpenOnSale: checked(key, 'drawerAuto'), method: method });
+            var drawer = Object.assign({}, previous, { printerName: printerName, pin: Number(value(key, 'drawerPin')), manualOpen: checked(key, 'drawerManual'), autoOpenOnSale: checked(key, 'drawerAuto'), method: method });
             success(await api.cashDrawer.saveConfig(drawer)); states[key] = drawer;
+            PosnicPro.sales?.refreshDrawer?.();
         }
         if (name === 'save-updates') success(await window.electron.update.saveConfig({ autoCheck: checked(key, 'autoCheck'), checkFrequency: value(key, 'checkFrequency'), installOnQuit: checked(key, 'installOnQuit'), channel: value(key, 'updateChannel') }));
         if (name === 'save-backups') {

@@ -1,6 +1,23 @@
 PosnicPro.sales = {
+    manualDrawerReady: false,
+    drawerRequest: 0,
+    refreshDrawer: async function () {
+        const sales = PosnicPro.sales;
+        const request = ++sales.drawerRequest;
+        const drawer = window.electronAPI && window.electronAPI.cashDrawer;
+        sales.manualDrawerReady = false;
+        $('#sale_open_drawer').prop('hidden', true);
+        if (!drawer || !drawer.loadConfig) return;
+        try {
+            const config = await drawer.loadConfig();
+            if (request !== sales.drawerRequest || !config) return;
+            const target = config.method === 'serial' ? config.port : config.printerName;
+            sales.manualDrawerReady = config.manualOpen !== false && !!String(target || '').trim();
+            $('#sale_open_drawer').prop('hidden', !sales.canOpenDrawer());
+        } catch (_) { /* Keep the control hidden until settings can be loaded. */ }
+    },
     canOpenDrawer: function () {
-        return !!(window.electronAPI && window.electronAPI.cashDrawer && window.electronAPI.cashDrawer.manual && PosnicPro.userACL && PosnicPro.userACL.sales && PosnicPro.userACL.sales.write === true);
+        return !!(PosnicPro.sales.manualDrawerReady && window.electronAPI && window.electronAPI.cashDrawer && window.electronAPI.cashDrawer.manual && PosnicPro.userACL && PosnicPro.userACL.sales && PosnicPro.userACL.sales.write === true);
     },
     openDrawer: function (saleId) {
         var drawer = window.electronAPI && window.electronAPI.cashDrawer;
@@ -81,7 +98,7 @@ PosnicPro.sales = {
     },
     showAdd: function () {
         PosnicPro.sales.resetOrderRequest();
-        $('#sale_open_drawer').toggle(PosnicPro.sales.canOpenDrawer());
+        PosnicPro.sales.refreshDrawer();
         if (PosnicPro.askposnic) PosnicPro.askposnic.checkout = null;
         $('#ask_checkout_payment').remove();
         // ✅ Reset submission flag when opening new sale
@@ -14139,4 +14156,7 @@ $(document).on('focusin click', '#sales_new input[name="addSalesLineItemQty"], #
     window.addEventListener('focus', checkAvailability);
 })();
 
+$(window).on('focus.saleDrawer', function () {
+    if (window.location.hash === '#/sales/new') PosnicPro.sales.refreshDrawer();
+});
 $(document).on('click', '#sale_open_drawer', function () { PosnicPro.sales.openDrawer(); });

@@ -1289,6 +1289,7 @@
   "lang_desktop_devices": "Devices & Printing",
   "lang_desktop_devices_help": "Printer connections and accessories on this computer.",
   "lang_desktop_drawer_auto": "Open the cash drawer after a sale",
+  "lang_desktop_drawer_manual": "Allow manual opening from Sales",
   "lang_desktop_drawer_pin": "Drawer connector pin",
   "lang_desktop_drawer_test": "Test cash drawer",
   "lang_desktop_edition": "Installation",

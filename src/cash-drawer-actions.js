@@ -53,7 +53,9 @@ module.exports = function createDrawerActions(manager, directory) {
       if (manualPending) return { success: true, skipped: true };
       manualPending = true;
       try {
-        return await send(manager.loadCashDrawerConfig());
+        const config = manager.loadCashDrawerConfig();
+        if (config.manualOpen === false) return { success: true, skipped: true };
+        return await send(config);
       } finally {
         manualPending = false;
       }
