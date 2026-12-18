@@ -104,3 +104,21 @@ For mobile web set the same variable in both processes. Use `lost` instead
 of `partial` in both processes to discard the first confirmation response
 and the following status response at the browser boundary. The server must
 see one confirmation and two reads.
+
+### Mobile web recovery after closing the app
+
+Set `ASSIST_BUDGET_RECOVERY=restart` in both mobile web purchase budget
+processes. The browser closes after a partial save. A new isolated context
+signs in to the fixture as the original operator. The web preview intentionally
+keeps credentials in memory only. No chat state or approval token is copied.
+
+Open Chat history and select Unfinished purchase orders. Check the saved
+reference and review Coffee Supply. Cancel the review, signal `dismissed`
+and wait for `dismissChecked`. This dismisses the review without deleting
+the saved order. Ask "Show my unfinished purchase orders" and reopen the
+remaining draft. Continue the reviewed and approvedCheck sequence. Compare
+the two approval previews with the scoped audit entries. The API must see
+two sign-ins, two recovery reviews and one successful confirmation. Both
+reviews cover step 1 only. The first order and all six checked collections
+must remain unchanged. A web session replacement does not establish native
+process restart behavior.

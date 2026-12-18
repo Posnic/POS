@@ -45358,7 +45358,7 @@ if(process.env.ASSIST_ANDROID_PROOF)test(process.env.ASSIST_MOBILE_BUDGET==='1'?
     const preview=await state();
     assert.deepEqual(preview,before);
     const mode=process.env.ASSIST_BUDGET_RECOVERY;
-    const partial=mode==='partial',lost=mode==='lost';
+    const restart=mode==='restart',partial=restart||mode==='partial',lost=mode==='lost';
     let intermediate,retained;
     if(partial){
       if(!await db.listCollections({name:'purchase_orders'}).hasNext())await db.createCollection('purchase_orders');
@@ -45372,6 +45372,12 @@ if(process.env.ASSIST_ANDROID_PROOF)test(process.env.ASSIST_MOBILE_BUDGET==='1'?
         assert.ok(retained);
       }finally{await db.command({collMod:'purchase_orders',validator:{}});}
       fs.writeFileSync(path.join(dir,'restored'),'1');
+      if(restart){
+        await wait('dismissed');
+        assert.deepEqual(await state(),intermediate);
+        assert.deepEqual(await orders.findOne({_id:retained._id}),retained);
+        fs.writeFileSync(path.join(dir,'dismissChecked'),'1');
+      }
       await wait('reviewed');
       assert.deepEqual(await state(),intermediate);
       fs.writeFileSync(path.join(dir,'approvedCheck'),'1');
@@ -45383,9 +45389,11 @@ if(process.env.ASSIST_ANDROID_PROOF)test(process.env.ASSIST_MOBILE_BUDGET==='1'?
     const actual=saved.map(o=>[String(o.items[0].item_id),o.items[0].qty_ordered,o.grand_total,o.items.length]);
     assert.deepEqual(actual,[[String(products[0]),4,4*40,1],[String(products[1]),3,3*60,1]]);
     const trace=fs.readFileSync(path.join(dir,'trace.jsonl'),'utf8').trim().split('\n').map(JSON.parse);
-    const calls=trace.filter(r=>r.route.startsWith('/ask-posnic/actions/'));
-    assert.deepEqual(trace.filter(r=>r.route==='/ask-posnic/ask').map(r=>r.question),[question]);
-    assert.deepEqual(calls.map(r=>r.status),partial?[201,400,200,201,200,200]:lost?[201,200,200,200]:[201,200]);
+    const calls=trace.filter(r=>r.route.startsWith('/ask-posnic/actions/')||r.route==='/ask-posnic/actions');
+    assert.deepEqual(trace.filter(r=>r.route==='/ask-posnic/ask').map(r=>r.question),
+      restart?[question,'Show my unfinished purchase orders']:[question]);
+    if(restart)assert.equal(trace.filter(r=>r.route==='/users/kioskMobileLogin' && r.status===200).length,2);
+    assert.deepEqual(calls.map(r=>r.status),restart?[201,400,200,200,200,201,200,201,200,200]:partial?[201,400,200,201,200,200]:lost?[201,200,200,200]:[201,200]);
     const action=saved[0].ask_posnic_action_id;
     assert.match(action,/^[a-f0-9]{24}$/);
     assert.ok(saved.every(row=>row.ask_posnic_action_id===action));
@@ -45402,7 +45410,7 @@ if(process.env.ASSIST_ANDROID_PROOF)test(process.env.ASSIST_MOBILE_BUDGET==='1'?
     if(partial){
       assert.deepEqual(await orders.findOne({_id:retained._id}),retained);
       assert.deepEqual(saved.map(o=>o.ask_posnic_step).sort(),[0,1]);
-      assert.equal(await db.collection('ask_posnic_audit').countDocuments({event:'action_recovery_review','detail.draft_id':action}),1);
+      assert.equal(await db.collection('ask_posnic_audit').countDocuments({event:'action_recovery_review','detail.draft_id':action}),restart?2:1);
     }
     assert.deepEqual(audit.detail.output.purchase_orders.map(({id,po_id})=>({id,po_id})).sort(byId),refs.filter(ref=>!partial||ref.id!==String(retained._id)).sort(byId));
     const draft=await db.collection('ask_posnic_action_drafts').findOne({_id:new ObjectId(action)});
@@ -45413,21 +45421,26 @@ if(process.env.ASSIST_ANDROID_PROOF)test(process.env.ASSIST_MOBILE_BUDGET==='1'?
       quantities:draft.payload.budget.quantities,limit:draft.payload.budget.limit};
     const status='/ask-posnic/actions/'+action,confirm='/ask-posnic/actions/confirm';
     assert.deepEqual(calls.map(c=>c.route),['/ask-posnic/actions/draft',confirm,
-      ...(partial?[status,status+'/resume',confirm,status]:lost?[status,status]:[])]);
+      ...(restart?[status,'/ask-posnic/actions',status,status+'/resume',status,status+'/resume',confirm,status]:partial?[status,status+'/resume',confirm,status]:lost?[status,status]:[])]);
     evidence.unchangedCollections=ledgers;
     if(partial){
       assert.deepEqual(draft.resume_steps,[1]);
       const events=await db.collection('ask_posnic_audit').find({
         'detail.draft_id':action,event:{$in:['action_failed','action_recovery_review']}
       }).sort({_id:1}).toArray();
-      assert.deepEqual(events.map(e=>e.event),['action_failed','action_recovery_review']);
+      assert.deepEqual(events.map(e=>e.event),['action_failed',...Array(restart?2:1).fill('action_recovery_review')]);
       for(const e of events){
         for(const field of ['license','branch_id','user_id'])assert.equal(e[field],audit[field]);
       }
-      const [failure,review]=events;
+      const [failure,...reviews]=events;
+      const review=reviews.at(-1);
       assert.ok(failure.at<=review.at && review.at<=audit.at);
       const retainedRefs=[{step:0,id:String(retained._id),po_id:retained.po_id}];
-      assert.deepEqual(review.detail.saved,retainedRefs);
+      for(const entry of reviews){
+        assert.deepEqual(entry.detail.saved,retainedRefs);
+        assert.deepEqual(entry.detail.remaining,[1]);
+      }
+      if(restart)evidence.reviewDismissed={unchanged:true,firstReview:reviews[0].at,secondReview:review.at};
       assert.deepEqual(review.detail.remaining,[1]);
       assert.deepEqual(draft.reviewed_saved,retainedRefs);
       evidence.recovery={failed:failure.at,reviewed:review.at,saved:retainedRefs,remaining:review.detail.remaining};
