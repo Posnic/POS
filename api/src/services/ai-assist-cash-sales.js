@@ -1045,6 +1045,11 @@ async function lookupCheckout(req,hold) {
   // A sale may exist while its inventory postings still need reconciliation.
   const receipt=existing && !review.verifyStock ? { sales_id: String(existing._id), sale_number: existing.sales_id, duplicate: true,
     ...(existing.cash_received !== undefined ? {cash_received: existing.cash_received, change_due: existing.change_due} : {}) } : null;
+  if (receipt && !hold) {
+    await require('./checkout-audit').flush(db, {
+      license: req.tenantContext.licenseId, branch_id: req.tenantContext.branchId, _id: existing._id,
+    });
+  }
   return {receipt,reviews,key,review,transaction};
 }
 // Only replay server-captured movement records. This endpoint cannot submit

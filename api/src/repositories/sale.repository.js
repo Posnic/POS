@@ -303,7 +303,7 @@ class SalesRepository {
       payment_correction_pending:{$ne:true}, is_deleted:{$nin:[true,1,'1']},
     };
     const result = await sales.updateOne({...filter,assist_posting_pending:true},
-      {$unset:{assist_posting_pending:''},$set:{assist_stock_repaired_at:new Date()}});
+      require('../services/checkout-audit').finishPosting(filter, sale, true));
     if (result.modifiedCount === 1) return true;
     return Boolean(await sales.findOne({...filter,assist_posting_pending:{$exists:false},
       assist_stock_repaired_at:{$exists:true}}, {projection:{_id:1}}));

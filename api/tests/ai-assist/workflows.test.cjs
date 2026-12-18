@@ -21488,6 +21488,118 @@ for (const unavailable of [false,true]) test('checkout preserves stock after los
   assert.deepEqual(proof.replay,after);
 });
 
+for(const fault of ['outage','lost-ack','cleanup','later-sale','worker']) test('checkout audit delivery survives '+fault,async()=>{
+  const customer=(await db.collection('customers').insertOne({...scope,name:'Walk-in'})).insertedId;
+  const register=new ObjectId(), tills=db.collection('cashregister');
+  const device=require('../../src/utils/device-id.util').getRequestDeviceId({ip:'127.0.0.1',headers:{'user-agent':'node'}});
+  const till=(await tills.insertOne({...scope,register_id:register,register_status:'Opened',current_user_id:owner,
+    lock_device_id:device,register_sales:[],opening_float:100})).insertedId;
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,currency:'INR',
+    cash_register_enable:true,register:[{register_id:register}],roundOff:false}});
+  const sku=await item('CUP',{name:'Cup',selling_price:45,available_quantity:10});
+  const sales=db.collection('sales'),log=db.collection('audit_log');
+  const question='Sell 2 Cup for cash';
+  const draft=await ask(question);
+  assert.ok(draft.cash_review);
+  const route='cash-sales/'+draft.cash_review;
+  const payment={revision:0,cash_received:'100.00'};
+  const snapshot=async()=>({
+    bills:await sales.find(scope,{projection:{sales_id:1,sales_total:1,cash_received:1,change_due:1,billing_transaction_id:1,assist_audit_pending:1}}).sort({_id:1}).toArray(),
+    payments:(await tills.findOne({_id:till})).register_sales,
+    stock:(await db.collection('items').findOne({_id:sku})).available_quantity,
+    movements:await db.collection('stocklogs').find({view_item_id:sku},{projection:{opening_balance:1,closing_balance:1,count:1}}).toArray(),
+    events:await log.find({...scope,event:'assist_checkout',actor_user_id:owner}).sort({_id:1}).toArray()
+  });
+  const proof={fault,question,draft,payment,before:await snapshot()};
+  const proto=Object.getPrototypeOf(log),insert=proto.insertOne,update=proto.updateOne;
+  let interruptions=0;
+  try{
+    proto.insertOne=async function(doc,...args){
+      if(this.collectionName==='audit_log' && doc.event==='assist_checkout' && fault!=='cleanup'){
+        interruptions++;
+        if(fault==='lost-ack')await insert.call(this,doc,...args);
+        throw new Error('Audit delivery interrupted');
+      }
+      return insert.call(this,doc,...args);
+    };
+    proto.updateOne=async function(filter,change,...args){
+      if(fault==='cleanup' && this.collectionName==='sales' && change.$unset?.assist_audit_pending===''){
+        interruptions++;
+        throw new Error('Pending marker cleanup interrupted');
+      }
+      return update.call(this,filter,change,...args);
+    };
+    proof.receipt=await post(route+'/confirm',payment);
+  }finally{proto.insertOne=insert;proto.updateOne=update;}
+  assert.equal(interruptions,1);
+  const posted=proof.posted=await snapshot();
+  assert.deepEqual([posted.bills.length,posted.payments.length,posted.stock,posted.movements.length],[1,1,8,1]);
+  const bill=posted.bills[0];
+  assert.deepEqual([String(bill._id),bill.sales_total,bill.cash_received,bill.change_due,posted.payments[0].register_amount],
+    [proof.receipt.sales_id,90,100,10,90]);
+  assert.equal(posted.events.length,['lost-ack','cleanup'].includes(fault)?1:0);
+  assert.equal(Boolean(bill.assist_audit_pending),fault!=='lost-ack');
+  proof.denials=[];
+  for(const [reason,options] of [['operator',{bearer:staffToken}],['outlet',{outlet:otherBranch}],['revision',{body:{revision:9}}]]){
+    const response=await call(assistant+route+'/status',{
+      method:'POST',body:{revision:0},...options,status:403,envelope:true
+    });
+    proof.denials.push({reason,status:403,message:response.message});
+    assert.deepEqual(await snapshot(),posted);
+  }
+  if(fault==='worker'){
+    const runner=require('../../src/services/ask-posnic-runner.service');
+    const context={licenseId:String(license),branchId:String(branch)};
+    const sweep=ctx=>runner.sweep({db,context:ctx,send:async()=>assert.fail('Unexpected delivery')});
+    await sweep({...context,branchId:String(otherBranch)});
+    assert.deepEqual(await snapshot(),posted);
+    await Promise.all([sweep(context),sweep(context)]);
+    assert.ok((await sales.indexes()).some(idx=>idx.name==='pending_checkout_audit'));
+    proof.worker=await snapshot();
+    assert.equal(proof.worker.events.length,1);
+  }else if(fault==='later-sale'){
+    const controls=[];
+    for(const tenant of [{...scope,branch_id:otherBranch},{...scope,license:new ObjectId()}]){
+      const review=new ObjectId().toHexString();
+      const other=await sales.insertOne({...tenant,billing_transaction_id:'assist-cash-'+review,
+        assist_audit_pending:{...bill.assist_audit_pending,id:new ObjectId(),review}});
+      controls.push(other.insertedId);
+    }
+    const second=await ask('Sell 1 Cup for cash');
+    proof.second=await post('cash-sales/'+second.cash_review+'/confirm',{revision:0,cash_received:'50'});
+    proof.controls=[];
+    for(const id of controls){
+      const pending=!!(await sales.findOne({_id:id})).assist_audit_pending;
+      const written=await log.countDocuments({entity_id:String(id)});
+      proof.controls.push({id,pending,written});
+      assert.equal(pending,true);
+      assert.equal(written,0);
+    }
+  }else{
+    proof.replays=await Promise.all([post(route+'/status',{revision:0}),post(route+'/confirm',payment)]);
+    assert.equal(proof.replays[0].receipt.sales_id,proof.receipt.sales_id);
+    assert.equal(proof.replays[1].duplicate,true);
+  }
+  const after=proof.after=await snapshot();
+  const n=fault==='later-sale'?2:1;
+  assert.deepEqual([after.bills.length,after.payments.length,after.stock,after.movements.length,after.events.length],[n,n,n===1?8:7,n,n]);
+  assert.ok(after.bills.every(row=>!row.assist_audit_pending));
+  assert.equal(after.payments.reduce((total,row)=>total+row.register_amount,0),n===1?90:135);
+  for(const saved of after.bills){
+    assert.equal(await log.countDocuments({event:'assist_checkout',entity_id:String(saved._id)}),1);
+  }
+  const event=after.events.find(row=>row.entity_id===String(bill._id));
+  assert.deepEqual([event.details.checkout_review_id,event.details.sale_number,event.amount,String(event.actor_user_id)],
+    [draft.cash_review,bill.sales_id,90,String(owner)]);
+  if(bill.assist_audit_pending){
+    assert.deepEqual(event.at,bill.assist_audit_pending.at);
+    assert.deepEqual(event._id,bill.assist_audit_pending.id);
+  }
+  await post(route+'/status',{revision:0});
+  assert.deepEqual(await snapshot(),after);
+  if(process.env.ASSIST_AUDIT_PROOF)fs.writeFileSync(path.join(process.env.ASSIST_AUDIT_PROOF,fault+'.json'),JSON.stringify(proof,null,2));
+});
+
 for (const fault of ['before','after','outage']) test('checkout stock posting handles '+fault+' movement failure',async()=>{
   const customer=new ObjectId();
   await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
@@ -21551,6 +21663,8 @@ for (const fault of ['before','after','outage']) test('checkout stock posting ha
   assert.equal(bill.cash_received,200);
   assert.equal(bill.change_due,50);
   assert.equal(bill.payment_status,'Paid');
+  const audit=()=>db.collection('audit_log').find({...scope,event:'assist_checkout',entity_id:String(bill._id)}).toArray();
+  assert.equal((await audit()).length,blocked?0:1);
   assert.equal(Boolean(bill.assist_posting_pending),blocked);
   assert.equal(proof.reviewNumber,blocked?bill.sales_id:undefined);
   assert.equal(proof.submit.body.review_number,proof.reviewNumber);
@@ -21611,6 +21725,10 @@ for (const fault of ['before','after','outage']) test('checkout stock posting ha
     assert.equal(proof.finalStatus.receipt.sales_id,String(bill._id));
     assert.equal((await submit()).body.data.sales_id,String(bill._id));
     await repair();
+    const events=proof.audit=await audit();
+    assert.equal(events.length,1);
+    assert.equal(events[0].details.checkout_review_id,draft.cash_review);
+    assert.equal(events[0].amount,bill.sales_total);
     assert.deepEqual(await snapshot(),restored);
     if(process.env.ASSIST_MOVEMENT_PROOF)fs.writeFileSync(process.env.ASSIST_MOVEMENT_PROOF+fault+'.json',JSON.stringify(proof,null,2));
   }

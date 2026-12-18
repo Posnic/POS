@@ -2315,17 +2315,20 @@ const processSale = async (
         message: 'Bill saved. Restore the missing stock history without taking payment again.',
       };
       if (!postingIncomplete) {
-        const sales = (await BaseModel.getDb()).collection('sales');
+        const checkoutDb = await BaseModel.getDb();
+        const sales = checkoutDb.collection('sales');
+        const audit = require('./checkout-audit');
         const key = { _id: saleId, license: licenseId, branch_id: branchId,
           billing_transaction_id: data.billing_transaction_id };
         try {
           const posted = await sales.updateOne({ ...key, assist_posting_pending: true },
-            { $unset: { assist_posting_pending: '' } });
+            audit.finishPosting(key, { ...finalSaleData, sales_id: salePrefixedId }));
           postingIncomplete = posted.modifiedCount !== 1;
         } catch {
           postingIncomplete = !(await sales.findOne({ ...key, assist_posting_pending: { $exists: false } },
             { projection: { _id: 1 }, readPreference: 'primary' }).catch(() => null));
         }
+        if (!postingIncomplete && process !== 'Hold') await audit.flush(checkoutDb, key, true);
       }
       if (postingIncomplete) return {
         status: false, stockUncertain: true,

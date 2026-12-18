@@ -459,6 +459,11 @@ async function sweep({ db, at = new Date(), context, build = buildReport, send =
   } catch {
     console.warn('[AI Assist] Pending completion audits could not be checked.');
   }
+  try {
+    await require('./checkout-audit').sweep(db, context);
+  } catch {
+    console.warn('[AI Assist] Pending checkout audits could not be checked.');
+  }
   await schedules.reconcileQueued(db, { context, at });
   const filter = {
     enabled: true,
