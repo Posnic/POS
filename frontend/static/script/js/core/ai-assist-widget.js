@@ -421,7 +421,7 @@ $(function () {
             if(scope!==scopeRevision)throw Error('The active sign-in or outlet changed.');
         }
         const issuedScope=scopeRevision;
-        return new Promise((resolve,reject) => PosnicPro.request({ url:'ask-posnic/'+url, method:method||(data?'POST':'GET'), ...(/^(?:physical-stock|transfers)\/[a-f0-9]+\/(?:confirm|cancel)$/.test(url)?{quietStatuses:[400,403,404,409,429,500,502,503,504]}:['receipt-footer','receipt-auto-print','response-language','restaurant/enable','cash-sales/preview','cash-sales/calculate'].includes(url)||/^cash-sales\/[^/]+\/(?:confirm|hold|repair-stock)$/.test(url)||/^reviews\/[a-f0-9]{24}\/confirm$/i.test(url)?{quietStatuses:[400,409,422,429,500,502,503,504]}:url.startsWith('actions/')?{quietStatuses:[400,403,404,409,422,429,500,502,503,504]}:url.startsWith('files/')?{quietStatuses:[400,409,503]}:url==='ask'?{quietStatuses:[400,409,429]}:['reports/sales','reports/earnings','reports/tax','reports/expenses','reports/purchase-review','reports/accounts','reports/registers','reports/settlements','reports/cash-flow','reports/business-health','reports/customer-profile','reports/payment-reminders/verify','expenses/decision'].includes(url)?{quietStatuses:[400,403,409,429,500,502,503,504]}:(url.startsWith('history')||url.startsWith('documents/'))?{quietStatuses:[400,403,404,429,500,502,503,504]}:{}), ...(data?{data:JSON.stringify(data)}:{}) },
+        return new Promise((resolve,reject) => PosnicPro.request({ url:'ask-posnic/'+url, method:method||(data?'POST':'GET'), ...(/^(?:physical-stock|transfers)\/[a-f0-9]+\/(?:confirm|cancel)$/.test(url)?{quietStatuses:[400,403,404,409,429,500,502,503,504]}:['receipt-footer','receipt-auto-print','response-language','restaurant/enable','cash-sales/preview','cash-sales/calculate'].includes(url)||/^cash-sales\/[^/]+\/(?:confirm|hold|repair-stock)$/.test(url)||/^reviews\/[a-f0-9]{24}\/confirm$/i.test(url)?{quietStatuses:[400,409,422,429,500,502,503,504]}:url.startsWith('actions/')?{quietStatuses:[400,403,404,409,422,429,500,502,503,504]}:url.startsWith('files/')?{quietStatuses:[400,409,503]}:url==='ask'?{quietStatuses:[400,409,429,503]}:['reports/sales','reports/earnings','reports/tax','reports/expenses','reports/purchase-review','reports/accounts','reports/registers','reports/settlements','reports/cash-flow','reports/business-health','reports/customer-profile','reports/payment-reminders/verify','expenses/decision'].includes(url)?{quietStatuses:[400,403,409,429,500,502,503,504]}:(url.startsWith('history')||url.startsWith('documents/'))?{quietStatuses:[400,403,404,429,500,502,503,504]}:{}), ...(data?{data:JSON.stringify(data)}:{}) },
             r => r?.type==='success'?resolve(r.data):reject(Object.assign(new Error(r?.message || 'Request failed.'),{code:r?.code})),
             xhr => {
                 const error=Object.assign(new Error(xhr?.responseJSON?.message || 'AI Assist is unavailable.'),{code:xhr?.responseJSON?.code,status:xhr?.status,retrySeconds:xhr?.responseJSON?.retry_after_seconds,requestRoute:url,unavailableLine:xhr?.responseJSON?.unavailable_line,canRepairStock:xhr?.responseJSON?.can_repair_stock===true,reviewNumber:xhr?.responseJSON?.review_number,itemPicker:xhr?.responseJSON?.item_picker});
@@ -447,6 +447,7 @@ $(function () {
         const message=$('<div>').addClass(user?'assist-user':'assist-answer').toggleClass('assist-device-only',local).text(text).appendTo(feed);
         if(!user&&!local)PosnicPro.palette?.linkPageMentions?.(message[0]);
         feed.scrollTop(feed[0].scrollHeight);
+        return message;
     }
     let tenderFeedbackId = 0;
     // Keep what the cashier typed on screen and send only decimal ASCII to checkout.
@@ -10430,7 +10431,7 @@ $(function () {
         }catch(err){
             if(revision===turn){
                 queuePaused=queue.length>0;
-                line((err.itemPicker?'Choose the item for '+err.itemPicker.quantity+' × '+err.itemPicker.query+'.':err.message)+(queuePaused?' Review the waiting messages before resuming the queue.':''));
+                const notice=line((err.itemPicker?'Choose the item for '+err.itemPicker.quantity+' × '+err.itemPicker.query+'.':err.message)+(queuePaused?' Review the waiting messages before resuming the queue.':''));
                 if(selection && salePicker===selection){
                     salePicker=null;
                     if(err.status===400 || err.itemPicker){
@@ -10443,6 +10444,10 @@ $(function () {
                 const canRevise=err.requestRoute==='ask'&&[429,503].includes(err.status)&&!label&&!local&&!cashReview;
                 if((err.status===400||canRevise)&&!attachment){
                     const correction=$('<div class="assist-correction">').appendTo(feed);
+                    if(canRevise){
+                        notice.addClass('assist-refusal');
+                        correction.addClass('assist-revise');
+                    }
                     const throttled=err.status===429 && err.code==='ASSIST_RATE_LIMIT' &&
                         Number.isInteger(err.retrySeconds) && err.retrySeconds>0 && err.retrySeconds<=60;
                     const readyAt=throttled?Date.now()+err.retrySeconds*1000:0;
@@ -10450,26 +10455,39 @@ $(function () {
                     const edit=$('<button type="button" class="assist-inline-action">'+icon('edit')+'<lang class="lang_edit_request">Edit request</lang></button>').appendTo(correction);
                     edit.on('click',()=>{
                         edit.prop('hidden',true);
-                        const field=$('<textarea rows="2" maxlength="1000" aria-label="Correct request" data-t-aria-label="lang_correct_request">').val(question).appendTo(correction);
-                        const controls=$('<div class="assist-edit-actions">').appendTo(correction);
-                        const submit=$('<button type="button">').text(i18n.t('lang_send_correction', 'Send correction')).appendTo(controls).on('click',()=>{
-                            if(Date.now()<readyAt)return;
+                        const editor=$('<div class="assist-revision">').appendTo(correction);
+                        const label=$('<label><lang class="lang_correct_request">Correct request</lang></label>').appendTo(editor);
+                        const field=$('<textarea rows="3" maxlength="1000" required>').val(question).appendTo(label);
+                        const controls=$('<div class="assist-edit-actions">').appendTo(editor);
+                        const submit=$('<button type="button">').appendTo(controls).on('click',()=>{
                             const text=field.val().trim();
-                            if(!text||revision!==turn)return;
+                            if(!text||text.length>1000||revision!==turn||Date.now()<readyAt)return;
                             correction.remove();enqueue({priority:true,text});renderQueue();drain();
+                            input.trigger('focus');
                         });
-                        $('<button type="button">').text(i18n.t('lang_cancel_title', 'Cancel')).appendTo(controls).on('click',()=>{
-                            field.nextAll().addBack().remove();edit.prop('hidden',false).trigger('focus');
+                        const cancel=()=>{
+                            editor.remove();edit.prop('hidden',false).trigger('focus');
+                        };
+                        $('<button type="button">').text(i18n.t('lang_cancel_title', 'Cancel')).appendTo(controls).on('click',cancel);
+                        editor.on('keydown',event=>{
+                            if(event.originalEvent?.isComposing)return;
+                            if(event.key==='Escape'){
+                                event.preventDefault();event.stopPropagation();cancel();
+                            }else if(event.key==='Enter'&&(event.ctrlKey||event.metaKey)&&event.target===field[0]){
+                                event.preventDefault();event.stopPropagation();
+                                if(!submit.prop('disabled'))submit.trigger('click');
+                            }
                         });
-                        if(throttled){
-                            const refresh=()=>{
-                                if(!submit[0].isConnected||revision!==turn)return;
-                                const seconds=Math.max(0,Math.ceil((readyAt-Date.now())/1000));
-                                submit.prop('disabled',seconds>0).text(seconds?'Retry in '+seconds+'s':'Send request');
-                                if(seconds)setTimeout(refresh,Math.min(1000,Math.max(1,readyAt-Date.now())));
-                            };
-                            refresh();
-                        }
+                        const validate=()=>submit.prop('disabled',Date.now()<readyAt||!field.val().trim()||field.val().trim().length>1000);
+                        field.on('input',validate);
+                        const refresh=()=>{
+                            if(!submit[0].isConnected||revision!==turn)return;
+                            const seconds=Math.max(0,Math.ceil((readyAt-Date.now())/1000));
+                            submit.text(seconds?'Retry in '+seconds+'s':throttled?'Send request':i18n.t('lang_send_correction','Send correction'));
+                            validate();
+                            if(seconds)setTimeout(refresh,Math.min(1000,Math.max(1,readyAt-Date.now())));
+                        };
+                        refresh();
                         field.trigger('focus');
                         controls[0].scrollIntoView({block:'nearest'});
                     });

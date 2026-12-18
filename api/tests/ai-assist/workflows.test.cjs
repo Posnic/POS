@@ -54,7 +54,7 @@ before(async()=>{
   app.use('/api/quotes',require('../../src/routes/quotes.routes'));
   app.use('/api/invoices',require('../../src/routes/invoices.routes'));
   if(process.env.EXCEL_REVIEW_DIR)app.get('/script/lazy/assist-jszip.js',(_,res)=>res.sendFile(path.resolve(__dirname,'../../../frontend/node_modules/jszip/dist/jszip.min.js'),{dotfiles:'allow'}));
-  if(process.env.PROFIT_DAMAGE_UI||process.env.STALE_TILL_WEB||process.env.ASSIST_DAMAGE_EXPORT||process.env.ASSIST_SETTING_WEB||process.env.ASSIST_FEATURE_WEB||process.env.ASSIST_PICKER_WEB||process.env.RECEIPT_BROWSER_DIR||process.env.ASSIST_SESSION_WEB||process.env.TAX_DESKTOP||process.env.BUSY_AUDIT_UI||process.env.BUNDLE_BROWSER||process.env.RESTORE_UI||process.env.DUPLICATE_UI_DIR||process.env.MERGE_GUARD_DIR||process.env.ASSIST_MANAGER_WEB||process.env.ASSIST_SHOP_PROOF||process.env.LINK_TAX_WEB||process.env.NET_MARGIN_WEB||process.env.VAL_DETAIL_DIR||process.env.ASSIST_RANK_DIR||process.env.ASSIST_LIMIT_DIR||process.env.COUPON_BROWSER||process.env.PROMO_SCREENS||process.env.ASSIST_SHEET_UX||process.env.EXCEL_REVIEW_DIR||process.env.CSV_REVIEW||process.env.EXPENSE_WEB||process.env.ACCOUNT_WEB||process.env.TAX_WEB||process.env.REGISTER_WEB||process.env.SCHEDULE_LIMIT_WEB||process.env.SCHEDULE_PREVIEW_WEB||process.env.OPS_WEB||process.env.REC_WEB||process.env.PERSONAL_WEB||process.env.PRICE_WEB||process.env.PRODUCT_WEB||process.env.SETTLEMENT_WEB||process.env.FLOW_WEB||process.env.PROFIT_WEB||process.env.EARNINGS_WEB||process.env.HEALTH_WEB||process.env.OUTLOOK_WEB||process.env.BUSINESS_WEB||process.env.ASSIST_PROFILE_UI||process.env.ASSIST_TRENDS_UI||process.env.ASSIST_EDIT_FOCUS||process.env.ASSIST_WALLET_UI||process.env.ASSIST_MATCH_UI||process.env.ASSIST_INACTIVE_UI||process.env.ASSIST_VISIT_UI||process.env.VISIT_WEB||process.env.DAY_PDF_UI||process.env.RECEIPT_UI||process.env.DASH_BENCH||process.env.CART_TIMINGS||process.env.SHARE_UI||process.env.CUSTOMER_UI||process.env.ASSIST_TENDER_GUARD||process.env.TENDER_WEB||process.env.DEAL_WEB||process.env.HISTORY_LOSS_DIR||process.env.ASSIST_HISTORY_DIR||process.env.ASSIST_LIBRARY_WEB||process.env.ASSIST_TILL_DIR||process.env.ASSIST_DESKTOP_DIR||process.env.ASSIST_FIELD_UI||process.env.ASSIST_RECHECK_DIR||process.env.ASSIST_PRINT_WEB||process.env.SUPPLIER_RETURN_WEB||process.env.ASSIST_REPLY_WEB||process.env.ASSIST_VARIANCE_WEB||process.env.ASSIST_CONTEXT_WEB||process.env.ASSIST_ACTIVITY_WEB||process.env.STOCK_CARD_WEB||process.env.ASSIST_AVERAGE_WEB||process.env.RECEIPT_FILTER_WEB)app.get('/_till',(_,res)=>res.type('html').send(
+  if(process.env.ASSIST_REVISION_DIR||process.env.PROFIT_DAMAGE_UI||process.env.STALE_TILL_WEB||process.env.ASSIST_DAMAGE_EXPORT||process.env.ASSIST_SETTING_WEB||process.env.ASSIST_FEATURE_WEB||process.env.ASSIST_PICKER_WEB||process.env.RECEIPT_BROWSER_DIR||process.env.ASSIST_SESSION_WEB||process.env.TAX_DESKTOP||process.env.BUSY_AUDIT_UI||process.env.BUNDLE_BROWSER||process.env.RESTORE_UI||process.env.DUPLICATE_UI_DIR||process.env.MERGE_GUARD_DIR||process.env.ASSIST_MANAGER_WEB||process.env.ASSIST_SHOP_PROOF||process.env.LINK_TAX_WEB||process.env.NET_MARGIN_WEB||process.env.VAL_DETAIL_DIR||process.env.ASSIST_RANK_DIR||process.env.ASSIST_LIMIT_DIR||process.env.COUPON_BROWSER||process.env.PROMO_SCREENS||process.env.ASSIST_SHEET_UX||process.env.EXCEL_REVIEW_DIR||process.env.CSV_REVIEW||process.env.EXPENSE_WEB||process.env.ACCOUNT_WEB||process.env.TAX_WEB||process.env.REGISTER_WEB||process.env.SCHEDULE_LIMIT_WEB||process.env.SCHEDULE_PREVIEW_WEB||process.env.OPS_WEB||process.env.REC_WEB||process.env.PERSONAL_WEB||process.env.PRICE_WEB||process.env.PRODUCT_WEB||process.env.SETTLEMENT_WEB||process.env.FLOW_WEB||process.env.PROFIT_WEB||process.env.EARNINGS_WEB||process.env.HEALTH_WEB||process.env.OUTLOOK_WEB||process.env.BUSINESS_WEB||process.env.ASSIST_PROFILE_UI||process.env.ASSIST_TRENDS_UI||process.env.ASSIST_EDIT_FOCUS||process.env.ASSIST_WALLET_UI||process.env.ASSIST_MATCH_UI||process.env.ASSIST_INACTIVE_UI||process.env.ASSIST_VISIT_UI||process.env.VISIT_WEB||process.env.DAY_PDF_UI||process.env.RECEIPT_UI||process.env.DASH_BENCH||process.env.CART_TIMINGS||process.env.SHARE_UI||process.env.CUSTOMER_UI||process.env.ASSIST_TENDER_GUARD||process.env.TENDER_WEB||process.env.DEAL_WEB||process.env.HISTORY_LOSS_DIR||process.env.ASSIST_HISTORY_DIR||process.env.ASSIST_LIBRARY_WEB||process.env.ASSIST_TILL_DIR||process.env.ASSIST_DESKTOP_DIR||process.env.ASSIST_FIELD_UI||process.env.ASSIST_RECHECK_DIR||process.env.ASSIST_PRINT_WEB||process.env.SUPPLIER_RETURN_WEB||process.env.ASSIST_REPLY_WEB||process.env.ASSIST_VARIANCE_WEB||process.env.ASSIST_CONTEXT_WEB||process.env.ASSIST_ACTIVITY_WEB||process.env.STOCK_CARD_WEB||process.env.ASSIST_AVERAGE_WEB||process.env.RECEIPT_FILTER_WEB)app.get('/_till',(_,res)=>res.type('html').send(
     '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><body></body>'));
   if(process.env.INVOICE_BROWSER_DIR){
     const frontend=path.resolve(__dirname,'../../../frontend');
@@ -1319,6 +1319,85 @@ test('all registered AI Assist operations reject missing or expired sessions and
 });
 
 
+if(process.env.ASSIST_REVISION_DIR)for(const width of [320,390,768,1440])test('refused prompt keyboard correction at '+width,async t=>{
+  const dir=process.env.ASSIST_REVISION_DIR;
+  const browser=await require('puppeteer').launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN});
+  t.after(()=>browser.close());
+  const page=await browser.newPage(),requests=[];
+  page.setDefaultTimeout(8000);
+  const headers={authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'};
+  const errors=await require('./responsive-checkout.cjs').openTill(page,url,{width,height:width===320?568:850,
+    isMobile:width<1024,hasTouch:width<1024},{headers});
+  const audit=await assistAccessibility(page,dir,width);
+  const snapshots=[];
+  const shot=async stage=>{
+    const bounds=await page.$eval('#ai-assist-chat',panel=>{
+      const controls=[...panel.querySelectorAll('.assist-correction button,.assist-correction textarea')].filter(n=>n.offsetWidth);
+      return {overflow:panel.scrollWidth-panel.clientWidth,controls:controls.map(el=>{
+        const box=el.getBoundingClientRect();
+        return {name:el.tagName,height:box.height,visible:el.contains(document.elementFromPoint(box.left+box.width/2,box.top+box.height/2))};
+      })};
+    });
+    snapshots.push({stage,...bounds});
+    await page.screenshot({path:path.join(dir,stage+'-'+width+'.png')});
+    assert.ok(bounds.overflow<=1);
+    for(const c of bounds.controls)assert.ok(c.height>=44&&c.visible,JSON.stringify(c));
+    await audit(stage);
+  };
+  let release;
+  await page.setRequestInterception(true);
+  page.on('request',r=>{
+    if(r.url()!==url+assistant+'ask'||r.method()!=='POST')return r.continue();
+    requests.push(JSON.parse(r.postData()).question);
+    if(requests.length===1){
+      release=()=>r.respond({status:503,contentType:'application/json',body:JSON.stringify({message:'Reports are temporarily unavailable.'})});
+      return;
+    }
+    return r.continue();
+  });
+  const first='Show sales today',second='Show total sales yesterday';
+  const composer='#ai-assist-chat form textarea',edit='.assist-revise > button',field='.assist-revision textarea';
+  await page.type(composer,first);
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(()=>document.querySelector('.assist-running')?.innerText.includes('Waiting'));
+  await shot('loading');
+  await release();
+  await page.waitForSelector(edit,{visible:true});
+  await shot('unavailable');
+  await page.focus(edit);
+  await page.keyboard.press('Enter');
+  assert.equal(await page.$eval(field,n=>n.value),first);
+  await page.keyboard.press('Escape');
+  assert.equal(await page.$(field),null);
+  assert.equal(await page.$eval(edit,n=>n===document.activeElement),true);
+  await page.keyboard.press('Enter');
+  await page.keyboard.down('Control');
+  await page.keyboard.press('a');
+  await page.keyboard.up('Control');
+  await page.keyboard.type('   ');
+  assert.equal(await page.$eval('.assist-edit-actions button',n=>n.disabled),true);
+  const send=async()=>{
+    await page.keyboard.down('Control');
+    await page.keyboard.press('Enter');
+    await page.keyboard.up('Control');
+  };
+  await send();
+  assert.deepEqual(requests,[first]);
+  await page.keyboard.type(second);
+  await shot('correction');
+  const response=page.waitForResponse(r=>r.url()===url+assistant+'ask');
+  await send();
+  const res=await response;
+  assert.equal(res.status(),200);
+  const answer=(await res.json()).data.answer;
+  assert.match(answer,/yesterday/i);
+  await page.waitForFunction(a=>document.querySelector('.assist-feed').innerText.includes(a),{},answer);
+  assert.deepEqual(requests,[first,second]);
+  assert.equal(await page.$(field),null);
+  await shot('reply');
+  assert.deepEqual(errors,[]);
+  fs.writeFileSync(path.join(dir,'keyboard-'+width+'.json'),JSON.stringify({width,requests,simulatedStatus:503,answer,snapshots},null,2));
+});
 if(process.env.ASSIST_LIMIT_DIR)test('operator can recover a refused request after the real quota resets',{timeout:100000},async t=>{
   const out=require('node:path').join(process.env.ASSIST_LIMIT_DIR,'OperatorLimit');
   const browser=await require('puppeteer').launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN||undefined});
@@ -1367,6 +1446,16 @@ if(process.env.ASSIST_LIMIT_DIR)test('operator can recover a refused request aft
   const retryButton='.assist-edit-actions button:first-child';
   await page.waitForSelector(retryButton+':disabled');
   assert.match(await page.$eval(retryButton,e=>e.innerText),/^Retry in \d+s$/);
+  // Input validation and the keyboard shortcut must respect the server retry window.
+  await page.focus('.assist-correction textarea');
+  await page.keyboard.press('End');
+  await page.keyboard.type(' ');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.down('Control');
+  await page.keyboard.press('Enter');
+  await page.keyboard.up('Control');
+  assert.equal(await page.$eval(retryButton,n=>n.disabled),true);
+  assert.equal(await page.$eval('.assist-correction textarea',n=>n.value),question);
   await page.screenshot({path:out+'-waiting.png'});
   await page.tap(retryButton);
   const peer=await call(assistant+'access',{bearer:staffToken});
