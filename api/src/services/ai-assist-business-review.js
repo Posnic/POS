@@ -121,7 +121,9 @@ async function review(model,branch,ranges){
   for(const code of [...codes].sort()){
     const a=before.get(code),b=now.get(code);
     if(!code||a?.invalid||b?.invalid||(a&&b&&a.currency.currencyDigits!==b.currency.currencyDigits)){
-      sections.push((code||'Unknown currency')+' · Check currency precision and amounts before comparing.');
+      sections.push((code||'Unknown currency')+' · '+(a?.damage_unverified||b?.damage_unverified
+        ? 'Verify damaged return costs before comparing profit.'
+        : 'Check currency precision and amounts before comparing.'));
       continue;
     }
     const empty=emptyProfit((a||b)?.currency||currency,include);
@@ -130,7 +132,7 @@ async function review(model,branch,ranges){
     tables.push(report.table);
     presentations.push(...report.views);
   }
-  return {answer:sections.join('\n\n'),metrics:[],tables,presentations,dates,complete:tables.length===codes.size,
+  return {answer:sections.join('\n\n'),metrics:[],tables,presentations,dates,complete:tables.length===codes.size && tables.every(table=>!table.warning),
     source:'Outlet receipts, recorded purchase costs and Cash Book policy',link:'#/dashboard'};
 }
 module.exports={requestsAdvice,review,windows,periodFor,matches,topic,supported,allowed};

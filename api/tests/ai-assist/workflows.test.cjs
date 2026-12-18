@@ -15086,7 +15086,7 @@ async function handsetFixture(t,width,forward,branchId,identity={}){
     if(pathname.endsWith('/users/kioskMobileLogin'))return route.fulfill({json:{token:'local-fixture'}});
     if(pathname.endsWith('/mobile/v1/bootstrap'))return route.fulfill({json:{shop:{...trainingShop,id:'shop1',...identity,...(branchId?{branchId}:{}),
       capabilities:{...trainingShop.capabilities,saleSync:true,aiAssist:true}},items:[]}});
-    if(!/^\/api\/ask-posnic\/(ask|access|reports\/tax|schedules(?:\/[a-f0-9]{24}(?:\/(?:pause|run|resume))?)?|cash-sales\/(?:preview|calculate|[a-f0-9]{24}\/(?:confirm|status|repair-stock))|quotes\/invoice|invoices\/payment|catalog\/[a-f0-9]{24}|reviews\/[a-f0-9]{24}\/(?:confirm|cancel)|supplier-payments\/(?:review|confirm|status)|deliveries\/(?:review|confirm|status)|history\/(?:manage|[a-f0-9]{24})|actions\/(?:confirm|[a-f0-9]{24})|receipts\/[a-f0-9]{24}\/refund-(preview|confirm|status))$/.test(pathname))return route.fulfill({status:404,json:{}});
+    if(!/^\/api\/ask-posnic\/(ask|access|reports\/(?:tax|business-health)|schedules(?:\/[a-f0-9]{24}(?:\/(?:pause|run|resume))?)?|cash-sales\/(?:preview|calculate|[a-f0-9]{24}\/(?:confirm|status|repair-stock))|quotes\/invoice|invoices\/payment|catalog\/[a-f0-9]{24}|reviews\/[a-f0-9]{24}\/(?:confirm|cancel)|supplier-payments\/(?:review|confirm|status)|deliveries\/(?:review|confirm|status)|history\/(?:manage|[a-f0-9]{24})|actions\/(?:confirm|[a-f0-9]{24})|receipts\/[a-f0-9]{24}\/refund-(preview|confirm|status))$/.test(pathname))return route.fulfill({status:404,json:{}});
     const body=request.postDataJSON()||{};
     return forward(route,request,pathname,body);
   });
@@ -18584,6 +18584,15 @@ test('profit comparison reconciles damaged stock and Cash Book expenses together
     ['Damaged returns',0,7.25,-7.25],['Operating expenses',3,2,1],['Net profit',52,3.5,-48.5]];
   assert.deepEqual(result.presentations?.[1].rows,expected,JSON.stringify(result).slice(0,520));
   assert.deepEqual(result.presentations[0].rows,expected.slice(0,-1).map(([name,,,impact])=>[name,impact]));
+  const costFlag='items_return.0.returnArray.returnValue.0.cost_unverified';
+  await sales.updateOne({_id:sale._id},{$set:{[costFlag]:true}});
+  const incomplete=await ask('Generate a business performance report this month');
+  assert.equal(incomplete.complete,false,incomplete.answer);
+  assert.match(incomplete.answer,/Verify damaged return costs/);
+  await sales.updateOne({_id:sale._id},{$unset:{[costFlag]:1}});
+  const repaired=await ask('Generate a business performance report this month');
+  assert.equal(repaired.complete,true);
+  if(process.env.HEALTH_HANDSET)fs.writeFileSync(path.join(process.env.HEALTH_HANDSET,'damage.json'),JSON.stringify({incomplete,repaired},null,2));
   const folder=process.env.PROFIT_DAMAGE_UI;
   if(!folder)return;
   const browser=await require('puppeteer').launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN});
@@ -36665,6 +36674,7 @@ test('business reviews reconcile monthly performance, year to date and private w
   await sales.updateOne({_id:records[1]._id},{$unset:{total_companyprice:1}});
   const missing=await ask(question);
   assert.match(missing.answer,/unavailable/);
+  assert.equal(missing.complete,false);
   assert.equal(missing.presentations.length,3);
   assert.ok(!missing.presentations[0].rows.some(row=>row[0]==='Net profit'));
   const prompt='Review my business every week and suggest improvements.';
@@ -39780,6 +39790,72 @@ test('business health combines completed months and current stock and accounts p
  await verify({...exportBody,period:'week'},409);
  const history=()=>call(assistant+'history/'+report.conversation_id);
  assert.match(JSON.stringify(await history()),/Current inventory/);
+ if(process.env.HEALTH_HANDSET)for(const width of [320,390,768,1024]){
+   const base=path.join(process.env.HEALTH_HANDSET,'mobile-'+width);
+   const shop=require('../../src/utils/mobile-shop-id')(license),trace=[],downloads=[],errors=[];
+   const {page,login,btn}=await handsetFixture(t,width,async(route,request,pathname,body)=>{
+     const pairing=request.headers()['x-posnic-assist-scope'];
+     assert.equal(pairing,[shop,branch,owner].join('.'));
+     assert.equal(request.headers().authorization,'Bearer local-fixture');
+     const res=await nativeFetch(url+pathname,{method:request.method(),redirect:'error',body:request.postData()||undefined,
+       headers:{authorization:'Bearer '+token,'content-type':'application/json','x-posnic-assist-scope':pairing}});
+     const json=await res.json();
+     trace.push({pathname,body,status:res.status,json});
+     fs.writeFileSync(base+'.json',JSON.stringify({width,trace,downloads,errors},null,2));
+     return route.fulfill({status:res.status,json});
+   },String(branch),{id:shop,staffId:String(owner)});
+   page.on('download',file=>downloads.push(file.suggestedFilename()));
+   page.on('pageerror',err=>errors.push(err.message));
+   await login();
+   await page.getByTestId('assist-question').fill(direct);
+   await btn('Send').click();
+   const panel=page.getByTestId('assist-report').last(),save=panel.getByTestId('report-export');
+   await save.waitFor();
+   assert.deepEqual(trace.find(r=>r.pathname.endsWith('/ask')).json.data.presentations.map(v=>v.rows),report.presentations.map(v=>v.rows));
+   const capture=async stage=>{
+     assert.ok(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+     await page.screenshot({path:base+'-'+stage+'.png'});
+   };
+   for(const [index,view] of report.presentations.entries()){
+     await panel.getByTestId('report-view-'+index).click();
+     assert.equal(await panel.getByTestId('report-title').innerText(),view.title);
+     await panel.getByTestId('report-title').evaluate(el=>el.scrollIntoView({block:'start'}));
+     await capture(index);
+   }
+   const pending=page.waitForEvent('download');
+   await save.click();
+   const file=await pending;
+   await file.saveAs(base+'.csv');
+   const csv=fs.readFileSync(base+'.csv','utf8');
+   for(const value of ['"Net profit","500.00","320.00","-180.00"','"Purchase cost","","INR 250.00"','"40.00"','"75.00"'])assert.ok(csv.includes(value));
+   const changeBalance=paid_amount=>db.collection('receivings').updateOne({_id:purchase._id},{$set:{paid_amount}});
+   const permission=read=>users.updateOne({_id:owner},{$set:{'access.item.read':read}});
+   try{
+     await changeBalance(50);
+     for(const [status,message] of [[409,'The figures changed.'],[403,'Your role does not allow this action.']]){
+       if(status===403){await changeBalance(25);await permission(false);}
+       await save.click();
+       const notice=panel.getByText(message,{exact:false});
+       await notice.scrollIntoViewIfNeeded();
+       assert.equal(trace.at(-1).status,status);
+       await capture(status);
+     }
+     assert.deepEqual(trace.filter(r=>r.pathname.endsWith('/reports/business-health')).map(r=>r.status),[200,409,403]);
+     await permission(true);
+     await db.collection('sales').updateOne({_id:records[1]._id},{$unset:{total_companyprice:1}});
+     await page.getByTestId('assist-question').fill(direct);
+     await btn('Send').click();
+     await page.getByTestId('assist-report').nth(1).waitFor();
+     await panel.getByText(/Check purchase costs on 1 receipt/).first().scrollIntoViewIfNeeded();
+     assert.equal(await save.count(),0);
+     await capture('partial');
+     assert.deepEqual(downloads,['posnic-report.csv']);
+     assert.deepEqual(errors,[]);
+   }finally{
+     await db.collection('sales').updateOne({_id:records[1]._id},{$set:{total_companyprice:480}});
+     await changeBalance(25);await permission(true);await page.close();
+   }
+ }
  if(process.env.HEALTH_WEB)await require('./health-web.cjs')(t,{url,token,branch,direct,report,db,purchase});
  await db.collection('receivings').updateOne({_id:purchase._id},{$set:{paid_amount:50}});
  await verify(exportBody,409);
@@ -39787,6 +39863,14 @@ test('business health combines completed months and current stock and accounts p
  await db.collection('sales').updateOne({_id:records[1]._id},{$set:{total_companyprice:481}});
  await verify(exportBody,409);
  await db.collection('sales').updateOne({_id:records[1]._id},{$set:{total_companyprice:480}});
+ await db.collection('sales').updateOne({_id:records[1]._id},{$unset:{total_companyprice:1}});
+ const partial=await ask(direct);
+ assert.equal(partial.complete,false);
+ assert.equal(partial.health_export,undefined);
+ assert.match(partial.answer,/Check purchase costs/);
+ await verify(exportBody,409);
+ await db.collection('sales').updateOne({_id:records[1]._id},{$set:{total_companyprice:480}});
+ await verify();
  const follow=await post('ask',{question:'This month',conversation_id:report.conversation_id});
  assert.equal(follow.intent,'business_health');
  assert.equal(follow.period,'month');
@@ -39798,6 +39882,11 @@ test('business health combines completed months and current stock and accounts p
  const id=new ObjectId(saved._id),at=day.clone().add(8,'hours').toDate();
  await col.updateOne({_id:id},{$set:{next_run_at:at}});
  const runner=require('../../src/services/ask-posnic-runner.service'),deliveries=[];
+ await db.collection('sales').updateOne({_id:records[1]._id},{$unset:{total_companyprice:1}});
+ const partialSchedule=await runner.buildReport(saved,at,db);
+ assert.equal(partialSchedule.complete,false);
+ assert.match(partialSchedule.answer,/^Partial report/);
+ await db.collection('sales').updateOne({_id:records[1]._id},{$set:{total_companyprice:480}});
  const args={db,context:{licenseId:String(license),branchId:String(branch)},at,send:async(row,data)=>{
    const doc=await require('../../src/services/report-document.service').prepare(row,data);
    assert.equal(doc.buffer.subarray(0,4).toString(),'%PDF');
@@ -39817,7 +39906,7 @@ test('business health combines completed months and current stock and accounts p
  const blocked=await runner.sweep({...args,at:(await col.findOne({_id:id})).next_run_at});
  assert.equal(deliveries.length,1);
  assert.deepEqual(blocked,[{id:saved._id,status:'failed'}]);
- if(process.env.HEALTH_PROOF)fs.writeFileSync(process.env.HEALTH_PROOF,JSON.stringify({question,draft,report,follow,verified,records,purchase,scope,stock:await db.collection('items').findOne({_id:product}),saved,results,deliveries,blocked},null,2));
+ if(process.env.HEALTH_PROOF)fs.writeFileSync(process.env.HEALTH_PROOF,JSON.stringify({question,draft,report,partial,partialSchedule,follow,verified,records,purchase,scope,stock:await db.collection('items').findOne({_id:product}),saved,results,deliveries,blocked},null,2));
 });
 
 test('supplier delivery review records partial stock once and completes the open purchase',async t=>{

@@ -266,10 +266,10 @@ async function buildReport(schedule, at, db) {
           const service=require('./ai-assist-business-review');
           const ranges=service.windows(range.starting_date,range.ending_date,
             ({daily:'day',weekly:'week',monthly:'month'})[schedule.frequency],model.timeZone,true);
-          const {answer,dates,source,tables,snapshotHash}=schedule.report==='business_health'
+          const {answer,dates,source,tables,snapshotHash,complete}=schedule.report==='business_health'
             ? await require('./ai-assist-business-health').review(context,model,branch,ranges,await platform.getPreferences(req))
             : await service.review(model,branch,ranges);
-          return {answer:dates+'\n'+answer,branch,source,range,tables,snapshotHash,monitorTitle:monitor.label};
+          return {complete,answer:(complete?'':'Partial report · Some figures could not be verified.\n')+dates+'\n'+answer,branch,source,range,tables,snapshotHash,monitorTitle:monitor.label};
         }
         if(schedule.report==='replenishment')
           return require('./ai-assist-replenishment').prepare(model,branch,at,schedule.proposal_limit);
