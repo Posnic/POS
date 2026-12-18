@@ -45510,11 +45510,14 @@ if(process.env.ASSIST_ANDROID_PROOF)test(process.env.ASSIST_MOBILE_BUDGET==='1'?
     await db.collection('users').updateOne({_id:owner},{$set:{
       'access.dashboard.financials':true,'access.report.read':true,'access.receiving':{read:true,write:true}
     }});
-    const {products,question:original}=await budgetFixture(t);
+    const quotation=process.env.ASSIST_MOBILE_QUOTE==='1';
+    const {products,question:original}=quotation
+      ? {products:[await item('CLOVE',{name:'Clove Tea',selling_price:45})],question:'Create a quotation for 2 x CLOVE'}
+      : await budgetFixture(t);
     // Android's shell input method accepts ASCII currency codes.
     const question=process.env.ASSIST_ANDROID_BUDGET==='1'?original.replace('₹','INR '):original;
     const orders=db.collection('purchase_orders');
-    const ledgers=['payments','receivings','stocklogs','inventory_operations','expenses','sales'];
+    const ledgers=['payments','receivings','stocklogs','inventory_operations','expenses','sales','quotes'];
     const snapshot=async()=>Object.fromEntries(await Promise.all(
       ledgers.map(async name=>[name,await db.collection(name).find({}).sort({_id:1}).toArray()])));
     const baseline=await snapshot();
@@ -45545,6 +45548,35 @@ if(process.env.ASSIST_ANDROID_PROOF)test(process.env.ASSIST_MOBILE_BUDGET==='1'?
     const stale=nativeRestart && process.env.ASSIST_STALE_READ==='1';
     let intermediate,retained,relaunch;
     const readTrace=()=>fs.readFileSync(path.join(dir,'trace.jsonl'),'utf8').trim().split('\n').map(JSON.parse);
+    if(['cancel','cancel-lost','cancel-retry'].includes(mode)){
+      fs.writeFileSync(path.join(dir,'checked'),'1');
+      await wait('finish');
+      const calls=readTrace().filter(r=>r.route.startsWith('/ask-posnic/actions/'));
+      const decisions=quotation?calls:calls.slice(1);
+      const id=decisions[0]?.route.match(/^\/ask-posnic\/actions\/([a-f0-9]{24})\/cancel$/)?.[1];
+      assert.ok(id);
+      const actionPath='/ask-posnic/actions/'+id;
+      assert.deepEqual(decisions.map(r=>[r.route,r.status]),[
+        [actionPath+'/cancel',200],...(mode==='cancel'?[]:[[actionPath,200]]),
+        ...(mode==='cancel-retry'?[[actionPath+'/cancel',200]]:[])
+      ]);
+      if(!quotation)assert.deepEqual([calls[0].route,calls[0].status],['/ask-posnic/actions/draft',201]);
+      assert.ok(!calls.some(r=>r.route.endsWith('/confirm')));
+      const draft=await db.collection('ask_posnic_action_drafts').findOne({_id:new ObjectId(id)});
+      assert.equal(draft.type,quotation?'sale_draft':'purchase_order');
+      assert.equal(draft.status,'cancelled');
+      assert.equal(draft.confirmed_at,undefined);
+      if(quotation)assert.equal(draft.payload.total,90);
+      else assert.equal(draft.payload.orders.length,2);
+      const audits=await db.collection('ask_posnic_audit').countDocuments({event:'action_cancelled','detail.draft_id':id});
+      assert.equal(audits,1);
+      const after=await state();
+      assert.deepEqual(after,before);
+      fs.writeFileSync(path.join(dir,'cancellation.json'),JSON.stringify({
+        mode,before,preview,after,audits,status:draft.status,type:draft.type,suppliers:draft.payload.orders?.length,total:draft.payload.total,calls,
+      },null,2));
+      return;
+    }
     if(partial){
       if(!await db.listCollections({name:'purchase_orders'}).hasNext())await db.createCollection('purchase_orders');
       await db.command({collMod:'purchase_orders',validator:{ask_posnic_step:{$ne:1}}});
