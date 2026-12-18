@@ -90,7 +90,8 @@ function needsContext(question) {
   if(regroup.test(question) || groupingChoices.test(question)) return true;
   if(require('./ai-assist-outlet-exceptions').needsContext(question))return true;
   if(require('./ai-assist-staff-sales').follow.test(question.trim()))return true;
-  if(require('./ai-assist-purchase-budget').follow.test(question.trim()))return true;
+  const purchasing=require('./ai-assist-purchase-budget');
+  if(purchasing.follow.test(question.trim()) || purchasing.supplierFollow.test(question.trim()))return true;
   const trends=require('./ai-assist-monthly-sales');
   if(trends.needsContext(question) || trends.weekChange(question)) return true;
   return (
@@ -207,7 +208,8 @@ function resolve(question, previous) {
   if (visitWindow.test(question.trim()) && ['lapsed_customers','returning_customers'].includes(previous?.intent))
     return {intent:previous.intent};
   if(previous?.intent==='purchase_budget' && previous.scope?.budget &&
-      require('./ai-assist-purchase-budget').follow.test(question.trim()))
+      (require('./ai-assist-purchase-budget').follow.test(question.trim()) ||
+       require('./ai-assist-purchase-budget').supplierFollow.test(question.trim())))
     return {intent:previous.intent,planning:previous.scope};
   if (planningWindow.test(question.trim()) && previous?.scope?.lookback_days && previous.scope.coverage_days &&
       require('./ai-assist-report-capabilities').planningIntents.includes(previous.intent))

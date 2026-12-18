@@ -40,7 +40,7 @@ const reportCapabilities = {
   dormantStock: {intent:'dormant_stock', permission:'reorderReportAllowed',
     description:'Identify potential dead stock with no recent sales, listed throughout the period and still on hand.'},
   purchaseBudget: {intent:'purchase_budget',permission:'reorderReportAllowed',
-    description:'Plan stock replenishment within a spending limit. Optimise quantities using available funds, costs, demand and open orders. Read only.'},
+    description:'Plan stock replenishment within a spending limit for the outlet or one named supplier. Optimise quantities using available funds, costs, demand and open orders. Read only.'},
   stockForecast: {
     intent: 'reorder_suggestions', permission: 'reorderReportAllowed',
     description: 'Estimate outlet restocking needs from recent sales, active stock and open purchase orders. Read-only quantities for the whole outlet. No supplier, product or department filter.',

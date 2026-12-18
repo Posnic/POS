@@ -1882,6 +1882,8 @@ $(function () {
         if(reply.intent!=='purchase_budget')return reply.budget_review===undefined;
         const {presentation:view,scope,budget_review:review}=reply;
         const budget=scope?.budget;
+        if(budget?.supplier!==undefined && (typeof budget.supplier!=='string' || !budget.supplier.trim() ||
+            budget.supplier.length>120 || (view && !view.title?.endsWith?.(' · '+budget.supplier))))return false;
         if(!budget || !Number.isSafeInteger(budget.limit) || budget.limit<=0 ||
             typeof budget.fast!=='boolean' || typeof budget.currency!=='string' || !/^[A-Z]{3}$/.test(budget.currency) ||
             scope.branch_id!==String(branch) || reply.link!=='#/purchaseorders' ||
@@ -1922,7 +1924,8 @@ $(function () {
         const products=review?.products;
         return digits===2 && review?.version===1 && typeof review.snapshot==='string' && /^[a-f0-9]{64}$/.test(review.snapshot) &&
             Array.isArray(products) && products.length===view.rows.length &&
-            products.every(p=>typeof p?.id==='string' && /^[a-f0-9]{24}$/.test(p.id) && typeof p.supplier==='string') &&
+            products.every(p=>typeof p?.id==='string' && /^[a-f0-9]{24}$/.test(p.id) && typeof p.supplier==='string' &&
+                (!budget.supplier || p.supplier.trim().replace(/\s+/g,' ').toLowerCase()===budget.supplier.trim().replace(/\s+/g,' ').toLowerCase())) &&
             new Set(products.map(p=>p.id)).size===products.length &&
             products.some((p,i)=>p.supplier.trim() && view.rows[i][3]!=='—');
     }
@@ -7010,7 +7013,8 @@ $(function () {
         const jump=$('<div class="assist-record-actions">').insertBefore(summary);
         const card=$('<section class="assist-budget" aria-label="Purchase quantities">').appendTo(feed);
         const money=cents=>budget.currency+' '+(cents/100).toFixed(2);
-        $('<strong>').text('Adjust purchase quantities').appendTo(card);
+        $('<strong>').text(budget.supplier || 'Adjust purchase quantities').appendTo(card);
+        if(budget.supplier)card.attr('aria-label','Purchase quantities for '+budget.supplier);
         $('<small>').text('Whole units · Before tax and shipping · Set to zero to skip').appendTo(card);
         if(products.some((p,i)=>!p.supplier.trim() && view.rows[i][2]>0))
             $('<small>').text('The estimate includes items without a supplier. These are skipped below. Assign a supplier in Items and refresh the plan to include them.').appendTo(card);
@@ -7020,7 +7024,7 @@ $(function () {
             const row=$('<label>').appendTo(list);
             const info=$('<span>').text(name).appendTo(row);
             const enabled=Boolean(p.supplier.trim() && price!=='—');
-            $('<small>').text(!enabled?'Check cost or supplier in Items':p.supplier+' · '+price+' each · Need '+need).appendTo(info);
+            $('<small>').text(!enabled?'Check cost or supplier in Items':(budget.supplier?'':p.supplier+' · ')+price+' each · Need '+need).appendTo(info);
             const field=$('<input inputmode="numeric" autocomplete="off">').prop('disabled',!enabled)
                 .val(enabled?buy:0).attr('aria-label','Order quantity for '+name).appendTo(row);
             return {field,need,enabled,unit:enabled?Number(price.replace('.','')):0};
@@ -7050,7 +7054,8 @@ $(function () {
         const button=approvalButton(controls,'Review orders',revision,async()=>{
             const quantities=update();
             if(!quantities || scope.branch_id!==String(branch))throw Error('Refresh the purchase plan.');
-            const selection={version:1,snapshot:review.snapshot,limit:budget.limit,currency:budget.currency,fast:budget.fast,quantities};
+            const selection={version:1,snapshot:review.snapshot,limit:budget.limit,currency:budget.currency,fast:budget.fast,quantities,
+                ...(budget.supplier?{supplier:budget.supplier}:{})};
             alert.empty().prop('hidden',true);
             const estimate=status.text();
             status.text('Rechecking stock, supplier costs and budget…');
@@ -7105,7 +7110,7 @@ $(function () {
                 const start=left;
                 for(const [index,item] of order.items.entries()){
                     const i=ids.get(item.item_id);
-                    const name=item.item_name+(item.barcode_id?' · '+item.barcode_id:'')+(item.unit?' ('+item.unit+')':'');
+                    const name=item.item_name+(item.barcode_id && item.barcode_id!==item.item_name?' · '+item.barcode_id:'')+(item.unit?' ('+item.unit+')':'');
                     const unit=Math.round(item.unit_cost*100);
                     if(i===undefined || name!==action.rows[i][0] || order.line_totals_cents[index]!==unit*item.qty_ordered ||
                         item.qty_ordered!==quantities[i] || order.supplier_name!==action.products[i].supplier ||
@@ -7143,7 +7148,7 @@ $(function () {
                 stats:[['Draft total',total]],
                 version:1,layout:'stockPlanning',title:i18n.t('lang_draft_for', 'Draft for ')+order.supplier_name,
                 columns:['Item','Quantity','Unit cost',...(amounts?['Line total']:[])],
-                rows:order.items.map((item,i)=>[[item.item_name,item.barcode_id].filter(Boolean).join(' · '),[item.qty_ordered,item.unit].filter(Boolean).join(' '),
+                rows:order.items.map((item,i)=>[[item.item_name,item.barcode_id!==item.item_name && item.barcode_id].filter(Boolean).join(' · '),[item.qty_ordered,item.unit].filter(Boolean).join(' '),
                     Number(item.unit_cost).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:8}),
                     ...(amounts?[(amounts[i]/100).toFixed(2)]:[])])
             },{outlet:scope?.outlet},true)?.addClass('assist-supplier-review');

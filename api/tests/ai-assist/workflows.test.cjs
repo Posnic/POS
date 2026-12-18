@@ -34456,6 +34456,102 @@ async function budgetFixture(t){
   return {products,question:'Prepare purchase orders for fast-moving products within ₹350.'};
 }
 
+test('supplier purchase budget retains the selected supplier and rejects stale assignments',async t=>{
+  const {products}=await budgetFixture(t);
+  const question='Restock from Tea Supply within ₹150';
+  const report=await ask(question);
+  assert.equal(report.intent,'purchase_budget',JSON.stringify(report));
+  assert.equal(report.scope.budget.supplier,'Tea Supply');
+  assert.deepEqual(report.budget_review.products.map(p=>p.id),[String(products[0])]);
+  assert.deepEqual(report.presentation.rows[0].slice(1),[5,3,'40.00','120.00','Partial']);
+  const follow=question=>post('ask',{conversation_id:report.conversation_id,question});
+  const revised=await follow('What about ₹200?');
+  assert.equal(revised.scope?.budget?.supplier,'Tea Supply',JSON.stringify(revised));
+  assert.equal(revised.presentation.rows[0][2],5);
+  const other=await follow('Only from coffee supply');
+  assert.equal(other.scope?.budget?.supplier,'Coffee Supply',JSON.stringify(other));
+  assert.equal(other.scope.budget.limit,20000);
+  assert.equal(other.presentation.rows[0][2],3);
+  const reset=await follow('All suppliers');
+  assert.equal(reset.scope?.budget?.limit,20000,JSON.stringify(reset));
+  assert.equal(reset.scope.budget.supplier,undefined);
+  assert.equal(reset.presentation.rows.length,5);
+  const missing=await ask('Plan purchases within ₹250 from Hidden Supply');
+  assert.equal(missing.intent,'clarification',JSON.stringify(missing));
+  assert.equal(missing.budget_review,undefined);
+  const budget={...report.scope.budget,version:1,snapshot:report.budget_review.snapshot,quantities:[3]};
+  const draft=(budget,status)=>post('actions/draft',{type:'purchase_order',payload:{source:'demand',budget}},{status});
+  await draft({...budget,supplier:undefined},400);
+  await draft({...budget,supplier:'Coffee Supply'},400);
+  const preview=await draft(budget,201);
+  const orders=db.collection('purchase_orders');
+  assert.equal(await orders.countDocuments(scope),0);
+  await db.collection('items').updateOne({_id:products[0]},{$set:{supplier_name:'Different Supply'}});
+  await post('actions/confirm',{token:preview.token},{status:400});
+  await draft(budget,400);
+  await db.collection('items').updateOne({_id:products[1]},{$set:{supplier_name:'Milk Supply'}});
+  const ambiguous=await ask('Restock from Milk Supply within ₹200');
+  assert.equal(ambiguous.intent,'clarification',JSON.stringify(ambiguous));
+  assert.equal(ambiguous.budget_review,undefined);
+  assert.equal(await orders.countDocuments(scope),0);
+  await post('ask',{question},{bearer:staffToken,status:403});
+});
+
+if(process.env.ASSIST_SUPPLIER_BUDGET)for(const width of [320,390,768,1440])
+test('supplier purchase budget widget verifies a single scoped draft at '+width,async t=>{
+  const dir=process.env.ASSIST_SUPPLIER_BUDGET;
+  const {products}=await budgetFixture(t);
+  const catalog=db.collection('items'),orders=db.collection('purchase_orders');
+  const {supplier_id}=await catalog.findOne({_id:products[0]});
+  await catalog.updateOne({_id:products[1]},{$set:{supplier_id,supplier_name:'Tea Supply'}});
+  await item('Other outlet',{supplier_name:'Tea Supply',supplier_id:new ObjectId(),branch_id:otherBranch,reorder_point:6,available_quantity:0,company_price:1});
+  const question='Plan stock purchases within ₹350 from Tea Supply';
+  const snapshot=async()=>({orders:await orders.countDocuments(scope),
+    stock:await Promise.all(products.map(async _id=>(await catalog.findOne({_id})).available_quantity))});
+  const before=await snapshot();
+  const {page,panel,waitText,audit}=await openReviewWidget(t,width,dir,question,false);
+  const capture=async stage=>{
+    await audit('supplier-'+stage);
+    await panel.screenshot({path:path.join(dir,width+'-'+stage+'.png')});
+  };
+  const editor='.assist-budget',fields=editor+' input',button=editor+' button';
+  await page.waitForSelector(fields,{timeout:4500}).catch(async()=>assert.fail(await page.$eval('.assist-feed',e=>e.innerText)));
+  assert.deepEqual(await page.$$eval(fields,nodes=>nodes.map(e=>e.value)),['5','2']);
+  await waitText(editor,'INR 320.00 of INR 350.00');
+  await page.$eval(editor,e=>e.scrollIntoView({block:'end'}));
+  await capture('plan');
+  await page.focus(fields);
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Delete');
+  await page.keyboard.type('3');
+  await waitText(editor,'INR 240.00 of INR 350.00');
+  await page.click(button);
+  const save='.assist-feed > .assist-purchase-approval [data-pending-change]';
+  await page.waitForSelector(save,{timeout:4000}).catch(async()=>assert.fail(await page.$eval('.assist-feed',e=>e.innerText)));
+  await waitText('.assist-feed','Drafts total · INR 240.00 of 350.00');
+  const reviewed=await snapshot();
+  assert.deepEqual(reviewed,before);
+  await capture('review');
+  await page.$eval(save,b=>{b.click();b.click();});
+  await waitText('.assist-feed','Purchase order draft saved.');
+  const after=await snapshot();
+  assert.deepEqual(after,{orders:1,stock:before.stock});
+  const saved=await orders.findOne({...scope,status:'draft'});
+  const actual={order:String(saved._id),supplier:saved.supplier_name,id:String(saved.supplier_id),status:saved.status,total:saved.grand_total,
+    lines:saved.items.map(i=>[String(i.item_id),i.qty_ordered])};
+  assert.equal(actual.id,String(supplier_id));
+  assert.equal(actual.supplier,'Tea Supply');
+  assert.equal(actual.total,3*40+2*60);
+  assert.deepEqual(actual.lines,[[String(products[0]),3],[String(products[1]),2]]);
+  await capture('saved');
+  const calls=await page.evaluate(()=>window.events.filter(e=>e.question||e.route.startsWith('ask-posnic/actions/'))
+    .map(e=>({route:e.route,status:e.status,answer:e.response.answer,rows:e.response.presentation?.rows,
+      supplier:e.body?.payload?.budget?.supplier,quantities:e.body?.payload?.budget?.quantities})));
+  assert.deepEqual(calls.map(c=>c.route),['ask-posnic/ask','ask-posnic/actions/draft','ask-posnic/actions/confirm']);
+  assert.equal(calls[1].supplier,'Tea Supply');
+  fs.writeFileSync(path.join(dir,width+'-workflow.json'),JSON.stringify({question,calls,products,before,reviewed,after,actual}));
+});
+
 test('purchase budget edits bind tied leaders by unit and reject stale or excessive quantities',async t=>{
   const {products,question}=await budgetFixture(t);
   const report=await ask(question);

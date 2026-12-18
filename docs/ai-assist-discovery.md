@@ -1,5 +1,23 @@
 # AI Assist capability discovery
 
+## Purchase budgets by supplier
+
+Ask “Restock from Tea Supply within ₹150” or “Plan stock purchases within
+₹350 from Tea Supply”. The calculation uses the current outlet's tracked
+shortages, incoming stock and recorded item costs. It covers whole units
+before tax and shipping. It does not compare competing supplier quotes.
+
+Change the amount with “What about ₹200?”, switch with “Only from Coffee
+Supply”, or return to the whole outlet with “All suppliers”. The named
+supplier must match a single supplier ID among the eligible shortages.
+If the name is ambiguous, check the item assignments before planning.
+The 500-line review limit applies before filtering.
+
+An authorised buyer can edit quantities, review the total and approve a
+draft. The server checks the selected supplier, costs, shortages and budget
+again at review and approval. A change requires a fresh plan. Saving a draft
+does not send an order or receive stock.
+
 ## Recent receipts by payment method
 
 Ask for the latest receipts with a single payment method, for example

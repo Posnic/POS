@@ -3035,7 +3035,7 @@
     border-top:1px solid var(--assist-line,#becad8); padding:10px 2px; margin:0;
 }
 #ai-assist-chat .assist-budget input {
-    min-width:0; width:100%; box-sizing:border-box; font:inherit; text-align:right; color:inherit;
+    min-height:44px; min-width:0; width:100%; box-sizing:border-box; font:inherit; text-align:right; color:inherit;
     background:transparent; border:1px solid #8394ac; border-radius:9px; padding:9px 10px;
 }
 #ai-assist-chat .assist-budget input:focus-visible { outline:2px solid var(--assist-accent); }
