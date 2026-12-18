@@ -3094,6 +3094,7 @@
 #ai-assist-chat .assist-decision-copy { min-width:0; overflow-wrap:anywhere; }
 #ai-assist-chat .assist-decision-result > span { display:flex; flex:none; margin-top:2px; }
 #ai-assist-chat .assist-decision-result > span svg { width:17px; height:17px; }
+#ai-assist-chat .assist-feed .assist-draft-links a,
 #ai-assist-chat .assist-decision-result + :is(.assist-record-actions,.assist-purchase-approval) a {
     min-height:44px;
     display:inline-flex;
@@ -3192,6 +3193,15 @@
     display:grid; grid-template-columns:minmax(0,1fr) 76px; align-items:center; gap:8px;
     border-top:1px solid var(--assist-line,#becad8); padding:10px 2px; margin:0;
 }
+#ai-assist-chat .assist-budget-amount { display:block; margin-top:3px; font-size:13px; }
+#ai-assist-chat .assist-budget .assist-purchase-approval { margin:0; }
+#ai-assist-chat .assist-budget .assist-purchase-approval > button { min-height:44px; flex:1 1 auto; }
+#ai-assist-chat .assist-budget [data-filtered-batch] + .assist-budget-fit:enabled {
+    color:var(--theme-btn-primary-text,#fff); background:var(--assist-confirm,var(--assist-accent));
+    border-color:transparent; font-weight:600;
+}
+#ai-assist-chat .assist-budget .assist-budget-fit:focus-visible { outline:2px solid var(--assist-focus,#174fa0); }
+#ai-assist-chat .assist-budget [hidden] { display:none; }
 #ai-assist-chat .assist-budget input {
     min-height:44px; min-width:0; width:100%; box-sizing:border-box; font:inherit; text-align:right; color:inherit;
     background:transparent; border:1px solid #8394ac; border-radius:9px; padding:9px 10px;

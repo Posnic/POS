@@ -4118,7 +4118,7 @@ $(function () {
     }
     function draftLinks(host,output){
         if(!output)return;
-        const actions=$('<div class="assist-record-actions">').appendTo(host);
+        const actions=$('<div class="assist-record-actions assist-draft-links">').appendTo(host);
         if(output.quotation?.id)recordLink(actions,'#/quotes/'+encodeURIComponent(output.quotation.id),i18n.t('lang_quotation_2','Quotation')+' '+(output.quotation.quote_id||''));
         for(const order of output.purchase_orders||[])recordLink(actions,'#/purchaseorders/'+encodeURIComponent(order.id),order.po_id||i18n.t('lang_purchase_orders','Purchase orders'));
     }
@@ -7354,7 +7354,7 @@ $(function () {
         if(!summary.length)return;
         const jump=$('<div class="assist-record-actions">').insertBefore(summary);
         const card=$('<section class="assist-budget" aria-label="Purchase quantities" data-t-aria-label="lang_purchase_quantities">').appendTo(feed);
-        const money=cents=>budget.currency+' '+(cents/100).toFixed(2);
+        const money=cents=>budget.currency+' '+(BigInt(cents)/100n)+'.'+String(cents%100).padStart(2,'0');
         $('<strong>').text(budget.supplier || 'Adjust purchase quantities').appendTo(card);
         if(budget.supplier)card.attr('aria-label','Purchase quantities for '+budget.supplier);
         $('<small>').text('Whole units · Before tax and shipping · Set to zero to skip').appendTo(card);
@@ -7369,23 +7369,31 @@ $(function () {
             $('<small>').text(!enabled?'Check cost or supplier in Items':(budget.supplier?'':p.supplier+' · ')+price+' each · Need '+need).appendTo(info);
             const field=$('<input inputmode="numeric" autocomplete="off">').prop('disabled',!enabled)
                 .val(enabled?buy:0).attr('aria-label','Order quantity for '+name).appendTo(row);
-            return {field,need,enabled,unit:enabled?Number(price.replace('.','')):0};
+            const amount=$('<b class="assist-budget-amount">').appendTo(info);
+            return {field,need,enabled,amount,unit:enabled?Number(price.replace('.','')):0};
         });
         const status=$('<div role="status">').appendTo(card);
         const alert=$('<div role="alert" class="assist-budget-error" hidden>').appendTo(card);
         const controls=$('<div class="assist-purchase-approval">').appendTo(card);
+        let previous=null;
         function update(){
             let spend=0;
-            const quantities=fields.map(({field,unit,need,enabled})=>{
+            const quantities=fields.map(({field,unit,need,enabled,amount})=>{
                 const raw=field.val().trim(),n=Number(raw);
                 const ok=/^\d+$/.test(raw) && n<=need && (enabled || !n);
                 field.attr('aria-invalid',String(!ok));
+                amount.text(!enabled?'':!ok?'Check quantity':n?money(n*unit):'Skipped');
                 if(ok)spend+=n*unit;
                 return ok?n:null;
             });
             const problem=quantities.includes(null)?'Use whole quantities up to the amount needed.':
                 !spend?'Choose at least one product.':!Number.isSafeInteger(spend)?'Check order totals.':
                 spend>budget.limit?'Over budget by '+money(spend-budget.limit):'';
+            const over=!quantities.includes(null) && Number.isSafeInteger(spend) && spend>budget.limit;
+            fit.prop('hidden',!previous && !over).text(previous?'Undo adjustment':'Fit to budget');
+            hint.prop('hidden',!over && !previous).text(previous?
+                'Quantities reduced to fit. Review each line before ordering.':
+                'Keep complete lines in plan order, then use remaining funds for partial quantities. Skipped items stay at zero.');
             status.text(problem||money(spend)+' of '+money(budget.limit)+' · '+money(budget.limit-spend)+' left');
             status.toggleClass('assist-budget-error',!!problem);
             if(problem)button.attr('data-filtered-batch','');
@@ -7401,9 +7409,11 @@ $(function () {
             alert.empty().prop('hidden',true);
             const estimate=status.text();
             status.text('Rechecking stock, supplier costs and budget…');
+            fit.prop('disabled',true);
             fields.forEach(({field})=>field.prop('disabled',true));
             const resume=()=>{
                 status.text(estimate);
+                fit.prop('disabled',false);
                 fields.forEach(({field,enabled})=>field.prop('disabled',!enabled));
             };
             try{
@@ -7429,7 +7439,34 @@ $(function () {
             if(field.length)field.trigger('focus');
             card[0].scrollIntoView({block:'start'});
         });
-        list.on('input',update);
+        const hint=$('<small hidden>').insertBefore(controls);
+        const fit=$('<button type="button" class="assist-budget-fit" hidden>').appendTo(controls).on('click',function(){
+            if(revision!==turn || changingAccess || !access.cloud || access.mode==='read' || this.disabled)return;
+            if(previous){
+                fields.forEach(({field},i)=>field.val(previous[i]));
+                previous=null;
+            }else{
+                previous=fields.map(({field})=>field.val());
+                let left=budget.limit;
+                // Preserve the report's priority order and never exceed a manually edited quantity.
+                const chosen=fields.map(({unit},i)=>{
+                    const cost=unit*Number(previous[i]);
+                    if(cost>left)return 0;
+                    left-=cost;
+                    return Number(previous[i]);
+                });
+                fields.forEach(({field,unit},i)=>{
+                    if(!chosen[i] && unit){
+                        chosen[i]=Math.min(Number(previous[i]),Math.floor(left/unit));
+                        left-=chosen[i]*unit;
+                    }
+                    field.val(chosen[i]);
+                });
+            }
+            update();
+            list.scrollTop(0);
+        });
+        list.on('input',()=>{previous=null;update();});
         update();
     }
     async function reviewPurchases(action,scope,revision,itemIds,revise){

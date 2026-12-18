@@ -18176,7 +18176,7 @@ if(process.env.ASSIST_QUEUE_ROOT)for(const width of [320,390,768,1440])test('que
 });
 
 async function openReviewWidget(t,width,dir,prompt,buttonLabel='Preview full refund',height=920,zoom){
-  const dashboardStyles=process.env.ASSIST_TASK_REVIEW || process.env.ASSIST_ZOOM_REVIEW ||
+  const dashboardStyles=process.env.ASSIST_BUDGET_EDITOR || process.env.ASSIST_TASK_REVIEW || process.env.ASSIST_ZOOM_REVIEW ||
     process.env.ASSIST_CHECKOUT_THEMES || process.env.ASSIST_CHECKOUT_VIDEO || process.env.ASSIST_LIVE_PAINT;
   const browser=await require('puppeteer').launch({...(zoom?{enableExtensions:[zoom.extension]}:{}),headless:true,executablePath:process.env.ASSIST_BROWSER_BIN||undefined,pipe:true});
   t.after(()=>browser.close());
@@ -37400,7 +37400,7 @@ test('editable budget validates supplier totals and saves only approved quantiti
   const screens=[];
   const capture=async stage=>{
     const name='Plan-'+width+'-'+stage+'.png';
-    if(['edited','blocked'].includes(stage))
+    if(['edited','blocked','adjustment'].includes(stage))
       await page.$eval('.assist-budget',e=>e.scrollIntoView({block:'end'}));
     await panel.screenshot({path:path.join(dir,name)});
     screens.push(name);
@@ -37421,6 +37421,22 @@ test('editable budget validates supplier totals and saves only approved quantiti
   }
   await waitText(editor,'Over budget by INR 250.00');
   await capture('blocked');
+  const fit=editor+' .assist-budget-fit';
+  const values=()=>page.$$eval(fields,els=>els.map(e=>Number(e.value)));
+  await page.focus(fit);
+  await page.keyboard.press('Enter');
+  assert.deepEqual(await values(),[5,5,0]);
+  await waitText(editor,'INR 300.00 of INR 350.00');
+  await page.keyboard.press('Enter');
+  assert.deepEqual(await values(),[5,5,5]);
+  await fill([0,4,5]);
+  await page.click(fit);
+  assert.deepEqual(await values(),[0,4,3]);
+  assert.deepEqual(await page.$$eval(editor+' .assist-budget-amount',els=>els.map(e=>e.textContent)),['Skipped','INR 160.00','INR 180.00']);
+  await waitText(editor,'INR 340.00 of INR 350.00');
+  assert.deepEqual(await snapshot(),before);
+  await capture('adjustment');
+  await page.focus(fields);
   for(const quantity of ['2','3','0']){
     await page.keyboard.press('Home');
     await page.keyboard.down('Shift');await page.keyboard.press('End');await page.keyboard.up('Shift');
@@ -37434,6 +37450,7 @@ test('editable budget validates supplier totals and saves only approved quantiti
   await page.waitForSelector(save,{timeout:4000}).catch(async()=>assert.fail(await page.$eval('.assist-feed',e=>e.innerText)));
   await page.click('.assist-feed > .assist-purchase-approval button:last-child');
   await fill([1,3,0]);
+  assert.ok(await page.$eval(fit,b=>b.hidden));
   await page.click(button);
   await page.waitForSelector(save);
   await waitText('.assist-feed','Drafts total · INR 140.00 of 350.00');
@@ -37453,6 +37470,55 @@ test('editable budget validates supplier totals and saves only approved quantiti
   assert.deepEqual(calls.map(c=>c.route),['ask-posnic/actions/draft','ask-posnic/actions/draft','ask-posnic/actions/confirm']);
   const answer=await page.evaluate(()=>window.events.find(e=>e.route==='ask-posnic/ask').response.answer);
   fs.writeFileSync(path.join(dir,'Plan-'+width+'.json'),JSON.stringify({width,question,answer,products,before,reviewed,after,actual,calls,screens},null,2));
+});
+
+if(process.env.ASSIST_BUDGET_EDITOR)
+test('editable budget preserves skips and saves only fitted supplier drafts after approval',async t=>{
+  const dir=process.env.ASSIST_BUDGET_EDITOR;
+  const {products,question}=await budgetFixture(t);
+  const orders=db.collection('purchase_orders');
+  const state=async()=>({orders:await orders.countDocuments(scope),
+    stock:await Promise.all(products.map(async _id=>(await db.collection('items').findOne({_id})).available_quantity))});
+  const before=await state();
+  const {page,panel,waitText,audit}=await openReviewWidget(t,390,dir,question,false);
+  const fields='.assist-budget input',fit='.assist-budget-fit',wanted=[0,4,5];
+  await page.waitForSelector(fields);
+  await page.$$eval(fields,(els,values)=>els.forEach((e,i)=>{
+    e.value=values[i];e.dispatchEvent(new Event('input',{bubbles:true}));
+  }),wanted);
+  await waitText('.assist-budget','Over budget by INR 110.00');
+  await page.click(fit);
+  const selected=await page.$$eval(fields,els=>els.map(e=>Number(e.value)));
+  assert.deepEqual(selected,[0,4,3]);
+  await page.click('.assist-budget [data-pending-change]');
+  const save='.assist-feed > .assist-purchase-approval [data-pending-change]';
+  await page.waitForSelector(save);
+  assert.ok(await page.$eval(fit,e=>e.disabled));
+  await waitText('.assist-feed','Drafts total · INR 340.00 of 350.00');
+  const reviewed=await state();
+  assert.deepEqual(reviewed,before);
+  await panel.screenshot({path:path.join(dir,'Fit-review.png')});
+  await audit('fit-review');
+  await page.$eval(save,b=>{b.click();b.click()});
+  await waitText('.assist-feed','Purchase order drafts saved.');
+  const saved=await orders.find({...scope,status:'draft'}).sort({grand_total:1}).toArray();
+  const actual=saved.map(o=>[String(o.items[0].item_id),o.items[0].qty_ordered,o.grand_total,o.items.length]);
+  assert.deepEqual(actual,[[String(products[0]),4,4*40,1],[String(products[1]),3,3*60,1]]);
+  const after=await state();
+  assert.deepEqual(after,{orders:2,stock:before.stock});
+  const links=await page.$$eval('.assist-draft-links a',els=>els.map(el=>({
+    href:el.getAttribute('href'),height:el.getBoundingClientRect().height,label:el.innerText
+  })));
+  assert.deepEqual(links.map(l=>l.href).sort(),saved.map(o=>'#/purchaseorders/'+o._id).sort());
+  assert.ok(links.every(l=>l.height>=44 && l.label.trim()));
+  await panel.screenshot({path:path.join(dir,'Fit-saved.png')});
+  await audit('fit-saved');
+  const calls=await page.evaluate(()=>window.events.filter(e=>e.route.startsWith('ask-posnic/actions/'))
+    .map(e=>({route:e.route,status:e.status,quantities:e.body?.payload?.budget?.quantities})));
+  assert.deepEqual(calls.map(c=>c.route),['ask-posnic/actions/draft','ask-posnic/actions/confirm']);
+  assert.deepEqual(calls[0].quantities,selected);
+  const text=await panel.evaluate(e=>e.innerText);
+  fs.writeFileSync(path.join(dir,'Fit.json'),JSON.stringify({question,wanted,selected,before,reviewed,after,actual,links,calls,text},null,2));
 });
 
 if(process.env.ASSIST_BUDGET_EDITOR)
@@ -37479,7 +37545,8 @@ test('purchase budget withholds approval on swapped amounts and recovers on fres
     },fail);
   });
   await page.click(button);
-  await waitText('.assist-budget [role=alert]','The purchase review differs from your selection. No order was saved.');
+  // The signed review check rejects this before comparing selected quantities.
+  await waitText('.assist-budget [role=alert]','Purchase amounts do not match. Review the order again. No order was saved.');
   const swapped=await page.evaluate(()=>window.swapped);
   assert.deepEqual(swapped,{original:[10000,20000],displayed:[20000,10000],total:30000});
   const save='.assist-feed > .assist-purchase-approval [data-pending-change]';
