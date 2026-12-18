@@ -13005,6 +13005,27 @@ test('workflow history scopes and pages recent actions without exposing approval
   for(const invalid of ['before=bad','type=unknown','unfinished=true'])await call(assistant+'actions?'+invalid,{status:400});
 });
 
+test('recent actions follow the access result when history opens during outlet checks',async t=>{
+  const {page}=await openReviewWidget(t,390,null,null,false);
+  await page.evaluate(()=>{
+    const original=window.PosnicPro.request;
+    window.PosnicPro.request=(o,ok,fail)=>{
+      if(o.url!=='ask-posnic/access')return original(o,ok,fail);
+      return original(o,result=>{window.releaseOutlet=()=>ok(result);},fail);
+    };
+  });
+  await page.click('#ai-assist-launch');
+  await page.waitForFunction(()=>window.releaseOutlet);
+  await page.click('#ai-assist-chat [data-do=history]');
+  await page.waitForSelector('#assist-drawer',{visible:true});
+  const recent='.assist-recent-actions';
+  assert.equal(await page.$eval(recent,b=>b.hidden),true);
+  await page.evaluate(()=>window.releaseOutlet());
+  await page.waitForSelector(recent,{visible:true,timeout:3000});
+  await page.click(recent);
+  await page.waitForFunction(()=>window.events.some(e=>e.response?.intent==='workflow_history'));
+});
+
 if(process.env.ASSIST_HISTORY_PROOF)for(const width of [320,390,768,1440])
 test('workflow history recovers interrupted purchase after reopening at '+width,async t=>{
   const dir=process.env.ASSIST_HISTORY_PROOF;
@@ -13026,6 +13047,7 @@ test('workflow history recovers interrupted purchase after reopening at '+width,
   try{
     await page.click('#ai-assist-launch');
     await page.click('#ai-assist-chat [data-do=history]');
+    await page.waitForSelector('.assist-recent-actions',{visible:true});
     await page.click('.assist-recent-actions');
     await page.waitForSelector('.assist-workflow-row button');
     await capture('list','.assist-workflow-row');

@@ -2989,7 +2989,7 @@ test('draft approvals withhold uncertain outcomes and route the operator to the 
  try{
   for(const [name,label,review,completion,href,success] of cases){
    for(const fault of ['valid','empty','different draft','different type','pending','missing record','network','mixed controls','read only',
-     ...(name==='order'?['recovered','wrong recovery','duplicate records']:[])]){
+     ...(name==='order'?['recovered','wrong recovery','missing step','missing resume flag','duplicate records']:[])]){
     const width=fault==='valid'?768:fault==='missing record'?320:fault==='read only'?1280:440;
     const {page,ask,panel}=await presentationFixture(browser,{width,height:800},fault==='read only'?'read':'ask');
     const errors=[];
@@ -3004,13 +3004,19 @@ test('draft approvals withhold uncertain outcomes and route the operator to the 
      document.body.style.cssText='font:15px system-ui';
      const original=PosnicPro.request;
      window.attempts=0;
+     const recovery=['recovered','wrong recovery','missing step','missing resume flag'].includes(fault);
      PosnicPro.request=(o,ok,fail)=>{
-       if(o.url==='ask-posnic/actions/'+id && ['recovered','wrong recovery'].includes(fault))
-         return ok({type:'success',data:{id:fault==='recovered'?id:other,type:'purchase_order',status:'completed',
-           remaining:0,expected:1,saved:saved.output.purchase_orders}});
+       if(o.url==='ask-posnic/actions/'+id && recovery){
+         // Completed action status includes an ordered, non-resumable list of saved steps.
+         const data={id:fault==='wrong recovery'?other:id,type:'purchase_order',status:'completed',
+           remaining:0,expected:1,resumable:false,saved:saved.output.purchase_orders.map((row,step)=>({...row,step}))};
+         if(fault==='missing step')delete data.saved[0].step;
+         if(fault==='missing resume flag')delete data.resumable;
+         return ok({type:'success',data});
+       }
        if(o.url!=='ask-posnic/actions/confirm')return original(o,ok,fail);
        window.attempts++;
-       if(['network','recovered','wrong recovery'].includes(fault))return fail({status:504});
+       if(fault==='network'||recovery)return fail({status:504});
        ok({type:'success',data:fault==='empty'?{}:saved});
      };
     },{saved,fault,id,other});

@@ -3717,6 +3717,7 @@ $(function () {
     function loadOutletAccess(revision){
         closePicker();
         access={};modelChoice='standard';modelTrigger.prop('disabled',true);updatePickers();
+        recentActions.prop('hidden',true);
         feed.children('.assist-import-recovery').remove();
         feed.children('.assist-local-file').prop('hidden',true);
         const waiting='Checking access for this outlet…';
@@ -3726,6 +3727,8 @@ $(function () {
         openingAccess=Promise.resolve(changingAccess).catch(()=>{}).then(()=>request('access')).then(data=>{
             if(revision!==accessRevision)return;
             access=data;modelTrigger.prop('disabled',false);
+            // The operator may already have opened History while access was loading.
+            recentActions.prop('hidden',!data.cloud);
             if(data.cloud && pendingRefund)void pendingRefund.check();
             const available=new Set(modelOptions().map(([id])=>id));
             const saved=readChoice(modelPreferenceKey());
@@ -5657,7 +5660,8 @@ $(function () {
         clearTimeout(searchTimer);searchRevision++;found=[];searchCursor=null;searching=false;searchError='';
     }
     const recentActions=$('<button type="button" class="assist-recent-actions">').text('Recent actions')
-        .insertBefore(search.closest('.assist-search')).on('click',()=>{
+        .prop('hidden',true).insertBefore(search.closest('.assist-search')).on('click',()=>{
+            if(!access.cloud)return;
             drawer(false);
             input.trigger('focus');
             enqueue({text:'Show my recent AI Assist actions'});renderQueue();drain();
