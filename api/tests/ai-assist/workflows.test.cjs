@@ -18171,7 +18171,7 @@ async function openReviewWidget(t,width,dir,prompt,buttonLabel='Preview full ref
     window.PosnicPro={i18n:{t:(_,fallback)=>fallback},local:{get:k=>k==='branch_id_set'?outlet:null},
       request:async(o,ok,fail)=>{
         const delivery=o.url.startsWith('ask-posnic/deliveries/');
-        if(!delivery && !(o.method==='GET' && /^ask-posnic\/documents\/[a-f0-9]{24}\?revision=[^&]+&chunk=\d+&source_version=[a-f0-9]{64}$/.test(o.url)) && !/^ask-posnic\/actions\/[a-f0-9]{24}(?:\/resume)?$/.test(o.url) && !o.url.startsWith('ask-posnic/actions?') && !o.url.startsWith('ask-posnic/cash-sales/') && !o.url.startsWith('ask-posnic/catalog/') && !o.url.startsWith('ask-posnic/history') && !o.url.startsWith('ask-posnic/reviews/') && !o.url.startsWith('ask-posnic/receipts/') && !['ask-posnic/purchases/search','ask-posnic/reports/item-options','ask-posnic/reports/catalog','ask-posnic/expenses/decision','ask-posnic/reports/payment-reminders/verify','ask-posnic/reports/purchase-review','ask-posnic/reports/sales','ask-posnic/reports/supplier-prices','ask-posnic/access','ask-posnic/ask','ask-posnic/invoices/payment','ask-posnic/quotes/invoice','ask-posnic/actions/draft','ask-posnic/actions/confirm'].includes(o.url))
+        if(!delivery && !(o.method==='GET' && /^ask-posnic\/documents\/[a-f0-9]{24}\?revision=[^&]+&chunk=\d+&source_version=[a-f0-9]{64}$/.test(o.url)) && !/^ask-posnic\/actions\/[a-f0-9]{24}(?:\/resume)?$/.test(o.url) && !o.url.startsWith('ask-posnic/actions?') && !o.url.startsWith('ask-posnic/cash-sales/') && !o.url.startsWith('ask-posnic/catalog/') && !o.url.startsWith('ask-posnic/history') && !o.url.startsWith('ask-posnic/reviews/') && !o.url.startsWith('ask-posnic/receipts/') && !['ask-posnic/checkout/preview','ask-posnic/purchases/search','ask-posnic/reports/item-options','ask-posnic/reports/catalog','ask-posnic/expenses/decision','ask-posnic/reports/payment-reminders/verify','ask-posnic/reports/purchase-review','ask-posnic/reports/sales','ask-posnic/reports/supplier-prices','ask-posnic/access','ask-posnic/ask','ask-posnic/invoices/payment','ask-posnic/quotes/invoice','ask-posnic/actions/draft','ask-posnic/actions/confirm'].includes(o.url))
           return ok({type:'success',data:{}});
         const res=await fetch('/api/'+o.url,{method:o.method,body:o.data,headers:{authorization:'Bearer '+token,'x-branch-id':outlet,'content-type':'application/json'}});
         const json=await res.json();
@@ -44398,4 +44398,119 @@ test('mobile stock choices recheck alternatives and checkout at '+width,async t=
     console.log('CASE',JSON.stringify(trace.slice(-2)),(await page.locator('body').innerText()).slice(-490));
     throw error;
   }
+});
+
+async function mixedPreviewShop(){
+  const customer=new ObjectId(),shop=require('../../src/utils/mobile-shop-id')(license);
+  await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,currency:'INR',roundOff:true,register:[],stock_management:true}});
+
+  const ids=[await item('CRISPS',{name:'Crisps',selling_price:19.95,tax:10,tax_type:'exclusive'}),
+    await item('WATER',{name:'Water',selling_price:5.25,tax:5,tax_type:'inclusive'})];
+  await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$addToSet:{allowed_actions:{$each:['sale_checkout','sale_draft']}}},{upsert:true});
+  const balances=()=>Promise.all(ids.map(async _id=>(await db.collection('items').findOne({_id})).available_quantity));
+  await db.collection('branches').updateOne({_id:branch},{$set:{country:'India',stock_movement_log:true}});
+  const snapshot=async()=>({
+    stock:await balances(),
+    sales:await db.collection('sales').find(scope,{projection:{sales_total:1,sales_id:1,payment_status:1,sales_round_off:1,cash_received:1,change_due:1,partial_balance:1,payment_pending:1,sales_tax:1,items:1}}).toArray(),
+    movements:await db.collection('stocklogs').find({view_item_id:{$in:ids}},
+      {projection:{view_item_id:1,opening_balance:1,closing_balance:1}}).toArray(),
+  });
+
+  return {snapshot,shop,ids,prompt:'Create a bill for 3 Crisps and 1 Water'};
+}
+
+if(process.env.ASSIST_HANDSET_ROOT)for(const width of [320,390,667,768])
+test('mixed pricing preview agrees with mobile checkout at '+width,async t=>{
+  const {snapshot,shop,ids,prompt}=await mixedPreviewShop();
+  const before=await snapshot(),trace=[];
+  const {page,login,btn,dir}=await handsetFixture(t,width,async(route,request,pathname,body)=>{
+    const res=await nativeFetch(url+pathname,{method:request.method(),body:request.postData()||undefined,
+      headers:{authorization:'Bearer '+token,'x-posnic-assist-scope':request.headers()['x-posnic-assist-scope'],'content-type':'application/json'}});
+    const json=await res.json(),data=json.data;
+    trace.push({pathname,status:res.status,body,answer:data?.answer||json.message,intent:data?.intent,
+      pricing:data?.receipt_summary,review:data?.cash_review,revision:data?.revision,total:data?.receipt_summary?.total,allocation:data?.receipt_summary?.allocation});
+    await route.fulfill({status:res.status,json});
+  },String(branch),{id:shop,staffId:String(owner)});
+  const id=key=>page.getByTestId('assist-'+key);
+  const send=async question=>{await id('question').fill(question);await btn('Send').click()};
+  const capture=async (phase,el)=>{
+    await el.evaluate(node=>node.scrollIntoView({block:'center'}));
+    await page.screenshot({path:path.join(dir,'Pricing-'+width+'-'+phase+'.png')});
+  };
+  try{
+    await login();
+    await send(prompt);
+
+    await id('basket-cash').waitFor();
+    const initial=trace.at(-1).pricing;
+    assert.deepEqual(initial.lines.map(l=>[l.line_total,l.line_tax]),[[65.84,5.99],[5.25,0.25]]);
+    assert.deepEqual([initial.tax,initial.rounding,initial.total],[6.24,-0.09,71]);
+    const preview=await id('basket').innerText();
+    for(const amount of ['65.84','6.24','-0.09','71.00'])assert.ok(preview.includes(amount),preview);
+    await capture('preview',id('basket'));
+    await id('basket-cash').click();
+    await id('tender').fill('100');
+    const bill=trace.at(-1).pricing;
+    for(const key of ['lines','total','tax','rounding','line_adjustment'])assert.deepEqual(bill[key],initial[key]);
+    await page.getByText(/29[.]00/).first().waitFor();
+    await capture('confirm',id('checkout-confirm'));
+    assert.deepEqual(await snapshot(),before);
+    await id('checkout-confirm').click();
+    await id('checkout-confirm').waitFor({state:'detached'});
+    const after=await snapshot();
+    assert.deepEqual(after.stock,[7,9]);
+    assert.equal(after.sales.length,1);
+    const [sale]=after.sales;
+    assert.deepEqual([sale.sales_total,sale.sales_round_off,sale.cash_received,sale.change_due,sale.partial_balance,sale.payment_pending],[71,-0.09,100,29,71,0]);
+    assert.equal(sale.payment_status,'Paid');
+    assert.deepEqual(sale.items.map(l=>l.tax_amount),[5.99,0.25]);
+    assert.equal(after.movements.length,2);
+    await capture('saved',page.getByText(sale.sales_id,{exact:false}).first());
+    const confirms=trace.filter(e=>e.pathname.endsWith('/confirm'));
+    assert.equal(confirms.length,1);
+    const replay=await post(confirms[0].pathname.slice(assistant.length),confirms[0].body);
+    assert.equal(replay.duplicate,true);
+    assert.equal(replay.sales_id,String(sale._id));
+    assert.deepEqual(await snapshot(),after);
+    fs.writeFileSync(path.join(dir,'Pricing-'+width+'.json'),JSON.stringify({width,trace,before,after,ids,replay:replay.sales_id},null,2));
+  }catch(error){
+    console.log('CASE',JSON.stringify(trace.slice(-2)),(await page.locator('body').innerText()).slice(-490));
+    throw error;
+  }
+});
+
+
+if(process.env.ASSIST_MIXED_WEB)for(const width of [320,390,768,1440])
+test('mixed pricing preview agrees with web checkout at '+width,async t=>{
+  const dir=process.env.ASSIST_MIXED_WEB;
+  const {snapshot,prompt}=await mixedPreviewShop();
+  const before=await snapshot();
+  const {page,panel,audit,clickText,waitText}=await openReviewWidget(t,width,dir,prompt,false,width<500?700:910);
+  await waitText('.assist-sale-review tfoot','INR 71.00');
+  const footer=await page.$eval('.assist-sale-review tfoot',el=>el.innerText);
+  assert.match(footer,/INR 6\.24[\s\S]*INR -0\.09/);
+  const capture=async name=>{
+    await audit('Mixed-'+name);
+    assert.ok(await page.$eval('.assist-feed',el=>el.scrollWidth<=el.clientWidth+1));
+    await panel.screenshot({path:path.join(dir,'Web-'+width+'-'+name+'.png')});
+  };
+  await capture('preview');
+  await clickText('Review cash payment');
+  await page.waitForSelector('.assist-cash-tender input',{visible:true});
+  await page.type('.assist-cash-tender input','100');
+  await waitText('.assist-cash-tender','29.00');
+  await capture('confirm');
+  assert.deepEqual(await snapshot(),before);
+  await (await page.waitForSelector('::-p-text(Confirm cash received)')).click();
+  await page.waitForSelector('.assist-sale-saved');
+  const after=await snapshot();
+  assert.deepEqual(after.stock,[7,9]);
+  assert.equal(after.sales.length,1);
+  const [sale]=after.sales;
+  assert.deepEqual([sale.sales_total,sale.sales_round_off,sale.cash_received,sale.change_due,sale.partial_balance,sale.payment_pending],[71,-0.09,100,29,71,0]);
+  assert.deepEqual(sale.items.map(l=>l.tax_amount),[5.99,0.25]);
+  assert.equal(after.movements.length,2);
+  await capture('saved');
+  fs.writeFileSync(path.join(dir,'Web-'+width+'.json'),JSON.stringify({prompt,before,footer,after},null,2));
 });

@@ -3111,18 +3111,23 @@ class AskPosnicController {
       const model = await dashboardController.ensureContext(req);
       const outlet = await req.db.collection('branches').findOne(
         { _id: req.tenantContext.branchId, license: req.tenantContext.licenseId },
-        { projection: { currency: 1, currencyCode: 1, currency_code: 1, currencyDigits: 1, currency_digits: 1, time_zone: 1 } }
+        { projection: { currency: 1, currencyCode: 1, currency_code: 1, currencyDigits: 1, currency_digits: 1, time_zone: 1, roundOff: 1 } }
       );
       if (!outlet) throw new Error('Outlet unavailable.');
       const payload = await require('../services/ask-posnic-sale-draft.service').prepare(
         model, { lines_text: req.body?.lines_text }, true, 'pos', { branch: outlet }
       );
-      payload.currency = outlet.currency;
-      payload.currencyDigits = require('../utils/currency').policy(outlet).currencyDigits;
+      const receipt_summary = require('../services/ai-assist-cash-sales').basketSummary(outlet, payload.lines);
+      Object.assign(payload, {
+        currency: receipt_summary.currency,
+        currencyDigits: receipt_summary.currencyDigits,
+        total: receipt_summary.total,
+        tax_total: receipt_summary.tax,
+      });
       return res.json({
         type: 'success',
         message: 'Review the basket before checkout.',
-        data: { payload, scope: platform.scope(req) },
+        data: { payload, receipt_summary, scope: platform.scope(req) },
       });
     } catch (error) {
       return res.status(400).json({ type: 'error', message: error.message, data: null });

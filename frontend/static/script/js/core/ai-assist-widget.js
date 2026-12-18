@@ -9661,13 +9661,40 @@ $(function () {
                 const basket=preview.payload;
                 const card=$('<section class="assist-sale-review">').appendTo(feed);
                 $('<strong>').text(i18n.t('lang_sale_draft', 'Sale draft')).appendTo(card);
-                const table=$('<table>').appendTo(card);
+                const summary=preview.receipt_summary;
+                if(summary){
+                    const digits=summary.currencyDigits;
+                    if(!Number.isInteger(digits) || digits<0 || digits>4 ||
+                        !Array.isArray(summary.lines) || !summary.lines.length || !reconcileReceiptAmounts(summary,digits) ||
+                        summary.total!==basket.total || summary.lines.length!==basket.lines.length ||
+                        !summary.lines.every((line,i)=>line.item_id===basket.lines[i].item_id &&
+                            line.qty===basket.lines[i].qty && line.unit_price===basket.lines[i].unit_price)){
+                        card.remove();
+                        throw new Error('The basket amounts could not be verified. Check the items in New Sale.');
+                    }
+                }
+                const table=$('<table class="assist-preview-lines">').appendTo(card);
                 const header=$('<tr>').appendTo($('<thead>').appendTo(table));
-                for(const title of ['Item','Quantity','Unit price'])$('<th scope="col">').text(title).appendTo(header);
+                for(const title of [i18n.t('lang_item','Item'),i18n.t('lang_qty','Qty'),summary?i18n.t('lang_line_total','Line total'):i18n.t('lang_unit_price','Unit price')])$('<th scope="col">').text(title).appendTo(header);
                 const body=$('<tbody>').appendTo(table);
-                for(const item of basket.lines){
+                for(const [index,item] of basket.lines.entries()){
                     const row=$('<tr>').appendTo(body);
-                    for(const value of [item.item_name,item.qty,item.unit_price])$('<td>').text(value).appendTo(row);
+                    const name=$('<td>').text(item.item_name).appendTo(row);
+                    if(summary)$('<small>').text(i18n.t('lang_unit_price','Unit price')+' '+item.unit_price).appendTo(name);
+                    $('<td>').text(item.qty).appendTo(row);
+                    $('<td>').text(summary?summary.lines[index].line_total.toFixed(summary.currencyDigits):item.unit_price).appendTo(row);
+                }
+                if(summary){
+                    const digits=summary.currencyDigits;
+                    const footer=$('<tfoot>').appendTo(table);
+                    const amount=(label,value)=>{
+                        const row=$('<tr>').appendTo(footer);
+                        $('<th scope="row" colspan="2">').text(label).appendTo(row);
+                        $('<td>').text(summary.currency+' '+value.toFixed(digits)).appendTo(row);
+                    };
+                    amount(i18n.t('lang_tax','Tax'),summary.tax);
+                    if(summary.rounding)amount(i18n.t('lang_round_off','Rounding'),summary.rounding);
+                    amount(i18n.t('lang_total','Total'),summary.total);
                 }
                 const actions=$('<div class="assist-record-actions">').appendTo(card);
                 const branch=String(preview.scope.branch_id);

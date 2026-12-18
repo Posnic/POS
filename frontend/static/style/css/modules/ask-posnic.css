@@ -518,6 +518,11 @@
 .assist-sale-review th,.assist-sale-review td{padding:5px 0;text-align:end;vertical-align:top}
 .assist-sale-review th{border-bottom:1px solid #8884;font-weight:550;font-size:12px}
 .assist-sale-review th:first-child,.assist-sale-review td:first-child{text-align:start;overflow-wrap:anywhere;width:55%}
+.assist-sale-review .assist-preview-lines :is(th,td):first-child{width:auto}
+.assist-preview-lines small{display:block;opacity:.85}
+.assist-preview-lines tfoot td{white-space:nowrap}
+.assist-preview-lines tfoot th{border:0}
+.assist-preview-lines tfoot tr:last-child{border-top:1px solid #8884;font-weight:700;font-size:15px}
 .assist-sale-review td:last-child{padding-inline-start:8px}
 .assist-bundle-label{margin:8px 0;padding:8px 10px;background:color-mix(in srgb,currentColor 6%,transparent);border-radius:8px;font-weight:600;overflow-wrap:anywhere}
 .assist-price-update{display:grid;gap:3px;margin-top:10px;padding:10px 12px;border-inline-start:3px solid #cb8510;background:rgba(209,143,18,.11);border-radius:6px;line-height:1.4;font-variant-numeric:tabular-nums}

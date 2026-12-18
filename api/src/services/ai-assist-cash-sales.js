@@ -460,6 +460,19 @@ function revisionFilter(value) {
   if (!Number.isSafeInteger(value) || value < 1) fail('Invalid receipt revision.');
   return { revision: value };
 }
+// A basket has no tender yet. Use the same currency, tax and rounding
+// rules as a walk-in checkout without opening a review or reserving stock.
+function basketSummary(branch, lines) {
+  const { currency, tax, header } = priceBasket(branch, lines);
+  return checkoutSummary({
+    lines, currency: branch.currency || currency.currencyCode || '',
+    currencyDigits: currency.currencyDigits,
+    total: header.salesTotalForDoc,
+    tax: money.fromMinor(money.toMinor(tax, currency), currency),
+    rounding: header.roundOffForDoc,
+  });
+}
+
 function checkoutSummary(bill, offer) {
   // Derive line amounts from the approved snapshot. Do not persist display
   // fields on sale lines or let the browser supply tax or price arithmetic.
@@ -1184,4 +1197,4 @@ async function search(req, res) {
   );
   return res.json({ type: 'success', data });
 }
-module.exports = { repairStock, currentRegister, checkoutStatus, priceBasket, parse, creditRequest, propose, reviewSelection, reviseFromChat, preview, calculate, confirm, cancel, search };
+module.exports = { basketSummary, repairStock, currentRegister, checkoutStatus, priceBasket, parse, creditRequest, propose, reviewSelection, reviseFromChat, preview, calculate, confirm, cancel, search };
