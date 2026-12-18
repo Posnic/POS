@@ -34,6 +34,8 @@ before(async()=>{
     throw Error('Unexpected outbound request: '+u.pathname);
   };
   const app=express();
+  app.get('/review-widget',(_req,res)=>res.type('html').send(
+    '<!doctype html><html><head><link rel="icon" href="data:,"></head><body style="font:15px system-ui"></body></html>'));
   if(process.env.ASSIST_HANDSET_DIST)app.use(express.static(process.env.ASSIST_HANDSET_DIST));
   app.use(express.json({limit:'2mb'}));app.use(require('../../src/db/request-db').attachDb);
   app.use(assistant,require('../../src/routes/ask-posnic.routes'));
@@ -18144,6 +18146,8 @@ async function openReviewWidget(t,width,dir,prompt,buttonLabel='Preview full ref
   const page=await browser.newPage();
   page.setDefaultTimeout(18000);
   await page.setViewport(zoom?{width:1280,height:960}:{width,height});
+  // Load the empty document from the fixture server before intercepting widget traffic.
+  await page.goto(url+'/review-widget');
   await page.setRequestInterception(true);
   page.on('request',r=>{
     if(dashboardStyles && r.url().startsWith(url+'/static/fonts/')){
@@ -18151,10 +18155,8 @@ async function openReviewWidget(t,width,dir,prompt,buttonLabel='Preview full ref
       if(/^fonts\/(?:dmsans|lexend)\/[a-z0-9-]+\.woff2$/.test(font))
         return r.respond({contentType:'font/woff2',body:fs.readFileSync(assets(font))});
     }
-    if (r.url()===url+'/fixture')return r.respond({contentType:'text/html',body:'<!doctype html><html><body style="font:15px system-ui"></body></html>'});
     return r.url().startsWith(url+'/api/ask-posnic/') ? r.continue() : r.abort();
   });
-  await page.goto(url+'/fixture');
   if(zoom)await zoom.apply(browser,page);
   const assets=file=>path.resolve(__dirname,'../../../frontend/static',file);
   await page.addScriptTag({path:assets('script/js/jquery.min.js')});
@@ -44761,4 +44763,91 @@ test('ranked CSV '+kind+' on web verifies every page at '+width,async t=>{
   assert.deepEqual(trace[0].response.ranking_export.count,expected.length);
   assert.deepEqual(trace[1].response.rows,expected);
   fs.writeFileSync(base+'.json',JSON.stringify({question,expected,trace},null,2));
+});
+
+if(process.env.ASSIST_RANKING_KEYS)for(const width of [320,375,390,414,667,768,1024,1280,1440,1920])
+test('keyboard ranking download and stale recovery at '+width,async t=>{
+  const {question,verify,change,expected}=await rankedFixture('best');
+  const dir=process.env.ASSIST_RANKING_KEYS,base=path.join(dir,'Keyboard-'+width);
+  const {page,panel,audit}=await openReviewWidget(t,width,dir,null,false,width===667?375:width<500?680:920);
+  await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}]);
+  const log={width,question,actions:[],states:[],errors:[],handoffs:0};
+  const start=performance.now(),ms=()=>Math.round(performance.now()-start);
+  page.on('pageerror',e=>log.errors.push(e.name));
+  page.on('framenavigated',frame=>{if(frame===page.mainFrame())log.handoffs++});
+  t.after(()=>fs.writeFileSync(base+'.json',JSON.stringify(log,null,2)));
+  const press=async key=>{
+    log.actions.push({key,ms:ms()});
+    await page.keyboard.press(key);
+  };
+  const tabTo=async(selector,back=false)=>{
+    if(back){log.actions.push({key:'Shift down',ms:ms()});await page.keyboard.down('Shift');}
+    try{
+      for(let i=0;i<32;i++){
+        if(await page.evaluate(s=>document.activeElement===[...document.querySelectorAll(s)].at(-1),selector))return;
+        await press('Tab');
+      }
+      assert.fail('Keyboard could not reach '+selector);
+    }finally{if(back){await page.keyboard.up('Shift');log.actions.push({key:'Shift up',ms:ms()})}}
+  };
+  const input='#ai-assist-chat textarea',button='.assist-ranking-download button';
+  const send=async n=>{
+    await tabTo(input);
+    log.actions.push({key:'enter question',ms:ms()});
+    await page.keyboard.type(question);
+    await press('Enter');
+    await page.waitForFunction((s,count)=>document.querySelectorAll(s).length===count,{},button,n);
+    await tabTo(button,true);
+  };
+  const capture=async phase=>{
+    const state=await page.evaluate(s=>{
+      const el=document.activeElement,rect=el.getBoundingClientRect(),style=getComputedStyle(el);
+      const feed=document.querySelector('.assist-feed');
+      return {target:el.tagName,focused:el.matches(s+':focus-visible'),label:el.textContent.slice(0,40),
+        visible:el.contains(document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2)),
+        outline:style.outline,shadow:style.boxShadow,width:rect.width,height:rect.height,overflow:feed.scrollWidth-feed.clientWidth};
+    },button);
+    log.states.push({phase,ms:ms(),...state});
+    await panel.screenshot({path:base+'-'+phase+'.png'});
+    assert.ok(state.focused && state.visible && state.width>=24 && state.height>=24 && state.overflow<=1,JSON.stringify(state));
+    await audit('keyboard-'+phase);
+  };
+  const download=async message=>{
+    await page.evaluate(()=>{window.exported=null});
+    await press('Enter');
+    assert.ok(await page.evaluate(()=>document.activeElement.matches('button[aria-disabled=true][aria-busy=true]')));
+    await press('Enter');
+    await page.evaluate(()=>{
+      if(window.pendingExports.length!==1)throw Error('Expected one request for repeated activation');
+      window.pendingExports.shift()();
+    });
+    await page.waitForFunction(msg=>[...document.querySelectorAll('.assist-ranking-download [role=status]')].at(-1)?.textContent.includes(msg),{},message);
+    if(message==='CSV downloaded.')await page.waitForFunction(()=>!!window.exported);
+    return page.evaluate(()=>window.exported);
+  };
+  // Keep each request in flight while the operator repeats Enter.
+  await page.evaluate(()=>{
+    const original=PosnicPro.request;
+    window.pendingExports=[];
+    PosnicPro.request=(o,...rest)=>o.url==='ask-posnic/reports/product-ranking'
+      ? window.pendingExports.push(()=>original(o,...rest)) : original(o,...rest);
+  });
+  await tabTo('#ai-assist-launch');
+  await press('Enter');
+  await send(1);
+  await capture('ready');
+  verify(await download('CSV downloaded.'));
+  await capture('saved');
+  await change();
+  assert.equal(await download('Product ranking changed'),null);
+  await capture('changed');
+  await send(2);
+  expected.at(-1)[1]=0.5;
+  verify(await download('CSV downloaded.'));
+  await capture('recovered');
+  log.trace=await page.evaluate(()=>window.events.filter(e=>e.route!=='ask-posnic/access'));
+  assert.equal(log.trace.filter(e=>e.route==='ask-posnic/ask').length,2);
+  assert.equal(log.trace.filter(e=>e.route==='ask-posnic/reports/product-ranking').length,3);
+  assert.equal(log.handoffs,0);
+  assert.deepEqual(log.errors,[]);
 });

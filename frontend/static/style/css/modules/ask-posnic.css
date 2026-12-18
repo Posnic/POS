@@ -3417,3 +3417,12 @@
     opacity:.7;
     cursor:not-allowed;
 }
+#ai-assist-chat .assist-record-actions button[aria-busy="true"] {
+    cursor: progress;
+    opacity: .8;
+}
+#ai-assist-chat .assist-record-actions > small[role="status"]:not([data-error]) {
+    align-self: center;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+}

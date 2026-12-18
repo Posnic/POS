@@ -4900,12 +4900,13 @@ $(function () {
         const button=$('<button type="button">').text(label || i18n.t('lang_download_full_csv','Download full CSV')).appendTo(actions);
         const status=sharedStatus || $('<small role="status">').appendTo(actions);
         button.on('click',async()=>{
-            if(actions.attr('aria-busy')==='true')return;
+            // Native disabled drops keyboard focus to the document during the request.
+            if(actions.attr('aria-busy')==='true' || button.attr('aria-disabled')==='true')return;
             const generation=scopeRevision;
             const current=()=>generation===scopeRevision&&button[0].isConnected&&String(PosnicPro.local.get('branch_id_set'))===branch;
             if(!current()){status.text(i18n.t('lang_switch_to_the_report_outlet_to_download_it', 'Switch to the report outlet to download it.'));return;}
             if(sharedStatus)setDownloadBusy(actions,true);
-            else button.prop('disabled',true);
+            else button.attr({'aria-disabled':'true','aria-busy':'true'});
             status.removeAttr('data-error').text('Preparing report…');
             try{
                 const count=await download(current);
@@ -4919,7 +4920,7 @@ $(function () {
                 if(!current() && button[0].isConnected)
                     status.attr('data-error','true').text(i18n.t('lang_the_session_or_outlet_changed_run_the_repo', 'The session or outlet changed. Run the report again.'));
                 if(sharedStatus)setDownloadBusy(actions,false);
-                else button.prop('disabled',false);
+                else button.removeAttr('aria-disabled aria-busy');
                 if(current() && button[0]===document.activeElement && sharedStatus)
                     actions[0].scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
             }
