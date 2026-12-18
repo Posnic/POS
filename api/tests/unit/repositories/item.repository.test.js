@@ -1887,6 +1887,22 @@ describe('ItemRepository', () => {
       expect(match).not.toContain('ecommerce');
     });
 
+    test('Captain distinguishes untracked dishes, counted stock and a kitchen hold', async () => {
+      const branch = { _id: FAKE_ID, license: FAKE_ID, online_ordering: {} };
+      jest.spyOn(repo, '_storefrontBranch').mockResolvedValue(branch);
+      const rows = [false, 'false', true, undefined, false].map((track_inventory, i) => ({
+        id: String(i), name: 'Dish ' + i, track_inventory, negative_stock: false, available_quantity: 0,
+      }));
+      Object.assign(rows[4], { sold_out_on: new Date(), available_quantity: 3, negative_stock: true });
+      col.aggregate.mockReturnValue(mkAgg([{ category_name: 'Food', items: rows }]));
+      const result = await repo.storefront({ channel: salesChannels.CHANNEL.TABLESIDE });
+      expect(result.status).toBe(true);
+      expect(col.aggregate.mock.calls[0][0][1].$group.items.$push.track_inventory).toBe('$track_inventory');
+      const items = result.data.products.flatMap((group) => group.items);
+      expect(items.map((item) => item.negative_stock)).toEqual([true, true, false, false, false]);
+      expect(items[4]).toMatchObject({ sold_out_today: true, available_quantity: 0 });
+    });
+
     test('a WAITER sees the shop catalogue, not the online subset', async () => {
       /* The bug, reported from a real handset: a shop with a store address and
          a full menu showed a captain app with nothing in it. */

@@ -5219,6 +5219,7 @@ class ItemRepository extends BaseModel {
                 img: '$image',
                 icon: '$icon',
                 available_quantity: '$available_quantity',
+                ...(staffChannel ? { track_inventory: '$track_inventory' } : {}),
                 negative_stock: '$negative_stock',
                 description: '$description',
                 /* The veg mark, and what the kitchen needs. The ordering page
@@ -5428,6 +5429,16 @@ class ItemRepository extends BaseModel {
       for (const group of results) {
         for (const item of group.items || []) {
           if (tradingDay.isToday(item.sold_out_on, branchDoc)) item.sold_out_today = true;
+          // Captain clients use negative_stock as their quantity bypass. An
+          // untracked dish has no stock limit, but a kitchen hold still wins.
+          if (staffChannel) {
+            if (item.sold_out_today) {
+              item.available_quantity = 0;
+              item.negative_stock = false;
+            } else if (item.track_inventory === false || item.track_inventory === 'false') {
+              item.negative_stock = true;
+            }
+          }
           delete item.sold_out_on;
         }
       }
