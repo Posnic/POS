@@ -2495,6 +2495,11 @@ test('menu withdrawal respects timing, direction and percentage discounts',async
     offers.push(request.tools.map(x=>x.toolSpec.name));
     return {status:true,data:{text:JSON.stringify({toolUse:{name:'withdraw_product',input:{product:'Green Tea'}}})}};
   });
+  for(const question of ['Remove Green Tea from the menu tomorrow','Do not put Green Tea on sale again','Do not remove Green Tea from the menu']){
+    const blocked=await ask(question);
+    assert.match(blocked.answer,/scheduled|unchanged/);
+    assert.ok(!blocked.proposal);
+  }
   const delayed=await ask('Take Green Tea off the menu tomorrow');
   assert.match(delayed.answer,/scheduled/);
   assert.ok(!delayed.proposal);
@@ -2505,6 +2510,9 @@ test('menu withdrawal respects timing, direction and percentage discounts',async
   assert.equal(review.catalog_kind,'archive');
   assert.equal(review.presentation.rows[0][1],'TEA-45');
   assert.deepEqual(offers,[['withdraw_product','clarify']]);
+  const removal=await ask('Please remove Green Tea from the menu');
+  assert.equal(removal.catalog_kind,'archive');
+  assert.equal(removal.presentation.rows[0][1],'TEA-45');
   const discount=await ask('Take 10% off the menu');
   assert.equal(discount.discount_rate,10);
   assert.ok(!discount.proposal);
@@ -7589,6 +7597,12 @@ if(process.env.AVAILABILITY_LIVE_EVIDENCE)test('live product availability resolv
     ['Make Green Tea available again','restore'],
     ['Bring SKU GT-21 back on the till','restore'],
     ['Start offering Green Tea again','restore'],
+    ['Please put Green Tea back on the menu','restore'],
+    ['Can you put Green Tea on the menu again?','restore'],
+    ['Bring back SKU GT-21 to the till','restore'],
+    ['Make Green Tea available for sale','restore'],
+    ['Please do not remove Green Tea from the menu',null],
+    ['Put Green Tea on the menu again next Monday',null],
     ['Do not make Green Tea available again',null],
     ['Bring SKU GT-21 back on the till tomorrow',null],
     ['Make Green Tea available again only if stock is above 20',null],

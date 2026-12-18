@@ -243,7 +243,14 @@ function availabilityScope(question) {
   const text=question.trim().replace(/^(?:(?:please|can you|could you|would you|i want you to)\s+)+/i,'').replace(/[?!.]+$/,'');
   const restore=/^(?:make\s+(.+?)\s+available(?: for sale)? again|(?:bring|put)\s+(.+?)\s+back on (?:sale|the till|the menu)|(?:start offering|resume selling|reactivate|unarchive)\s+(.+?)(?:\s+again)?)$/i;
   const withdraw=/^(?:stop offering|stop selling|withdraw|discontinue|take)\s+(.+?)(?:\s+(?:for sale|from sale|off (?:sale|the till|the menu)))?$/i;
-  const plain=text.replace(/^(?:do not|don['’]t|never)\s+/i,'');
+  const request=text.replace(/^(?:do not|don['’]t|never)\s+/i,'');
+  // Match equivalent word orders before choosing a direction. Retain trailing
+  // conditions so they still stop the request before any tool is offered.
+  const plain=request
+    .replace(/^(bring|put)\s+back\s+(.+?)\s+(?:to|on)\s+(the menu|the till|sale)\b/i,'$1 $2 back on $3')
+    .replace(/^(bring|put)\s+(.+?)\s+on\s+(the menu|the till|sale)\s+again\b/i,'$1 $2 back on $3')
+    .replace(/^make\s+(.+?)\s+available for sale\b(?!\s+again\b)/i,'make $1 available for sale again')
+    .replace(/^remove\s+(.+?)\s+from\s+(the menu|sale)\b/i,'take $1 off $2');
   if (/\d\s*(?:%|percent\b)|\b(?:discount|coupon)\b/i.test(plain))return null;
   if (/^(?:reactivate|unarchive)\s+(?:the\s+)?(?:customer|employee|account|supplier|subscription|user|outlet|branch)\b/i.test(plain))return null;
   const opening=restore.exec(plain);
@@ -253,7 +260,7 @@ function availabilityScope(question) {
     /^take\b.*\boff (?:sale|the menu|the till)\b/i.test(plain);
   if(!opening&&!closing&&!saleTopic)return null;
   const clarify=answer=>({reply:{mode:'clarification',answer,suggestions:[]}});
-  if(plain!==text)return clarify('I left product availability unchanged.');
+  if(request!==text)return clarify('I left product availability unchanged.');
   if(/\b(?:unless|if|except|when|after|before|tomorrow|later|next|until|every|schedule|tonight)\b/i.test(text))
     return clarify('Availability changes take effect when approved. I haven’t scheduled a change or applied a condition. Ask for one SKU when you’re ready.');
   if(/\b(?:and|or|all|both|outlets?|branches)\b|[,;]/i.test(text))
@@ -261,7 +268,7 @@ function availabilityScope(question) {
   const product=(opening||closing)?.slice(1).find(Boolean)?.replace(/^(?:the\s+)?(?:sku|product|item)\s+/i,'').trim();
   if(!product || /\b(?:stock|backup|deleted|refund|returns?|never|not|without|instead|don['’]t)\b/i.test(product))
     return clarify('Give one product name or SKU to review its sale availability. Stock and deleted records are managed separately.');
-  return {product,tool:opening?'restore_product':'withdraw_product'};
+  return {product,normalized:plain,tool:opening?'restore_product':'withdraw_product'};
 }
 
 function actionPreview(plan, question) {
@@ -945,7 +952,7 @@ async function clarify(question, kind, context, ask = ai.ask) {
       const name = registry.toolName(plan.command);
       if (!name || !commands.includes(name) || kind === 'report' ||
           !tools.some(entry => entry.toolSpec.name === name)) return fallback;
-      const preview = actionPreview(plan, question);
+      const preview = actionPreview(plan, availability?.normalized ?? question);
       if (!preview) return fallback;
       if (kind === 'action' || !registry.explicitOnly(name)) return { ...preview, proposedTool: name };
       return preview;
