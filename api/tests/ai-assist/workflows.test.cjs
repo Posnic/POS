@@ -6467,6 +6467,11 @@ if(process.env.ASSIST_LOAD_PROOF)test('concurrent receipt lookups reconcile prov
   assert.deepEqual([provider.calls,provider.succeeded,provider.failed??0],[calls,completed,calls-completed]);
   assert.deepEqual([cost.calls,cost.tokens_in,cost.tokens_out],[calls,sum('input'),sum('output')]);
   assert.equal(usage.reduce((sum,row)=>sum+row.calls,0),calls);
+  assert.equal(request.by_domain.Sales.requests,completed);
+  assert.equal(cost.by_domain.Sales.calls,completed);
+  for (const key of ['calls','tokens_in','tokens_out','cost_microminor']) {
+    assert.equal(Object.values(cost.by_domain).reduce((n,bucket)=>n+bucket[key],0),cost[key]);
+  }
   const billed=await call('/api/items/aiSpend');
   assert.equal(billed.total,'0.00');
   assert.equal(billed.managed_calls,calls);
@@ -6489,6 +6494,7 @@ if(process.env.ASSIST_LOAD_PROOF)test('concurrent receipt lookups reconcile prov
   fs.writeFileSync(process.env.ASSIST_LOAD_PROOF,JSON.stringify({question,requests,peak,percentiles:distribution(requests),
     completedPercentiles:distribution(requests.filter(r=>r.receipt==='LOOKUP')),providerPercentiles:distribution(observations),
     stages,observations,live,pricing,usd,usdPerCompletion:usd/completed,billed,
+    breakdown:{requests:request.by_domain,cost:cost.by_domain},
     provider:{calls:provider.calls,succeeded:provider.succeeded,failed:provider.failed??0},
     usage:{calls:cost.calls,input:cost.tokens_in,output:cost.tokens_out,currency:cost.currency,
       estimateMicrominor:cost.cost_microminor}},null,2));

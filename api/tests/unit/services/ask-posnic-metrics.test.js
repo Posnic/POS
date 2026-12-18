@@ -6,6 +6,44 @@ const metrics = require('../../../src/services/ask-posnic-metrics.service');
 
 beforeEach(() => jest.clearAllMocks());
 
+test('cost attribution follows the final report across overlapping requests and late writes', async () => {
+  const { EventEmitter } = require('node:events');
+  const updateOne = jest.fn().mockResolvedValue({});
+  BaseModel.getDb.mockResolvedValue({
+    collection: () => ({ createIndex: jest.fn().mockResolvedValue('index'), updateOne }),
+  });
+  const writes = [];
+  const pending = [];
+  const cost = (licenseId, tokens) => metrics.record({licenseId}, 'cost',
+    {calls:1, tokens_in:tokens, tokens_out:2, cost_microminor:tokens*3}, {currency:'INR', payer:'posnic'});
+  for (const [index, intent] of ['recent_sales','inventory_health','private.intent','closed'].entries()) {
+    const res = Object.assign(new EventEmitter(), { statusCode:200, json:jest.fn() });
+    metrics.observe({tenantContext:{licenseId:'shop'}}, res, () => {
+      writes.push(cost('shop',index+1));
+      if (index===0) writes.push(cost('another',99));
+      if (index===1) writes.push(new Promise(done=>res.once('delayed',done)).then(()=>cost('shop',20)));
+    });
+    pending.push(()=>{
+      if (intent==='closed') res.emit('close');
+      else res.json({type:'success',data:{intent,answer:'private'}});
+      res.emit('delayed');
+    });
+  }
+  pending.reverse().forEach(reply=>reply());
+  await Promise.all(writes);
+  const costs=updateOne.mock.calls.map(([,write])=>write).filter(w=>w.$setOnInsert.kind==='cost');
+  expect(costs).toHaveLength(6);
+  const groups={1:'Sales',2:'Inventory',3:'Unclassified',4:'Unclassified',20:'Inventory',99:'OutsideChat'};
+  for(const {$inc:inc,$setOnInsert:meta} of costs){
+    const key='by_domain.'+groups[inc.tokens_in]+'.';
+    expect(meta.license).toBe(inc.tokens_in===99?'another':'shop');
+    for(const field of ['calls','tokens_in','tokens_out','cost_microminor'])
+      expect(inc[key+field]).toBe(inc[field]);
+    expect(Object.keys(inc).filter(k=>k.startsWith('by_domain.'))).toHaveLength(4);
+  }
+  expect(JSON.stringify(updateOne.mock.calls)).not.toMatch(/private|recent_sales|inventory_health/);
+});
+
 test('response observer counts only the outcome and elapsed time, without retaining the body', async () => {
   const updateOne = jest.fn().mockResolvedValue({});
   BaseModel.getDb.mockResolvedValue({

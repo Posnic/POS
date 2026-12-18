@@ -296,4 +296,9 @@ function checkReportViews(data) {
       {statusCode:409,code:'ASSIST_INVALID_REPORT'});
 }
 
-module.exports = {report, action, verifyReport, checkReportViews};
+// The catalog owns business classification. Never use free text as a counter key.
+function reportDomain(intent) {
+  return domains.get(reportsByIntent.get(intent));
+}
+
+module.exports = {report, action, verifyReport, checkReportViews, reportDomain};

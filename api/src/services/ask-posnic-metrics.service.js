@@ -7,6 +7,10 @@ const BaseModel = require('../models/base.model');
 const COLLECTION = 'ask_posnic_metrics';
 const DAY = 86400000;
 const indexed = new WeakMap();
+const { AsyncLocalStorage } = require('node:async_hooks');
+const exchange = new AsyncLocalStorage();
+const domains = new Set(['Sales','Inventory','Products','Customers','Finance','Purchasing',
+  'Employees','Promotions','Unclassified','OutsideChat']);
 const FIELDS = {
   request: ['requests', 'answered', 'unanswered', 'rejected', 'failed', 'duration_ms'],
   provider: ['calls', 'succeeded', 'failed', 'duration_ms'],
@@ -60,6 +64,13 @@ async function write(db, context, kind, values, dimensions = {}, at = new Date()
   const currency =
     kind === 'cost' && /^[A-Z]{3}$/.test(dimensions.currency || '') ? dimensions.currency : '';
   if (kind === 'cost' && !currency) return;
+  // Mirror the parent counters in the same atomic update. Legacy daily rows
+  // can have totals larger than their classified subset.
+  if ((kind === 'cost' || kind === 'request') && domains.has(dimensions.domain)) {
+    for (const key of FIELDS[kind]) {
+      if (counters[key] !== undefined) counters['by_domain.' + dimensions.domain + '.' + key] = counters[key];
+    }
+  }
   const payer = kind === 'cost' ? (dimensions.payer === 'posnic' ? 'posnic' : 'shop') : '';
   if (!indexed.has(db))
     indexed.set(
@@ -103,7 +114,16 @@ async function write(db, context, kind, values, dimensions = {}, at = new Date()
 async function record(context, kind, values, dimensions) {
   if (!context?.licenseId) return;
   try {
-    await write(await BaseModel.getDb(), context, kind, values, dimensions);
+    const at = new Date();
+    if (kind === 'cost') {
+      // Budget settlement runs independently. Only its best-effort telemetry
+      // waits for the final POS response, including calls that finish late.
+      const current = exchange.getStore();
+      const domain = current && current.license === String(context.licenseId)
+        ? await current.domain : 'OutsideChat';
+      dimensions = { ...dimensions, domain };
+    }
+    await write(await BaseModel.getDb(), context, kind, values, dimensions, at);
   } catch {
     console.warn('[ask-posnic] operational counters unavailable');
   }
@@ -114,6 +134,11 @@ function observe(req, res, next) {
   const context = {
     licenseId: req.tenantContext?.licenseId || req.user?.license || req.user?.license_id,
   };
+  let resolve;
+  const domain = new Promise(done => { resolve = done; });
+  const closed = () => resolve('Unclassified');
+  res.once?.('close', closed);
+  res.once?.('finish', closed);
   const json = res.json;
   let sent = false;
   res.json = function (body) {
@@ -129,15 +154,27 @@ function observe(req, res, next) {
               : body?.data?.verified === false
                 ? 'unanswered'
                 : 'answered';
+      let category = 'Unclassified';
+      if (outcome === 'answered') {
+        try {
+          const name = require('./ai-assist-capability-contract').reportDomain(body?.data?.intent);
+          if (domains.has(name)) category = name;
+        } catch {
+          // Catalog availability must not prevent delivering a response.
+        }
+      }
+      res.off?.('close', closed);
+      res.off?.('finish', closed);
+      resolve(category);
       void record(context, 'request', {
         requests: 1,
         [outcome]: 1,
         duration_ms: Math.max(0, Math.round(performance.now() - start)),
-      });
+      }, { domain: category });
     }
     return json.call(this, body);
   };
-  next();
+  return exchange.run({ license: String(context.licenseId), domain }, next);
 }
 
 async function providerCall(feature, context, run) {

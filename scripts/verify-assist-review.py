@@ -2749,6 +2749,58 @@ def verify(archive):
                     require({"# fail 0","# skipped 0","# cancelled 0",f"# pass {total}"} <= set(lines), "Receipt tests "+file)
             check_receipt_filters()
 
+        meter_root = "Retest/domain-cost/"
+        if 'id="proof127"' in page or any(k.startswith(meter_root) for k in names):
+            def check_domain_cost():
+                from decimal import Decimal
+                rev = archive.read(meter_root+"revision.txt").decode()
+                require(re.fullmatch("[a-f0-9]{40}",rev) and rev in page and 'id="proof127"' in page and
+                        'data-view="proof127"' in page, "Cost sample revision")
+                rates = read(meter_root+"rates.json")
+                for run in ("live","sim"):
+                    d = read(meter_root+run+".json")
+                    live = run=="live"
+                    n = 24 if live else 48
+                    completed = 24 if live else 40
+                    usage,domains = d["usage"],d["breakdown"]
+                    require(d["live"]==live and d["peak"]>1 and len(d["observations"])==len(d["requests"])==
+                            usage["calls"]==n and d["billed"]["managed_calls"]==n and
+                            d["billed"]["total"]=="0.00" and d["provider"]["succeeded"]==completed,
+                            "Meter population")
+                    for series,dist in (("requests","percentiles"),("observations","providerPercentiles")):
+                        times = sorted(x["duration"] for x in d[series])
+                        require(d[dist]==[times[(n*q+99)//100-1] for q in (50,95,99)],"Latency nearest rank")
+                    require(sum(r["receipt"]=="LOOKUP" and r["intent"]=="recent_sales" for r in d["requests"])==completed
+                            and domains["requests"]["Sales"]["answered"]==domains["cost"]["Sales"]["calls"]==completed,
+                            "Sales completions")
+                    for k,v in (("calls","calls"),("tokens_in","input"),("tokens_out","output"),
+                                ("cost_microminor","estimateMicrominor")):
+                        require(sum(row[k] for row in domains["cost"].values())==usage[v],"Cost reconciliation")
+                    for key in ("input","output"):
+                        require(sum(r[key] for r in d["observations"])==usage[key],"Provider usage")
+                    if not live:
+                        require(domains["cost"]["Unclassified"]["calls"]==
+                                domains["requests"]["Unclassified"]["unanswered"]==8,"Empty response cost")
+                        continue
+                    require(all(json.loads(x["choice"])["toolUse"]["input"]["report"]=="latest"
+                                for x in d["observations"]), "Selected report")
+                    total = Decimal(0)
+                    for key,field in (("input","in"),("output","out")):
+                        item=rates[key]
+                        require(item["sku"]==d["pricing"][key+"Sku"] and item["unit"]=="1K tokens" and
+                                item["effective"]==d["pricing"]["effectiveDate"] and item["version"]==d["pricing"]["version"]
+                                and Decimal(item["cost"])*1000==Decimal(str(d["pricing"][field])), "AWS rates")
+                        total+=Decimal(item["cost"])*usage[key]/1000
+                    require(abs(Decimal(str(d["usd"]))-total)<Decimal("1e-12") and
+                            abs(Decimal(str(d["usdPerCompletion"]))*completed-total)<Decimal("1e-12") and
+                            f'USD {total:.7f}' in page and f'USD {total/completed:.8f}' in page,"Measured task cost")
+                units=read(meter_root+"units.json")
+                require(len(units)==29 and all(x["status"]=="passed" for x in units) and
+                        any("cost attribution follows" in x["title"] for x in units),"Meter unit coverage")
+                for key,n in (("live",1),("sim",1),("api",8)):
+                    lines=archive.read(meter_root+key+".tap").decode().splitlines()
+                    require({f"# pass {n}","# fail 0","# skipped 0","# cancelled 0"}<=set(lines),"Meter workflows")
+            check_domain_cost()
         load_root = "Retest/parallel-calendar/"
         if 'id="proof126"' in page or any(k.startswith(load_root) for k in names):
             def check_parallel_calendar():
