@@ -13,9 +13,18 @@
                         <lang class="lang_printsale">&nbsp;Sale</lang>
                     </h4>
                     <div id="sale-header-actions" class="sale-header-actions"><button type="button" class="btn btn-outline-secondary btn-sm" id="sale_keys_open" aria-haspopup="dialog" aria-keyshortcuts="Alt+/"><lang class="lang_shortcut_title">Shortcut Keys</lang> <kbd>Alt /</kbd></button>
-                        <button type="button" id="sale_open_drawer" style="display:none" class="btn btn-outline-secondary btn-sm" data-search-aliases="open cash drawer|till drawer"><lang class="lang_open_cash_drawer">Open cash drawer</lang></button><button type="button" id="billing_outlets_open" style="display:none" class="btn btn-outline-secondary btn-sm" onclick="PosnicPro.billingoutlets.show()"><lang class="lang_billing_outlets">Billing outlets</lang></button></div>
+                        <button type="button" id="billing_outlets_open" style="display:none" class="btn btn-outline-secondary btn-sm" onclick="PosnicPro.billingoutlets.show()"><lang class="lang_billing_outlets">Billing outlets</lang></button></div>
                 </div>
                 <div class="sale-header-time">
+                    <button type="button" id="sale_open_drawer" hidden
+                        class="btn btn-sm sale-drawer-icon" title="Open cash drawer" data-t-title="lang_open_cash_drawer"
+                        aria-label="Open cash drawer" data-t-aria-label="lang_open_cash_drawer"
+                        data-search-aliases="open cash drawer|till drawer">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                            stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+                            <path d="M4 13V8h16v5M8 8V4h8v4M2 14h20v6H2zM10 17h4M8 11h.1M12 11h.1M16 11h.1"/>
+                        </svg>
+                    </button>
                     <input type="text" id="time-format" name="date"
                         class="form-control-plaintext commonDate text-right text-muted" readonly
                         style="padding:0; border:0; background:transparent; white-space:nowrap; font-size:13px; display:inline-block; width:165px; max-width:100%;" aria-label="Time format" data-t-aria-label="lang_time_format"/>
@@ -33,7 +42,7 @@
                 <!-- Start Touch Sale Form -->
                 <form class="touchsales_page" id="touchsales_page">
                     <!-- start -->
-                    <div class="row" style="margin-top: -10px;">
+                    <div class="row" style="margin-top: 6px;">
                         <div class="col-xs-2 col-md-8 col-lg-8 col-xl-8">
                         </div>
                         <div class="col-xs-5 col-md-3 col-lg-3 col-xl-3 pull-right" style="padding-right: 5px; display: none;" id="weight_machine_container">
