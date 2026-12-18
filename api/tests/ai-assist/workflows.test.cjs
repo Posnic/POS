@@ -45359,7 +45359,9 @@ if(process.env.ASSIST_ANDROID_PROOF)test(process.env.ASSIST_MOBILE_BUDGET==='1'?
     assert.deepEqual(preview,before);
     const mode=process.env.ASSIST_BUDGET_RECOVERY;
     const restart=mode==='restart',partial=restart||mode==='partial',lost=mode==='lost';
-    let intermediate,retained;
+    const nativeRestart=restart && process.env.ASSIST_ANDROID_BUDGET==='1';
+    let intermediate,retained,relaunch;
+    const readTrace=()=>fs.readFileSync(path.join(dir,'trace.jsonl'),'utf8').trim().split('\n').map(JSON.parse);
     if(partial){
       if(!await db.listCollections({name:'purchase_orders'}).hasNext())await db.createCollection('purchase_orders');
       await db.command({collMod:'purchase_orders',validator:{ask_posnic_step:{$ne:1}}});
@@ -45371,7 +45373,23 @@ if(process.env.ASSIST_ANDROID_PROOF)test(process.env.ASSIST_MOBILE_BUDGET==='1'?
         retained=await orders.findOne({...scope,ask_posnic_step:0});
         assert.ok(retained);
       }finally{await db.command({collMod:'purchase_orders',validator:{}});}
+      const boundary=nativeRestart?readTrace().length:0;
       fs.writeFileSync(path.join(dir,'restored'),'1');
+      if(nativeRestart){
+        await wait('relaunched');
+        const {oldPid,newPid,stopped,launchState}=JSON.parse(fs.readFileSync(path.join(dir,'process.json'),'utf8'));
+        for(const pid of [oldPid,newPid])assert.ok(Number.isSafeInteger(pid) && pid>0);
+        assert.notEqual(oldPid,newPid);
+        assert.equal(stopped,true);
+        assert.equal(launchState,'COLD');
+        const newRequests=readTrace().slice(boundary);
+        assert.ok(newRequests.some(r=>r.route==='/mobile/v1/bootstrap' && r.status===200));
+        assert.ok(!newRequests.some(r=>r.route.startsWith('/ask-posnic/actions')));
+        assert.deepEqual(await state(),intermediate);
+        assert.deepEqual(await orders.findOne({_id:retained._id}),retained);
+        relaunch={oldPid,newPid,stopped,launchState,newRequests,unchanged:true};
+        fs.writeFileSync(path.join(dir,'restartChecked'),'1');
+      }
       if(restart){
         await wait('dismissed');
         assert.deepEqual(await state(),intermediate);
@@ -45388,11 +45406,11 @@ if(process.env.ASSIST_ANDROID_PROOF)test(process.env.ASSIST_MOBILE_BUDGET==='1'?
     const saved=await orders.find({...scope,status:'draft'}).sort({grand_total:1}).toArray();
     const actual=saved.map(o=>[String(o.items[0].item_id),o.items[0].qty_ordered,o.grand_total,o.items.length]);
     assert.deepEqual(actual,[[String(products[0]),4,4*40,1],[String(products[1]),3,3*60,1]]);
-    const trace=fs.readFileSync(path.join(dir,'trace.jsonl'),'utf8').trim().split('\n').map(JSON.parse);
+    const trace=readTrace();
     const calls=trace.filter(r=>r.route.startsWith('/ask-posnic/actions/')||r.route==='/ask-posnic/actions');
     assert.deepEqual(trace.filter(r=>r.route==='/ask-posnic/ask').map(r=>r.question),
       restart?[question,'Show my unfinished purchase orders']:[question]);
-    if(restart)assert.equal(trace.filter(r=>r.route==='/users/kioskMobileLogin' && r.status===200).length,2);
+    if(restart)assert.equal(trace.filter(r=>r.route==='/users/kioskMobileLogin' && r.status===200).length,nativeRestart?1:2);
     assert.deepEqual(calls.map(r=>r.status),restart?[201,400,200,200,200,201,200,201,200,200]:partial?[201,400,200,201,200,200]:lost?[201,200,200,200]:[201,200]);
     const action=saved[0].ask_posnic_action_id;
     assert.match(action,/^[a-f0-9]{24}$/);
@@ -45422,6 +45440,7 @@ if(process.env.ASSIST_ANDROID_PROOF)test(process.env.ASSIST_MOBILE_BUDGET==='1'?
     const status='/ask-posnic/actions/'+action,confirm='/ask-posnic/actions/confirm';
     assert.deepEqual(calls.map(c=>c.route),['/ask-posnic/actions/draft',confirm,
       ...(restart?[status,'/ask-posnic/actions',status,status+'/resume',status,status+'/resume',confirm,status]:partial?[status,status+'/resume',confirm,status]:lost?[status,status]:[])]);
+    if(nativeRestart)evidence.relaunch=relaunch;
     evidence.unchangedCollections=ledgers;
     if(partial){
       assert.deepEqual(draft.resume_steps,[1]);

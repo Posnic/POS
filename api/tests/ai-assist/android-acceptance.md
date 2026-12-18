@@ -122,3 +122,31 @@ two sign-ins, two recovery reviews and one successful confirmation. Both
 reviews cover step 1 only. The first order and all six checked collections
 must remain unchanged. A web session replacement does not establish native
 process restart behavior.
+
+### Android process restart during a supplier batch
+
+Use the Android purchase budget setup with `ASSIST_BUDGET_RECOVERY=restart`.
+Choose a dedicated disposable AVD. The helper stops and relaunches the
+test app without clearing its data. Use the same Android debug bridge port
+and serial for the entire test.
+
+1. Follow the interrupted supplier batch steps through `restored`. Keep
+   the loopback reverse mapping active. Leave the app on the partial result.
+2. From the POS root run the following command, substituting your emulator
+   identifiers. Wait for `restartChecked` before opening any purchase.
+
+   ```powershell
+   python api/tests/ai-assist/android-purchase-restart.py $env:ASSIST_ANDROID_PROOF --serial emulator-5596 --test-avd Assist209 --port 5037
+   ```
+
+3. The helper checks that the original process disappeared and a different
+   process cold-started. The fixture checks the new bootstrap, unchanged
+   records and absence of order actions before review. Do not sign in again.
+4. Open AI Assist, Chat history, Unfinished purchase orders. Review the
+   interrupted batch. Check that only Coffee Supply is offered. Cancel and
+   create `dismissed`. Wait for `dismissChecked`.
+5. Close Chat history and send "Show my unfinished purchase orders".
+   Review the remaining supplier. Follow the `reviewed`, `approvedCheck`
+   and `finish` sequence. Verify both references and the final audit. The
+   native run requires one successful login. The web run requires two.
+   Capture each stage. Remove the reverse mapping when finished.
