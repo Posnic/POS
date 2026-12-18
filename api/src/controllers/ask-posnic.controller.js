@@ -1608,7 +1608,7 @@ class AskPosnicController {
           let payload;
           try {
             const model = await dashboardController.ensureContext(req);
-            const identity = namedQuote && await require('../services/ai-assist-named-quote').resolve(req, model, namedQuote.name);
+            const identity = namedQuote?.name && await require('../services/ai-assist-named-quote').resolve(req, model, namedQuote.name);
             payload = await require('../services/ask-posnic-sale-draft.service').prepare(
               model, namedQuote || { lines_text: (sale[1] || '1') + ' x ' + sale[2] }
             );
@@ -1633,7 +1633,9 @@ class AskPosnicController {
               '. Payment is collected at checkout.',
           };
           await platform.saveMessage(req, conversationId, 'assistant', data);
-          return res.json({ type: 'success', data: { ...data, sale_review: draft.token } });
+          return res.json({ type: 'success', data: { ...data, sale_review: draft.token, quotation_review: {
+            id: draft.id, type: draft.type, payload: draft.payload, expires_at: draft.expires_at,
+          } } });
         }
         const descriptions = {
           purchase_order:

@@ -1285,6 +1285,12 @@
     font-size: .875rem;
     font-weight: 600;
 }
+#ai-assist-chat .assist-quotation-preview + button[data-pending-change] { min-height:44px; }
+@media (max-height:650px) {
+    #ai-assist-chat .assist-quotation-preview { padding:10px; }
+    #ai-assist-chat .assist-quotation-preview h3 { font-size:14px; line-height:1.3; }
+    #ai-assist-chat .assist-quotation-preview .assist-report-note { margin:6px 0 0; }
+}
 .assist-business-report h3 { margin: 0 0 4px; font-size: 1.05rem; }
 #ai-assist-chat .assist-gross-toggle { margin:0 0 12px; min-height:44px; white-space:normal; }
 .assist-gross-calculation { margin-bottom:14px; padding:4px 12px; border:1px solid var(--bs-border-color,#cbd5e1); border-radius:10px; }

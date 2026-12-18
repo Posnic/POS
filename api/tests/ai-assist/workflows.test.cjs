@@ -26050,6 +26050,109 @@ test('supplier return details page the saved credits and separate return numbers
   assert.equal((await read('SECOND-88')).total,1);
 });
 
+test('walk-in and named quotations share quantity boundaries and preserve product names',()=>{
+  const {parse}=require('../../src/services/ai-assist-named-quote');
+  const items='2 x Salt and Pepper, 1.5 × Rice; 3 Water';
+  const lines_text='2 x Salt and Pepper\n1.5 x Rice\n3 x Water';
+  assert.deepEqual(parse('Please create a quotation for '+items),{lines_text});
+  assert.deepEqual(parse('Prepare a quote for customer Mina with '+items),{name:'Mina',lines_text});
+  for(const q of ['Quotation history','Quote for last month','Convert quote to invoice','Email quotation to Mina'])
+    assert.equal(parse(q),undefined);
+});
+
+test('quotation recovery checks line taxes independently when totals still balance',async()=>{
+  await setMode('ask');
+  const ids=[await item('TXA',{selling_price:55,tax:10,tax_type:'inclusive'}),
+    await item('TXB',{selling_price:40,tax:5,tax_type:'exclusive'})];
+  const question='Create a quotation for 2 x TXA and 3 x TXB';
+  const review=await ask(question);
+  assert.ok(review.sale_review,review.answer);
+  const saved=await post('actions/confirm',{token:review.sale_review});
+  const selector={...scope,ask_posnic_action_id:saved.id},route=assistant+'actions/'+saved.id;
+  const quotes=db.collection('quotes'),audit=db.collection('ask_posnic_audit');
+  const original=await quotes.findOne(selector);
+  const expected=[{tax:110-11000/110,total:110},{tax:120*5/100,total:120+120*5/100}];
+  assert.deepEqual(original.items.map(i=>({tax:i.tax_amount,total:i.line_total})),expected);
+  assert.equal(original.tax_total,16);
+  assert.equal(original.total,236);
+  const record={_id:new ObjectId(saved.id)},confirmation={_id:'action_confirmed:'+saved.id};
+  await db.collection('ask_posnic_action_drafts').updateOne(record,{$set:{status:'needs_review'},$unset:{output:''}});
+  await audit.deleteOne(confirmation);
+  await quotes.updateOne(selector,{$inc:{'items.0.tax_amount':-1,'items.1.tax_amount':1}});
+  const altered=await quotes.findOne(selector);
+  assert.equal(altered.items.reduce((n,line)=>n+line.tax_amount,0),16);
+  assert.equal(altered.total,236);
+  const conflict=await call(route);
+  assert.equal(conflict.status,'needs_review');
+  assert.deepEqual(conflict.saved,[]);
+  assert.equal(await audit.countDocuments(confirmation),0);
+  await quotes.replaceOne(selector,original);
+  const restored=await call(route);
+  assert.equal(restored.status,'completed');
+  assert.equal((await call(route)).status,'completed');
+  assert.equal(await audit.countDocuments(confirmation),1);
+  assert.equal(await quotes.countDocuments(selector),1);
+  const inventory=await db.collection('items').find({_id:{$in:ids}}).project({available_quantity:1}).toArray();
+  assert.deepEqual(inventory.map(r=>r.available_quantity),[10,10]);
+  const effects={};
+  for(const name of ['sales','transaction','stocklogs']){
+    effects[name]=await db.collection(name).countDocuments(scope);
+    assert.equal(effects[name],0);
+  }
+  if(process.env.ASSIST_READBACK_DIR)fs.writeFileSync(path.join(process.env.ASSIST_READBACK_DIR,'tax.json'),
+    JSON.stringify({question,answer:review.answer,expected,original,altered,conflict,restored,inventory,effects,
+      audit:await audit.findOne(confirmation,{projection:{_id:1,action:1,created_at:1}})},null,2));
+});
+for(const type of ['campaign','supplier_message'])test('message recovery verifies approved '+type+' content and audience',async()=>{
+  await setMode('ask');
+  const campaign=type==='campaign';
+  const records=db.collection(campaign?'campaigns':'supplier_message_drafts');
+  const drafts=db.collection('ask_posnic_action_drafts'),audit=db.collection('ask_posnic_audit');
+  const product=await item('MESSAGE-TEA');
+  const order={...scope,po_id:'PO-MSG-123',status:'partial',supplier_name:'Tea Depot',
+    items:[{item_id:product,item_name:'Tea',qty_ordered:9,qty_received:2}]};
+  await db.collection('purchase_orders').insertOne(order);
+  const payload=campaign?{name:'Market day',message:'New stock is available.',channel:'sms'}:
+    {purchase_order:order.po_id,note:'Please confirm by Friday.'};
+  const changed=await post('actions/draft',{type,payload},{status:201});
+  await drafts.updateOne({_id:new ObjectId(changed.id)},{$set:{[campaign?'payload.message':'payload.note']:'Changed after review'}});
+  await post('actions/confirm',{token:changed.token},{status:400});
+  assert.equal(await records.countDocuments({...scope,ask_posnic_action_id:changed.id}),0);
+  assert.equal(await audit.countDocuments({_id:'action_confirmed:'+changed.id}),0);
+  const review=await post('actions/draft',{type,payload},{status:201});
+  const saved=await post('actions/confirm',{token:review.token});
+  const id=saved.id,route=assistant+'actions/'+id;
+  const selector={...scope,ask_posnic_action_id:id};
+  const original=await records.findOne(selector);
+  assert.equal(original.status,'draft');
+  if(campaign)assert.equal(original.message,payload.message);
+  else assert.match(original.body,/Tea: 7\b/);
+  const draft={_id:new ObjectId(id)};
+  await drafts.updateOne(draft,{$set:{status:'needs_review'},$unset:{output:''}});
+  await audit.deleteOne({_id:'action_confirmed:'+id});
+  const changes=campaign?{name:'Other',message:'Changed',channel:'whatsapp','segment.type':'customers',
+      schedule_at:new Date(),sent_count:1,status:'sent'}:
+    {supplier_name:'Other',subject:'Other',body:'Changed',source_fingerprint:'other',po_id:'Other',
+      purchase_order_id:String(new ObjectId()),kind:'availability_request',note:'Other',user_id:new ObjectId(),status:'sent'};
+  const checks=[];
+  for(const [field,value] of Object.entries(changes)){
+    await records.updateOne(selector,{$set:{[field]:value}});
+    const state=await call(route);
+    assert.equal(state.status,'needs_review',field);
+    assert.deepEqual(state.saved,[]);
+    assert.equal(state.resumable,false);
+    const confirmations=await audit.countDocuments({_id:'action_confirmed:'+id});
+    assert.equal(confirmations,0);
+    checks.push({field,status:state.status,confirmations});
+    await records.replaceOne(selector,original);
+  }
+  for(let i=0;i<2;i++)assert.equal((await call(route)).status,'completed');
+  assert.equal(await audit.countDocuments({_id:'action_confirmed:'+id}),1);
+  assert.equal(await records.countDocuments(selector),1);
+  assert.equal((await db.collection('purchase_orders').findOne({_id:order._id})).items[0].qty_received,2);
+  if(process.env.ASSIST_READBACK_DIR)fs.writeFileSync(path.join(process.env.ASSIST_READBACK_DIR,type+'.json'),
+    JSON.stringify({payload,original,checks,restored:await call(route)},null,2));
+});
 test('approval readback refuses altered worksheets and quotes and checks current permission before recovery',async()=>{
   const drafts=db.collection('ask_posnic_action_drafts'),audit=db.collection('ask_posnic_audit');
   await item('RECON-TEA');
@@ -26073,7 +26176,7 @@ test('approval readback refuses altered worksheets and quotes and checks current
     }finally{
       await db.collection('users').updateOne({_id:owner},{$set:{[permission]:true}});
     }
-    for(const field of ['items.0.item_id','is_deleted',...(count?['items.0.expected_quantity']:['items.0.qty','items.0.unit_price','total','tax_total','customer_id'])]){
+    for(const field of ['items.0.item_id','is_deleted',...(count?['items.0.expected_quantity']:['items.0.qty','items.0.unit_price','total','tax_total','customer_id','items.0.tax_amount','items.0.tax_type','items.0.tax_value','items.0.line_total','items.0.discount','items.0.item_name','customer_name','pricing_mode','subtotal','discount','charges_total','charges'])]){
       await records.updateOne(selector,{$set:{[field]:field==='is_deleted'?true:field.endsWith('_id')?new ObjectId():9341}});
       const state=await call(path);
       assert.equal(state.status,'needs_review',field);
@@ -26189,6 +26292,17 @@ if(process.env.ASSIST_REPLY_WEB)test('approval readback in Chrome checks status 
         await page.keyboard.press('Enter');
         for(const label of buttons){
           const button=await page.waitForSelector('[data-pending-change]:enabled');
+          if(type==='sale_draft'){
+            const preview=await panel.evaluate(el=>el.innerText);
+            assert.match(preview,/Quotation · Walk-In-Customer/);
+            assert.match(preview,/Total 100\.00 including 0\.00 tax/);
+            assert.ok(await button.evaluate(b=>{
+              const box=b.getBoundingClientRect(),feed=b.closest('.assist-feed').getBoundingClientRect();
+              return box.top>=feed.top && box.bottom<=feed.bottom && box.height>=44 &&
+                b.contains(document.elementFromPoint(box.left+box.width/2,box.top+box.height/2));
+            }), 'Quotation approval should be visible and reachable at '+width);
+            await panel.screenshot({path:require('path').join(dir,'preview-'+width+'.png')});
+          }
           if(label)assert.equal(await button.evaluate(b=>b.innerText),label);
           await button.evaluate(b=>{b.click();b.click();});
         }

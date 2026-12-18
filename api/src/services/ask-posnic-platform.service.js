@@ -955,8 +955,7 @@ async function confirmDraft(req, token, execute) {
       if (result.type === 'purchase_order')
         payload = { ...payload, orders: result.resume_steps.map((step) => payload.orders[step]) };
     }
-    if (['purchase_order','stock_count','sale_draft'].includes(result.type) &&
-        !require('node:util').isDeepStrictEqual(JSON.parse(JSON.stringify(payload)),decoded.payload))
+    if (!require('node:util').isDeepStrictEqual(JSON.parse(JSON.stringify(payload)),decoded.payload))
       throw new Error('The draft changed since approval. Review a new draft before saving.');
     const output =
       typeof execute === 'function' ? await execute(result.type, payload, result) : null;

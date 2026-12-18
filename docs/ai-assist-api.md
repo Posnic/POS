@@ -35,6 +35,12 @@ AI Assist retrieves published Posnic guidance and approved shop knowledge within
 
 For document-assisted drafts, send the same selection as `assist_model` to `POST /ask-posnic/actions/format-document-text` along with `type` (`sale_draft` or `purchase_order`) and up to 6,000 characters of locally extracted item text. Review the proposed lines before recording the transaction.
 
+## Review and recover a quotation
+
+For walk-in or named quotations, give a quantity before each product. For example, “Create a quotation for 2 x Tea and 3 x Coffee” prepares two lines. The chat response includes the approval token in `sale_review` and the displayed draft in `quotation_review`. Check the draft ID, outlet, expiry, type and payload against the review before showing approval. Only the API validates the signature. Never log the approval token.
+
+After a lost confirmation response, look up `GET /ask-posnic/actions/{id}` using the original sign-in and outlet. A saved quotation is a draft for checkout. It does not receive payment or move stock. A mismatch in line taxes, amounts, customer or pricing terms requires review even when the grand total still balances. A campaign or supplier message must also match its approved draft and remain unsent. Do not submit a second approval to resolve an uncertain result.
+
 ## Browse knowledge sources
 
 Use `GET /ask-posnic/documents?library=shop` for the shop's own sources and `GET /ask-posnic/documents?library=shared` for imported Posnic guides. Both use the signed-in shop. The shared list covers guides already imported into this shop. It does not query the Intranet directly.

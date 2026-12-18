@@ -1,6 +1,7 @@
 'use strict';
 
 const crypto = require('crypto');
+const { isDeepStrictEqual } = require('node:util');
 const { ObjectId } = require('mongodb');
 
 function recordId(draftId, step, collectionName) {
@@ -75,15 +76,29 @@ function records(draft) {
 // Confirmation, status and stopped-worker recovery must verify the same facts.
 // Receipt progress may change status and qty_received after a partial batch.
 // It must never change the ordered quantities, supplier or approved amounts.
+const supplierFields = ['purchase_order_id', 'po_id', 'supplier_name', 'kind', 'subject', 'body', 'note', 'source_fingerprint'];
+const campaignFields = ['name', 'channel', 'message', 'segment'];
+const quotationFields = ['kind', 'item_name', 'qty', 'unit_price', 'discount', 'tax_name', 'tax_value',
+  'tax_type', 'tax_amount', 'line_total'];
+
 function outputProjection(type) {
   const projection = { _id:1, po_id:1, quote_id:1, is_deleted:1, ask_posnic_step:1 };
   if (type==='purchase_order') Object.assign(projection, {
     supplier_id:1, supplier_name:1, total:1, grand_total:1, additional_total:1, additional_costs:1,
     'items.item_id':1, 'items.qty_ordered':1, 'items.unit_cost':1, 'items.line_total':1,
   });
-  if (type==='sale_draft') Object.assign(projection, {
-    total:1, tax_total:1, customer_id:1, 'items.item_id':1, 'items.qty':1, 'items.unit_price':1,
-  });
+  if (type==='sale_draft') {
+    Object.assign(projection, { total:1, subtotal:1, tax_total:1, customer_id:1, customer_name:1,
+      pricing_mode:1, charges:1, charges_total:1, discount:1, 'items.item_id':1 });
+    for (const field of quotationFields) projection['items.'+field]=1;
+  }
+  if (type==='campaign' || type==='supplier_message') {
+    const fields = type==='campaign' ?
+      [...campaignFields, 'schedule_at', 'sent_count', 'failed_count', 'skipped_count', 'last_run_date'] :
+      [...supplierFields, 'user_id'];
+    projection.status=1;
+    for (const field of fields) projection[field]=1;
+  }
   if (type==='stock_count') Object.assign(projection, {'items.item_id':1, 'items.expected_quantity':1});
   return projection;
 }
@@ -107,20 +122,48 @@ function matchesPurchase(order,row) {
     row.total===total/100 && row.grand_total===total/100;
 }
 
+function matchesMessage(draft, row) {
+  const campaign = draft.type === 'campaign';
+  const fields = campaign ? campaignFields : supplierFields;
+  if (row.status !== 'draft' || !fields.every(field =>
+    draft.payload?.[field] != null && isDeepStrictEqual(row[field], draft.payload[field]))) return false;
+  if (!campaign) return Boolean(draft.user_id) && String(row.user_id) === String(draft.user_id);
+  return row.schedule_at === null && row.last_run_date === null &&
+    row.sent_count === 0 && row.failed_count === 0 && row.skipped_count === 0;
+}
+
+function matchesQuotation(payload, row) {
+  if (!row.quote_id || !Array.isArray(payload?.lines) || !payload.lines.length ||
+      !payload.lines.every(line => line?.item_id) || payload.lines.length !== row.items.length ||
+      String(row.customer_id || '') !== String(payload.customer_id || '') ||
+      row.customer_name !== String(payload.customer_name || '').trim() || row.pricing_mode !== 'discount' ||
+      !Array.isArray(row.charges) || row.charges.length || row.charges_total !== 0 || row.discount !== null) return false;
+  // Rebuild the approved line breakdown. Matching header totals alone cannot
+  // detect changes that redistribute tax or discounts between products.
+  const math = require('./document-math');
+  const parsed = math.normalizeLines(payload.lines, 'sales draft');
+  if (parsed.error || parsed.lines.length !== row.items.length) return false;
+  const amounts = math.computeTotals({ lines: parsed.lines, charges: [], discount: null });
+  return row.subtotal === amounts.subtotal && row.total === amounts.total && row.total === payload.total &&
+    row.tax_total === amounts.tax_total && row.tax_total === payload.tax_total &&
+    parsed.lines.every((line, i) => {
+      const item = row.items[i];
+      return Boolean(item?.item_id) && String(item.item_id) === String(line.item_id) &&
+        quotationFields.every(field => isDeepStrictEqual(item[field], line[field]));
+    });
+}
+
 function matchesApprovedRows(draft,row) {
   if (row.is_deleted === true) return false;
   if (draft.type==='purchase_order') return matchesPurchase(draft.payload?.orders?.[row.ask_posnic_step],row);
-  if (!['sale_draft','stock_count'].includes(draft.type)) return true;
-  const quote = draft.type === 'sale_draft';
-  const approved = quote ? draft.payload?.lines : draft.payload?.items;
-  if (!Array.isArray(approved)) return false;
-  if (!Array.isArray(row.items) || !row.items.length || row.items.length !== approved.length) return false;
-  if (quote && (!row.quote_id || row.total !== draft.payload.total ||
-      row.tax_total !== draft.payload.tax_total || String(row.customer_id || '') !== String(draft.payload.customer_id || ''))) return false;
+  if (draft.type==='campaign' || draft.type==='supplier_message') return matchesMessage(draft,row);
+  if (!Array.isArray(row.items) || !row.items.length) return false;
+  if (draft.type==='sale_draft') return matchesQuotation(draft.payload,row);
+  const approved = draft.payload?.items;
+  if (draft.type!=='stock_count' || !Array.isArray(approved) || row.items.length !== approved.length) return false;
   return row.items.every((item,i)=>{
     const line = approved[i];
-    if (!item?.item_id || !line?.item_id || String(item.item_id)!==String(line.item_id)) return false;
-    return quote ? item.qty===Number(line.qty) && item.unit_price===Number(line.unit_price) :
+    return Boolean(item?.item_id && line?.item_id) && String(item.item_id)===String(line.item_id) &&
       item.expected_quantity===Number(line.expected_quantity);
   });
 }

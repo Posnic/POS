@@ -7041,7 +7041,8 @@ $(function () {
         if(fields.length!==1 || !draftText(r[fields[0]]) ||
             ['cash_review','proposal','expense_review','stock_review','transfer_review','invoice_review','invoice_payment_review',
                 'setting_review','kitchen_review','receipt_print','refund_request','restaurant_enable'].some(k=>Object.hasOwn(r,k)))return false;
-        if(r.sale_review)return r.intent==='sale_draft_action' && draftId(r.quotation_draft_id);
+        if(r.sale_review)return r.intent==='sale_draft_action' &&
+            reviewBound({...r.quotation_review,token:r.sale_review},'sale_draft',r.quotation_draft_id);
         if(!draftId(r.purchase_action_id))return false;
         if(r.purchase_review)return r.intent==='purchase_line' && orderCount(r.purchase_order_count);
         return r.intent==='purchase_return_review' && /^#\/receivings\/[a-f0-9]{24}\/return$/.test(r.link);
@@ -9398,7 +9399,15 @@ $(function () {
                         return;
                     }
                 }else if(r.expense_review)expenseCard(r,revision);
-                else if(r.recent_sales)recentSales(r.recent_sales,r.scope);else if(r.sales_summary)salesSummary(r.sales_summary);else answerLine(r);
+                else if(r.sale_review){
+                    const view=quotationView(r.quotation_review.payload);
+                    const card=view && businessReport(view,{},true);
+                    if(card)card.addClass('assist-quotation-preview');
+                    else{
+                        line('I could not verify this review. Open the original record in POS to check it.');
+                        return;
+                    }
+                }else if(r.recent_sales)recentSales(r.recent_sales,r.scope);else if(r.sales_summary)salesSummary(r.sales_summary);else answerLine(r);
             }
             if(r.pricingSetup && r.catalog_kind==='group_pricing' && !r.proposal)pricingSetup(r);
             receiptContext=r.receipt_print?.id||r.receipt_context||receiptContext;
