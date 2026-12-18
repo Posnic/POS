@@ -962,6 +962,25 @@ class SalesController extends BaseController {
           ? 'Sales has been successfully hold'
           : result.message || successMessage;
 
+      // The review key comes from the authenticated confirmation handler.
+      // Keep this separate from discount events and skip duplicate receipts.
+      const checkout = /^assist-cash-([a-f0-9]{24})$/.exec(req.assistCheckoutKey || '');
+      if (checkout && processValue !== 'Hold' && result.data?.sales_id && !result.data.duplicate) {
+        await new AuditService().record(AUDIT_EVENTS.ASSIST_CHECKOUT, {
+          entity: 'sale',
+          entity_id: result.data.sales_id,
+          actor_user_id: user._id,
+          license: user.license || user.licenseId || BaseModel.license,
+          branch_id: resolveBranchId(user, req.session) || BaseModel.currentBranch,
+          amount: payload.sales_total,
+          details: {
+            checkout_review_id: checkout[1],
+            sale_number: result.data.sale_number,
+            payment_mode: payload.payment_mode,
+          },
+        });
+      }
+
       const auditSaleId =
         result.data?.sale_number ||
         result.data?.sales_id ||

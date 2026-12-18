@@ -1,0 +1,24 @@
+# Android AI Assist acceptance
+
+Use a disposable Android emulator and the isolated workflow test database. Never point the fixture at a customer shop. The workflow app supplies a Cloud runtime descriptor and mounts the POS login controller. The register fixture binds the open till to the login device. This tests the native client and backend together. It does not certify production discovery, store signing or physical hardware.
+
+Start each run from the POS root with a new empty evidence directory. The test requires the same MongoDB test binary as workflows.test.cjs.
+
+```powershell
+$env:ASSIST_ANDROID_PROOF = (New-Item -ItemType Directory -Path (Join-Path $env:TEMP ([guid]::NewGuid().ToString()))).FullName
+$env:ASSIST_ANDROID_CHECKOUT = '1' # use '0' for the report scenario
+Write-Output $env:ASSIST_ANDROID_PROOF
+node --test --test-name-pattern="native Android AI Assist" api/tests/ai-assist/workflows.test.cjs
+```
+
+In another shell, use adb reverse on the test emulator to map tcp:5517 to the port in ready.json. Connect a fresh test install manually to 127.0.0.1:5517 and use the disposable mobileqa user defined in the test. Open AI Assist. Capture screenshots at each step. Signal the fixture by creating the named empty files in its directory within 20 minutes.
+
+## Cash checkout
+
+Ask “Create a sale for 5 Pepsi and 3 Coke. Apply a 10% discount and receive 500 cash.” Create `review` and wait for reviewed.json before touching payment. Compare with before.json. Confirm cash twice in quick succession, wait for the receipt and create `finish`. Inspect after.json and trace.jsonl. The expected net payment is 301.50 and change is 198.50. Check the stock, register and operator audit assertions.
+
+## Payment report
+
+Ask the question from ready.json. After the access refusal, create `grant`, wait for `granted`, repeat and save the CSV through Android. Read it back from storage. Create `change`, wait for `changed`, and retry the original export. Verify the 409 leaves the original file unchanged. Repeat the question and save again. Compare both files with the response rows and verify the only change is KWD 1.235 to 1.236. Create `finish`.
+
+Remove the reverse mapping on the test emulator and clear both test environment variables before normal suite runs. Keep evidence outside Git.

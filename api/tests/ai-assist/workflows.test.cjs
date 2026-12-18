@@ -38,6 +38,32 @@ before(async()=>{
     '<!doctype html><html><head><link rel="icon" href="data:,"></head><body style="font:15px system-ui"></body></html>'));
   if(process.env.ASSIST_HANDSET_DIST)app.use(express.static(process.env.ASSIST_HANDSET_DIST));
   app.use(express.json({limit:'2mb'}));app.use(require('../../src/db/request-db').attachDb);
+  if(process.env.ASSIST_ANDROID_PROOF){
+    app.use('/api',(req,res,next)=>{
+      const start=performance.now();
+      const route=req.path;
+      const json=res.json.bind(res);
+      res.json=body=>{
+        const log={route,status:res.statusCode,ms:Math.round(performance.now()-start)};
+        if(route==='/ask-posnic/ask'){
+          log.question=req.body.question;
+          log.response=body.data;
+        }
+        if(route==='/ask-posnic/reports/product-ranking')log.rows=body.data?.rows;
+        fs.appendFileSync(path.join(process.env.ASSIST_ANDROID_PROOF,'trace.jsonl'),JSON.stringify(log)+'\n');
+        return json(body);
+      };
+      next();
+    });
+    app.get('/api/runtime-info',(_,res)=>res.json({edition:'cloud',apiSchema:1,features:{mobilePosV1:true}}));
+    app.post('/api/users/kioskMobileLogin',async(req,res)=>{
+      if(process.env.ASSIST_ANDROID_CHECKOUT==='1'){
+        const device=require('../../src/utils/device-id.util').getRequestDeviceId(req);
+        await db.collection('cashregister').updateOne({...scope,current_user_id:owner},{$set:{lock_device_id:device}});
+      }
+      return require('../../src/controllers/users.controller').kioskMobileLogin(req,res);
+    });
+  }
   app.use(assistant,require('../../src/routes/ask-posnic.routes'));
   app.use('/api/messaging',require('../../src/routes/messaging.routes'));
   app.use('/api/dashboard',require('../../src/routes/dashboard.routes'));
@@ -12940,8 +12966,14 @@ test('compound cash instruction reviews the discounted basket and proposed tende
   assert.equal(review.receipt_summary.proposed_cash,'500');
   assert.equal(await db.collection('sales').countDocuments(scope),0);
   const route='cash-sales/'+review.cash_review+'/confirm';
+  const events=()=>db.collection('audit_log').find({event:'assist_checkout','details.checkout_review_id':review.cash_review}).toArray();
+  assert.deepEqual(await events(),[]);
   const saved=await post(route);
   assert.equal((await post(route)).duplicate,true);
+  const audit=await events();
+  assert.equal(audit.length,1);
+  assert.deepEqual([audit[0].entity_id,String(audit[0].actor_user_id),audit[0].amount,audit[0].details.payment_mode],
+    [String(saved.sales_id),String(owner),301.5,'Cash']);
   const bill=await db.collection('sales').findOne({...scope,_id:new ObjectId(saved.sales_id)});
   assert.deepEqual([bill.sales_sub_total,bill.sale_extra_discount,bill.sales_total,bill.cash_received,bill.change_due],[335,33.5,301.5,500,198.5]);
   for(const [id,qty] of [[pepsi,95],[coke,77]])assert.equal((await db.collection('items').findOne({_id:id})).available_quantity,qty);
@@ -44895,3 +44927,90 @@ test('ranked CSV single-currency breakdowns retain precision and hide empty down
     assert.equal(empty.ranking_export,undefined);
   }
 });
+
+if(process.env.ASSIST_ANDROID_PROOF)test('native Android AI Assist against isolated POS API',async()=>{
+  const dir=process.env.ASSIST_ANDROID_PROOF;
+  await db.collection('branches').updateOne({_id:branch},{$set:{
+    country:'India',sales_prefix:'M',currency_value:[{currency_text:'INR'}],mobile_pos:{enabled:true,offlineHours:24}
+  }});
+  await db.collection('users').updateOne({_id:owner},{$set:{
+    username:'mobileqa',email:'mobileqa@example.test',activate:true,usertype:'owner',
+    password:await require('bcryptjs').hash('fixture209',4)
+  }});
+  if(process.env.ASSIST_ANDROID_CHECKOUT==='1')return androidCheckout(dir);
+  const {question,expected,change}=await breakdownFixture('payments');
+  fs.writeFileSync(path.join(dir,'ready.json'),JSON.stringify({url,question,expected}));
+  const until=Date.now()+1200000;
+  let changed=false,granted=false;
+  while(!fs.existsSync(path.join(dir,'finish')) && Date.now()<until){
+    if(!granted && fs.existsSync(path.join(dir,'grant'))){
+      const trace=fs.readFileSync(path.join(dir,'trace.jsonl'),'utf8').trim().split('\n').map(JSON.parse);
+      assert.ok(trace.some(row=>row.route==='/ask-posnic/ask' && row.status===403 && !row.response));
+      await db.collection('users').updateOne({_id:owner},{$set:{'access.dashboard.financials':true,'access.report.read':true}});
+      granted=true;
+      fs.writeFileSync(path.join(dir,'granted'),'1');
+    }
+    if(!changed && fs.existsSync(path.join(dir,'change'))){
+      await change();
+      changed=true;
+      fs.writeFileSync(path.join(dir,'changed'),'1');
+    }
+    await new Promise(r=>setTimeout(r,300));
+  }
+  assert.ok(changed);
+  const trace=fs.readFileSync(path.join(dir,'trace.jsonl'),'utf8').trim().split('\n').map(JSON.parse);
+  for(const route of ['/users/kioskMobileLogin','/mobile/v1/bootstrap','/ask-posnic/access'])
+    assert.ok(trace.some(row=>row.route===route && row.status===200),route);
+  const downloads=trace.filter(row=>row.route==='/ask-posnic/reports/product-ranking');
+  assert.deepEqual(downloads.map(row=>row.status),[200,409,200]);
+  assert.deepEqual(downloads[0].rows,expected);
+  expected.at(-1)[2]='1.236';
+  assert.deepEqual(downloads[2].rows,expected);
+});
+
+async function androidCheckout(dir){
+  const customer=(await db.collection('customers').insertOne({...scope,name:'Walk-in'})).insertedId;
+  const register=new ObjectId(), tills=db.collection('cashregister');
+  const till=(await tills.insertOne({...scope,register_id:register,register_status:'Opened',current_user_id:owner,
+    register_opendate:new Date(Date.now()-60000),register_sales:[],opening_float:100})).insertedId;
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,currency:'INR',roundOff:false,
+    cash_register_enable:true,register:[{register_id:register}]}});
+  const repo=new (require('../../src/repositories/register.repository'))();
+  const ids=[await item('PEP',{name:'Pepsi',selling_price:40,available_quantity:100}),await item('COK',{name:'Coke',selling_price:45,available_quantity:80})];
+  const capture=async name=>{
+    const session=await tills.findOne({_id:till});
+    const state={
+      expected:repo._expectedCashAtClose(session),payments:session.register_sales,
+      bills:await db.collection('sales').find(scope,{projection:{sales_id:1,billing_transaction_id:1,sales_sub_total:1,sale_extra_discount:1,sales_total:1,cash_received:1,change_due:1,payment_pending:1,payment_status:1}}).toArray(),
+      counts:await Promise.all(ids.map(async _id=>(await db.collection('items').findOne({_id})).available_quantity)),
+      movements:await db.collection('stocklogs').find({view_item_id:{$in:ids}},{projection:{view_item_id:1,opening_balance:1,closing_balance:1,count:1}}).toArray(),
+      audit:await db.collection('audit_log').find({'details.checkout_review_id':{$exists:true}},{projection:{event:1,actor_user_id:1,amount:1,entity_id:1,'details.checkout_review_id':1}}).toArray()
+    };
+    fs.writeFileSync(path.join(dir,name+'.json'),JSON.stringify({ids,state},null,2));
+    return state;
+  };
+  const before=await capture('before');
+  fs.writeFileSync(path.join(dir,'ready.json'),JSON.stringify({url}));
+  const until=Date.now()+1200000;
+  let review;
+  while(!fs.existsSync(path.join(dir,'finish')) && Date.now()<until){
+    if(!review && fs.existsSync(path.join(dir,'review')))review=await capture('reviewed');
+    await new Promise(r=>setTimeout(r,300));
+  }
+  const after=await capture('after');
+  assert.deepEqual(review,before);
+  assert.deepEqual([before.counts,before.expected,before.bills.length,before.payments.length],[[100,80],100,0,0]);
+  assert.deepEqual([after.counts,after.expected,after.bills.length,after.payments.length,after.movements.length],[[95,77],401.5,1,1,2]);
+  const bill=after.bills[0];
+  assert.deepEqual([bill.sales_sub_total,bill.sale_extra_discount,bill.sales_total,bill.cash_received,bill.change_due,bill.payment_pending,bill.payment_status],[335,33.5,301.5,500,198.5,0,'Paid']);
+  assert.equal(String(after.payments[0].sales_id),String(bill._id));
+  assert.equal(after.payments[0].register_amount,301.5);
+  for(const [i,id] of ids.entries()){
+    const move=after.movements.find(row=>String(row.view_item_id)===String(id));
+    assert.deepEqual([move.opening_balance,move.closing_balance],[before.counts[i],after.counts[i]]);
+  }
+  assert.equal(after.audit.length,1);
+  const [audit]=after.audit;
+  assert.deepEqual([audit.event,String(audit.actor_user_id),audit.entity_id,audit.amount],['assist_checkout',String(owner),String(bill._id),301.5]);
+  assert.equal('assist-cash-'+audit.details.checkout_review_id,bill.billing_transaction_id);
+}

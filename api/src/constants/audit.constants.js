@@ -20,6 +20,7 @@ const AUDIT_EVENTS = {
   SHIFT_EDIT: 'shift_edit',
   SCHEDULE_EDIT: 'schedule_edit',
   // Sale-sensitive actions
+  ASSIST_CHECKOUT: 'assist_checkout',
   SALE_VOID: 'sale_void',
   SALE_REFUND: 'sale_refund',
   DISCOUNT_APPLIED: 'discount_applied',
