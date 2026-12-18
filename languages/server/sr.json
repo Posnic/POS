@@ -1231,5 +1231,7 @@
   "Your account cannot record refunds through AI Assist.": "Vaš račun ne može da beleži povraćaj sredstava. AI Assist",
   "Your active register changed. Preview the refund again.": "Vaš aktivni registar se promenio. Ponovo pregledajte povraćaj novca.",
   "Your current session does not cover both comparison periods.": "Vaša trenutna sesija ne pokriva oba perioda poređenja.",
-  "Your role needs sales and receipt reprint permission.": "Za vašu ulogu je potrebna dozvola za prodaju i ponovno štampanje računa."
+  "Your role needs sales and receipt reprint permission.": "Za vašu ulogu je potrebna dozvola za prodaju i ponovno štampanje računa.",
+  "AI Assist access changed.": "AI Assist pristup je promenjen.",
+  "Invalid knowledge page.": "Nevažeća stranica znanja."
 }

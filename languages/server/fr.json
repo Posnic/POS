@@ -1231,5 +1231,7 @@
   "Your account cannot record refunds through AI Assist.": "Votre compte ne peut pas enregistrer les remboursements viaAI Assist.",
   "Your active register changed. Preview the refund again.": "Votre registre actif a changé. Prévisualisez à nouveau le remboursement.",
   "Your current session does not cover both comparison periods.": "Votre session en cours ne couvre pas les deux périodes de comparaison.",
-  "Your role needs sales and receipt reprint permission.": "Votre rôle nécessite une autorisation de vente et de réimpression des reçus."
+  "Your role needs sales and receipt reprint permission.": "Votre rôle nécessite une autorisation de vente et de réimpression des reçus.",
+  "AI Assist access changed.": "Les droits d’accès à AI Assist ont changé.",
+  "Invalid knowledge page.": "Page de connaissances non valide."
 }

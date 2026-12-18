@@ -1231,5 +1231,7 @@
   "Your account cannot record refunds through AI Assist.": "Váš účet nemůže zaznamenávat vrácení peněz prostřednictvímAI Assist.",
   "Your active register changed. Preview the refund again.": "Váš aktivní registr se změnil. Znovu zobrazte náhled vrácení peněz.",
   "Your current session does not cover both comparison periods.": "Vaše aktuální relace nepokrývá obě srovnávací období.",
-  "Your role needs sales and receipt reprint permission.": "Vaše role vyžaduje oprávnění k dotisku prodeje a dotisku účtenek."
+  "Your role needs sales and receipt reprint permission.": "Vaše role vyžaduje oprávnění k dotisku prodeje a dotisku účtenek.",
+  "AI Assist access changed.": "AI Assist přístup se změnil.",
+  "Invalid knowledge page.": "Neplatná stránka znalostí."
 }

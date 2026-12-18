@@ -1231,5 +1231,7 @@
   "Your account cannot record refunds through AI Assist.": "ನಿಮ್ಮ ಖಾತೆಯು ಮರುಪಾವತಿಯನ್ನು ದಾಖಲಿಸಲು ಸಾಧ್ಯವಿಲ್ಲ. AI Assist",
   "Your active register changed. Preview the refund again.": "ನಿಮ್ಮ ಸಕ್ರಿಯ ರಿಜಿಸ್ಟರ್ ಬದಲಾಗಿದೆ. ಮರುಪಾವತಿಯನ್ನು ಮತ್ತೆ ಪೂರ್ವವೀಕ್ಷಣೆ ಮಾಡಿ.",
   "Your current session does not cover both comparison periods.": "ನಿಮ್ಮ ಪ್ರಸ್ತುತ ಅಧಿವೇಶನವು ಎರಡೂ ಹೋಲಿಕೆ ಅವಧಿಗಳನ್ನು ಒಳಗೊಳ್ಳುವುದಿಲ್ಲ.",
-  "Your role needs sales and receipt reprint permission.": "ನಿಮ್ಮ ಪಾತ್ರಕ್ಕೆ ಮಾರಾಟ ಮತ್ತು ರಸೀದಿ ಮರುಮುದ್ರಣ ಅನುಮತಿ ಅಗತ್ಯವಿದೆ."
+  "Your role needs sales and receipt reprint permission.": "ನಿಮ್ಮ ಪಾತ್ರಕ್ಕೆ ಮಾರಾಟ ಮತ್ತು ರಸೀದಿ ಮರುಮುದ್ರಣ ಅನುಮತಿ ಅಗತ್ಯವಿದೆ.",
+  "AI Assist access changed.": "AI Assist ಪ್ರವೇಶ ಬದಲಾಗಿದೆ.",
+  "Invalid knowledge page.": "ಅಮಾನ್ಯ ಜ್ಞಾನ ಪುಟ."
 }

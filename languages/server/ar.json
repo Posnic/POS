@@ -1231,5 +1231,7 @@
   "Your account cannot record refunds through AI Assist.": "لا يمكن لحسابك تسجيل المبالغ المستردة من خلالAI Assist.",
   "Your active register changed. Preview the refund again.": "تم تغيير السجل النشط الخاص بك. قم بمعاينة رد الأموال مرة أخرى.",
   "Your current session does not cover both comparison periods.": "لا تغطي جلستك الحالية فترتي المقارنة.",
-  "Your role needs sales and receipt reprint permission.": "يحتاج دورك إلى إذن إعادة طباعة المبيعات والإيصالات."
+  "Your role needs sales and receipt reprint permission.": "يحتاج دورك إلى إذن إعادة طباعة المبيعات والإيصالات.",
+  "AI Assist access changed.": "تغيّرت صلاحيات الوصول إلى AI Assist.",
+  "Invalid knowledge page.": "صفحة معرفة غير صالحة."
 }

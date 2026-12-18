@@ -1231,5 +1231,7 @@
   "Your account cannot record refunds through AI Assist.": "حساب شما نمی تواند بازپرداخت را از طریق ثبت کندAI Assist.",
   "Your active register changed. Preview the refund again.": "ثبت نام فعال شما تغییر کرده است. بازپرداخت را دوباره پیش نمایش دهید.",
   "Your current session does not cover both comparison periods.": "جلسه فعلی شما هر دو دوره مقایسه را پوشش نمی دهد.",
-  "Your role needs sales and receipt reprint permission.": "نقش شما نیاز به مجوز چاپ مجدد فروش و رسید دارد."
+  "Your role needs sales and receipt reprint permission.": "نقش شما نیاز به مجوز چاپ مجدد فروش و رسید دارد.",
+  "AI Assist access changed.": "AI Assist دسترسی تغییر کرد",
+  "Invalid knowledge page.": "صفحه دانش نامعتبر"
 }

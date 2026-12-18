@@ -1231,5 +1231,7 @@
   "Your account cannot record refunds through AI Assist.": "আপনার অ্যাকাউন্ট এর মাধ্যমে ফেরত রেকর্ড করতে পারে না। AI Assist",
   "Your active register changed. Preview the refund again.": "আপনার সক্রিয় রেজিস্টার পরিবর্তন হয়েছে। আবার ফেরতের পূর্বরূপ দেখুন।",
   "Your current session does not cover both comparison periods.": "আপনার বর্তমান সেশন উভয় তুলনা সময়কাল কভার করে না।",
-  "Your role needs sales and receipt reprint permission.": "আপনার ভূমিকার বিক্রয় এবং রসিদ পুনঃমুদ্রণের অনুমতি প্রয়োজন।"
+  "Your role needs sales and receipt reprint permission.": "আপনার ভূমিকার বিক্রয় এবং রসিদ পুনঃমুদ্রণের অনুমতি প্রয়োজন।",
+  "AI Assist access changed.": "AI Assist অ্যাক্সেস পরিবর্তন হয়েছে।",
+  "Invalid knowledge page.": "অবৈধ জ্ঞান পৃষ্ঠা।"
 }

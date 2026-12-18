@@ -1231,5 +1231,7 @@
   "Your account cannot record refunds through AI Assist.": "您的帳戶無法通過記錄退款AI Assist。",
   "Your active register changed. Preview the refund again.": "您的活動登錄器已變更。再次預覽退款。",
   "Your current session does not cover both comparison periods.": "您目前的會話不涵蓋兩個比較期間。",
-  "Your role needs sales and receipt reprint permission.": "您的角色需要銷售和收據重新打印權限。"
+  "Your role needs sales and receipt reprint permission.": "您的角色需要銷售和收據重新打印權限。",
+  "AI Assist access changed.": "AI Assist 的存取權限已變更。",
+  "Invalid knowledge page.": "無效的知識頁面。"
 }

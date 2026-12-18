@@ -1231,5 +1231,7 @@
   "Your account cannot record refunds through AI Assist.": "Je account kan geen terugbetalingen registreren viaAI Assist.",
   "Your active register changed. Preview the refund again.": "Je actieve register is gewijzigd. Bekijk opnieuw een voorbeeld van de terugbetaling.",
   "Your current session does not cover both comparison periods.": "Je huidige sessie omvat niet beide vergelijkingsperioden.",
-  "Your role needs sales and receipt reprint permission.": "Voor je rol heb je toestemming nodig om de verkoop en de bon opnieuw af te drukken."
+  "Your role needs sales and receipt reprint permission.": "Voor je rol heb je toestemming nodig om de verkoop en de bon opnieuw af te drukken.",
+  "AI Assist access changed.": "De toegang tot AI Assist is gewijzigd.",
+  "Invalid knowledge page.": "Ongeldige kennispagina."
 }

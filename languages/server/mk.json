@@ -1231,5 +1231,7 @@
   "Your account cannot record refunds through AI Assist.": "Вашата сметка не може да евидентира поврат на средства прекуAI Assist.",
   "Your active register changed. Preview the refund again.": "Вашиот активен регистар е променет. Повторно прегледајте ја наплатата.",
   "Your current session does not cover both comparison periods.": "Вашата тековна сесија не ги опфаќа двата периоди за споредба.",
-  "Your role needs sales and receipt reprint permission.": "На вашата улога е потребна дозвола за продажба и препечатување на потврда."
+  "Your role needs sales and receipt reprint permission.": "На вашата улога е потребна дозвола за продажба и препечатување на потврда.",
+  "AI Assist access changed.": "AI Assist Пристапот е променет.",
+  "Invalid knowledge page.": "Невалидна страница за знаење."
 }

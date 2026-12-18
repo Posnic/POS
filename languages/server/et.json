@@ -1231,5 +1231,7 @@
   "Your account cannot record refunds through AI Assist.": "Teie konto ei saa tagasimakseid registreerida. AI Assist",
   "Your active register changed. Preview the refund again.": "Teie aktiivne register muutus. Eelvaadake tagasimakset uuesti.",
   "Your current session does not cover both comparison periods.": "Teie praegune seanss ei hõlma mõlemat võrdlusperioodi.",
-  "Your role needs sales and receipt reprint permission.": "Teie roll vajab müügi- ja kviitungite kordustrükkide luba."
+  "Your role needs sales and receipt reprint permission.": "Teie roll vajab müügi- ja kviitungite kordustrükkide luba.",
+  "AI Assist access changed.": "AI Assist juurdepääs on muutunud.",
+  "Invalid knowledge page.": "Kehtetu teadmiste leht."
 }

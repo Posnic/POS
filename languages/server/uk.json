@@ -1231,5 +1231,7 @@
   "Your account cannot record refunds through AI Assist.": "Ваш обліковий запис не може реєструвати відшкодування черезAI Assist.",
   "Your active register changed. Preview the refund again.": "Ваш активний реєстр змінився. Знову перегляньте повернення коштів.",
   "Your current session does not cover both comparison periods.": "Ваш поточний сеанс не охоплює обидва періоди порівняння.",
-  "Your role needs sales and receipt reprint permission.": "Для вашої ролі потрібен дозвіл на продаж та передрук квитанцій."
+  "Your role needs sales and receipt reprint permission.": "Для вашої ролі потрібен дозвіл на продаж та передрук квитанцій.",
+  "AI Assist access changed.": "AI Assist Доступ змінився.",
+  "Invalid knowledge page.": "Невірна сторінка знань."
 }

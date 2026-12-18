@@ -1231,5 +1231,7 @@
   "Your account cannot record refunds through AI Assist.": "உங்கள் கணக்கில் பணம் திரும்பப் பெறுவதை பதிவு செய்ய முடியாது. AI Assist",
   "Your active register changed. Preview the refund again.": "உங்கள் செயலில் உள்ள பதிவு மாற்றப்பட்டது. பணத்தைத் திரும்பப் பார்வையிடவும்.",
   "Your current session does not cover both comparison periods.": "உங்கள் தற்போதைய அமர்வு இரண்டு ஒப்பீட்டு காலங்களையும் உள்ளடக்காது.",
-  "Your role needs sales and receipt reprint permission.": "உங்கள் பாத்திரத்திற்கு விற்பனை மற்றும் ரசீது மறுஅச்சிட அனுமதி தேவை."
+  "Your role needs sales and receipt reprint permission.": "உங்கள் பாத்திரத்திற்கு விற்பனை மற்றும் ரசீது மறுஅச்சிட அனுமதி தேவை.",
+  "AI Assist access changed.": "AI Assist அணுகல் மாறிவிட்டது.",
+  "Invalid knowledge page.": "தவறான அறிவு பக்கம்."
 }

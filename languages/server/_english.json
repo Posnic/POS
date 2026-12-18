@@ -52,6 +52,9 @@
     "src/services/authorization.service.js",
     "src/services/shift.service.js"
   ],
+  "AI Assist access changed.": [
+    "src/controllers/ask-posnic.controller.js"
+  ],
   "AI Assist actions are not enabled for your role.": [
     "src/controllers/ask-posnic.controller.js"
   ],
@@ -1389,6 +1392,9 @@
   ],
   "Invalid item": [
     "src/repositories/item.repository.js"
+  ],
+  "Invalid knowledge page.": [
+    "src/controllers/ask-posnic.controller.js"
   ],
   "Invalid loyalty tier": [
     "src/services/customer.service.js"

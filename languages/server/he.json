@@ -1231,5 +1231,7 @@
   "Your account cannot record refunds through AI Assist.": "החשבון שלך לא יכול לרשום החזרים דרךAI Assist.",
   "Your active register changed. Preview the refund again.": "הרישום הפעיל שלך השתנה. תצוגה מקדימה של ההחזר שוב.",
   "Your current session does not cover both comparison periods.": "הפגישה הנוכחית שלך אינה מכסה את שתי תקופות ההשוואה.",
-  "Your role needs sales and receipt reprint permission.": "התפקיד שלך זקוק לאישור הדפסה מחודשת של מכירות וקבלות."
+  "Your role needs sales and receipt reprint permission.": "התפקיד שלך זקוק לאישור הדפסה מחודשת של מכירות וקבלות.",
+  "AI Assist access changed.": "AI Assist הגישה השתנתה.",
+  "Invalid knowledge page.": "דף ידע לא חוקי."
 }

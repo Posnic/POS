@@ -1231,5 +1231,7 @@
   "Your account cannot record refunds through AI Assist.": "Вашият акаунт не може да записва възстановяване на суми. AI Assist",
   "Your active register changed. Preview the refund again.": "Активният ви регистър се промени. Прегледайте възстановяването отново.",
   "Your current session does not cover both comparison periods.": "Текущата ви сесия не обхваща двата периода за сравнение.",
-  "Your role needs sales and receipt reprint permission.": "Вашата роля се нуждае от разрешение за продажба и препечат на разписки."
+  "Your role needs sales and receipt reprint permission.": "Вашата роля се нуждае от разрешение за продажба и препечат на разписки.",
+  "AI Assist access changed.": "AI Assist Достъпът е променен.",
+  "Invalid knowledge page.": "Невалидна страница със знания."
 }

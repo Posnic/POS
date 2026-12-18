@@ -1231,5 +1231,7 @@
   "Your account cannot record refunds through AI Assist.": "Akaunti yako haiwezi kurekodi malipo kupitiaAI Assist.",
   "Your active register changed. Preview the refund again.": "Rejista yako ya kazi ilibadilika. Angalia kurudisha tena.",
   "Your current session does not cover both comparison periods.": "Kikao chako cha sasa halifuniki vipindi vyote vya kulinganisha.",
-  "Your role needs sales and receipt reprint permission.": "Jukumu lako linahitaji ruhusa ya uuzaji na kuchapisha tena risiti."
+  "Your role needs sales and receipt reprint permission.": "Jukumu lako linahitaji ruhusa ya uuzaji na kuchapisha tena risiti.",
+  "AI Assist access changed.": "AI Assist ufikiaji umebadilika.",
+  "Invalid knowledge page.": "Ukurasa wa maarifa mbaya."
 }

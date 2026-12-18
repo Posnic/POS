@@ -1231,5 +1231,7 @@
   "Your account cannot record refunds through AI Assist.": "Ο λογαριασμός σας δεν μπορεί να καταγράψει επιστροφές χρημάτων μέσωAI Assist.",
   "Your active register changed. Preview the refund again.": "Το ενεργό μητρώο σας άλλαξε. Προεπισκόπηση της επιστροφής χρημάτων ξανά.",
   "Your current session does not cover both comparison periods.": "Η τρέχουσα συνεδρία σας δεν καλύπτει και τις δύο περιόδους σύγκρισης.",
-  "Your role needs sales and receipt reprint permission.": "Ο ρόλος σας χρειάζεται άδεια επανεκτύπωσης πωλήσεων και απόδειξης."
+  "Your role needs sales and receipt reprint permission.": "Ο ρόλος σας χρειάζεται άδεια επανεκτύπωσης πωλήσεων και απόδειξης.",
+  "AI Assist access changed.": "AI Assist Η πρόσβαση άλλαξε.",
+  "Invalid knowledge page.": "Μη έγκυρη σελίδα γνώσεων."
 }

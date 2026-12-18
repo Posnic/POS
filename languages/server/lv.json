@@ -1231,5 +1231,7 @@
   "Your account cannot record refunds through AI Assist.": "Jūsu kontā nevar reģistrēt atmaksu. AI Assist",
   "Your active register changed. Preview the refund again.": "Jūsu aktīvais reģistrs mainījās. Priekšskatiet atmaksu vēlreiz.",
   "Your current session does not cover both comparison periods.": "Jūsu pašreizējā sesija neaptver abus salīdzināšanas periodus.",
-  "Your role needs sales and receipt reprint permission.": "Jūsu lomai nepieciešama pārdošanas un kvīta atkārtotas drukāšanas atļauja."
+  "Your role needs sales and receipt reprint permission.": "Jūsu lomai nepieciešama pārdošanas un kvīta atkārtotas drukāšanas atļauja.",
+  "AI Assist access changed.": "AI Assist piekļuve mainījusies.",
+  "Invalid knowledge page.": "Nederīga zināšanu lapa."
 }

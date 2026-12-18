@@ -1231,5 +1231,7 @@
   "Your account cannot record refunds through AI Assist.": "Hindi mairekord ng iyong account ang mga refund sa pamamagitan ng pagbabalikAI Assist.",
   "Your active register changed. Preview the refund again.": "Nagbago ang iyong aktibong rehistro. I-preview muli ang refundasyon.",
   "Your current session does not cover both comparison periods.": "Hindi saklaw ng iyong kasalukuyang session ang parehong mga panahon ng paghahambing.",
-  "Your role needs sales and receipt reprint permission.": "Ang iyong papel ay nangangailangan ng pahintulot sa pagbebenta at reprint ng resibo"
+  "Your role needs sales and receipt reprint permission.": "Ang iyong papel ay nangangailangan ng pahintulot sa pagbebenta at reprint ng resibo",
+  "AI Assist access changed.": "AI Assist nagbago ang access.",
+  "Invalid knowledge page.": "Hindi wastong pahina ng kaalaman."
 }

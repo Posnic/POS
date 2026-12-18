@@ -1231,5 +1231,7 @@
   "Your account cannot record refunds through AI Assist.": "Tilisi ei voi tallentaa hyvityksiäAI Assist.",
   "Your active register changed. Preview the refund again.": "Aktiivinen rekisterinne muuttui. Esikatsele hyvitystä uudelleen.",
   "Your current session does not cover both comparison periods.": "Nykyinen istuntosi ei kata molempia vertailujaksoja.",
-  "Your role needs sales and receipt reprint permission.": "Roolisi tarvitsee myynti- ja kuittien uudelleentulostusluvan."
+  "Your role needs sales and receipt reprint permission.": "Roolisi tarvitsee myynti- ja kuittien uudelleentulostusluvan.",
+  "AI Assist access changed.": "AI Assist Pääsy muuttui.",
+  "Invalid knowledge page.": "Virheellinen tietosivu."
 }

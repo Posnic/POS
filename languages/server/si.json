@@ -1231,5 +1231,7 @@
   "Your account cannot record refunds through AI Assist.": "ඔබේ ගිණුමට ආපසු ගෙවීම් වාර්තා කළ නොහැක. AI Assist",
   "Your active register changed. Preview the refund again.": "ඔබේ ක්රියාකාරී ලේඛනය වෙනස් විය. ආපසු ගෙවීම නැවත පෙරදසුන් කරන්න.",
   "Your current session does not cover both comparison periods.": "ඔබේ වර්තමාන සැසිය සංසන්දන කාල දෙකම ආවරණය නොකරයි.",
-  "Your role needs sales and receipt reprint permission.": "ඔබේ කාර්යභාරයට විකුණුම් සහ රිසිට්පත් නැවත මුද්රණ අවසරය අවශ්ය වේ."
+  "Your role needs sales and receipt reprint permission.": "ඔබේ කාර්යභාරයට විකුණුම් සහ රිසිට්පත් නැවත මුද්රණ අවසරය අවශ්ය වේ.",
+  "AI Assist access changed.": "AI Assist ප්රවේශය වෙනස් විය.",
+  "Invalid knowledge page.": "අවලංගු දැනුම පිටුව."
 }

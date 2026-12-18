@@ -1231,5 +1231,7 @@
   "Your account cannot record refunds through AI Assist.": "Reikningurinn þinn getur ekki skráð endurgreiðslur í gegnumAI Assist.",
   "Your active register changed. Preview the refund again.": "Virka skráin þín breyttist. Forskoðaðu endurgreiðsluna aftur.",
   "Your current session does not cover both comparison periods.": "Núverandi fundur þinn nær ekki yfir bæði samanburðartímabil.",
-  "Your role needs sales and receipt reprint permission.": "Hlutverk þitt þarf sölu- og kvittunarleyfi."
+  "Your role needs sales and receipt reprint permission.": "Hlutverk þitt þarf sölu- og kvittunarleyfi.",
+  "AI Assist access changed.": "AI Assist Aðgangur breyttur.",
+  "Invalid knowledge page.": "Ógild þekkingarsíða."
 }

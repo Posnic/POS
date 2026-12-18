@@ -1231,5 +1231,7 @@
   "Your account cannot record refunds through AI Assist.": "നിങ്ങളുടെ അക്കൗണ്ടിലൂടെ AI Assist റീഫണ്ടുകൾ റെക്കോർഡുചെയ്യാൻ കഴിയില്ല.",
   "Your active register changed. Preview the refund again.": "നിങ്ങളുടെ സജീവ രജിസ്റ്റർ മാറി. റീഫണ്ട് വീണ്ടും പ്രിവ്യൂ ചെയ്യുക.",
   "Your current session does not cover both comparison periods.": "നിങ്ങളുടെ നിലവിലെ സെഷൻ രണ്ട് താരതമ്യപ്പെടുത്തൽ കാലയളവുകളും ഉൾക്കൊള്ളുന്നില്ല.",
-  "Your role needs sales and receipt reprint permission.": "നിങ്ങളുടെ റോളിന് വിൽപ്പനയും രസീത് റീപ്രിന്റ് അനുമതിയും ആവശ്യമാണ്."
+  "Your role needs sales and receipt reprint permission.": "നിങ്ങളുടെ റോളിന് വിൽപ്പനയും രസീത് റീപ്രിന്റ് അനുമതിയും ആവശ്യമാണ്.",
+  "AI Assist access changed.": "AI Assist ആക്സസ് മാറ്റി.",
+  "Invalid knowledge page.": "അസാധുവായ അറിവ് പേജ്."
 }

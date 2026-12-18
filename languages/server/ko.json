@@ -1231,5 +1231,7 @@
   "Your account cannot record refunds through AI Assist.": "계정으로는 환불을 기록할 수 없습니다. AI Assist",
   "Your active register changed. Preview the refund again.": "활성 등록이 변경되었습니다.환불을 다시 확인해 보세요.",
   "Your current session does not cover both comparison periods.": "현재 세션에는 두 비교 기간이 모두 포함되지 않습니다.",
-  "Your role needs sales and receipt reprint permission.": "귀하의 역할에는 판매 및 영수증 재인쇄 권한이 필요합니다."
+  "Your role needs sales and receipt reprint permission.": "귀하의 역할에는 판매 및 영수증 재인쇄 권한이 필요합니다.",
+  "AI Assist access changed.": "AI Assist 접근 권한이 변경되었습니다.",
+  "Invalid knowledge page.": "지식 페이지가 잘못되었습니다."
 }

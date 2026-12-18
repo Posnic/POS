@@ -1231,5 +1231,7 @@
   "Your account cannot record refunds through AI Assist.": "บัญชีของคุณไม่สามารถบันทึกการคืนเงินผ่านได้ AI Assist",
   "Your active register changed. Preview the refund again.": "การลงทะเบียนที่ใช้งานอยู่ของคุณเปลี่ยนไปดูตัวอย่างการคืนเงินอีกครั้ง",
   "Your current session does not cover both comparison periods.": "เซสชันปัจจุบันของคุณไม่ครอบคลุมทั้งสองช่วงการเปรียบเทียบ",
-  "Your role needs sales and receipt reprint permission.": "บทบาทของคุณต้องการการขายและการอนุญาตพิมพ์ใบเสร็จซ้ำ"
+  "Your role needs sales and receipt reprint permission.": "บทบาทของคุณต้องการการขายและการอนุญาตพิมพ์ใบเสร็จซ้ำ",
+  "AI Assist access changed.": "AI Assist การเข้าถึงเปลี่ยนแปลง",
+  "Invalid knowledge page.": "หน้าความรู้ไม่ถูกต้อง"
 }

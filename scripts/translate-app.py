@@ -51,6 +51,16 @@ def save(path, values):
     temporary.replace(path)
 
 
+def separate_prefix(original, translated, protected, terms):
+    # TranslateDocument can drop the space after an initial translate=no span.
+    match = protected.match(original)
+    if match and match[0] in terms and original[match.end():].startswith(' ') and translated.startswith(match[0]):
+        tail = translated[match.end():]
+        if tail and tail[0].isalnum():
+            return match[0] + ' ' + tail
+    return translated
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--profile', required=True)
@@ -126,7 +136,7 @@ def main():
                     text = result.rows.get('s' + str(index), '').strip().replace('\u2013', '-').replace('\u2014', '-').replace('\u00a0', ' ')
                     if not text or sorted(TOKEN.findall(original)) != sorted(TOKEN.findall(text)):
                         raise ValueError('Changed markup/placeholder or empty translation: ' + code + ' ' + key)
-                    additions[key] = text
+                    additions[key] = separate_prefix(original, text, protected, terms)
                 values.update(additions)
                 save(path, values)
                 print(f'{code} {directory.name}: {total - len(pending)}/{total}', flush=True)

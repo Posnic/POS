@@ -1231,5 +1231,7 @@
   "Your account cannot record refunds through AI Assist.": "Tài khoản của bạn không thể ghi lại tiền hoàn lại thông quaAI Assist.",
   "Your active register changed. Preview the refund again.": "Đăng ký hoạt động của bạn đã thay đổi. Xem trước khoản hoàn lại tiền.",
   "Your current session does not cover both comparison periods.": "Phiên hiện tại của bạn không bao gồm cả hai giai đoạn so sánh.",
-  "Your role needs sales and receipt reprint permission.": "Vai trò của bạn cần có quyền in lại biên lai và bán hàng."
+  "Your role needs sales and receipt reprint permission.": "Vai trò của bạn cần có quyền in lại biên lai và bán hàng.",
+  "AI Assist access changed.": "AI Assist quyền truy cập đã thay đổi.",
+  "Invalid knowledge page.": "Trang kiến thức không hợp lệ."
 }

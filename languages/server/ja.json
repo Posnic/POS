@@ -1231,5 +1231,7 @@
   "Your account cannot record refunds through AI Assist.": "アカウントでは払い戻しを記録できません。AI Assist",
   "Your active register changed. Preview the refund again.": "アクティブレジスターが変更されました。払い戻しをもう一度プレビューしてください。",
   "Your current session does not cover both comparison periods.": "現在のセッションでは、両方の比較期間が網羅されていません。",
-  "Your role needs sales and receipt reprint permission.": "あなたの役職には販売および領収書の転載許可が必要です。"
+  "Your role needs sales and receipt reprint permission.": "あなたの役職には販売および領収書の転載許可が必要です。",
+  "AI Assist access changed.": "AI Assist へのアクセス権が変更されました。",
+  "Invalid knowledge page.": "ナレッジページが無効です。"
 }

@@ -1231,5 +1231,7 @@
   "Your account cannot record refunds through AI Assist.": "Contul dvs. nu poate înregistra rambursăriAI Assist.",
   "Your active register changed. Preview the refund again.": "Registrul dvs. activ s-a schimbat. Previzualizați din nou rambursarea.",
   "Your current session does not cover both comparison periods.": "Sesiunea dvs. curentă nu acoperă ambele perioade de comparație.",
-  "Your role needs sales and receipt reprint permission.": "Rolul dvs. are nevoie de permisiunea de retipărire a vânzărilor și a chitanțelor."
+  "Your role needs sales and receipt reprint permission.": "Rolul dvs. are nevoie de permisiunea de retipărire a vânzărilor și a chitanțelor.",
+  "AI Assist access changed.": "AI Assist Accesul a fost schimbat.",
+  "Invalid knowledge page.": "Pagina de cunoștințe nevalidă."
 }

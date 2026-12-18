@@ -1231,5 +1231,7 @@
   "Your account cannot record refunds through AI Assist.": "Ditt konto kan inte registrera återbetalningar genomAI Assist.",
   "Your active register changed. Preview the refund again.": "Ditt aktiva register har ändrats. Förhandsgranska återbetalningen igen.",
   "Your current session does not cover both comparison periods.": "Din nuvarande session täcker inte båda jämförelseperioderna.",
-  "Your role needs sales and receipt reprint permission.": "Din roll behöver försäljnings- och kvittoutskriftsbehörighet."
+  "Your role needs sales and receipt reprint permission.": "Din roll behöver försäljnings- och kvittoutskriftsbehörighet.",
+  "AI Assist access changed.": "AI Assist Åtkomst ändrad.",
+  "Invalid knowledge page.": "Ogiltig kunskapssida."
 }

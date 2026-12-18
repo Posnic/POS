@@ -1231,5 +1231,7 @@
   "Your account cannot record refunds through AI Assist.": "మీ ఖాతా ద్వారా AI Assist తిరిగి చెల్లింపులను రికార్డ్ చేయదు.",
   "Your active register changed. Preview the refund again.": "మీ క్రియాశీల రిజిస్టర్ మార్చబడింది. రీఫండ్ను మళ్లీ ప్రివ్యూ చేయండి.",
   "Your current session does not cover both comparison periods.": "మీ ప్రస్తుత సెషన్ రెండు పోలిక కాలాలను కవర్ చేయదు.",
-  "Your role needs sales and receipt reprint permission.": "మీ పాత్రకు అమ్మకాలు మరియు రసీదు పున ముద్రణ అనుమతి అవసరం."
+  "Your role needs sales and receipt reprint permission.": "మీ పాత్రకు అమ్మకాలు మరియు రసీదు పున ముద్రణ అనుమతి అవసరం.",
+  "AI Assist access changed.": "AI Assist యాక్సెస్ మార్చబడింది.",
+  "Invalid knowledge page.": "చెల్లని జ్ఞాన పేజీ."
 }

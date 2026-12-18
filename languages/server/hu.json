@@ -1231,5 +1231,7 @@
   "Your account cannot record refunds through AI Assist.": "Fiókja nem rögzítheti a visszatérítéseket. AI Assist",
   "Your active register changed. Preview the refund again.": "Az aktív nyilvántartás megváltozott. Tekintse meg újra a visszatérítést.",
   "Your current session does not cover both comparison periods.": "Az aktuális munkamenet nem terjed ki mindkét összehasonlítási időszakra.",
-  "Your role needs sales and receipt reprint permission.": "A szerepkörének értékesítési és nyugta újranyomtatási engedélyre van szüksége."
+  "Your role needs sales and receipt reprint permission.": "A szerepkörének értékesítési és nyugta újranyomtatási engedélyre van szüksége.",
+  "AI Assist access changed.": "AI Assist hozzáférés megváltozott.",
+  "Invalid knowledge page.": "Érvénytelen tudáslap."
 }

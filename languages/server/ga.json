@@ -1231,5 +1231,7 @@
   "Your account cannot record refunds through AI Assist.": "Ní féidir le do chuntas aisíocaíochtaí a thaifeadadh tríAI Assist.",
   "Your active register changed. Preview the refund again.": "D'athraigh do chlár gníomhach. Réamhamharc ar an aisíoc arís.",
   "Your current session does not cover both comparison periods.": "Ní chlúdaíonn do sheisiún reatha an dá thréimhse comparáide.",
-  "Your role needs sales and receipt reprint permission.": "Teastaíonn cead díolacháin agus athphriontála admháil ó do ról."
+  "Your role needs sales and receipt reprint permission.": "Teastaíonn cead díolacháin agus athphriontála admháil ó do ról.",
+  "AI Assist access changed.": "AI Assist athraigh rochtain.",
+  "Invalid knowledge page.": "Leathanach eolais neamhbhailí."
 }

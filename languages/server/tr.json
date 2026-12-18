@@ -1231,5 +1231,7 @@
   "Your account cannot record refunds through AI Assist.": "Hesabınız geri ödemeleri kaydedemezAI Assist.",
   "Your active register changed. Preview the refund again.": "Aktif kayıt defteriniz değişti. Geri ödemeyi tekrar önizleyin.",
   "Your current session does not cover both comparison periods.": "Mevcut oturumunuz her iki karşılaştırma dönemini de kapsamaz.",
-  "Your role needs sales and receipt reprint permission.": "Rolünüzün satış ve makbuz yeniden yazdırma iznine ihtiyacı vardır."
+  "Your role needs sales and receipt reprint permission.": "Rolünüzün satış ve makbuz yeniden yazdırma iznine ihtiyacı vardır.",
+  "AI Assist access changed.": "AI Assist erişim izinleri değişti.",
+  "Invalid knowledge page.": "Geçersiz bilgi sayfası."
 }

@@ -1231,5 +1231,7 @@
   "Your account cannot record refunds through AI Assist.": "Kontoen din kan ikke registrere refusjoner gjennomAI Assist.",
   "Your active register changed. Preview the refund again.": "Ditt aktive register endret seg. Forhåndsvis refusjonen igjen.",
   "Your current session does not cover both comparison periods.": "Din nåværende økt dekker ikke begge sammenligningsperiodene.",
-  "Your role needs sales and receipt reprint permission.": "Rollen din trenger tillatelse til å trykke på nytt salg og kvittering."
+  "Your role needs sales and receipt reprint permission.": "Rollen din trenger tillatelse til å trykke på nytt salg og kvittering.",
+  "AI Assist access changed.": "AI Assist Tilgangen endret.",
+  "Invalid knowledge page.": "Ugyldig kunnskapsside."
 }

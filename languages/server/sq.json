@@ -1231,5 +1231,7 @@
   "Your account cannot record refunds through AI Assist.": "Llogaria juaj nuk mund të regjistrojë rimbursime përmesAI Assist.",
   "Your active register changed. Preview the refund again.": "Regjistri juaj aktiv ndryshoi. Shikoni përsëri rimbursimin.",
   "Your current session does not cover both comparison periods.": "Sesioni juaj aktual nuk mbulon të dy periudhat e krahasimit.",
-  "Your role needs sales and receipt reprint permission.": "Roli juaj ka nevojë për leje për shitje dhe riprintim të faturës."
+  "Your role needs sales and receipt reprint permission.": "Roli juaj ka nevojë për leje për shitje dhe riprintim të faturës.",
+  "AI Assist access changed.": "AI Assist Aksesi ndryshoi.",
+  "Invalid knowledge page.": "Faqja e njohurive të pavlefshme"
 }
