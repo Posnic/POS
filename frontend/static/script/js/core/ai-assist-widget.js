@@ -7368,6 +7368,7 @@ $(function () {
             const bytes=Uint8Array.from(atob(body.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
             const signed=JSON.parse(new TextDecoder().decode(bytes));
             return !!signature && extra===undefined && draftId(id) && review.id===id &&
+                (signed.draft_id===undefined || signed.draft_id===id) &&
                 signed.type===type && review.type===type && signed.branch_id===String(branch) &&
                 signed.expires===Date.parse(review.expires_at) &&
                 JSON.stringify(signed.payload)===JSON.stringify(review.payload);

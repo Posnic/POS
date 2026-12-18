@@ -14173,6 +14173,10 @@ test('pending review replacement keeps expiry and rejects stale approval, change
   const first=await drafts.findOne(key);
   await post(route+'/resume',{},{status:400});
   const replacement=await post(route+'/resume',{reopen:true},{status:201});
+  for(const token of [quote.purchase_review,replacement.token]){
+    const claims=JSON.parse(Buffer.from(token.split('.')[0],'base64url').toString());
+    assert.equal(claims.draft_id,quote.purchase_action_id);
+  }
   assert.equal(replacement.expires_at,first.expires_at.toISOString());
   assert.notEqual(replacement.token,quote.purchase_review);
   await post('actions/confirm',{token:quote.purchase_review},{status:400});
@@ -14494,6 +14498,9 @@ test('purchase recovery retains a received supplier order and saves only the mis
   const prior=await orders.findOne({_id:new ObjectId(id)});
   assert.equal(prior.status,'closed');assert.equal(prior.items[0].qty_received,2);
   const resume=await post(path+'/resume',{},{status:201});
+  const claims=JSON.parse(Buffer.from(resume.token.split('.')[0],'base64url').toString());
+  assert.equal(claims.draft_id,review.purchase_action_id);
+  assert.deepEqual(claims.resume_steps,[1]);
   assert.deepEqual(resume.payload.orders.map(row=>row.supplier_name),['Cup supplier']);
   await post('actions/confirm',{token:resume.token});
   await post('actions/confirm',{token:resume.token},{status:400});
@@ -16869,13 +16876,53 @@ if(process.env.ASSIST_HANDSET_ROOT)for(const width of [320,390,667,768])test('mo
   fs.writeFileSync(path.join(dir,'MobileReport-'+width+'.json'),JSON.stringify({width,calls,widths,filtered,full,restored,labels,arcs,errors,coordinates,svgWidth,svgHeight,bounds,peak},null,2));
 });
 
+if(process.env.ASSIST_HANDSET_ROOT)for(const mismatch of ['supplier','action','operator'])test('mobile purchase review rejects mismatched '+mismatch+' before approval',async t=>{
+  await item('SEVEN',{supplier_id:new ObjectId(),supplier_name:'Drinks supplier',name:'7 Up'});
+  const shop=require('../../src/utils/mobile-shop-id')(license);
+  const staffId=String(mismatch==='operator'?new ObjectId():owner);
+  let submissions=0,reviews=0;
+  const {page,btn,dir,login}=await handsetFixture(t,390,async(route,request,pathname)=>{
+    if(pathname.endsWith('/confirm'))submissions++;
+    const res=await nativeFetch(url+pathname,{redirect:'error',method:request.method(),body:request.postData()||undefined,
+      headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'}});
+    const json=await res.json();
+    if(pathname.endsWith('/ask')){
+      // Simulate a stale response delivered after a user change or list refresh.
+      assert.ok(json.data.purchase_review);
+      assert.equal(json.data.purchase_groups[0].supplier_name,'Drinks supplier');
+      if(!reviews&&mismatch==='supplier')json.data.purchase_groups[0].supplier_name='Previous supplier';
+      if(!reviews&&mismatch==='action')json.data.purchase_action_id=String(new ObjectId());
+      reviews++;
+    }
+    return route.fulfill({status:res.status,json});
+  },String(branch),{id:shop,staffId});
+  await login();
+  await page.getByTestId('assist-question').fill('Buy 7 Up @ 8');
+  await btn('Send').click();
+  await page.getByText(/Could not verify this draft/).waitFor();
+  assert.equal(reviews,1);
+  assert.equal(await page.getByTestId('assist-purchase-save').count(),0);
+  assert.equal(await page.getByTestId('assist-purchase-review').count(),0);
+  assert.equal(submissions,0);
+  assert.equal(await db.collection('purchase_orders').countDocuments(scope),0);
+  await page.screenshot({path:path.join(dir,'MobilePO-rejected-'+mismatch+'.png')});
+  if(mismatch!=='operator'){
+    await btn('Retry').click();
+    await page.getByTestId('assist-purchase-save').waitFor();
+    assert.equal(reviews,2);
+    assert.equal(submissions,0);
+    assert.equal(await db.collection('purchase_orders').countDocuments(scope),0);
+    await page.screenshot({path:path.join(dir,'MobilePO-refreshed-'+mismatch+'.png')});
+  }
+});
+
 if(process.env.ASSIST_HANDSET_ROOT)test('mobile purchase review warns when confirmation is missing a supplier number',async t=>{
   await item('SEVEN',{supplier_id:new ObjectId(),supplier_name:'Drinks supplier',name:'7 Up'});
   await item('GUM25',{supplier_id:new ObjectId(),supplier_name:'Grocery supplier',name:'25 g Gum'});
   let confirmations=0,checks=0;
   const {page,btn,dir,login}=await handsetFixture(t,390,async(route,request,pathname)=>{
     const response=await nativeFetch(url+pathname,{redirect:'error',method:request.method(),body:request.postData()||undefined,
-      headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'}});
+      headers:{authorization:'Bearer '+token,'x-posnic-assist-scope':request.headers()['x-posnic-assist-scope'],'content-type':'application/json'}});
     const json=await response.json();
     if(pathname.endsWith('/confirm')){
       confirmations++;
@@ -16889,7 +16936,7 @@ if(process.env.ASSIST_HANDSET_ROOT)test('mobile purchase review warns when confi
       if(++checks===1)json.data.saved.pop();
     }
     await route.fulfill({status:response.status,json});
-  });
+  },String(branch),{id:require('../../src/utils/mobile-shop-id')(license),staffId:String(owner)});
   await login();
   await page.getByTestId('assist-question').fill('Buy 7 Up @ 8 and twenty-one 25 grams Gum at INR 2.50 each');
   await btn('Send').click();
@@ -16916,11 +16963,11 @@ if(process.env.ASSIST_HANDSET_ROOT)for(const width of [320,390,667,768])test('mo
   const orders=db.collection('purchase_orders'),trace=[],errors=[];
   const {page,btn,dir,login}=await handsetFixture(t,width,async(route,request,pathname,body)=>{
     const res=await nativeFetch(url+pathname,{redirect:'error',method:request.method(),body:request.postData()||undefined,
-      headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'}});
+      headers:{authorization:'Bearer '+token,'x-posnic-assist-scope':request.headers()['x-posnic-assist-scope'],'content-type':'application/json'}});
     const json=await res.json(),data=json.data;
     trace.push({pathname,status:res.status,question:body.question,answer:data?.answer,groups:data?.purchase_groups,saved:data?.output?.purchase_orders?.map(o=>o.po_id)});
     await route.fulfill({status:res.status,json});
-  });
+  },String(branch),{id:require('../../src/utils/mobile-shop-id')(license),staffId:String(owner)});
   page.on('pageerror',e=>errors.push(e.message));
   await login();
   const question='Buy 7 Up @ 8 and twenty-one 25 grams Gum at INR 2.50 each';

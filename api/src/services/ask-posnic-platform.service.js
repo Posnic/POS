@@ -863,7 +863,8 @@ async function createDraft(req, type, payload) {
   const s = scope(req);
   const nonce = crypto.randomBytes(16).toString('hex');
   const expires = Date.now() + 10 * 60 * 1000;
-  const body = Buffer.from(JSON.stringify({ ...s, type, payload, nonce, expires })).toString(
+  const draftId = new ObjectId();
+  const body = Buffer.from(JSON.stringify({ ...s, draft_id: String(draftId), type, payload, nonce, expires })).toString(
     'base64url'
   );
   const token = `${body}.${sign(body)}`;
@@ -871,6 +872,7 @@ async function createDraft(req, type, payload) {
   const result = await (
     await collection('ask_posnic_action_drafts')
   ).insertOne({
+    _id: draftId,
     ...s,
     type,
     payload,
@@ -925,6 +927,8 @@ async function confirmDraft(req, token, execute) {
       license: s.license,
       branch_id: s.branch_id,
       user_id: s.user_id,
+      // Older pending tokens are still scoped by their unique nonce until expiry.
+      ...(decoded.draft_id !== undefined && { _id: new ObjectId(decoded.draft_id) }),
       nonce: { $eq: decoded.nonce },
       type: { $eq: decoded.type },
       expires_at: { $gt: now() },
@@ -1070,7 +1074,7 @@ async function resumeDraft(req, id, validate, reopen=false) {
       throw new Error('A saved record exists. Check the action status before continuing.');
     await validate(payload,type);
     const nonce=crypto.randomBytes(16).toString('hex');
-    const body=Buffer.from(JSON.stringify({...s,type,payload,nonce,expires:expires_at.getTime()})).toString('base64url');
+    const body=Buffer.from(JSON.stringify({...s,draft_id:String(draft._id),type,payload,nonce,expires:expires_at.getTime()})).toString('base64url');
     const token=body+'.'+sign(body);
     if(token.length>MAX_ACTION_TOKEN)throw new Error('Split this action into smaller drafts.');
     const updated=await drafts.updateOne({_id:draft._id,...s,type,status:'pending',nonce:draft.nonce,
@@ -1104,7 +1108,7 @@ async function resumeDraft(req, id, validate, reopen=false) {
   const nonce = crypto.randomBytes(16).toString('hex'),
     expires = Date.now() + 10 * 60 * 1000;
   const body = Buffer.from(
-    JSON.stringify({ ...s, type: draft.type, payload, resume_steps: remaining, nonce, expires })
+    JSON.stringify({ ...s, draft_id: String(draft._id), type: draft.type, payload, resume_steps: remaining, nonce, expires })
   ).toString('base64url');
   const token = `${body}.${sign(body)}`;
   if (token.length > MAX_ACTION_TOKEN) throw new Error('Split this action into smaller drafts.');
