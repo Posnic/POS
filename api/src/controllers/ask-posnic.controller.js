@@ -1835,7 +1835,10 @@ class AskPosnicController {
         if(intent==='purchase_budget'){
           const plan=await require('../services/ai-assist-purchase-budget').plan(req,model,planning,question,followup.planning);
           const data={intent,period:'reorder_planning',mode:'direct',conversation_id:conversationId,...plan};
+          // A saved report can seed a new plan, but cannot reopen the live editor.
+          delete data.budget_review;
           await platform.saveMessage(req,conversationId,'assistant',data);
+          if(plan.budget_review && purchaseOrdersAllowed(req,preferences))data.budget_review=plan.budget_review;
           await platform.audit(req,'question',{intent:data.intent,plan:planning,report:plan.source});
           return res.json({type:'success',data});
         }

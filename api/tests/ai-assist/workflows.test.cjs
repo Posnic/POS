@@ -32665,6 +32665,122 @@ test('profit drivers reconcile rising revenue, returns and higher costs without 
     scope,question,records,costs,report,comparison,follow,opposite,extra,mixed,excluded,missing},null,2));
 });
 
+async function budgetFixture(t){
+  const prefs=db.collection('ask_posnic_preferences'),key={license:String(license)};
+  const previous=await prefs.findOneAndUpdate(key,{$addToSet:{allowed_actions:'purchase_order'}},{upsert:true});
+  t.after(()=>previous?prefs.replaceOne(key,previous):prefs.deleteOne(key));
+  const products=[],items=[];
+  for(const [name,cost,sold,unit] of [['Tea',40,12,'pack'],['Coffee',60,12,'pack'],['Cocoa',10,3,'pack'],['Milk',20,5,'bottle'],['Juice',50,0,'bottle']]){
+    const id=await item(name,{name,unit,available_quantity:0,reorder_point:5,company_price:cost,
+      supplier_name:name+' Supply',supplier_id:new ObjectId()});
+    if(sold)items.push({item_id:id,item_quantity:sold});
+    products.push(id);
+  }
+  await db.collection('sales').insertOne({...scope,date:new Date(Date.now()-2*86400000),
+    sale_process:'Add',payment_status:'Paid',items});
+  return {products,question:'Prepare purchase orders for fast-moving products within ₹350.'};
+}
+
+test('purchase budget edits bind tied leaders by unit and reject stale or excessive quantities',async t=>{
+  const {products,question}=await budgetFixture(t);
+  const report=await ask(question);
+  assert.equal(report.intent,'purchase_budget',JSON.stringify(report));
+  const {budget_review:review,scope:plan}=report;
+  assert.deepEqual(review.products.map(p=>p.id),[products[3],products[0],products[1]].map(String));
+  const revised=await post('ask',{conversation_id:report.conversation_id,question:'What about ₹1 lakh?'});
+  assert.equal(revised.scope.budget.limit,10000000);
+  assert.deepEqual(revised.budget_review.products,review.products);
+  const draft=(quantities,status=201)=>post('actions/draft',{type:'purchase_order',payload:{source:'demand',
+    budget:{...plan.budget,version:1,snapshot:review.snapshot,quantities}}},{status});
+  for(const invalid of [[5,5,5],[1,-1,0],[1,0.5,0],[6,0,0],[],[0,0,0],[1,0,'1']])await draft(invalid,400);
+  for(const change of [{limit:50000},{fast:false},{currency:'USD'},{snapshot:'b'.repeat(64)}])
+    await post('actions/draft',{type:'purchase_order',payload:{source:'demand',
+      budget:{...plan.budget,version:1,snapshot:review.snapshot,quantities:[2,3,0],...change}}},{status:400});
+  const preview=await draft([2,3,0]);
+  const orders=db.collection('purchase_orders');
+  assert.equal(await orders.countDocuments(scope),0);
+  assert.equal(preview.payload.orders.length,2);
+  assert.deepEqual(preview.payload.orders.map(o=>o.items[0].qty_ordered),[2,3]);
+  await db.collection('items').updateOne({_id:products[0]},{$set:{company_price:45}});
+  await draft([2,3,0],400);
+  await post('actions/confirm',{token:preview.token},{status:400});
+  assert.equal(await orders.countDocuments(scope),0);
+  await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$pull:{allowed_actions:'purchase_order'}});
+  const readonly=await ask('Prepare purchase orders for fast-moving products within ₹1 lakh.');
+  assert.equal(readonly.intent,'purchase_budget',JSON.stringify(readonly));
+  assert.equal(readonly.scope.budget.fast,true);
+  assert.equal(readonly.scope.budget.limit,10000000);
+  assert.ok(!readonly.budget_review);
+});
+
+if(process.env.ASSIST_BUDGET_EDITOR)for(const width of [320,390,768,1440])
+test('editable budget validates supplier totals and saves only approved quantities at '+width,async t=>{
+  const dir=process.env.ASSIST_BUDGET_EDITOR;
+  const {products,question}=await budgetFixture(t);
+  const orders=db.collection('purchase_orders');
+  const snapshot=async()=>({orders:await orders.countDocuments(scope),
+    stock:await Promise.all(products.map(async _id=>(await db.collection('items').findOne({_id})).available_quantity))});
+  const before=await snapshot();
+  const {page,panel,waitText,audit}=await openReviewWidget(t,width,dir,question,false);
+  const editor='.assist-budget',fields=editor+' input',button=editor+' button';
+  const screens=[];
+  const capture=async stage=>{
+    const name='Plan-'+width+'-'+stage+'.png';
+    if(['edited','blocked'].includes(stage))
+      await page.$eval('.assist-budget',e=>e.scrollIntoView({block:'end'}));
+    await panel.screenshot({path:path.join(dir,name)});
+    screens.push(name);
+    await audit('budget-'+stage);
+  };
+  await page.waitForSelector(fields,{timeout:4500}).catch(async()=>assert.fail(await page.$eval('.assist-feed',e=>e.innerText)));
+  assert.equal(await page.$eval(editor,e=>e.scrollWidth<=e.clientWidth+1),true);
+  await page.evaluate(()=>[...document.querySelectorAll('.assist-record-actions button')].find(b=>b.textContent==='Adjust quantities').focus());
+  await page.keyboard.press('Enter');
+  assert.ok(await page.$eval(fields,e=>document.activeElement===e));
+  assert.deepEqual(await page.$$eval(fields,els=>els.map(e=>e.value)),['5','5','0']);
+  const fill=values=>page.$$eval(fields,(els,values)=>els.forEach((e,i)=>{
+    e.value=values[i];e.dispatchEvent(new Event('input',{bubbles:true}));
+  }),values);
+  for(const values of [[0,0,0],[0,5.5,0],[1,6,0],[5,5,5]]){
+    await fill(values);
+    assert.ok(await page.$eval(button,b=>b.disabled));
+  }
+  await waitText(editor,'Over budget by INR 250.00');
+  await capture('blocked');
+  for(const quantity of ['2','3','0']){
+    await page.keyboard.press('Home');
+    await page.keyboard.down('Shift');await page.keyboard.press('End');await page.keyboard.up('Shift');
+    await page.keyboard.type(quantity);
+    await page.keyboard.press('Tab');
+  }
+  await waitText(editor,'INR 160.00 of INR 350.00');
+  await capture('edited');
+  await page.click(button);
+  const save='.assist-feed > .assist-purchase-approval [data-pending-change]';
+  await page.waitForSelector(save,{timeout:4000}).catch(async()=>assert.fail(await page.$eval('.assist-feed',e=>e.innerText)));
+  await page.click('.assist-feed > .assist-purchase-approval button:last-child');
+  await fill([1,3,0]);
+  await page.click(button);
+  await page.waitForSelector(save);
+  await waitText('.assist-feed','Drafts total · INR 140.00 of 350.00');
+  const reviewed=await snapshot();
+  assert.deepEqual(reviewed,before);
+  await capture('review');
+  await page.$eval(save,b=>{b.click();b.click()});
+  await waitText('.assist-feed','Purchase order drafts saved.');
+  const saved=await orders.find({...scope,status:'draft'}).sort({grand_total:1}).toArray();
+  const actual=saved.map(o=>[String(o.items[0].item_id),o.items[0].qty_ordered,o.grand_total,o.items.length]);
+  assert.deepEqual(actual,[[String(products[3]),1,20,1],[String(products[0]),3,120,1]]);
+  const after=await snapshot();
+  assert.deepEqual(after,{orders:2,stock:before.stock});
+  await capture('saved');
+  const calls=await page.evaluate(()=>window.events.filter(e=>e.route.startsWith('ask-posnic/actions/'))
+    .map(e=>({route:e.route,status:e.status,quantities:e.body?.payload?.budget?.quantities})));
+  assert.deepEqual(calls.map(c=>c.route),['ask-posnic/actions/draft','ask-posnic/actions/draft','ask-posnic/actions/confirm']);
+  const answer=await page.evaluate(()=>window.events.find(e=>e.route==='ask-posnic/ask').response.answer);
+  fs.writeFileSync(path.join(dir,'Plan-'+width+'.json'),JSON.stringify({width,question,answer,products,before,reviewed,after,actual,calls,screens},null,2));
+});
+
 test('budgeted purchasing allocates full shortages before partial lines and rechecks live costs',async()=>{
   const inputs=[
     ['SOAP',0,5,60],['TEA',0,4,40],['MILK',1,5,20],['RICE',2,8,30],['UNKNOWN',0,3,null],

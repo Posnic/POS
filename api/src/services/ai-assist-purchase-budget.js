@@ -1,6 +1,7 @@
 'use strict';
 
 const {policy,toMinor,fromMinor}=require('../utils/currency');
+const velocity=/\b(?:fast(?:est)?[- ](?:moving|selling)|fast movers?|top[- ]selling|best[- ]selling)(?:\s+(?:items?|products?|skus?|stock))?\b/i;
 const currencies=new Set(Intl.supportedValuesOf('currency'));
 function moneyMention(text){
   return /(?:₹|€|£|\$|\brs\.?)\s*\d|\d\s*(?:rupees?|dollars?|euros?)\b/i.test(text)
@@ -23,7 +24,8 @@ function matches(text){
 function parse(text,currency,previous){
   const code=currency.currencyCode;
   if(!code)return {error:'Set the outlet currency before planning purchases.'};
-  const clean=text.replace(/\b(?:for\s+)?(?:the\s+)?(?:next|last|past|previous)\s+\d+\s+(?:days?|weeks?)\b/gi,'').trim();
+  const clean=text.replace(/\bcreate\s+(?=(?:draft\s+)?purchase orders?\b)/i,'prepare ')
+    .replace(velocity,'all products').replace(/\b(?:for\s+)?(?:the\s+)?(?:next|last|past|previous)\s+\d+\s+(?:days?|weeks?)\b/gi,'').trim();
   const amounts=clean.match(/\d(?:[\d,]*\d)?(?:\.\d+)?/g)||[];
   if(!amounts.length && previous && previous.currency===code && !matches(text) &&
       Number.isSafeInteger(previous.limit) && previous.limit>0)return {limit:previous.limit};
@@ -73,6 +75,50 @@ function allocate(rows,limit,currency){
   return {lines,left};
 }
 
+// Compare like units among shortages only. Include ties and exclude dormant products.
+function eligible(rows,fast){
+  if(!fast)return rows;
+  const best=new Map();
+  for(const r of rows)best.set(r.unit,Math.max(best.get(r.unit)||0,r.sold));
+  return rows.filter(r=>r.sold>0 && r.sold===best.get(r.unit));
+}
+
+function snapshot(model,lines,limit,code,fast,plan){
+  const key=require('../db/tenant-context').currentSecret('SESSION_SECRET',process.env.ASK_POSNIC_ACTION_SECRET || undefined);
+  return require('crypto').createHmac('sha256',key).update(JSON.stringify([
+    'purchase-budget-v1',model.licenseId,model.branchId,
+    limit,code,fast,plan.from,plan.to,plan.coverage_days,lines.map(l=>l.r.planning_fingerprint)
+  ])).digest('hex');
+}
+
+async function select(model,result,budget){
+  const {limit,currency:code,fast,version,quantities}=budget||{};
+  if(version!==1 || Object.keys(budget).length!==6 || !Number.isSafeInteger(limit) || limit<=0 || typeof fast!=='boolean' ||
+      !Array.isArray(quantities) || !quantities.length || quantities.length>500 || result.count!==result.rows.length)
+    throw Error('Refresh the purchase budget and select quantities.');
+  const branch=await (await model.getCollection('branches')).findOne({_id:model.branchId,license:model.licenseId});
+  if(!branch)throw Error('Select an active outlet.');
+  const currency=policy(branch);
+  if(code!==currency.currencyCode || currency.currencyDigits!==2)
+    throw Error('Check the outlet currency before preparing purchase orders.');
+  const {lines}=allocate(eligible(result.rows,fast),limit,currency);
+  if(lines.length!==quantities.length || budget.snapshot!==snapshot(model,lines,limit,code,fast,result.plan))
+    throw Error('Demand, stock, supplier or costs changed. Refresh the purchase budget.');
+  const selected=[];
+  let left=limit;
+  for(const [i,{r,qty,unit}] of lines.entries()){
+    const amount=quantities[i];
+    if(!Number.isSafeInteger(amount) || amount<0 || amount>qty || (amount && (!unit || !r.supplier_name)))
+      throw Error('Check quantities, suppliers and costs before preparing orders.');
+    if(!amount)continue;
+    left-=amount*unit;
+    if(left<0)throw Error('The selected quantities exceed the purchase budget.');
+    selected.push({...r,qty_ordered:amount});
+  }
+  if(!selected.length)throw Error('Choose at least one product to order.');
+  return selected;
+}
+
 async function plan(req,model,settings,question,prior){
   const {branchId,licenseId}=req.tenantContext;
   const branch=await req.db.collection('branches').findOne({_id:branchId,license:licenseId});
@@ -84,22 +130,30 @@ async function plan(req,model,settings,question,prior){
   if(error)return clarify(error);
   const result=await require('./ask-posnic-reorder.service').read(model,settings);
   if(result.count!==result.rows.length)return clarify('More than 500 items need stock. Review the full reorder list before allocating this budget.');
-  const {lines,left}=allocate(result.rows,limit,currency);
+  const fast=velocity.test(question) || prior?.budget?.fast===true;
+  const {lines,left}=allocate(eligible(result.rows,fast),limit,currency);
+  const filter=fast?'Top sellers among products that need stock, ranked separately by unit. Ties included. ':'';
   const money=n=>fromMinor(n,currency).toFixed(currency.currencyDigits);
   const full=lines.filter(l=>l.buy===l.qty).length;
   const missing=lines.filter(l=>!l.unit).length;
+  const unassigned=lines.filter(l=>l.buy && !l.r.supplier_name).length;
   const partial=lines.filter(l=>l.buy && l.buy<l.qty).length;
-  return {scope:{...result.plan,branch_id:String(branchId),outlet:branch.branch_name,budget:{currency:code,limit}},
+  return {scope:{...result.plan,branch_id:String(branchId),outlet:branch.branch_name,budget:{currency:code,limit,fast}},
+    ...(currency.currencyDigits===2 && lines.some(l=>l.unit && l.r.supplier_name)?{
+      budget_review:{version:1,snapshot:snapshot(model,lines,limit,code,fast,result.plan),
+        products:lines.map(({r})=>({id:r.item_id,supplier:r.supplier_name}))}
+    }:{}),
     source:'Outlet purchase costs, tracked stock, synced sales and incoming orders',link:'#/purchaseorders',
-    answer:(lines.length?'Estimated spend '+code+' '+money(limit-left)+' of '+money(limit)+'. '+full+' fully covered, '+partial+' partly funded and '+(lines.length-full-partial)+' deferred.':
+    answer:filter+(lines.length?'Estimated spend '+code+' '+money(limit-left)+' of '+money(limit)+'. '+full+' fully covered, '+partial+' partly funded and '+(lines.length-full-partial)+' deferred.':
       'No eligible items need replenishment.')+' '+money(left)+' '+code+' remains. No order was created.'+
+      (unassigned?' Assign suppliers to '+unassigned+' funded products before ordering them.':'')+
       (missing?' '+missing+' items need a valid purchase cost.':'')+(result.excluded?' '+result.excluded+' invalid stock records excluded.':''),
     ...(lines.length?{presentation:{version:1,layout:'stockPlanning',paginate:true,currency:code,
       warning:'Estimate before tax and shipping. Budget '+money(limit)+' '+code+'. '+result.excluded+' stock records excluded.',
-      title:'Purchase plan · '+code,stats:[['Budget',money(limit)],['Estimated spend',money(limit-left)],['Unallocated',money(left)],['Fully covered',full+' / '+lines.length]],
+      title:(fast?'Fast-moving products · ':'Purchase plan · ')+code,stats:[['Budget',money(limit)],['Estimated spend',money(limit-left)],['Unallocated',money(left)],['Fully covered',full+' / '+lines.length]],
       columns:['Item','Need','Buy','Unit cost','Spend','Status'],
       rows:lines.map(({r,qty,buy,unit})=>[r.item_name+(r.barcode_id?' · '+r.barcode_id:'')+(r.unit?' ('+r.unit+')':''),qty,buy,unit?money(unit):'—',money(buy*unit),
         !unit?'Check cost':!buy?'Deferred':buy<qty?'Partial':'Covered']),
       note:'Next '+settings.coverage_days+' days based on '+settings.lookback_days+' days of sales, reorder levels, stock and incoming orders. Whole units, stockouts first, then lowest full-line cost. Remaining funds cover partial lines. Check supplier prices, tax and shipping before ordering.'}}:{})};
 }
-module.exports={allocationTopic,matches,follow,plan,allocate,parse};
+module.exports={select,allocationTopic,matches,follow,plan,allocate,parse};

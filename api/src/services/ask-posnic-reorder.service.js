@@ -380,7 +380,10 @@ async function prepare(model, input, at = new Date()) {
   if (result.count > result.rows.length)
     throw new Error('This plan exceeds the review limit. Prepare orders in Purchasing.');
   let selected = result.rows;
-  if (Object.prototype.hasOwnProperty.call(input, 'item_ids')) {
+  if (Object.prototype.hasOwnProperty.call(input, 'budget')) {
+    if (input.item_ids !== undefined) throw new Error('Use only the reviewed budget quantities.');
+    selected = await require('./ai-assist-purchase-budget').select(model,result,input.budget);
+  } else if (Object.prototype.hasOwnProperty.call(input, 'item_ids')) {
     const ids = input.item_ids;
     if (!Array.isArray(ids) || !ids.length || ids.length > 500 ||
         !ids.every(id => typeof id === 'string' && /^[a-f0-9]{24}$/.test(id)) ||
@@ -420,6 +423,7 @@ async function prepare(model, input, at = new Date()) {
     orders: [...groups.values()],
     skipped_without_supplier: skipped,
     plan: result.plan,
+    ...(input.budget ? {budget:input.budget} : {}),
     eligible_count: selected.length,
     planned_count: selected.length - skipped.length,
   };
@@ -428,7 +432,10 @@ async function prepare(model, input, at = new Date()) {
 async function validate(model, payload) {
   if (!payload.plan?.as_of) throw new Error('Prepare a fresh reorder plan.');
   const result = await read(model, payload.plan, new Date(payload.plan.as_of));
-  const byId = new Map(result.rows.map((row) => [row.item_id, row]));
+  const selected = payload.budget
+    ? await require('./ai-assist-purchase-budget').select(model,result,payload.budget)
+    : result.rows;
+  const byId = new Map(selected.map((row) => [row.item_id, row]));
   for (const order of payload.orders || [])
     for (const row of order.items || []) {
       const current = byId.get(row.item_id);
@@ -436,6 +443,7 @@ async function validate(model, payload) {
         !current ||
         current.planning_fingerprint !== row.planning_fingerprint ||
         current.qty_ordered !== row.qty_ordered ||
+        current.unit_cost !== row.unit_cost ||
         current.supplier_id !== order.supplier_id ||
         current.supplier_name !== order.supplier_name
       )

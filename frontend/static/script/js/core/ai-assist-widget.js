@@ -6802,12 +6802,124 @@ $(function () {
         });
         return button;
     }
+    function budgetEditor(report,revision,pending){
+        const {scope,presentation:view,budget_review:review}=report;
+        const budget=scope?.budget,products=review?.products;
+        const valid=revision===turn && access.cloud && access.mode!=='read' && scope?.branch_id===String(branch) &&
+            view?.version===1 && view.layout==='stockPlanning' && Array.isArray(view.rows) && review.version===1 &&
+            /^[a-f0-9]{64}$/.test(review.snapshot) && Number.isSafeInteger(budget?.limit) && budget.limit>0 &&
+            typeof budget.fast==='boolean' && /^[A-Z]{3}$/.test(budget.currency) && budget.currency===view.currency &&
+            Array.isArray(products) && products.length>0 && products.length<=500 && products.length===view.rows.length &&
+            products.every((p,i)=>{
+                const row=view.rows[i];
+                return /^[a-f0-9]{24}$/.test(p?.id) && typeof p.supplier==='string' && Array.isArray(row) && row.length===6 &&
+                    typeof row[0]==='string' && Number.isSafeInteger(row[1]) && row[1]>0 &&
+                    Number.isSafeInteger(row[2]) && row[2]>=0 && row[2]<=row[1] &&
+                    (row[3]==='—' ? !row[2] : typeof row[3]==='string' && /^\d+\.\d{2}$/.test(row[3]) &&
+                        Number.isSafeInteger(Number(row[3].replace('.',''))*row[1]));
+            }) && new Set(products.map(p=>p.id)).size===products.length;
+        if(!valid)return;
+        const summary=pending.nextAll('.assist-business-report').first();
+        if(!summary.length)return;
+        const jump=$('<div class="assist-record-actions">').insertBefore(summary);
+        const card=$('<section class="assist-budget" aria-label="Purchase quantities">').appendTo(feed);
+        const money=cents=>budget.currency+' '+(cents/100).toFixed(2);
+        $('<strong>').text('Adjust purchase quantities').appendTo(card);
+        $('<small>').text('Whole units · Before tax and shipping · Set to zero to skip').appendTo(card);
+        const list=$('<div class="assist-budget-lines">').appendTo(card);
+        const fields=products.map((p,i)=>{
+            const [name,need,buy,price]=view.rows[i];
+            const row=$('<label>').appendTo(list);
+            const info=$('<span>').text(name).appendTo(row);
+            const enabled=Boolean(p.supplier && price!=='—');
+            $('<small>').text(!enabled?'Check cost or supplier in Items':p.supplier+' · '+price+' each · Need '+need).appendTo(info);
+            const field=$('<input inputmode="numeric" autocomplete="off">').prop('disabled',!enabled)
+                .val(enabled?buy:0).attr('aria-label','Order quantity for '+name).appendTo(row);
+            return {field,need,enabled,unit:enabled?Number(price.replace('.','')):0};
+        });
+        const status=$('<div role="status">').appendTo(card);
+        const controls=$('<div class="assist-purchase-approval">').appendTo(card);
+        function update(){
+            let spend=0;
+            const quantities=fields.map(({field,unit,need,enabled})=>{
+                const raw=field.val().trim(),n=Number(raw);
+                const ok=/^\d+$/.test(raw) && n<=need && (enabled || !n);
+                field.attr('aria-invalid',String(!ok));
+                if(ok)spend+=n*unit;
+                return ok?n:null;
+            });
+            const problem=quantities.includes(null)?'Use whole quantities up to the amount needed.':
+                !spend?'Choose at least one product.':!Number.isSafeInteger(spend)?'Check order totals.':
+                spend>budget.limit?'Over budget by '+money(spend-budget.limit):'';
+            status.text(problem||money(spend)+' of '+money(budget.limit)+' · '+money(budget.limit-spend)+' left');
+            status.toggleClass('assist-budget-error',!!problem);
+            if(problem)button.attr('data-filtered-batch','');
+            else button.removeAttr('data-filtered-batch');
+            refreshApprovalButtons();
+            return problem?null:quantities;
+        }
+        const button=approvalButton(controls,'Review orders',revision,async()=>{
+            const quantities=update();
+            if(!quantities || scope.branch_id!==String(branch))throw Error('Refresh the purchase plan.');
+            const selection={version:1,snapshot:review.snapshot,limit:budget.limit,currency:budget.currency,fast:budget.fast,quantities};
+            const estimate=status.text();
+            status.text('Rechecking stock, supplier costs and budget…');
+            fields.forEach(({field})=>field.prop('disabled',true));
+            const resume=()=>{
+                status.text(estimate);
+                fields.forEach(({field,enabled})=>field.prop('disabled',!enabled));
+            };
+            try{
+                await reviewPurchases({source:'demand',lookback_days:scope.lookback_days,coverage_days:scope.coverage_days,
+                    budget:selection,products,rows:view.rows},scope,revision,null,()=>{
+                    resume();
+                    button.attr('data-pending-change','');
+                    update();
+                    list.find('input:enabled').first().trigger('focus');
+                });
+                status.text(estimate);
+            }catch(error){resume();throw error;}
+        });
+        $('<button type="button">').text('Adjust quantities').appendTo(jump).on('click',()=>{
+            const field=list.find('input:enabled').first();
+            if(field.length)field.trigger('focus');
+            card[0].scrollIntoView({block:'start'});
+        });
+        list.on('input',update);
+        update();
+    }
     async function reviewPurchases(action,scope,revision,itemIds,revise){
         const draft=await request('actions/draft',{type:'purchase_order',payload:{
             ...(itemIds ? {item_ids:itemIds} : {}),
+            ...(action.budget ? {budget:action.budget} : {}),
             source:action.source||'low_stock',schedule_id:action.schedule_id,lookback_days:action.lookback_days,coverage_days:action.coverage_days
         }});
         if(revision!==turn)return;
+        let budgetLabel;
+        if(action.budget){
+            const {quantities,limit}=action.budget;
+            const ids=new Map(action.products.map((p,i)=>[p.id,i]).filter(([,i])=>quantities[i]));
+            let left=limit;
+            if(!Array.isArray(draft.payload?.orders) || !draft.payload.orders.length || draft.payload.skipped_without_supplier?.length!==0)
+                throw Error('Refresh the purchase plan and check suppliers.');
+            for(const order of draft.payload.orders){
+                if(!Array.isArray(order.items) || !order.items.length)throw Error('Check the supplier order.');
+                const start=left;
+                for(const item of order.items){
+                    const i=ids.get(item.item_id);
+                    const unit=Math.round(item.unit_cost*100);
+                    if(i===undefined || item.qty_ordered!==quantities[i] || order.supplier_name!==action.products[i].supplier ||
+                        Number(action.rows[i][3])!==item.unit_cost || unit<=0 || unit/100!==item.unit_cost || !Number.isSafeInteger(unit*item.qty_ordered))
+                        throw Error('The purchase review differs from your selection.');
+                    ids.delete(item.item_id);
+                    left-=unit*item.qty_ordered;
+                }
+                if(order.order_total_cents!==undefined && order.order_total_cents!==start-left)
+                    throw Error('Check the supplier order total.');
+            }
+            if(ids.size || left<0)throw Error('Check the purchase budget and selected products.');
+            budgetLabel='Drafts total · '+action.budget.currency+' '+((limit-left)/100).toFixed(2)+' of '+(limit/100).toFixed(2);
+        }
         if(itemIds){
             const requested=new Set(itemIds);
             const lines=draft.payload.orders.flatMap(order=>order.items);
@@ -6843,6 +6955,7 @@ $(function () {
             line('Reviewed '+draft.payload.planned_count+' of '+draft.payload.eligible_count+' suggested items.');
         }
         const controls=$('<div class="assist-purchase-approval">').appendTo(feed);
+        if(budgetLabel)$('<strong>').css('flex-basis','100%').text(budgetLabel).appendTo(controls);
         const save=purchaseApproval(controls,{purchase_review:draft.token,purchase_action_id:draft.id,
             purchase_order_count:draft.payload.orders.length},revision);
         if(revise){
@@ -9363,6 +9476,7 @@ $(function () {
                     draftLinks(feed,{quotation:saved.output.quotation});
                 });
             }
+            if(r.intent==='purchase_budget' && r.budget_review)budgetEditor(r,revision,pending);
             if(r.action?.type==='stock_count'){
                 approvalButton(feed,r.action.label,revision,async()=>{
                     const draft=await request('actions/draft',{type:'stock_count'});
