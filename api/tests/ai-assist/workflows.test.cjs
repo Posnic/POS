@@ -54,7 +54,7 @@ before(async()=>{
   app.use('/api/quotes',require('../../src/routes/quotes.routes'));
   app.use('/api/invoices',require('../../src/routes/invoices.routes'));
   if(process.env.EXCEL_REVIEW_DIR)app.get('/script/lazy/assist-jszip.js',(_,res)=>res.sendFile(path.resolve(__dirname,'../../../frontend/node_modules/jszip/dist/jszip.min.js'),{dotfiles:'allow'}));
-  if(process.env.STALE_TILL_WEB||process.env.ASSIST_DAMAGE_EXPORT||process.env.ASSIST_SETTING_WEB||process.env.ASSIST_FEATURE_WEB||process.env.ASSIST_PICKER_WEB||process.env.RECEIPT_BROWSER_DIR||process.env.ASSIST_SESSION_WEB||process.env.TAX_DESKTOP||process.env.BUSY_AUDIT_UI||process.env.BUNDLE_BROWSER||process.env.RESTORE_UI||process.env.DUPLICATE_UI_DIR||process.env.MERGE_GUARD_DIR||process.env.ASSIST_MANAGER_WEB||process.env.ASSIST_SHOP_PROOF||process.env.LINK_TAX_WEB||process.env.NET_MARGIN_WEB||process.env.VAL_DETAIL_DIR||process.env.ASSIST_RANK_DIR||process.env.ASSIST_LIMIT_DIR||process.env.COUPON_BROWSER||process.env.PROMO_SCREENS||process.env.ASSIST_SHEET_UX||process.env.EXCEL_REVIEW_DIR||process.env.CSV_REVIEW||process.env.EXPENSE_WEB||process.env.ACCOUNT_WEB||process.env.TAX_WEB||process.env.REGISTER_WEB||process.env.SCHEDULE_LIMIT_WEB||process.env.SCHEDULE_PREVIEW_WEB||process.env.OPS_WEB||process.env.REC_WEB||process.env.PERSONAL_WEB||process.env.PRICE_WEB||process.env.PRODUCT_WEB||process.env.SETTLEMENT_WEB||process.env.FLOW_WEB||process.env.PROFIT_WEB||process.env.EARNINGS_WEB||process.env.HEALTH_WEB||process.env.OUTLOOK_WEB||process.env.BUSINESS_WEB||process.env.ASSIST_PROFILE_UI||process.env.ASSIST_TRENDS_UI||process.env.ASSIST_EDIT_FOCUS||process.env.ASSIST_WALLET_UI||process.env.ASSIST_MATCH_UI||process.env.ASSIST_INACTIVE_UI||process.env.ASSIST_VISIT_UI||process.env.VISIT_WEB||process.env.DAY_PDF_UI||process.env.RECEIPT_UI||process.env.DASH_BENCH||process.env.CART_TIMINGS||process.env.SHARE_UI||process.env.CUSTOMER_UI||process.env.ASSIST_TENDER_GUARD||process.env.TENDER_WEB||process.env.DEAL_WEB||process.env.HISTORY_LOSS_DIR||process.env.ASSIST_HISTORY_DIR||process.env.ASSIST_LIBRARY_WEB||process.env.ASSIST_TILL_DIR||process.env.ASSIST_DESKTOP_DIR||process.env.ASSIST_FIELD_UI||process.env.ASSIST_RECHECK_DIR||process.env.ASSIST_PRINT_WEB||process.env.SUPPLIER_RETURN_WEB||process.env.ASSIST_REPLY_WEB||process.env.ASSIST_VARIANCE_WEB||process.env.ASSIST_CONTEXT_WEB||process.env.ASSIST_ACTIVITY_WEB||process.env.STOCK_CARD_WEB||process.env.ASSIST_AVERAGE_WEB||process.env.RECEIPT_FILTER_WEB)app.get('/_till',(_,res)=>res.type('html').send(
+  if(process.env.PROFIT_DAMAGE_UI||process.env.STALE_TILL_WEB||process.env.ASSIST_DAMAGE_EXPORT||process.env.ASSIST_SETTING_WEB||process.env.ASSIST_FEATURE_WEB||process.env.ASSIST_PICKER_WEB||process.env.RECEIPT_BROWSER_DIR||process.env.ASSIST_SESSION_WEB||process.env.TAX_DESKTOP||process.env.BUSY_AUDIT_UI||process.env.BUNDLE_BROWSER||process.env.RESTORE_UI||process.env.DUPLICATE_UI_DIR||process.env.MERGE_GUARD_DIR||process.env.ASSIST_MANAGER_WEB||process.env.ASSIST_SHOP_PROOF||process.env.LINK_TAX_WEB||process.env.NET_MARGIN_WEB||process.env.VAL_DETAIL_DIR||process.env.ASSIST_RANK_DIR||process.env.ASSIST_LIMIT_DIR||process.env.COUPON_BROWSER||process.env.PROMO_SCREENS||process.env.ASSIST_SHEET_UX||process.env.EXCEL_REVIEW_DIR||process.env.CSV_REVIEW||process.env.EXPENSE_WEB||process.env.ACCOUNT_WEB||process.env.TAX_WEB||process.env.REGISTER_WEB||process.env.SCHEDULE_LIMIT_WEB||process.env.SCHEDULE_PREVIEW_WEB||process.env.OPS_WEB||process.env.REC_WEB||process.env.PERSONAL_WEB||process.env.PRICE_WEB||process.env.PRODUCT_WEB||process.env.SETTLEMENT_WEB||process.env.FLOW_WEB||process.env.PROFIT_WEB||process.env.EARNINGS_WEB||process.env.HEALTH_WEB||process.env.OUTLOOK_WEB||process.env.BUSINESS_WEB||process.env.ASSIST_PROFILE_UI||process.env.ASSIST_TRENDS_UI||process.env.ASSIST_EDIT_FOCUS||process.env.ASSIST_WALLET_UI||process.env.ASSIST_MATCH_UI||process.env.ASSIST_INACTIVE_UI||process.env.ASSIST_VISIT_UI||process.env.VISIT_WEB||process.env.DAY_PDF_UI||process.env.RECEIPT_UI||process.env.DASH_BENCH||process.env.CART_TIMINGS||process.env.SHARE_UI||process.env.CUSTOMER_UI||process.env.ASSIST_TENDER_GUARD||process.env.TENDER_WEB||process.env.DEAL_WEB||process.env.HISTORY_LOSS_DIR||process.env.ASSIST_HISTORY_DIR||process.env.ASSIST_LIBRARY_WEB||process.env.ASSIST_TILL_DIR||process.env.ASSIST_DESKTOP_DIR||process.env.ASSIST_FIELD_UI||process.env.ASSIST_RECHECK_DIR||process.env.ASSIST_PRINT_WEB||process.env.SUPPLIER_RETURN_WEB||process.env.ASSIST_REPLY_WEB||process.env.ASSIST_VARIANCE_WEB||process.env.ASSIST_CONTEXT_WEB||process.env.ASSIST_ACTIVITY_WEB||process.env.STOCK_CARD_WEB||process.env.ASSIST_AVERAGE_WEB||process.env.RECEIPT_FILTER_WEB)app.get('/_till',(_,res)=>res.type('html').send(
     '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><body></body>'));
   if(process.env.INVOICE_BROWSER_DIR){
     const frontend=path.resolve(__dirname,'../../../frontend');
@@ -18557,6 +18557,121 @@ test('damaged return retains condition when another conversation opens the same 
   const quote=await post(route,body);
   assert.equal(quote.stock_effects[0].restock,0);
   assert.deepEqual(await snapshot(),before);
+});
+
+test('profit comparison reconciles damaged stock and Cash Book expenses together',async t=>{
+  const branches=db.collection('branches');
+  await branches.updateOne({_id:branch},{$set:{pl_include_cashbook:true}});
+  t.after(()=>branches.updateOne({_id:branch},{$unset:{pl_include_cashbook:1}}));
+  const date=require('moment-timezone').tz('Asia/Kolkata').startOf('month').subtract(1,'month').toDate();
+  await db.collection('sales').insertOne({...scope,sale_process:'Add',payment_status:'Paid',date,
+    sales_total:100,items_total:100,tax:0,total_companyprice:45});
+  await db.collection('expenses').insertMany([{...scope,type:'debit',date,amount:3},
+    {...scope,type:'debit',date:new Date(),amount:2}]);
+  const id=await item('DAMAGE-COST',{company_price:7.25,selling_price:20,tax_type:'inclusive'});
+  await call('/api/sales',{method:'POST',body:{sales_total:40,payment_mode:'Cash',multi_payment:{Cash:40},
+    billing_transaction_id:'profit-damage',items:[{item_id:String(id),item_name:'Bottle',item_quantity:2,
+      item_price_total:40,sale_inline_item_price:20,tax:0,tax_type:'inclusive'}]}});
+  const sales=db.collection('sales'),sale=await sales.findOne({...scope,billing_transaction_id:'profit-damage'});
+  await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$addToSet:{allowed_actions:'sale_refund'}},{upsert:true});
+  await db.collection('items').updateOne({_id:id},{$set:{company_price:18}});
+  const route='receipts/'+sale._id+'/refund-';
+  const review=await post(route+'preview',{selection:[{key:String(id),quantity:1,condition:'damaged'}],expected_return_count:0});
+  await post(route+'confirm',{review_id:review.review_id});
+  const question='Why did net profit fall this month?';
+  const result=await ask(question);
+  const expected=[['Sales before tax',100,20,-80],['Cost of goods sold',45,7.25,37.75],
+    ['Damaged returns',0,7.25,-7.25],['Operating expenses',3,2,1],['Net profit',52,3.5,-48.5]];
+  assert.deepEqual(result.presentations?.[1].rows,expected,JSON.stringify(result).slice(0,520));
+  assert.deepEqual(result.presentations[0].rows,expected.slice(0,-1).map(([name,,,impact])=>[name,impact]));
+  const folder=process.env.PROFIT_DAMAGE_UI;
+  if(!folder)return;
+  const browser=await require('puppeteer').launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN});
+  t.after(()=>browser.close());
+  const summaryQuestion='Show a business performance review for this month';
+  const summary=await ask(summaryQuestion);
+  assert.equal(summary.intent,'business_review',JSON.stringify(summary).slice(0,320));
+  assert.deepEqual(summary.presentations[0].rows.find(r=>r[0]==='Net profit'),['Net profit','52.00','3.50','-48.50']);
+  const intervals=({previous_from,previous_to,from,to})=>({previous_from,previous_to,from,to});
+  const evidence={question,answer:result.answer,expected,actual:result.presentations,scope:intervals(result.scope),
+    summary:{question:summaryQuestion,answer:summary.answer,presentations:summary.presentations,scope:intervals(summary.scope)},devices:[]};
+  for(const [width,height] of reportDevices()){
+    const page=await browser.newPage();
+    page.setDefaultTimeout(4500);
+    const headers={authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'};
+    const errors=await require('./responsive-checkout.cjs').openTill(page,url,
+      {width,height,isMobile:width<1024,hasTouch:width<1024},{headers});
+    await page.evaluate(()=>{
+      URL.createObjectURL=blob=>{window.exported=blob;return 'blob:fixture'};
+      HTMLAnchorElement.prototype.click=()=>{};
+    });
+    await page.type('#ai-assist-chat form textarea',question);
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(()=>document.querySelector('.assist-business-report') || document.body.innerText.includes('comparison unavailable'));
+    const cards=await page.$$('.assist-business-report');
+    assert.equal(cards.length,2,await page.evaluate(()=>document.body.innerText.slice(-500)));
+    const capture=async(el,stage)=>{
+      await el.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));
+      await page.screenshot({path:path.join(folder,stage+'-'+width+'.png')});
+      assert.ok(await el.evaluate(n=>n.scrollWidth<=n.clientWidth+1));
+    };
+    const press=async el=>{await el.focus();await page.keyboard.press('Enter');};
+    await press(await cards[0].$('[data-display="waterfall"]'));
+    const waterfall=await cards[0].waitForSelector('.assist-waterfall');
+    assert.match(await waterfall.evaluate(n=>n.innerText),/Damaged returns/);
+    await capture(waterfall,'waterfall');
+    await press(await cards[1].$('[data-display="grouped"]'));
+    const groups=await cards[1].$$('.assist-grouped button');
+    assert.equal(groups.length,5);
+    await press(groups[2]);
+    const status=await cards[1].$eval('.assist-group-status',n=>n.textContent);
+    assert.match(status,/Damaged returns.*7\.25.*Profit −7\.25/);
+    await capture(await cards[1].$('.assist-grouped'),'compare');
+    await press(await cards[1].$('[data-display="table"]'));
+    const selected=await cards[1].waitForSelector('tr.assist-selected-row');
+    assert.match(await selected.evaluate(el=>el.innerText),/Damaged returns/);
+    assert.deepEqual(await selected.evaluate(tr=>[...tr.cells].map(n=>n.textContent)),['Damaged returns','0.00','7.25','-7.25']);
+    assert.ok(await selected.evaluate(tr=>tr.closest('.assist-data-pane').scrollWidth<=tr.closest('.assist-data-pane').clientWidth+1));
+    await capture(selected,'table');
+    await press(await page.waitForSelector('#ai-assist-chat button::-p-text(Download full CSV)'));
+    await page.waitForFunction(()=>window.exported);
+    const csv=await page.evaluate(()=>window.exported.text());
+    assert.match(csv,/"Damaged returns","0","7.25","-7.25"/);
+    assert.deepEqual(errors,[]);
+    evidence.devices.push({width,height,status,csv});
+    await page.close();
+  }
+  for(const altered of [false,true]){
+    const page=await browser.newPage();
+    page.setDefaultTimeout(5000);
+    const headers={authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'};
+    const errors=await require('./responsive-checkout.cjs').openTill(page,url,{width:390,height:844},{headers});
+    if(altered)await page.evaluate(()=>{
+      $.ajaxPrefilter(params=>{
+        if(!params.url.endsWith('/ask'))return;
+        params.dataFilter=text=>{
+          const result=JSON.parse(text);
+          result.data.presentations[0].rows.find(row=>row[0]==='Damaged returns')[2]='7.26';
+          return JSON.stringify(result);
+        };
+      });
+    });
+    await page.type('#ai-assist-chat form textarea',summaryQuestion);
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(()=>document.querySelector('.assist-business-report') || document.body.innerText.includes('comparison unavailable'));
+    const state=await page.evaluate(()=>({
+      cards:document.querySelectorAll('.assist-business-report').length,
+      download:document.body.innerText.includes('Download full CSV'),
+      rejected:document.body.innerText.includes('comparison unavailable')
+    }));
+    assert.deepEqual(state,{cards:altered?0:2,download:!altered,rejected:altered});
+    assert.deepEqual(errors,[]);
+    const key=altered?'mismatch':'verified';
+    evidence[key]=state;
+    await page.screenshot({path:path.join(folder,key+'.png')});
+    await page.close();
+  }
+  fs.writeFileSync(path.join(folder,'profit.json'),JSON.stringify(evidence,null,2));
 });
 
 test('damaged return loss reconciles net profit with the receipt cost and return date',async()=>{

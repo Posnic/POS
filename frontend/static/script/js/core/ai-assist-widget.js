@@ -1976,6 +1976,7 @@ $(function () {
         const adjustmentReview=intent==='stock_movements' && report?.stock_direction==='outliers' && view?.layout==='visitHistory';
         const productEarnings = ['product_profit','product_margin','product_loss'].includes(intent);
         const moneyCell=(value,column)=>Number.isFinite(value)&&(view.currencyColumn===column||
+            (view.layout==='profitReconciliation' && column>0)||
             (productEarnings && column>=2 && column!==view.percentageColumn))&&
             Number.isInteger(view.currencyDigits)&&view.currencyDigits>=0&&view.currencyDigits<=4
             ?value.toLocaleString(reportLocale(),{minimumFractionDigits:view.currencyDigits,maximumFractionDigits:view.currencyDigits}):null;
@@ -2067,7 +2068,7 @@ $(function () {
         const pane = $('<div class="assist-data-pane">').appendTo(card);
         if(view.customerProducts)pane.addClass('assist-shopper-products');
         if(view.projection)pane.addClass('assist-outlook-table');
-        if(view.layout==='performanceReview')pane.addClass('assist-performance-table');
+        if(['performanceReview','profitReconciliation'].includes(view.layout))pane.addClass('assist-performance-table');
         if(view.layout==='variants')pane.addClass('assist-variant-table');
         if ((intent==='below_purchase_cost' && view.rows.length<=5) ||
             (view.layout==='visitHistory' && view.rows.length<=3) ||
@@ -2954,8 +2955,48 @@ $(function () {
     // Validate the whole reply before showing its prose, cards or combined CSV.
     // A missing bound must never be coerced to a zero or an empty string.
     // Profit charts, headline amounts and CSV share one pair of period balances per currency.
+    // Business reviews present a formatted table first. Normalize its signed
+    // changes before using the same balance checks as the profit drill-down.
+    function consistentReview(reply) {
+        const pairs=[], seen=new Set();
+        const views=reply.presentations;
+        for(let i=0;i<views.length;i++){
+            const table=views[i];
+            if(reply.intent==='business_health' && table?.snapshot_at && !table.waterfall &&
+                table.layout!=='performanceReview' && table.snapshot_at===reply.snapshot_at)continue;
+            if(table?.layout!=='performanceReview' || table.version!==1 || !table.currency ||
+                seen.has(table.currency) || !Array.isArray(table.rows) || !Array.isArray(table.columns) ||
+                table.columns.length!==4 || !table.rows.every(r=>Array.isArray(r) && r.length===4))return false;
+            seen.add(table.currency);
+            const byName=new Map(table.rows.map(row=>[row[0],row]));
+            if(byName.size!==table.rows.length || table.stats?.[0]?.[1]!==byName.get('Sales before tax')?.[2])return false;
+            if(!byName.has('Net profit')){
+                if(!table.warning || table.stats?.[1]?.[1]!=='Unavailable')return false;
+                continue;
+            }
+            const chart=views[++i], digits=chart?.currencyDigits;
+            if(!Number.isInteger(digits) || digits<0 || digits>4 || table.stats?.[1]?.[1]!==byName.get('Net profit')[2])return false;
+            const rows=[];
+            for(const label of ['Sales before tax','Cost of goods','Damaged returns','Operating expenses','Net profit']){
+                const row=byName.get(label);
+                if(!row && ['Damaged returns','Operating expenses'].includes(label))continue;
+                if(!row)return false;
+                const [before,after,change]=row.slice(1).map(Number);
+                if(row[1]!==before.toFixed(digits) || row[2]!==after.toFixed(digits) ||
+                    row[3]!==((change>0?'+':'')+change.toFixed(digits)))return false;
+                const name=label==='Sales before tax'?'Revenue':label==='Cost of goods'?'Goods cost':label;
+                rows.push([name,before,after,label==='Net profit'||label==='Sales before tax'?change:-change]);
+            }
+            const stats=rows.at(-1).slice(1).map((value,n)=>[table.columns[n+1],value.toFixed(digits)]);
+            pairs.push({...chart,stats},{...table,rows,layout:'profitReconciliation',groupColumns:[1,2],currencyDigits:digits});
+        }
+        return !pairs.length || consistentProfit({presentations:pairs,scope:reply.scope,explain_profit:true});
+    }
+
     function consistentProfit(reply){
         const views=reply.presentations;
+        if(['business_review','business_health'].includes(reply.intent) && Array.isArray(views))
+            return consistentReview(reply);
         if(!reply.explain_profit && !(Array.isArray(views) && views.some(v=>v?.layout==='profitReconciliation')))return true;
         if(views==null || (Array.isArray(views) && !views.length))return !reply.presentation;
         if(!Array.isArray(views) || views.length%2)return false;
@@ -2969,12 +3010,15 @@ $(function () {
                 !Array.isArray(table.groupColumns) || table.groupColumns.length!==2 ||
                 !Number.isInteger(digits) || digits<0 || digits>4 || chart.currencyDigits!==digits ||
                 typeof bridge.unit!=='string' || !bridge.unit.trim() || bridge.unit!==table.currency || currencies.has(bridge.unit) ||
-                !Array.isArray(chart.rows) || ![2,3].includes(chart.rows.length) || !Array.isArray(table.rows) ||
+                !Array.isArray(chart.rows) || ![2,3,4].includes(chart.rows.length) || !Array.isArray(table.rows) ||
                 table.rows.length!==chart.rows.length+1 || !Array.isArray(chart.stats) ||
                 ![chart,table].every((v,n)=>typeof v.title==='string' && Array.isArray(v.columns) &&
                     v.columns.length===(n?4:2) && v.columns.every(s=>typeof s==='string' && s.trim()) &&
                     v.rows.every(row=>Array.isArray(row) && row.length===v.columns.length &&
                         typeof row[0]==='string' && row[0].trim())))return false;
+            // A damaged return reduces net profit separately from operating expenses.
+            if(chart.rows.length===4 && (table.rows[2][0]!=='Damaged returns' ||
+                table.rows[3][0]!=='Operating expenses' || table.rows[4][0]!=='Net profit'))return false;
             currencies.add(bridge.unit);
             const scale=10**digits;
             const minor=n=>{
