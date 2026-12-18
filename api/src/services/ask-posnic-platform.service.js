@@ -884,7 +884,7 @@ async function createDraft(req, type, payload) {
   return { id: String(result.insertedId), type, payload, token, expires_at: new Date(expires) };
 }
 
-async function confirmDraft(req, token, execute) {
+function verifyDraftToken(req, token) {
   if (typeof token !== 'string' || token.length > MAX_ACTION_TOKEN)
     throw new Error('Invalid action confirmation.');
   const [body, signature, extra] = token.split('.');
@@ -921,6 +921,30 @@ async function confirmDraft(req, token, execute) {
     decoded.user_id !== s.user_id
   )
     throw new Error('This action belongs to a different account or outlet.');
+  return {decoded,s};
+}
+
+// Only the approval shown to this operator can be withdrawn. Reopening
+// rotates the nonce. Recovery attempts may already have written records.
+async function cancelDraft(req, id, token, permitted) {
+  let review;
+  try { review = verifyDraftToken(req, token); } catch { return null; }
+  const {decoded,s} = review;
+  if (!/^[a-f0-9]{24}$/.test(id) || decoded.draft_id !== id ||
+      !['sale_draft','purchase_order'].includes(decoded.type) || !permitted(decoded.type)) return null;
+  const drafts = await collection('ask_posnic_action_drafts');
+  const match = {_id:new ObjectId(id), ...s, type:decoded.type, nonce:decoded.nonce,
+    resume_steps:{$exists:false}, confirmed_at:{$exists:false}};
+  const cancelled = await drafts.updateOne({...match, status:'pending', expires_at:{$gt:now()}},
+    {$set:{status:'cancelled',cancelled_at:now()}});
+  if (cancelled.modifiedCount === 1)
+    await audit(req,'action_cancelled',{draft_id:id,type:decoded.type}).catch(()=>{});
+  else if (!await drafts.findOne({...match,status:'cancelled'},{projection:{_id:1}})) return null;
+  return {id,type:decoded.type,status:'cancelled'};
+}
+
+async function confirmDraft(req, token, execute) {
+  const {decoded,s} = verifyDraftToken(req, token);
   const drafts = await collection('ask_posnic_action_drafts');
   const result = await drafts.findOneAndUpdate(
     {
@@ -1369,6 +1393,7 @@ module.exports = {
   deleteHistory,
   createDraft,
   resumeDraft,
+  cancelDraft,
   confirmDraft,
   actionOutcome,
   actionHistory,

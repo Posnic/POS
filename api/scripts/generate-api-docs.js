@@ -313,6 +313,15 @@ function buildSpec(groups, validators) {
         Object.assign(op.responses, setting.responses);
       }
 
+      if (r.method === 'POST' && full === '/ask-posnic/actions/{id}/cancel') {
+        op.summary='Cancel a pending quotation or purchase order review';
+        op.description='Send the current signed review token for this action using the same operator and outlet. Cancellation invalidates approval and removes the review from unfinished actions. It never reverses a saved record. Repeating a successful cancellation with the same unexpired token returns the same status. If the response is lost, check GET /ask-posnic/actions/{id} before proceeding.';
+        op.requestBody={required:true,content:{'application/json':{schema:{type:'object',required:['token'],
+          properties:{token:{type:'string',writeOnly:true}}}}}};
+        op.responses['200']={description:'The response data contains id, type and status cancelled.'};
+        op.responses['403']={description:'AI Assist actions are disabled for this role.'};
+        op.responses['409']={description:'The review cannot be cancelled. Check its status.'};
+      }
       if (reviewAction) {
         op.summary='Review a pending or interrupted action';
         op.description='Read the action status first. When reopenable is true, send reopen=true to replace a pending approval for a quotation, stock count or purchase order. This invalidates the previous review and keeps its expiry. When resumable is true, omit reopen to review remaining steps after interruption. Show the returned payload and request separate approval before confirming. Never store the returned token in history.';
@@ -323,7 +332,7 @@ function buildSpec(groups, validators) {
       }
       if (actionHistory) {
         op.summary='List recent AI Assist actions for this operator and outlet';
-        op.description='Returns workflow_history.entries with id, type, created_at and status. Send next as before for the next five entries. Check GET /ask-posnic/actions/{id} for verified business records before attempting recovery.';
+        op.description='Returns workflow_history.entries with id, type, created_at and status. Cancelled reviews appear only when unfinished is omitted or false (0). Send next as before for the next five entries. Check GET /ask-posnic/actions/{id} for verified business records before attempting recovery.';
         op.parameters=[
           {in:'query',name:'before',schema:{type:'string',pattern:'^[a-f0-9]{24}$'}},
           {in:'query',name:'unfinished',schema:{type:'string',enum:['0','1'],default:'0'}},

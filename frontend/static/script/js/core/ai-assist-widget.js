@@ -7324,14 +7324,29 @@ $(function () {
     }
     // Dismiss only an unsubmitted preview. Once saving starts the server may
     // already have persisted it, so leave recovery to the status controls.
-    function dismissibleDraft(save,revision){
+    function dismissibleDraft(save,revision,id,type,token){
         const dismiss=$('<button type="button" class="assist-dismiss-draft">')
             .text(i18n.t('lang_cancel_title','Cancel')).insertAfter(save);
         save.on('click',()=>{if(!save.is('[data-pending-change]'))dismiss.remove();});
-        dismiss.on('click',()=>{
+        dismiss.on('click',async()=>{
             if(revision!==turn || !save.is('[data-pending-change]') || !save[0].isConnected)return;
-            save.parent().remove();
-            decisionResult('Review dismissed. No save requested.',true).attr('tabindex','-1').trigger('focus');
+            const scope=scopeRevision;
+            const host=save.parent();
+            save.remove();
+            dismiss.prop('disabled',true).text('Cancelling…');
+            const path='actions/'+id;
+            const active=()=>scope===scopeRevision && revision===turn && dismiss[0].isConnected;
+            const cancelled=data=>data?.id===id && data.type===type && data.status==='cancelled';
+            let result=await request(path+'/cancel',{token}).catch(()=>null);
+            if(!active())return;
+            if(!cancelled(result))result=await request(path).catch(()=>null);
+            if(!active())return;
+            host.remove();
+            const verified=cancelled(result) && (!Object.hasOwn(result,'saved') ||
+                (Array.isArray(result.saved) && !result.saved.length && result.resumable===false));
+            const status=verified ? decisionResult('Review cancelled. No save requested.',true) :
+                line('Cancellation not verified. Check action history before starting another request.').attr('role','alert');
+            status.attr('tabindex','-1').trigger('focus');
         });
     }
     function approvalButton(host,label,revision,submit){
@@ -7599,7 +7614,7 @@ $(function () {
         };
     }
     const workflowTypes={purchase_order:'Purchase order',purchase_return:'Supplier return',stock_count:'Stock count',sale_draft:'Quotation'};
-    const workflowStates={pending:'Awaiting approval',expired:'Expired',executing:'In progress',needs_review:'Needs review',completed:'Completed'};
+    const workflowStates={cancelled:'Cancelled',pending:'Awaiting approval',expired:'Expired',executing:'In progress',needs_review:'Needs review',completed:'Completed'};
     function workflowPage(data){
         const page=data?.workflow_history;
         return data?.intent==='workflow_history' && page?.version===1 && page.branch_id===String(branch) &&
@@ -7781,6 +7796,10 @@ $(function () {
                     if(outcome?.id!==row.id || outcome.type!==row.type || !orderCount(outcome.expected) ||
                         !Array.isArray(outcome.saved) || outcome.remaining!==outcome.expected-outcome.saved.length)
                         throw Error('The action could not be verified.');
+                    if(outcome.status==='cancelled' && !outcome.saved.length && outcome.resumable===false){
+                        details.text('Review cancelled. No save requested.');
+                        return;
+                    }
                     const reopen=outcome.reopenable===true && outcome.status==='pending' && !outcome.saved.length;
                     if(['stock_count','sale_draft'].includes(row.type) && outcome.expected===1 &&
                         (reopen || (outcome.resumable===true && ['needs_review','pending'].includes(outcome.status) && !outcome.saved.length))){
@@ -9746,7 +9765,7 @@ $(function () {
                 const signed=draftEnvelope(r.purchase_review,'purchase_order',r.purchase_action_id);
                 if(!signed)throw Error('The review is incomplete or belongs to another outlet. Request a new review.');
                 renderSupplierOrders(signed.payload.orders,r.scope,i18n.t('lang_draft_for','Draft for '),'initial',signed.payload.review_currency);
-                dismissibleDraft(purchaseApproval(feed,r,revision),revision);
+                dismissibleDraft(purchaseApproval(feed,r,revision),revision,r.purchase_action_id,'purchase_order',r.purchase_review);
                 feedback(r.exchange_id,r.feedback_state);
                 feed.scrollTop(feed[0].scrollHeight);
                 return;
@@ -10545,7 +10564,7 @@ $(function () {
                         quotationResult(saved.output.quotation);
                     });
                 });
-                dismissibleDraft(save,revision);
+                dismissibleDraft(save,revision,r.quotation_draft_id,'sale_draft',r.sale_review);
             }
             if(r.intent==='purchase_budget' && r.budget_review)budgetEditor(r,revision,pending);
             if(r.action?.type==='stock_count'){

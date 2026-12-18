@@ -14455,6 +14455,86 @@ async function twoSupplierOrder(t){
   return {question:'Buy 2 TEA-REC @ 8 and 3 CUP-REC @ 4',orders,snapshot};
 }
 
+test('draft cancellation withdraws only the current quotation and keeps an audit trail',async()=>{
+  await item('CAN-Q',{selling_price:45});
+  const draft=await ask('Create a quotation for 2 x CAN-Q');
+  const id=draft.quotation_draft_id, path='actions/'+id;
+  const original={token:draft.sale_review};
+  const before=await db.collection('quotes').countDocuments(scope);
+  const fresh=await post(path+'/resume',{reopen:true},{status:201});
+  await post(path+'/cancel',original,{status:409});
+  assert.equal((await call(assistant+path)).reopenable,true);
+  const body={token:fresh.token};
+  const attempts=await Promise.all([post(path+'/cancel',body),post(path+'/cancel',body)]);
+  for(const outcome of attempts)assert.deepEqual(outcome,{id,type:'sale_draft',status:'cancelled'});
+  assert.equal(await db.collection('ask_posnic_audit').countDocuments({event:'action_cancelled','detail.draft_id':id}),1);
+  await post('actions/confirm',body,{status:400});
+  await post(path+'/resume',{reopen:true},{status:400});
+  const status=await call(assistant+path);
+  assert.equal(status.status,'cancelled');
+  assert.equal(status.resumable,false);
+  assert.equal(status.reopenable,undefined);
+  assert.deepEqual(status.saved,[]);
+  assert.equal((await call(assistant+'actions')).workflow_history.entries.find(row=>row.id===id).status,'cancelled');
+  assert.ok(!(await call(assistant+'actions?unfinished=1')).workflow_history.entries.some(row=>row.id===id));
+  assert.equal(await db.collection('quotes').countDocuments(scope),before);
+});
+
+test('draft cancellation cannot undo committed quotations or dismiss a different preview',async()=>{
+  await item('CAN-B',{selling_price:45});
+  const make=()=>ask('Create a quotation for 2 x CAN-B');
+  const one=await make(),two=await make();
+  const path='actions/'+one.quotation_draft_id;
+  await post(path+'/cancel',{token:two.sale_review},{status:409});
+  const body={token:one.sale_review};
+  const before=await db.collection('quotes').countDocuments(scope);
+  await post('actions/confirm',body);
+  await post(path+'/cancel',body,{status:409});
+  assert.equal((await call(assistant+path)).status,'completed');
+  assert.equal(await db.collection('quotes').countDocuments(scope),before+1);
+});
+
+test('draft cancellation and simultaneous approval produce exactly one terminal outcome',async()=>{
+  await item('RACE-Q',{selling_price:45});
+  for(const cancelFirst of [true,false]){
+    const draft=await ask('Create a quotation for 2 x RACE-Q');
+    const id=draft.quotation_draft_id, path='actions/'+id;
+    const before=await db.collection('quotes').countDocuments(scope);
+    const submit=async route=>{
+      const reply=await nativeFetch(new URL(assistant+route,url),{method:'POST',redirect:'error',
+        headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'},
+        body:JSON.stringify({token:draft.sale_review})});
+      return {http:reply.status,result:(await reply.json()).type};
+    };
+    const routes=[path+'/cancel','actions/confirm'];
+    const replies=await Promise.all((cancelFirst?routes:routes.reverse()).map(submit));
+    const [cancel,approve]=cancelFirst?replies:replies.reverse();
+    const outcome=await call(assistant+path);
+    const cancelled=outcome.status==='cancelled';
+    assert.ok(cancelled || outcome.status==='completed');
+    assert.deepEqual(cancel,cancelled?{http:200,result:'success'}:{http:409,result:'error'});
+    assert.deepEqual(approve,cancelled?{http:400,result:'error'}:{http:200,result:'success'});
+    assert.equal(outcome.saved.length,cancelled?0:1);
+    assert.equal(await db.collection('quotes').countDocuments(scope),before+(cancelled?0:1));
+    assert.equal(await db.collection('ask_posnic_audit').countDocuments({event:'action_cancelled','detail.draft_id':id}),cancelled?1:0);
+  }
+});
+
+test('draft cancellation retires a whole multi-supplier review without issuing orders',async t=>{
+  const {question}=await twoSupplierOrder(t);
+  const draft=await ask(question);
+  const path='actions/'+draft.purchase_action_id;
+  const body={token:draft.purchase_review};
+  const before=await db.collection('purchase_orders').countDocuments(scope);
+  assert.equal((await post(path+'/cancel',body)).status,'cancelled');
+  await post('actions/confirm',body,{status:400});
+  await post(path+'/resume',{reopen:true},{status:400});
+  const outcome=await call(assistant+path);
+  assert.equal(outcome.expected,2);
+  assert.equal(outcome.status,'cancelled');
+  assert.equal(await db.collection('purchase_orders').countDocuments(scope),before);
+});
+
 test('pending review checks the quoted amount and binds approval to the exact reviewed lines',async t=>{
   await db.collection('quotes').deleteMany(scope);
   await item('REV-Q',{selling_price:45,tax:10,tax_type:'exclusive'});
@@ -18310,7 +18390,7 @@ async function openReviewWidget(t,width,dir,prompt,buttonLabel='Preview full ref
     window.PosnicPro={i18n:{t:(_,fallback)=>fallback},local:{get:k=>k==='branch_id_set'?outlet:null},
       request:async(o,ok,fail)=>{
         const delivery=o.url.startsWith('ask-posnic/deliveries/');
-        if(!delivery && !(o.method==='GET' && /^ask-posnic\/documents\/[a-f0-9]{24}\?revision=[^&]+&chunk=\d+&source_version=[a-f0-9]{64}$/.test(o.url)) && !/^ask-posnic\/actions\/[a-f0-9]{24}(?:\/resume)?$/.test(o.url) && !o.url.startsWith('ask-posnic/actions?') && !o.url.startsWith('ask-posnic/cash-sales/') && !o.url.startsWith('ask-posnic/catalog/') && !o.url.startsWith('ask-posnic/history') && !o.url.startsWith('ask-posnic/reviews/') && !o.url.startsWith('ask-posnic/receipts/') && !['ask-posnic/checkout/preview','ask-posnic/purchases/search','ask-posnic/reports/item-options','ask-posnic/reports/product-ranking','ask-posnic/reports/catalog','ask-posnic/expenses/decision','ask-posnic/reports/payment-reminders/verify','ask-posnic/reports/purchase-review','ask-posnic/reports/sales','ask-posnic/reports/supplier-prices','ask-posnic/access','ask-posnic/access?check=revision','ask-posnic/ask','ask-posnic/invoices/payment','ask-posnic/quotes/invoice','ask-posnic/actions/draft','ask-posnic/actions/confirm'].includes(o.url))
+        if(!delivery && !(o.method==='GET' && /^ask-posnic\/documents\/[a-f0-9]{24}\?revision=[^&]+&chunk=\d+&source_version=[a-f0-9]{64}$/.test(o.url)) && !/^ask-posnic\/actions\/[a-f0-9]{24}(?:\/resume)?$/.test(o.url) && !(o.method==='POST' && /^ask-posnic\/actions\/[a-f0-9]{24}\/cancel$/.test(o.url)) && !o.url.startsWith('ask-posnic/actions?') && !o.url.startsWith('ask-posnic/cash-sales/') && !o.url.startsWith('ask-posnic/catalog/') && !o.url.startsWith('ask-posnic/history') && !o.url.startsWith('ask-posnic/reviews/') && !o.url.startsWith('ask-posnic/receipts/') && !['ask-posnic/checkout/preview','ask-posnic/purchases/search','ask-posnic/reports/item-options','ask-posnic/reports/product-ranking','ask-posnic/reports/catalog','ask-posnic/expenses/decision','ask-posnic/reports/payment-reminders/verify','ask-posnic/reports/purchase-review','ask-posnic/reports/sales','ask-posnic/reports/supplier-prices','ask-posnic/access','ask-posnic/access?check=revision','ask-posnic/ask','ask-posnic/invoices/payment','ask-posnic/quotes/invoice','ask-posnic/actions/draft','ask-posnic/actions/confirm'].includes(o.url))
           return ok({type:'success',data:{}});
         const res=await fetch('/api/'+o.url,{method:o.method,body:o.data,headers:{authorization:'Bearer '+token,'x-branch-id':outlet,'content-type':'application/json'}});
         const json=await res.json();

@@ -419,6 +419,7 @@ router.post('/quotes/invoice', endpoint(require('../services/ai-assist-quote-inv
 router.post('/actions/confirm', controller.confirmDraft.bind(controller));
 router.get('/actions', endpoint(controller.actionHistory.bind(controller)));
 router.get('/actions/:id', controller.actionOutcome.bind(controller));
+router.post('/actions/:id/cancel', endpoint(controller.cancelDraft.bind(controller)));
 router.post('/actions/:id/resume', controller.resumeDraft.bind(controller));
 router.get('/supplier-messages', controller.supplierMessages.bind(controller));
 router.get('/schedules', controller.listSchedules.bind(controller));

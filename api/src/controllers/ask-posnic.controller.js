@@ -3364,6 +3364,16 @@ class AskPosnicController {
     return res.json({ type: 'success', message: 'Saved action status', data });
   }
 
+  async cancelDraft(req, res) {
+    const preferences = await platform.getPreferences(req);
+    if (!platform.capabilityAllowed(preferences, 'actions', req.user))
+      return res.status(403).json({type:'error', message:'Actions are disabled.', data:null});
+    const data = await platform.cancelDraft(req, req.params.id, req.body?.token,
+      type => preferences.allowed_actions.includes(type) && canPrepare(req,type));
+    if (!data) return res.status(409).json({type:'error', message:'Unable to cancel this review. Check its status.', data:null});
+    return res.json({type:'success', message:'Review cancelled.', data});
+  }
+
   async resumeDraft(req, res) {
     const preferences = await platform.getPreferences(req);
     if (

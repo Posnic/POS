@@ -4,8 +4,8 @@ const assert=require('node:assert/strict');
 const path=require('node:path'), fs=require('node:fs');
 const tasks={
   quotation:['Create a quotation for 2 x CLOVE','Approve quotation','Quotation saved.'],
-  quotationDismiss:['Create a quotation for 2 x CLOVE','Cancel','Review dismissed.'],
-  purchaseDismiss:['Buy 2 x CLOVE @ 8','Cancel','Review dismissed.'],
+  quotationDismiss:['Create a quotation for 2 x CLOVE','Cancel','Review cancelled.'],
+  purchaseDismiss:['Buy 2 x CLOVE @ 8','Cancel','Review cancelled.'],
   uncertain:['Create a quotation for 2 x CLOVE','Approve quotation','Save not verified'],
   purchase:['Buy 2 x CLOVE @ 8','Save purchase order draft','Purchase order draft saved.'],
   expense:['Record INR 250 as an electricity expense.','Record expense','Expense recorded'],
@@ -127,6 +127,13 @@ async function run({page,panel,dir,name,width,db,scope,sku,audit}){
       assert.ok(result.scans[0].geometry.height>=44);
       assert.equal(await panel.$$eval('[data-pending-change]',buttons=>buttons.length),1);
     }
+    if(name.endsWith('Dismiss') && width===768){
+      result.lostCancellationResponse=true;
+      await page.evaluate(()=>{
+        const send=PosnicPro.request;
+        PosnicPro.request=(o,ok,fail)=>send(o,data=>o.url.endsWith('/cancel')?fail({status:504}):ok(data),fail);
+      });
+    }
     await press('Enter');
     await page.waitForFunction(text=>document.querySelector('#ai-assist-chat').innerText.toLowerCase().includes(text.toLowerCase()),{timeout:4000},success);
     result.elapsedMs=Math.round(performance.now()-start)-result.reviewAuditMs;
@@ -134,6 +141,15 @@ async function run({page,panel,dir,name,width,db,scope,sku,audit}){
     if(name.endsWith('Dismiss')){
       result.confirmations=await page.evaluate(()=>window.events.filter(e=>e.route==='ask-posnic/actions/confirm').length);
       assert.equal(result.confirmations,0);
+      const attempts=await page.evaluate(()=>window.events.filter(e=>e.route.endsWith('/cancel')).map(e=>e.route));
+      assert.equal(attempts.length,1);
+      const id=attempts[0].split('/')[2];
+      const review=await db.collection('ask_posnic_action_drafts').findOne({_id:new (require('mongodb').ObjectId)(id)});
+      result.cancellation={status:review.status,type:review.type,confirmed:Boolean(review.confirmed_at),
+        audits:await db.collection('ask_posnic_audit').countDocuments({event:'action_cancelled','detail.draft_id':id})};
+      assert.deepEqual(result.cancellation,{status:'cancelled',type:name==='purchaseDismiss'?'purchase_order':'sale_draft',confirmed:false,audits:1});
+      if(result.lostCancellationResponse)
+        assert.equal(await page.evaluate(id=>window.events.filter(e=>e.route==='ask-posnic/actions/'+id).length,id),1);
       assert.equal(await panel.$$eval('[data-pending-change],.assist-dismiss-draft',buttons=>buttons.length),0);
     }
     if(name==='uncertain'){
