@@ -13095,7 +13095,7 @@ test('pending review reopening through real history controls at '+width,async t=
       const expectedStock=sheet?.items.map(p=>p.expected_quantity);
       if(type!=='sale_draft')assert.deepEqual(expectedStock,[10,10]);
       evidence.push({type,prompt,open,save,screen,before,after,text,hover,quoteTotal:quote.total,expectedStock});
-    }catch(error){throw Error(error.message+' '+await page.$eval('.assist-feed',e=>e.innerText.slice(-450)));}
+    }catch(error){throw Error(error.message+' '+await page.$eval('.assist-feed',e=>e.innerText.slice(-450)),{cause:error});}
   }
   fs.writeFileSync(path.join(dir,'Reopen-'+width+'.json'),JSON.stringify(evidence));
 });
@@ -13179,7 +13179,7 @@ test('workflow history recovers interrupted purchase after reopening at '+width,
     await page.click('.assist-workflow-row button');
     await waitText('.assist-feed','Verified from Purchase Orders');
     assert.equal(await page.$('.assist-workflow-row button'),null);
-  }catch(error){throw Error(error.message+' '+await page.$eval('.assist-feed',e=>e.innerText.slice(-350)));}
+  }catch(error){throw Error(error.message+' '+await page.$eval('.assist-feed',e=>e.innerText.slice(-350)),{cause:error});}
   for(const s of stages){
     assert.deepEqual(s.stock,[10,10]);
     assert.deepEqual(s.orders,[[0,'Tea supplier',2,16],[1,'Cup supplier',3,12]].slice(0,s.stage==='verified'?2:1));
@@ -31510,7 +31510,7 @@ test('catalog sorting preserves row identity, amount order and CSV across pages 
       assert.equal(await page.evaluate(()=>window.exported),null);
       await items.updateOne({_id:docs[202]._id},{$set:{company_price:11}});
       results.push({kind,question,column,top,desc,asc,csv,message,changed});
-    }catch(e){throw Error(e.message+' '+await page.$eval('.assist-feed',el=>el.innerText.slice(-450)));}
+    }catch(e){throw Error(e.message+' '+await page.$eval('.assist-feed',el=>el.innerText.slice(-450)),{cause:e});}
   }
   fs.writeFileSync(path.join(dir,'Sort-'+width+'.json'),JSON.stringify(results));
 });
@@ -33262,10 +33262,7 @@ if(process.env.ASSIST_MOBILE_SCATTER)test('handset compares complete months by b
     }
     for(const i of [0,3,1,2,4,5])await pick(i);
     const timeline=page.getByTestId('report-timeline');
-    await page.evaluate(stage=>{
-      const el=document.querySelector(stage==='review'?'.assist-supplier-review':'.assist-task');
-      el.scrollIntoView({block:'start'});
-    },stage);
+    await timeline.evaluate(el=>el.scrollIntoView({block:'center'}));
     const visible=await timeline.evaluate(e=>{
       const r=e.getBoundingClientRect();
       return [r.top+2,r.bottom-2].every(y=>e.contains(document.elementFromPoint(r.left+r.width/2,y)));
