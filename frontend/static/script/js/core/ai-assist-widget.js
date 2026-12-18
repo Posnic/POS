@@ -421,7 +421,7 @@ $(function () {
             if(scope!==scopeRevision)throw Error('The active sign-in or outlet changed.');
         }
         const issuedScope=scopeRevision;
-        return new Promise((resolve,reject) => PosnicPro.request({ url:'ask-posnic/'+url, method:method||(data?'POST':'GET'), ...(/^(?:physical-stock|transfers)\/[a-f0-9]+\/(?:confirm|cancel)$/.test(url)?{quietStatuses:[400,403,404,409,429,500,502,503,504]}:['receipt-footer','receipt-auto-print','response-language','restaurant/enable','cash-sales/preview','cash-sales/calculate'].includes(url)||/^cash-sales\/[^/]+\/(?:confirm|hold|repair-stock)$/.test(url)||/^reviews\/[a-f0-9]{24}\/confirm$/i.test(url)?{quietStatuses:[400,409,422,429,500,502,503,504]}:url.startsWith('actions/')?{quietStatuses:[400,403,404,409,422,429,500,502,503,504]}:url.startsWith('files/')?{quietStatuses:[400,409,503]}:url==='ask'?{quietStatuses:[400,409,429,503]}:['reports/product-ranking','reports/sales','reports/earnings','reports/tax','reports/expenses','reports/purchase-review','reports/accounts','reports/registers','reports/settlements','reports/cash-flow','reports/business-health','reports/customer-profile','reports/payment-reminders/verify','expenses/decision'].includes(url)?{quietStatuses:[400,403,409,429,500,502,503,504]}:(url.startsWith('history')||url.startsWith('documents/'))?{quietStatuses:[400,403,404,429,500,502,503,504]}:{}), ...(data?{data:JSON.stringify(data)}:{}) },
+        return new Promise((resolve,reject) => PosnicPro.request({ url:'ask-posnic/'+url, method:method||(data?'POST':'GET'), ...(/^(?:physical-stock|transfers)\/[a-f0-9]+\/(?:confirm|cancel)$/.test(url)?{quietStatuses:[400,403,404,409,429,500,502,503,504]}:['receipt-footer','receipt-auto-print','response-language','restaurant/enable','cash-sales/preview','cash-sales/calculate'].includes(url)||/^cash-sales\/[^/]+\/(?:confirm|hold|repair-stock)$/.test(url)||/^reviews\/[a-f0-9]{24}\/confirm$/i.test(url)?{quietStatuses:[400,409,422,429,500,502,503,504]}:url.startsWith('actions/')?{quietStatuses:[400,403,404,409,422,429,500,502,503,504]}:url.startsWith('files/')?{quietStatuses:[400,409,503]}:url==='access?check=revision'?{timeout:10000,quietStatuses:[401,403,429,500,502,503,504]}:url==='ask'?{quietStatuses:[400,409,429,503]}:['reports/product-ranking','reports/sales','reports/earnings','reports/tax','reports/expenses','reports/purchase-review','reports/accounts','reports/registers','reports/settlements','reports/cash-flow','reports/business-health','reports/customer-profile','reports/payment-reminders/verify','expenses/decision'].includes(url)?{quietStatuses:[400,403,409,429,500,502,503,504]}:(url.startsWith('history')||url.startsWith('documents/'))?{quietStatuses:[400,403,404,429,500,502,503,504]}:{}), ...(data?{data:JSON.stringify(data)}:{}) },
             r => r?.type==='success'?resolve(r.data):reject(Object.assign(new Error(r?.message || 'Request failed.'),{code:r?.code})),
             xhr => {
                 const error=Object.assign(new Error(xhr?.responseJSON?.message || 'AI Assist is unavailable.'),{code:xhr?.responseJSON?.code,status:xhr?.status,retrySeconds:xhr?.responseJSON?.retry_after_seconds,requestRoute:url,unavailableLine:xhr?.responseJSON?.unavailable_line,canRepairStock:xhr?.responseJSON?.can_repair_stock===true,reviewNumber:xhr?.responseJSON?.review_number,itemPicker:xhr?.responseJSON?.item_picker});
@@ -3839,7 +3839,50 @@ $(function () {
             target.scrollIntoView({block:'nearest',inline:'nearest'});
         }
     }
+    // Keep a single watch per visible chat. Closing the panel cancels the
+    // timer and invalidates outstanding checks, including a late denial.
+    let displayedAccess=null, accessTimer=null, checkingRevision=null;
+    function discardChangedAccess(){
+        const restore=panel[0].contains(document.activeElement);
+        clearSession();
+        if(restore)launcher.trigger('focus');
+        PosnicPro.alert?.('error',i18n.t('lang_assist_reconnect','The shop, outlet or employee changed. Reconnect and check pending transactions before retrying.'));
+    }
+    function concealUnverifiedChat(){
+        // Keep unsent drafts, but require a successful access check to show the chat again.
+        const restore=panel[0].contains(document.activeElement);
+        setOpen(false);
+        if(restore)launcher.trigger('focus');
+        PosnicPro.alert?.('error','Access could not be checked. Reopen AI Assist to try again.');
+    }
+    function watchAccess(){
+        clearTimeout(accessTimer);
+        if(displayedAccess && !panel.prop('hidden') && !document.hidden)
+            accessTimer=setTimeout(checkDisplayedAccess,30000);
+    }
+    async function checkDisplayedAccess(){
+        if(!displayedAccess || panel.prop('hidden') || document.hidden || checkingRevision===accessRevision)return;
+        if(!feed.children().length && !recent.length && !historyList.children().length)return watchAccess();
+        const revision=accessRevision;
+        checkingRevision=revision;
+        try{
+            const result=await request('access?check=revision');
+            if(revision===accessRevision && result.accessRevision!==displayedAccess)discardChangedAccess();
+        }catch(error){
+            if(revision!==accessRevision)return;
+            if([401,403].includes(error.status))discardChangedAccess();
+            else concealUnverifiedChat();
+        }finally{
+            if(checkingRevision===revision)checkingRevision=null;
+            if(revision===accessRevision)watchAccess();
+        }
+    }
+    document.addEventListener('visibilitychange',()=>{
+        if(document.hidden)clearTimeout(accessTimer);
+        else void checkDisplayedAccess();
+    });
     function setOpen(open) {
+        clearTimeout(accessTimer);
         reportWorkspace?.(false);
         for(const event of ['resize','scroll']){
             window.visualViewport?.[open?'addEventListener':'removeEventListener'](event,fitVisibleArea);
@@ -3853,6 +3896,7 @@ $(function () {
     }
     function loadOutletAccess(revision){
         closePicker();
+        if(displayedAccess)feed.css('visibility','hidden');
         access={};modelChoice='standard';modelTrigger.prop('disabled',true);updatePickers();
         recentActions.prop('hidden',true);
         feed.children('.assist-import-recovery').remove();
@@ -3863,6 +3907,10 @@ $(function () {
         refreshApprovalButtons();
         openingAccess=Promise.resolve(changingAccess).catch(()=>{}).then(()=>request('access')).then(data=>{
             if(revision!==accessRevision)return;
+            if(displayedAccess && data.accessRevision!==displayedAccess)return discardChangedAccess();
+            displayedAccess=data.accessRevision||null;
+            feed.css('visibility','');
+            watchAccess();
             access=data;modelTrigger.prop('disabled',false);
             // The operator may already have opened History while access was loading.
             recentActions.prop('hidden',!data.cloud);
@@ -3889,11 +3937,17 @@ $(function () {
             lockMic(!data.cloud?(expired?'Renew Posnic Cloud to use voice dictation.':'Voice dictation is available in Posnic Cloud.'):data.voice?'':'Voice dictation hasn’t been configured for this Cloud shop.');
         }).catch(e=>{
             if(revision!==accessRevision)return;
+            if(displayedAccess){
+                if([401,403].includes(e.status))return discardChangedAccess();
+                return concealUnverifiedChat();
+            }
             lockFiles(unavailable);lockMic(unavailable);lockMode(unavailable);line(e.message);
         });
     }
     let featureEnabled=true;
     function clearSession(){
+        displayedAccess=null;
+        feed.css('visibility','');
         scopeRevision++;
         pendingRefund=null;
         temporaryChoices.clear();

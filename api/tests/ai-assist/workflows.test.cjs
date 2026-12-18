@@ -18179,7 +18179,18 @@ async function openReviewWidget(t,width,dir,prompt,buttonLabel='Preview full ref
   page.setDefaultTimeout(18000);
   await page.setViewport(zoom?{width:1280,height:960}:{width,height});
   // Load the empty document from the fixture server before intercepting widget traffic.
-  await page.goto(url+'/review-widget');
+  const shell=url+'/review-widget';
+  let response;
+  try{
+    response=await page.goto(shell);
+  }catch(error){
+    // Chromium occasionally cancels the first blank fixture navigation on startup.
+    // No widget script, prompt, or business operation has run at this point.
+    if(error.message!=='net::ERR_ABORTED at '+shell)throw error;
+    t.diagnostic('Chromium aborted the empty fixture navigation. Retrying it once.');
+    response=await page.goto(shell);
+  }
+  assert.equal(response?.status(),200,'Expected a successful local widget fixture load');
   await page.setRequestInterception(true);
   page.on('request',r=>{
     if(dashboardStyles && r.url().startsWith(url+'/static/fonts/')){
@@ -18205,7 +18216,7 @@ async function openReviewWidget(t,width,dir,prompt,buttonLabel='Preview full ref
     window.PosnicPro={i18n:{t:(_,fallback)=>fallback},local:{get:k=>k==='branch_id_set'?outlet:null},
       request:async(o,ok,fail)=>{
         const delivery=o.url.startsWith('ask-posnic/deliveries/');
-        if(!delivery && !(o.method==='GET' && /^ask-posnic\/documents\/[a-f0-9]{24}\?revision=[^&]+&chunk=\d+&source_version=[a-f0-9]{64}$/.test(o.url)) && !/^ask-posnic\/actions\/[a-f0-9]{24}(?:\/resume)?$/.test(o.url) && !o.url.startsWith('ask-posnic/actions?') && !o.url.startsWith('ask-posnic/cash-sales/') && !o.url.startsWith('ask-posnic/catalog/') && !o.url.startsWith('ask-posnic/history') && !o.url.startsWith('ask-posnic/reviews/') && !o.url.startsWith('ask-posnic/receipts/') && !['ask-posnic/checkout/preview','ask-posnic/purchases/search','ask-posnic/reports/item-options','ask-posnic/reports/product-ranking','ask-posnic/reports/catalog','ask-posnic/expenses/decision','ask-posnic/reports/payment-reminders/verify','ask-posnic/reports/purchase-review','ask-posnic/reports/sales','ask-posnic/reports/supplier-prices','ask-posnic/access','ask-posnic/ask','ask-posnic/invoices/payment','ask-posnic/quotes/invoice','ask-posnic/actions/draft','ask-posnic/actions/confirm'].includes(o.url))
+        if(!delivery && !(o.method==='GET' && /^ask-posnic\/documents\/[a-f0-9]{24}\?revision=[^&]+&chunk=\d+&source_version=[a-f0-9]{64}$/.test(o.url)) && !/^ask-posnic\/actions\/[a-f0-9]{24}(?:\/resume)?$/.test(o.url) && !o.url.startsWith('ask-posnic/actions?') && !o.url.startsWith('ask-posnic/cash-sales/') && !o.url.startsWith('ask-posnic/catalog/') && !o.url.startsWith('ask-posnic/history') && !o.url.startsWith('ask-posnic/reviews/') && !o.url.startsWith('ask-posnic/receipts/') && !['ask-posnic/checkout/preview','ask-posnic/purchases/search','ask-posnic/reports/item-options','ask-posnic/reports/product-ranking','ask-posnic/reports/catalog','ask-posnic/expenses/decision','ask-posnic/reports/payment-reminders/verify','ask-posnic/reports/purchase-review','ask-posnic/reports/sales','ask-posnic/reports/supplier-prices','ask-posnic/access','ask-posnic/access?check=revision','ask-posnic/ask','ask-posnic/invoices/payment','ask-posnic/quotes/invoice','ask-posnic/actions/draft','ask-posnic/actions/confirm'].includes(o.url))
           return ok({type:'success',data:{}});
         const res=await fetch('/api/'+o.url,{method:o.method,body:o.data,headers:{authorization:'Bearer '+token,'x-branch-id':outlet,'content-type':'application/json'}});
         const json=await res.json();
@@ -44907,6 +44918,70 @@ test('combined dashboard permissions follow sales access in active and saved cha
   }
   if(process.env.ASSIST_RANK_ACCESS)fs.writeFileSync(path.join(process.env.ASSIST_RANK_ACCESS,'combined.json'),JSON.stringify(evidence,null,2));
 });
+
+if(process.env.ASSIST_IDLE_PROOF)for(const mode of ['resume','reopen','offline','interrupted','timer']){
+  test('idle report clears after access changes on '+mode, {timeout:60000},async t=>{
+    const dir=process.env.ASSIST_IDLE_PROOF;
+    const {question}=await breakdownFixture('payments');
+    const grant=read=>db.collection('users').updateOne({_id:owner},{$set:{
+      usertype:'cashier',role:'cashier','access.dashboard.financials':true,'access.report.read':true,'access.sales.read':read
+    }});
+    await grant(true);
+    const {page,panel}=await openReviewWidget(t,mode==='resume'?390:1280,dir,question,false,840);
+    const button='.assist-ranking-download button';
+    await page.waitForSelector(button,{visible:true});
+    const check='ask-posnic/access?check=revision';
+    await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+    await page.waitForFunction(route=>window.events.some(e=>e.route===route),{},check);
+    assert.deepEqual(await page.evaluate(route=>Object.keys(window.events.find(e=>e.route===route).response),check),['accessRevision']);
+    await page.waitForSelector(button,{visible:true});
+    await panel.screenshot({path:path.join(dir,mode+'-before.png')});
+    if(mode==='offline' || mode==='interrupted'){
+      await page.type('#ai-assist-chat textarea','unsent message');
+      if(mode==='offline')await page.click('#ai-assist-chat [data-do=close]');
+      await page.evaluate(()=>{
+        const request=PosnicPro.request;
+        PosnicPro.request=(o,ok,fail)=>{
+          PosnicPro.request=request;
+          window.events.push({route:o.url,status:503});
+          fail({status:503});
+        };
+      });
+      if(mode==='offline')await page.click('#ai-assist-launch');
+      else await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+      await page.waitForSelector('#ai-assist-chat',{hidden:true});
+      assert.equal(await page.$eval('#ai-assist-chat textarea',e=>e.value),'unsent message');
+      await page.click('#ai-assist-launch');
+      await page.waitForSelector(button,{visible:true});
+      assert.equal(await page.$eval('#ai-assist-chat textarea',e=>e.value),'unsent message');
+    }
+    if(mode==='reopen')await page.click('#ai-assist-chat [data-do=close]');
+    let other;
+    if(mode==='resume'){
+      other=await page.browser().newPage();
+      await other.bringToFront();
+      await page.waitForFunction(()=>document.hidden,{polling:100,timeout:4000});
+    }
+    const start=Date.now();
+    await grant(false);
+    if(mode==='reopen')await page.click('#ai-assist-launch');
+    if(mode==='resume')await page.bringToFront();
+    if(mode==='offline' || mode==='interrupted')await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+    await page.waitForFunction(()=>document.querySelector('#ai-assist-chat').hidden &&
+      !document.querySelector('.assist-feed').children.length,{timeout:38000});
+    const elapsed=Date.now()-start;
+    assert.equal(await page.$(button),null);
+    assert.equal(await page.evaluate(()=>window.exported),undefined);
+    await page.click('#ai-assist-launch');
+    await page.waitForSelector('#ai-assist-chat textarea',{visible:true});
+    await panel.screenshot({path:path.join(dir,mode+'-after.png')});
+    assert.doesNotMatch(await page.$eval('.assist-feed',feed=>feed.textContent),/KWD|INR|1\.235/);
+    const trace=await page.evaluate(()=>window.events.map(({route,status})=>({route,status})));
+    assert.equal(trace.filter(e=>e.route==='ask-posnic/ask').length,1);
+    assert.equal(trace.filter(e=>e.route===check && e.status===200).length,mode==='reopen'?1:2);
+    fs.writeFileSync(path.join(dir,mode+'.json'),JSON.stringify({mode,question,elapsed,trace},null,2));
+  });
+}
 
 if(process.env.ASSIST_REPORT_REVOCATION)for(const width of [320,390,768,1440]){
   test('saved payment report rechecks the cashier before download and reopen at '+width,async t=>{

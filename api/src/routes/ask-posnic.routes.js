@@ -307,17 +307,28 @@ router.patch(
 router.get(
   '/access',
   endpoint(async (req, res) => {
+    // A change detector for already-rendered data. This never grants access.
+    const platform = require('../services/ask-posnic-platform.service');
+    const prefsForAccess = await platform.getPreferences(req);
+    const accessRevision = require('node:crypto').createHash('sha256').update(JSON.stringify([
+      require('../services/ai-assist-operator').operatorScope(req),
+      req.user.role, req.user.usertype, req.user.access,
+      req.assistAccess.cloud, req.assistAccess.restaurant,
+      ...['help', 'insights', 'actions'].map(name => platform.capabilityAllowed(prefsForAccess, name, req.user))
+    ])).digest('hex');
+    res.set('Cache-Control','no-store');
+    if (req.query.check === 'revision') return res.json({type:'success', data:{accessRevision}});
     const prefs = await shopModels.preferences(req);
     const all = (await shopModels.list(req)).map((m) => ({
       ...m,
       visible: prefs.visible?.[m.id.slice(5)] !== false,
     }));
     const visible = all.filter((m) => m.visible);
-    res.set('Cache-Control','no-store');
     return res.json({
       type: 'success',
       data: {
         ...req.assistAccess,
+        accessRevision,
         ...await files.recoverySummary(req),
         scheduleOwner: controller.scheduleOwner(req),
         reviewOperator: String(req.user._id),
