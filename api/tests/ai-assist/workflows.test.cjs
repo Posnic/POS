@@ -9634,6 +9634,58 @@ test('dashboard rejects an interleaved checkout and refreshes all totals togethe
   if(process.env.DASH_CHECK)fs.writeFileSync(process.env.DASH_CHECK+'-interleaved.json',JSON.stringify({question,initial,status:response.status,conflict,refreshed,entries},null,2));
 });
 
+if(process.env.ASSIST_SECTION_PROOF)for(const width of [320,390,768,1440])
+test('dashboard sections select the requested table and restore keyboard focus at '+width,async t=>{
+  const dir=process.env.ASSIST_SECTION_PROOF;
+  const day=require('moment-timezone').tz('Asia/Kolkata').startOf('week').subtract(1,'week').add(9,'hours');
+  const sales=[['Beverages','Cash',85],['Groceries','Card',65],['Beverages','Cash',90]].map(([category,mode,amount],index)=>({
+    ...scope,sale_process:'Add',payment_mode:mode,payment_status:'Paid',date:day.clone().add(index,'days').toDate(),
+    items_total:amount,items:[{item_name:category+' sample',category_name:category,item_quantity:1,total_amount:amount}]
+  }));
+  await db.collection('sales').insertMany(sales);
+  const report=await ask('How was my business doing last week?');
+  const contract=require('../../src/services/ai-assist-capability-contract');
+  const discovery=(await call(assistant+'capabilities?version=3')).reports.find(r=>r.name==='performance');
+  assert.deepEqual(discovery,contract.report('performance'));
+  const accepts=new (require('ajv'))({strict:false}).compile(discovery.outputSchema);
+  assert.ok(accepts(report));
+  assert.ok(discovery.components.includes('Dashboard'));
+  const expected=discovery.outputSchema.properties.components.const;
+  assert.deepEqual(report.presentations.map(v=>v.section),expected);
+  assert.equal(contract.verifyReport('performance',report),true);
+  for(const alter of [r=>r.components.reverse(),r=>r.presentations.reverse(),
+      r=>delete r.presentations[0].section,r=>r.presentations[1].section='other',
+      r=>r.presentations[1].section='payment_mix']){
+    const bad=structuredClone(report);
+    alter(bad);
+    assert.throws(()=>contract.checkReportViews(bad),{code:'ASSIST_INVALID_REPORT'});
+  }
+  const {page,audit}=await openReviewWidget(t,width,dir,'How was my business doing last week?',false,width===320?640:920);
+  page.setDefaultTimeout(7000);
+  const links='.assist-dashboard-links button',modal='dialog.assist-report-workspace';
+  await page.waitForSelector(links);
+  const names=await page.$$eval(links,els=>els.map(b=>b.textContent));
+  assert.deepEqual(names,report.presentations.map(v=>v.title));
+  await page.$eval(links,b=>b.scrollIntoView({block:'center'}));
+  const capture=async stage=>{
+    await audit('sections-'+stage);
+    await page.screenshot({path:require('path').join(dir,'Sections-'+width+'-'+stage+'.png')});
+  };
+  await capture('index');
+  for(const [i,name] of names.entries()){
+    const button=links+':nth-child('+(i+1)+')';
+    await page.focus(button);
+    await page.keyboard.press('Enter');
+    await page.waitForSelector(modal,{visible:true});
+    assert.equal(await page.$eval(modal+' .assist-report-body h3',e=>e.textContent),name);
+    await capture(i);
+    await page.keyboard.press('Escape');
+    await page.waitForSelector(modal,{hidden:true});
+    assert.equal(await page.$eval(button,e=>document.activeElement===e),true);
+  }
+  require('fs').writeFileSync(require('path').join(dir,'Sections-'+width+'.json'),JSON.stringify({names,expected,report,discovery}));
+});
+
 test('business review assembles outlet trends, sale categories and the payment breakdown',async()=>{
   const day=require('moment-timezone').tz('Asia/Kolkata').startOf('week').subtract(1,'week').add(9,'hours');
   const sales=[['Beverages','Cash',85],['Groceries','Card',65],['Beverages','Cash',90]].map(([category,mode,amount],index)=>({
@@ -9656,6 +9708,10 @@ test('inventory health returns scoped stock rows and rejects a cashier without f
   const report=await ask('Show my inventory health');
   assert.equal(report.intent,'inventory_health');
   assert.deepEqual(report.components,['low_stock','slow_items','no_sale_items']);
+  assert.deepEqual(report.presentations.map(v=>v.section),report.components);
+  const manifest=async options=>(await call(assistant+'capabilities?version=3',options)).reports.find(r=>r.name==='stockHealth');
+  assert.deepEqual((await manifest()).outputSchema.properties.components.const,report.components);
+  assert.equal(await manifest({bearer:staffToken}),undefined);
   assert.ok(report.presentations[2].rows.some(row=>row[0]==='Shelf rice'));
   assert.ok(!JSON.stringify(report).includes('Other outlet rice'));
   await post('ask',{question:'Show my inventory health'},{bearer:staffToken,status:403});

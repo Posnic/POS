@@ -2297,9 +2297,10 @@ class AskPosnicController {
         const parts = performance
           ? await require('../services/ai-assist-business-performance').read(req,model,filtered,period,question)
           : [];
-        const components = performance
-          ? ['daily_sales', 'category_performance', 'payment_mix']
-          : intent === 'inventory_health' ? ['low_stock', 'slow_items', 'no_sale_items'] : reportComponents || [intent];
+        const {reportCapabilities:catalog}=require('../services/ai-assist-report-capabilities');
+        const sections=performance ? catalog.performance.sections :
+          intent==='inventory_health' ? catalog.stockHealth.sections : null;
+        const components = sections || reportComponents || [intent];
         if (!performance) for (const component of components) {
           if (component === 'low_stock') {
             parts.push(await outletLowStock());
@@ -2340,11 +2341,11 @@ class AskPosnicController {
                   }))
                 ),
                 source: parts.map((part) => part.source).join(' / '),
-                presentations: parts.flatMap(part => (part.presentations || [part.presentation])
+                presentations: parts.flatMap((part,index) => (part.presentations || [part.presentation])
                   .filter(view=>view && (intent!=='commerce_review' || !view.timeAxis || view.rows?.length))
                   .map(view => ({
                   ...view,
-                  ...(intent === 'business_performance' || intent === 'inventory_health' ? { note: part.answer } : {}),
+                  ...(sections ? {section:sections[index],note:part.answer} : {}),
                 }))),
                 components,
               };

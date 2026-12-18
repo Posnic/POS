@@ -122,8 +122,16 @@ const reportCapabilities = {
     intent:'stock_received', permission:'receivingReportAllowed',
     description:'List tracked merchandise actually delivered by suppliers and units booked into outlet stock during the period. Excludes transfers, open orders and sales.',
   },
-  stockHealth: { intent: 'inventory_health', description: 'Review low stock, slow-moving and unsold inventory for the outlet.' },
-  performance: { intent: 'business_performance', description: 'Summarize overall outlet performance with sales trends, category contribution and payment mix.' },
+  stockHealth: {
+    sections:['low_stock','slow_items','no_sale_items'],
+    components:['Answer','Clarification','Metrics','Chart','Table','Dashboard'],
+    userActions:['Open report section','Switch sections','Ask a follow-up'],
+    intent: 'inventory_health', description: 'Review low stock, slow-moving and unsold inventory for the outlet.' },
+  performance: {
+    sections:['daily_sales','category_performance','payment_mix'],
+    components:['Answer','Clarification','Metrics','Chart','Table','Dashboard'],
+    userActions:['Open report section','Switch sections','Ask a follow-up'],
+    intent: 'business_performance', description: 'Summarize overall outlet performance with sales trends, category contribution and payment mix.' },
   total: {calendarActivity:true, intent: 'recorded_total', description: 'Show total sales' },
   afterHours:{intent:'after_hours',permission:'employeeReportAllowed',description:'Check posted sales recorded while the shop was closed, outside opening times or after trading hours. Ask for normal hours first.'},
   accessDenials:{intent:'access_denials',permission:'employeeReportAllowed',description:'Identify blocked or unauthorised action attempts, requests refused due to missing permissions or forbidden access. No assumption of misconduct.'},

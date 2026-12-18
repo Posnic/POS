@@ -3052,3 +3052,25 @@
 #ai-assist-chat .assist-workflow-row > div:first-child { flex:1 1 160px; }
 #ai-assist-chat .assist-workflow-result { flex-basis:100%; }
 #ai-assist-chat .assist-workflow-result:empty { display:none; }
+
+#ai-assist-chat .assist-dashboard-links {
+    display:flex; flex-wrap:wrap; gap:6px; margin:10px 0 12px;
+}
+#ai-assist-chat .assist-dashboard-links button {
+    display:flex; align-items:center; justify-content:space-between; gap:8px;
+    min-height:44px; max-width:100%; padding:8px 12px; border-radius:10px;
+    border:1px solid #90afe2; background:#eff5ff; color:#17448c;
+    font-weight:600; text-align:start; overflow-wrap:anywhere;
+}
+#ai-assist-chat .assist-dashboard-links button::after { content:''; width:7px; height:7px;
+    border:solid currentColor; border-width:2px 2px 0 0; transform:rotate(45deg); flex:none; }
+#ai-assist-chat .assist-dashboard-links button:hover { background:#dceaff; }
+#ai-assist-chat .assist-dashboard-links button:focus-visible { outline:2px solid #2758ad; outline-offset:2px; }
+@media (max-width:480px) {
+    #ai-assist-chat .assist-dashboard-links button { width:100%; }
+}
+
+#ai-assist-chat .assist-report-body .assist-report-note {
+    background:var(--theme-card-bg,#fff); max-width:76ch; line-height:1.6; padding:10px 12px;
+    border-inline-start:3px solid #90afe2;
+}

@@ -3293,16 +3293,23 @@ $(function () {
 
     // Keep each report's live controls and row identity when leaving the conversation.
     let reportWorkspace=null;
-    function reportWorkspaceButtons(cards){
+    function reportWorkspaceButtons(cards,dashboard){
         if(!cards.length || typeof window.HTMLDialogElement?.prototype.showModal!=='function')return;
         const titles=cards.map(card=>card.children('h3').text());
+        const shortcuts=dashboard && cards.length>1 && titles.every(Boolean)
+            ? $('<div class="assist-dashboard-links" role="group" data-t-aria-label="lang_reports_in_this_answer">')
+                .attr('aria-label',i18n.t('lang_reports_in_this_answer','Reports in this answer')).insertBefore(cards[0])
+            : null;
         cards.forEach((card,index)=>{
             const label=i18n.t('lang_rd_full_screen','Full screen');
             const trigger=$('<button type="button" class="assist-open-report" aria-haspopup="dialog">')
                 .attr({'aria-label':label+' · '+titles[index],title:label})
                 .html(icon('expand')).prependTo(card);
-            trigger.on('click',()=>{
-                if(reportWorkspace || !trigger[0].isConnected)return;
+            const link=shortcuts && $('<button type="button" aria-haspopup="dialog">')
+                .text(titles[index]).appendTo(shortcuts);
+            trigger.add(link).on('click',event=>{
+                const opener=event.currentTarget;
+                if(reportWorkspace || !opener.isConnected)return;
                 const originalTop=feed[0].scrollTop;
                 const dialog=$('<dialog class="assist-report-workspace">').appendTo(feed);
                 const bar=$('<div class="assist-report-top">').appendTo(dialog);
@@ -3365,10 +3372,10 @@ $(function () {
                     if(dialog[0].open)dialog[0].close();
                     dialog.remove();
                     feed.scrollTop(originalTop);
-                    if(refocus && trigger[0].isConnected){
-                        trigger[0].focus({preventScroll:true});
-                        const rect=trigger[0].getBoundingClientRect(),box=feed[0].getBoundingClientRect();
-                        if(rect.top<box.top || rect.bottom>box.bottom)trigger[0].scrollIntoView({block:'nearest'});
+                    if(refocus && opener.isConnected){
+                        opener.focus({preventScroll:true});
+                        const rect=opener.getBoundingClientRect(),box=feed[0].getBoundingClientRect();
+                        if(rect.top<box.top || rect.bottom>box.bottom)opener.scrollIntoView({block:'nearest'});
                     }
                 }
                 reportWorkspace=finish;
@@ -3655,7 +3662,7 @@ $(function () {
         }
         const reports=cards.filter(Boolean);
         if((nameReports.has(reply.intent) && reply.presentation.rows.length) || reports.length>1 || reports.some(c=>c.find('[data-display],.assist-report-filter,tbody tr:nth-child(4),thead th:nth-child(4)').length))
-            reportWorkspaceButtons(reports);
+            reportWorkspaceButtons(reports,['business_performance','inventory_health'].includes(reply.intent));
         const titles=new Map();
         for(const [index,citation] of citations.entries()){
             if(used.size&&!used.has(index))continue;

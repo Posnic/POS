@@ -104,15 +104,27 @@ const reportsByIntent = new Map([...domains.keys()].map(name=>[reportCapabilitie
 
 function report(name) {
   if (!domains.has(name)) throw Error('Unclassified report '+name);
-  const {intent, description, seriesAxis} = reportCapabilities[name];
-  const fields = seriesAxis ? {...outputSchema.properties,...series.output(seriesAxis,view)} : outputSchema.properties;
+  const {intent, description, seriesAxis, sections} = reportCapabilities[name];
+  const fields = sections ? {
+    ...outputSchema.properties,components:{const:sections},
+    presentations:{type:'array',items:{...view,
+      properties:{...view.properties,section:{enum:sections}}}},
+  } : seriesAxis ? {...outputSchema.properties,...series.output(seriesAxis,view)} : outputSchema.properties;
   const parameters = reportParameters(name);
   const validation = ['Recheck operator and outlet access', 'Validate report parameters'];
   if (parameters.required.length>1) validation.push('Resolve the requested identity in scope');
   if (parameters.properties.period) validation.push('Validate the supplied period');
   return structuredClone({
     id:'report.'+name, name, intent, description, category:domains.get(name), parameters,
-    outputSchema:{...outputSchema,properties:{...(name==='stockValuation'?stockOutput:name==='marginReview'?marginOutput:fields),intent:{const:intent}}}, operations:['read'], permissions:reportGates[name], subscription:'Cloud',
+    outputSchema:{...outputSchema,
+      // Version 3 also accepts historical replies without dashboard metadata.
+      ...(sections ? {
+        if:{anyOf:[{required:['components']},{required:['presentations'],
+          properties:{presentations:{contains:{required:['section']}}}}]},
+        then:{required:['components','presentations'],not:{required:['presentation']},
+          properties:{presentations:{items:{required:['section']}}}},
+      } : {}),
+      properties:{...(name==='stockValuation'?stockOutput:name==='marginReview'?marginOutput:fields),intent:{const:intent}}}, operations:['read'], permissions:reportGates[name], subscription:'Cloud',
     tenantScope:'Signed-in company', outletScope:multiple.has(name)?'Authorised outlets':'Current outlet',
     risk:'read', access:'read', approval:'No write approval', validation,
     executionHandler:'ask.'+intent, verificationHandler:'verifyReport',
@@ -272,7 +284,19 @@ function validBody(data) {
 // Shape and identity checks complement the handler's business reconciliation.
 function verifyReport(name, data) {
   if (!domains.has(name) || data?.intent!==reportCapabilities[name].intent || !validBody(data)) return false;
-  const axis=reportCapabilities[name].seriesAxis;
+  const {seriesAxis:axis,sections}=reportCapabilities[name];
+  if (sections && (data.components!==undefined || data.presentations?.some(v=>v.section!==undefined))) {
+    if (!require('node:util').isDeepStrictEqual(data.components,sections) || data.presentation!==undefined ||
+        !Array.isArray(data.presentations)) return false;
+    let previous=0;
+    for (const v of data.presentations) {
+      const index=sections.indexOf(v.section);
+      if (index<previous || (v.section==='daily_sales')!==(v.timeAxis==='day')) return false;
+      if (v.section==='category_performance' && v.columns[0]!=='Category') return false;
+      if (v.section==='payment_mix' && v.columns[0]!=='Payment method') return false;
+      previous=index;
+    }
+  }
   return !axis || series.validMetrics(data,axis);
 }
 

@@ -2775,6 +2775,38 @@ def verify(archive):
                                  and all(row["passed"] for row in scan["inView"]))), "Choice accessibility")
             verify_choices()
 
+        section_root = "Retest/dashboard-sections/"
+        if 'id="proof137"' in page or any(k.startswith(section_root) for k in names):
+            def verify_dashboard_sections():
+                rev=archive.read(section_root+"revision.txt").decode()
+                log=archive.read(section_root+"checks.tap").decode()
+                require(re.fullmatch("[a-f0-9]{40}",rev) and rev in page and 'id="proof137"' in page and
+                        'data-view="proof137"' in page and log.count("# fail 0\n")==2 and "not ok" not in log and
+                        "dashboard rejects an interleaved checkout" in log and
+                        "inventory health returns scoped stock rows" in log, "Dashboard checks")
+                sections=["daily_sales","category_performance","payment_mix"]
+                for width in (320,390,768,1440):
+                    packet=read(section_root+f"Sections-{width}.json")
+                    report=packet["report"]
+                    views=report["presentations"]
+                    schema=packet["discovery"]["outputSchema"]["properties"]
+                    require(f"restore keyboard focus at {width}\n" in log and
+                            schema["components"]["const"]==report["components"]==sections and
+                            [v["section"] for v in views]==sections and
+                            [v["title"] for v in views]==packet["names"],"Section order and focus")
+                    require([r[1:] for r in views[0]["rows"]]==[[85,1],[65,1],[90,1]] and
+                            views[0]["stats"][0][1]=="240.00" and
+                            views[1]["rows"]==[["Beverages",175,72.92,2],["Groceries",65,27.08,1]] and
+                            views[2]["rows"]==[["Card","65.00",27.08],["Cash","175.00",72.92]],
+                            "Dashboard totals by day, category and tender")
+                    for key in ("index",0,1,2):
+                        require(digest(archive.read(section_root+f"Sections-{width}-{key}.png")) in images,"Section screen")
+                        scan=read(section_root+f"Audit-{width}-sections-{key}.json")
+                        require(scan["passes"] and not scan["violations"] and
+                                (not scan["incomplete"] or (scan["incomplete"]==["color-contrast"] and scan["inView"]
+                                 and all(x["passed"] for x in scan["inView"]))),"Section accessibility")
+            verify_dashboard_sections()
+
         sort_root = "Retest/catalog-sort/"
         if 'id="proof136"' in page or any(k.startswith(sort_root) for k in names):
             def verify_catalog_sort():
