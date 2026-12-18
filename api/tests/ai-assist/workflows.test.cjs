@@ -17010,6 +17010,7 @@ if(process.env.ASSIST_QUEUE_ROOT)for(const width of [320,390,768,1440])test('que
 });
 
 async function openReviewWidget(t,width,dir,prompt,buttonLabel='Preview full refund',height=920){
+  const dashboardStyles=process.env.ASSIST_CHECKOUT_THEMES || process.env.ASSIST_CHECKOUT_VIDEO;
   const browser=await require('puppeteer').launch({headless:true,executablePath:process.env.ASSIST_BROWSER_BIN||undefined,pipe:true});
   t.after(()=>browser.close());
   const page=await browser.newPage();
@@ -17017,7 +17018,7 @@ async function openReviewWidget(t,width,dir,prompt,buttonLabel='Preview full ref
   await page.setViewport({width,height});
   await page.setRequestInterception(true);
   page.on('request',r=>{
-    if(process.env.ASSIST_CHECKOUT_THEMES && r.url().startsWith(url+'/static/fonts/')){
+    if(dashboardStyles && r.url().startsWith(url+'/static/fonts/')){
       const font=new URL(r.url()).pathname.slice('/static/'.length);
       if(/^fonts\/(?:dmsans|lexend)\/[a-z0-9-]+\.woff2$/.test(font))
         return r.respond({contentType:'font/woff2',body:fs.readFileSync(assets(font))});
@@ -17028,7 +17029,7 @@ async function openReviewWidget(t,width,dir,prompt,buttonLabel='Preview full ref
   await page.goto(url+'/fixture');
   const assets=file=>path.resolve(__dirname,'../../../frontend/static',file);
   await page.addScriptTag({path:assets('script/js/jquery.min.js')});
-  if(process.env.ASSIST_CHECKOUT_THEMES){
+  if(dashboardStyles){
     for(const name of ['bootstrap.min.css','theme-variables.css','custom.css'])
       await page.addStyleTag({path:assets('style/css/'+name)});
     await page.addStyleTag({content:'*{transition:none!important;animation:none!important}'});
@@ -22308,18 +22309,26 @@ test('selected customer credit sale books one unpaid receipt and preserves the n
     outstanding:bills[0].payment_pending,customer:bills[0].customer_name,status:bills[0].payment_status,stock,receiptCount:bills.length},null,2));
 });
 
-if(process.env.ASSIST_TASK_DIR)for(const width of [320,390,768,1440])
+const cashTaskWidths=process.env.ASSIST_CHECKOUT_VIDEO
+  ? [320,375,390,414,768,844,1024,1280,1440,1920] : [320,390,768,1440];
+if(process.env.ASSIST_TASK_DIR)for(const width of cashTaskWidths)
 test('cash task keeps decisions visible during keyboard underpayment recovery at '+width,async t=>{
   const dir=process.env.ASSIST_TASK_DIR;
   const {prompt,balances}=await compoundBasket();
   const before=await balances();
-  const {page,panel,audit}=await openReviewWidget(t,width,dir,null,false,width<500?680:890);
+  const {page,panel,audit}=await openReviewWidget(t,width,dir,null,false,width===844?390:width<500?680:890);
   await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}]);
   const actions=[],states=[],errors=[];
   page.on('pageerror',err=>errors.push(err.message));
+  const ffmpegPath=process.env.ASSIST_CHECKOUT_VIDEO;
+  const recording=ffmpegPath && await page.screencast({
+    ffmpegPath,fps:12,path:path.join(dir,width+'-checkout.webm')
+  });
+  const pause=ms=>recording && new Promise(resolve=>setTimeout(resolve,ms));
   const start=performance.now();
   let inspection=0;
   const press=async key=>{
+    await pause(300);
     await page.keyboard.press(key);
     actions.push(key);
   };
@@ -22343,17 +22352,19 @@ test('cash task keeps decisions visible during keyboard underpayment recovery at
     if(process.env.ASSIST_CHECKOUT_THEMES)await require('./checkout-contrast.cjs')(page,panel,width,stage);
     await panel.screenshot({path:path.join(dir,width+'-'+stage+'.png')});
     await audit(stage);
+    await pause(1400);
     inspection+=performance.now()-now;
   };
   await press('Tab');
   await focus('#ai-assist-launch');
   await press('Enter');
   await focus('#ai-assist-chat textarea');
-  await page.keyboard.type(prompt);
+  await page.keyboard.type(prompt,{delay:recording?60:0});
   actions.push(prompt);
   await press('Enter');
   await page.waitForSelector(field,{visible:true});
   await focus(field);
+  await pause(1200);
   await page.keyboard.type('20');
   actions.push('20');
   await capture('short');
@@ -22376,11 +22387,19 @@ test('cash task keeps decisions visible during keyboard underpayment recovery at
   await page.waitForSelector('.assist-sale-saved',{visible:true});
   const elapsedMs=performance.now()-start-inspection;
   await capture('complete');
+  if(recording){
+    // Chromium emits frames on changes. Move to the receipt action so the
+    // completed sale remains visible for its full duration in the video.
+    await press('Tab');
+    await focus('.assist-completed .assist-record-actions :is(button,a)');
+    await pause(600);
+    await recording.stop();
+  }
   const after=await balances();
   const bills=await db.collection('sales').find(scope,{projection:{_id:0,sales_total:1,payment_status:1,cash_received:1,change_due:1}}).toArray();
   const calls=await page.evaluate(()=>window.events.filter(e=>e.question||e.route.endsWith('/confirm'))
     .map(e=>({question:e.question,route:e.route,status:e.status,answer:e.response.answer})));
-  fs.writeFileSync(path.join(dir,width+'-task.json'),JSON.stringify({width,actions,states,elapsedMs,errors,bills,calls,before,after,url:new URL(page.url()).pathname}));
+  fs.writeFileSync(path.join(dir,width+'-task.json'),JSON.stringify({width,actions,states,elapsedMs:recording?null:elapsedMs,errors,bills,calls,before,after,url:new URL(page.url()).pathname}));
   assert.deepEqual(errors,[]);
   assert.deepEqual(bills,[{sales_total:50,cash_received:50,change_due:0,payment_status:'Paid'}]);
   assert.deepEqual(after,[8,9,10]);

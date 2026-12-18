@@ -2754,6 +2754,11 @@
 }
 
 @container (max-height:420px) and (min-width:400px) {
+    /* Leave room for the amount, balance and both rows above the composer. */
+    #ai-assist-chat .assist-cash-decision:has(button[data-pending-change]) {
+        grid-template-columns:repeat(3,minmax(0,1fr));
+    }
+    #ai-assist-chat .assist-cash-decision button[data-pending-change] { grid-column:span 2; }
     #ai-assist-chat .assist-taking-cash .assist-cash-tender {
         grid-template-columns:minmax(0,1fr) minmax(96px,30%) minmax(85px,23%);
         row-gap:0; column-gap:8px;
