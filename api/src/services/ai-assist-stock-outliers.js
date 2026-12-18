@@ -143,6 +143,6 @@ async function read(req,result,filter,range,timezone,enabled) {
     presentation:{version:1,title,layout:'visitHistory',paginate:true,stats,
       columns:['Item','Outlet time','Reason','Before','After','Change','Item limit','Result','Reason limit',...(names.size?['Changed by','Operator limit']:[])],rows:items.map(x=>x.cells),
       ...(coverage?{warning:coverage.trim()}:{}),
-      note:'Flags depletion, crossing below zero or an absolute change above the upper quartile plus 1.5 times the interquartile range. Each limit uses the latest 8–30 valid changes in the previous 90 days for this item, separately across all reasons, the same reason'+(names.size?' and the same operator':'')+'. A dash means no reliable limit. Flags are prompts for review. '+rejected+(rejected===1?' historical row failed validation.':' historical rows failed validation.')+' Older custom reasons without adjustment tags may be missing.'}};
+      note:'Flags depletion, crossing below zero or an absolute change above the upper quartile plus 1.5 times the interquartile range. Each limit uses the latest 8-30 valid changes in the previous 90 days for this item, separately across all reasons, the same reason'+(names.size?' and the same operator':'')+'. A dash means no reliable limit. Flags are prompts for review. '+rejected+(rejected===1?' historical row failed validation.':' historical rows failed validation.')+' Older custom reasons without adjustment tags may be missing.'}};
 }
 module.exports={parse,read,comparisonTopic,actorAccess};

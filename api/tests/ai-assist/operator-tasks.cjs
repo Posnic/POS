@@ -1,3 +1,4 @@
+/* global PosnicPro, axe, document, getComputedStyle, innerWidth, window */
 'use strict';
 const assert=require('node:assert/strict');
 const path=require('node:path'), fs=require('node:fs');

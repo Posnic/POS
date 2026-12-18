@@ -1,3 +1,4 @@
+/* global PosnicPro, axe, document, location, window */
 'use strict';
 const fs=require('node:fs');
 const path=require('node:path');

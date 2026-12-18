@@ -84,7 +84,7 @@ function counterLine(part, localCounts) {
 function counterLanguage(command) {
   // Only interpret transliterated counts with an explicit cash ending.
   // Preserve units, product names and alternatives for the catalog picker.
-  const payment = /(?:,\s*|\s+|—)(?:sab(?:hi)? )?cash (?:mein(?: (?:lelo|add karo|denge))?|se(?: katega)?|dena(?: hai)?|ah)[?!.]*$/i.exec(command);
+  const payment = /(?:,\s*|\s+|\u2014)(?:sab(?:hi)? )?cash (?:mein(?: (?:lelo|add karo|denge))?|se(?: katega)?|dena(?: hai)?|ah)[?!.]*$/i.exec(command);
   if (!payment) return command;
   const counts = new Map();
   for (const words of ['ek do teen chaar paanch chhe saat aath nau das','oru rendu moonru naalu anju aaru ezhu ettu onbadhu pathu'])
@@ -102,9 +102,9 @@ function countedCashOrder(command) {
   if (/^(?:(?:please|can you|could you|would you)\s+)*(?:sell|(?:add|create|record|make|do|process)\s+(?:(?:a|one|new)\s+)?sales?)\b/i.test(command)) return;
   const text = command.trim().replace(/[.!?]+$/, '')
     .replace(/^(?:(?:can you|could you|please) )+/i, '')
-    .replace(/^(?:ring up |(?:next|new) sale\s*[:—-]\s*|add |process |can i get )/i, '')
+    .replace(/^(?:ring up |(?:next|new) sale\s*[:\u2014-]\s*|add |process |can i get )/i, '')
     .replace(/^(?:a )?new sale with cash for (.+)$/i, '$1, cash');
-  const suffix = /(?:\s*[,—?!]\s*|\s+)(?:please[,—]?\s*)?(?:i['’]ll\s+)?(?:(?:please )?(?:ring up and |process )?(?:quick )?(?:pay(?:ing)?|charge)(?: by| with| to)? |(?:please )?(?:process )?with |for |ring up and )?cash(?: payment| transaction| sale)?(?:,? please|, now)?$/i.exec(text);
+  const suffix = /(?:\s*[,\u2014?!]\s*|\s+)(?:please[,\u2014]?\s*)?(?:i['’]ll\s+)?(?:(?:please )?(?:ring up and |process )?(?:quick )?(?:pay(?:ing)?|charge)(?: by| with| to)? |(?:please )?(?:process )?with |for |ring up and )?cash(?: payment| transaction| sale)?(?:,? please|, now)?$/i.exec(text);
   if (!suffix) return;
   const order = text.slice(0, suffix.index).replace(/(?:,? please|,|[?!])$/i, '').trim();
   if (/[;?!:%₹$]|\b(?:not|no|never|if|or|without|except|instead|cancel|refund|return|paid|credit|upi|card|discount|change|split|cash|purchase|sales?|report|yesterday|today|receipt|bills?|expense|balance)\b/i.test(order)) return;
@@ -121,8 +121,8 @@ function countedCashOrder(command) {
 function checkoutCommand(question) {
   const command = question.trim()
     .replace(/^(?:uh|um|erm|hey)[,\s]+/i, '')
-    .replace(/^(?:can|could) (?:I|we|you) (?:get (?:this|that) done|do (?:this|that))\s*[—,:-]\s*/i, '')
-    .replace(/^(?:wait|sorry|actually|um|uh)\s*[—,:-]\s*/i, '')
+    .replace(/^(?:can|could) (?:I|we|you) (?:get (?:this|that) done|do (?:this|that))\s*[\u2014,:-]\s*/i, '')
+    .replace(/^(?:wait|sorry|actually|um|uh)\s*[\u2014,:-]\s*/i, '')
     .replace(/^I(?:['’]d| would) like to\s+/i, '');
   const postfix = /^(.+?)(?:\s+(?:ka|ki|ke|का|की)|[-\s]+(?:க்கு|க்கான))\s+(?:cash|कैश|கேஷ்)\s+(?:sales?|सेल|சேல்ஸ்|சேல்)\s+(?:(?:record|रिकॉर्ड|ரெக்கார்ட்)\s+)?(?:karo|kijiye|करो|करें|செய்யவும்|பண்ணுங்க)[.!?।]?$/iu.exec(command);
   if (postfix && !/(?:^|\s)(?:if|or|not|don't|nahi|mat|ya|अगर|मत|नहीं|या|வேண்டாம்|அல்லது)(?:\s|$)/iu.test(postfix[1])) {

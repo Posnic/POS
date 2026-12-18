@@ -103,7 +103,7 @@ const numericDate = '\\b(?:\\d{4}-\\d{1,2}-\\d{1,2}|\\d{1,4}/\\d{1,2}/\\d{1,4})\
 const calendarDate = '(?:'+namedDate.source+'|'+numericDate+')';
 const calendarOnly = new RegExp(
   '^(?:(?:and|what about|how about|show me|show|for|in|during|on)\\s+)*(?:'+monthPattern+
-  '\\s+\\d{4}|'+calendarDate+'(?:\\s+(?:to|through|until|[-–])\\s+'+calendarDate+')?)[?.!]*$', 'i'
+  '\\s+\\d{4}|'+calendarDate+'(?:\\s+(?:to|through|until|[-\u2013])\\s+'+calendarDate+')?)[?.!]*$', 'i'
 );
 const monthWithYear = new RegExp('\\b' + monthPattern + '\\s+\\d{4}\\b', 'i');
 const monthInPeriod = new RegExp('\\b(?:in|during)\\s+' + monthPattern + '\\b', 'i');

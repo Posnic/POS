@@ -33,9 +33,12 @@
         var discountAmount = Number(line.discountAmount) || 0;
         var discountPercentage = Number(line.discountPercentage) || 0;
         var gstAmount = Number(line.gstAmount) || 0;
+        var factor = Number(line.currencyFactor) || 100;
+        function roundTax(amount) {
+            return Math.round((amount + Number.EPSILON) * factor) / factor;
+        }
         // Retail gross-unit pricing is opt-in; normal exclusive pricing is unchanged.
         if (line.roundGrossUnit === true && taxType === 'exclusive' && itemTax > 0) {
-            var factor = Number(line.currencyFactor) || 100;
             sellingPrice = Math.round((sellingPrice * (1 + itemTax / 100) + Number.EPSILON) * factor) / factor / (1 + itemTax / 100);
             itemAmount = sellingPrice * itemQuantity;
         }
@@ -58,7 +61,7 @@
                 total = subTotal + tax;
                 discount = itemDiscountAmountMultiple;
                 subtotal = subTotal + itemDiscountAmountMultiple;
-                taxForItem = round2(tax);
+                taxForItem = roundTax(tax);
             } else {
                 tax_price = (sellingPrice * itemTax) / (100 + itemTax);
                 tax_itemprice = sellingPrice - tax_price;
@@ -69,7 +72,7 @@
                 tax = (subTotal / 100) * itemTax;
                 discount = itemDiscountAmountMultiple;
                 subtotal = subTotal + itemDiscountAmountMultiple;
-                taxForItem = round2(tax);
+                taxForItem = roundTax(tax);
             }
         } else if (discountPercentage > 0 && itemTax > 0) {
             var itemTaxTotalCalculation = itemAmount - itemAmount * (discountPercentage / 100);
@@ -78,7 +81,7 @@
                 tax = (itemTaxTotalCalculation / 100) * itemTax;
                 discount = itemAmount * (discountPercentage / 100);
                 subtotal = itemTaxTotalCalculation + discount;
-                taxForItem = round2(tax);
+                taxForItem = roundTax(tax);
             } else {
                 total = itemTaxTotalCalculation;
                 tax_price = (sellingPrice * itemTax) / (100 + itemTax);
@@ -88,15 +91,32 @@
                 tax_quantity_multiple = tax_discount_multiple - discount;
                 tax = (tax_quantity_multiple / 100) * itemTax;
                 subtotal = tax_quantity_multiple + discount;
-                taxForItem = round2(tax);
+                taxForItem = roundTax(tax);
             }
         } else if (itemTax > 0) {
             if (taxType === 'exclusive') {
-                total = itemAmount + (itemAmount / 100) * itemTax;
-                tax = (itemAmount / 100) * itemTax;
+                // Keep exact minor units through multiplication for whole quantities
+                // and currency-aligned prices. Preserve custom and weighed amounts.
+                var priceMinor = Math.round(sellingPrice * factor);
+                var rate = Math.round(itemTax * 100);
+                var baseMinor = priceMinor * itemQuantity;
+                var taxNumerator = baseMinor * rate;
+                var denominator = factor * 10000;
+                var gross = baseMinor * 10000 + taxNumerator;
+                if (!line.roundGrossUnit && Number.isSafeInteger(itemQuantity) && sellingPrice > 0 &&
+                    priceMinor / factor === sellingPrice && rate / 100 === itemTax &&
+                    itemAmount === sellingPrice * itemQuantity &&
+                    [priceMinor,rate,baseMinor,taxNumerator,denominator,gross].every(Number.isSafeInteger)) {
+                  tax = taxNumerator / denominator;
+                  total = gross / denominator;
+                  taxForItem = Math.round(taxNumerator / 10000) / factor;
+                } else {
+                  tax = (itemAmount / 100) * itemTax;
+                  total = itemAmount + tax;
+                  taxForItem = roundTax(tax);
+                }
                 discount = 0;
                 subtotal = itemAmount;
-                taxForItem = round2(tax);
             } else {
                 total = itemAmount;
                 tax_price = (sellingPrice * itemTax) / (100 + itemTax);
@@ -105,7 +125,7 @@
                 tax = (tax_quantity_multiple / 100) * itemTax;
                 discount = 0;
                 subtotal = tax_quantity_multiple;
-                taxForItem = round2(tax);
+                taxForItem = roundTax(tax);
             }
         } else if (discountAmount > 0) {
             var amtMultiple = discountAmount * itemQuantity;
@@ -125,7 +145,7 @@
                     baseBeforeDiscount = afterDiscountBeforeTax / (1 - discountFactor);
                 }
                 tax = gstAmount;
-                taxForItem = round2(gstAmount);
+                taxForItem = roundTax(gstAmount);
                 discount = baseBeforeDiscount * discountFactor;
                 subtotal = baseBeforeDiscount;
                 if (afterDiscountBeforeTax !== 0) {

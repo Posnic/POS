@@ -21,8 +21,8 @@ function expenseEntry(question) {
   const text=question.trim().replace(/[.!।]$/,'').replace(/^(?:please|could you|can you)\s+/i,'');
   const entry=/^(?:record|log|enter|add|book|post|create)\s+(.+?)\s+as\s+(?:an?\s+)?expense\s+for\s+(.+?)(?:\s+in\s+(?:the\s+)?(?:ledger|cash book))?$/i.exec(text);
   if(entry)return 'Record '+entry[1]+' for '+entry[2]+' expense';
-  const spoken=text.replace(/^I (?:need|want) to\s*(?:[—,-]\s*(?:uh|um)\s*[—,-]\s*)?/i,'');
-  const spent=/^(?:(?:put in|enter|record|log)\s+(.+?)[,—]\s*(?:wait\s+)?(?:no|sorry|actually)\s*[—,-]\s*)?(?:record|log|enter|book)\s+(.+?)\s+spent\s+on\s+(.+?)\s+in\s+(?:expenses|cash book)$/i.exec(spoken);
+  const spoken=text.replace(/^I (?:need|want) to\s*(?:[\u2014,-]\s*(?:uh|um)\s*[\u2014,-]\s*)?/i,'');
+  const spent=/^(?:(?:put in|enter|record|log)\s+(.+?)[,\u2014]\s*(?:wait\s+)?(?:no|sorry|actually)\s*[\u2014,-]\s*)?(?:record|log|enter|book)\s+(.+?)\s+spent\s+on\s+(.+?)\s+in\s+(?:expenses|cash book)$/i.exec(spoken);
   if(spent)return !spent[1]||spent[1]===spent[2]?'Record '+spent[2]+' for '+spent[3]+' expense':'Record expense';
   const local=/^(.+?)\s+(?:ke liye|के लिए)\s+(.+?)\s+(?:expense book|cash book|खर्च)\s+(?:mein daal do|me dalo|दर्ज करें|में डाल दो)$/iu.exec(text) ||
     /^(.+?)(?:-|\s)(?:க்காக|க்கான)\s+(?:செலவில்|செலவாக)\s+(.+?)\s+பதிவு\s+(?:செய்யவும்|செய்|செய்யுங்கள்)$/u.exec(text);

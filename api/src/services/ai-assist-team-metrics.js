@@ -115,7 +115,7 @@ async function read({req,model,range,period,intent,question,names,branch,home,se
       const most=ordered[0].discounted;
       const highest=Math.max(...ordered.map(r=>r.saved));
       const leaders=(field,n)=>ordered.filter(r=>r[field]===n).map(r=>r.name).join(', ');
-      summary.push(most ? code+' · Most discounted bills — '+leaders('discounted',most)+' ('+most+'). Highest discount value — '+leaders('saved',highest)+' ('+money(highest)+').' :
+      summary.push(most ? code+' · Most discounted bills · '+leaders('discounted',most)+' ('+most+'). Highest discount value · '+leaders('saved',highest)+' ('+money(highest)+').' :
         code+' · No line or bill discounts recorded.');
     }
     for (const r of ordered) {

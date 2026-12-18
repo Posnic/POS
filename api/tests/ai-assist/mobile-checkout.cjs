@@ -1,3 +1,4 @@
+/* global document, innerHeight, innerWidth, matchMedia, requestAnimationFrame, window */
 'use strict';
 // Run the exported mobile web client with an isolated login and bootstrap.
 // All checkout requests use the suite's short-lived operator on loopback.
@@ -546,6 +547,6 @@ module.exports=async({url,branch,nativeFetch,token,onCancel,onShort,onRejected,o
     return trace;
   }catch(error){
     await shot('failure');
-    throw Error(JSON.stringify({errors,focus:await page.evaluate(()=>[document.activeElement.tagName,document.querySelector('[data-testid="assist-question"]')?.value]),text:(await page.evaluate(()=>document.body.innerText)).slice(-750),steps:trace.map(t=>[t.path,t.status])})+error.stack);
+    throw Error(JSON.stringify({errors,focus:await page.evaluate(()=>[document.activeElement.tagName,document.querySelector('[data-testid="assist-question"]')?.value]),text:(await page.evaluate(()=>document.body.innerText)).slice(-750),steps:trace.map(t=>[t.path,t.status])}),{cause:error});
   }finally{await browser.close()}
 };

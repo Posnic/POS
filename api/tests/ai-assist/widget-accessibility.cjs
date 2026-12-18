@@ -1,3 +1,4 @@
+/* global document, window */
 'use strict';
 // Run from the POS root with AXE_CORE_PATH pointing to axe-core 4.14.1 axe.min.js.
 // Isolated widget fixture. No real provider, user, or shop requests are made.

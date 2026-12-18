@@ -4,7 +4,7 @@ const hours=require('../utils/online-ordering');
 const {postedSales,reportSaleValue}=require('../helpers/reportable-sales');
 const {policy,toMinor,fromMinor}=require('../utils/currency');
 const clock=String.raw`(\d{1,2})(?::(\d{2}))?\s*(am|pm)?`;
-const interval=new RegExp(String.raw`(?:^|\s)${clock}\s*(?:to|until|[-–])\s*${clock}(?=$|\s|[.!?])`,'i');
+const interval=new RegExp(String.raw`(?:^|\s)${clock}\s*(?:to|until|[-\u2013])\s*${clock}(?=$|\s|[.!?])`,'i');
 const online=/\b(?:use |using |with |based on )?(?:the |our )?online (?:ordering |store )?(?:hours|schedule)\b/i;
 function discovery(text){
  if(/\b(?:printer|print|template|layout|paper|designer|reopen|delete|edit|update|set up|enable|disable|how to|how do)\b/i.test(text))return;
@@ -60,7 +60,7 @@ async function read(req,scope,period,question,followup,branch){
    (saved?' You can also use the current online ordering schedule if it matches the till.':''),
    ...(saved?{suggestions:['Use online ordering hours']}: {})};
  const schedule=window==='online'?saved:Object.fromEntries(hours.DAY_KEYS.map(day=>[day,[window]]));
- const label=window==='online'?'current online ordering schedule':hours.toClock(window.open)+'–'+hours.toClock(window.close)+' daily';
+ const label=window==='online'?'current online ordering schedule':hours.toClock(window.open)+' to '+hours.toClock(window.close)+' daily';
  const date={...(scope.from?{$gte:new Date(scope.from)}:{}),$lte:new Date(Math.min(Date.now(),+new Date(scope.to)))};
  const sales=req.db.collection('sales').aggregate([
    {$match:{license,branch_id,date,...postedSales()}},

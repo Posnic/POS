@@ -25,7 +25,7 @@ function canRead(req) {
     !/^(?:false|0|off|disabled?|no)$/i.test(String(req.assistFeatureValues?.invoices_enable));
 }
 
-const bands=['Not due','Due today','1–30 days','31–60 days','61–90 days','91+ days','No due date'];
+const bands=['Not due','Due today','1-30 days','31-60 days','61-90 days','91+ days','No due date'];
 function bucket(value,now) {
   if (!value) return 6;
   const due=typeof value==='string'?moment.tz(value,moment.ISO_8601,true,now.tz()):moment.tz(value,now.tz());

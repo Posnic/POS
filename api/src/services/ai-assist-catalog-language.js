@@ -4,12 +4,12 @@
 // a product, even when its spoken name resembles one in another language.
 function catalogCommand(input) {
   const text=input.trim().replace(/[.!?।]+$/u,'')
-    .replace(/^(?:(?:so|um|uh|hey|please)[,\s—]+)+/i,'')
-    .replace(/^(?:can|could|would)\s+(?:you|we)\b[,\s—]+(?:(?:like|wait)[,\s—]+)?/i,'');
-  const corrected=text.replace(/^(?:add|create|make)[,\s—]+(?:(?:uh|wait|actually)[,\s—]+)+(?:create|add|make)[,\s—]+/i,'add ');
+    .replace(/^(?:(?:so|um|uh|hey|please)[,\s\u2014]+)+/i,'')
+    .replace(/^(?:can|could|would)\s+(?:you|we)\b[,\s\u2014]+(?:(?:like|wait)[,\s\u2014]+)?/i,'');
+  const corrected=text.replace(/^(?:add|create|make)[,\s\u2014]+(?:(?:uh|wait|actually)[,\s\u2014]+)+(?:create|add|make)[,\s\u2014]+/i,'add ');
   const spoken=/^(?:create|add|make)\s+(sizes?|colou?rs?)\s+for\s+([^?!.]+)[?!.]\s*(?:like,\s*)?(.+)$/iu.exec(corrected);
   const variantsText=spoken?'Add '+spoken[3]+' '+spoken[1]+' for '+spoken[2]:text;
-  const category=/^(?:we|i)\s+(?:want|need)\s+a\s+(?:new\s+)?(?:product\s+)?category[,\s—]+(?:(?:wait|actually|uh)[,\s—]+)*(?:can|could)\s+(?:we|you)\s+(?:create|add|make)\s+one\s+(?:for|called|named)\s+(.+)$/iu.exec(text) ||
+  const category=/^(?:we|i)\s+(?:want|need)\s+a\s+(?:new\s+)?(?:product\s+)?category[,\s\u2014]+(?:(?:wait|actually|uh)[,\s\u2014]+)*(?:can|could)\s+(?:we|you)\s+(?:create|add|make)\s+one\s+(?:for|called|named)\s+(.+)$/iu.exec(text) ||
     /^(.+?)\s+नाम\s+(?:की|का|से)\s+(?:एक\s+)?(?:नई\s+)?(?:(?:आइटम|प्रोडक्ट)\s+)?(?:कैटेगरी|श्रेणी|कैटेगिरी)\s+(?:बना दो|बनाओ|बनाएं|बनाएँ|जोड़ें)$/u.exec(text) ||
     /^(.+?)\s+(?:என்ற|எனும்)\s+(?:புதிய\s+)?(?:பொருள்\s+)?(?:வகையை|வகை|பிரிவை)\s+(?:உருவாக்கவும்|சேர்க்கவும்|உருவாக்கு)$/u.exec(text);
   if(category)return {kind:'category',name:category[1].trim()};
@@ -51,7 +51,7 @@ function registration(input) {
     /^(?:சோதனை\s+)?(?:தொலைபேசி|மொபைல்)\s+எண்\s+(\+?\d[\d ()-]*\d)\s+உடன்\s+(.+?)\s+என்ற\s+வாடிக்கையாளரை\s+(?:உருவாக்கவும்|சேர்க்கவும்)$/u.exec(text);
   if(local)return {phone:local[1],name:local[2]};
   const spoken=text.replace(/^(?:can|could|would)\s+(?:we|you)\s+/i,'')
-    .replace(/^(?:add|create|register)[,\s—]+(?:wait|actually)[,\s—]+/i,'');
+    .replace(/^(?:add|create|register)[,\s\u2014]+(?:wait|actually)[,\s\u2014]+/i,'');
   const match=/^(?:register|create|add)\s+(?:(?:a|the|new)\s+)*customer[?,\s]+(?:name['’]s|name is|named|called)?\s*(.+?)[,\s]+(?:(?:and|with)\s+)?(?:the\s+)?(?:test\s+)?(?:(?:phone|mobile)\s+)?number(?:\s+is)?[,\s:]+(?:uh[,\s]+)?(\+?\d[\d ()-]*\d)$/iu.exec(spoken);
   return match?{name:match[1],phone:match[2]}:null;
 }

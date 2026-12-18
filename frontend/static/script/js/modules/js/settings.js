@@ -10538,7 +10538,7 @@ function lockAssistShopModels(host,message){
     $('#assist_shop_list').removeAttr('aria-busy').empty();
     $('#assist_shop_mode_notice').remove();
     $('#assist_shop_status').text(message+' ').append(
-        $('<button type="button" class="btn btn-outline-secondary btn-sm">').text('Refresh access').on('click',loadAssistShopModels)
+        $('<button type="button" class="btn btn-outline-secondary btn-sm">').text(PosnicPro.i18n.t('lang_refresh_access', 'Refresh access')).on('click',loadAssistShopModels)
     );
 }
 function loadAssistShopModels(){
@@ -10567,10 +10567,10 @@ function loadAssistShopModels(){
         $('#assist_shop_mode_notice').remove();
         if(!host.hidden && readOnly){
             $('<div id="assist_shop_mode_notice" role="status">')
-                .append($('<div>').append($('<strong>').text('Read only'))
-                    .append($('<span>').text('Choose Ask before changes in AI Assist, then refresh access here.')))
+                .append($('<div>').append($('<strong>').text(PosnicPro.i18n.t('lang_read_only', 'Read only')))
+                    .append($('<span>').text(PosnicPro.i18n.t('lang_choose_ask_before_changes_in_ai_assist_the', 'Choose Ask before changes in AI Assist, then refresh access here.'))))
                 .append($('<button type="button" class="btn btn-outline-primary btn-sm">')
-                    .text('Refresh access').on('click',loadAssistShopModels))
+                    .text(PosnicPro.i18n.t('lang_refresh_access', 'Refresh access')).on('click',loadAssistShopModels))
                 .insertBefore('#assist_shop_list');
         }
         $('#ask-tab-models').prop('hidden',host.hidden);

@@ -1,3 +1,4 @@
+/* global document, getComputedStyle */
 'use strict';
 // A standalone browser callback for both Playwright and Puppeteer.
 module.exports=function iconContrast(root=document.body,selectors,part='text'){

@@ -1,3 +1,4 @@
+/* global document, location, window */
 'use strict';
 // Isolated desktop renderer. The hidden test window loads only the suite's
 // loopback fixture and uses the same preload and widget as the desktop app.

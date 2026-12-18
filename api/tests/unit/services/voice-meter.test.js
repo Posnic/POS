@@ -48,7 +48,7 @@ function fakeDb() {
         };
       }
       if (name === 'branches') {
-        return { findOne: async () => ({ currency_text: 'India Rupee / INR or ₹' }) };
+        return { findOne: async () => ({ currency_text: 'India Rupee / INR or â‚¹' }) };
       }
       if (name === budget.COLLECTION) {
         return {
@@ -127,6 +127,21 @@ describe('voice-meter', () => {
     expect(rig.usage.reduce((sum, item) => sum + item.update.$inc.seconds, 0)).toBe(6);
   });
 
+  test('a backwards clock and duplicate ticks cannot change the bill', async () => {
+    const id = await meter.open({ model: 'gpt-realtime', feature: 'voice_order_live' }, context);
+    for (const [time, expected] of [
+      [30, 30],
+      [15, 30],
+      [30, 30],
+      [31, 31],
+    ]) {
+      at(time);
+      expect((await meter.tick(id, {}, context)).data.seconds).toBe(expected);
+    }
+    expect(rig.usage.map(({ update }) => update.$inc.seconds)).toEqual([30, 1]);
+    expect(rig.sessions.get(id).elapsed_ms).toBe(31000);
+  });
+
   test('a late tick cannot stretch a call past a tick and a half', async () => {
     /* A page that stops ticking for ten minutes has lost its network or its
        customer; the provider stops billing a dead line long before that. */
@@ -153,7 +168,11 @@ describe('voice-meter', () => {
     at(30);
     const out = await meter.tick(id, {}, context);
     expect(out).toEqual({ status: false, message: 'cap', data: { seconds: 30 } });
-    expect(room).toHaveBeenCalledWith(context, 500, { model: 'gpt-realtime', tokensIn: 450, tokensOut: 360 });
+    expect(room).toHaveBeenCalledWith(context, 500, {
+      model: 'gpt-realtime',
+      tokensIn: 450,
+      tokensOut: 360,
+    });
     /* The seconds that ran up to the limit are still on the meter. */
     expect(rig.usage[0].update.$inc.seconds).toBe(30);
     expect(rig.sessions.get(id)).toMatchObject({ ended: true, ended_by: 'cap' });

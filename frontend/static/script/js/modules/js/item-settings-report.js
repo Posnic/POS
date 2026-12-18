@@ -72,7 +72,7 @@
             if (dates && (!through || (from && from > through))) {
                 $('#expiry_applied,#expiry_report_rows').empty();
                 $('#expiry_report_paging').removeClass('d-flex').addClass('d-none');
-                $('#expiry_report_summary').text(through ? 'Choose an end date on or after the start date.' : 'Choose an end date.');
+                $('#expiry_report_summary').text(through ? PosnicPro.i18n.t('lang_choose_an_end_date_on_or_after_the_start_d', 'Choose an end date on or after the start date.') : PosnicPro.i18n.t('lang_choose_an_end_date', 'Choose an end date.'));
                 return;
             }
             if (period === 'window' && (!Number.isInteger(days) || days < 0 || days > 365 || $('#expiry_report_days').val() === '')) { failed(); return; }

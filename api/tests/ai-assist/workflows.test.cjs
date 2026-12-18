@@ -1,3 +1,4 @@
+/* global $, CSS, CSSTransition, HTMLAnchorElement, IntersectionObserver, MouseEvent, PosnicPro, applied, askStart, axe, currentHash, dataReady, document, downloads, electronAPI, events, evidenceResult, gate, getComputedStyle, innerHeight, innerWidth, jobs, loadAssistShopModels, location, original, receipts, requestAnimationFrame, successes, window */
 'use strict';
 const {test,before,after,beforeEach}=require('node:test');
 const assert=require('node:assert/strict');
@@ -3678,7 +3679,7 @@ test('feature guides read outlet switches, prerequisites and staff permissions w
     await settings.updateOne({_id:row.insertedId},{$set:{table_options:true,module_captain_enable:true}});
     const again=await guide('How do we set up Captain App?');
     assert.match(again.answer,/Captain App is on/);assert.doesNotMatch(again.answer,/turn on/);
-    assert.match((await guide('What features do we have?')).answer,/Mobile POS — on/);
+    assert.match((await guide('What features do we have?')).answer,/Mobile POS · on/);
     await settings.updateOne({_id:row.insertedId},{$unset:{module_mobile_pos_enable:1}});
     await db.collection('branches').updateOne({_id:branch},{$set:{'mobile_pos.enabled':true}});
     assert.match((await guide('How do we set up Mobile POS?')).answer,/Mobile POS is on/);
@@ -25282,7 +25283,7 @@ for(const [index,[question,report,frequency]] of standingCases.entries()){
       (await post('ask',{question},{bearer:staffToken,status:403}),{denied:403});
     assert.equal(staff.schedule_setup,undefined);
     assert.deepEqual(await inspect(),before);
-    let evidence={code,question,report,frequency,before,reply,staff};
+    const evidence={code,question,report,frequency,before,reply,staff};
     if(!frequency){
       assert.equal(reply.intent,report,reply.answer);
       assert.equal(staff.denied,403);
@@ -28264,10 +28265,10 @@ test('open accounts align vendor credits and customer debt by local due day with
     assert.match(reply.answer,/1 purchase/);
     runs.push({question,reply});
   }
-  assert.deepEqual(runs[0].reply.presentation.rows.map(r=>r[0]),['Due today','1–30 days','31–60 days','61–90 days','91+ days','No due date','Not due']);
+  assert.deepEqual(runs[0].reply.presentation.rows.map(r=>r[0]),['Due today','1-30 days','31-60 days','61-90 days','91+ days','No due date','Not due']);
   assert.match(runs[1].reply.answer,/Receivable 80\.00/);
   assert.match(runs[1].reply.answer,/1 customer/);
-  assert.deepEqual(runs[1].reply.presentation.rows[1],['1–30 days','INR',1,'20.00',1,'52.25']);
+  assert.deepEqual(runs[1].reply.presentation.rows[1],['1-30 days','INR',1,'20.00',1,'52.25']);
   assert.deepEqual(runs[1].reply.presentation.stats,[['Receivable · INR','80.00'],['Payable · INR','552.25'],['Receivable · KWD','0.000'],['Payable · KWD','1.234']]);
   const exports=runs.map(({reply})=>({report_branch:String(branch),intent:reply.intent,check:reply.accounts_export}));
   for(const [i,payload] of exports.entries()){
@@ -37097,7 +37098,7 @@ test('chat opens the saved schedules tab without creating a draft at '+width,asy
  try{await page.waitForSelector('.assist-schedule-row',{visible:true});}
  catch(error){throw Error(JSON.stringify({errors,state:await page.evaluate(()=>({tab:PosnicPro.askposnic.activeSettingsTab,
    enabled:PosnicPro.askposnic.enabled,admin:PosnicPro.askposnic.admin,pending:!!PosnicPro.pendingScheduleOwner,
-   rows:document.querySelectorAll('.assist-schedule-row').length,hidden:document.querySelector('#ask-settings-schedules').hidden}))}));}
+   rows:document.querySelectorAll('.assist-schedule-row').length,hidden:document.querySelector('#ask-settings-schedules').hidden}))}),{cause:error});}
  assert.equal(await page.evaluate(()=>PosnicPro.askposnic.activeSettingsTab),'schedules');
  assert.equal(await page.evaluate(()=>Boolean(PosnicPro.pendingAssistSchedule||PosnicPro.pendingScheduleOwner)),false);
  assert.deepEqual(await schedules.findOne({_id:before._id}),before);

@@ -194,7 +194,7 @@ async function unusualClosings(req,model,sessions,range,amount,fmt,money,label,b
       (unknown+unverified)+' could not be assessed. Review counts and cash movements before drawing conclusions.',
     presentation:{version:1,layout:'visitHistory',paginate:true,title:label+' · Unusual cash differences · '+code,currency:code,stats,
       columns:['Register / closed','Difference','Limit','Prior closes','Result'],rows:results,
-      note:'Flags absolute differences above the upper quartile plus 1.5 times the interquartile range. Uses 8–30 recent verified closes per register in the 90 days before this period. '+rejected+' historical records excluded due to inconsistent or missing values.'}};
+      note:'Flags absolute differences above the upper quartile plus 1.5 times the interquartile range. Uses 8-30 recent verified closes per register in the 90 days before this period. '+rejected+' historical records excluded due to inconsistent or missing values.'}};
 }
 
 async function read(req,model,intent,period,range,hours=24) {

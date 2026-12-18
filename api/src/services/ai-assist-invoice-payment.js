@@ -52,7 +52,7 @@ function collectionText(input) {
   const text=input.trim().replace(/[.!?।]$/, '')
     .replace(/^(?:yeah|okay|ok|uh|um)[,\s]+/i,'')
     .replace(/^so[,\s]+/i,'')
-    .replace(/\s*[—,]\s*(?:uh|um)\s*[—,]\s*/gi,' ')
+    .replace(/\s*[\u2014,]\s*(?:uh|um)\s*[\u2014,]\s*/gi,' ')
     .replace(/^(?:please|can you|could you)\s+/i,'');
   const dictated=/^(?:we|I)\s+(?:got|received)\s+(?:a\s+)?payment\s+(?:of\s+)?(.+?)\s+(?:for|against|on)\s+invoice\s+#?([\w./-]{1,100})[,\s]+(?:(?:can|could|would) you\s+)?(?:please\s+)?(?:log|record|apply)\s+(?:that|it|this)$/i.exec(text);
   if (dictated) return 'Record '+dictated[1]+' for invoice '+dictated[2];

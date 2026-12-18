@@ -1,3 +1,4 @@
+/* global KeyboardEvent, axe, document, window */
 'use strict';
 // Exercise the shipped widget with an isolated catalog. No provider requests are made.
 const path=require('node:path'),fs=require('node:fs'),assert=require('node:assert/strict');

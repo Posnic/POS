@@ -1,3 +1,4 @@
+/* global $, CSSTransition, DOMPoint, HTMLAnchorElement, MouseEvent, PosnicPro, axe, document, getComputedStyle, innerHeight, innerWidth, location, prompts, requestAnimationFrame, sent, window */
 'use strict';
 const path=require('node:path'),assert=require('node:assert/strict');
 const {test}=require('node:test');
@@ -1123,7 +1124,7 @@ for(const width of [320,768,1440])test('chart selections resolve exact source ro
   ['Pie',shares,'pie','.assist-share-keys button',1,1],
   ['Comparison',{...common,chartColumn:null,groupColumns:[1,2],columns:['Branch','Past','Current'],rows:[['Shop',12,20],['Shop',-8,0]]},'grouped','.assist-grouped button',1,1],
   ['Conversion',{...common,layout:'funnel',columns:['Stage','Count'],rows:[['Quoted',10],['Approved',6],['Paid',0]]},'chart','.assist-funnel button',2,2],
-  ['Stock',{...common,columns:['Age','Value'],distribution:true,rows:[['0–30 days',75],['Unknown',25]]},'chart','.assist-stack-list button',1,1],
+  ['Stock',{...common,columns:['Age','Value'],distribution:true,rows:[['0-30 days',75],['Unknown',25]]},'chart','.assist-stack-list button',1,1],
   ['Profit',bridge,'waterfall','.assist-waterfall button',3,2],
   ['Opening',bridge,'waterfall','.assist-waterfall button',0,null],
   ['Closing',bridge,'waterfall','.assist-waterfall button',4,null],
@@ -1197,7 +1198,7 @@ test('inventory ageing checks cost bands before displaying figures or exporting'
  const source=process.env.ASSIST_BAND_SOURCE?JSON.parse(fs.readFileSync(process.env.ASSIST_BAND_SOURCE)).result:
   {intent:'stock_ageing',answer:'Estimated stock age',scope:{outlet:'Test outlet'},presentation:{version:1,title:'Inventory ageing · FIFO estimate',currency:'INR',currencyDigits:2,currencyColumn:1,chartColumn:1,distribution:true,
  columns:['Age','Cost (INR)','Products'],
- rows:[['0–30 days',40,1],['31–60 days',5.17,2],['61–90 days',5.17,2],['91–180 days',5.16,2],['181+ days',40,1],['Unknown age',30,3]],
+ rows:[['0-30 days',40,1],['31-60 days',5.17,2],['61-90 days',5.17,2],['91-180 days',5.16,2],['181+ days',40,1],['Unknown age',30,3]],
  stats:[['Included value','INR 125.50'],['Products',5],['Over 180 days','INR 40.00'],['Unknown age','INR 30.00']]}};
  source.scope.branch_id='test-outlet';
  const records=[];

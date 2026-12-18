@@ -248,7 +248,7 @@ async function read(model,branch,question,intent,period,priorId,switchedCode,pri
       rows.push([g.label,currency,row.bills,money(row,'revenue'),money(row,'gross_profit'),status]);
     }
   }
-  const title=losses?'Promotion review · '+period.replace(/_/g,' '):selected.code+' · '+start.format('YYYY-MM-DD')+' – '+end.format('YYYY-MM-DD')+(ongoing?' so far':'');
+  const title=losses?'Promotion review · '+period.replace(/_/g,' '):selected.code+' · '+start.format('YYYY-MM-DD')+' \u2013 '+end.format('YYYY-MM-DD')+(ongoing?' so far':'');
   const reference=selected?{promotion_id:String(selected._id),...(selectedPeriod?{period:selectedPeriod}:{})}:{};
   if (!rows.length)return {...reference,
     ...present(title+'. No non-voided coupon uses were recorded. Profit cannot be assessed.')};

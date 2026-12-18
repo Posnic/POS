@@ -42,7 +42,7 @@ async function read(req,model,scope,intent,period,question,followup){
   if(commission){
     const rates=question.match(ratePattern)||[];
     rate=rates.length===1?Math.round(parseFloat(rates[0])*100):followup.commissionBps;
-    if(/(?:\d\s*,\s*\d|[-+]\s*\d+|(?:\d|\.)\s*(?:to|or|and|–)\s*\d+\s*%)/i.test(question.replace(/\b\d{4}-\d{1,2}-\d{1,2}\b/g,''))||
+    if(/(?:\d\s*,\s*\d|[-+]\s*\d+|(?:\d|\.)\s*(?:to|or|and|\u2013)\s*\d+\s*%)/i.test(question.replace(/\b\d{4}-\d{1,2}-\d{1,2}\b/g,''))||
        !Number.isInteger(rate)||rate<1||rate>10000||rates.length>1)
       return stop('What commission rate should I use for '+String(period).replace(/_/g,' ')+'? Enter one percentage, such as 2.5%. I’ll estimate it on each employee’s posted sales after returns. No payout will be recorded.');
     base.commissionBps=rate;

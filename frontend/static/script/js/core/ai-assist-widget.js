@@ -291,7 +291,7 @@ $(function () {
         const rows=$('<div>').appendTo(picker);
         const status=isModel?$('<small class="assist-model-status" role="status">').appendTo(picker):null;
         // Provider IDs and display names often differ in spacing. Keep version dots significant.
-        const searchText=value=>value.normalize('NFKC').toLowerCase().replace(/[-_/·–—\s]+/g,' ').trim();
+        const searchText=value=>value.normalize('NFKC').toLowerCase().replace(/[-_/·\u2013\u2014\s]+/g,' ').trim();
         function render(){
             rows.empty().scrollTop(0);
             const needle=searchText(String(search?.val()||''));
@@ -501,7 +501,7 @@ $(function () {
 
     function supplierPayment(cell,id,scope,card,view){
         if(!access.cloud || access.mode==='read' || !scope?.signature)return;
-        const trigger=$('<button type="button" class="assist-inline-action">').text('Record payment').appendTo(cell);
+        const trigger=$('<button type="button" class="assist-inline-action">').text(i18n.t('lang_record_payment', 'Record payment')).appendTo(cell);
         const generation=scopeRevision;
         trigger.on('click',()=>{
             const revision=turn;
@@ -514,14 +514,14 @@ $(function () {
                 .attr('aria-label','Supplier payment for '+selected[0]+' · '+selected[1]).appendTo(card);
             $('<strong>').text(selected[0]+' · '+selected[1]).appendTo(form);
             $('<strong>').text('Balance due · '+selected[2]+' '+selected[6]).appendTo(form);
-            $('<small>').text('Enter only the new payment. This records money already paid and does not transfer funds.').appendTo(form);
+            $('<small>').text(i18n.t('lang_enter_only_the_new_payment_this_records_mo', 'Enter only the new payment. This records money already paid and does not transfer funds.')).appendTo(form);
             const field=(label,attrs)=>$('<input required>').attr(attrs).appendTo($('<label>').text(label).appendTo(form));
             const amount=field('Amount paid now',{inputmode:'decimal',maxlength:16,autocomplete:'off'});
             const reference=field('Payment reference',{maxlength:120,autocomplete:'off'});
             const status=$('<div role="status">').appendTo(form);
             const actions=$('<div class="assist-record-actions">').appendTo(form);
-            const review=$('<button type="submit">').text('Review payment').appendTo(actions);
-            const cancel=$('<button type="button">').text('Cancel').appendTo(actions).on('click',()=>{form.remove();trigger.trigger('focus');});
+            const review=$('<button type="submit">').text(i18n.t('lang_kot_workspace_review', 'Review payment')).appendTo(actions);
+            const cancel=$('<button type="button">').text(i18n.t('lang_cancel_title', 'Cancel')).appendTo(actions).on('click',()=>{form.remove();trigger.trigger('focus');});
             if(view.openPayment && view.amount)amount.val(view.amount);
             if(view.openPayment && view.reference)reference.val(view.reference);
             (amount.val()?(reference.val()?review:reference):amount).trigger('focus');
@@ -547,8 +547,8 @@ $(function () {
                         $('<dt>').text(label).appendTo(row);
                         $('<dd>').text(label==='Reference'?value:data.currency+' '+value).appendTo(row);
                     }
-                    $('<small>').text('Record money already paid. No funds will be transferred.').appendTo(status);
-                    const edit=$('<button type="button">Edit</button>').prependTo(actions).on('click',()=>{
+                    $('<small>').text(i18n.t('lang_record_money_already_paid_no_funds_will_be', 'Record money already paid. No funds will be transferred.')).appendTo(status);
+                    const edit=$('<button type="button">').text(i18n.t('lang_edit_title', 'Edit')).prependTo(actions).on('click',()=>{
                         actions.find('[data-pending-change]').remove();
                         fields.prop('disabled',false);
                         form.children('label,small,strong').show();
@@ -594,10 +594,10 @@ $(function () {
                         const receipt=$('<div class="assist-payment-reference">').appendTo(form);
                         $('<span>').text(data.reference).appendTo(receipt);
                         $('<span>').text(data.currency+' '+data.amount).appendTo(receipt);
-                        const recheck=$('<button type="button" class="assist-payment-recheck">').text('Check payment status').appendTo(form);
+                        const recheck=$('<button type="button" class="assist-payment-recheck">').text(i18n.t('lang_check_payment_status', 'Check payment status')).appendTo(form);
                         const links=$('<div class="assist-record-actions">').appendTo(form);
                         recordLink(links,'#/purchaseorders/'+id,'Open purchase');
-                        $('<button type="button" class="assist-inline-action">').text('Refresh balances').appendTo(links)
+                        $('<button type="button" class="assist-inline-action">').text(i18n.t('lang_refresh_balances', 'Refresh balances')).appendTo(links)
                             .on('click',()=>{
                                 if(!attached() || sending || pendingCash?.awaitingResolution())return;
                                 enqueue({text:'Show pending supplier payments'});
@@ -691,7 +691,7 @@ $(function () {
                 detail.text(hint);
             });
         }
-        detail.text('Select a row to see the balance at that step.');
+        detail.text(i18n.t('lang_select_a_row_to_see_the_balance_at_that_st', 'Select a row to see the balance at that step.'));
     }
 
     function calendarSeries(view,index) {
@@ -726,9 +726,9 @@ $(function () {
         const root=$('<div class="assist-calendar">').appendTo(pane);
         $('<small>').text(view.columns[index]+' · '+iso(start)+' – '+iso(end)).appendTo(root);
         const header=$('<div class="assist-month-nav">').appendTo(root);
-        const back=$('<button type="button" aria-label="Previous month">‹</button>').appendTo(header);
+        const back=$('<button type="button" aria-label="Previous month" data-t-aria-label="lang_previous_month">‹</button>').appendTo(header);
         const caption=$('<strong>').appendTo(header);
-        const forward=$('<button type="button" aria-label="Next month">›</button>').appendTo(header);
+        const forward=$('<button type="button" aria-label="Next month" data-t-aria-label="lang_next_month">›</button>').appendTo(header);
         const grid=$('<div class="assist-month-days" role="group">').appendTo(root);
         const output=$('<output aria-live="polite" aria-atomic="true">').appendTo(root);
         const inspect=$('<button type="button" class="assist-inline-action assist-inspect-date">')
@@ -887,7 +887,7 @@ $(function () {
     function forecastBasis(pane,view){
         const id='assist-forecast-'+(++forecastPanelId);
         const button=$('<button type="button" class="assist-inline-action assist-forecast-toggle">')
-            .attr({'aria-controls':id,'aria-expanded':'false'}).text('Show calculation').appendTo(pane);
+            .attr({'aria-controls':id,'aria-expanded':'false'}).text(i18n.t('lang_show_calculation', 'Show calculation')).appendTo(pane);
         const panel=$('<div class="assist-forecast-basis" hidden>').attr('id',id).appendTo(pane);
         const {rows,projection,currency,currencyDigits:digits}=view;
         const days=month=>new Date(Date.UTC(+month.slice(0,4),+month.slice(-2),0)).getUTCDate();
@@ -951,9 +951,9 @@ $(function () {
         const ties=[...groups.values()].filter(group=>group.length>1);
         if(!ties.length)return;
         const box=$('<label class="assist-overlap">').appendTo(pane);
-        $('<span>').text('Some points overlap. Choose a period').appendTo(box);
+        $('<span>').text(i18n.t('lang_some_points_overlap_choose_a_period', 'Some points overlap. Choose a period')).appendTo(box);
         const picker=$('<select>').appendTo(box);
-        $('<option value="" disabled>').text('Select a shared point').appendTo(picker);
+        $('<option value="" disabled>').text(i18n.t('lang_select_a_shared_point', 'Select a shared point')).appendTo(picker);
         const tied=new Set();
         for(const group of ties){
             const row=view.rows[group[0]];
@@ -1066,10 +1066,10 @@ $(function () {
         if(projected){
             const key=$('<div class="assist-outlook-key">').appendTo(pane);
             for(const text of ['Actual sales','Past estimate','Forecast'])$('<span>').text(text).appendTo(key);
-            $('<small>').text('The unfinished month is omitted.').appendTo(pane);
+            $('<small>').text(i18n.t('lang_the_unfinished_month_is_omitted', 'The unfinished month is omitted.')).appendTo(pane);
         }
         if (!scatter && ticks.some((tick,i) => i && tick-ticks[i-1]>1)) {
-            $('<small>').text(timeAxis==='week' ? 'Gaps mark omitted weeks.' : timeAxis==='month' ? 'Gaps mark omitted months.' : timeAxis==='day' ? 'Gaps mark omitted days.' : 'Gaps mark omitted hours.').appendTo(pane);
+            $('<small>').text(timeAxis==='week' ? 'Gaps mark omitted weeks.' : timeAxis==='month' ? 'Gaps mark omitted months.' : timeAxis==='day' ? i18n.t('lang_gaps_mark_omitted_days', 'Gaps mark omitted days.') : i18n.t('lang_gaps_mark_omitted_hours', 'Gaps mark omitted hours.')).appendTo(pane);
         }
         const nav = $('<div class="assist-trend-nav">').appendTo(pane);
         function pointButton(label,path) {
@@ -1162,7 +1162,7 @@ $(function () {
             if(projected){
                 $('<span>').text(row[2]===1?'1 bill':row[2]+' bills').appendTo(output);
                 if(current<4){
-                    $('<span>').text('Earlier estimate unavailable').appendTo(output);
+                    $('<span>').text(i18n.t('lang_earlier_estimate_unavailable', 'Earlier estimate unavailable')).appendTo(output);
                     return;
                 }
                 const units=s=>BigInt(s.replace('.',''));
@@ -1248,7 +1248,7 @@ $(function () {
         const scroll=$('<div class="assist-hour-scroll">').appendTo(area);
         const grid=$('<table>').attr('aria-label','Checkouts by weekday and local hour').appendTo(scroll);
         const header=$('<tr>').appendTo($('<thead>').appendTo(grid));
-        $('<th scope="col">Hour</th>').appendTo(header);
+        $('<th scope="col"><lang class="lang_hour">Hour</lang></th>').appendTo(header);
         for(const day of days) $('<th scope="col">').attr('aria-label',day).text(day.slice(0,2)).appendTo(header);
         const body=$('<tbody>').appendTo(grid);
         view.weekdayCounts.forEach((counts,i)=>{
@@ -1328,7 +1328,7 @@ $(function () {
         return {points,total,cutoff,scale};
     }
     function drawPareto(pane,view,{points,total,cutoff,scale}){
-        const area=$('<section class="assist-pareto" aria-label="Sales concentration">').appendTo(pane);
+        const area=$('<section class="assist-pareto" aria-label="Sales concentration" data-t-aria-label="lang_sales_concentration">').appendTo(pane);
         $('<strong>').text('Top '+cutoff+' of '+view.ranking.count+' categories reach 80% of sales').appendTo(area);
         $('<small>').text('Ranked by sales · Bars show share, line shows cumulative share').appendTo(area);
         const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
@@ -1607,7 +1607,7 @@ $(function () {
             update(indices){
                 summary.empty();
                 if(!indices.length){
-                    $('<p>').text('No matches. Clear the search or change a filter.').appendTo(summary);
+                    $('<p>').text(i18n.t('lang_no_matches_clear_the_search_or_change_a_fi', 'No matches. Clear the search or change a filter.')).appendTo(summary);
                     return;
                 }
                 const totals=new Map();
@@ -1634,7 +1634,7 @@ $(function () {
                         $('<span>').css('width',(peak?Number(n*10000n/peak)/100:0)+'%').appendTo(track);
                     }
                 }
-                $('<small>').text('Matching rows across all pages. Each currency has its own scale.').appendTo(summary);
+                $('<small>').text(i18n.t('lang_matching_rows_across_all_pages_each_curren', 'Matching rows across all pages. Each currency has its own scale.')).appendTo(summary);
             },
             bar(){}
         };
@@ -1661,7 +1661,7 @@ $(function () {
         }
         let selected='';
         if(groups.size>1){
-            const options=$('<div class="assist-currency-filter assist-display-options" role="group" aria-label="Filter by currency">').insertBefore(toolbar);
+            const options=$('<div class="assist-currency-filter assist-display-options" role="group" aria-label="Filter by currency" data-t-aria-label="lang_filter_by_currency">').insertBefore(toolbar);
             for(const code of ['',...groups.keys()]){
                 $('<button type="button">').text(code||'All currencies').attr('aria-pressed',String(!code)).appendTo(options).on('click',function(){
                     selected=code;
@@ -1677,7 +1677,7 @@ $(function () {
             update(indices){
                 summary.empty();
                 if(!indices.length){
-                    $('<span>').text('No matching customers. Clear search or change the filter.').appendTo(summary);
+                    $('<span>').text(i18n.t('lang_no_matching_customers_clear_search_or_chan', 'No matching customers. Clear search or change the filter.')).appendTo(summary);
                     return;
                 }
                 const sums=new Map();
@@ -1696,7 +1696,7 @@ $(function () {
                     $('<strong>').text(code+' '+money).appendTo(line);
                     $('<span>').text(sum.bills+(sum.bills===1?' bill':' bills')).appendTo(line);
                 }
-                $('<small>').text('Totals for matching rows across all pages. Bars compare sales within each currency.').appendTo(summary);
+                $('<small>').text(i18n.t('lang_totals_for_matching_rows_across_all_pages', 'Totals for matching rows across all pages. Bars compare sales within each currency.')).appendTo(summary);
             },
             bar(cell,i,col){
                 if(col!==column)return;
@@ -1868,7 +1868,7 @@ $(function () {
         if(typeof view.warning==='string' && view.warning)
             $('<p role="status" class="assist-report-warning">').text(view.warning).appendTo(card);
         const invalidHours=intent==='busy_hours' && view.weekdayCounts!=null && !validHourlyMatrix(view);
-        if(invalidHours)$('<p class="assist-report-warning" role="status">').text('Weekday counts could not be verified. Showing reported hourly totals only.').appendTo(card);
+        if(invalidHours)$('<p class="assist-report-warning" role="status">').text(i18n.t('lang_weekday_counts_could_not_be_verified_showi', 'Weekday counts could not be verified. Showing reported hourly totals only.')).appendTo(card);
         if (Array.isArray(view.stats) && !invalidHours) {
             const list = $('<dl>').appendTo(card);
             const statTicks=trendTicks(view);
@@ -1976,18 +1976,18 @@ $(function () {
             function showRefresh(){
                 // A settlement or correction invalidates this exact draft.
                 // Refresh through the normal queue without replacing unsent text.
-                status.text('Balance changed. Review current amounts before sharing.');
+                status.text(i18n.t('lang_balance_changed_review_current_amounts_bef', 'Balance changed. Review current amounts before sharing.'));
                 cell.contents().not(actions).remove();
-                cell.prev('td').text('Needs review');
+                cell.prev('td').text(i18n.t('lang_needs_review', 'Needs review'));
                 copy.off('click').attr({'aria-label':'Refresh payment reminders','data-refresh-reminders':''})
-                    .text('Refresh reminders').on('click',()=>{
+                    .text(i18n.t('lang_refresh_reminders', 'Refresh reminders')).on('click',()=>{
                         if(generation!==scopeRevision || !cell[0].isConnected ||
                             String(PosnicPro.local.get('branch_id_set'))!==scope.branch_id){
-                            status.text('Reopen this report in its original outlet.');
+                            status.text(i18n.t('lang_reopen_this_report_in_its_original_outlet', 'Reopen this report in its original outlet.'));
                             return;
                         }
                         if(pendingCash?.awaitingResolution())return;
-                        if(sending||queue.length){status.text('Finish the queued requests before refreshing.');return;}
+                        if(sending||queue.length){status.text(i18n.t('lang_finish_the_queued_requests_before_refreshi', 'Finish the queued requests before refreshing.'));return;}
                         enqueue({text:view.perBill?'Draft a reminder for each overdue invoice, do not send':
                             'Prepare payment reminders for overdue customers',keyboardChoice:true});
                         renderQueue();drain();
@@ -1997,13 +1997,13 @@ $(function () {
             copy.on('click',async () => {
                 if (generation !== scopeRevision || !cell[0].isConnected ||
                     String(PosnicPro.local.get('branch_id_set')) !== scope?.branch_id) {
-                    status.text('Reopen this report in its original outlet.');
+                    status.text(i18n.t('lang_reopen_this_report_in_its_original_outlet', 'Reopen this report in its original outlet.'));
                     return;
                 }
                 const signature=view.draftChecks?.[index];
                 const customerId=view.customerIds?.[index];
                 if(!/^[a-f0-9]{64}$/.test(signature) || !/^[a-f0-9]{24}$/i.test(customerId) || typeof view.perBill!=='boolean'){
-                    status.text('Request fresh payment reminders before copying.');
+                    status.text(i18n.t('lang_request_fresh_payment_reminders_before_cop', 'Request fresh payment reminders before copying.'));
                     return;
                 }
                 copy.prop('disabled',true);
@@ -2016,7 +2016,7 @@ $(function () {
                         String(PosnicPro.local.get('branch_id_set'))!==scope.branch_id ||
                         checked?.customerId!==customerId || checked.signature!==signature ||
                         JSON.stringify(checked.row)!==JSON.stringify(view.rows[index])){
-                        status.text('Could not verify this draft. Request fresh reminders.');
+                        status.text(i18n.t('lang_could_not_verify_this_draft_request_fresh', 'Could not verify this draft. Request fresh reminders.'));
                         return;
                     }
                 } catch(error) {
@@ -2035,9 +2035,9 @@ $(function () {
                 copy.prop('disabled',true);
                 try {
                     await navigator.clipboard.writeText(value);
-                    status.text('Copied');
+                    status.text(i18n.t('lang_copied', 'Copied'));
                 } catch {
-                    status.text('Select the draft text to copy it manually.');
+                    status.text(i18n.t('lang_select_the_draft_text_to_copy_it_manually', 'Select the draft text to copy it manually.'));
                 } finally {
                     copy.prop('disabled',false);
                 }
@@ -2360,15 +2360,15 @@ $(function () {
         if (searchable || (paginate && view.rows.length > pageSize)) {
             const nav = $('<div class="assist-record-actions" role="group">').attr('aria-label', view.title + ' pages').appendTo(card);
             pages=nav;
-            const previous = $('<button type="button">Previous</button>').appendTo(nav);
+            const previous = $('<button type="button">').text(i18n.t('lang_previous', 'Previous')).appendTo(nav);
             const range = $('<span role="status">').appendTo(nav);
-            const next = $('<button type="button">Next</button>').appendTo(nav);
+            const next = $('<button type="button">').text(i18n.t('lang_next', 'Next')).appendTo(nav);
             if (searchable) {
                 const search = $('<input type="search">').attr({'aria-label':'Search '+view.title,placeholder:directory?'Search tasks':supplierReport?'Search':'Search this report'}).appendTo(toolbar);
                 range.appendTo(toolbar);
                 let taskType='all';
                 if(directory && view.rows.some(row=>row[0]==='Report') && view.rows.some(row=>row[0]!=='Report')){
-                    const types=$('<div class="assist-task-types" role="group" aria-label="Task type">').insertBefore(toolbar);
+                    const types=$('<div class="assist-task-types" role="group" aria-label="Task type" data-t-aria-label="lang_task_type">').insertBefore(toolbar);
                     for(const [key,label] of [['all','All'],['actions','Actions'],['reports','Reports']]){
                         const button=$('<button type="button">').text(label).attr('aria-pressed',String(key===taskType)).appendTo(types);
                         button.on('click',()=>{
@@ -2380,7 +2380,7 @@ $(function () {
                     }
                 }
                 if(priceSearch){
-                    search.attr('placeholder','Product, SKU or supplier');
+                    search.attr('placeholder', i18n.t('lang_product_sku_or_supplier', 'Product, SKU or supplier'));
                     if(Number.isSafeInteger(view.totalRows) && view.totalRows>view.rows.length && scope?.signature){
                         const box=$('<div class="assist-price-preview assist-record-actions">').insertBefore(toolbar);
                         const status=$('<span role="status">').text('Searching '+view.rows.length+' of '+view.totalRows+' rows.').appendTo(box);
@@ -2423,7 +2423,7 @@ $(function () {
                 if(expensePeaks.size || ['open_accounts','payable_ageing','receivable_ageing'].includes(intent)){
                     const codes=new Set(view.rows.map(row=>row[1]));
                     if(codes.size>1){
-                        const group=$('<div class="assist-currency-filter assist-display-options" role="group" aria-label="Balance currency">').insertBefore(toolbar);
+                        const group=$('<div class="assist-currency-filter assist-display-options" role="group" aria-label="Balance currency" data-t-aria-label="lang_balance_currency">').insertBefore(toolbar);
                         if(expensePeaks.size)group.attr('aria-label','Expense currency');
                         for(const code of ['',...codes]){
                             $('<button type="button">').text(code||'All currencies').attr('aria-pressed',String(!code)).appendTo(group).on('click',function(){
@@ -2437,7 +2437,7 @@ $(function () {
                 }
                 let registerFilter='';
                 if(['register_variance','tender_reconciliation','stale_registers'].includes(intent)){
-                    const group=$('<div class="assist-display-options" role="group" aria-label="Register results">').insertBefore(toolbar);
+                    const group=$('<div class="assist-display-options" role="group" aria-label="Register results" data-t-aria-label="lang_register_results">').insertBefore(toolbar);
                     for(const label of intent==='stale_registers'?['All','Open '+(report?.scope?.hours||24)+'h+','Check records']:['All','Differences','Unverified','Balanced']){
                         $('<button type="button">').text(label).attr('aria-pressed',String(label==='All')).appendTo(group).on('click',function(){
                             registerFilter=label==='All'?'':label;
@@ -2448,15 +2448,15 @@ $(function () {
                     }
                 }
                 if(detail){
-                    deliveryState=$('<select class="assist-delivery-state" aria-label="Delivery status">').prependTo(toolbar);
-                    $('<option value="">All statuses</option>').appendTo(deliveryState);
+                    deliveryState=$('<select class="assist-delivery-state" aria-label="Delivery status" data-t-aria-label="lang_delivery_status">').prependTo(toolbar);
+                    $('<option value="" data-t="lang_all_statuses">All statuses</option>').appendTo(deliveryState);
                     for(const state of new Set(view.rows.map(row=>row[4])))
                         $('<option>').val(state).text(state).appendTo(deliveryState);
                     deliveryState.on('change',()=>search.trigger('input'));
                 }
                 if(detail && views[0].rows.length>1){
-                    supplierSelect=$('<select class="assist-delivery-supplier" aria-label="Filter delivery records by supplier">').prependTo(toolbar);
-                    $('<option value="">All suppliers</option>').appendTo(supplierSelect);
+                    supplierSelect=$('<select class="assist-delivery-supplier" aria-label="Filter delivery records by supplier" data-t-aria-label="lang_filter_delivery_records_by_supplier">').prependTo(toolbar);
+                    $('<option value="" data-t="lang_all_suppliers">All suppliers</option>').appendTo(supplierSelect);
                     views[0].rows.forEach((row,i)=>$('<option>').val(String(i)).text(row[0]).appendTo(supplierSelect));
                     supplierSelect.on('change',()=>search.trigger('input'));
                 }
@@ -2510,7 +2510,7 @@ $(function () {
                     };
                     if(catalog.count>view.rows.length){
                         box.attr('data-state','preview');
-                        search.attr('placeholder','Search preview');
+                        search.attr('placeholder', i18n.t('lang_search_preview', 'Search preview'));
                         status.text('Filtering '+view.rows.length+' of '+catalog.count+' products.');
                         const load=$('<button type="button" class="assist-load-stock">').text('Load all '+catalog.count+' products').prependTo(group);
                         load.on('click',async()=>{
@@ -2533,12 +2533,12 @@ $(function () {
                                 load.remove();
                                 status.text('All '+rows.length+' products loaded.');
                                 box.attr('data-state','complete');
-                                search.attr('placeholder','Search this report').trigger('input').trigger('focus');
+                                search.attr('placeholder', i18n.t('lang_search_this_report', 'Search this report')).trigger('input').trigger('focus');
                             }catch(error){
                                 if(!current())return;
                                 const stale=error.message.startsWith(pricing?'Prices changed':'Inventory changed');
                                 const message=stale?(pricing?'Prices changed. Run the pricing review again.':'Inventory changed. Run the valuation again.'):
-                                    !window.crypto?.subtle?error.message:'Unable to load all products. Try again.';
+                                    !window.crypto?.subtle?error.message:i18n.t('lang_unable_to_load_all_products_try_again', 'Unable to load all products. Try again.');
                                 status.text(message+' Showing the original preview.');
                                 box.attr('data-state',stale?'stale':'preview');
                                 load.prop('disabled',stale);
@@ -2549,7 +2549,7 @@ $(function () {
                 let subset = 'all';
                 const count = view.proposedCount;
                 if (Number.isInteger(count) && count > 0 && count < view.rows.length) {
-                    const group = $('<div class="assist-display-options assist-review-filter" role="group" aria-label="Filter assignments">').insertBefore(toolbar);
+                    const group = $('<div class="assist-display-options assist-review-filter" role="group" aria-label="Filter assignments" data-t-aria-label="lang_filter_assignments">').insertBefore(toolbar);
                     for (const [key,label] of [['all','All'],['proposed','Proposed ('+count+')'],['skipped','Unchanged ('+(view.rows.length-count)+')']]) {
                         $('<button type="button">').text(label).attr('aria-pressed',String(key==='all')).appendTo(group).on('click',function(){
                             subset=key;
@@ -2685,7 +2685,7 @@ $(function () {
     }
     function deliveryForm(reply,instruction){
         const revision=turn,generation=scopeRevision;
-        const card=$('<section class="assist-delivery" aria-label="Supplier delivery">').appendTo(feed);
+        const card=$('<section class="assist-delivery" aria-label="Supplier delivery" data-t-aria-label="lang_supplier_delivery">').appendTo(feed);
         const current=()=>generation===scopeRevision && revision===turn && card[0].isConnected &&
             String(PosnicPro.local.get('branch_id_set'))===reply.scope.branch_id && access.mode!=='read' && !changingAccess;
         const actions=host=>$('<div class="assist-record-actions">').appendTo(host);
@@ -2694,7 +2694,7 @@ $(function () {
             card.empty();
             $('<div>').text(instruction).appendTo(card);
             if(reply.deliveries.length && current()){
-                const select=$('<select aria-label="Open purchase">').appendTo(card);
+                const select=$('<select aria-label="Open purchase" data-t-aria-label="lang_open_purchase">').appendTo(card);
                 reply.deliveries.forEach((d,i)=>$('<option>').val(i).text(d.reference+' · '+d.supplier).appendTo(select));
                 button(actions(card),'Enter received quantities',async function(){
                     if(!current())return;
@@ -2718,16 +2718,16 @@ $(function () {
         function edit(choice,data,values=[]){
             card.empty();
             $('<strong>').text(data.reference+' · '+data.supplier).appendTo(card);
-            const form=$('<form class="assist-supplier-payment" aria-label="Receive goods">').appendTo(card);
-            $('<small>').text('Leave items that did not arrive blank.').appendTo(form);
+            const form=$('<form class="assist-supplier-payment" aria-label="Receive goods" data-t-aria-label="lang_receive_goods">').appendTo(card);
+            $('<small>').text(i18n.t('lang_leave_items_that_did_not_arrive_blank', 'Leave items that did not arrive blank.')).appendTo(form);
             const fields=data.pending.map((p,i)=>{
                 const label=$('<label>').text(p.name+' · '+p.sku+' · '+p.remaining+' pending').appendTo(form);
-                return $('<input inputmode="decimal" autocomplete="off" maxlength="13" placeholder="Quantity received">')
+                return $('<input inputmode="decimal" autocomplete="off" maxlength="13" placeholder="Quantity received" data-t-placeholder="lang_quantity_received">')
                     .val(values[i]||'').appendTo(label);
             });
             const status=$('<div role="status">').appendTo(form);
             const row=actions(form);
-            const review=$('<button type="submit">Review delivery</button>').appendTo(row);
+            const review=$('<button type="submit">').text(i18n.t('lang_review_delivery', 'Review delivery')).appendTo(row);
             button(row,'Cancel',choose);
             fields[0].trigger('focus');
             form.on('submit',async e=>{
@@ -2746,7 +2746,7 @@ $(function () {
                             return item?.item_id===original.item_id && item.name===original.name && item.sku===original.sku &&
                                 item.remaining===original.remaining && item.qty===Number(lines[i].qty) && item.qty>0 && item.qty<=original.remaining;
                         }))throw Error('The review does not match your entries. Reopen the purchase to check the quantities.');
-                    form.empty().append($('<small>').text('Confirm the quantities physically received. Stock will increase immediately.'));
+                    form.empty().append($('<small>').text(i18n.t('lang_confirm_the_quantities_physically_received', 'Confirm the quantities physically received. Stock will increase immediately.')));
                     preview.items.forEach(p=>$('<div>').text(p.name+' · '+p.sku+' × '+p.qty).appendTo(form));
                     const controls=actions(form);
                     approvalButton(controls,'Confirm delivery',revision,async()=>{
@@ -2772,7 +2772,7 @@ $(function () {
                         }catch(e){
                             if(!current())return;
                             controls.empty();
-                            $('<div role="alert">').text('Unable to verify delivery. Check Purchases before trying again.').appendTo(form);
+                            $('<div role="alert">').text(i18n.t('lang_unable_to_verify_delivery_check_purchases', 'Unable to verify delivery. Check Purchases before trying again.')).appendTo(form);
                         }
                         recordLink(actions(form),'#/receivings','Open Purchases');
                     });
@@ -2841,7 +2841,7 @@ $(function () {
         return verifiedAgeBands(reply.presentation);
     }
     function verifiedAgeBands(v) {
-        const bands=['0–30 days','31–60 days','61–90 days','91–180 days','181+ days','Unknown age'];
+        const bands=['0-30 days','31-60 days','61-90 days','91-180 days','181+ days','Unknown age'];
         const digits=v.currencyDigits, currency=v.currency;
         if(v.version!==1 || v.distribution!==true || v.currencyColumn!==1 ||
             typeof currency!=='string' || !/^[A-Z]{3}$/.test(currency) ||
@@ -2853,7 +2853,7 @@ $(function () {
         if(!Number.isInteger(products) || products<1 || products>5000)return false;
         let total=0n, memberships=0;
         for(const [i,row] of v.rows.entries()){
-            if(!Array.isArray(row) || row.length!==3 || row[0]!==bands[i])return false;
+            if(!Array.isArray(row) || row.length!==3 || (row[0]!==bands[i] && row[0]!==bands[i].replace('-', '\u2013')))return false;
             const [,cost,count]=row;
             if(!Number.isFinite(cost) || cost<0 || cost>Number.MAX_SAFE_INTEGER ||
                 !Number.isInteger(count) || count<0 || count>products || (!count && cost!==0))return false;
@@ -2896,7 +2896,7 @@ $(function () {
             const label = tick.toISOString().slice(0,week ? 10 : 7), clipped = +tick < from;
             if (week) tick.setUTCDate(tick.getUTCDate()+7);
             else tick.setUTCMonth(tick.getUTCMonth()+1);
-            ticks.push([label,clipped || +tick-1 > to ? 'Partial' : 'Full']);
+            ticks.push([label,clipped || +tick-1 > to ? i18n.t('lang_partial', 'Partial') : i18n.t('lang_full', 'Full')]);
         }
         return ticks;
     }
@@ -3141,7 +3141,7 @@ $(function () {
                 const close=$('<button type="button" class="assist-report-back" autofocus>').html(icon('restore')).appendTo(bar);
                 $('<span>').text(i18n.t('lang_back_to_chat','Back to chat')).appendTo(close);
                 const current=$('<strong role="status">').appendTo(bar);
-                const nav=cards.length>1?$('<div class="assist-report-switch" role="group" aria-label="Reports in this answer">').appendTo(dialog):null;
+                const nav=cards.length>1?$('<div class="assist-report-switch" role="group" aria-label="Reports in this answer" data-t-aria-label="lang_reports_in_this_answer">').appendTo(dialog):null;
                 const body=$('<div class="assist-report-body" tabindex="0" role="region">').appendTo(dialog);
                 const slots=cards.map(c=>$('<div aria-hidden="true" class="assist-report-slot">').hide().insertBefore(c));
                 let active=-1;
@@ -3284,7 +3284,7 @@ $(function () {
             .attr('aria-label',titles[kind]+' · '+data.name).appendTo(feed);
         const head=$('<div class="assist-approval-heading">').appendTo(card);
         $('<strong>').text(titles[kind]).appendTo(head);
-        const badge=$('<span>').text('Review').appendTo(head);
+        const badge=$('<span>').text(i18n.t('lang_review_title', 'Review')).appendTo(head);
         if(!availability)$('<div class="assist-approval-outlet">').text(data.outlet).appendTo(card);
         const block=$('<div class="assist-approval-body">').appendTo(card);
         $('<strong dir="auto">').text(data.name).appendTo(block);
@@ -3321,12 +3321,12 @@ $(function () {
                     facts.find('dt').eq(1).text('Saved '+data.field);
                 }
                 if(saved&&availability){
-                    facts.find('dt').eq(0).text('Previous');
-                    facts.find('dt').eq(1).text('Saved');
+                    facts.find('dt').eq(0).text(i18n.t('lang_previous', 'Previous'));
+                    facts.find('dt').eq(1).text(i18n.t('lang_saved_2', 'Saved'));
                 }
                 if(saved&&kind==='price'){
-                    facts.find('dt').eq(0).text('Previous');
-                    facts.find('dt').eq(1).text('Saved price');
+                    facts.find('dt').eq(0).text(i18n.t('lang_previous', 'Previous'));
+                    facts.find('dt').eq(1).text(i18n.t('lang_saved_price', 'Saved price'));
                 }
                 const summary=$('<div class="assist-approval-result" role="status" tabindex="-1">')
                     .appendTo(card).text(result.answer);
@@ -3378,8 +3378,8 @@ $(function () {
             'You can still print individual receipts.').appendTo(card);
         const status=$('<div role="status" data-setting-result tabindex="-1">').appendTo(card);
         const actions=$('<div class="assist-setting-actions">').appendTo(card);
-        const apply=$('<button type="button" data-pending-setting><lang class="lang_apply_change">Apply change</lang></button>').appendTo(actions);
-        const edit=$('<button type="button">').text('Edit request').appendTo(actions);
+        const apply=$('<button type="button" data-pending-setting>').text(i18n.t('lang_apply_change', 'Apply change')).appendTo(actions);
+        const edit=$('<button type="button">').text(i18n.t('lang_edit_request', 'Edit request')).appendTo(actions);
         const reuse=field==='footer'?'Set receipt footer to '+value:question;
         function finish(kind,message,focus){
             actions.empty();
@@ -3388,7 +3388,7 @@ $(function () {
             list.find('dt').last().text(kind==='saved'?'Saved value':'Requested');
             status.text(message);
             if(kind==='uncertain' && validState){
-                $('<button type="button">').text('Check setting').appendTo(actions).on('click',function(){
+                $('<button type="button">').text(i18n.t('lang_check_setting', 'Check setting')).appendTo(actions).on('click',function(){
                     if(!current()||sending||!this.isConnected)return;
                     this.disabled=true;
                     enqueue({text:'Check '+title.toLowerCase()});renderQueue();drain();
@@ -3404,7 +3404,7 @@ $(function () {
         edit.on('click',()=>{
             if(!current()||edit.prop('disabled'))return;
             if(input.val().trim()){
-                status.text('Finish your draft before editing this request.');
+                status.text(i18n.t('lang_finish_your_draft_before_editing_this_requ', 'Finish your draft before editing this request.'));
                 input.trigger('focus');return;
             }
             card.trigger('retireSetting');
@@ -3897,7 +3897,7 @@ $(function () {
     }
     function stockChoices(report,revision,chatId){
         if(!report.stock_choices?.length)return;
-        const choices=$('<div class="assist-record-actions" role="group" aria-label="Matching stock items">').appendTo(feed);
+        const choices=$('<div class="assist-record-actions" role="group" aria-label="Matching stock items" data-t-aria-label="lang_matching_stock_items">').appendTo(feed);
         for(const item of report.stock_choices){
             $('<button type="button" class="assist-inline-action">').text(item.label).appendTo(choices).on('click',()=>{
                 if(revision!==turn || conversation!==chatId)return;
@@ -3913,15 +3913,15 @@ $(function () {
         const card=$('<section class="assist-business-report assist-settlements">').appendTo(feed);
         const current=()=>revision===scopeRevision && card[0].isConnected && String(PosnicPro.local.get('branch_id_set'))===branch;
         const fields=['receipt','method','currency','net','fee'];
-        $('<h3>').text('Compare settlements').appendTo(card);
-        $('<p>').text('Use one row per receipt and method (Card or UPI).').appendTo(card);
+        $('<h3>').text(i18n.t('lang_compare_settlements', 'Compare settlements')).appendTo(card);
+        $('<p>').text(i18n.t('lang_use_one_row_per_receipt_and_method_card_or', 'Use one row per receipt and method (Card or UPI).')).appendTo(card);
         $('<small>').text('CSV · 500 payments max · 500 KB').appendTo(card);
         const actions=$('<div class="assist-record-actions">').appendTo(card);
         const file=$('<input type="file" accept=".csv,text/csv" hidden>').appendTo(card);
-        const choose=$('<button type="button">Choose CSV</button>').appendTo(actions).on('click',()=>file[0].click());
-        $('<button type="button">Get template</button>').appendTo(actions).on('click',()=>saveCsv(['\uFEFF',csvRow(fields)],'settlement-template'));
-        const status=$('<p role="status">').text('Use net deposits after fees. Enter 0 for no fee.').appendTo(card);
-        const submit=$('<button type="button" class="assist-compare-payments" disabled>Compare payments</button>').appendTo(actions);
+        const choose=$('<button type="button">').text(i18n.t('lang_choose_csv', 'Choose CSV')).appendTo(actions).on('click',()=>file[0].click());
+        $('<button type="button">').text(i18n.t('lang_get_template', 'Get template')).appendTo(actions).on('click',()=>saveCsv(['\uFEFF',csvRow(fields)],'settlement-template'));
+        const status=$('<p role="status">').text(i18n.t('lang_use_net_deposits_after_fees_enter_0_for_no', 'Use net deposits after fees. Enter 0 for no fee.')).appendTo(card);
+        const submit=$('<button type="button" class="assist-compare-payments" disabled>').text(i18n.t('lang_compare_payments', 'Compare payments')).appendTo(actions);
         let entries;
         file.on('change',async()=>{
             entries=null;
@@ -3955,7 +3955,7 @@ $(function () {
                 const view=await request('reports/settlements',{report_branch:branch,entries});
                 if(!current())return;
                 entries=null;
-                status.text('Comparison finished. Choose another CSV to run again.');
+                status.text(i18n.t('lang_comparison_finished_choose_another_csv_to', 'Comparison finished. Choose another CSV to run again.'));
                 businessReport(view,report.scope,true);
                 feed[0].lastElementChild?.scrollIntoView({block:'start'});
             }catch(e){if(current())status.text(e.message);}
@@ -3968,9 +3968,9 @@ $(function () {
     }
     function scheduleReview(report){
         const draft=report.schedule_setup, preview=report.schedule_preview, generation=scopeRevision;
-        const card=$('<section class="assist-schedule" aria-label="Schedule review">').appendTo(feed);
+        const card=$('<section class="assist-schedule" aria-label="Schedule review" data-t-aria-label="lang_schedule_review">').appendTo(feed);
         if(hasSchedulePreview(report)){
-            $('<span>').text('Draft').appendTo(card);
+            $('<span>').text(i18n.t('lang_draft', 'Draft')).appendTo(card);
             $('<strong>').text(preview.title).appendTo(card);
             $('<p>').text(preview.description).appendTo(card);
             const list=$('<dl>').appendTo(card);
@@ -3980,11 +3980,11 @@ $(function () {
                 $('<dd>').text(value).appendTo(list);
             }
         }
-        const status=$('<p role="status">').text('Review and save in settings to start delivery.').appendTo(card);
+        const status=$('<p role="status">').text(i18n.t('lang_review_and_save_in_settings_to_start_deliv', 'Review and save in settings to start delivery.')).appendTo(card);
         recordLink(card,report.link,i18n.t('lang_review_schedule','Review schedule')).on('click',event=>{
             if(generation!==scopeRevision || !draft.branch_id || String(PosnicPro.local.get('branch_id_set'))!==String(draft.branch_id)){
                 event.preventDefault();
-                status.text('Your sign-in or outlet changed. Request a new schedule here.');
+                status.text(i18n.t('lang_your_sign_in_or_outlet_changed_request_a_n', 'Your sign-in or outlet changed. Request a new schedule here.'));
                 return;
             }
             PosnicPro.pendingAssistSchedule={...draft,schedule_request_id:report.schedule_request_id};
@@ -4088,7 +4088,7 @@ $(function () {
             recordLink(controls,report.link,'Manage schedules').on('click',event=>{
                 if(generation!==scopeRevision || String(PosnicPro.local.get('branch_id_set'))!==owner.branch_id){
                     event.preventDefault();
-                    controls.empty().text('The active outlet changed. Ask for your schedules again.');
+                    controls.empty().text(i18n.t('lang_the_active_outlet_changed_ask_for_your_sch', 'The active outlet changed. Ask for your schedules again.'));
                     return;
                 }
                 delete PosnicPro.pendingAssistSchedule;
@@ -4178,7 +4178,7 @@ $(function () {
             recordLink(actions,'#/purchaseorders','Purchase orders');
             const exportViews=purchaseExportViews(report);
             if(!exportViews.length && Array.isArray(report.presentations) && report.presentations.some(v=>v?.rows?.length))
-                $('<small role="status">').text('Run the report again to verify these rows before downloading.').appendTo(actions);
+                $('<small role="status">').text(i18n.t('lang_run_the_report_again_to_verify_these_rows', 'Run the report again to verify these rows before downloading.')).appendTo(actions);
             for(const [i,view] of exportViews.entries()){
                 if(!view.rows?.length)continue;
                 const filter=filteredReports.get(view);
@@ -4205,7 +4205,7 @@ $(function () {
             recordLink(actions,'#/receivings','Purchases');
             if(!purchaseExportViews(report).length){
                 if(report.presentation?.rows?.length)
-                    $('<small role="status">').text('Run the report again to verify these rows before downloading.').appendTo(actions);
+                    $('<small role="status">').text(i18n.t('lang_run_the_report_again_to_verify_these_rows', 'Run the report again to verify these rows before downloading.')).appendTo(actions);
                 return;
             }
             {
@@ -4324,9 +4324,9 @@ $(function () {
                 // CSV fetches current rows. Never label those as the saved snapshot.
                 const generation=scopeRevision;
                 const text=report.intent==='duplicate_products'?'Show duplicate products':'Review product names';
-                $('<button type="button" class="assist-inline-action">').text('Refresh product review').appendTo(actions).on('click',function(){
+                $('<button type="button" class="assist-inline-action">').text(i18n.t('lang_refresh_product_review', 'Refresh product review')).appendTo(actions).on('click',function(){
                     if(generation!==scopeRevision || !validNameReport(report) || !this.isConnected){
-                        actions.empty().text('The outlet changed. Run this review again.');
+                        actions.empty().text(i18n.t('lang_the_outlet_changed_run_this_review_again', 'The outlet changed. Run this review again.'));
                         return;
                     }
                     if(!sending && !queue.some(task=>task.text===text)){
@@ -4558,7 +4558,7 @@ $(function () {
             if(actions.attr('aria-busy')==='true')return;
             const generation=scopeRevision;
             const current=()=>generation===scopeRevision&&button[0].isConnected&&String(PosnicPro.local.get('branch_id_set'))===branch;
-            if(!current()){status.text(PosnicPro.i18n.t('lang_switch_to_the_report_outlet_to_download_it', 'Switch to the report outlet to download it.'));return;}
+            if(!current()){status.text(i18n.t('lang_switch_to_the_report_outlet_to_download_it', 'Switch to the report outlet to download it.'));return;}
             if(sharedStatus)setDownloadBusy(actions,true);
             else button.prop('disabled',true);
             status.removeAttr('data-error').text('Preparing report…');
@@ -4572,7 +4572,7 @@ $(function () {
                 }
             }finally{
                 if(!current() && button[0].isConnected)
-                    status.attr('data-error','true').text('The session or outlet changed. Run the report again.');
+                    status.attr('data-error','true').text(i18n.t('lang_the_session_or_outlet_changed_run_the_repo', 'The session or outlet changed. Run the report again.'));
                 if(sharedStatus)setDownloadBusy(actions,false);
                 else button.prop('disabled',false);
                 if(current() && button[0]===document.activeElement && sharedStatus)
@@ -4608,9 +4608,9 @@ $(function () {
         const report=reply.invoice_list;
         const revision=turn,generation=scopeRevision;
         if(!report.entries.length && !report.previous){answerLine(reply);return;}
-        const card=$('<section class="assist-sale-review assist-invoice-list" aria-label="Cancelled invoices">').appendTo(feed);
+        const card=$('<section class="assist-sale-review assist-invoice-list" aria-label="Cancelled invoices" data-t-aria-label="lang_cancelled_invoices">').appendTo(feed);
         $('<strong class="assist-invoice-heading">').text(reply.answer).appendTo(card);
-        const wrap=$('<div class="assist-transactions-scroll" tabindex="0" role="region" aria-label="Invoice details">').appendTo(card);
+        const wrap=$('<div class="assist-transactions-scroll" tabindex="0" role="region" aria-label="Invoice details" data-t-aria-label="lang_invoice_details">').appendTo(card);
         const table=$('<table>').appendTo(wrap);
         const header=$('<tr>').appendTo($('<thead>').appendTo(table));
         for(const name of ['Invoice','Cancelled','Reason'])$('<th scope="col">').text(name).appendTo(header);
@@ -4697,7 +4697,7 @@ $(function () {
            new Set(entries.map(row=>row.id)).size!==entries.length ||
            entries.some(row=>!/^[a-f0-9]{24}$/i.test(row.id) ||
                ![row.receipt,row.date,row.amount].every(value=>typeof value==='string' && value.trim()))){
-            $('<small role="status">').text('Run the sales report again to download verified receipts.').appendTo(actions);
+            $('<small role="status">').text(i18n.t('lang_run_the_sales_report_again_to_download_ver', 'Run the sales report again to download verified receipts.')).appendTo(actions);
             return;
         }
         const shown=JSON.stringify(project(entries));
@@ -4837,7 +4837,7 @@ $(function () {
             if(item.customer_price===true)$('<small class="assist-customer-price">').text(i18n.t('lang_customer_price','Customer price')).appendTo(name);
             if(item.discount_amount||item.discount_percentage)$('<small>').text(item.discount_amount?
                 i18n.t('lang_discount_amount','Discount amount')+' '+money(item.discount_amount):
-                i18n.t('lang_discount_percentage','Discount')+' '+item.discount_percentage+'%').appendTo(name);
+                i18n.t('lang_discount_title','Discount')+' '+item.discount_percentage+'%').appendTo(name);
             $('<td>').text(item.qty).appendTo(row);
             const price=$('<td>').appendTo(row);
             if(showAmounts){
@@ -4858,7 +4858,7 @@ $(function () {
                 $('<span>').text(i18n.t('lang_subtotal','Subtotal')).appendTo(totals);
                 $('<span>').text(money(bill.subtotal)).appendTo(totals);
             }
-            const label=i18n.t('lang_discount','Discount'),rate=bill.discount_percent+'%';
+            const label=i18n.t('lang_discount_title','Discount'),rate=bill.discount_percent+'%';
             $('<span>').text(full?label+' ('+rate+')':label).appendTo(totals);
             $('<span>').text(full?'−'+money(bill.discount_value):rate).appendTo(totals);
         }
@@ -4880,7 +4880,7 @@ $(function () {
             $('<span>').text(money(amount)).appendTo(totals);
         }
         if(bill.payment_method){
-            $('<span>').text('Payment').appendTo(totals);
+            $('<span>').text(i18n.t('lang_payment_2', 'Payment')).appendTo(totals);
             $('<span>').text(paymentLabel(bill.payment_method)).appendTo(totals);
         }
         if(question)$('<p class="assist-payment-question">').text(bill.split_draft?
@@ -4901,7 +4901,7 @@ $(function () {
             const actions=$('<div class="assist-record-actions">').appendTo(recordHost);
             const open=window.PosnicPro?.items?.availability;
             if(typeof open==='function'){
-                $('<button type="button" class="assist-inline-action">').text('Product availability')
+                $('<button type="button" class="assist-inline-action">').text(i18n.t('lang_product_availability', 'Product availability'))
                     .appendTo(actions).on('click',()=>{setOpen(false);open(payload.productSearch);});
             }else{
                 const exact=/^[a-f\d]{24}$/i.test(payload.itemId);
@@ -4965,7 +4965,7 @@ $(function () {
                         recordLink(actions,'#/sales/'+result.sale_id+'/returnprint','Refund receipt');
                         if(quote.items.some((line,i)=>line.quantity!==quote.available[i]?.quantity) || quote.items.length!==quote.available.length){
                             draft=quote.damage_requested?{selection:[],damage:true}:undefined;
-                            preview.prop('hidden',false).text('Preview remaining refund').prop('disabled',false);
+                            preview.prop('hidden',false).text(i18n.t('lang_preview_remaining_refund', 'Preview remaining refund')).prop('disabled',false);
                             saleLink.prop('hidden',!!quote.damage_requested);
                         }else preview.remove();
                         focusReview();
@@ -4973,7 +4973,7 @@ $(function () {
                     }
                     function unknown(message){
                         status.text(message+' Check '+amount+' before returning any money.');
-                        button.text('Check refund status').prop('disabled',false);
+                        button.text(i18n.t('lang_check_refund_status', 'Check refund status')).prop('disabled',false);
                     }
                     async function check(){
                         if(!active() || checking || pendingRefund!==recovery)return;
@@ -5001,7 +5001,7 @@ $(function () {
                             if([400,403,404,409].includes(error.status)){
                                 release();
                                 form?.remove();button.remove();
-                                status.text('Refund not verified. Check Sales History before returning any money.');
+                                status.text(i18n.t('lang_refund_not_verified_check_sales_history_be', 'Refund not verified. Check Sales History before returning any money.'));
                                 recordLink(actions,'#/sales/'+payload.receipt_context,'View sale');
                             }else unknown('Unable to verify this refund.');
                         }finally{checking=false;}
@@ -5012,12 +5012,12 @@ $(function () {
                         if(sending)return;
                         if(pendingRefund)return pendingRefund.focus();
                         if(!access.cloud || access.mode==='read' || changingAccess){
-                            status.text('Check your access before recording a refund.');
+                            status.text(i18n.t('lang_check_your_access_before_recording_a_refun', 'Check your access before recording a refund.'));
                             return;
                         }
                         const register=window.PosnicPro?.sales?.saleRegisterId?.();
                         if('return_register_id' in review && register!==review.return_register_id){
-                            status.text('The active register changed. Preview the refund again.');
+                            status.text(i18n.t('lang_the_active_register_changed_preview_the_re', 'The active register changed. Preview the refund again.'));
                             button.remove();preview.prop('disabled',false);return;
                         }
                         review.return_register_id=register;
@@ -5044,7 +5044,7 @@ $(function () {
                     retired=true;
                     preview.remove();
                     if(!details.prop('hidden') && !actions.find('a[href*="/returnprint"]').length){
-                        details.empty().append($('<p role="status">').text('Previous refund review closed. Start a new review to continue.'));
+                        details.empty().append($('<p role="status">').text(i18n.t('lang_previous_refund_review_closed_start_a_new', 'Previous refund review closed. Start a new review to continue.')));
                     }
                 });
                 function previewError(error){
@@ -5053,12 +5053,12 @@ $(function () {
                     form?.remove();confirm?.remove();
                     returnTables.get(payload)?.remove();
                     returnTables.delete(payload);
-                    title.text('Review paused');
-                    status.text('Reload the receipt and select the items again. No refund was submitted.');
+                    title.text(i18n.t('lang_review_paused', 'Review paused'));
+                    status.text(i18n.t('lang_reload_the_receipt_and_select_the_items_ag', 'Reload the receipt and select the items again. No refund was submitted.'));
                     if(!/receipt changed/i.test(error.message))status.text(error.message);
                     draft={selection:[]};
                     preview.prop('hidden',true);
-                    $('<button type="button" class="assist-refresh-return">').text('Reload receipt').appendTo(details)
+                    $('<button type="button" class="assist-refresh-return">').text(i18n.t('lang_reload_receipt', 'Reload receipt')).appendTo(details)
                         .one('click',function(){this.remove();preview.trigger('click');})
                         .trigger('focus');
                 }
@@ -5110,7 +5110,7 @@ $(function () {
                                 $('<option value="damaged">').text('Damaged · No restock').appendTo(condition);
                                 condition.val(effect?.damaged || quote.damage_requested?'damaged':'good');
                                 condition.on('change',()=>input.trigger('input'));
-                                input.on('input',()=>condition.find('option:first').text('Good'));
+                                input.on('input',()=>condition.find('option:first').text(i18n.t('lang_good', 'Good')));
                             }else if(effect)$('<small>').text(impact(effect)).appendTo(description);
                             function refresh(){
                                 const value=input[0].valueAsNumber;
@@ -5135,7 +5135,7 @@ $(function () {
                             refresh();
                             return {key:line.key,input,condition,lock:disabled=>{input.prop('disabled',disabled);refresh();}};
                         });
-                        const update=$('<button type="submit">').text('Preview selected items').appendTo(form);
+                        const update=$('<button type="submit">').text(i18n.t('lang_preview_selected_items', 'Preview selected items')).appendTo(form);
                         function unlock(){
                             update.prop('disabled',false);
                             form.find('.assist-refund-selection button').prop('disabled',false);
@@ -5167,14 +5167,14 @@ $(function () {
                             });
                             if(kept.length){
                                 const remaining=$('<div class="assist-refund-kept">').appendTo(summary);
-                                $('<b>').text('Stays on the bill').appendTo(remaining);
+                                $('<b>').text(i18n.t('lang_stays_on_the_bill', 'Stays on the bill')).appendTo(remaining);
                                 for(const label of kept)$('<div>').text(label).appendTo(remaining);
                             }
-                            $('<button type="button">').text('Edit quantities').appendTo(summary).on('click',()=>{
+                            $('<button type="button">').text(i18n.t('lang_edit_quantities', 'Edit quantities')).appendTo(summary).on('click',()=>{
                                 confirm?.remove();
                                 summary.remove();
                                 form.children().prop('hidden',false);
-                                status.text('Select quantities and preview the new amount.');
+                                status.text(i18n.t('lang_select_quantities_and_preview_the_new_amou', 'Select quantities and preview the new amount.'));
                                 (fields.find(f=>f.input[0].valueAsNumber>0)||fields[0]).input.trigger('focus');
                             });
                         }
@@ -5192,14 +5192,14 @@ $(function () {
                         form.on('input',()=>{
                             fields[0]?.input.removeAttr('aria-invalid aria-describedby');
                             confirm?.remove();
-                            status.text('Preview the selected quantities to see the refund amount.');
+                            status.text(i18n.t('lang_preview_the_selected_quantities_to_see_the', 'Preview the selected quantities to see the refund amount.'));
                         });
                         form.on('submit',async event=>{
                             event.preventDefault();
                             const selection=fields.map(({key,input,condition})=>({key,quantity:input[0].valueAsNumber,
                                 ...(condition?.val()==='damaged'?{condition:'damaged'}:{})})).filter(line=>line.quantity>0);
                             if(!selection.length){
-                                status.text('Choose at least one item to return.');
+                                status.text(i18n.t('lang_choose_at_least_one_item_to_return', 'Choose at least one item to return.'));
                                 if(fields.length)focusReview(fields[0].input.attr({'aria-invalid':'true','aria-describedby':status[0].id}));
                                 return;
                             }
@@ -5228,7 +5228,7 @@ $(function () {
                         });
                     }catch(error){
                         previewError(error);
-                        if(error.status!==409)preview.prop('hidden',false).text('Retry refund preview');
+                        if(error.status!==409)preview.prop('hidden',false).text(i18n.t('lang_retry_refund_preview', 'Retry refund preview'));
                     }
                     finally{this.disabled=false;}
                 });
@@ -5250,7 +5250,7 @@ $(function () {
         }
         if(!payload.taxId)return;
         const revision=turn;
-        $('<button type="button"><lang class="lang_view_tax_rate">View tax rate</lang></button>').appendTo(feed).on('click',async()=>{
+        $('<button type="button">').text(i18n.t('lang_view_tax_rate', 'View tax rate')).appendTo(feed).on('click',async()=>{
             try{
                 const tax=await request('tax-rates/'+encodeURIComponent(payload.taxId));
                 if(revision===turn)line([tax.name,tax.rate+'%',tax.branch_name].filter(Boolean).join(' · '));
@@ -5260,7 +5260,7 @@ $(function () {
     function viewItem(itemId,host=feed){
         if(!itemId)return;
         const revision=turn;
-        $('<button type="button" class="assist-inline-action"><lang class="lang_iv2_view">View item</lang></button>').appendTo(host).on('click',async()=>{
+        $('<button type="button" class="assist-inline-action">').text(i18n.t('lang_iv2_view', 'View item')).appendTo(host).on('click',async()=>{
             try{
                 const item=await request('catalog/'+encodeURIComponent(itemId));
                 if(revision!==turn)return;
@@ -5295,7 +5295,7 @@ $(function () {
         }
         $('<a class="assist-cloud-offer" target="_blank" rel="noopener noreferrer">').attr('href',url).text(renew?'Renew Cloud subscription':'Sign up for Cloud').appendTo(feed);
         if(!renew&&window.electronAPI?.desktop?.open&&PosnicPro.userACL?.branch?.write)
-            $('<button type="button"><lang class="lang_connect_this_shop_to_cloud">Connect this shop to Cloud</lang></button>').appendTo(feed).on('click',async()=>{
+            $('<button type="button">').text(i18n.t('lang_connect_this_shop_to_cloud', 'Connect this shop to Cloud')).appendTo(feed).on('click',async()=>{
                 try{await window.electronAPI.desktop.open('cloud');}catch{line('Open Cloud Sync in Desktop Settings to connect this shop.');}
             });
     }
@@ -5602,7 +5602,7 @@ $(function () {
             for(const chat of page.chats){
                 const row=$('<div class="assist-managed-chat">').appendTo(list);
                 $('<span>').text(chat.title).attr('title',chat.title).appendTo(row);
-                $('<button type="button" data-remove-chat><lang class="lang_delete">Delete</lang></button>').data('chat',chat).attr('aria-label','Delete '+chat.title).appendTo(row);
+                $('<button type="button" data-remove-chat>').text(i18n.t('lang_delete', 'Delete')).data('chat',chat).attr('aria-label','Delete '+chat.title).appendTo(row);
             }
             more.data('cursor',page.next).prop('hidden',!page.next);
             root.find('[data-clear-chats]').prop('hidden',!list.children().length);
@@ -5614,7 +5614,7 @@ $(function () {
             const clearAll=button.is('[data-clear-chats]');
             const chat=clearAll?null:button.data('chat'),id=chat?.id;
             if(!clearAll&&!validChatId(id)){
-                status.text('Reload chat history before deleting this conversation.');
+                status.text(i18n.t('lang_reload_chat_history_before_deleting_this_c', 'Reload chat history before deleting this conversation.'));
                 return;
             }
             if((clearAll||id===conversation)&&historyInUse()){
@@ -5913,7 +5913,7 @@ $(function () {
         });
     }
     function showCatalogChanges(card, changes,prices=false){
-        const wrapper=$('<div class="assist-import-preview" role="region" tabindex="0" aria-label="Review product changes">').appendTo(card);
+        const wrapper=$('<div class="assist-import-preview" role="region" tabindex="0" aria-label="Review product changes" data-t-aria-label="lang_review_product_changes">').appendTo(card);
         const table=$('<table class="assist-catalog-changes">').appendTo(wrapper);
         $('<caption>').text(prices?'Selling price review':'Proposed catalogue changes').appendTo(table);
         const head=$('<tr>').appendTo($('<thead>').appendTo(table));
@@ -5922,9 +5922,9 @@ $(function () {
         }
         const body=$('<tbody>').appendTo(table);
         const nav=$('<div>').appendTo(card);
-        const prev=$('<button type="button" class="btn btn-outline-secondary btn-sm">Previous</button>').appendTo(nav);
+        const prev=$('<button type="button" class="btn btn-outline-secondary btn-sm">').text(i18n.t('lang_previous', 'Previous')).appendTo(nav);
         const status=$('<span class="mx-2" aria-live="polite">').appendTo(nav);
-        const next=$('<button type="button" class="btn btn-outline-secondary btn-sm">Next</button>').appendTo(nav);
+        const next=$('<button type="button" class="btn btn-outline-secondary btn-sm">').text(i18n.t('lang_next', 'Next')).appendTo(nav);
         const pages=Math.ceil(changes.length/10);
         let page=0,saved=false;
         function render(){
@@ -5957,8 +5957,8 @@ $(function () {
         return caption=>{
             saved=true;
             if(prices){
-                head.children().eq(3).text('Before');
-                head.children().eq(4).text('Requested');
+                head.children().eq(3).text(i18n.t('lang_before', 'Before'));
+                head.children().eq(4).text(i18n.t('lang_requested', 'Requested'));
             }
             table.find('caption').text(caption);
             wrapper.attr('aria-label',caption);
@@ -5975,7 +5975,7 @@ $(function () {
                 (row.count>1?' + '+(row.count-1)+' more':'')).appendTo(card);
             const status=$('<small role="status">').text('Review available until '+
                 new Date(row.expires).toLocaleTimeString()).appendTo(card);
-            const button=$('<button type="button">Review import</button>').appendTo(card);
+            const button=$('<button type="button">').text(i18n.t('lang_review_import', 'Review import')).appendTo(card);
             button.on('click',async function(){
                 if(this.disabled||changingAccess||access.mode==='read'||!access.cloud)return;
                 const revision=turn;
@@ -6003,8 +6003,8 @@ $(function () {
         const changesHost=priceReview||result.changes?.length?$('<div>').appendTo(card):null;
         const showSaved=changesHost?showCatalogChanges(changesHost,priceReview?result.priceRows:result.changes,Boolean(priceReview)):null;
         if(auditPending)showSaved?.('Saved products · Audit pending');
-        if(interrupted)changesHost?.find('caption').text('Import awaiting verification');
-        const back=resetSheet?$('<button type="button">Back to file</button>').appendTo(card).on('click',()=>resetSheet()):null;
+        if(interrupted)changesHost?.find('caption').text(i18n.t('lang_import_awaiting_verification', 'Import awaiting verification'));
+        const back=resetSheet?$('<button type="button">').text(i18n.t('lang_back_to_file', 'Back to file')).appendTo(card).on('click',()=>resetSheet()):null;
         const focusSummary=()=>{if(resetSheet)summary.attr('tabindex','-1')[0].focus();};
         if(result.review)$('<button type="button" data-pending-file>').attr('data-import-review',result.review).text(auditPending?'Finish audit':interrupted?'Resume import':result.kind==='prices'?'Approve price updates':payload.extension==='png'?'Approve photo':'Approve import').appendTo(card).on('click',async function(){
             if(this.disabled||changingAccess||!access.cloud||access.mode==='read'||revision!==turn||!card[0].isConnected)return;
@@ -6029,7 +6029,7 @@ $(function () {
                 if(restored)card.children('strong,small').remove();
                 if(result.kind==='import')showSaved?.('Imported products');
                 if(payload.extension==='invoice'){
-                    summary.text('Products added at zero stock. Record the delivery separately in Receiving.');
+                    summary.text(i18n.t('lang_products_added_at_zero_stock_record_the_de', 'Products added at zero stock. Record the delivery separately in Receiving.'));
                     recordLink($('<div class="assist-record-actions">').appendTo(card),'#/receivings/new','Record delivery')
                         .on('click',()=>setOpen(false));
                     card.trigger('invoice-saved');
@@ -6049,7 +6049,7 @@ $(function () {
                 if(error.code==='stale_catalog_review')interrupted=false;
                 if(auditPending||interrupted){
                     if(auditPending)showSaved?.('Saved products · Audit pending');
-                    else changesHost?.find('caption').text('Import awaiting verification');
+                    else changesHost?.find('caption').text(i18n.t('lang_import_awaiting_verification', 'Import awaiting verification'));
                     summary.text(error.message);
                     this.textContent=auditPending?'Finish audit':'Resume import';
                     this.setAttribute('data-pending-file','');
@@ -6145,7 +6145,7 @@ $(function () {
         return {products,issues};
     }
     function invoiceImport(card,revision){
-        const launch=$('<button type="button">Import invoice products</button>').appendTo(card);
+        const launch=$('<button type="button">').text(i18n.t('lang_import_invoice_products', 'Import invoice products')).appendTo(card);
         card.data('openInvoice',()=>launch.trigger('click'));
         launch.on('click',async()=>{
             if(revision!==turn||!access.cloud)return;
@@ -6156,19 +6156,19 @@ $(function () {
             launch.hide();
             card.addClass('invoice-active');
             const host=$('<section class="assist-invoice">').insertAfter(launch);
-            $('<strong>Supplier invoice</strong>').appendTo(host);
-            $('<small>Scan on this device. Check each new SKU before importing. Receive stock separately.</small>').appendTo(host);
+            $('<strong><lang class="lang_supplier_invoice">Supplier invoice</lang></strong>').appendTo(host);
+            $('<small><lang class="lang_scan_on_this_device_check_each_new_sku_bef">Scan on this device. Check each new SKU before importing. Receive stock separately.</lang></small>').appendTo(host);
             const status=$('<div role="status">Reading printed lines…</div>').appendTo(host);
             let source='',scanError='';
             try{source=(await card.data('scanPage')(1))?.text||'';}
             catch(error){scanError=error.message;}
             if(revision!==turn||!host[0].isConnected||!access.cloud)return;
-            if(source)$('<pre tabindex="0" aria-label="Scanned invoice">').text(source).appendTo(host);
+            if(source)$('<pre tabindex="0" aria-label="Scanned invoice" data-t-aria-label="lang_scanned_invoice">').text(source).appendTo(host);
             const rows=$('<div>').appendTo(host);
             const controls=$('<div>').appendTo(host);
-            const add=$('<button type="button">Add product</button>').appendTo(controls);
-            const back=$('<button type="button">Cancel</button>').appendTo(controls);
-            const check=$('<button type="button" class="invoice-review">Review products</button>').appendTo(controls);
+            const add=$('<button type="button">').text(i18n.t('lang_add_product', 'Add product')).appendTo(controls);
+            const back=$('<button type="button">').text(i18n.t('lang_cancel_title', 'Cancel')).appendTo(controls);
+            const check=$('<button type="button" class="invoice-review">').text(i18n.t('lang_review_products', 'Review products')).appendTo(controls);
             const result=$('<div>').appendTo(host);
             const active=()=>host[0].isConnected&&revision===turn;
             const refresh=()=>{
@@ -6179,7 +6179,7 @@ $(function () {
                 const row=$('<section class="invoice-product">').appendTo(rows);
                 const title=$('<div>').appendTo(row);
                 $('<strong>').text(values.qty?'Invoice quantity · '+values.qty:'New product').appendTo(title);
-                $('<button type="button">Remove</button>').appendTo(title).on('click',()=>{
+                $('<button type="button">').text(i18n.t('lang_remove', 'Remove')).appendTo(title).on('click',()=>{
                     const neighbor=row.next().length?row.next():row.prev();
                     row.remove();refresh();
                     (neighbor.length?neighbor.find('input').first():add).trigger('focus');
@@ -6200,8 +6200,8 @@ $(function () {
                 input('category_name','Category');
                 input('supplier_name','Supplier (optional)');
                 input('tax','Tax %','',true);
-                $('<select name="tax_type" required><option value="">Choose…</option><option value="inclusive">Inclusive</option><option value="exclusive">Exclusive</option></select>')
-                    .appendTo($('<label>Tax treatment</label>').appendTo(row));
+                $('<select name="tax_type" required><option value="">Choose…</option><option value="inclusive" data-t="lang_inclusive">Inclusive</option><option value="exclusive" data-t="lang_exclusive">Exclusive</option></select>')
+                    .appendTo($('<label><lang class="lang_tax_treatment">Tax treatment</lang></label>').appendTo(row));
                 refresh();
                 return row;
             }
@@ -6209,10 +6209,10 @@ $(function () {
             products.forEach(product);
             if(!products.length)product();
             if(issues.length){
-                const review=$('<section class="invoice-issues" aria-label="Lines needing review">').insertBefore(rows);
-                $('<strong>').text('Check these lines before importing').appendTo(review);
-                $('<small>').text('These lines were left out. Use Add product for any missing items.').appendTo(review);
-                const list=$('<ol tabindex="0" aria-label="Skipped invoice lines">').appendTo(review);
+                const review=$('<section class="invoice-issues" aria-label="Lines needing review" data-t-aria-label="lang_lines_needing_review">').insertBefore(rows);
+                $('<strong>').text(i18n.t('lang_check_these_lines_before_importing', 'Check these lines before importing')).appendTo(review);
+                $('<small>').text(i18n.t('lang_these_lines_were_left_out_use_add_product', 'These lines were left out. Use Add product for any missing items.')).appendTo(review);
+                const list=$('<ol tabindex="0" aria-label="Skipped invoice lines" data-t-aria-label="lang_skipped_invoice_lines">').appendTo(review);
                 for(const item of issues){
                     const li=$('<li>').appendTo(list);
                     $('<b>').text('Line '+item.line+' · '+item.reason).appendTo(li);
@@ -6241,7 +6241,7 @@ $(function () {
                     await reviewFile(revision,{extension:'invoice',products},preview,check);
                     if(!active())return;
                     controls.hide();
-                    const edit=$('<button type="button">Edit products</button>').insertBefore(preview.find('[data-pending-file]'));
+                    const edit=$('<button type="button">').text(i18n.t('lang_edit_products', 'Edit products')).insertBefore(preview.find('[data-pending-file]'));
                     feed.scrollTop(feed[0].scrollHeight);
                     edit.on('click',()=>{result.empty();controls.show();unlock();check.trigger('focus');});
                     preview.on('invoice-submit',()=>edit.prop('disabled',true));
@@ -6297,7 +6297,7 @@ $(function () {
         const tools=view('scan','<lang class="lang_scan_printed_text">Scan printed text</lang>').addClass('assist-file-scanner');
         const page=isPdf?$('<input type="number" min="1" step="1" value="1" aria-label="Page to scan" data-t-aria-label="lang_page_to_scan">').appendTo($('<label><lang class="lang_pdf_page">PDF page </lang></label>').appendTo(tools)):null;
         const language=printedLanguage($('<label><lang class="lang_printed_language">Printed language </lang></label>').appendTo(tools));
-        const scan=$('<button type="button"><lang class="lang_scan_on_this_device">Scan on this device</lang></button>').appendTo(tools);
+        const scan=$('<button type="button">').text(i18n.t('lang_scan_on_this_device', 'Scan on this device')).appendTo(tools);
         const status=$('<small role="status">').appendTo(tools);
         let pending;
         async function recognize(number,lang){
@@ -6351,7 +6351,7 @@ $(function () {
             line('The expense preview is incomplete. Request a new review.');
             return;
         }
-        const card=$('<section class="assist-expense-card" aria-label="Cash Book expense">').appendTo(feed);
+        const card=$('<section class="assist-expense-card" aria-label="Cash Book expense" data-t-aria-label="lang_cash_book_expense">').appendTo(feed);
         $('<strong>').text(view.title).appendTo(card);
         const state=$('<small>').text(fields.day+' · Cash Book · Awaiting approval').appendTo(card);
         const summary=$('<div class="assist-expense-summary">').appendTo(card);
@@ -6408,11 +6408,11 @@ $(function () {
                     if(e.status===400)return restore(e.message);
                     controls.remove();
                     editor.remove();
-                    state.text('Review unavailable. Check Cash Book before starting again.');
+                    state.text(i18n.t('lang_review_unavailable_check_cash_book_before', 'Review unavailable. Check Cash Book before starting again.'));
                     recordLink(card,'#/expenses','Open Cash Book');
                 }
             });
-            $('<button type="button">').text('Discard edits').appendTo(actions).on('click',()=>{
+            $('<button type="button">').text(i18n.t('lang_discard_edits', 'Discard edits')).appendTo(actions).on('click',()=>{
                 editor.remove();controls.show();editButton.trigger('focus');
             });
             editor.on('keydown',e=>{
@@ -6444,7 +6444,7 @@ $(function () {
             }catch(error){
                 if(decision==='approve' && (!error.status || error.status>=500 || error.status===408)){
                     uncertain=true;
-                    button.text('Check posting');
+                    button.text(i18n.t('lang_check_posting', 'Check posting'));
                     button.siblings('button').remove();
                     recordLink(controls,'#/expenses','Open Cash Book');
                 }
@@ -6498,8 +6498,8 @@ $(function () {
         const done=(state,label,message,link)=>{
             controls.empty();
             if(state==='saved'){
-                amounts.find('dt').eq(2).text('Amount received');
-                amounts.find('dt').eq(3).text('Remaining balance');
+                amounts.find('dt').eq(2).text(i18n.t('lang_amount_received', 'Amount received'));
+                amounts.find('dt').eq(3).text(i18n.t('lang_captain_remaining_balance', 'Remaining balance'));
             }
             show(state,label,message);
             const target=link?recordLink(controls,'#/invoices/'+c.invoice_id,'View invoice'):status;
@@ -6527,13 +6527,13 @@ $(function () {
                     return;
                 }
                 show('retry','Unverified','Payment unverified. Retry sends the same payment request. Do not collect again.');
-                button.text('Retry payment check').attr('data-pending-change','');
+                button.text(i18n.t('lang_retry_payment_check', 'Retry payment check')).attr('data-pending-change','');
                 refreshApprovalButtons();
                 button[0].focus({preventScroll:true});
                 button[0].scrollIntoView({block:'nearest',behavior:'instant'});
             }
         });
-        const cancel=$('<button type="button">Cancel</button>').appendTo(controls).on('click',()=>{
+        const cancel=$('<button type="button">').text(i18n.t('lang_cancel_title', 'Cancel')).appendTo(controls).on('click',()=>{
             if(revision!==turn || !confirm.is('[data-pending-change]'))return;
             done('cancelled','Cancelled','Payment review dismissed. No payment submitted.',false);
         });
@@ -6582,7 +6582,7 @@ $(function () {
         const [href,title]=pages[type];
         const box=$('<div class="assist-draft-warning" role="alert" tabindex="-1">').insertAfter(button);
         button.remove();
-        $('<strong>').text('Save not verified').appendTo(box);
+        $('<strong>').text(i18n.t('lang_save_not_verified', 'Save not verified')).appendTo(box);
         $('<div>').text('Check '+title+' before trying again. The record may already exist.').appendTo(box);
         recordLink($('<div class="assist-record-actions">').appendTo(box),href,'Open '+title);
         box.trigger('focus');
@@ -6603,7 +6603,7 @@ $(function () {
             line('The adjustment could not be verified. Request a new stock review.');
             return;
         }
-        const card=$('<section class="assist-business-report assist-transfer assist-adjustment" aria-label="Stock adjustment">').appendTo(feed);
+        const card=$('<section class="assist-business-report assist-transfer assist-adjustment" aria-label="Stock adjustment" data-t-aria-label="lang_stock_adjust_title">').appendTo(feed);
         const heading=$('<strong>').text(label+' · '+s.outlet).appendTo(card);
         $('<div>').text(s.name+' · '+s.sku).appendTo(card);
         const action=$('<b>').text((s.mode==='count'?'Counted ':'Remove ')+s.quantity/1000+' '+s.unit).appendTo(card);
@@ -6640,14 +6640,14 @@ $(function () {
                 if(cancel||result.state!=='complete'||!Object.keys(s).every(k=>result.stock_snapshot?.[k]===s[k]))throw Object.assign(Error(),{status:409});
                 heading.text(label+' recorded · '+s.outlet);
                 action.remove();
-                balances.find('strong').first().text('Before');
+                balances.find('strong').first().text(i18n.t('lang_before', 'Before'));
                 status.text('Stock log verified. Reference '+id).trigger('focus');
                 openCounts();
             }catch(error){
                 if(revision!==turn)return;
                 if(!cancel&&active()&&(!error.status||error.status>=500)){
                     action.hide();balances.hide();
-                    status.text('Adjustment unverified. Retry this same review to check the stock log.').trigger('focus');
+                    status.text(i18n.t('lang_adjustment_unverified_retry_this_same_revi', 'Adjustment unverified. Retry this same review to check the stock log.')).trigger('focus');
                     approvalButton(controls,'Retry adjustment',revision,()=>{
                         action.show();balances.show();
                         return decide('confirm');
@@ -6681,8 +6681,8 @@ $(function () {
             line('Could not verify the stock transfer. Request a new preview from the sending outlet.');
             return;
         }
-        const card=$('<section class="assist-business-report assist-transfer" aria-label="Stock transfer">').appendTo(feed);
-        const heading=$('<strong>').text('Review stock transfer').appendTo(card);
+        const card=$('<section class="assist-business-report assist-transfer" aria-label="Stock transfer" data-t-aria-label="lang_stock_transfer">').appendTo(feed);
+        const heading=$('<strong>').text(i18n.t('lang_review_stock_transfer', 'Review stock transfer')).appendTo(card);
         $('<div>').text(plan.name+' · '+plan.sku).appendTo(card);
         $('<b>').text(plan.quantity+' '+plan.unit).appendTo(card);
         const rows=$('<div class="assist-transfer-legs">').appendTo(card);
@@ -6692,7 +6692,7 @@ $(function () {
             $('<strong>').text(p.outlet).appendTo(row);
             $('<span>').text(p.before+' → '+p.after).attr('aria-label','Before '+p.before+', after '+p.after).appendTo(row);
         }
-        const status=$('<div role="status" tabindex="-1">').text('Stock stays unchanged until you confirm. Review expires after 10 minutes.').appendTo(card);
+        const status=$('<div role="status" tabindex="-1">').text(i18n.t('lang_stock_stays_unchanged_until_you_confirm_re', 'Stock stays unchanged until you confirm. Review expires after 10 minutes.')).appendTo(card);
         const controls=$('<div class="assist-record-actions">').appendTo(card);
         const finish=(title,message,recorded=false)=>{
             if(!recorded)rows.find('span').remove();
@@ -6781,7 +6781,7 @@ $(function () {
         const prior=feed.children().last();
         if(draft.payload.summary)line(draft.payload.summary);
         if(draft.payload.deferred?.length)businessReport({
-            version:1,title:'Deferred products',columns:['Item','Need','Reason'],rows:draft.payload.deferred,paginate:true
+            version:1,title:i18n.t('lang_deferred_products', 'Deferred products'),columns:['Item','Need','Reason'],rows:draft.payload.deferred,paginate:true
         },scope,true);
         for(const order of draft.payload.orders){
             const total=purchaseReviewTotal(order);
@@ -6792,7 +6792,7 @@ $(function () {
                 throw new Error('Purchase amounts do not match. Review the order again.');
             businessReport({
                 stats:[['Draft total',total]],
-                version:1,layout:'stockPlanning',title:'Draft for '+order.supplier_name,
+                version:1,layout:'stockPlanning',title:i18n.t('lang_draft_for', 'Draft for ')+order.supplier_name,
                 columns:['Item','Quantity','Unit cost',...(amounts?['Line total']:[])],
                 rows:order.items.map((item,i)=>[[item.item_name,item.barcode_id].filter(Boolean).join(' · '),[item.qty_ordered,item.unit].filter(Boolean).join(' '),
                     Number(item.unit_cost).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:8}),
@@ -6810,7 +6810,7 @@ $(function () {
             purchase_order_count:draft.payload.orders.length},revision);
         if(revise){
             const preview=prior.nextAll();
-            const edit=$('<button type="button">Change selection</button>').appendTo(controls).on('click',()=>{
+            const edit=$('<button type="button">').text(i18n.t('lang_change_selection', 'Change selection')).appendTo(controls).on('click',()=>{
                 if(revision!==turn || !save.is('[data-pending-change]'))return;
                 preview.remove();
                 revise();
@@ -6886,7 +6886,7 @@ $(function () {
     }
     function parkedSale(card, sale) {
         if (!/^[a-f\d]{24}$/i.test(sale.id)) return;
-        card.children('strong').first().text('Parked sale');
+        card.children('strong').first().text(i18n.t('lang_parked_sale', 'Parked sale'));
         $('<div class="assist-sale-saved" role="status">').text(
             'On hold · '+sale.number+' · Stock reserved. No payment taken.'
         ).appendTo(card);
@@ -6903,7 +6903,7 @@ $(function () {
             source.methods.every(m=>available.includes(m)) ? [...new Set(available)] : [];
         const entered=new Map(Object.entries(context?.allocation || {}));
         const split={...source};
-        const form=$('<form class="assist-sale-review assist-split-payment" aria-label="Split payment">').appendTo(host);
+        const form=$('<form class="assist-sale-review assist-split-payment" aria-label="Split payment" data-t-aria-label="lang_split_payment">').appendTo(host);
         let busy=false;
         function draw(toggled) {
             const total=splitMinor(split);
@@ -6925,12 +6925,12 @@ $(function () {
                 }).val(entered.get(method) ?? '').appendTo(label);
             });
             const status=$('<p role="status">').attr('id',feedbackId).appendTo(form);
-            const submit=$('<button type="submit" class="assist-inline-action">Review split</button>').appendTo(form);
+            const submit=$('<button type="submit" class="assist-inline-action">').text(i18n.t('lang_review_split', 'Review split')).appendTo(form);
             const allocate=$('<button type="button" class="assist-inline-action" data-allocate hidden>').appendTo(form);
             const update=()=>{
                 allocate.prop('hidden',true).off('click');
                 if(split.methods.length<2){
-                    status.text('Choose at least two payment methods.');
+                    status.text(i18n.t('lang_choose_at_least_two_payment_methods', 'Choose at least two payment methods.'));
                     submit.prop('disabled',true);
                     return;
                 }
@@ -6986,8 +6986,8 @@ $(function () {
                 submit.prop('disabled',left!==0 || !form[0].checkValidity());
             };
             if(options.length){
-                const group=$('<div class="assist-split-options" role="group" aria-label="Payment methods">').insertAfter(heading);
-                $('<small>').text('Select payment methods').appendTo(group);
+                const group=$('<div class="assist-split-options" role="group" aria-label="Payment methods" data-t-aria-label="lang_payment_methods_2">').insertAfter(heading);
+                $('<small>').text(i18n.t('lang_select_payment_methods', 'Select payment methods')).appendTo(group);
                 for(const method of options){
                     const checked=split.methods.includes(method);
                     $('<button type="button" class="assist-inline-action">').text(method==='Upi'?'UPI':method)
@@ -7002,7 +7002,7 @@ $(function () {
                 }
             }
             if(context){
-                $('<button type="button" class="assist-inline-action assist-close-split">').text('Back to receipt')
+                $('<button type="button" class="assist-inline-action assist-close-split">').text(i18n.t('lang_back_to_receipt', 'Back to receipt'))
                     .appendTo(form).on('click',()=>{if(!busy)context.back();});
             }
             form.off('input submit').on('input',update).on('submit',async event=>{
@@ -7115,7 +7115,7 @@ $(function () {
                 if (!problem && text) {
                     const remaining = Math.round(Number(bill.total) * factor) - amount.minor;
                     if (remaining > 0) problem = i18n.t('lang_cash_insufficient','Enter enough cash to cover this sale.');
-                    display = (remaining > 0 ? i18n.t('lang_balance_due','Balance due') : i18n.t('lang_change_due','Change due')) +
+                    display = (remaining > 0 ? i18n.t('lang_balance_due_2','Balance due') : i18n.t('lang_change_due','Change due')) +
                         ' · ' + bill.currency + ' ' + (Math.abs(remaining) / factor).toFixed(digits);
                 }
                 received[0].setCustomValidity(problem);
@@ -7192,9 +7192,9 @@ $(function () {
                     }).on('wheel',e=>{if(document.activeElement===qty[0])e.preventDefault();});
                     update();
                     if(entry.fixed){
-                        $('<small class="assist-line-discount">').text('Product discount already applied').appendTo(row);
+                        $('<small class="assist-line-discount">').text(i18n.t('lang_product_discount_already_applied', 'Product discount already applied')).appendTo(row);
                     }else if(entry.original!==undefined){
-                        const label=$('<label class="assist-line-discount">').text('Item discount (%)').appendTo(row);
+                        const label=$('<label class="assist-line-discount">').text(i18n.t('lang_item_discount', 'Item discount (%)')).appendTo(row);
                         $('<input type="number" min="0" max="100" step="0.01" inputmode="decimal" placeholder="0">')
                             .attr('aria-label','Item discount (%) '+entry.name).val(entry.percent).appendTo(label)
                             .on('input',function(){entry.percent=this.value;});
@@ -7228,7 +7228,7 @@ $(function () {
                     else if(rect.top<bounds.top+8)feed[0].scrollTop+=rect.top-bounds.top-8;
                 });
             });
-            const billLabel=$('<label class="assist-bill-discount">').text('Bill discount (%)').insertBefore(lookup);
+            const billLabel=$('<label class="assist-bill-discount">').text(i18n.t('lang_bill_discount', 'Bill discount (%)')).insertBefore(lookup);
             const billRate=$('<input type="number" min="0" max="100" step="0.01" inputmode="decimal" placeholder="0">')
                 .val(bill.discount_percent||'').appendTo(billLabel).on('input',recalculate);
             const adjustment=$('<div class="assist-bill-adjustment">').insertBefore(lookup);
@@ -7305,9 +7305,9 @@ $(function () {
             function recalculate(){
                 invalidate();
                 status.prop('hidden',true).empty();
-                if(!draft.length){label.text('Add an item to see the total.');return;}
+                if(!draft.length){label.text(i18n.t('lang_add_an_item_to_see_the_total', 'Add an item to see the total.'));return;}
                 if(rows.find('input').add(billRate).get().some(input=>!input.validity.valid)){
-                    label.text('Check quantities and discounts.');return;
+                    label.text(i18n.t('lang_check_quantities_and_discounts', 'Check quantities and discounts.'));return;
                 }
                 label.text('Calculating total…');
                 const ticket=sequence;
@@ -7331,7 +7331,7 @@ $(function () {
             }
             showPrices(bill.lines);
             if(Number.isFinite(bill.discount_value)&&bill.discount_value)adjustment.text('Bill discount −'+bill.currency+' '+bill.discount_value.toFixed(digits));
-            label.text('Draft total');
+            label.text(i18n.t('lang_draft_total', 'Draft total'));
             amount.text(bill.currency+' '+Number(bill.total).toFixed(digits));
             rows.on('input','input',recalculate);
             const save=$('<button type="button">').text(i18n.t('lang_review_changes','Review changes')).appendTo(actions);
@@ -7365,7 +7365,7 @@ $(function () {
                     if(!current())return;
                     enabled.prop('disabled',false);
                     invalidate();
-                    label.text('Total pending review');
+                    label.text(i18n.t('lang_total_pending_review', 'Total pending review'));
                     locateUnavailable(error);
                     const temporary=[429,502,503,504].includes(error.status);
                     status.text(temporary?'Review unavailable. Your edits are still here. Select Review changes to retry.':
@@ -7388,7 +7388,7 @@ $(function () {
             $('<button type="button">').text(i18n.t('lang_add_item','Add item')).appendTo(tools).on('click',()=>editCart(true));
         }
         if(Array.isArray(bill?.payment_choices)&&!bill.credit&&!bill.allocation&&!bill.bundle_offer){
-            const group=$('<div class="assist-tender-options" role="group" aria-label="Payment method">').appendTo(tools);
+            const group=$('<div class="assist-tender-options" role="group" aria-label="Payment method" data-t-aria-label="lang_payment_method">').appendTo(tools);
             for(const value of bill.payment_choices){
                 if(!['Cash','Card','Upi'].includes(value))continue;
                 const selected=!bill.split_draft && value===(bill.payment_method||'Cash');
@@ -7442,14 +7442,14 @@ $(function () {
         function verifyStock(number,canRepair){
             // An ambiguous stock write requires reconciliation outside checkout.
             dismiss(true);
-            card.children('strong').first().text('Stock verification required');
+            card.children('strong').first().text(i18n.t('lang_stock_verification_required', 'Stock verification required'));
             paymentStatus.prop('hidden',false).addClass('assist-price-update').attr('tabindex','-1')
                 .text(number ? 'Bill '+number+' was saved. Do not take another payment. Compare the items in Sales History with the stock movements.'
                     : 'Check inventory and Sales History before retrying. Do not take another payment.');
             const actions=$('<span class="assist-record-actions">').appendTo(paymentStatus);
             if(number && canRepair){
                 const note=$('<span role="status">').insertBefore(actions);
-                const restore=$('<button type="button" data-restore-stock-log>').text('Restore stock history').appendTo(actions);
+                const restore=$('<button type="button" data-restore-stock-log>').text(i18n.t('lang_restore_stock_history', 'Restore stock history')).appendTo(actions);
                 restore.on('click',async()=>{
                     if(revision!==turn || restore.prop('disabled'))return;
                     if(changingAccess || !access.cloud || access.mode==='read'){
@@ -7475,7 +7475,7 @@ $(function () {
                     }catch(error){
                         if(revision!==turn)return;
                         note.text(' '+(error.status===403?'Check access and review the sale in Sales History.':'Could not verify stock history. Check Sales History before continuing.'));
-                        restore.prop('disabled',false).text('Retry stock history').trigger('focus');
+                        restore.prop('disabled',false).text(i18n.t('lang_retry_stock_history', 'Retry stock history')).trigger('focus');
                     }
                 });
             }
@@ -7495,7 +7495,7 @@ $(function () {
             choices.attr('aria-label','Checkout paused').removeAttr('data-t-aria-label');
             choices.children().hide().filter('[data-cancel-sale]').show().prop('disabled',false);
             paymentStatus.empty().addClass('assist-price-update').prop('hidden',false);
-            $('<strong>').text('Checkout paused').appendTo(paymentStatus);
+            $('<strong>').text(i18n.t('lang_checkout_paused', 'Checkout paused')).appendTo(paymentStatus);
             $('<span>').text(message).appendTo(paymentStatus);
             $('<span>').text(rejectedBill?'If you already received cash, do not collect it again.':'Recheck the items before taking payment, or cancel this checkout.').appendTo(paymentStatus);
             const recheck=$('<button type="button" class="assist-inline-action" data-recheck-items>')
@@ -7511,7 +7511,7 @@ $(function () {
             try{
                 if(action==='confirm')notice=setTimeout(()=>{
                     if(revision!==turn || !card[0].isConnected)return;
-                    paymentStatus.text('Still waiting for the receipt. Do not take another payment.')
+                    paymentStatus.text(i18n.t('lang_still_waiting_for_the_receipt_do_not_take', 'Still waiting for the receipt. Do not take another payment.'))
                         .addClass('assist-checkout-notice').prop('hidden',false);
                     revealReceiptAction(paymentStatus[0]);
                 },2000);
@@ -7540,7 +7540,7 @@ $(function () {
             if(answer==='park' && bill?.can_hold){chooseHold(true);return;}
             if(parking && answer==='back'){chooseHold(false);return;}
             if(parking && answer!=='hold'){
-                paymentStatus.text('Choose Confirm hold or Back to checkout.');return;
+                paymentStatus.text(i18n.t('lang_choose_confirm_hold_or_back_to_checkout', 'Choose Confirm hold or Back to checkout.'));return;
             }
             if(answer==='cancel'){
                 const status=card.children('.assist-cancel-status');
@@ -7634,15 +7634,15 @@ $(function () {
                     retry.text(retryLabel).attr('aria-label',retryLabel).prop('disabled',processing||needsStatus);
                     if(needsStatus)retry.attr('data-checkout-processing','');
                     if(!parking){
-                        card.children('strong').first().text('Checkout awaiting verification');
+                        card.children('strong').first().text(i18n.t('lang_checkout_awaiting_verification', 'Checkout awaiting verification'));
                         prompt.hide();
                         paymentStatus.addClass('assist-checkout-notice');
                         choices.addClass('assist-verify-receipt').removeAttr('data-t-aria-label').attr('aria-label','Verify checkout');
                         let check=choices.find('[data-check-receipt]');
-                        if(!check.length)check=$('<button type="button" data-check-receipt>Check receipt</button>')
+                        if(!check.length)check=$('<button type="button" data-check-receipt>').text(i18n.t('lang_check_receipt', 'Check receipt'))
                             .prependTo(choices).on('click',()=>reply('status'));
                         check.show().prop('disabled',false);
-                        if(checking)paymentStatus.text('Could not verify this receipt. Check again or open Sales History before taking payment.');
+                        if(checking)paymentStatus.text(i18n.t('lang_could_not_verify_this_receipt_check_again', 'Could not verify this receipt. Check again or open Sales History before taking payment.'));
                     }
                     if(fromControls||document.activeElement===document.body)
                         (checking||needsStatus?choices.find('[data-check-receipt]'):retry).trigger('focus');
@@ -7743,11 +7743,11 @@ $(function () {
                 return true;
             }
             followCheckoutInstruction();
-            const picker=$('<div class="assist-quantity-choice" role="group" aria-label="Choose an item">').appendTo(card);
+            const picker=$('<div class="assist-quantity-choice" role="group" aria-label="Choose an item" data-t-aria-label="lang_choose_an_item">').appendTo(card);
             editor=picker;
             const controls=tools.add(tender).add(prompt).add(choices);
             controls.prop('hidden',true);
-            $('<strong>').text('Which item should change?').appendTo(picker);
+            $('<strong>').text(i18n.t('lang_which_item_should_change', 'Which item should change?')).appendTo(picker);
             function closePicker(row){
                 if(editor!==picker || revision!==turn || pendingCash?.id!==key || !card[0].isConnected)return;
                 picker.remove();
@@ -7768,7 +7768,7 @@ $(function () {
                 $('<b>').text(valid(next)?row.qty+' → '+next:'Out of range').appendTo(button);
             }
             if(matches.some(row=>!valid(proposed(row))))$('<small>').text(limit).appendTo(picker);
-            $('<button type="button" data-back>').text('Keep quantities').on('click',()=>closePicker()).appendTo(picker);
+            $('<button type="button" data-back>').text(i18n.t('lang_keep_quantities', 'Keep quantities')).on('click',()=>closePicker()).appendTo(picker);
             picker.on('keydown',event=>{
                 if(event.key==='Escape'){event.preventDefault();event.stopPropagation();closePicker();}
             });
@@ -7801,7 +7801,7 @@ $(function () {
                         updatedCard.find('.assist-cash-tender input').val(received.val()).trigger('input');
                     $('<strong>').text(refreshing==='catalog'?'Items rechecked':refreshing==='rejected'?'Checkout rechecked':'Sale details changed').appendTo(notice);
                     $('<span>').text(amount(bill)===amount(next)?'Total unchanged at '+amount(next):amount(bill)+' → '+amount(next)).appendTo(notice);
-                    $('<span>').text('Review the changes before confirming.').appendTo(notice);
+                    $('<span>').text(i18n.t('lang_review_the_changes_before_confirming', 'Review the changes before confirming.')).appendTo(notice);
                     notice.trigger('focus');
                     const approve=host.find('.assist-cash-choices [data-pending-change]:visible').last()[0];
                     const fits=approve && approve.getBoundingClientRect().bottom-notice[0].getBoundingClientRect().top+16<=feed[0].clientHeight;
@@ -7820,7 +7820,7 @@ $(function () {
                 if(refreshing){
                     choices.find('[data-cancel-sale]').prop('disabled',false);
                     paymentStatus.text('Could not refresh this sale. '+error.message).prop('hidden',false);
-                    const retry=$('<button type="button" class="assist-inline-action">').text('Refresh sale')
+                    const retry=$('<button type="button" class="assist-inline-action">').text(i18n.t('lang_refresh_sale', 'Refresh sale'))
                         .appendTo(paymentStatus).on('click',()=>reviseReview({},refreshing));
                     retry.trigger('focus');
                     revealReceiptAction(retry[0]);
@@ -7914,7 +7914,7 @@ $(function () {
                 return true;
             }
             if(!busy&&!uncertain)return false;
-            if(busy)paymentStatus.text('Finishing this checkout. Your next request has not been sent.').prop('hidden',false);
+            if(busy)paymentStatus.text(i18n.t('lang_finishing_this_checkout_your_next_request', 'Finishing this checkout. Your next request has not been sent.')).prop('hidden',false);
             else if(choices.is(':visible')){
                 const warning=needsStatus?'Check the receipt before continuing.':processing?'Sale submitted. Check the receipt before continuing.':parking?'Resolve the pending hold before continuing.':'Payment status is unknown. Check the receipt or retry this checkout before continuing.';
                 paymentStatus.text(openingHistory?warning:warning+' Your request has not been sent.');
@@ -7951,16 +7951,16 @@ $(function () {
                 });
         }
         if(bill?.can_hold){
-            $('<button type="button">').text('Hold sale').appendTo(choices).on('click',()=>reply('park'));
-            $('<button type="button" data-pending-change data-park-action>').text('Confirm hold').hide().appendTo(choices).on('click',()=>reply('hold'));
-            $('<button type="button" data-park-action>').text('Back to checkout').hide().appendTo(choices).on('click',()=>reply('back'));
+            $('<button type="button">').text(i18n.t('lang_hold_sale_2', 'Hold sale')).appendTo(choices).on('click',()=>reply('park'));
+            $('<button type="button" data-pending-change data-park-action>').text(i18n.t('lang_confirm_hold', 'Confirm hold')).hide().appendTo(choices).on('click',()=>reply('hold'));
+            $('<button type="button" data-park-action>').text(i18n.t('lang_back_to_checkout', 'Back to checkout')).hide().appendTo(choices).on('click',()=>reply('back'));
         }
         refreshApprovalButtons();
     }
     function kitchenDish(result,row){
         const dish=$('<div>').appendTo(result);
         $('<span>').text(row.qty+' × '+row.item_name).appendTo(dish);
-        const add=$('<button type="button" data-pending-change><lang class="lang_add_to_current_kot">Add to current KOT</lang></button>').appendTo(dish);
+        const add=$('<button type="button" data-pending-change>').text(i18n.t('lang_add_to_current_kot', 'Add to current KOT')).appendTo(dish);
         refreshApprovalButtons();
         const status=$('<small role="status">').appendTo(dish);
         let attempt=0;
@@ -8032,7 +8032,7 @@ $(function () {
                 if(!extracted?.lines)extra.prop('open',true);
                 const page=$('<input type="number" min="1" value="1" aria-label="PDF page number" data-t-aria-label="lang_pdf_page_number">').appendTo(extra).prop('hidden',!isPdf);
                 const language=printedLanguage(extra);
-                const scan=$('<button type="button"><lang class="lang_scan_locally">Scan locally</lang></button>').appendTo(extra);
+                const scan=$('<button type="button">').text(i18n.t('lang_scan_locally', 'Scan locally')).appendTo(extra);
                 if(hasText){language.hide();scan.hide();}
                 const report=$('<small role="status">').appendTo(extra);
                 const textLabel=$('<label>').text('Text to use · keep only the item rows').appendTo(extra);
@@ -8047,7 +8047,7 @@ $(function () {
                     finally{scan.prop('disabled',false);}
                 });
                 const useText=text=>{field.val(text).trigger('input');extra.prop('open',false);field.trigger('focus');};
-                $('<button type="button"><lang class="lang_use_text_without_ai">Use text without AI</lang></button>').appendTo(extra).on('click',()=>{
+                $('<button type="button">').text(i18n.t('lang_use_text_without_ai', 'Use text without AI')).appendTo(extra).on('click',()=>{
                     const rows=localOrderRows(raw.val(),purchase);
                     field.val('').trigger('input');
                     if(rows.lines.length>10000){report.text(i18n.t('lang_keep_only_the_item_rows_before_continuing', 'Keep only the item rows before continuing.'));return;}
@@ -8058,7 +8058,7 @@ $(function () {
                     useText(rows.lines);
                     if(rows.skipped)status.text(i18n.t('lang_compare_scanned_item_rows', 'Only item rows were copied. Compare them with the scan and add any missing items before review.'));
                 });
-                const format=$('<button type="button"><lang class="lang_send_edited_text_to_ai">Send edited text to AI</lang></button>').appendTo(extra);
+                const format=$('<button type="button">').text(i18n.t('lang_send_edited_text_to_ai', 'Send edited text to AI')).appendTo(extra);
                 format.on('click',async()=>{
                     const text=raw.val().trim();
                     if(!text||text.length>6000){report.text(i18n.t('lang_keep_1_to_6_000_characters_of_item_text_be', 'Keep 1 to 6,000 characters of item text before sending.'));return;}
@@ -8071,7 +8071,7 @@ $(function () {
                     }catch(error){if(current())report.text(error.message);}
                     finally{format.prop('disabled',false);}
                 });
-                const preview=$('<button type="button"><lang class="lang_review_item_lines_in_pos">Review item lines in POS</lang></button>').appendTo(editor);
+                const preview=$('<button type="button">').text(i18n.t('lang_review_item_lines_in_pos', 'Review item lines in POS')).appendTo(editor);
                 const result=$('<div>').appendTo(editor);
                 field.on('input',()=>result.empty());
                 preview.on('click',async()=>{
@@ -8186,7 +8186,7 @@ $(function () {
                     return extracted.source;
                 });
                 const url=URL.createObjectURL(new Blob([file],{type:'application/pdf'}));fileUrls.add(url);
-                $('<button type="button"><lang class="lang_read_contents">Read contents</lang></button>').appendTo(attachment).on('click',()=>{
+                $('<button type="button">').text(i18n.t('lang_read_contents', 'Read contents')).appendTo(attachment).on('click',()=>{
                     attachment.removeData('scanResult');
                     enqueue({text:'Summarize this PDF',attachment:attachment[0]});renderQueue();drain();
                 });
@@ -8242,7 +8242,7 @@ $(function () {
         const head=$('<div class="assist-queue-head">').appendTo(list);
         $('<strong>').text((queuePaused?i18n.t('lang_paused','Paused'):i18n.t('lang_waiting','Waiting'))+' · '+queue.length).appendTo(head);
         if(queuePaused){
-            $('<button type="button" class="assist-inline-action"><lang class="lang_resume_queue">Resume queue</lang></button>')
+            $('<button type="button" class="assist-inline-action">').text(i18n.t('lang_resume_queue', 'Resume queue'))
                 .prop('disabled',!!editing).appendTo(head).on('click',()=>{
                     queuePaused=false;renderQueue();drain();
                 });
@@ -8263,8 +8263,8 @@ $(function () {
                     if(save)entry.text=field.val().trim();
                     editing=null;renderQueue();drain();refocus(index,'edit');
                 };
-                $('<button type="button"><lang class="lang_save_title">Save</lang></button>').appendTo(row).on('click',()=>finish(true));
-                $('<button type="button"><lang class="lang_cancel_title">Cancel</lang></button>').appendTo(row).on('click',()=>finish(false));
+                $('<button type="button">').text(i18n.t('lang_save_title', 'Save')).appendTo(row).on('click',()=>finish(true));
+                $('<button type="button">').text(i18n.t('lang_cancel_title', 'Cancel')).appendTo(row).on('click',()=>finish(false));
                 field.on('keydown',e=>{
                     if(e.originalEvent?.isComposing)return;
                     if(e.key==='Enter'||e.key==='Escape'){
@@ -8365,7 +8365,7 @@ $(function () {
         search.on('focus',()=>requestAnimationFrame(revealFirstChoice));
         function show(choices){
             list.empty();
-            if(!choices.length)list.text(PosnicPro.i18n.t('lang_no_matching_items_try_another_name_or_code', 'No matching items. Try another name or code.'));
+            if(!choices.length)list.text(i18n.t('lang_no_matching_items_try_another_name_or_code', 'No matching items. Try another name or code.'));
             choices.forEach(item=>{
                 const option=$('<button type="button" class="assist-inline-action assist-picker-item">').appendTo(list);
                 $('<strong>').text(item.name).appendTo(option);
@@ -8384,7 +8384,7 @@ $(function () {
             });
             requestAnimationFrame(revealFirstChoice);
         }
-        const t=(key,fallback)=>PosnicPro.i18n.t(key,fallback);
+        const t=(key,fallback)=>i18n.t(key,fallback);
         function pageButton(bar,key,text,go){
             return $('<button type="button" class="assist-inline-action">').text(t(key,text)).appendTo(bar).on('click',go);
         }
@@ -8442,7 +8442,7 @@ $(function () {
         const table=lookup.kind==='table' && typeof lookup.table==='string' && /^[\p{L}\p{M}\p{N}_ -]{1,120}$/u.test(lookup.table);
         const question=table?'Show table '+lookup.table:Object.hasOwn(prompts,lookup.kind)?prompts[lookup.kind]:null;
         if(!question)return;
-        $('<button type="button"><lang class="lang_refresh_kitchen_status">Refresh kitchen status</lang></button>').appendTo(feed).on('click',()=>{
+        $('<button type="button">').text(i18n.t('lang_refresh_kitchen_status', 'Refresh kitchen status')).appendTo(feed).on('click',()=>{
             enqueue({text:question});renderQueue();drain();
         });
     }
@@ -8455,23 +8455,23 @@ $(function () {
     });
     function pricingSetup(report){
         const outlet=scopeRevision;
-        const form=$('<form class="assist-price-setup" aria-label="Individual customer pricing">').appendTo(feed);
-        const name=$('<input type="text" required maxlength="100" autocomplete="off" placeholder="Name or phone number">')
-            .val(report.pricingSetup.target).appendTo($('<label>Customer</label>').appendTo(form));
+        const form=$('<form class="assist-price-setup" aria-label="Individual customer pricing" data-t-aria-label="lang_individual_customer_pricing">').appendTo(feed);
+        const name=$('<input type="text" required maxlength="100" autocomplete="off" placeholder="Name or phone number" data-t-placeholder="lang_name_or_phone_number">')
+            .val(report.pricingSetup.target).appendTo($('<label><lang class="lang_newcustomer_title">Customer</lang></label>').appendTo(form));
         const rate=$('<input type="number" required min="0.01" max="99.99" step="0.01" inputmode="decimal" placeholder="0.00">')
-            .appendTo($('<label>Discount (%)</label>').appendTo(form));
+            .appendTo($('<label><lang class="lang_discount_5">Discount (%)</lang></label>').appendTo(form));
         const status=$('<div role="status">').appendTo(form);
         const actions=$('<div class="assist-record-actions">').appendTo(form);
-        $('<button type="submit">Review pricing</button>').appendTo(actions);
-        $('<button type="button">Cancel</button>').appendTo(actions).on('click',()=>{form.remove();input.trigger('focus');});
+        $('<button type="submit">').text(i18n.t('lang_review_pricing', 'Review pricing')).appendTo(actions);
+        $('<button type="button">').text(i18n.t('lang_cancel_title', 'Cancel')).appendTo(actions).on('click',()=>{form.remove();input.trigger('focus');});
         form.on('submit',e=>{
             e.preventDefault();
             if(sending||changingAccess||access.mode==='read'||outlet!==scopeRevision||
                 report.catalog_branch!==String(PosnicPro.local.get('branch_id_set')))
-                return status.text('Check your outlet and access before reviewing prices.');
+                return status.text(i18n.t('lang_check_your_outlet_and_access_before_review', 'Check your outlet and access before reviewing prices.'));
             const customer=name.val().trim();
             if(!/^(?:[\p{L}\p{M} .'-]{1,100}|\+?\d{7,15})$/u.test(customer)){
-                status.text('Enter the exact name or a phone number with 7 to 15 digits.');
+                status.text(i18n.t('lang_enter_the_exact_name_or_a_phone_number_wit', 'Enter the exact name or a phone number with 7 to 15 digits.'));
                 return name.trigger('focus');
             }
             form.remove();
@@ -8688,7 +8688,7 @@ $(function () {
                 if(revision!==turn)return;
                 const basket=preview.payload;
                 const card=$('<section class="assist-sale-review">').appendTo(feed);
-                $('<strong>').text('Sale draft').appendTo(card);
+                $('<strong>').text(i18n.t('lang_sale_draft', 'Sale draft')).appendTo(card);
                 const table=$('<table>').appendTo(card);
                 const header=$('<tr>').appendTo($('<thead>').appendTo(table));
                 for(const title of ['Item','Quantity','Unit price'])$('<th scope="col">').text(title).appendTo(header);
@@ -8724,14 +8724,14 @@ $(function () {
             }
             reportActions(r);
             if(r.intent==='loyalty_points' && /^[a-f0-9]{24}$/i.test(r.customer_id)){
-                const actions=$('<div class="assist-record-actions assist-wallet-actions" role="group" aria-label="Loyalty balance">').appendTo(feed);
+                const actions=$('<div class="assist-record-actions assist-wallet-actions" role="group" aria-label="Loyalty balance" data-t-aria-label="lang_loyalty_balance">').appendTo(feed);
                 const current=()=>revision===turn && conversation===r.conversation_id &&
                     r.scope?.branch_id===String(PosnicPro.local.get('branch_id_set'));
-                $('<a>').attr('href','#/customers/'+r.customer_id).text('View customer').appendTo(actions).on('click',event=>{
+                $('<a>').attr('href','#/customers/'+r.customer_id).text(i18n.t('lang_view_customer', 'View customer')).appendTo(actions).on('click',event=>{
                     if(!current())event.preventDefault();
                     else if(!event.ctrlKey && !event.metaKey && !event.shiftKey)setOpen(false);
                 });
-                if(r.can_refresh===true)$('<button type="button" class="assist-wallet-refresh">Refresh points</button>').appendTo(actions).on('click',()=>{
+                if(r.can_refresh===true)$('<button type="button" class="assist-wallet-refresh">').text(i18n.t('lang_refresh_points', 'Refresh points')).appendTo(actions).on('click',()=>{
                     if(!current()||sending||queue.length)return;
                     enqueue({text:'Refresh'});renderQueue();drain();
                 });
@@ -8754,7 +8754,7 @@ $(function () {
                 ['promotion_margin','promotion_windows'].includes(r.intent) &&
                 (!r.period || (r.intent==='promotion_margin' && /^(today|yesterday|(?:last_)?(?:week|month|year))$/.test(r.period)))){
                 const period=!r.period?'':' '+(['week','month','year'].includes(r.period)?'this '+r.period:r.period.replace('_',' '));
-                const choices=$('<div class="assist-record-actions assist-coupon-choices" role="group" aria-label="Choose a coupon">').appendTo(feed);
+                const choices=$('<div class="assist-record-actions assist-coupon-choices" role="group" aria-label="Choose a coupon" data-t-aria-label="lang_choose_a_coupon">').appendTo(feed);
                 for(const code of new Set(r.promotion_choices.slice(0,4))){
                     if(typeof code!=='string'||!/^[A-Z0-9_-]{2,32}$/.test(code))continue;
                     const prompt=r.intent==='promotion_windows'?'Compare sales before and after coupon code "'+code+'"':
@@ -8790,7 +8790,7 @@ $(function () {
                 const valid=Array.isArray(r.suggestions) && r.suggestions.length<=8 &&
                     r.suggestions.every(text=>typeof text==='string' && /^(?:today|yesterday|(?:this|last) (?:week|month|year))$/.test(text));
                 if(valid){
-                    const controls=$('<div class="assist-record-actions assist-period-selection" role="group" aria-label="Report period">').appendTo(feed);
+                    const controls=$('<div class="assist-record-actions assist-period-selection" role="group" aria-label="Report period" data-t-aria-label="lang_report_period">').appendTo(feed);
                     for(const text of new Set(r.suggestions)){
                         $('<button type="button" class="assist-inline-action">').text(text[0].toUpperCase()+text.slice(1)).appendTo(controls)
                             .on('click',()=>{
@@ -8888,7 +8888,7 @@ $(function () {
                     }catch(error){
                         if(revision!==turn)return;
                         button.remove();
-                        showResult(error.status===403 ? error.message : 'Check Restaurant in Features. If it is off, request a new review.');
+                        showResult(error.status===403 ? error.message : i18n.t('lang_check_restaurant_in_features_if_it_is_off', 'Check Restaurant in Features. If it is off, request a new review.'));
                         return;
                     }
                     if(revision!==turn || String(PosnicPro.local.get('branch_id_set'))!==r.restaurant_enable)return;
@@ -8917,7 +8917,7 @@ $(function () {
             }
             if(r.refresh){
                 const status=$('<div aria-live="polite">').appendTo(feed);
-                $('<button type="button" data-watch><lang class="lang_watch_orders">Watch orders</lang></button>').appendTo(feed).on('click',function(){
+                $('<button type="button" data-watch>').text(i18n.t('lang_watch_orders', 'Watch orders')).appendTo(feed).on('click',function(){
                     if(orderWatch){stopWatch();return;}
                     const button=$(this);button.text(i18n.t('lang_stop_watching', 'Stop watching'));let busy=false;
                     async function refresh(){
@@ -8929,7 +8929,7 @@ $(function () {
                     orderWatch=setInterval(refresh,20000);refresh();
                 });
             }
-            if(r.refresh)$('<button type="button"><lang class="lang_refresh_orders">Refresh orders</lang></button>').appendTo(feed).on('click',()=>{input.val('Check new orders');composer.trigger('submit');});
+            if(r.refresh)$('<button type="button">').text(i18n.t('lang_refresh_orders', 'Refresh orders')).appendTo(feed).on('click',()=>{input.val('Check new orders');composer.trigger('submit');});
             if(r.tool==='diagnose_printer')PosnicPro.assistPrinter.show(feed,r,()=>request('printer/sample',{}),()=>access.cloud && access.mode!=='read' && revision===turn);
             if(r.tool==='support')$('<button type="button" class="assist-choose-file" data-assist-support>').append('<lang class="lang_help_feedback">Help &amp; feedback</lang>').appendTo(feed);
             if(['attach','photo','sheet','pdf'].includes(r.tool)){
@@ -8946,9 +8946,9 @@ $(function () {
                 $('<strong>').text(title).appendTo(box);
                 const selected=$('<div role="status">').appendTo(box);
                 const editor=$('<div class="assist-record-actions">');
-                const qty=$('<input type="number" step="0.001" max="999999.999" required aria-label="Quantity">')
+                const qty=$('<input type="number" step="0.001" max="999999.999" required aria-label="Quantity" data-t-aria-label="lang_quantity">')
                     .attr('min',r.stock_form==='count'?0:0.001).attr('placeholder',r.stock_form==='count'?'Counted total':'Quantity').appendTo(editor);
-                const review=$('<button type="button" disabled>Review change</button>').appendTo(editor);
+                const review=$('<button type="button" disabled>').text(i18n.t('lang_review_change', 'Review change')).appendTo(editor);
                 let choice;
                 const find=searchItems(box,'',[],revision,item=>{
                     choice=item;
@@ -8972,7 +8972,7 @@ $(function () {
                 recordLink(feed,'#/inventorycounts','Open Stock Counts');
             if(r.pendingVariants){
                 const draft=r.pendingVariants;
-                const box=$('<form class="assist-variants" aria-label="Product variants">').appendTo(feed);
+                const box=$('<form class="assist-variants" aria-label="Product variants" data-t-aria-label="lang_product_variants">').appendTo(feed);
                 function field(label,hint,value){
                     const row=$('<label>').text(label).appendTo(box);
                     return $('<input type="text" maxlength="120">').attr('placeholder',hint).val(value||'').appendTo(row);
@@ -8981,15 +8981,15 @@ $(function () {
                 const sizes=field('Sizes','S, M, L',draft.sizes?.join(', '));
                 const colours=field('Colours','Red, Navy blue',draft.colours?.join(', '));
                 const status=$('<small role="status">').appendTo(box);
-                const review=$('<button type="submit" class="assist-inline-action">Review variants</button>').appendTo(box);
+                const review=$('<button type="submit" class="assist-inline-action">').text(i18n.t('lang_review_variants', 'Review variants')).appendTo(box);
                 box.on('submit',event=>{
                     event.preventDefault();
                     if(revision!==turn || sending || changingAccess || !access.cloud || access.mode==='read' ||
                        String(PosnicPro.local.get('branch_id_set'))!==r.catalog_branch){
-                        status.text('Reopen the request in the original outlet with write access.');return;
+                        status.text(i18n.t('lang_reopen_the_request_in_the_original_outlet', 'Reopen the request in the original outlet with write access.'));return;
                     }
                     const name=product.val().trim(),size=sizes.val().trim(),colour=colours.val().trim();
-                    if(!name || (!size&&!colour)){status.text('Enter a product and at least two options.');return;}
+                    if(!name || (!size&&!colour)){status.text(i18n.t('lang_enter_a_product_and_at_least_two_options', 'Enter a product and at least two options.'));return;}
                     const target=draft.sku && name===draft.target?'SKU '+name:name;
                     review.prop('disabled',true);
                     send('Create variants for '+target+(size?'; sizes: '+size:'')+(colour?'; colours: '+colour:''))
@@ -9041,7 +9041,7 @@ $(function () {
                     const count=r.presentation.rows.filter(row=>row[2]!==row[3]).length;
                     approval=count===1?'Approve 1 price change':'Approve all '+count+' price changes';
                 }
-                const review=$('<div class="assist-catalog-decision" role="group" aria-label="Review changes">').appendTo(approvalView?.card||feed);
+                const review=$('<div class="assist-catalog-decision" role="group" aria-label="Review changes" data-t-aria-label="lang_review_changes">').appendTo(approvalView?.card||feed);
                 const notice=$('<div role="status" class="assist-decision-status">').appendTo(review);
                 const route='reviews/'+encodeURIComponent(r.proposal);
                 const lock=busy=>{
@@ -9155,7 +9155,7 @@ $(function () {
                     if(priceBatch)batch.addClass('assist-price-preview');
                     const summary=$('<div class="assist-batch-scope">').prependTo(review);
                     const status=$('<span role="status">').appendTo(summary);
-                    const reset=$('<button type="button" class="assist-batch-reset">Show all products</button>').appendTo(summary);
+                    const reset=$('<button type="button" class="assist-batch-reset">').text(i18n.t('lang_show_all_products', 'Show all products')).appendTo(summary);
                     const total=r.presentation.rows.length;
                     const count=priceBatch?r.presentation.rows.filter(row=>row[2]!==row[3]).length:
                         r.presentation.proposedCount??total;
@@ -9192,8 +9192,8 @@ $(function () {
                         approvalView?.state('closed','Cancelled');
                         notice.text(result.answer);
                         if(edit){
-                            const field=$('<textarea rows="2" maxlength="1000" aria-label="Revised request">').val(question).appendTo(review);
-                            const revise=$('<button type="button" class="assist-revise">Send revision</button>').appendTo(review);
+                            const field=$('<textarea rows="2" maxlength="1000" aria-label="Revised request" data-t-aria-label="lang_revised_request">').val(question).appendTo(review);
+                            const revise=$('<button type="button" class="assist-revise">').text(i18n.t('lang_send_revision', 'Send revision')).appendTo(review);
                             field.on('input',()=>revise.prop('disabled',!field.val().trim()));
                             revise.on('click',()=>{
                                 const text=field.val().trim();
@@ -9201,7 +9201,7 @@ $(function () {
                                 review.remove();
                                 enqueue({priority:true,text});renderQueue();drain();
                             });
-                            $('<button type="button">Discard edit</button>').appendTo(review).on('click',()=>{
+                            $('<button type="button">').text(i18n.t('lang_discard_edit', 'Discard edit')).appendTo(review).on('click',()=>{
                                 field.remove();review.find('button').remove();input.trigger('focus');
                             });
                             field.trigger('focus');
@@ -9212,8 +9212,8 @@ $(function () {
                         else {
                             if(!error.status||error.status===408||error.status>=500){
                                 primary.remove();
-                                notice.text('Cancellation not verified. Retry before starting a new review.');
-                                review.find('[data-discard-review]').text('Retry cancellation');
+                                notice.text(i18n.t('lang_cancellation_not_verified_retry_before_sta', 'Cancellation not verified. Retry before starting a new review.'));
+                                review.find('[data-discard-review]').text(i18n.t('lang_retry_cancellation', 'Retry cancellation'));
                             }
                             lock(false);
                         }
@@ -9223,8 +9223,8 @@ $(function () {
                     }
                 }
                 if(!attachment&&!label&&!groupId&&question)
-                    $('<button type="button" data-revise-review>Edit request</button>').appendTo(review).on('click',()=>discard(true));
-                $('<button type="button" data-discard-review>Cancel</button>').appendTo(review).on('click',()=>discard(false));
+                    $('<button type="button" data-revise-review>').text(i18n.t('lang_edit_request', 'Edit request')).appendTo(review).on('click',()=>discard(true));
+                $('<button type="button" data-discard-review>').text(i18n.t('lang_cancel_title', 'Cancel')).appendTo(review).on('click',()=>discard(false));
             }
             if(r.purchase_picker){
                 const picker=r.purchase_picker;
@@ -9267,7 +9267,7 @@ $(function () {
                     return;
                 }
                 if(!booked){
-                    const card=$('<div class="assist-approval-card" role="group" aria-label="Quotation details">').appendTo(feed);
+                    const card=$('<div class="assist-approval-card" role="group" aria-label="Quotation details" data-t-aria-label="lang_quotation_details">').appendTo(feed);
                     $('<strong>').text(view.number+' · Draft invoice').appendTo(card);
                     for(const [name,qty,price] of view.rows)
                         $('<div>').text(name+' · '+qty+' × '+price).appendTo(card);
@@ -9295,8 +9295,8 @@ $(function () {
                             return;
                         }
                         if(revision!==turn || !button[0].isConnected)return;
-                        check.prop('hidden',false).text('Invoice unverified. Retry the same review before creating another invoice.');
-                        button.text('Retry invoice').attr('data-pending-change','');
+                        check.prop('hidden',false).text(i18n.t('lang_invoice_unverified_retry_the_same_review_b', 'Invoice unverified. Retry the same review before creating another invoice.'));
+                        button.text(i18n.t('lang_retry_invoice', 'Retry invoice')).attr('data-pending-change','');
                         refreshApprovalButtons();
                         revealReceiptAction(controls[0]);
                         return;
@@ -9308,7 +9308,7 @@ $(function () {
                     recordLink(feed,'#/invoices/'+encodeURIComponent(saved.id),'Open invoice '+saved.invoice_id);
                     feed.scrollTop(feed[0].scrollHeight);
                 });
-                const cancel=$('<button type="button">Cancel</button>').appendTo(controls).on('click',()=>{
+                const cancel=$('<button type="button">').text(i18n.t('lang_cancel_title', 'Cancel')).appendTo(controls).on('click',()=>{
                     if(revision!==turn || confirm.prop('disabled'))return;
                     controls.remove();
                     line('Invoice review dismissed. No invoice requested.');
@@ -9330,7 +9330,7 @@ $(function () {
                 approvalButton(feed,r.action.label,revision,async()=>{
                     const draft=await request('actions/draft',{type:'stock_count'});
                     if(revision!==turn)return;
-                    businessReport({version:1,title:'Stock count worksheet',layout:'visitHistory',
+                    businessReport({version:1,title:i18n.t('lang_stock_count_worksheet', 'Stock count worksheet'),layout:'visitHistory',
                         columns:['Product','SKU','Expected','Unit'],
                         rows:draft.payload.items.map(p=>[p.item_name,p.barcode_id,p.expected_quantity,p.unit]),
                         note:'Saving creates a worksheet. Stock levels stay unchanged.'},r.scope,true);
@@ -9444,13 +9444,13 @@ $(function () {
                         edit.prop('hidden',true);
                         const field=$('<textarea rows="2" maxlength="1000" aria-label="Correct request" data-t-aria-label="lang_correct_request">').val(question).appendTo(correction);
                         const controls=$('<div class="assist-edit-actions">').appendTo(correction);
-                        const submit=$('<button type="button"><lang class="lang_send_correction">Send correction</lang></button>').appendTo(controls).on('click',()=>{
+                        const submit=$('<button type="button">').text(i18n.t('lang_send_correction', 'Send correction')).appendTo(controls).on('click',()=>{
                             if(Date.now()<readyAt)return;
                             const text=field.val().trim();
                             if(!text||revision!==turn)return;
                             correction.remove();enqueue({priority:true,text});renderQueue();drain();
                         });
-                        $('<button type="button"><lang class="lang_cancel_title">Cancel</lang></button>').appendTo(controls).on('click',()=>{
+                        $('<button type="button">').text(i18n.t('lang_cancel_title', 'Cancel')).appendTo(controls).on('click',()=>{
                             field.nextAll().addBack().remove();edit.prop('hidden',false).trigger('focus');
                         });
                         if(throttled){

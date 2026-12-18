@@ -3322,7 +3322,7 @@ class AskPosnicController {
         ...(privateReview ? {channel:'email',destination:req.user.email} : {}),
         timezone: input?.timezone || context.timezone,
       },resume);
-      return res.status(resume?200:201).json({ type: 'success', message: resume?'Future deliveries resumed.':'Summary schedule saved.', data });
+      return res.status(resume?200:201).json({ type: 'success', message: resume?'Future scheduled deliveries resumed.':'Summary schedule saved.', data });
     } catch (error) {
       return res.status(error.status === 409 ? 409 : 400).json({ type: 'error', message: error.message, data: null });
     }

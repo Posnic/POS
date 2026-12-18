@@ -1,3 +1,4 @@
+/* global axe, window */
 'use strict';
 const path=require('node:path'),fs=require('node:fs'),assert=require('node:assert/strict');
 const puppeteer=require('puppeteer');

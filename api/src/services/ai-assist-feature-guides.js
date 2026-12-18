@@ -161,7 +161,7 @@ async function enabledList(req, question) {
     answer: count
       ? count +
         ' features are on for this outlet.\n\n' +
-        groups.map(([name, labels]) => name + ' — ' + labels.join(', ')).join('\n\n')
+        groups.map(([name, labels]) => name + ' · ' + labels.join(', ')).join('\n\n')
       : 'All feature switches are off for this outlet.',
   };
   if (allowed(req.user, 'branch', 'write')) data.page = 'settings/modules';
@@ -317,7 +317,7 @@ async function direct(req, question, prefs) {
   const answer = overview
     ? 'Here are some features you can use at this outlet:\n' +
       Object.values(features)
-        .map((f) => '• ' + f.label + ' — ' + (isOn(f, req.assistFeatureValues) ? 'on' : 'off'))
+        .map((f) => '• ' + f.label + ' · ' + (isOn(f, req.assistFeatureValues) ? 'on' : 'off'))
         .join('\n') +
       '\n\nAsk how to set up any of these features.'
     : guidance(id, req.assistFeatureValues, req.user);

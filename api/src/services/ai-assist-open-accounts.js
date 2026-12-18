@@ -82,9 +82,9 @@ async function read(req,model,prefs,intent,question) {
   if (incoming?.uncertain) exclusions.push(incoming.uncertain+' customer record'+(incoming.uncertain===1?'':'s'));
   if (outgoing.uncertain) exclusions.push(outgoing.uncertain+' purchase record'+(outgoing.uncertain===1?'':'s'));
   const answer=(totals.join('\n')||'No verified open balances.')+
-    (exclusions.length?'\nExcluded pending verification — '+exclusions.join(', ')+'.':'');
+    (exclusions.length?'\nExcluded pending verification · '+exclusions.join(', ')+'.':'');
   const summary=stats.length && stats.length<=8 ?
-    (exclusions.length?'Excluded pending verification — '+exclusions.join(', ')+'.':'Verified outstanding amounts by currency.') : answer;
+    (exclusions.length?'Excluded pending verification · '+exclusions.join(', ')+'.':'Verified outstanding amounts by currency.') : answer;
   return {...base,answer,summary,presentation:{version:1,layout:'visitHistory',paginate:true,stats:stats.length<=8?stats:undefined,
     title:(both?'Receivables and payables':'Accounts payable ageing')+' · '+today.format('DD MMM YYYY'),
     columns:['Age','Currency',...(both?['Sales bills','Receivable']:[]),'Purchases','Payable'],rows,

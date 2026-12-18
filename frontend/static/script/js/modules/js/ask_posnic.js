@@ -344,24 +344,24 @@ PosnicPro.askposnic = {
             var targetId = savedId || current.closest('.assist-schedule-row').data('scheduleId');
             var targetAction = savedId ? 'History' : current.data('scheduleAction');
             list.empty();
-            $('<button type="button" class="btn btn-outline-primary assist-refresh-schedules">Refresh schedules</button>')
+            $('<button type="button" class="btn btn-outline-primary assist-refresh-schedules"><lang class="lang_refresh_schedules">Refresh schedules</lang></button>')
                 .on('click',function(){ self.loadSchedules(); }).appendTo(list);
             if(!Array.isArray(response?.data)){
                 if (restore) list.find('.assist-refresh-schedules').trigger('focus');
-                $('<p role="alert">').text('Could not load schedules. Refresh to try again.').appendTo(list);
+                $('<p role="alert">').text(PosnicPro.i18n.t('lang_could_not_load_schedules_refresh_to_try_ag', 'Could not load schedules. Refresh to try again.')).appendTo(list);
                 return;
             }
             var labels = {business_alerts:'Unusual business activity',business_health:'Business health check',refund_patterns:'Unusual returns',cancellation_patterns:'Repeated invoice cancellations',reversal_review:'Returns and invoice cancellations',staff_signals:'Employee activity review',business_review:'Business performance review',replenishment:'Low-stock purchase proposals',branch_performance:'Branch performance',stockout_alert:'Stockout alert',sales_drop:'Sales decline alert',dormant_stock:'Potential dead stock',clearance_review:'Clearance recommendations',purchase_increases:'Supplier price increases',customer_balances:'Outstanding customer payments',payment_reminders:'Payment reminder drafts',sales:'Sales',profit:'Profit and loss',low_stock:'Low stock',
                 product_loss:'Products sold at a loss',register_outliers:'Unusual cash differences',stale_registers:'Open tills needing review',register_variance:'Cash register discrepancies'};
             var days = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
-            if (!rows.length) $('<p class="assist-no-schedules">').text('No schedules yet. Add a report and choose when to receive it.').appendTo(list);
+            if (!rows.length) $('<p class="assist-no-schedules">').text(PosnicPro.i18n.t('lang_no_schedules_yet_add_a_report_and_choose_w', 'No schedules yet. Add a report and choose when to receive it.')).appendTo(list);
             rows.forEach(function (row) {
                 var title = row.report === 'stock_expiry' ? 'Stock approaching expiry · ' +
                     (row.expiry_days === 0 ? 'today' : 'within ' + row.expiry_days + ' days') + (row.expiry_alert?' · Changes only':'') :
                     row.report === 'sales_drop' ? 'Sales decline of at least ' + row.decline_percent + '%' : labels[row.report] || row.report.replace(/_/g,' ');
                 if(row.report==='stale_registers')title+=' · '+row.stale_hours+'h+';
                 var cadence = row.frequency === 'weekly' ? 'Every ' + days[row.weekday ?? 1] :
-                    row.frequency === 'monthly' ? 'First day of each month' : 'Every day';
+                    row.frequency === 'monthly' ? PosnicPro.i18n.t('lang_first_day_of_each_month', 'First day of each month') : PosnicPro.i18n.t('lang_every_day', 'Every day');
                 var card = $('<article class="ask-posnic-document assist-schedule-row">').data('scheduleId',row._id).appendTo(list);
                 var body = $('<div>').appendTo(card);
                 var heading = $('<div class="assist-schedule-heading">').appendTo(body);
@@ -377,7 +377,7 @@ PosnicPro.askposnic = {
                 var actions = $('<div class="assist-schedule-actions">').appendTo(card);
                 if (row.report==='replenishment' && row.enabled)
                     $('<button type="button" class="btn btn-outline-primary" data-review-replenishment>')
-                        .attr('data-outlet',row.branch_id).attr('data-schedule-id',row._id).text('Review current orders').appendTo(actions);
+                        .attr('data-outlet',row.branch_id).attr('data-schedule-id',row._id).text(PosnicPro.i18n.t('lang_review_current_orders', 'Review current orders')).appendTo(actions);
                 var editable = self.scope === [row.license,row.branch_id,row.user_id].join(':') && row.source!=='messaging';
                 var busy = row.running_at || ['queued','needs_review','requested'].includes(row.last_status);
                 var labelsByStatus = {sent:'Sent',queued:'Queued for delivery',requested:'Run requested',no_changes:'No changes',
@@ -400,7 +400,7 @@ PosnicPro.askposnic = {
                     var modal=$('<dialog class="assist-settings-dialog assist-run-dialog">').attr('aria-label',label+' · '+title).appendTo(list);
                     var header=$('<header>').appendTo(modal);
                     $('<h5>').text(label+' · '+title).appendTo(header);
-                    $('<button type="button" aria-label="Close">×</button>').on('click',function(){modal[0].close();}).appendTo(header);
+                    $('<button type="button" aria-label="Close" data-t-aria-label="lang_close_title">×</button>').on('click',function(){modal[0].close();}).appendTo(header);
                     modal.one('close',function(){modal.remove();});
                     return modal;
                 }
@@ -438,7 +438,7 @@ PosnicPro.askposnic = {
                         $('<p>').text(description).appendTo(content);
                         $('<p role="alert">').appendTo(content);
                         var footer=$('<div class="assist-schedule-actions">').appendTo(content);
-                        $('<button type="button" class="btn btn-outline-secondary">Cancel</button>').on('click',function(){modal[0].close();}).appendTo(footer);
+                        $('<button type="button" class="btn btn-outline-secondary"><lang class="lang_cancel_title">Cancel</lang></button>').on('click',function(){modal[0].close();}).appendTo(footer);
                         $('<button type="button" class="btn">').addClass(operation?'btn-primary':'btn-danger').text(label)
                             .on('click',function(){send(operation,modal);}).appendTo(footer);
                         showDialog(modal);
@@ -808,7 +808,7 @@ PosnicPro.askposnic = {
             if (this.value === 'replenishment') $('#ask_schedule_monitor_note').prop('hidden',false).text(
                 'When stock falls below its reorder level, receive a PDF grouped by supplier at your account email. Incoming orders reduce the proposed quantities. Review before saving. Suppliers are never contacted.');
             if (this.value === 'business_alerts') $('#ask_schedule_monitor_note').prop('hidden',false).text('Checks sales declines of at least 20%, supplier price increases and unusual till differences for the last complete period. Only findings and incomplete records go to your account email.');
-            if (this.value === 'business_health') $('#ask_schedule_monitor_note').prop('hidden',false).text('Completed period results and current inventory and balances go only to your account email.');
+            if (this.value === 'business_health') $('#ask_schedule_monitor_note').prop('hidden',false).text(PosnicPro.i18n.t('lang_completed_period_results_and_current_inven', 'Completed period results and current inventory and balances go only to your account email.'));
             if (this.value === 'business_review') $('#ask_schedule_monitor_note').prop('hidden',false).text(
                 'Compare completed periods and review suggested improvements. Only your account email receives the report.');
             if (this.value === 'staff_signals') $('#ask_schedule_monitor_note').prop('hidden',false).text(
@@ -816,7 +816,7 @@ PosnicPro.askposnic = {
             if (reversal) $('#ask_schedule_monitor_note').prop('hidden',false).text(
                 'Only your account receives an email when two events of the same type occur on one outlet day or a receipt has multiple returns in the period. Review flagged records before taking action.');
             if (privateReview && !reversal && !['business_alerts','business_health','staff_signals','business_review','replenishment','branch_performance'].includes(this.value)) $('#ask_schedule_monitor_note').prop('hidden',false).text(
-                (this.value === 'payment_reminders' ? 'Review drafts for overdue balances.' : 'Review open invoices and past-due amounts by customer.') +
+                (this.value === 'payment_reminders' ? PosnicPro.i18n.t('lang_review_drafts_for_overdue_balances', 'Review drafts for overdue balances.') : PosnicPro.i18n.t('lang_review_open_invoices_and_past_due_amounts', 'Review open invoices and past-due amounts by customer.')) +
                 ' Uses current balances at run time. Sent only to your account email. No customers are contacted.');
             $('#ask_schedule_stock_mode').prop('hidden',this.value!=='low_stock');
             $('#ask_schedule_stock_alert').prop('disabled',this.value!=='low_stock');
@@ -872,7 +872,7 @@ PosnicPro.askposnic = {
             }
             function failed(message) {
                 unlock();
-                var explanation=message || (editing ? 'Edit unconfirmed. Refresh your schedules to check the saved time and delivery settings.' : 'Save unconfirmed. Retry without changing the details to check this request safely.');
+                var explanation=message || (editing ? PosnicPro.i18n.t('lang_edit_unconfirmed_refresh_your_schedules_to', 'Edit unconfirmed. Refresh your schedules to check the saved time and delivery settings.') : PosnicPro.i18n.t('lang_save_unconfirmed_retry_without_changing_th', 'Save unconfirmed. Retry without changing the details to check this request safely.'));
                 if (!dialog[0].open) return PosnicPro.alert('error',explanation);
                 scheduleError.text(explanation).prop('hidden',false).trigger('focus');
                 scheduleError[0].scrollIntoView({block:'center'});
@@ -905,7 +905,7 @@ PosnicPro.askposnic = {
                     unlock();
                     dialog[0].close();
                     self.loadSchedules(editing?undefined:saved._id);
-                    PosnicPro.alert('success','Schedule verified in your saved reports.');
+                    PosnicPro.alert('success', PosnicPro.i18n.t('lang_schedule_verified_in_your_saved_reports', 'Schedule verified in your saved reports.'));
                 },function(){failed();});
             }
             PosnicPro.request({url:'ask-posnic/schedules',method:'POST',data:JSON.stringify(data)},function(response){

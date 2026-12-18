@@ -5,9 +5,9 @@ const weekdays=['sunday','monday','tuesday','wednesday','thursday','friday','sat
 const numbers=['zero','one','two','three','four','five','six','seven','eight','nine','ten','eleven','twelve'];
 
 function parse(input){
-  const text=input.replace(/^(?:(?:uh|um|hey|please)[,\s—]+)+/i,'')
+  const text=input.replace(/^(?:(?:uh|um|hey|please)[,\s\u2014]+)+/i,'')
     .replace(/^(?:can|could|would) (?:we|you) /i,'')
-    .replace(/^do that thing[,\s—]+wait[,\s—]+no[,\s—]+/i,'')
+    .replace(/^do that thing[,\s\u2014]+wait[,\s\u2014]+no[,\s\u2014]+/i,'')
     .replace(/^(?:kya hum|hum) (.+) (?:offer|promotion) laga sakte hain\?\s*(\w+) se (?:shuru|start) karna hai$/i,'set up $1 starting $2')
     .replace(/[?.,]\s*(?:yeah,\s*)?(?=starting )/i,' ');
   const tamil=/^(?:அடுத்த )?(ஞாயிறு|திங்கள்?|செவ்வாய்|புதன்|வியாழன்|வெள்ளி|சனி)(?:கிழமை)?(?:ிலிருந்து|யிலிருந்து| முதல்)\s+['‘“"]?(\d+) வாங்கி (\d+) இலவசமாகப் பெறுங்கள்['’”"]? என்ற சலுகையை (எப்படி )?(?:செட் அப் செய்வது|உருவாக்கவும்)$/u.exec(text);

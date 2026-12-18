@@ -7,7 +7,7 @@ function scopeOfDiscount(question) {
     .replace(/[०-९௦-௯]/gu,d=>String(d.charCodeAt(0)-(d>='௦'?0x0be6:0x0966)))
     .replace(/^(?:(?:um|uh|hey|please)[,\s]+)+/,'')
     .replace(/^(?:can|could|would)\s+(?:we|you)\s+/,'')
-    .replace(/^do\s*[—,-]\s*wait\s*[—,-]\s*/,'')
+    .replace(/^do\s*[\u2014,-]\s*wait\s*[\u2014,-]\s*/,'')
     .replace(/\s+/g,' ');
   const percentages=[...text.matchAll(/(-?\d+(?:\.\d+)?)\s*(?:%|percent\b|प्रतिशत|சதவீதம்)/gu)];
   if(percentages.length!==1)return {text};

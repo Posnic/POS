@@ -12,58 +12,108 @@ const jwt = require('jsonwebtoken');
 const { ObjectId } = require('mongodb');
 const { currentSecret } = require('../db/tenant-context');
 const audience = 'posnic-assist-supplier-payment';
-const secret = () => currentSecret('SESSION_SECRET', process.env.ASK_POSNIC_ACTION_SECRET || undefined);
-const fail = (message,statusCode=400) => { throw Object.assign(new Error(message),{statusCode}); };
+const secret = () =>
+  currentSecret('SESSION_SECRET', process.env.ASK_POSNIC_ACTION_SECRET || undefined);
+const fail = (message, statusCode = 400) => {
+  throw Object.assign(new Error(message), { statusCode });
+};
 
-const columns = ['Purchase', 'Supplier', 'Currency', 'Invoice', 'Paid', 'Credit used', 'Due', 'Due date'];
+const columns = [
+  'Purchase',
+  'Supplier',
+  'Currency',
+  'Invoice',
+  'Paid',
+  'Credit used',
+  'Due',
+  'Due date',
+];
 
 function matches(question) {
-  const text = question.trim().toLowerCase().replace(/[.!?]+$/, '').replace(/\s+/g, ' ')
-    .replace(/^(?:please )?(?:(?:list|show|tell|give|find|display)(?: me)? |what are |which )?(?:(?:the|our|my|all) )*/, '');
-  return /^(?:(?:pending|unpaid|outstanding|open) (?:supplier|vendor|purchase) (?:payments?|balances?|bills?|invoices?)|(?:supplier|vendor) (?:payments?|balances?|bills?|invoices?) (?:are )?(?:still )?(?:pending|outstanding|unpaid|due)|(?:supplier|vendor) (?:dues|payables|balances)|accounts payable|(?:how much|what) (?:do (?:we|i) |(?:we|i) )(?:still )?owe (?:to )?(?:(?:our|my|the) )?(?:suppliers|vendors))$/.test(text);
+  const text = question
+    .trim()
+    .toLowerCase()
+    .replace(/[.!?]+$/, '')
+    .replace(/\s+/g, ' ')
+    .replace(
+      /^(?:please )?(?:(?:list|show|tell|give|find|display)(?: me)? |what are |which )?(?:(?:the|our|my|all) )*/,
+      ''
+    );
+  return /^(?:(?:pending|unpaid|outstanding|open) (?:supplier|vendor|purchase) (?:payments?|balances?|bills?|invoices?)|(?:supplier|vendor) (?:payments?|balances?|bills?|invoices?) (?:are )?(?:still )?(?:pending|outstanding|unpaid|due)|(?:supplier|vendor) (?:dues|payables|balances)|accounts payable|(?:how much|what) (?:do (?:we|i) |(?:we|i) )(?:still )?owe (?:to )?(?:(?:our|my|the) )?(?:suppliers|vendors))$/.test(
+    text
+  );
 }
 
 function paymentRequest(question) {
-  const text=question.trim().replace(/[.!?]$/,'').replace(/\s+/g,' ');
-  if (/^(?:please )?(?:record|log|add|enter|save) (?:a )?(?:supplier|vendor|purchase) payment$/i.test(text))
+  const text = question
+    .trim()
+    .replace(/[.!?]$/, '')
+    .replace(/\s+/g, ' ');
+  if (
+    /^(?:please )?(?:record|log|add|enter|save) (?:a )?(?:supplier|vendor|purchase) payment$/i.test(
+      text
+    )
+  )
     return {};
   // Anchor the target to an explicit purchase. An invoice by itself can
   // equally refer to a customer collection. Never interpret "pay" as "paid".
-  const target=/^(.*?) (?:for|on|against|towards?) (?:purchase(?: invoice| bill)?|receiving|(?:supplier|vendor) (?:invoice|bill)) #?([\w/-]{1,80})(?:,? (?:ref(?:erence)?|transaction id)(?:[:#] ?| )([\w/-]{1,120}))?$/i.exec(text);
-  if(!target)return;
-  const record=/^(?:please )?(?:record|log|add|enter|save) (?:a )?(?:(?:supplier|vendor|purchase) )?payment(?: (?:of )?(.+))?$/i.exec(target[1]);
-  const paid=/^(?:(?:i|we) )?(?:already )?paid (.+)$/i.exec(target[1]);
-  if(!record && !paid)return;
-  const input=record?record[1]:paid[1];
-  const result={invoice:target[2],...(target[3]?{reference:target[3]}:{})};
-  if(!input)return result;
-  const amount=/^(?:(₹|rs\.?|inr|[a-z]{3}) *)?(\d{1,13}(?:\.\d{1,4})?)$/i.exec(input);
-  if(!amount)return;
-  if(amount[1])result.currency=/^(?:₹|rs\.?)$/i.test(amount[1])?'INR':amount[1].toUpperCase();
-  result.amount=amount[2];
+  const target =
+    /^(.*?) (?:for|on|against|towards?) (?:purchase(?: invoice| bill)?|receiving|(?:supplier|vendor) (?:invoice|bill)) #?([\w/-]{1,80})(?:,? (?:ref(?:erence)?|transaction id)(?:[:#] ?| )([\w/-]{1,120}))?$/i.exec(
+      text
+    );
+  if (!target) return;
+  const record =
+    /^(?:please )?(?:record|log|add|enter|save) (?:a )?(?:(?:supplier|vendor|purchase) )?payment(?: (?:of )?(.+))?$/i.exec(
+      target[1]
+    );
+  const paid = /^(?:(?:i|we) )?(?:already )?paid (.+)$/i.exec(target[1]);
+  if (!record && !paid) return;
+  const input = record ? record[1] : paid[1];
+  const result = { invoice: target[2], ...(target[3] ? { reference: target[3] } : {}) };
+  if (!input) return result;
+  const amount = /^(?:(₹|rs\.?|inr|[a-z]{3}) *)?(\d{1,13}(?:\.\d{1,4})?)$/i.exec(input);
+  if (!amount) return;
+  if (amount[1])
+    result.currency = /^(?:₹|rs\.?)$/i.test(amount[1]) ? 'INR' : amount[1].toUpperCase();
+  result.amount = amount[2];
   return result;
 }
 
 // An absent settlement is unknown. A payment method by itself never proves payment.
 function reconcile(doc, currency) {
-  const minor = value => {
+  const minor = (value) => {
     if (value == null) return null;
-    if (!['string','number'].includes(typeof value) || !/^\d+(?:\.\d+)?$/.test(String(value).trim()))
+    if (
+      !['string', 'number'].includes(typeof value) ||
+      !/^\d+(?:\.\d+)?$/.test(String(value).trim())
+    )
       throw new Error('Invalid amount');
-    const amount = money.toMinor(value,currency);
-    if (money.fromMinor(amount,currency) !== Number(value)) throw new Error('Invalid precision');
+    const amount = money.toMinor(value, currency);
+    if (money.fromMinor(amount, currency) !== Number(value)) throw new Error('Invalid precision');
     return amount;
   };
-  if (doc.invoice_total_mismatch || (doc.payment_history!=null && !Array.isArray(doc.payment_history)) ||
-      [doc.currencyCode,doc.currency_code].some(code=>code!=null && code!=='' && code!==currency.currencyCode) ||
-      [doc.currencyDigits,doc.currency_digits].some(n=>n!=null && n!==currency.currencyDigits)) return null;
+  if (
+    doc.invoice_total_mismatch ||
+    (doc.payment_history != null && !Array.isArray(doc.payment_history)) ||
+    [doc.currencyCode, doc.currency_code].some(
+      (code) => code != null && code !== '' && code !== currency.currencyCode
+    ) ||
+    [doc.currencyDigits, doc.currency_digits].some(
+      (n) => n != null && n !== currency.currencyDigits
+    )
+  )
+    return null;
   const status = String(doc.payment_status || '').toLowerCase();
   const returns = doc.items_return || [];
   const total = minor(doc.total_amount ?? doc.total);
   const charges = minor(doc.additional_charges_total) ?? 0;
   const lines = minor(doc.items_total);
   const original = total ?? (lines !== null && !returns.length ? lines + charges : null);
-  if (!Number.isSafeInteger(original) || (!returns.length && lines !== null && original !== lines + charges)) return null;
+  if (
+    !Number.isSafeInteger(original) ||
+    (!returns.length && lines !== null && original !== lines + charges)
+  )
+    return null;
   let credit = 0;
   for (const event of returns) {
     const used = minor(event?.returnArray?.applied_to_balance);
@@ -71,246 +121,512 @@ function reconcile(doc, currency) {
     credit += used;
   }
   if (doc.receiving_status === 'PartialReturn' && !returns.length) return null;
-  const balance = minor(doc.balance), due = minor(doc.due_amount);
+  const balance = minor(doc.balance),
+    due = minor(doc.due_amount);
   if (balance !== null && due !== null && balance !== due) return null;
   const recorded = balance ?? due;
-  const paid = minor(doc.paid_amount) ?? (recorded !== null ? original-credit-recorded :
-    status === 'paid' ? original : status === 'pending' ? 0 : null);
-  if (!Number.isSafeInteger(paid) || paid < 0 || credit > original || paid > original-credit) return null;
-  const remaining = original-credit-paid;
-  if ((recorded !== null && remaining !== recorded) || (status === 'paid' && remaining !== 0)) return null;
+  const paid =
+    minor(doc.paid_amount) ??
+    (recorded !== null
+      ? original - credit - recorded
+      : status === 'paid'
+        ? original
+        : status === 'pending'
+          ? 0
+          : null);
+  if (!Number.isSafeInteger(paid) || paid < 0 || credit > original || paid > original - credit)
+    return null;
+  const remaining = original - credit - paid;
+  if ((recorded !== null && remaining !== recorded) || (status === 'paid' && remaining !== 0))
+    return null;
   if (doc.payment_history?.length && minor(doc.payment_history.at(-1).paid) !== paid) return null;
   return { original, paid, credit, remaining };
 }
 
-async function read(req,prefs,ageSummary=false) {
-  if (!canRead(req,prefs)) throw Object.assign(new Error('Receiving and financial access are required.'),{statusCode:403});
-  const {branchId,licenseId}=req.tenantContext;
-  const db=await Base.getDb();
-  const branch=await db.collection('branches').findOne({_id:branchId,license:licenseId});
-  if (!branch) throw Object.assign(new Error('Choose an available outlet.'),{statusCode:403});
-  const timezone=branchTimezone(branch);
-  const cursor=db.collection('receivings').find({
-    branch_id:branchId,license:licenseId,is_deleted:{$ne:true},deleted:{$ne:true},
-    training:{$ne:true},is_training:{$ne:true},
-    receiving_status:{$not:/^\s*(?:cancelled|canceled|fullreturn|draft|void|voided)\s*$/i},
-    status:{$not:/^\s*(?:cancelled|canceled|draft|void|voided)\s*$/i},
-  },{projection:{...Object.fromEntries(reviewFields.map(key=>[key,1])),total:1,payment_due_date:1}})
-    .sort({payment_due_date:1,_id:1}).maxTimeMS(15000);
-  const ageing=[];
-  const rows=[],ids=[],eligible=[],fingerprints=[],unknown=[],reviewIds=[],totals=new Map(),numbers=new Map();
+async function read(req, prefs, ageSummary = false) {
+  if (!canRead(req, prefs))
+    throw Object.assign(new Error('Receiving and financial access are required.'), {
+      statusCode: 403,
+    });
+  const { branchId, licenseId } = req.tenantContext;
+  const db = await Base.getDb();
+  const branch = await db.collection('branches').findOne({ _id: branchId, license: licenseId });
+  if (!branch) throw Object.assign(new Error('Choose an available outlet.'), { statusCode: 403 });
+  const timezone = branchTimezone(branch);
+  const cursor = db
+    .collection('receivings')
+    .find(
+      {
+        branch_id: branchId,
+        license: licenseId,
+        is_deleted: { $ne: true },
+        deleted: { $ne: true },
+        training: { $ne: true },
+        is_training: { $ne: true },
+        receiving_status: { $not: /^\s*(?:cancelled|canceled|fullreturn|draft|void|voided)\s*$/i },
+        status: { $not: /^\s*(?:cancelled|canceled|draft|void|voided)\s*$/i },
+      },
+      {
+        projection: {
+          ...Object.fromEntries(reviewFields.map((key) => [key, 1])),
+          total: 1,
+          payment_due_date: 1,
+        },
+      }
+    )
+    .sort({ payment_due_date: 1, _id: 1 })
+    .maxTimeMS(15000);
+  const ageing = [];
+  const rows = [],
+    ids = [],
+    eligible = [],
+    fingerprints = [],
+    unknown = [],
+    reviewIds = [],
+    totals = new Map(),
+    numbers = new Map();
   for await (const doc of cursor) {
-    const policy=money.snapshot(doc);
-    const label=policy.currencyCode || policy.currencySymbol || 'Unspecified';
-    const group=JSON.stringify([label,policy.currencyDigits]);
-    const id=String(doc._id);
-    const info=[String(doc.receiving_id || id),String(doc.supplier_name || 'Unassigned'),label];
-    const number=info[0].toLowerCase();
-    numbers.set(number,(numbers.get(number)||0)+1);
+    const policy = money.snapshot(doc);
+    const label = policy.currencyCode || policy.currencySymbol || 'Unspecified';
+    const group = JSON.stringify([label, policy.currencyDigits]);
+    const id = String(doc._id);
+    const info = [String(doc.receiving_id || id), String(doc.supplier_name || 'Unassigned'), label];
+    const number = info[0].toLowerCase();
+    numbers.set(number, (numbers.get(number) || 0) + 1);
     let value;
-    try { value=reconcile(doc,policy); } catch { value=null; }
+    try {
+      value = reconcile(doc, policy);
+    } catch {
+      value = null;
+    }
     if (!value) {
-      unknown.push([...info,doc.invoice_total_mismatch?'Invoice mismatch':'Check payment or credit']);
+      unknown.push([
+        ...info,
+        doc.invoice_total_mismatch ? 'Invoice mismatch' : 'Check payment or credit',
+      ]);
       reviewIds.push(id);
       continue;
     }
     if (!value.remaining) continue;
     if (ageSummary) {
-      ageing.push({label,policy,amount:value.remaining,due:doc.payment_due_date});
+      ageing.push({ label, policy, amount: value.remaining, due: doc.payment_due_date });
       continue;
     }
-    const sum=(totals.get(group)?.amount || 0)+value.remaining;
-    if (!Number.isSafeInteger(sum)) throw Object.assign(new Error('Balance exceeds supported precision.'),{statusCode:422});
-    totals.set(group,{label,amount:sum,policy});
-    const format=n=>money.fromMinor(n,policy).toFixed(policy.currencyDigits);
-    const due=doc.payment_due_date ? moment.tz(doc.payment_due_date,moment.ISO_8601,true,timezone) : null;
-    rows.push([...info,format(value.original),format(value.paid),format(value.credit),format(value.remaining),
-      due?.isValid()?due.format('YYYY-MM-DD'):'Unscheduled']);
+    const sum = (totals.get(group)?.amount || 0) + value.remaining;
+    if (!Number.isSafeInteger(sum))
+      throw Object.assign(new Error('Balance exceeds supported precision.'), { statusCode: 422 });
+    totals.set(group, { label, amount: sum, policy });
+    const format = (n) => money.fromMinor(n, policy).toFixed(policy.currencyDigits);
+    const due = doc.payment_due_date
+      ? moment.tz(doc.payment_due_date, moment.ISO_8601, true, timezone)
+      : null;
+    rows.push([
+      ...info,
+      format(value.original),
+      format(value.paid),
+      format(value.credit),
+      format(value.remaining),
+      due?.isValid() ? due.format('YYYY-MM-DD') : 'Unscheduled',
+    ]);
     ids.push(id);
-    eligible.push(canSettle(doc,policy));
+    eligible.push(canSettle(doc, policy));
     fingerprints.push(fingerprint(doc));
   }
-  if (ageSummary) return {ageing,timezone,uncertain:unknown.length,outlet:branch.branch_name};
-  for (let i=0;i<rows.length;i++) {
-    if(numbers.get(rows[i][0].toLowerCase())!==1) eligible[i]=false;
+  if (ageSummary)
+    return { ageing, timezone, uncertain: unknown.length, outlet: branch.branch_name };
+  for (let i = 0; i < rows.length; i++) {
+    if (numbers.get(rows[i][0].toLowerCase()) !== 1) eligible[i] = false;
   }
-  const stats=Array.from(totals.values(),({label,amount,policy})=>['Due · '+label,money.fromMinor(amount,policy).toFixed(policy.currencyDigits)]);
-  const signature=crypto.createHash('sha256').update(JSON.stringify([rows,ids,unknown,reviewIds,fingerprints,eligible])).digest('hex');
-  return {rows,ids,unknown,reviewIds,stats,signature,timezone,eligible,fingerprints};
+  const stats = Array.from(totals.values(), ({ label, amount, policy }) => [
+    'Due · ' + label,
+    money.fromMinor(amount, policy).toFixed(policy.currencyDigits),
+  ]);
+  const signature = crypto
+    .createHash('sha256')
+    .update(JSON.stringify([rows, ids, unknown, reviewIds, fingerprints, eligible]))
+    .digest('hex');
+  return { rows, ids, unknown, reviewIds, stats, signature, timezone, eligible, fingerprints };
 }
 
-async function fromChat(req,question,prefs,payment) {
-  if(payment) await authorize(req);
-  const {rows,ids,unknown,reviewIds,stats,signature,timezone,eligible}=await read(req,prefs);
-  const summary=(rows.length?rows.length+(rows.length===1?' unpaid purchase.':' unpaid purchases.'):'No confirmed outstanding supplier balances.')+
-    (unknown.length?' '+unknown.length+' excluded pending verification.':'');
-  const view={version:1,title:'Supplier payments due',columns,rows:rows.slice(0,50),orderIds:ids.slice(0,50),
-    stats,paginate:true,layout:'priceComparison',note:'Open a purchase to review its payment record. Balances include recorded credits.'+
-      (rows.length>50?' Showing the first 50. Download the full CSV for all balances.':'')};
-  const data={intent:'supplier_balances',answer:summary,summary,link:'#/receivings',presentation:view,
-    scope:{branch_id:String(req.tenantContext.branchId),signature,timezone}};
-  if (unknown.length) data.presentations=[view,{version:1,title:'Needs verification',columns:['Purchase','Supplier','Currency','Reason'],
-    rows:unknown.slice(0,50),orderIds:reviewIds.slice(0,50),paginate:true,
-    note:'These purchases are excluded from the amount due.'+(unknown.length>50?' Showing the first 50.':'')}];
+async function fromChat(req, question, prefs, payment) {
+  if (payment) await authorize(req);
+  const { rows, ids, unknown, reviewIds, stats, signature, timezone, eligible } = await read(
+    req,
+    prefs
+  );
+  const summary =
+    (rows.length
+      ? rows.length + (rows.length === 1 ? ' unpaid purchase.' : ' unpaid purchases.')
+      : 'No confirmed outstanding supplier balances.') +
+    (unknown.length ? ' ' + unknown.length + ' excluded pending verification.' : '');
+  const view = {
+    version: 1,
+    title: 'Supplier payments due',
+    columns,
+    rows: rows.slice(0, 50),
+    orderIds: ids.slice(0, 50),
+    stats,
+    paginate: true,
+    layout: 'priceComparison',
+    note:
+      'Open a purchase to review its payment record. Balances include recorded credits.' +
+      (rows.length > 50 ? ' Showing the first 50. Download the full CSV for all balances.' : ''),
+  };
+  const data = {
+    intent: 'supplier_balances',
+    answer: summary,
+    summary,
+    link: '#/receivings',
+    presentation: view,
+    scope: { branch_id: String(req.tenantContext.branchId), signature, timezone },
+  };
+  if (unknown.length)
+    data.presentations = [
+      view,
+      {
+        version: 1,
+        title: 'Needs verification',
+        columns: ['Purchase', 'Supplier', 'Currency', 'Reason'],
+        rows: unknown.slice(0, 50),
+        orderIds: reviewIds.slice(0, 50),
+        paginate: true,
+        note:
+          'These purchases are excluded from the amount due.' +
+          (unknown.length > 50 ? ' Showing the first 50.' : ''),
+      },
+    ];
   if (payment?.invoice) {
-    const indexes=rows.flatMap((row,i)=>row[0].toLowerCase()===payment.invoice.toLowerCase()?[i]:[]);
-    const [index]=indexes;
-    const collision=unknown.some(row=>row[0].toLowerCase()===payment.invoice.toLowerCase());
-    if(indexes.length!==1 || collision || !eligible[index]){
-      data.answer=data.summary='I couldn’t verify a single eligible outstanding purchase with that number. Check it in Purchases.';
+    const indexes = rows.flatMap((row, i) =>
+      row[0].toLowerCase() === payment.invoice.toLowerCase() ? [i] : []
+    );
+    const [index] = indexes;
+    const collision = unknown.some((row) => row[0].toLowerCase() === payment.invoice.toLowerCase());
+    if (indexes.length !== 1 || collision || !eligible[index]) {
+      data.answer = data.summary =
+        'I couldn’t verify a single eligible outstanding purchase with that number. Check it in Purchases.';
       delete data.presentation;
-    }else if(payment.currency && payment.currency!==rows[index][2]){
-      data.answer=data.summary='Purchase '+rows[index][0]+' is in '+rows[index][2]+'. Check the invoice currency before recording a payment. Nothing was recorded.';
+    } else if (payment.currency && payment.currency !== rows[index][2]) {
+      data.answer = data.summary =
+        'Purchase ' +
+        rows[index][0] +
+        ' is in ' +
+        rows[index][2] +
+        '. Check the invoice currency before recording a payment. Nothing was recorded.';
       delete data.presentation;
-    }else if(payment.amount && (!Number(payment.amount) || Number(payment.amount)>Number(rows[index][6]) ||
-        (payment.amount.split('.')[1]||'').length>(rows[index][6].split('.')[1]||'').length)){
-      data.answer=data.summary='The amount due on '+rows[index][0]+' is '+rows[index][2]+' '+rows[index][6]+'. Enter a positive payment within that balance using the invoice precision. Nothing was recorded.';
+    } else if (
+      payment.amount &&
+      (!Number(payment.amount) ||
+        Number(payment.amount) > Number(rows[index][6]) ||
+        (payment.amount.split('.')[1] || '').length > (rows[index][6].split('.')[1] || '').length)
+    ) {
+      data.answer = data.summary =
+        'The amount due on ' +
+        rows[index][0] +
+        ' is ' +
+        rows[index][2] +
+        ' ' +
+        rows[index][6] +
+        '. Enter a positive payment within that balance using the invoice precision. Nothing was recorded.';
       delete data.presentation;
-    }else{
-      data.answer=data.summary='Review the selected purchase. This records a payment already made and does not transfer money.';
-      view.rows=[rows[index]];
-      view.orderIds=[ids[index]];
-      view.note='Enter the new payment and its reference, then review the remaining balance.';
+    } else {
+      data.answer = data.summary =
+        'Review the selected purchase. This records a payment already made and does not transfer money.';
+      view.rows = [rows[index]];
+      view.orderIds = [ids[index]];
+      view.note = 'Enter the new payment and its reference, then review the remaining balance.';
       delete view.stats;
-      data.scope.selected=ids[index];
+      data.scope.selected = ids[index];
     }
     delete data.presentations;
-  } else if(payment) {
-    data.answer=data.summary=rows.length?'Choose Record payment on the purchase you paid. Review the reference and amount before confirming.':summary;
+  } else if (payment) {
+    data.answer = data.summary = rows.length
+      ? 'Choose Record payment on the purchase you paid. Review the reference and amount before confirming.'
+      : summary;
   }
-  data.conversation_id=await platform.saveMessage(req,req.body.conversation_id,'user',{question});
-  await platform.saveMessage(req,data.conversation_id,'assistant',data);
+  data.conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+    question,
+  });
+  await platform.saveMessage(req, data.conversation_id, 'assistant', data);
   // Never persist actionable controls. A reopened conversation is a historical snapshot.
-  if (data.presentation && mayRecord(req,prefs)) {
-    const presentation=data.scope.selected
-      ? {...view,paymentRows:[true],openPayment:true,amount:payment.amount,reference:payment.reference}
-      : {...view,paymentRows:eligible.slice(0,50)};
-    return {...data,presentation,...(data.presentations && {presentations:[presentation,data.presentations[1]]})};
+  if (data.presentation && mayRecord(req, prefs)) {
+    const presentation = data.scope.selected
+      ? {
+          ...view,
+          paymentRows: [true],
+          openPayment: true,
+          amount: payment.amount,
+          reference: payment.reference,
+        }
+      : { ...view, paymentRows: eligible.slice(0, 50) };
+    return {
+      ...data,
+      presentation,
+      ...(data.presentations && { presentations: [presentation, data.presentations[1]] }),
+    };
   }
   return data;
 }
 
-async function exportRows(req,res) {
-  if (req.body.report_branch!==String(req.tenantContext.branchId))
-    throw Object.assign(new Error('Open the report in the current outlet.'),{statusCode:403});
-  const data=await read(req,await platform.getPreferences(req));
-  if (data.signature!==req.body.signature)
-    throw Object.assign(new Error('Supplier balances changed. Refresh the report.'),{statusCode:409});
-  return res.json({type:'success',data:{columns,rows:data.rows}});
+async function exportRows(req, res) {
+  if (req.body.report_branch !== String(req.tenantContext.branchId))
+    throw Object.assign(new Error('Open the report in the current outlet.'), { statusCode: 403 });
+  const data = await read(req, await platform.getPreferences(req));
+  if (data.signature !== req.body.signature)
+    throw Object.assign(new Error('Supplier balances changed. Refresh the report.'), {
+      statusCode: 409,
+    });
+  return res.json({ type: 'success', data: { columns, rows: data.rows } });
 }
 
-function mayRecord(req,prefs) {
-  return canRead(req,prefs) && prefs.allowed_actions?.includes('supplier_payment') &&
-    platform.capabilityAllowed(prefs,'actions',req.user) &&
-    require('../controllers/receivings.controller').checkPermission('receiving','write',req.user);
+function mayRecord(req, prefs) {
+  return (
+    canRead(req, prefs) &&
+    prefs.allowed_actions?.includes('supplier_payment') &&
+    platform.capabilityAllowed(prefs, 'actions', req.user) &&
+    require('../controllers/receivings.controller').checkPermission('receiving', 'write', req.user)
+  );
 }
 
-function canSettle(doc,policy) {
+function canSettle(doc, policy) {
   // The existing paid-total endpoint accepts amounts in hundredths at most.
-  return ['Open','Received','Partial'].includes(doc.receiving_status) &&
-    !doc.items_return?.length && typeof doc.total_amount==='number' &&
-    Number.isSafeInteger(Math.round(doc.total_amount*100)) && policy.currencyDigits<=2;
+  return (
+    ['Open', 'Received', 'Partial'].includes(doc.receiving_status) &&
+    !doc.items_return?.length &&
+    typeof doc.total_amount === 'number' &&
+    Number.isSafeInteger(Math.round(doc.total_amount * 100)) &&
+    policy.currencyDigits <= 2
+  );
 }
 
 async function authorize(req) {
-  await require('./ai-assist-access').requireMode(req,'write');
-  const prefs=await platform.getPreferences(req);
-  if (!mayRecord(req,prefs)) fail('Enable supplier payment approval and check your receiving permissions.',403);
+  await require('./ai-assist-access').requireMode(req, 'write');
+  const prefs = await platform.getPreferences(req);
+  if (!mayRecord(req, prefs))
+    fail('Enable supplier payment approval and check your receiving permissions.', 403);
   return prefs;
 }
 
 // Use the same fields for list signatures, the atomic write guard and
 // post-payment verification. Only settlement fields may change on approval.
-const identityFields=['receiving_id','supplier_id','supplier_name','total_amount','items_total','additional_charges_total',
-  'currencyCode','currencyDigits','currencySymbol','currency_code','currency_digits','currency_symbol',
-  'receiving_status','items_return','invoice_total_mismatch','status','is_deleted','deleted','training','is_training'];
-const reviewFields=[...identityFields,'paid_amount','balance','due_amount','payment_status','updated_date','payment_history'];
-const digest=values=>crypto.createHash('sha256').update(JSON.stringify(values)).digest('hex');
-const fingerprint=doc=>digest(reviewFields.map(k=>doc[k]));
-const paymentIdentity=(doc,revision)=>digest([
-  ...identityFields.map(k=>doc[k]),(doc.payment_history||[]).slice(0,revision)
-]);
-const approvalFilter=doc=>Object.fromEntries(reviewFields.map(key=>[key,doc[key]??null]));
+const identityFields = [
+  'receiving_id',
+  'supplier_id',
+  'supplier_name',
+  'total_amount',
+  'items_total',
+  'additional_charges_total',
+  'currencyCode',
+  'currencyDigits',
+  'currencySymbol',
+  'currency_code',
+  'currency_digits',
+  'currency_symbol',
+  'receiving_status',
+  'items_return',
+  'invoice_total_mismatch',
+  'status',
+  'is_deleted',
+  'deleted',
+  'training',
+  'is_training',
+];
+const reviewFields = [
+  ...identityFields,
+  'paid_amount',
+  'balance',
+  'due_amount',
+  'payment_status',
+  'updated_date',
+  'payment_history',
+];
+const digest = (values) => crypto.createHash('sha256').update(JSON.stringify(values)).digest('hex');
+const fingerprint = (doc) => digest(reviewFields.map((k) => doc[k]));
+const paymentIdentity = (doc, revision) =>
+  digest([...identityFields.map((k) => doc[k]), (doc.payment_history || []).slice(0, revision)]);
+const approvalFilter = (doc) =>
+  Object.fromEntries(reviewFields.map((key) => [key, doc[key] ?? null]));
 
-async function review(req,res) {
-  const prefs=await authorize(req);
-  const {id,amount,reference,signature}=req.body;
-  if(typeof id!=='string'||!/^[a-f0-9]{24}$/i.test(id) || typeof amount!=='string' ||
-    !/^\d{1,13}(?:\.\d{1,2})?$/.test(amount) || typeof reference!=='string' ||
-    !reference.trim() || reference.length>120 || /[\x00-\x1f]/.test(reference))
+async function review(req, res) {
+  const prefs = await authorize(req);
+  const { id, amount, reference, signature } = req.body;
+  if (
+    typeof id !== 'string' ||
+    !/^[a-f0-9]{24}$/i.test(id) ||
+    typeof amount !== 'string' ||
+    !/^\d{1,13}(?:\.\d{1,2})?$/.test(amount) ||
+    typeof reference !== 'string' ||
+    !reference.trim() ||
+    reference.length > 120 ||
+    reference.split('').some((char) => char.charCodeAt(0) < 32)
+  )
     fail('Enter a positive payment amount and its reference.');
-  const {branchId,licenseId}=req.tenantContext;
-  const doc=await (await Base.getDb()).collection('receivings').findOne({_id:new ObjectId(id),license:licenseId,branch_id:branchId});
-  const current=await read(req,prefs);
-  const index=current.ids.indexOf(id);
-  if (!doc || signature!==current.signature || index<0 || !current.eligible[index] ||
-      current.fingerprints[index]!==fingerprint(doc)) fail('Refresh supplier balances and select the purchase again.',409);
-  const policy=money.snapshot(doc), value=reconcile(doc,policy);
-  if ((amount.split('.')[1] || '').length>policy.currencyDigits) fail('Check the currency precision.');
-  const delta=money.toMinor(amount,policy);
-  if (!value || delta<=0 || delta>value.remaining || money.fromMinor(delta,policy)!==Number(amount))
+  const { branchId, licenseId } = req.tenantContext;
+  const doc = await (
+    await Base.getDb()
+  )
+    .collection('receivings')
+    .findOne({ _id: new ObjectId(id), license: licenseId, branch_id: branchId });
+  const current = await read(req, prefs);
+  const index = current.ids.indexOf(id);
+  if (
+    !doc ||
+    signature !== current.signature ||
+    index < 0 ||
+    !current.eligible[index] ||
+    current.fingerprints[index] !== fingerprint(doc)
+  )
+    fail('Refresh supplier balances and select the purchase again.', 409);
+  const policy = money.snapshot(doc),
+    value = reconcile(doc, policy);
+  if ((amount.split('.')[1] || '').length > policy.currencyDigits)
+    fail('Check the currency precision.');
+  const delta = money.toMinor(amount, policy);
+  if (
+    !value ||
+    delta <= 0 ||
+    delta > value.remaining ||
+    money.fromMinor(delta, policy) !== Number(amount)
+  )
     fail('Enter an amount within the outstanding balance using the invoice currency precision.');
-  const history=doc.payment_history || [];
-  if (history.some(entry=>entry.reference===reference.trim())) fail('That payment reference is already recorded.',409);
-  const paid=money.fromMinor(value.paid+delta,policy);
-  const token=jwt.sign({...platform.scope(req),id,paid,reference:reference.trim(),revision:history.length,
-    jti:crypto.randomUUID(),due:money.fromMinor(value.remaining-delta,policy),previous:doc.paid_amount??null,
-    currency:current.rows[index][2],digits:policy.currencyDigits,
-    identity:paymentIdentity(doc,history.length),fingerprint:fingerprint(doc)},secret(),{algorithm:'HS256',audience,expiresIn:'5m'});
-  const format=n=>money.fromMinor(n,policy).toFixed(policy.currencyDigits);
-  return res.json({type:'success',data:{token,invoice:current.rows[index][0],supplier:current.rows[index][1],
-    currency:current.rows[index][2],previous:format(value.paid),amount:format(delta),paid:format(value.paid+delta),
-    due:format(value.remaining-delta),reference:reference.trim()}});
+  const history = doc.payment_history || [];
+  if (history.some((entry) => entry.reference === reference.trim()))
+    fail('That payment reference is already recorded.', 409);
+  const paid = money.fromMinor(value.paid + delta, policy);
+  const token = jwt.sign(
+    {
+      ...platform.scope(req),
+      id,
+      paid,
+      reference: reference.trim(),
+      revision: history.length,
+      jti: crypto.randomUUID(),
+      due: money.fromMinor(value.remaining - delta, policy),
+      previous: doc.paid_amount ?? null,
+      currency: current.rows[index][2],
+      digits: policy.currencyDigits,
+      identity: paymentIdentity(doc, history.length),
+      fingerprint: fingerprint(doc),
+    },
+    secret(),
+    { algorithm: 'HS256', audience, expiresIn: '5m' }
+  );
+  const format = (n) => money.fromMinor(n, policy).toFixed(policy.currencyDigits);
+  return res.json({
+    type: 'success',
+    data: {
+      token,
+      invoice: current.rows[index][0],
+      supplier: current.rows[index][1],
+      currency: current.rows[index][2],
+      previous: format(value.paid),
+      amount: format(delta),
+      paid: format(value.paid + delta),
+      due: format(value.remaining - delta),
+      reference: reference.trim(),
+    },
+  });
 }
 
 async function checkedReview(req) {
   await authorize(req);
   let claim;
-  try { claim=jwt.verify(req.body.token,secret(),{algorithms:['HS256'],audience}); }
-  catch { fail('Review this supplier payment again.'); }
-  if (Object.entries(platform.scope(req)).some(([key,value])=>value!==claim[key]))
-    fail('Use the original operator and outlet to confirm this payment.',403);
-  if(!claim.jti) fail('Review this supplier payment again.',409);
+  try {
+    claim = jwt.verify(req.body.token, secret(), { algorithms: ['HS256'], audience });
+  } catch {
+    fail('Review this supplier payment again.');
+  }
+  if (Object.entries(platform.scope(req)).some(([key, value]) => value !== claim[key]))
+    fail('Use the original operator and outlet to confirm this payment.', 403);
+  if (!claim.jti) fail('Review this supplier payment again.', 409);
   return claim;
 }
 
 // A payment reference can be typed on another till. Only the original event,
 // with matching amounts and operator, proves this particular approval settled.
-function settled(invoice,claim) {
-  if (!invoice || invoice.is_deleted || invoice.deleted || invoice.training || invoice.is_training || ['cancelled','draft','void'].includes(invoice.status)) return false;
-  const history=invoice.payment_history, policy=money.snapshot(invoice);
-  if(!canSettle(invoice,policy) || !Array.isArray(history) || history.length!==claim.revision+1 ||
-      (policy.currencyCode || policy.currencySymbol || 'Unspecified')!==claim.currency ||
-      policy.currencyDigits!==claim.digits || paymentIdentity(invoice,claim.revision)!==claim.identity)return false;
-  const entry=history[claim.revision];
-  if(!entry || entry.assist_payment!==claim.jti || String(entry.user_id)!==claim.user_id ||
-      entry.reference!==claim.reference || entry.previous_paid!==claim.previous ||
-      entry.paid!==claim.paid || entry.due!==claim.due ||
-      invoice.paid_amount!==claim.paid || invoice.due_amount!==claim.due || invoice.balance!==claim.due ||
-      invoice.payment_status!==(claim.due===0?'paid':'partial'))return false;
-  try{
-    const value=reconcile(invoice,policy);
-    return !!value && value.remaining===money.toMinor(claim.due,policy) && value.paid===money.toMinor(claim.paid,policy);
-  }catch{return false;}
+function settled(invoice, claim) {
+  if (
+    !invoice ||
+    invoice.is_deleted ||
+    invoice.deleted ||
+    invoice.training ||
+    invoice.is_training ||
+    ['cancelled', 'draft', 'void'].includes(invoice.status)
+  )
+    return false;
+  const history = invoice.payment_history,
+    policy = money.snapshot(invoice);
+  if (
+    !canSettle(invoice, policy) ||
+    !Array.isArray(history) ||
+    history.length !== claim.revision + 1 ||
+    (policy.currencyCode || policy.currencySymbol || 'Unspecified') !== claim.currency ||
+    policy.currencyDigits !== claim.digits ||
+    paymentIdentity(invoice, claim.revision) !== claim.identity
+  )
+    return false;
+  const entry = history[claim.revision];
+  if (
+    !entry ||
+    entry.assist_payment !== claim.jti ||
+    String(entry.user_id) !== claim.user_id ||
+    entry.reference !== claim.reference ||
+    entry.previous_paid !== claim.previous ||
+    entry.paid !== claim.paid ||
+    entry.due !== claim.due ||
+    invoice.paid_amount !== claim.paid ||
+    invoice.due_amount !== claim.due ||
+    invoice.balance !== claim.due ||
+    invoice.payment_status !== (claim.due === 0 ? 'paid' : 'partial')
+  )
+    return false;
+  try {
+    const value = reconcile(invoice, policy);
+    return (
+      !!value &&
+      value.remaining === money.toMinor(claim.due, policy) &&
+      value.paid === money.toMinor(claim.paid, policy)
+    );
+  } catch {
+    return false;
+  }
 }
 
-async function status(req,res){
-  const claim=await checkedReview(req);
-  const {branchId,licenseId}=req.tenantContext;
-  const invoice=await (await Base.getDb()).collection('receivings').findOne({
-    _id:new ObjectId(claim.id),branch_id:branchId,license:licenseId
+async function status(req, res) {
+  const claim = await checkedReview(req);
+  const { branchId, licenseId } = req.tenantContext;
+  const invoice = await (await Base.getDb()).collection('receivings').findOne({
+    _id: new ObjectId(claim.id),
+    branch_id: branchId,
+    license: licenseId,
   });
-  if(!settled(invoice,claim))fail('Check the supplier payment in Purchases before recording another payment.',409);
-  return res.json({type:'success',data:{verified:true,paid:claim.paid,due:claim.due}});
+  if (!settled(invoice, claim))
+    fail('Check the supplier payment in Purchases before recording another payment.', 409);
+  return res.json({ type: 'success', data: { verified: true, paid: claim.paid, due: claim.due } });
 }
 
-async function confirm(req,res) {
-  const claim=await checkedReview(req);
-  req.params.id=claim.id;
-  req.assistSupplierPayment={fingerprint:claim.fingerprint,verify:fingerprint,approvalFilter,eventId:claim.jti,
-    settled:invoice=>settled(invoice,claim)};
-  req.body={paid:claim.paid,reference:claim.reference,revision:claim.revision};
-  return require('../controllers/receivings.controller').recordPaidTotal(req,res);
+async function confirm(req, res) {
+  const claim = await checkedReview(req);
+  req.params.id = claim.id;
+  req.assistSupplierPayment = {
+    fingerprint: claim.fingerprint,
+    verify: fingerprint,
+    approvalFilter,
+    eventId: claim.jti,
+    settled: (invoice) => settled(invoice, claim),
+  };
+  req.body = { paid: claim.paid, reference: claim.reference, revision: claim.revision };
+  return require('../controllers/receivings.controller').recordPaidTotal(req, res);
 }
 
-module.exports={reconcile,read,paymentRequest,matches,fromChat,exportRows,canRead,review,confirm,status};
+module.exports = {
+  reconcile,
+  read,
+  paymentRequest,
+  matches,
+  fromChat,
+  exportRows,
+  canRead,
+  review,
+  confirm,
+  status,
+};

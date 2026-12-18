@@ -39,6 +39,13 @@ const B = String.fromCharCode(92);
 const NL = B + 'n';                 // a message never spans a line: a match that
                                         // does has run off the end of the literal
 const FORMS = [
+  // Both outcomes of a conditional response, including compact expressions.
+  /\bmessage:\s*[\w.]+\s*\?\s*'([^'\n]+)'\s*:/g,
+  /\bmessage:\s*[\w.]+\s*\?\s*'[^'\n]+'\s*:\s*'([^'\n]+)'/g,
+  // Repository transitions forward their second argument as the response message.
+  /\btransitionIfCurrent\(\s*\{[^{}]*\},\s*'([^'\n]+)'/g,
+  // Invoice validation passes the error prefix through to the caller.
+  /\breturn\s*\{\s*error:\s*'([^'\n]+)'\s*\+/g,
   new RegExp("message:" + B + "s*'((?:[^'" + NL + B + B + "]|" + B + B + ".)*)'", 'g'),
   new RegExp('message:' + B + 's*"((?:[^"' + NL + B + B + ']|' + B + B + '.)*)"', 'g'),
   new RegExp('message:' + B + 's*`([^`$' + NL + ']*)`', 'g'),

@@ -102,9 +102,11 @@ test('the spend endpoint answers with the currency, the limit, the price of a mi
 });
 
 test('the server clocks the line itself, prices it against the limit, and never counts a tick as a call', () => {
-  assert.match(METER, /const delta = Math\.max\(0, Math\.min\(TICK_MAX_SECONDS, Math\.round\(since\)\)\);/, 'a page could stretch a call by ticking late');
+  assert.match(METER, /new Date\(Math\.max\(Date\.now\(\), last\)\)/, 'clock rollback can reduce billed time');
+  assert.match(METER, /const elapsed = Math\.min\(TICK_MAX_SECONDS \* 1000, now\.getTime\(\) - last\);/, 'a page could stretch a call by ticking late');
+  assert.match(METER, /delta = Math\.round\(milliseconds \/ 1000\) - row\.seconds;/, 'fractional ticks must be rounded cumulatively');
   assert.match(METER, /\.\.\.budget\.voiceTokens\(delta\),\s*seconds: delta,\s*calls: 0/, 'a stretch of line is metered as a call of its own');
-  assert.match(METER, /budget\.withinCap\(context, cap\)/, 'the limit is not checked while the line is open');
+  assert.match(METER, /budget\.withinCap\(context, cap, \{\s*model: row\.model,\s*\.\.\.budget\.voiceTokens\(TICK_MAX_SECONDS\)/, 'the next voice interval must fit under the limit');
   assert.match(METER, /message: 'cap'/, 'past the limit the line is not told to close');
   assert.match(BUDGET, /'gpt-realtime': \{ in: 32, out: 64 \}/, 'the live model is not priced');
   assert.match(BUDGET, /const AUDIO_TOKENS_PER_SECOND = \{ in: 10, out: 8 \};/, 'a second of line has no price');

@@ -1,3 +1,4 @@
+/* global $, PosnicPro, document, events, fault, location, successes, window */
 'use strict';
 const fs=require('node:fs');
 const path=require('node:path');

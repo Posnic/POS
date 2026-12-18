@@ -66,8 +66,9 @@ async function workbookRows(buffer, extension) {
     catalog.fail(
       'Use itemid and selling_price for a price update, or the 18-column Items template for a catalog import.'
     );
-  const rows = [], sourceRows = [];
-  sheet.eachRow({includeEmpty:extension==='csv'}, (source,i) => {
+  const rows = [],
+    sourceRows = [];
+  sheet.eachRow({ includeEmpty: extension === 'csv' }, (source, i) => {
     if (i === 1) return;
     const row = {};
     headers.forEach((key, col) => {
@@ -77,12 +78,20 @@ async function workbookRows(buffer, extension) {
           'Row ' + i + ' contains a formula or unsupported cell. Paste values before uploading.'
         );
       if (extension === 'xlsx' && typeof cell.value === 'number') {
-        if (['itemid','barcode_id','hsncode'].includes(key) &&
-            ((cell.numFmt && cell.numFmt !== 'General') || !Number.isSafeInteger(cell.value) ||
-             cell.value < 0 || cell.value >= 1e15))
-          catalog.fail('Store ' + key + ' in row ' + i + ' as text to preserve its displayed digits.');
+        if (
+          ['itemid', 'barcode_id', 'hsncode'].includes(key) &&
+          ((cell.numFmt && cell.numFmt !== 'General') ||
+            !Number.isSafeInteger(cell.value) ||
+            cell.value < 0 ||
+            cell.value >= 1e15)
+        )
+          catalog.fail(
+            'Store ' + key + ' in row ' + i + ' as text to preserve its displayed digits.'
+          );
         if (cell.numFmt?.includes('%'))
-          catalog.fail('Row ' + i + ' uses a percentage format for ' + key + '. Enter a plain number instead.');
+          catalog.fail(
+            'Row ' + i + ' uses a percentage format for ' + key + '. Enter a plain number instead.'
+          );
       }
       row[key] = String(cell.value ?? '').trim();
     });
@@ -106,7 +115,10 @@ function context(req, validateOnly) {
   };
 }
 async function validate(req, rows, rowNumbers) {
-  const result = await new ItemService().importItems(rows, { ...context(req, true), includeImportPreview: true });
+  const result = await new ItemService().importItems(rows, {
+    ...context(req, true),
+    includeImportPreview: true,
+  });
   if (!result.status)
     catalog.fail(
       [
@@ -122,7 +134,7 @@ async function collections() {
   const db = await Base.getDb(),
     reviews = db.collection('assist_file_reviews');
   await reviews.createIndex({ expires: 1 }, { expireAfterSeconds: 0 });
-  await reviews.createIndex({session:1,kind:1,state:1,expires:1});
+  await reviews.createIndex({ session: 1, kind: 1, state: 1, expires: 1 });
   return { db, reviews };
 }
 // Invoice photos are read on the device. Never accept stock or supplier
@@ -133,24 +145,40 @@ function invoiceRows(products) {
   return products.map((product, i) => {
     const field = (name, optional = false) => {
       const value = product?.[name];
-      if (typeof value !== 'string' || (!optional && !value.trim()) ||
-          value.length > 120 || /[\x00-\x1f]/.test(value))
+      if (
+        typeof value !== 'string' ||
+        (!optional && !value.trim()) ||
+        value.length > 120 ||
+        value.split('').some((char) => char.charCodeAt(0) < 32)
+      )
         catalog.fail('Check ' + name + ' on product ' + (i + 1) + '.');
       return value.trim();
     };
-    const amount = name => {
+    const amount = (name) => {
       const value = field(name);
       if (!/^\d{1,9}(?:\.\d{1,4})?$/.test(value))
         catalog.fail('Check ' + name + ' on product ' + (i + 1) + '.');
       return value;
     };
     return {
-      name: field('name'), itemid: field('itemid'), category_name: field('category_name'),
-      supplier_name: field('supplier_name', true), unit: field('unit'),
-      tax: amount('tax'), tax_type: field('tax_type'), mrp_price: amount('mrp_price'),
-      company_price: amount('company_price'), selling_price: amount('selling_price'),
-      discount_amount: '0', discount_percentage: '0', available_quantity: '0', sort_order: '1',
-      barcode_id: '', hsncode: '', hsndescription: '', tax_name: '',
+      name: field('name'),
+      itemid: field('itemid'),
+      category_name: field('category_name'),
+      supplier_name: field('supplier_name', true),
+      unit: field('unit'),
+      tax: amount('tax'),
+      tax_type: field('tax_type'),
+      mrp_price: amount('mrp_price'),
+      company_price: amount('company_price'),
+      selling_price: amount('selling_price'),
+      discount_amount: '0',
+      discount_percentage: '0',
+      available_quantity: '0',
+      sort_order: '1',
+      barcode_id: '',
+      hsncode: '',
+      hsndescription: '',
+      tax_name: '',
     };
   });
 }
@@ -187,12 +215,13 @@ async function preview(req, res) {
     if (invoice) {
       await catalog.authorize(req, 'file');
       sheet = { rows: invoiceRows(req.body.products) };
-    } else try {
-      sheet = await workbookRows(buffer, extension);
-    } catch (e) {
-      if (e.statusCode) throw e;
-      catalog.fail('The spreadsheet could not be read. Choose CSV or XLSX.');
-    }
+    } else
+      try {
+        sheet = await workbookRows(buffer, extension);
+      } catch (e) {
+        if (e.statusCode) throw e;
+        catalog.fail('The spreadsheet could not be read. Choose CSV or XLSX.');
+      }
     let { rowNumbers } = req.body;
     if (
       rowNumbers !== undefined &&
@@ -208,12 +237,19 @@ async function preview(req, res) {
     if (extension === 'xlsx') rowNumbers = sheet.sourceRows;
     if (sheet.priceOnly) {
       const changes = await prices.preview(req, db, sheet.rows, rowNumbers);
-      priceRows = changes.map(({name,sku,before,after},i) => ({
-        row: rowNumbers?.[i] ?? i+2, name, sku, before, after,
+      priceRows = changes.map(({ name, sku, before, after }, i) => ({
+        row: rowNumbers?.[i] ?? i + 2,
+        name,
+        sku,
+        before,
+        after,
       }));
       review = { kind: 'prices', changes, ...(rowNumbers ? { rowNumbers } : {}) };
       answer = [
-        'Review ' + changes.length + (changes.length === 1 ? ' selling price' : ' selling prices') + ' at this outlet.',
+        'Review ' +
+          changes.length +
+          (changes.length === 1 ? ' selling price' : ' selling prices') +
+          ' at this outlet.',
         ...changes.map((c) => c.sku + ' · ' + c.name + ' · ' + c.before + ' → ' + c.after),
       ].join('\n');
     } else {
@@ -224,26 +260,45 @@ async function preview(req, res) {
         if (!item.itemid) continue;
         const number = rowNumbers?.[index] ?? index + 2;
         if (seen.has(item.itemid))
-          catalog.fail('Rows ' + seen.get(item.itemid) + ' and ' + number + ' repeat SKU ' + item.itemid + '. Keep one row per SKU.');
+          catalog.fail(
+            'Rows ' +
+              seen.get(item.itemid) +
+              ' and ' +
+              number +
+              ' repeat SKU ' +
+              item.itemid +
+              '. Keep one row per SKU.'
+          );
         seen.set(item.itemid, number);
       }
       const { changes: previewRows, ...counts } = await validate(req, rows, rowNumbers);
-      changes = previewRows.map((item) => ({ ...item, row: rowNumbers?.[item.row - 2] ?? item.row }));
+      changes = previewRows.map((item) => ({
+        ...item,
+        row: rowNumbers?.[item.row - 2] ?? item.row,
+      }));
       if (invoice && (counts.update || counts.create !== rows.length))
-        catalog.fail('Already in this outlet: ' + previewRows.filter(r => r.action === 'update').map(r => r.sku).join(', ') +
-          '. Remove existing products before importing. Use Receiving to add stock.');
+        catalog.fail(
+          'Already in this outlet: ' +
+            previewRows
+              .filter((r) => r.action === 'update')
+              .map((r) => r.sku)
+              .join(', ') +
+            '. Remove existing products before importing. Use Receiving to add stock.'
+        );
       review = { kind: 'import', rows, counts, changes, ...(invoice ? { invoice: true } : {}) };
       answer = invoice
-        ? 'Create ' + counts.create + (counts.create === 1 ? ' new product' : ' new products') +
+        ? 'Create ' +
+          counts.create +
+          (counts.create === 1 ? ' new product' : ' new products') +
           ' at zero stock? Record the delivery separately in Receiving.'
         : 'Validated ' +
-        rows.length +
-        ' rows. Create ' +
-        counts.create +
-        (counts.create === 1 ? ' item and update ' : ' items and update ') +
-        counts.update +
-        (counts.update === 1 ? ' existing item.' : ' existing items.') +
-        ' Import applies prices and stock quantities at this outlet.';
+          rows.length +
+          ' rows. Create ' +
+          counts.create +
+          (counts.create === 1 ? ' item and update ' : ' items and update ') +
+          counts.update +
+          (counts.update === 1 ? ' existing item.' : ' existing items.') +
+          ' Import applies prices and stock quantities at this outlet.';
     }
   } else if (extension === 'png') {
     await catalog.authorize(req, 'file');
@@ -299,49 +354,93 @@ async function preview(req, res) {
   });
   return res.json({
     type: 'success',
-    data: { answer, kind: review.kind, review: String(result.insertedId), ...(changes && { changes }), ...(priceRows && { priceRows }) },
+    data: {
+      answer,
+      kind: review.kind,
+      review: String(result.insertedId),
+      ...(changes && { changes }),
+      ...(priceRows && { priceRows }),
+    },
   });
 }
 function unfinished(req) {
-  return {session:access.session(req),kind:'import',expires:{$gt:new Date()},
-    'changes.0':{$exists:true},$or:[{state:{$in:['interrupted','applied']}},
-      {state:'executing',leaseUntil:{$type:'date'}}]};
+  return {
+    session: access.session(req),
+    kind: 'import',
+    expires: { $gt: new Date() },
+    'changes.0': { $exists: true },
+    $or: [
+      { state: { $in: ['interrupted', 'applied'] } },
+      { state: 'executing', leaseUntil: { $type: 'date' } },
+    ],
+  };
 }
 
 async function recoverySummary(req) {
-  if (!req.assistAccess?.cloud || req.assistAccess.mode==='read') return {};
-  const reviews=(await Base.getDb()).collection('assist_file_reviews');
-  const rows=await reviews.find(unfinished(req),{projection:{_id:1,expires:1,state:1,invoice:1,
-    'counts.create':1,'counts.update':1,changes:{$slice:1}}}).sort({expires:-1}).limit(10).toArray();
+  if (!req.assistAccess?.cloud || req.assistAccess.mode === 'read') return {};
+  const reviews = (await Base.getDb()).collection('assist_file_reviews');
+  const rows = await reviews
+    .find(unfinished(req), {
+      projection: {
+        _id: 1,
+        expires: 1,
+        state: 1,
+        invoice: 1,
+        'counts.create': 1,
+        'counts.update': 1,
+        changes: { $slice: 1 },
+      },
+    })
+    .sort({ expires: -1 })
+    .limit(10)
+    .toArray();
   if (!rows.length) return {};
   try {
-    await catalog.authorize(req,'file');
-    catalog.right(req,'item','read');
-  } catch(error) {
-    if (error.statusCode===403) return {};
+    await catalog.authorize(req, 'file');
+    catalog.right(req, 'item', 'read');
+  } catch (error) {
+    if (error.statusCode === 403) return {};
     throw error;
   }
-  return {recoverableImports:rows.map(r=>({review:String(r._id),invoice:!!r.invoice,
-    expires:r.expires,count:r.counts.create+r.counts.update,name:r.changes[0].name,
-    audit:r.state==='applied'}))};
+  return {
+    recoverableImports: rows.map((r) => ({
+      review: String(r._id),
+      invoice: !!r.invoice,
+      expires: r.expires,
+      count: r.counts.create + r.counts.update,
+      name: r.changes[0].name,
+      audit: r.state === 'applied',
+    })),
+  };
 }
 
-async function recover(req,res) {
-  await catalog.authorize(req,'file');
-  catalog.right(req,'item','read');
+async function recover(req, res) {
+  await catalog.authorize(req, 'file');
+  catalog.right(req, 'item', 'read');
   if (!ObjectId.isValid(req.params.id)) catalog.fail('Invalid review.');
-  const reviews=(await Base.getDb()).collection('assist_file_reviews');
-  const row=await reviews.findOne({...unfinished(req),_id:new ObjectId(req.params.id)},
-    {projection:{invoice:1,changes:1,state:1,leaseUntil:1}});
-  if (!row) catalog.fail('Review unavailable or expired. Check Items before importing again.',409);
-  if (row.state==='executing' && row.leaseUntil>new Date())
-    catalog.fail('This import may still be running. Check again in a minute.',409);
-  const audit=row.state==='applied';
-  res.set('Cache-Control','no-store');
-  return res.json({type:'success',data:{kind:'import',review:String(row._id),invoice:!!row.invoice,
-    changes:row.changes,recovery:audit?'audit':'rows',answer:audit?
-      'Products were saved. Finish the audit without importing them again.':
-      'Review the original changes. Resume to verify saved rows and finish the import.'}});
+  const reviews = (await Base.getDb()).collection('assist_file_reviews');
+  const row = await reviews.findOne(
+    { ...unfinished(req), _id: new ObjectId(req.params.id) },
+    { projection: { invoice: 1, changes: 1, state: 1, leaseUntil: 1 } }
+  );
+  if (!row) catalog.fail('Review unavailable or expired. Check Items before importing again.', 409);
+  if (row.state === 'executing' && row.leaseUntil > new Date())
+    catalog.fail('This import may still be running. Check again in a minute.', 409);
+  const audit = row.state === 'applied';
+  res.set('Cache-Control', 'no-store');
+  return res.json({
+    type: 'success',
+    data: {
+      kind: 'import',
+      review: String(row._id),
+      invoice: !!row.invoice,
+      changes: row.changes,
+      recovery: audit ? 'audit' : 'rows',
+      answer: audit
+        ? 'Products were saved. Finish the audit without importing them again.'
+        : 'Review the original changes. Resume to verify saved rows and finish the import.',
+    },
+  });
 }
 
 async function confirm(req, res) {
@@ -358,7 +457,11 @@ async function confirm(req, res) {
   if (!['prices', 'import', 'photo'].includes(row.kind)) catalog.fail('Unsupported file review.');
   if (row.invoice || row.kind === 'prices') catalog.right(req, 'item', 'read');
   const staleReview = (message) =>
-    res.status(400).json({ type: 'error', code: row.kind === 'import' ? 'stale_catalog_review' : 'stale_price_review', message });
+    res.status(400).json({
+      type: 'error',
+      code: row.kind === 'import' ? 'stale_catalog_review' : 'stale_price_review',
+      message,
+    });
   if (row.state === 'stale') return staleReview(row.answer);
   if (row.state === 'done') return res.json({ type: 'success', data: { answer: row.answer } });
   if (row.kind === 'prices' || row.kind === 'import') {
@@ -368,8 +471,11 @@ async function confirm(req, res) {
       const key = { _id: row._id, session: filter.session, kind: 'import' };
       try {
         await platform.auditFileImport(req, row._id);
-        const saved = await reviews.updateOne({ ...key, state: 'applied' }, { $set: { state: 'done' }, $unset:{changes:''} });
-        if (!saved.modifiedCount && !await reviews.findOne({ ...key, state: 'done' }))
+        const saved = await reviews.updateOne(
+          { ...key, state: 'applied' },
+          { $set: { state: 'done' }, $unset: { changes: '' } }
+        );
+        if (!saved.modifiedCount && !(await reviews.findOne({ ...key, state: 'done' })))
           catalog.fail('Check the imported products in Items.', 409);
       } catch (error) {
         if (error.statusCode) throw error;
@@ -378,81 +484,133 @@ async function confirm(req, res) {
       return { state: 'done', answer: applied.answer };
     }
     // Do not send an HTTP response from a callback that the driver can retry.
-    const execute = applyImport => prices.withPriceTransaction(db, async options => {
-      const standalone = applyImport && !options.session;
-      const journal = standalone ? await claimImport(reviews, filter) : null;
-      const claim = standalone ? journal : await reviews.updateOne(
-        {...filter, state:'pending', expires:{$gt:new Date()}}, {$set:{state:'executing'}}, options
-      );
-      if (standalone ? !journal : !claim.modifiedCount) {
-        const prior = await reviews.findOne(filter,options);
-        if (['done','stale'].includes(prior?.state)) return prior;
-        if (applyImport && prior?.state === 'applied') return prior;
-        catalog.fail('This review is already being processed. Check the item list.',409);
-      }
-      const claimed = journal?.owner || {_id:row._id, session:filter.session, state:'executing'};
-      let answer;
-      if (applyImport) {
-        let imported;
-        try {
-          imported = await applyImport(options.session, journal);
-        } catch (error) {
-          if (!journal) throw error;
-          // If this update also fails, the next attempt can reclaim the expired
-          // lease. A new owner must never be reset by the previous process.
-          await reviews.updateOne(claimed, {
-            $set: { state: 'interrupted' }, $unset: { run: '', leaseUntil: '' },
-          }).catch(() => {});
-          return { state: 'interrupted' };
+    const execute = (applyImport) =>
+      prices.withPriceTransaction(db, async (options) => {
+        const standalone = applyImport && !options.session;
+        const journal = standalone ? await claimImport(reviews, filter) : null;
+        const claim = standalone
+          ? journal
+          : await reviews.updateOne(
+              { ...filter, state: 'pending', expires: { $gt: new Date() } },
+              { $set: { state: 'executing' } },
+              options
+            );
+        if (standalone ? !journal : !claim.modifiedCount) {
+          const prior = await reviews.findOne(filter, options);
+          if (['done', 'stale'].includes(prior?.state)) return prior;
+          if (applyImport && prior?.state === 'applied') return prior;
+          catalog.fail('This review is already being processed. Check the item list.', 409);
         }
-        if (imported.code === 'stale_catalog_review' || (journal && !imported.status)) {
-          if (journal?.writes.length) {
-            imported.message = 'The catalog changed after this import started. Check saved items before reviewing the remaining rows.';
+        const claimed = journal?.owner || {
+          _id: row._id,
+          session: filter.session,
+          state: 'executing',
+        };
+        let answer;
+        if (applyImport) {
+          let imported;
+          try {
+            imported = await applyImport(options.session, journal);
+          } catch (error) {
+            if (!journal) throw error;
+            // If this update also fails, the next attempt can reclaim the expired
+            // lease. A new owner must never be reset by the previous process.
+            await reviews
+              .updateOne(claimed, {
+                $set: { state: 'interrupted' },
+                $unset: { run: '', leaseUntil: '' },
+              })
+              .catch(() => {});
+            return { state: 'interrupted' };
           }
-          await reviews.updateOne(claimed, {$set:{state:'stale',answer:imported.message}}, options);
-          return {state:'stale',answer:imported.message};
-        }
-        if (!imported.status) catalog.fail(imported.message);
-        if (imported.data?.length !== row.rows.length)
-          catalog.fail('Could not verify all imported products. Check Items before retrying.',409);
-        answer = imported.message || 'Import complete.';
-      } else {
-        try {
-          await prices.recheck(req, db, row.changes, row.rowNumbers, options);
-        } catch (error) {
-          if (error.statusCode === 400) {
-            const answer = error.message + '\nNo prices were updated. Review the file again against the current catalog.';
-            await reviews.updateOne(claimed, {$set:{state:'stale',answer}}, options);
-            return {state:'stale',answer};
+          if (imported.code === 'stale_catalog_review' || (journal && !imported.status)) {
+            if (journal?.writes.length) {
+              imported.message =
+                'The catalog changed after this import started. Check saved items before reviewing the remaining rows.';
+            }
+            await reviews.updateOne(
+              claimed,
+              { $set: { state: 'stale', answer: imported.message } },
+              options
+            );
+            return { state: 'stale', answer: imported.message };
           }
-          if (!options.session) await reviews.updateOne(claimed, {$set:{state:'pending'}});
-          throw error;
+          if (!imported.status) catalog.fail(imported.message);
+          if (imported.data?.length !== row.rows.length)
+            catalog.fail(
+              'Could not verify all imported products. Check Items before retrying.',
+              409
+            );
+          answer = imported.message || 'Import complete.';
+        } else {
+          try {
+            await prices.recheck(req, db, row.changes, row.rowNumbers, options);
+          } catch (error) {
+            if (error.statusCode === 400) {
+              const answer =
+                error.message +
+                '\nNo prices were updated. Review the file again against the current catalog.';
+              await reviews.updateOne(claimed, { $set: { state: 'stale', answer } }, options);
+              return { state: 'stale', answer };
+            }
+            if (!options.session) await reviews.updateOne(claimed, { $set: { state: 'pending' } });
+            throw error;
+          }
+          answer = await prices.apply(req, db, row.changes, false, options.session);
         }
-        answer = await prices.apply(req, db, row.changes, false, options.session);
-      }
-      const state = applyImport && !options.session ? 'applied' : 'done';
-      const saved = await reviews.updateOne(claimed, {$set:{state,answer},$unset:{...(state==='done' && applyImport ? {changes:''} : {}),rows:'',writes:'',history:'',run:'',leaseUntil:''}}, options);
-      if (!saved.modifiedCount) catalog.fail('Unable to verify this approval. Check Items.',409);
-      if (state === 'applied') return {state,answer};
-      await platform.audit(req, 'assist_file_applied', {kind:row.kind, review:req.params.id}, options.session);
-      return {state:'done',answer};
-    });
-    let result = row.kind === 'import'
-      ? await new ItemService().withReviewedImport(row.rows, {
-          ...context(req, false), expectedCatalog: row.counts.fingerprint,
-        }, execute)
-      : await execute();
+        const state = applyImport && !options.session ? 'applied' : 'done';
+        const saved = await reviews.updateOne(
+          claimed,
+          {
+            $set: { state, answer },
+            $unset: {
+              ...(state === 'done' && applyImport ? { changes: '' } : {}),
+              rows: '',
+              writes: '',
+              history: '',
+              run: '',
+              leaseUntil: '',
+            },
+          },
+          options
+        );
+        if (!saved.modifiedCount) catalog.fail('Unable to verify this approval. Check Items.', 409);
+        if (state === 'applied') return { state, answer };
+        await platform.audit(
+          req,
+          'assist_file_applied',
+          { kind: row.kind, review: req.params.id },
+          options.session
+        );
+        return { state: 'done', answer };
+      });
+    let result =
+      row.kind === 'import'
+        ? await new ItemService().withReviewedImport(
+            row.rows,
+            {
+              ...context(req, false),
+              expectedCatalog: row.counts.fingerprint,
+            },
+            execute
+          )
+        : await execute();
     if (result.state === 'applied') result = await finishImport(result);
-    if (result.state === 'interrupted') return res.status(503).json({
-      type: 'error', code: 'import_interrupted',
-      message: 'Import interrupted. Resume this approval to check saved rows and finish the remaining products.',
-    });
-    if (result.state === 'audit_pending') return res.status(503).json({
-      type: 'error', code: 'import_audit_pending',
-      message: 'Products were saved. Finish the audit without importing them again.',
-    });
+    if (result.state === 'interrupted')
+      return res.status(503).json({
+        type: 'error',
+        code: 'import_interrupted',
+        message:
+          'Import interrupted. Resume this approval to check saved rows and finish the remaining products.',
+      });
+    if (result.state === 'audit_pending')
+      return res.status(503).json({
+        type: 'error',
+        code: 'import_audit_pending',
+        message: 'Products were saved. Finish the audit without importing them again.',
+      });
     if (result.state === 'stale') return staleReview(result.answer);
-    return res.json({type:'success',data:{answer:result.answer}});
+    return res.json({ type: 'success', data: { answer: result.answer } });
   }
   if (
     !(await reviews.updateOne({ ...filter, state: 'pending' }, { $set: { state: 'executing' } }))

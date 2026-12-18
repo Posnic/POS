@@ -385,7 +385,7 @@ function salesGrouping(question) {
   const q=question.toLowerCase().replace(/[?.!]+$/,'').trim();
   // Strip speech fillers and punctuation while retaining names, payment
   // methods, dates and other qualifiers that disallow an outlet-wide result.
-  const comparison = q.replace(/[?,—–]/g,' ').replace(/\b(?:uh+|um+|erm+|actually)\b/g,' ')
+  const comparison = q.replace(/[?,\u2014\u2013]/g,' ').replace(/\b(?:uh+|um+|erm+|actually)\b/g,' ')
     .replace(/\s+/g,' ').replace(/\bor like by (employee|cashier)$/,'by $1')
     .replace(/ +$/,'').replace(/\b(?:today|yesterday)['’]s\b/g, value=>value.slice(0,-2));
   if (/\b(?:compare|comparison|across|among|beech)\b/.test(comparison) &&

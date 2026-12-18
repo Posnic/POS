@@ -1,3 +1,4 @@
+/* global Node, axe, document, innerWidth, location, window */
 'use strict';
 const fs = require('node:fs');
 const assert = require('node:assert/strict');

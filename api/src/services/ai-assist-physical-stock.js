@@ -35,10 +35,10 @@ async function authorize(req,prefs,write){
 function reportedDamage(text) {
   if (/\b(?:if|or|unless|not|never|don't|instead|tomorrow|except|mat|nahi)\b|नहीं|வேண்டாம்|\?/iu.test(text)) return null;
   const q=text.replace(/^(?:so|well|uh|um)[,\s]+/i,'')
-    .replace(/\s*[—,]\s*(?:uh|um|right)\s*[—,]\s*/gi,' ')
-    .replace(/^(?:we had|there was)\s+(?:some\s+)?damage[,\s—:-]+/i,'');
+    .replace(/\s*[\u2014,]\s*(?:uh|um|right)\s*[\u2014,]\s*/gi,' ')
+    .replace(/^(?:we had|there was)\s+(?:some\s+)?damage[,\s\u2014:-]+/i,'');
   const entry=/^(?:document|report|log|record|note)(?:\s+that)?\s+(\d+(?:\.\d{1,3})?)\s+(.+?)\s+(?:(?:was|were|got|is|are)\s+)?(?:broken|damaged|lost (?:due to|because of) damage)$/i.exec(q);
-  const trailing=/^(\d+(?:\.\d{1,3})?)\s+(.+?)\s+(?:was|were|got|is|are)\s+(?:broken|damaged)[,\s—:-]+(?:need to\s+)?(?:record|document|log|write off)\s+(?:the\s+)?(?:damage|loss|it)$/i.exec(q);
+  const trailing=/^(\d+(?:\.\d{1,3})?)\s+(.+?)\s+(?:was|were|got|is|are)\s+(?:broken|damaged)[,\s\u2014:-]+(?:need to\s+)?(?:record|document|log|write off)\s+(?:the\s+)?(?:damage|loss|it)$/i.exec(q);
   const hindi=/^(\d+(?:\.\d{1,3})?)\s+(?:damaged|broken|खराब)\s+(.+?)\s+(?:ka|ki|का|की)\s+(?:loss|damage|नुकसान)\s+(?:record|दर्ज)\s+(?:karo|kijiye|करें|करो)$/iu.exec(q);
   const tamil=/^(\d+(?:\.\d{1,3})?)\s+(?:சேதமடைந்த|உடைந்த)\s+(.+?)(?:[-\s]+(?:வை|ஐ))?\s+(?:இழப்பாக|சேதமாக)\s+பதிவு\s+(?:செய்யவும்|செய்|செய்யுங்கள்)$/u.exec(q);
   const match=entry||trailing||hindi||tamil;

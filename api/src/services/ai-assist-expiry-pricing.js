@@ -9,7 +9,7 @@ const advice=/\b(?:discounts?|mark[ -]?downs?|mark down|lower (?:our |the )?pric
 const dated=/\b(?:expir(?:e[ds]?|y|ing|ation)|best[ -]before|use[ -]by|sell[ -]by|shelf life)\b/i;
 // First recognize the entire percentage expression, including invalid values.
 const floorPattern=/(\d+(?:[.,]\d+)?)\s*(?:%|percent)\s*(?:gross |profit )?margin\b/i;
-const followFloor=/^(?:(?:what about|how about|try|keep|use|at|a|with) )*[\d.,+\-−–—\s]+(?:(?:to|e)\s*[\d.]+ *)?(?:%|percent) (?:gross |profit )?margin[?.!]*$/i;
+const followFloor=/^(?:(?:what about|how about|try|keep|use|at|a|with) )*[\d.,+\-−\u2013\u2014\s]+(?:(?:to|e)\s*[\d.]+ *)?(?:%|percent) (?:gross |profit )?margin[?.!]*$/i;
 
 function request(text,prior,period,branchId) {
   // Coupon dates describe the offer itself, independently of stock shelf life.
@@ -23,7 +23,7 @@ function request(text,prior,period,branchId) {
     advice.test(text) && /\b(them|these|those|this stock|these items)\b/i.test(text));
   if(!repeat && !(advice.test(text) && dated.test(text)))return;
   if(floor && (!/^\d{1,2}(?:\.\d{1,2})?$/.test(floor[1]) ||
-    /(?:[\d+\-−–—/]|[\d.]\s*to|\d[.,])\s*$/i.test(text.slice(0,floor.index)) ||
+    /(?:[\d+\-−\u2013\u2014/]|[\d.]\s*to|\d[.,])\s*$/i.test(text.slice(0,floor.index)) ||
     /[\p{L}_.,]$/u.test(text.slice(0,floor.index))))
     return {problem:'Enter one margin between 0.01% and 99.99%, for example 25.5% margin.'};
   const bps=floor?Math.round(Number(floor[1])*100):repeat && prior.margin_bps || 2500;

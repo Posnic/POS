@@ -1,3 +1,4 @@
+/* global $, PosnicPro, axe, document, evidenceResult, innerWidth, location, requestAnimationFrame, window */
 'use strict';
 // ASSIST_TILL_DIR enables the isolated checkout matrix in workflows.test.cjs.
 // Set ASSIST_BROWSER_BIN to use a locally installed Chromium-family browser.
@@ -45,9 +46,9 @@ exports.check=async function({url,token,branch,instruction,db,scope,device,nativ
 fs.mkdirSync(dir,{recursive:true});
 const [width,height,mode]=device.split('-');
 const viewport={width:+width,height:+height,isMobile:+width<1024,hasTouch:+width<=1024};
-let browser;
+
 const file=stage=>path.join(dir,'Till-'+device+'-'+stage);
-async function widget(target,options,body,event) {
+async function widget(browser,target,options,body,event) {
   const page=await browser.newPage();
   page.setDefaultTimeout(9000);
   try{
@@ -353,10 +354,10 @@ async function widget(target,options,body,event) {
 }
 
 
- browser=await puppeteer.launch({headless:true,executablePath:process.env.ASSIST_BROWSER_BIN||undefined});
+ const browser=await puppeteer.launch({headless:true,executablePath:process.env.ASSIST_BROWSER_BIN||undefined});
  try{
   const event={device,viewport};
-  await widget(url,{headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'}},{question:instruction},event);
+  await widget(browser,url,{headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'}},{question:instruction},event);
   const bills=await db.collection('sales').find(scope).toArray();
   rawAssert.equal(bills.length,1);
   const b=bills[0];
