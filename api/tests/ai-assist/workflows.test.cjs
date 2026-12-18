@@ -26540,6 +26540,82 @@ test('approval readback recovers the exact committed supplier event without appr
   assert.deepEqual(await read(),stored);
 });
 
+if(process.env.SUPPLIER_RETURN_HANDSET)test('mobile supplier return verifies credit and recovers a committed return without resubmission',async t=>{
+  const dir=process.env.SUPPLIER_RETURN_HANDSET;
+  await call(assistant+'preferences',{method:'PUT',body:{allowed_actions:['purchase_return']}});
+  const sku=await item('FILTER-TEA',{name:'Filter tea',available_quantity:12});
+  const receipts=db.collection('receivings');
+  await db.collection('branches').updateOne({_id:branch},{$set:{stock_management:true}});
+  const shop=require('../../src/utils/mobile-shop-id')(license),rows=[];
+  const snapshot=async()=>({
+    stock:(await db.collection('items').findOne({_id:sku})).available_quantity,
+    quotes:await db.collection('quotes').countDocuments(scope),
+    movements:await db.collection('stocklogs').countDocuments({branch_id:branch,view_item_id:sku}),
+    sales:await db.collection('sales').countDocuments(scope),
+    payments:await db.collection('transaction').countDocuments(scope),
+  });
+  for(const width of [320,390,768,1024]){
+    const number='MOB-'+width;
+    const {insertedId}=await receipts.insertOne({...scope,receiving_id:number,supplier_name:'Lake Foods',
+      currency_code:'KWD',currency_digits:3,date:new Date(),receiving_status:'Received',balance:1.125,due_amount:1.125,
+      items:[{item_id:String(sku),item_name:'Filter tea',item_quantity:3,item_price:3.333,total_amount:10}]});
+    const trace=[],before=await snapshot(),question='Return two filter tea from purchase '+number;
+    let id,returnId;
+    const {page,login,btn}=await handsetFixture(t,width,async(route,request,pathname)=>{
+      const pairing=request.headers()['x-posnic-assist-scope'];
+      assert.equal(pairing,[shop,branch,owner].join('.'));
+      const res=await nativeFetch(url+pathname,{method:request.method(),body:request.postData()||undefined,
+        headers:{authorization:'Bearer '+token,'content-type':'application/json','x-posnic-assist-scope':pairing}});
+      const json=await res.json();
+      if(pathname.endsWith('/ask'))id=json.data.purchase_action_id;
+      if(pathname.includes('/actions/')){
+        trace.push(request.method());
+        if(pathname.endsWith('/confirm')){
+          returnId=json.data.output.return_id;
+          if(width!==320)return route.fulfill({status:504,json:{}});
+        }else if(width===390&&trace.length===2)return route.fulfill({status:503,json:{}});
+      }
+      return route.fulfill({status:res.status,json});
+    },String(branch),{id:shop,staffId:String(owner)});
+    await login();
+    await page.getByTestId('assist-question').fill(question);
+    await btn('Send').click();
+    const card=page.getByTestId('supplier-return-review');
+    try{
+      await card.waitFor();
+      const preview=await card.innerText();
+      for(const term of [number,'Filter tea','KWD','6.667','1.125','5.542','0.000'])assert.ok(preview.includes(term),term);
+      assert.deepEqual(await snapshot(),before);
+      assert.equal((await receipts.findOne({_id:insertedId})).items_return,undefined);
+      const button=page.getByTestId('assist-return-confirm');
+      await button.scrollIntoViewIfNeeded();
+      await page.screenshot({path:path.join(dir,'review-'+width+'.png')});
+      await button.dblclick();
+      if(width===390)await btn('Refresh').click();
+      const done=page.getByText('Done · Return purchase '+number+' · KWD',{exact:true});
+      await done.scrollIntoViewIfNeeded();
+      await page.screenshot({path:path.join(dir,'saved-'+width+'.png')});
+      assert.deepEqual(trace,width===320?['POST']:width===390?['POST','GET','GET']:['POST','GET']);
+      const after=await snapshot();
+      assert.deepEqual(after,{...before,stock:before.stock-2,movements:before.movements+1});
+      assert.equal(await db.collection('ask_posnic_audit').countDocuments({_id:'action_confirmed:'+id}),1);
+      const saved=await receipts.findOne({_id:insertedId});
+      assert.equal(saved.items_return.length,1);
+      const event=saved.items_return[0].returnArray;
+      assert.equal(String(event.returnObjId),returnId);
+      assert.equal(event.assist_action_id,id);
+      const actual={remaining:saved.items[0].item_quantity,balance:saved.balance,due:saved.due_amount,
+        credit:saved.items_return_total,applied:event.applied_to_balance,excess:event.excess_credit};
+      const expected={remaining:1,balance:0,due:0,credit:6.667,applied:1.125,excess:5.542};
+      assert.deepEqual(actual,expected);
+      rows.push({width,question,preview,trace,before,after,number,audit:1,actual,expected});
+    }catch(error){
+      console.log(width,trace,(await page.locator('body').innerText()).slice(-500));
+      throw error;
+    }finally{await page.close();}
+  }
+  fs.writeFileSync(path.join(dir,'returns.json'),JSON.stringify(rows,null,2));
+});
 if(process.env.QUOTE_HANDSET)test('mobile quotation checks tax and recovers a committed draft without resubmission',async t=>{
   const dir=process.env.QUOTE_HANDSET;
   await call(assistant+'preferences',{method:'PUT',body:{allowed_actions:['sale_draft']}});
