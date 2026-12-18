@@ -45,7 +45,7 @@ node --test --test-name-pattern="mobile budget against isolated POS API" api/tes
 Build the matching Mobile-App checkout with `npm run build:web` before starting the POS test.
 Once ready.json appears, set MOBILE_BUDGET_DIR to the printed path in a second shell
 in Mobile-App. Set POSNIC_PREVIEW_PORT to an unused port and BUDGET_WIDTH to 320, 390
-or 768. Run `npm run test:e2e -- tests/e2e/assistBudget.spec.ts` within five minutes.
+or 768. Run `npm run test:e2e -- tests/e2e/assistBudget.spec.ts` within fifteen minutes.
 Use a fresh fixture per width. Unset ASSIST_MOBILE_BUDGET and ASSIST_ANDROID_PROOF
 before running unrelated tests.
 
@@ -53,3 +53,26 @@ The test routes mobile API calls to the local fixture, signs in and edits the pl
 The API test checks for unchanged stock and order counts before allowing the approval
 step. After approval, verified.json must contain only the two expected drafts at INR 160
 and INR 180 and unchanged stock. Check both processes for success.
+
+### Native Android purchase budget
+
+Use the same empty-directory setup and POS command above with
+`$env:ASSIST_ANDROID_BUDGET = '1'` and `$env:ASSIST_MOBILE_BUDGET = '1'`.
+This uses INR for keyboard entry. Use a dedicated test emulator with a matching
+native Mobile-App build. Connect to the fixture using the port forwarding and
+test account described above. Do not run the web test on this same fixture.
+
+1. Send the exact question from ready.json. Capture the plan. Set Milk to 0,
+   Tea to 4 and Coffee to 5. Check that ₹460 exceeds ₹350 and Review is disabled.
+2. Select Fit to budget and check 0, 4, 3 and ₹340. Undo must restore 0, 4, 5.
+   Apply again and select Review. Capture each state.
+3. Verify the two supplier drafts at ₹160 and ₹180. Create an empty file
+   named `preview` in the evidence directory. Wait for `checked` before saving.
+4. Select Save purchase drafts once. Record the displayed order numbers.
+   Create `finish` and compare both numbers with evidence.refs in verified.json.
+   The test must pass. It checks persisted quantities, one shared approval and
+   exactly one matching audit event with the correct operator, license and outlet.
+   It compares stock quantities and record counts for payments, receivings,
+   stock logs, inventory operations, expenses and sales at all three stages.
+5. Remove the fixture port mapping and unset the three test environment variables.
+   To interrupt a pending fixture, create `abort` in its evidence directory.

@@ -45328,13 +45328,18 @@ if(process.env.ASSIST_ANDROID_PROOF)test(process.env.ASSIST_MOBILE_BUDGET==='1'?
     await db.collection('users').updateOne({_id:owner},{$set:{
       'access.dashboard.financials':true,'access.report.read':true,'access.receiving':{read:true,write:true}
     }});
-    const {products,question}=await budgetFixture(t);
+    const {products,question:original}=await budgetFixture(t);
+    // Android's shell input method accepts ASCII currency codes.
+    const question=process.env.ASSIST_ANDROID_BUDGET==='1'?original.replace('₹','INR '):original;
     const orders=db.collection('purchase_orders');
     const state=async()=>({orders:await orders.countDocuments(scope),
+      // Each isolated run owns the entire database, including records without an outlet ID.
+      effects:Object.fromEntries(await Promise.all(['payments','receivings','stocklogs','inventory_operations','expenses','sales']
+        .map(async name=>[name,await db.collection(name).countDocuments({})]))),
       stock:await Promise.all(products.map(async _id=>(await db.collection('items').findOne({_id})).available_quantity))});
     const before=await state();
     fs.writeFileSync(path.join(dir,'ready.json'),JSON.stringify({url,question}));
-    const until=Date.now()+300000;
+    const until=Date.now()+900000;
     const wait=async name=>{
       while(!fs.existsSync(path.join(dir,name)) && Date.now()<until){
         if(fs.existsSync(path.join(dir,'abort')))assert.fail('Mobile review aborted');
@@ -45348,14 +45353,36 @@ if(process.env.ASSIST_ANDROID_PROOF)test(process.env.ASSIST_MOBILE_BUDGET==='1'?
     fs.writeFileSync(path.join(dir,'checked'),'1');
     await wait('finish');
     const after=await state();
-    assert.deepEqual(after,{orders:2,stock:before.stock});
+    assert.deepEqual(after,{...before,orders:2});
     const saved=await orders.find({...scope,status:'draft'}).sort({grand_total:1}).toArray();
     const actual=saved.map(o=>[String(o.items[0].item_id),o.items[0].qty_ordered,o.grand_total,o.items.length]);
     assert.deepEqual(actual,[[String(products[0]),4,4*40,1],[String(products[1]),3,3*60,1]]);
-    const calls=fs.readFileSync(path.join(dir,'trace.jsonl'),'utf8').trim().split('\n').map(JSON.parse)
-      .filter(r=>r.route.startsWith('/ask-posnic/actions/'));
+    const trace=fs.readFileSync(path.join(dir,'trace.jsonl'),'utf8').trim().split('\n').map(JSON.parse);
+    const calls=trace.filter(r=>r.route.startsWith('/ask-posnic/actions/'));
+    assert.deepEqual(trace.filter(r=>r.route==='/ask-posnic/ask').map(r=>r.question),[question]);
+    assert.deepEqual(calls.map(r=>r.status),[201,200]);
+    const action=saved[0].ask_posnic_action_id;
+    assert.match(action,/^[a-f0-9]{24}$/);
+    assert.ok(saved.every(row=>row.ask_posnic_action_id===action));
+    const refs=saved.map(row=>({id:String(row._id),po_id:row.po_id}));
+    assert.equal(new Set(refs.map(row=>row.po_id)).size,2);
+    const audits=await db.collection('ask_posnic_audit').find({event:'action_confirmed','detail.draft_id':action}).toArray();
+    assert.equal(audits.length,1);
+    const [audit]=audits;
+    assert.equal(audit.branch_id,String(branch));
+    assert.equal(audit.license,String(license));
+    assert.equal(audit.user_id,String(owner));
+    assert.equal(audit.detail.type,'purchase_order');
+    const byId=(a,b)=>a.id.localeCompare(b.id);
+    assert.deepEqual(audit.detail.output.purchase_orders.map(({id,po_id})=>({id,po_id})).sort(byId),[...refs].sort(byId));
+    const draft=await db.collection('ask_posnic_action_drafts').findOne({_id:new ObjectId(action)});
+    assert.equal(draft.status,'completed');
+    assert.deepEqual(draft.payload.budget.quantities,[0,4,3]);
+    assert.equal(draft.payload.budget.limit,35000);
+    const evidence={action,refs,confirmed:audit.at,event:audit.event,operatorMatched:true,outletMatched:true,
+      quantities:draft.payload.budget.quantities,limit:draft.payload.budget.limit};
     assert.deepEqual(calls.map(c=>c.route),['/ask-posnic/actions/draft','/ask-posnic/actions/confirm']);
-    fs.writeFileSync(path.join(dir,'verified.json'),JSON.stringify({question,before,preview,after,actual,calls},null,2));
+    fs.writeFileSync(path.join(dir,'verified.json'),JSON.stringify({question,before,preview,after,actual,calls,evidence},null,2));
     return;
   }
   if(process.env.ASSIST_ANDROID_CHECKOUT==='1')return androidCheckout(dir);
