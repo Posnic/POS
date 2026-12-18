@@ -316,6 +316,16 @@ async function importBundle(req, bundle) {
   return { imported };
 }
 
+// Resolve conflicting exact answers independently of cursor order and batch size.
+function preferFaq(candidate, current) {
+  if (!current) return true;
+  const local = doc => doc.origin !== 'posnic-intranet';
+  if (local(candidate) !== local(current)) return local(candidate);
+  const published = doc => new Date(doc.published_at ?? doc.updated_at ?? doc.created_at).getTime() || 0;
+  const difference = published(candidate) - published(current);
+  return difference ? difference > 0 : String(candidate._id) > String(current._id);
+}
+
 async function retrieve(req, question, limit = 3) {
   const s = scope(req);
   if (privateCredentialQuestion(question)) return [];
@@ -336,15 +346,23 @@ async function retrieve(req, question, limit = 3) {
     }
   }
   let added = 0;
+  let faq;
+  const normalized = normalizeQuestion(question);
   for await (const doc of cursor) {
+    if (doc.kind === 'faq' && normalizeQuestion(doc.title) === normalized) {
+      if (typeof doc.content !== 'string' || !doc.content.trim() || !preferFaq(doc, faq?.source)) continue;
+      const [match] = rank([doc], question, 1);
+      if (match?.exact) faq = { source: doc, match };
+    }
+    if (faq) continue;
     batch.push(doc);
     if (++added < 500) continue;
     rankBatch();
-    if (lexical[0]?.exact) return lexical.slice(0, 1);
     const keep = new Set(lexical.map(match => match.document_id));
     batch = batch.filter(source => keep.has(String(source._id)));
     added = 0;
   }
+  if (faq) return [faq.match];
   if (added) rankBatch();
   if (!lexical.length) lexical = related;
   if (lexical[0]?.exact || lexical[0]?.manual) return lexical.slice(0, 1);

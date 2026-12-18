@@ -90,6 +90,24 @@ describe('Search across published cloud and shop sources', () => {
     ], 3)).toEqual([]);
   });
 
+  test('exact FAQ priority is stable across cursor orders and equal publication times', async () => {
+    const question = 'Who approves a refund?';
+    const faq = { title: question, kind: 'faq', published_at: new Date(1000) };
+    const sources = [
+      { ...faq, _id: '9', origin: 'posnic-intranet', content: 'Supervisor', published_at: new Date(3000) },
+      { ...faq, _id: '8', content: 'Cashier', published_at: new Date(999), updated_at: new Date(4000) },
+      { ...faq, _id: '1', content: 'Manager' },
+      { ...faq, _id: '2', content: 'Owner' },
+      { ...faq, _id: '3', content: '  ' },
+    ];
+    for (const rows of [sources, [...sources].reverse()]) {
+      BaseModel.prototype.getCollection = jest.fn().mockResolvedValue({ find: () => rows });
+      expect(await platform.retrieve(req, 'Who approves a REFUND')).toEqual([
+        expect.objectContaining({ exact: true, document_id: '2', text: 'Owner' }),
+      ]);
+    }
+  });
+
   test('topic search cannot displace a later exact FAQ', async () => {
     async function* find() {
       yield { _id: 'guide', title: 'Access', content: 'Review employee permissions.' };
@@ -278,6 +296,16 @@ describe('AI Assist capability policy', () => {
     }
   });
 
+  test.each(['stock_count', 'sale_draft'])('%s cannot verify a missing approval or malformed saved line', type => {
+    const { matchesApprovedRows } = require('../../../src/services/ask-posnic-action-identity');
+    const item = { item_id: 'product', expected_quantity: 7, qty: 1, unit_price: 3 };
+    const row = { quote_id: 'quote', items: [item] };
+    const key = type === 'stock_count' ? 'items' : 'lines';
+    expect(matchesApprovedRows({ type }, row)).toBe(false);
+    expect(matchesApprovedRows({ type, payload: { [key]: [null] } }, row)).toBe(false);
+    expect(matchesApprovedRows({ type, payload: { [key]: [item] } }, { ...row, items: [null] })).toBe(false);
+  });
+
   test('confirmed-action telemetry counts only the first audit projection, including recovery replays', async () => {
     const BaseModel = require('../../../src/models/base.model');
     const metrics = require('../../../src/services/ask-posnic-metrics.service');
@@ -289,6 +317,7 @@ describe('AI Assist capability policy', () => {
       _id: 'aaaaaaaaaaaaaaaaaaaaaaaa',
       type: 'stock_count',
       status: 'completed',
+      payload: { items: [{ item_id: 'product', expected_quantity: 7 }] },
       output: { private: 'business output' },
     };
     BaseModel.prototype.getCollection = jest.fn(async (name) =>
@@ -296,7 +325,7 @@ describe('AI Assist capability policy', () => {
         ? { updateOne }
         : {
             findOne: async () =>
-              name === 'ask_posnic_action_drafts' ? draft : { _id: 'saved-count' },
+              name === 'ask_posnic_action_drafts' ? draft : { _id: 'saved-count', items: [{ item_id: 'product', expected_quantity: 7 }] },
           }
     );
     const actor = {

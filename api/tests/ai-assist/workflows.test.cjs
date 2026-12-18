@@ -454,6 +454,54 @@ test('source status requires fresh review and updates both indexing queues with 
     JSON.stringify({rejected,checks},null,2));
 });
 
+test('published FAQ answers prefer current shop policy across library pages and fall back after retirement',async t=>{
+  await setMode('ask');
+  const docs=db.collection('ask_posnic_documents'),group=new ObjectId();
+  t.after(()=>docs.deleteMany({group}));
+  const question='How do I use the winter catalogue?';
+  function source(content,day,fields={}){
+    const date=new Date(Date.UTC(2025,0,day));
+    return {_id:new ObjectId(),group,license:String(license),title:question,kind:'faq',status:'published',
+      visibility:'customer',content,revision:1,chunks:[content],published_at:date,updated_at:date,...fields};
+  }
+  const central=source('Check the seasonal product guide.',5,{origin:'posnic-intranet'});
+  const older=source('Use the catalogue at the front desk.',1);
+  const latest=source('Ask the floor supervisor for the winter price list.',2,{title:question.toUpperCase()});
+  await docs.insertMany([central,...Array.from({length:500},(_,i)=>source('Close the drawer.',1,{title:'Checklist '+i})),
+    latest,older,source('Draft policy',3,{status:'draft'}),source('Private policy',4,{visibility:'internal'}),
+    source('Another shop',6,{license:String(new ObjectId())})]);
+  const results=[];
+  const check=async expected=>{
+    const {answer,mode,citations,verified}=await post('ask',{question},{bearer:staffToken});
+    assert.equal(answer,expected.content);
+    assert.equal(mode,'exact_faq');
+    assert.equal(verified,true);
+    assert.equal(citations.length,1);
+    assert.equal(citations[0].title,expected.title);
+    results.push({answer,mode,citations,verified});
+  };
+  const status=async (doc,status)=>{
+    const target=assistant+'documents/'+doc._id;
+    const review=await call(target+'?review=1');
+    await call(target+'/status',{method:'PATCH',body:{status,review_version:review.review_version}});
+  };
+  await check(latest);
+  const dir=process.env.ASSIST_LIBRARY_WEB;
+  if(dir)for(const width of [320,390,768,1440]){
+    const {page,panel}=await openReviewWidget(t,width,dir,question,false);
+    await page.waitForFunction(text=>document.body.innerText.includes(text),{},latest.content);
+    await panel.screenshot({path:path.join(dir,'FAQ-'+width+'.png')});
+    await page.close();
+  }
+  await status(latest,'retired');
+  await check(older);
+  await status(older,'retired');
+  await check(central);
+  await status(older,'published');
+  await check(older);
+  if(process.env.ASSIST_KNOWLEDGE_PROOF)fs.writeFileSync(path.join(process.env.ASSIST_KNOWLEDGE_PROOF,'precedence.json'),
+    JSON.stringify({question,results},null,2));
+});
 test('knowledge review applies one decision per displayed version and rejects stale approval',async()=>{
   await setMode('ask');
   const docs=db.collection('ask_posnic_documents');

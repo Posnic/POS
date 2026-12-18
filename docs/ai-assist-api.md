@@ -39,6 +39,8 @@ For document-assisted drafts, send the same selection as `assist_model` to `POST
 
 Use `GET /ask-posnic/documents?library=shop` for the shop's own sources and `GET /ask-posnic/documents?library=shared` for imported Posnic guides. Both use the signed-in shop. The shared list covers guides already imported into this shop. It does not query the Intranet directly.
 
+When a help question matches several FAQ titles after normalization, AI Assist prefers a published shop answer over an imported guide. Within each library the most recent publication wins, with the highest document ID breaking ties. Only customer-visible sources qualify. Retiring an answer lets the next eligible FAQ take its place on the next lookup.
+
 Each page returns up to eight source summaries in `data`, ordered by descending document ID. When `next` contains an ID, pass it as `before` on the next request. Stop at `next: null`. Keep a separate cursor history for each library. To filter titles, add a URL-encoded `search` value of up to 120 characters. Search ignores case and treats punctuation literally. Reset both cursor histories when the search or signed-in context changes.
 
 For example, `GET /ask-posnic/documents?library=shop&search=Tea%20%5B500%5D` finds shop titles containing “Tea [500]”. The legacy request without query parameters still returns at most 200 recently updated sources across both libraries.

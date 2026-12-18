@@ -112,13 +112,14 @@ function matchesApprovedRows(draft,row) {
   if (draft.type==='purchase_order') return matchesPurchase(draft.payload?.orders?.[row.ask_posnic_step],row);
   if (!['sale_draft','stock_count'].includes(draft.type)) return true;
   const quote = draft.type === 'sale_draft';
-  const approved = quote ? draft.payload.lines : draft.payload.items;
-  if (!Array.isArray(row.items) || !row.items.length || row.items.length !== approved?.length) return false;
+  const approved = quote ? draft.payload?.lines : draft.payload?.items;
+  if (!Array.isArray(approved)) return false;
+  if (!Array.isArray(row.items) || !row.items.length || row.items.length !== approved.length) return false;
   if (quote && (!row.quote_id || row.total !== draft.payload.total ||
       row.tax_total !== draft.payload.tax_total || String(row.customer_id || '') !== String(draft.payload.customer_id || ''))) return false;
   return row.items.every((item,i)=>{
     const line = approved[i];
-    if (!item.item_id || String(item.item_id)!==String(line.item_id)) return false;
+    if (!item?.item_id || !line?.item_id || String(item.item_id)!==String(line.item_id)) return false;
     return quote ? item.qty===Number(line.qty) && item.unit_price===Number(line.unit_price) :
       item.expected_quantity===Number(line.expected_quantity);
   });
