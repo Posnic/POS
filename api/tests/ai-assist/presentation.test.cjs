@@ -147,6 +147,81 @@ test('stock valuation enforces amount precision and item bindings before renderi
  assert.deepEqual(errors,[]);
 });
 
+test('report units stay distinct in live replies, saved reports and CSV',async t=>{
+ const {checkReportViews}=require('../../src/services/ai-assist-capability-contract');
+ const {reportCapabilities}=require('../../src/services/ai-assist-report-capabilities');
+ const view={version:1,title:'Sales by category',columns:['Category','Sales (KWD)','Share (%)','Units sold'],
+  currency:'KWD',currencyColumn:1,percentageColumn:2,currencyDigits:3,chartColumn:1,rows:[['Tea',1.125,75,3],['Rice',0.375,25,1]]};
+ const patches=[{percentageColumn:1},{currencyColumn:2},{percentageColumn:4},{currencyColumn:4},
+  {currencyColumn:0},{percentageColumn:-1},{currencyColumn:'1'},{percentageColumn:1.5},
+  {currencyDigits:-1},{currencyDigits:5},{currencyDigits:'3'},{columns:['Category','  ','Share (%)','Units sold']}];
+ const reply={intent:'category_performance',answer:'Amounts verified',scope:{branch_id:'test-outlet'},presentation:view};
+ const failures=patches.map(p=>({...reply,answer:'Invalid figures',presentation:{...view,...p}}));
+ const browser=await puppeteer.launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN});
+ t.after(()=>browser.close());
+ const dir=process.env.REPORT_UNITS;
+ const save=(key,data)=>{if(dir)require('node:fs').writeFileSync(path.join(dir,key+'.json'),JSON.stringify(data,null,2));};
+ for(const width of [320,390,768,1440]){
+  const {page,panel,ask}=await presentationFixture(browser,{width,height:800});
+  const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  const state=()=>page.$eval(panel,el=>({
+   withheld:[...el.querySelectorAll('.assist-answer')].filter(x=>x.textContent.includes('Some report sections')).length,
+   leaked:el.textContent.includes('Invalid figures'),
+   cells:[...el.querySelectorAll('.assist-business-report td')].map(x=>x.textContent),
+   downloads:[...el.querySelectorAll('button')].filter(b=>b.textContent==='Download full CSV').length,
+   overflow:el.scrollWidth-el.clientWidth
+  }));
+  const capture=async name=>{if(dir)await (await page.$(panel)).screenshot({path:path.join(dir,name+'-'+width+'.png')});};
+  for(const [i,f] of failures.entries())await ask('Review report '+i,f);
+  const rejected=await state();
+  save('rejected-'+width,rejected);await capture('withheld');
+  assert.deepEqual(rejected,{withheld:failures.length,leaked:false,cells:[],downloads:0,overflow:0});
+  await ask('Show sales by category',reply);
+  const showTable=()=>page.evaluate(()=>document.querySelector('.assist-business-report [data-display="table"]')?.click());
+  await showTable();
+  const restored=await state();
+  assert.deepEqual(restored,{...rejected,cells:['Tea','1.125','75%','3','Rice','0.375','25%','1'],downloads:1});
+  const paneOverflow=await page.$eval('.assist-business-report .assist-data-pane',el=>el.scrollWidth-el.clientWidth);
+  assert.equal(paneOverflow,0);
+  await page.$eval('.assist-business-report',el=>el.scrollIntoView({block:'center'}));
+  await capture('correct');
+  await page.evaluate(()=>{
+   const create=URL.createObjectURL.bind(URL);
+   URL.createObjectURL=b=>{b.text().then(s=>window.unitsCSV=s);return create(b)};
+  });
+  await page.$eval(panel+' button::-p-text(Download full CSV)',b=>b.click());
+  await page.waitForFunction(()=>window.unitsCSV);
+  const csv=await page.evaluate(()=>window.unitsCSV);
+  assert.deepEqual(csv.replaceAll('"','').trim().split(/\r?\n/).slice(1),['KWD,Tea,1.125,75,3','KWD,Rice,0.375,25,1']);
+  await page.evaluate(({failures,reply})=>{
+   const prior=PosnicPro.request;
+   PosnicPro.request=(o,ok,...args)=>{
+    if(o.url==='ask-posnic/history?page=1')return ok({type:'success',data:[{id:'saved',title:'Saved report'}]});
+    if(o.url==='ask-posnic/history/saved')return ok({type:'success',data:{_id:'saved',
+      messages:[...failures,reply].map(payload=>({role:'assistant',payload}))}});
+    return prior(o,ok,...args);
+   };
+  },{failures,reply});
+  await page.click(panel+' [data-do=history]');
+  await (await page.waitForSelector('[data-chat=saved]',{visible:true})).click();
+  await page.waitForFunction(()=>!document.querySelector('.assist-question')&&document.querySelector('.assist-business-report'));
+  await showTable();
+  const history=await state();assert.deepEqual(history,restored);assert.deepEqual(errors,[]);
+  save('units-'+width,{width,rejected,restored,history,csv,errors,paneOverflow});
+  await page.close();
+ }
+ const registry=[];
+ for(const [name,{intent}] of Object.entries(reportCapabilities)){
+  for(const digits of [0,2,3,4])checkReportViews({intent,presentation:{...view,currencyDigits:digits,rows:[['Tea',3,75,3],['Rice',1,25,1]]}});
+  for(const {presentation} of failures){
+   assert.throws(()=>checkReportViews({intent,presentation}),{code:'ASSIST_INVALID_REPORT'},name);
+   assert.throws(()=>checkReportViews({intent,presentations:[view,presentation]}),{code:'ASSIST_INVALID_REPORT'},name);
+  }
+  registry.push({name,intent,accepted:4,rejected:failures.length*2});
+ }
+ save('matrix',{registry,reply,patches});
+});
+
 test('report contract rejects incomplete primary and valuation views before summary, actions and history',async t=>{
  const {checkReportViews}=require('../../src/services/ai-assist-capability-contract');
  const {reportCapabilities}=require('../../src/services/ai-assist-report-capabilities');

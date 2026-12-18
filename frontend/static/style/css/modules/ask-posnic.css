@@ -1369,6 +1369,16 @@
 }
 #ai-assist-chat .assist-task-directory .assist-report-filter input { min-height:44px; }
 .assist-data-pane table { width: 100%; border-collapse: collapse; }
+@container (max-width: 360px) {
+    .assist-data-pane .assist-unit-summary th:first-child { width: 28%; }
+    .assist-data-pane .assist-unit-summary :is(th,td) {
+        padding: 9px 2px;
+        font-size: 12px;
+        line-height: 1.5;
+        font-variant-numeric: tabular-nums;
+        overflow-wrap: anywhere;
+    }
+}
 .assist-data-pane :is(th, td) { padding: 8px 6px; border-bottom: 1px solid var(--bs-border-color, #cbd5e1); text-align: end; }
 .assist-data-pane :is(th, td):first-child,
 .assist-data-pane .assist-catalog-table :is(th, td) { text-align: start; }

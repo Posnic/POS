@@ -1742,8 +1742,13 @@ $(function () {
     function reportMetadata(view) {
       if (!view || (view.note!==undefined && typeof view.note!=='string') ||
           (view.paginate!==undefined && typeof view.paginate!=='boolean')) return false;
-      if (view.chartColumn!=null && (!Number.isInteger(view.chartColumn) ||
-          view.chartColumn<1 || !(view.chartColumn<view.columns?.length))) return false;
+      // A column cannot be both money and a percentage. The table and CSV
+      // would otherwise interpret the same number in different units.
+      for (const column of [view.chartColumn, view.currencyColumn, view.percentageColumn]) {
+        if (column!=null && (!Number.isInteger(column) || column<1 || !(column<view.columns?.length))) return false;
+      }
+      if (view.currencyColumn!=null && (view.currencyColumn===view.percentageColumn ||
+          !Number.isInteger(view.currencyDigits) || view.currencyDigits<0 || view.currencyDigits>4)) return false;
       return view.stats===undefined || (Array.isArray(view.stats) && view.stats.length<=8 &&
         view.stats.every(pair=>Array.isArray(pair) && pair.length===2 &&
           typeof pair[0]==='string' && !!pair[0].trim() &&
@@ -1796,7 +1801,7 @@ $(function () {
         const width=adjustments ? (report.employee_ids?.length ? 11 : 9) : 8;
         const text=value=>typeof value==='string' && !!value.trim();
         return reportMetadata(view) && view.version===1 && text(view.title) && Array.isArray(view.columns) &&
-            view.columns.length>=2 && view.columns.length<=width && view.columns.every(label=>typeof label==='string') &&
+            view.columns.length>=2 && view.columns.length<=width && view.columns.every(text) &&
             Array.isArray(view.rows) && view.rows.length<=limit && catalogPreview(view,report) && (view.rows.length>0 || text(view.note)) &&
             view.rows.every(row=>Array.isArray(row) && row.length===view.columns.length &&
                 row.every(value=>value===null || typeof value==='string' || Number.isFinite(value)));
@@ -1826,6 +1831,7 @@ $(function () {
         }
     }
     function reportProblem(reply){
+        if(reply.intent==='stock_ageing')return i18n.t('lang_assist_age_inconsistent','Inventory ageing unavailable. The stock values or product counts could not be verified. Run the report again.');
         if(reply.intent==='sales_forecast' || reply.presentation?.projection ||
             (Array.isArray(reply.presentations) && reply.presentations.some(v=>v?.projection)))
             return i18n.t('lang_assist_forecast_inconsistent','Forecast unavailable because the report data is inconsistent. Run the report again.');
@@ -2218,6 +2224,8 @@ $(function () {
                 return;
             }
             const table = $('<table>').attr('aria-label', view.title).appendTo(pane);
+            if (view.columns.length===4 && view.currencyColumn!=null && view.percentageColumn!=null)
+                table.addClass('assist-unit-summary');
             if (Array.isArray(view.itemIds)) table.addClass('assist-catalog-table');
             const nameReview = Array.isArray(view.itemIds) && view.columns.length===3 && view.columns[1]==='SKU' && view.columns[2]==='Reason';
             if (nameReview) table.addClass('assist-name-review');
@@ -3440,7 +3448,7 @@ $(function () {
             return;
         }
         if(!consistentStockAge(reply)){
-            line(i18n.t('lang_assist_age_inconsistent','Inventory ageing unavailable. The stock values or product counts could not be verified. Run the report again.'));
+            line(reportProblem(reply));
             return;
         }
         if(!consistentSalesTrend(reply)){

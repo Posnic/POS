@@ -333,6 +333,16 @@ For `pricing_version: 1`, each `line_total` already includes line tax and line d
 
 Keep pricing fields read-only. When amounts conflict, show the operator a warning and request a fresh review before confirmation. Never post a browser-calculated replacement amount. Older unversioned responses may omit line amounts and show only unit prices.
 
+## Declare report units
+
+Use a nonblank heading for every column. Column zero identifies the row.
+The optional `chartColumn`, `percentageColumn` and `currencyColumn` fields use integer indices starting at one for the remaining columns.
+A chart may plot either amounts or percentages. A single column cannot represent both.
+Supply `currencyDigits` from zero to four when assigning a currency column.
+
+An invalid section withholds the report and its download, including on replay.
+Correct the producer and request a fresh report. The CSV stores shares as numbers under a percentage heading and preserves currency precision.
+
 ## Queue a question while AI Assist is busy
 
 Each waiting question keeps its model and reasoning level. Changing the picker affects new questions.

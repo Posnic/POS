@@ -2217,6 +2217,44 @@ def verify(archive):
                             "Queued accessibility and screenshots")
             check_queue_routing()
 
+        unit_root = "Retest/report-units/"
+        if 'id="proof110"' in page or any(k.startswith(unit_root) for k in names):
+            def check_report_units():
+                import csv
+                def raw(name):
+                    return archive.read(unit_root + name)
+                tests = workflow_rows(raw("presentation.tap").decode())
+                require('id="proof110"' in page and raw("revision.txt").decode() in page and
+                        workflow_rows(raw("full.tap").decode()) == rows101 and len(tests) == 39 and
+                        any(t["title"] == "report units stay distinct in live replies, saved reports and CSV"
+                            for t in tests), "Report unit revision")
+                matrix = read(unit_root + "matrix.json")
+                require(len({r["name"] for r in matrix["registry"]}) == len(matrix["registry"]) >= 128 and
+                        all(r["accepted"] == 4 and r["rejected"] == 24 for r in matrix["registry"]) and
+                        matrix["patches"] == [{"percentageColumn":1},{"currencyColumn":2},{"percentageColumn":4},
+                            {"currencyColumn":4},{"currencyColumn":0},{"percentageColumn":-1},{"currencyColumn":"1"},
+                            {"percentageColumn":1.5},{"currencyDigits":-1},{"currencyDigits":5},{"currencyDigits":"3"},
+                            {"columns":["Category","  ","Share (%)","Units sold"]}], "Report unit matrix")
+                original = read(unit_root + "before/rejected-320.json")
+                require(original["downloads"] == 12 and original["leaked"] and original["withheld"] == 0 and
+                        all(digest(raw("before/"+key+"-320.png")) in images for key in ("clipped","withheld")),
+                        "Report unit baseline")
+                expected = [["Currency","Category","Sales","Share (%)","Units sold"],
+                            ["KWD","Tea","1.125","75","3"],["KWD","Rice","0.375","25","1"]]
+                require(matrix["reply"]["presentation"]["rows"] == [["Tea",1.125,75,3],["Rice",0.375,25,1]],
+                        "Category inputs")
+                for w in (320,390,768,1440):
+                    row = read(unit_root + f"units-{w}.json")
+                    rejected = dict(withheld=12, leaked=False, cells=[], downloads=0, overflow=0)
+                    cells = ["Tea","1.125","75%","3","Rice","0.375","25%","1"]
+                    require(row["width"] == w and not row["errors"] and row["paneOverflow"] == 0 and
+                            row["rejected"] == rejected and row["restored"] == row["history"] ==
+                            dict(rejected, cells=cells, downloads=1) and
+                            list(csv.reader(row["csv"].splitlines())) == expected and
+                            all(digest(raw(f"{key}-{w}.png")) in images for key in ("withheld","correct")),
+                            "Report unit display, replay and CSV")
+            check_report_units()
+
         for name, start, stop, step in (("Cash previews", 0, 100, 2), ("Receipts", 1, 100, 2), ("Combined", 0, 100, 1)):
             row = f"<tr><td>{name}</td>"
             for records in (attempts, replay):

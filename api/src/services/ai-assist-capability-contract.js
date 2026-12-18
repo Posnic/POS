@@ -33,7 +33,9 @@ const view = {
     chartColumn:{type:['integer','null'],minimum:1,maximum:10},
     stats:{type:'array',maxItems:8,items:{type:'array',minItems:2,maxItems:2,
       items:[text,{anyOf:[text,{type:'number'}]}]}},
-    columns:{type:'array',minItems:2,maxItems:11,items:{type:'string'}},
+    columns:{type:'array',minItems:2,maxItems:11,items:text},
+    currencyColumn:{type:['integer','null'],minimum:1,maximum:10},
+    percentageColumn:{type:['integer','null'],minimum:1,maximum:10},
     rows:{type:'array',maxItems:10000,items:{type:'array',minItems:2,maxItems:11,
       items:{type:['string','number','null']}}},
   },
@@ -137,8 +139,13 @@ function action(entry) {
 function reportMetadata(view) {
   if (!view || (view.note!==undefined && typeof view.note!=='string') ||
       (view.paginate!==undefined && typeof view.paginate!=='boolean')) return false;
-  if (view.chartColumn!=null && (!Number.isInteger(view.chartColumn) ||
-      view.chartColumn<1 || !(view.chartColumn<view.columns?.length))) return false;
+  // A column cannot be both money and a percentage. The table and CSV
+  // would otherwise interpret the same number in different units.
+  for (const column of [view.chartColumn, view.currencyColumn, view.percentageColumn]) {
+    if (column!=null && (!Number.isInteger(column) || column<1 || !(column<view.columns?.length))) return false;
+  }
+  if (view.currencyColumn!=null && (view.currencyColumn===view.percentageColumn ||
+      !Number.isInteger(view.currencyDigits) || view.currencyDigits<0 || view.currencyDigits>4)) return false;
   return view.stats===undefined || (Array.isArray(view.stats) && view.stats.length<=8 &&
     view.stats.every(pair=>Array.isArray(pair) && pair.length===2 &&
       typeof pair[0]==='string' && !!pair[0].trim() &&
@@ -220,7 +227,7 @@ function validView(view, data) {
   if (!reportMetadata(view) || view.version!==1 || !nonempty(view.title) || !Array.isArray(view.columns) ||
       view.columns.length<2 || view.columns.length>width || !Array.isArray(view.rows) ||
       view.rows.length>limit || !catalogPreview(view,data) || (!view.rows.length && !nonempty(view.note))) return false;
-  for (const label of view.columns) if (typeof label!=='string') return false;
+  for (const label of view.columns) if (!nonempty(label)) return false;
   for (const row of view.rows) {
     if (!Array.isArray(row) || row.length!==view.columns.length) return false;
     for (const value of row)
