@@ -32858,6 +32858,128 @@ test('sales decline schedules compare completed outlet periods independently by 
   if(process.env.DECLINE_PROOF)fs.writeFileSync(process.env.DECLINE_PROOF+'.json',JSON.stringify({scope,question,draft,saved,records,after,captures,results,next,quiet},null,2));
 });
 
+for(const mode of ['edit','completed','not_accepted','queued_sent','queued_rejected'])
+test('stockout watch preserves undelivered movements after '+mode,async()=>{
+  const runner=require('../../src/services/ask-posnic-runner.service');
+  const service=require('../../src/services/ask-posnic-schedule.service');
+  const recovery=require('../../src/services/ask-posnic-recovery.service');
+  const col=db.collection(service.COLLECTION),logs=db.collection('stocklogs');
+  const context={licenseId:String(license),branchId:String(branch)};
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true,'access.branch.write':true,'access.item.read':true}});
+  await db.collection('branch_features').updateOne(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true}},{upsert:true});
+  await db.collection('branches').updateOne({_id:branch},{$set:{stock_management:true}});
+  const question='Alert me whenever a product goes out of stock.';
+  const draft=await ask(question);
+  const input={...draft.schedule_setup,timezone:'Asia/Kolkata',destination:'inventory@example.invalid'};
+  const saved=await post('schedules',input,{status:201});
+  const key={_id:new ObjectId(saved._id)},read=()=>col.findOne(key);
+  const at=new Date(Date.now()-30000),start=new Date(+at-60000);
+  await col.updateOne(key,{$set:{created_at:start,stock_checked_until:start,next_run_at:at}});
+  const products=Array.from({length:502},(_,i)=>({...scope,_id:new ObjectId(),name:'Tea',itemid:'W'+i,
+    available_quantity:0,track_inventory:true}));
+  await db.collection('items').insertMany(products);
+  const movement=(p,date)=>({...scope,date,stocklog:true,view_item_id:p._id,opening_balance:1,closing_balance:0});
+  const events=products.slice(0,501).map(p=>movement(p,start));
+  await logs.insertMany(events);
+  const queueId=new ObjectId(),attempts=[],statuses=[];
+  const send=async(row,data)=>{
+    attempts.push(data.tables[0].rows.map(r=>r[0]));
+    if(attempts.length===1){
+      if(mode.startsWith('queued'))return {status:'queued',provider:'whatsapp_connector',reference:String(queueId)};
+      if(mode!=='edit')throw Error('Acknowledgement unavailable');
+    }
+    return {status:'sent',provider:'smtp',reference:'local-only'};
+  };
+  const sweep=async instant=>{
+    const runs=await runner.sweep({db,context,at:instant,send});
+    statuses.push(...runs.map(r=>r.status));
+  };
+  await sweep(at);
+  assert.equal(attempts[0].length,500);
+  await logs.insertOne(movement(products[501],new Date(+at+1)));
+  if(mode.startsWith('queued')){
+    const outbox=db.collection(require('../../src/services/whatsapp-outbox').OUTBOX);
+    await outbox.insertOne({_id:queueId,scheduled:{id:saved._id,license:String(license),branch_id:String(branch)},
+      status:mode==='queued_sent'?'sent':'needs_review'});
+    assert.equal(+(await read()).stock_checked_until,+start);
+    await service.reconcileQueued(db,{context});
+  }
+  const rejected=['not_accepted','queued_rejected'].includes(mode);
+  const prior=await read();
+  if(mode==='edit'||mode==='queued_sent'){
+    await post('schedules',{...input,id:saved._id,revision:prior.updated_at,retry_limit:1},{status:201});
+  }else{
+    assert.equal(prior.last_status,'needs_review');
+    await recovery.recoverSchedule(db,context,saved._id,{outcome:rejected?'not_accepted':'completed',
+      provider_reference:'local-verification',verified_at:new Date()},{operator:'Fixture operator',apply:true});
+    const paused=await read();
+    assert.equal(paused.enabled,false);
+    await post('schedules/'+saved._id+'/resume',{revision:paused.updated_at});
+  }
+  const resumed=await read();
+  assert.equal(+resumed.stock_checked_until,+start);
+  assert.equal(String(resumed.stock_after_id||''),rejected?'':String(events[499]._id));
+  for(let i=0;i<3;i++)await sweep((await read()).next_run_at);
+  const delivered=attempts.slice(rejected?1:0).flat();
+  assert.deepEqual(delivered,products.map(p=>'Tea · '+p.itemid));
+  assert.equal(statuses.at(-1),'no_changes');
+  assert.equal((await read()).pending_stock_checkpoint,undefined);
+  assert.equal(await logs.countDocuments(scope),502);
+  if(process.env.WATCH_PROOF)fs.writeFileSync(process.env.WATCH_PROOF+'-'+mode+'.json',JSON.stringify({
+    question,mode,statuses,start,at,firstPageLastId:events[499]._id,checkedUntil:resumed.stock_checked_until,
+    afterId:resumed.stock_after_id,attempts,accepted:delivered.length,distinct:new Set(delivered).size},null,2));
+});
+
+test('stockout watch rechecks quiet and changed pages, distinguishes shared stock and resets for a new recipient',async()=>{
+  const runner=require('../../src/services/ask-posnic-runner.service');
+  const col=db.collection('ask_posnic_schedules'),logs=db.collection('stocklogs');
+  const context={licenseId:String(license),branchId:String(branch)};
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true,'access.branch.write':true,'access.item.read':true}});
+  await db.collection('branch_features').updateOne(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true}},{upsert:true});
+  await db.collection('branches').updateOne({_id:branch},{$set:{stock_management:true}});
+  const input={frequency:'watch',report:'stockout_alert',timezone:'Asia/Kolkata',destination:'first@example.invalid'};
+  const saved=await post('schedules',input,{status:201});
+  const key={_id:new ObjectId(saved._id)},read=()=>col.findOne(key);
+  const start=new Date(Date.now()-150000);
+  await col.updateOne(key,{$set:{created_at:start,stock_checked_until:start,next_run_at:new Date(+start+60000)}});
+  const shared=await item('BOTH',{branch_access:[{branch_id:branch},{branch_id:otherBranch}],available_quantity:25});
+  const local=await item('LOCAL',{available_quantity:0});
+  const event=id=>({...scope,date:new Date(+start+1),stocklog:true,view_item_id:id,opening_balance:3,closing_balance:0});
+  const sent=[],runs=[];
+  async function run(interleave){
+    const at=(await read()).next_run_at;
+    const [run]=await runner.sweep({db,context,at,build:async(...args)=>{
+      const report=await runner.buildReport(...args);
+      if(interleave)await interleave();
+      return report;
+    },send:async(row,data)=>{
+      sent.push(data.tables[0].rows);
+      return {status:'sent',provider:'smtp',reference:'local-only'};
+    }});
+    runs.push(run.status);
+  }
+  await run(()=>logs.insertMany([event(shared),event(local)]));
+  assert.equal(runs[0],'failed');
+  assert.equal(+(await read()).stock_checked_until,+start);
+  await run(()=>db.collection('items').updateOne({_id:local},{$set:{available_quantity:2}}));
+  assert.equal(runs[1],'failed');
+  assert.equal(sent.length,0);
+  assert.equal(+(await read()).stock_checked_until,+start);
+  await run();
+  assert.equal(runs[2],'sent');
+  assert.deepEqual(sent[0].map(r=>r[3]),['Shared balance','Restocked']);
+  const prior=await read();
+  const edited=await post('schedules',{...input,id:saved._id,revision:prior.updated_at,
+    destination:'second@example.invalid',stock_checked_until:start,stock_after_id:new ObjectId()},{status:201});
+  assert.equal(edited.stock_checked_until,edited.updated_at);
+  assert.equal(edited.stock_after_id,null);
+  await run();
+  assert.equal(runs[3],'no_changes');
+  assert.equal(sent.length,1);
+  if(process.env.WATCH_PROOF)fs.writeFileSync(process.env.WATCH_PROOF+'-scope.json',JSON.stringify({runs,sent,
+    newWatch:edited.stock_checked_until,editedAt:edited.updated_at},null,2));
+});
+
 test('stockout watch catches replenished items, retries missed checks and never repeats a boundary event',async()=>{
   const runner=require('../../src/services/ask-posnic-runner.service');
   const documents=require('../../src/services/report-document.service');

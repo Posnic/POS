@@ -503,13 +503,14 @@ async function recoverSchedule(db, context, value, input, options = {}) {
       $set: {
         enabled: false,
         last_status: 'reviewed',
-        // A reviewed delivery may already have reached the recipient.
-        ...(row.report==='stockout_alert' ? {stock_checked_until:new Date(),stock_after_id:null} : {}),
+        // A receipt covers the prepared page only, never movements up to review time.
+        ...(row.report==='stockout_alert' && proof.outcome==='completed' ?
+          require('./ask-posnic-schedule.service').committedStockPage(row) : {}),
         last_error: null,
         next_run_at: next,
         recovery: proof,
       },
-      $unset: { running_at: '', running_claim: '', run_phase:'', delivering_at: '' },
+      $unset: { running_at: '', running_claim: '', run_phase:'', delivering_at: '', pending_stock_checkpoint:'' },
     }
   );
   if (changed.modifiedCount !== 1)

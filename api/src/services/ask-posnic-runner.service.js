@@ -489,6 +489,15 @@ async function sweep({ db, at = new Date(), context, build = buildReport, send =
         send,
         at,
         async (row, report) => {
+          if(row.report==='stockout_alert'){
+            // A quiet page also advances the cursor. Check it again before committing.
+            const current=await buildReport(row,at,db);
+            if(+current.stockCheckedUntil!==+report.stockCheckedUntil ||
+               String(current.stockAfterId)!==String(report.stockAfterId) ||
+               current.quiet!==report.quiet || JSON.stringify(current.tables)!==JSON.stringify(report.tables))
+              throw new Error('Stock movements changed before delivery.');
+            return;
+          }
           if(row.report==='low_stock'){
             const current=await buildReport(row,at,db);
             if(current.stockDigest!==report.stockDigest)throw new Error('Low stock changed before delivery.');

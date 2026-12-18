@@ -30,7 +30,7 @@ async function stockoutReport(model, schedule, at, branch) {
     {$lookup:{from:'items',localField:'item',foreignField:'_id',pipeline:[
       {$match:{...catalog,...demo,track_inventory:{$in:[true,'true']},
         $or:[{'branch_access.branch_id':outlet},{'branch_access.0':{$exists:false},branch_id:outlet}]}},
-      {$project:{name:1,itemid:1,sku:1,available_quantity:1}},
+      {$project:{name:1,itemid:1,sku:1,available_quantity:1,'branch_access.branch_id':1}},
     ],as:'product'}},
     {$unwind:'$product'},{$limit:501},
   ],{maxTimeMS:15000}).toArray();
@@ -42,7 +42,9 @@ async function stockoutReport(model, schedule, at, branch) {
     const item=e.product;
     const sku=item.itemid||item.sku;
     const qty=String(item.available_quantity??'').trim();
-    const status=qty && Number.isFinite(Number(qty)) ? (Number(qty)>0?'Restocked':'Out of stock') : 'Check stock';
+    const shared=Array.isArray(item.branch_access) &&
+      new Set(item.branch_access.map(b=>String(b?.branch_id))).size>1;
+    const status=shared?'Shared balance':qty && Number.isFinite(Number(qty)) ? (Number(qty)>0?'Restocked':'Out of stock') : 'Check stock';
     return [String(item.name||'Item')+(sku?' · '+sku:''),moment.tz(e.date,schedule.timezone).format('D MMM HH:mm:ss'),
       String(e.before)+' to '+String(e.after),status];
   });
@@ -51,7 +53,8 @@ async function stockoutReport(model, schedule, at, branch) {
     answer:rows.length+' recorded stockout'+(rows.length===1?'':'s')+'. '+rows.filter(r=>r[3]==='Restocked').length+
       ' already restocked. Check current availability before ordering.'+(boundary?' More movements will follow on the next check.':''),
     tables:[{title:'Products that ran out',columns:['Product','Time','Balance','Now'],rows,
-      note:'Active tracked products with recorded balances only. Repeated stockouts appear separately.'}]};
+      note:'Active tracked products with recorded balances only. Repeated stockouts appear separately.'+
+        (rows.some(r=>r[3]==='Shared balance')?' Check shared balances at this outlet before reordering.':'')}]};
 }
 
 module.exports={stockoutReport};

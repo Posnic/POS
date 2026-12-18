@@ -441,6 +441,34 @@ async function pause(context,id,revision) {
   return result.matchedCount===1;
 }
 
+// Keep the latest *committed* cursor in the same atomic operation as an
+// edit. A worker can finish a page after the operator opens the settings.
+// A different recipient must never inherit an earlier recipient's backlog.
+function scheduleEdit(doc, resume) {
+  const history = activity(resume ? 'resumed' : 'edited', doc.updated_at);
+  const fields = {...doc,last_status:resume?'resumed':doc.enabled?'edited':'paused',last_error:null};
+  const clear = {preparation_failures:'',retry_period_at:'',expiry_snapshot:'',
+    ...(!doc.stale_hours?{stale_hours:''}:{}),
+    ...(!doc.exceptions_only?{exceptions_only:''}:{}),
+    stock_digest:'',...(!doc.stock_alert?{stock_alert:''}:{}),
+    ...(!doc.expiry_alert?{expiry_alert:''}:{}),...(!doc.proposal_limit?{proposal_limit:''}:{})};
+  if (doc.report !== 'stockout_alert') {
+    return {...history,$set:fields,$unset:{...clear,stock_checked_until:'',stock_after_id:''}};
+  }
+  const sameWatch = {$and:[
+    {$eq:['$report','stockout_alert']}, {$eq:['$channel',doc.channel]},
+    {$eq:['$destination',{$literal:doc.destination}]},
+    {$eq:[{$type:'$stock_checked_until'},'date']},
+    {$or:[{$eq:['$enabled',true]},{$in:['$last_status',['reviewed','suspended']]}]},
+  ]};
+  return [{$set:{
+    ...Object.fromEntries(Object.entries(fields).map(([key,value])=>[key,{$literal:value}])),
+    stock_checked_until:{$cond:[sameWatch,'$stock_checked_until',doc.updated_at]},
+    stock_after_id:{$cond:[sameWatch,{$ifNull:['$stock_after_id',null]},null]},
+    activity:{$slice:[{$concatArrays:[{$ifNull:['$activity',[]]},{$literal:history.$push.activity.$each}]},-50]},
+  }},{$unset:Object.keys(clear)}];
+}
+
 async function save(context, input, resume) {
   if (!context.licenseId || !context.branchId || !context.userId)
     throw new Error('A shop, outlet and owner are required.');
@@ -536,15 +564,7 @@ async function save(context, input, resume) {
         ...(resume ? {enabled:false,last_status:resume.last_status,updated_at:resume.updated_at,
           user_id:doc.user_id,source:{$ne:'messaging'}} : {}),
       },
-      {
-        ...activity(resume?'resumed':'edited',doc.updated_at),
-        $set: {...doc,last_status:resume?'resumed':doc.enabled?'edited':'paused',last_error:null},
-        $unset: {preparation_failures:'',retry_period_at:'',expiry_snapshot:'',
-          ...(!doc.stale_hours?{stale_hours:''}:{}),
-          ...(!doc.exceptions_only?{exceptions_only:''}:{}),
-          stock_digest:'',...(!doc.stock_alert?{stock_alert:''}:{}),
-          ...(!doc.expiry_alert?{expiry_alert:''}:{}),...(!doc.proposal_limit?{proposal_limit:''}:{})},
-      },
+      scheduleEdit(doc, resume),
       { returnDocument: 'after', projection: { 'activity.usage': 0 } }
     );
     if (!result)
@@ -556,6 +576,7 @@ async function save(context, input, resume) {
     delete visible.execution_owner;
     delete visible.running_claim;
     delete visible.recovery;
+    delete visible.pending_stock_checkpoint;
     return visible;
   }
   doc.created_at = new Date();
@@ -568,7 +589,7 @@ async function save(context, input, resume) {
     const existing = await col.findOne(
       { _id: doc._id, license: doc.license, branch_id: doc.branch_id, user_id: doc.user_id,
         create_fingerprint: doc.create_fingerprint },
-      { projection: { create_fingerprint: 0, execution_owner: 0, running_claim: 0, recovery: 0, 'activity.usage': 0 } }
+      { projection: { create_fingerprint: 0, execution_owner: 0, running_claim: 0, recovery: 0, pending_stock_checkpoint: 0, 'activity.usage': 0 } }
     );
     if (!existing) throw Object.assign(new Error('This submission was cancelled or used for different schedule details.'), { status: 409 });
     return existing;
@@ -580,7 +601,7 @@ async function list(context, mine = false, projection) {
     .find(
       { license: String(context.licenseId || ''), branch_id: String(context.branchId || ''),
         ...(mine ? { user_id: String(context.userId), source: { $ne: 'messaging' } } : {}) },
-      { projection: projection || { create_fingerprint: 0, execution_owner: 0, running_claim: 0, recovery: 0, 'activity.usage': 0 } }
+      { projection: projection || { create_fingerprint: 0, execution_owner: 0, running_claim: 0, recovery: 0, pending_stock_checkpoint: 0, 'activity.usage': 0 } }
     )
     .sort({ created_at: -1, _id: -1 })
     .toArray();
@@ -741,7 +762,10 @@ async function runDue(context, buildReport, deliver, at = new Date(), beforeDeli
       }
       const permission = await col.updateOne(
         { ...claimed, run_phase:'preparing', delivering_at:{$exists:false} },
-        { $set: { run_phase:'delivering', delivering_at: new Date() } }
+        { $set: { run_phase:'delivering', delivering_at: new Date(),
+          // Save the precise end of the prepared page before contacting the provider.
+          ...(claim.report==='stockout_alert'?{pending_stock_checkpoint:checkpoint}:{}),
+        } }
       );
       if (permission.matchedCount !== 1)
         throw new Error('Delivery was paused or its claim changed.');
@@ -774,10 +798,11 @@ async function runDue(context, buildReport, deliver, at = new Date(), beforeDeli
       // nextRun is strictly after the supplied instant. Rounding forward
       // would skip a delivery when the preceding job starts just before it.
       const following = nextRun(claim, at);
+      const awaitingStock = status==='queued' && claim.report==='stockout_alert';
       const updated = await col.updateOne(claimed, {
         ...activity(status,at,meter),
         $set: {
-          ...checkpoint,
+          ...(awaitingStock ? {} : checkpoint),
           next_run_at: following,
           last_run_at: at,
           last_status: status,
@@ -789,7 +814,8 @@ async function runDue(context, buildReport, deliver, at = new Date(), beforeDeli
             recorded_at: new Date(),
           },
         },
-        $unset: { running_at: '', running_claim: '', run_phase:'', delivering_at: '', preparation_failures:'',retry_period_at:'' },
+        $unset: { running_at: '', running_claim: '', run_phase:'', delivering_at: '', preparation_failures:'',retry_period_at:'',
+          ...(!awaitingStock ? {pending_stock_checkpoint:''} : {}) },
       });
       outcomes.push({
         id: String(schedule._id),
@@ -822,6 +848,12 @@ async function runDue(context, buildReport, deliver, at = new Date(), beforeDeli
   return outcomes;
 }
 
+function committedStockPage(row) {
+  const page = row.pending_stock_checkpoint;
+  if (!page) return {};
+  return {stock_checked_until:page.stock_checked_until,stock_after_id:page.stock_after_id};
+}
+
 async function reconcileQueued(db, { context, at = new Date() } = {}) {
   const col = db.collection(COLLECTION);
   const outbox = require('./whatsapp-outbox');
@@ -833,7 +865,7 @@ async function reconcileQueued(db, { context, at = new Date() } = {}) {
       ...(context ? { license: String(context.licenseId), branch_id: String(context.branchId) } : {}),
     } },
     { $project: {
-      license: 1, branch_id: 1, 'last_delivery.reference': 1,
+      license: 1, branch_id: 1, 'last_delivery.reference': 1, pending_stock_checkpoint: 1,
       ref: { $convert: { input: '$last_delivery.reference', to: 'objectId', onError: null, onNull: null } },
     } },
     { $lookup: {
@@ -886,8 +918,10 @@ async function reconcileQueued(db, { context, at = new Date() } = {}) {
       },
       {
         ...activity(sent?'sent':'needs_review',at),
+        ...(sent ? {$unset:{pending_stock_checkpoint:''}} : {}),
         $set: {
           last_status: sent ? 'sent' : 'needs_review',
+          ...(sent ? committedStockPage(row) : {}),
           'last_delivery.status': sent ? 'sent' : 'needs_review',
           last_error: sent
             ? null
@@ -900,6 +934,7 @@ async function reconcileQueued(db, { context, at = new Date() } = {}) {
 }
 
 module.exports = {
+  committedStockPage,
   monitors,
   managementRequest,
   managementSummary,

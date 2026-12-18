@@ -298,6 +298,23 @@ body of `POST /ask-posnic/schedules/:id/pause`, `/resume`, `/run` or
 `DELETE /ask-posnic/schedules/:id`. Refresh after each change. A run request
 only queues the report. Check delivery history before claiming it was sent.
 
+## Stockout watch delivery
+
+Use the schedules API with `report=stockout_alert` and `frequency=watch`.
+The server tracks the last confirmed ledger time and movement ID. Keep the
+schedule ID and send the current revision when editing. A settings edit for
+the same active watch preserves outstanding movements. Changing the channel
+or recipient starts a new interval, as does resuming after a deliberate pause.
+
+The worker checks up to 500 stockouts per page and rechecks the result under
+current permissions before delivery, even when empty. A changed page is
+retried. Shared product balances cannot establish local replenishment.
+An empty check advances silently. A queued message advances only when the
+connector confirms delivery. For an uncertain result, verify the provider
+receipt before recovery. A completed delivery commits only its prepared
+page. A rejected delivery leaves it available for retry. Review leaves the
+watch paused until the operator resumes it.
+
 ## Scheduled branch reviews
 
 Ask “Review branch performance every week” to prepare a schedule for your account email. For each decline, the PDF compares the current bill count at the prior unrounded average with prior sales. It rounds that hypothetical total once to currency precision and attributes the balance of the change to average bill size. This is a breakdown of the change, not a finding about cause. Each currency stays separate.
