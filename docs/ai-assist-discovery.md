@@ -1,5 +1,11 @@
 # AI Assist capability discovery
 
+## Open till monitoring
+
+Ask “Which tills were left open?” to check the current outlet. The default threshold is 24 elapsed hours. “Show tills open for 12 hours” uses a shorter window. The check includes the exact threshold and lists missing, future or conflicting timestamps separately. Use the filters to inspect either group. A CSV includes the full snapshot. Run the report again if a drawer closed while you were reviewing it.
+
+Choose **Open tills needing review** in AI Assist schedules to set a threshold from 1 to 168 whole hours. Enable alerts only to skip quiet runs. The separate **Cash register discrepancies** schedule checks completed closing counts and includes a current 24-hour open till check. Neither report closes a drawer, records a loss or changes a payment. Confirm shift handover and count the drawer before taking action.
+
 ## Checking an earnings export
 
 Use **Download full CSV** on a gross profit, net profit or financial summary report over a secure connection. The API checks the signed-in user's current outlet, permissions, report period and figures again. The widget reconciles the amounts in each currency against the report and checks the complete file data against its original fingerprint. If costs or receipts changed, ask for a fresh report. A failed check saves no file.

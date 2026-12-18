@@ -303,6 +303,20 @@ async function buildReport(schedule, at, db) {
           const alerts=await require('./ai-assist-supplier-prices').priceAlerts(context,await platform.getPreferences(req),bounds);
           return {...alerts,branch,range,monitorTitle:monitor.label};
         }
+        if (schedule.report==='stale_registers' || schedule.report==='register_variance') {
+          const registers=require('./ai-assist-registers');
+          const open=await registers.openReview(context,model,at,schedule.report==='stale_registers'?schedule.stale_hours:24);
+          const tables=open.presentation?[open.presentation]:[];
+          const stamp=moment(at).tz(model.timeZone).format('DD MMM YYYY HH:mm Z');
+          const snapshot='Open tills at '+stamp+'. '+open.answer;
+          if(schedule.report==='stale_registers')return {...open,branch,monitorTitle:monitor.label,tables,
+            range:{starting_date:at,ending_date:at,timezone:model.timeZone,snapshot:true},answer:snapshot};
+          const closed=await registers.read(context,model,schedule.report,period,bounds);
+          if(closed.presentation)tables.unshift(closed.presentation);
+          return {...closed,branch,range,tables,monitorTitle:monitor.label,
+            needsAttention:closed.needsAttention || open.needsAttention,
+            answer:closed.answer+' '+snapshot};
+        }
         const report = schedule.report === 'product_loss'
           ? await require('./ask-posnic-product-profit').productProfit(model,bounds,period,schedule.report)
           : await require('./ai-assist-registers').read(context,model,schedule.report,period,bounds);

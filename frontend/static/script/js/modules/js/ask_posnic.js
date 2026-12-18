@@ -302,7 +302,7 @@ PosnicPro.askposnic = {
         $('#ask_schedule_stock_alert').prop('checked',draft.stock_alert===true);
         $('#ask_schedule_expiry_alert').prop('checked',draft.expiry_alert===true);
         if (draft.hour != null) $('#ask_schedule_time').val(self.scheduleTime(draft));
-        ['report','frequency','channel','weekday','timezone','expiry_days','decline_percent','proposal_limit'].forEach(function (key) {
+        ['report','frequency','channel','weekday','timezone','expiry_days','decline_percent','stale_hours','proposal_limit'].forEach(function (key) {
             if (draft[key] != null) $('#ask_schedule_' + key).val(draft[key]);
         });
         $('#ask_schedule_report, #ask_schedule_frequency').trigger('change');
@@ -352,13 +352,14 @@ PosnicPro.askposnic = {
                 return;
             }
             var labels = {business_alerts:'Unusual business activity',business_health:'Business health check',refund_patterns:'Unusual returns',cancellation_patterns:'Repeated invoice cancellations',reversal_review:'Returns and invoice cancellations',staff_signals:'Employee activity review',business_review:'Business performance review',replenishment:'Low-stock purchase proposals',branch_performance:'Branch performance',stockout_alert:'Stockout alert',sales_drop:'Sales decline alert',dormant_stock:'Potential dead stock',clearance_review:'Clearance recommendations',purchase_increases:'Supplier price increases',customer_balances:'Outstanding customer payments',payment_reminders:'Payment reminder drafts',sales:'Sales',profit:'Profit and loss',low_stock:'Low stock',
-                product_loss:'Products sold at a loss',register_outliers:'Unusual cash differences',register_variance:'Cash register discrepancies'};
+                product_loss:'Products sold at a loss',register_outliers:'Unusual cash differences',stale_registers:'Open tills needing review',register_variance:'Cash register discrepancies'};
             var days = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
             if (!rows.length) $('<p class="assist-no-schedules">').text('No schedules yet. Add a report and choose when to receive it.').appendTo(list);
             rows.forEach(function (row) {
                 var title = row.report === 'stock_expiry' ? 'Stock approaching expiry · ' +
                     (row.expiry_days === 0 ? 'today' : 'within ' + row.expiry_days + ' days') + (row.expiry_alert?' · Changes only':'') :
                     row.report === 'sales_drop' ? 'Sales decline of at least ' + row.decline_percent + '%' : labels[row.report] || row.report.replace(/_/g,' ');
+                if(row.report==='stale_registers')title+=' · '+row.stale_hours+'h+';
                 var cadence = row.frequency === 'weekly' ? 'Every ' + days[row.weekday ?? 1] :
                     row.frequency === 'monthly' ? 'First day of each month' : 'Every day';
                 var card = $('<article class="ask-posnic-document assist-schedule-row">').data('scheduleId',row._id).appendTo(list);
@@ -470,7 +471,7 @@ PosnicPro.askposnic = {
                         form.find('[name="assist-retries"]').val([String(row.retry_limit??2)]);
                         $('#ask_schedule_editor-title').text(row.enabled?'Edit schedule':'Edit paused schedule');
                         $('#ask_schedule_report').val(row.report).trigger('change');
-                        ['frequency','weekday','timezone','channel','destination','proposal_limit','expiry_days','decline_percent'].forEach(function(key){
+                        ['frequency','weekday','timezone','channel','destination','proposal_limit','expiry_days','decline_percent','stale_hours'].forEach(function(key){
                             if(row[key]!=null)$('#ask_schedule_'+key).val(row[key]);
                         });
                         $('#ask_schedule_time').val(self.scheduleTime(row));
@@ -772,12 +773,14 @@ PosnicPro.askposnic = {
             destination.prop('disabled',privateReview).attr('placeholder',privateReview ? 'Your account email' : '');
             var note = this.value === 'product_loss' ? 'Shows products with negative gross profit by currency, up to 500 per currency.' :
                 this.value === 'register_outliers' ? 'Compares shortages and overages against 8 to 30 verified closes per till from the preceding 90 days.' :
-                this.value === 'register_variance' ? 'Compares expected cash with closing counts for up to 500 closed registers.' : '';
-            var canFilter=['product_loss','register_variance'].includes(this.value);
+                this.value === 'register_variance' ? 'Compares expected cash with up to 500 closing counts and checks for tills still open after 24 hours or with conflicting timestamps.' : '';
+            var canFilter=['product_loss','register_variance','stale_registers'].includes(this.value);
             $('#ask_schedule_findings').prop('hidden',!canFilter);
             $('#ask_schedule_exceptions').prop('disabled',!canFilter);
             $('#ask_schedule_monitor_note').prop('hidden', !note).text(note ? note + ' Covers the previous complete day, seven days or month.'+
                 (canFilter?'':' Delivered even when no issues are found.') : '');
+            if (this.value === 'stale_registers') $('#ask_schedule_monitor_note').prop('hidden',false).text(
+                'Checks current tills at delivery time. Flags sessions reaching the selected duration and missing or conflicting timestamps. No drawer is closed.');
             if (this.value === 'dormant_stock') $('#ask_schedule_monitor_note').prop('hidden',false).text(
                 'Checks stock without sales in the previous month or seven days. Daily reports review the last 30 complete days.');
             if (this.value === 'clearance_review') $('#ask_schedule_monitor_note').prop('hidden',false).text(
@@ -791,6 +794,8 @@ PosnicPro.askposnic = {
                 'Alerts when a tracked item drops from positive stock to zero or below. Enable stock management first. Late or missing stock logs can leave gaps.');
             if (this.value === 'branch_performance') $('#ask_schedule_monitor_note').prop('hidden',false).text(
                 'Compares sales across all assigned branches with the previous period. Bills and average bill are grouped by currency. Sent only to your account email.');
+            $('#ask_schedule_stale_window').prop('hidden',this.value!=='stale_registers');
+            $('#ask_schedule_stale_hours').prop('disabled',this.value!=='stale_registers');
             var decline = this.value === 'sales_drop';
             $('#ask_schedule_decline_window').prop('hidden', !decline);
             $('#ask_schedule_decline_percent').prop('disabled', !decline);
@@ -834,6 +839,7 @@ PosnicPro.askposnic = {
             };
             if (data.report === 'replenishment' && $('#ask_schedule_proposal_limit').val().trim())
                 data.proposal_limit=$('#ask_schedule_proposal_limit').val().trim();
+            if (data.report === 'stale_registers') data.stale_hours = $('#ask_schedule_stale_hours')[0].valueAsNumber;
             if (data.report === 'sales_drop') data.decline_percent = $('#ask_schedule_decline_percent')[0].valueAsNumber;
             if (data.report === 'stock_expiry') data.expiry_days = $('#ask_schedule_expiry_days')[0].valueAsNumber;
             if ($('#ask_schedule_exceptions').is(':enabled:checked')) data.exceptions_only=true;
@@ -883,7 +889,7 @@ PosnicPro.askposnic = {
                 if(data.channel!=='email') recipient=recipient.replace(/[\s()-]/g,'');
                 if(!row.destination || (recipient && row.destination!==recipient)) return false;
                 if(!self.scheduleLimitMatches(data.proposal_limit,row.proposal_limit))return false;
-                return ['report','frequency','channel','timezone','hour','minute','weekday','retry_limit','expiry_days','decline_percent']
+                return ['report','frequency','channel','timezone','hour','minute','weekday','retry_limit','expiry_days','decline_percent','stale_hours']
                     .every(function(k){return data[k]===undefined || data[k]===row[k];});
             }
             function verify(receipt){

@@ -136,10 +136,10 @@ function reportPermissionError(user, report) {
       (!canSeeFinancials(user) || user.access?.report?.read !== true || user.access.sales?.session_filter ||
        !moduleAccessAllowed(user,'customer','read') || !moduleAccessAllowed(user,'sales','read')))
     return 'Customer, sales and full financial report permissions are required for this schedule.';
-  if (['product_loss','register_variance','register_outliers'].includes(report)) {
+  if (['product_loss','register_variance','register_outliers','stale_registers'].includes(report)) {
     if (!canSeeFinancials(user) || user.access?.report?.read !== true || user.access.sales?.session_filter === true)
       return 'Full outlet financial report access is required for scheduled monitoring.';
-    if (['register_variance','register_outliers'].includes(report) && user.access.register?.read === false)
+    if (['register_variance','register_outliers','stale_registers'].includes(report) && user.access.register?.read === false)
       return 'Register read permission is required for this schedule.';
     if (report === 'product_loss' && (!moduleAccessAllowed(user,'item','read') || !moduleAccessAllowed(user,'sales','read')))
       return 'Item and sales read permissions are required for this schedule.';

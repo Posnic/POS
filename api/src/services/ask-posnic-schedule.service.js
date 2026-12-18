@@ -95,11 +95,16 @@ const monitors = new Map([
     matches:text=>require('./ai-assist-registers').unusualCash(text),
     summary:'Compare cash differences to each register’s prior 90 days. Show unusual closes and incomplete records separately.',
   }],
+  ['stale_registers', {
+    label:'Open tills needing review',exceptions:true,
+    matches:text=>require('./ai-assist-registers').staleTopic(text),
+    summary:'Check tills currently open for at least 24 hours and sessions with unverified timestamps. No drawer is closed.',
+  }],
   ['register_variance', {
     label:'Cash register discrepancies',exceptions:true,
     matches:text=>!require('./ai-assist-registers').unusualCash(text) && /\b(?:registers?|drawers?|tills?)\b/i.test(text) &&
       /\b(?:discrepanc\w*|mismatch\w*|variances?|shortages?|overages?|differences?|out of balance)\b/i.test(text),
-    summary:'Expected and counted cash for closed registers, including shortages, overages and unverified counts.',
+    summary:'Expected and counted cash for closed registers, including shortages, overages and unverified counts. Also check tills currently open for at least 24 hours or with unverified timestamps.',
   }],
 ]);
 const REPORTS = new Set(['sales', 'profit', 'low_stock', 'stock_expiry', ...monitors.keys()]);
@@ -316,6 +321,13 @@ function setupFromQuestion(question) {
   if (!frequency && (monitor||businessAlerts)) frequency = 'daily';
   if (!frequency) return null;
   let report;
+  const openTills=topics.some(([key])=>key==='stale_registers');
+  if(openTills){
+    const filters=question.replace(/\bat\s+\d{1,2}(?::\d\d)?\s*(?:am|pm)?\b/i,'')
+      .replace(/\b(?:each|every) day\b/i,'').replace(/\b\d+\s*(?:hours?|hrs?|h)\b/i,'');
+    if(!require('./ai-assist-registers').reviewHours(question) || /\d|\b(?:minutes?|hours?|days?|close|automatically|instant\w*|hourly|only|specific|all outlets|all branches)\b/i.test(filters))
+      return {clarification:'I can check this outlet for tills open for 1 to 168 whole hours and flag invalid timestamps. Choose daily, weekly or monthly monitoring. Tills stay open for the cashier to review.'};
+  }
   if(lowStock && !topics.length && !expiry){
     const rest=question.replace(/\bat\s+\d{1,2}(?::\d\d)?\s*(?:am|pm)?\b/i,'');
     if(/\d|[%₹$@]|\b(?:immediately|instant\w*|real[ -]time|hourly|all (?:branches|outlets)|except|excluding|specific|only|category|sku|supplier|sales|profit)\b/i.test(rest))
@@ -341,8 +353,9 @@ function setupFromQuestion(question) {
   if (stockout && (/\b(?:only|except|excluding|specific|sku|below|under|immediately|real time|hourly|low stock|all branches)\b|[%₹$]/i.test(question) ||
       (frequency==='watch' && /\bat\s+\d/i.test(question))))
     return {clarification:'Watch all tracked products in this outlet on each scheduled check, or choose a daily, weekly or monthly digest. Instant and filtered alerts are unavailable.'};
+  const filterText=openTills?question.replace(/\b(?:over|more than|greater than)\s+\d+\s*(?:hours?|hrs?|h)\b/i,''):question;
   if ((!replenishment || topics.length>1 || expiry) && !stockout && !decline && topics.length && (topics.length>1 || expiry ||
-      /\b(?:only|above|over|more than|greater than|except|excluding|card|upi|per sale|immediately|real time|hourly|each time|whenever|every time|as soon as)\b|[%₹$]/i.test(question)))
+      /\b(?:only|above|over|more than|greater than|except|excluding|card|upi|per sale|immediately|real time|hourly|each time|whenever|every time|as soon as)\b|[%₹$]/i.test(filterText)))
     return {clarification:'Choose one outlet report without extra filters. Scheduled reviews cover a complete day, week or month and are sent even when there are no issues.'};
   if (topics.length) report=topics[0][0];
   else if (expiry) report = 'stock_expiry';
@@ -354,6 +367,7 @@ function setupFromQuestion(question) {
   if(monitors.get(report)?.exceptions && monitor)draft.exceptions_only=true;
   if(report==='low_stock' && monitor)draft.stock_alert=true;
   if(cap)draft.proposal_limit=cap;
+  if(report==='stale_registers')draft.stale_hours=require('./ai-assist-registers').reviewHours(question);
   if (decline) draft.decline_percent=decline;
   if (expiry) {
     const duration = /\b(\d+)\s+days?\b/i.exec(question);
@@ -442,6 +456,8 @@ async function save(context, input, resume) {
   if (!FREQUENCIES.has(input.frequency) && !(input.report==='stockout_alert' && input.frequency==='watch'))
     throw new Error('Choose daily, weekly or monthly delivery.');
   if (!REPORTS.has(input.report) || (context.source==='messaging' && monitors.has(input.report))) throw new Error('Choose a supported report.');
+  if(input.report==='stale_registers' && (!Number.isInteger(input.stale_hours)||input.stale_hours<1||input.stale_hours>168))
+    throw new Error('Choose a till opening duration of 1 to 168 hours.');
   if (input.report==='sales_drop' && (!Number.isInteger(input.decline_percent) || input.decline_percent<1 || input.decline_percent>100))
     throw new Error('Choose a sales decline from 1 to 100 percent.');
   if (input.report === 'stock_expiry' && (!Number.isInteger(input.expiry_days) ||
@@ -466,6 +482,7 @@ async function save(context, input, resume) {
     report: input.report,
     ...(input.report==='replenishment' && input.proposal_limit!=null ?
       {proposal_limit:require('./ai-assist-replenishment').budget(input.proposal_limit,context.branch)}:{}),
+    ...(input.report==='stale_registers'?{stale_hours:input.stale_hours}:{}),
     ...(input.report==='sales_drop' ? {decline_percent:input.decline_percent} : {}),
     ...(input.report === 'stock_expiry' ? { expiry_days: input.expiry_days } : {}),
     ...(input.exceptions_only ? {exceptions_only:true} : {}),
@@ -515,6 +532,7 @@ async function save(context, input, resume) {
         ...activity(resume?'resumed':'edited',doc.updated_at),
         $set: {...doc,last_status:resume?'resumed':doc.enabled?'edited':'paused',last_error:null},
         $unset: {preparation_failures:'',retry_period_at:'',expiry_snapshot:'',
+          ...(!doc.stale_hours?{stale_hours:''}:{}),
           ...(!doc.exceptions_only?{exceptions_only:''}:{}),
           stock_digest:'',...(!doc.stock_alert?{stock_alert:''}:{}),
           ...(!doc.expiry_alert?{expiry_alert:''}:{}),...(!doc.proposal_limit?{proposal_limit:''}:{})},

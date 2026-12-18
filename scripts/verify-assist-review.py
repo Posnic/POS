@@ -2553,6 +2553,46 @@ def verify(archive):
                                 and all(r[-1]=="Asia/Kolkata" for r in rows[1:]), "Earnings CSV mismatch")
             check_earnings_exports()
 
+        till_root = "Retest/open-tills/"
+        if 'id="proof118"' in page or any(k.startswith(till_root) for k in names):
+            def check_open_tills():
+                import csv
+                rev = archive.read(till_root+"revision.txt").decode()
+                require('id="proof118"' in page and 'id="reviewTill118"' in page and
+                        re.fullmatch("[a-f0-9]{40}",rev) and rev in page,"Till review revision")
+                record = read(till_root+"report.json")
+                rows = record["view"]["rows"]
+                require([r[0] for r in rows]==["East","North","South","West"] and rows[1][2]=="Open 24h+" and
+                        sum(r[2]=="Check records" for r in rows)==3 and record["threshold"]==12 and
+                        record["custom"]==[["Open 12h+","1"],["Unverified","3"]],"Open till classifications")
+                require([run["key"] for run in record["runs"]]==["stale_registers","register_variance"],"Monitor types")
+                for run in record["runs"]:
+                    require(run["events"]==["no_changes","sent","failed"] and len(run["deliveries"])==1 and
+                            run["deliveries"][0]["bytes"]>0 and run["deliveries"][0]["tables"][-1]["rows"]==[rows[1]],
+                            "Till delivery boundary")
+                for key in ("captures","settings"):
+                    require([s["width"] for s in record[key]]==[320,390,768,1440],"Till widths")
+                for sample,setting in zip(record["captures"],record["settings"]):
+                    state = setting["state"]
+                    require(state["visible"] and state["enabled"] and state["alerts"] and state["overflow"]<=1,
+                            "Till settings layout")
+                    require([r[:3] for r in list(csv.reader(sample["csv"].splitlines()))[1:]]==rows and
+                            "Register figures changed" in sample["error"],"Till CSV")
+                    require([s["label"] for s in sample["stages"]]==["Open 24h+","Check records","All"],"Till filters")
+                    for s in sample["stages"]:
+                        require(s["rows"]==[r for r in rows if s["label"] in ("All",r[2])] and s["checks"]>0 and
+                                not s["violations"] and s["overflow"]<=1,"Till filter results")
+                    for item in [setting,*sample["stages"],sample]:
+                        raw = archive.read(till_root+item["image"])
+                        require(raw.startswith(b"\x89PNG") and int.from_bytes(raw[16:20],"big")==sample["width"] and
+                                digest(raw) in images,"Till capture")
+                for name in ("final","browser"):
+                    log = archive.read(till_root+name+".tap").decode().splitlines()
+                    require({"# skipped 0","# fail 0","# cancelled 0"}<=set(log) and
+                            any("stale register review checks" in line for line in log) and
+                            (name!="final" or "# pass 684" in log),"Till regression checks")
+            check_open_tills()
+
         for name, start, stop, step in (("Cash previews", 0, 100, 2), ("Receipts", 1, 100, 2), ("Combined", 0, 100, 1)):
             row = f"<tr><td>{name}</td>"
             for records in (attempts, replay):

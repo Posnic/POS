@@ -448,7 +448,7 @@ class AskPosnicController {
               ? 'Check your account email and customer invoice access before scheduling.' : null);
         const monitor = schedules.monitors.get(scheduleDraft.report);
         const description = monitor
-          ? monitor.summary +
+          ? (scheduleDraft.report==='stale_registers'?monitor.summary.replace('24 hours',scheduleDraft.stale_hours+(scheduleDraft.stale_hours===1?' hour':' hours')):monitor.summary) +
             (scheduleDraft.proposal_limit?' Limit '+scheduleDraft.proposal_limit+' per review before tax and freight. Stockouts take priority.':'') +
             (scheduleDraft.exceptions_only ? ' Alerts are sent only for findings or incomplete records.' :
              monitor.conditional ? (scheduleDraft.decline_percent ? ' Alert threshold is at least '+scheduleDraft.decline_percent+'%.' : '') : ' You’ll receive a report even if there are no issues.')
@@ -2173,13 +2173,17 @@ class AskPosnicController {
         const flow = intent === 'cash_flow';
         if (flow && !cashFlow.allowed(req,preferences)) return res.status(403).json({type:'error',message:'Sales, purchases, Cash Book and financial report access are required.'});
         if (!flow && (!registers.allowed(req) || !platform.capabilityAllowed(preferences,'insights',req.user))) return res.status(403).json({type:'error',message:'Outlet financial and register report access is required.'});
-        const result = flow ? await cashFlow.read(req,preferences,period,filtered) : await registers.read(req, model, intent, period, filtered);
+        const hours=intent==='stale_registers'?registers.reviewHours(question):undefined;
+        const result = flow ? await cashFlow.read(req,preferences,period,filtered) :
+          hours===null?{answer:'Choose an opening duration in whole hours from 1 to 168 for the current tills.',metrics:[],source:'Register report'}:
+          await registers.read(req, model, intent, period, filtered,hours);
         const data = {...result, intent, period, mode:'direct', conversation_id:conversationId,
           scope:{branch_id:String(model.branchId),from:new Date(filtered.start_date).toISOString(),to:new Date(filtered.end_date).toISOString()}};
         data.scope.timezone=model.timeZone;
         if(flow)delete data.flow_rows;
         if(!flow){
-          if(intent==='cash_balance' && period==='today')data.scope.asOf=new Date().toISOString();
+          if(intent==='stale_registers')data.scope.hours=hours;
+          if(intent==='stale_registers' || (intent==='cash_balance' && period==='today'))data.scope.asOf=new Date().toISOString();
           if(result.presentation?.rows.length)data.register_export=registers.fingerprint(model.branchId,intent,period,
             data.scope.from,data.scope.to,result.presentation);
         }

@@ -53,7 +53,7 @@ before(async()=>{
   app.use('/api/quotes',require('../../src/routes/quotes.routes'));
   app.use('/api/invoices',require('../../src/routes/invoices.routes'));
   if(process.env.EXCEL_REVIEW_DIR)app.get('/script/lazy/assist-jszip.js',(_,res)=>res.sendFile(path.resolve(__dirname,'../../../frontend/node_modules/jszip/dist/jszip.min.js'),{dotfiles:'allow'}));
-  if(process.env.ASSIST_DAMAGE_EXPORT||process.env.ASSIST_SETTING_WEB||process.env.ASSIST_FEATURE_WEB||process.env.ASSIST_PICKER_WEB||process.env.RECEIPT_BROWSER_DIR||process.env.ASSIST_SESSION_WEB||process.env.TAX_DESKTOP||process.env.BUSY_AUDIT_UI||process.env.BUNDLE_BROWSER||process.env.RESTORE_UI||process.env.DUPLICATE_UI_DIR||process.env.MERGE_GUARD_DIR||process.env.ASSIST_MANAGER_WEB||process.env.ASSIST_SHOP_PROOF||process.env.LINK_TAX_WEB||process.env.NET_MARGIN_WEB||process.env.VAL_DETAIL_DIR||process.env.ASSIST_RANK_DIR||process.env.ASSIST_LIMIT_DIR||process.env.COUPON_BROWSER||process.env.PROMO_SCREENS||process.env.ASSIST_SHEET_UX||process.env.EXCEL_REVIEW_DIR||process.env.CSV_REVIEW||process.env.EXPENSE_WEB||process.env.ACCOUNT_WEB||process.env.TAX_WEB||process.env.REGISTER_WEB||process.env.SCHEDULE_LIMIT_WEB||process.env.SCHEDULE_PREVIEW_WEB||process.env.OPS_WEB||process.env.REC_WEB||process.env.PERSONAL_WEB||process.env.PRICE_WEB||process.env.PRODUCT_WEB||process.env.SETTLEMENT_WEB||process.env.FLOW_WEB||process.env.PROFIT_WEB||process.env.EARNINGS_WEB||process.env.HEALTH_WEB||process.env.OUTLOOK_WEB||process.env.BUSINESS_WEB||process.env.ASSIST_PROFILE_UI||process.env.ASSIST_TRENDS_UI||process.env.ASSIST_EDIT_FOCUS||process.env.ASSIST_WALLET_UI||process.env.ASSIST_MATCH_UI||process.env.ASSIST_INACTIVE_UI||process.env.ASSIST_VISIT_UI||process.env.VISIT_WEB||process.env.DAY_PDF_UI||process.env.RECEIPT_UI||process.env.DASH_BENCH||process.env.CART_TIMINGS||process.env.SHARE_UI||process.env.CUSTOMER_UI||process.env.ASSIST_TENDER_GUARD||process.env.TENDER_WEB||process.env.DEAL_WEB||process.env.HISTORY_LOSS_DIR||process.env.ASSIST_HISTORY_DIR||process.env.ASSIST_TILL_DIR||process.env.ASSIST_DESKTOP_DIR||process.env.ASSIST_FIELD_UI||process.env.ASSIST_RECHECK_DIR||process.env.ASSIST_PRINT_WEB||process.env.SUPPLIER_RETURN_WEB||process.env.ASSIST_REPLY_WEB||process.env.ASSIST_VARIANCE_WEB||process.env.ASSIST_CONTEXT_WEB||process.env.ASSIST_ACTIVITY_WEB)app.get('/_till',(_,res)=>res.type('html').send(
+  if(process.env.STALE_TILL_WEB||process.env.ASSIST_DAMAGE_EXPORT||process.env.ASSIST_SETTING_WEB||process.env.ASSIST_FEATURE_WEB||process.env.ASSIST_PICKER_WEB||process.env.RECEIPT_BROWSER_DIR||process.env.ASSIST_SESSION_WEB||process.env.TAX_DESKTOP||process.env.BUSY_AUDIT_UI||process.env.BUNDLE_BROWSER||process.env.RESTORE_UI||process.env.DUPLICATE_UI_DIR||process.env.MERGE_GUARD_DIR||process.env.ASSIST_MANAGER_WEB||process.env.ASSIST_SHOP_PROOF||process.env.LINK_TAX_WEB||process.env.NET_MARGIN_WEB||process.env.VAL_DETAIL_DIR||process.env.ASSIST_RANK_DIR||process.env.ASSIST_LIMIT_DIR||process.env.COUPON_BROWSER||process.env.PROMO_SCREENS||process.env.ASSIST_SHEET_UX||process.env.EXCEL_REVIEW_DIR||process.env.CSV_REVIEW||process.env.EXPENSE_WEB||process.env.ACCOUNT_WEB||process.env.TAX_WEB||process.env.REGISTER_WEB||process.env.SCHEDULE_LIMIT_WEB||process.env.SCHEDULE_PREVIEW_WEB||process.env.OPS_WEB||process.env.REC_WEB||process.env.PERSONAL_WEB||process.env.PRICE_WEB||process.env.PRODUCT_WEB||process.env.SETTLEMENT_WEB||process.env.FLOW_WEB||process.env.PROFIT_WEB||process.env.EARNINGS_WEB||process.env.HEALTH_WEB||process.env.OUTLOOK_WEB||process.env.BUSINESS_WEB||process.env.ASSIST_PROFILE_UI||process.env.ASSIST_TRENDS_UI||process.env.ASSIST_EDIT_FOCUS||process.env.ASSIST_WALLET_UI||process.env.ASSIST_MATCH_UI||process.env.ASSIST_INACTIVE_UI||process.env.ASSIST_VISIT_UI||process.env.VISIT_WEB||process.env.DAY_PDF_UI||process.env.RECEIPT_UI||process.env.DASH_BENCH||process.env.CART_TIMINGS||process.env.SHARE_UI||process.env.CUSTOMER_UI||process.env.ASSIST_TENDER_GUARD||process.env.TENDER_WEB||process.env.DEAL_WEB||process.env.HISTORY_LOSS_DIR||process.env.ASSIST_HISTORY_DIR||process.env.ASSIST_TILL_DIR||process.env.ASSIST_DESKTOP_DIR||process.env.ASSIST_FIELD_UI||process.env.ASSIST_RECHECK_DIR||process.env.ASSIST_PRINT_WEB||process.env.SUPPLIER_RETURN_WEB||process.env.ASSIST_REPLY_WEB||process.env.ASSIST_VARIANCE_WEB||process.env.ASSIST_CONTEXT_WEB||process.env.ASSIST_ACTIVITY_WEB)app.get('/_till',(_,res)=>res.type('html').send(
     '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><body></body>'));
   if(process.env.INVOICE_BROWSER_DIR){
     const frontend=path.resolve(__dirname,'../../../frontend');
@@ -80,7 +80,7 @@ beforeEach(async()=>{
   staffToken=jwt.sign({id:String(cashier)},secret,{expiresIn:'1h'});
   // Reset the payment and stock ledgers together with their sales so that
   // checkout invariants hold in the full run as well as filtered reruns.
-  for(const name of ['items','product_bundles','assist_access','sales','transaction','stocklogs','inventory_operations','purchase_orders','shifts','expenses','assist_file_reviews','ask_posnic_preferences','ask_posnic_schedules'])await db.collection(name).deleteMany({});
+  for(const name of ['items','product_bundles','assist_access','sales','transaction','stocklogs','inventory_operations','purchase_orders','shifts','expenses','cashregister','receivings','assist_file_reviews','ask_posnic_preferences','ask_posnic_schedules'])await db.collection(name).deleteMany({});
 });
 async function call(route,{method='GET',body,bearer=token,status=200,outlet=branch,envelope=false}={}){
   const endpoint=new URL(route,url);
@@ -237,7 +237,9 @@ test('capability discovery follows the authenticated shop, role and approval mod
   await users.updateOne({_id:owner},{$set:{'access.report.read':true}});
   assert.ok((await get()).reports.some(x=>x.name==='tax'));
   const granted=await get({},'?version=2');
-  await contracts({},granted);
+  const grantedV3=await contracts({},granted);
+  assert.ok(grantedV3.reports.some(r=>r.name==='openTillReview'));
+  assert.ok(!staff.reports.some(r=>r.name==='openTillReview'));
   assert.deepEqual(granted.reports.find(r=>r.name==='employee').parameters.required,['report','employeeName']);
   assert.deepEqual(granted.reports.find(r=>r.name==='customer').parameters.required,['report','customerName']);
   await users.updateOne({_id:owner},{$set:{'access.sales.session_filter':true}});
@@ -28994,6 +28996,191 @@ test('loss and register alerts distinguish balanced days from incomplete records
   if(process.env.STANDING_DIR)fs.writeFileSync(path.join(process.env.STANDING_DIR,'exceptions.json'),JSON.stringify(runs,null,2));
 });
 
+test('stale register review checks open timestamps, isolated exports and scheduled delivery',async()=>{
+  const runner=require('../../src/services/ask-posnic-runner.service');
+  const users=db.collection('users'),col=db.collection('ask_posnic_schedules'),store=db.collection('cashregister');
+  await users.updateOne({_id:owner},{$set:{'access.report.read':true,'access.register.read':true}});
+  await db.collection('branch_features').updateOne(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true}},{upsert:true});
+  const at=new Date(),day=86400000,opened=new Date(+at-day);
+  const till=(register_name,extra={})=>({...scope,register_name,register_status:'Opened',register_opendate:opened,register_closedate:'',...extra});
+  const included=[till('North'),till('East',{register_opendate:null}),till('South',{register_closedate:at}),
+    till('West',{register_opendate:new Date(+at+day)})];
+  const hidden=[{branch_id:otherBranch},{license:new ObjectId()},{deleted:true},{training:true},{is_training:true},{is_deleted:true},
+    {register_status:'Closed'},{register_opendate:at}].map(extra=>till('Excluded',extra));
+  await store.insertMany([...included,...hidden]);
+  const question='Which tills were left open?';
+  const report=await ask(question);
+  assert.equal(report.intent,'stale_registers',JSON.stringify(report).slice(0,300));
+  assert.deepEqual(report.presentation.stats,[['Open 24h+','1'],['Unverified','3']]);
+  assert.deepEqual(report.presentation.rows.map(r=>r[0]).sort(),['East','North','South','West']);
+  assert.match(report.presentation.rows.find(r=>r[0]==='North')[1],/\+05:30$/);
+  assert.ok(report.scope.asOf);
+  const params={report_branch:String(branch),from:report.scope.from,to:report.scope.to,period:report.period,intent:report.intent,check:report.register_export,hours:report.scope.hours};
+  const custom=await ask('Show tills open for 12 hours');
+  assert.equal(custom.scope?.hours,12,JSON.stringify(custom).slice(0,340));
+  assert.deepEqual(custom.presentation.stats[0],['Open 12h+','1']);
+  await post('reports/registers',{...params,hours:12},{status:409});
+  await post('reports/registers',{...params,hours:0},{status:400});
+  const twelve=await ask('Monitor tills open for 12 hours daily');
+  assert.equal(twelve.schedule_setup?.stale_hours,12,JSON.stringify(twelve).slice(0,340));
+  assert.equal((await ask('Monitor tills open for 170 hours daily')).schedule_setup,undefined);
+  assert.equal((await ask('Alert me daily if a drawer is open over 8 hours')).schedule_setup?.stale_hours,8);
+  assert.equal((await ask('Show tills open for 12.5 hours')).presentation,undefined);
+  await post('schedules',{...twelve.schedule_setup,stale_hours:169,request_id:crypto.randomUUID(),channel:'email',destination:'review@example.invalid',timezone:'Asia/Kolkata'},{status:400});
+  const file=await post('reports/registers',params);
+  assert.deepEqual(file.view,report.presentation);
+  await post('reports/registers',params,{bearer:staffToken,status:403});
+  await post('ask',{question},{bearer:staffToken,status:403});
+  const captures=[];
+  if(process.env.STALE_TILL_WEB){
+    const folder=process.env.STALE_TILL_WEB;
+    const browser=await require('puppeteer').launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN});
+    try{
+      for(const width of [320,390,768,1440]){
+        const page=await browser.newPage();
+        page.setDefaultTimeout(6000);
+        const headers={authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'};
+        const errors=await require('./responsive-checkout.cjs').openTill(page,url,{width,height:840,isMobile:width<1024,hasTouch:width<1024},{headers});
+        await page.evaluate(()=>{
+          window.files=[];
+          URL.createObjectURL=blob=>{window.files.push(blob);return 'blob:fixture'};
+          HTMLAnchorElement.prototype.click=()=>{};
+        });
+        await page.type('textarea[aria-label="Message AI Assist"]',question);
+        await page.keyboard.press('Enter');
+        const card=await page.waitForSelector('.assist-business-report');
+        const stages=[];
+        for(const label of ['Open 24h+','Check records','All']){
+          const button=await page.evaluateHandle(text=>[...document.querySelectorAll('[aria-label="Register results"] button')].find(b=>b.textContent===text),label);
+          await button.focus();
+          await page.keyboard.press('Enter');
+          const state=await card.evaluate(async el=>{
+            el.querySelector('[aria-label="Register results"]').scrollIntoView({block:'start',behavior:'instant'});
+            const audit=await axe.run(el,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']}});
+            return {violations:audit.violations.map(v=>v.id),checks:audit.passes.length,overflow:el.scrollWidth-el.clientWidth,
+              rows:[...el.querySelectorAll('tbody tr')].map(r=>[...r.cells].map(c=>c.textContent))};
+          });
+          assert.deepEqual(state.rows,file.view.rows.filter(row=>label==='All'||row[2]===label));
+          assert.deepEqual(state.violations,[]);
+          assert.ok(state.overflow<=1);
+          const image='open-'+width+'-'+stages.length+'.png';
+          await page.screenshot({path:path.join(folder,image)});
+          stages.push({label,image,...state});
+        }
+        const button=await page.waitForSelector('#ai-assist-chat button::-p-text(Download full CSV)');
+        const press=async()=>{await button.focus();await page.keyboard.press('Enter');};
+        await press();
+        await page.waitForFunction(()=>window.files.length===1);
+        const csv=await page.evaluate(()=>window.files[0].text());
+        assert.match(csv,/North/);
+        assert.doesNotMatch(csv,/Excluded/);
+        const filter={_id:included[0]._id};
+        try{
+          await store.updateOne(filter,{$set:{register_status:'Closed'}});
+          await press();
+          await page.waitForFunction(()=>document.querySelector('.assist-record-actions [data-error]') || window.files.length>1);
+          assert.equal(await page.evaluate(()=>window.files.length),1);
+          const error=await page.$eval('.assist-record-actions [data-error]',el=>el.textContent);
+          assert.match(error,/Register figures changed/);
+          const image='open-'+width+'-changed.png';
+          await page.screenshot({path:path.join(folder,image)});
+          captures.push({width,stages,csv,error,image});
+        }finally{await store.updateOne(filter,{$set:{register_status:'Opened'}});}
+        assert.deepEqual(errors,[]);
+        await page.close();
+      }
+    }finally{await browser.close();}
+  }
+  await store.updateMany({register_name:{$in:['East','West','South']}},{$set:{register_status:'Closed',register_closedate:at}});
+  await post('reports/registers',params,{status:409});
+  const context={licenseId:String(license),branchId:String(branch)},runs=[];
+  for(const [prompt,key] of [['Monitor stale cash registers daily','stale_registers'],['Monitor cash register discrepancies','register_variance']]){
+    const draft=await ask(prompt);
+    assert.equal(draft.schedule_setup?.report,key,JSON.stringify(draft).slice(0,340));
+    assert.equal(draft.schedule_setup.exceptions_only,true);
+    const saved=await post('schedules',{...draft.schedule_setup,request_id:crypto.randomUUID(),channel:'email',destination:'review@example.invalid',timezone:'Asia/Kolkata'},{status:201});
+    if(key==='stale_registers')assert.equal(saved.stale_hours,24);
+    const id=new ObjectId(saved._id),events=[],deliveries=[];
+    async function run(expected,revoke=false){
+      await col.updateOne({_id:id},{$set:{next_run_at:at}});
+      const args={db,context,at,send:async(job,prepared)=>{
+        const pdf=await require('../../src/services/report-document.service').prepare(job,prepared);
+        assert.equal(pdf.buffer.slice(0,4).toString(),'%PDF');
+        deliveries.push({answer:prepared.answer,tables:prepared.tables,bytes:pdf.buffer.length});
+        return {status:'sent',provider:'smtp',reference:'isolated-check'};
+      }};
+      if(revoke)args.build=async(...params)=>{
+        const prepared=await runner.buildReport(...params);
+        await users.updateOne({_id:owner},{$set:{'access.register.read':false}});
+        return prepared;
+      };
+      const results=(await Promise.all([runner.sweep(args),runner.sweep(args)])).flat();
+      assert.deepEqual(results,[{id:saved._id,status:expected}]);
+      events.push(results[0].status);
+    }
+    const update=register_opendate=>store.updateOne({_id:included[0]._id},{$set:{register_opendate}});
+    await update(new Date(+opened+1));
+    await run('no_changes');
+    await update(opened);
+    await run('sent');
+    assert.equal(deliveries[0].tables.at(-1).rows.length,1);
+    assert.equal(deliveries[0].tables.at(-1).rows[0][0],'North');
+    await run('failed',true);
+    assert.equal(deliveries.length,1);
+    await users.updateOne({_id:owner},{$set:{'access.register.read':true}});
+    await col.updateOne({_id:id},{$set:{enabled:false}});
+    runs.push({prompt,key,events,deliveries});
+  }
+  const settings=[];
+  if(process.env.STALE_TILL_WEB){
+    const browser=await require('puppeteer').launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN});
+    try{
+      const page=await browser.newPage();
+      page.setDefaultTimeout(6000);
+      await openScheduleFixture(page);
+      await page.waitForSelector('.assist-schedule-row');
+      await page.evaluate(reply=>{
+        PosnicPro.askposnic.openScheduleDraft({...reply.schedule_setup,schedule_request_id:reply.schedule_request_id});
+        $('#ask_schedule_destination').val('review@example.invalid');
+        $('#ask_schedule_timezone').val('Asia/Kolkata');
+      },twelve);
+      const field='#ask_schedule_stale_hours';
+      assert.equal(await page.$eval(field,e=>e.valueAsNumber),12);
+      for(const width of [320,390,768,1440]){
+        await page.setViewport({width,height:840});
+        await page.focus(field);
+        const state=await page.$eval(field,el=>{
+          el.scrollIntoView({block:'center',behavior:'instant'});
+          const box=el.closest('dialog');
+          return {overflow:box.scrollWidth-box.clientWidth,enabled:!el.disabled,visible:el.getBoundingClientRect().width>0,
+            alerts:document.querySelector('#ask_schedule_exceptions').checked};
+        });
+        assert.ok(state.overflow<=1 && state.enabled && state.visible && state.alerts,JSON.stringify(state));
+        const image='settings-'+width+'.png';
+        await page.screenshot({path:path.join(process.env.STALE_TILL_WEB,image)});
+        settings.push({width,state,image});
+      }
+      const submit=()=>page.click('#ask_schedule_editor [type=submit]');
+      await page.$eval(field,el=>el.value='169');
+      await submit();
+      assert.equal(await page.$eval(field,el=>el.validity.rangeOverflow),true);
+      await page.$eval(field,el=>el.value='16');
+      await submit();
+      await page.waitForFunction(()=>!document.querySelector('dialog[open]') && document.body.innerText.includes('16h+'));
+      const saved=await col.findOne({user_id:String(owner),report:'stale_registers',stale_hours:16});
+      assert.ok(saved.exceptions_only);
+      await page.evaluate(()=>[...document.querySelectorAll('.assist-schedule-row')].find(el=>el.innerText.includes('16h+')).querySelector('[aria-label^="Edit"]').click());
+      await page.waitForSelector(field+':enabled',{visible:true});
+      assert.equal(await page.$eval(field,e=>e.valueAsNumber),16);
+      await page.$eval(field,el=>el.value='18');
+      await submit();
+      await page.waitForFunction(()=>!document.querySelector('dialog[open]') && document.body.innerText.includes('18h+'));
+      assert.equal((await col.findOne({_id:saved._id})).stale_hours,18);
+    }finally{await browser.close();}
+  }
+  if(process.env.STALE_TILL_PROOF)fs.writeFileSync(process.env.STALE_TILL_PROOF,JSON.stringify({question,at,opened,answer:report.answer,view:file.view,runs,captures,settings,custom:custom.presentation.stats,threshold:twelve.schedule_setup.stale_hours}));
+});
+
 test('scheduled loss and register monitors reconcile scoped periods, retry once and stop after permission changes',async()=>{
   const runner=require('../../src/services/ask-posnic-runner.service');
   const documents=require('../../src/services/report-document.service');
@@ -36706,19 +36893,7 @@ test('chat opens the saved schedules tab without creating a draft at '+width,asy
  fs.writeFileSync(base+'.json',JSON.stringify({question,width,activeTab:'schedules',changed:false,errors}));
 });
 
-if(process.env.SCHEDULE_BROWSER_DIR)for(const width of [390,768,1280]){
- test('manage scheduled reports through Settings at '+width,async t=>{
-  const dir=process.env.SCHEDULE_BROWSER_DIR;
-  const browser=await require('puppeteer').launch({headless:true,executablePath:process.env.ASSIST_BROWSER_BIN||undefined,pipe:true});
-  t.after(()=>browser.close());
-  const page=await browser.newPage(),errors=[];
-  page.on('pageerror',error=>errors.push(error.message));
-  page.setDefaultTimeout(7000);
-  await page.setViewport({width,height:850});
-  await db.collection('branch_features').updateOne(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true}},{upsert:true});
-  const input={report:'sales',frequency:'daily',hour:8,minute:15,timezone:'UTC',channel:'email',destination:'approval@example.invalid'};
-  const saved=await post('schedules',input,{status:201});
-  const col=db.collection('ask_posnic_schedules'),id=new ObjectId(saved._id);
+async function openScheduleFixture(page){
   const asset=file=>path.resolve(__dirname,'../../../frontend/static',file);
   const template=fs.readFileSync(asset('../modules/settings_write.html'),'utf8');
   const tab=template.match(/<button [^>]*id="ask-tab-schedules"[^>]*>[\s\S]*?<\/button>/)[0];
@@ -36750,6 +36925,23 @@ if(process.env.SCHEDULE_BROWSER_DIR)for(const width of [390,768,1280]){
     settings.scope=scope;
     settings.bind();settings.loadSchedules();
   },[license,branch,owner].join(':'));
+  return asset;
+}
+
+if(process.env.SCHEDULE_BROWSER_DIR)for(const width of [390,768,1280]){
+ test('manage scheduled reports through Settings at '+width,async t=>{
+  const dir=process.env.SCHEDULE_BROWSER_DIR;
+  const browser=await require('puppeteer').launch({headless:true,executablePath:process.env.ASSIST_BROWSER_BIN||undefined,pipe:true});
+  t.after(()=>browser.close());
+  const page=await browser.newPage(),errors=[];
+  page.on('pageerror',error=>errors.push(error.message));
+  page.setDefaultTimeout(7000);
+  await page.setViewport({width,height:850});
+  await db.collection('branch_features').updateOne(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true}},{upsert:true});
+  const input={report:'sales',frequency:'daily',hour:8,minute:15,timezone:'UTC',channel:'email',destination:'approval@example.invalid'};
+  const saved=await post('schedules',input,{status:201});
+  const col=db.collection('ask_posnic_schedules'),id=new ObjectId(saved._id);
+  const asset=await openScheduleFixture(page);
   const click=async label=>{
     const selector='.assist-schedule-row button[aria-label^="'+label+'"]';
     await page.waitForSelector(selector,{visible:true});

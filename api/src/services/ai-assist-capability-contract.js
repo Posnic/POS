@@ -11,7 +11,7 @@ const groups = {
   Purchasing: 'purchaseBudget payableAgeing supplierBalances supplierTerms alternativeSuppliers supplierPrices cheapestSupplier purchaseIncreases supplierPerformance lateSuppliers orderMatch orderExceptions outstandingOrders inboundDeliveries',
   Employees: 'afterHours accessDenials staffCommission shiftPerformance staffAttendance staffSignals staffActivity sensitiveActivity overrideActivity operationalAudit reversalReview refundPatterns cancellationPatterns teamDiscounts cashierComparison teamSales employeeLeader employee',
   Promotions: 'promotionMargin promotionWindows promotionLosses promotions dailyDiscounts',
-  Finance: 'productMargin profitOpportunities productLoss productProfit grossProfit businessHealth businessReview profitDrivers netProfit financialSummary netMargin expenseCategories expenseComparison expenseOutliers grossMargin cancelledInvoices openAccounts settlementReview cashFlow tillBalance tillOutliers tillVariance reconcileTenders tax',
+  Finance: 'productMargin profitOpportunities productLoss productProfit grossProfit businessHealth businessReview profitDrivers netProfit financialSummary netMargin expenseCategories expenseComparison expenseOutliers grossMargin cancelledInvoices openAccounts settlementReview cashFlow tillBalance tillOutliers openTillReview tillVariance reconcileTenders tax',
   Sales: 'quoteFunnel fewestOutletBills weakestOutlet performance total unspecifiedSalesAverages averageTransactionValue latest averageRevenuePerCalendarDay items peak bill slow categories segments busiestHours weekdaySales hourly salesForecast weeklyTrend monthlyTrend dailyRefunds dailyTrend salesByTender',
 };
 const domains = new Map(Object.entries(require('./ai-assist-outlet-reports').metadata)

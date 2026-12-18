@@ -205,6 +205,7 @@ const reportCapabilities = {
   cashFlow: {intent:'cash_flow',permission:'cashFlowAllowed',description:'Operating money coming in and going out across customer collections, supplier payments and cash book entries by payment date. All tenders, not forecasts or till balances.'},
   tillBalance: {intent:'cash_balance',permission:'registerAllowed',description:'Current expected cash in open tills including opening float, signed payments, cash in and cash out. Historical dates show closed tills.'},
   tillOutliers: {intent:'register_outliers',permission:'registerAllowed',description:'Find atypical cash overages or shortages relative to each register’s previous closing differences.'},
+  openTillReview: {intent:'stale_registers',permission:'registerAllowed',description:'Review current unclosed tills and inconsistent timestamps. The opening threshold defaults to 24 hours. Never closes a till.'},
   tillVariance: {intent:'register_variance',permission:'registerAllowed',description:'Check closed cash drawers for shortages or overages against saved closing counts.'},
   reconcileTenders: {intent:'tender_reconciliation',permission:'registerAllowed',description:'Reconcile cash, card and UPI register payments against operator counts at close. Does not check bank settlement.'},
   tax: {additionalPermission:'taxReportAllowed',calendarActivity:true,
