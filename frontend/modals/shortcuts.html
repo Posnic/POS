@@ -1,6 +1,9 @@
 <dialog id="sale_keys" aria-labelledby="sale_keys_title" class="bg-white border-0 rounded shadow p-3" style="width:min(720px,96vw);color:inherit">
     <button type="button" class="close" aria-label="Close" id="sale_keys_close">&times;</button>
-    <h5 id="sale_keys_title"><lang class="lang_shortcut_title">Shortcut Keys</lang></h5>
+    <div class="d-flex align-items-center flex-wrap mb-2" style="gap:8px">
+        <h5 id="sale_keys_title" class="mb-0"><lang class="lang_shortcut_title">Shortcut Keys</lang><span id="keys_edit_title" hidden>Edit shortcuts</span></h5>
+        <button type="button" id="keys_manage" class="btn btn-link" aria-controls="keys_editor" aria-expanded="false">Edit shortcuts</button>
+    </div>
     <div class="d-flex flex-wrap mb-2" style="gap:8px">
         <input autofocus type="search" class="form-control" style="flex:1 1 180px" placeholder="Find an action or key" aria-label="Find an action or key">
         <select id="keys_group" class="form-control w-auto" aria-label="Shortcut group">
@@ -9,7 +12,6 @@
             <option value="nav">All pages</option>
             <option value="fixed">System &amp; payment</option>
         </select>
-        <button type="button" id="keys_manage" class="btn btn-outline-primary">My shortcuts</button>
     </div>
     <small id="keys_context" class="d-block text-muted mb-2"></small>
     <div id="keys_editor" hidden>

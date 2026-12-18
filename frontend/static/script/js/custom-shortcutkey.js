@@ -505,14 +505,18 @@ $(document).ready(function () {
         const action = $('#keys_action'), choice = $('#keys_choice').empty();
         const editButton = $('#keys_manage');
         let editing = manage === true;
-        group.val(editing || route === '#/sales/new' ? 'sale' : (currentControls.length ? 'page' : 'nav'));
+        const defaultGuide = route === '#/sales/new' ? 'sale' : (currentControls.length ? 'page' : 'nav');
+        let guideGroup = defaultGuide, guideQuery = '';
+        group.val(editing ? 'sale' : defaultGuide);
         for (const key of choices) choice.append(new Option(key, key));
         function render() {
             const keys = mapping(), mode = group.val();
             const editable = mode !== 'fixed';
-            $('#sale_keys_title').toggleClass('font-weight-bold', editing);
+            $('#sale_keys_title lang').prop('hidden', editing);
+            $('#keys_edit_title').prop('hidden', !editing);
+            group.find('option[value="fixed"]').prop('disabled', editing);
             editor.prop('hidden', !editing || !editable);
-            editButton.text(editing ? 'Back to guide' : 'My shortcuts');
+            editButton.text(editing ? 'Back to shortcuts' : 'Edit shortcuts').attr('aria-expanded', String(editing));
             const entries = [];
             if (mode === 'sale') {
                 for (const id of defaults) {
@@ -555,6 +559,7 @@ $(document).ready(function () {
                 $('<kbd class="float-right">').text(['Open', 'Focus'].includes(entry.key) && edit ? 'Assign' : entry.key).prependTo(row);
                 if (entry.original && (edit || entry.original !== entry.key))
                     $('<small class="text-muted ml-2">').text('Default: ' + entry.original).appendTo(row);
+                if (entry.id) row.data('shortcutId', entry.id);
                 row.prop('disabled', editing ? !edit : !entry.run).on('click', function () {
                     if (edit) { action.val(entry.id).trigger('change'); choice.trigger('focus'); return; }
                     dialog.close();
@@ -606,13 +611,32 @@ $(document).ready(function () {
         $('#keys_save').off('.keys').on('click.keys', () => save(false));
         $('#keys_reset').off('.keys').on('click.keys', () => save(true));
         editButton.off('.keys').on('click.keys', () => {
-            editing = !editing;
-            if (editing && group.val() === 'fixed') group.val('nav');
-            if (!editing && route !== '#/sales/new') group.val('page');
-            search.val(''); render();
+            if (!editing) {
+                guideGroup = group.val();
+                guideQuery = search.val();
+                const first = list.find('button:enabled').first().data('shortcutId');
+                if (guideGroup === 'fixed') group.val(defaultGuide);
+                search.val('');
+                editing = true;
+                render();
+                if (first && action.find('option').toArray().some(option => option.value === first))
+                    action.val(first).trigger('change');
+                (action.val() ? action : group).trigger('focus');
+            } else {
+                editing = false;
+                group.val(guideGroup);
+                search.val(guideQuery);
+                render();
+                search.trigger('focus');
+            }
         });
         group.off('.keys').on('change.keys', () => { search.val(''); render(); });
         search.off('.keys').on('input.keys', render).on('keydown.keys', function (event) {
+            if (event.key === 'Escape') {
+                event.preventDefault();
+                dialog.close();
+                return;
+            }
             if (event.key === 'ArrowDown' || event.key === 'Enter') {
                 event.preventDefault();
                 list.find('button:enabled').first().trigger('focus');

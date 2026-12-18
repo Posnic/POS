@@ -347,8 +347,12 @@ test('personal keys isolate cashiers and branches, protect defaults and recheck 
     w.document.dispatchEvent(new w.Event('DOMContentLoaded', { bubbles: true }));
     await new Promise(resolve => w.setTimeout(resolve, 20));
     const key = (key, altKey = false) => $(w.document).trigger($.Event('keydown', { key, altKey }));
-    w.PosnicPro.showKeys(true);
-    $('#keys_action').val('F3').trigger('change');
+    key('/', true);
+    assert.equal($('#keys_manage').text(), 'Edit shortcuts');
+    $('#sale_keys input').val('Add customer').trigger('input');
+    $('#keys_manage').click();
+    assert.equal($('#keys_action').val(), 'F3');
+    assert.equal($('#keys_editor').prop('hidden'), false);
     $('#keys_choice').val('F9').trigger('change');
     assert.equal($('#keys_save').prop('disabled'), true);
     $('#keys_choice').val('F7').trigger('change');
@@ -357,6 +361,12 @@ test('personal keys isolate cashiers and branches, protect defaults and recheck 
     const customerRow = $('#sale_keys_list button').filter((_, el) => el.textContent.includes('Add customer'));
     assert.equal(customerRow.find('kbd').text(), 'F7');
     assert.match(customerRow.find('small').text(), /F3/);
+    $('#keys_manage').click();
+    assert.equal($('#keys_editor').prop('hidden'), true);
+    assert.equal($('#sale_keys input').val(), 'Add customer');
+    assert.equal($('#sale_keys_list kbd').text(), 'F7');
+    assert.equal(routes.length, 0);
+    $('#keys_manage').click();
     $('#keys_group').val('nav').trigger('change');
     $('#keys_choice').val('F7').trigger('change');
     assert.equal($('#keys_save').prop('disabled'), true);
