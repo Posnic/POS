@@ -26610,7 +26610,9 @@ if(process.env.QUOTE_HANDSET)test('mobile quotation checks tax and recovers a co
   }
   fs.writeFileSync(path.join(dir,'quotation.json'),JSON.stringify(rows,null,2));
 });
-if(process.env.ASSIST_REPLY_WEB)test('approval readback in Chrome checks status without a second submission',async t=>{
+if(process.env.ASSIST_REPLY_WEB)for(const batch of ['automatic','manual-small','manual-large']){
+const manual=batch!=='automatic';
+test('approval readback in Chrome checks status without a second submission · '+batch,async t=>{
   const {openTill}=require('./responsive-checkout.cjs');
   const dir=process.env.ASSIST_REPLY_WEB;
   const browser=await require('puppeteer').launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN||undefined});
@@ -26628,7 +26630,8 @@ if(process.env.ASSIST_REPLY_WEB)test('approval readback in Chrome checks status 
     payments:await db.collection('transaction').countDocuments(scope),
   });
   for(const [width,height] of [[320,568],[390,844],[768,1024],[1440,900]]){
-    const number='INV-'+width;
+    if(manual && (width<768)!==(batch==='manual-small'))continue;
+    const number=(manual?'MANUAL-':'INV-')+width;
     const {insertedId}=await receipts.insertOne({...scope,date:new Date(),receiving_id:number,receiving_status:'Received',
       balance:5,items:[{item_id:String(sku),item_name:'Tea',item_quantity:3,item_price:4,total_amount:12}]});
     for(const [type,question,buttons,success] of [
@@ -26645,18 +26648,77 @@ if(process.env.ASSIST_REPLY_WEB)test('approval readback in Chrome checks status 
       page.on('request',req=>{
         if(/\/actions\/(confirm|[a-f0-9]{24})$/.test(req.url()))methods.push(req.method());
       });
-      await page.evaluate(()=>{
+      const checks=[];
+      const audit=async state=>{
+        const row=await page.evaluate(async()=>{
+          const root=document.querySelector('#ai-assist-chat');
+          const el=document.activeElement;
+          const rect=el.getBoundingClientRect();
+          const scan=window.axe && await window.axe.run(root,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']}});
+          const buttons=[...root.querySelectorAll('.assist-draft-warning .assist-record-actions > *')];
+          const targets=buttons.map(node=>{
+            const {height,width}=node.getBoundingClientRect();
+            return {text:node.textContent,width,height};
+          });
+          const result={targets,axe:window.axe?.version,focus:el.innerText?.slice(0,90),
+            visible:root.contains(el) && el.contains(document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2)),
+            overflow:root.scrollWidth-root.clientWidth,
+            violations:scan?.violations.map(r=>[r.id,r.nodes.map(n=>n.target)]),
+            incomplete:scan?.incomplete.map(r=>({id:r.id,targets:r.nodes.map(n=>n.target)}))};
+          const log=root.querySelector('.assist-feed'),scroll=log.scrollTop;
+          result.rescans=[];
+          try{
+            for(const rule of result.incomplete||[]){
+              if(rule.id!=='color-contrast')continue;
+              for(const target of rule.targets){
+                const matches=root.querySelectorAll(target[0]);
+                if(!matches.length)throw Error('Missing contrast target '+target[0]);
+                for(const node of matches){
+                  node.scrollIntoView({block:'center',behavior:'instant'});
+                  const bounds=node.getBoundingClientRect();
+                  const visible=node.contains(document.elementFromPoint(bounds.left+bounds.width/2,bounds.top+bounds.height/2));
+                  const repeat=await window.axe.run(node,{runOnly:{type:'rule',values:['color-contrast']}});
+                  result.rescans.push({target,visible,passes:repeat.passes.length,
+                    unresolved:repeat.incomplete.flatMap(v=>v.nodes.map(n=>n.failureSummary))});
+                  result.violations.push(...repeat.violations.map(v=>[v.id,target]));
+                }
+              }
+            }
+          }finally{log.scrollTop=scroll;}
+          return result;
+        });
+        checks.push({state,...row});
+        assert.ok(row.visible && row.overflow<=1,JSON.stringify(row));
+        if(state!=='verified'){
+          assert.equal(row.targets.length,2);
+          assert.ok(row.targets.every(c=>c.width>=44 && c.height>=44),JSON.stringify(row.targets));
+        }
+        if(row.axe){
+          assert.deepEqual(row.violations,[]);
+          assert.ok(row.rescans.every(r=>r.visible && r.passes && !r.unresolved.length),JSON.stringify(row.rescans));
+        }
+      };
+      await page.evaluate(manual=>{
         const send=PosnicPro.request;
+        let reads=0;
         PosnicPro.request=function(options,ok,fail){
+          if(manual && options.url==='ask-posnic/actions/'+window.committed){
+            const attempt=++reads;
+            return send.call(this,options,result=>{
+              if(attempt===1)return fail({status:504});
+              if(attempt===2)result.data.id='000000000000000000000000';
+              setTimeout(()=>ok(result),100);
+            },fail);
+          }
           if(options.url!=='ask-posnic/actions/confirm')return send.call(this,options,ok,fail);
           return send.call(this,options,result=>{
             window.committed=result.data.id;
             fail({status:504});
           },fail);
         };
-      });
+      },manual);
       const panel=await page.$('#ai-assist-chat');
-      const image=type+'-'+width+'.png';
+      const image=(manual?'retry-':'')+type+'-'+width+'.png';
       try{
         await page.type('textarea[aria-label="Message AI Assist"]',question);
         await page.keyboard.press('Enter');
@@ -26676,14 +26738,44 @@ if(process.env.ASSIST_REPLY_WEB)test('approval readback in Chrome checks status 
           if(label)assert.equal(await button.evaluate(b=>b.innerText),label);
           await button.evaluate(b=>{b.click();b.click();});
         }
+        if(manual){
+          const check='[data-check-draft]';
+          await page.waitForSelector(check);
+          assert.ok(await page.evaluate(()=>document.activeElement.matches('.assist-draft-warning')));
+          await page.keyboard.press('Tab');
+          assert.ok(await page.evaluate(()=>document.activeElement.matches('[data-check-draft]')));
+          await panel.screenshot({path:require('path').join(dir,'unknown-'+image)});
+          await audit('unverified');
+          await page.keyboard.press('Enter');
+          await page.keyboard.press('Enter');
+          await page.waitForFunction(()=>document.body.innerText.includes('Still unable to verify'));
+          assert.equal(await page.evaluate(text=>document.body.innerText.includes(text),success),false);
+          assert.deepEqual(methods,['POST','GET','GET']);
+          await audit('mismatched status');
+          await panel.screenshot({path:require('path').join(dir,'mismatch-'+image)});
+          await page.keyboard.press('Space');
+        }
         await page.waitForFunction(text=>document.body.innerText.includes(text),{},success);
+        if(manual){
+          await page.waitForFunction(()=>document.activeElement.matches('.assist-feed a[href]'));
+          await audit('verified');
+        }
         await panel.screenshot({path:require('path').join(dir,image)});
         const id=await page.evaluate(()=>window.committed);
         const draft=await db.collection('ask_posnic_action_drafts').findOne({_id:new ObjectId(id)});
         assert.equal(draft.status,'completed');
         assert.equal(draft.type,type);
         assert.equal(await db.collection('ask_posnic_audit').countDocuments({_id:'action_confirmed:'+id}),1);
-        assert.deepEqual(methods,['POST','GET']);
+        assert.deepEqual(methods,manual?['POST','GET','GET','GET']:['POST','GET']);
+        if(manual){
+          const href=await page.evaluate(()=>document.activeElement.getAttribute('href'));
+          const expectedHref=type==='sale_draft'?'#/quotes/'+draft.output.quotation.id:
+            type==='purchase_return'?'#/returnreceivingreport/'+insertedId+'/details':'#/inventorycounts';
+          assert.equal(href,expectedHref);
+          await page.keyboard.press('Enter');
+          await page.waitForFunction(url=>location.hash===url,{},href);
+          checks.at(-1).destination=href;
+        }
         const after=await snapshot(),expected={...before};
         if(type==='purchase_return'){
           expected.stock-=2;expected.movements++;
@@ -26695,15 +26787,16 @@ if(process.env.ASSIST_REPLY_WEB)test('approval readback in Chrome checks status 
         else expected.quotes++;
         assert.deepEqual(after,expected);
         assert.deepEqual(errors,[]);
-        rows.push({width,type,question,image,methods,success,before,after,audit:1});
+        rows.push({width,type,question,image,manual,checks,methods,success,before,after,audit:1});
       }catch(e){
         console.log(type,width,methods,errors,await panel.evaluate(el=>el.innerText.slice(-450)));
         throw e;
       }finally{await page.close();}
     }
   }
-  fs.writeFileSync(require('path').join(dir,'readback.json'),JSON.stringify(rows,null,2));
+  fs.writeFileSync(require('path').join(dir,manual?batch+'.json':'readback.json'),JSON.stringify(rows,null,2));
 });
+}
 
 test('supplier return retains the third decimal through approval and retry',async()=>{
   await call(assistant+'preferences',{method:'PUT',body:{allowed_actions:['purchase_return']}});

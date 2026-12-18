@@ -421,7 +421,7 @@ $(function () {
             if(scope!==scopeRevision)throw Error('The active sign-in or outlet changed.');
         }
         const issuedScope=scopeRevision;
-        return new Promise((resolve,reject) => PosnicPro.request({ url:'ask-posnic/'+url, method:method||(data?'POST':'GET'), ...(/^(?:physical-stock|transfers)\/[a-f0-9]+\/(?:confirm|cancel)$/.test(url)?{quietStatuses:[400,403,404,409,429,500,502,503,504]}:['receipt-footer','receipt-auto-print','response-language','restaurant/enable','cash-sales/preview','cash-sales/calculate'].includes(url)||/^cash-sales\/[^/]+\/(?:confirm|hold|repair-stock)$/.test(url)||/^reviews\/[a-f0-9]{24}\/confirm$/i.test(url)?{quietStatuses:[400,409,422,429,500,502,503,504]}:url.startsWith('files/')?{quietStatuses:[400,409,503]}:url==='ask'?{quietStatuses:[400,409,429]}:['reports/sales','reports/earnings','reports/tax','reports/expenses','reports/purchase-review','reports/accounts','reports/registers','reports/settlements','reports/cash-flow','reports/business-health','reports/customer-profile','reports/payment-reminders/verify','expenses/decision'].includes(url)?{quietStatuses:[400,403,409,429,500,502,503,504]}:(url.startsWith('history')||url.startsWith('documents/'))?{quietStatuses:[400,403,404,429,500,502,503,504]}:{}), ...(data?{data:JSON.stringify(data)}:{}) },
+        return new Promise((resolve,reject) => PosnicPro.request({ url:'ask-posnic/'+url, method:method||(data?'POST':'GET'), ...(/^(?:physical-stock|transfers)\/[a-f0-9]+\/(?:confirm|cancel)$/.test(url)?{quietStatuses:[400,403,404,409,429,500,502,503,504]}:['receipt-footer','receipt-auto-print','response-language','restaurant/enable','cash-sales/preview','cash-sales/calculate'].includes(url)||/^cash-sales\/[^/]+\/(?:confirm|hold|repair-stock)$/.test(url)||/^reviews\/[a-f0-9]{24}\/confirm$/i.test(url)?{quietStatuses:[400,409,422,429,500,502,503,504]}:url.startsWith('actions/')?{quietStatuses:[400,403,404,409,422,429,500,502,503,504]}:url.startsWith('files/')?{quietStatuses:[400,409,503]}:url==='ask'?{quietStatuses:[400,409,429]}:['reports/sales','reports/earnings','reports/tax','reports/expenses','reports/purchase-review','reports/accounts','reports/registers','reports/settlements','reports/cash-flow','reports/business-health','reports/customer-profile','reports/payment-reminders/verify','expenses/decision'].includes(url)?{quietStatuses:[400,403,409,429,500,502,503,504]}:(url.startsWith('history')||url.startsWith('documents/'))?{quietStatuses:[400,403,404,429,500,502,503,504]}:{}), ...(data?{data:JSON.stringify(data)}:{}) },
             r => r?.type==='success'?resolve(r.data):reject(Object.assign(new Error(r?.message || 'Request failed.'),{code:r?.code})),
             xhr => {
                 const error=Object.assign(new Error(xhr?.responseJSON?.message || 'AI Assist is unavailable.'),{code:xhr?.responseJSON?.code,status:xhr?.status,retrySeconds:xhr?.responseJSON?.retry_after_seconds,requestRoute:url,unavailableLine:xhr?.responseJSON?.unavailable_line,canRepairStock:xhr?.responseJSON?.can_repair_stock===true,reviewNumber:xhr?.responseJSON?.review_number,itemPicker:xhr?.responseJSON?.item_picker});
@@ -6926,36 +6926,78 @@ $(function () {
             expected>0 && out.stock_count.item_count===expected;
     }
     // A lost acknowledgement must never turn into a second approval.
-    async function confirmOnce(token,type,id,expected,current){
+    async function readConfirmedDraft(type,id,expected,scope,current){
+        if(scope!==scopeRevision || !current() || !draftId(id))return null;
+        const state=await request('actions/'+encodeURIComponent(id)).catch(()=>null);
+        if(scope!==scopeRevision || !current() || state?.id!==id || state.type!==type ||
+           state.status!=='completed' || state.remaining!==0 || state.resumable!==false ||
+           !Array.isArray(state.saved) || state.expected!==state.saved.length ||
+           state.expected!==(type==='purchase_order'?expected:1) ||
+           !state.saved.every((row,i)=>row?.step===i))return null;
+        const [row]=state.saved;
+        const output=type==='purchase_order'?{purchase_orders:state.saved}:
+            type==='sale_draft'?{quotation:row}:type==='stock_count'?{stock_count:row}:row;
+        const result={id,type,status:'completed',output};
+        return verifyDraftReply(result,type,id,expected)?result:null;
+    }
+    async function confirmReviewed(button,token,type,id,expected,current,complete){
         if(!draftEnvelope(token,type,id))
             throw Error('The review is incomplete or belongs to another outlet. Request a new review.');
-        const scope=scopeRevision;
+        const scope=scopeRevision,operator=access.reviewOperator,outlet=String(branch);
+        const active=()=>scope===scopeRevision && current() && access.reviewOperator===operator &&
+            String(PosnicPro.local.get('branch_id_set'))===outlet;
+        const check=()=>readConfirmedDraft(type,id,expected,scope,active);
+        let saved,denied=false;
         try{
-            return await request('actions/confirm',{token});
+            saved=await request('actions/confirm',{token});
         }catch(error){
-            if(scope!==scopeRevision || !current() || !draftId(id) || [401,403].includes(error.status))return null;
-            const state=await request('actions/'+encodeURIComponent(id)).catch(()=>null);
-            if(scope!==scopeRevision || !current() || state?.id!==id || state.type!==type ||
-               state.status!=='completed' || state.remaining!==0 || state.resumable!==false ||
-               !Array.isArray(state.saved) || state.expected!==state.saved.length ||
-               state.expected!==(type==='purchase_order'?expected:1) ||
-               !state.saved.every((row,i)=>row?.step===i))return null;
-            const [row]=state.saved;
-            const output=type==='purchase_order'?{purchase_orders:state.saved}:
-                type==='sale_draft'?{quotation:row}:type==='stock_count'?{stock_count:row}:row;
-            const result={id,type,status:'completed',output};
-            return verifyDraftReply(result,type,id,expected)?result:null;
+            denied=[401,403].includes(error.status);
+            if(!denied)saved=await check();
         }
+        if(!active() || !button[0].isConnected)return;
+        if(verifyDraftReply(saved,type,id,expected))return complete(saved);
+        uncertainDraft(button,type,denied?null:{check,active,complete});
     }
-    function uncertainDraft(button,type){
+    function uncertainDraft(button,type,recovery){
         const pages={sale_draft:['#/quotes','Quotations'],purchase_order:['#/purchaseorders','Purchase Orders'],
             purchase_return:['#/receivings','Purchases'],stock_count:['#/inventorycounts','Stock Counts']};
         const [href,title]=pages[type];
         const box=$('<div class="assist-draft-warning" role="alert" tabindex="-1">').insertAfter(button);
         button.remove();
         $('<strong>').text(i18n.t('lang_save_not_verified', 'Save not verified')).appendTo(box);
-        $('<div>').text('Check '+title+' before trying again. The record may already exist.').appendTo(box);
-        recordLink($('<div class="assist-record-actions">').appendTo(box),href,'Open '+title);
+        const message=$('<div>').text('Check '+title+' before trying again. The record may already exist.').appendTo(box);
+        const actions=$('<div class="assist-record-actions">').appendTo(box);
+        if(recovery){
+            const label=i18n.t('lang_check_status','Check status');
+            message.text('The record may already exist. Checking its status will not submit it again.');
+            const check=$('<button type="button" class="assist-inline-action" data-check-draft>').text(label).appendTo(actions);
+            check.on('click',async()=>{
+                if(check.attr('aria-disabled')==='true')return;
+                if(!recovery.active()){
+                    message.text('This review is no longer active. Check '+title+' for the saved record.');
+                    check.remove();
+                    box.trigger('focus');
+                    return;
+                }
+                check.attr({'aria-disabled':'true','aria-busy':'true'}).text(i18n.t('lang_checking_status','Checking status…'));
+                const result=await recovery.check();
+                if(!box[0].isConnected)return;
+                const focused=document.activeElement===check[0];
+                if(!result || !recovery.active()){
+                    check.removeAttr('aria-disabled aria-busy').text(label);
+                    message.text('Still unable to verify the save. Check '+title+' before creating another record.');
+                    return;
+                }
+                const existing=new Set(feed.find('a[href]'));
+                box.remove();
+                recovery.complete(result);
+                if(focused && document.activeElement===document.body && feed.is(':visible')){
+                    const link=feed.find('a[href]:visible').toArray().find(node=>!existing.has(node));
+                    (link || input[0]).focus();
+                }
+            });
+        }
+        recordLink(actions,href,'Open '+title);
         box.trigger('focus');
     }
     function adjustmentCard(reply,revision){
@@ -7476,18 +7518,17 @@ $(function () {
             const controls=$('<div class="assist-record-actions">').appendTo(feed);
             approvalButton(controls,count?'Save worksheet':'Approve quotation',revision,async button=>{
                 const expected=count?view.rows.length:undefined;
-                const saved=await confirmOnce(draft.token,row.type,row.id,expected,current);
-                if(!current())return;
-                if(!verifyDraftReply(saved,row.type,row.id,expected))return uncertainDraft(button,row.type);
-                controls.remove();
-                if(count){
-                    line('Worksheet saved for '+expected+(expected===1?' product.':' products.'));
-                    recordLink(feed,'#/inventorycounts','Open Stock Counts');
-                }else{
-                    line('Quotation saved. Open Quotations to review and convert it at checkout.');
-                    draftLinks(feed,{quotation:saved.output.quotation});
-                }
-                feed.scrollTop(feed[0].scrollHeight);
+                return await confirmReviewed(button,draft.token,row.type,row.id,expected,current,saved=>{
+                    controls.remove();
+                    if(count){
+                        line('Worksheet saved for '+expected+(expected===1?' product.':' products.'));
+                        recordLink(feed,'#/inventorycounts','Open Stock Counts');
+                    }else{
+                        line('Quotation saved. Open Quotations to review and convert it at checkout.');
+                        draftLinks(feed,{quotation:saved.output.quotation});
+                    }
+                    feed.scrollTop(feed[0].scrollHeight);
+                });
             });
             $('<button type="button">').text(i18n.t('lang_setup_dismiss', 'Dismiss')).appendTo(controls).on('click',()=>{
                 if(!controls.find('[data-pending-change]').length)return;
@@ -8992,15 +9033,14 @@ $(function () {
                             try{
                                 modes.prop('hidden',true);
                                 const type=purchase?'purchase_order':'sale_draft';
-                                const saved=await confirmOnce(draft.token,type,draft.id,payload.orders?.length,current);
-                                if(!current())return;
-                                if(!verifyDraftReply(saved,type,draft.id,payload.orders?.length))return uncertainDraft(button,type);
-                                button.remove();
-                                status.remove();
-                                fieldLabel.add(fieldLabel.next('small')).add(preview).remove();
-                                $('<p class="assist-document-success">').text(purchase?'Purchase order draft saved. Open Purchase Orders to review and receive it.':'Quotation saved. Open Quotations to continue to checkout.').appendTo(result);
-                                draftLinks(result,purchase?{purchase_orders:saved.output.purchase_orders}:{quotation:saved.output.quotation});
-                                result.find('a').first().trigger('focus');
+                                return await confirmReviewed(button,draft.token,type,draft.id,payload.orders?.length,current,saved=>{
+                                    button.remove();
+                                    status.remove();
+                                    fieldLabel.add(fieldLabel.next('small')).add(preview).remove();
+                                    $('<p class="assist-document-success">').text(purchase?'Purchase order draft saved. Open Purchase Orders to review and receive it.':'Quotation saved. Open Quotations to continue to checkout.').appendTo(result);
+                                    draftLinks(result,purchase?{purchase_orders:saved.output.purchase_orders}:{quotation:saved.output.quotation});
+                                    result.find('a').first().trigger('focus');
+                                });
                             }catch(error){if(current()){result.empty().text(error.message);modes.prop('hidden',false);preview.prop('disabled',false);field.prop('disabled',false);actions.find('button').prop('disabled',false);}}
                         });
                     }catch(error){if(current())result.text(error.message);}
@@ -10206,16 +10246,13 @@ $(function () {
                 const editLink=feed.find('a').filter(function(){return this.getAttribute('href')===r.link;}).last();
                 approvalButton(feed,'Confirm supplier return',revision,async button=>{
                     editLink.remove();
-                    const saved=await confirmOnce(r.purchase_return_token,'purchase_return',r.purchase_action_id,
-                        r.link.split('/')[2],()=>revision===turn);
-                    if(revision!==turn)return;
-                    if(!verifyDraftReply(saved,'purchase_return',r.purchase_action_id,r.link.split('/')[2]))
-                        return uncertainDraft(button,'purchase_return');
-                    button.remove();
-                    line('Supplier return recorded.');
-                    const link=recordLink($('<div class="assist-record-actions">').appendTo(feed),
-                        '#/returnreceivingreport/'+saved.output.purchase_id+'/details','View return details');
-                    revealReceiptAction(link[0]);
+                    return await confirmReviewed(button,r.purchase_return_token,'purchase_return',r.purchase_action_id,r.link.split('/')[2],()=>revision===turn,saved=>{
+                        button.remove();
+                        line('Supplier return recorded.');
+                        const link=recordLink($('<div class="assist-record-actions">').appendTo(feed),
+                            '#/returnreceivingreport/'+saved.output.purchase_id+'/details','View return details');
+                        revealReceiptAction(link[0]);
+                    });
                 });
             }
             if(r.invoice_payment_review)invoicePaymentCard(r,revision);
@@ -10281,12 +10318,11 @@ $(function () {
                 recordLink(feed,'#/invoices/'+encodeURIComponent(r.invoice_id),'Open invoice');
             if(r.sale_review){
                 approvalButton(feed,'Approve quotation',revision,async button=>{
-                    const saved=await confirmOnce(r.sale_review,'sale_draft',r.quotation_draft_id,undefined,()=>revision===turn);
-                    if(revision!==turn)return;
-                    if(!verifyDraftReply(saved,'sale_draft',r.quotation_draft_id))return uncertainDraft(button,'sale_draft');
-                    button.remove();
-                    line('Quotation saved. Open Quotations to review and convert it at checkout.');
-                    draftLinks(feed,{quotation:saved.output.quotation});
+                    return await confirmReviewed(button,r.sale_review,'sale_draft',r.quotation_draft_id,undefined,()=>revision===turn,saved=>{
+                        button.remove();
+                        line('Quotation saved. Open Quotations to review and convert it at checkout.');
+                        draftLinks(feed,{quotation:saved.output.quotation});
+                    });
                 });
             }
             if(r.intent==='purchase_budget' && r.budget_review)budgetEditor(r,revision,pending);
@@ -10298,15 +10334,13 @@ $(function () {
                     if(!view || !businessReport(view,r.scope,true))return line('Worksheet details could not be verified.');
                     const actions=$('<div class="assist-record-actions">').appendTo(feed);
                     approvalButton(actions,'Save worksheet',revision,async button=>{
-                        const saved=await confirmOnce(draft.token,'stock_count',draft.id,draft.payload.items.length,()=>revision===turn);
-                        if(revision!==turn)return;
-                        if(!verifyDraftReply(saved,'stock_count',draft.id,draft.payload.items.length))
-                            return uncertainDraft(button,'stock_count');
-                        actions.remove();
-                        const count=saved.output.stock_count.item_count;
-                        line('Worksheet saved for '+count+(count===1?' product.':' products.'));
-                        recordLink(feed,'#/inventorycounts','Open Stock Counts');
-                        feed.scrollTop(feed[0].scrollHeight);
+                        return await confirmReviewed(button,draft.token,'stock_count',draft.id,draft.payload.items.length,()=>revision===turn,saved=>{
+                            actions.remove();
+                            const count=saved.output.stock_count.item_count;
+                            line('Worksheet saved for '+count+(count===1?' product.':' products.'));
+                            recordLink(feed,'#/inventorycounts','Open Stock Counts');
+                            feed.scrollTop(feed[0].scrollHeight);
+                        });
                     });
                     feed.scrollTop(feed[0].scrollHeight);
                 });

@@ -3012,6 +3012,18 @@
     text-decoration: none;
     font-weight: 600;
 }
+#ai-assist-chat .assist-draft-warning .assist-record-actions > .assist-inline-action {
+    min-height: 44px;
+    flex: 1 1 140px;
+    justify-content: center;
+    text-align: center;
+}
+#ai-assist-chat .assist-draft-warning [data-check-draft] + a.assist-inline-action {
+    color: inherit;
+    border: 1px solid currentColor;
+    background: transparent;
+}
+#ai-assist-chat .assist-draft-warning [data-check-draft][aria-busy=true] { cursor: progress; }
 #ai-assist-chat .assist-draft-warning .assist-inline-action:hover { background: #104891; }
 #ai-assist-chat table.assist-priced-lines:focus-visible {
     outline:2px solid var(--bs-primary,#0969da); outline-offset:4px; border-radius:4px;
