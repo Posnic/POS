@@ -2491,6 +2491,27 @@ def verify(archive):
                             "Mobile damage reconciliation")
             check_mobile_damage()
 
+        loss_root = "Retest/return-loss/"
+        if 'id="proof116"' in page or any(k.startswith(loss_root) for k in names):
+            def check_damage_loss():
+                rev = archive.read(loss_root+"revision.txt").decode()
+                require('id="proof116"' in page and re.fullmatch("[a-f0-9]{40}",rev) and rev in page, "Loss revision")
+                record = read(loss_root+"loss.json")
+                require(record == read(loss_root+"replica.json"), "Return loss parity")
+                expected = [(8,40,0,25.5,0),(8,20,7.25,5.5,1),(9,0,7.25,-7.25,2),
+                            (9,0,7.25,-7.25,2),(9,0,0,0,2)]
+                rows = record["snapshots"]
+                require([(r["stock"],r["cash"],r["loss"],r["net"],r["refunds"]) for r in rows] == expected
+                        and all(r["net"] == r["expected"] == r["cash"]-r["cost"]-r["loss"]
+                                and r["answer"].endswith(f'{r["net"]:.2f}.') for r in rows), "Damage reconciliation")
+                require("-7.25" in record["prior"] and "unavailable" in record["blocked"], "Return cost reliability")
+                for name in ("api.tap","replica.tap"):
+                    lines = archive.read(loss_root+name).decode().splitlines()
+                    require("# pass 20" in lines and "# fail 0" in lines and "# skipped 0" in lines
+                            and len([l for l in lines if l.startswith("ok ")]) == 20
+                            and any("damaged return loss reconciles" in l for l in lines), "Return loss workflow checks")
+            check_damage_loss()
+
         for name, start, stop, step in (("Cash previews", 0, 100, 2), ("Receipts", 1, 100, 2), ("Combined", 0, 100, 1)):
             row = f"<tr><td>{name}</td>"
             for records in (attempts, replay):

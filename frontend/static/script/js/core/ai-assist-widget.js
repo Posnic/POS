@@ -4236,6 +4236,7 @@ $(function () {
                 const verified=await request('reports/earnings',{report_branch:branch_id,from,to,gross:summary.gross,check:summary.check});
                 if(!current())return 0;
                 const headings=['Currency','Bills','Returns already deducted','Sales tax excluded','Sales before tax','Cost of goods sold','Gross profit'];
+                if(summary.damage)headings.push('Damaged returns');
                 if(!summary.gross)headings.push('Cash Book debits','Net profit');
                 if(verified?.check!==summary.check || !Array.isArray(verified.rows) || !verified.rows.length ||
                     !verified.rows.every(r=>Array.isArray(r) && r.length===headings.length))throw Error('Run the earnings report again.');

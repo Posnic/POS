@@ -16552,6 +16552,56 @@ test('damaged return retains condition when another conversation opens the same 
   assert.deepEqual(await snapshot(),before);
 });
 
+test('damaged return loss reconciles net profit with the receipt cost and return date',async()=>{
+  const id=await item('DAMAGE-COST',{company_price:7.25,selling_price:20,tax_type:'inclusive'});
+  await call('/api/sales',{method:'POST',body:{sales_total:40,payment_mode:'Cash',multi_payment:{Cash:40},
+    billing_transaction_id:'damage-cost',items:[{item_id:String(id),item_name:'Bottle',item_quantity:2,
+      item_price_total:40,sale_inline_item_price:20,tax:0,tax_type:'inclusive'}]}});
+  const sales=db.collection('sales'),sale=await sales.findOne({...scope,billing_transaction_id:'damage-cost'});
+  await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$addToSet:{allowed_actions:'sale_refund'}},{upsert:true});
+  await db.collection('items').updateOne({_id:id},{$set:{company_price:18}});
+  const route='receipts/'+sale._id+'/refund-';
+  const read=()=>sales.findOne({_id:sale._id});
+  const snapshots=[];
+  async function check(expected,loss){
+    const result=await ask('Show net profit today');
+    const data=await call('/api/dashboard/getProfitSummary?filter=today');
+    assert.equal(result.metrics[0]?.value,expected.toFixed(2),JSON.stringify(result).slice(0,380));
+    assert.equal(data.net_profit,expected);
+    assert.equal(data.damage_loss,loss);
+    if(loss){
+      assert.equal(result.earnings_export.damage,true);
+      const file=await post('reports/earnings',{report_branch:String(branch),from:result.scope.from,to:result.scope.to,...result.earnings_export});
+      assert.deepEqual(file.rows[0].slice(-3),['7.25','0.00',expected.toFixed(2)]);
+    }
+    const saved=await read();
+    snapshots.push({answer:result.answer,expected,loss,net:data.net_profit,cash:data.cash_flow,
+      cost:saved.total_companyprice,refunds:saved.items_return.length,stock:(await db.collection('items').findOne({_id:id})).available_quantity});
+  }
+  await check(25.5,0);
+  for(const [i,condition] of ['damaged',undefined].entries()){
+    const review=await post(route+'preview',{selection:[{key:String(id),quantity:1,condition}],expected_return_count:i});
+    const confirm=()=>post(route+'confirm',{review_id:review.review_id});
+    await confirm();
+    assert.equal((await confirm()).duplicate,true);
+    await check(i===0?5.5:-7.25,7.25);
+  }
+  const saved=await read();
+  assert.equal(saved.items_return[0].returnArray.returnValue[0].company_price_total,7.25);
+  await sales.insertOne({...saved,_id:new ObjectId(),license:new ObjectId(),billing_transaction_id:'foreign-loss'});
+  await sales.insertOne({...saved,_id:new ObjectId(),branch_id:otherBranch,sales_id:'LOSS-OTHER',billing_transaction_id:'other-loss'});
+  await check(-7.25,7.25);
+  assert.deepEqual(snapshots.map(r=>[r.cash,r.stock]),[[40,8],[20,8],[0,9],[0,9]]);
+  await sales.updateOne({_id:sale._id},{$set:{'items_return.0.returnArray.returnDate':new Date(Date.now()-86400000)}});
+  await check(0,0);
+  const prior=await ask('Show net profit yesterday');
+  assert.equal(prior.metrics[0]?.value,'-7.25');
+  await sales.updateOne({_id:sale._id},{$set:{'items_return.0.returnArray.returnValue.0.cost_unverified':true}});
+  const blocked=await ask('Show net profit yesterday');
+  assert.deepEqual(blocked.metrics,[]);
+  assert.match(blocked.answer,/damaged returns/);
+  if(process.env.ASSIST_LOSS_PROOF)fs.writeFileSync(process.env.ASSIST_LOSS_PROOF,JSON.stringify({snapshots,prior:prior.answer,blocked:blocked.answer}));
+});
 test('damaged return excludes only selected goods from resale and requires renewed inventory permission',async()=>{
   const ids=await Promise.all(['A','B'].map(code=>item('DAM-'+code,{name:'Bottle '+code,selling_price:20,tax_type:'inclusive',available_quantity:8})));
   await call('/api/sales',{method:'POST',body:{sales_total:40,payment_mode:'Cash',multi_payment:{Cash:40},

@@ -560,13 +560,17 @@ class DashboardModel extends BaseModel {
       const expenseMatch = this.getContextMatch({ ...inRange, ...require('../utils/cash-book-debits')() });
 
       const salesCol = await this.getCollection('sales');
-      const [revenue, cogs, returns, purchases, expenses] = await Promise.all([
+      const [revenue, cogs, returns, purchases, expenses, damage] = await Promise.all([
         this.sumCollectionField('sales', salesMatch, 'items_total'),
         this.sumCollectionField('sales', salesMatch, 'total_companyprice'),
         this.sumCollectionField('sales', salesMatch, 'items_return_total'),
         this.sumCollectionField('receivings', purchaseMatch, 'items_total'),
         this.sumCollectionField('expenses', expenseMatch, 'amount'),
+        require('../helpers/return-loss')(this, inRange.date),
       ]);
+      if (damage[0]?.bad) throw new Error('Check damaged return costs and refund reconciliation.');
+      const {toMinor,fromMinor} = require('../utils/currency');
+      const damageLoss = fromMinor(toMinor(String(damage[0]?.loss || 0), {currencyDigits}), {currencyDigits});
       const salesCount = await salesCol.countDocuments(salesMatch);
 
       const round = (v) => Math.round((Number(v) || 0) * 100) / 100;
@@ -592,7 +596,7 @@ class DashboardModel extends BaseModel {
       } catch (e) {
         /* default: include */
       }
-      const netProfit = grossProfit - (includeCashbook ? expenses : 0);
+      const netProfit = grossProfit - damageLoss - (includeCashbook ? expenses : 0);
 
       /*
        * How much of this rests on real cost data.
@@ -634,6 +638,7 @@ class DashboardModel extends BaseModel {
           gross_profit: roundAmount(grossProfit),
           returns: roundAmount(returns),
           expenses: roundAmount(expenses),
+          damage_loss: damageLoss,
           net_profit: roundAmount(netProfit),
           purchases: roundAmount(purchases),
           cash_flow: roundAmount(revenue - purchases - expenses),

@@ -676,6 +676,7 @@ function answerOverview(intent, overview, period, currency) {
     }
     const complete = [profit.revenue, profit.cogs, profit.expenses].every(amount => typeof amount === 'number' && Number.isFinite(amount));
     const rows = complete ? [['Sales revenue',formatAmount(profit.revenue)],['Cost of goods sold',formatAmount(profit.cogs)]] : [];
+    if (complete && profit.damage_loss) rows.push(['Damaged returns',formatAmount(profit.damage_loss)]);
     if (complete && profit.pl_includes_cashbook !== false) rows.push(['Cash book expenses',formatAmount(profit.expenses)]);
     return {
       answer: `Net profit for ${period} is ${withCurrency(value)}.`,

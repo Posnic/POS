@@ -161,18 +161,20 @@ async function profitGroups(model,range,outlet,includeExpenses,saleIds) {
       {$group:aggregate}
     ],{maxTimeMS:20000}).toArray();
   }
-  const [sales,cash]=await Promise.all([grouped('sales',true),includeExpenses?grouped('expenses',false):[]]);
+  const [sales,cash,damage]=await Promise.all([grouped('sales',true),includeExpenses?grouped('expenses',false):[],
+    require('../helpers/return-loss')(model,date,groupId,saleIds)]);
+  const losses=new Map(damage.map(row=>[row._id,row]));
   const result=new Map(),money=require('../utils/currency');
   const costs=new Map(cash.map(row=>[row._id,row]));
   const bills=new Map(sales.map(row=>[row._id,row]));
-  for (const code of [...new Set([...costs.keys(),...bills.keys()])].sort()) {
-    const sale=bills.get(code)||{},expense=costs.get(code)||{};
-    const prec=new Set([...(sale.precisions||[]),...(expense.precisions||[])].filter(v=>v!=null));
+  for (const code of [...new Set([...losses.keys(),...costs.keys(),...bills.keys()])].sort()) {
+    const sale=bills.get(code)||{},expense=costs.get(code)||{},damageRow=losses.get(code)||{};
+    const prec=new Set([...(sale.precisions||[]),...(expense.precisions||[]),...(damageRow.precisions||[])].filter(v=>v!=null));
     const digits=[...prec][0];
     const currency=groupCurrency(code,digits,outlet);
-    const partial={currency,pl_includes_cashbook:includeExpenses,cost_reliable:false};
+    const partial={currency,pl_includes_cashbook:includeExpenses,cost_reliable:false,...(damageRow.bad && {damage_unverified:true})};
     try {
-      if (sale.bad || expense.bad || prec.size>1 || (digits!=null && (!Number.isInteger(digits)||digits<0||digits>4)))
+      if (damageRow.bad || sale.bad || expense.bad || prec.size>1 || (digits!=null && (!Number.isInteger(digits)||digits<0||digits>4)))
         throw new Error('Invalid financial data');
       const minor=value=>money.toMinor(String(value??0),currency);
       const amount=value=>money.fromMinor(value,currency);
@@ -180,9 +182,9 @@ async function profitGroups(model,range,outlet,includeExpenses,saleIds) {
       const revenue=minor(sale.paid)-tax;
       const cogs=sale.missing?0:minor(sale.cost);
       const gross=revenue-cogs;
-      const expenses=minor(expense.expense);
+      const expenses=minor(expense.expense),loss=minor(damageRow.loss);
       result.set(code,{...partial,bills:sale.count||0,revenue:amount(revenue),tax:amount(tax),cogs:amount(cogs),expenses:amount(expenses),
-        returns:amount(minor(sale.returns)),gross_profit:amount(gross),net_profit:amount(gross-expenses),
+        returns:amount(minor(sale.returns)),gross_profit:amount(gross),damage_loss:amount(loss),net_profit:amount(gross-expenses-loss),
         cost_missing_sales:sale.missing||0,cost_reliable:!sale.missing});
     } catch {
       result.set(code,{...partial,invalid:true});
@@ -192,7 +194,7 @@ async function profitGroups(model,range,outlet,includeExpenses,saleIds) {
 }
 
 function emptyProfit(currency,includeExpenses) {
-  return {currency,bills:0,revenue:0,cogs:0,tax:0,expenses:0,returns:0,gross_profit:0,net_profit:0,
+  return {currency,bills:0,revenue:0,cogs:0,tax:0,expenses:0,returns:0,damage_loss:0,gross_profit:0,net_profit:0,
     cost_missing_sales:0,cost_reliable:true,pl_includes_cashbook:includeExpenses};
 }
 

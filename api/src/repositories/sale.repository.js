@@ -5220,7 +5220,8 @@ class SalesRepository {
         itemsReturn.push({
           unit_conversion: originalLine && originalLine.unit_conversion,
           item_status: process,
-          ...(damaged ? {refund_condition:'damaged', restocked_quantity:0} : {}),
+          ...(damaged ? {refund_condition:'damaged', restocked_quantity:0,
+            ...(!(originalQty>0 && Number(originalLine?.company_price_total)>0 && Number.isFinite(Number(originalLine.company_price_total))) && {cost_unverified:true})} : {}),
           return: returnFlag,
           item_name: originalLine?.item_name || item.item_name,
           item_sku:

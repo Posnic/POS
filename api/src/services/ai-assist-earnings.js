@@ -20,12 +20,14 @@ function combine(reports) {
 }
 
 function statement(groups,gross) {
+  const showLoss=!gross && [...groups.values()].some(row=>row.damage_loss);
   const rows=[];
   for(const [code,row] of [...groups].sort(([a],[b])=>String(a).localeCompare(String(b)))){
     if(!code || row.invalid || row.cost_missing_sales)return [];
-    if(!row.bills && !row.expenses)continue;
+    if(!row.bills && !row.expenses && (gross || !row.damage_loss))continue;
     const fmt=n=>n.toFixed(row.currency.currencyDigits);
     const line=[code,row.bills,fmt(row.returns),fmt(row.tax),fmt(row.revenue),fmt(row.cogs),fmt(row.gross_profit)];
+    if(showLoss)line.push(fmt(row.damage_loss));
     if(!gross)line.push(row.pl_includes_cashbook?fmt(row.expenses):'Excluded by outlet',fmt(row.net_profit));
     rows.push(line);
   }
@@ -87,6 +89,8 @@ async function read(req,model,intent,period,current,previous,explain=false) {
     const row=now.get(code)||emptyProfit(currency,include);
     const prior=then.get(code)||emptyProfit(currency,include);
     const unavailable=answer=>({answer:(code?code+' · ':'')+answer,source:'Profit by currency',metrics:[]});
+    if (!gross && (row.damage_unverified || prior.damage_unverified))
+      return unavailable('Net profit unavailable. Verify the original cost and posting status of damaged returns.');
     if (row.invalid||prior.invalid||prior.currency.currencyDigits!==digits)
       return unavailable('Check recorded amounts, taxes and currency precision before using earnings.');
     const missing=row.cost_missing_sales+prior.cost_missing_sales;
@@ -120,6 +124,7 @@ async function read(req,model,intent,period,current,previous,explain=false) {
       const rows=[['Sales before tax',fmt(row.revenue)],['Cost of goods sold',fmt(row.cogs)]];
       if (!gross) {
         rows.push(['Gross profit',fmt(row.gross_profit)]);
+        if (row.damage_loss) rows.push(['Damaged returns',fmt(row.damage_loss)]);
         if (include) rows.push(['Cash book expenses',fmt(row.expenses)]);
         rows.push(['Net profit',value]);
         if (row.revenue>0) rows.push(['Net margin',assistant.marginValue(row,'net_margin')+'%']);
@@ -161,7 +166,7 @@ async function read(req,model,intent,period,current,previous,explain=false) {
       require('./ai-assist-operator').allowed(req.user,'sales','read') &&
       new Date(current.ending_date)-new Date(current.starting_date)<=366*86400000){
     const rows=statement(now,gross);
-    if(rows.length)result.earnings_export={gross,check:fingerprint(branchId,current,gross,rows)};
+    if(rows.length)result.earnings_export={gross,...(rows[0].length===10 && {damage:true}),check:fingerprint(branchId,current,gross,rows)};
   }
   result.includes_cash_book=include;
   return result;

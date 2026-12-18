@@ -1,5 +1,9 @@
 # AI Assist capability discovery
 
+## Damaged returns in earnings
+
+For a reviewed damaged return, the original receipt cost of the non-resalable units reduces net profit on the return date. The same loss appears separately in the net earnings export. A normal restock incurs no such loss. Cash flow reflects the refund only. This is a reporting calculation over saved returns and creates no extra debit. Verify the original cost and posting status before relying on figures if Assist withholds net profit. Older records with no condition cannot establish damage.
+
 ## Counter requests and list boundaries
 
 A counted basket with an explicit cash tender can enter the usual sales review even without a leading verb. Each line needs a quantity. The catalog still resolves names, prices and availability in the signed-in outlet. Use the returned item picker for unresolved products. A review token is a proposal. Never treat it as a payment or a completed sale. The model's single-item tool rejects compound commands.

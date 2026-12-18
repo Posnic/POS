@@ -60,6 +60,8 @@ function compare(code,prior,current,dates){
     add('Cost of goods',r=>r.cogs);
     add('Gross profit',r=>r.gross_profit);
   }
+  const damaged=current.damage_loss || prior.damage_loss;
+  if(damaged)add('Damaged returns',r=>r.damage_loss||0);
   if(current.pl_includes_cashbook)add('Operating expenses',r=>r.expenses);
   if(!missing){
     add('Net profit',r=>r.net_profit);
@@ -98,6 +100,7 @@ function compare(code,prior,current,dates){
     warning:missing?advice[0]:''};
   const impact=[['Revenue',gain]];
   if(!missing)impact.push(['Goods cost',delta(current.cogs,prior.cogs)]);
+  if(damaged)impact.push(['Damaged returns',delta(current.damage_loss||0,prior.damage_loss||0)]);
   if(current.pl_includes_cashbook)impact.push(['Operating expenses',delta(current.expenses,prior.expenses)]);
   if(!missing && impact.reduce((n,r)=>n+BigInt(toMinor(r[1],currency)),0n)!==BigInt(toMinor(delta(prior.net_profit,current.net_profit),currency)))
     throw new Error('Profit changes do not reconcile.');

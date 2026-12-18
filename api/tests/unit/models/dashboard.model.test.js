@@ -255,6 +255,7 @@ describe('DashboardModel — sumCollectionField()', () => {
 // ═══════════════════════════════════════════════════════════════════════════════
 // 4b. getProfitSummaryModel()
 // ═══════════════════════════════════════════════════════════════════════════════
+jest.mock('../../../src/helpers/return-loss', () => async () => []);
 describe('DashboardModel — getProfitSummaryModel()', () => {
   const range = { starting_date: '2026-01-01', ending_date: '2026-01-31', filter: 'month' };
 

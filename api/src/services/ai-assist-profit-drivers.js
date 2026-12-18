@@ -36,6 +36,7 @@ function explain(previous,current,gross) {
   const name=gross?'Gross profit':'Net profit';
   const included=!gross && current.pl_includes_cashbook;
   const components=[['Sales before tax','revenue',1],['Cost of goods sold','cogs',-1]];
+  if(!gross && (previous.damage_loss || current.damage_loss))components.push(['Damaged returns','damage_loss',-1]);
   if(included)components.push(['Operating expenses','expenses',-1]);
   // Checking the change alone would allow equal errors in both balances.
   for(const period of [previous,current]){
@@ -55,10 +56,10 @@ function explain(previous,current,gross) {
   const costChange=-impacts.slice(1).reduce((sum,v)=>sum+v,0);
   const notes=[sentence,'Sales before tax '+movement(impacts[0])+'.'];
   if(impacts[0]>0 && delta<0) {
-    notes.push((included?'Combined costs':'Cost of goods sold')+' rose by '+fmt(costChange)+
+    notes.push((components.length>2?'Combined costs':'Cost of goods sold')+' rose by '+fmt(costChange)+
       ', exceeding the revenue gain by '+fmt(-delta)+'.');
   }
-  if(included || !(impacts[0]>0 && delta<0)){
+  if(components.length>2 || !(impacts[0]>0 && delta<0)){
     for(let i=1;i<rows.length;i++)notes.push(rows[i][0]+' '+(i===2 && !impacts[i]?'were unchanged':movement(-impacts[i]))+'.');
   }
   if(!included)notes.push(gross?'Gross profit excludes operating expenses.':'This outlet excludes Cash Book expenses from net profit.');
