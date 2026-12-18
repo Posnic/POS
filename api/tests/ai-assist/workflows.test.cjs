@@ -11001,11 +11001,18 @@ test('dashboard sections select the requested table and restore keyboard focus a
             btn.scrollWidth<=btn.clientWidth+1 && btn.scrollHeight<=btn.clientHeight+1 &&
             btn.contains(document.elementFromPoint(b.left+b.width/2,b.top+b.height/2))};
       });
+      const context=[...d.querySelectorAll('.assist-business-report > small,.assist-report-note')].map(el=>({
+        text:el.innerText,fontSize:parseFloat(getComputedStyle(el).fontSize),
+        fits:el.scrollWidth<=el.clientWidth+1 && el.scrollHeight<=el.clientHeight+1
+      }));
       const tiles=[...d.querySelectorAll('.assist-sales-series dl > div')];
-      return {tabs,overflow:nav.scrollWidth-nav.clientWidth,
+      return {tabs,context,overflow:nav.scrollWidth-nav.clientWidth,
         tiles:tiles.map(el=>({top:Math.round(el.getBoundingClientRect().top),text:el.innerText}))};
     });
     assert.equal(layout.overflow,0);
+    assert.ok(layout.context.some(item=>item.text.includes('Test outlet')));
+    assert.ok(layout.context.some(item=>item.text===report.presentations[i].note));
+    assert.ok(layout.context.every(item=>item.fits && item.fontSize>=13),JSON.stringify(layout.context));
     assert.deepEqual(layout.tabs,names.map((title,n)=>({name:title,active:i===n,visible:true})));
     if(i===0){
       assert.equal(layout.tiles.length,3);
@@ -42067,7 +42074,7 @@ async function assistAccessibility(page,dir,width) {
     });
     // A clipped transcript contains earlier answers outside the visible feed.
     // Preserve axe's original findings and check those targets again in view.
-    if(process.env.ASSIST_CHECK_SCROLLED_CONTRAST && result.incomplete.includes('color-contrast')){
+    if((process.env.ASSIST_CHECK_SCROLLED_CONTRAST || process.env.ASSIST_SECTION_PROOF) && result.incomplete.includes('color-contrast')){
       result.inView=await page.evaluate(async targets=>{
         const positions=[...document.querySelectorAll('#ai-assist-chat, #ai-assist-chat *')]
           .filter(el=>el.scrollHeight>el.clientHeight || el.scrollWidth>el.clientWidth)
@@ -42090,7 +42097,20 @@ async function assistAccessibility(page,dir,width) {
         return checks;
       },result.review.filter(entry=>entry.rule==='color-contrast').map(entry=>entry.target[0]));
     }
+    if(process.env.ASSIST_SECTION_PROOF && result.inView){
+      const unresolved=result.inView.filter(check=>!check.passed || check.unresolved.length);
+      result.rendered=await require('./handset-contrast.cjs').measureInView(page,unresolved.map(check=>check.selector));
+    }
     fs.writeFileSync(path.join(dir,'Audit-'+width+'-'+name+'.json'),JSON.stringify(result,null,2));
+    if(process.env.ASSIST_SECTION_PROOF){
+      assert.deepEqual(result.incomplete.filter(rule=>rule!=='color-contrast'),[]);
+      for(const entry of result.review){
+        assert.equal(entry.target.length,1);
+        const checked=result.inView.find(sample=>sample.selector===entry.target[0]);
+        assert.ok(checked && (checked.passed || result.rendered.some(sample=>sample.selector===checked.selector && sample.state==='pass')));
+      }
+    }
+    for(const check of result.rendered||[])assert.equal(check.state,'pass',name+' '+JSON.stringify(check));
     for(const check of result.inView||[])assert.deepEqual(check.violations,[],name+' '+check.selector);
     assert.deepEqual(result.violations,[],name+' failed accessibility checks');
   };

@@ -37,3 +37,31 @@ test('probe detects faint text over a chart and restores scroll after inspecting
     assert.equal(await page.locator('#drawer').evaluate(el => el.scrollTop), 0);
     assert.equal(await page.locator('[data-contrast-probe]').count(), 0);
   });
+
+test('report contrast checks painted text, flags ambiguity and restores the viewport', async t => {
+  const browser = await require('puppeteer').launch({
+    headless:true, pipe:true, executablePath:process.env.ASSIST_BROWSER_BIN
+  });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.setViewport({width:320,height:568});
+  await page.setContent(`<style>
+    .text {width:115px;font:16px Arial;color:white;background:#111}
+    #drawer {height:100px;overflow:auto}
+    #faint {color:#999;background:white;margin-top:300px}
+    #cut {overflow:hidden;white-space:nowrap;width:40px}
+    #cover {position:absolute;inset:0;background:white}
+    #hidden {position:relative}
+  </style><button class="text" id="tab">Payment breakdown</button>
+  <div id="drawer"><p id="faint">Read me</p></div>
+  <button id="cut">Payment breakdown</button>
+  <div id="hidden"><span id="under">Covered</span><span id="cover"></span></div>`);
+  const results = await require('./handset-contrast.cjs').measureInView(page,
+    ['#tab','#faint','#under','span','#missing','#cut']);
+  assert.deepEqual(results.map(r=>r.state),['pass','fail','review','review','review','review']);
+  assert.equal(results[0].lines,2);
+  assert.deepEqual(results[0].background,[17,17,17]);
+  assert.equal(await page.$eval('#drawer',el=>el.scrollTop),0);
+  assert.equal(await page.$$eval('[data-contrast-probe]',els=>els.length),0);
+  assert.equal(await page.$$eval('style',els=>els.length),1);
+});

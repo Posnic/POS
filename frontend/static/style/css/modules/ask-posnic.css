@@ -3276,6 +3276,13 @@
     #ai-assist-chat .assist-dashboard-links button { width:100%; }
 }
 
+#ai-assist-chat .assist-report-body .assist-business-report > small,
+#ai-assist-chat .assist-report-body .assist-report-note {
+    display:block;
+    font-size:max(13px, .875rem);
+    line-height:1.5;
+    overflow-wrap:anywhere;
+}
 #ai-assist-chat .assist-report-body .assist-report-note {
     background:var(--theme-card-bg,#fff); max-width:76ch; line-height:1.6; padding:10px 12px;
     border-inline-start:3px solid #90afe2;

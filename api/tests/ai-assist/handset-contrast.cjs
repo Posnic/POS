@@ -120,4 +120,61 @@ async function measure(page, capture, targets) {
   return results;
 }
 
-module.exports = { contrast, measure };
+// Puppeteer ignores Playwright's screenshot style option. Apply the same
+// glyph mask explicitly, and measure only after the whole text is in view.
+async function measureInView(page, selectors) {
+  if (!selectors.length) return [];
+  const positions = await page.evaluateHandle(() =>
+    [...document.querySelectorAll('*')]
+      .filter(el => el.scrollHeight > el.clientHeight || el.scrollWidth > el.clientWidth)
+      .map(el => [el, el.scrollLeft, el.scrollTop]));
+  const capture = async ({style}) => {
+    const sheet = await page.addStyleTag({content: style});
+    try {
+      return await page.screenshot({type: 'png'});
+    } finally {
+      await sheet.evaluate(el => el.remove());
+      await sheet.dispose();
+    }
+  };
+  const results = [];
+  try {
+    for (const selector of selectors) {
+      const details = await page.evaluate(async sel => {
+        const matches = document.querySelectorAll(sel);
+        if (matches.length !== 1 || devicePixelRatio !== 1) return null;
+        const el = matches[0];
+        el.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
+        await new Promise(resolve => requestAnimationFrame(resolve));
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const rects = [...range.getClientRects()].filter(r => r.width && r.height);
+        const box = el.getBoundingClientRect();
+        const visible = rects.length > 0 && rects.every(r =>
+          r.left >= box.left-1 && r.right <= box.right+1 &&
+          r.top >= box.top-1 && r.bottom <= box.bottom+1 &&
+          [r.left+1, r.right-1, (r.left+r.right)/2].every(x =>
+            [r.top+1, r.bottom-1, (r.top+r.bottom)/2].every(y =>
+              el.contains(document.elementFromPoint(x,y)))));
+        return {text:el.innerText, lines:rects.length, visible};
+      }, selector);
+      if (!details?.visible) {
+        results.push({selector, ...details, state:'review'});
+        continue;
+      }
+      const [sample] = await probe(page, capture, [[selector]]);
+      results.push({...sample, ...details, selector, index:results.length});
+    }
+  } finally {
+    await positions.evaluate(rows => {
+      for (const [el, left, top] of rows)
+        el.scrollTo({left, top, behavior:'instant'});
+      if (rows.some(([el,x,y]) => Math.abs(el.scrollLeft-x)>1 || Math.abs(el.scrollTop-y)>1))
+        throw new Error('Viewport moved during contrast measurement');
+    });
+    await positions.dispose();
+  }
+  return results;
+}
+
+module.exports = { contrast, measure, measureInView };
