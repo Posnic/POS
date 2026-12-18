@@ -44635,7 +44635,36 @@ test('stock snapshots distinguish exact zero and depleted quantities at page bou
   }
 });
 
+async function breakdownFixture(kind){
+  const payment=kind==='payments';
+  const question=payment?'Show sales by payment method':'Which product categories contribute the most revenue?';
+  const base={...scope,date:new Date(),sale_process:'Add',payment_status:'Paid',currencyCode:'INR',currencyDigits:2};
+  const items=Array.from({length:501},(_,i)=>({item_quantity:1,category_id:new ObjectId(),category_name:'Group '+i,total_amount:501-i}));
+  const total=501*502/2;
+  const records=payment?[
+    {...base,items_total:20,payment_mode:'Cash',multi_payment:{Cash:15,Card:5}},
+    {...base,items_total:10,payment_mode:'Cash'},
+    {...base,items_total:1.235,currencyCode:'KWD',currencyDigits:3,payment_mode:'Card'},
+  ]:[
+    {...base,items_total:total,items},
+    {...base,items_total:59,items:[{item_quantity:1,total_amount:'missing'}]},
+  ];
+  const sales=db.collection('sales');
+  await sales.insertMany([...records,{...records[0],branch_id:otherBranch},{...records[0],license:new ObjectId()}]);
+  const expected=payment?[['INR','Card','5.00',16.67],['INR','Cash','25.00',83.33],['KWD','Card','1.235',100]]:
+    items.map((item,i)=>['INR','Group '+i,(501-i).toFixed(2),Number(((501-i)/total*100).toFixed(2)),1,'Partial report · 1 receipt excluded']);
+  const columns=payment?['Currency','Payment method','Sales','Share (%)']:['Currency','Category','Sales','Share (%)','Units sold','Coverage'];
+  const verify=csv=>{
+    const lines=csv.replace(/^\uFEFF/,'').trim().split(/\r?\n/);
+    assert.equal(lines.length,expected.length+1);
+    for(const row of [columns,...expected])assert.equal(lines.shift(),row.map(v=>'"'+v+'"').join(','));
+  };
+  const change=()=>sales.updateOne({_id:records[payment?2:0]._id},{$set:payment?{items_total:1.236}:{'items.500.item_quantity':2}});
+  return {question,expected,change,verify};
+}
+
 async function rankedFixture(kind){
+  if(kind==='payments' || kind==='categories')return breakdownFixture(kind);
   const margin=kind==='margin', best=kind==='best';
   const question=margin?'Which products have the highest profit margins?':
     best?'What are my best-selling products?':'What are my worst-selling products?';
@@ -44661,7 +44690,7 @@ async function rankedFixture(kind){
 }
 
 test('ranked CSV checks scoped totals before and after changes',async()=>{
-  for(const kind of ['best','worst','margin']){
+  for(const kind of ['best','worst','margin','payments','categories']){
     const {question,expected,change}=await rankedFixture(kind);
     const report=await ask(question);
     assert.equal(report.ranking_export?.count,expected.length,JSON.stringify(report).slice(0,390));
@@ -44669,6 +44698,7 @@ test('ranked CSV checks scoped totals before and after changes',async()=>{
     const body={intent:report.intent,from,to,report_branch:String(branch),check:report.ranking_export.check};
     const data=await post('reports/product-ranking',body);
     for(const [i,row] of expected.entries())assert.deepEqual(data.rows[i],row);
+    await post('reports/product-ranking',body,{bearer:staffToken,status:403});
     await post('reports/product-ranking',{...body,report_branch:String(otherBranch)},{status:403});
     await post('reports/product-ranking',{...body,from:'invalid'},{status:400});
     await change();
@@ -44678,7 +44708,7 @@ test('ranked CSV checks scoped totals before and after changes',async()=>{
   }
 });
 
-if(process.env.ASSIST_HANDSET_ROOT)for(const kind of ['best','worst','margin'])for(const width of [320,390,667,768])
+if(process.env.ASSIST_HANDSET_ROOT)for(const kind of ['best','worst','margin','payments','categories'])for(const width of [320,390,667,768])
 test('ranked CSV '+kind+' on mobile verifies every page at '+width,async t=>{
   const {question,expected,change,verify}=await rankedFixture(kind);
   const shop=require('../../src/utils/mobile-shop-id')(license);
@@ -44699,7 +44729,7 @@ test('ranked CSV '+kind+' on mobile verifies every page at '+width,async t=>{
     await login();
     await page.getByTestId('assist-question').fill(question);
     await btn('Send').click();
-    const save=btn('Save full report as CSV');
+    const save=btn('Save full report as CSV · '+expected.length);
     await save.waitFor();
     assert.deepEqual(trace[0].data.ranking_export.count,expected.length);
     await capture('preview',save);
@@ -44724,7 +44754,7 @@ test('ranked CSV '+kind+' on mobile verifies every page at '+width,async t=>{
   }
 });
 
-if(process.env.ASSIST_STOCK_WEB)for(const kind of ['best','worst','margin'])for(const width of [320,390,768,1440])
+if(process.env.ASSIST_STOCK_WEB)for(const kind of ['best','worst','margin','payments','categories'])for(const width of [320,390,768,1440])
 test('ranked CSV '+kind+' on web verifies every page at '+width,async t=>{
   const {question,expected,change,verify}=await rankedFixture(kind);
   const dir=process.env.ASSIST_STOCK_WEB,base=path.join(dir,kind+'Web-'+width);
@@ -44756,7 +44786,7 @@ test('ranked CSV '+kind+' on web verifies every page at '+width,async t=>{
   await change();
   await page.evaluate(()=>{window.exported=null});
   await clickText('Download full CSV');
-  await waitText('.assist-ranking-download','Product ranking changed');
+  await waitText('.assist-ranking-download',kind==='payments'||kind==='categories'?'Report figures changed':'Product ranking changed');
   await capture('changed');
   assert.equal(await page.evaluate(()=>window.exported),null);
   const trace=await page.evaluate(()=>window.events.filter(e=>e.route!=='ask-posnic/access'));
@@ -44850,4 +44880,18 @@ test('keyboard ranking download and stale recovery at '+width,async t=>{
   assert.equal(log.trace.filter(e=>e.route==='ask-posnic/reports/product-ranking').length,3);
   assert.equal(log.handoffs,0);
   assert.deepEqual(log.errors,[]);
+});
+
+test('ranked CSV single-currency breakdowns retain precision and hide empty downloads',async()=>{
+  const record={...scope,date:new Date(),sale_process:'Add',payment_status:'Paid',currencyCode:'INR',currencyDigits:2,
+    items_total:50,payment_mode:'Cash',items:[{item_quantity:1,category_name:'Food',category_id:new ObjectId(),total_amount:50}]};
+  await db.collection('sales').insertOne(record);
+  for(const [question,label] of [['Show sales by payment method','Cash'],['Show category performance','Food']]){
+    const report=await ask(question);
+    const {from,to}=report.scope;
+    const data=await post('reports/product-ranking',{intent:report.intent,from,to,report_branch:String(branch),check:report.ranking_export.check});
+    assert.deepEqual(data.rows,[['INR',label,'50.00',100,...(label==='Food'?[1]:[])]]);
+    const empty=await ask(question+' yesterday');
+    assert.equal(empty.ranking_export,undefined);
+  }
 });

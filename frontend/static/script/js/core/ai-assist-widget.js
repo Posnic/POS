@@ -4621,7 +4621,7 @@ $(function () {
         }
         if(report.ranking_export && report.scope?.branch_id){
             const actions=$('<div class="assist-record-actions assist-ranking-download">').appendTo(feed);
-            if(report.link==='#/itemReport')recordLink(actions,report.link,i18n.t('lang_view_report','View report'));
+            if(['#/itemReport','#/categoryReport','#/paymentReport'].includes(report.link))recordLink(actions,report.link,i18n.t('lang_view_report','View report'));
             downloadButton(actions,report.scope.branch_id,async current=>{
                 const {check,count,digest}=report.ranking_export;
                 const {branch_id,from,to}=report.scope;
@@ -4631,11 +4631,16 @@ $(function () {
                 const hash=await window.crypto.subtle.digest('SHA-256',bytes);
                 if(result.check!==check || result.rows.length!==count ||
                     Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('')!==digest)
-                    throw Error('Product ranking changed. Run the report again.');
+                    throw Error('Report figures changed. Run the report again.');
                 if(!current())return 0;
-                saveCsv(['\uFEFF',csvRow(result.columns),...result.rows.map(row=>csvRow(row))],report.intent);
+                const amounts=['payment_mix','category_performance'].includes(report.intent)?new Set([2]):undefined;
+                saveCsv(['\uFEFF',csvRow(result.columns),...result.rows.map(row=>csvRow(row,amounts))],report.intent);
                 return count;
             });
+            if(report.intent==='payment_mix'){
+                downloadButton(actions,report.scope.branch_id,current=>exportReport(report,current),'Receipt details CSV');
+                actions.children('[role=status]').appendTo(actions);
+            }
             return;
         }
         if(['profit','gross_profit','financial_summary'].includes(report.intent) && report.link==='#/dashboard'){

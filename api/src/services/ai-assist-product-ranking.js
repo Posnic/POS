@@ -5,6 +5,21 @@ const {allowed} = require('./ai-assist-operator');
 const financial = ['product_margin','product_loss','product_profit'];
 const intents = ['top_items','slow_items','no_sale_items',...financial];
 
+const breakdowns = ['category_performance','payment_mix'];
+
+function breakdown(model,range,intent,answer) {
+  const views=answer.presentations || (answer.presentation ? [answer.presentation] : []);
+  const coverage=views.some(view=>view.warning);
+  const columns=['Currency',intent==='payment_mix'?'Payment method':'Category','Sales','Share (%)',
+    ...(intent==='payment_mix'?[]:['Units sold']),...(coverage?['Coverage']:[])];
+  const rows=views.flatMap(view=>view.rows.map(([label,amount,...rest])=>[
+    view.currency,label,typeof amount==='number'?amount.toFixed(view.currencyDigits):amount,...rest,
+    ...(coverage?[view.warning||'']:[]),
+  ]));
+  const ids=views.map(view=>[view.currency,view.currencyDigits,view.warning||'']);
+  return snapshot(model,range,intent,answer,columns,ids,rows);
+}
+
 async function read(model, range, intent, period) {
   let answer, rows, ids, columns;
   if (intent === 'top_items') {
@@ -37,6 +52,10 @@ async function read(model, range, intent, period) {
     rows = all.rows.map(row=>[row.label,row.units,row.stock,row.unit]);
     ids = all.rows.map(row=>row.id);
   }
+  return snapshot(model,range,intent,answer,columns,ids,rows);
+}
+
+function snapshot(model,range,intent,answer,columns,ids,rows) {
   if (rows.length) {
     columns=columns || answer.presentation.columns;
     const check=createHash('sha256').update(JSON.stringify([String(model.licenseId),String(model.branchId),intent,
@@ -54,22 +73,31 @@ async function exportRows(req,res) {
   const denied=()=>res.status(403).json({type:'error',message:'Report access is required at the original outlet.'});
   if(!req.assistAccess?.cloud || report_branch!==String(req.tenantContext.branchId) ||
      !dashboard.canSeeFinancials(req.user) || !allowed(req.user,'sales','read') ||
-     (intent!=='top_items' && !allowed(req.user,'item','read')) ||
+     (intents.includes(intent) && intent!=='top_items' && !allowed(req.user,'item','read')) ||
      !platform.capabilityAllowed(await platform.getPreferences(req),'insights',req.user))return denied();
   const valid=s=>typeof s==='string' && Number.isFinite(Date.parse(s)) && new Date(s).toISOString()===s;
-  if(!intents.includes(intent) || !valid(from) || !valid(to) || Date.parse(to)<Date.parse(from) ||
+  if((!intents.includes(intent) && !breakdowns.includes(intent)) || !valid(from) || !valid(to) || Date.parse(to)<Date.parse(from) ||
      Date.parse(to)-Date.parse(from)>367*86400000 || typeof check!=='string' || !/^[a-f0-9]{64}$/.test(check))
-    return res.status(400).json({type:'error',message:'Run the product ranking again.'});
+    return res.status(400).json({type:'error',message:'Run the report again.'});
   const range={start_date:new Date(from),end_date:new Date(to)};
   if(req.user.access?.sales?.session_filter===true){
     const session=await require('./ai-assist-recorded-sales').receiptSessionDates(req,await require('../models/base.model').getDb());
     if(!session || !(range.start_date>=session.$gte && range.end_date<=session.$lte))return denied();
   }
-  const {answer,rows,columns}=await read(await dashboard.ensureContext(req),range,intent,'selected period');
+  const model=await dashboard.ensureContext(req);
+  let result;
+  if(breakdowns.includes(intent)){
+    const insights=require('./ask-posnic-commerce-insights.service');
+    const report=intent==='payment_mix'
+      ? await require('./ask-posnic-scheduled-financials').paymentReport(req,model,{starting_date:range.start_date,ending_date:range.end_date},'selected period')
+      : insights.answer(await insights.read(model,range,intent),intent,'selected period');
+    result=breakdown(model,range,intent,report);
+  }else result=await read(model,range,intent,'selected period');
+  const {answer,rows,columns}=result;
   if(answer.ranking_export?.check!==check)
-    return res.status(409).json({type:'error',message:'Product ranking changed. Run the report again.'});
+    return res.status(409).json({type:'error',message:breakdowns.includes(intent)?'Report figures changed. Run the report again.':'Product ranking changed. Run the report again.'});
   res.set('Cache-Control','private, no-store');
   return res.json({type:'success',data:{check,columns,rows}});
 }
 
-module.exports={read,exportRows,intents};
+module.exports={read,exportRows,intents,breakdowns,breakdown};

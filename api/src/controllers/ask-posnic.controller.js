@@ -2421,6 +2421,8 @@ class AskPosnicController {
                 }))),
                 components,
               };
+        if(ranking.breakdowns.includes(intent) && require('../services/ai-assist-operator').allowed(req.user,'sales','read'))
+          ranking.breakdown(model,filtered,intent,report);
         const data = {
           intent,
           period,
