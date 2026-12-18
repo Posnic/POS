@@ -4488,7 +4488,7 @@ $(function () {
             });
             return;
         }
-        if(report.intent==='purchase_line' && !report.supplier_picker && !report.purchase_review && report.link==='#/receivings/new'){
+        if(report.intent==='purchase_line' && !report.supplier_picker && !report.purchase_picker && !report.purchase_review && report.link==='#/receivings/new'){
             recordLink($('<div class="assist-record-actions">').appendTo(feed),report.link,i18n.t('lang_new_purchase','New Purchase'));
             return;
         }
@@ -8887,7 +8887,7 @@ $(function () {
             });
         field.trigger('focus').trigger('select');
     }
-    function searchItems(host,initial,choices,revision,onChoose,endpoint='cash-sales/search',pricing){
+    function searchItems(host,initial,choices,revision,onChoose,endpoint='cash-sales/search',pricing,purchaseSupplier){
         const label=$('<label class="assist-item-search">').appendTo(host);
         label.append(icon('search'));
         const search=$('<input type="search" aria-label="Search outlet items" data-t-aria-label="lang_search_outlet_items" placeholder="Search by item name or code" data-t-placeholder="lang_search_by_item_name_or_code">').appendTo(label);
@@ -8960,7 +8960,7 @@ $(function () {
             const after=history[history.length-1];
             list.attr('aria-busy','true').text(t('lang_searching','Searching…'));
             try{
-                const result=await request(endpoint,{query,...(after?{after}:{})});
+                const result=await request(endpoint,{query,...(after?{after}:{}),purchase_supplier:purchaseSupplier});
                 if(!active())return;
                 show(result.choices);
                 if(history.length||result.next_after){
@@ -9044,7 +9044,7 @@ $(function () {
             send('Give customer '+customer+' '+Number(rate.val())+'% off');
         });
     }
-    async function send(question,attachment,cards=[],cashReview,label,groupId,keyboardChoice,selection,route=selectedRoute(),supplierSelection){
+    async function send(question,attachment,cards=[],cashReview,label,groupId,keyboardChoice,selection,route=selectedRoute(),{supplierSelection,purchaseSupplier,purchaseCurrency}={}){
         if(pendingCash?.awaitingResolution())return;
         const named=namedDocument(question,cards);
         if(named?.card)attachment=named.card;
@@ -9054,7 +9054,7 @@ $(function () {
             (/\b(?:photo|image|picture|scan|attached|uploaded)\b/i.test(question)||attachment&&/\bfrom\b/i.test(question))&&
             !/\b(?:how|never|not|don't|without|cancel)\b/i.test(question);
         const local=importPhoto||named||fileQuestion(question)&&(attachment||/\b(above|attached|uploaded|this|that)\b|\bpage\s+\d+\b|\b(?:the|my) (?:pdf|file|document|spreadsheet)\b/i.test(question));
-        feed.find('.assist-wallet-refresh,.assist-profile-switch,.assist-price-setup,.assist-period-selection,.assist-supplier-choices').remove();
+        feed.find('.assist-wallet-refresh,.assist-profile-switch,.assist-price-setup,.assist-period-selection,.assist-supplier-choices,.assist-purchase-choices').remove();
         const revision=turn;sending=true;line(label||question,true,!!local);
         const pending=$('<span class="assist-pending" role="status" aria-label="AI Assist is responding" data-t-aria-label="lang_ai_assist_is_responding"><i></i><i></i><i></i></span>').appendTo(feed);
         feed.scrollTop(feed[0].scrollHeight);
@@ -9155,7 +9155,7 @@ $(function () {
                 if(revision!==turn||!pending[0].isConnected){clearInterval(elapsedTimer);return;}
                 waiting.text(i18n.t('lang_assist_response_wait','Waiting for response')+' · '+elapsed());
             },1000);
-            const r=await request('ask',{question,conversation_id:conversation,pricing_group_id:groupId,supplier_selection:supplierSelection,client,cart_review:cashReview,invoice_context:/^#\/?invoices\/([a-f0-9]{24})$/i.exec(location.hash)?.[1],receipt_context:receiptContext,customer_context:/^#\/?customers\/([a-f0-9]{24})$/i.exec(location.hash)?.[1],quote_context:/^#\/?quotes\/([a-f0-9]{24})$/i.exec(location.hash)?.[1],...(selected?.params||modelRequest())});if(revision!==turn)return;
+            const r=await request('ask',{question,conversation_id:conversation,pricing_group_id:groupId,supplier_selection:supplierSelection,purchase_supplier:purchaseSupplier,purchase_currency:purchaseCurrency,client,cart_review:cashReview,invoice_context:/^#\/?invoices\/([a-f0-9]{24})$/i.exec(location.hash)?.[1],receipt_context:receiptContext,customer_context:/^#\/?customers\/([a-f0-9]{24})$/i.exec(location.hash)?.[1],quote_context:/^#\/?quotes\/([a-f0-9]{24})$/i.exec(location.hash)?.[1],...(selected?.params||modelRequest())});if(revision!==turn)return;
             clearInterval(elapsedTimer);
             if(performance.now()-started>=1000){
                 $('<small class="assist-request-duration">').text(i18n.t('lang_assist_response_time','Response received in {time}').replace('{time}',elapsed())).insertBefore(pending);
@@ -9810,21 +9810,21 @@ $(function () {
                     $('<button type="button" class="assist-inline-action">').text(name).appendTo(host).on('click',()=>{
                         if(revision!==turn || sending || !host[0].isConnected)return;
                         host.remove();
-                        send(question,null,[],null,name,null,true,null,route,{id,name});
+                        send(question,null,[],null,name,null,true,null,route,{supplierSelection:{id,name}});
                     });
                 }
             }
             if(r.purchase_picker){
                 const picker=r.purchase_picker;
-                const host=$('<div class="assist-record-actions">').appendTo(feed);
-                searchItems(host,picker.query,picker.choices,revision,item=>{
+                const host=$('<div class="assist-record-actions assist-purchase-choices">').appendTo(feed);
+                searchItems(host,picker.query,picker.choices,revision,(item,keyboard)=>{
+                    if(sending || !host[0].isConnected)return;
                     host.remove();
-                    const cost=picker.cost==null?'':' @ '+picker.cost;
                     const lines=picker.lines || [{qty:picker.quantity,item:item.id,cost:picker.cost}];
                     const command=lines.map((row,index)=>row.qty+' x '+(index===(picker.index??0)?item.id:row.item)+(row.cost==null?'':' @ '+row.cost)).join('\n');
-                    const supplier=r.pending_supplier ? ' from '+r.pending_supplier.name : '';
-                    send('Buy '+command+supplier,null,[],null,'Choose '+item.name+' for purchase');
-                },'purchases/search').trigger('focus').trigger('select');
+                    send('Buy '+command,null,[],null,'Choose '+item.name+' for purchase',null,keyboard,null,route,
+                        {purchaseSupplier:r.pending_supplier,purchaseCurrency:picker.currency});
+                },'purchases/search',null,r.pending_supplier).trigger('focus').trigger('select');
             }
             if(r.purchase_review)purchaseApproval(feed,r,revision);
             if(r.purchase_return_token){
@@ -9971,6 +9971,18 @@ $(function () {
             }
             feedback(r.exchange_id);
             feed.scrollTop(feed[0].scrollHeight);
+            if(r.purchase_picker){
+                // Remove the progress row before measuring the final scroll position.
+                pending.remove();
+                const picker=feed.find('.assist-purchase-choices').last()[0];
+                if(picker){
+                    const box=feed[0].getBoundingClientRect();
+                    const first=$(picker).prevAll('.assist-answer').first()[0] || picker;
+                    const gap=picker.getBoundingClientRect().top-first.getBoundingClientRect().top;
+                    const context=Math.min(gap+8,Math.max(0,box.height-120));
+                    feed[0].scrollTop+=Math.min(0,picker.getBoundingClientRect().top-box.top-context);
+                }
+            }
             if(r.expense_review){
                 const expense=pending.nextAll('.assist-expense-card').first()[0];
                 if(expense){

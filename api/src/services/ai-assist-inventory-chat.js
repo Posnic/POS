@@ -111,7 +111,12 @@ async function orderSupplier(model, { name, id }, {suggest=false,selection}={}) 
   ).collation({locale:'en',strength:2}).sort({company_name:1,name:1,_id:1}).limit(13).toArray();
   const exact = await find(filter);
   const choice = row => ({id:String(row._id),name:row.company_name || row.name});
-  if (!selection && exact.length===1) return choice(exact[0]);
+  if (!selection && exact.length===1) {
+    const current=choice(exact[0]);
+    if (id && current.name!==name)
+      throw Object.assign(Error('The selected supplier changed. Review the supplier before continuing.'),{code:'SUPPLIER_SELECTION'});
+    return current;
+  }
   let matches=exact;
   // Partial names can suggest candidates but never resolve an order automatically.
   if (!id && !exact.length && suggest && name.length>=3 && name.length<=80) {
@@ -137,6 +142,18 @@ async function orderSupplier(model, { name, id }, {suggest=false,selection}={}) 
     code,picker:{version:1,choices:candidates},
   });
   throw Object.assign(Error(reason+' Check the full company name on a new purchase order request.'),{code});
+}
+
+async function pickerSupplier(model, value) {
+  if (!value || typeof value.id!=='string' || !/^[a-f0-9]{24}$/.test(value.id) ||
+      typeof value.name!=='string' || !value.name.trim() || value.name.length>160)
+    throw Object.assign(Error('Choose the supplier again.'),{statusCode:400});
+  try {
+    return await orderSupplier(model,{id:value.id,name:value.name});
+  } catch (error) {
+    if (error.code!=='SUPPLIER_SELECTION') throw error;
+    throw Object.assign(Error('The supplier changed. Start the purchase again.'),{statusCode:409});
+  }
 }
 
 async function startSupplierOrder(model, supplier, preferences, options) {
@@ -316,6 +333,7 @@ module.exports = {
   purchaseLine,
   supplierOrder,
   orderSupplier,
+  pickerSupplier,
   startSupplierOrder,
   purchaseLines,
   expiryFilter,

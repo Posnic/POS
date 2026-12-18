@@ -16488,7 +16488,7 @@ async function openReviewWidget(t,width,dir,prompt,buttonLabel='Preview full ref
     window.PosnicPro={i18n:{t:(_,fallback)=>fallback},local:{get:k=>k==='branch_id_set'?outlet:null},
       request:async(o,ok,fail)=>{
         const delivery=o.url.startsWith('ask-posnic/deliveries/');
-        if(!delivery && !/^ask-posnic\/actions\/[a-f0-9]{24}(?:\/resume)?$/.test(o.url) && !o.url.startsWith('ask-posnic/actions?') && !o.url.startsWith('ask-posnic/cash-sales/') && !o.url.startsWith('ask-posnic/catalog/') && !o.url.startsWith('ask-posnic/history') && !o.url.startsWith('ask-posnic/reviews/') && !o.url.startsWith('ask-posnic/receipts/') && !['ask-posnic/reports/catalog','ask-posnic/expenses/decision','ask-posnic/reports/payment-reminders/verify','ask-posnic/reports/purchase-review','ask-posnic/reports/sales','ask-posnic/reports/supplier-prices','ask-posnic/access','ask-posnic/ask','ask-posnic/invoices/payment','ask-posnic/quotes/invoice','ask-posnic/actions/draft','ask-posnic/actions/confirm'].includes(o.url))
+        if(!delivery && !/^ask-posnic\/actions\/[a-f0-9]{24}(?:\/resume)?$/.test(o.url) && !o.url.startsWith('ask-posnic/actions?') && !o.url.startsWith('ask-posnic/cash-sales/') && !o.url.startsWith('ask-posnic/catalog/') && !o.url.startsWith('ask-posnic/history') && !o.url.startsWith('ask-posnic/reviews/') && !o.url.startsWith('ask-posnic/receipts/') && !['ask-posnic/purchases/search','ask-posnic/reports/catalog','ask-posnic/expenses/decision','ask-posnic/reports/payment-reminders/verify','ask-posnic/reports/purchase-review','ask-posnic/reports/sales','ask-posnic/reports/supplier-prices','ask-posnic/access','ask-posnic/ask','ask-posnic/invoices/payment','ask-posnic/quotes/invoice','ask-posnic/actions/draft','ask-posnic/actions/confirm'].includes(o.url))
           return ok({type:'success',data:{}});
         const res=await fetch('/api/'+o.url,{method:o.method,body:o.data,headers:{authorization:'Bearer '+token,'x-branch-id':outlet,'content-type':'application/json'}});
         const json=await res.json();
@@ -23162,6 +23162,117 @@ test('supplier choices review a keyboard selection and recover a changed supplie
     .map(e=>({question:e.question,choice:e.body?.supplier_selection?.name,route:e.route,status:e.status,answer:e.response?.answer})));
   const saved={supplier:order.supplier_name,status:order.status,qty:line.qty_ordered,cost:line.unit_cost,total:order.grand_total,received:line.qty_received};
   fs.writeFileSync(path.join(dir,'Supplier-'+width+'.json'),JSON.stringify({question,names,current,review,before,pending,after,initialStock,finalStock,saved,trace}));
+});
+
+async function nestedPurchaseFixture(t){
+  const fixture=await supplierChoiceFixture(t);
+  const {vendors,north,west}=fixture;
+  const name='Orchid West Orders';
+  await vendors.updateOne({_id:west},{$set:{company_name:name}});
+  // Preserve string and ObjectId links. A different supplier owns the exact code.
+  await item('SPARK',{name:'Spark 100 ml',supplier_id:north,supplier_name:'Orchid North'});
+  for(let i=1;i<=10;i++)
+    await item('WEST-'+i,{name:'Spark '+i+'00 ml',supplier_id:i%2?west:String(west),supplier_name:name});
+  return {...fixture,question:'Buy 3 x Spark @ 12.50 from Orchid',choice:{id:String(west),name}};
+}
+
+test('purchase item scope survives duplicate names, cursor changes and supplier renaming',async t=>{
+  const {vendors,orders,west,question,choice}=await nestedPurchaseFixture(t);
+  const query={query:'Spark',purchase_supplier:choice};
+  const picked=await post('ask',{question,supplier_selection:choice});
+  assert.deepEqual(picked.pending_supplier,choice);
+  assert.ok(picked.purchase_picker.choices.length>0);
+  assert.ok(picked.purchase_picker.choices.every(c=>c.code.startsWith('WEST-')));
+  const first=await post('purchases/search',query);
+  assert.equal(first.choices.length,8);
+  const second=await post('purchases/search',{...query,after:first.next_after});
+  const codes=[...first.choices,...second.choices].map(c=>c.code);
+  const mismatch=await post('ask',{question:'Buy 2 x WEST-9 @ 15 from Orchid North'});
+  assert.deepEqual(mismatch.purchase_picker.choices,[]);
+  assert.match(mismatch.answer,/not assigned/);
+  assert.ok(!mismatch.purchase_review);
+  assert.deepEqual(new Set(codes),new Set(Array.from({length:10},(_,i)=>'WEST-'+(i+1))));
+  assert.equal(codes.length,10);
+  const askItem={question:'Buy 3 x '+second.choices[0].id+' @ 12.50',purchase_supplier:choice};
+  await post('purchases/search',query,{bearer:staffToken,status:403});
+  await post('purchases/search',{...query,purchase_supplier:{id:'bad'}},{status:400});
+  await post('ask',{...askItem,supplier_selection:choice},{status:400});
+  assert.equal(picked.purchase_picker.currency,'INR');
+  const currencyMismatch=await post('ask',{...askItem,purchase_currency:'USD'});
+  assert.match(currencyMismatch.answer,/currency changed/);
+  assert.ok(!currencyMismatch.purchase_review);
+  await db.collection('items').updateOne({_id:new ObjectId(first.next_after)},{$unset:{supplier_id:1}});
+  await post('purchases/search',{...query,after:first.next_after},{status:409});
+  await vendors.updateOne({_id:west},{$set:{company_name:'Changed supplier'}});
+  await post('purchases/search',query,{status:409});
+  const changed=await post('ask',askItem);
+  assert.match(changed.answer,/supplier changed/i);
+  assert.ok(!changed.purchase_review);
+  assert.equal(await orders.countDocuments(scope),0);
+});
+
+if(process.env.ASSIST_NESTED_PROOF)for(const width of [320,390,768,1440])
+test('nested purchase picker preserves supplier and price through item search at '+width,async t=>{
+  const {orders,west,question,choice}=await nestedPurchaseFixture(t);
+  const dir=process.env.ASSIST_NESTED_PROOF;
+  const {page,panel,audit,waitText}=await openReviewWidget(t,width,dir,question,false,width===320?680:920);
+  page.setDefaultTimeout(6000);
+  const capture=async stage=>{
+    await audit('nested-'+stage);
+    assert.ok(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    await panel.screenshot({path:path.join(dir,'Nested-'+width+'-'+stage+'.png')});
+  };
+  const vendor='.assist-supplier-choices button:last-child',search='.assist-purchase-choices input';
+  await page.waitForSelector(vendor);
+  await page.click(vendor);
+  await page.waitForSelector(search);
+  const options='.assist-purchase-choices .assist-picker-item';
+  const initial=await page.$$eval(options,buttons=>buttons.map(b=>b.querySelector('small').textContent));
+  assert.equal(initial.length,8);
+  assert.ok(initial.every(s=>s.startsWith('WEST-')));
+  assert.ok(await page.$eval(search,el=>{
+    const rect=el.getBoundingClientRect();
+    return document.activeElement===el && document.elementFromPoint(rect.left+12,rect.top+10)===el;
+  }),'The product search must be focused and visible before typing');
+  assert.ok(await page.$eval(search,el=>{
+    const feed=el.closest('.assist-feed');
+    const answer=[...feed.querySelectorAll('.assist-answer')].at(-1);
+    return answer.textContent.includes('Orchid West Orders') &&
+      answer.getBoundingClientRect().top>=feed.getBoundingClientRect().top;
+  }),'Keep the supplier, quantity and unit price visible');
+  await capture('items');
+  await page.keyboard.down('Control');await page.keyboard.press('a');await page.keyboard.up('Control');
+  await page.keyboard.type('WEST-9');
+  await waitText('.assist-purchase-choices','WEST-9');
+  await capture('match');
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('.assist-purchase-approval button');
+  const review=await page.$eval('.assist-business-report',e=>e.innerText);
+  assert.match(review,/Orchid West Orders/);
+  assert.match(review,/Spark 900 ml/);
+  assert.match(review,/37.50/);
+  const before=await orders.countDocuments(scope);
+  assert.equal(before,0);
+  await page.$eval('.assist-purchase-approval button',b=>b.scrollIntoView({block:'nearest'}));
+  await capture('order');
+  await page.click('button[data-pending-change]');
+  await waitText('#ai-assist-chat','Purchase order draft saved.');
+  const order=await orders.findOne(scope);
+  assert.equal(String(order.supplier_id),String(west));
+  assert.equal(order.status,'draft');
+  assert.equal(order.grand_total,37.5);
+  assert.equal(order.items.length,1);
+  const row=order.items[0];
+  assert.deepEqual([row.item_name,row.qty_ordered,row.unit_cost,row.qty_received],['Spark 900 ml',3,12.5,0]);
+  assert.equal(await orders.countDocuments(scope),1);
+  const trace=await page.evaluate(()=>window.events.filter(e=>e.body?.purchase_supplier)
+    .map(e=>({route:e.route,supplier:e.body.purchase_supplier,currency:e.body.purchase_currency,query:e.body.query,status:e.status})));
+  assert.deepEqual(trace.map(e=>e.route),['ask-posnic/purchases/search','ask-posnic/ask']);
+  for(const event of trace)assert.deepEqual(event.supplier,choice);
+  assert.equal(trace[1].currency,'INR');
+  await capture('saved');
+  const saved={supplier:order.supplier_name,status:order.status,total:order.grand_total,item:row.item_name,qty:row.qty_ordered,cost:row.unit_cost};
+  fs.writeFileSync(path.join(dir,'Nested-'+width+'.json'),JSON.stringify({question,trace,initial,review,before,saved}));
 });
 
 test('named supplier orders retain the supplier through quantity and price follow-ups',async t=>{

@@ -92,7 +92,7 @@ async function searchChoices(model, items, text, channel) {
   return (await searchPage(model, items, text, channel)).choices;
 }
 
-async function searchPage(model, items, text, channel, after) {
+async function searchPage(model, items, text, channel, after, supplierId) {
   if (typeof text !== 'string' || !text.trim() || text.length > 200) return {choices:[]};
   if (after !== undefined && (typeof after !== 'string' || !/^[a-f0-9]{24}$/i.test(after)))
     throw Object.assign(new Error('Invalid item search position.'), {statusCode:400});
@@ -108,8 +108,11 @@ async function searchPage(model, items, text, channel, after) {
       ...(/^\d+$/.test(term) ? salesSearch.exactNumericCodes(term) : []),
     ],
   };
+  // Apply supplier scope before exact-code priority, pagination and cursor checks.
+  // Older item records store their supplier reference as a string.
+  const scope = supplierId ? {supplier_id:{$in:[supplierId,new ObjectId(supplierId)]}} : {};
   const find = (filter, limit=9) => catalogMatches(items
-    .find(model.getContextMatch(filter), {
+    .find(model.getContextMatch({...filter,...scope}), {
       projection: { name: 1, ...(channel === 'pos' ? {selling_price: 1, open_price: 1, unit: 1} : {}), channel_hours: 1, variant_value: 1, itemid: 1, sku: 1, barcode_id: 1 },
     })
     .sort({ name: 1, _id: 1 })

@@ -2775,6 +2775,36 @@ def verify(archive):
                                  and all(row["passed"] for row in scan["inView"]))), "Choice accessibility")
             verify_choices()
 
+        purchase_items_root = "Retest/purchase-items/"
+        if 'id="proof139"' in page or any(k.startswith(purchase_items_root) for k in names):
+            def verify_purchase_items():
+                rev=archive.read(purchase_items_root+"revision.txt").decode()
+                log=archive.read(purchase_items_root+"checks.tap").decode()
+                require(re.fullmatch("[a-f0-9]{40}",rev) and rev in page and 'id="proof139"' in page and
+                        'data-view="proof139"' in page and log.count("# fail 0\n")==2 and "not ok" not in log and
+                        "# pass 5\n" in log and "# pass 14\n" in log and "purchase item scope survives" in log
+                        and "paged picker follows" in log,"Scoped purchase tests")
+                for width in (320,390,768,1440):
+                    data=read(purchase_items_root+f"Nested-{width}.json")
+                    search,order=data["trace"]
+                    require(f"through item search at {width}\n" in log and
+                            data["question"]=="Buy 3 x Spark @ 12.50 from Orchid" and
+                            data["initial"]==["WEST-"+str(n) for n in [1,10,2,3,4,5,6,7]] and
+                            search["route"]=="ask-posnic/purchases/search" and search["query"]=="WEST-9" and
+                            search["supplier"]==order["supplier"] and order["supplier"]["name"]=="Orchid West Orders"
+                            and order["currency"]=="INR" and order["route"]=="ask-posnic/ask"
+                            and search["status"]==order["status"]==200,"Purchase search identity")
+                    require(data["before"]==0 and "37.50" in data["review"] and "Spark 900 ml" in data["review"]
+                            and data["saved"]==dict(supplier="Orchid West Orders",status="draft",qty=3,cost=12.5,
+                                                     total=3*1250/100,item="Spark 900 ml"),"Purchase review amounts")
+                    for key in ("items","match","order","saved"):
+                        require(digest(archive.read(purchase_items_root+f"Nested-{width}-{key}.png")) in images,"Item screen")
+                        scan=read(purchase_items_root+f"Audit-{width}-nested-{key}.json")
+                        require(scan["passes"] and not scan["violations"] and
+                                (not scan["incomplete"] or (scan["incomplete"]==["color-contrast"] and scan["inView"]
+                                 and all(x["passed"] for x in scan["inView"]))),"Item picker accessibility")
+            verify_purchase_items()
+
         vendor_root = "Retest/supplier-selection/"
         if 'id="proof138"' in page or any(k.startswith(vendor_root) for k in names):
             def verify_supplier_selection():

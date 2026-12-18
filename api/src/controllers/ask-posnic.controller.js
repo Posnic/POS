@@ -441,8 +441,12 @@ class AskPosnicController {
   async purchaseSearch(req, res) {
     await requirePurchaseAccess(req, await platform.getPreferences(req));
     const model = await dashboardController.ensureContext(req);
+    if (req.body?.purchase_supplier!=null && !require('../services/ai-assist-operator').allowed(req.user,'supplier','read'))
+      return res.status(403).json({type:'error',message:'Supplier access is required to search this supplier.'});
+    const supplier=req.body?.purchase_supplier==null ? null :
+      await require('../services/ai-assist-inventory-chat').pickerSupplier(model,req.body.purchase_supplier);
     const data = await require('../services/ask-posnic-sale-draft.service').searchPage(
-      model, await model.getCollection('items'), req.body?.query, undefined, req.body?.after
+      model, await model.getCollection('items'), req.body?.query, undefined, req.body?.after,supplier?.id
     );
     return res.json({ type: 'success', data });
   }
@@ -609,6 +613,9 @@ class AskPosnicController {
       const quantityReply = require('../services/ai-assist-order-lines').startsWithQuantity(question);
       const previousPurchase = !namedOrder && req.body?.conversation_id && (cost !== null || purchase || quantityReply)
         ? await platform.previousAnswer(req, req.body.conversation_id) : null;
+      const pickerSupplier=req.body.purchase_supplier;
+      if (pickerSupplier!=null && (!purchase || namedOrder || req.body.supplier_selection!=null))
+        return res.status(400).json({type:'error',message:'Choose an item from the current purchase request.'});
       const supplier = namedOrder || previousPurchase?.pending_supplier;
       const pendingPurchase = cost !== null && !purchase ? previousPurchase?.pending_purchase : null;
       if (supplier && !purchase && !namedOrder && quantityReply && cost === null) purchase = question;
@@ -640,6 +647,8 @@ class AskPosnicController {
           data = { intent: 'purchase_line', link: '#/receivings/new' };
           const selection=req.body.supplier_selection;
           const suggest=require('../services/ai-assist-operator').allowed(req.user,'supplier','read');
+          if (pickerSupplier!=null && !suggest)
+            return res.status(403).json({type:'error',message:'Supplier access is required to continue this selection.'});
           if (selection!=null && (!namedOrder || !suggest || typeof selection.id!=='string' ||
               !/^[a-f0-9]{24}$/.test(selection.id) || typeof selection.name!=='string' ||
               !selection.name.trim() || selection.name.length>160))
@@ -647,7 +656,8 @@ class AskPosnicController {
           let payload, line, lines;
           const currency = await inventoryChat.purchaseCurrency(model);
           try {
-            if (pendingPurchase?.currency && pendingPurchase.currency!==currency) {
+            if ((req.body.purchase_currency!=null && req.body.purchase_currency!==currency) ||
+                (pendingPurchase?.currency && pendingPurchase.currency!==currency)) {
               data.answer='The outlet currency changed. Start the order again to check all costs.';
             } else if (!inventoryChat.costMatchesCurrency(purchase || (pendingPurchase ? question : ''),currency)) {
               if(pendingPurchase){
@@ -658,7 +668,8 @@ class AskPosnicController {
             } else if (namedOrder && !purchase) {
               data = await inventoryChat.startSupplierOrder(model, supplier, preferences,{suggest,selection});
             } else {
-              if (supplier) data.pending_supplier = await inventoryChat.orderSupplier(model, supplier,{suggest,selection});
+              if (pickerSupplier!=null) data.pending_supplier=await inventoryChat.pickerSupplier(model,pickerSupplier);
+              else if (supplier) data.pending_supplier = await inventoryChat.orderSupplier(model, supplier,{suggest,selection});
               lines = purchase ? await inventoryChat.purchaseLines(req, purchase)
                 : [{ ...pendingPurchase, cost }, ...(pendingPurchase.remaining || [])];
               const reviewed = purchase ? [] : [...(pendingPurchase.reviewed || [])];
@@ -666,7 +677,9 @@ class AskPosnicController {
                 line = entry;
                 const item = await catalog.matchItem(model, items, line.item);
                 if (data.pending_supplier && String(item.supplier_id) !== data.pending_supplier.id)
-                  throw Error(item.name + ' is not assigned to ' + data.pending_supplier.name + '. Choose an item from that supplier.');
+                  throw Object.assign(Error(item.name+' is not assigned to '+data.pending_supplier.name+'.'),{
+                    itemChoices:[],wrongSupplier:true,
+                  });
                 if (line.cost === null) {
                   data.pending_purchase = { currency, qty: line.qty, item: String(item._id), reviewed, remaining: lines.slice(index + 1) };
                   data.answer = 'What is the supplier’s unit cost for ' + line.qty + ' × ' + item.name +
@@ -679,7 +692,8 @@ class AskPosnicController {
                 payload = await require('../services/ai-assist-pdf-purchase').prepare(model,
                   { source: 'document', lines_text: reviewed.map(row => row.qty + ' x ' + row.item + ' @ ' + row.cost).join('\n') });
               if (payload && data.pending_supplier) {
-                if (payload.orders.some(order => order.supplier_id !== data.pending_supplier.id))
+                if (payload.orders.some(order => order.supplier_id !== data.pending_supplier.id ||
+                    order.supplier_name !== data.pending_supplier.name))
                   throw Error('The supplier assignment changed. Review the purchase lines again.');
                 payload.requested_supplier = data.pending_supplier;
                 delete data.pending_supplier;
@@ -691,11 +705,16 @@ class AskPosnicController {
               data.supplier_picker=error.picker;
               data.answer=error.message;
             } else if (line && Array.isArray(error.itemChoices)) {
-              const choices = error.itemChoices.length ? error.itemChoices : await catalog.searchChoices(model, items, line.item);
+              const choices = data.pending_supplier
+                ? (await catalog.searchPage(model,items,line.item,undefined,undefined,data.pending_supplier.id)).choices
+                : error.itemChoices.length ? error.itemChoices : await catalog.searchChoices(model, items, line.item);
               const basket = [...(purchase ? [] : pendingPurchase.reviewed || []), ...lines];
-              data.purchase_picker = { choices, query: line.item, quantity: line.qty, cost: line.cost,
+              data.purchase_picker = { choices, currency, query: line.item, quantity: line.qty, cost: line.cost,
                 lines: basket.map(({qty,item,cost})=>({qty,item,cost})), index: basket.indexOf(line) };
-              data.answer = 'Choose the catalog item for ' + line.qty + ' × ' + line.item + '.';
+              data.answer = (error.wrongSupplier ? error.message+' ' : '') +
+                'Choose the catalog item for ' + line.qty + ' × ' + line.item +
+                (data.pending_supplier ? ' from '+data.pending_supplier.name : '') +
+                (line.cost==null ? '' : ' at '+(currency ? currency+' ' : '')+line.cost.toFixed(2)+' each')+'.';
             } else {
               data.answer = error.message + ' Open New Purchase to review the order.';
             }
