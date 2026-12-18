@@ -1060,6 +1060,91 @@ if(process.env.ASSIST_CATALOG_SCALE)test('outlet catalog scale with concurrent p
   }
   await require('./catalog-scale.cjs')({db,scope,otherBranch,post,operators});
 });
+if(process.env.ASSIST_OUTLET_LOAD)test('warehouse outlet load reconciles concurrent comparisons across assignments',async t=>{
+  const sales=db.collection('sales'),users=db.collection('users'),shops=db.collection('branches');
+  const ids=[branch,...Array.from({length:7},()=>new ObjectId())],tenant=new ObjectId();
+  const assignments=[[0,1,2,3,4,5,6,7],[0,1,2,3,4,5,6,7],[0,2,4,6],[0,1,5,7]];
+  const operator=await users.findOne({_id:owner});
+  const operators=await Promise.all(assignments.map(async (allowed,i)=>{
+    const _id=new ObjectId();
+    await users.insertOne({...operator,_id,username:'area-'+i,branch_access:allowed.map(j=>({branch_id:ids[j]}))});
+    return jwt.sign({id:String(_id)},secret,{expiresIn:'1h'});
+  }));
+  await shops.insertMany(ids.slice(1).map((_id,i)=>({_id,license,branch_name:(i<5?'Shop ':'Warehouse ')+(i+1),currency:i===6?'KWD':'INR'})));
+  const moment=require('moment-timezone');
+  const month=moment.tz('Asia/Kolkata').startOf('month').subtract(1,'month');
+  const dates=Array.from({length:365},(_,day)=>month.clone().endOf('month').subtract(day,'days').hour(12).toDate());
+  const size=1000000;
+  const totals=ids.map((id,i)=>({id:String(id),currency:i===7?'KWD':'INR',minor:0,bills:0}));
+  for(let offset=0;offset<size;offset+=5000){
+    const batch=[];
+    for(let i=offset;i<offset+5000;i++){
+      const j=i%8,day=i%365,foreign=i%29===0,training=i%67===0,cancel=i%41===0,partial=i%13===0;
+      const id=ids[j],factor=j===7?1000:100,minor=1000+i%19001;
+      const receipt={license:foreign?tenant:license,branch_id:i%17===0?String(id):id,date:dates[day],
+        sales_id:'T-'+i,sale_process:partial?'PartialReturn':'Add',sales_total:(minor+(partial?500:0))/factor,
+        items_total:minor/factor,payment_status:cancel?'Cancelled':'Paid',training,
+        items:[{item_name:'Product '+(i%1200),item_quantity:1,item_price:minor/factor}]};
+      batch.push(receipt);
+      if(!foreign&&!training&&!cancel&&day<month.daysInMonth()){
+        totals[j].minor+=minor;
+        totals[j].bills++;
+      }
+    }
+    await sales.insertMany(batch);
+  }
+  await require('../../src/services/business-cloud-reports').ensureCloudReportingIndexes(db);
+  const proto=Object.getPrototypeOf(sales),aggregate=proto.aggregate;
+  let pipeline;
+  t.mock.method(proto,'aggregate',function(stages,...args){
+    if(this.collectionName==='sales' && stages.some(s=>s.$group?.transactions))pipeline??=stages;
+    return aggregate.call(this,stages,...args);
+  });
+  const question='Show sales by branch last month';
+  const samples=[],log={size,question,assignments,totals,samples,node:process.version,
+    mongo:(await db.admin().serverInfo()).version,cpu:require('node:os').cpus()[0].model};
+  const save=()=>fs.writeFileSync(process.env.ASSIST_OUTLET_LOAD,JSON.stringify(log,null,2));
+  const measure=async (bearer,i)=>{
+    const start=performance.now();
+    const report=await post('ask',{question},{bearer});
+    const ms=performance.now()-start;
+    if(!log.answers)log.answers={};
+    log.answers[i]??=report;
+    assert.equal(report.intent,'outlet_comparison');
+    const actual=report.scope.outlets.map(row=>({id:row.branch_id,currency:row.currency,
+      minor:Math.round(row.amount*(row.currency==='KWD'?1000:100)),bills:row.transactions}));
+    const sort=(a,b)=>a.id.localeCompare(b.id);
+    assert.deepEqual(actual.sort(sort),assignments[i].map(j=>totals[j]).sort(sort));
+    const displayed=report.presentations.flatMap(view=>view.rows);
+    assert.equal(displayed.length,assignments[i].length);
+    for(const j of assignments[i]){
+      const {currency,minor,bills}=totals[j];
+      const digits=currency==='KWD'?3:2;
+      const format=n=>(n/10**digits).toFixed(digits);
+      const label=j===0?'Test outlet':(j<6?'Shop ':'Warehouse ')+j;
+      const view=report.presentations.find(view=>view.title.endsWith(currency));
+      assert.deepEqual(view.rows.find(row=>row[0]===label),
+        [label,format(minor),bills,format(Math.floor(minor/bills+0.5))]);
+    }
+    return Math.round(ms);
+  };
+  try{
+    log.cold=await measure(operators[0],0);
+    const plan=await sales.aggregate(pipeline).explain('executionStats');
+    const stats=plan.stages?.[0]?.$cursor?.executionStats??plan.executionStats;
+    log.query={docs:stats.totalDocsExamined,keys:stats.totalKeysExamined,ms:stats.executionTimeMillis};
+    assert.ok(log.query.keys>0 && log.query.docs<100000);
+    for(let pass=0;pass<10;pass++){
+      samples.push(...await Promise.all(operators.map(measure)));
+      save();
+    }
+    const times=[...samples].sort((a,b)=>a-b);
+    for(const p of [50,95,99])log['p'+p]=times[Math.ceil(p*times.length/100)-1];
+    assert.equal(await sales.countDocuments(),size);
+    assert.ok(log.p95<2000,JSON.stringify(log.p95));
+  }finally{save();}
+});
+
 if(process.env.ASSIST_RECEIPT_SCALE)test(process.env.ASSIST_CALENDAR_SCALE?'indexed receipt scale with interactive sales calendars':'indexed receipt scale with concurrent outlet users',async()=>{
   const admin=await db.collection('users').findOne({_id:owner});
   const operators=[token];
@@ -25832,6 +25917,36 @@ test('product gross profit ranks captured net line revenue less recorded costs w
     fs.writeFileSync(process.env.PRODUCT_WEB,JSON.stringify({screens,before,after,scope,question:prompt,snapshot,result,adjusted},null,2));
   }
   if(process.env.PRODUCT_PROFIT_PROOF)fs.writeFileSync(process.env.PRODUCT_PROFIT_PROOF,JSON.stringify({answer:result.answer,views:result.presentations,adjusted:eligible},null,2));
+});
+
+test('outlet comparison rejects unreliable money without showing partial results and recovers on correction',async()=>{
+  const sales=db.collection('sales');
+  const base={...scope,date:new Date(),sale_process:'Add',payment_status:'Paid'};
+  const question='Show sales by branch today';
+  await sales.insertMany([
+    {...base,sales_total:'100.50'},
+    {...base,items_total:80,total:15.25},
+    {...base,sale_process:'PartialReturn',items_total:'4.25',sales_total:99},
+    {...base,items_total:40,sales_total:0},
+    {...base,branch_id:otherBranch,sales_total:false},
+  ]);
+  const before=await sales.find().sort({_id:1}).toArray();
+  const failures=[];
+  for(const fields of [{sales_total:true},{sales_total:'unknown'},{sales_total:-5},{sales_total:null},
+    {sales_total:1,currencyCode:false},{sales_total:1,currencyDigits:8},
+    {sales_total:1,currencyCode:'INR',currencyDigits:3},{sales_total:'90071992547410.00'}]){
+    const {insertedId}=await sales.insertOne({...base,...fields});
+    const response=await post('ask',{question},{status:409,envelope:true});
+    assert.equal(response.data,null);
+    assert.match(response.message,/receipt totals.*currency/i);
+    failures.push({fields,response});
+    await sales.deleteOne({_id:insertedId});
+  }
+  const report=await ask(question);
+  assert.deepEqual(report.presentations[0].rows,[['Test outlet','120.00',4,'30.00']]);
+  const after=await sales.find().sort({_id:1}).toArray();
+  assert.deepEqual(after,before);
+  if(process.env.OUTLET_AMOUNT_PROOF)fs.writeFileSync(process.env.OUTLET_AMOUNT_PROOF,JSON.stringify({question,failures,before,report,after}));
 });
 
 test('weakest outlet ranks recorded sales within currency and rechecks branch assignments',async t=>{

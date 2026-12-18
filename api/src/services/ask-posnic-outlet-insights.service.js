@@ -98,6 +98,11 @@ async function countBranches(req) {
         : ''),
   };
 }
+function invalidReceipt() {
+  return Object.assign(new Error(
+    'I couldn’t verify the branch comparison. Check receipt totals and currency precision in Sales History, then run the report again.'
+  ), { statusCode: 409 });
+}
 async function read(req, range, timezone) {
   const { db, scope, branches } = await authorized(req);
   const from = new Date(range.start_date),
@@ -120,8 +125,20 @@ async function read(req, range, timezone) {
           },
         },
         {
-          $set:{receiptAmount:{$cond:[{$in:[{$type:value},['int','double','long','decimal','string']]},
-            {$convert:{input:value,to:'decimal',onError:null,onNull:null}},null]}},
+          // Resolve the payable balance once, including partial returns. Retain
+          // only the grouping fields and reject non-monetary BSON values.
+          $project: {
+            _id: 0, branch_id: 1, date: 1, currencyCode: 1, currency_code: 1,
+            currencyDigits: 1, currency_digits: 1,
+            receiptAmount: { $let: {
+              vars: { payable: value },
+              in: { $cond: [
+                { $in: [{ $type: '$$payable' }, ['int','double','long','decimal','string']] },
+                { $convert: { input: '$$payable', to: 'decimal', onError: null, onNull: null } },
+                null,
+              ] },
+            } },
+          },
         },
         {
           $group: {
@@ -152,15 +169,21 @@ async function read(req, range, timezone) {
       const branchId = String(branch._id);
       const totals = new Map();
       for (const row of rowsByBranch.get(branchId) || []) {
-        const currency = row._id.currency || home;
+        const currency = row._id.currency === '' ? home : row._id.currency;
         const precision=row.precisions.filter(d=>d!=null);
         if (row.invalid || typeof currency!=='string' || precision.length>1 ||
             precision.some(d=>!Number.isInteger(d)||d<0||d>4))
-          throw new Error('Check the receipt totals and currency precision before comparing outlets.');
+          throw invalidReceipt();
         const digits = policy({ currencyCode: currency, currencyDigits: precision[0] ?? (currency === home ? outlet.currencyDigits : undefined) }).currencyDigits;
         const total = totals.get(currency) || { amount: 0, transactions: 0, digits, latest_sale: null };
-        if (total.digits!==digits) throw new Error('Conflicting receipt precision in outlet comparison.');
-        total.amount += toMinor(String(row.amount),{currencyDigits:digits});
+        if (total.digits!==digits) throw invalidReceipt();
+        try {
+          total.amount += toMinor(String(row.amount),{currencyDigits:digits});
+        } catch (error) {
+          if (error.message !== 'Invalid amount') throw error;
+          throw invalidReceipt();
+        }
+        if (!Number.isSafeInteger(total.amount)) throw invalidReceipt();
         total.transactions += row.transactions;
         total.digits = Math.max(total.digits, digits);
         if (!total.latest_sale || row.latest_sale > total.latest_sale) total.latest_sale = row.latest_sale;
