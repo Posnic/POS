@@ -11355,6 +11355,10 @@ if (!PosnicPro.sales._sharedBarcodeEnterBound) {
     PosnicPro.sales._sharedBarcodeEnterBound = true;
     document.addEventListener('keydown', function (event) {
         var input = event.target;
+        if (event.repeat && event.key === 'Enter' && $(input).is('#newsalespage .sale-done-primary')) {
+            event.preventDefault();
+            return;
+        }
         // A separate Enter in Tender confirms the displayed payment through the
         // same Save button (and validation) as a mouse click. Held keys cannot save.
         if (input && event.key === 'Enter' && (input.id === 'tendered_amount' ||
@@ -14022,8 +14026,9 @@ PosnicPro.sales.saleDoneTimer = {
         var nextSale = $('#newsalespage .sale-done-primary:visible').get(0);
         if (nextSale && $('#infobar-settings-sidebar-tender-details').hasClass('sidebarview') &&
             !$('.modal.show:visible, .swal2-modal:visible').length &&
-            (document.activeElement === document.body || $(document.activeElement).closest('#tenderpage').length)) {
-            nextSale.focus();
+            (document.activeElement === document.body || document.activeElement.id === 'tendered_amount' ||
+                $(document.activeElement).closest('#tenderpage').length)) {
+            nextSale.focus({ preventScroll: true });
         }
         var seconds = PosnicPro.saleRedirectSeconds();
 
@@ -14138,8 +14143,9 @@ $(document).on('click', '#newsalespage .sale-done-primary', function () {
             $('#infobar-settings-sidebar-tender-details').hasClass('sidebarview')) return;
         if (document.activeElement && document.activeElement !== document.body &&
             /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) &&
-            document.activeElement !== input && !document.activeElement.closest('#infobar-settings-sidebar-tender-details')) return;
-        input.focus();
+            document.activeElement !== input && document.activeElement.id !== 'tendered_amount' &&
+            !document.activeElement.closest('#infobar-settings-sidebar-tender-details')) return;
+        input.focus({ preventScroll: true });
     }, 0);
 });
 

@@ -7783,8 +7783,9 @@ tr.s-doc-purchase-row:hover td { background: rgba(9, 105, 218, 0.05); }
 
 /* One compact row for the sale title and its secondary actions. */
 #sales_new .contentbar > .breadcrumbbar:has(.sale-header) {
-    height:auto; min-height:0; margin-bottom:0 !important; padding-bottom:12px !important;
+    height:auto; min-height:0; margin-bottom:0 !important; padding-bottom:4px !important;
 }
+#sales_new #sales_new_item_name { scroll-margin-block-start:135px; }
 #sales_new .sale-header { display:flex; align-items:center; justify-content:space-between; gap:12px 20px; flex-wrap:wrap; }
 #sales_new .sale-header-main { display:flex; align-items:center; gap:12px; flex-wrap:wrap; min-width:0; }
 #sales_new .sale-header .page-title { margin:0; flex:none; }
