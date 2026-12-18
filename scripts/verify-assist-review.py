@@ -2749,6 +2749,25 @@ def verify(archive):
                     require({"# fail 0","# skipped 0","# cancelled 0",f"# pass {total}"} <= set(lines), "Receipt tests "+file)
             check_receipt_filters()
 
+        series_root = "Retest/series-contracts/"
+        if 'id="proof124"' in page or any(k.startswith(series_root) for k in names):
+            series_revision = archive.read(series_root+"revision.txt").decode()
+            require('data-view="proof124"' in page and 'id="proof124"' in page and
+                    re.fullmatch("[a-f0-9]{40}", series_revision) and series_revision in page,
+                    "Sales report revision")
+            series_reports = read(series_root+"reports.json")
+            require(len(series_reports) == 3 and {r["intent"] for r in series_reports} ==
+                    {"daily_sales","hourly_sales","weekday_sales"}, "Sales report coverage")
+            for report in series_reports:
+                fields = report["outputSchema"]["properties"]["presentation"]["properties"]
+                require((fields["timeAxis"]["const"],fields["rows"]["maxItems"]) ==
+                        {"daily_sales":("day",367),"hourly_sales":("hour",24),"weekday_sales":("weekday",7)}[report["intent"]]
+                        and {"Table","Metrics","Chart"} <= set(report["components"]), "Sales report discovery")
+            series_log = archive.read(series_root+"api.tap").decode().splitlines()
+            require({"# pass 13","# fail 0","# skipped 0","# cancelled 0",
+                     "ok 2 - sales series refuse inconsistent totals before saving the answer, including combined reports"}
+                    <= set(series_log) and len([line for line in series_log if line.startswith("ok ")]) == 13,
+                    "Sales report regression")
         avg_root = "Retest/average-bills/"
         if 'id="proof123"' in page or any(k.startswith(avg_root) for k in names):
             def check_average_bills():

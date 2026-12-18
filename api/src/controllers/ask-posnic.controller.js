@@ -2263,7 +2263,9 @@ class AskPosnicController {
             const trends = require('../services/ask-posnic-trends.service');
             const interval = trends.intervals[component];
             const rows = await trends.read(model, filtered, interval, intent==='sales_forecast');
-            parts.push(trends.answer(rows, interval, period, model.timeZone, filtered, question));
+            const part = trends.answer(rows, interval, period, model.timeZone, filtered, question);
+            require('../services/ai-assist-capability-contract').checkReportViews({...part,intent:component});
+            parts.push(part);
             continue;
           }
           if (['product_profit','product_margin','product_loss',opportunities.intent].includes(component)) {

@@ -4,6 +4,7 @@ const {reportCapabilities, reportGates, reportParameters} = require('./ai-assist
 
 // Classification is explicit. A new planner report must declare its domain before
 // becoming discoverable in the extended API. Never infer scope from user text.
+const series = require('./ai-assist-series-contract');
 const groups = {
   Customers: 'paymentReminders overdueCustomers customerBalances receivableAgeing lowerSpend spendingGroups retentionOpportunities customerBreakdown customerRanking loyaltyPoints customerMatches lapsedCustomers repeatBuyers returningCustomers customerStatement customerPurchases customerSuggestions customer',
   Inventory: 'stockCover surplusStock stockVelocity compareBranchStock suggestTransfers clearanceReview dormantStock stockForecast negativeStock zeroStock depletedStock stockValuation adjustmentOutliers stockHealth unsold',
@@ -100,14 +101,15 @@ const reportsByIntent = new Map([...domains.keys()].map(name=>[reportCapabilitie
 
 function report(name) {
   if (!domains.has(name)) throw Error('Unclassified report '+name);
-  const {intent, description} = reportCapabilities[name];
+  const {intent, description, seriesAxis} = reportCapabilities[name];
+  const fields = seriesAxis ? {...outputSchema.properties,...series.output(seriesAxis,view)} : outputSchema.properties;
   const parameters = reportParameters(name);
   const validation = ['Recheck operator and outlet access', 'Validate report parameters'];
   if (parameters.required.length>1) validation.push('Resolve the requested identity in scope');
   if (parameters.properties.period) validation.push('Validate the supplied period');
   return structuredClone({
     id:'report.'+name, name, intent, description, category:domains.get(name), parameters,
-    outputSchema:{...outputSchema,properties:{...(name==='stockValuation'?stockOutput:name==='marginReview'?marginOutput:outputSchema.properties),intent:{const:intent}}}, operations:['read'], permissions:reportGates[name], subscription:'Cloud',
+    outputSchema:{...outputSchema,properties:{...(name==='stockValuation'?stockOutput:name==='marginReview'?marginOutput:fields),intent:{const:intent}}}, operations:['read'], permissions:reportGates[name], subscription:'Cloud',
     tenantScope:'Signed-in company', outletScope:multiple.has(name)?'Authorised outlets':'Current outlet',
     risk:'read', access:'read', approval:'No write approval', validation,
     executionHandler:'ask.'+intent, verificationHandler:'verifyReport',
@@ -233,7 +235,8 @@ function validView(view, data) {
     for (const value of row)
       if (value!==null && typeof value!=='string' && !Number.isFinite(value)) return false;
   }
-  return validProfitBasis(view,intent);
+  const axis = reportCapabilities[reportsByIntent.get(intent)]?.seriesAxis;
+  return validProfitBasis(view,intent) && (!axis || series.validSeries(view,axis));
 }
 
 function nonempty(value) {
@@ -253,6 +256,8 @@ function validBody(data) {
     if (!data.presentations.length) return data.presentation===undefined &&
       (nonempty(data.answer) || nonempty(data.summary));
     for (const part of data.presentations) if (!validView(part,data)) return false;
+    if (reportCapabilities[reportsByIntent.get(data.intent)]?.seriesAxis &&
+        new Set(data.presentations.map(part=>part.columns[1])).size!==data.presentations.length) return false;
   }
   if (data.intent==='stock_valuation' && data.breakdown!==undefined &&
       !validView(data.breakdown,data)) return false;
@@ -262,7 +267,9 @@ function validBody(data) {
 
 // Shape and identity checks complement the handler's business reconciliation.
 function verifyReport(name, data) {
-  return domains.has(name) && data?.intent===reportCapabilities[name].intent && validBody(data);
+  if (!domains.has(name) || data?.intent!==reportCapabilities[name].intent || !validBody(data)) return false;
+  const axis=reportCapabilities[name].seriesAxis;
+  return !axis || series.validMetrics(data,axis);
 }
 
 function checkReportViews(data) {

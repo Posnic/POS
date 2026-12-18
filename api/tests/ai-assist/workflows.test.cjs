@@ -190,7 +190,7 @@ test('capability discovery follows the authenticated shop, role and approval mod
   };
   await get({bearer:'invalid',status:401});
   await get({outlet:otherBranch,status:403});
-  const snapshot=async()=>Promise.all(['sales','items','transaction','stocklogs','ask_posnic_messages'].map(k=>db.collection(k).countDocuments()));
+  const snapshot=async()=>Promise.all(['sales','items','transaction','stocklogs','ask_posnic_conversations'].map(k=>db.collection(k).countDocuments()));
   const before=await snapshot();
   const ownerView=await get();
   assert.equal(ownerView.version,1);
@@ -212,6 +212,11 @@ test('capability discovery follows the authenticated shop, role and approval mod
     return current;
   };
   const extendedCatalog=await contracts({},ownerView);
+  for(const [name,axis] of [['dailyTrend','day'],['hourly','hour'],['weekdaySales','weekday']]){
+    const report=extendedCatalog.reports.find(r=>r.name===name);
+    assert.ok(report.components.includes('Table') && report.components.includes('Chart'));
+    assert.equal(report.outputSchema.properties.presentation.properties.timeAxis.const,axis);
+  }
   assert.equal(extendedCatalog.actions.find(a=>a.id==='action.cash_sale').risk,'high');
   assert.equal(extendedCatalog.reports.find(a=>a.id==='report.total').access,'read');
   await get({status:400},'?version=4');
@@ -8975,6 +8980,29 @@ test('a composed stock and customer review reads scoped data and preserves both 
   assert.deepEqual(rolling.components,report.components);
   assert.match(rolling.period,/14 calendar days/);
   assert.equal(calls,1);
+});
+
+test('sales series refuse inconsistent totals before saving the answer, including combined reports',async t=>{
+  const trends=require('../../src/services/ask-posnic-trends.service');
+  const saved=async()=>db.collection('ask_posnic_conversations').aggregate([
+    {$unwind:'$messages'},{$match:{'messages.role':'assistant'}},{$count:'n'},
+  ]).toArray().then(rows=>rows[0]?.n || 0);
+  const start=await saved();
+  await ask('Show daily sales last month');
+  assert.equal(await saved(),start+1);
+  const original=trends.answer;
+  const stub=t.mock.method(trends,'answer',(...args)=>{
+    const result=original(...args);
+    result.presentation.stats[0][1]='999999.99';
+    return result;
+  });
+  for (const question of ['Show daily sales last month','Show daily sales, sales by category and payment breakdown last month']) {
+    const before=await saved();
+    const calls=stub.mock.callCount();
+    await post('ask',{question},{status:409});
+    assert.equal(stub.mock.callCount(),calls+1);
+    assert.equal(await saved(),before);
+  }
 });
 
 test('daily sales presentation agrees with recorded outlet sales and excludes other branches',async()=>{

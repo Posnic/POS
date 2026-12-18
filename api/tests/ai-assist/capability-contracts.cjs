@@ -72,6 +72,41 @@ for (const item of [...reports,...actions]) {
         assert.throws(()=>contract.checkReportViews({...packet,pageHashes}),{code:'ASSIST_INVALID_REPORT'});
       }
     }
+    if (reportCapabilities[name].seriesAxis) {
+      const axis=reportCapabilities[name].seriesAxis;
+      const ticks={day:['2024-02-29','2024-03-01'],hour:['00:00','23:00'],weekday:['Monday','Sunday']}[axis];
+      const invalid={day:'2024-02-30',hour:'24:00',weekday:'Today'}[axis];
+      const trends=require('../../src/services/ask-posnic-trends.service');
+      const build=rows=>({intent:item.intent,...trends.answer(rows,axis,'month','UTC')});
+      const rows=['JPY','INR','KWD','CLF'].flatMap((currency,i)=>ticks.map((label,j)=>({
+        label,currency,digits:[0,2,3,4][i],amount:j?2:4,transactions:j?1:3,
+      })));
+      for (const sample of [[],rows.slice(0,2),rows]) {
+        const result=build(sample);
+        contract.checkReportViews(result);
+        assert.ok(accepts(result),id);
+        assert.ok(contract.verifyReport(name,result),id);
+      }
+      for (const change of [
+        p=>p.presentations.push(p.presentations[0]),
+        p=>p.metrics[0].value='0',
+        p=>p.presentations[1].rows.reverse(),
+        p=>p.presentations[2].rows[1][0]=ticks[0],
+        p=>p.presentations[3].rows[1][0]=invalid,
+        p=>p.presentations[0].rows[0][1]=1.1,
+        p=>p.presentations[2].rows[0][2]=0,
+        p=>p.presentations[0].currency='USD',
+        p=>p.presentations[0].stats[0][1]='99',
+        p=>p.presentations[1].stats[1][1]++,
+        p=>p.presentations[2].stats[2][1]='2.000',
+        p=>p.presentations[3].stats.push(['Highest sales','Wrong']),
+      ]) {
+        const packet=build(rows);
+        change(packet);
+        assert.equal(contract.verifyReport(name,packet),false,id);
+        assert.throws(()=>contract.checkReportViews(packet),{code:'ASSIST_INVALID_REPORT'});
+      }
+    }
     const view={version:1,title:'Totals',columns:['Metric','Value'],rows:[['Profit',12]]};
     for (const [body,expected] of [
       [{answer:'Done'},true],[{summary:'Result'},true],[{presentation:view},true],
@@ -91,8 +126,10 @@ for (const item of [...reports,...actions]) {
       [{intent:'different',answer:'Done'},false],[{answer:' '},false],[{presentation:{}},false],[{},false],
     ]) {
       const reply = {intent:item.intent,...body};
-      assert.equal(accepts(reply),expected,id);
-      assert.equal(contract.verifyReport(name,reply),expected,id);
+      // A generic two-column profit table is not a valid sales series.
+      const valid = expected && !(reportCapabilities[name].seriesAxis && (body.presentation || body.presentations?.length));
+      assert.equal(accepts(reply),valid,id);
+      assert.equal(contract.verifyReport(name,reply),valid,id);
     }
     for (const rows of [[['Profit',NaN]],[['Profit',Infinity]],[['Profit',1,2]],Array(101).fill(['Profit',1])]) {
       const data={intent:item.intent,answer:'Done',presentation:{...view,rows}};
