@@ -1035,7 +1035,7 @@ const reviewOnlyOperations = new Set([
     'reports/cash-flow', 'reports/registers', 'reports/earnings', 'reports/business-health',
     'reports/customer-profile', 'reports/payment-reminders/verify', 'reports/supplier-balances',
     'reports/supplier-prices', 'reports/purchase-orders', 'reports/settlements',
-    'reports/catalog', 'reports/sales', 'reports/item-options',
+    'reports/product-ranking', 'reports/catalog', 'reports/sales', 'reports/item-options',
   ].map(path => 'POST /' + path),
 ]);
 
@@ -1160,7 +1160,7 @@ test('report permissions refresh for every registered export after access is rem
     'business-health':{},'customer-profile':{mode:'history'},'payment-reminders/verify':{perBill:true},
     'supplier-balances':{},'supplier-prices':{intent:'supplier_prices'},'purchase-orders':{page:1},
     'purchase-review':{intent:'order_match',window:'',repeat:false},
-    settlements:{},catalog:{intent:'incomplete_catalog'},sales:{},'item-options':{query:'CONTROL'}
+    settlements:{},'product-ranking':{intent:'top_items'},catalog:{intent:'incomplete_catalog'},sales:{},'item-options':{query:'CONTROL'}
   };
   assert.deepEqual(routes,Object.keys(cases).sort());
   const users=db.collection('users');
@@ -44837,6 +44837,128 @@ async function rankedFixture(kind){
     for(const row of expected)assert.equal(rows.shift(),row.map(v=>'"'+v+'"').join(','));
   };
   return {question,expected,change,verify};
+}
+
+for(const kind of ['best','worst','margin','payments','categories']){
+  test('ranking permissions follow the current operator across chat, history and CSV · '+kind,async()=>{
+    const {question,expected}=await rankedFixture(kind);
+    const users=db.collection('users');
+    const auth={bearer:staffToken};
+    const grant=(key,value)=>users.updateOne({_id:cashier},{$set:{['access.'+key]:value}});
+    await grant('dashboard.financials',true);
+    await grant('report.read',true);
+    await call(assistant+'access',{method:'PUT',body:{mode:'read'},...auth});
+    const report=await post('ask',{question},auth);
+    assert.equal(report.ranking_export?.count,expected.length,report.intent);
+    const body={intent:report.intent,from:report.scope.from,to:report.scope.to,
+      report_branch:String(branch),check:report.ranking_export.check};
+    const history=async()=> (await call(assistant+'history/'+report.conversation_id,auth)).messages.at(-1).payload;
+    const verify=async()=>{
+      assert.equal((await history()).intent,report.intent);
+      assert.deepEqual((await post('reports/product-ranking',body,auth)).rows,expected);
+    };
+    await verify();
+    const evidence={kind,question,intent:report.intent,rowCount:expected.length,checks:[]};
+    for(const key of ['dashboard.financials','sales.read',...(['worst','margin'].includes(kind)?['item.read']:[])]){
+      await grant(key,false);
+      const restricted=await history();
+      assert.equal(restricted.intent,'restricted',key+' history');
+      assert.deepEqual(restricted.metrics,[]);
+      assert.deepEqual(Object.keys(restricted).sort(),['answer','intent','metrics','mode']);
+      for(const [endpoint,request] of [['reports/product-ranking',body],['ask',{question}]]){
+        const denied=await post(endpoint,request,{...auth,status:403,envelope:true});
+        assert.ok(denied.data==null);
+        assert.equal(denied.rows,undefined);
+      }
+      await grant(key,true);
+      await verify();
+      evidence.checks.push({permission:key,history:restricted.intent,ask:403,download:403,restored:200});
+    }
+    if(process.env.ASSIST_RANK_ACCESS)fs.writeFileSync(path.join(process.env.ASSIST_RANK_ACCESS,kind+'.json'),JSON.stringify(evidence,null,2));
+  });
+}
+
+test('combined dashboard permissions follow sales access in active and saved chats',async()=>{
+  const auth={bearer:staffToken};
+  const grant=read=>db.collection('users').updateOne({_id:cashier},{$set:{
+    'access.dashboard.financials':true,'access.report.read':true,'access.sales.read':read
+  }});
+  const evidence=[];
+  for(const [intent,question] of [
+    ['commerce_review','Show daily sales, sales by category and payment breakdown last month'],
+    ['business_performance','How was my business doing last week?']
+  ]){
+    await grant(true);
+    const report=await post('ask',{question},auth);
+    assert.equal(report.intent,intent);
+    const history=async()=> (await call(assistant+'history/'+report.conversation_id,auth)).messages.at(-1).payload;
+    const initial=await history();
+    assert.equal(initial.intent,intent);
+    await grant(false);
+    const saved=await history();
+    assert.equal(saved.intent,'restricted');
+    assert.deepEqual(Object.keys(saved).sort(),['answer','intent','metrics','mode']);
+    assert.deepEqual(saved.metrics,[]);
+    const denied=await post('ask',{question},{...auth,status:403,envelope:true});
+    assert.ok(denied.data==null);
+    await grant(true);
+    assert.deepEqual(await history(),initial);
+    evidence.push({intent,question,checks:[{permission:'sales.read',history:saved.intent,ask:403,restored:200}]});
+  }
+  if(process.env.ASSIST_RANK_ACCESS)fs.writeFileSync(path.join(process.env.ASSIST_RANK_ACCESS,'combined.json'),JSON.stringify(evidence,null,2));
+});
+
+if(process.env.ASSIST_REPORT_REVOCATION)for(const width of [320,390,768,1440]){
+  test('saved payment report rechecks the cashier before download and reopen at '+width,async t=>{
+    const dir=process.env.ASSIST_REPORT_REVOCATION;
+    const {question,verify}=await breakdownFixture('payments');
+    const grant=read=>db.collection('users').updateOne({_id:owner},{$set:{
+      usertype:'cashier',role:'cashier','access.dashboard.financials':true,'access.report.read':true,'access.sales.read':read
+    }});
+    await grant(true);
+    const {page,panel,audit}=await openReviewWidget(t,width,dir,question,false,width===320?640:880);
+    const button='.assist-ranking-download button';
+    const capture=async phase=>{
+      await panel.screenshot({path:path.join(dir,width+'-'+phase+'.png')});
+      const overflow=await page.$eval('.assist-feed',feed=>feed.scrollWidth-feed.clientWidth);
+      assert.ok(overflow<=1);
+      await audit('report-'+phase);
+    };
+    const reopen=async()=>{
+      await page.keyboard.down('Control');
+      await page.keyboard.press('k');
+      await page.keyboard.up('Control');
+      const selector='#assist-drawer [data-chat]';
+      await page.waitForSelector(selector,{visible:true});
+      await page.click(selector);
+      await page.waitForSelector('#assist-drawer',{hidden:true});
+    };
+    await page.waitForSelector(button,{visible:true});
+    await capture('initial');
+    await grant(false);
+    await page.click(button);
+    await page.waitForSelector('.assist-ranking-download [data-error=true]');
+    assert.equal(await page.evaluate(()=>window.exported),undefined);
+    assert.equal(await page.$(button),null);
+    assert.doesNotMatch(await page.$eval('.assist-feed',feed=>feed.textContent),/KWD|INR|1\.235/);
+    assert.equal(await page.evaluate(()=>document.activeElement.getAttribute('role')),'alert');
+    await capture('denied');
+    await reopen();
+    await page.waitForFunction(()=>document.querySelector('.assist-feed').textContent.includes('unavailable with your current permissions'));
+    assert.equal(await page.$(button),null);
+    assert.doesNotMatch(await page.$eval('.assist-feed',feed=>feed.textContent),/KWD|INR|1\.235/);
+    await capture('restricted');
+    await grant(true);
+    await reopen();
+    await page.waitForSelector(button,{visible:true});
+    await page.click(button);
+    await page.waitForFunction(()=>!!window.exported);
+    verify(await page.evaluate(()=>window.exported));
+    await capture('restored');
+    const trace=await page.evaluate(()=>window.events.map(e=>({route:e.route,status:e.status,intent:e.response?.intent})));
+    assert.deepEqual(trace.filter(e=>e.route.endsWith('/product-ranking')).map(e=>e.status),[403,200]);
+    fs.writeFileSync(path.join(dir,width+'-events.json'),JSON.stringify({question,trace},null,2));
+  });
 }
 
 test('ranked CSV checks scoped totals before and after changes',async()=>{

@@ -7,6 +7,21 @@ const intents = ['top_items','slow_items','no_sale_items',...financial];
 
 const breakdowns = ['category_performance','payment_mix'];
 
+// The live report, saved transcript and CSV share one entitlement. Recheck
+// the current operator on every request, including composite dashboards.
+function canRead(user, intent, components) {
+  const { canSeeFinancials } = require('../utils/access-resolver');
+  if (!canSeeFinancials(user) || !allowed(user, 'sales', 'read')) return false;
+  const requiresItems = part => intents.includes(part) && part !== 'top_items';
+  return !(requiresItems(intent) || (Array.isArray(components) && components.some(requiresItems))) ||
+    allowed(user, 'item', 'read');
+}
+
+function covers(intent) {
+  return intents.includes(intent) || breakdowns.includes(intent) ||
+    intent === 'business_performance' || intent === 'commerce_review';
+}
+
 function breakdown(model,range,intent,answer) {
   const views=answer.presentations || (answer.presentation ? [answer.presentation] : []);
   const coverage=views.some(view=>view.warning);
@@ -72,8 +87,7 @@ async function exportRows(req,res) {
   const dashboard=require('../controllers/dashboard.controller');
   const denied=()=>res.status(403).json({type:'error',message:'Report access is required at the original outlet.'});
   if(!req.assistAccess?.cloud || report_branch!==String(req.tenantContext.branchId) ||
-     !dashboard.canSeeFinancials(req.user) || !allowed(req.user,'sales','read') ||
-     (intents.includes(intent) && intent!=='top_items' && !allowed(req.user,'item','read')) ||
+     !canRead(req.user,intent) ||
      !platform.capabilityAllowed(await platform.getPreferences(req),'insights',req.user))return denied();
   const valid=s=>typeof s==='string' && Number.isFinite(Date.parse(s)) && new Date(s).toISOString()===s;
   if((!intents.includes(intent) && !breakdowns.includes(intent)) || !valid(from) || !valid(to) || Date.parse(to)<Date.parse(from) ||
@@ -100,4 +114,4 @@ async function exportRows(req,res) {
   return res.json({type:'success',data:{check,columns,rows}});
 }
 
-module.exports={read,exportRows,intents,breakdowns,breakdown};
+module.exports={canRead,covers,read,exportRows,intents,breakdowns,breakdown};

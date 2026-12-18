@@ -49,6 +49,7 @@ const { excerptAnswer } = require('../services/ask-posnic-retrieval');
 const { planningIntents, explicitCommerce, commerceReports, reportCapabilities } = require('../services/ai-assist-report-capabilities');
 // A component opened on its own carries the same outlet and session limits
 // as a report composed from it. New commerce entries inherit these checks.
+const ranking = require('../services/ai-assist-product-ranking');
 const scopedCommerceHistory = new Set(commerceReports.map(key => reportCapabilities[key].intent));
 const inventoryReportIntents = new Set(['low_stock', 'slow_items', 'no_sale_items', 'inventory_health', ...planningIntents]);
 
@@ -1861,6 +1862,11 @@ class AskPosnicController {
         await platform.audit(req,'question',{intent,report:data.source,branch_ids:data.scope.outlets.map(o=>o.branch_id)});
         return res.json({type:'success',data});
       }
+      if (ranking.covers(intent) && (!req.assistAccess.cloud ||
+          !platform.capabilityAllowed(preferences, 'insights', req.user) ||
+          !ranking.canRead(req.user, intent, reportComponents))) {
+        return res.status(403).json({type:'error',message:'Sales report access is required.'});
+      }
       if (usesInventoryReport(intent, reportComponents) && !planningIntents.includes(intent))
         require('../services/ai-assist-catalog').right(req, 'item', 'read');
       async function outletLowStock() {
@@ -2245,12 +2251,7 @@ class AskPosnicController {
           message: 'Your current session does not include that report period.',
           data: null,
         });
-      const ranking = require('../services/ai-assist-product-ranking');
       if (ranking.intents.includes(intent)) {
-        const {allowed}=require('../services/ai-assist-operator');
-        if(!dashboardController.canSeeFinancials(req.user) || !allowed(req.user,'sales','read') ||
-          (intent!=='top_items' && !allowed(req.user,'item','read')))
-          return res.status(403).json({type:'error',message:'Product ranking access is required.'});
         const {answer}=await ranking.read(model,filtered,intent,period);
         const data={intent,period,...answer,mode:'direct',conversation_id:conversationId,
           ...(modelTool ? { interpreted_by:'model' } : {}),
@@ -2421,7 +2422,7 @@ class AskPosnicController {
                 }))),
                 components,
               };
-        if(ranking.breakdowns.includes(intent) && require('../services/ai-assist-operator').allowed(req.user,'sales','read'))
+        if(ranking.breakdowns.includes(intent))
           ranking.breakdown(model,filtered,intent,report);
         const data = {
           intent,
@@ -2808,6 +2809,9 @@ class AskPosnicController {
         const catalogRead = catalogHistory.canReadHistory(req, message.payload, preferences, destinations);
         const capability = help ? 'help' : action || intent === 'purchase_receive' || intent === 'purchase_line' || catalogRead !== null ? 'actions' : 'insights';
         const allowed =
+          (!ranking.covers(intent) || (req.assistAccess.cloud &&
+            message.payload.scope?.branch_id === String(req.tenantContext.branchId) &&
+            ranking.canRead(req.user, intent, message.payload.components))) &&
           (!['item_availability','price_estimate','price_estimate_help'].includes(intent) ||
             (req.assistAccess.cloud && require('../services/ai-assist-operator').allowed(req.user,'item','read') &&
              (intent==='item_availability' || require('../services/ai-assist-operator').allowed(req.user,'sales','read')) &&

@@ -421,7 +421,7 @@ $(function () {
             if(scope!==scopeRevision)throw Error('The active sign-in or outlet changed.');
         }
         const issuedScope=scopeRevision;
-        return new Promise((resolve,reject) => PosnicPro.request({ url:'ask-posnic/'+url, method:method||(data?'POST':'GET'), ...(/^(?:physical-stock|transfers)\/[a-f0-9]+\/(?:confirm|cancel)$/.test(url)?{quietStatuses:[400,403,404,409,429,500,502,503,504]}:['receipt-footer','receipt-auto-print','response-language','restaurant/enable','cash-sales/preview','cash-sales/calculate'].includes(url)||/^cash-sales\/[^/]+\/(?:confirm|hold|repair-stock)$/.test(url)||/^reviews\/[a-f0-9]{24}\/confirm$/i.test(url)?{quietStatuses:[400,409,422,429,500,502,503,504]}:url.startsWith('actions/')?{quietStatuses:[400,403,404,409,422,429,500,502,503,504]}:url.startsWith('files/')?{quietStatuses:[400,409,503]}:url==='ask'?{quietStatuses:[400,409,429,503]}:['reports/sales','reports/earnings','reports/tax','reports/expenses','reports/purchase-review','reports/accounts','reports/registers','reports/settlements','reports/cash-flow','reports/business-health','reports/customer-profile','reports/payment-reminders/verify','expenses/decision'].includes(url)?{quietStatuses:[400,403,409,429,500,502,503,504]}:(url.startsWith('history')||url.startsWith('documents/'))?{quietStatuses:[400,403,404,429,500,502,503,504]}:{}), ...(data?{data:JSON.stringify(data)}:{}) },
+        return new Promise((resolve,reject) => PosnicPro.request({ url:'ask-posnic/'+url, method:method||(data?'POST':'GET'), ...(/^(?:physical-stock|transfers)\/[a-f0-9]+\/(?:confirm|cancel)$/.test(url)?{quietStatuses:[400,403,404,409,429,500,502,503,504]}:['receipt-footer','receipt-auto-print','response-language','restaurant/enable','cash-sales/preview','cash-sales/calculate'].includes(url)||/^cash-sales\/[^/]+\/(?:confirm|hold|repair-stock)$/.test(url)||/^reviews\/[a-f0-9]{24}\/confirm$/i.test(url)?{quietStatuses:[400,409,422,429,500,502,503,504]}:url.startsWith('actions/')?{quietStatuses:[400,403,404,409,422,429,500,502,503,504]}:url.startsWith('files/')?{quietStatuses:[400,409,503]}:url==='ask'?{quietStatuses:[400,409,429,503]}:['reports/product-ranking','reports/sales','reports/earnings','reports/tax','reports/expenses','reports/purchase-review','reports/accounts','reports/registers','reports/settlements','reports/cash-flow','reports/business-health','reports/customer-profile','reports/payment-reminders/verify','expenses/decision'].includes(url)?{quietStatuses:[400,403,409,429,500,502,503,504]}:(url.startsWith('history')||url.startsWith('documents/'))?{quietStatuses:[400,403,404,429,500,502,503,504]}:{}), ...(data?{data:JSON.stringify(data)}:{}) },
             r => r?.type==='success'?resolve(r.data):reject(Object.assign(new Error(r?.message || 'Request failed.'),{code:r?.code})),
             xhr => {
                 const error=Object.assign(new Error(xhr?.responseJSON?.message || 'AI Assist is unavailable.'),{code:xhr?.responseJSON?.code,status:xhr?.status,retrySeconds:xhr?.responseJSON?.retry_after_seconds,requestRoute:url,unavailableLine:xhr?.responseJSON?.unavailable_line,canRepairStock:xhr?.responseJSON?.can_repair_stock===true,reviewNumber:xhr?.responseJSON?.review_number,itemPicker:xhr?.responseJSON?.item_picker});
@@ -3731,6 +3731,7 @@ $(function () {
         }
         load();
     }
+    const rankingViews=new WeakMap();
     function answerLine(reply) {
         if(!completeBatch(reply))return;
         if(!consistentQuoteFunnel(reply)){
@@ -3762,6 +3763,7 @@ $(function () {
             used.add(index);
             return '';
         });
+        const rankingStart=reply.ranking_export ? feed.children().length : null;
         if(reply.intent==='purchase_receive' && Array.isArray(reply.deliveries) && reply.scope?.branch_id)deliveryForm(reply,answer);
         else line(reply.presentation && typeof reply.summary === 'string' ? reply.summary : answer);
         let views = Array.isArray(reply.presentations) ? reply.presentations : [reply.presentation];
@@ -3786,6 +3788,7 @@ $(function () {
         const reports=cards.filter(Boolean);
         if((nameReports.has(reply.intent) && reply.presentation.rows.length) || reports.length>1 || reports.some(c=>c.find('[data-display],.assist-report-filter,tbody tr:nth-child(4),thead th:nth-child(4)').length))
             reportWorkspaceButtons(reports,['business_performance','inventory_health'].includes(reply.intent));
+        if(rankingStart!==null)rankingViews.set(reply,feed.children().slice(rankingStart));
         const titles=new Map();
         for(const [index,citation] of citations.entries()){
             if(used.size&&!used.has(index))continue;
@@ -4625,7 +4628,24 @@ $(function () {
             downloadButton(actions,report.scope.branch_id,async current=>{
                 const {check,count,digest}=report.ranking_export;
                 const {branch_id,from,to}=report.scope;
-                const result=await request('reports/product-ranking',{intent:report.intent,report_branch:branch_id,from,to,check});
+                let result;
+                try{
+                    result=await request('reports/product-ranking',{intent:report.intent,report_branch:branch_id,from,to,check});
+                }catch(error){
+                    if(error.status===403 && current()){
+                        // Drop the denied report and its alternate export controls.
+                        // Leave other turns and unsent drafts intact.
+                        const restore=actions[0].contains(document.activeElement);
+                        reportWorkspace?.(false);
+                        rankingViews.get(report)?.remove();
+                        rankingViews.delete(report);
+                        const notice=$('<small role="alert" tabindex="-1" data-error="true">').text(error.message);
+                        actions.empty().append(notice);
+                        if(restore)notice.trigger('focus');
+                        notice[0].scrollIntoView({block:'nearest',inline:'nearest'});
+                    }
+                    throw error;
+                }
                 if(!current())return 0;
                 const bytes=new TextEncoder().encode(JSON.stringify([result.columns,result.rows]));
                 const hash=await window.crypto.subtle.digest('SHA-256',bytes);
