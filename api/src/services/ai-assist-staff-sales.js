@@ -46,7 +46,7 @@ function lookupSeller(text,employees){
   if(!target)return {error:'Please include one employee username or ask for all employees.'};
   const matches=employees.filter(u=>u.username && normalize(u.username)===target);
   if(matches.length!==1)return {error:matches.length?'More than one employee matches that username. Check the employee directory before running the report.':
-    'I couldn’t match that exact username in this outlet. Include one employee’s full username and period.'};
+    'I couldn’t match that exact username in this outlet. Try “Just” followed by the full employee username.'};
   return {id:String(matches[0]._id),name:matches[0].username};
 }
 function resolve(question,previous,periodOnly,member){
@@ -57,6 +57,14 @@ function resolve(question,previous,periodOnly,member){
   if(periodOnly)return {intent,seller,commissionBps,teamSelection:{...teamSelection,newPeriod:true}};
   if(intent==='staff_commission' && follow.test(question.trim()))return {intent,seller,period:previous.period,teamSelection};
   if(member)return {intent,period:previous.period,commissionBps,member,teamSelection};
+}
+function commissionRate(question,previous){
+    const rates=question.match(ratePattern)||[];
+    const rate=rates.length===1?Math.round(parseFloat(rates[0])*100):previous;
+    if(/(?:\d\s*,\s*\d|[-+]\s*\d+|(?:\d|\.)\s*(?:to|or|and|\u2013)\s*\d+\s*%)/i.test(question.replace(/\b\d{4}-\d{1,2}-\d{1,2}\b/g,''))||
+       !Number.isInteger(rate)||rate<1||rate>10000||rates.length>1)
+      return;
+    return rate;
 }
 function format(amount,setting){
   return setting.currencyCode+' '+fromMinor(amount,setting).toFixed(setting.currencyDigits);
@@ -82,6 +90,9 @@ async function read(req,model,scope,intent,period,question,followup){
   const employees=await req.db.collection('users').find({license,'branch_access.branch_id':{$in:[branch_id,String(branch_id)]}},
     {projection:{username:1}}).toArray();
   const names=new Map(employees.map(u=>[String(u._id),u.username||'Unnamed employee']));
+  // Resolve rate and identity independently. Correcting one must preserve the other.
+  const rate=commission ? commissionRate(question,followup.commissionBps) : undefined;
+  if(rate!==undefined)base.commissionBps=rate;
   const seller=followup.member ? lookupSeller(followup.member,employees) :
     followup.teamSelection ? followup.seller : sellerFilter(question,employees,commission);
   if(seller){
@@ -90,15 +101,8 @@ async function read(req,model,scope,intent,period,question,followup){
     scope.selected_employee=seller;
     base.employee_ids=[seller.id];
   }else delete scope.selected_employee;
-  let rate;
-  if(commission){
-    const rates=question.match(ratePattern)||[];
-    rate=rates.length===1?Math.round(parseFloat(rates[0])*100):followup.commissionBps;
-    if(/(?:\d\s*,\s*\d|[-+]\s*\d+|(?:\d|\.)\s*(?:to|or|and|\u2013)\s*\d+\s*%)/i.test(question.replace(/\b\d{4}-\d{1,2}-\d{1,2}\b/g,''))||
-       !Number.isInteger(rate)||rate<1||rate>10000||rates.length>1)
+  if(commission && rate===undefined)
       return stop('What commission rate should I use for '+(seller?seller.name+' in ':'')+String(period).replace(/_/g,' ')+'? Enter one percentage, such as 2.5%. I’ll estimate it on posted sales after returns. No payout will be recorded.');
-    base.commissionBps=rate;
-  }
   const shifts=new Map(),records=new Map(),digits=new Map();
   const local=date=>moment(date).tz(scope.timezone).format('YYYY-MM-DD HH:mm');
   if(!commission){

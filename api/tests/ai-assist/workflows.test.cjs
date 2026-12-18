@@ -35710,7 +35710,7 @@ test('staff activity reports isolate shifts, approvals, audit events and repeate
  if(process.env.STAFF_ACTIVITY_PROOF)fs.writeFileSync(process.env.STAFF_ACTIVITY_PROOF,JSON.stringify({scope,events,shifts,runs,follow},null,2));
 });
 
-test('shift and commission drilldowns retain seller identity across time windows and outlet reassignment',async()=>{
+test('shift and commission drilldowns retain seller identity across time windows and outlet reassignment',async t=>{
  const users=db.collection('users'),shifts=db.collection('shifts');
  await users.updateOne({_id:owner},{$set:{username:'Neel West','access.report.read':true,'access.user.read':true,'access.sales.read':true}});
  await users.updateOne({_id:cashier},{$set:{username:'Uma East'}});
@@ -35753,8 +35753,61 @@ test('shift and commission drilldowns retain seller identity across time windows
  assert.deepEqual(one.presentation?.rows,lines,one.answer);
  const longer=await next(one,'Last 14 days');
  assert.deepEqual(longer.presentation?.rows,lines,longer.answer);
+ const wrongName=await ask('Calculate staff commissions for Uma at 5% last 7 days');
+ assert.equal(wrongName.presentation,undefined);
+ assert.deepEqual((await next(wrongName,'Just Uma East')).presentation?.rows,lines);
+ const invalidRate=await ask('Calculate staff commissions for Uma at 105% last 7 days');
+ const correctedName=await next(invalidRate,'Just Uma East');
+ assert.match(correctedName.answer,/What commission rate/);
+ assert.equal(correctedName.presentation,undefined);
+ assert.deepEqual((await next(correctedName,'Use 5%')).presentation?.rows,lines);
+ const incomplete=await next(longer,'Just Uma');
+ assert.equal(incomplete.presentation,undefined);
+ assert.deepEqual((await next(incomplete,'Just Uma East')).presentation?.rows,lines);
  const other=await next(longer,'What about cashier Neel West?');
  assert.deepEqual(other.presentation?.rows,[['Neel West',1,'INR 900.00','INR 45.00']],other.answer);
+ if(process.env.ASSIST_SELLER_WEB){
+   const dir=process.env.ASSIST_SELLER_WEB;
+   for(const width of [320,390,768,1440]){
+     const opened=Date.now();
+     const {page,panel,audit}=await openReviewWidget(t,width,dir,q,false,800);
+     if(width>390)await page.click('#ai-assist-chat [data-do="expand"]');
+     const tasks=[q,'Calculate staff commissions for Uma East at 5% last 7 days','Just Uma','Just Uma East'];
+     const checks=[];
+     for(const [index,question] of tasks.entries()){
+       const start=index?Date.now():opened;
+       if(index){
+         await page.type('#ai-assist-chat textarea',question);
+         await page.keyboard.press('Enter');
+       }
+       await page.waitForFunction(n=>window.events.filter(e=>e.route==='ask-posnic/ask').length===n,{timeout:6000},index+1);
+       const {response:r,status}=await page.evaluate(()=>window.events.filter(e=>e.route==='ask-posnic/ask').at(-1));
+       assert.equal(status,200);
+       if(!index)verify(r);
+       else if(index===2)assert.match(r.answer,/exact username/);
+       else assert.deepEqual(r.presentation?.rows,lines,r.answer);
+       const ms=Date.now()-start;
+       if(index!==2){
+         const card=await page.evaluate(()=>{
+           const el=[...document.querySelectorAll('.assist-business-report')].at(-1);
+           return {title:el.querySelector('h3').textContent,search:!!el.querySelector('input[type=search]'),
+             values:[...el.querySelectorAll('tbody td')].map(e=>e.innerText),
+             overflow:el.scrollWidth-el.clientWidth};
+         });
+         assert.equal(card.title,index?'Sales commissions':'Sales by shift');
+         assert.equal(card.search,false);
+         assert.ok(card.overflow<=1);
+         for(const row of r.presentation.rows)assert.ok(card.values.includes(row.at(-1)),JSON.stringify(card));
+       }
+       const screen='Seller-'+width+'-'+index+'.png';
+       await panel.screenshot({path:path.join(dir,screen)});
+       await audit('seller-'+index);
+       checks.push({question,screen,ms,status,answer:r.answer,rows:r.presentation?.rows});
+     }
+     fs.writeFileSync(path.join(dir,'Seller-'+width+'.json'),JSON.stringify(checks,null,2));
+     await page.browser().close();
+   }
+ }
  const missing=await ask(q.replace('Uma East','Uma'));
  assert.equal(missing.presentation,undefined);
  assert.equal((await next(missing,'Today')).presentation,undefined);

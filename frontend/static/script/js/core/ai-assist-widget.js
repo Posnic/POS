@@ -1973,8 +1973,10 @@ $(function () {
         const salesTrend = ['day','hour','weekday'].includes(view.timeAxis) && view.columns.length===3 &&
             view.columns[2]==='Transactions';
         const card = $('<section class="assist-business-report">').toggleClass('assist-sales-series',salesTrend).toggleClass('assist-wallet-card',intent==='loyalty_points').appendTo(feed);
-        $('<h3>').text(view.title).appendTo(card);
+        const staffSales=['shift_performance','staff_commission'].includes(intent);
+        const heading=$('<h3>').text(view.title).appendTo(card);
         let periodLabel=scope?.asOf ? reportPeriod({...scope,from:scope.asOf,to:scope.asOf}) : reportPeriod(scope);
+        if(staffSales && periodLabel)heading.text(view.title.split(' · ')[0]);
         if(intent==='business_health' && view.layout==='visitHistory'){
             periodLabel='Snapshot at report time';
             if(Number.isFinite(Date.parse(view.snapshot_at)) && scope?.timezone){
@@ -2076,7 +2078,7 @@ $(function () {
         const priceSearch=view.layout==='priceComparison' && ['supplier_terms','alternative_suppliers','supplier_prices','cheapest_supplier','purchase_increases'].includes(intent);
         const directory=intent==='features_help' && view.layout==='capabilities';
         if(directory)card.addClass('assist-task-directory');
-        const searchable = paginate && !chartable && (directory || pricing || priceSearch || view.layout === 'visitHistory' || view.layout === 'stockPlanning' || employeeTable) &&
+        const searchable = paginate && !chartable && (!staffSales || view.rows.length>2) && (directory || pricing || priceSearch || view.layout === 'visitHistory' || view.layout === 'stockPlanning' || employeeTable) &&
             (view.rows.length > 1 || view.columns[5]==='Pattern');
         const drafts = view.layout === 'visitHistory' && view.draftColumn === 2 && view.columns.length === 3;
         const expenseColumns={expense_categories:[3],expense_comparison:[2,3],expense_outliers:[4,3]}[intent];
