@@ -1029,6 +1029,122 @@ def count_context(data, raw, images):
                     and capture["image"] == name and digest(raw(name)) in images, "Count rendering")
 
 
+COMPONENTS = "Retest/component-matrix/"
+# Component, successful path, control or failure path, representative capture.
+UI_CASES = [
+    ("Text", "presentation choices in signed widget at 320", "standalone general questions get the POS boundary", "Choice-320-0"),
+    ("Formatted explanations", "sales instructions explain checkout directly", "grounded chat lists only verified sources", "Chat-320-guide"),
+    ("KPI cards", "metric inspection keeps the table page", "stock valuation enforces amount precision", "Metric-320"),
+    ("Metric groups", "dashboard sections select the requested table", "gross profit calculation reconciles every currency", "Sections-320-0"),
+    ("Comparison cards", "presentation choices in signed widget", "profit checks reject matching errors", "Choice-320-2"),
+    ("Sparklines", "metric inspection keeps the table page", "report and split-payment controls handle complete", "Spark-390-compact"),
+    ("Interactive charts", "chart selections resolve exact source rows at 320", "chart safeguards and signed currency scales at 320", "Drill-320-Donut-chart"),
+    ("Dashboards", "dashboard sections select the requested table", "dashboard rejects an interleaved checkout", "Sections-320-index"),
+    ("Data tables", "table controls sort high precision", "report contract rejects incomplete primary", "Drill-320-Pages"),
+    ("Editable tables", "filtered purchase review retains", "purchase budget withholds approval", "Plan-320-edited"),
+    ("Product selection", "nested purchase picker preserves", "purchase item scope survives", "Nested-320-items"),
+    ("Customer selection", "selected customer credit sale books", "customer sales retain identity", "Customer-invoice-selection"),
+    ("Supplier selection", "supplier choices review a keyboard", "supplier choices retain priced lines", "Supplier-320-options"),
+    ("Sales carts", "presentation choices in signed widget", "cash checkout carries catalog discounts", "Choice-320-4"),
+    ("Payments", "split tender replaces stale reviews", "report and split-payment controls", "Presentation-split-form"),
+    ("Receipts", "three-decimal cash checkout", "checkout recovery rejects mismatched receipts", "Till-320-568-mini-receipt"),
+    ("Invoices", "chat collects a reviewed payment", "unfinished invoice collection refuses stale", "InvoiceMethod-320-review"),
+    ("Returns", "return review through the signed-in refund API", "refund reviews preserve historical currency and reject stale", "SelectedReturn-320-review"),
+    ("Quotations", "named quotation binds one scoped customer", "draft approvals withhold uncertain outcomes", "Draft-quotation-valid"),
+    ("Purchase orders", "nested purchase picker preserves", "purchase budget verifies line amounts", "Nested-320-order"),
+    ("Stock transfers", "approved branch transfer conserves", "stock transfer cards verify both branches", "transfer-320-preview"),
+    ("Stock adjustments", "physical stock review applies", "adjustment cards withhold stale", "320-damage-preview"),
+    ("Financial statements", "business reviews reconcile monthly", "profit checks reject matching errors", "Compare-320-0"),
+    ("Expense forms", "Cash Book editor verifies a corrected debit", "Cash Book expense review enforces approval", "Edit-320-revised"),
+    ("Promotions", "bundle retry browser recovers", "bundle offers apply only to the reviewed", "320-review"),
+    ("Approval interfaces", "pending review checks the quoted amount", "draft approvals withhold uncertain outcomes", "Draft-order-missing-step"),
+    ("Document review", "scan supplier invoice locally", "malformed catalog files report row errors", "Invoice-390-review"),
+    ("Task timelines", "purchase recovery timeline verifies", "purchase recovery refuses changed financial rows", "Recovery-320-partial"),
+    ("Execution progress", "workflow history recovers interrupted purchase", "purchase recovery withholds a remaining draft", "Recovery-320-saved"),
+    ("Recommendations", "pricing recommendations reconcile", "pricing previews reconcile decimal increases", "Sort-320-pricing-high"),
+    ("Alerts", "low stock alerts track", "expiry alerts suppress unchanged", "Schedule-390-stock-mode"),
+    ("File downloads", "calendar reconciliation across DST", "sales CSV rejects malformed", "Opportunity-390-export"),
+    ("Standing instructions", "standing instruction 10.1 checks", "owner schedule controls prevent replay", "ScheduleCap-320-review"),
+    ("Workflow history", "workflow history recovers", "recent actions follow the access result", "History-320-list"),
+]
+
+
+def component_matrix(raw, page):
+    def fetch(name):
+        return raw(COMPONENTS + name)
+
+    def data(name):
+        return json.loads(fetch(name), object_pairs_hook=unique)
+
+    def screen(name):
+        image = fetch(name)
+        require(image.startswith(b"\x89PNG\r\n\x1a\n") and image.endswith(b"IEND\xaeB\x60\x82"),
+                "Missing component capture " + name)
+        return image
+
+    revision = fetch("revision.txt").decode()
+    require(revision == "c8fb2d3f0c4e48cb2c89ad1118c0f0696cf73b2b" and revision in page,
+            "Component revision")
+    titles = set()
+    for suite, minimum in [("final", 750), ("controls", 31), ("stock", 2), ("extra", 7)]:
+        log = fetch(suite + ".tap").decode()
+        passed = re.findall(r"^ok (\d+) - (.+)$", log, re.M)
+        counts = re.findall(r"^# tests (\d+)$", log, re.M)
+        require(len(counts) == 1, "Missing or duplicate test count")
+        total = int(counts[0])
+        require(total >= minimum and f"# pass {total}\n" in log and "not ok" not in log
+                and all(f"# {key} 0\n" in log for key in ("fail", "skipped", "cancelled", "todo"))
+                and [int(x) for x, _ in passed] == list(range(1, len(passed) + 1))
+                and len(passed) >= minimum - (5 if suite == "final" else 0), suite + " component coverage")
+        titles.update(title for _, title in passed)
+
+    for suite in ("before", "all", "controls", "stock"):
+        original = fetch("initial/" + suite + ".tap").decode()
+        failed = re.findall(r"^not ok \d+ - (.+)$", original, re.M)
+        require(len(failed) == 1 and failed[0] in titles, "Missing successful rerun " + suite)
+    require(len(set(row[0] for row in UI_CASES)) == 34, "Incomplete component definitions")
+    for label, normal, failure, capture in UI_CASES:
+        require(label in page and normal in page and failure in page and normal != failure and
+                all(any(t.startswith(prefix) for t in titles) for prefix in (normal, failure)),
+                "Missing component test " + label)
+        require(base64.b64encode(screen(capture + ".png")).decode() in page, label + " screenshot")
+
+    for width in (320, 390, 768, 1440):
+        choices = data(f"Choice-{width}.json")
+        require(choices["width"] == width and [r["intent"] for r in choices["records"]] ==
+                ["sales", "monthly_sales", "comparison", "purchase_budget", "cash_sale_action"],
+                "Wrong response selection")
+        for i, row in enumerate(choices["records"]):
+            require(row["status"] == 200 and row["question"] and row["answer"] and
+                    row["screen"] == f"Choice-{width}-{i}.png", "Unconfirmed presentation")
+            screen(row["screen"])
+        stages = data(f"History-{width}.json")["stages"]
+        first = [[0, "Tea supplier", 2, 16]]
+        require([r["stage"] for r in stages] == ["list", "review", "verified"] and
+                [r["orders"] for r in stages] == [first, first, first + [[1, "Cup supplier", 3, 12]]] and
+                all(r["stock"] == [10, 10] for r in stages), "Interrupted order side effects")
+        for row in stages:
+            screen(row["screen"])
+
+    drafts = data("drafts.json")
+    for kind in ("quotation", "order", "return"):
+        faults = {"valid", "empty", "different draft", "different type", "pending", "missing record",
+                  "network", "mixed controls", "read only"}
+        if kind == "order":
+            faults.update({"recovered", "wrong recovery", "missing step", "missing resume flag", "duplicate records"})
+        require({r["fault"] for r in drafts if r["name"] == kind} == faults, "Missing draft checks")
+    for row in drafts:
+        blocked = row["fault"] in ("mixed controls", "read only")
+        uncertain = not blocked and row["fault"] not in ("valid", "recovered")
+        require(row["attempts"] == int(not blocked) and ("Save not verified" in row["text"]) == uncertain,
+                "Unsafe approval response")
+        screen(row["file"])
+    move = data("balances.json")
+    require(move["before"] == [100, 10] and move["rollback"] == {"balances": move["before"], "logs": []}
+            and move["after"] == [50, 60] and sorted(move["replays"]) == [False, True]
+            and move["entries"] == 2, "Transfer effects")
+
+
 OUTLET_REGISTRY = "Retest/outlet-registry/"
 
 
@@ -1544,6 +1660,14 @@ def verify(archive):
             require(dimension["id"] == "Q25" and criterion["awarded"] == 0 and
                     criterion["weight"] == 4, "Registry baseline")
             criterion.update(awarded=4, artifacts=sorted(k for k in extra if k.startswith(OUTLET_REGISTRY)))
+            dimension["awarded"] += 4
+        if any(k.startswith(COMPONENTS) for k in extra):
+            component_matrix(archive.read, archive.read("Acceptance-review.html").decode())
+            dimension = expected[16]
+            criterion = dimension["criteria"][1]
+            require(dimension["id"] == "Q17" and criterion["awarded"] == 0 and
+                    criterion["weight"] == 4, "Component baseline")
+            criterion.update(awarded=4, artifacts=sorted(k for k in extra if k.startswith(COMPONENTS)))
             dimension["awarded"] += 4
         current = read(update)
         require(current == expected, "Unsupported score change")
