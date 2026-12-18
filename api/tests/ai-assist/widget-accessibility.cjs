@@ -37,8 +37,8 @@ const results=[];
  const scan=async name=>{
  const data=await p.evaluate(async()=>{
  const panel=document.querySelector('#ai-assist-chat');
- const a=await axe.run(panel,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']},resultTypes:['violations']});
- return {violations:a.violations.map(v=>[v.id,v.nodes.map(n=>n.target.join(' '))]),passes:a.passes.length,
+ const a=await axe.run(panel,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']},resultTypes:['violations','incomplete']});
+ return {incomplete:a.incomplete.map(v=>({id:v.id,nodes:v.nodes.map(n=>({target:n.target,reason:n.failureSummary}))})),violations:a.violations.map(v=>[v.id,v.nodes.map(n=>n.target.join(' '))]),passes:a.passes.length,
  overflow:[panel,...panel.querySelectorAll('header,form,.assist-picker,.assist-tools,.assist-picker-row')].filter(el=>el.clientWidth&&el.scrollWidth>el.clientWidth+2).map(e=>e.className||e.tagName)};
  });
  row.states.push({name,...data});
@@ -86,6 +86,22 @@ const results=[];
  await key('Escape');
  await p.click('[data-picker=access]');
  await scan('approval');
+ row.checks.approvalSelection=await p.evaluate(()=>{
+   const rows=Array.from(document.querySelectorAll('.assist-picker button.assist-picker-row'));
+   const current=rows.filter(b=>b.getAttribute('aria-pressed')==='true');
+   const mark=current[0]?.querySelector(':scope > svg');
+   return current.length===1 && current[0]===document.activeElement && !!mark &&
+     rows.every(b=>b.getBoundingClientRect().height>=44 &&
+       b.querySelector('.assist-choice-icon svg').innerHTML!==mark.innerHTML &&
+       b.querySelectorAll(':scope > svg').length===Number(b===current[0]));
+ });
+ await key('End');
+ row.checks.approvalFocus=await p.evaluate(()=>{
+   const b=document.activeElement,style=getComputedStyle(b);
+   return b.matches('.assist-picker-row[aria-pressed=false]') && style.outlineStyle==='solid' &&
+     parseFloat(style.outlineWidth)>=2 && document.querySelector('.assist-picker [aria-pressed=true]')!==null;
+ });
+ await p.screenshot({path:path.join(output,'Access-'+width+'-approval-focus.png')});
  await key('Escape');
  await p.focus('[data-do=history]');await key('Enter');
  await scan('history');

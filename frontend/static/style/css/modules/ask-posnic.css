@@ -829,7 +829,11 @@
 .assist-picker-row b,.assist-picker-row small { display: block; }
 .assist-picker-row b { font-size: 13px; font-weight: 550; }
 .assist-picker-row small { font-size: 12px; opacity: .8; }
-#ai-assist-chat .assist-picker-row[aria-pressed=true] { background: #8882; }
+#ai-assist-chat .assist-picker-row[aria-pressed=true] { background: #3984e51c; }
+#ai-assist-chat .assist-picker-row > svg { flex: none; margin-inline-start: 6px; stroke-width: 2.5; }
+#ai-assist-chat .assist-picker-row .assist-choice-icon { align-self: flex-start; margin-top: 1px; }
+#ai-assist-chat .assist-picker-row small { margin-top: 2px; line-height: 1.4; }
+#ai-assist-chat .assist-picker-row[aria-pressed] { min-height: 44px; }
 #ai-assist-chat .assist-picker-row:disabled { opacity: .7; }
 .assist-picker > a { display: block; padding: 8px 9px 2px; font-size: 12px; }
 @media(max-width:480px){#ai-assist-chat .assist-tools .assist-picker-trigger{padding-inline:4px;}}
@@ -1743,7 +1747,7 @@
 #ai-assist-chat .assist-model-option .assist-model-effort:hover { border-color:currentColor; }
 #ai-assist-chat .assist-model-option .assist-model-effort:focus-visible { outline-offset:-3px; }
 
-#ai-assist-chat .assist-model-picker .assist-picker-row:focus-visible { outline:2px solid currentColor; outline-offset:-3px; }
+#ai-assist-chat .assist-picker .assist-picker-row:focus-visible { outline:2px solid currentColor; outline-offset:-3px; }
 #ai-assist-chat .assist-picker-row :is(b,small) { overflow-wrap:anywhere; }
 #ai-assist-chat .assist-effort { flex-wrap:wrap; }
 #ai-assist-chat .assist-effort legend { display:flex; align-items:baseline; gap:4px; max-width:100%; white-space:nowrap; font-size:12px; }

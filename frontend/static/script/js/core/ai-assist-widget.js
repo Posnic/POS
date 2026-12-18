@@ -11,6 +11,8 @@ $(function () {
         "search": "<circle cx=\"10.5\" cy=\"10.5\" r=\"6.5\"/><path d=\"m16 16 5 5\"/>",
         "compose": "<path d=\"M12 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6M10 14l1-4 7-7 3 3-7 7z\"/>",
         "printer": '<path d="M7 8V3h10v5M7 17H4V9h16v8h-3"/><path d="M7 14h10v7H7zM16 11h1"/>',
+        "eye": '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
+        "approval": '<path d="M12 2 4 5v6c0 5 4 9 8 11 4-2 8-6 8-11V5Z"/><path d="M12 7v5m0 3v.2"/>',
         "check": '<path d="m5 12 4 4L19 6"/>',
         "history": "<rect x=\"3\" y=\"4\" width=\"18\" height=\"16\" rx=\"3\"/><path d=\"M9 4v16\"/>",
         "close": "<path d=\"m6 6 12 12M18 6 6 18\"/>",
@@ -316,7 +318,7 @@ $(function () {
                         if(e.key==='ArrowRight'&&!e.originalEvent?.isComposing){e.preventDefault();option.trigger('click');}
                     });
                 }
-                const glyph=isModel?'spark':({read:'search',ask:'check',auto:'steer'})[id];
+                const glyph=isModel?'spark':({read:'eye',ask:'approval',auto:'steer'})[id];
                 $('<span class="assist-choice-icon">').html(icon(glyph)).appendTo(row);
                 const text=$('<span class="assist-choice-text">').appendTo(row);
                 $('<b>').text(label).appendTo(text);$('<small>').text(description).appendTo(text);
