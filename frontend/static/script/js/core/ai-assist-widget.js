@@ -430,8 +430,18 @@ $(function () {
         feed.scrollTop(feed[0].scrollHeight);
     }
     let tenderFeedbackId = 0;
+    // Keep what the cashier typed on screen and send only decimal ASCII to checkout.
+    // Map positional digits explicitly. Grouping marks, signs, exponents and
+    // compatibility characters such as superscripts must still fail validation.
+    const tenderDigits = new Map([['٫', '.']]);
+    for (const zero of '٠۰०০੦૦୦௦౦೦൦෦๐໐၀០０') {
+        for (let n = 0; n < 10; n++) tenderDigits.set(String.fromCodePoint(zero.codePointAt(0) + n), String(n));
+    }
+    function decimalTender(text) {
+        return text.replace(/[^0-9.]/gu, ch => tenderDigits.get(ch) ?? ch);
+    }
     function tenderAmount(input, digits) {
-        const text = input.value;
+        const text = decimalTender(input.value);
         const [whole, fraction = ''] = text.split('.');
         if (input.validity.badInput || (text && (!/^\d+(?:\.\d+)?$/.test(text) || fraction.length > digits))) {
             return {error: i18n.t('lang_assist_tender_precision','Enter an amount with up to {digits} decimal places.').replace('{digits}',digits)};
@@ -7547,9 +7557,10 @@ $(function () {
             const fields=split.methods.map((method,index)=>{
                 const label=$('<label class="assist-cash-tender">').text(method==='Upi'?'UPI':method).appendTo(form);
                 errors.push($('<span hidden>').attr('id',feedbackId+'-'+index).appendTo(label));
-                return $('<input type="number" inputmode="decimal" required>').attr({
-                    min:10**(-split.digits),step:10**(-split.digits),max:split.total
-                }).val(entered.get(method) ?? '').appendTo(label);
+                // Native number controls can discard pasted digits before validation,
+                // turning a tender the cashier entered into an empty allocation.
+                return $('<input type="text" inputmode="decimal" required autocomplete="off">')
+                    .val(entered.get(method) ?? '').appendTo(label);
             });
             const status=$('<p role="status">').attr('id',feedbackId).appendTo(form);
             const submit=$('<button type="submit" class="assist-inline-action">').text(i18n.t('lang_review_split', 'Review split')).appendTo(form);
@@ -7714,6 +7725,8 @@ $(function () {
         else if(method||bill?.allocation)choices.removeAttr('data-t-aria-label').attr('aria-label',method?'Verify '+method+' payment':'Confirm split payments');
         if(bill?.credit)choices.removeAttr('data-t-aria-label').attr('aria-label','Confirm credit sale');
         const tender = $('<div class="assist-cash-tender">');
+        const shortfall = $('<button type="button" data-cash-shortfall>');
+        const cashControls = tender.add(shortfall);
         const digits = bill?.currencyDigits ?? 2;
         const factor = 10 ** digits;
         const received = $('<input type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done">');
@@ -7726,6 +7739,18 @@ $(function () {
             received.attr({id:fieldId,placeholder:exact}).appendTo(tender);
             const change = $('<output aria-live="polite">').attr('id',feedbackId).appendTo(tender);
             received.attr('aria-describedby',feedbackId);
+            // A revised cart can push the tender below the fold. Surface the
+            // remaining balance at the point of review without taking payment.
+            shortfall.attr('aria-controls',fieldId).on('click',()=>{
+                if(busy||uncertain||parking||editor||stale||revision!==turn||!received.is(':visible:enabled'))return;
+                received[0].focus({preventScroll:true});
+                received[0].select();
+                // A replacement card can be inside the previous answer rather than
+                // a direct feed child. Scroll that actual field on explicit jumps.
+                tender[0].scrollIntoView({block:'center',inline:'nearest'});
+                revealPayment();
+            });
+            card.children('.assist-draft-changes').append(shortfall);
             $('<button type="button" data-exact-cash>').text(i18n.t('lang_assist_exact_cash','Exact cash'))
                 .appendTo(tender).on('click',()=>{
                     if(received.prop('disabled')||busy||uncertain||selecting||stale||revision!==turn||!card[0].isConnected)return;
@@ -7740,11 +7765,15 @@ $(function () {
                 received.prop('required',true).removeAttr('placeholder');
                 let problem = text ? amount.error || '' : i18n.t('lang_assist_enter_cash','Enter the amount received or choose Exact cash.');
                 let display = problem;
+                shortfall.empty();
                 if (!problem && text) {
                     const remaining = Math.round(Number(bill.total) * factor) - amount.minor;
                     if (remaining > 0) problem = i18n.t('lang_cash_insufficient','Enter enough cash to cover this sale.');
                     display = (remaining > 0 ? i18n.t('lang_balance_due_2','Balance due') : i18n.t('lang_change_due','Change due')) +
                         ' · ' + bill.currency + ' ' + (Math.abs(remaining) / factor).toFixed(digits);
+                }
+                if(problem && text && !amount.error) {
+                    shortfall.text(display).attr('aria-label',display+' · '+i18n.t('lang_cash_received','Cash received'));
                 }
                 received[0].setCustomValidity(problem);
                 received.attr('aria-invalid',String(Boolean(problem)));
@@ -7772,7 +7801,7 @@ $(function () {
         }
         const dismiss=(keepStatus=false)=>{
             card.children('.assist-draft-badge,.assist-draft-changes').remove();
-            returnNotice?.remove();card.removeClass('assist-taking-cash');if(!keepStatus)paymentStatus.remove();editor?.remove();tender.remove();card.children('table,.assist-receipt-totals').prop('hidden',false);tools.remove();prompt.remove();choices.remove();if(pendingCash?.id===key)pendingCash=null;};
+            returnNotice?.remove();card.removeClass('assist-taking-cash');if(!keepStatus)paymentStatus.remove();editor?.remove();cashControls.remove();card.children('table,.assist-receipt-totals').prop('hidden',false);tools.remove();prompt.remove();choices.remove();if(pendingCash?.id===key)pendingCash=null;};
         function editCart(add,quantityChange){
             if(editor||busy||revision!==turn)return;
             editor=$('<div class="assist-cart-editor">').appendTo(card);
@@ -7782,7 +7811,7 @@ $(function () {
                 original:row.manual_discount ? row.discount_percentage : 0,
                 percent:row.manual_discount ? String(row.discount_percentage) : ''
             }));
-            tools.add(tender).add(prompt).add(choices).prop('hidden',true);
+            tools.add(cashControls).add(prompt).add(choices).prop('hidden',true);
             card.children('table,.assist-receipt-totals').prop('hidden',true);
             const rows=$('<div>').appendTo(editor);
             function draw(){
@@ -7966,7 +7995,7 @@ $(function () {
             rows.on('input','input',recalculate);
             const save=$('<button type="button">').text(i18n.t('lang_review_changes','Review changes')).appendTo(actions);
             $('<button type="button">').text(i18n.t('lang_cancel','Cancel')).appendTo(actions).on('click',()=>{
-                invalidate();editor.remove();editor=null;card.children('table,.assist-receipt-totals').add(tools).add(tender).add(prompt).add(choices).prop('hidden',false);
+                invalidate();editor.remove();editor=null;card.children('table,.assist-receipt-totals').add(tools).add(cashControls).add(prompt).add(choices).prop('hidden',false);
                 tools.find('button').not('[data-edit-split],[data-back-to-cash]').eq(add?1:0).trigger('focus');
             });
             save.on('click',async()=>{
@@ -8053,7 +8082,7 @@ $(function () {
             card.children('strong').first().text(enabled?'Hold sale':i18n.t('lang_new_sale','New sale'));
             prompt.toggle(!enabled);
             tools.toggle(!enabled);
-            tender.toggle(!enabled);
+            cashControls.toggle(!enabled);
             choices[0].toggleAttribute('data-invalid-cash',!enabled && !received[0].validity.valid);
             choices.children().toggle(!enabled);
             choices.children('[data-park-action]').toggle(enabled);
@@ -8120,7 +8149,7 @@ $(function () {
             parking=false;
             prompt.hide();
             tools.hide();
-            tender.hide();
+            cashControls.hide();
             choices.find('[data-recheck-items]').remove();
             choices.attr('aria-label','Checkout paused').removeAttr('data-t-aria-label');
             choices.children().hide().filter('[data-cancel-sale]').show().prop('disabled',false);
@@ -8196,7 +8225,7 @@ $(function () {
                     // was interrupted. Only offer the same idempotent cancellation.
                     busy=false;
                     if(pendingCash?.id===key)pendingCash=null;
-                    tools.remove();tender.remove();prompt.remove();card.removeClass('assist-taking-cash');
+                    tools.remove();cashControls.remove();prompt.remove();card.removeClass('assist-taking-cash');
                     choices.children().not('[data-cancel-sale]').remove();
                     (status.length?status:$('<div class="assist-cancel-status" role="alert">').appendTo(card)).text(error.message);
                     const retry=choices.find('[data-cancel-sale]').prop('disabled',false)
@@ -8212,7 +8241,7 @@ $(function () {
             const fromControls=choices[0].contains(document.activeElement);
             busy=true;
             choices.find('button').prop('disabled',true);
-            tools.find('button').prop('disabled',true);received.prop('disabled',true);
+            tools.find('button').prop('disabled',true);received.add(shortfall).prop('disabled',true);
             if(!checking)onStart?.();
             try{
                 let recovered;
@@ -8245,7 +8274,7 @@ $(function () {
                 }
                 const saved=checking?recovered:parking
                     ? await request('cash-sales/'+encodeURIComponent(id)+'/hold',{revision:version})
-                    : await checkoutRequest('confirm',{revision:version,...(received.val() ? {cash_received:received.val()} : {})});
+                    : await checkoutRequest('confirm',{revision:version,...(received.val() ? {cash_received:decimalTender(received.val())} : {})});
                 if(revision!==turn)return;
                 if(parking){
                     const documentId=String(saved.sales_id||saved._id);
@@ -8324,7 +8353,7 @@ $(function () {
                     history.trigger('focus');
                     revealReceiptAction(history[0]);
                 }else{
-                    tools.find('button').add(received).add(choices.find('button')).prop('disabled',false);
+                    tools.find('button').add(received).add(shortfall).add(choices.find('button')).prop('disabled',false);
                     onFinish?.(false);
                     paymentStatus.text(error.message).prop('hidden',false).attr('tabindex','-1');
                     if(fromControls)paymentStatus.trigger('focus');
@@ -8394,7 +8423,7 @@ $(function () {
             followCheckoutInstruction();
             const picker=$('<div class="assist-quantity-choice" role="group" aria-label="Choose an item" data-t-aria-label="lang_choose_an_item">').appendTo(card);
             editor=picker;
-            const controls=tools.add(tender).add(prompt).add(choices);
+            const controls=tools.add(cashControls).add(prompt).add(choices);
             controls.prop('hidden',true);
             $('<strong>').text(i18n.t('lang_which_item_should_change', 'Which item should change?')).appendTo(picker);
             function closePicker(row){
@@ -8430,7 +8459,7 @@ $(function () {
             if (busy || uncertain || parking || editor || revision !== turn) return;
             busy = true;
             choices.add(tools).add(paymentStatus).find('button').prop('disabled',true);
-            received.prop('disabled',true);
+            received.add(shortfall).prop('disabled',true);
             try {
                 const updated = await request('cash-sales/preview', {review_id:id, revision:version, ...changes});
                 if (revision !== turn || !card[0].isConnected) return;
@@ -8476,7 +8505,7 @@ $(function () {
                     return;
                 }
                 choices.add(tools).find('button').prop('disabled',false);
-                received.prop('disabled',false);
+                received.add(shortfall).prop('disabled',false);
                 refreshApprovalButtons();
                 paymentStatus.text(error.message).prop('hidden',false);
             }
@@ -8511,7 +8540,7 @@ $(function () {
             if(busy||uncertain||editor||parking||revision!==turn||!card[0].isConnected)return false;
             selecting=true;
             returnNotice?.remove();returnNotice=null;
-            tools.add(tender).add(choices).add(prompt).add(paymentStatus).hide();
+            tools.add(cashControls).add(choices).add(prompt).add(paymentStatus).hide();
             return true;
         }
         function resume(){
@@ -8528,7 +8557,7 @@ $(function () {
                 revealReceiptAction(choices[0]);
                 return;
             }
-            tools.add(tender).add(choices).add(prompt).add(paymentStatus).css('display','');
+            tools.add(cashControls).add(choices).add(prompt).add(paymentStatus).css('display','');
             refreshApprovalButtons();
             // The picker can be much taller than the cart. Keep the decision
             // in view even when the browser anchors on the preceding message.

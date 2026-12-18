@@ -3168,3 +3168,26 @@
         outline-offset: -2px;
     }
 }
+
+#ai-assist-chat .assist-draft-changes button[data-cash-shortfall] {
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:8px;
+    width:100%;
+    min-height:44px;
+    margin-top:8px;
+    padding:8px 10px;
+    border:1px solid currentColor;
+    border-radius:8px;
+    font-weight:600;
+    font-variant-numeric:tabular-nums;
+    text-align:start;
+    white-space:normal;
+    color:inherit;
+    background:transparent;
+}
+#ai-assist-chat .assist-draft-changes button[data-cash-shortfall]::after { content:'↓'; }
+#ai-assist-chat .assist-draft-changes button[data-cash-shortfall]:is(:empty,[hidden]) { display:none; }
+#ai-assist-chat .assist-draft-changes button[data-cash-shortfall]:hover { background:#647ad51a; }
+#ai-assist-chat .assist-draft-changes button[data-cash-shortfall]:focus-visible { outline:2px solid currentColor; outline-offset:2px; }

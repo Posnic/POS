@@ -12329,6 +12329,107 @@ test('compound cash instruction reviews the discounted basket and proposed tende
   for(const [id,qty] of [[pepsi,95],[coke,77]])assert.equal((await db.collection('items').findOne({_id:id})).available_quantity,qty);
 });
 
+if(process.env.ASSIST_TENDER_GUARD)for(const [width,digits,point] of [
+  [320,'٠١٢٣٤٥٦٧٨٩','٫'],[390,'०१२३४५६७८९','.'],[768,'০১২৩৪৫৬৭৮৯','.'],[1440,'۰۱۲۳۴۵۶۷۸۹','٫']
+])test('localized cash survives a quantity change at '+width,async t=>{
+  const customer=new ObjectId(),sales=db.collection('sales');
+  await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,country:'India',currency:'INR',roundOff:false,register:[],stock_management:true}});
+  const sku=await item('TEA',{name:'Tea',selling_price:45});
+  const stock=async()=> (await db.collection('items').findOne({_id:sku})).available_quantity;
+  const before=await stock(),requests=[],states=[];
+  const prefix=path.join(process.env.ASSIST_HANDSET_PROOF,'Local-'+width);
+  const browser=await require('puppeteer').launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN||undefined});
+  t.after(()=>browser.close());
+  const page=await browser.newPage();
+  page.setDefaultTimeout(8000);
+  const errors=await require('./responsive-checkout.cjs').openTill(page,url,
+    {width,height:width===320?568:850,isMobile:width<1024,hasTouch:width<1024},
+    {headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'}});
+  const field='.assist-cash-tender input',button='.assist-cash-choices [data-pending-change]';
+  const question='Sell one Tea for cash',edit='add one more';
+  const send=async q=>{await page.type('#ai-assist-chat form textarea',q);await page.keyboard.press('Enter');};
+  const local=v=>v.replace(/[0-9]/g,d=>digits[Number(d)]).replace('.',point);
+  const fill=async text=>{
+    await page.focus(field);
+    await page.$eval(field,el=>el.select());
+    await page.keyboard.sendCharacter(text);
+    assert.equal(await page.$eval(field,el=>el.value),text);
+  };
+  const snapshot=async stage=>{
+    const state=await page.evaluate((field,button)=>({
+      value:document.querySelector(field).value,
+      invalid:document.querySelector(field).getAttribute('aria-invalid'),
+      output:document.querySelector('.assist-cash-tender output').textContent,
+      disabled:document.querySelector(button).disabled,
+      overflow:document.documentElement.scrollWidth-innerWidth,
+    }),field,button);
+    states.push({stage,...state});
+    await page.screenshot({path:prefix+'-'+stage+'.png'});
+    assert.equal(state.overflow,0);
+    return state;
+  };
+  page.on('request',req=>{if(req.url().endsWith('/confirm'))requests.push(JSON.parse(req.postData()).cash_received);});
+  await send(question);
+  await page.waitForSelector(field,{visible:true});
+  for(const invalid of ['1,000','1٬000','100.005','90.','-90','1e3']){
+    await fill(local(invalid));
+    assert.equal(await page.$eval(button,el=>el.disabled),true,invalid);
+  }
+  await fill(local('50.25'));
+  const initial=await snapshot('original');
+  assert.match(initial.output,/5\.25$/);
+  assert.equal(initial.disabled,false);
+  await send(edit);
+  await page.waitForFunction(()=>document.querySelector('.assist-draft-total')?.innerText.includes('90.00'));
+  await page.click('.assist-cart-editor .assist-record-actions button');
+  await page.waitForSelector('.assist-cart-editor',{hidden:true});
+  await page.waitForSelector(field,{visible:true});
+  const changed=await snapshot('revised');
+  assert.equal(changed.value,local('50.25'));
+  assert.match(changed.output,/39\.75$/);
+  assert.equal(changed.disabled,true);
+  assert.equal(changed.invalid,'true');
+  assert.equal(await sales.countDocuments(scope),0);
+  assert.equal(await stock(),before);
+  assert.deepEqual(requests,[]);
+  const jump='[data-cash-shortfall]';
+  assert.equal(await page.$eval(jump,el=>{
+    const r=el.getBoundingClientRect();
+    return el.textContent.includes('39.75') && r.height>=44 &&
+      el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+  }),true,'Revised balance needs a visible touch target');
+  if(width<768)await page.tap(jump);
+  else {await page.focus(jump);await page.keyboard.press('Enter');}
+  assert.equal(await page.evaluate(sel=>document.activeElement.matches(sel),field),true);
+  assert.deepEqual(requests,[]);
+  await page.waitForFunction(sel=>{
+    const el=document.querySelector(sel),r=el.getBoundingClientRect();
+    return document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)===el;
+  },{},field);
+  await snapshot('balance');
+  await fill(local('100.75'));
+  await page.waitForSelector(jump,{hidden:true});
+  const ready=await snapshot('ready');
+  assert.equal(ready.disabled,false);
+  assert.equal(ready.invalid,'false');
+  assert.match(ready.output,/10\.75$/);
+  await page.click(button);
+  await page.waitForSelector('.assist-sale-saved',{visible:true});
+  await page.screenshot({path:prefix+'-receipt.png'});
+  const rows=await sales.find(scope,{projection:{_id:0,sales_id:1,sales_total:1,cash_received:1,change_due:1,payment_status:1}}).toArray();
+  const after=await stock();
+  const movements=await db.collection('stocklogs').find({view_item_id:sku},
+    {projection:{_id:0,opening_balance:1,closing_balance:1,count:1}}).toArray();
+  assert.deepEqual(movements,[{opening_balance:before,closing_balance:after,count:'-2'}]);
+  assert.deepEqual(requests,['100.75']);
+  assert.equal(rows.length,1);
+  const [bill]=rows;
+  assert.deepEqual([bill.sales_total,bill.cash_received,bill.change_due,bill.payment_status,after],[90,100.75,10.75,'Paid',before-2]);
+  assert.deepEqual(errors,[]);
+  fs.writeFileSync(prefix+'.json',JSON.stringify({question,edit,width,before,after,requests,states,bill,movements},null,2));
+});
+
 if(process.env.ASSIST_TENDER_GUARD)for(const mobile of [false,true])for(const width of (mobile?[320,390,667,768]:[320,390,768,1440]))
 test('cleared cash must be replaced before approval '+(mobile?'mobile ':'web ')+width,async t=>{
   const customer=new ObjectId(),sales=db.collection('sales');
@@ -17769,7 +17870,10 @@ if(dir)for(const width of [320,390,768,1440])test((even?'even ':'')+'split revie
     await capture('remaining');
     await page.click(form+' button[type=submit]');
   }else{
-    await page.keyboard.type('20.25');await page.keyboard.press('Tab');await page.keyboard.type('30');
+    const localized=process.env.ASSIST_LOCAL_SPLIT==='1';
+    await page.keyboard.type(localized?'٢٠٫٢٥':'20.25');
+    await page.keyboard.press('Tab');
+    await page.keyboard.type(localized?'৩০':'30');
     await page.waitForSelector(form+' [data-allocate]',{visible:true});
     await capture('remaining');
     await page.click(form+' [data-allocate]');
