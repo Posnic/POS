@@ -45315,7 +45315,7 @@ test('ranked CSV single-currency breakdowns retain precision and hide empty down
   }
 });
 
-if(process.env.ASSIST_ANDROID_PROOF)test('native Android AI Assist against isolated POS API',async()=>{
+if(process.env.ASSIST_ANDROID_PROOF)test(process.env.ASSIST_MOBILE_BUDGET==='1'?'mobile budget against isolated POS API':'native Android AI Assist against isolated POS API',async t=>{
   const dir=process.env.ASSIST_ANDROID_PROOF;
   await db.collection('branches').updateOne({_id:branch},{$set:{
     country:'India',sales_prefix:'M',currency_value:[{currency_text:'INR'}],mobile_pos:{enabled:true,offlineHours:24}
@@ -45324,6 +45324,40 @@ if(process.env.ASSIST_ANDROID_PROOF)test('native Android AI Assist against isola
     username:'mobileqa',email:'mobileqa@example.test',activate:true,usertype:'owner',
     password:await require('bcryptjs').hash('fixture209',4)
   }});
+  if(process.env.ASSIST_MOBILE_BUDGET==='1'){
+    await db.collection('users').updateOne({_id:owner},{$set:{
+      'access.dashboard.financials':true,'access.report.read':true,'access.receiving':{read:true,write:true}
+    }});
+    const {products,question}=await budgetFixture(t);
+    const orders=db.collection('purchase_orders');
+    const state=async()=>({orders:await orders.countDocuments(scope),
+      stock:await Promise.all(products.map(async _id=>(await db.collection('items').findOne({_id})).available_quantity))});
+    const before=await state();
+    fs.writeFileSync(path.join(dir,'ready.json'),JSON.stringify({url,question}));
+    const until=Date.now()+300000;
+    const wait=async name=>{
+      while(!fs.existsSync(path.join(dir,name)) && Date.now()<until){
+        if(fs.existsSync(path.join(dir,'abort')))assert.fail('Mobile review aborted');
+        await new Promise(r=>setTimeout(r,100));
+      }
+      assert.ok(fs.existsSync(path.join(dir,name)),name);
+    };
+    await wait('preview');
+    const preview=await state();
+    assert.deepEqual(preview,before);
+    fs.writeFileSync(path.join(dir,'checked'),'1');
+    await wait('finish');
+    const after=await state();
+    assert.deepEqual(after,{orders:2,stock:before.stock});
+    const saved=await orders.find({...scope,status:'draft'}).sort({grand_total:1}).toArray();
+    const actual=saved.map(o=>[String(o.items[0].item_id),o.items[0].qty_ordered,o.grand_total,o.items.length]);
+    assert.deepEqual(actual,[[String(products[0]),4,4*40,1],[String(products[1]),3,3*60,1]]);
+    const calls=fs.readFileSync(path.join(dir,'trace.jsonl'),'utf8').trim().split('\n').map(JSON.parse)
+      .filter(r=>r.route.startsWith('/ask-posnic/actions/'));
+    assert.deepEqual(calls.map(c=>c.route),['/ask-posnic/actions/draft','/ask-posnic/actions/confirm']);
+    fs.writeFileSync(path.join(dir,'verified.json'),JSON.stringify({question,before,preview,after,actual,calls},null,2));
+    return;
+  }
   if(process.env.ASSIST_ANDROID_CHECKOUT==='1')return androidCheckout(dir);
   const {question,expected,change}=await breakdownFixture('payments');
   if(process.env.ASSIST_ANDROID_IDLE==='1'){

@@ -28,3 +28,28 @@ Remove the reverse mapping on the test emulator and clear both test environment 
 Set `ASSIST_ANDROID_IDLE=1` instead of the checkout flag before starting the isolated fixture. Use the matching mobile build and a new evidence folder. Ask the question in ready.json, capture the payment breakdown, background the app and bring it back. Verify that the figures remain visible and the trace records a revision-only check.
 
 Create the empty file `revoke` and start timing. Wait for `revoked`. Without touching the app, verify the report disappears and the Sell screen is visible. Save `cleared.json` with the measured `observedMs` and the list of visible English accessibility `labels` from the Android view hierarchy. Capture the screen. Reopen Assist, repeat the question, check the permission message and absence of figures and export controls, then create `finish`. Verify the test result and trace. Clear the idle flag after testing.
+
+## Mobile web purchase budget
+
+Use a fresh, empty directory and the same isolated MongoDB binary as above.
+This scenario uses the mobile web bundle in Chromium. It does not require an emulator.
+In the POS checkout, run the following in PowerShell.
+
+```powershell
+$env:ASSIST_ANDROID_PROOF = (New-Item -ItemType Directory -Path (Join-Path $env:TEMP ([guid]::NewGuid().ToString()))).FullName
+$env:ASSIST_MOBILE_BUDGET = '1'
+Write-Output $env:ASSIST_ANDROID_PROOF
+node --test --test-name-pattern="mobile budget against isolated POS API" api/tests/ai-assist/workflows.test.cjs
+```
+
+Build the matching Mobile-App checkout with `npm run build:web` before starting the POS test.
+Once ready.json appears, set MOBILE_BUDGET_DIR to the printed path in a second shell
+in Mobile-App. Set POSNIC_PREVIEW_PORT to an unused port and BUDGET_WIDTH to 320, 390
+or 768. Run `npm run test:e2e -- tests/e2e/assistBudget.spec.ts` within five minutes.
+Use a fresh fixture per width. Unset ASSIST_MOBILE_BUDGET and ASSIST_ANDROID_PROOF
+before running unrelated tests.
+
+The test routes mobile API calls to the local fixture, signs in and edits the plan.
+The API test checks for unchanged stock and order counts before allowing the approval
+step. After approval, verified.json must contain only the two expected drafts at INR 160
+and INR 180 and unchanged stock. Check both processes for success.
