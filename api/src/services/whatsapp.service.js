@@ -251,14 +251,17 @@ class WhatsAppService extends EventEmitter {
     // attachment in the same browser; never create another login/session.
     if (typeof client.inject !== 'function') return;
     const inject = client.inject.bind(client);
+    let firstLoad = true;
     client.inject = async (...args) => {
+      const initial = firstLoad;
+      firstLoad = false;
       for (let attempt = 0; ; attempt++) {
         try {
           // Debug.VERSION can appear before WhatsApp's auth modules finish loading.
           // The upstream injector dereferences Socket immediately; wait for it
           // in this same browser rather than failing a first-time connection.
           if (client.pupPage?.waitForFunction) {
-            await client.pupPage.waitForFunction(
+            const waitUntilReady = (timeout) => client.pupPage.waitForFunction(
               () => {
                 try {
                   // Runs in WhatsApp's page, not in Node.
@@ -270,8 +273,21 @@ class WhatsAppService extends EventEmitter {
                   return false;
                 }
               },
-              { timeout: 90000, polling: 250 }
+              { timeout, polling: 250 }
             );
+            // Only refresh a stalled first load, before the connector installs
+            // navigation listeners. Never reload during pairing or after login.
+            if (initial && attempt === 0 && typeof client.pupPage.reload === 'function') {
+              try {
+                await waitUntilReady(25000);
+              } catch (error) {
+                if (error.name !== 'TimeoutError') throw error;
+                await client.pupPage.reload({ waitUntil: 'load', timeout: 20000 });
+                await waitUntilReady(40000);
+              }
+            } else {
+              await waitUntilReady(90000);
+            }
           }
           return await inject(...args);
         } catch (error) {

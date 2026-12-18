@@ -12,7 +12,15 @@
                     <h4 class="page-title break_title"><span id="sales-text-change"><lang class="lang_addvariant_title">New</lang></span>
                         <lang class="lang_printsale">&nbsp;Sale</lang>
                     </h4>
-                    <div id="sale-header-actions" class="sale-header-actions"><button type="button" id="sale_open_drawer" style="display:none" class="btn btn-outline-secondary btn-sm" data-search-aliases="open cash drawer|till drawer"><lang class="lang_open_cash_drawer">Open cash drawer</lang></button><button type="button" id="billing_outlets_open" style="display:none" class="btn btn-outline-secondary btn-sm" onclick="PosnicPro.billingoutlets.show()"><lang class="lang_billing_outlets">Billing outlets</lang></button></div>
+                    <div id="sale-header-actions" class="sale-header-actions"><button type="button" class="btn btn-outline-secondary btn-sm" id="sale_keys_open" aria-haspopup="dialog" aria-keyshortcuts="Alt+/"><lang class="lang_shortcut_title">Shortcut Keys</lang> <kbd>Alt /</kbd></button>
+                        <dialog id="sale_keys" aria-labelledby="sale_keys_title" class="bg-white border-0 rounded shadow p-3" style="width:min(440px,94vw);color:inherit">
+                            <button type="button" class="close" aria-label="Close" id="sale_keys_close">&times;</button>
+                            <h5 id="sale_keys_title"><lang class="lang_shortcut_title">Shortcut Keys</lang></h5>
+                            <input autofocus type="search" class="form-control mb-2" placeholder="Find a sale action" aria-label="Find a sale action">
+                            <div id="sale_keys_list" style="max-height:50vh;overflow:auto"></div>
+                            <small class="d-block text-muted mt-2">Alt = Option on Mac · Tab to move · Enter to choose · Esc to close</small>
+                        </dialog>
+                        <button type="button" id="sale_open_drawer" style="display:none" class="btn btn-outline-secondary btn-sm" data-search-aliases="open cash drawer|till drawer"><lang class="lang_open_cash_drawer">Open cash drawer</lang></button><button type="button" id="billing_outlets_open" style="display:none" class="btn btn-outline-secondary btn-sm" onclick="PosnicPro.billingoutlets.show()"><lang class="lang_billing_outlets">Billing outlets</lang></button></div>
                 </div>
                 <div class="sale-header-time">
                     <input type="text" id="time-format" name="date"
@@ -925,6 +933,7 @@
                                                 </div>
                                             </div>
 
+                                            <small class="d-block text-muted mb-2">Alt + 1–9 to focus a payment method · Space to select · Enter in the amount field to confirm</small>
                                             <div class="row btn-group-toggle" data-toggle="buttons" id="payment_id">
                                                 <!--  payment methods fields -->
                                             </div>

@@ -10,7 +10,7 @@ $(document).ready(function () {
         // Navigation must not interrupt an open dialog or an active editor.
         // Search widgets can retarget keyboard events away from their input.
         var active = document.activeElement;
-        if (document.querySelector('.modal.show, .select2-container--open') ||
+        if (document.querySelector('.modal.show, .select2-container--open, #sale_keys[open]') ||
             (active && (active.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName)) &&
                 !(event && (event.ctrlKey || event.metaKey)))) return false;
         var u = PosnicPro.userACL;
@@ -24,7 +24,7 @@ $(document).ready(function () {
     Mousetrap.stopCallback = function (event, element, combo, sequence) {
         if ((event.ctrlKey || event.metaKey) &&
             /^(?:ctrl|meta)\+(?:shift\+)?(?:[1-9]|d|g)$/.test(combo) &&
-            !document.querySelector('.modal.show, .select2-container--open')) return false;
+            !document.querySelector('.modal.show, .select2-container--open, #sale_keys[open]')) return false;
         return originalStopCallback.call(this, event, element, combo, sequence);
     };
 
@@ -359,6 +359,84 @@ $(document).ready(function () {
         }
     };
 
+    // Use the live controls so branch settings, confirmations and feature flags still apply.
+    function saleControl(label, selector, focusOnly) {
+        return {
+            label: label, needs: 'write',
+            target: function () {
+                return $('#sales_new').find(selector).filter(':visible').not(':disabled,.disabled,[aria-disabled=true]').first()[0];
+            },
+            run: function () {
+                var el = this.target();
+                if (!el) return;
+                if (focusOnly) el.focus();
+                else el.click();
+            }
+        };
+    }
+    Object.assign(TILL_KEYS, {
+        'Alt+C': saleControl('Find customer', '#sales_new_customer_name', true),
+        'Alt+U': saleControl('Customer details', '#sales_customer_btn'),
+        'Alt+B': saleControl('Scan with camera', '#camera_scan_btn'),
+        'Alt+Q': saleControl('Quick sale', '#quick_sale_btn'),
+        'Alt+W': saleControl('Read weight', '#sales_read_weight_btn_top'),
+        'Alt+1': saleControl('Items', '#home-tab-justified'),
+        'Alt+2': saleControl('Categories', '#profile-tab-justified'),
+        'Alt+3': saleControl('Parked sales', '#parked-tab-justified'),
+        'Alt+4': saleControl('Recent sales', '#contact-tab-justified'),
+        'Alt+L': saleControl('Focus cart row · Enter to edit', 'tr[data-sale-edit]', true),
+        'Alt+5': saleControl('Add discount', '#sale_add_discount'),
+        'Alt+6': saleControl('Add charge', '#sale_add_charge'),
+        'Alt+7': saleControl('Coupon code', '#sales_coupon_code', true),
+        'Alt+8': saleControl('Sale note', '#click_sales_description'),
+        'Alt+9': saleControl('Payment note', '#click_payment_description'),
+        'Alt+R': saleControl('Focus return', '#check_button', true),
+        'Alt+0': saleControl('Focus cash drawer · Enter to open', '#sale_open_drawer', true),
+        'Alt+P': saleControl('Redeem loyalty points', '#sales_loyalty_redeem_points', true),
+        'Alt+N': saleControl('Discount note', '#click_discount_description'),
+        'Alt+X': saleControl('Focus close sale', '#closeSaleButton', true),
+        'Alt+S': saleControl('Save as quote', '#saveQuoteButton'),
+        'Alt+I': saleControl('Save as invoice', '#saveInvoiceButton'),
+        'Alt+O': saleControl('Billing outlets', '#billing_outlets_open')
+    });
+
+    function allowed(binding) {
+        var acl = window.PosnicPro && PosnicPro.userACL;
+        return (!binding.needs || (acl && acl.sales && acl.sales[binding.needs] === true)) &&
+            (!binding.module || (acl && acl[binding.module] && acl[binding.module].write === true)) &&
+            (!binding.target || !!binding.target());
+    }
+    function saleBlocked() {
+        return document.querySelector('.modal.show, .infobar-settings-sidebar.sidebarshow, .infobar-settings-sidebar.sidebarview, .select2-container--open, .swal2-container, dialog[open]');
+    }
+    function showSaleKeys() {
+        var dialog = document.getElementById('sale_keys');
+        if (!dialog || window.location.hash !== '#/sales/new' || saleBlocked()) return;
+        var list = $('#sale_keys_list').empty();
+        var search = $(dialog).find('input').val('');
+        var empty = $('<p class="text-muted p-2">No matching actions</p>');
+        Object.keys(TILL_KEYS).forEach(function (key) {
+            var action = TILL_KEYS[key];
+            if (!allowed(action)) return;
+            var row = $('<button type="button" class="btn btn-light text-left w-100 mb-1">').text(action.label);
+            $('<kbd class="float-right">').text(key === 'F9' ? 'F9 / Ctrl+Enter' : key).prependTo(row);
+            row.on('click', function () {
+                dialog.close();
+                if (window.location.hash === '#/sales/new' && !saleBlocked() && allowed(action)) action.run();
+            }).appendTo(list);
+        });
+        empty.prop('hidden', !!list.children().length).appendTo(list);
+        search.off('.saleKeys').on('input.saleKeys', function () {
+            var term = this.value.toLowerCase().trim();
+            list.children('button').each(function () { this.hidden = !this.textContent.toLowerCase().includes(term); });
+            empty.prop('hidden', !!list.children('button:not([hidden])').length);
+        });
+        dialog.showModal();
+        search.trigger('focus');
+    }
+    $(document).on('click', '#sale_keys_open', showSaleKeys);
+    $(document).on('click', '#sale_keys_close', function () { this.closest('dialog').close(); });
+
     /* Label the buttons with their key, or nobody will ever learn them. */
     function labelTillButtons() {
         var pairs = [['#holdSaleButton', 'F4'], ['#clearSaleButton', 'F8'], ['#save_submit', 'F9']];
@@ -377,26 +455,33 @@ $(document).ready(function () {
 
         var key = e.key || (e.originalEvent && e.originalEvent.key) ||
             ({ 113: 'F2', 114: 'F3', 115: 'F4', 117: 'F6', 119: 'F8', 120: 'F9' })[e.which || e.keyCode];
-        var binding = TILL_KEYS[key];
-        if (!binding) return;
-
-        /*
-         * Not while a dialog is open.
-         *
-         * The payment dialog has its own buttons and its own Enter handling;
-         * a stray F9 behind it is how one press becomes two sales.
-         */
-        if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.repeat) return;
-        if (document.querySelector('.modal.show, .infobar-settings-sidebar.sidebarshow, .select2-container--open')) return;
-
-        try {
-            var acl = PosnicPro['userACL'] && PosnicPro['userACL'].sales;
-            if (binding.needs && !(acl && acl[binding.needs] === true)) return;
-            if (binding.module && !(PosnicPro.userACL[binding.module] && PosnicPro.userACL[binding.module].write === true)) return;
-        } catch (err) {
-            return;   // no ACL loaded yet: do nothing rather than guess
+        var native = e.originalEvent || e;
+        if (e.ctrlKey || e.metaKey || e.shiftKey || e.repeat || native.repeat || native.isComposing ||
+            e.isDefaultPrevented()) return;
+        // Tender owns its own keys. Focus only, never apply or submit a payment.
+        if (document.querySelector('#infobar-settings-sidebar-tender-details.sidebarview')) {
+            if (!e.altKey || document.querySelector('.modal.show, .select2-container--open, .swal2-container, dialog[open]')) return;
+            var digit = /^Digit[1-9]$/.test(native.code) ? native.code.slice(-1) : key;
+            if (!/^[1-9]$/.test(digit)) return;
+            var method = $('#payment_id .btn-payment-method:visible').get(Number(digit) - 1);
+            if (!method || method.disabled || method.getAttribute('aria-disabled') === 'true') return;
+            e.preventDefault();
+            method.focus();
+            return false;
         }
-
+        if (saleBlocked()) return;
+        if (e.altKey) {
+            var code = native.code || '';
+            if (code === 'Slash' || key === '/') {
+                e.preventDefault();
+                showSaleKeys();
+                return false;
+            }
+            key = 'Alt+' + (/^(Key[A-Z]|Digit[0-9])$/.test(code) ? code.slice(-1) : String(key).toUpperCase());
+        }
+        if (!Object.prototype.hasOwnProperty.call(TILL_KEYS, key)) return;
+        var binding = TILL_KEYS[key];
+        if (!allowed(binding)) return;
         e.preventDefault();
         binding.run();
         return false;
@@ -405,7 +490,8 @@ $(document).ready(function () {
     $(document).bind("keydown", function (e) {
         var hash = window.location.hash.slice(1);
         if (aclCan('sales', 'write', e) && hash === "/sales/new") {
-            if (e.ctrlKey && e.keyCode === 13) {
+            if (e.ctrlKey && e.keyCode === 13 && !e.altKey && !e.metaKey && !e.shiftKey && !saleBlocked() &&
+                !e.isDefaultPrevented() && !e.repeat && !(e.originalEvent && (e.originalEvent.repeat || e.originalEvent.isComposing))) {
                 // Call the New Sale submit handler directly to avoid triggering
                 // multiple hidden/duplicate .save_return_submit buttons, which
                 // can create duplicate sales for a single key press.

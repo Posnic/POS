@@ -264,3 +264,61 @@ test('sale create shortcuts resolve through the real router to the intended modu
     assert.deepEqual(opened, ['customer', 'item']);
   } finally { dom.window.close(); }
 });
+
+test('sale guide filters live actions, protects the cart and respects permissions', async () => {
+  const { JSDOM } = require('jsdom');
+  const html = fs.readFileSync(path.join(__dirname, '../frontend/modules/sales_write.html'), 'utf8');
+  const dom = new JSDOM(html, { url: 'https://shop.example/#/sales/new', runScripts: 'outside-only' });
+  const w = dom.window;
+  try {
+    const d = w.document;
+    const $ = w.$ = w.jQuery = require('jquery')(w);
+    $.expr.pseudos.visible = el => ['sales_new_customer_name', 'sale_add_discount'].includes(el.id);
+    const dialog = d.querySelector('#sale_keys');
+    dialog.showModal = () => { dialog.open = true; };
+    dialog.close = () => { dialog.open = false; };
+    let discounts = 0;
+    let submits = 0;
+    $('#sale_add_discount').on('click', event => { event.preventDefault(); discounts++; });
+    w.PosnicPro = { userACL: { sales: { write: true } }, sales: { addSale: { cartOrderSubmit() { submits++; } } } };
+    w.Mousetrap = { bind() {}, stopCallback() {} };
+    w.eval(source);
+    d.dispatchEvent(new w.Event('DOMContentLoaded', { bubbles: true }));
+    await new Promise(resolve => w.setTimeout(resolve, 20));
+    const press = (key, extra = {}) => d.dispatchEvent(new w.KeyboardEvent('keydown', {
+      key, altKey: true, bubbles: true, cancelable: true, ...extra
+    }));
+    press('c');
+    assert.equal(d.activeElement.id, 'sales_new_customer_name');
+    press('5', { repeat: true });
+    press('5', { isComposing: true });
+    press('5', { ctrlKey: true });
+    press('5', { altKey: false });
+    assert.equal(discounts, 0);
+    press('5');
+    assert.equal(discounts, 1);
+    press('/');
+    assert.ok(dialog.open);
+    assert.doesNotMatch(dialog.textContent, /Add customer|Quick sale/);
+    press('F9', { altKey: false });
+    assert.equal(submits, 0);
+    $('#sale_keys input').val('discount').trigger('input');
+    const results = d.querySelectorAll('#sale_keys_list button:not([hidden])');
+    assert.equal(results.length, 1);
+    results[0].click();
+    assert.equal(discounts, 2);
+    assert.equal(dialog.open, false);
+    const tender = $('#infobar-settings-sidebar-tender-details').addClass('sidebarview');
+    $('#payment_id').html('<button class="btn-payment-method">Card</button>');
+    $.expr.pseudos.visible = () => true;
+    press('1');
+    assert.equal(d.activeElement.textContent, 'Card');
+    press('F9', { altKey: false });
+    press('Enter', { ctrlKey: true, altKey: false, keyCode: 13 });
+    assert.equal(submits, 0);
+    tender.removeClass('sidebarview');
+    w.PosnicPro.userACL.sales.write = false;
+    press('5');
+    assert.equal(discounts, 2);
+  } finally { w.close(); }
+});
