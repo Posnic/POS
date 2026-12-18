@@ -20081,6 +20081,110 @@ test('inventory conversation widget confirms the selected product only after a c
   fs.writeFileSync(path.join(dir,width+'-workflow.json'),JSON.stringify({calls,bills}));
 });
 
+async function replacementBasket(){
+  const family={variant_parent_name:'Fizz'};
+  const a=await item('PEAR',{...family,name:'Pear Fizz',available_quantity:1,selling_price:25});
+  const b=await item('APPLE',{...family,name:'Apple Fizz',available_quantity:6,selling_price:23});
+  const c=await item('LIME',{...family,name:'Lime Fizz',available_quantity:4,selling_price:30});
+  const d=await item('BREAD',{name:'Bread',available_quantity:10,selling_price:12});
+  await item('REMOTE',{...family,name:'Remote Fizz',available_quantity:6,selling_price:25,branch_id:otherBranch});
+  await item('FOREIGN',{...family,name:'Foreign Fizz',available_quantity:7,selling_price:25,license:new ObjectId()});
+  const balances=()=>Promise.all([a,b,c,d].map(async _id=>(await db.collection('items').findOne({_id})).available_quantity));
+  return {a,b,c,d,balances,prompt:'Check availability for 2 Pear Fizz and 1 Bread'};
+}
+
+test('basket substitution preserves original recommendation order and verifies current status',async()=>{
+  await setMode('read');
+  const {b,c,balances,prompt}=await replacementBasket();
+  const initial=await ask(prompt);
+  const {conversation_id}=initial;
+  assert.deepEqual(initial.replacements.options.map(o=>o.id),[String(b),String(c)]);
+  const follow=question=>post('ask',{question,conversation_id});
+  assert.match((await follow('Use the alternative')).answer,/Which replacement/);
+  assert.match((await follow('Pick alternative 7')).answer,/Which replacement/);
+  await db.collection('items').updateOne({_id:c},{$set:{selling_price:25,available_quantity:0}});
+  const changed=await follow('Use the second alternative');
+  assert.deepEqual(changed.presentation.rows,[['Lime Fizz',2,0,'Out of stock'],['Bread',1,10,'Available']]);
+  assert.equal(changed.cash_review,undefined);
+  await db.collection('items').updateOne({_id:b},{$set:{is_active:false}});
+  const stale=await follow('Try alternative #1');
+  assert.match(stale.answer,/unavailable/);
+  const history=await call(assistant+'history/'+conversation_id);
+  assert.doesNotMatch(JSON.stringify(history),/basket_context|replacements|Foreign Fizz|Remote Fizz/);
+  assert.deepEqual(await balances(),[1,6,0,10]);
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+  await setMode('ask');
+});
+
+if(process.env.ASSIST_REPLACEMENT_DIR)for(const width of [320,390,768,1440])
+test('basket substitution widget carries an alternative to payment at '+width,async t=>{
+  const dir=process.env.ASSIST_REPLACEMENT_DIR;
+  const customer=new ObjectId();
+  await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,currency:'INR',roundOff:false,register:[],stock_management:true}});
+  const {a,b,c,d,balances,prompt}=await replacementBasket();
+  const before=await balances();
+  const {page,panel,audit,waitText}=await openReviewWidget(t,width,dir,prompt,false,width<500?680:890);
+  page.setDefaultTimeout(6000);
+  const capture=async name=>{
+    await audit(name);
+    assert.ok(await page.$eval('.assist-feed',el=>el.scrollWidth<=el.clientWidth+1));
+    await panel.screenshot({path:path.join(dir,width+'-'+name+'.png')});
+  };
+  const options='.assist-replacements button';
+  await page.waitForSelector(options,{visible:true});
+  assert.equal((await page.$$(options)).length,2);
+  await page.waitForFunction(selector=>{
+    const bounds=document.querySelector('.assist-feed').getBoundingClientRect();
+    return Array.from(document.querySelectorAll(selector)).every(el=>{
+      const rect=el.getBoundingClientRect();
+      return rect.top>=bounds.top && rect.bottom<=bounds.bottom && rect.height>=44;
+    });
+  },{},options);
+  await capture('options');
+  await page.click(options+':last-child');
+  await waitText('.assist-feed','The requested quantities are in stock');
+  await capture('availability');
+  await page.waitForSelector('#ai-assist-chat textarea:enabled');
+  await page.type('#ai-assist-chat textarea','Sell them for cash');
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('.assist-cash-tender input',{visible:true});
+  await page.type('.assist-cash-tender input','100');
+  await waitText('.assist-cash-tender','28.00');
+  await capture('payment');
+  const reviewId=await page.$eval('.assist-sale-review',el=>window.jQuery(el).data('review'));
+  assert.deepEqual(await balances(),before);
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+  await (await page.waitForSelector('::-p-text(Confirm cash received)')).click();
+  await page.waitForSelector('.assist-sale-saved',{visible:true});
+  await capture('receipt');
+  const calls=await page.evaluate(()=>window.events.filter(e=>e.question||e.route.endsWith('/confirm'))
+    .map(e=>({question:e.question,intent:e.response.intent,status:e.status,answer:e.response.answer,
+      rows:e.response.presentation?.rows,alternatives:e.response.presentations?.[1]?.rows,lines:e.response.receipt_summary?.lines})));
+  assert.deepEqual(calls.slice(0,3).map(e=>e.intent),['item_availability','item_availability','cash_sale_action']);
+  assert.equal(calls.length,4);
+  assert.ok(calls.every(e=>e.status===200));
+  const bills=await db.collection('sales').find(scope,{projection:{sales_id:1,sales_total:1,payment_status:1,cash_received:1,change_due:1}}).toArray();
+  const total=2*30+12;
+  const replay=await post('cash-sales/'+reviewId+'/confirm',{revision:0,cash_received:'100'});
+  assert.equal(replay.sales_id,String(bills[0]._id));
+  assert.equal(replay.sale_number,bills[0].sales_id);
+  assert.equal(replay.duplicate,true);
+  assert.equal(await db.collection('sales').countDocuments(scope),1);
+  const review=await db.collection('assist_cash_reviews').findOne({_id:new ObjectId(reviewId)},
+    {projection:{_id:0,revision:1,started:1,'bill.total':1}});
+  assert.equal(review.bill.total,total);
+  const recorded=await db.collection('sales').findOne({_id:bills[0]._id},
+    {projection:{_id:0,payment_mode:1,payment_status:1,sales_total:1,cash_received:1,change_due:1}});
+  assert.equal(recorded.payment_mode,'Cash');
+  assert.deepEqual(bills.map(b=>[b.sales_total,b.payment_status,b.cash_received,b.change_due]),[[total,'Paid',100,100-total]]);
+  const after=await balances();
+  assert.deepEqual(after,[1,6,2,9]);
+  const movements=await db.collection('stocklogs').find({view_item_id:{$in:[a,b,c,d]}},{projection:{view_item_id:1,opening_balance:1,closing_balance:1}}).toArray();
+  assert.deepEqual(movements.map(m=>[String(m.view_item_id),m.opening_balance,m.closing_balance]).sort(),[[String(c),4,2],[String(d),10,9]].sort());
+  fs.writeFileSync(path.join(dir,width+'-workflow.json'),JSON.stringify({prompt,calls,bills,before,after,movements,recorded,review,replay:replay.sales_id,products:{pear:a,apple:b,lime:c,bread:d}}));
+});
+
 test('basket references select exact previous lines by position and reprice before checkout',async()=>{
   await setMode('ask');
   const customer=new ObjectId();

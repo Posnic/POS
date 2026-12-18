@@ -42,7 +42,8 @@ async function stockAlternatives(model, items, explicitlyRequested, today) {
     ]);
     for (const choice of await catalogMatches(cursor,3,'pos',model.timeZone,
       candidate=>drafts.eligibleAlternative(candidate,qty,today)))
-      rows.push([item.name,choice.name,choice.stock,choice.price]);
+      rows.push({original:String(item._id),id:String(choice._id),from:item.name,to:choice.name,
+        stock:choice.stock,price:choice.price,qty});
   }
   return rows;
 }
@@ -85,12 +86,30 @@ function stockSnapshot(items,today) {
       columns:['Item','On hand','Status'],rows}};
 }
 
+// An alternative refers to the displayed order of the previous answer, even
+// when prices have since changed. The new enquiry resolves live stock by ID.
+async function replacement(req,match) {
+  const prior=await platform.previousAnswer(req,req.body.conversation_id,{requireLastMessage:true});
+  const rows=prior?.basket_context;
+  if (prior?.intent!=='item_availability' || prior.scope?.branch_id!==String(req.tenantContext.branchId) ||
+      !Array.isArray(rows) || !rows.some(row=>row.alternatives?.length)) return null;
+  const options=rows.flatMap(row=>(row.alternatives || []).map(id=>({row,id})));
+  const index=({first:1,second:2,third:3,last:options.length})[match[1]] ||
+    Number(match[2]) || (options.length===1 ? 1 : 0);
+  const chosen=options[index-1];
+  if (!chosen) return {kind:'availability',clarify:'Which replacement should I check? Choose an alternative from the list by number.'};
+  return {kind:'availability',lines:rows.map(row=>row.qty+' x @item:'+
+    (row===chosen.row ? chosen.id : row.id)).join('\n')};
+}
+
 // Resolve only an explicit reference to the immediately preceding result.
 // Saved references carry product identity and requested quantity, never a
 // reusable quote, available balance, approval or payment instruction.
 async function followUp(req,text) {
   if (!req.body.conversation_id || req.body.cart_review) return null;
   const input=text.toLowerCase().replace(/^(?:please |can you |could you )/,'').replace(/\s+/g,' ');
+  const swap=/^(?:use|take|try|choose|check|pick|go with) (?:the )?(?:(first|second|third|last) )?(?:alternative|substitute|replacement)(?: (?:number |#)?([1-9]\d?))?(?: instead)?$/.exec(input);
+  if (swap && !(swap[1] && swap[2])) return replacement(req,swap);
   const sale=/^(?:sell|ring up) (.+?) (?:for |in )?cash$/.exec(input);
   const price=/^(?:how much (?:for|is|are)|(?:check|show) the price (?:of|for)|price (?:of|for)) (.+)$/.exec(input);
   const stock=/^how (?:much|many)(?: of (?:it|them|those))? (?:is |are )?(?:left|in stock|on hand|remaining)$/.test(input);
@@ -189,7 +208,7 @@ async function fromChat(req,question,prefs,selected) {
   const branch=await req.db.collection('branches').findOne({_id:req.tenantContext.branchId,license:req.tenantContext.licenseId},{projection:{branch_name:1,time_zone:1,currency:1,currencyCode:1,currency_code:1,currencyDigits:1,currency_digits:1,roundOff:1}});
   if (!branch) throw Object.assign(new Error('Choose an available outlet.'),{statusCode:403});
   const lines=selected?.resolved ? selected.items : follow ? follow.lines : onHand && !/,|\s+and\s+/i.test(query) ? '1 x '+onHand : await chatLines(req,query,{forSale:true,deferChoices:true,channel:'pos'});
-  let response,context,basket_picker;
+  let response,context,basket_picker,replacements;
   try {
     if (follow?.kind==='sale')
       return await require('./ai-assist-cash-sales').reviewSelection(req,question,lines);
@@ -234,9 +253,15 @@ async function fromChat(req,question,prefs,selected) {
         presentation:{version:1,title:'Stock availability',layout:'basketCheck',columns:['Item','Requested','On hand','Availability'],rows}};
       const options=await stockAlternatives(model,items,wantsAlternatives,today);
       if (options.length) {
+        for(const row of context){
+          const alternatives=options.filter(option=>option.original===row.id).map(option=>option.id);
+          if(alternatives.length)row.alternatives=alternatives;
+        }
+        replacements={basket:context.map(({id,qty})=>({id,qty})),
+          options:options.map(({original,id,from,to,qty})=>({original,id,from,to,qty}))};
         response.presentations=[response.presentation,{version:1,title:'In-stock alternatives',layout:'basketCheck',
-          columns:['Requested item','Alternative','On hand','Unit price'],rows:options.map(([from,to,qty,price])=>
-            [from,to,qty,require('../utils/currency').format(price,branch)]),note:'Catalog prices exclude any checkout adjustments. Each option covers one requested line. Stock is shared across lines and is not reserved.'}];
+          columns:['Requested item','Alternative','On hand','Unit price'],rows:options.map(({from,to,stock,price})=>
+            [from,to,stock,require('../utils/currency').format(price,branch)]),note:'Catalog prices exclude any checkout adjustments. Each option covers one requested line. Stock is shared across lines and is not reserved.'}];
       } else if (wantsAlternatives) {
         response.presentation.note=
           'No in-stock variant from the same product family could be recommended for this quantity.';
@@ -285,7 +310,7 @@ async function fromChat(req,question,prefs,selected) {
   }
   const conversation_id=await platform.saveMessage(req,req.body.conversation_id,'user',{question});
   await platform.saveMessage(req,conversation_id,'assistant',context ? {...response,basket_context:context} : response);
-  return {...response,conversation_id,...(basket_picker ? {basket_picker} : {})};
+  return {...response,conversation_id,...(basket_picker ? {basket_picker} : {}),...(replacements ? {replacements} : {})};
 }
 
 module.exports={fromChat,basket,search,selection};

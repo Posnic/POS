@@ -559,3 +559,11 @@ refund status before retrying the same confirmation.
 When `POST /api/ask-posnic/ask` returns `data.basket_picker`, show the choices by name and code. To search beyond the initial suggestions, send `{"query":"Mango"}` to `POST /api/ask-posnic/reports/item-options` with the current session. Read `data.choices`. For another page send the same query with `after` set to `data.next_after`. Stop when the cursor is absent. Reset pagination when the search changes.
 
 Copy the picker’s lines. Replace only the zero-based `line` with `<quantity> x @item:<id>` using the chosen ID. Send the visible question, conversation ID and `basket_selection` to the ask endpoint. Pass the original `enquiry` (stock, availability, alternatives or price) and the updated `lines` joined with newlines. Handle another picker if another line needs clarification. The server rechecks access and reads the current catalog. Selection cannot authorize checkout or reserve inventory.
+
+## Check a replacement without changing stock
+
+A live `item_availability` answer can include `replacements.basket` (ordered product IDs and quantities) and `replacements.options` in the order shown in the alternatives table. Each option identifies the requested product (`original`), proposed product (`id`), names (`from`, `to`) and quantity (`qty`). Present the requested quantity and both product names before asking the user to choose. Pack sizes can differ.
+
+Replace only the selected original ID in a copy of the basket. Submit the resulting lines through `basket_selection` with `enquiry` set to `availability`. With stored conversations, the user can also say “Use the second alternative” immediately after the list. The server checks current stock again. It preserves the selected product identity if the ranking changes. A missing or inactive item needs a fresh choice.
+
+This step does not reserve inventory, create a sale or accept payment. A separate sale request uses the normal role checks and checkout review. Show the updated total before confirming payment.

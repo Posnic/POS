@@ -9381,6 +9381,25 @@ $(function () {
                             });
                     }
                 }
+            }else if(r.intent==='item_availability' && r.replacements?.options?.length){
+                const host=$('<div class="assist-basket-choices assist-replacements" role="group" aria-label="Check a replacement">').insertAfter(feed.children('.assist-answer').last());
+                $('<strong>').text('Check a replacement').appendTo(host);
+                const {basket,options}=r.replacements;
+                for(const [i,option] of options.entries()){
+                    const label=option.qty+' × '+option.to;
+                    const button=$('<button type="button" class="assist-inline-action assist-picker-item">').appendTo(host);
+                    $('<strong>').text((i+1)+'. '+label).appendTo(button);
+                    const price=r.presentations?.[1]?.rows?.[i]?.[3];
+                    $('<small>').text(['Instead of '+option.from,price && price+' each'].filter(Boolean).join(' · ')).appendTo(button);
+                    button.on('click',event=>{
+                        if(sending || editing || revision!==turn || !host[0].isConnected || conversation!==r.conversation_id ||
+                            r.scope?.branch_id!==String(PosnicPro.local.get('branch_id_set')))return;
+                        const lines=basket.map(row=>row.qty+' x @item:'+(row.id===option.original?option.id:row.id)).join('\n');
+                        const question='Check '+label+' instead of '+option.from;
+                        send(question,null,[],null,question,null,!event.originalEvent?.detail,null,route,
+                            {basketSelection:{enquiry:'availability',lines}});
+                    });
+                }
             }else if(r.intent==='price_estimate_help' && r.basket_picker){
                 const picker=r.basket_picker;
                 const host=$('<div class="assist-item-choice assist-basket-choices">').appendTo(feed);
