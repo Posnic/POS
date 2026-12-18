@@ -546,7 +546,7 @@
 #ai-assist-chat .assist-inline-action strong{font:inherit}
 #ai-assist-chat .assist-cash-choices button[data-recheck-items],
 #ai-assist-chat .assist-cash-choices button[data-pending-change]{
-  --cash-accent:var(--theme-btn-primary-bg,var(--theme-primary-color,#405dc5));
+  --cash-accent:var(--assist-confirm,var(--theme-btn-primary-bg,var(--theme-primary-color,#405dc5)));
   background:var(--cash-accent);color:var(--theme-btn-primary-text,#fff);border-color:transparent;font-weight:600
 }
 #ai-assist-chat .assist-cash-choices button[data-recheck-items]:enabled:hover,
@@ -567,7 +567,7 @@
 #ai-assist-chat .assist-cash-choices.assist-verify-receipt button[data-check-receipt] { background:#135cbc; color:white; font-weight:600; }
 #ai-assist-chat .assist-cash-choices.assist-verify-receipt button[data-pending-change]:enabled { background:transparent; color:inherit; border-color:#8888; }
 #ai-assist-chat .assist-sale-saved[role=status] { color:#10583c; background:#e7f7ef; padding:10px 12px; border-radius:8px; line-height:1.5; }
-#ai-assist-chat .assist-sale-saved:focus-visible { outline:2px solid #10704b; outline-offset:2px; }
+#ai-assist-chat .assist-sale-saved:focus-visible { outline:2px solid var(--assist-change-color,#10704b); outline-offset:2px; }
 .assist-sale-review .assist-record-actions{margin:8px 0 0}
 #ai-assist-chat .assist-sale-review.assist-completed {
     border-color: color-mix(in srgb, #188360 38%, var(--bs-border-color,#dce4eb));
@@ -739,9 +739,13 @@
 
 /* Use the same foreground and native form palette as the selected POS theme. */
 #ai-assist-chat { --assist-focus:#205db0; }
-[data-theme="dark"] #ai-assist-chat .assist-tools [type=submit] { background:#f1f5f9; color:#182130; }
-[data-theme="dark"] #ai-assist-chat {
+:is(html:not([data-theme]),[data-theme="light"]) #ai-assist-chat { --assist-confirm:#3458ce; }
+[data-theme="macos"] #ai-assist-chat { --assist-confirm:#0069d9; }
+:is([data-theme="dark"],[data-theme="terminal"],[data-theme="dosblue"],[data-theme="softdark"],[data-theme="warmnight"]) #ai-assist-chat .assist-tools [type=submit] { background:#f1f5f9; color:#182130; }
+:is([data-theme="dark"],[data-theme="terminal"],[data-theme="dosblue"],[data-theme="softdark"],[data-theme="warmnight"]) #ai-assist-chat {
     --assist-focus:#93c5fd;
+    --assist-balance-color:#ffb4af;
+    --assist-change-color:#8de3bc;
     color-scheme: dark;
     --theme-text-color: var(--theme-text-primary, #fff);
     --theme-heading-color: var(--theme-text-primary, #fff);
@@ -2702,7 +2706,7 @@
     grid-column:1; grid-row:2; font-size:14px; line-height:1.4; overflow-wrap:anywhere;
 }
 #ai-assist-chat .assist-taking-cash .assist-cash-tender input[aria-invalid=false] + output:not(:empty) {
-    color:var(--bs-success-text-emphasis,#126145);
+    color:var(--assist-change-color,#126145);
 }
 #ai-assist-chat .assist-taking-cash [data-exact-cash] {
     grid-column:2; grid-row:2; min-height:44px; padding:6px 8px; border-radius:9px;
@@ -2731,7 +2735,7 @@
 }
 #ai-assist-chat .assist-taking-cash input { box-sizing: border-box; font-size: 16px; text-align: end; font-variant-numeric: tabular-nums; }
 #ai-assist-chat .assist-taking-cash output { color: var(--theme-heading-color,inherit); }
-#ai-assist-chat .assist-taking-cash input[aria-invalid=true] + output { color: var(--bs-danger,#b42318); }
+#ai-assist-chat .assist-taking-cash input[aria-invalid=true] + output { color: var(--assist-balance-color,#b42318); }
 #ai-assist-chat .assist-payment-question { margin: 6px 0; }
 @media (pointer:coarse) {
     #ai-assist-chat .assist-cash-choices button,

@@ -17003,12 +17003,22 @@ async function openReviewWidget(t,width,dir,prompt,buttonLabel='Preview full ref
   await page.setViewport({width,height});
   await page.setRequestInterception(true);
   page.on('request',r=>{
+    if(process.env.ASSIST_CHECKOUT_THEMES && r.url().startsWith(url+'/static/fonts/')){
+      const font=new URL(r.url()).pathname.slice('/static/'.length);
+      if(/^fonts\/(?:dmsans|lexend)\/[a-z0-9-]+\.woff2$/.test(font))
+        return r.respond({contentType:'font/woff2',body:fs.readFileSync(assets(font))});
+    }
     if (r.url()===url+'/fixture')return r.respond({contentType:'text/html',body:'<!doctype html><html><body style="font:15px system-ui"></body></html>'});
     return r.url().startsWith(url+'/api/ask-posnic/') ? r.continue() : r.abort();
   });
   await page.goto(url+'/fixture');
   const assets=file=>path.resolve(__dirname,'../../../frontend/static',file);
   await page.addScriptTag({path:assets('script/js/jquery.min.js')});
+  if(process.env.ASSIST_CHECKOUT_THEMES){
+    for(const name of ['bootstrap.min.css','theme-variables.css','custom.css'])
+      await page.addStyleTag({path:assets('style/css/'+name)});
+    await page.addStyleTag({content:'*{transition:none!important;animation:none!important}'});
+  }
   await page.addStyleTag({path:assets('style/css/modules/ask-posnic.css')});
   await page.evaluate(({token,outlet})=>{
     window.events=[];
@@ -22316,6 +22326,7 @@ test('cash task keeps decisions visible during keyboard underpayment recovery at
         overflow:document.querySelector('.assist-feed').scrollWidth>document.querySelector('.assist-feed').clientWidth+1};
     });
     states.push({stage,...state});
+    if(process.env.ASSIST_CHECKOUT_THEMES)await require('./checkout-contrast.cjs')(page,panel,width,stage);
     await panel.screenshot({path:path.join(dir,width+'-'+stage+'.png')});
     await audit(stage);
     inspection+=performance.now()-now;
@@ -22537,6 +22548,7 @@ test('compound cart widget carries a revised bill to payment at '+width,async t=
       const box=button.getBoundingClientRect(),feed=button.closest('.assist-feed').getBoundingClientRect();
       return box.top>=feed.top && box.bottom<=feed.bottom;
     }));
+    if(changed && process.env.ASSIST_CHECKOUT_THEMES)await require('./checkout-contrast.cjs')(page,panel,width,'changes');
     await capture(changed?'revised':'initial');
     await page.focus('[data-back-to-cash]');
     await page.keyboard.press('Enter');
