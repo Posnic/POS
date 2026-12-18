@@ -597,6 +597,13 @@ class SettingController extends BaseController {
           data: null,
         });
       }
+      if (data.sales_ask_quantity !== undefined && typeof data.sales_ask_quantity !== 'boolean') {
+        return res.status(400).json({
+          type: 'error',
+          message: 'Quantity prompt must be on or off',
+          data: null,
+        });
+      }
 
       /*
        * Prefixes: 1-6 characters. The old exactly-3 rule rejected the

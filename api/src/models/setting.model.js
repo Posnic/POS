@@ -1237,6 +1237,9 @@ class SettingModel extends BaseModel {
       ) {
         return { status: false, data: null, message: 'Exact numeric search must be on or off' };
       }
+      if (data.sales_ask_quantity !== undefined && typeof data.sales_ask_quantity !== 'boolean') {
+        return { status: false, data: null, message: 'Quantity prompt must be on or off' };
+      }
       if (
         data.allow_sale_hard_delete !== undefined &&
         !require('../utils/account-authority').installationOwner(this.user)
@@ -1828,13 +1831,16 @@ class SettingModel extends BaseModel {
 
       // Core Settings uses this legacy endpoint. Keep the grouped preference
       // used by Sales and its synchronized branch mirror in agreement.
-      if (data.sales_exact_numeric_codes !== undefined) {
+      const salesPreferences = {};
+      for (const key of ['sales_exact_numeric_codes', 'sales_ask_quantity']) {
+        if (data[key] !== undefined) salesPreferences[key] = data[key];
+      }
+      if (Object.keys(salesPreferences).length) {
         const SettingsRepository = require('../repositories/settings.repository');
-        const saved = await new SettingsRepository().saveGroup(
-          'preferences',
-          { sales_exact_numeric_codes: data.sales_exact_numeric_codes },
-          { branchId: this.branchId, licenseId: this.licenseId }
-        );
+        const saved = await new SettingsRepository().saveGroup('preferences', salesPreferences, {
+          branchId: this.branchId,
+          licenseId: this.licenseId,
+        });
         if (!saved.status) return saved;
       }
 

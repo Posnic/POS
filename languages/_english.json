@@ -139,6 +139,7 @@
   "lang_add_to_or_remove_from_stock_for_many_items": "Add to or remove from stock for many items at once. Every change to a stock-tracked item is kept in its stock log, along with your note.",
   "lang_add_to_order": "Add to order",
   "lang_add_to_sale": "Add to sale",
+  "lang_sales_ask_quantity": "Ask for quantity when choosing a product (default is one)",
   "lang_add_venue": "Add venue",
   "lang_add_webshop": "Add webshop",
   "lang_add_whatsapp_template": "Add WhatsApp Template",
