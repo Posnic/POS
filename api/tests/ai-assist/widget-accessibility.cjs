@@ -68,7 +68,7 @@ const results=[];
  row.checks.contrastTheme=await p.evaluate(()=>{
   const selected=document.querySelector('.assist-picker-row[aria-pressed=true]');
   const focused=document.activeElement;
-  const border=getComputedStyle(selected), ring=getComputedStyle(focused);
+  const border=window.getComputedStyle(selected), ring=window.getComputedStyle(focused);
   return window.matchMedia('(forced-colors: active)').matches && selected!==focused &&
     border.borderInlineStartStyle==='solid' && parseFloat(border.borderInlineStartWidth)>=4 &&
     ring.outlineStyle==='solid' && parseFloat(ring.outlineWidth)>=2;
