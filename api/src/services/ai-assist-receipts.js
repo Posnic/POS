@@ -443,8 +443,17 @@ async function previewRefund(req, res) {
       expires:new Date(Date.now()+15*60000) });
     reviewId=String(review.insertedId);
   }
-  const {receipt_version, ...quote} = result.data;
-  return res.json({type:'success',data:{...quote,expected_version:receipt_version,items:reviewItems,...(reviewId ? {review_id:reviewId} : {}),...(registerId === null ? {register_required:true} : {}),available:lines.map(line=>({key:orderLine.key(line),name:labels.get(orderLine.key(line)),quantity:Number(line.item_quantity)})),currency,receipt:sale.sales_id}});
+  const {receipt_version, line_balances, ...quote} = result.data;
+  const balances = new Map(line_balances.map(row => [row.key, row]));
+  const available = lines.map(line => {
+    const key = orderLine.key(line), quantity = Number(line.item_quantity);
+    const row = balances.get(key);
+    // Do not attribute aggregate history to a single ambiguous legacy row.
+    const history = row && row.remaining === quantity
+      ? {purchased:row.purchased, returned:row.returned} : {};
+    return {key, name:labels.get(key), quantity, ...history};
+  });
+  return res.json({type:'success',data:{...quote,expected_version:receipt_version,items:reviewItems,...(reviewId ? {review_id:reviewId} : {}),...(registerId === null ? {register_required:true} : {}),available,currency,receipt:sale.sales_id}});
 }
 function canRecordRefund(req,prefs) {
   return req.assistAccess.cloud && !req.assistAccess.restaurant && allowed(req.user,'sales','read') &&

@@ -16846,6 +16846,9 @@ if(process.env.ASSIST_REFUND_STEPS)for(const width of [320,390,768,1440])test((p
   await waitText(approve,'33.33');
   assert.equal(await page.$eval(field,e=>e.valueAsNumber),2);
   await waitText(root,'Remaining refund');
+  const history=await page.$$eval(root+' .assist-return-balance div',cells=>cells.map(cell=>[cell.firstChild.textContent,cell.lastChild.textContent]));
+  assert.deepEqual(history,[['Purchased','3'],['Returned','1'],['Available','2']]);
+  assert.deepEqual(await snapshot(),partial);
   await capture('remaining');
   await page.click(approve);
   await waitText(root,'Refund recorded');
@@ -16856,7 +16859,7 @@ if(process.env.ASSIST_REFUND_STEPS)for(const width of [320,390,768,1440])test((p
   assert.equal((await page.$$('.assist-record-actions a[href$="/returnprint"]')).length,2);
   const trace=await page.evaluate(()=>window.events.map(e=>({route:e.route,status:e.status,quantity:e.body?.selection?.[0]?.quantity,
     amount:e.response?.return_amount,answer:e.response?.answer})));
-  fs.writeFileSync(path.join(dir,'RefundSteps-'+width+'.json'),JSON.stringify({width,prompt,before,partial,final,trace,fault,checks,interrupted},null,2));
+  fs.writeFileSync(path.join(dir,'RefundSteps-'+width+'.json'),JSON.stringify({width,prompt,before,partial,final,trace,fault,checks,interrupted,history},null,2));
 });
 
 test('chat refunds split a coupon-discounted payment across successive returns to the cent',async () => {
@@ -16876,6 +16879,8 @@ test('chat refunds split a coupon-discounted payment across successive returns t
   for(const [i,expected] of [16.67,16.66,16.67].entries()){
     const preview=await post(route+'preview',{expected_return_count:i,selection:[{key:String(sku),quantity:1}]});
     assert.equal(preview.return_amount,expected);
+    const [line]=preview.available;
+    assert.deepEqual([line.purchased,line.returned,line.quantity],[3,i,3-i]);
     const confirmed=await post(route+'confirm',{review_id:preview.review_id});
     assert.equal(confirmed.return_amount,expected);
     assert.equal((await post(route+'confirm',{review_id:preview.review_id})).duplicate,true);

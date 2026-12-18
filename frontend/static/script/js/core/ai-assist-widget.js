@@ -5003,11 +5003,24 @@ $(function () {
                         title.text('Return · '+quote.receipt);
                         status.text(choosing?'Choose quantities, then preview the refund.':(draft?'Selected refund: ':quote.expected_return_count?'Remaining refund: ':'Full refund: ')+quote.currency+' '+Number(quote.return_amount).toFixed(quote.currencyDigits ?? 2)+'.');
                         form=$('<form>').appendTo(details);
+                        function showBalance(container,line){
+                            if(!Number.isFinite(line.purchased) || !Number.isFinite(line.returned))return false;
+                            const ledger=$('<dl class="assist-return-balance">').appendTo(container);
+                            for(const [label,value] of [['Purchased',line.purchased],['Returned',line.returned],['Available',line.quantity]]){
+                                const cell=$('<div>').appendTo(ledger);
+                                $('<dt>').text(label).appendTo(cell);
+                                $('<dd>').text(value).appendTo(cell);
+                            }
+                            return true;
+                        }
                         const fields=quote.available.map(line=>{
                             const row=$('<div class="assist-refund-line">').appendTo(form);
                             const description=$('<div>').appendTo(row);
                             $('<strong>').text(line.name).appendTo(description);
-                            $('<small>').text('Available to return: '+line.quantity).appendTo(description);
+                            if(line.returned===0)
+                                $('<small>').text('Purchased and available: '+line.quantity).appendTo(description);
+                            else if(!showBalance(description,line))
+                                $('<small>').text('Available to return: '+line.quantity).appendTo(description);
                             const stepper=$('<div class="assist-cart-stepper">').appendTo(row);
                             const step=(delta,label,symbol)=>$('<button type="button">')
                                 .attr({'data-refund-step':delta,'aria-label':label+' return quantity for '+line.name})
@@ -5054,7 +5067,10 @@ $(function () {
                             fields.forEach(({input},index)=>{
                                 const qty=input[0].valueAsNumber;
                                 const line=quote.available[index];
-                                if(qty>0)$('<strong>').text(qty+' × '+line.name).appendTo(summary);
+                                if(qty>0){
+                                    $('<strong>').text(qty+' × '+line.name).appendTo(summary);
+                                    if(line.returned>0)showBalance(summary,line);
+                                }
                                 const balance=Math.round((line.quantity-qty)*1000)/1000;
                                 if(balance>0)kept.push(balance+' × '+line.name);
                             });

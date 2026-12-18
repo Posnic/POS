@@ -439,3 +439,17 @@ Use the returned `expense_review` and `presentation` for a fresh operator approv
 ## Future connector
 
 An MCP adapter can use this catalog for discovery after delegated authorization is implemented. The parameters describe planner input, not a generic execution API. The adapter must keep credentials outside prompts, validate inputs on the server, respect signed reviews, and independently verify mutations. External MCP and OAuth access are not enabled by this endpoint.
+
+### Refund balances in AI Assist
+
+The signed-in receipt refund preview supplies each open line's current
+`quantity` and, when the line can be reconciled, `purchased` and `returned`.
+The native sale service derives these figures from remaining quantities and
+return records using the same line keys and three-decimal precision used for
+over-return checks. Fully returned lines are excluded from selection. Older
+servers can omit history. Never infer zero prior returns from a missing field.
+
+Use the opaque line key for selection. After a partial return, request a fresh
+preview before the next confirmation. The server retains authority over the
+amount, receipt version, approval and allowed quantities. Display balances
+are informational and must never be submitted as authority for a refund.

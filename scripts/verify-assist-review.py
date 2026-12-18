@@ -2357,6 +2357,54 @@ def verify(archive):
                             state="reconciled",micro=1496000,actual=1496000), "Provider budget and replay")
             check_provider_usage()
 
+        balance_root = "Retest/return-balance/"
+        if 'id="proof113"' in page or any(k.startswith(balance_root) for k in names):
+            def check_return_balances():
+                def raw(key):
+                    return archive.read(balance_root + key)
+                revision = raw("revision.txt").decode()
+                require(re.fullmatch("[a-f0-9]{40}", revision) and revision in page and
+                        'id="proof113"' in page, "Refund review revision")
+                for suite, count in (("ui", 9), ("recovery", 34)):
+                    results = raw(suite + ".tap").decode().splitlines()
+                    require({f"# pass {count}", "# fail 0", "# skipped 0", "# cancelled 0"} <= set(results)
+                            and not any(r.startswith("not ok ") for r in results), "Refund workflow suite")
+                split = read(balance_root + "three.json")
+                require(split["paid"] == 50 and split["coupon"] == 10 and
+                        [(r["preview"], r["refunded"], r["cumulative"], r["remaining"]) for r in split["returns"]]
+                        == [(16.67,16.67,16.67,33.33),(16.66,16.66,33.33,16.67),(16.67,16.67,50,0)]
+                        and len({r["id"] for r in split["returns"]}) == 3, "Refund rounding")
+                for width, fault in ((320,"offline"),(390,"lost"),(768,"unsent"),(1440,"mismatch")):
+                    item = f"RefundIdentify-{width}"
+                    key = f"RefundSteps-{width}"
+                    for frame in (item, key+"-partial", key+"-remaining"):
+                        require(digest(raw(frame+".png")) in images, "Missing return screenshot")
+                    label = read(balance_root + item + ".json")
+                    require(label["visibility"] == {"fullyVisible":True,"clickable":True}
+                            and label["after"]["stock"] == [7,8] and label["after"]["refunded"] == 125
+                            and label["selection"] == [{"key":label["products"][1],"quantity":1}], "SKU selection")
+                    for folder in ("","recovery/"):
+                        data = read(balance_root + folder + key + ".json")
+                        require(data["width"] == width and data["history"] ==
+                                [["Purchased","3"],["Returned","1"],["Available","2"]], "Return quantity breakdown")
+                        for stage, stock, amounts in (("before",5,[]),("partial",6,[16.67]),("final",8,[16.67,33.33])):
+                            require(data[stage] == dict(paid=50,stock=stock,refunded=sum(amounts),audit=amounts,
+                                    returns=len(amounts),payments=len(amounts)), "Return reconciliation")
+                        if folder:
+                            checks = data["checks"]
+                            require(data["fault"] == fault and checks[1]["op"] == "refund-status"
+                                    and all(r["original"] for r in checks), "Refund recovery")
+                            if fault == "unsent":
+                                require(data["interrupted"] == data["before"] and checks[1]["state"] == "ready"
+                                        and checks[-1]["op"] == "refund-confirm", "Unsent refund")
+                            else:
+                                require(checks[0]["returnId"] == checks[-1]["returnId"] and
+                                        checks[-1]["state"] == "recorded", "Refund identity")
+                        else:
+                            require([r["amount"] for r in data["trace"] if r["route"].endswith("/refund-confirm")]
+                                    == [16.67,33.33], "Refund confirmation amounts")
+            check_return_balances()
+
         for name, start, stop, step in (("Cash previews", 0, 100, 2), ("Receipts", 1, 100, 2), ("Combined", 0, 100, 1)):
             row = f"<tr><td>{name}</td>"
             for records in (attempts, replay):

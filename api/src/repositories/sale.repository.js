@@ -5329,6 +5329,11 @@ class SalesRepository {
           currencyDigits,
           return_amount: round(returnItemsTotalAmount, currencyDigits),
           expected_return_count: priorCount, receipt_version:receiptVersion,
+          // Use the same line identity and precision as the over-return check.
+          line_balances: Array.from(remainingQtyByItem, ([key, remaining]) => {
+            const returned = previouslyReturnedQtyByItem.get(key) || 0;
+            return { key, remaining, returned, purchased: roundQty(remaining + returned) };
+          }),
           items: itemsReturn.map(line => ({ name: line.item_name, quantity: line.item_quantity })),
         } };
       }
