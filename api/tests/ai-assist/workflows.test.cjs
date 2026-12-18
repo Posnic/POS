@@ -45350,7 +45350,25 @@ if(process.env.ASSIST_ANDROID_PROOF)test(process.env.ASSIST_MOBILE_BUDGET==='1'?
     await wait('preview');
     const preview=await state();
     assert.deepEqual(preview,before);
-    fs.writeFileSync(path.join(dir,'checked'),'1');
+    const mode=process.env.ASSIST_BUDGET_RECOVERY;
+    const partial=mode==='partial',lost=mode==='lost';
+    let intermediate,retained;
+    if(partial){
+      if(!await db.listCollections({name:'purchase_orders'}).hasNext())await db.createCollection('purchase_orders');
+      await db.command({collMod:'purchase_orders',validator:{ask_posnic_step:{$ne:1}}});
+      try{
+        fs.writeFileSync(path.join(dir,'checked'),'1');
+        await wait('interrupted');
+        intermediate=await state();
+        assert.deepEqual(intermediate,{...before,orders:1});
+        retained=await orders.findOne({...scope,ask_posnic_step:0});
+        assert.ok(retained);
+      }finally{await db.command({collMod:'purchase_orders',validator:{}});}
+      fs.writeFileSync(path.join(dir,'restored'),'1');
+      await wait('reviewed');
+      assert.deepEqual(await state(),intermediate);
+      fs.writeFileSync(path.join(dir,'approvedCheck'),'1');
+    }else fs.writeFileSync(path.join(dir,'checked'),'1');
     await wait('finish');
     const after=await state();
     assert.deepEqual(after,{...before,orders:2});
@@ -45360,7 +45378,7 @@ if(process.env.ASSIST_ANDROID_PROOF)test(process.env.ASSIST_MOBILE_BUDGET==='1'?
     const trace=fs.readFileSync(path.join(dir,'trace.jsonl'),'utf8').trim().split('\n').map(JSON.parse);
     const calls=trace.filter(r=>r.route.startsWith('/ask-posnic/actions/'));
     assert.deepEqual(trace.filter(r=>r.route==='/ask-posnic/ask').map(r=>r.question),[question]);
-    assert.deepEqual(calls.map(r=>r.status),[201,200]);
+    assert.deepEqual(calls.map(r=>r.status),partial?[201,400,200,201,200,200]:lost?[201,200,200,200]:[201,200]);
     const action=saved[0].ask_posnic_action_id;
     assert.match(action,/^[a-f0-9]{24}$/);
     assert.ok(saved.every(row=>row.ask_posnic_action_id===action));
@@ -45374,15 +45392,23 @@ if(process.env.ASSIST_ANDROID_PROOF)test(process.env.ASSIST_MOBILE_BUDGET==='1'?
     assert.equal(audit.user_id,String(owner));
     assert.equal(audit.detail.type,'purchase_order');
     const byId=(a,b)=>a.id.localeCompare(b.id);
-    assert.deepEqual(audit.detail.output.purchase_orders.map(({id,po_id})=>({id,po_id})).sort(byId),[...refs].sort(byId));
+    if(partial){
+      assert.deepEqual(await orders.findOne({_id:retained._id}),retained);
+      assert.deepEqual(saved.map(o=>o.ask_posnic_step).sort(),[0,1]);
+      assert.equal(await db.collection('ask_posnic_audit').countDocuments({event:'action_recovery_review','detail.draft_id':action}),1);
+    }
+    assert.deepEqual(audit.detail.output.purchase_orders.map(({id,po_id})=>({id,po_id})).sort(byId),refs.filter(ref=>!partial||ref.id!==String(retained._id)).sort(byId));
     const draft=await db.collection('ask_posnic_action_drafts').findOne({_id:new ObjectId(action)});
     assert.equal(draft.status,'completed');
     assert.deepEqual(draft.payload.budget.quantities,[0,4,3]);
     assert.equal(draft.payload.budget.limit,35000);
     const evidence={action,refs,confirmed:audit.at,event:audit.event,operatorMatched:true,outletMatched:true,
       quantities:draft.payload.budget.quantities,limit:draft.payload.budget.limit};
-    assert.deepEqual(calls.map(c=>c.route),['/ask-posnic/actions/draft','/ask-posnic/actions/confirm']);
-    fs.writeFileSync(path.join(dir,'verified.json'),JSON.stringify({question,before,preview,after,actual,calls,evidence},null,2));
+    const status='/ask-posnic/actions/'+action,confirm='/ask-posnic/actions/confirm';
+    assert.deepEqual(calls.map(c=>c.route),['/ask-posnic/actions/draft',confirm,
+      ...(partial?[status,status+'/resume',confirm,status]:lost?[status,status]:[])]);
+    if(partial)assert.deepEqual(draft.resume_steps,[1]);
+    fs.writeFileSync(path.join(dir,'verified.json'),JSON.stringify({question,before,preview,intermediate,retained:retained?.po_id,after,actual,calls,evidence},null,2));
     return;
   }
   if(process.env.ASSIST_ANDROID_CHECKOUT==='1')return androidCheckout(dir);
