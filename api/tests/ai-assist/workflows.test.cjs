@@ -16653,7 +16653,7 @@ async function openReviewWidget(t,width,dir,prompt,buttonLabel='Preview full ref
     window.PosnicPro={i18n:{t:(_,fallback)=>fallback},local:{get:k=>k==='branch_id_set'?outlet:null},
       request:async(o,ok,fail)=>{
         const delivery=o.url.startsWith('ask-posnic/deliveries/');
-        if(!delivery && !/^ask-posnic\/actions\/[a-f0-9]{24}(?:\/resume)?$/.test(o.url) && !o.url.startsWith('ask-posnic/actions?') && !o.url.startsWith('ask-posnic/cash-sales/') && !o.url.startsWith('ask-posnic/catalog/') && !o.url.startsWith('ask-posnic/history') && !o.url.startsWith('ask-posnic/reviews/') && !o.url.startsWith('ask-posnic/receipts/') && !['ask-posnic/purchases/search','ask-posnic/reports/catalog','ask-posnic/expenses/decision','ask-posnic/reports/payment-reminders/verify','ask-posnic/reports/purchase-review','ask-posnic/reports/sales','ask-posnic/reports/supplier-prices','ask-posnic/access','ask-posnic/ask','ask-posnic/invoices/payment','ask-posnic/quotes/invoice','ask-posnic/actions/draft','ask-posnic/actions/confirm'].includes(o.url))
+        if(!delivery && !/^ask-posnic\/actions\/[a-f0-9]{24}(?:\/resume)?$/.test(o.url) && !o.url.startsWith('ask-posnic/actions?') && !o.url.startsWith('ask-posnic/cash-sales/') && !o.url.startsWith('ask-posnic/catalog/') && !o.url.startsWith('ask-posnic/history') && !o.url.startsWith('ask-posnic/reviews/') && !o.url.startsWith('ask-posnic/receipts/') && !['ask-posnic/purchases/search','ask-posnic/reports/item-options','ask-posnic/reports/catalog','ask-posnic/expenses/decision','ask-posnic/reports/payment-reminders/verify','ask-posnic/reports/purchase-review','ask-posnic/reports/sales','ask-posnic/reports/supplier-prices','ask-posnic/access','ask-posnic/ask','ask-posnic/invoices/payment','ask-posnic/quotes/invoice','ask-posnic/actions/draft','ask-posnic/actions/confirm'].includes(o.url))
           return ok({type:'success',data:{}});
         const res=await fetch('/api/'+o.url,{method:o.method,body:o.data,headers:{authorization:'Bearer '+token,'x-branch-id':outlet,'content-type':'application/json'}});
         const json=await res.json();
@@ -19872,6 +19872,92 @@ async function verifyStockValues(){
   });
 
 }
+
+test('basket search scopes choices and rechecks the live product and current role without a sale',async()=>{
+  await setMode('read');
+  const id=await item('TEA-01',{name:'Green Tea',selling_price:37});
+  const other=await item('TEA-02',{name:'Green Tea',branch_id:otherBranch});
+  await item('TEA-03',{name:'Green Tea',license:new ObjectId()});
+  await item('TEA-04',{name:'Green Tea',available_for_sale:false});
+  const search=(opts={})=>post('reports/item-options',{query:'Green'},opts);
+  const data=await search();
+  const spec=require('../../../docs/openapi.json').paths['/ask-posnic/reports/item-options'].post;
+  const validate=new (require('ajv'))().compile(spec.responses[200].content['application/json'].schema);
+  assert.ok(validate({type:'success',data}),JSON.stringify(validate.errors));
+  const {choices}=data;
+  assert.deepEqual(choices,[{id:String(id),name:'Green Tea',code:'TEA-01'}]);
+  const pick=(enquiry,lines,opts={})=>post('ask',{question:'Choose Green Tea',basket_selection:{enquiry,lines}},opts);
+  const line='2 x @item:'+id;
+  await pick('sale',line,{status:400});
+  await pick('price','invalid',{status:400});
+  await search({outlet:otherBranch,status:403});
+  const unavailable=await pick('price','1 x @item:'+other);
+  assert.match(unavailable.answer,/unavailable/);
+  assert.equal(unavailable.presentation,undefined);
+  await db.collection('items').updateOne({_id:id},{$set:{selling_price:40}});
+  const priced=await pick('price',line);
+  assert.match(priced.answer,/80[.]00/);
+  await db.collection('users').updateOne({_id:cashier},{$set:{'access.sales.read':false}});
+  assert.deepEqual((await search({bearer:staffToken})).choices,choices);
+  await pick('price',line,{bearer:staffToken,status:403});
+  await db.collection('users').updateOne({_id:cashier},{$set:{'access.item.read':false}});
+  await search({bearer:staffToken,status:403});
+  await pick('stock',line,{bearer:staffToken,status:403});
+  await db.collection('items').updateOne({_id:id},{$set:{is_active:false}});
+  assert.match((await pick('stock',line)).answer,/unavailable/);
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+  await setMode('ask');
+});
+
+if(process.env.ASSIST_OPTIONS_DIR)for(const width of [320,390,768,1440])
+test('basket search widget pages past the first matches and preserves all other requested quantities at '+width,async t=>{
+  await setMode('read');
+  const dir=process.env.ASSIST_OPTIONS_DIR;
+  await item('RICE',{name:'Rice',selling_price:20});
+  for(let n=1;n<=11;n++){
+    const code=String(n).padStart(2,'0');
+    await item('M-'+code,{name:'Mango '+code,variant_parent_name:'Mango',variant_value:code,selling_price:n});
+  }
+  const prompt='Calculate the total for 2 Rice and 3 Mango';
+  const {page,panel,waitText,audit}=await openReviewWidget(t,width,dir,prompt,false,width<500?660:860);
+  page.setDefaultTimeout(5000);
+  const box='.assist-basket-choices',field=box+' input',option=box+' .assist-picker-item';
+  const capture=async stage=>{
+    await audit(stage);
+    await panel.screenshot({path:path.join(dir,width+'-'+stage+'.png')});
+  };
+  await page.waitForSelector(field,{visible:true});
+  assert.ok(await page.$eval(field,e=>document.activeElement===e && e.value==='Mango'));
+  assert.equal((await page.$$(option)).length,4);
+  await capture('options');
+  await page.click(box+' .assist-picker-pages button');
+  await waitText(box,'Next');
+  assert.equal((await page.$$(option)).length,8);
+  await page.click(field,{clickCount:3});
+  await page.keyboard.type('No match');
+  await waitText(box,'No matching items');
+  await capture('empty');
+  await page.keyboard.down('Control');await page.keyboard.press('a');await page.keyboard.up('Control');
+  await page.keyboard.type('Mango');
+  await waitText(box,'Next');
+  await page.click(box+' .assist-picker-pages button:last-child');
+  await waitText(box,'Mango 10');
+  await page.click(box+' .assist-picker-pages button:first-child');
+  await waitText(box,'Mango 01');
+  await page.click(box+' .assist-picker-pages button:last-child');
+  await waitText(box,'Mango 10');
+  await capture('page-two');
+  await page.keyboard.press('ArrowDown');
+  assert.ok(await page.evaluate(()=>document.activeElement.innerText.includes('Mango 10')));
+  await page.keyboard.press('Enter');
+  await waitText('.assist-feed','70.00');
+  await capture('selected');
+  const result=await page.evaluate(()=>window.events.filter(e=>e.question).at(-1).response);
+  assert.deepEqual(result.presentation.rows.map(r=>r.slice(0,2)),[['Rice',2],['Mango 10',3]]);
+  assert.equal(await page.$(box),null);
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+  fs.writeFileSync(path.join(dir,width+'-result.json'),JSON.stringify({prompt,result}));
+});
 
 test('inventory conversation follows a product through repricing and cash review without switching IDs',async()=>{
   await setMode('ask');

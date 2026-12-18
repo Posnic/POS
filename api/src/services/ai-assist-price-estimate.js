@@ -125,6 +125,38 @@ async function followUp(req,text) {
     kind:sale?'sale':stock?'stock':available || (revision && prior.intent==='item_availability') ? 'availability':'price'};
 }
 
+// Searching for a quote is a read operation. Keep it available to users
+// without checkout privileges and return only product identification fields.
+function publicChoice({id,name,code,unit}) {
+  return {id,name,code,...(unit ? {unit} : {})};
+}
+
+function requireItems(req,prefs) {
+  if (!req.assistAccess.cloud || !allowed(req.user,'item','read') ||
+      !platform.capabilityAllowed(prefs,'insights',req.user))
+    throw Object.assign(new Error('Your role needs item read access and AI Assist insights to check stock.'),{statusCode:403});
+}
+
+async function search(req,res) {
+  requireItems(req,await platform.getPreferences(req));
+  const model=await dashboard.ensureContext(req);
+  const page=await drafts.searchPage(model,await model.getCollection('items'),req.body?.query,'pos',req.body?.after);
+  res.set('Cache-Control','private, no-store');
+  return res.json({type:'success',data:{...page,choices:page.choices.map(publicChoice)}});
+}
+
+// Structured choices never return to free-text routing. Accept only read
+// enquiries and resolve every line against the current outlet on each turn.
+async function selection(req,res,prefs,question) {
+  requireItems(req,prefs);
+  const {enquiry,lines}=req.body.basket_selection || {};
+  const invalid=()=>res.status(400).json({type:'error',message:'Choose an item again to check this basket.'});
+  if (!['stock','availability','alternatives','price'].includes(enquiry)) return invalid();
+  try { drafts.parse(lines); } catch { return invalid(); }
+  const data=await fromChat(req,question,prefs,{enquiry,items:lines,resolved:true});
+  return res.json({type:'success',data});
+}
+
 async function fromChat(req,question,prefs,selected) {
   const text=question.trim().replace(/[?.!]+$/, '').trim();
   const availability=/^(?:do (?:we|you) have (?:enough (?:stock )?(?:for )?)?|(?:check|show) (?:stock )?availability (?:of|for) )(.+)$/i.exec(text) ||
@@ -132,21 +164,21 @@ async function fromChat(req,question,prefs,selected) {
   const alternatives=/^(?:(?:please )?(?:show|find|recommend|suggest) (?:an? |some )?)?(?:in-stock )?(?:substitutes?|alternatives?) (?:to|for) (.+)$/i.exec(text);
   if (!req.assistAccess.cloud) return null;
   const follow=selected ? null : await followUp(req,text);
-  const onHand=follow ? follow.kind==='stock' : !selected && onHandItem(text);
+  const onHand=follow ? follow.kind==='stock' : selected ? selected.enquiry==='stock' : onHandItem(text);
   const stockQuery=follow ? follow.kind!=='price' : Boolean(onHand || availability || alternatives || (selected && selected.enquiry!=='price'));
   const query=follow ? follow.lines : selected ? selected.items :
     onHand || (availability || alternatives)?.[1].replace(/\s+in stock$/i,'') || basket(question);
   if (!query && !follow) return null;
   const explicitBasket = /^(?:check|show) (?:stock )?availability (?:of|for) \d+(?:\.\d+)?\s+/i.test(text);
-  if (availability && !explicitBasket && /\b(?:employees?|branches|payments?|transactions?|sales?|invoices?|expir(?:ed|ing)|low stock|overdue)\b/i.test(query)) return null;
+  if (!selected && availability && !explicitBasket && /\b(?:employees?|branches|payments?|transactions?|sales?|invoices?|expir(?:ed|ing)|low stock|overdue)\b/i.test(query)) return null;
   if (!allowed(req.user,'item','read') || (!stockQuery && !allowed(req.user,'sales','read')) || !platform.capabilityAllowed(prefs,'insights',req.user))
     throw Object.assign(new Error(stockQuery ? 'Your role needs item read access and AI Assist insights to check stock.' : 'Your role needs item and sales read access and AI Assist insights to check checkout prices.'),{statusCode:403});
   if (follow?.clarify) return {intent:'price_estimate_help',answer:follow.clarify,conversation_id:req.body.conversation_id};
   const model=await dashboard.ensureContext(req);
   const branch=await req.db.collection('branches').findOne({_id:req.tenantContext.branchId,license:req.tenantContext.licenseId},{projection:{branch_name:1,time_zone:1,currency:1,currencyCode:1,currency_code:1,currencyDigits:1,currency_digits:1,roundOff:1}});
   if (!branch) throw Object.assign(new Error('Choose an available outlet.'),{statusCode:403});
-  const lines=follow ? follow.lines : onHand && !/,|\s+and\s+/i.test(query) ? '1 x '+onHand : await chatLines(req,query,{forSale:true,deferChoices:true,channel:'pos'});
-  let response,context;
+  const lines=selected?.resolved ? selected.items : follow ? follow.lines : onHand && !/,|\s+and\s+/i.test(query) ? '1 x '+onHand : await chatLines(req,query,{forSale:true,deferChoices:true,channel:'pos'});
+  let response,context,basket_picker;
   try {
     if (follow?.kind==='sale')
       return await require('./ai-assist-cash-sales').reviewSelection(req,question,lines);
@@ -206,14 +238,22 @@ async function fromChat(req,question,prefs,selected) {
     }
   } catch (error) {
     context=undefined;
-    if (follow && error.unavailableLine)
+    if ((follow || selected?.resolved) && error.unavailableLine)
       return {intent:'price_estimate_help',answer:'A previously selected item is unavailable at this outlet. Choose an active product before continuing.',conversation_id:req.body.conversation_id};
     if (follow?.kind==='sale') throw error;
     if (!error.picker && !/today.s price|catalog discount|catalog price|unique item|sellable item|item lines|quantity/i.test(error.message)) throw error;
     const picker=error.picker;
-    if (availability && /^do (?:we|you) have /i.test(text) && picker && !picker.choices.length) return null;
+    if (!selected && availability && /^do (?:we|you) have /i.test(text) && picker && !picker.choices.length) return null;
     response={intent:'price_estimate_help',answer:error.message};
-    if (onHand && picker?.choices?.length) {
+    if (picker) {
+      const enquiry=onHand ? 'stock' : alternatives || selected?.enquiry==='alternatives' ? 'alternatives' :
+        stockQuery ? 'availability' : 'price';
+      basket_picker={enquiry,query:picker.query,line:picker.line,quantity:picker.quantity,
+        lines:picker.lines,choices:picker.choices.map(publicChoice)};
+    }
+    if (selected?.resolved && picker?.choices?.length) {
+      response.answer='Which item should I use for '+picker.quantity+' × '+picker.query+'?';
+    } else if (onHand && picker?.choices?.length) {
       response.answer='Which item should I check for '+picker.query+'?';
       response.suggestions=picker.choices.slice(0,5).map(choice=>'Check stock for '+picker.lines.map((line,index)=>
         index===picker.line ? (choice.code || choice.name) : line.replace(/^\d+(?:\.\d+)? x /,'')).join(', '));
@@ -225,7 +265,7 @@ async function fromChat(req,question,prefs,selected) {
   }
   const conversation_id=await platform.saveMessage(req,req.body.conversation_id,'user',{question});
   await platform.saveMessage(req,conversation_id,'assistant',context ? {...response,basket_context:context} : response);
-  return {...response,conversation_id};
+  return {...response,conversation_id,...(basket_picker ? {basket_picker} : {})};
 }
 
-module.exports={fromChat,basket};
+module.exports={fromChat,basket,search,selection};

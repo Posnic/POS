@@ -553,3 +553,9 @@ Confirmation uses the server-held review. Damaged units are excluded from
 restocking and marked in the saved return and refund audit. A changed tracking
 policy invalidates the reviewed effect. Reconcile uncertain responses through
 refund status before retrying the same confirmation.
+
+## Resolve ambiguous stock and price enquiries
+
+When `POST /api/ask-posnic/ask` returns `data.basket_picker`, show the choices by name and code. To search beyond the initial suggestions, send `{"query":"Mango"}` to `POST /api/ask-posnic/reports/item-options` with the current session. Read `data.choices`. For another page send the same query with `after` set to `data.next_after`. Stop when the cursor is absent. Reset pagination when the search changes.
+
+Copy the picker’s lines. Replace only the zero-based `line` with `<quantity> x @item:<id>` using the chosen ID. Send the visible question, conversation ID and `basket_selection` to the ask endpoint. Pass the original `enquiry` (stock, availability, alternatives or price) and the updated `lines` joined with newlines. Handle another picker if another line needs clarification. The server rechecks access and reads the current catalog. Selection cannot authorize checkout or reserve inventory.

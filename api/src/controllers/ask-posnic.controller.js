@@ -477,6 +477,8 @@ class AskPosnicController {
       }
 
       const preferences = await platform.getPreferences(req);
+      if (req.body.basket_selection!==undefined)
+        return await require('../services/ai-assist-price-estimate').selection(req,res,preferences,question);
       const historyQuery=historyRequest(question);
       if(historyQuery && req.assistAccess.cloud)return await historyResponse(req,res,preferences,historyQuery);
       const workflows = require('../services/ai-assist-workflows');

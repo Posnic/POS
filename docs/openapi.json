@@ -1803,6 +1803,116 @@
         "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
       }
     },
+    "/ask-posnic/reports/item-options": {
+      "post": {
+        "summary": "Find sellable items for a stock or price enquiry",
+        "operationId": "post_ask_posnic_reports_item_options",
+        "tags": [
+          "AI Assist"
+        ],
+        "responses": {
+          "200": {
+            "description": "Current outlet product identities",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "data"
+                  ],
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "success"
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "choices"
+                      ],
+                      "properties": {
+                        "choices": {
+                          "type": "array",
+                          "maxItems": 8,
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "id",
+                              "name",
+                              "code"
+                            ],
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "pattern": "^[a-fA-F0-9]{24}$"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "code": {
+                                "type": "string"
+                              },
+                              "unit": {
+                                "type": "string"
+                              }
+                            }
+                          }
+                        },
+                        "next_after": {
+                          "type": "string",
+                          "pattern": "^[a-fA-F0-9]{24}$"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid page position"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Item access or AI Assist insights unavailable"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Read-only. Requires Cloud, item read permission and AI Assist insights. Repeat the same query with next_after as after to load another page.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "query"
+                ],
+                "properties": {
+                  "query": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "after": {
+                    "type": "string",
+                    "pattern": "^[a-fA-F0-9]{24}$"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/ask-posnic/reports/sales": {
       "post": {
         "summary": "Read sales for export or recheck the latest receipts",

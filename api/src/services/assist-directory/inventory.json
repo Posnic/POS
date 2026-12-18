@@ -294,6 +294,7 @@
 ["post","/ask-posnic/reports/purchase-orders","post_ask_posnic_reports_purchase_orders"],
 ["post","/ask-posnic/reports/settlements","post_ask_posnic_reports_settlements"],
 ["post","/ask-posnic/reports/catalog","post_ask_posnic_reports_catalog"],
+["post","/ask-posnic/reports/item-options","post_ask_posnic_reports_item_options"],
 ["post","/ask-posnic/reports/sales","post_ask_posnic_reports_sales"],
 ["put","/ask-posnic/access","put_ask_posnic_access"],
 ["get","/ask-posnic/access","get_ask_posnic_access"],

@@ -177,8 +177,6 @@ function buildSpec(groups, validators) {
       const purchaseExport = r.method === 'POST' && g.primary+r.path === '/ask-posnic/reports/purchase-review';
       const setting = r.method === 'PATCH' && /^\/ask-posnic\/(receipt-footer|response-language|receipt-auto-print)$/.test(full)
         ? reviewedSetting(full.split('/').pop()) : null;
-      if (fields.length || setting || scheduleAction || calculateCart || customerExport || purchaseExport || salesExport || actionHistory || reviewAction) documented++;
-      else undocumented++;
 
       const inPath = [...full.matchAll(/\{(\w+)\}/g)].map((m) => m[1]);
 
@@ -229,6 +227,22 @@ function buildSpec(groups, validators) {
         },
       };
 
+      if (full === '/ask-posnic/reports/item-options' && r.method === 'POST') {
+        const id={type:'string',pattern:'^[a-fA-F0-9]{24}$'};
+        const choice={type:'object',additionalProperties:false,required:['id','name','code'],
+          properties:{id,name:{type:'string'},code:{type:'string'},unit:{type:'string'}}};
+        op.summary='Find sellable items for a stock or price enquiry';
+        op.description='Read-only. Requires Cloud, item read permission and AI Assist insights. Repeat the same query with next_after as after to load another page.';
+        op.requestBody={required:true,content:{'application/json':{schema:{
+          type:'object',required:['query'],properties:{query:{type:'string',minLength:1,maxLength:200},after:id},
+        }}}};
+        op.responses[200]={description:'Current outlet product identities',content:{'application/json':{schema:{
+          type:'object',required:['type','data'],properties:{type:{type:'string',enum:['success']},
+            data:{type:'object',required:['choices'],properties:{choices:{type:'array',maxItems:8,items:choice},next_after:id}}},
+        }}}};
+        op.responses[400]={description:'Invalid page position'};
+        op.responses[403]={description:'Item access or AI Assist insights unavailable'};
+      }
       if (full === '/ask-posnic/capabilities' && r.method === 'GET') {
         op.summary = 'Discover AI Assist reports and actions for the current operator';
         op.description = 'Use the signed-in JWT and selected outlet. Refresh after changes to role, outlet or approval mode. These schemas describe planner arguments only. Submit natural language to POST /ask-posnic/ask. All execution and confirmation checks remain server-side.';
@@ -283,7 +297,7 @@ function buildSpec(groups, validators) {
             },
           },
         };
-      } else if (['POST', 'PUT', 'PATCH'].includes(r.method)) {
+      } else if (!op.requestBody && ['POST', 'PUT', 'PATCH'].includes(r.method)) {
         op.description =
           'Request body is not yet documented. This endpoint has no validation ' +
           'middleware, so its shape cannot be derived from the source. ' +
@@ -464,6 +478,8 @@ function buildSpec(groups, validators) {
           (op.description || '') +
           ' Uses the separate Business authorization protocol; see BUSINESS_AUTHORIZATION.md for browser consent, PKCE and session requirements.';
       }
+      if (op.requestBody) documented++;
+      else undocumented++;
       paths[full] = paths[full] || {};
       paths[full][r.method.toLowerCase()] = op;
     }
@@ -526,7 +542,11 @@ function main() {
 
     const title = file.replace(/\.routes\.js$/, '').replace(/-/g, ' ');
     const tag = file === 'ask-posnic.routes.js' ? 'AI Assist' : title.charAt(0).toUpperCase() + title.slice(1);
-    groups.push({ tag, primary, routes, file });
+    groups.push({ tag, primary, routes, file, aliases });
+  }
+
+  const { spec, documented, undocumented } = buildSpec(groups, validators);
+  for (const {tag, primary, routes, file, aliases} of groups) {
 
     let s = `\n### ${tag}\n\n`;
     s += `Mounted at \`${primary}\`. Source: \`api/src/routes/${file}\`.\n\n`;
@@ -541,15 +561,12 @@ function main() {
     s += '| Method | Path | Body documented | Handler |\n|---|---|---|---|\n';
     for (const r of routes) {
       const full = (primary + r.path).replace(/\/+$/, '') || '/';
-      const has = (r.method==='PATCH' && /^\/ask-posnic\/(receipt-footer|response-language|receipt-auto-print)$/.test(full)) ||
-        (r.method==='POST' && ['/ask-posnic/reports/sales','/ask-posnic/reports/customer-profile','/ask-posnic/reports/purchase-review','/ask-posnic/cash-sales/calculate'].includes(full)) ||
-        scheduleOperation(r.method,full) || r.middleware.some((m) => validators[m.split('.').pop()]);
+      const has = spec.paths[full.replace(/:(\w+)/g, '{$1}')][r.method.toLowerCase()].requestBody;
       s += `| ${r.method} | \`${full}\` | ${has ? 'yes' : '—'} | ${r.handler ? `\`${r.handler}\`` : '—'} |\n`;
     }
     sections.push(s);
   }
 
-  const { spec, documented, undocumented } = buildSpec(groups, validators);
 
   const header = `# REST API reference
 
@@ -568,7 +585,7 @@ behind the tenant hostname.
 Postman, Insomnia or Bruno, point Swagger UI or Redoc at it, or generate a
 client from it. It is OpenAPI 3.0.3.
 
-**${documented} of ${total} endpoints carry a request schema** (${Math.round((documented / total) * 100)}%), recovered from
+**${documented} of ${total} endpoints carry a request body schema** (${Math.round((documented / total) * 100)}%), recovered from
 their \`express-validator\` middleware. The remaining ${undocumented} are listed with
 path, method and handler but no body, because inventing a schema is worse than
 admitting the gap.
@@ -581,7 +598,7 @@ the same commit, which makes it one of the more useful contributions available.
 - Authentication is a bearer token unless an endpoint's middleware says otherwise.
 - Several groups carry a second mount path kept for compatibility with the older
   PHP application. New work should use the primary path.
-- Response bodies are not documented. They are not inferable from the source.
+- Response schemas are available for selected operations in OpenAPI.
 
 ## Endpoints
 `;
