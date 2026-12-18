@@ -17428,7 +17428,7 @@ if(process.env.METHOD_WEB_PROOF)for(const width of [320,390,768,1440])test('meth
   await page.focus('[data-review-items]');
   await page.keyboard.press('Enter');
   await page.waitForSelector('[data-back-to-cash]',{visible:true});
-  const summary=await page.$$eval('.assist-draft-changes dt',terms=>terms.map(term=>[term.textContent,term.nextElementSibling.textContent]));
+  const summary=await readDraftComparison(page,dir,width);
   assert.deepEqual(summary,[['Cash','INR 20.25 → INR 24.75'],['Voucher 24','INR 39.75 → INR 35.25']]);
   await capture('comparison');
   await page.focus('[data-back-to-cash]');
@@ -22463,6 +22463,26 @@ if(process.env.ASSIST_TASK_DIR)test('cash task leaves a follow-up intact while c
   assert.equal(await db.collection('sales').countDocuments(scope),0);
 });
 
+async function readDraftComparison(page,dir,width){
+  const results=[];
+  for(const term of await page.$$('.assist-draft-changes dt')){
+    const [name,visible]=await term.evaluate(el=>{
+      const copy=el.nextElementSibling.cloneNode(true);
+      copy.querySelectorAll('.assist-spoken-label').forEach(n=>n.remove());
+      return [el.textContent,copy.textContent];
+    });
+    const root=await term.evaluateHandle(el=>el.nextElementSibling);
+    const tree=await page.accessibility.snapshot({root,interestingOnly:false});
+    const words=node=>node.role==='StaticText'?[node.name]:(node.children||[]).flatMap(words);
+    const spoken=words(tree).join(' ').replace(/\s+/g,' ').replace(/ ,/g,',').trim();
+    const [from,to]=visible.split(' → ');
+    assert.equal(spoken,'Before '+from+', After '+to);
+    results.push({name,visible,spoken});
+  }
+  fs.writeFileSync(path.join(dir,width+'-spoken-'+(results.length===2?'split':'cart')+'.json'),JSON.stringify(results));
+  return results.map(row=>[row.name,row.visible]);
+}
+
 async function compoundBasket() {
   const customer=new ObjectId();
   await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
@@ -22513,6 +22533,10 @@ test('compound cart widget carries a revised bill to payment at '+width,async t=
     await page.keyboard.press('Enter');
     await page.waitForFunction(s=>document.activeElement.matches(s),{},selector);
     assert.equal(await page.$$eval('.assist-draft-badge',nodes=>nodes.length),1);
+    assert.ok(await page.$eval('[data-back-to-cash]',button=>{
+      const box=button.getBoundingClientRect(),feed=button.closest('.assist-feed').getBoundingClientRect();
+      return box.top>=feed.top && box.bottom<=feed.bottom;
+    }));
     await capture(changed?'revised':'initial');
     await page.focus('[data-back-to-cash]');
     await page.keyboard.press('Enter');
@@ -22524,7 +22548,7 @@ test('compound cart widget carries a revised bill to payment at '+width,async t=
   await page.keyboard.press('Enter');
   await page.waitForSelector('.assist-draft-changes',{visible:true});
   await reviewByKeyboard(true);
-  const comparison=await page.$$eval('.assist-draft-changes dt',terms=>terms.map(term=>[term.textContent,term.nextElementSibling.textContent]));
+  const comparison=await readDraftComparison(page,dir,width);
   assert.deepEqual(comparison,[['Bread','1 → 0'],['Milk','0 → 2'],['Discount','0% → 10%'],['Total','INR 50.00 → INR 63.00']]);
   await page.type('.assist-cash-tender input:enabled','100');
   await waitText('.assist-cash-tender','37.00');

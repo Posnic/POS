@@ -5004,10 +5004,11 @@ $(function () {
         const grid=$('<dl>').appendTo(panel);
         for(const [label,from,to] of changes){
             $('<dt>').text(label).appendTo(grid);
-            const values=$('<dd dir="ltr">').attr('aria-label',
-                i18n.t('lang_before','Before')+' '+from+', '+i18n.t('lang_after','After')+' '+to).appendTo(grid);
+            const values=$('<dd dir="ltr">').appendTo(grid);
+            $('<span class="assist-spoken-label">').text(i18n.t('lang_before','Before')+' ').appendTo(values);
             $('<span>').text(from).appendTo(values);
             $('<span aria-hidden="true">').text(' → ').appendTo(values);
+            $('<span class="assist-spoken-label">').text(', '+i18n.t('lang_after','After')+' ').appendTo(values);
             $('<b>').text(to).appendTo(values);
         }
     }
