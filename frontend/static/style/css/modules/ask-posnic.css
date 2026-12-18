@@ -1241,6 +1241,37 @@
 }
 #ai-assist-chat .assist-report-switch { position:relative; overflow-x:auto; overscroll-behavior:contain; }
 #ai-assist-chat .assist-report-switch button[aria-pressed=true] { background:#2858b5; color:white; }
+/* The modal fills the viewport even when launched from compact chat.
+   Its charts and controls should measure their own available width. */
+#ai-assist-chat .assist-report-workspace[open] { container-type: inline-size; }
+#ai-assist-chat .assist-report-workspace[open] .assist-display-options button,
+#ai-assist-chat .assist-report-workspace[open] .assist-spark .assist-metric-row {
+    min-height:44px;
+}
+@container (max-width: 360px) {
+    #ai-assist-chat .assist-report-body .assist-display-options:has(button:nth-child(4):last-child) {
+        display:grid;
+        grid-template-columns:repeat(2,minmax(0,1fr));
+    }
+}
+@container (max-width: 520px) {
+    #ai-assist-chat .assist-report-switch:not(:has(button:nth-child(4))) {
+        display:grid;
+        grid-auto-flow:column;
+        grid-auto-columns:minmax(0,1fr);
+        gap:6px;
+        align-items:stretch;
+        max-height:max(64px,25dvh);
+    }
+    #ai-assist-chat .assist-report-switch:not(:has(button:nth-child(4))) button {
+        min-width:0;
+        white-space:normal;
+        overflow-wrap:anywhere;
+        text-wrap:balance;
+        line-height:1.25;
+        padding:5px 3px;
+    }
+}
 #ai-assist-chat .assist-report-body {
     min-height:0; flex:1; padding:0 max(12px,calc((100% - 1200px)/2)) 16px;
     overflow:auto; overscroll-behavior:contain; scrollbar-gutter:stable;

@@ -866,10 +866,12 @@ $(function () {
         const digits=view.currencyDigits;
         const values=[];
         for(const [,amount,count] of view.rows){
-            if(!Number.isSafeInteger(count) || count<=0)return null;
+            if(!Number.isSafeInteger(count) || count<=0 || !Number.isFinite(amount) ||
+                !Number.isInteger(digits) || digits<0 || digits>4)return null;
             const divisor=BigInt(count);
+            if(!Number.isSafeInteger(Math.round(amount*10**digits)))return null;
             const minor=BigInt(amount.toFixed(digits).replace('.',''));
-            const rounded=(minor+divisor/2n)/divisor;
+            const rounded=(minor+(minor<0n?-1n:1n)*(divisor/2n))/divisor;
             const value=Number(rounded)/10**digits;
             if(BigInt(value.toFixed(digits).replace('.',''))!==rounded)return null;
             values.push(value);
@@ -2058,7 +2060,9 @@ $(function () {
                 }
                 const column=view.columns.indexOf(pair[0]);
                 if(column>0 && !view.projection) statTrend(value,view,column,statTicks);
-                else if(salesTrend && ['daily_sales','hourly_sales'].includes(intent) &&
+                else if(salesTrend && (['daily_sales','hourly_sales'].includes(intent) ||
+                    (intent==='business_performance' && view.section==='daily_sales' &&
+                        view.currencyColumn===1 && view.chartColumn===1 && view.timeAxis==='day')) &&
                     pair===view.stats[2] && pair[0]==='Average bill' && !view.projection)
                     statTrend(value,view,view.currencyColumn,statTicks,true);
             }

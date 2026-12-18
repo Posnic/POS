@@ -10944,7 +10944,7 @@ test('dashboard rejects an interleaved checkout and refreshes all totals togethe
   if(process.env.DASH_CHECK)fs.writeFileSync(process.env.DASH_CHECK+'-interleaved.json',JSON.stringify({question,initial,status:response.status,conflict,refreshed,entries},null,2));
 });
 
-if(process.env.ASSIST_SECTION_PROOF)for(const width of [320,390,768,1440])
+if(process.env.ASSIST_SECTION_PROOF)for(const width of [320,390,568,768,1024,1440])
 test('dashboard sections select the requested table and restore keyboard focus at '+width,async t=>{
   const dir=process.env.ASSIST_SECTION_PROOF;
   const day=require('moment-timezone').tz('Asia/Kolkata').startOf('week').subtract(1,'week').add(9,'hours');
@@ -10952,6 +10952,9 @@ test('dashboard sections select the requested table and restore keyboard focus a
     ...scope,sale_process:'Add',payment_mode:mode,payment_status:'Paid',date:day.clone().add(index,'days').toDate(),
     items_total:amount,items:[{item_name:category+' sample',category_name:category,item_quantity:1,total_amount:amount}]
   }));
+  // Daily average 85 / 2 differs from the weighted period average 240 / 4.
+  sales[0].items_total=sales[0].items[0].total_amount=45;
+  sales.push({...sales[0],items_total:40,items:[{...sales[0].items[0],total_amount:40}]});
   await db.collection('sales').insertMany(sales);
   const report=await ask('How was my business doing last week?');
   const contract=require('../../src/services/ai-assist-capability-contract');
@@ -10970,7 +10973,7 @@ test('dashboard sections select the requested table and restore keyboard focus a
     alter(bad);
     assert.throws(()=>contract.checkReportViews(bad),{code:'ASSIST_INVALID_REPORT'});
   }
-  const {page,audit}=await openReviewWidget(t,width,dir,'How was my business doing last week?',false,width===320?640:920);
+  const {page,audit}=await openReviewWidget(t,width,dir,'How was my business doing last week?',false,width===320?640:width===568?320:920);
   page.setDefaultTimeout(7000);
   const links='.assist-dashboard-links button',modal='dialog.assist-report-workspace';
   await page.waitForSelector(links);
@@ -10982,18 +10985,78 @@ test('dashboard sections select the requested table and restore keyboard focus a
     await page.screenshot({path:require('path').join(dir,'Sections-'+width+'-'+stage+'.png')});
   };
   await capture('index');
+  const layouts=[];
   for(const [i,name] of names.entries()){
     const button=links+':nth-child('+(i+1)+')';
     await page.focus(button);
     await page.keyboard.press('Enter');
     await page.waitForSelector(modal,{visible:true});
     assert.equal(await page.$eval(modal+' .assist-report-body h3',e=>e.textContent),name);
+    const layout=await page.$eval(modal,d=>{
+      const nav=d.querySelector('.assist-report-switch');
+      const tabs=[...nav.children].map(btn=>{
+        const b=btn.getBoundingClientRect();
+        return {name:btn.textContent,active:btn.getAttribute('aria-pressed')==='true',
+          visible:b.left>=0 && b.right<=innerWidth && b.height>=44 &&
+            btn.scrollWidth<=btn.clientWidth+1 && btn.scrollHeight<=btn.clientHeight+1 &&
+            btn.contains(document.elementFromPoint(b.left+b.width/2,b.top+b.height/2))};
+      });
+      const tiles=[...d.querySelectorAll('.assist-sales-series dl > div')];
+      return {tabs,overflow:nav.scrollWidth-nav.clientWidth,
+        tiles:tiles.map(el=>({top:Math.round(el.getBoundingClientRect().top),text:el.innerText}))};
+    });
+    assert.equal(layout.overflow,0);
+    assert.deepEqual(layout.tabs,names.map((title,n)=>({name:title,active:i===n,visible:true})));
+    if(i===0){
+      assert.equal(layout.tiles.length,3);
+      assert.equal(new Set(layout.tiles.map(t=>t.top)).size,width>=768?1:3);
+      assert.match(layout.tiles[0].text,/240\.00/);
+      assert.match(layout.tiles[2].text,/60\.00/);
+    }
+    const contrast=async()=>{
+      const rows=await page.$eval(modal,measureReportText);
+      assert.ok(rows.length);
+      for(const row of rows)assert.ok(row.ratio>=4.5,JSON.stringify(row));
+      return rows;
+    };
+    layout.chartContrast=await contrast();
     await capture(i);
+    if(i===0){
+      const slider=modal+' .assist-spark input[aria-label="Average bill by day"]';
+      await page.focus(slider);
+      await page.keyboard.press('Home');
+      layout.firstAverage=await page.$eval(slider,e=>e.getAttribute('aria-valuetext'));
+      assert.equal(layout.firstAverage,day.format('YYYY-MM-DD')+' · 42.50');
+      await page.keyboard.press('ArrowRight');
+      layout.secondAverage=await page.$eval(slider,e=>e.getAttribute('aria-valuetext'));
+      assert.equal(layout.secondAverage,day.clone().add(1,'day').format('YYYY-MM-DD')+' · 65.00');
+    }
+    const table=modal+' [data-display=table]';
+    await page.focus(table);
+    await page.keyboard.press('Enter');
+    await page.waitForSelector(modal+' tbody tr',{visible:true});
+    layout.table=await page.$$eval(modal+' tbody tr',rows=>rows.map(r=>r.innerText));
+    const expectedCells=[
+      [85,65,90].map((amount,n)=>[day.clone().add(n,'days').format('YYYY-MM-DD'),amount.toFixed(2),n?'1':'2']),
+      [['Beverages','175.00','72.92%','3'],['Groceries','65.00','27.08%','1']],
+      [['Card','65.00','27.08%'],['Cash','175.00','72.92%']]
+    ];
+    assert.deepEqual(layout.table.map(row=>row.split(/[\t\n]/)),expectedCells[i]);
+    layout.tableContrast=await contrast();
+    await capture(i+'-table');
+    const other=(i+1)%names.length;
+    const nextTab=modal+' .assist-report-switch button:nth-child('+(other+1)+')';
+    await page.focus(nextTab);
+    await page.keyboard.press('Enter');
+    layout.switchedTo=await page.$eval(modal+' .assist-report-body h3',e=>e.textContent);
+    assert.equal(layout.switchedTo,names[other]);
+    assert.equal(await page.$eval(nextTab,el=>document.activeElement===el && el.getAttribute('aria-pressed')==='true'),true);
+    layouts.push(layout);
     await page.keyboard.press('Escape');
     await page.waitForSelector(modal,{hidden:true});
     assert.equal(await page.$eval(button,e=>document.activeElement===e),true);
   }
-  require('fs').writeFileSync(require('path').join(dir,'Sections-'+width+'.json'),JSON.stringify({names,expected,report,discovery}));
+  require('fs').writeFileSync(require('path').join(dir,'Sections-'+width+'.json'),JSON.stringify({names,expected,report,discovery,layouts}));
 });
 
 test('business review assembles outlet trends, sale categories and the payment breakdown',async()=>{
@@ -18195,7 +18258,7 @@ if(process.env.ASSIST_QUEUE_ROOT)for(const width of [320,390,768,1440])test('que
 });
 
 async function openReviewWidget(t,width,dir,prompt,buttonLabel='Preview full refund',height=920,zoom){
-  const dashboardStyles=process.env.ASSIST_BUDGET_EDITOR || process.env.ASSIST_TASK_REVIEW || process.env.ASSIST_ZOOM_REVIEW ||
+  const dashboardStyles=process.env.ASSIST_SECTION_PROOF || process.env.ASSIST_BUDGET_EDITOR || process.env.ASSIST_TASK_REVIEW || process.env.ASSIST_ZOOM_REVIEW ||
     process.env.ASSIST_CHECKOUT_THEMES || process.env.ASSIST_CHECKOUT_VIDEO || process.env.ASSIST_LIVE_PAINT;
   const browser=await require('puppeteer').launch({...(zoom?{enableExtensions:[zoom.extension]}:{}),headless:true,executablePath:process.env.ASSIST_BROWSER_BIN||undefined,pipe:true});
   t.after(()=>browser.close());
