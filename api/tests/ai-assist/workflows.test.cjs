@@ -22041,6 +22041,95 @@ test('selected customer credit sale books one unpaid receipt and preserves the n
     outstanding:bills[0].payment_pending,customer:bills[0].customer_name,status:bills[0].payment_status,stock,receiptCount:bills.length},null,2));
 });
 
+async function compoundBasket() {
+  const customer=new ObjectId();
+  await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,currency:'INR',roundOff:false,register:[],stock_management:true}});
+  const ids=[];
+  for(const [name,selling_price] of [['Tea',20],['Bread',10],['Milk',15]])ids.push(await item(name+'-1',{name,selling_price}));
+  return {ids,prompt:'Sell 2 Tea and 1 Bread for cash',question:'Remove Bread, add 2 Milk and apply a 10% discount',
+    balances:()=>Promise.all(ids.map(async _id=>(await db.collection('items').findOne({_id})).available_quantity))};
+}
+
+test('compound cart changes preserve the draft on failure and require a fresh approval',async()=>{
+  const {prompt,question,balances}=await compoundBasket();
+  const first=await ask(prompt);
+  assert.equal(first.receipt_summary?.total,50,first.answer);
+  const edit=(question,revision=0,status=200)=>post('ask',{conversation_id:first.conversation_id,question,cart_review:first.cash_review+':'+revision},{status});
+  const draft=()=>db.collection('assist_cash_reviews').findOne({_id:new ObjectId(first.cash_review)});
+  const initial=await draft();
+  for(const bad of ['Remove Bread and remove Tea','Add 2 Milk and remove 5 Tea','Remove Bread then add 1 Unlisted','Add 2 Milk and set payment to card','Remove Bread and apply 110% off','Add 2 Milk and give 5% off and give 15% off']){
+    await edit(bad,0,400);
+    assert.deepEqual(await draft(),initial);
+  }
+  const next=await edit(question);
+  assert.equal(next.revision,1);
+  assert.equal(next.receipt_summary.total,63);
+  await edit(question,0,409);
+  const last=await edit('Remove Tea and remove Milk then add 1 Bread',1);
+  assert.equal(last.receipt_summary.total,9);
+  assert.deepEqual(await balances(),[10,10,10]);
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
+if(process.env.ASSIST_COMPOUND_DIR)for(const width of [320,390,768,1440])
+test('compound cart widget carries a revised bill to payment at '+width,async t=>{
+  const dir=process.env.ASSIST_COMPOUND_DIR;
+  const {ids,balances,prompt,question}=await compoundBasket();
+  const before=await balances();
+  const {page,panel,audit,waitText}=await openReviewWidget(t,width,dir,prompt,false,width<500?680:890);
+  page.setDefaultTimeout(6000);
+  const capture=async name=>{
+    await audit(name);
+    assert.ok(await page.$eval('.assist-feed',el=>el.scrollWidth<=el.clientWidth+1));
+    await panel.screenshot({path:path.join(dir,width+'-'+name+'.png')});
+  };
+  await page.waitForSelector('.assist-cash-tender input',{visible:true});
+  const showBill=()=>page.evaluate(()=>Array.from(document.querySelectorAll('.assist-sale-review')).at(-1).scrollIntoView({block:'start'}));
+  await showBill();
+  await capture('initial');
+  await page.waitForSelector('#ai-assist-chat textarea:enabled');
+  await page.type('#ai-assist-chat textarea',question);
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(()=>window.events.some(e=>e.response?.receipt_summary?.total===63));
+  await showBill();
+  await capture('revised');
+  await page.waitForSelector('.assist-cash-tender input:enabled',{visible:true});
+  await page.type('.assist-cash-tender input:enabled','100');
+  await waitText('.assist-cash-tender','37.00');
+  await capture('payment');
+  assert.deepEqual(await balances(),before);
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+  await (await page.waitForSelector('::-p-text(Confirm cash received)')).click();
+  await page.waitForSelector('.assist-sale-saved',{visible:true});
+  await capture('receipt');
+  const calls=await page.evaluate(()=>window.events.filter(e=>e.question||e.route.endsWith('/confirm'))
+    .map(e=>({question:e.question,intent:e.response.intent,status:e.status,answer:e.response.answer,
+      rows:e.response.presentation?.rows,alternatives:e.response.presentations?.[1]?.rows,lines:e.response.receipt_summary?.lines})));
+  assert.equal(calls.length,3);
+  assert.ok(calls.every(e=>e.status===200));
+  const bills=await db.collection('sales').find(scope,{projection:{sales_id:1,sales_total:1,payment_status:1,cash_received:1,change_due:1}}).toArray();
+  const total=(2*20+2*15)*90/100;
+  const reviewId=await page.evaluate(()=>window.events.find(e=>e.response?.receipt_summary?.total===63).response.cash_review);
+  const replay=await post('cash-sales/'+reviewId+'/confirm',{revision:1,cash_received:'100'});
+  assert.equal(replay.sales_id,String(bills[0]._id));
+  assert.equal(replay.sale_number,bills[0].sales_id);
+  assert.equal(replay.duplicate,true);
+  assert.equal(await db.collection('sales').countDocuments(scope),1);
+  const review=await db.collection('assist_cash_reviews').findOne({_id:new ObjectId(reviewId)},
+    {projection:{_id:0,revision:1,started:1,'bill.total':1}});
+  assert.equal(review.bill.total,total);
+  const recorded=await db.collection('sales').findOne({_id:bills[0]._id},
+    {projection:{_id:0,payment_mode:1,payment_status:1,sales_total:1,cash_received:1,change_due:1}});
+  assert.equal(recorded.payment_mode,'Cash');
+  assert.deepEqual(bills.map(b=>[b.sales_total,b.payment_status,b.cash_received,b.change_due]),[[total,'Paid',100,100-total]]);
+  const after=await balances();
+  assert.deepEqual(after,[8,10,8]);
+  const movements=await db.collection('stocklogs').find({view_item_id:{$in:ids}},{projection:{view_item_id:1,opening_balance:1,closing_balance:1}}).toArray();
+  assert.deepEqual(movements.map(m=>[String(m.view_item_id),m.opening_balance,m.closing_balance]).sort(),[0,2].map(i=>[String(ids[i]),10,8]).sort());
+  fs.writeFileSync(path.join(dir,width+'-workflow.json'),JSON.stringify({prompt,calls,bills,before,after,movements,ids,total,recorded,replay:replay.sales_id}));
+});
+
 test('spoken quantity corrections reprice only the selected draft line before a single approved checkout',async()=>{
   const customer=(await db.collection('customers').insertOne({...scope,name:'Walk-in'})).insertedId;
   await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,currency:'INR',roundOff:false,cash_register_enable:false}});

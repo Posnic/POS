@@ -774,12 +774,15 @@ async function cartKeys(req,lines) {
   });
 }
 
-async function editCartLines(req, bill, change) {
+function encodeLines(rows) {
+  return rows.map(line => line.qty+' x @item:'+line.item_id).join('\n');
+}
+
+async function editCartLines(req, bill, change, allowEmpty=false) {
   const lines = bill.lines.map(line => ({...line}));
-  const encode = rows => rows.map(line => line.qty+' x @item:'+line.item_id).join('\n');
   if (change.adding) {
     const extra = change.resolved || await chatLines(req, change.text, {deferChoices:true,forSale:true,channel:'pos'});
-    return encode(lines)+'\n'+extra;
+    return lines.length ? encodeLines(lines)+'\n'+extra : extra;
   }
   const keys = await cartKeys(req,lines);
   if (Object.hasOwn(change,'count')) {
@@ -795,7 +798,7 @@ async function editCartLines(req, bill, change) {
     if (next<=0) fail('This would leave no units. Use Remove to take the item off the bill.');
     if (next>100000000) fail('The revised quantity is too large.');
     line.qty=next/1000;
-    return encode(lines);
+    return encodeLines(lines);
   }
   let query=change.text.toLowerCase(), qty;
   if (!keys.some(names=>names.includes(query))) {
@@ -810,21 +813,64 @@ async function editCartLines(req, bill, change) {
   if (qty>lines[index].qty) fail('The quantity to remove exceeds the quantity on the bill.');
   if (qty===undefined || qty===lines[index].qty) lines.splice(index,1);
   else lines[index].qty=Math.round((lines[index].qty-qty)*1000)/1000;
-  if (!lines.length) fail('This is the last item. Cancel the bill to discard it.');
-  return encode(lines);
+  if (!lines.length && !allowEmpty) fail('This is the last item. Cancel the bill to discard it.');
+  return encodeLines(lines);
+}
+
+function billDiscount(question) {
+  return /^(?:(?:please|apply|add|give|set|take)\s+)*(?:a\s+)?(\d+(?:\.\d+)?)\s*(?:%|percent)\s*(?:discount|off)(?:\s+(?:(?:on|to|for)\s+)?(?:this|the|current)\s+(?:sale|bill|cart))?(?:(?:[,;]\s*|\s+and\s+)(?:complete|finish|finali[sz]e)\s+(?:(?:this|the|my)\s+)?(?:sale|bill|checkout))?[.!]?$/i.exec(question);
+}
+
+// A series of edits has one approval boundary. Resolve intermediate products
+// in memory and let prepareReview price and persist only the final basket.
+function cartPlan(question) {
+  const parts=question.trim().split(/(?:\s*[,;]\s*(?:(?:and|then)\s+)?|\s+(?:and(?:\s+then)?|then)\s+)(?=(?:please\s+)?(?:add|remove|drop|take|apply|give|set|change|increase|reduce|decrease|make)\s)/i);
+  if (parts.length<2 || !(cartEdit(parts[0]) || billDiscount(parts[0]))) return null;
+  const steps=[];
+  let discount;
+  if(parts.length>8)return {invalid:true};
+  for(const part of parts){
+    const deal=billDiscount(part);
+    if(deal && !discount) discount=deal;
+    else {
+      const step=cartEdit(part);
+      if(!step || pricedBasket(part))return {invalid:true};
+      steps.push(step);
+    }
+  }
+  return {steps,discount};
+}
+
+async function planLines(req,bill,plan) {
+  if(plan.invalid)fail('Use up to eight item changes with one bill discount. The bill is unchanged.');
+  let lines=bill.lines;
+  for(const step of plan.steps){
+    const text=await editCartLines(req,{lines},step,true);
+    if(!text){lines=[];continue;}
+    try {
+      const resolved=await drafts.resolveItems(await dashboard.ensureContext(req),text,'pos',true);
+      lines=resolved.map(({item,qty})=>({item_id:String(item._id),item_name:item.name,qty}));
+    } catch(error) {
+      if(error.picker)fail('Use the exact name or SKU for '+error.picker.query+' and repeat the changes. The bill is unchanged.');
+      throw error;
+    }
+  }
+  if(!lines.length)fail('Keep at least one item or cancel the bill.');
+  return encodeLines(lines);
 }
 
 async function reviseFromChat(req, question) {
   if (!req.body.conversation_id && !req.body.cart_review) return null;
-  const discount = /^(?:(?:please|apply|add|give|set|take)\s+)*(?:a\s+)?(\d+(?:\.\d+)?)\s*(?:%|percent)\s*(?:discount|off)(?:\s+(?:(?:on|to|for)\s+)?(?:this|the|current)\s+(?:sale|bill|cart))?(?:(?:[,;]\s*|\s+and\s+)(?:complete|finish|finali[sz]e)\s+(?:(?:this|the|my)\s+)?(?:sale|bill|checkout))?[.!]?$/i.exec(question);
-  const itemDeal=!discount && !/\boff (?:the |our )?(?:entire |whole )?menu[.!?]?$/i.test(question.trim()) &&
+  const plan=cartPlan(question);
+  const discount=plan ? plan.discount : billDiscount(question);
+  const itemDeal=plan ? null : !discount && !/\boff (?:the |our )?(?:entire |whole )?menu[.!?]?$/i.test(question.trim()) &&
     !/\b(?:all (?:catalog )?(?:items|products)|coupon|item defaults)\b/i.test(question) && /^(?:(?:please|apply|give|add|take)\s+)*(?:a\s+)?(\d+(?:\.\d+)?)\s*(?:%|percent)\s*(?:discount|off)\s+(?:(?:on|to|for)\s+)?(.+?)[!?]?$/i.exec(question);
-  const priced=pricedBasket(question);
-  const change=priced?.addToCart ? {adding:true,text:priced.product,quote:priced.quote}
+  const priced=plan ? null : pricedBasket(question);
+  const change=plan ? null : priced?.addToCart ? {adding:true,text:priced.product,quote:priced.quote}
     : !discount && !itemDeal && !priced && cartEdit(question);
-  const split = /^(?:please\s+)?split(?:\s+(?:the\s+)?(?:bill|payment))?(?:\s+(?:between|across))?\s+(.+)$/iu.exec(question);
-  const switchMethod=/^(?:(?:please|actually)\s+)*(?:pay(?:ing)?(?:\s+(?:by|via|with))?|(?:switch|change|set)(?:\s+(?:the\s+)?(?:payment|payment method))?\s+to|use)\s+((?:(?:credit|debit)\s+)?card|upi|cash)(?:\s+instead)?[.!?]?$/i.exec(question);
-  if (!discount && !itemDeal && !change && !split && !switchMethod) return null;
+  const split =plan ? null :  /^(?:please\s+)?split(?:\s+(?:the\s+)?(?:bill|payment))?(?:\s+(?:between|across))?\s+(.+)$/iu.exec(question);
+  const switchMethod=plan ? null : /^(?:(?:please|actually)\s+)*(?:pay(?:ing)?(?:\s+(?:by|via|with))?|(?:switch|change|set)(?:\s+(?:the\s+)?(?:payment|payment method))?\s+to|use)\s+((?:(?:credit|debit)\s+)?card|upi|cash)(?:\s+instead)?[.!?]?$/i.exec(question);
+  if (!plan && !discount && !itemDeal && !change && !split && !switchMethod) return null;
   const previous = await platform.previousAnswer(req, req.body.conversation_id);
   const displayed = /^([a-f\d]{24}):(\d+)$/i.exec(req.body.cart_review || '');
   const prior = previous?.intent === 'cash_sale_action' && /^assist-cash-([a-f\d]{24})$/.exec(previous.checkoutKey || '');
@@ -892,7 +938,7 @@ async function reviseFromChat(req, question) {
     quotedItem=String(selected[0].item._id);
     change.resolved=selected[0].qty+' x '+quotedItem;
   }
-  const lines = change ? await editCartLines(req,review.bill,change) : undefined;
+  const lines = plan ? await planLines(req,review.bill,plan) : change ? await editCartLines(req,review.bill,change) : undefined;
   let edited;
   try {
     edited = await prepareReview(req,lines,quotedItem ? Number(change.quote) : undefined,id,undefined,revisedTender,{
