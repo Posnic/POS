@@ -59,3 +59,34 @@ try {
 ~~~
 
 Inspect payment.json and the Items, Short and Exact screenshots. The table should show ₹24 and ₹45 with unit prices beneath them. Review items must keep the table in view after the next paint. Tab to Back to payment and press Enter. The amount field must regain focus with ₹60 still entered and ₹9 remaining. Choosing Exact cash should set ₹69. Neither navigation step may submit a sale. The automated accessibility scan covers the checkout card. Independent usability review remains separate.
+
+## Run the mobile task audit
+
+Use a fresh shell with Chromium, axe-core and MongoDB paths configured as above.
+Set ASSIST_HANDSET_ROOT to the Mobile-App checkout with dependencies installed.
+Build the Expo web client there with npm run build:web. Return to the POS root
+and run the following in PowerShell. Use synthetic records only.
+
+~~~powershell
+$dest = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
+New-Item -ItemType Directory -Path $dest | Out-Null
+$env:ASSIST_HANDSET_PROOF = $dest
+$env:ASSIST_TASK_AUDIT = $dest
+$env:SUPPLIER_RETURN_HANDSET = $dest
+$env:QUOTE_HANDSET = $dest
+$pattern = 'mobile refund quantity|handset damaged return|mobile tender selection|mobile catalog price revision|mobile supplier payment selects|mobile purchase review|mobile model picker|mobile supplier return verifies|mobile quotation checks|mobile report explorer|mobile refund recovery|mobile payment mismatch|mobile checkout weekday'
+node --test --test-reporter=tap --test-name-pattern=$pattern api/tests/ai-assist/workflows.test.cjs
+~~~
+
+Check the test count (46 at introduction) and 52 task JSON files. Two tests
+each exercise four widths. Keep each run in a new directory. A failing
+workflow, reported WCAG violation, page exception or document overflow above
+one pixel fails the audit. Review incomplete axe checks separately, including
+contrast. Check screenshot clipping inside scroll containers manually.
+
+Each task records elapsed milliseconds after opening Assist, click and field
+change events, API paths and status, and checks at screenshot time. Timing
+includes automation, screenshot captures and earlier scans. The final capture
+can precede the last assertion. A failed request can be an intentional fault.
+Compare each task with its workflow assertions and TAP result. These measurements
+do not establish human completion rates, native accessibility or provider speed.

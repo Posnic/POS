@@ -15102,8 +15102,19 @@ if(process.env.ASSIST_HANDSET_ROOT)for(const width of [320,390,768])test('mobile
     try {
       await control('Upi').click();
       await page.getByText(/Payment method unavailable/).first().waitFor();
-      await check('Card');await capture('unavailable');
+      await check('Card');
+      assert.ok(await confirm.isDisabled());
+      const warning=page.getByTestId('assist-tender-error');
+      await capture('unavailable');
+      assert.ok(await warning.evaluate(el=>{
+        const r=el.getBoundingClientRect();
+        return [r.top+1,r.bottom-1].every(y=>el.contains(document.elementFromPoint(r.x+r.width/2,y)));
+      }));
+      assert.deepEqual(await snapshot(),before);
     } finally { await db.collection('payment_method').deleteOne({_id:disabled.insertedId}); }
+    await control('Card').click();
+    await page.getByTestId('assist-tender-error').waitFor({state:'detached'});
+    assert.ok(await confirm.isEnabled());
     await control('Cash').click();await check('Cash');
     assert.equal(await tender.inputValue(),'');
     await control(last).click();await check(last);await capture('final');
@@ -15123,8 +15134,8 @@ if(process.env.ASSIST_HANDSET_ROOT)for(const width of [320,390,768])test('mobile
     assert.equal(bill.cash_received,undefined);
     assert.equal(bill.change_due,undefined);
     assert.equal(await stock(),7);
-    assert.deepEqual(trace.map(v=>v.status),[200,200,200,400,200,200,200]);
-    assert.deepEqual(trace.slice(1).map(v=>v.revision),[0,1,2,2,3,4]);
+    assert.deepEqual(trace.map(v=>v.status),[200,200,200,400,200,200,200,200]);
+    assert.deepEqual(trace.slice(1).map(v=>v.revision),[0,1,2,2,3,4,5]);
     assert.deepEqual(errors,[]);
     await page.getByText(bill.sales_id,{exact:false}).first().waitFor();
     await page.screenshot({path:base+'-saved.png'});
@@ -15133,7 +15144,7 @@ if(process.env.ASSIST_HANDSET_ROOT)for(const width of [320,390,768])test('mobile
     assert.equal(after.movements.length,1);
     assert.deepEqual([after.movements[0].opening_balance,after.movements[0].closing_balance],[10,7]);
     assert.deepEqual(after.payments,[{sales_id:bill._id,register_amount:135,register_paymentmode:last}]);
-    const retry=await post(trace.at(-1).pathname.slice(assistant.length),{revision:4});
+    const retry=await post(trace.at(-1).pathname.slice(assistant.length),{revision:5});
     assert.equal(retry.sales_id,String(bill._id));
     assert.deepEqual(await snapshot(),after);
     fs.writeFileSync(base+'.json',JSON.stringify({width,trace,prices,bill,before,pending,after,retry:retry.sales_id,errors},null,2));
@@ -15399,6 +15410,7 @@ async function handsetFixture(t,width,forward,branchId,identity={}){
     await page.getByLabel('Password',{exact:true}).fill('fixture');
     await btn('Sign in').click();
     await page.getByTestId('open-ai-assist').click();
+    if(process.env.ASSIST_TASK_AUDIT)await require('./handset-task-audit.cjs')(t,page,process.env.ASSIST_TASK_AUDIT);
   };
   return {page,btn,dir,login};
 }
@@ -26964,7 +26976,7 @@ if(process.env.QUOTE_HANDSET)test('mobile quotation checks tax and recovers a co
       await page.waitForFunction(()=>/Done · \S+/.test(document.body.innerText));
       assert.ok((await page.locator('body').innerText()).includes('Done · '+number));
       await page.getByText('Done · '+number,{exact:true}).scrollIntoViewIfNeeded();
-      await page.screenshot({path:path.join(dir,'saved-'+width+'.png')});
+      await page.screenshot({path:path.join(dir,'quotation-saved-'+width+'.png')});
       assert.deepEqual(trace,width===320?['POST']:width===390?['POST','GET','GET']:['POST','GET']);
       const after=await snapshot();
       assert.deepEqual(after,{...before,quotes:before.quotes+1});
