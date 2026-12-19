@@ -51,9 +51,9 @@ function localPeriod(question, standalone = false, units = new Set()) {
   }
   if (!standalone && pastDay.test(phrase)) units.add('yesterday');
   if (standalone && /^(?:aaj|indru|indraikku|innaikku|आज|இன்று|இன்றைக்கு|இன்னைக்கு)$/u.test(phrase)) return 'today';
-  if (standalone && /^(?:netru|बीता कल|நேற்று)$/u.test(phrase)) return 'yesterday';
+  if (standalone && /^(?:netru|बीता कल|நேற்று|நேத்து)$/u.test(phrase)) return 'yesterday';
   if (/\b(?:aaj|aajka|indru|indraikku|innaikku)\b|(?<![\p{L}\p{M}])(?:आज|இன்று|இன்றைய|இன்றைக்கு|இன்னைக்கு)(?![\p{L}\p{M}])/u.test(phrase)) units.add('today');
-  if (/\b(?:netru)\b|बीता कल|நேற்று|நேற்றைய/u.test(phrase)) units.add('yesterday');
+  if (/\b(?:netru)\b|बीता कल|நேற்று|நேற்றைய|(?<![\p{L}\p{M}])நேத்து(?![\p{L}\p{M}])/u.test(phrase)) units.add('yesterday');
   if (/\b(?:ippothu|ippo)\b/i.test(phrase) && /\b(?:sales|turnover|revenue)\b/i.test(phrase) &&
       !/\b(?:week|month|year|yesterday|past|last|since|versus|previous)\b/i.test(phrase)) units.add('today');
   const pairs = calendarPhrases();
@@ -510,6 +510,8 @@ function intentFrom(question) {
     return 'recorded_total';
   if (/^(?:தற்போது )?(?:ரீ-?ஆர்டர்|மறு ஆர்டர்) (?:லெவலை|அளவை) விட குறைவாக உள்ள பொருட்களை (?:பட்டியலிடுங்க|பட்டியலிடவும்|காட்டு)[?!.]*$/u.test(text))
     return 'low_stock';
+  if (/^(?:kitn[ai] )?(?:total|overall) (?:sales|revenue|turnover)(?: hui| hua)? (?:aaj|kal) (?:sab|sabhi|saare) (?:payment )?(?:methods|modes) (?:mein |ko )?mila (?:ke|kar)[?!.]*$/.test(text) && activityPeriod(text,null))
+    return 'recorded_total';
   // Only an unfiltered aggregate can skip the planner. Named employees,
   // tender filters, comparisons and product qualifiers need their own reports.
   if (/^(?:(?:please|can you|could you|would you)\s+)*(?:add\s+up|sum(?:\s+up)?|total\s+up)\s+(?:all\s+)?(?:(?:our|the)\s+)?(?:sales|receipts|takings|revenue)(?:\s+(?:for\s+)?(?:today|yesterday|(?:the\s+)?(?:this|last|previous)\s+(?:week|month|year)))?[?.!]*$/.test(text))

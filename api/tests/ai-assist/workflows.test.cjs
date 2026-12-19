@@ -8573,6 +8573,11 @@ test('whole merchandise money-back requests preview only eligible units and pres
   }
   const records=[];
   for(const [question,index] of [
+    ['I need to give a complete return for everything on the previous ticket',1],
+    ['Stelle eine volle Rückerstattung für sämtliche Artikel des zuletzt ausgestellten Kassenbons sicher',1],
+    ['Procesa el reembolso íntegro de todos los productos del último comprobante de venta',1],
+    ['Latest bill ke sabhi products ka full refund tayar karo',1],
+    ['முந்தைய பில்லுக்கு முழு தொகையும் ரீஃபண்ட் செய்ய தயார் செய்யவும்',1],
     ['Process a complete refund for all products listed on the last bill',1],
     ['Do a full return on the previous invoice',1],
     ['Gestiona la devolución total de todos los productos del último recibo emitido',1],
@@ -11247,6 +11252,11 @@ test('combined tender subtotal counts split portions once and excludes other pay
     const result=await post('ask',{question:'Total '+pair+' sales today?'});
     assert.equal(result.intent,'payment_mix');
     assert.ok(result.answer.includes('combined · INR '+expected+'. All methods · INR 62.00'),result.answer);
+  }
+  for (const q of ['Total takings today from cash and cards','What’s the total take for today so far, cash and card both?']) {
+    const subtotal=await ask(q);
+    assert.equal(subtotal.intent,'payment_mix');
+    assert.match(subtotal.answer,/Cash \+ Card combined · INR 42\.00\. All methods · INR 62\.00/);
   }
   const overall=await ask('What’s the overall cash and card sales so far today?');
   assert.match(overall.answer,/Cash \+ Card combined · INR 42\.00\. All methods · INR 62\.00/);
@@ -48791,4 +48801,23 @@ test('combined sales across tenders remain distinct from a payment breakdown',as
     assert.equal(result.intent,'recorded_total',q+' '+result.answer);
     assert.equal(result.period,'today');
   }
+});
+
+test('calendar and expense qualifiers preserve the requested sales basis across languages',async t=>{
+  const assistant=require('../../src/services/ask-posnic.service');
+  assert.equal(assistant.activityPeriod('நேத்து விற்பனை எவ்வளவு?',null),'yesterday');
+  assert.equal(assistant.activityPeriod('நேத்து இன்று',null),undefined);
+  assert.equal(assistant.expenseBasis('How much profit did we make before bills?'),'gross_profit');
+  assert.equal(assistant.expenseBasis('Profit today excluding shop bills'),'gross_profit');
+  assert.equal(assistant.expenseBasis('Profit today before bills over 500'),undefined);
+  const ai=require('../../src/services/ai.service');
+  t.mock.method(ai,'ask',async()=>({status:true,data:{text:JSON.stringify({toolUse:{
+    name:'report',input:{report:'total',period:'today'}}})}}));
+  const day=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
+  await db.collection('branches').updateOne({_id:branch},{$set:{time_zone:'Asia/Kolkata',currency:'INR',currencyDigits:2}});
+  await db.collection('sales').insertMany([10,33].map((sales_total,i)=>({...scope,sale_process:'Add',
+    payment_status:'Paid',payment_mode:'Cash',sales_total,items_total:sales_total,date:day.clone().subtract(i,'day').toDate()})));
+  const result=await ask('நேத்து முழுக்க எல்லா முறையிலும் சேர்த்து மொத்த விற்பனை எவ்வளவு?');
+  assert.equal(result.period,'yesterday',result.answer);
+  assert.match(result.answer,/INR 33\.00/);
 });

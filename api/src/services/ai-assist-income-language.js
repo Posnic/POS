@@ -17,6 +17,9 @@ function earningsRatio(text) {
 const expenseQualifier=/\b(before|after|ahead of)\s+(?:(?:paying|deducting|subtracting|taking out|any|all|the|our|my|other|recorded)\s+)*(?:(?:operating|business|shop|store|running|cash book|cashbook)\s+(?:costs?|expenses?|overheads?)|expenses?|overheads?)\b/gu;
 function expenseBasis(question) {
   const text=question.normalize('NFC').toLowerCase().replace(/[-\s]+/gu,' ')
+    // Bare plural bills at the end of an expense qualifier refer to
+    // overheads. Leave numbered bills and customer bills to receipt lookup.
+    .replace(/\b(?:before|not counting|excluding) (?:our |the )?(?:operating |shop |store )?bills(?=[?!.]*$)/,'before expenses')
     // Keep the direction and the cost noun together for spoken clauses.
     .replace(/\b(before|after) (?:(?:we|i|you|they) (?:take|took|deduct|deducted|subtract|subtracted|pay|paid|account for|accounted for)|taking|accounting for|factoring in) (?=(?:(?:any|the|our|all|recorded|operating|business|store|shop|running) )*(?:expenses?|overheads?|costs?)\b)/g,'$1 ')
     .replace(/\b(?:(?:stock|inventory) costs?|cost of goods(?: sold)?|paying for (?:the )?(?:stock|merchandise))\b/g,'cogs');

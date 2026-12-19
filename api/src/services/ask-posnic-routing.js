@@ -851,7 +851,10 @@ async function clarify(question, kind, context, ask = ai.ask) {
       require('./ask-posnic-scheduled-financials').tenderPair(question)) {
     const request=question.trim().toLowerCase().replace(/\s+/g,' ').replace(/[?.!]+$/,'')
       .replace(/^(?:please )?(?:what['’]?s |what is |show (?:me )?|give me |calculate )?(?:the )?/,'');
-    const scoped=/^(?:total|overall|combined|sum of) (?:cash|cards?|upi) *(?:and|n|&|\+) *(?:cash|cards?|upi) (?:sales|payments|revenue) (?:for )?(today|yesterday|(?:this|last) (?:week|month|year))(?: (so far|up (?:til|till|until|to) now))?$/.exec(request.replace(/ so far today$/,' today so far'));
+    // Also accept the tender pair after the calendar window. Keep this
+    // anchored so a named cashier, exclusions or another day cannot be dropped.
+    const trailing=/^(?:total|overall|combined|sum of) (?:take|takings|sales|payments|revenue) (?:for )?(today|yesterday|(?:this|last) (?:week|month|year))( so far)?,? (?:from |for )?(?:both )?(?:cash|cards?|upi) *(?:and|n|&|\+) *(?:cash|cards?|upi)(?: both| combined| together)?$/.exec(request);
+    const scoped=trailing || /^(?:total|overall|combined|sum of) (?:cash|cards?|upi) *(?:and|n|&|\+) *(?:cash|cards?|upi) (?:sales|payments|revenue) (?:for )?(today|yesterday|(?:this|last) (?:week|month|year))(?: (so far|up (?:til|till|until|to) now))?$/.exec(request.replace(/ so far today$/,' today so far'));
     if (scoped && (!scoped[2] || /^(?:today|this )/.test(scoped[1]))) {
       const period=reportWindow(scoped[1],null);
       if(period)return {tool:{intent:reportCapabilities.salesByTender.intent,period}};
