@@ -21,7 +21,7 @@ beforeEach(() => {
   sales.getBranchById.mockResolvedValue({ whatsapp_auto_receipt: true });
   CustomerRepository.mockImplementation(() => ({
     findById: async () => ({ phone: '+447700900123' }),
-    findByPhone: async () => null,
+    hasOtherReceiptRecipient: async () => false,
   }));
   sales.getSaleForPdf.mockResolvedValue({ _id: 'sale', branch_id: 'outlet', sales_id: 'INV/1' });
 });
@@ -96,11 +96,10 @@ test.each(['missing', 'shared', 'changed', 'another owner', 'disabled'])(
         phone: condition === 'changed' ? '+447700900124' : '+447700900123',
         allow_shared_phone: condition === 'shared',
       },
-      findByPhone: async (pattern, exclude) => {
+      hasOtherReceiptRecipient: async (digits, exclude) => {
         expect(exclude).toBe('buyer');
-        expect(pattern.test('+44 (7700) 900-123')).toBe(true);
-        expect(pattern.test('+4477009001234')).toBe(false);
-        return condition === 'another owner' ? { _id: 'second' } : null;
+        expect(digits).toBe('447700900123');
+        return condition === 'another owner';
       },
     }));
     await expect(receipt.prepare('sale', 'outlet', { recipient: '447700900123' })).rejects.toThrow('recipient');

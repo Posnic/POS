@@ -1239,9 +1239,20 @@ Deferred creation still uses the customer fields configured for checkout.
 The sale service remains responsible for first-commit eligibility. Before PDF
 generation the API verifies the paid sale, live branch policy, customer access
 and current number. It also checks for another active customer using the same
-international number in this tenant, including legacy punctuation. That lookup
-runs outside the payment response and may scan tenant records. Measure on a
-large shop before enabling broadly. Manual PDF preview is independent.
+international number in this tenant, including legacy punctuation. This runs
+outside the payment response. A nonunique license and phone index is built
+on first use per database. A failed index build falls back to the same query.
+The query bounds the first possible separator without changing stored phone
+numbers. Shops with many identically formatted legacy prefixes may still
+scan many keys. Manual PDF preview is independent.
+
+Run node --test api/tests/unit/services/receipt-contact.integration.cjs with
+POSNIC_CONTACT_BENCH=1 for a local 100,000-contact comparison of the previous
+query and current implementation. It measures the first call separately,
+then 20 warm reads. The dataset uses 10% spaced international numbers.
+Indexes are local database infrastructure. No sync field, backfill or new
+Gateway or agent lane is required. Existing sync updates and tombstones are
+checked at read time. Never queue contact scans or sends for other tills.
 
 Use the paired API first. Existing customers and sales carry the number via
 their existing sync lanes. There is no new replicated command. Never replay

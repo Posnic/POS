@@ -28,11 +28,7 @@ async function prepare(saleId, branchId, { publish = true, recipient, revision }
     const current = require('./automatic-receipt').recipient(branch, sale, buyer);
     if (!buyer || !current || current !== recipient)
       throw new Error('The receipt recipient is no longer available.');
-    // Only validated international digits reach this pattern. Match legacy
-    // formatting too, without inferring a country code for local numbers.
-    const separator = '[ ()-]*';
-    const shared = new RegExp('^' + separator + '\\+' + separator + current.split('').join(separator) + separator + '$');
-    if (await customers.findByPhone(shared, sale.customer_id))
+    if (await customers.hasOtherReceiptRecipient(current, sale.customer_id))
       throw new Error('The receipt recipient uses a shared phone.');
   }
   const { PassThrough } = require('stream');

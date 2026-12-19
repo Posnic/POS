@@ -86,6 +86,43 @@ class CustomerRepository extends BaseModel {
     });
   }
 
+  // The original record may not carry the shared flag. Check the whole
+  // license, including customers who are only visible at another outlet.
+  async hasOtherReceiptRecipient(digits, excludeId) {
+    const license = BaseModel.license;
+    if (!license || !excludeId || typeof digits !== 'string' || !/^[1-9]\d{7,14}$/.test(digits))
+      throw new Error('Receipt contact is unavailable.');
+    const collection = await this.getCollection(this.collectionName);
+    await require('../db/ensure-index').ensureIndexOnce(
+      collection, { license: 1, phone: 1 }, { name: 'customer_phone_by_license' }
+    );
+    // Every matching value is either canonical or starts with a canonical
+    // prefix followed by its first separator. Bound those ranges so the
+    // formatting check does not scan all the shop's canonical phone keys.
+    const phone = '+' + digits;
+    const candidates = [{ phone }];
+    for (let i = 0; i <= phone.length; i++) {
+      const prefix = phone.slice(0, i);
+      // Space, parentheses and hyphen sort before digits. Skip the leading
+      // plus itself at position zero or we would scan every E.164 number.
+      if (i === 0) {
+        candidates.push({ phone: { $gte: ' ', $lt: '+' } }, { phone: { $gte: '-', $lt: '.' } });
+      } else {
+        candidates.push({ phone: { $gte: prefix + ' ', $lt: prefix + '.' } });
+      }
+    }
+    const separator = '[ ()-]*';
+    const match = new RegExp('^' + separator + '\\+' + separator + digits.split('').join(separator) + separator + '$');
+    const other = await collection.findOne({
+      license,
+      _id: { $ne: new ObjectId(excludeId) },
+      is_deleted: { $ne: true },
+      $or: candidates,
+      phone: match,
+    }, { projection: { _id: 1 }, collation: { locale: 'simple' } });
+    return !!other;
+  }
+
   /**
    * Find customer by phone
    */
