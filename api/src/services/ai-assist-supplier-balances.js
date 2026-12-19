@@ -326,7 +326,7 @@ async function fromChat(req, question, prefs, payment) {
       data.answer = data.summary =
         'Purchase ' + invoice + ' has a return credit of ' + currency + ' ' + credit +
         '. The remaining balance is ' + currency + ' ' + due +
-        '. AI Assist cannot record payments on credited purchases. No payment was recorded.';
+        '. Check the return and payment records in Purchases before recording another payment. No payment was recorded.';
       view.rows = [rows[index]];
       view.orderIds = [ids[index]];
       view.note = 'Open the purchase number to review the return and payment history.';
@@ -363,7 +363,10 @@ async function fromChat(req, question, prefs, payment) {
       delete data.presentation;
     } else {
       data.answer = data.summary =
-        'Review the selected purchase. This records a payment already made and does not transfer money.';
+        (Number(rows[index][5]) > 0
+          ? 'After the return credit of ' + rows[index][2] + ' ' + rows[index][5] +
+            ', the remaining balance is ' + rows[index][2] + ' ' + rows[index][6] + '. '
+          : '') + 'Review the selected purchase. This records a payment already made and does not transfer money.';
       view.rows = [rows[index]];
       view.orderIds = [ids[index]];
       view.note = 'Enter the new payment and its reference, then review the remaining balance.';
@@ -422,7 +425,48 @@ function mayRecord(req, prefs) {
   );
 }
 
+// A legacy credit may be visible in reports without enough detail to settle.
+// Require the posted return lines, balance split and merchandise total to agree.
+function creditedTotal(doc, policy) {
+  if (doc.receiving_status !== 'PartialReturn' || doc.stock_movement_pending ||
+      !Array.isArray(doc.items_return) || !doc.items_return.length ||
+      policy.currencyDigits > 2) return null;
+  const minor = (value) => {
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return null;
+    const units = money.toMinor(value, policy);
+    return Number.isSafeInteger(units) && money.fromMinor(units, policy) === value ? units : null;
+  };
+  try {
+    const value = reconcile(doc, policy);
+    if (!value || !value.credit || minor(doc.paid_amount) !== value.paid ||
+        minor(doc.balance) !== value.remaining || minor(doc.due_amount) !== value.remaining ||
+        minor(doc.items_return_total) !== value.credit) return null;
+    const merchandise = minor(doc.items_total);
+    const charges = minor(doc.additional_charges_total ?? 0);
+    const net = value.original - value.credit;
+    if (!merchandise || charges === null || merchandise + charges !== net) return null;
+    const ids = new Set();
+    for (const { returnArray: event } of doc.items_return) {
+      const id = String(event.returnObjId);
+      if (!ObjectId.isValid(id) || ids.has(id) || event.excess_credit !== 0 ||
+          !Array.isArray(event.returnValue) || !event.returnValue.length) return null;
+      ids.add(id);
+      let sum = 0;
+      for (const line of event.returnValue) {
+        const amount = minor(line.total_amount);
+        if (!amount) return null;
+        sum += amount;
+      }
+      if (sum !== minor(event.applied_to_balance)) return null;
+    }
+    return money.fromMinor(net, policy);
+  } catch {
+    return null;
+  }
+}
+
 function canSettle(doc, policy) {
+  if (doc.receiving_status === 'PartialReturn') return creditedTotal(doc, policy) !== null;
   // The existing paid-total endpoint accepts amounts in hundredths at most.
   return (
     ['Open', 'Received', 'Partial'].includes(doc.receiving_status) &&
@@ -458,6 +502,8 @@ const identityFields = [
   'currency_symbol',
   'receiving_status',
   'items_return',
+  'items_return_total',
+  'stock_movement_pending',
   'invoice_total_mismatch',
   'status',
   'is_deleted',
@@ -645,6 +691,8 @@ async function confirm(req, res) {
   req.assistSupplierPayment = {
     fingerprint: claim.fingerprint,
     verify: fingerprint,
+    creditedTotal: (doc) => creditedTotal(doc, money.snapshot(doc)),
+    expectedDue: claim.due,
     approvalFilter,
     eventId: claim.jti,
     settled: (invoice) => settled(invoice, claim),

@@ -32964,6 +32964,23 @@ test('pending supplier balances reconcile paid totals, credits and unknown purch
   assert.equal(refreshed.intent,'supplier_balances',refreshed.answer);
   assert.deepEqual(refreshed.presentation.rows[refreshed.presentation.orderIds.indexOf(id)].slice(3,7),['142.50','40.00','27.50','75.00']);
   assert.deepEqual(await bill(),returned);
+  await db.collection('ask_posnic_preferences').updateOne({license:String(license)},
+    {$set:{allowed_actions:['supplier_payment']}},{upsert:true});
+  const paymentView=await ask(question);
+  const reviewPayment=reference=>post('supplier-payments/review',{
+    id,signature:paymentView.scope.signature,reference,amount:'25.50'});
+  const part=await reviewPayment('FREIGHT-1'),alternative=await reviewPayment('FREIGHT-2');
+  assert.deepEqual([part.paid,part.due],['65.50','49.50']);
+  await post('supplier-payments/confirm',{token:part.token});
+  await post('supplier-payments/confirm',{token:alternative.token},{status:409});
+  await post('supplier-payments/status',{token:part.token});
+  const applied=await bill();
+  assert.deepEqual([applied.total_amount,applied.items_total,applied.additional_charges_total,
+    applied.balance,applied.paid_amount,applied.payment_history.length],[142.5,110,5,49.5,65.5,2]);
+  assert.deepEqual(applied.items_return,returned.items_return);
+  const updated=await ask(question);
+  assert.deepEqual(updated.presentation.rows[updated.presentation.orderIds.indexOf(id)].slice(3,7),
+    ['142.50','65.50','27.50','49.50']);
   await invoices.deleteMany(scope);
   const empty=await ask('List unpaid vendor invoices');
   assert.deepEqual(empty.presentation.rows,[]);
@@ -33144,6 +33161,21 @@ test('parallel supplier credits reconcile payments, stock and balances at each o
   await all(async s=>assert.equal((await s.confirm()).status,'completed'));
   const returned=await verify('returned');
   await all(async s=>{
+    const invoice=returned[s.i].receivings[0];
+    const filter={_id:invoice._id};
+    const prompt='Record a supplier payment of 5 for purchase BILL-TEA';
+    const proposal=await s.send('ask',{question:prompt});
+    s.selection={prompt,answer:proposal.answer};
+    assert.equal(proposal.presentation.openPayment,true,proposal.answer);
+    const due=s.total-s.deposit-s.increment-2*s.cost;
+    const preview=(amount,status=200)=>s.send('supplier-payments/review',{
+      id:s.id,signature:proposal.scope.signature,reference:'TX-NET',amount:amount.toFixed(2)},status);
+    await preview(due+0.01,400);
+    const stale=await preview(5);
+    assert.equal(stale.due,(due-5).toFixed(2));
+    // A missing split blocks both the existing approval and any new review.
+    await db.collection('receivings').updateOne(filter,{$unset:{'items_return.0.returnArray.excess_credit':''}});
+    await s.send('supplier-payments/confirm',{token:stale.token},409);
     const blocked=await s.send('ask',{question:'Record a supplier payment of 5 for purchase BILL-TEA'});
     const expected=proof.find(row=>row.stage==='returned' && row.outlet===s.i);
     assert.ok(blocked.answer.includes('return credit of INR '+expected.amounts[2]),blocked.answer);
@@ -33157,6 +33189,7 @@ test('parallel supplier credits reconcile payments, stock and balances at each o
     const list=await s.send('ask',{question:'Record a supplier payment'});
     assert.match(list.answer,/No purchase shown is eligible/);
     assert.deepEqual(list.presentation.paymentRows,[false]);
+    await db.collection('receivings').updateOne(filter,{$set:{items_return:invoice.items_return}});
     const dup=await db.collection('receivings').insertOne({...s.local,receiving_id:'bill-tea',date:new Date(),
       supplier_name:'Other',currencyCode:'INR',receiving_status:'Received',paid_amount:100,total_amount:100,
       items_total:100,balance:0,payment_status:'paid'});
@@ -33167,6 +33200,42 @@ test('parallel supplier credits reconcile payments, stock and balances at each o
   });
   await all(s=>s.confirm(400));
   assert.deepEqual(await capture(),returned);
+  await all(async s=>{
+    const report=await s.balances();
+    const due=s.total-s.deposit-s.increment-2*s.cost;
+    const review=await s.send('supplier-payments/review',{id:s.id,signature:report.scope.signature,
+      reference:'TX-NET',amount:due.toFixed(2)});
+    assert.equal(review.due,'0.00');
+    assert.equal(review.paid,(s.total-2*s.cost).toFixed(2));
+    s.settle=status=>s.send('supplier-payments/confirm',{token:review.token},status);
+    s.status=()=>s.send('supplier-payments/status',{token:review.token});
+  });
+  await all(s=>s.permit(false));
+  await all(s=>s.settle(403));
+  assert.deepEqual(await capture(),returned);
+  await all(s=>s.permit(true));
+  await all(s=>s.settle());
+  const settled=await capture();
+  await all(s=>s.settle());
+  await all(s=>s.status());
+  assert.deepEqual(await capture(),settled);
+  for(const s of stores){
+    const {i,total,cost,deposit,increment}=s;
+    const [bill]=settled[i].receivings;
+    const original=returned[i].receivings[0];
+    assert.equal(bill.receiving_status,'PartialReturn');
+    assert.equal(bill.total_amount,total);
+    assert.equal(bill.paid_amount,total-2*cost);
+    assert.deepEqual([bill.due_amount,bill.balance,bill.payment_status],[0,0,'paid']);
+    assert.deepEqual(bill.payment_history.slice(0,1),original.payment_history);
+    assert.equal(bill.payment_history.length,2);
+    const last=bill.payment_history[1];
+    assert.deepEqual([last.reference,last.previous_paid,last.paid,last.due],['TX-NET',deposit+increment,total-2*cost,0]);
+    assert.deepEqual(bill.items_return,original.items_return);
+    for(const key of ['items','stocklogs','transaction'])assert.deepEqual(settled[i][key],returned[i][key]);
+    proof.push({...s.selection,stage:'settled',company:i===2?'B':'A',outlet:i,total,credit:2*cost,previous:last.previous_paid,
+      paid:last.paid,due:last.due,reference:last.reference,history:bill.payment_history.length,stock:settled[i].items[0].available_quantity});
+  }
   if(process.env.LEDGER_PROOF)fs.writeFileSync(process.env.LEDGER_PROOF,JSON.stringify(proof.sort((a,b)=>a.outlet-b.outlet),null,2));
 });
 

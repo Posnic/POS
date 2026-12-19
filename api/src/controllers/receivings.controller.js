@@ -257,17 +257,28 @@ class ReceivingsController extends BaseController {
       }
       if (review && review.verify(invoice) !== review.fingerprint)
         return this.error(res, 'Purchase changed. Review the supplier payment again.', 409);
-      const total = invoice.total_amount;
-      if (!['Open','Partial','Received'].includes(invoice.receiving_status) ||
+      // A credited purchase needs an approved snapshot of the return ledger.
+      // Keep the original gross invoice intact for returns and audit history.
+      const credited = invoice.receiving_status === 'PartialReturn';
+      const total = credited ? review?.creditedTotal(invoice) : invoice.total_amount;
+      const noReturns = invoice.items_return == null ||
+        (Array.isArray(invoice.items_return) && invoice.items_return.length === 0);
+      const eligible = credited
+        ? paid > invoice.paid_amount
+        : noReturns && ['Open','Partial','Received'].includes(invoice.receiving_status);
+      if (!eligible ||
           typeof total !== 'number' || !Number.isFinite(total) || invoice.invoice_total_mismatch ||
           paid > total || prior.length !== revision)
         return this.error(res, 'Refresh and verify the invoice total and payment history', 409);
       const due = (Math.round(total * 100) - Math.round(paid * 100)) / 100;
+      if (review && due !== review.expectedDue)
+        return this.error(res, 'The amount due changed. Review the supplier payment again.', 409);
       const at = new Date();
       const entry = { paid, due, reference: referenceText, at, user_id: req.user._id || req.user.id,
         ...(review ? {assist_payment:review.eventId} : {}), previous_paid: invoice.paid_amount ?? null };
       const result = await invoices.updateOne({
-        ...filter, receiving_status: invoice.receiving_status, total_amount: total,
+        ...filter, receiving_status: invoice.receiving_status, total_amount: invoice.total_amount,
+        items_return: invoice.items_return ?? null,
         ...(review && review.approvalFilter(invoice)),
         updated_date: invoice.updated_date ?? null, paid_amount: invoice.paid_amount ?? null,
         payment_history: invoice.payment_history ?? null,
