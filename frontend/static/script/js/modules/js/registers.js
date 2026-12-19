@@ -587,14 +587,33 @@ PosnicPro.registers = {
             $('#delete_denomination_modal').modal('hide');
             $("#delete").attr('disabled', true).css({"cursor": 'not-allowed', "color": '#d8d3d3', "border-color": '#d8d3d3'});
         } else {
-            $('#delete_denomination_modal').modal('show');
+            $('#delete_denomination_modal').data('session', PosnicPro.registers.reviewedSession)
+                .one('shown.bs.modal', function () {
+                    $(this).find('.modal-footer [data-dismiss]').trigger('focus');
+                }).one('hidden.bs.modal', function () {
+                    const trigger = $('#updateDenominationBtn + button:enabled:visible');
+                    (trigger.length ? trigger : $('#saveDenominationBtn:enabled:visible')).trigger('focus');
+                }).modal('show');
         }
     },
+    // Other dashboard panels also write PosnicPro.record_id. A count
+    // belongs only to the drawer whose summary the cashier reviewed.
+    denominationSessionReady: function () {
+        const session = PosnicPro.registers.reviewedSession;
+        if (session && session === PosnicPro.local.get('cash_register_id')) return true;
+        PosnicPro.alert('error', PosnicPro.i18n.t('lang_the_register_changed_reload_cash_register', 'The register changed. Reload Cash Register before closing.'));
+        return false;
+    },
     deleteDenominationConfirmed: function () {
+        if (!PosnicPro.registers.denominationSessionReady() ||
+            $('#delete_denomination_modal').data('session') !== PosnicPro.registers.reviewedSession) {
+            $('#delete_denomination_modal').modal('hide');
+            return false;
+        }
         var params = {
             url: 'registers/deleteCashDenomination',
             data: JSON.stringify({
-                id: PosnicPro.record_id
+                id: PosnicPro.registers.reviewedSession
             })
         };
         PosnicPro.delete(params, function (response) {
@@ -1046,7 +1065,7 @@ PosnicPro.registers = {
         var params = {
             url: url,
             data: {
-                id: PosnicPro.record_id
+                id: PosnicPro.registers.reviewedSession
             }
         };
         PosnicPro.get(params, function (response) {
@@ -1094,7 +1113,7 @@ PosnicPro.registers = {
             };
         }).get(denom_detail);
         var register_data = {
-            register_id: PosnicPro.record_id
+            register_id: PosnicPro.registers.reviewedSession
         };
         var denom_data = {
             denomination_values: denom_detail
@@ -1312,6 +1331,7 @@ PosnicPro.registers.updateRegisterDenomTotal = function() {
 };
 
 PosnicPro.registers.saveDenominationData = function() {
+    if (!PosnicPro.registers.denominationSessionReady()) return false;
     // Prepare denomination data in API format
     let denomData = [];
     for (let denom in PosnicPro.registers.registerDenominationCounts) {
@@ -1329,7 +1349,7 @@ PosnicPro.registers.saveDenominationData = function() {
         method: 'POST',
         url: 'registers/registerDenomsubmit',
         data: JSON.stringify({
-            register_id: PosnicPro.record_id,
+            register_id: PosnicPro.registers.reviewedSession,
             denomination_values: denomData
         })
     };
@@ -1347,6 +1367,7 @@ PosnicPro.registers.saveDenominationData = function() {
 };
 
 PosnicPro.registers.updateDenominationData = function() {
+    if (!PosnicPro.registers.denominationSessionReady()) return false;
     // Prepare denomination data in API format
     let denomData = [];
     for (let denom in PosnicPro.registers.registerDenominationCounts) {
@@ -1364,7 +1385,7 @@ PosnicPro.registers.updateDenominationData = function() {
         method: 'POST',
         url: 'registers/registerDenomsubmit',
         data: JSON.stringify({
-            register_id: PosnicPro.record_id,
+            register_id: PosnicPro.registers.reviewedSession,
             denomination_values: denomData
         })
     };

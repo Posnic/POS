@@ -533,6 +533,53 @@ test(
       assert.equal(await foreign.collection('cashregister').countDocuments({_id:activeKey}),0);
       console.log('PASS cash refund in current and prior shifts, net 25 after replay, closed shift unchanged');
 
+      // The register can be idle for an entire count. Sync must pick up
+      // edits without relying on a later sale, cash movement or close.
+      const counts = new RegisterRepository({
+        getCollection: async () => sessions, user: { _id: shift.userId },
+        branchId: shift.branchId, licenseId: shift.licenseId,
+      });
+      const counter = { register_id: String(activeId), lock_device_id: 'A' };
+      const countInput = n => ({
+        ...counter, denomination_values: [{ cash: '0.5', value: String(n), amount: String(n / 2) }],
+      });
+      for (const n of [1, 3, 0]) {
+        const beforeCount = await sessions.findOne({ _id: activeId });
+        if (n === 3) {
+          assert.equal((await counts.deleteCashDenominationModel({ ...counter, lock_device_id: 'B' })).statusCode, 409);
+          assert.equal((await counts.registerDenomsubmitModel({ ...countInput(8), lock_device_id: 'B' })).statusCode, 409);
+          assert.deepEqual(await sessions.findOne({ _id: activeId }), beforeCount);
+          // Offline edit followed by the same submission after losing a reply.
+          assert.equal((await counts.registerDenomsubmitModel(countInput(n))).status, true);
+          const offline = await b.collection('cashregister').findOne({ _id: activeKey });
+          assert.equal(offline.cashDenomDetail[0][0][0].value, '1');
+        }
+        const result = n ? await counts.registerDenomsubmitModel(countInput(n))
+          : await counts.deleteCashDenominationModel(counter);
+        assert.equal(result.status, true, JSON.stringify(result));
+        const latest = await sessions.findOne({ _id: activeId });
+        assert.ok(latest.updated_date > beforeCount.updated_date);
+        await pushCollection(a, sa, cfg('a'), 'cashregister');
+        await pullCollection(b, sb, cfg('b'), 'cashregister');
+        const firstPull = await b.collection('cashregister').findOne({ _id: activeKey });
+        assert.deepEqual(firstPull.cashDenomDetail, (await a.collection('cashregister').findOne({ _id: activeKey })).cashDenomDetail);
+        await sb.setPullSince('cashregister', null);
+        await pullCollection(b, sb, cfg('b'), 'cashregister');
+        await pullCollection(foreign, sf, cfg('foreign'), 'cashregister');
+        for (const database of [a, cloud, b]) {
+          const session = await database.collection('cashregister').findOne({ _id: activeKey });
+          assert.equal(session.cashDenomDetail?.length, n ? 1 : 0, database.databaseName + ' count ' + n);
+          if (n) {
+            const [snapshot] = session.cashDenomDetail;
+            assert.equal(String(snapshot.remove_id), String(activeId));
+            assert.deepEqual(snapshot[0], countInput(n).denomination_values);
+          }
+          assert.equal(repository._expectedCashAtClose(session), 25);
+        }
+        assert.equal(await foreign.collection('cashregister').countDocuments({ _id: activeKey }), 0);
+        console.log('PASS independent count, replay and scope', n);
+      }
+
       const creditScope = { branch_id: branch, license, customer_id: buyer, customer_name: 'Credit test' };
       const balance = async name => {
         BaseModel.database = apiClient.db(name);

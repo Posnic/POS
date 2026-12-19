@@ -66,9 +66,54 @@ module.exports=async({page,db,recorded,capture,compact,fixture,key,mode})=>{
         await page.reload();
         await page.waitForSelector('#register-count-1',{visible:true,timeout:8000});
         assert.equal(await page.$eval('#denomTotal',el=>el.textContent),'1.00');
-        await page.$eval('#register_render_amount',el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+        await page.$eval('#updateDenominationBtn',el=>el.scrollIntoView({block:'start',behavior:'instant'}));
         await capture('pad-saved');
+        // A different dashboard panel can become current after the summary loads.
+        await page.evaluate(id=>{PosnicPro.record_id=id;},String(recorded._id));
         console.log('PASS save, persisted register snapshot and reload retained count 1 and total 1.00');
+        await page.click('#register-denom-btn-1');
+        assert.equal(await page.$eval('#denomTotal',el=>el.textContent),'2.00');
+        assert.ok(await page.$eval('#updateDenominationBtn',button=>{
+            const r=button.getBoundingClientRect();
+            return button.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+        }),'Update must be clear of the sticky header');
+        const updated=page.waitForResponse(r=>new URL(r.url()).pathname==='/registers/registerDenomsubmit',{timeout:6000});
+        if(compact)await page.tap('#updateDenominationBtn');
+        else await page.click('#updateDenominationBtn');
+        const reply=await updated;
+        const request=reply.request();
+        assert.equal(JSON.parse(request.postData()).register_id,String(current._id));
+        assert.ok(request.headers()['x-device-id']===(await saved).request().headers()['x-device-id']);
+        assert.equal(reply.status(),200);
+        const snapshot=()=>db.collection('cashregister').findOne({_id:current._id});
+        const changed=await snapshot();
+        assert.equal(changed.cashDenomDetail.length,1);
+        assert.equal(changed.cashDenomDetail[0][0][0].amount,'2');
+        assert.ok(changed.updated_date>current.updated_date);
+        await page.click('button[onclick*="registers.deleteCashcalculation"]');
+        const confirm='#delete_denomination_modal button[onclick*="deleteDenominationConfirmed"]';
+        await page.waitForSelector(confirm,{visible:true,timeout:4000});
+        const cancel='#delete_denomination_modal .modal-footer [data-dismiss]';
+        await page.waitForSelector(cancel+':focus',{timeout:4000});
+        await capture('pad-delete');
+        await key('Enter');
+        await page.waitForSelector('button[onclick*="registers.deleteCashcalculation"]:focus',{timeout:4000});
+        assert.equal(await page.$('#delete_denomination_modal.show'),null);
+        assert.deepEqual((await snapshot()).cashDenomDetail,changed.cashDenomDetail);
+        await page.click('button[onclick*="registers.deleteCashcalculation"]');
+        await page.waitForSelector(cancel+':focus',{timeout:4000});
+        const removed=page.waitForResponse(r=>new URL(r.url()).pathname==='/registers/deleteCashDenomination',{timeout:6000});
+        await page.click(confirm);
+        assert.equal((await removed).status(),200);
+        const cleared=await snapshot();
+        assert.deepEqual(cleared.cashDenomDetail,[]);
+        assert.ok(cleared.updated_date>changed.updated_date);
+        await page.reload();
+        await page.waitForSelector('#saveDenominationBtn:enabled',{visible:true,timeout:10000});
+        assert.equal(await page.$eval('#denomTotal',el=>el.textContent),'0.00');
+        await page.$eval('#register_render_amount',el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+        await capture('pad-empty');
+        console.log('PASS updated 2, confirmed delete, reloaded empty 0.00 and Save available');
         return;
     }
     if(mode==='previous'||mode==='shift'){

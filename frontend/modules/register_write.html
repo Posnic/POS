@@ -115,26 +115,24 @@
 
 
 <!-- start Delete Tax modal -->
-<div class="modal fade close_on_esc" id="delete_denomination_modal" tabindex="-1" role="dialog" aria-hidden="true">
-    <div class="modal-dialog" role="document">
+<div class="modal fade close_on_esc" id="delete_denomination_modal" tabindex="-1" role="dialog" aria-labelledby="denomination-delete-title" aria-describedby="denomination-delete-message" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered" role="document">
         <div class="modal-content">
             <div class="modal-header">
-                <h5 class="modal-title"><lang class="lang_delete_denomination_details">Delete Denomination Details</lang></h5>
+                <h5 class="modal-title" id="denomination-delete-title"><lang class="lang_delete_denomination_details">Delete Denomination Details</lang></h5>
                 <button type="button" class="close" data-dismiss="modal" aria-label="Close" data-t-aria-label="lang_close_title">
                     <span aria-hidden="true"><lang class="lang_text">&times;</lang></span>
                 </button>
             </div>
-            <div class="modal-body">
-                <div class="row justify-content-center">
-                    <h6><lang class="lang_are_you_sure_you_want_to_delete_this_detai">Are you sure you want to delete this details </lang>?</h6>
-                </div>
+            <div class="modal-body" id="denomination-delete-message">
+                <lang class="lang_are_you_sure_you_want_to_delete_this_recor">Are you sure you want to delete this record</lang>?
             </div>
             <div class="modal-footer">
-                <button type="button" class="btn btn-outline-danger" data-dismiss="modal">
-                    <lang class="lang_close_title"> <i class="feather icon-x-circle mr-2"></i>Close </lang>
+                <button type="button" class="btn btn-outline-secondary" data-dismiss="modal">
+                    <lang class="lang_cancel_title">Cancel</lang>
                 </button>
-                <button type="button" onclick="PosnicPro.registers.deleteDenominationConfirmed();"
-                        class="btn btn-outline-primary"><i class="feather icon-send mr-2"></i><lang class="lang_yes_title"> Proceed </lang>
+                <button type="button" onclick="PosnicPro.registers.deleteDenominationConfirmed();" class="btn btn-danger">
+                    <lang class="lang_delete">Delete</lang>
                 </button>
             </div>
         </div>

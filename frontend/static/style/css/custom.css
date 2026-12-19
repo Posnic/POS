@@ -3134,6 +3134,25 @@ input:checked + .slider:before {
 }
 
 /* Keep currency amounts together and leave room for two count buttons. */
+#register_render_amount button,
+#saveDenominationBtn,
+#updateDenominationBtn,
+#updateDenominationBtn + button {
+    scroll-margin-block-start: 135px;
+}
+#delete_denomination_modal .modal-footer button:focus-visible {
+    outline: 2px solid var(--theme-text-primary);
+    outline-offset: 2px;
+}
+#delete_denomination_modal .modal-footer button,
+#saveDenominationBtn,
+#updateDenominationBtn,
+#updateDenominationBtn + button {
+    min-width: 44px;
+    min-height: 44px;
+    white-space: normal;
+    max-width: 100%;
+}
 #register_render_amount .register-denomination {
     flex: 1 0 7rem;
     min-width: max-content;

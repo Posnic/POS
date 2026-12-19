@@ -1713,27 +1713,36 @@ class RegisterRepository {
     }
   }
 
+  // One count snapshot per register session. Publish the timestamp in the
+  // same write so sync cannot observe an empty intermediate count.
+  async _replaceDenominations(collection, registerId, device, snapshots) {
+    const asId = value => typeof value === 'string' ? new ObjectId(value) : value;
+    const result = await collection.updateOne(
+      {
+        _id: registerId,
+        branch_id: asId(this.model.branchId || BaseModel.currentBranch),
+        license: asId(this.model.licenseId || BaseModel.license),
+        register_status: REGISTER_STATUS.OPENED,
+        current_user_id: this.model.user?._id || BaseModel.loggedUser,
+        lock_device_id: String(device || 'unknown'),
+      },
+      { $set: { cashDenomDetail: snapshots, updated_date: new Date() } }
+    );
+    if (!result.matchedCount) {
+      return {
+        status: false,
+        statusCode: 409,
+        data: '',
+        message: ERROR_MESSAGES.REGISTER_SESSION_LOCKED,
+      };
+    }
+    return null;
+  }
+
   async registerDenomsubmitModel(data) {
     try {
       const collection = await this.model.getCollection('cashregister');
       const registerId = new ObjectId(data.register_id);
-
-      // Remove existing denomination for this register
-      const pullResult = await collection.updateOne(
-        {
-          _id: registerId,
-          register_status: REGISTER_STATUS.OPENED,
-          current_user_id: this.model.user?._id || BaseModel.loggedUser,
-          lock_device_id: String(data.lock_device_id || 'unknown'),
-        },
-        {
-          $pull: {
-            cashDenomDetail: {
-              remove_id: registerId,
-            },
-          },
-        }
-      );
 
       // Convert denomination_values array to object with numeric keys
       // Each denomination should be wrapped in an array for frontend compatibility
@@ -1744,54 +1753,12 @@ class RegisterRepository {
         });
       }
 
-      // Add new denomination data
-      const pushData = {
-        remove_id: registerId,
-        ...denomObject,
-      };
-
-      const pushResult = await collection.updateOne(
-        {
-          _id: registerId,
-          register_status: REGISTER_STATUS.OPENED,
-          current_user_id: this.model.user?._id || BaseModel.loggedUser,
-          lock_device_id: String(data.lock_device_id || 'unknown'),
-        },
-        {
-          $push: {
-            cashDenomDetail: pushData,
-          },
-        }
-      );
-
-      if (!pullResult.matchedCount || !pushResult.matchedCount) {
-        return {
-          status: false,
-          statusCode: 409,
-          data: '',
-          message: ERROR_MESSAGES.REGISTER_SESSION_LOCKED,
-        };
-      }
-
-      // Get the updated denomination data
-      const filters = {
-        _id: registerId,
-      };
-
-      const denomList = await collection
-        .aggregate([{ $match: filters }, { $unwind: '$cashDenomDetail' }])
-        .toArray();
-
-      let denomData = {};
-      if (denomList.length > 0) {
-        denomData = {
-          cashfield: denomList[0].cashDenomDetail,
-        };
-      }
-
+      const snapshot = { remove_id: registerId, ...denomObject };
+      const failure = await this._replaceDenominations(collection, registerId, data.lock_device_id, [snapshot]);
+      if (failure) return failure;
       return {
         status: true,
-        data: denomData,
+        data: { cashfield: snapshot },
         message: 'Cash added successfully',
       };
     } catch (error) {
@@ -1857,36 +1824,8 @@ class RegisterRepository {
 
       const registerId = new ObjectId(rawId);
 
-      // Build filter with branch and license context (mirror PHP model)
-      const filter = {
-        _id: registerId,
-      };
-
-      // Branch context
-      let branchIdToMatch = this.model.branchId || BaseModel.currentBranch;
-      if (typeof branchIdToMatch === 'string' && ObjectId.isValid(branchIdToMatch)) {
-        branchIdToMatch = new ObjectId(branchIdToMatch);
-      }
-      if (branchIdToMatch) {
-        filter.branch_id = branchIdToMatch;
-      }
-
-      // License context
-      let licenseToMatch = this.model.licenseId || BaseModel.license;
-      if (typeof licenseToMatch === 'string' && ObjectId.isValid(licenseToMatch)) {
-        licenseToMatch = new ObjectId(licenseToMatch);
-      }
-      if (licenseToMatch) {
-        filter.license = licenseToMatch;
-      }
-
-      await collection.updateOne(filter, {
-        $pull: {
-          cashDenomDetail: {
-            remove_id: registerId,
-          },
-        },
-      });
+      const failure = await this._replaceDenominations(collection, registerId, data.lock_device_id, []);
+      if (failure) return failure;
 
       return {
         status: true,

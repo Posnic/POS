@@ -770,7 +770,12 @@ describe('RegisterRepository', () => {
       });
       expect(r.status).toBe(true);
       expect(r.message).toBe('Cash added successfully');
-      expect(col.updateOne).toHaveBeenCalledTimes(2);
+      expect(col.updateOne).toHaveBeenCalledTimes(1);
+      const [filter, update] = col.updateOne.mock.calls[0];
+      expect(filter.register_status).toBe(REGISTER_STATUS.OPENED);
+      expect(update.$set.updated_date).toBeInstanceOf(Date);
+      expect(update.$set.cashDenomDetail).toEqual([r.data.cashfield]);
+      expect(r.data.cashfield[1]).toEqual([200]);
     });
     test('returns error on exception', async () => {
       modelMock.getCollection = jest.fn().mockRejectedValue(new Error('fail'));
