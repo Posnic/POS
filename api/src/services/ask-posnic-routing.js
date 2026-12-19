@@ -833,6 +833,18 @@ async function clarify(question, kind, context, ask = ai.ask) {
   const byOperator = /\b(?:cashiers?|staff|employees?|checkout operators?|salespeople|salespersons?)\b/i.test(question);
   const combinedKeys = offeredCommerce(reports);
   const reportAllowed = kind !== 'action' && !composite && !expiryAdvice && !promotionTopic && context.reportAllowed === true && !reconcile && !shopper && !outlook && !allocation && !advisor && !directoryQuery && !byOperator && !spendingTopic && !earningsTopic && !moneyMovement && !merchandiseEarnings && !surplusTopic;
+  // Reuse the payment report's subtotal logic only for standalone, scoped
+  // queries. Leave other filters and multiple periods to the planner.
+  if (reportAllowed && !context.lastReport && Object.hasOwn(reports,'salesByTender') &&
+      require('./ask-posnic-scheduled-financials').tenderPair(question)) {
+    const request=question.trim().toLowerCase().replace(/\s+/g,' ').replace(/[?.!]+$/,'')
+      .replace(/^(?:please )?(?:what['’]?s |what is |show (?:me )?|give me |calculate )?(?:the )?/,'');
+    const scoped=/^(?:total|combined|sum of) (?:cash|cards?|upi) *(?:and|n|&|\+) *(?:cash|cards?|upi) (?:sales|payments|revenue) (?:for )?(today|yesterday|(?:this|last) (?:week|month|year))(?: (so far|up (?:til|till|until|to) now))?$/.exec(request);
+    if (scoped && (!scoped[2] || /^(?:today|this )/.test(scoped[1]))) {
+      const period=reportWindow(scoped[1],null);
+      if(period)return {tool:{intent:reportCapabilities.salesByTender.intent,period}};
+    }
+  }
   // Distinguish a sales measure from a stock balance before offering
   // either report. Never override an employee, product or category filter.
   if (kind !== 'action' && !context.lastReport && !/\d|\b(?:only|except|category|for|supplier|branch|employee|sku|named|compare|versus|forecast|order now|create|buy|update|change|send)\b/i.test(question)) {

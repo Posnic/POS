@@ -998,6 +998,21 @@ test('zero sales and low inventory preserve the requested measure and period',as
   expect((await read('குறைந்த இருப்பு உள்ள பொருட்கள் எவை?')).tool?.intent).toBe('low_stock');
   expect((await read('நேற்று குறைந்த இருப்பு உள்ள பொருட்கள் எவை?')).tool).toBeUndefined();
 });
+test('standalone tender subtotals preserve the period and skip inference without dropping filters',async()=>{
+  for (const [question,period] of [['Whats the total cash n card sales today up til now?','today'],
+    ['Show combined cards + cash revenue for last month','last month'],['Sum of card & cash payments this week so far','this week']]){
+    const ask=jest.fn();
+    const result=await clarify(question,'report',{reportAllowed:true},ask);
+    expect(result.tool).toEqual({intent:'payment_mix',period});
+    expect(ask).not.toHaveBeenCalled();
+  }
+  for (const question of ['Total cash and card sales today for Joe','Total cash and card sales last month so far',
+    'Total cash and card sales today except tea','Total cash and cash sales today']){
+    const result=await clarify(question,'report',{reportAllowed:true},async()=>({status:false}));
+    expect(result.tool).toBeUndefined();
+  }
+});
+
 test('aggregate tender requests and separate tender totals stay distinct',async()=>{
   const read=text=>clarify(text,'report',{reportAllowed:true},async()=>({status:true,data:{text:JSON.stringify({toolUse:{name:'report',input:{report:'salesByTender',period:'today'}}})}}));
   expect((await read('Overall sales across all tenders today')).tool?.intent).toBe('recorded_total');

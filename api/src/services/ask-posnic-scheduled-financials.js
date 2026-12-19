@@ -290,4 +290,4 @@ async function salesDecline(model,previous,current,outlet,threshold) {
     tables:[{title:'Sales by currency',columns:['Currency','Previous','Current','Decline'],rows}]};
 }
 
-module.exports = { paymentGroups, paymentViews, paymentReport, salesDecline, profitGroups, emptyProfit, salesSummary, profitSummary, paymentMetrics };
+module.exports = { tenderPair, paymentGroups, paymentViews, paymentReport, salesDecline, profitGroups, emptyProfit, salesSummary, profitSummary, paymentMetrics };
