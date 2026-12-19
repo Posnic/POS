@@ -28444,6 +28444,28 @@ if(process.env.ASSIST_HANDSET_ROOT)for(const width of [320,390,667,768])test('mo
   fs.writeFileSync(base+'.json',JSON.stringify({width,calls,downloads,csv,errors},null,2));
 });
 
+test('Portuguese zero movement excludes slow sellers and unavailable stock',async()=>{
+  const sold=await item('ONE'),unsold=await item('NONE');
+  await item('EMPTY',{available_quantity:0});
+  const bill={...scope,date:new Date(),sale_process:'Add',payment_status:'Paid'};
+  await db.collection('sales').insertMany([
+    {...bill,items:[{item_id:sold,item_quantity:1}]},
+    {...bill,branch_id:otherBranch,items:[{item_id:unsold,item_quantity:1}]}
+  ]);
+  const {inventoryIntent}=require('../../src/services/ai-assist-report-language');
+  for(const question of ['Quais produtos que temos em estoque não saíram nenhuma unidade hoje?',
+    'Quais itens temos em estoque, mas não venderam uma única unidade hoje?']) {
+    assert.equal(inventoryIntent(question),'no_sale_items');
+    const result=await ask(question);
+    assert.equal(result.intent,'no_sale_items',result.answer);
+    assert.equal(result.period,'today');
+    assert.deepEqual(result.metrics.map(row=>row.label),['Drink NONE']);
+  }
+  for(const question of ['Quais produtos em estoque venderam pouco hoje?',
+    'Quais produtos em estoque não venderam nada hoje na filial Norte?'])
+    assert.equal(inventoryIntent(question),undefined);
+});
+
 test('all recorded stock history includes older sales and refreshes downloads after stock changes',async t=>{
   const ancient=await item('PAST'),never=await item('UNSOLD');
   const date=new Date(Date.now()-900*86400000);
@@ -51614,7 +51636,8 @@ test('spoken sales measures preserve product rank, completed day and zero moveme
   assert.equal(pending.intent,'clarification',pending.answer);
   assert.match(pending.answer,/no sales/);
   assert.equal(pending.period_selection,true);
-  const next=await post('ask',{conversation_id:pending.conversation_id,question:pending.suggestions[0]});
+  assert.deepEqual(pending.suggestions,['Show unsold stock for all time','today','this week','this month','this year']);
+  const next=await post('ask',{conversation_id:pending.conversation_id,question:pending.suggestions[1]});
   assert.equal(next.intent,'no_sale_items',next.answer);
   assert.equal(next.period,'today');
 });
