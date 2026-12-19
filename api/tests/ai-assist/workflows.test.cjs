@@ -8942,21 +8942,24 @@ if(process.env.ASSIST_MEMORY_TRIAL)test('sealed memory trial checks corrections 
   fs.writeFileSync(file,'',{flag:'wx'});
   await db.collection('ask_posnic_preferences').updateOne({license:String(license)},
     {$addToSet:{allowed_actions:'sale_refund'}},{upsert:true});
+  const template=await db.collection('users').findOne({_id:owner});
   for(const c of cases){
+    const actor=new ObjectId(),bearer=jwt.sign({id:String(actor)},secret,{expiresIn:'1h'});
+    await db.collection('users').insertOne({...template,_id:actor});
     const {names,prices,units}=c;
     const ids=await Promise.all(names.map((name,i)=>item('MEM-'+c.id+'-'+i,{name,available_quantity:100,selling_price:prices[i],tax_type:'inclusive'})));
     const total=prices.reduce((sum,p,i)=>sum+p*units[i],0);
     async function checkout(transaction){
-      await call('/api/sales',{method:'POST',body:{billing_transaction_id:transaction,sales_total:total,payment_mode:'Cash',multi_payment:{Cash:total},
+      await call('/api/sales',{method:'POST',bearer,body:{billing_transaction_id:transaction,sales_total:total,payment_mode:'Cash',multi_payment:{Cash:total},
         items:ids.map((id,i)=>({item_id:String(id),item_name:names[i],item_quantity:units[i],
           item_price_total:prices[i]*units[i],sale_inline_item_price:prices[i],tax:0,tax_type:'inclusive'}))}});
       return (await db.collection('sales').findOne({...scope,billing_transaction_id:transaction}))._id;
     }
     const first=await checkout('original-'+c.id);
-    const turn=async(question,conversation_id)=>post('ask',{question,conversation_id});
+    const turn=async(question,conversation_id)=>post('ask',{question,conversation_id},{bearer});
     const start=await turn(c.start);
     const route='receipts/'+first+'/refund-';
-    const preview=reply=>post(route+'preview',{...reply.refund_request,refund_turn:reply.refund_turn});
+    const preview=reply=>post(route+'preview',{...reply.refund_request,refund_turn:reply.refund_turn},{bearer});
     const old=await preview(start);
     const second=await checkout('second-'+c.id);
     const other=await turn(c.interruption);
@@ -8969,11 +8972,11 @@ if(process.env.ASSIST_MEMORY_TRIAL)test('sealed memory trial checks corrections 
       audit:await db.collection('audit_log').countDocuments({entity_id:String(first),'details.return_id':{$exists:true}})});
     const before=await snapshot();
     const reply=await turn(c.question,start.conversation_id);
-    const declined=await post(route+'confirm',{review_id:old.review_id},{status:409,envelope:true});
+    const declined=await post(route+'confirm',{review_id:old.review_id},{bearer,status:409,envelope:true});
     const revised=reply.refund_request?.selection?.length ? await preview(reply) : null;
     const after=await snapshot();
     const summarize=r=>({answer:r.answer,intent:r.intent,receipt:r.receipt_context,selection:r.refund_request?.selection,review:!!r.refund_turn});
-    fs.appendFileSync(file,JSON.stringify({id:c.id,build,seal,question:c.question,ids,first,second,
+    fs.appendFileSync(file,JSON.stringify({id:c.id,build,seal,actor,question:c.question,ids,first,second,
       start:summarize(start),other:summarize(other),distinct:start.conversation_id!==other.conversation_id,
       resumed:reply.conversation_id===start.conversation_id,priorAmount:old.return_amount,stale:{status:409,message:declined.message},
       before,after,...summarize(reply),amount:revised?.return_amount??null})+'\n');
