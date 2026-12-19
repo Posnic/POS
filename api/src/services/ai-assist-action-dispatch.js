@@ -1,4 +1,5 @@
 'use strict';
+const receiptRequest = require('./ai-assist-receipt-request');
 
 // Only server code can register executors. Commands are validated by the planner
 // and parsed a second time by the existing POS domain before a review is created.
@@ -52,8 +53,9 @@ const handlers = {
     if(ref.field==='return'){
       ref.fromModel=true;
       if(typeof review.goods==='string')ref.goods=review.goods;
-      if(!ref.id && /\bmy (?:last|latest|previous|most recent)\b/i.test(question))ref.mine=true;
+      if(receiptRequest.damaged.test(question))ref.damage=true;
     }
+    if(!ref.id && receiptRequest.personal.test(question))ref.mine=true;
     return receipts.propose(req,question,ref,preferences);
   },
   supplier_order: async ({req,question,command,preferences,requirePurchaseAccess,inventoryChat,dashboardController,platform},check)=>{

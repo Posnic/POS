@@ -31,9 +31,10 @@ function wholeReceipt(question) {
   if (hindi.test(text) || tamil.test(text)) return {field:'return'};
 }
 
+const receiptRequest = require('./ai-assist-receipt-request');
 function reference(question) {
-  if (/^(?:(?:please|can you|i want to)\s+)*(?:refund|return|take back)\s+(?:the\s+)?(?:damaged|broken|defective|faulty|spoiled|expired)\s+.+?\s+(?:from|on|of|against)\s+(?:(?:my|the)\s+)?(?:last|latest|previous|most recent)\s+(?:sales?|bills?|invoices?|receipts?)[.!?]*$/i.test(question.trim()))
-    return {field:'return',damage:true};
+  const operation = receiptRequest.parse(question);
+  if (operation) return operation;
   const whole = wholeReceipt(question);
   if (whole) return whole;
   if (/\b(?:cancel|void)\b/i.test(question) && /\b(?:refund|return|money back)\b/i.test(question) &&
@@ -718,7 +719,7 @@ async function propose(req, question, ref, prefs) {
       const candidates = await db.collection('sales').find(filter, {
         sort: { date: -1, _id: -1 },
         projection: returning
-          ? { sales_id:1, sale_process:1, ...(ref.requested || ref.fromModel || ref.damage ? selectedProjection :
+          ? { sales_id:1, sale_process:1, ...(ref.requested || ref.fromModel || ref.damage || ref.chooseOnly ? selectedProjection :
               {payment_status:1,'items.item_name':1,'items.item_quantity':1}) }
           : { sales_id: 1 },
       }).limit(ref.number ? 2 : 1).toArray();
@@ -744,8 +745,8 @@ async function propose(req, question, ref, prefs) {
         result.receipt_context = String(sale._id);
         if (returning) {
           result.presentation = returnReview(remaining);
-          if (ref.damage) {
-            result.refund_request={selection:[],damage:true,expected_return_count:sale.items_return};
+          if (ref.damage || ref.chooseOnly) {
+            result.refund_request={selection:[],...(ref.damage ? {damage:true} : {}),expected_return_count:sale.items_return};
           } else if (ref.requested || ref.fromModel) {
             const skus = new Map();
             const keys = require('../utils/order-line');
@@ -793,6 +794,8 @@ async function propose(req, question, ref, prefs) {
     }
     if (result.refund_request?.damage) {
       result.answer='Choose the damaged items and quantities. Damaged units will stay out of sellable stock. Review the refund before confirming.';
+    } else if (ref.chooseOnly && result.refund_request) {
+      result.answer='Choose the items and quantities for the partial refund. Review the amount before confirming.';
     } else if (quantitySummary) {
       result.answer=quantitySummary;
     } else if (result.refund_request) {

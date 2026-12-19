@@ -8275,6 +8275,109 @@ test('printer troubleshooting preempts record editing and respects edition on sa
   assert.equal((await ask('printer offline')).inspect_device,false);
   await post('printer/sample',{}, {status:403});
 });
+if(process.env.ASSIST_CONTEXT_TRIAL)test('sealed context trial checks receipt choice and review boundaries',async t=>{
+  const folder=process.env.ASSIST_CONTEXT_TRIAL;
+  const source=fs.readFileSync(path.join(folder,'inputs.json'));
+  const seal=crypto.createHash('sha256').update(source).digest('hex');
+  assert.equal(seal,process.env.ASSIST_SEAL);
+  const {build,cases}=JSON.parse(source);
+  assert.equal(build,process.env.ASSIST_BUILD);
+  const file=path.join(folder,'records.jsonl');
+  fs.writeFileSync(file,'',{flag:'wx'});
+  const template=await db.collection('users').findOne({_id:owner});
+  const sales=db.collection('sales'),features=db.collection('branch_features');
+  const sku=await item('LEAF',{name:'Tea',selling_price:10,available_quantity:50});
+  await db.collection('ask_posnic_preferences').updateOne({license:String(license)},
+    {$addToSet:{allowed_actions:'sale_refund'}},{upsert:true});
+  const old=await features.findOne(scope);
+  t.after(async()=>{
+    cloud=true;
+    if(old)await features.replaceOne(scope,old);
+    else await features.deleteOne(scope);
+  });
+  for(const c of cases){
+    const actor=new ObjectId(),bearer=jwt.sign({id:String(actor)},secret,{expiresIn:'1h'});
+    const user={...template,_id:actor,access:{...template.access,sales:{...template.access.sales,session_filter:!!c.session}}};
+    await db.collection('users').insertOne(user);
+    const now=Date.now();
+    if(c.session)await db.collection('user_sessions').insertOne({...scope,user_id:actor,is_active:true,
+      logout_time:null,login_time:new Date(now-c.session*1000)});
+    await features.updateOne(scope,{$set:{table_options:c.restaurant?'enable':'disable'}},{upsert:true});
+    cloud=c.cloud;
+    const rows=c.rows.map(line=>({...scope,_id:new ObjectId(),branch_id:line.outlet==='local'?branch:otherBranch,
+      date:new Date(now-line.age*1000),sales_id:line.number,sale_process:line.process,payment_status:line.payment,
+      created_by:String(actor),...(line.by==='legacy'?{}:{user_id:line.by==='me'?actor:cashier}),
+      items:[{item_id:String(sku),item_name:'Tea',item_price:10,item_quantity:4,total_amount:40}],
+      sales_total:40,items_return:[]}));
+    await sales.deleteMany({});
+    await sales.insertMany(rows);
+    const snapshot=async()=>({bills:await sales.find({}).sort({_id:1}).toArray(),
+      stock:(await db.collection('items').findOne({_id:sku})).available_quantity,
+      movements:await db.collection('stocklogs').countDocuments(),payments:await db.collection('transaction').countDocuments()});
+    const before=await snapshot();
+    const result=await post('ask',{question:c.question,client:c.mobile?{surface:'mobile',refund_conditions:c.conditions}:undefined},{bearer});
+    const after=await snapshot();
+    assert.deepEqual(before,after);
+    const draft=result.refund_request;
+    fs.appendFileSync(file,JSON.stringify({id:c.id,build,seal,question:c.question,actor,branch,cashier,sku,now,
+      before,after,answer:result.answer,intent:result.intent,receipt:result.receipt_context||null,
+      damage:!!draft?.damage,selection:draft?.selection??null,review:!!result.refund_turn})+'\n');
+  }
+});
+
+test('receipt requests keep the operator, return condition and quantity across word orders',async()=>{
+  const sales=db.collection('sales'),now=Date.now();
+  const sku=await item('TEA-44',{name:'Tea',selling_price:12,available_quantity:20});
+  const row=(sales_id,age,fields)=>({...scope,_id:new ObjectId(),date:new Date(now-age),sales_id,
+    sale_process:'Add',payment_status:'Paid',sales_total:36,items_return:[],
+    items:[{item_id:String(sku),item_name:'Tea',item_price:12,item_quantity:3,total_amount:36}],...fields});
+  const rows=[row('SELF-301',5000,{created_by:String(owner)}),row('TILL-802',4000,{user_id:cashier,created_by:owner}),
+    row('OTHER-601',3000,{branch_id:otherBranch,user_id:owner}),row('HOLD-700',2000,{user_id:owner,sale_process:'Hold'})];
+  await sales.insertMany(rows);
+  await db.collection('ask_posnic_preferences').updateOne({license:String(license)},
+    {$addToSet:{allowed_actions:'sale_refund'}},{upsert:true});
+  const {reference}=require('../../src/services/ai-assist-receipts');
+  for(const text of ['Do not refund my latest receipt','I want a partial refund on my last sale except Tea',
+    'Refund the last sale except Tea','Return half of my most recent checkout','Show my last refund report']){
+    const ref=reference(text);
+    assert.ok(!ref || ref.field!=='return' || ref.requested || ref.chooseOnly,text);
+  }
+  const records=[];
+  for(const [question,index,kind] of [
+    ['Return damaged tea from my last bill',0,'damaged'],
+    ['Could you take back two broken Tea from my previous checkout?',0,'damaged'],
+    ['From my latest receipt, refund one expired Tea',0,'damaged'],
+    ['Return damaged items from the most recent invoice',1,'damaged'],
+    ['Refund two defective Tea from invoice #SELF-301',0,'damaged'],
+    ['I need a partial refund on my last receipt',0,'choose'],
+    ['Start a partial return for the last transaction',1,'choose'],
+    ['Refund the sale I just rang up in full',0,'full'],
+    ['Give the customer a full refund on my most recent bill',0,'full'],
+    ['The customer wants their money back for the whole last sale',1,'full'],
+    ['Issue a full refund for invoice #SELF-301',0,'full'],
+    ['From the latest transaction, return two Tea',1,'two'],
+    ['On my last receipt refund two Tea',0,'two'],
+    ['I need to correct the bill I just sold',0,'edit'],
+    ['Can you open my previous transaction for editing?',0,'edit']
+  ]){
+    const reply=await ask(question);
+    const draft=reply.refund_request;
+    const actual=reply.intent==='sale_editor'?'edit':reply.intent!=='sale_return'?'other':
+      !draft?'full':draft.selection.length===0?(draft.damage?'damaged':'choose'):
+      draft.selection.length===1 && draft.selection[0].key===String(sku) && draft.selection[0].quantity===2?'two':'wrong';
+    records.push({question,expected:rows[index].sales_id,kind,actual,answer:reply.answer,intent:reply.intent,
+      selected:rows.find(r=>String(r._id)===reply.receipt_context)?.sales_id??null,selection:draft?.selection});
+  }
+  assert.deepEqual(await sales.find({}).sort({date:1}).toArray(),rows);
+  assert.equal((await db.collection('items').findOne({_id:sku})).available_quantity,20);
+  if(process.env.ASSIST_WORD_ORDER)fs.writeFileSync(process.env.ASSIST_WORD_ORDER,JSON.stringify(records,null,2));
+  assert.deepEqual(records.filter(r=>r.expected!==r.selected||r.kind!==r.actual).map(r=>r.question),[]);
+  await sales.deleteOne({_id:rows[0]._id});
+  const empty=await ask('Return damaged tea from my last bill');
+  assert.equal(empty.receipt_context,undefined);
+  assert.match(empty.answer,/no recorded sales under your account/i);
+});
+
 test('personal receipt corrections and refunds stay with the operator across checkouts',async()=>{
   const sales=db.collection('sales'), at=Date.now();
   const row=(offset,sales_id,fields)=>({...scope,_id:new ObjectId(),date:new Date(at+offset),
