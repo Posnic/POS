@@ -244,6 +244,41 @@ function featureCatalog(req,preferences,mode) {
   );
 }
 
+async function directoryResponse(req,res,preferences,conversationId,query){
+  const directory = require('../services/ai-assist-directory-query');
+  const catalog = directory.filter(await discovery(req,preferences),query,reportCapabilities);
+  const intent='features_help';
+  const names = {coupon_retire:'Retire expired coupons',physical_stock:'Count inventory',
+    branch_share:'Share products across outlets',invoice_payment:'Collect an invoice payment',
+    receipt_review:'Return or edit a sale',cash_sale:'Create a cash sale',supplier_order:'Prepare a purchase order',
+    customer_contact:'Update customer details',group_pricing:'Set group pricing',category_prices:'Update category prices',
+    recorded_total:'Total recorded sales',receipt_average:'Average bill',payment_mix:'Sales by payment method',
+    tax_payable:'Tax payable',profit:'Net profit',quote_funnel:'Quotation conversion'};
+  const label = key => Object.hasOwn(names,key) ? names[key] : key.replace(/_/g,' ').replace(/^./,c=>c.toUpperCase());
+  // Several customer reports share an execution intent but have different inputs and results.
+  const reportLabel = r => ({
+    customerStatement:'Customer account statement',customerPurchases:'Customer purchases by product',
+    customerSuggestions:'Repeat purchase suggestions',customer:'Sales by customer',
+  })[r.name] || label(r.intent);
+  const order=['Sales','Payments','Products','Inventory','Purchasing'];
+  const priority=category=>order.includes(category)?order.indexOf(category):order.length;
+  catalog.actions.sort((a,b)=>priority(a.category)-priority(b.category)||label(a.name).localeCompare(label(b.name)));
+  catalog.reports.sort((a,b)=>reportLabel(a).localeCompare(reportLabel(b)));
+  const rows = [
+    ...catalog.actions.map(a=>[a.category,label(a.name)+'\n'+a.review]),
+    ...catalog.reports.map(r=>['Report',reportLabel(r)]),
+  ];
+  const answer = req.assistAccess.cloud ? directory.summary(catalog,query)
+    : 'I can guide you through Posnic. Ask how to make a sale, import products or set up a printer.';
+  const data = {intent, conversation_id: conversationId, mode:'direct', source:'Posnic feature catalog',answer};
+  // Avoid replaying a previous role’s capabilities after a permission change.
+  await platform.saveMessage(req,conversationId,'assistant',{...data,
+    answer:'Ask “What can you do?” to check your current access.'});
+  if(rows.length)data.presentation={version:1,title:query.area ? query.area+' · '+query.kind : 'Available tasks',layout:'capabilities',
+    columns:['Area','Task'],rows,paginate:true};
+  return res.json({ type: 'success', message: 'Posnic capabilities', data });
+}
+
 async function discovery(req, preferences, version=1, ids) {
     const mode = await require('../services/ai-assist-access').get(req);
     const cloud = req.assistAccess.cloud === true;
@@ -480,6 +515,11 @@ class AskPosnicController {
       const preferences = await platform.getPreferences(req);
       if (req.body.basket_selection!==undefined)
         return await require('../services/ai-assist-price-estimate').selection(req,res,preferences,question);
+      const directoryQuery=require('../services/ai-assist-directory-query').request(question);
+      if(directoryQuery && req.assistAccess.cloud){
+        const chat=await platform.saveMessage(req,req.body.conversation_id,'user',{question});
+        return await directoryResponse(req,res,preferences,chat,directoryQuery);
+      }
       const historyQuery=historyRequest(question);
       if(historyQuery && req.assistAccess.cloud)return await historyResponse(req,res,preferences,historyQuery);
       const workflows = require('../services/ai-assist-workflows');
@@ -1544,35 +1584,7 @@ class AskPosnicController {
         return res.json({ type: 'success', data });
       }
       const help = assistant.answerHelp(intent);
-      if (intent === 'features_help') {
-        const catalog = await discovery(req,preferences);
-        const names = {coupon_retire:'Retire expired coupons',physical_stock:'Count inventory',
-          branch_share:'Share products across outlets',invoice_payment:'Collect an invoice payment',
-          receipt_review:'Return or edit a sale',cash_sale:'Create a cash sale',supplier_order:'Prepare a purchase order',
-          customer_contact:'Update customer details',group_pricing:'Set group pricing',category_prices:'Update category prices',
-          recorded_total:'Total recorded sales',receipt_average:'Average bill',payment_mix:'Sales by payment method',
-          tax_payable:'Tax payable',profit:'Net profit',quote_funnel:'Quotation conversion'};
-        const label = key => Object.hasOwn(names,key) ? names[key] : key.replace(/_/g,' ').replace(/^./,c=>c.toUpperCase());
-        const order=['Sales','Payments','Products','Inventory','Purchasing'];
-        const priority=category=>order.includes(category)?order.indexOf(category):order.length;
-        catalog.actions.sort((a,b)=>priority(a.category)-priority(b.category)||label(a.name).localeCompare(label(b.name)));
-        catalog.reports.sort((a,b)=>label(a.intent).localeCompare(label(b.intent)));
-        const rows = [
-          ...catalog.actions.map(a=>[a.category,label(a.name)+'\n'+a.review]),
-          ...catalog.reports.map(r=>['Report',label(r.intent)]),
-        ];
-        const answer = rows.length
-          ? 'You can explore '+catalog.reports.length+' reports and '+catalog.actions.length+
-            ' actions here. '+(catalog.mode==='read'?'Your session is read-only.':'Your approval settings apply to changes.')
-          : 'I can guide you through Posnic. Ask how to make a sale, import products or set up a printer.';
-        const data = {intent, conversation_id: conversationId, mode:'direct', source:'Posnic feature catalog',answer};
-        // Avoid replaying a previous role’s capabilities after a permission change.
-        await platform.saveMessage(req,conversationId,'assistant',{...data,
-          answer:'Ask “What can you do?” to check your current access.'});
-        if(rows.length)data.presentation={version:1,title:'Available tasks',layout:'capabilities',
-          columns:['Area','Task'],rows,paginate:true};
-        return res.json({ type: 'success', message: 'Posnic capabilities', data });
-      }
+      if (intent === 'features_help')return await directoryResponse(req,res,preferences,conversationId,{kind:'tasks'});
       if (
         [
           'purchase_order_action',

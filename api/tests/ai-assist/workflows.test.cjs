@@ -250,6 +250,67 @@ test('public Assist operation directory resolves canonical and legacy routes wit
     JSON.stringify({paths:paths.length,operations:operations.length,results,readbacks},null,2));
 });
 
+if(process.env.ASSIST_DIRECTORY_TRIAL)test('sealed directory trial checks live catalog projections across access changes',async()=>{
+  const folder=process.env.ASSIST_DIRECTORY_TRIAL;
+  const source=fs.readFileSync(path.join(folder,'inputs.json'));
+  const seal=crypto.createHash('sha256').update(source).digest('hex');
+  assert.equal(seal,process.env.ASSIST_SEAL);
+  const {build,cases}=JSON.parse(source);
+  assert.equal(build,process.env.ASSIST_BUILD);
+  const file=path.join(folder,'records.jsonl');
+  fs.writeFileSync(file,'',{flag:'wx'});
+  const users=db.collection('users');
+  const template=await users.findOne({_id:owner});
+  const snapshot=()=>Promise.all(['sales','items','stocklogs','purchase_orders','transaction','expenses'].map(k=>db.collection(k).countDocuments()));
+  const before=await snapshot();
+  for(const c of cases){
+    const actor=new ObjectId(),bearer=jwt.sign({id:String(actor)},secret,{expiresIn:'1h'});
+    await users.insertOne({...template,_id:actor,role:c.role,usertype:c.role,access:c.access});
+    const run=async(mode,conversation_id)=>{
+      await call(assistant+'access',{method:'PUT',body:{mode},bearer});
+      const base=await call(assistant+'capabilities',{bearer});
+      const catalog={mode:base.mode,reports:base.reports.map(({name,intent})=>({name,intent})),
+        actions:base.actions.map(({name,category,review})=>({name,category,review}))};
+      const detail=await call(assistant+'capabilities?version=3&ids='+c.ids.join(','),{bearer});
+      const selected=[...detail.actions,...detail.reports].map(d=>({id:d.id,required:d.parameters.required,access:d.access}));
+      const data=await post('ask',{question:c.question,conversation_id},{bearer});
+      return {catalog,selected,conversation_id:data.conversation_id,intent:data.intent,answer:data.answer,rows:data.presentation?.rows||[],
+        extra:Object.keys(data).filter(k=>!['conversation_id','intent','mode','answer','source','presentation'].includes(k))};
+    };
+    const initial=await run(c.mode);
+    await users.updateOne({_id:actor},{$set:{access:c.next}});
+    const revised=await run(c.mode==='read'?'ask':'read',initial.conversation_id);
+    const after=await snapshot();
+    assert.deepEqual(after,before);
+    fs.appendFileSync(file,JSON.stringify({id:c.id,build,seal,actor,question:c.question,before,after,initial,revised})+'\n');
+  }
+});
+
+test('scoped task discovery lists only permitted matches without running a report',async t=>{
+  const ai=require('../../src/services/ai.service');
+  const model=t.mock.method(ai,'ask',async()=>{throw Error('Directory must stay local');});
+  const events=[];
+  for(const question of ['Which inventory reports can I run?', 'What can you do with sales?', 'Show available sales actions',
+    'List reports for customers','What reports are available to me?']){
+    const data=await ask(question);
+    events.push({question,intent:data.intent,answer:data.answer,rows:data.presentation?.rows});
+    if(process.env.ASSIST_DIRECTORY_PROOF)fs.writeFileSync(process.env.ASSIST_DIRECTORY_PROOF,JSON.stringify(events,null,2));
+    assert.equal(data.intent,'features_help',question);
+    assert.ok(!data.sales_export && !data.refund_request && !data.action);
+  }
+  assert.ok(events[0].rows.some(row=>/stock/i.test(row[1])));
+  assert.ok(events[0].rows.every(row=>row[0]==='Report'));
+  assert.ok(events[1].rows.some(row=>row[0]==='Sales'));
+  assert.ok(events[2].rows.every(row=>row[0]==='Sales'));
+  assert.ok(events[4].rows.length>events[0].rows.length);
+  await call(assistant+'access',{method:'PUT',body:{mode:'read'}});
+  const read=await ask('Which sales actions can I use?');
+  assert.equal(read.presentation,undefined);
+  assert.match(read.answer,/read-only/);
+  await call(assistant+'access',{method:'PUT',body:{mode:'ask'}});
+  assert.equal(model.mock.callCount(),0);
+});
+
 test('capability discovery follows the authenticated shop, role and approval mode',async t=>{
   const ai=require('../../src/services/ai.service');
   const inference=t.mock.method(ai,'ask',async()=>{throw Error('Discovery cannot invoke a model');});
