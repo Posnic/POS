@@ -171,3 +171,16 @@ test('HTTP errors expose escaped server detail and retry submits a new request',
   loaded(s);
   s.dom.window.close();
 });
+
+test('a missing count has no variance while an explicit zero records a shortage', () => {
+  const s = screen(true);
+  s.registers.cashReportRegister('till');
+  respond(s, data({paymentTally:{Cash:145,Card:25},countedAmount:[{paymenttype:'card',value:'0'}]}));
+  loaded(s);
+  assert.equal(s.$('#counted_cash_amount').text(), '—');
+  assert.equal(s.$('#diffrent_cash_amount').text(), '—');
+  assert.equal(Number(s.$('#counted_card_amount').text()), 0);
+  assert.equal(s.$('#diffrent_card_amount').text(), '-25.00');
+  assert.equal(s.writes.length, 0);
+  s.dom.window.close();
+});

@@ -23,6 +23,10 @@ exports.exercise=async options=>{
         await page.waitForFunction(()=>!window.jQuery.active);
     }
     try{
+        const closeShift=['--hold-register-close-classic','--hold-register-zero-classic'].includes(options.holdCase);
+        if(closeShift)await page.evaluateOnNewDocument(()=>{
+            window.print=()=>window.parent.registerJobs.push(document.body.innerText);
+        });
         if(!options.classicScan)return await modern(options,state);
         if(options.holdCase==='--hold-credit-classic')
             await db.collection('customers').updateOne({name:'Test customer'},{$set:{partial_balance:true}});
@@ -153,6 +157,7 @@ exports.exercise=async options=>{
             assert.equal(entry.register_amount,120);
             assert.equal(entry.register_paymentmode,'Cash');
             await verifyFloat(db,register,145);
+            if(closeShift)await closeRegister(options);
         }
         assert.deepEqual(errors,[]);
         console.log('PASS hold and resume without duplicated reservations');
@@ -546,4 +551,59 @@ async function verifyFloat(db,session,expected){
     assert.equal(report.data.paymentTally.Cash,expected);
     assert.equal(repository._expectedCashAtClose(session),expected);
     console.log('Live tally and expected cash at close',expected);
+}
+
+async function closeRegister({page,db,capture,holdCase}) {
+    const zero=holdCase==='--hold-register-zero-classic';
+    const text=selector=>page.$eval(selector,el=>el.textContent.trim());
+    const response=path=>page.waitForResponse(r=>new URL(r.url()).pathname==='/registers/'+path);
+    await page.waitForFunction(()=>!window.jQuery.active && location.hash.includes('sales'));
+    await page.evaluate(()=>{
+        window.registerJobs=[];
+        location.hash='/registers';
+    });
+    await page.waitForSelector('#register_overview_body tr',{visible:true});
+    await page.waitForSelector('#register_cloeButton:enabled',{visible:true});
+    await capture('overview');
+    assert.equal(await text('#expected_cash_amount'),'145.00');
+    assert.equal(await text('#counted_cash_amount'),'—');
+    assert.equal(await text('#diffrent_cash_amount'),'—');
+    if(zero){
+        await page.click('#counted_cash_amount');
+        const editor='.editable-container input:enabled';
+        await page.waitForSelector(editor,{visible:true});
+        await page.click(editor,{clickCount:3});
+        await page.keyboard.type('0');
+        const saved=response('registerCountedAmount');
+        await page.keyboard.press('Enter');
+        assert.equal((await saved).status(),200);
+        await page.waitForFunction(()=>document.querySelector('#diffrent_cash_amount').textContent==='-145.00');
+    }
+    for(const width of [1366,1024]){
+        await page.setViewport({width,height:768});
+        await page.$eval('#payment_tally_tbody',el=>el.scrollIntoView({block:'center'}));
+        await capture('tally-'+width);
+        const overflow=await page.$eval('#payment_tally_tbody',el=>{
+            const box=el.closest('.table-responsive');
+            return box.scrollWidth-box.clientWidth;
+        });
+        assert.ok(overflow<=1,'Tally overflows by '+overflow+' at '+width);
+    }
+    await page.$eval('#register_cloeButton',el=>el.scrollIntoView({block:'center'}));
+    await capture('close-review');
+    const closed=response('registerClose');
+    await page.click('#register_cloeButton');
+    assert.equal((await closed).status(),200);
+    const session=await db.collection('cashregister').findOne({});
+    assert.equal(session.register_status,'Closed');
+    assert.equal(session.closing_expected,145);
+    assert.equal(session.closing_counted,zero?0:null);
+    assert.equal(session.over_short,zero?-145:null);
+    await page.waitForFunction(()=>window.registerJobs.length>0 && !window.jQuery.active);
+    const jobs=await page.evaluate(()=>window.registerJobs);
+    assert.equal(jobs.length,1);
+    const line=jobs[0].split('\n').find(row=>row.includes('145.00'));
+    console.log('Register summary print request',line);
+    assert.match(line,zero?/145\.00\s+0(?:\.00)?\s+-145\.00/:/145\.00\s+—\s+—/);
+    await capture('closed');
 }

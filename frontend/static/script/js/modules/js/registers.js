@@ -339,7 +339,7 @@ PosnicPro.registers = {
                     }
 
                     // Store counted amounts from database
-                    var countedAmounts = {};
+                    var countedAmounts = Object.create(null);
                     if (data.countedAmount && Array.isArray(data.countedAmount)) {
                         data.countedAmount.forEach(function(item) {
                             if (item.paymenttype) {
@@ -352,8 +352,11 @@ PosnicPro.registers = {
                     $.each(data.paymentTally, function(method, expectedAmount) {
                         var methodLower = method.toLowerCase();
                         var methodId = methodLower.replace(/\s+/g, '_');
-                        var countedAmount = countedAmounts[methodLower] || 0;
-                        var difference = countedAmount - expectedAmount;
+                        // A blind close records no variance. Only an explicit count,
+                        // including zero, can establish an overage or shortage.
+                        var countedAmount = countedAmounts[methodLower];
+                        var countedText = countedAmount === undefined ? '' : countedAmount.toFixed(2);
+                        var difference = countedAmount === undefined ? '—' : (countedAmount - expectedAmount).toFixed(2);
 
                         var displayName = method;
                         if (methodLower === 'cash') {
@@ -364,19 +367,21 @@ PosnicPro.registers = {
                             '<th>' + displayName + '</th>' +
                             '<td><span class="sign display-currency">' + currency + '</span>&nbsp;<span class="expected_' + methodId + ' register_price_fields" id="expected_' + methodId + '_amount">' + expectedAmount.toFixed(2) + '</span></td>' +
                             '<td><div class="form-group mb-0">' +
-                            '<a href="#" id="counted_' + methodId + '_amount" data-type="text" data-pk="1" data-title="Enter ' + method + ' Amount" class="editable editable-click profile_username">' + countedAmount.toFixed(2) + '</a>' +
+                            '<a href="#" id="counted_' + methodId + '_amount" data-type="text" data-pk="1" data-title="Enter ' + method + ' Amount" class="editable editable-click profile_username">' + countedText + '</a>' +
                             '</div></td>' +
-                            '<td><span class="sign display-currency">' + currency + '</span>&nbsp;<span class="diffrence_' + methodId + ' register_price_fields" id="diffrent_' + methodId + '_amount">' + difference.toFixed(2) + '</span></td>' +
+                            '<td><span class="sign display-currency">' + currency + '</span>&nbsp;<span class="diffrence_' + methodId + ' register_price_fields" id="diffrent_' + methodId + '_amount">' + difference + '</span></td>' +
                             '<input type="hidden" class="form-control cart-qty" name="return_' + methodId + '_amount" id="return_' + methodId + '_amount">' +
                             '</tr>';
 
                         $('#payment_tally_tbody').append(trow);
 
                         // Initialize editable for counted amount with backend save
-                        $('#counted_' + methodId + '_amount').editable({
+                        var countField = $('#counted_' + methodId + '_amount');
+                        countField.attr('aria-label', PosnicPro.i18n.t('lang_enter', 'Enter ').trim() + ' ' + method);
+                        countField.editable({
                             type: 'text',
                             pk: 1,
-                            emptytext: '..',
+                            emptytext: '—',
                             title: PosnicPro.i18n.t('lang_enter', 'Enter ') + method + ' Amount',
                             inputclass: 'form-control form-control-sm',
                             validate: function (value) {
@@ -413,7 +418,8 @@ PosnicPro.registers = {
                             }
                         });
 
-                        $('#counted_' + methodId + '_amount').editable('setValue', countedAmount);
+                        countField.editable('setValue', countedAmount === undefined ? null : countedAmount);
+                        if (countedAmount === undefined) countField.text('—');
 
                         // Store totals for sales summary calculation
                         if (methodLower === 'cash') {
@@ -703,7 +709,7 @@ PosnicPro.registers = {
                 var $row = $(this);
                 var paymentType = $row.find('th').text().trim();
                 var expectedAmount = $row.find('span[id^="expected_"]').text().trim();
-                var countedAmount = $row.find('a[id^="counted_"]').text().trim() || '0';
+                var countedAmount = $row.find('a[id^="counted_"]').text().trim() || '—';
                 var diffAmount = $row.find('span[id^="diffrent_"]').text().trim();
                 
                 if (paymentType && paymentType !== '') {
@@ -822,9 +828,8 @@ PosnicPro.registers = {
                         $('#expected_cash_amount').text(newExpected.toFixed(2));
                         
                         // Update difference
-                        var counted = parseFloat($('#counted_cash_amount').text()) || 0;
-                        var newDiff = counted - newExpected;
-                        $('#diffrent_cash_amount').text(newDiff.toFixed(2));
+                        var counted = parseFloat($('#counted_cash_amount').text());
+                        $('#diffrent_cash_amount').text(Number.isFinite(counted) ? (counted - newExpected).toFixed(2) : '—');
                     }
                     
                     // Add Cash Out entry to table if amount > 0
@@ -842,9 +847,8 @@ PosnicPro.registers = {
                         $('#expected_cash_amount').text(newExpected.toFixed(2));
                         
                         // Update difference
-                        var counted = parseFloat($('#counted_cash_amount').text()) || 0;
-                        var newDiff = counted - newExpected;
-                        $('#diffrent_cash_amount').text(newDiff.toFixed(2));
+                        var counted = parseFloat($('#counted_cash_amount').text());
+                        $('#diffrent_cash_amount').text(Number.isFinite(counted) ? (counted - newExpected).toFixed(2) : '—');
                     }
                     
                     // Clear form fields
