@@ -365,7 +365,9 @@ const processSale = async (
       if (!registerSession.status) {
         return {
           status: false,
-          data: null,
+          data: id === '' && data.idempotencyKey
+            ? { submission_outcome: 'not_saved', request_id: data.idempotencyKey, code: 'register_unavailable' }
+            : null,
           message:
             registerSession.message ||
             'This cash register session is locked by another user or device.',
@@ -2103,6 +2105,7 @@ const processSale = async (
           ...Object.fromEntries(['date', 'updated_date', 'updated_by', 'updated_by_id', 'user_id',
             'user_name', 'sale_process', 'payment_status', 'payment_pending', 'partial_balance',
             'partial_check', 'payment_mode', 'multi_payment'].map(field => [field, updateData[field]])),
+          ...(data.register_id ? { cashregister_id: String(data.register_id) } : {}),
           hold_settlement_id: heldCash.receipt,
         });
       } else {

@@ -2,7 +2,7 @@ import { mountClearParked } from './clear-parked.mjs';
 import { readQuantity } from './quantity.mjs';
 
 // Park through the normal sale service. A hold owns its own retry identity.
-export function mountHolds(root,{on,hold,parked,reviewClear,clearParked,reviewHold,settleHold,money,locale,customerLabel,refreshPrices,current,busy,refresh,saved}){
+export function mountHolds(root,{on,recoverShift,hold,parked,reviewClear,clearParked,reviewHold,settleHold,money,locale,customerLabel,refreshPrices,current,busy,refresh,saved}){
     const get=selector=>root.querySelector(selector);
     get('.cart-heading h1').insertAdjacentHTML('afterend',
         '<button id="parked" aria-haspopup="dialog">Parked</button>');
@@ -65,11 +65,11 @@ export function mountHolds(root,{on,hold,parked,reviewClear,clearParked,reviewHo
         saving=confirm.disabled=back.disabled=true;
         busy(true,unknown);
         try{
-            await hold(draft,quote.total,key,quote.pricing.items);
+            const result=await hold(draft,quote.total,key,quote.pricing.items);
             unknown=false;
             attempt=null;
             panel.close();
-            saved('Sale held · '+money(quote.total)+' · No payment taken');
+            saved('Sale held · '+money(quote.total)+' · No payment taken'+(result?.register_review_required?' · Check the register entry.':''));
         }catch(cause){
             unknown=!!cause.uncertain || (unknown && cause.response?.data?.submission_outcome!=='not_saved');
             if(unknown){
@@ -248,11 +248,11 @@ export function mountHolds(root,{on,hold,parked,reviewClear,clearParked,reviewHo
         saving=leave.disabled=edit.disabled=adjust.disabled=collect.disabled=true;
         busy(true,unknown);
         try{
-            await settleHold(info,key);
+            const result=await settleHold(info,key);
             unknown=false;
             chosen=null;
             detail.close();
-            saved('Sale paid · '+info.number+' · '+money(info.total),!!info.pricing);
+            saved('Sale paid · '+info.number+' · '+money(info.total)+(result?.register_review_required?' · Check the register entry. Do not charge again.':''),!!info.pricing);
         }catch(cause){
             unknown=!!cause.uncertain || (unknown && cause.response?.data?.submission_outcome!=='not_saved');
             detail.querySelector('[role=alert]').textContent=unknown?
@@ -266,12 +266,19 @@ export function mountHolds(root,{on,hold,parked,reviewClear,clearParked,reviewHo
                 get('#resume-help').textContent='Original total '+money(original.total)+'. Review the corrected quantity.';
                 alert.textContent=cause.message+' Check any cash already received.';
                 refreshPrices?.();
-            }else adjust.hidden=edit.hidden=collect.hidden=true;
+            }else{
+                adjust.hidden=edit.hidden=collect.hidden=true;
+                recoverShift?.(cause,alert,()=>{
+                    present(info);
+                    alert.textContent='Shift resumed. Check the cash received before confirming.';
+                    collect.focus();
+                });
+            }
         }finally{
             saving=collect.disabled=false;
             leave.disabled=edit.disabled=adjust.disabled=unknown;
             busy(false,unknown);
-            if(detail.open && form.hidden)(collect.hidden?leave:collect).focus();
+            if(detail.open && form.hidden)(alert.querySelector('button') || (collect.hidden?leave:collect)).focus();
         }
     });
     const reload=get('#reload-parked'), rows=list.querySelector('div'), message=list.querySelector('[aria-live]');

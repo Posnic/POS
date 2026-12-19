@@ -120,3 +120,27 @@ test('quantity pricing uses the saved line, rejects stale revisions and binds th
   expect((await f.settle({ ...input, quantities: [2] })).status).toBe(409);
   expect(f.process).toHaveBeenCalledTimes(2);
 });
+
+test('a held payment stays on its original shift and lost replies resolve after transfer', async () => {
+  const f = fixture({ cashregister_id: 'shift' });
+  f.scope.register = { id: 'other' };
+  expect((await f.review({ register_id: 'other' })).body.eligible).toBe(false);
+  f.scope.register = { id: 'shift' };
+  const { revision, eligible } = (await f.review({ register_id: 'shift' })).body;
+  expect(eligible).toBe(true);
+  const input = { revision, register_id: 'shift' };
+  f.scope.registerUnavailable = true;
+  expect((await f.settle(input)).status).toBe(409);
+  expect(f.process).not.toHaveBeenCalled();
+  f.scope.registerUnavailable = false;
+  f.process.mockImplementationOnce(async (payload, id, mode, scope, { heldCash }) => {
+    expect(payload.register_id).toBe('shift');
+    Object.assign(f.bill, { payment_status: 'Paid', hold_settlement_id: heldCash.receipt });
+    return { status: true };
+  });
+  expect((await f.settle(input)).status).toBe(200);
+  f.scope.registerUnavailable = true;
+  expect((await f.settle(input)).status).toBe(200);
+  expect((await f.settle({ ...input, register_id: 'other' })).status).toBe(409);
+  expect(f.process).toHaveBeenCalledTimes(1);
+});

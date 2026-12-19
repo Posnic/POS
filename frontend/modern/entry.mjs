@@ -13,7 +13,7 @@ const goClassic = () => location.replace('dashboard.html#/sales/new');
 
 async function start() {
     const session = await new Promise((resolve,reject) =>
-        client.get('sales/modern/context',resolve,() => reject(Error('Unable to open this register.'))));
+        client.get({url:'sales/modern/context',data:{register_id:client.local.get('cash_register_id') || ''}},resolve,() => reject(Error('Unable to open this register.'))));
     const choice = layoutPreference(localStorage, {
         shop:session.branch, user:session.user, device:client.requestDeviceId()
     });
@@ -43,7 +43,7 @@ async function start() {
     const firstPage = await api.loadTiles(0);
     function open() {
         const dispose = mountSale(root, {
-            ...api, shop:session.shop, locale:document.documentElement.lang, currency:session.currency, digits:session.digits, catalog:firstPage.products, firstPage, customers:[],
+            ...api, shop:session.shop, registerName:session.register?.name, locale:document.documentElement.lang, currency:session.currency, digits:session.digits, catalog:firstPage.products, firstPage, customers:[],
             bindings, tipsEnabled:session.tipsEnabled === true, couponsEnabled:session.couponsEnabled === true, chargesEnabled:session.chargesEnabled === true, quickEdit:session.quickEdit === true, askQuantity:session.askQuantity === true, scale:session.scaleEnabled ? window.WeightBridge : null, autoFocus:sessionStorage.getItem('posnic.modern.focus.' + scope) !== 'false',
             classic() {
                 if (choice.choose('classic', () => !root.querySelector('#classic').disabled) && dispose()) goClassic();

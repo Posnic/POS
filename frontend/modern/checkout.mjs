@@ -2,7 +2,11 @@
 export function checkout(client, session) {
     const branch = String(session.branch);
     const user = String(session.user);
+    const register=session.register?.id;
+    const attachShift=data=>register ? {...data,register_id:register} : data;
     function verifyScope() {
+        if(register && client.local.get('cash_register_id')!==register)
+            throw Error('Register changed. Resume your original shift before continuing.');
         if (client.local.get('branch_id_set') !== branch || client.local.get('userid') !== user) {
             throw Error('The cashier or branch changed. Reopen the sale.');
         }
@@ -64,7 +68,7 @@ export function checkout(client, session) {
     }
     async function commit(payload,pricedLines,approval) {
         verifyScope();
-        const entry=session.journal.save(payload);
+        const entry=session.journal.save(attachShift(payload));
         if (entry.state !== 'pending') throw Error('Check the previous sale in Classic.');
         try {
             // Keep manager authorization in memory, outside the persistent journal.
@@ -89,9 +93,16 @@ export function checkout(client, session) {
         }
     }
     return {
+        ...(register ? {
+            async resumeRegister(){
+                const response=await request('post','sales/modern/register-resume',attachShift({}));
+                verifyScope();
+                if(String(response?.data)!==register)throw Error('Check the original shift in Cash Register.');
+            }
+        } : {}),
         ...(session.canResume ? {
             async reviewHold(id,revision,quantities){
-                const value=await request('post','sales/modern/hold-review',{settle_hold:id,revision,quantities});
+                const value=await request('post','sales/modern/hold-review',attachShift({settle_hold:id,revision,quantities}));
                 verifyScope();
                 return value;
             },
@@ -103,7 +114,7 @@ export function checkout(client, session) {
         } : {}),
         ...(session.canHold ? {
             async reviewClear(){
-                const result=await request('get','sales/modern/parked-review',{});
+                const result=await request('get','sales/modern/parked-review',attachShift({}));
                 verifyScope();
                 if(result?.branch!==branch || !Number.isSafeInteger(result.count) || result.count<0 ||
                     !/^[a-f0-9]{64}$/.test(result.revision))throw Error('Review unavailable. Refresh the list.');
@@ -136,7 +147,7 @@ export function checkout(client, session) {
         ...(Array.isArray(session.customerFields) ? {
             customerFields:session.customerFields,
             async createCustomer(data) {
-                const result = await request('post','sales/modern/customer',data);
+                const result = await request('post','sales/modern/customer',attachShift(data));
                 verifyScope();
                 const saved = result.data;
                 const id = saved?.customer_id || saved?.id || saved?._id;
@@ -150,7 +161,7 @@ export function checkout(client, session) {
             return response.suggestions.map(({id, name}) => ({id, name}));
         },
         async preview(draft) {
-            return request('post', session.previewRoute, draft);
+            return request('post', session.previewRoute, attachShift(draft));
         },
         async authorizeDiscount(method, value) {
             const card = method === 'card';

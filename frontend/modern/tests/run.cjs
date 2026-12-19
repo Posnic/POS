@@ -46,7 +46,8 @@ async function test(shop, origin) {
                 catalog.push({...catalog[0],id:'shirt'+index,name:'Shirt / '+variant,parent:'Shirt',family:'shirt',
                     variant,axis:'Colour / Size',price:75+index*10,available:index===1 ? 0 : 5});
             window.dispose = mountSale(document.querySelector('main'), {
-                shop: 'Test Bakery', locale: 'en-IN', currency: 'INR', catalog, customers, askQuantity, quickEdit:line, chargesEnabled:charges, couponsEnabled:coupon, tipsEnabled:tips,
+                ...(hold ? {registerName:'Bakery till · Long register name for the morning shift'} : {}),
+                shop: hold?'Test Bakery · Central Station and Concourse West':'Test Bakery', locale: 'en-IN', currency: 'INR', catalog, customers, askQuantity, quickEdit:line, chargesEnabled:charges, couponsEnabled:coupon, tipsEnabled:tips,
                 ...(customer ? {
                     customerFields:['phone','date_of_birth:required','email','address','city'],
                     findCustomers:async()=>customers,
@@ -89,7 +90,10 @@ async function test(shop, origin) {
                     clearParked:async()=>{throw Error('Unexpected list change');},
                     reviewHold:async id=>({id,number:'S-77',customer:'Walk-in',total:40,eligible:true,
                         items:[{item_name:'Croissant · Butter and almonds',item_quantity:1,total_amount:40}]}),
-                    settleHold:async()=>{throw Error('Unexpected payment');}}:{}),
+                    resumeRegister:async()=>{throw Error('Unexpected transfer');},
+                    settleHold:async()=>{throw Object.assign(Error('Shift moved'),{
+                        response:{data:{code:'register_unavailable',submission_outcome:'not_saved'}}
+                    });}}:{}),
                 pay, bindings: window.createTillKeys(['F4','F2','Alt+B','Alt+C','F3','Alt+5','Alt+7','Alt+Y','F9'],{get: key=>key}),
                 classic: () => window.dispose()
             });
@@ -114,6 +118,11 @@ async function test(shop, origin) {
                 },preset);
                 for(const width of [320,1024]){
                     await page.setViewport({width,height:768,hasTouch:true});
+                    assert.ok(await page.evaluate(()=>{
+                        const header=document.querySelector('.modern-sale header');
+                        return header.scrollWidth<=header.clientWidth+1 &&
+                            header.querySelector('strong').clientWidth>0;
+                    }),preset+' register header '+width);
                     if(clearList){
                         await page.tap('#clear-parked');
                         await page.waitForSelector('#hide-parked:enabled',{visible:true});
@@ -172,6 +181,41 @@ async function test(shop, origin) {
                         await page.focus('#leave-hold');
                     }
                 }
+            }
+            if(resume){
+                await page.click('#collect-held');
+                await page.waitForSelector('#held-alert button',{visible:true});
+                for(const preset of [...themes,'custom']){
+                    await page.evaluate(preset=>{
+                        document.documentElement.dir=preset==='custom'?'rtl':'ltr';
+                        PosnicPro.themeManager.applyTheme({preset,overrides:preset==='custom'
+                            ? {primaryColor:'#006455',bodyBg:'#edf5f1',fontSize:17}:{}});
+                    },preset);
+                    for(const width of [320,1024]){
+                        await page.setViewport({width,height:768,hasTouch:true});
+                        await page.tap('#held-alert button');
+                        await page.waitForSelector('#resume-register[open]');
+                        assert.ok(await page.evaluate(()=>{
+                            const panel=document.querySelector('#resume-register');
+                            return getComputedStyle(panel.querySelector('h2')).direction==='ltr' &&
+                                document.activeElement===panel.querySelector('button') &&
+                                panel.scrollWidth<=panel.clientWidth+1 &&
+                                panel.getBoundingClientRect().right<=innerWidth &&
+                                [...panel.querySelectorAll('button')].every(el=>el.offsetHeight>=44 && el.scrollWidth<=el.clientWidth+1);
+                        }),preset+' shift '+width);
+                        for(const selector of ['#shift-title','#shift-effect','#resume-register button','#resume-register .primary'])
+                            assert.ok(await contrast(selector)>=4.5,preset+' '+selector);
+                        if(process.env.PROOF && ['default','dark','custom'].includes(preset))
+                            await page.screenshot({path:path.join(process.env.PROOF,client+'-shift-'+preset+'-'+width+'.png')});
+                        await key('F1');
+                        await page.waitForSelector('#resume-register .sale-keytip');
+                        await key('Escape');
+                        assert.ok(await page.$eval('#resume-register',el=>el.open));
+                        await key('Escape');
+                        await page.waitForSelector('#resume-register:not([open])');
+                    }
+                }
+                console.log('PASS explicit shift transfer dialog',themes.length,'presets and custom RTL');
             }
             await key('Escape');
             assert.equal(await page.$eval(dialogId,el=>el.open),false);

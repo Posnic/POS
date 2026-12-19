@@ -5,10 +5,11 @@ const fingerprint = require('../utils/order-request-fingerprint');
 const Money = require('../utils/currency');
 const { visibilityStages } = require('./parked-sales');
 
-function transferable(sale, branch) {
+function transferable(sale, branch, register) {
   const total = sale.sales_total;
   return sale.sale_process === 'Hold' && sale.payment_status === 'Unpaid' &&
-    !sale.hold_settlement_id && !sale.is_deleted && !sale.cashregister_id &&
+    !sale.hold_settlement_id && !sale.is_deleted &&
+    (!sale.cashregister_id || String(sale.cashregister_id) === register?.id) &&
     !sale.table_id && !sale.table_number && !sale.captain_payment_plan &&
     !sale.payment_correction_pending && !sale.kitchen_required && !sale.extension_stock_operation &&
     !sale.outlet_id && !sale.source_quote_id && !sale.source_invoice_id &&
@@ -46,22 +47,31 @@ async function reviewOrSettle(db, scope, input, settle, processSale) {
   };
   const sales = db.collection('sales');
   const receipt = settle && fingerprint({
+    ...(input.register_id ? { register: input.register_id } : {}),
     actor: String(scope.userId), request: key, sale: id, revision: input.revision, total: input.sales_total,
     ...(editing ? { quantities, pricing: input.pricing } : {}),
   });
-  const success = () => ({ status: 200, body: { type: 'success', data: { _id: id }, message: 'Sale paid.' } });
+  const success = (review = false) => ({ status: 200, body: {
+    type: 'success', data: { _id: id, ...(review ? { register_review_required: true } : {}) },
+    message: 'Sale paid.',
+  } });
   const sale = await sales.findOne(where);
   if (!sale) return fail(404, 'Held sale unavailable.');
   if (settle && sale.hold_settlement_id === receipt) return success();
   const changed = () => fail(409, 'Hold changed or already settled. Check the sale and any cash received before trying again.', true);
   if (sale.sale_process !== 'Hold' || sale.payment_status !== 'Unpaid' || sale.is_deleted) return changed();
+  if (scope.registerUnavailable || input.register_id !== scope.register?.id) {
+    const refusal = fail(409, 'Register changed. Check any cash already received.', true);
+    refusal.body.data.code = 'register_unavailable';
+    return refusal;
+  }
   const visible = await sales.aggregate([{ $match: where }, ...visibilityStages(), { $project: { _id: 1 } }]).toArray();
   if (!visible.length) return changed();
 
   // Snapshot the issuing database document, including nested line IDs and dates.
   // The atomic save below compares the same document that was reviewed.
   const revision = fingerprint({ snapshot: JSON.stringify(sale) });
-  const eligible = transferable(sale, scope.branchSettings) &&
+  const eligible = transferable(sale, scope.branchSettings, scope.register) &&
     !await db.collection('transaction').findOne({ license: where.license, sale_id: sale._id }, { projection: { _id: 1 } });
   if (!settle && !editing) {
     return { status: 200, body: {
@@ -79,6 +89,7 @@ async function reviewOrSettle(db, scope, input, settle, processSale) {
 
   // Only the saved sale supplies the customer, lines, discounts and prices.
   const payload = {
+    ...(scope.register ? { register_id: scope.register.id } : {}),
     items: sale.items.map((item, i) => ({
       item_id: String(item.item_id), item_quantity: editing ? quantities[i] : item.item_quantity,
       line_id: item.line_id, item_unit: item.item_unit, item_name: item.item_name,
@@ -111,7 +122,7 @@ async function reviewOrSettle(db, scope, input, settle, processSale) {
   const result = await processSale(payload, id, 'Edit', scope, {
     heldCash: { total, receipt, snapshot: sale, pricing: editing ? input.pricing : undefined },
   });
-  if (result.status) return success();
+  if (result.status) return success(result.data?.register_review_required);
   // A competing confirmation can win after the first read. Resolve by the
   // exact actor and request identity, never by the amount alone.
   const after = await sales.findOne(where);

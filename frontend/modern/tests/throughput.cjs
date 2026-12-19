@@ -5,7 +5,8 @@ const fs = require('node:fs');
 const puppeteer = require('../../../api/node_modules/puppeteer');
 const [layout, platform, size, mode] = process.argv.slice(2);
 assert.ok(['modern','classic'].includes(layout) && ['chrome','electron'].includes(platform) &&
-    ['1024','1366'].includes(size) && (!mode || mode === 'smoke'));
+    ['1024','1366'].includes(size) && (!mode || mode === 'smoke' || mode === 'register'));
+const register = mode === 'register';
 const modern = layout === 'modern';
 const name = [platform,layout,size,mode].filter(Boolean).join('-');
 const proof = file => path.join(process.env.PROOF, name + file);
@@ -18,6 +19,12 @@ async function run() {
     const {origin, db} = fixture;
     let browser, page;
     try {
+        if (register) {
+            const {ObjectId} = require('../../../api/node_modules/mongodb');
+            await db.collection('branches').updateOne({_id:fixture.branch},{$set:{
+                cash_register_enable:true,register:[{register_id:new ObjectId(),register_name:'Bakery till'}]
+            }});
+        }
         browser = await puppeteer.launch(platform === 'chrome' ? {headless:true} : {
             executablePath:require('electron'), headless:false, ignoreDefaultArgs:true,
             args:[path.join(__dirname,'window.cjs'),'--remote-debugging-port=0'],waitForInitialPage:false
@@ -49,7 +56,17 @@ async function run() {
         await page.type('#username','bakery');
         await page.type('#password',fixture.password);
         await page.click('#login_button');
+        if (register) {
+            await visible('#open_register_log');
+            await page.click('#opening_float',{clickCount:3});
+            await page.keyboard.type('25');
+            const opened = page.waitForResponse(r=>new URL(r.url()).pathname==='/registers/registerAdd');
+            await page.click('#open_register_log');
+            assert.equal((await opened).status(),200);
+        }
         await page.waitForFunction(() => location.pathname.endsWith('dashboard.html') && localStorage.getItem('branch_id_set'));
+        await page.waitForFunction(() => document.readyState === 'complete' &&
+            window.jQuery?.isReady && window.jQuery.active === 0);
         phase = 'classic-open';
         const classicStart = now();
         await page.evaluate(() => { location.hash='/sales/new'; });
@@ -157,7 +174,7 @@ async function run() {
             sample.endMs = now()-start;
             samples.push(sample);
             console.log(name,samples.length,sample.endMs);
-        } while (!mode && now()-start < 60000);
+        } while (mode !== 'smoke' && now()-start < 60000);
         phase = 'audit';
         const sales = await db.collection('sales').find().toArray();
         const logs = await db.collection('stocklogs').find().toArray();
@@ -184,6 +201,19 @@ async function run() {
             return Number(l.closing_balance);
         });
         assert.deepEqual(balances.sort((a,b)=>b-a),sales.map((_,i)=>stock-1-i));
+        let drawer;
+        if (register) {
+            const shifts = await db.collection('cashregister').find().toArray();
+            assert.equal(shifts.length,1);
+            const [session] = shifts;
+            assert.equal(session.opening_float,25);
+            assert.deepEqual(session.register_sales.map(r=>String(r.sales_id)).sort(),sales.map(s=>String(s._id)).sort());
+            for (const s of sales) assert.equal(String(s.cashregister_id),String(session._id));
+            for (const r of session.register_sales) assert.equal(r.register_amount,40);
+            drawer = 25+40*sales.length;
+            await require('./hold.cjs').verifyFloat(db,session,drawer);
+            assert.deepEqual(errors.filter(([phase])=>phase==='timed'),[]);
+        }
         const completed = samples.filter(s=>s.endMs<=60000);
         const stats = {};
         for (const field of ['searchMs','afterTypingMs','paymentMs','cycleMs','requests']) {
@@ -192,7 +222,7 @@ async function run() {
         }
         const result = {name,version:await browser.version(),classicOpen,switchMs,completed:completed.length,
             tenders:sales.map(s=>({mode:s.payment_mode,split:s.multi_payment,paid:s.paid_amount})),
-            reconciledIncludingWarmup:sales.length,stats,errors,calls,samples};
+            reconciledIncludingWarmup:sales.length,drawer,stats,errors,calls,samples};
         fs.writeFileSync(proof('.json'),JSON.stringify(result,null,2));
         console.log('PASS',name,completed.length,stats);
     } catch (err) {

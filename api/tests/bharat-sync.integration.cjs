@@ -248,9 +248,9 @@ test(
         registerId: new ApiId(), licenseId: new ApiId(String(license)),
         branchId: new ApiId(String(branch)), userId: new ApiId(), deviceId: 'A',
       };
-      const linked = new ApiId();
+      const linked = new ApiId(), drawer = new ApiId();
       await register.insertOne({
-        _id: shift.registerId, license: shift.licenseId, branch_id: shift.branchId,
+        _id: shift.registerId, register_id: drawer, license: shift.licenseId, branch_id: shift.branchId,
         register_status: 'Opened', current_user_id: shift.userId, lock_device_id: 'A',
         opening_float: 25, register_sales: [], date: new Date(),
       });
@@ -281,6 +281,29 @@ test(
       await sb.setPullSince('cashregister', null);
       await pullCollection(b, sb, cfg('b'), 'cashregister');
       assert.equal((await b.collection('cashregister').findOne({})).register_sales.length, 1);
+      // Resume on B, then pull the newer lock back to A. The two tills
+      // must agree on ownership without replaying the opening float or sale.
+      const nextTill = new RegisterRepository({
+        getCollection: async () => till.collection('cashregister'),
+        branchId: shift.branchId, licenseId: shift.licenseId, user: { _id: shift.userId },
+      });
+      const resumed = await nextTill.registeraddInsert({
+        register_Id: String(drawer), expected_session: String(shift.registerId),
+        opening_float: '0', lock_device_id: 'B',
+      });
+      assert.equal(resumed.status, true);
+      assert.equal(await pushCollection(b, sb, cfg('b'), 'cashregister'), 1);
+      await pullCollection(a, sa, cfg('a'), 'cashregister');
+      assert.equal((await repository.validateSessionOwner(shift.registerId, shift.userId, 'A')).status, false);
+      assert.equal((await nextTill.validateSessionOwner(shift.registerId, shift.userId, 'B')).status, true);
+      for (const database of [a, cloud, b]) {
+        const session = await database.collection('cashregister').findOne({});
+        assert.equal(session.lock_device_id, 'B');
+        assert.equal(session.register_sales.length, 1);
+        assert.equal(repository._expectedCashAtClose(session), 145);
+      }
+      assert.equal(await pullCollection(foreign, sf, cfg('foreign'), 'cashregister'), 0);
+      console.log('PASS register moved to B, A refused after sync, expected cash 145 on both');
       // A newer cloud item configuration travels back; old sale conversion remains unchanged.
       await cloud
         .collection('items')

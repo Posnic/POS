@@ -1036,3 +1036,42 @@ before relying on the record. An older server can omit it and lacks the
 guard. Run --hold-delete-guard with the authenticated harness, then
 --hold-settle-edit to check payment and the retained original reservation.
 Explicit release of reserved stock still needs a separate reconciled flow.
+
+### Verified register sessions in Modern
+
+On an isolated review branch, open or resume the shift explicitly during
+normal login. New Sale can then switch to Modern. The header shows the till
+and shop, and cash review repeats the till name. On compact screens the till
+takes priority. Cash Register setup, close and reporting remain in Classic.
+
+The context endpoint checks the requested shift against the authenticated
+cashier, branch, shop, device and open status. It never claims a device.
+The client binds a sale, hold or settlement to the same session in the
+existing local order journal. Pricing uses read-only register validation.
+The normal sale service checks ownership again before changing stock or
+collecting a payment. A transferred shift refuses a new settlement. Resume shift offers a
+separate confirmation. Back and Escape preserve the other device's lock.
+Resume here uses the existing register open audit and requires the exact
+open shift, branch, cashier and shop. A closed or replaced shift cannot
+create a second opening float. Review and confirm payment separately.
+The register-resume API is internal to this contextual recovery action.
+There is no new navigation destination. A completed payment can return
+its original receipt on a retry.
+Only an explicit refusal for the matching attempt permits a new payment
+identity. Never collect again to repair a missing register entry.
+
+A branch with registers disabled ignores a cached drawer. With registers
+enabled and no verified shift, stay in Classic. No new store, sync lane,
+menu or shortcut is introduced. Both layouts use the same branch-scoped
+sales and cashregister records. Keep the updated API during UI rollback
+until all pending sale and hold confirmations have been reconciled.
+
+Use --hold-shift-cash, --hold-shift-transfer, --hold-settle-edit-shift,
+--hold-settle-edit-shift-touch, --hold-settle-edit-shift-stale,
+--hold-settle-edit-shift-resume and --hold-settle-edit-shift-retry in
+the authenticated harness. Register-enabled Classic cases still open and
+resume through login. Run run.cjs --resume for long labels, focus and themes.
+For a one-minute synthetic shift, set PROOF to a fresh output folder and
+run `node frontend/modern/tests/throughput.cjs classic chrome 1366 register`
+and repeat with modern. Use electron and 1024 for the desktop comparison.
+The audit includes warmup and any sale finishing beyond the minute.

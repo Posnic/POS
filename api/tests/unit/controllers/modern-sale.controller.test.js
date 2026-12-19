@@ -449,3 +449,51 @@ test('a restricted cashier cannot preview parked clearance counts', async () => 
   expect(res.status).toHaveBeenCalledWith(403);
   expect(base.getDb).not.toHaveBeenCalled();
 });
+
+describe('verified register preview', () => {
+  const userId = new ObjectId();
+  const id = new ObjectId();
+  const findOne = jest.fn();
+  beforeEach(() => {
+    sales.buildSaleContext.mockImplementation(async () => ({
+      branchId: branch, licenseId: license, userId, deviceId: 'device',
+      branchSettings: { _id: branch, license, cash_register_enable: true },
+    }));
+    base.getDb.mockResolvedValue({ collection: name => name === 'cashregister' ? { findOne } : { find } });
+  });
+  test('only opens a matching active session and never updates a lock', async () => {
+    findOne.mockResolvedValue({ _id: id, register_name: 'Bakery till' });
+    const res = { set() {}, status: jest.fn().mockReturnThis(), json: jest.fn() };
+    await open({ query: { register_id: String(id) } }, res, err => { throw err; });
+    expect(res.json.mock.calls[0][0].register).toEqual({ id: String(id), name: 'Bakery till' });
+    expect(findOne).toHaveBeenCalledWith({
+      _id: id, branch_id: branch, license, lock_device_id: 'device', register_status: 'Opened',
+      current_user_id: { $in: [userId, String(userId)] },
+    }, { projection: { register_name: 1 } });
+    service.previewSale.mockResolvedValue({ status: true, data: { header: {}, items: [{ quantity: 2 }] } });
+    await preview([box], { register_id: String(id) });
+    expect(service.previewSale.mock.calls[0][0].register_id).toBe(String(id));
+  });
+  test.each([undefined, 'bad', String(id)])('closed or unknown session %s cannot quote', async register_id => {
+    findOne.mockResolvedValue(null);
+    const res = await preview([box], { register_id });
+    expect(res.status).toHaveBeenCalledWith(403);
+    expect(service.previewSale).not.toHaveBeenCalled();
+  });
+});
+
+test('resuming a closed or reassigned shift stops before the register command', async () => {
+  sales.buildSaleContext.mockResolvedValue({
+    branchId: branch, licenseId: license, userId: new ObjectId(), deviceId: 'A',
+    branchSettings: { _id: branch, license, cash_register_enable: true },
+  });
+  const res = { set() {}, status: jest.fn().mockReturnThis(), json: jest.fn() };
+  const findOne = jest.fn().mockResolvedValue(null);
+  base.getDb.mockResolvedValue({ collection: () => ({ findOne }) });
+  await require('../../../src/controllers/modern-sale.controller').resumeRegister(
+    { body: { register_id: String(new ObjectId()), register_Id: 'not-trusted' } },
+    res, err => { throw err; }
+  );
+  expect(res.status).toHaveBeenCalledWith(409);
+  expect(findOne).toHaveBeenCalledTimes(2);
+});

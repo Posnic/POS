@@ -954,6 +954,21 @@ describe('RegisterRepository', () => {
       expect(col.updateOne).not.toHaveBeenCalled();
     });
 
+    test.each(['missing', 'replacement', 'other owner', 'concurrent close'])(
+      'resume-only command cannot create or transfer a changed session (%s)', async state => {
+        const session = openSession(state === 'other owner' ? FAKE_REG : FAKE_USER);
+        if (state === 'replacement') session._id = FAKE_BRANCH;
+        col.findOne.mockResolvedValue(state === 'missing' ? null : session);
+        col.updateOne.mockResolvedValue({ matchedCount: 0 });
+        const answer = await repo.registeraddInsert({
+          register_Id: FAKE_REG, expected_session: FAKE_ID, lock_device_id: 'device-B',
+        });
+        expect(answer).toMatchObject({ status: false, statusCode: 409 });
+        expect(col.updateOne).toHaveBeenCalledTimes(state === 'concurrent close' ? 1 : 0);
+        expect(col.insertOne).not.toHaveBeenCalled();
+      }
+    );
+
     test('same user on a DIFFERENT device resumes, and the lock transfers', async () => {
       col.findOne.mockResolvedValue(openSession(FAKE_USER));
       const r = await repo.registeraddInsert({

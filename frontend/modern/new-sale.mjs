@@ -12,9 +12,10 @@ import { mountWeight } from './weight.mjs';
 import { lineKey, mountUnits, remainingBase } from './units.mjs';
 import { mountCamera } from './camera.mjs';
 import { mountBarcode } from './barcode.mjs';
+import { registerRecovery } from './register.mjs';
 import { mountShortcuts } from './shortcuts.mjs';
 // The host provides the authorized catalog page, checkout service and configured keys.
-export function mountSale(root, { catalog, firstPage, loadTiles, products, lookup, scale, askQuantity = false, quickEdit = false, tipsEnabled = false, chargesEnabled = false, couponsEnabled = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, preview, pay, hold, parked, reviewClear, clearParked, reviewHold, settleHold, authorizeDiscount, bindings, autoFocus = true, classic }) {
+export function mountSale(root, { catalog, firstPage, loadTiles, products, lookup, scale, askQuantity = false, quickEdit = false, tipsEnabled = false, chargesEnabled = false, couponsEnabled = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, registerName, resumeRegister, preview, pay, hold, parked, reviewClear, clearParked, reviewHold, settleHold, authorizeDiscount, bindings, autoFocus = true, classic }) {
     const money = new Intl.NumberFormat(locale, { style: 'currency', currency,
         minimumFractionDigits: digits, maximumFractionDigits: digits }).format;
     const decimal = new Intl.NumberFormat(locale).formatToParts(1.1).find(p => p.type === 'decimal').value;
@@ -171,7 +172,16 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
         openCart.querySelector('b').textContent = text;
     }
     let revision = 0, quote, scanning = false, cameraOpen = false, pending = false, uncertain = false, percentage = false;
-    get('strong').textContent = shop;
+    get('strong').textContent = registerName || shop;
+    if (registerName) {
+        get('strong').title = registerName;
+        get('strong').dir = 'auto';
+        const label=get('header span');
+        label.textContent = shop;
+        label.title = shop;
+        label.dir = 'auto';
+        label.classList.add('shift-shop');
+    }
     fixed.textContent = currency;
     for (const c of customers) customer.add(new Option(c.name, c.id));
     const picker = get('#customer-picker');
@@ -485,7 +495,9 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
         }
         mode(false);
     }
+    const recoverShift=registerRecovery(root,{on,resumeRegister,registerName,signal:life.signal});
     const holdControls=hold && mountHolds(root,{
+        recoverShift,
         on,hold,parked,reviewClear,clearParked,reviewHold,settleHold,money,locale,customerLabel,refreshPrices,
         current:()=>quote,
         busy:(saving,unknown)=>{pending=saving;uncertain=unknown;},
@@ -636,6 +648,7 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
         } catch (error) {
             if (version === revision) {
                 status.textContent = error.message;
+                recoverShift(error,status,update);
                 amountDue('—');
             }
         }
@@ -753,7 +766,7 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
     });
     on(review, 'click', () => {
         if (!quote || pending) return;
-        get('#cash p').textContent = customerLabel();
+        get('#cash p').textContent = [customerLabel(),registerName].filter(Boolean).join(' · ');
         if (quote.pricing.discountPolicy?.needsApproval && !quote.approval) {
             const current = quote;
             const summary = quote.pricing.items.filter(line=>discountText(line)).map(line=>
@@ -807,7 +820,7 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
         later.disabled=received.disabled=false;
         walletButton.disabled=false;
         showTender(false);
-        get('[role=alert]').textContent = '';
+        get('#cash [role=alert]').textContent = '';
         dialog.showModal();
     });
     on(get('#cancel'), 'click', () => dialog.close());
@@ -879,11 +892,16 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
             if (wallet) status.textContent='Sale recorded · Wallet '+money(wallet.amount)+' · Cash '+money(wallet.remaining);
             if (credit) status.textContent='Sale recorded · Paid '+money(credit.paid)+' · Balance due '+money(credit.due);
             if (quoteCustomer) status.textContent+=outcome(saved,locale);
+            if (saved?.register_review_required) status.textContent+=' · Check the register entry. Do not charge again.';
             get('#receipt-status').textContent = status.textContent + ' · ' + money(total);
             showCart(false);
             shelf();
             search.focus();
         } catch (error) {
+            // A rejected journal entry cannot be reused. Keep this cart and
+            // total visible, with a new request only after a definite refusal.
+            if (registerName && !error.uncertain && error.response?.data?.submission_outcome==='not_saved')
+                quote.key=crypto.randomUUID();
             if (!error.uncertain && error.response?.data?.submission_outcome==='not_saved' && (quote.credit || quote.wallet || quote.draft.redeem_points || quote.draft.tip_amount || quote.draft.coupon_code || quote.total===0)) {
                 uncertain=false;
                 confirm.textContent='Confirm cash';
@@ -904,15 +922,19 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
             }
             uncertain ||= !!error.uncertain;
             if (uncertain) confirm.textContent = 'Retry same sale';
-            get('[role=alert]').textContent = uncertain
+            get('#cash [role=alert]').textContent = uncertain
                 ? quote.total===0 ? 'Sale status unknown. Retry the same sale. No payment due.'
                     : 'Payment status unknown. Retry this sale without taking cash again.'
                 : error.message;
+            if(!uncertain)recoverShift(error,get('#cash [role=alert]'),()=>{
+                get('#cash [role=alert]').textContent='Shift resumed. Check the cash received before confirming.';
+                confirm.focus();
+            });
         } finally {
             pending = confirm.disabled = false;
             later.disabled=received.disabled=walletButton.disabled=uncertain;
             get('#cancel').disabled = uncertain;
-            if (dialog.open) confirm.focus();
+            if (dialog.open) (get('#cash [role=alert] button') || confirm).focus();
         }
     });
     const refreshQuantityKey = mountShortcuts(root, bindings, on, showCart, compact);

@@ -16,7 +16,7 @@ const { modernSaleReview } = require('../utils/runtime-info');
 
 // The first slice is for a designated isolated retail branch. A client setting
 // cannot enable the preview or replace the signed-in branch context.
-async function context(req) {
+async function context(req, allowUnavailableShift = false) {
   if (!modernSaleReview(process.env) || !sales.checkPermission('sales', 'write', req.user))
     return null;
   await sales.ensureContext(req);
@@ -28,10 +28,28 @@ async function context(req) {
     !scope.licenseId ||
     String(branch.license) !== String(scope.licenseId) ||
     branch.table_options ||
-    branch.cash_register_enable !== false ||
     !policy(branch).currencyCode
   )
     return null;
+  // Opening the preview must never acquire or transfer a drawer. Login
+  // explicitly opens/resumes it. An old client cannot opt in by accident.
+  if (branch.cash_register_enable !== false) {
+    const id = req.body?.register_id ?? req.query?.register_id;
+    const valid = typeof id === 'string' && /^[a-f0-9]{24}$/.test(id);
+    if (!valid || !scope.userId || !scope.deviceId) return null;
+    const db = await BaseModel.getDb();
+    const shift = await db.collection('cashregister').findOne({
+      _id: new ObjectId(id),
+      license: new ObjectId(scope.licenseId),
+      branch_id: new ObjectId(scope.branchId),
+      current_user_id: { $in: [new ObjectId(scope.userId), String(scope.userId)] },
+      lock_device_id: scope.deviceId,
+      register_status: 'Opened',
+    }, { projection: { register_name: 1 } });
+    if (!shift && !allowUnavailableShift) return null;
+    scope.register = { id, name: String(shift?.register_name || 'Cash register') };
+    if (!shift) scope.registerUnavailable = true;
+  }
   // Exact cash is the only tender supported by this review page.
   const methods = await paymentMethods.read(await BaseModel.getDb(), branch);
   return methods.includes('Cash') ? scope : null;
@@ -92,6 +110,7 @@ async function open(req, res, next) {
       user: String(scope.userId),
       branch: String(scope.branchId),
       shop: branch.branch_name,
+      ...(scope.register ? { register: scope.register } : {}),
       currency: money.currencyCode,
       digits: money.currencyDigits,
       canHold: true,
@@ -116,8 +135,12 @@ async function open(req, res, next) {
 async function total(req, res, next) {
   try {
     res.set('Cache-Control', 'no-store');
-    const scope = await context(req);
+    const scope = await context(req, true);
     if (!scope) return res.status(403).json({ message: 'Checkout preview unavailable.' });
+    if (scope.registerUnavailable) return res.status(403).json({
+      data: { code: 'register_unavailable' },
+      message: 'Check your register session. Resume it on this device before continuing.',
+    });
     const { items, customer_id, extra_discount, extra_discount_type } = req.body || {};
     const validId = (value) => typeof value === 'string' && /^[a-f0-9]{24}$/.test(value);
     if (
@@ -274,6 +297,7 @@ async function total(req, res, next) {
     const result = await service.previewSale(
       {
         items: linesToPrice,
+        ...(scope.register ? { register_id: scope.register.id } : {}),
         ...tip,
         ...(charges ? { charges } : {}),
         ...(coupon ? { coupon_code: coupon } : {}),
@@ -360,10 +384,40 @@ async function reviewClear(req, res, next) {
   }
 }
 
+// Only an explicit action may move an existing shift. Resolve both IDs
+// on the server, then use the normal audited register command. In particular,
+// do not open a replacement shift if the old one closed during confirmation.
+async function resumeRegister(req, res, next) {
+  try {
+    res.set('Cache-Control', 'no-store');
+    const scope = await context(req, true);
+    if (!scope?.register) return res.status(403).json({ message: 'Register access required.' });
+    const db = await BaseModel.getDb();
+    const session = await db.collection('cashregister').findOne({
+      _id: new ObjectId(scope.register.id),
+      branch_id: new ObjectId(scope.branchId),
+      license: new ObjectId(scope.licenseId),
+      current_user_id: { $in: [new ObjectId(scope.userId), String(scope.userId)] },
+      register_status: 'Opened',
+    }, { projection: { register_id: 1 } });
+    if (!session?.register_id)
+      return res.status(409).json({ message: 'This shift is no longer available. Check Cash Register.' });
+    req.body = {
+      register_Id: String(session.register_id),
+      expected_session: scope.register.id,
+      branch_id: String(scope.branchId),
+      opening_float: '0',
+    };
+    return require('./registers.controller').registerAdd(req, res);
+  } catch (error) {
+    return next(error);
+  }
+}
+
 async function heldSale(req, res, next, settle) {
   try {
     res.set('Cache-Control', 'no-store');
-    const scope = await context(req);
+    const scope = await context(req, settle);
     if (!scope || !scope.userId || !sales.checkPermission('sales', 'read', req.user))
       return res.status(403).json({ message: 'Sale access required.' });
     const result = await require('../services/held-sale').reviewOrSettle(
@@ -376,7 +430,7 @@ async function heldSale(req, res, next, settle) {
 }
 
 module.exports = {
-  open, total, prepareCustomer, reviewClear,
+  open, total, prepareCustomer, reviewClear, resumeRegister,
   reviewHold: (req, res, next) => heldSale(req, res, next, false),
   settleHold: (req, res, next) => heldSale(req, res, next, true),
 };

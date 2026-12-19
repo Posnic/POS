@@ -70,6 +70,23 @@
     border-bottom: var(--edge);
 }
 .modern-sale strong { font-size: 1.25em; }
+.modern-sale header .shift-shop {
+    min-width: 0;
+    max-width: 36%;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+.modern-sale #cash > p, .modern-sale #resume-register p { overflow-wrap: anywhere; }
+.modern-sale :is([role=status],[role=alert]) button[aria-haspopup=dialog] {
+    display: block;
+    margin-block-start: 8px;
+    min-height: 44px;
+    -webkit-tap-highlight-color: transparent;
+}
+.modern-sale :is([role=status],[role=alert]) button[aria-haspopup=dialog]:active {
+    box-shadow: inset 0 0 0 2px var(--accent);
+}
 .modern-sale header button { flex: none; white-space: nowrap; }
 .modern-sale header strong { padding-inline-end: 22px; border-inline-end: var(--edge); min-width: 0; }
 .modern-sale header span { margin-inline-end: auto; margin-inline-start: 12px; }

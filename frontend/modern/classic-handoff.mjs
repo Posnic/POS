@@ -38,7 +38,7 @@ export function emptyRegister(client, doc = document) {
 export async function install(client) {
     if (client.modernLayout || !client.local?.get('userid')) return;
     const session = await new Promise(resolve => client.get({
-        url: 'sales/modern/context', quietStatuses: [403, 404]
+        url: 'sales/modern/context', data:{register_id:client.sales.saleRegisterId()}, quietStatuses: [403, 404]
     }, resolve, () => resolve(null)));
     if (!session?.branch || !session.user) return;
     const device = client.requestDeviceId();

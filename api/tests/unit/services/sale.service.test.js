@@ -1758,6 +1758,20 @@ describe('SalesService', () => {
       );
     });
 
+    test('a refused shift before any write releases only the matching journal attempt', async () => {
+      mockRegisterRepositoryInstance.validateSessionOwner.mockResolvedValueOnce({
+        status: false, message: 'Resume your register.',
+      });
+      const result = await salesService.processSale(
+        makeSaleData({ register_id: 'reg001', idempotencyKey: 'shift-attempt' }), '', 'Add', makeContext()
+      );
+      expect(result).toMatchObject({
+        status: false, data: { submission_outcome: 'not_saved', request_id: 'shift-attempt' },
+      });
+      expect(salesRepository.create).not.toHaveBeenCalled();
+      expect(mockItemRepositoryInstance.deductStockIfAvailable).not.toHaveBeenCalled();
+    });
+
     test('a shift closing after commit signals review without asking for another payment', async () => {
       mockRegisterRepositoryInstance.addSaleRegisterEntry.mockResolvedValueOnce({ status: false });
       const result = await salesService.processSale(

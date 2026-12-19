@@ -613,6 +613,15 @@ class RegisterRepository {
         register_status: REGISTER_STATUS.OPENED,
       });
 
+      const unavailable = {
+        status: false, statusCode: 409, data: null,
+        message: 'The register session changed. Check Cash Register before continuing.',
+      };
+      if (data.expected_session !== undefined && (
+        !document || String(document._id) !== data.expected_session ||
+        !document.current_user_id || String(document.current_user_id) !== String(currentUserIdToSave)
+      )) return unavailable;
+
       if (document) {
         const ownerId = document.current_user_id ? String(document.current_user_id) : '';
         const requesterId = currentUserIdToSave ? String(currentUserIdToSave) : '';
@@ -633,10 +642,16 @@ class RegisterRepository {
           };
         }
 
-        await collection.updateOne(
-          { _id: document._id, register_status: REGISTER_STATUS.OPENED },
+        const resumed = await collection.updateOne(
+          {
+            _id: document._id, register_status: REGISTER_STATUS.OPENED,
+            branch_id: branchIdToSave, license: licenseToSave, register_id: registerId,
+            current_user_id: document.current_user_id ?? null,
+            lock_device_id: document.lock_device_id ?? null,
+          },
           {
             $set: {
+              updated_date: new Date(),
               current_user_id: currentUserIdToSave,
               lock_device_id: deviceId,
               lock_acquired_at: document.lock_acquired_at || new Date(),
@@ -644,6 +659,7 @@ class RegisterRepository {
           }
         );
 
+        if (resumed.matchedCount !== 1) return unavailable;
         return {
           status: true,
           data: String(document._id),

@@ -31,19 +31,6 @@ exports.exercise=async options=>{
         await page.focus('#sales_new_item_name');
         const short=options.holdCase==='--hold-short-classic';
         const shift=options.holdCase.startsWith('--hold-register');
-        async function verifyFloat(session,expected){
-            const Repository=require('../../../api/src/repositories/register.repository');
-            const Register=require('../../../api/src/models/register.model');
-            const model=new Register();
-            model.branchId=session.branch_id;
-            model.licenseId=session.license;
-            model.getCollection=async()=>db.collection('cashregister');
-            const repository=new Repository(model);
-            const report=await repository.cashRegisterOpenManualModel(String(session.register_id));
-            assert.equal(report.data.paymentTally.Cash,expected);
-            assert.equal(repository._expectedCashAtClose(session),expected);
-            console.log('Live tally and expected cash at close',expected);
-        }
         const increase=shift||short||options.holdCase==='--hold-increase-classic';
         const decrease=options.holdCase==='--hold-decrease-classic';
         const initial=decrease?3:1;
@@ -68,7 +55,7 @@ exports.exercise=async options=>{
             assert.equal(register.register_sales.length,1);
             assert.equal(String(register.register_sales[0].sales_id),String(sale._id));
             assert.equal(register.register_sales[0].register_amount,0);
-            await verifyFloat(register,25);
+            await verifyFloat(db,register,25);
             console.log('Parked register row',register.register_sales[0].register_amount,register.register_sales[0].register_paymentmode);
         }
         await page.click('#parked-tab-justified');
@@ -165,7 +152,7 @@ exports.exercise=async options=>{
             assert.equal(String(entry.sales_id),String(sale._id));
             assert.equal(entry.register_amount,120);
             assert.equal(entry.register_paymentmode,'Cash');
-            await verifyFloat(register,145);
+            await verifyFloat(db,register,145);
         }
         assert.deepEqual(errors,[]);
         console.log('PASS hold and resume without duplicated reservations');
@@ -177,6 +164,8 @@ exports.exercise=async options=>{
 };
 
 async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture,errors},state){
+    const shift=mode.startsWith('--hold-settle-edit-shift');
+    if(shift)assert.match(await page.$eval('header strong',el=>el.textContent),/Bakery till/);
     const editing=mode.startsWith('--hold-settle-edit');
     const shortage=mode==='--hold-settle-edit-short';
     const down=mode==='--hold-settle-edit-down';
@@ -202,6 +191,73 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
     }
     assert.ok(await page.$eval('#parked',b=>b.disabled));
     await capture('cart');
+    async function resumeHere(selector){
+        const shifts=db.collection('cashregister');
+        const trigger=selector+' [role=alert] button';
+        await page.waitForSelector(trigger,{visible:true});
+        await page.focus(trigger);
+        await key('Enter');
+        await page.waitForSelector('#resume-register[open]');
+        assert.ok(await page.$eval('#resume-register button',el=>el===document.activeElement));
+        await capture('resume-choice');
+        await key('Escape');
+        await page.waitForSelector('#resume-register:not([open])');
+        assert.equal((await shifts.findOne({})).lock_device_id,'other-device');
+        await page.focus(trigger);
+        await key('Enter');
+        await key('Tab');
+        assert.ok(await page.$eval('#resume-register .primary',el=>el===document.activeElement));
+        const resumed=page.waitForResponse(r=>new URL(r.url()).pathname==='/sales/modern/register-resume');
+        await key('Enter');
+        const result=await resumed;
+        console.log('Explicit resume',result.status());
+        assert.equal(result.status(),200);
+        await page.waitForFunction(s=>document.querySelector(s+' [role=alert]').textContent.includes('Shift resumed'),{},selector);
+        const session=await shifts.findOne({});
+        assert.notEqual(session.lock_device_id,'other-device');
+        assert.equal(session.opening_float,25);
+        assert.equal(await shifts.countDocuments(),1);
+        await capture('resumed-here');
+    }
+    if(mode.startsWith('--hold-shift-')){
+        const shifts=db.collection('cashregister');
+        const original=await shifts.findOne({});
+        const posted=[];
+        page.on('request',r=>{
+            if(new URL(r.url()).pathname==='/sales' && r.method()==='POST')posted.push(JSON.parse(r.postData()));
+        });
+        await key('F9');
+        await page.waitForSelector('#cash[open]');
+        assert.match(await page.$eval('#cash p',el=>el.textContent),/Bakery till/);
+        await capture('tender');
+        if(mode.endsWith('-transfer')){
+            await shifts.updateOne({},{$set:{lock_device_id:'other-device'}});
+            await page.click('#confirm');
+            await page.waitForFunction(()=>document.querySelector('#cash [role=alert]').textContent.includes('Resume'));
+            await capture('transferred');
+            assert.equal((await shifts.findOne({})).lock_device_id,'other-device');
+            assert.deepEqual(await state('Rejected'),{docs:[],stock:10,logs:0,ledger:0});
+            assert.equal(await page.$eval('#cancel',el=>el.disabled),false);
+            await resumeHere('#cash');
+            assert.equal((await shifts.findOne({})).lock_device_id,original.lock_device_id);
+            assert.equal(posted.length,1);
+        }
+        await page.click('#confirm');
+        await page.waitForFunction(()=>document.querySelector('#receipt-status').textContent.includes('Cash sale recorded'));
+        const result=await state('Cash');
+        assert.equal(result.docs.length,1);
+        assert.equal(result.stock,9);
+        assert.equal(result.logs,1);
+        assert.equal(result.docs[0].cashregister_id,String(original._id));
+        assert.equal(posted.length,mode.endsWith('-transfer')?2:1);
+        assert.equal(new Set(posted.map(p=>p.idempotencyKey)).size,posted.length);
+        const paid=await shifts.findOne({});
+        assert.equal(paid.register_sales.length,1);
+        await verifyFloat(db,paid,65);
+        await capture('paid');
+        console.log('PASS',mode);
+        return;
+    }
     const park=()=>touch?page.tap('#hold-sale'):key('F4');
     await park();
     await page.waitForSelector('#park-cart[open]');
@@ -246,6 +302,14 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
     assert.equal(sale.partial_balance,0);
     assert.equal(sale.payment_pending,initial*40);
     assert.equal(first.stock,10-initial);
+    if(shift){
+        const session=await db.collection('cashregister').findOne({});
+        assert.equal(sale.cashregister_id,String(session._id));
+        assert.equal(requests[0].register_id,String(session._id));
+        assert.equal(session.register_sales.length,1);
+        assert.equal(session.register_sales[0].register_amount,0);
+        await verifyFloat(db,session,25);
+    }
     assert.equal(first.logs,1);
     assert.equal(first.ledger,0);
     assert.equal(writes(),0);
@@ -362,6 +426,20 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
             console.log('Settlement HTTP',response.status(),(await response.json()).message);
             return response.status();
         };
+        if(mode.endsWith('-shift-stale')){
+            const shifts=db.collection('cashregister');
+            await shifts.updateOne({},{$set:{lock_device_id:'other-device'}});
+            const before=await shifts.findOne({});
+            assert.equal(await confirm(),409);
+            await page.waitForFunction(()=>document.querySelector('#collect-held').hidden);
+            assert.match(await page.$eval('#resume-hold [role=alert]',el=>el.textContent),/Register changed/);
+            assert.deepEqual(await shifts.findOne({}),before);
+            assert.deepEqual(await state('Rejected'),first);
+            await capture('stale');
+            await resumeHere('#resume-hold');
+            assert.deepEqual(await state('Resumed'),first);
+            assert.equal(posted.length,1);
+        }
         let http=await confirm();
         if(shortage){
             assert.equal(http,409);
@@ -389,6 +467,7 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
                 await page.waitForFunction(()=>document.querySelector('#collect-held').textContent==='Retry same payment');
                 await key('Escape');
                 await capture('retry-payment');
+                if(shift)await db.collection('cashregister').updateOne({},{$set:{lock_device_id:'other-device'}});
                 if(mode.endsWith('-reload')){
                     await page.reload();
                     await page.waitForSelector('#desktop-pending-orders',{visible:true,timeout:60000});
@@ -417,6 +496,15 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
             assert.equal(final.docs[0].items[0].total_amount,target*40);
             assert.equal(final.logs,editing?2:1);
             assert.equal(final.stock,(shortage?2:10)-target);
+            if(shift){
+                const session=await db.collection('cashregister').findOne({});
+                if(mode.endsWith('-retry'))assert.equal(session.lock_device_id,'other-device');
+                assert.equal(final.docs[0].cashregister_id,String(session._id));
+                assert.equal(session.register_sales.length,1);
+                assert.equal(String(session.register_sales[0].sales_id),String(sale._id));
+                assert.equal(session.register_sales[0].register_amount,120);
+                await verifyFloat(db,session,145);
+            }
             assert.equal(final.ledger,0);
             await capture('paid');
         }
@@ -443,4 +531,19 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
     }
     assert.deepEqual(errors,[]);
     console.log('PASS',mode);
+}
+
+exports.verifyFloat=verifyFloat;
+async function verifyFloat(db,session,expected){
+    const Repository=require('../../../api/src/repositories/register.repository');
+    const Register=require('../../../api/src/models/register.model');
+    const model=new Register();
+    model.branchId=session.branch_id;
+    model.licenseId=session.license;
+    model.getCollection=async()=>db.collection('cashregister');
+    const repository=new Repository(model);
+    const report=await repository.cashRegisterOpenManualModel(String(session.register_id));
+    assert.equal(report.data.paymentTally.Cash,expected);
+    assert.equal(repository._expectedCashAtClose(session),expected);
+    console.log('Live tally and expected cash at close',expected);
 }
