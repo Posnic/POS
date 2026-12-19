@@ -491,6 +491,10 @@ const saleSchema = new mongoose.Schema(
       trim: true,
     },
 
+    // The redemption step reads the validated discount back from the saved sale.
+    coupon_code: { type: String, trim: true },
+    coupon_discount_value: { type: Number, min: 0 },
+
     // Normalized by sale-charges before checkout. Keep the exact breakdown
     // alongside the payable so reopening/printing never loses these amounts.
     charges: {
@@ -1214,6 +1218,8 @@ class LegacySaleModel {
     source_quote_id: { type: 'ObjectId', select: true },
     quote_price_honoured: { type: 'Boolean', select: true },
     source_invoice_id: { type: 'ObjectId', select: true },
+    coupon_code: { type: 'String', select: true },
+    coupon_discount_value: { type: 'Number', select: true },
     charges: { type: 'Mixed', select: true },
     outlet_id: { type: 'String', select: true },
     outlet_snapshot: { type: 'Mixed', select: true },

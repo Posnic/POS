@@ -6,6 +6,8 @@ const { COUPON_TYPE, DEFAULT_COUPON, MESSAGES } = require('../constants/coupon.c
 
 const oid = (v) => (v && ObjectId.isValid(String(v)) ? new ObjectId(String(v)) : v);
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+const availableAt = (coupon, branchId) =>
+  coupon && (coupon.branch_id == null || String(coupon.branch_id) === String(branchId || ''));
 const norm = (code) =>
   String(code || '')
     .trim()
@@ -180,7 +182,8 @@ class CouponService {
    */
   async validate(code, { billTotal, customerId, branchId } = {}) {
     const coupon = await this.getByCode(code);
-    if (!coupon) return { status: false, valid: false, message: MESSAGES.INVALID_CODE };
+    if (!availableAt(coupon, branchId))
+      return { status: false, valid: false, message: MESSAGES.INVALID_CODE };
     const db = await BaseModel.getDb();
     const redemptions = db.collection('coupon_redemptions');
     const timesUsed = await redemptions.countDocuments({
@@ -242,7 +245,8 @@ class CouponService {
       }
     }
     const coupon = await this.getByCode(code);
-    if (!coupon) return { status: false, message: MESSAGES.INVALID_CODE };
+    if (!availableAt(coupon, ctx.branchId))
+      return { status: false, message: MESSAGES.INVALID_CODE };
     const now = new Date();
     await redemptions.insertOne({
       coupon_id: coupon._id,

@@ -478,3 +478,36 @@ tax regimes, outlet rules and historical edits need their own checks.
 Repeat with --electron. The fixed case injects a lost pricing response.
 The stale case changes the test shop’s rate during review. The lost case
 changes it after the test shop saves the sale but drops the response.
+
+### Coupon baseline for New Sale
+
+Run the Classic controls against a disposable shop before comparing a
+Modern coupon entry. Repeat each with --electron.
+
+    node frontend/modern/tests/authenticated.cjs --coupon-classic
+    node frontend/modern/tests/authenticated.cjs --coupon-stale
+    node frontend/modern/tests/authenticated.cjs --coupon-lost
+
+One active branch code reduces 40 to 36. The saved sale carries the
+validated code and discount. Reconciliation reads them back to record
+one redemption against the sale. The basis is the sum of priced lines
+before bill-level reductions, charges and rounding. Retry identity covers
+the submitted code. The server resolves a committed sale before checking
+the offer again, even when that sale used the last available redemption.
+A disabled offer must return the
+cashier to review without taking payment, spending the code or moving
+stock. The cashier can cancel payment, clear the code and review 40.
+
+The issuing API owns offers, usage limits and reversals. Only its
+connected clients share this ledger. An independent till cannot infer
+availability from a synchronized sale, including after reconnect.
+The existing branch sales lane carries the receipt data. Never spend a
+coupon again when importing a sale. No new Gateway or agent lane is
+required for this decision. Never reconstruct old missing redemptions
+from the difference between a subtotal and the amount paid.
+
+Before broader rollout, verify the issuer under concurrent checkouts,
+post-commit interruptions, sale edits, refunds and disconnected use.
+A separate authenticated reservation is needed to share limited offers
+between independent installations. Keep Modern coupon entry unavailable
+until its quote, stale price and recovery paths have been tested.

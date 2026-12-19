@@ -496,10 +496,10 @@ class SalesController extends BaseController {
    * Turn a coupon code into a validated discount before the sale is priced. The
    * client sends a code; the server decides what it is worth against this
    * branch's coupons and the customer, and caps it. The validated code and its
-   * value ride into processSale as a fixed discount; an invalid or stale code is
-   * dropped (the sale proceeds at full price) rather than allowed to fail it.
+   * value ride into processSale as a fixed discount. Require review if the
+   * offer is no longer valid before taking payment.
    */
-  async prepareCouponRedemption(req, payload) {
+  async prepareCouponRedemption(req, payload, billBasis) {
     try {
       const code = String(payload.coupon_code || '').trim();
       // The server owns the applied value; never trust a client-sent amount.
@@ -509,23 +509,21 @@ class SalesController extends BaseController {
         return;
       }
       const ctx = this.buildLoyaltyCtx(req);
-      const billBasis = Number(payload.loyalty_bill_total || payload.sales_total || 0);
       const r = await couponService.validate(code, {
         billTotal: billBasis,
         customerId: payload.customer_id || null,
         branchId: ctx.branchId,
       });
       if (!r.valid || !r.data) {
-        console.error('[coupon] code ignored:', r.message);
         payload.coupon_code = '';
-        return;
+        return 'Coupon no longer available. Remove it or apply another code and review the total.';
       }
       payload.coupon_code = r.data.code;
       payload.coupon_discount_value = r.data.discount;
     } catch (e) {
-      console.error('[coupon] prepare redemption skipped:', e && e.message);
       payload.coupon_code = '';
       payload.coupon_discount_value = 0;
+      return 'Could not verify the coupon. Check the connection and try again.';
     }
   }
 
@@ -840,7 +838,10 @@ class SalesController extends BaseController {
       // earns and spends nothing.
       if (processValue !== 'Hold') {
         await this.prepareLoyaltyRedemption(req, payload);
-        await this.prepareCouponRedemption(req, payload);
+        // Keep server-derived discounts out of the retry identity. Check the
+        // offer only after an already committed request has been resolved.
+        payload.coupon_code = String(payload.coupon_code || '').trim();
+        payload.coupon_discount_value = 0;
         const creditCheck = await this.checkCustomerCreditLimit(req, payload);
         if (creditCheck.blocked) {
           return this.error(res, creditCheck.error, 400, creditCheck.data);
@@ -854,6 +855,12 @@ class SalesController extends BaseController {
             await BaseModel.getDb()
           );
         decisionOptions = { beforeCommit: await decisions.gate(context, user, payload) };
+      }
+      if (processValue !== 'Hold' && payload.coupon_code) {
+        decisionOptions = {
+          ...decisionOptions,
+          priceCoupon: (sale, basis) => this.prepareCouponRedemption(req, sale, basis),
+        };
       }
       const result = decisionOptions
         ? await salesService.processSale(payload, '', processValue, context, decisionOptions)

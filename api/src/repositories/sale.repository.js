@@ -9492,6 +9492,7 @@ class SalesRepository {
       if (couponUsed && couponDiscount > 0) {
         try {
           await coupons.apply(couponUsed.code, {
+            ctx: { branchId: branchObjectId },
             saleId: insertedId,
             billTotal: foodTotal,
             discount: couponDiscount,

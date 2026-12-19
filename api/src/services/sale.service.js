@@ -199,6 +199,7 @@ const processSale = async (
   context = {},
   {
     preview = false,
+    priceCoupon,
     quoteChargeTax = false,
     quotedRate,
     beforeCommit,
@@ -1001,6 +1002,22 @@ const processSale = async (
       { quoteTax: preview && quoteChargeTax, quotedRate }
     );
     data = { ...data, charges: manualCharges };
+    if (priceCoupon) {
+      // Classic applies the offer to the line total before order-level
+      // discounts, loyalty, charges and rounding. Use the priced lines.
+      const message = await priceCoupon(data, sale_tot_amount);
+      if (message) {
+        // The original request has been checked above. No sale, payment
+        // or stock write has started, so the till can correct this cart.
+        return {
+          status: false,
+          message,
+          data: id === '' && typeof data.idempotencyKey === 'string'
+            ? { submission_outcome: 'not_saved', request_id: data.idempotencyKey }
+            : null,
+        };
+      }
+    }
     if (outlet) {
       const base = calculateSaleHeader(data, sale_tot_amount, {
         ...context,

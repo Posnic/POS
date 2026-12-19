@@ -153,6 +153,31 @@ describe('CouponService.validate (DB)', () => {
     expect(r.message).toBe(MESSAGES.USAGE_LIMIT);
   });
 
+  test('branch offers require that branch for both validation and recording', async () => {
+    const branchId = new ObjectId();
+    const coupons = makeCollection([baseCoupon({ branch_id: branchId })]);
+    const redemptions = makeCollection([]);
+    BaseModel.getDb = jest
+      .fn()
+      .mockResolvedValue(makeDb({ coupons, coupon_redemptions: redemptions }));
+    for (const other of [undefined, new ObjectId()]) {
+      const checked = await svc.validate('SAVE10', { billTotal: 500, branchId: other });
+      expect(checked.valid).toBe(false);
+      const applied = await svc.apply('SAVE10', {
+        saleId: SALE_ID, discount: 50, ctx: { branchId: other },
+      });
+      expect(applied.status).toBe(false);
+    }
+    expect(redemptions._docs).toHaveLength(0);
+    expect(coupons._docs[0].times_used).toBe(0);
+    const local = { branchId: String(branchId) };
+    expect((await svc.validate('SAVE10', { billTotal: 500, ...local })).valid).toBe(true);
+    expect((await svc.apply('SAVE10', {
+      saleId: SALE_ID, discount: 50, ctx: local,
+    })).status).toBe(true);
+    expect(String(redemptions._docs[0].branch_id)).toBe(String(branchId));
+  });
+
   test('a voided redemption frees the use back up', async () => {
     const coupons = makeCollection([baseCoupon({ usage_limit: 1 })]);
     const redemptions = makeCollection([

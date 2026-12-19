@@ -97,3 +97,12 @@ test('what is still undecided is visible, not buried', () => {
   console.log(`  ${pending.length} collection(s) still undecided: ${pending.join(', ')}`);
   assert.ok(Array.isArray(pending));
 });
+
+test('coupon use stays with the issuer and the sale remains branch scoped', () => {
+  assert.strictEqual(decisions.synced.sales, 'branch');
+  for (const name of ['coupons', 'coupon_redemptions']) {
+    assert.ok(decisions.local_only[name]);
+    assert.ok(!decisions.synced[name]);
+    assert.ok(!decisions.undecided[name]);
+  }
+});
