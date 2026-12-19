@@ -61,6 +61,10 @@ function revision(sale) {
     paid: sale.payment_status,
     balance: sale.payment_pending,
     payments: sale.multi_payment,
+    manualCard: sale.manual_card_amount,
+    method: sale.payment_mode,
+    corrections: sale.payment_corrections,
+    register: sale.cashregister_id,
     total: sale.sales_total,
     currency: Money.snapshot(sale.money || sale),
     refunded: sale.items_return_total,
@@ -107,11 +111,19 @@ async function review(db, scope, input, record) {
   const history = (sale.items_return || []).map(({ returnArray: row }) => ({
     reference: row.returnId,
     amount: row.itemsTotalAmount,
+    ...(row.manual_refund_method === 'Card' ? { manualCard: true } : {}),
     review: !!row.review_required?.length,
   }));
   const receipt = { id: String(sale._id), number: sale.sales_id, history };
-  // Only a cash sale can be settled at the counter without an external reversal.
-  const cash = sale.multi_payment || {};
+  // Manual terminal refunds only record an action completed separately.
+  // Never infer this from a Card label or dispatch a provider request.
+  const tender = sale.multi_payment || {};
+  const manualCard = scope.manualMethods?.includes('Card') &&
+    sale.payment_mode === 'Card' && sale.manual_card_amount > 0 &&
+    sale.manual_card_amount === sale.sales_total && sale.sale_process !== 'Edit' &&
+    !sale.payment_corrections?.length && !sale.paid_bill_corrections?.length &&
+    history.every(row => row.manualCard);
+  const method = manualCard ? 'Card' : 'Cash';
   if (
     sale.sale_process === 'FullReturn' ||
     history.some((r) => r.review) ||
@@ -126,9 +138,9 @@ async function review(db, scope, input, record) {
     sale.table_id ||
     sale.charges?.length ||
     sale.captain_payment_plan ||
-    Object.keys(cash).length !== 1 ||
-    !(cash.Cash > 0) ||
-    Number(cash.Cash) !== Number(sale.sales_total)
+    Object.keys(tender).length !== 1 ||
+    !(tender[method] > 0) ||
+    Number(tender[method]) !== Number(sale.sales_total)
   )
     return record
       ? stale
@@ -156,7 +168,7 @@ async function review(db, scope, input, record) {
     whole: !!line.unit_conversion?.whole_units,
     amount: line.total_amount,
   }));
-  const body = { ...receipt, lines, revision: version };
+  const body = { ...receipt, lines, revision: version, ...(manualCard ? { manualCard: true } : {}) };
   if (!input.lines) return record ? stale : { status: 200, body };
   if (!Array.isArray(input.lines) || !input.lines.length || input.lines.length > lines.length)
     return stale;
@@ -184,6 +196,7 @@ async function review(db, scope, input, record) {
     actor: String(scope.userId),
     device: scope.deviceId,
     amount: quote.amount,
+    method,
     register: scope.register?.id,
   });
   if (!record)
@@ -203,13 +216,14 @@ async function review(db, scope, input, record) {
         })),
       },
     };
-  if (confirm !== input.confirm) return stale;
+  if (confirm !== input.confirm || (manualCard && input.cardRefundConfirmed !== true)) return stale;
   return {
     command: {
       sales_id: input.id,
       items: quote.kept,
       items_return: quote.returned,
       refund_revision: version,
+      ...(manualCard ? { manual_refund_method: 'Card' } : {}),
       refund_preview: quote.amount,
       refund_discount_amount: quote.discount,
       extra_discount: quote.discount,

@@ -5754,6 +5754,7 @@
   "lang_back": "رجوع",
   "lang_refund_amount_check": "تحقق من إجمالي الإيصال الأصلي والخصم قبل رد المبلغ.",
   "lang_refund_review": "سُجّل رد المبلغ. راجع المخزون ودرج النقد. لا ترد المبلغ مرة أخرى.",
+  "lang_manual_card_unknown": "لم يتأكد تسجيل العملية. راجع سجل الاسترداد وجهاز الدفع. لا ترد المبلغ إلى البطاقة مرة أخرى.",
   "lang_refund_unknown": "لم يتأكد رد المبلغ. راجع البيع ودرج النقد قبل المحاولة مجددًا.",
   "lang_modern_approval_connection": "تعذر تأكيد الموافقة. تحقق من الاتصال وحاول مجددًا.",
   "lang_modern_approval_declined": "رُفضت الموافقة. راجع المدير وحاول مجددًا.",
@@ -5784,6 +5785,8 @@
   "lang_modern_find_return": "البحث عن الإيصال",
   "lang_modern_return_number": "رقم الإيصال",
   "lang_modern_return_due": "يوجد رصيد غير مدفوع على هذا الإيصال. راجع الدفعة في سجل المبيعات قبل إرجاع الأصناف.",
+  "lang_modern_terminal_record": "سجّل فقط عملية ردّ أُنجزت بالفعل على جهاز الدفع بالبطاقة. لن يرسل Posnic أي أموال.",
+  "lang_modern_terminal_verified": "تحققت من ردّ {amount} إلى البطاقة.",
   "lang_modern_return_missing": "تحقق من رقم الإيصال والفرع.",
   "lang_modern_total_refunded": "إجمالي المبالغ المستردة"
 }

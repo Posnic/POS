@@ -1066,7 +1066,9 @@ export function mountSale(root, { refundClient, authorizeDrawer, readReceipt, re
                 status.append(' ',number);
                 mobileStatus.append(' ',number.cloneNode(true));
                 if (receipt && saved._id) receipt.offer(saved,status,mobileStatus);
-                if (refund && saved._id && !credit && !wallet && !allocation) refund.offer(saved,status,mobileStatus);
+                if (refund && saved._id && !credit && !wallet &&
+                    (!allocation || (allocation.Card > 0 && Object.keys(allocation).length === 1)))
+                    refund.offer(saved,status,mobileStatus);
             }
             showCart(false);
             shelf();

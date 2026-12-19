@@ -209,3 +209,27 @@ test.each([
   expect((await call()).status).toBe(409);
   expect((await call({}, true)).status).toBe(409);
 });
+
+test('manual card recording requires trusted origin, active method and explicit confirmation', async () => {
+  const { scope, call, sale } = fixture({ payment_mode: 'Card', multi_payment: { Card: 72 } });
+  scope.manualMethods = ['Card'];
+  expect((await call()).body.unavailable).toBe(true);
+  sale.manual_card_amount = 72;
+  const { body } = await call();
+  expect(body.manualCard).toBe(true);
+  const selection = { revision: body.revision, lines: [{ key: body.lines[0].key, quantity: 1 }] };
+  const { body: quote } = await call(selection);
+  expect(quote.amount).toBe(36);
+  const request = { ...selection, confirm: quote.confirm };
+  expect((await call(request, true)).status).toBe(409);
+  expect((await call({ ...request, cardRefundConfirmed: 'true' }, true)).status).toBe(409);
+  request.cardRefundConfirmed = true;
+  const { command } = await call(request, true);
+  expect(command.manual_refund_method).toBe('Card');
+  expect(command.refund_preview).toBe(36);
+  scope.manualMethods = [];
+  expect((await call(request, true)).status).toBe(409);
+  scope.manualMethods = ['Card'];
+  sale.payment_corrections = [{}];
+  expect((await call(request, true)).status).toBe(409);
+});

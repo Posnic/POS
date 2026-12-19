@@ -1794,6 +1794,12 @@ const processSale = async (
       } else if (existingSale?.salesperson_credit) updateData.salesperson_credit = null;
     }
     let finalSaleData = id === '' ? { ...insertData, ...updateData } : updateData;
+    if (id === '' && !preview && !extensionStock && data.modern_split === true &&
+        saleProcess === 'Add' && paymentStatus === 'Paid' && finalSaleData.payment_mode === 'Card' &&
+        Object.keys(finalSaleData.multi_payment).length === 1 &&
+        finalSaleData.multi_payment.Card === finalSaleData.sales_total) {
+      finalSaleData.manual_card_amount = finalSaleData.sales_total;
+    }
     if (extensionStock) {
       if (paymentStatus !== 'Paid')
         return { status: false, message: 'Allocated quantities require a completed payment.' };

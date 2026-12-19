@@ -48,8 +48,9 @@ async function applyCashReturn(db, { sale, sessionId, actorId, deviceId, process
   const previous = toMinor(sale.items_return_total, money);
   const total = toMinor(refunded, money);
   if (previous > total || total > original) return false;
-  const cash = sale.multi_payment;
-  if (!cash || Object.keys(cash).length !== 1 || toMinor(cash.Cash, money) !== original) return false;
+  const method = refund?.manual_refund_method === 'Card' ? 'Card' : 'Cash';
+  const payment = sale.multi_payment;
+  if (!payment || Object.keys(payment).length !== 1 || toMinor(payment[method], money) !== original) return false;
   const collection = db.collection('cashregister');
   const scope = {
     _id: new ObjectId(sessionId), license: sale.license, branch_id: sale.branch_id,
@@ -57,7 +58,7 @@ async function applyCashReturn(db, { sale, sessionId, actorId, deviceId, process
     current_user_id: { $in: [new ObjectId(String(actorId)), String(actorId)] },
     'payment_correction_locks.0': { $exists: false },
   };
-  // A refund for another shift is its own cash movement. Never edit an
+  // A refund for another shift is its own tender movement. Never edit an
   // earlier drawer or link a negative row as a new sale or another payment.
   if (String(sale.cashregister_id) !== sessionId) {
     if (total === previous) return true;
@@ -68,8 +69,8 @@ async function applyCashReturn(db, { sale, sessionId, actorId, deviceId, process
         $push: { register_sales: {
           refund_id: String(refund.returnObjId), refund_sale_id: String(sale._id),
           sale_no: sale.sales_id || refund.returnId, date: refund.returnDate,
-          sale_process: process, register_paymentmode: 'Cash',
-          register_amount: -amount, multi_payment: { Cash: -amount },
+          sale_process: process, register_paymentmode: method,
+          register_amount: -amount, multi_payment: { [method]: -amount },
           registerItems_return_total: amount, register_discount: 0, register_tax: 0,
         } },
         $set: { updated_date: new Date() },
@@ -84,7 +85,7 @@ async function applyCashReturn(db, { sale, sessionId, actorId, deviceId, process
   );
   if (matches.length !== 1) return false;
   // A different open till may already have paid part of this refund.
-  // Only subtract this drawer's movements from its original cash payment.
+  // Only subtract this drawer's movements from its original payment.
   const elsewhere = (sale.items_return || []).reduce((sum, { returnArray: entry }) => {
     if (!entry?.cashregister_id || String(entry.cashregister_id) === sessionId) return sum;
     return sum + toMinor(entry.itemsTotalAmount, money);
@@ -95,7 +96,7 @@ async function applyCashReturn(db, { sale, sessionId, actorId, deviceId, process
   const row = matches[0];
   const tender = typeof row.multi_payment === 'string' ? JSON.parse(row.multi_payment) : row.multi_payment;
   if (!tender || Object.keys(tender).length !== 1 ||
-      toMinor(tender.Cash, money) !== original - localPrevious ||
+      toMinor(tender[method], money) !== original - localPrevious ||
       toMinor(row.register_amount, money) !== original - localPrevious ||
       toMinor(row.registerItems_return_total, money) !== localPrevious) return false;
   const net = fromMinor(original - localTotal, money);
@@ -106,7 +107,7 @@ async function applyCashReturn(db, { sale, sessionId, actorId, deviceId, process
         updated_date: new Date(),
         'register_sales.$.sale_process': process,
         'register_sales.$.register_amount': net,
-        'register_sales.$.multi_payment': { Cash: net },
+        'register_sales.$.multi_payment': { [method]: net },
         'register_sales.$.registerItems_return_total': fromMinor(localTotal, money),
       },
       // A close already calculating expected cash must re-read the changed tally.

@@ -353,6 +353,9 @@ const saleSchema = new mongoose.Schema(
     idempotency_key: { type: String },
     submission_payload_hash: { type: String },
     hold_settlement_id: { type: String },
+    // Created only by the verified manual checkout path, never inferred
+    // from a legacy label or an integrated provider response.
+    manual_card_amount: { type: Number, immutable: true },
     // Full settlement and earlier installments must remain recognizable even
     // when another till receives the updated bill before a retry.
     balance_collection_id: { type: String },

@@ -1292,7 +1292,7 @@ unverified. Run authenticated.cjs with POSNIC_TEST_SHARE set to on, off,
 restricted, changed, queued or lost. These isolated runs use local PDFs and a
 test sender only. Do not combine this mode with POSNIC_TEST_RECEIPT.
 
-### Cash returns from the sale confirmation
+### Returns from the sale confirmation
 
 After a confirmed cash payment, **Return items** opens the saved receipt in
 the active branch. Choose quantities, review the amount, then record the
@@ -1302,7 +1302,7 @@ A lost response offers a history check. Checking history never submits
 another refund. Review unresolved inventory or register markers separately.
 
 Classic Sales history retains the existing return route. All search phrases
-“return items”, “return sale” and “cash refund” take permitted users to Sales
+“return items”, “return sale”, “record card refund” and “cash refund” take permitted users to Sales
 history to choose the original bill. The contextual Modern action has no
 standalone URL. From an empty Modern cart choose **Returns** and enter the
 full receipt number, with or without #. A missing or ambiguous match stays
@@ -1314,6 +1314,21 @@ account details stay out of this view. A receipt with a different currency
 or precision must be checked in Sales history. Review never collects money,
 updates a ledger or initiates a provider reversal. Electronic refunds and
 complex tender settlement still need further work.
+
+For a new, fully paid, single manual Card sale, **Return items** can record
+a refund already completed separately. Check the amount against the terminal
+before confirming. If the response is lost, check history and the terminal
+before taking any further action. The app never sends a provider instruction.
+Manager approval controls the POS record only. The server requires enabled
+manual Card support, its original sale marker and an unchanged quote.
+Legacy card labels, corrected sales and mixed payments do not qualify.
+
+The original sale retains manual_card_amount and the returned lines and
+refund history retain manual_refund_method. Only Card is reduced on the
+register. Existing branch sales, cashregister, stocklogs and items sync
+carries the result. Classic rollback keeps those facts. Do not replay a
+terminal transaction on another till. Run authenticated.cjs with
+--hold-shift-split-card for the browser or add --electron for touch.
 
 Cash refunds reduce both net sales and cash in the verified open drawer.
 A refund from a different shift adds a negative movement linked to its

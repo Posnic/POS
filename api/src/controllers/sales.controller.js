@@ -6013,7 +6013,7 @@ class SalesController extends BaseController {
    * PHP: returnSales()
    * Process sales return
    */
-  async returnSales(req, res) {
+  async returnSales(req, res, manualCardConfirmed = false) {
     try {
       const userAccess = req.user?.access?.sales?.write;
       if (userAccess !== true) {
@@ -6038,6 +6038,10 @@ class SalesController extends BaseController {
 
       const data = req.body;
       const SaleModel = this.model || Sale;
+      // This confirmation comes from the scoped Modern review, never
+      // from a field supplied directly to the Classic return route.
+      if (manualCardConfirmed !== true && data?.manual_refund_method)
+        return this.error(res, 'Review the receipt again before returning items.', 409);
       const result = await salesService.returnSalesOrder(data, {
         SaleModel,
         deviceId: getRequestDeviceId(req),
@@ -6070,6 +6074,7 @@ class SalesController extends BaseController {
           {
             return_id: result.data?.return_id || '',
             amount: refundAmount,
+            ...(result.data?.manual_refund_method === 'Card' ? { manual_refund_method: 'Card' } : {}),
             reason: refundReason,
             items: returnedItems,
           }

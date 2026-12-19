@@ -685,6 +685,11 @@
 .modern-sale #refund .refund-line:last-child { font-size: inherit; font-weight: 500; }
 .modern-sale #refund #refund-number { width: 100%; text-align: start; }
 .modern-sale #refund label { flex-wrap: wrap; }
+.modern-sale #refund .card-confirmation { flex-wrap: nowrap; cursor: pointer; justify-content: flex-start; }
+.modern-sale #refund #terminal-refund {
+    flex: 0 0 24px; width: 24px; height: 24px; min-height: 24px;
+    accent-color: var(--theme-primary-color); appearance: auto;
+}
 .modern-sale #refund bdi { font-variant-numeric: tabular-nums; }
 .modern-sale #refund section > div:last-child { font-size: 1.15rem; font-weight: 700; }
 .modern-sale #refund footer .primary { flex: 1 1 10em; }

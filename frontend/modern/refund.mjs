@@ -54,7 +54,8 @@ export function mountRefund(root,{on,t,money,locale,client,refresh}) {
     }
     function lock(value) {
         busy=value;
-        back.disabled=submit.disabled=value;
+        back.disabled=value;
+        submit.disabled=value || !!get('#terminal-refund:not(:checked)');
         for(const input of area.querySelectorAll('input,button')) input.disabled=value;
         dialog.setAttribute('aria-busy',String(value));
     }
@@ -64,6 +65,7 @@ export function mountRefund(root,{on,t,money,locale,client,refresh}) {
         alert.textContent='';
         note.textContent=message;
         submit.hidden=!action;
+        submit.disabled=busy;
         submit.textContent=action||'';
         back.textContent=step==='confirm'?t('lang_back','Back'):close;
     }
@@ -76,7 +78,7 @@ export function mountRefund(root,{on,t,money,locale,client,refresh}) {
         if (!info.history.length) return;
         add(area,'strong',t('lang_modern_prior_returns','Previous refunds'));
         for(const row of info.history) {
-            summary(row.reference,row.amount);
+            summary(row.manualCard?t('lang_card','Card')+' · '+row.reference:row.reference,row.amount);
             if(row.review) alert.textContent=t('lang_refund_review',
                 'Refund recorded. Check stock and the register. Do not refund again.');
         }
@@ -121,6 +123,10 @@ export function mountRefund(root,{on,t,money,locale,client,refresh}) {
             step(event.target,event.key==='ArrowUp'?1:-1);
         }
     });
+    function unknownMessage(){
+        return review?.manualCard?t('lang_manual_card_unknown','Record unconfirmed. Check refund history and the terminal. Do not refund the card again.'):
+            t('lang_refund_unknown','Refund unconfirmed. Check the sale and register before trying again.');
+    }
     async function load(checkOnly=false,number) {
         show('load',t('lang_loading_3','Loading…'));
         lock(true);
@@ -132,7 +138,7 @@ export function mountRefund(root,{on,t,money,locale,client,refresh}) {
                 add(get('h2'),'bdi','#'+review.number).dir='ltr';
             }
             if(checkOnly || review.unavailable) {
-                show('history',checkOnly?t('lang_refund_unknown','Refund unconfirmed. Check the sale and register before trying again.'):
+                show('history',checkOnly?unknownMessage():
                     review.complete?t('lang_refunded','Refunded'):
                     review.payment?.due?t('lang_modern_return_due','This receipt has an unpaid balance. Check the payment in Sales history before returning items.'):
                     t('lang_modern_cash_only_return','Cash refund unavailable. Check the original payment in Sales history.'));
@@ -171,12 +177,25 @@ export function mountRefund(root,{on,t,money,locale,client,refresh}) {
             const result=await client.review(input);
             if(!result.confirm) { await load(); return; }
             command={...input,confirm:result.confirm};
-            show('confirm',t('lang_modern_cash_return','Check the items and cash refund before recording it.'),
+            show('confirm',result.manualCard?
+                t('lang_modern_terminal_record','Only record a refund already completed on the card terminal. Posnic will not send money.'):
+                t('lang_modern_cash_return','Check the items and cash refund before recording it.'),
                 t('lang_modern_record_return','Record refund'));
             for(const line of result.selected) summary(line.quantity+' × '+line.name,line.amount);
             if(result.discount)summary(t('lang_discount_title','Discount'),-result.discount);
             if(result.roundOff)summary(t('lang_round_off','Round off'),result.roundOff);
             summary(t('lang_refundpaytotal_title','Return Total'),result.amount);
+            if(result.manualCard){
+                const label=add(area,'label','');
+                label.className='card-confirmation';
+                const check=add(label,'input','');
+                check.id='terminal-refund';
+                check.type='checkbox';
+                check.required=true;
+                add(label,'span',t('lang_modern_terminal_verified','I verified the card refund of {amount}.')
+                    .replace('{amount}',money(result.amount)));
+                check.onchange=()=>{submit.disabled=!check.checked;};
+            }
             review=result;
         } catch {
             show('error',t('lang_modern_stale_return','Check the receipt and quantities again.'),t('lang_retry','Retry'));
@@ -188,14 +207,14 @@ export function mountRefund(root,{on,t,money,locale,client,refresh}) {
         try {
             const result=await client.record({...command,approval_token:token});
             show('done',t('lang_modern_refund_recorded','Refund recorded.'));
-            summary(result.return_id,result.return_amount);
+            summary(review.manualCard?t('lang_card','Card')+' · '+result.return_id:result.return_id,result.return_amount);
             if(result.review_required?.length)alert.textContent=t('lang_refund_review',
                 'Refund recorded. Check stock and the register. Do not refund again.');
             refresh();
         } catch(error) {
             if([403,404,409,422].includes(error.status))
                 show('error',t('lang_modern_return_refused','Refund refused. Check the bill and your permissions.'),t('lang_retry','Retry'));
-            else show('unknown',t('lang_refund_unknown','Refund unconfirmed. Check the sale and register before trying again.'),
+            else show('unknown',unknownMessage(),
                 t('lang_modern_check_refund','Check refund history'));
         } finally { lock(false); back.focus(); }
     }
@@ -226,6 +245,10 @@ export function mountRefund(root,{on,t,money,locale,client,refresh}) {
             }
             confirm(lines);
         } else if(state==='confirm'){
+            if(review.manualCard){
+                if(!get('#terminal-refund')?.checked)return;
+                command.cardRefundConfirmed=true;
+            }
             if(review.approval)approve('\u2066#'+saved.sale_number+'\u2069 · '+money(review.amount),record);
             else record();
         } else load(state==='unknown');

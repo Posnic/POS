@@ -5045,6 +5045,14 @@ class SalesRepository {
         await releaseReturnLock();
         return { status: false, statusCode: 409, message: 'Review the receipt again before returning items.' };
       }
+      const manualCard = payload.manual_refund_method === 'Card';
+      if (manualCard && (!payload.refund_revision || saleDocument.payment_mode !== 'Card' ||
+          !saleDocument.manual_card_amount || saleDocument.manual_card_amount !== saleDocument.sales_total ||
+          saleDocument.multi_payment?.Card !== saleDocument.sales_total)) {
+        await releaseReturnLock();
+        return { status: false, statusCode: 409, message: 'Review the receipt again before returning items.' };
+      }
+      const refundMethod = manualCard ? { manual_refund_method: 'Card' } : {};
       const digits = Money.snapshot(saleDocument.money || saleDocument).currencyDigits;
       // Older writers appended history before replacing the bill. If interrupted,
       // the old quantities alone could still appear valid for another refund.
@@ -5380,6 +5388,7 @@ class SalesRepository {
           }).replace(/[^0-9]/g, '')}${Math.floor(Math.random() * 1e4)}`,
           returnDate: now,
           ...(returnRegisterId ? { cashregister_id: returnRegisterId } : {}),
+          ...refundMethod,
           returnValue: itemsReturn,
           roundOff: roundOffValue,
           itemsTotalAmount: returnItemsTotalAmount,
@@ -5682,6 +5691,7 @@ class SalesRepository {
                 signature: returnSignature,
                 return_obj_id: returnObjId,
                 return_id: itemsReturnData.returnArray.returnId,
+                ...refundMethod,
                 amount: returnItemsTotalAmount,
                 item_count: itemsReturn.length,
                 created_at: now,
@@ -5838,6 +5848,7 @@ class SalesRepository {
           sale_id: String(returnObjId || saleObjectId),
           return_id: itemsReturnData.returnArray.returnId,
           ...(review.length ? { review_required: review } : {}),
+          ...refundMethod,
           return_amount: returnItemsTotalAmount,
           returned_items: itemsReturn.map((item) => ({
             item_id: item.item_id,

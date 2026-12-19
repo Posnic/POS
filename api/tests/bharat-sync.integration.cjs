@@ -580,6 +580,48 @@ test(
         console.log('PASS independent count, replay and scope', n);
       }
 
+      const cardSale = new ApiId();
+      const tender = { Card: 40 };
+      await sessions.updateOne({ _id: activeId }, { $push: { register_sales: {
+        sales_id: cardSale, register_amount: 40, register_paymentmode: 'Card',
+        registerItems_return_total: 0, multi_payment: tender,
+      } }, $set: { updated_date: new Date() } });
+      const cardDoc = {
+        ...scopeFields, _id: cardSale, sales_id: 'CARD-TEST', sale_process: 'Add', payment_status: 'Paid',
+        cashregister_id: String(activeId), sales_total: 40, multi_payment: tender, payment_mode: 'Card',
+        manual_card_amount: 40, items_return: [], items: [{ ...unit, item_quantity: 2, total_amount: 40 }],
+        date: new Date(), updated_date: new Date(),
+      };
+      await source.collection('sales').insertOne(cardDoc);
+      const manual = { ...command, sales_id: String(cardSale), return_register_id: String(activeId),
+        refund_revision: require('../src/services/modern-return').revision(cardDoc), manual_refund_method: 'Card' };
+      const recordedCard = await refunds.returnSalesOrder(manual, { deviceId: 'A' });
+      assert.equal(recordedCard.status, true, JSON.stringify(recordedCard));
+      assert.equal(recordedCard.data.review_required, undefined);
+      assert.equal((await refunds.returnSalesOrder(manual, { deviceId: 'A' })).statusCode, 409);
+      for (const lane of ['cashregister', 'sales', 'items', 'stocklogs']) {
+        await pushCollection(a, sa, cfg('a'), lane);
+        await pullCollection(b, sb, cfg('b'), lane);
+        await sb.setPullSince(lane, null);
+        await pullCollection(b, sb, cfg('b'), lane);
+        await pullCollection(foreign, sf, cfg('foreign'), lane);
+      }
+      const cardKey = new ObjectId(String(cardSale));
+      for (const database of [a, cloud, b]) {
+        const receipt = await database.collection('sales').findOne({ _id: cardKey });
+        assert.equal(receipt.manual_card_amount, 40);
+        assert.deepEqual(receipt.multi_payment, tender);
+        assert.equal(receipt.items_return[0].returnArray.manual_refund_method, 'Card');
+        assert.equal(receipt.return_refund_transactions.length, 1);
+        assert.equal(receipt.return_refund_transactions[0].manual_refund_method, 'Card');
+        const session = await database.collection('cashregister').findOne({ _id: activeKey });
+        assert.deepEqual(session.register_sales[2].multi_payment, { Card: 20 });
+        assert.equal(repository._expectedCashAtClose(session), 25);
+        assert.equal((await database.collection('items').findOne({ _id: itemKey })).available_quantity, 10);
+        assert.equal(await database.collection('stocklogs').countDocuments({view_item_id: itemKey}), 4);
+      }
+      assert.equal(await foreign.collection('sales').countDocuments({ _id: cardKey }), 0);
+      console.log('PASS manual card refund replicated as a fact, one return, cash unchanged');
       const creditScope = { branch_id: branch, license, customer_id: buyer, customer_name: 'Credit test' };
       const balance = async name => {
         BaseModel.database = apiClient.db(name);

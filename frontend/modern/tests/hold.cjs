@@ -247,7 +247,7 @@ exports.exercise=async options=>{
     }
 };
 
-async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture,errors},state){
+async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture,errors,fixture},state){
     const shift=mode.startsWith('--hold-settle-edit-shift');
     if(shift)assert.match(await page.$eval('header strong',el=>el.textContent),/Bakery till/);
     const editing=mode.startsWith('--hold-settle-edit');
@@ -436,6 +436,7 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
         }
         await verifyFloat(db,paid,cardOnly?25:split?75:change?145:65);
         await capture('paid');
+        if(cardOnly)await require('./manual-card.cjs')({page,db,key,capture,verifyFloat,fixture,sale:result.docs[0]});
         console.log('PASS',mode);
         return;
     }
@@ -755,6 +756,7 @@ async function verifyFloat(db,session,expected){
     assert.equal(report.data.paymentTally.Cash,expected);
     assert.equal(repository._expectedCashAtClose(session),expected);
     console.log('Live tally and expected cash at close',expected);
+    return report.data.paymentTally;
 }
 
 async function closeRegister({page,db,capture,holdCase,fixture}) {
