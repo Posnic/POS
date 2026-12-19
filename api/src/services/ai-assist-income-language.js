@@ -26,6 +26,9 @@ function expenseBasis(question) {
     // Keep the direction and the cost noun together for spoken clauses.
     .replace(/\b(before|after) (?:(?:we|i|you|they) (?:take|took|deduct|deducted|subtract|subtracted|pay|paid|account for|accounted for)|taking|accounting for|factoring in) (?=(?:(?:any|the|our|all|recorded|operating|business|store|shop|running) )*(?:expenses?|overheads?|costs?)\b)/g,'$1 ')
     .replace(/\b(?:(?:stock|inventory) costs?|cost of goods(?: sold)?|paying for (?:the )?(?:stock|merchandise))\b/g,'cogs');
+  // A trailing request for a ratio changes the unit, not the accounting
+  // basis. Do not infer gross earnings for a net or filtered measure.
+  if (/^(?:(?:what(?:'s| is| was)|show(?: me)?|calculate) )?(?:(?:today|yesterday|(?:this|last) (?:week|month|year))'s )?gross profit(?: from all sales)?(?:,? (?:not counting|before|excluding) (?:any |the )?(?:operating |running )?(?:costs|expenses|overheads))?,? (?:just |only |as )?(?:the |a )?(?:margin|profit margin)[.?!]*$/.test(text)) return 'gross_profit';
   // Revenue less cost of goods is an amount, even without the word profit.
   // Only accept a complete expression, without margin or additional deductions.
   if (/^(?:(?:what (?:is|was)|show(?: me)?|calculate) )?(?:(?:today|yesterday|(?:this|last) (?:week|month|year))'s )?(?:sales revenue|revenue|sales|turnover) (?:minus|less) (?:the )?cogs(?:,? before (?:operating )?(?:expenses|costs|overheads))?[.?!]*$/.test(text)) return 'gross_profit';

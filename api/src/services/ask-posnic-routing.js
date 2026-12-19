@@ -86,12 +86,13 @@ function cashbackRequest(text) {
 function purchaseRefundScope(question) {
   const text=question.normalize('NFC').toLowerCase().trim().replace(/\s+/gu,' ').replace(/[.!?]+$/u,'');
   if (/^(?:please )?(?:initiate|start|process|prepare|issue) (?:a )?(?:full|complete) (?:refund|reimbursement) (?:for|of|on) (?:(?:all (?:the )?(?:items|products|goods)|everything) (?:on|from|in) )?(?:the |my |our )?(?:latest|last|previous|most recent) purchase$/u.test(text)) return 'en';
+  if (/^(?:realiza|realice|prepara|prepare|procesa|procese) (?:la devolución (?:total|completa|íntegra)|el reembolso (?:completo|total|íntegro)) (?:de todos los (?:productos|artículos) (?:(?:indicados|incluidos|registrados) )?(?:en el|del)|del) último (?:recibo|comprobante|ticket) de compra$/u.test(text)) return 'es';
   if (/^(?:prépare|préparez|effectue|effectuez) (?:un |le )?remboursement (?:complet|intégral) (?:(?:pour|de) tous les (?:articles|produits) )?du dernier achat(?: enregistré)?$/u.test(text)) return 'fr';
 }
 function returnParty(question) {
   const text=question.normalize('NFC').toLowerCase().trim().replace(/\s+/gu,' ').replace(/[.!]+$/u,'');
-  if (/^(?:(?:the )?(?:customer(?: sale)?|sale)|vente client|client)$/.test(text)) return 'sale';
-  if (/^(?:(?:the )?(?:supplier(?: purchase)?|vendor)|achat fournisseur|fournisseur)$/.test(text)) return 'supplier';
+  if (/^(?:(?:the )?(?:customer(?: sale)?|sale)|vente client|client|venta al cliente)$/.test(text)) return 'sale';
+  if (/^(?:(?:the )?(?:supplier(?: purchase)?|vendor)|achat fournisseur|fournisseur|compra al proveedor)$/.test(text)) return 'supplier';
 }
 function ambiguousPurchaseRefund(text) {
   return /\b(?:latest|last|previous|most recent) purchase\b/i.test(text) &&
@@ -121,6 +122,7 @@ function surplusPromotion(text) {
 function classifyGap(question, intent) {
   const text = question.toLowerCase().trim();
   if (require('./ask-posnic-retrieval').privateCredentialQuestion(question)) return null;
+  if (require('./ai-assist-report-language').tradingWindow(question)) return 'report';
   if (availabilityScope(question)) return 'action';
   if (intent!=='business_health' && require('./ai-assist-business-health').composite(text))return 'report';
   if (intent!=='expiry_pricing' && require('./ai-assist-expiry-pricing').discovery(text)) return 'report';
@@ -726,14 +728,18 @@ async function clarify(question, kind, context, ask = ai.ask) {
   const purchaseScope=kind==='action' && purchaseRefundScope(question);
   if (purchaseScope || (kind === 'action' && ambiguousPurchaseRefund(question))) {
     const french=purchaseScope==='fr';
+    const spanish=purchaseScope==='es';
     return {
       mode:'clarification',
-      answer:french
+      answer:spanish
+        ? '¿Quieres reembolsar la última venta a un cliente o devolver los artículos al proveedor? No se ha hecho ningún cambio.'
+        : french
         ? 'Voulez-vous rembourser la dernière vente à un client ou retourner les articles au fournisseur ? Rien n’a été modifié.'
         : 'Do you want to refund a customer sale or return goods to a supplier? Nothing has changed.',
       ...(purchaseScope ? {pending_full_return:true} : {}),
       suggestions:!purchaseScope ? [] : !context.rememberReturn
         ? ['Prepare a full refund for the latest sale','Return all items from the latest purchase']
+        : spanish ? ['Venta al cliente','Compra al proveedor']
         : french ? ['Vente client','Achat fournisseur'] : ['Customer sale','Supplier purchase'],
     };
   }
@@ -748,6 +754,18 @@ async function clarify(question, kind, context, ask = ai.ask) {
     return {mode:'clarification',answer:'Changing product availability needs item read and write access and a mode that allows changes. Nothing changed.',suggestions:[]};
   const composite=require('./ai-assist-business-health').composite(question);
   const available = availableReports({...context,businessHealthAllowed:composite && context.businessHealthAllowed});
+  // Match complete trading-day requests before narrowing to the drawer or after-hours reports.
+  const windowRequest=kind==='report' && context.reportAllowed===true && require('./ai-assist-report-language').tradingWindow(question);
+  if (windowRequest && Object.hasOwn(available,windowRequest.key)) {
+    const {key,period,locale}=windowRequest;
+    const day=period==='today';
+    const answer={
+      en:'I can total all payment methods for '+period+' using the outlet calendar. That may include sales outside trading hours. Use the full day?',
+      fr:"Je peux vérifier les articles en stock sans vente "+(day?"aujourd’hui":"hier")+", y compris hors des heures d’ouverture. Utiliser la journée entière ?",
+      hi:'मैं सभी भुगतान तरीकों की बिक्री '+(day?'आज':'बीते कल')+' के पूरे दिन के लिए जोड़ सकता हूँ। क्या बताए गए समय के बजाय पूरे दिन का कुल दिखाऊँ?',
+    }[locale];
+    return {...chooseWindow(question,{pending_calendar:key}),answer,suggestions:[period]};
+  }
   if (kind !== 'action' && available.employee && context.seller)
     return namedSeller(question, context, ask);
   // Narrow performance comparisons to reports that preserve attribution.

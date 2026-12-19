@@ -28732,6 +28732,7 @@ test('purchase refund clarification remembers the party only on the next turn an
   await receipts.insertOne(purchase);
   await call(assistant+'preferences',{method:'PUT',body:{allowed_actions:['purchase_return','sale_refund']}});
   const cases=[
+    ['Prepare el reembolso completo de todos los artículos incluidos en el último comprobante de compra',['Venta al cliente','Compra al proveedor']],
     ['Start a full refund on our latest purchase',['Customer sale','Supplier purchase']],
     ['Préparez le remboursement intégral de tous les produits du dernier achat',['Vente client','Achat fournisseur']],
   ];
@@ -28757,7 +28758,7 @@ test('purchase refund clarification remembers the party only on the next turn an
     proof.push({question,choices,choice,answer:first.answer,review:result.answer,
       intent:result.intent,selection:result.refund_request?.selection,rows:result.presentation?.rows});
   }
-  for(const question of ['Process a full refund for the last purchase except tea','Prepare a refund for one item on the last purchase']){
+  for(const question of ['Process a full refund for the last purchase except tea','Prepare a refund for one item on the last purchase','Realiza la devolución total del último recibo de compra excepto el té']){
     const limited=await ask(question);
     assert.equal(limited.pending_full_return,undefined);
     const next=await post('ask',{question:'Customer sale',conversation_id:limited.conversation_id});
@@ -49307,6 +49308,37 @@ test('translated sales keep the measure when date boundaries need confirmation',
     assert.equal(selected.intent,intent,selected.answer);
     assert.equal(selected.period,period);
   }
+});
+
+test('trading hours preserve day and metric until the operator confirms calendar scope',async()=>{
+  const {tradingWindow}=require('../../src/services/ai-assist-report-language');
+  for(const q of ['Show total revenue yesterday for all tenders except cash from opening to closing',
+    'Show combined sales by branch today including all payment types since opening',
+    "Quels produits en stock de Paris n'ont eu aucune vente depuis l'ouverture hier ?"])
+    assert.equal(tradingWindow(q),undefined,q);
+  for(const [question,period,intent,copy] of [
+    ['Show total revenue yesterday across all tenders from opening to closing','yesterday','recorded_total',/trading hours/],
+    ["What's the total sales for today, all payment types included, from when we opened this morning until now?",'today','recorded_total',/trading hours/],
+    ["Quels produits en stock n'ont eu aucune vente depuis l’ouverture aujourd'hui ?",'today','no_sale_items',/journée entière/],
+    ['कल पूरे दिन की कुल बिक्री राशि सभी तरीकों से बताओ, रात 11:59 बजे तक का।','yesterday','recorded_total',/बीते कल/]
+  ]){
+    const prompt=await ask(question);
+    assert.equal(prompt.intent,'clarification',question+' '+prompt.answer);
+    assert.match(prompt.answer,copy,question+prompt.answer);
+    assert.deepEqual(prompt.suggestions,[period]);
+    const confirmed=await post('ask',{question:period,conversation_id:prompt.conversation_id});
+    assert.equal(confirmed.intent,intent,confirmed.answer);
+    assert.equal(confirmed.period,period);
+  }
+});
+test('gross profit basis survives a trailing request for the margin',async()=>{
+  await seedEarnings();
+  const margin=await ask("What's last month's gross profit from all sales, not counting any operating costs, just the margin?");
+  assert.equal(margin.intent,'gross_margin',margin.answer);
+  assert.deepEqual(margin.metrics.map(m=>m.value),['43.85%','36.53%']);
+  const amount=await ask("What's last month's gross profit from all sales, not counting any operating costs?");
+  assert.equal(amount.intent,'gross_profit',amount.answer);
+  assert.deepEqual(amount.metrics.map(m=>m.value),['57.00','1.222']);
 });
 
 test('report measures distinguish units, money, costs and tender scope',async()=>{

@@ -95,6 +95,24 @@ function recordedRegisterTotal(question) {
 
 // An inclusive tender qualifier asks for a single sum. Consume the
 // entire qualifier so exclusions, splits and named operators stay scoped.
+// Trading hours and calendar dates need not coincide. Bind the requested
+// measure before offering a full-day alternative, never discard other filters.
+function tradingWindow(question) {
+  const text=question.normalize('NFC').toLowerCase().replace(/[’‘]/g,"'").trim().replace(/\s+/gu,' ').replace(/[.!?।]+$/u,'').trim();
+  const hours=/,? (?:from (?:opening|when we opened)(?: this morning)? (?:until|to) (?:now|closing|close|when we closed)|since (?:we opened|opening)(?: this morning)?)$/.exec(text);
+  if (hours) {
+    const subject=text.slice(0,hours.index);
+    const dates=subject.match(/\b(?:today|yesterday)\b/g);
+    if (dates?.length===1 && combinedSales(subject)) return {key:'total',period:dates[0],locale:'en'};
+  }
+  if (/ depuis l'ouverture (?:aujourd'hui|hier)$/.test(text) &&
+      inventoryIntent(text.replace(" depuis l'ouverture ", ' '))==='no_sale_items')
+    return {key:'unsold',period:text.endsWith('hier')?'yesterday':'today',locale:'fr'};
+  // The Hindi day word can also mean tomorrow. A supplied clock time
+  // must not be treated as an unrelated week or month by the planner.
+  if (/^(?:कल|आज) (?:पूरे दिन )?की कुल बिक्री(?: राशि)? (?:सभी|सारे) (?:भुगतान )?(?:तरीकों|विधियों) से (?:बताओ|दिखाओ|बताएं|दिखाएं),? (?:रात |शाम |सुबह )?\d{1,2}(?::\d{2})? बजे तक(?: का)?$/u.test(text))
+    return {key:'total',period:text.startsWith('कल')?'yesterday':'today',locale:'hi'};
+}
 function openEndedSales(question) {
   return /\baaj tak\b/i.test(question) && combinedSales(question.replace(/\baaj tak\b/i,'aaj'));
 }
@@ -158,4 +176,4 @@ function inventoryIntent(question) {
   if (/^(?:தற்போது |இப்போது )?(?:ரீஆர்டர் லெவலை|மறுஆர்டர் அளவை|மறு ஆர்டர் அளவை) விட (?:குறைவா|குறைவாக) (?:இருக்கிற|உள்ள) (?:பொருட்கள்|தயாரிப்புகள்|ப்ராடக்ட்ஸ்) (?:எவை|என்ன|எது)$/u.test(text)) return 'low_stock';
   if (/^(?:இன்று|இன்றைக்கு|இன்னைக்கு|நேற்று) (?:ஒண்ணும்|எதுவும்|ஒன்றும்|ஒண்ணு கூட|ஒன்று கூட) (?:விற்காத|விற்பனையாகாத),? (?:ஆனா |ஆனால் )?(?:ஸ்டாக்ல|இருப்பில்|கையிருப்பில்) (?:இருக்கிற|உள்ள) (?:பொருட்கள்|தயாரிப்புகள்|ப்ராடக்ட்ஸ்) (?:எவை|என்ன|எது)$/u.test(text)) return 'no_sale_items';
 }
-module.exports={periods,standalone,receiptAverage,averageIntent,unitsLeader,inventoryIntent,openEndedSales,combinedSales,recordedRegisterTotal};
+module.exports={tradingWindow,periods,standalone,receiptAverage,averageIntent,unitsLeader,inventoryIntent,openEndedSales,combinedSales,recordedRegisterTotal};
