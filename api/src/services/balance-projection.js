@@ -35,21 +35,23 @@ function revision(sale, rows, scope) {
     snapshot(scope.deviceId || '')].join('.');
 }
 
-async function recover(db, scope, sale, input) {
+async function recover(db, scope, sale, input, remaining = 0) {
   const parts = input.revision.split('.');
   if (!scope.deviceId || sale.is_deleted || parts.length !== 4 || parts[3] !== snapshot(scope.deviceId || '') ||
       scope.registerUnavailable || input.register_id !== scope.register?.id ||
       String(sale.cashregister_id || '') !== (scope.register?.id || '') ||
-      sale.payment_status !== 'Paid' || sale.payment_pending !== 0 || sale.partial_balance !== sale.sales_total ||
+      sale.payment_status !== (remaining ? 'Partialy Paid' : 'Paid') || sale.payment_pending !== remaining ||
+      sale.partial_balance !== (Math.round(sale.sales_total * 100) - Math.round(remaining * 100)) / 100 ||
       sale.payment_correction_pending || sale.paid_bill_corrections?.length || sale.items_return?.length ||
       !sale.updated_date || !ObjectId.isValid(String(sale.customer_id))) return false;
   const rows = await read(db, scope, sale);
   if (!rows) return false;
   const { ledger, entry, filter } = rows;
-  const ledgerDone = ledger.pending === 0;
+  const ledgerDone = ledger.pending === remaining;
+  const before = (Math.round(remaining * 100) + Math.round(input.sales_total * 100)) / 100;
   const drawerDone = !entry || (entry.register_amount === sale.sales_total &&
     entry.register_paymentmode === sale.payment_mode && isDeepStrictEqual(entry.multi_payment, sale.multi_payment));
-  if (!ledgerDone && (ledger.pending !== input.sales_total || snapshot(ledger) !== parts[1])) return false;
+  if (!ledgerDone && (ledger.pending !== before || snapshot(ledger) !== parts[1])) return false;
   if (!drawerDone && snapshot(entry) !== parts[2]) return false;
   if (drawerDone && ledgerDone) return true;
 
@@ -72,7 +74,7 @@ async function recover(db, scope, sale, input) {
   if (!ledgerDone) {
     const result = await db.collection('transaction').updateOne({
       ...filter, _id: ledger._id, $expr: { $eq: ['$$ROOT', { $literal: ledger }] },
-    }, { $set: { pending: 0, updated_date: sale.updated_date } });
+    }, { $set: { pending: remaining, updated_date: sale.updated_date } });
     if (result.matchedCount !== 1) return false;
   }
   return true;

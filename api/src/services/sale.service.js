@@ -1343,6 +1343,10 @@ const processSale = async (
             : effectiveDue - parseFloat(data.partial_balance);
     }
 
+    // Collection amounts have already been validated as integer cents.
+    // Subtract in cents too, or the next exact ledger comparison can fail.
+    if (collecting) paymentPending = (Math.round(effectiveDue * 100) - Math.round(partialBalance * 100)) / 100;
+
     // PHP line 571-579: If unpaid toggle is set or payment_mode is empty, force Unpaid status
     if (!empty(data.unpaid) && String(data.unpaid) === 'true') {
       paymentStatus = 'Unpaid';
@@ -2171,7 +2175,16 @@ const processSale = async (
           const expected = { ...balanceCash.snapshot, ...finishCaptainEdit?.lease };
           doc.$where.$expr = { $eq: ['$$ROOT', { $literal: expected }] };
           doc.$where.balance_collection_id = { $exists: false };
-          doc.set({ balance_collection_id: balanceCash.receipt });
+          if (balanceCash.installment) {
+            if (paymentPending !== balanceCash.installment.remaining || paymentStatus !== 'Partialy Paid')
+              return { status: false, message: 'Review the changed balance.' };
+            doc.set({ balance_installments: [
+              ...(balanceCash.snapshot.balance_installments || []),
+              { ...balanceCash.installment, receipt: balanceCash.receipt, received_at: new Date() },
+            ] });
+          } else {
+            doc.set({ balance_collection_id: balanceCash.receipt });
+          }
         }
         // Keep the original cashier, lines, dates, tax and price snapshots.
         for (const field of ['sales_total','customer_id','updated_date','multi_payment','payment_mode'])

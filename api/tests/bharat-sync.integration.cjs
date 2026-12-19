@@ -450,17 +450,36 @@ test(
       assert.equal(await foreign.collection('sales').countDocuments({ _id: creditBill }), 0);
       assert.equal(await foreign.collection('customers').countDocuments({ _id: buyer }), 0);
       assert.equal(await b.collection('transaction').countDocuments(), 0);
-      // Original 12 cash plus a final 9.75 cash and 18.25 card. Only the
-      // combined sale crosses tills. Never re-run the collection on receipt.
-      const payments = { Cash: 21.75, Card: 18.25 };
+      // Replicate receipt evidence with the sale, never the pending command
+      // or the issuing till's debit. A repeated pull cannot collect money.
+      const part = {
+        receipt: 'fixture-part', request: 'fixture-reference', amount: 10.1,
+        remaining: 17.9, received_at: new Date(), methods: { Cash: 3.85, Card: 6.25 },
+      };
+      const partialMethods = { Cash: 15.85, Card: 6.25 };
+      await a.collection('sales').updateOne({ _id: creditBill }, { $set: {
+        balance_installments: [part], multi_payment: partialMethods, payment_mode: 'Cash, Card',
+        payment_pending: 17.9, partial_balance: 22.1, updated_date: new Date(Date.now()+1000),
+      } });
+      await a.collection('transaction').updateOne({ sale_id: creditBill }, { $set: { pending: 17.9 } });
+      await pushCollection(a, sa, cfg('a'), 'sales');
+      assert.deepEqual(await balance('till_b'), [28, false, 28], 'offline before first installment');
+      await pullCollection(b, sb, cfg('b'), 'sales');
+      await sb.setPullSince('sales', null);
+      await pullCollection(b, sb, cfg('b'), 'sales');
+      for (const name of ['till_a','cloud','till_b'])
+        assert.deepEqual(await balance(name), [17.9, true, 17.9]);
+      assert.equal(await b.collection('transaction').countDocuments(), 0);
+      console.log('PASS partial receipt after reconnect and replay, 17.90 outstanding, no local debit on B');
+      const payments = { Cash: 33.75, Card: 6.25 };
       await a.collection('sales').updateOne({ _id: creditBill }, { $set: {
         multi_payment: payments, payment_mode: 'Cash, Card', balance_collection_id: 'fixture-collection',
         payment_status: 'Paid', payment_pending: 0, partial_balance: 40, updated_date: new Date(Date.now()+2000),
       } });
       await a.collection('transaction').updateOne({ sale_id: creditBill }, { $set: { pending: 0 } });
       await pushCollection(a, sa, cfg('a'), 'sales');
-      assert.deepEqual(await balance('till_b'), [28, false, 28], 'offline snapshot');
-      assert.deepEqual((await b.collection('sales').findOne({ _id: creditBill })).multi_payment, { Cash: 12 });
+      assert.deepEqual(await balance('till_b'), [17.9, true, 17.9], 'offline snapshot');
+      assert.deepEqual((await b.collection('sales').findOne({ _id: creditBill })).multi_payment, partialMethods);
       await pullCollection(b, sb, cfg('b'), 'sales');
       await sb.setPullSince('sales', null);
       await pullCollection(b, sb, cfg('b'), 'sales');
@@ -471,6 +490,7 @@ test(
         const bills = await db.collection('sales').find({ _id: creditBill }).toArray();
         assert.equal(bills.length, 1);
         assert.deepEqual(bills[0].multi_payment, payments);
+        assert.deepEqual(JSON.parse(JSON.stringify(bills[0].balance_installments)), JSON.parse(JSON.stringify([part])));
         assert.equal(bills[0].balance_collection_id, 'fixture-collection');
       }
       await pullCollection(foreign, sf, cfg('foreign'), 'sales');

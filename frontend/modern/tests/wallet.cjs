@@ -477,6 +477,9 @@ async function credit({page,db,mode,capture,activate,key,writes}){
         assert.equal(await page.$eval('#balance dd:last-child',el=>el.textContent),'₹'+due+'.00');
         assert.ok(await page.$eval('#balance',el=>el.scrollWidth<=el.clientWidth+1));
         await capture('bill');
+        if(mode.includes('-split-part')){
+            return installments({page,mode,db,activate,key,capture,sale,receipt,ledger:entries[0]});
+        }
         if(mixed){
             await activate('#balance-split-toggle');
             const field='#balance-split-panel input';
@@ -753,4 +756,93 @@ async function checkBalanceThemes(page,capture,key){
     await key('Escape');
     assert.ok(await page.$eval('#balance',el=>el.open));
     console.log('PASS balance 320px, contrast, touch targets and KeyTips',presets.length,'presets plus custom RTL');
+}
+
+async function installments({page,mode,db,activate,key,capture,sale,receipt,ledger}){
+    const touch=mode.endsWith('touch');
+    const lost=mode.endsWith('retry') || mode.endsWith('reload');
+    const action='#balance-action',amount='#balance-received';
+    const enter=async value=>{
+        await page.$eval(amount,el=>{el.focus();el.select();});
+        await page.keyboard.type(value);
+    };
+    const check=async(paid,due,cash,card,count)=>{
+        const current=await db.collection('sales').findOne({_id:sale._id});
+        assert.equal(await db.collection('sales').countDocuments(),1);
+        assert.equal(current.partial_balance,paid);
+        assert.equal(current.payment_pending,due);
+        assert.equal(current.payment_status,due?'Partialy Paid':'Paid');
+        assert.equal(current.balance_installments?.length||0,count);
+        const expected=card?{Cash:cash,Card:card}:{Cash:cash};
+        assert.deepEqual(current.multi_payment,expected);
+        assert.equal((await db.collection('transaction').findOne({_id:ledger._id})).pending,due);
+        const drawer=await db.collection('cashregister').findOne({});
+        assert.equal(drawer.register_sales.length,1);
+        assert.deepEqual(drawer.register_sales[0].multi_payment,expected);
+        assert.equal(await db.collection('stocklogs').countDocuments(),1);
+        assert.equal((await db.collection('items').findOne({name:'Croissant'})).available_quantity,9);
+        console.log('PASS paid',paid,'remaining',due,'ledger and drawer',expected,'installments',count,'stock 9');
+    };
+    const reopen=async due=>{
+        if(touch)await activate('#open-cart');
+        await activate('#take-payment');
+        assert.equal(await page.$eval('#bill-number',el=>el.value),receipt);
+        await key('Enter');
+        await page.waitForSelector(amount,{visible:true,timeout:6000});
+        assert.equal(await page.$eval(amount,el=>el.value),due);
+    };
+    if(touch)await page.setViewport({width:320,height:768,hasTouch:true});
+    for(const bad of ['0','-1','1.005','28.01']){
+        await enter(bad);
+        assert.ok(await page.$eval(action,b=>b.disabled));
+    }
+    await capture('invalid-amount');
+    await check(12,28,12,0,0);
+    await enter('10.10');
+    await activate('#balance-split-toggle');
+    await page.keyboard.type('6.25');
+    assert.match(await page.$eval('#balance-left',el=>el.textContent),/17[.]90/);
+    assert.match(await page.$eval('#balance-split-panel strong',el=>el.textContent),/3[.]85/);
+    assert.match(await page.$eval(action,el=>el.textContent),/10[.]10/);
+    await capture('installment');
+    if(touch)await checkBalanceThemes(page,capture,key);
+    const drawer=await db.collection('cashregister').findOne({});
+    await activate(action);
+    if(lost){
+        await page.waitForFunction(()=>document.querySelector('#balance-action').textContent==='Check same payment');
+        assert.ok(await page.$eval(amount,el=>el.disabled));
+        await check(22.1,17.9,15.85,6.25,1);
+        await capture('lost');
+        await db.collection('transaction').replaceOne({_id:ledger._id},ledger);
+        await db.collection('cashregister').updateOne({_id:drawer._id},{$set:{register_sales:drawer.register_sales}});
+        if(mode.endsWith('reload')){
+            await page.reload();
+            await page.waitForSelector('#desktop-pending-orders',{visible:true,timeout:60000});
+            await page.click('#desktop-pending-orders');
+            await page.waitForSelector('#desktop-order-recovery section button',{visible:true});
+            await capture('recovery');
+            await page.click('#desktop-order-recovery section button');
+            await page.waitForFunction(()=>document.querySelector('#desktop-pending-orders').hidden);
+            await check(22.1,17.9,15.85,6.25,1);
+            return;
+        }
+        await activate(action);
+    }
+    await page.waitForFunction(()=>!document.querySelector('#balance').open ||
+        document.querySelector('#balance [role=alert]').textContent);
+    console.log('After collection',await page.$eval('#balance [role=alert]',el=>el.textContent));
+    await check(22.1,17.9,15.85,6.25,1);
+    await capture('first');
+    await reopen('17.90');
+    await enter('7.89');
+    await capture('second');
+    await activate(action);
+    await page.waitForSelector('#balance:not([open])');
+    await check(29.99,10.01,23.74,6.25,2);
+    await reopen('10.01');
+    await capture('final');
+    await activate(action);
+    await page.waitForSelector('#balance:not([open])');
+    await check(40,0,33.75,6.25,2);
+    await capture('paid');
 }

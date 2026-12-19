@@ -2100,6 +2100,9 @@
   "Review the basket before checkout.": [
     "src/controllers/ask-posnic.controller.js"
   ],
+  "Review the changed balance.": [
+    "src/services/sale.service.js"
+  ],
   "Review the changed price or items in Classic.": [
     "src/services/sale.service.js"
   ],

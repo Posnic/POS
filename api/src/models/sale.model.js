@@ -352,8 +352,20 @@ const saleSchema = new mongoose.Schema(
     idempotency_key: { type: String },
     submission_payload_hash: { type: String },
     hold_settlement_id: { type: String },
-    // Opaque confirmation for a retried full cash collection on an issued bill.
+    // Full settlement and earlier installments must remain recognizable even
+    // when another till receives the updated bill before a retry.
     balance_collection_id: { type: String },
+    balance_installments: {
+      type: [new mongoose.Schema({
+        receipt: { type: String, required: true },
+        request: { type: String, required: true },
+        amount: { type: Number, required: true },
+        remaining: { type: Number, required: true },
+        received_at: { type: Date, required: true },
+        methods: { type: mongoose.Schema.Types.Mixed, required: true },
+      }, { _id: false })],
+      default: undefined,
+    },
     // Historical evidence of successful pre-insert deductions only. This is
     // neither an instruction to adjust stock on sync nor a current balance.
     hold_initial_reservations: {

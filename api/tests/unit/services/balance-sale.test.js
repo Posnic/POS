@@ -22,7 +22,14 @@ function fixture(fields = {}, ledger = [{ pending: 28 }]) {
     findOne: async () => sale, updateOne,
   }) };
   const save = jest.fn(async (payload, id, action, context, options) => {
-    sale.balance_collection_id = options.balanceCash.receipt;
+    const { receipt, installment } = options.balanceCash;
+    if (installment) {
+      const next = require('../../../src/services/sale-collection').collection(sale, payload, sale.sales_total);
+      sale.balance_installments = [...(sale.balance_installments || []), { ...installment, receipt }];
+      Object.assign(sale, next, { payment_pending: installment.remaining, updated_date: new Date() });
+      return { status: true };
+    }
+    sale.balance_collection_id = receipt;
     Object.assign(sale, { payment_pending: 0, partial_balance: 40, payment_status: 'Paid', updated_date: new Date() });
     return { status: true };
   });
@@ -154,4 +161,55 @@ test('manual collection requires an eligible reviewed method and the exact balan
   expect((await settle({ ...payment, multi_payment: { Card: 28 } })).status).toBe(409);
   expect((await settle({ revision })).status).toBe(409);
   expect(save).toHaveBeenCalledTimes(1);
+});
+
+test('a partial amount requires explicit review and stays within the unpaid cents', async () => {
+  const { review, settle, save } = fixture();
+  const { revision, partialRevision } = (await review()).body;
+  expect(partialRevision).not.toBe(revision);
+  for (const sales_total of [0, -1, 0.001, 28, 28.01])
+    expect((await settle({ revision: partialRevision, sales_total })).status).toBe(409);
+  expect((await settle({ revision, sales_total: 12 })).status).toBe(409);
+  expect(save).not.toHaveBeenCalled();
+});
+
+test('an installment is recognized after later installments and final settlement without rolling back the ledger', async () => {
+  const ledger = { _id: new ObjectId(), pending: 28 };
+  const { review, settle, save, sale, scope, updateOne } = fixture({}, [ledger]);
+  scope.manualMethods = ['Card'];
+  const first = { revision: (await review()).body.partialRevision, sales_total: 10.1,
+    multi_payment: { Cash: 3.85, Card: 6.25 } };
+  expect((await settle(first)).status).toBe(200);
+  expect(sale.multi_payment).toEqual({ Cash: 15.85, Card: 6.25 });
+  expect((await review()).status).toBe(409);
+  expect((await settle(first)).body.data.collection_review_required).toBeUndefined();
+  expect(updateOne).toHaveBeenCalledWith(expect.anything(),
+    { $set: { pending: 17.9, updated_date: sale.updated_date } });
+  ledger.pending = 17.9;
+  const next = (await review()).body;
+  expect(next.due).toBe(17.9);
+  expect((await settle({ ...first, idempotencyKey: 'stale' })).status).toBe(409);
+  const second = { revision: next.partialRevision, sales_total: 7.89 };
+  expect((await settle(second)).status).toBe(409);
+  expect((await settle({ ...second, idempotencyKey: 'next' })).status).toBe(200);
+  ledger.pending = 10.01;
+  expect((await settle(first)).body.data.balance_changed).toBe(true);
+  const last = (await review()).body;
+  expect(last.due).toBe(10.01);
+  expect((await settle({ revision: last.revision, sales_total: last.due, idempotencyKey: 'final' })).status).toBe(200);
+  ledger.pending = 0;
+  expect((await settle(first)).body.data.balance_changed).toBe(true);
+  expect(updateOne).toHaveBeenCalledTimes(1);
+  expect(save).toHaveBeenCalledTimes(3);
+  expect(sale.balance_installments.map(row=>row.remaining)).toEqual([17.9,10.01]);
+});
+
+test('a changed debit is never overwritten by a partial payment retry', async () => {
+  const ledger = { _id: new ObjectId(), pending: 28 };
+  const { review, settle, updateOne } = fixture({}, [ledger]);
+  const request = { revision: (await review()).body.partialRevision, sales_total: 0.01 };
+  expect((await settle(request)).status).toBe(200);
+  ledger.pending = 20;
+  expect((await settle(request)).body.data.collection_review_required).toBe(true);
+  expect(updateOne).not.toHaveBeenCalled();
 });

@@ -113,11 +113,14 @@ export function checkout(client, session) {
                 verifyScope();
                 return review;
             },
-            settleBalance(review,key,allocation){
+            settleBalance(review,key,allocation,amount=review.due){
+                const revision=amount!==review.due ? review.partialRevision :
+                    allocation ? review.manualRevision : review.revision;
+                if(!revision)throw Error('Review this receipt again before collecting.');
                 return commit({settle_balance:review.id,sale_number:review.number,
-                    revision:allocation ? review.manualRevision : review.revision,
+                    revision,
                     ...(allocation ? {multi_payment:allocation} : {}),
-                    sales_total:review.due,idempotencyKey:key},[]);
+                    sales_total:amount,idempotencyKey:key},[]);
             }
         } : {}),
         ...(session.canResume ? {

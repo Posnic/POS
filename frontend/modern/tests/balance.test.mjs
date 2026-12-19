@@ -37,3 +37,19 @@ test('a cashier without collection access has no balance commands',()=>{
     assert.equal(api.reviewBalance,undefined);
     assert.equal(api.settleBalance,undefined);
 });
+
+test('a partial collection journals only the received amount and requires an installment review',async()=>{
+    const attempts=[];
+    const api=checkout({local:{get:key=>key==='userid'?'cashier':'shop'},
+        post(params,ok){attempts.push(JSON.parse(params.data));ok({type:'success',data:{_id:'receipt'}});}
+    },{user:'cashier',branch:'shop',canCollect:true,journal:{
+        save(payload){return {state:'pending',payload};},confirm(){}
+    }});
+    const info={id:'receipt',number:'R-4',revision:'snapshot',due:28};
+    assert.throws(()=>api.settleBalance(info,'partial',undefined,10.1),/Review/);
+    assert.equal(attempts.length,0);
+    const multi_payment={Cash:3.85,Card:6.25};
+    await api.settleBalance({...info,partialRevision:'part:snapshot'},'partial',multi_payment,10.1);
+    assert.deepEqual(attempts,[{settle_balance:'receipt',sale_number:'R-4',revision:'part:snapshot',
+        sales_total:10.1,multi_payment,idempotencyKey:'partial'}]);
+});

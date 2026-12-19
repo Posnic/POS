@@ -13,8 +13,8 @@ The fixture sets this to its disposable branch. Production and cloud hosts keep 
 The Sales command in universal search focuses the layout button. Selecting a result cannot
 change the preference. Layout stays local to the user, branch and device. Both layouts use the same local shortcut profile.
 Only the built-in key identifiers travel with the tab. Sale and stock records use the existing write and synchronization paths.
-The preview shares the controller's branch context and the sale service. It is limited to the
-fixture's standard retail items and exact cash. No live settings or customer accounts are used.
+The preview shares the controller's branch context and the sale service. Fixtures exercise
+eligible retail sales and branch-enabled tenders. No live settings or customer accounts are used.
 
 Run from the repository root after installing the root and API lockfiles, Electron, Chromium and a test MongoDB binary.
 
@@ -1075,3 +1075,43 @@ For a one-minute synthetic shift, set PROOF to a fresh output folder and
 run `node frontend/modern/tests/throughput.cjs classic chrome 1366 register`
 and repeat with modern. Use electron and 1024 for the desktop comparison.
 The audit includes warmup and any sale finishing beyond the minute.
+
+## Take payment on an issued retail receipt
+
+From a clear New Sale, use Take payment to look up the full receipt number.
+The original till must have the customer debit and, for a register sale, the
+same open drawer. Both sales read and write access are required. The current
+review supports two-decimal branches and eligible retail receipts. The
+amount starts at the unpaid balance. Enter only the amount received now.
+Other payment methods records payments already taken when the branch has
+enabled them. It never starts a terminal transaction. Check the cash portion
+and the remaining balance, then confirm once.
+
+A ₹40 bill with ₹12 paid has ₹28 outstanding. Enter ₹10.10 and allocate
+₹6.25 to Card. This records ₹3.85 more cash and leaves ₹17.90. Another
+₹7.89 cash leaves ₹10.01. Paying that remainder closes the same bill with
+₹33.75 cash and ₹6.25 card. No additional stock movement should appear.
+
+The API must support the partial review before the amount field appears.
+The receipt revision binds the sale, debit, drawer entry and device. A
+partial confirmation uses the amount received as the journal total and a
+distinct revision so an earlier API cannot interpret it as full settlement.
+Keep the updated API through a UI rollback until pending entries have been
+reconciled. For a missing confirmation, check the same payment or reload
+into Classic recovery. Never collect again to repair a ledger or drawer.
+
+Each confirmed intermediate payment appends one balance_installments entry
+to the original sale, with its amount, remaining balance, methods, timestamp
+and opaque request and receipt references. Missing history means no recorded
+installments. Final collection retains balance_collection_id. Retrying an
+older receipt cannot restore an earlier debit. Neither field triggers a
+payment when received through sync. The existing branch sales lane carries
+the receipt and the cashregister lane carries the updated drawer. Keep
+transaction rows and the pending order journal at the issuing installation.
+No new Gateway or agent lane is required.
+
+Use the authenticated harness with --wallet-debt-balance-split-part,
+--wallet-debt-balance-split-part-touch, --wallet-debt-balance-split-part-retry
+and --wallet-debt-balance-split-part-reload. For desktop add --electron.
+The isolated sync integration checks receipt history and outstanding totals
+before and after reconnect, repeated pulls and final settlement.

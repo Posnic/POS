@@ -46,26 +46,46 @@ async function reviewOrSettle(db, scope, input, settle, processSale) {
   const receipt = settle && fingerprint({ actor: String(scope.userId), request: key, sale: id,
     register: input.register_id || '', revision: input.revision, amount: input.sales_total,
     ...(manual ? { payments: input.multi_payment } : {}) });
+  const request = settle && fingerprint({ sale: id, request: key });
+  const history = Array.isArray(sale.balance_installments) ? sale.balance_installments : [];
+  const prior = settle && history.find(row => row.request === request);
+  const partial = settle && input.revision.startsWith('part:');
   const success = (review = false) => ({ status: 200, body: {
-    type: 'success', message: review ? 'Payment saved. Check the ledger and register before continuing.' : 'Balance paid.',
+    type: 'success', message: review ? 'Payment saved. Check the ledger and register before continuing.' :
+      partial ? 'Partial payment saved.' : 'Balance paid.',
     data: { _id: id, ...(review ? { collection_review_required: true } : {}) },
   } });
   // Only the original request can confirm an interrupted collection.
   const recover = async bill => {
     try {
-      const original = manual ? { ...input, revision: input.revision.slice('manual:'.length) } : input;
-      return success(!await projection.recover(db, scope, bill, original));
+      const original = { ...input, revision: input.revision.replace(/^(manual|part):/, '') };
+      const saved = partial && bill.balance_installments?.find(row => row.receipt === receipt);
+      if (partial && !saved) return success(true);
+      // A later collection owns the current ledger. Confirm this earlier
+      // receipt without ever restoring an older balance.
+      if (saved && (bill.balance_collection_id || bill.balance_installments.at(-1) !== saved ||
+          bill.payment_pending !== saved.remaining)) {
+        const answer = success();
+        answer.body.data.balance_changed = true;
+        answer.body.message = 'Payment already saved. Reopen the receipt to check the latest balance.';
+        return answer;
+      }
+      return success(!await projection.recover(db, scope, bill, original, saved?.remaining));
     } catch {
-      // The bill is paid even if reconciliation is unavailable.
+      // The payment is saved even if reconciliation is unavailable.
       return success(true);
     }
   };
-  if (settle && sale.balance_collection_id === receipt) return recover(sale);
+  if (prior && prior.receipt !== receipt)
+    return fail(409, 'This payment was already recorded. Check the original receipt.');
+  if (settle && (sale.balance_collection_id === receipt || prior)) return recover(sale);
   const changed = () => fail(409, 'This bill changed or has been paid. Check any cash already received.', true);
   if (scope.registerUnavailable || input.register_id !== scope.register?.id ||
       String(sale.cashregister_id || '') !== (scope.register?.id || ''))
     return fail(409, 'Check this bill on the original register.', true);
-  if (settle && input.sales_total !== sale.payment_pending) return changed();
+  if (settle && (partial ? input.sales_total <= 0 || input.sales_total >= sale.payment_pending ||
+      Math.round(input.sales_total * 100) / 100 !== input.sales_total :
+      input.sales_total !== sale.payment_pending)) return changed();
   if (sale.payment_status === 'Paid' || sale.payment_pending === 0)
     return fail(409, 'This bill is already paid. Do not collect again.', true);
   if (!supported(sale)) return fail(409, 'Review this bill in Classic before taking payment.', true);
@@ -73,38 +93,47 @@ async function reviewOrSettle(db, scope, input, settle, processSale) {
   // Check availability only after recognizing a committed retry. A method
   // disabled since the first attempt must not prevent receipt recovery.
   const methods = scope.manualMethods || [];
-  const payments = manual ? input.multi_payment : { Cash: due };
+  const amount = partial ? input.sales_total : due;
+  const payments = manual ? input.multi_payment : { Cash: amount };
   const names = Object.keys(payments || {});
   if (manual && (!names.some(name => methods.includes(name)) ||
       names.some(name => name !== 'Cash' && !methods.includes(name))))
     return fail(409, 'Payment methods changed. Check the payments already received.', true);
   const payload = {
     ...savedSaleInput(sale, scope), sales_total: sale.sales_total, payment_mode: names.join(', '),
-    collect_balance: due, partial_balance: due, partial_check: 'true', multi_payment: payments,
+    collect_balance: due, partial_balance: amount, partial_check: 'true', multi_payment: payments,
   };
   if (!collection(sale, payload, sale.sales_total)) return changed();
   const rows = await projection.read(db, scope, sale);
-  if (!rows || rows.ledger.pending !== due)
+  if (!rows || rows.ledger.pending !== due || (history.length && rows.entry &&
+      !require('node:util').isDeepStrictEqual(rows.entry.multi_payment, sale.multi_payment)))
     return fail(409, 'Check the customer balance and register before collecting payment.', true);
   const revision = projection.revision(sale, rows, scope);
   // Older servers only understand cash. A manual submission must never
   // match their cash-only review, including after a rollback and reload.
   const manualRevision = 'manual:' + revision;
-  if (settle && input.revision !== (manual ? manualRevision : revision)) return changed();
+  const partialRevision = 'part:' + revision;
+  if (settle && input.revision !== (partial ? partialRevision : manual ? manualRevision : revision)) return changed();
   if (!settle) {
     return { status: 200, body: {
       id, number: sale.sales_id, revision, customer: sale.customer_name, total: sale.sales_total,
-      paid: sale.partial_balance, due,
+      paid: sale.partial_balance, due, partialRevision,
       ...(methods.length ? { manualMethods: methods, manualRevision } : {}),
       items: sale.items.map(line => ({ name: line.item_name, quantity: line.item_quantity, unit: line.item_unit })),
     } };
   }
-  const result = await processSale(payload, id, 'Edit', scope, { balanceCash: { snapshot: sale, receipt, rows } });
+  const installment = partial ? {
+    request, amount, remaining: (Math.round(due * 100) - Math.round(amount * 100)) / 100, methods: payments,
+  } : undefined;
+  const result = await processSale(payload, id, 'Edit', scope, {
+    balanceCash: { snapshot: sale, receipt, rows, installment },
+  });
   if (result.status && !result.data?.collection_review_required && !result.data?.register_review_required)
     return success();
   const after = await sales.findOne(where);
   if (!after) return fail(409, 'Payment status unknown. Check the original bill.');
-  if (after.balance_collection_id === receipt) return recover(after);
+  if (after.balance_collection_id === receipt || after.balance_installments?.some(row => row.receipt === receipt))
+    return recover(after);
   if (result.status) return success(true);
   return changed();
 }
