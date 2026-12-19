@@ -290,6 +290,16 @@ const processSale = async (
     }
 
     const savedAnswer = async (saleId, saleNumber, duplicate = false) => {
+      // A lost response may follow a sale insert but precede its ledger
+      // write. Never acknowledge missing credit or recreate a settled debt.
+      if (duplicate && data.credit_due !== undefined && ![true, 'true'].includes(data.wallet_check)) {
+        const db = await BaseModel.getDb();
+        const entry = await db.collection('transaction').findOne({
+          license: licenseId, branch_id: branchId, sale_id: saleId,
+          customer_id: new ObjectId(data.customer_id), type: 'out',
+        }, { projection: { _id: 1 } });
+        if (!entry) throw new Error('Sale recorded. Check the missing credit entry before retrying.');
+      }
       const walletBalance = id === '' && [true, 'true'].includes(data.wallet_check)
         ? await require('./wallet-checkout').finishWallet(await BaseModel.getDb(), context, saleId)
         : undefined;
@@ -1737,9 +1747,30 @@ const processSale = async (
       if (!Number.isFinite(paymentPending) || (partialCheck &&
           (!Number.isFinite(partialBalance) || partialBalance < 0 || partialBalance > effectiveDue)))
         return reject('Review the amount paid before saving.');
+      const reviewCredit = data.credit_due !== undefined;
+      if (reviewCredit) {
+        const money = require('../utils/currency');
+        const settings = context.branchSettings;
+        const minor = value => money.toMinor(value, settings);
+        const paid = money.fromMinor(minor(partialBalance), settings);
+        const due = money.fromMinor(minor(effectiveDue) - minor(paid), settings);
+        if (!partialCheck || !data.idempotencyKey || data.sales_total !== effectiveDue ||
+            paid !== partialBalance || due <= 0 || due !== data.credit_due ||
+            (paymentStatus === 'Unpaid') !== (paid === 0) || saleProcess === 'KOT' || tipInTotal)
+          return reject('Payment or total changed. Review the balance due.');
+        if (![true, 'true'].includes(data.wallet_check)) {
+          const methods = data.multi_payment;
+          if (!methods || Array.isArray(methods) || typeof methods !== 'object' ||
+              (paid === 0 ? Object.keys(methods).length !== 0 :
+                Object.keys(methods).length !== 1 || methods.Cash !== paid || data.payment_mode !== 'Cash'))
+            return reject('Check the cash received and the balance due.');
+        }
+        finalSaleData.payment_pending = paymentPending = due;
+      }
       if (paymentPending > 0) {
         try {
-          const result = await creditService.checkCreditLimit(data.customer_id, paymentPending, branchId, context);
+          const result = await creditService.checkCreditLimit(data.customer_id, paymentPending, branchId,
+            { ...context, reviewCredit });
           if (!result.allowed)
             return reject('Credit limit exceeded. Increase the payment or review the customer account.');
         } catch {
@@ -2187,7 +2218,8 @@ const processSale = async (
       if (id === '') {
         // ADD: Insert new transaction record (PHP lines 822-876)
         const transactionInsertData = {
-          sale_id: saleId, amount: 0.0, type: 'out', pending: finalSaleTotAmount - partialBalance,
+          sale_id: saleId, amount: 0.0, type: 'out',
+          pending: data.credit_due !== undefined ? paymentPending : finalSaleTotAmount - partialBalance,
           sale_total: finalSaleTotAmount, description: 'Add sale',
         };
 

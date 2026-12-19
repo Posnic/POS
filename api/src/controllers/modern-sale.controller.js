@@ -310,6 +310,8 @@ async function total(req, res, next) {
       walletOffer(buyer, header.salesTotalForDoc, scope.branchSettings);
     return res.json({
       subtotal,
+      ...(canRead && [true, 'true'].includes(buyer?.partial_balance) && !result.data.tip?.collect &&
+        header.salesTotalForDoc > 0 ? { customerCredit: true } : {}),
       ...(wallet ? { wallet } : {}),
       ...(rules?.enabled ? { loyalty: {
         balance,

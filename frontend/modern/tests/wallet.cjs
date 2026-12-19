@@ -5,7 +5,7 @@ exports.seed=async(db,mode)=>{
     await require('./barcode.cjs').seed(db,10);
     const customer=await db.collection('customers').findOne({name:'Test customer'});
     const amount=opening(mode);
-    await db.collection('customers').updateOne({_id:customer._id},{$set:{partial_balance:true,balance:amount,creditLimit:mode==='--wallet-limit-classic'?19:20}});
+    await db.collection('customers').updateOne({_id:customer._id},{$set:{partial_balance:true,balance:amount,creditLimit:mode==='--wallet-debt-unpaid'?40:mode==='--wallet-limit-classic'?19:20}});
     await db.collection('transaction').insertOne({customer_id:customer._id,customer_name:customer.name,
         license:customer.license,branch_id:customer.branch_id,type:'in',amount,pending:0,updated_date:new Date()});
 };
@@ -68,6 +68,7 @@ exports.exercise=async options=>{
             await page.waitForSelector('.sale-done-primary',{visible:true});
         } else {
             await modern(options,wallet);
+            if(walletCase.startsWith('--wallet-debt'))return;
             if(['--wallet-stale','--wallet-race'].includes(walletCase)) return;
         }
         await capture('result');
@@ -126,10 +127,15 @@ async function modern({page,db,walletCase:mode,capture,key,mobileScan:touch,writ
     await page.waitForSelector(target,{visible:true});
     await activate(target);
     await page.waitForSelector('#review:enabled');
+    if(mode.startsWith('--wallet-debt')){
+        assert.equal(await page.$eval('#review',el=>el.textContent),'Review payment options');
+        await capture('options');
+    }
     await activate('#review');
     await page.waitForSelector('#use-wallet',{visible:true});
     assert.equal(await page.$eval('#use-wallet',el=>el.getAttribute('aria-pressed')),'false');
     await capture('offer-wallet');
+    if(mode.startsWith('--wallet-debt')) return credit({page,db,mode,capture,activate,key,writes});
     await activate('#use-wallet');
     if(mode==='--wallet-full'){
         await activate('#use-wallet');
@@ -176,4 +182,71 @@ async function modern({page,db,walletCase:mode,capture,key,mobileScan:touch,writ
         await activate('#confirm');
     }
     await page.waitForFunction(()=>document.querySelector('[role=status]').textContent.includes('Sale recorded · Wallet'));
+}
+
+async function credit({page,db,mode,capture,activate,key,writes}){
+    const unpaid=mode.endsWith('unpaid'), split=mode.endsWith('touch'), retry=mode.endsWith('retry');
+    const limit=mode.endsWith('limit');
+    const cash=unpaid?0:split?5:20, wallet=split?15:0, due=40-cash-wallet;
+    if(mode==='--wallet-debt'){
+        await activate('#pay-later');
+        await page.keyboard.type('15');
+        await activate('#pay-later');
+        assert.equal(await page.$eval('#confirm',el=>el.textContent),'Confirm cash');
+        await key('Escape');
+        await activate('#review');
+        assert.ok(await page.$eval('#credit-review',el=>el.hidden));
+        assert.equal(writes(),0);
+    }
+    if(split)await activate('#use-wallet');
+    await activate('#pay-later');
+    assert.ok(await page.$eval('#confirm',el=>el.disabled));
+    await page.keyboard.type('40');
+    assert.ok(await page.$eval('#confirm',el=>el.disabled));
+    await capture('invalid');
+    await key('Backspace');
+    await key('Backspace');
+    await page.keyboard.type(String(limit?19:cash));
+    await capture('review');
+    if(limit){
+        await activate('#confirm');
+        await page.waitForFunction(()=>document.querySelector('[role=status]').textContent.includes('Credit limit exceeded'));
+        assert.equal(await db.collection('sales').countDocuments(),0);
+        assert.equal(await db.collection('stocklogs').countDocuments(),0);
+        await capture('blocked');
+        await activate('#review');
+        await activate('#pay-later');
+        await page.keyboard.type('20');
+    }
+    assert.equal(await page.$eval('#cash dd:last-child',el=>el.textContent),'₹'+due+'.00');
+    assert.equal(await page.$eval('#cash',el=>el.scrollWidth<=el.clientWidth+1),true);
+    await activate('#confirm');
+    if(retry){
+        await page.waitForFunction(()=>document.querySelector('#confirm').textContent==='Retry same sale');
+        for(const selector of ['#pay-later','#credit-cash','#use-wallet','#cancel'])
+            assert.ok(await page.$eval(selector,el=>el.disabled));
+        await capture('retry');
+        await activate('#confirm');
+    }
+    await page.waitForFunction(()=>document.querySelector('[role=status]').textContent.includes('Balance due'));
+    await capture('result');
+    const sales=await db.collection('sales').find().toArray();
+    assert.equal(sales.length,1);
+    const sale=sales[0];
+    const entries=await db.collection('transaction').find({type:'out'}).toArray();
+    console.log('Credit',JSON.stringify({paid:sale.partial_balance,due:sale.payment_pending,
+        methods:sale.multi_payment,status:sale.payment_status,ledger:entries.map(e=>[e.amount,e.pending])}));
+    assert.equal(writes(),retry||limit?2:1);
+    assert.equal(sale.payment_status,unpaid?'Unpaid':'Partialy Paid');
+    assert.equal(sale.partial_balance,40-due);
+    assert.equal(sale.payment_pending,due);
+    assert.equal(sale.multi_payment?.Cash||0,cash);
+    assert.equal(entries.length,1);
+    assert.equal(String(entries[0].sale_id),String(sale._id));
+    assert.equal(entries[0].amount,wallet);
+    assert.equal(entries[0].pending,due);
+    assert.equal(await db.collection('stocklogs').countDocuments(),1);
+    assert.equal((await db.collection('items').findOne({name:'Croissant'})).available_quantity,9);
+    assert.equal((await db.collection('customers').findOne({name:'Test customer'})).balance,15-wallet);
+    console.log('PASS',mode);
 }

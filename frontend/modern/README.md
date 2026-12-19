@@ -845,3 +845,29 @@ that 20 due against a limit of 19 leaves no sale or stock movement.
 wallet, 5 cash and 20 due. Before rolling back the API, stop accepting
 new credit and reconcile outstanding submissions against ledger entries.
 Changing layouts alone does not change the API check.
+
+### Pay later in Modern New Sale
+
+For a saved branch customer who accepts partial payments, a cashier with
+customer read access can choose Review payment options, then Pay later.
+Enter cash taken today, including zero. A selected wallet contributes
+separately. The confirmation shows the remaining debt. Pay in full and
+Back cancel the staged credit amount. Walk-ins, accounts without partial
+payments and tips collected on the bill stay out of this flow. Cash
+availability remains a prerequisite for this review slice.
+
+The existing sale request carries the reviewed balance in `credit_due`.
+The local request journal retains the exact tender for a retry. It must
+never sync as a new payment. The API checks the current customer, payment
+breakdown, credit limit and server price. Only the existing sale, scoped
+transaction ledger, stock and any explicit wallet debit are authoritative.
+A retry with a missing ledger entry stays unresolved for reconciliation.
+Do not recreate debt for a previously settled bill. Keep client and API
+together. Before rollback reconcile pending submissions and stop new credit
+sales. Independent tills, disconnected sales, manual changes, reversals,
+registers and receipts still need reconciliation tests.
+
+Use the authenticated harness with `--wallet-debt`, `--wallet-debt-unpaid`,
+`--wallet-debt-touch`, `--wallet-debt-limit` or `--wallet-debt-retry`.
+Run `node frontend/modern/tests/run.cjs --debt` for synthetic dialog
+theme checks. Add `--electron` to each command for the desktop host.

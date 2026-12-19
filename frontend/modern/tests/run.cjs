@@ -5,7 +5,8 @@ const puppeteer = require('../../../api/node_modules/puppeteer');
 const express = require('../../../api/node_modules/express');
 const desktop = process.argv.includes('--electron');
 const quantity = process.argv.includes('--quantity');
-const wallet = process.argv.includes('--wallet');
+const debt = process.argv.includes('--debt');
+const wallet = debt || process.argv.includes('--wallet');
 const points = process.argv.includes('--points');
 const tips = process.argv.includes('--tips');
 const zeroDue = process.argv.includes('--zero-due');
@@ -69,7 +70,7 @@ async function test(shop, origin) {
                         });
                     }
                     const result = await preview(draft);
-                    if (wallet && draft.customer_id) result.wallet={available:15,amount:15,remaining:57};
+                    if (wallet && draft.customer_id) Object.assign(result,{customerCredit:true,wallet:{available:15,amount:15,remaining:57}});
                     if (points && draft.customer_id) result.loyalty={balance:20};
                     if (charges && draft.charges) {
                         result.chargeOptions={rate:12.5,taxName:'Sales tax'};
@@ -160,11 +161,16 @@ async function test(shop, origin) {
         const themes = await page.evaluate(() => Object.keys(PosnicPro.themeManager.presets));
         console.log('presets', themes);
         if (points || wallet) {
-            const kind=wallet?'wallet':'points';
+            const kind=debt?'debt':wallet?'wallet':'points';
             if (wallet) {
                 await page.click('#review');
                 await page.click('#use-wallet');
                 assert.equal(await page.$eval('#cash dd:last-child',el=>el.textContent),'₹57.00');
+                if(debt){
+                    await page.click('#pay-later');
+                    await page.keyboard.type('5');
+                    assert.equal(await page.$eval('#cash dd:last-child',el=>el.textContent),'₹52.00');
+                }
             } else {
                 await page.click('#points');
                 await page.type('#sale-points input','-1');
@@ -179,20 +185,20 @@ async function test(shop, origin) {
                 },preset);
                 for(const width of [320,1024]){
                     await page.setViewport({width,height:768,hasTouch:true});
-                    for(const selector of wallet ? ['#use-wallet','#confirm','#cash dd:last-child'] : ['#points-result','#sale-points input','#sale-points .primary']){
+                    for(const selector of debt ? ['#pay-later','#credit-cash','#credit-help','#confirm','#cash dd:last-child'] : wallet ? ['#use-wallet','#confirm','#cash dd:last-child'] : ['#points-result','#sale-points input','#sale-points .primary']){
                         assert.ok(await contrast(selector)>=4.5,preset+' '+selector);
                     }
-                    assert.ok(await page.evaluate(wallet=>{
+                    assert.ok(await page.evaluate(({wallet,debt})=>{
                         const dialog=document.querySelector(wallet?'#cash':'#sale-points');
                         return dialog.scrollWidth<=dialog.clientWidth+1 &&
                             dialog.getBoundingClientRect().right<=innerWidth &&
-                            (wallet ? document.activeElement.id==='use-wallet' :
+                            (wallet ? document.activeElement.id===(debt?'credit-cash':'use-wallet') :
                             document.activeElement===dialog.querySelector('input') &&
                             getComputedStyle(document.activeElement).direction==='ltr' &&
                             getComputedStyle(dialog.querySelector('#points-result')).direction==='ltr') &&
-                            [...dialog.querySelectorAll('button:not([hidden]),input')].every(el=>
+                            [...dialog.querySelectorAll('button:not([hidden]),input:not([hidden] input)')].every(el=>
                                 el.offsetHeight>=44 && el.scrollWidth<=el.clientWidth+1);
-                    },wallet),preset+' '+kind+' '+width);
+                    },{wallet,debt}),preset+' '+kind+' '+width);
                     if(process.env.PROOF && ['default','dark','custom'].includes(preset))
                         await page.screenshot({path:path.join(process.env.PROOF,client+'-'+kind+'-'+preset+'-'+width+'.png')});
                 }

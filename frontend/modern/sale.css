@@ -390,3 +390,10 @@
 .modern-sale #sale-points [aria-invalid=true] { border:2px solid currentColor; }
 .modern-sale #points-result:empty { display:none; }
 .modern-sale #points-result { font-weight:600; }
+
+.modern-sale #cash :is(#pay-later,#use-wallet) { margin-block-end: 8px; width: 100%; }
+.modern-sale #credit-review { margin-block: 8px 16px; }
+.modern-sale #credit-cash { display: block; width: 100%; margin-block: 6px; font-variant-numeric: tabular-nums; }
+.modern-sale #credit-cash[aria-invalid=true] { border-color: var(--ink); border-style: dashed; }
+.modern-sale #credit-help { font-size: .9em; }
+.modern-sale #cash dd { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }

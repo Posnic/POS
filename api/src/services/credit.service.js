@@ -169,6 +169,8 @@ class CreditService {
       query = require('./branch-scope').withBranchScope({ ...query, is_deleted: { $ne: true } }, branch);
     }
     const cust = await db.collection('customers').findOne(query);
+    if (context?.reviewCredit && ![true, 'true'].includes(cust?.partial_balance))
+      throw new Error('Credit unavailable');
     if (context && !cust) throw new Error('Customer unavailable');
     const settings = await this.getSettings(branchId);
     const custLimit = cust && Number(cust.creditLimit) > 0 ? Number(cust.creditLimit) : 0;

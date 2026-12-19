@@ -397,3 +397,28 @@ test('preview discloses only the authorized balance and prices whole points with
   expect(config).not.toHaveBeenCalled();
   expect(buyer.mock.calls.at(-1)[1].projection).toEqual({ _id: 1 });
 });
+
+test.each([
+  [true, true, false, true],
+  [false, true, false, false],
+  [true, false, false, false],
+  [true, true, true, false],
+])('credit preview gates reader=%s account=%s tip=%s', async (reader, partial_balance, collect, visible) => {
+  const customer_id = String(new ObjectId());
+  const buyer = jest.fn().mockResolvedValue({ partial_balance, balance: 0 });
+  base.getDb.mockResolvedValue({ collection: name => {
+    if (name === 'customers') return { findOne: buyer };
+    if (name === 'loyalty_config') return { findOne: async () => null };
+    if (name === 'items') return { find };
+    throw Error(name);
+  } });
+  sales.checkPermission.mockReturnValueOnce(true).mockReturnValueOnce(reader);
+  service.previewSale.mockResolvedValueOnce({ status: true, data: {
+    items: [], header: { salesTotalForDoc: 40 }, tip: { collect },
+  } });
+  const reply = await preview([box], { customer_id, customerCredit: true });
+  const result = reply.json.mock.calls[0][0];
+  expect(result.customerCredit).toBe(visible ? true : undefined);
+  expect(result.wallet).toBeUndefined();
+  if (!reader) expect(buyer.mock.calls[0][1].projection).toEqual({ _id: 1 });
+});

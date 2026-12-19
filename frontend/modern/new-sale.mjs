@@ -86,6 +86,11 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
       </aside>
       <dialog id="cash" aria-labelledby="cash-title"><h2 id="cash-title">Cash payment</h2>
         <p></p><button id="use-wallet" aria-pressed="false" hidden></button>
+        <button id="pay-later" aria-expanded="false" aria-controls="credit-review" hidden>Pay later</button>
+        <div id="credit-review" hidden>
+          <label>Cash received today<input id="credit-cash" inputmode="decimal" autocomplete="off" aria-describedby="credit-help"></label>
+          <small id="credit-help"></small>
+        </div>
         <dl aria-live="polite"></dl><p id="separate-tip" hidden></p><p id="cash-reason" hidden></p><div role="alert"></div>
         <footer><button id="cancel">Back</button><button class="primary" id="confirm">Confirm cash</button></footer>
       </dialog>`;
@@ -587,6 +592,7 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
                 if (Number.isFinite(priced?.unitPrice)) line.showPrice(priced.unitPrice);
                 describeDiscount(line,priced);
             });
+            if (pricing.customerCredit && total>0) review.textContent='Review payment options';
             const rule = pricing.discountPolicy;
             if (rule?.cap) policy.textContent = 'Your limit is ' +
                 new Intl.NumberFormat(locale,{style:'percent',maximumFractionDigits:4}).format(rule.cap/100) + '. ';
@@ -647,6 +653,10 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
     on(get('#classic'), 'click', classic);
     on(get('#about-design'), 'click', () => get('#design-story').showModal());
     const walletButton=get('#use-wallet');
+    const later=get('#pay-later'), creditPanel=get('#credit-review'), received=get('#credit-cash');
+    const precision=digits ?? new Intl.NumberFormat(locale,{style:'currency',currency}).resolvedOptions().maximumFractionDigits;
+    const scaleMoney=10**precision;
+    const numerals=Array.from({length:10},(_,i)=>new Intl.NumberFormat(locale).format(i));
     function showTender(selected) {
         const wallet=quote.pricing.wallet;
         walletButton.hidden=!wallet;
@@ -663,15 +673,51 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
             }
         }
         const due=selected ? wallet.remaining : quote.total;
-        if (selected) {
-            tender('Total',quote.total);
-            tender('From wallet',wallet.amount);
+        later.hidden=!quote.pricing.customerCredit || due<=0;
+        if(later.hidden) creditPanel.hidden=true;
+        const partial=!creditPanel.hidden;
+        later.setAttribute('aria-expanded',String(partial));
+        later.textContent=partial?'Pay in full':'Pay later';
+        quote.credit=undefined;
+        confirm.disabled=false;
+        if (selected || partial) tender('Total',quote.total);
+        if (selected) tender('From wallet',wallet.amount);
+        if (partial) {
+            const raw=Array.from(received.value.trim(),c=>numerals.includes(c)?String(numerals.indexOf(c)):c)
+                .join('').replace(decimal,'.');
+            const minor=Math.round(Number(raw)*scaleMoney);
+            const valid=/^[0-9]+(?:[.][0-9]+)?$/.test(raw) && (raw.split('.')[1]?.length||0)<=precision &&
+                Number.isSafeInteger(minor) && minor<Math.round(due*scaleMoney);
+            get('#cash-title').textContent='Customer credit';
+            received.setAttribute('aria-invalid',String(!valid && raw.length>0));
+            get('#credit-help').textContent=!valid && raw.length
+                ? 'Enter an amount below '+money(due)+' with up to '+precision+' decimal places.'
+                : selected?'Enter 0 to use only the wallet.':'Enter 0 to leave the full amount unpaid.';
+            confirm.disabled=!valid;
+            confirm.textContent='Record balance due';
+            if(valid){
+                const paid=minor+(selected?Math.round(wallet.amount*scaleMoney):0);
+                const credit=quote.credit={cash:minor/scaleMoney,paid:paid/scaleMoney,
+                    due:(Math.round(due*scaleMoney)-minor)/scaleMoney};
+                tender('Cash received',credit.cash);
+                tender('Balance due',credit.due);
+                confirm.textContent=paid?'Confirm partial payment':'Record unpaid sale';
+            }
+            return;
         }
         const zero=quote.total===0;
         get('#cash-title').textContent=zero?'No payment due':selected?'Wallet payment':'Cash payment';
         confirm.textContent=zero?'Complete sale':selected ? (due?'Confirm wallet and cash':'Confirm wallet') : 'Confirm cash';
         tender(zero?'Total due':'Cash due',due);
     }
+    on(later,'click',()=>{
+        if(!quote || pending || uncertain) return;
+        creditPanel.hidden=!creditPanel.hidden;
+        received.value='';
+        showTender(!!quote.wallet);
+        if(!creditPanel.hidden) received.focus();
+    });
+    on(received,'input',()=>{ if(quote && !pending && !uncertain) showTender(!!quote.wallet); });
     on(walletButton,'click',()=>{
         if (!quote || pending || uncertain || !quote.pricing.wallet) return;
         showTender(!quote.wallet);
@@ -691,7 +737,7 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
                 if (!token || current !== quote || life.signal.aborted) return;
                 quote.approval = token;
                 policy.textContent = 'Discount approved';
-                review.textContent = quote.total===0 ? 'Review sale' : 'Review cash payment';
+                review.textContent = quote.total===0 ? 'Review sale' : quote.pricing.customerCredit ? 'Review payment options' : 'Review cash payment';
                 review.focus();
             });
             return;
@@ -727,6 +773,9 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
         const separate=get('#separate-tip');
         separate.hidden=!staffTip || staffTip.collect;
         separate.textContent=separate.hidden?'':'Staff already received '+money(staffTip.amount)+' separately.';
+        creditPanel.hidden=true;
+        received.value='';
+        later.disabled=received.disabled=false;
         walletButton.disabled=false;
         showTender(false);
         get('[role=alert]').textContent = '';
@@ -735,14 +784,15 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
     on(get('#cancel'), 'click', () => dialog.close());
     on(dialog, 'cancel', e => { if (pending || uncertain) e.preventDefault(); });
     on(confirm, 'click', async () => {
-        if (!quote || pending) return;
+        if (!quote || pending || (!creditPanel.hidden && !quote.credit)) return;
         pending = confirm.disabled = get('#cancel').disabled = true;
         try {
-            const {draft,total,key,wallet} = quote;
+            const {draft,total,key,wallet,credit} = quote;
+            later.disabled=received.disabled=true;
             walletButton.disabled=true;
             // Reconfirm the displayed rate before a new sale. A lost payment response
             // must always retry the original journal entry without repricing it.
-            if ((wallet || total===0 || draft.tip_amount || draft.charges || draft.redeem_points || draft.coupon_code) && !uncertain) {
+            if ((credit || wallet || total===0 || draft.tip_amount || draft.charges || draft.redeem_points || draft.coupon_code) && !uncertain) {
                 let fresh;
                 try {
                     fresh=await preview(draft);
@@ -754,6 +804,13 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
                         return;
                     }
                     throw Error((total===0?'Sale not submitted. ':'No payment submitted. ')+cause.message);
+                }
+                if(credit && !fresh.customerCredit){
+                    dialog.close();
+                    await update();
+                    status.textContent='Customer credit changed. Review the payment again.';
+                    review.focus();
+                    return;
                 }
                 if (wallet && (fresh.wallet?.available!==wallet.available || fresh.wallet.amount!==wallet.amount ||
                     fresh.wallet.remaining!==wallet.remaining)) {
@@ -784,7 +841,7 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
                 }
             }
             const quoteCustomer=quote.pricing.loyalty;
-            const saved=await pay(draft,total,key,quote.pricing.items,quote.approval,quote.pricing.header.salesTotalForDoc,wallet);
+            const saved=await pay(draft,total,key,quote.pricing.items,quote.approval,quote.pricing.header.salesTotalForDoc,wallet,credit);
             uncertain = false;
             confirm.textContent = 'Confirm cash';
             dialog.close();
@@ -801,13 +858,14 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
             mode(false);
             status.textContent = total===0 ? 'Sale recorded · No payment due' : 'Cash sale recorded';
             if (wallet) status.textContent='Sale recorded · Wallet '+money(wallet.amount)+' · Cash '+money(wallet.remaining);
+            if (credit) status.textContent='Sale recorded · Paid '+money(credit.paid)+' · Balance due '+money(credit.due);
             if (quoteCustomer) status.textContent+=outcome(saved,locale);
             get('#receipt-status').textContent = status.textContent + ' · ' + money(total);
             showCart(false);
             shelf();
             search.focus();
         } catch (error) {
-            if (!error.uncertain && error.response?.data?.submission_outcome==='not_saved' && (quote.wallet || quote.draft.redeem_points || quote.draft.tip_amount || quote.draft.coupon_code || quote.total===0)) {
+            if (!error.uncertain && error.response?.data?.submission_outcome==='not_saved' && (quote.credit || quote.wallet || quote.draft.redeem_points || quote.draft.tip_amount || quote.draft.coupon_code || quote.total===0)) {
                 uncertain=false;
                 confirm.textContent='Confirm cash';
                 dialog.close();
@@ -833,7 +891,7 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
                 : error.message;
         } finally {
             pending = confirm.disabled = false;
-            walletButton.disabled=uncertain;
+            later.disabled=received.disabled=walletButton.disabled=uncertain;
             get('#cancel').disabled = uncertain;
             if (dialog.open) confirm.focus();
         }

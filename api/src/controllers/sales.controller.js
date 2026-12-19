@@ -786,6 +786,8 @@ class SalesController extends BaseController {
         payload.coupon_discount_value = 0;
         // Queue before duplicate lookup so a concurrent retry sees the first
         // submission's result, including its ledger entry, on this API worker.
+        if (payload.credit_due !== undefined && !this.checkPermission('customer', 'read', req.user))
+          return this.error(res, 'Customer access required.', 403);
         if (payload.customer_id && [payload.partial_check, payload.unpaid].some(v => String(v) === 'true'))
           releaseCredit = await creditService.beginCheckout(context.licenseId, payload.customer_id);
       }

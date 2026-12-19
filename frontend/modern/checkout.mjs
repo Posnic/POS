@@ -94,7 +94,7 @@ export function checkout(client, session) {
             if (!result.data?.approval_token) throw Error('Approval unavailable.');
             return result.data.approval_token;
         },
-        async pay(draft, total, key, pricedLines = [], approval, merchandiseTotal = total, wallet) {
+        async pay(draft, total, key, pricedLines = [], approval, merchandiseTotal = total, wallet, credit) {
             verifyScope();
             const entry = session.journal.save({
                 ...draft, sales_total: merchandiseTotal, payment_mode: 'Cash', multi_payment: { Cash: total },
@@ -103,6 +103,11 @@ export function checkout(client, session) {
                     customer_current_balance:wallet.available, wallet_amount:wallet.amount,
                     payment_mode:wallet.remaining?'Cash':'Wallet',
                     multi_payment:wallet.remaining ? {Cash:wallet.remaining} : {}
+                } : {}),
+                ...(credit ? {
+                    credit_due:credit.due, partial_check:true, partial_balance:credit.paid,
+                    unpaid:credit.paid===0, payment_mode:credit.cash?'Cash':wallet?'Wallet':'',
+                    multi_payment:credit.cash ? {Cash:credit.cash} : {}
                 } : {}),
                 idempotencyKey: key
             });

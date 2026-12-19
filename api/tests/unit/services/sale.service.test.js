@@ -703,6 +703,30 @@ describe('SalesService', () => {
       expect(mockItemRepositoryInstance.deductStockIfAvailable).not.toHaveBeenCalled();
       expect(salesRepository.create).not.toHaveBeenCalled();
     });
+    test.each([false, true])('credit retry verifies ledger presence %s without re-creating a debt', async present => {
+      require('../../../src/services/desktop-submission').lookup.mockResolvedValueOnce({
+        _id: 'saved', sales_id: 'S1',
+      });
+      const findOne = jest.fn().mockResolvedValue(present ? { _id: 'entry' } : null);
+      BaseModel.getDb.mockResolvedValue({ collection: () => ({ findOne }) });
+      const result = await salesService.processSale(taxableSale({ Cash: 100 }, {
+        partial_check: true, partial_balance: 100, credit_due: 162.5, idempotencyKey: 'retry',
+      }), '', 'Add', makeContext());
+      expect(findOne.mock.calls[0][0]).toMatchObject({ sale_id: 'saved', type: 'out' });
+      expect(result.status).toBe(present);
+      if (!present) expect(result.message).toMatch(/missing credit entry/);
+      expect(salesRepository.create).not.toHaveBeenCalled();
+    });
+    test.each([162, 162.51])('rejects changed reviewed debt %s before writing', async credit_due => {
+      const checkCreditLimit = jest.fn();
+      const result = await salesService.processSale(taxableSale({ Cash: 100 }, {
+        payment_mode: 'Cash', partial_check: true, partial_balance: 100,
+        sales_total: 262.5, credit_due, idempotencyKey: 'review',
+      }), '', 'Add', makeContext(), { creditService: { checkCreditLimit } });
+      expect(result.data).toMatchObject({ submission_outcome: 'not_saved' });
+      expect(checkCreditLimit).not.toHaveBeenCalled();
+      expect(salesRepository.create).not.toHaveBeenCalled();
+    });
     test('does not convert an explicit partial payment into a full payment', async () => {
       BaseModel.getDb.mockResolvedValue({
         collection: () => ({ insertOne: jest.fn().mockResolvedValue({}) }),
