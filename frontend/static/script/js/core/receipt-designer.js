@@ -535,12 +535,12 @@
         var diagnostic = function (fields) { window.electronAPI?.diagnostics?.event('renderer', fields).catch(function () {}); };
         if (activeSale) return;
         activeSale = true;
-        var finish = printProgress();
+        var finish = options.inlineProgress ? function () {} : printProgress();
         diagnostic({ stage: 'sale-print-start', format: requested || 'configured' });
         try {
-            if (PosnicPro.printSettings) await PosnicPro.printSettings.ready();
+            if (!options.salesTargets && PosnicPro.printSettings) await PosnicPro.printSettings.ready();
             if (!data.receipt_designs) data = Object.assign({}, data, { receipt_designs: defaults(data) });
-            var targets = window.electronAPI && PosnicPro.printSettings ? PosnicPro.printSettings.get('sales') : [null];
+            var targets = options.salesTargets || (window.electronAPI && PosnicPro.printSettings ? PosnicPro.printSettings.get('sales') : [null]);
             if (window.electronAPI && PosnicPro.printSettings && ['a4', 'a5', 'letter'].indexOf(requested) !== -1) {
                 // An A4 override must not silently send a sheet to the counter roll.
                 targets = targets.filter(function (target) { return ['a4', 'a5', 'letter'].indexOf(target.pageSize) !== -1; });
@@ -569,7 +569,7 @@
                 var chosen = formatFor(data, requested === 'standard' && paper ? paper : requested || paper);
                 diagnostic({ stage: 'sale-document-render', format: chosen });
                 // A format explicitly selected for this print takes precedence.
-                var result = await print(render(data, chosen, kitchenBill), chosen, { target: target, batch: true, sample: true, receiptLog: { saleId: data.sales_id, total: data.tip_in_total ? PosnicSalePayments.receiptAmounts(data).items_total : data.items_total, title: kitchenBill ? label('Bill') : label('Receipt'), source: 'Till' } });
+                var result = await print(render(data, chosen, kitchenBill), chosen, { target: target, inlineProgress: options.inlineProgress, batch: true, sample: true, receiptLog: { saleId: data.sales_id, total: data.tip_in_total ? PosnicSalePayments.receiptAmounts(data).items_total : data.items_total, title: kitchenBill ? label('Bill') : label('Receipt'), source: 'Till' } });
                 if (result && result.cancelled) return result;
             }
             if (!options.preserveWorkspace) PosnicPro.afterPrint();

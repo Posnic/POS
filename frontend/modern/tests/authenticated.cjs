@@ -53,7 +53,8 @@ async function run() {
     try {
         browser = await puppeteer.launch(desktop ? {
             executablePath:require('electron'), headless:false, ignoreDefaultArgs:true, protocolTimeout:90000,
-            args:[path.join(__dirname,'window.cjs'),'--remote-debugging-port=0',...(compact || scale || modes[0]==='--retry' ? ['--controls'] : []),...(scale ? ['--scale-fixture'] : [])], waitForInitialPage:false
+            args:[path.join(__dirname,'window.cjs'),'--remote-debugging-port=0',...(compact || scale || ['--retry','--keyboard','--touch','--discount-cap','--hold-settle-touch','--wallet-split','--wallet-debt-balance-split-touch-ar','--hold-shift-split-card'].includes(modes[0]) ?
+                ['--controls','--drawer-case='+modes[0].slice(2)] : []),...(scale ? ['--scale-fixture'] : [])], waitForInitialPage:false
         } : {headless:!interactive});
         const page = await (await browser.waitForTarget(t => t.type() === 'page')).page();
         console.log(client, await browser.version());
@@ -196,6 +197,8 @@ async function run() {
             console.log('Checkpoint',name);
             if (process.env.PROOF) await page.screenshot({path:path.join(process.env.PROOF,client+'-app-'+name+'.png')});
         };
+        if(modes[0]==='--touch' || (desktop && ['--retry','--hold-settle-touch'].includes(modes[0])))
+            await db.collection('branches').updateOne({},{$set:{printall:modes[0]==='--touch'?'true':true}});
         if (modes.includes('--branch-reference')) {
             // An installed branch has a supplier. With no pointer the settings
             // API intentionally provisions one on first read.
@@ -418,6 +421,15 @@ async function run() {
             console.log('PASS stored language, direction, title, product search and scanner focus after reload',language);
             await capture('localized');
         }
+        if(desktop && modes[0]==='--compact'){
+            await page.waitForSelector('#open-drawer',{visible:true});
+            await page.$eval('#open-drawer',button=>{button.click();button.click();});
+            await page.waitForFunction(async()=> (await electronAPI.preferences.get('test-drawer-events')).length===2);
+            assert.deepEqual(await page.evaluate(()=>electronAPI.preferences.get('test-drawer-events')),['manual','pulse']);
+            await capture('manual-drawer');
+        }
+        if(!desktop || capped || modes[0]==='--retry')
+            assert.equal(await page.$('#open-drawer:not([hidden])'),null);
         if (scan) return await checkScan();
         if (focusOff) assert.equal(await page.evaluate(()=>document.activeElement.id),'products');
         if (interactive) {
@@ -698,6 +710,17 @@ async function run() {
         assert.deepEqual(breakdown,fixed ? ['₹80.00','-₹10.00','₹70.00'] : ['₹80.00','-₹8.00','₹72.00']);
         if (capped) assert.equal(await page.$eval('#cash-reason',el=>el.textContent),'Discount note · Damaged box');
         await capture('cash');
+        if(!desktop && modes[0]==='--touch')await page.evaluate(()=>{
+            window.testAutoDialogs=[];
+            document.addEventListener('load',event=>{
+                const frame=event.target;
+                if(!frame.matches?.('iframe[data-t-title="lang_receipt_print"]'))return;
+                frame.contentWindow.print=()=>{
+                    window.testAutoDialogs.push(frame.contentDocument.body.innerText);
+                    frame.contentWindow.dispatchEvent(new Event('afterprint'));
+                };
+            },true);
+        });
         if (keyboard) {
             await tabTo('#confirm');
             await key('Enter');
@@ -767,6 +790,30 @@ async function run() {
             assert.ok(recorded.sales_id && confirmation.text.includes('#'+recorded.sales_id),confirmation.text);
             assert.ok(confirmation.text.includes(Number(recorded.sales_total).toFixed(2)),confirmation.text);
             console.log('PASS visible receipt number and total match saved sale');
+            if(modes[0]==='--touch'){
+                await page.waitForSelector('#receipt-status button:enabled');
+                if(desktop){
+                    const jobs=await page.evaluate(()=>electronAPI.preferences.get('test-print-jobs'));
+                    assert.deepEqual(jobs.map(job=>job.options.printerName),['Counter']);
+                    assert.ok(jobs[0].content);
+                    assert.ok(await page.$eval('.receipt-warning',el=>!el.hidden));
+                    assert.ok(await page.$eval('#review',el=>el.getBoundingClientRect().bottom<=innerHeight));
+                    await capture('auto-failed');
+                    await page.click('.receipt-warning button');
+                } else {
+                    const dialogs=await page.evaluate(()=>window.testAutoDialogs);
+                    assert.equal(dialogs.length,1);
+                    assert.ok(dialogs[0].includes(recorded.sales_id));
+                }
+                console.log('PASS opted-in single automatic print attempt after confirmed sale');
+            }
+            if(desktop && modes[0]==='--retry'){
+                assert.ok(await page.$eval('.receipt-warning',el=>!el.hidden));
+                assert.deepEqual(await page.evaluate(()=>electronAPI.preferences.get('test-print-jobs')),[]);
+                await capture('auto-interrupted');
+                await page.click('.receipt-warning button');
+                console.log('PASS duplicate reply did not reprint automatically');
+            }
             await capture('ready');
             if (capped) {
                 assert.equal(await page.$('#saved-receipt'),null);
@@ -821,6 +868,21 @@ async function run() {
                 assert.deepEqual(await db.collection('sales').findOne({_id:recorded._id}),recorded);
                 await page.focus('.search input');
                 console.log('PASS receipt preview 58/80/A4, persisted total, focus return and unchanged sale');
+            }
+            if(desktop && ['--retry','--keyboard','--touch','--discount-cap','--compact'].includes(modes[0])){
+                const id=String(recorded._id);
+                const log=await page.evaluate(()=>electronAPI.preferences.get('test-drawer-events'));
+                assert.deepEqual(log,compact?['manual','pulse',id]:[id,'pulse']);
+                if(modes[0]==='--retry'){
+                    assert.ok(await page.$eval('.drawer-warning',el=>!el.hidden));
+                    await capture('drawer-error');
+                    assert.ok(await page.$eval('#review',el=>el.getBoundingClientRect().bottom<=innerHeight));
+                    console.log('PASS payment action stays visible under drawer warning');
+                    assert.equal(await page.evaluate(async id=>(await electronAPI.cashDrawer.afterSale(id)).skipped,id),true);
+                    assert.deepEqual(await page.evaluate(()=>electronAPI.preferences.get('test-drawer-events')),[id,'pulse',id]);
+                    await page.click('.drawer-warning button');
+                }
+                console.log('PASS drawer claims and simulated pulses',JSON.stringify(log));
             }
             if (compact) {
                 await page.waitForFunction(() => document.activeElement.matches('.search input'));

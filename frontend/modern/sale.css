@@ -636,3 +636,13 @@
 @media (max-width:600px) {
     .modern-sale #saved-receipt .receipt-output button { flex:1 1 auto; }
 }
+
+.modern-sale > header:has(.drawer-warning:not([hidden]),.receipt-warning:not([hidden])) { flex-wrap:wrap; }
+.modern-sale #open-drawer { padding:8px; }
+.modern-sale #open-drawer svg { display:block; margin:auto; }
+.modern-sale .lines:empty { min-height:0; }
+.modern-sale .receipt-warning { flex:1 0 100%; min-width:0; max-height:20dvh; overflow:auto; }
+.modern-sale .receipt-warning > div, .modern-sale .drawer-warning:not([hidden]) {
+    flex:1 0 100%; display:flex; align-items:center; justify-content:space-between;
+    gap:8px; border-top:var(--edge); padding-top:6px; overflow-wrap:anywhere;
+}

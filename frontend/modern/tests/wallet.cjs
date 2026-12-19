@@ -123,6 +123,10 @@ exports.exercise=async options=>{
         assert.equal((await db.collection('items').findOne({name:'Croissant'})).available_quantity,9);
         assert.equal(sale.payment_status,debt?'Partialy Paid':'Paid');
         assert.equal(sale.payment_pending,debt);
+        if(walletCase==='--wallet-split' && await page.evaluate(()=>!!window.electronAPI)){
+            assert.deepEqual(await page.evaluate(()=>electronAPI.preferences.get('test-drawer-events')),[String(sale._id),'pulse']);
+            console.log('PASS split wallet, card and cash opens once');
+        }
         if(walletCase==='--wallet-split')assert.deepEqual(sale.multi_payment,{Cash:5,Card:20,Wallet:15});
         else assert.equal(sale.multi_payment?.Cash||0,40-wallet-debt);
         assert.equal(buyer.balance,start-wallet);
@@ -719,6 +723,10 @@ async function credit({page,db,mode,capture,activate,key,writes}){
         assert.equal((await db.collection('transaction').findOne({_id:entries[0]._id})).pending,0);
         assert.equal(await db.collection('stocklogs').countDocuments(),1);
         assert.equal((await db.collection('items').findOne({name:'Croissant'})).available_quantity,9);
+        if(mode==='--wallet-debt-balance-split-touch-ar' && await page.evaluate(()=>!!window.electronAPI)){
+            assert.deepEqual(await page.evaluate(()=>electronAPI.preferences.get('test-drawer-events')),[String(sale._id),'pulse']);
+            console.log('PASS collecting an issued receipt did not reopen the drawer');
+        }
         console.log('PASS original bill, paid 40, due 0, ledger 0, stock 9, one movement');
         return;
     }

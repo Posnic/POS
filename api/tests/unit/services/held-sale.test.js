@@ -100,8 +100,12 @@ test('server lines and exact cash win, only the same actor and request can repla
     Object.assign(f.bill, { payment_status: 'Paid', hold_settlement_id: heldCash.receipt });
     return { status: false };
   });
-  expect((await f.settle({ revision, items: [], payment_mode: 'Card' })).status).toBe(200);
-  expect((await f.settle({ revision })).status).toBe(200);
+  const concurrent = await f.settle({ revision, items: [], payment_mode: 'Card' });
+  expect(concurrent.status).toBe(200);
+  expect(concurrent.body.data.duplicate).toBe(true);
+  const replay = await f.settle({ revision });
+  expect(replay.status).toBe(200);
+  expect(replay.body.data.duplicate).toBe(true);
   expect((await f.settle({ revision, idempotencyKey: 'other' })).status).toBe(409);
   f.scope.userId = new ObjectId();
   expect((await f.settle({ revision })).status).toBe(409);

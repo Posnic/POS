@@ -107,6 +107,14 @@ export function checkout(client, session) {
                 if(String(response?.data)!==register)throw Error('Check the original shift in Cash Register.');
             }
         } : {}),
+        ...(session.canOpenDrawer ? {
+            async authorizeDrawer(){
+                const scope=await request('get','sales/modern/context',attachShift({}));
+                verifyScope();
+                return scope.canOpenDrawer===true && scope.user===user && scope.branch===branch &&
+                    (scope.register?.id || '')===(register || '');
+            }
+        } : {}),
         ...(session.canPreviewReceipt ? {
             async readReceipt(id) {
                 const result=await request('get','sales/modern/receipt/'+encodeURIComponent(id),attachShift({}));

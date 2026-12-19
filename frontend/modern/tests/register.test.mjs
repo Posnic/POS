@@ -48,3 +48,17 @@ test('a cached drawer does not attach to a sale when the branch disabled registe
     await api.pay({items:[]},40,'cash');
     assert.equal(Object.hasOwn(journal[0],'register_id'),false);
 });
+
+test('manual drawer refresh checks the user, grant, branch and register without a sale',async()=>{
+    const session={user:'a',branch:'b',register:{id:'shift'},canOpenDrawer:true};
+    const local={get:key=>({userid:'a',branch_id_set:'b',cash_register_id:'shift'})[key]};
+    for(const change of [{},{user:'x'},{branch:'y'},{register:undefined},{canOpenDrawer:false}]){
+        const api=checkout({local,get({url,data},done){
+            assert.equal(url,'sales/modern/context');
+            assert.deepEqual(data,{register_id:'shift'});
+            done({...session,...change});
+        }},session);
+        assert.equal(await api.authorizeDrawer(),Object.keys(change).length===0);
+    }
+    assert.equal(checkout({local},{...session,canOpenDrawer:false}).authorizeDrawer,undefined);
+});

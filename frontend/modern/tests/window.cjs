@@ -21,11 +21,32 @@ app.whenReady().then(() => {
             {name:'Office',copies:2,printMode:'driver',pageSize:'a4'}
         ]};
         ipcMain.handle('printer:get-document-settings',()=>profile);
+        const scenario=process.argv.find(arg=>arg.startsWith('--drawer-case='))?.split('=')[1];
+        const drawerConfig={method:'printer',printerName:'Test drawer',autoOpenOnSale:scenario!=='compact',
+            manualOpen:scenario!=='retry'};
+        const drawerEvents=[];
+        const dir=require('node:fs').mkdtempSync(path.join(process.env.PROOF || require('node:os').tmpdir(),'drawer-'));
+        const drawer=require('../../../src/cash-drawer-actions')({
+            loadCashDrawerConfig:()=>drawerConfig,
+            openCashDrawerViaPrinter:async()=>{
+                drawerEvents.push('pulse');
+                return {success:scenario!=='retry'};
+            }
+        },dir);
+        ipcMain.handle('cashDrawer:load-config',()=>drawerConfig);
+        ipcMain.handle('cashDrawer:manual',()=>{
+            drawerEvents.push('manual');
+            return drawer.manual();
+        });
+        ipcMain.handle('cashDrawer:after-sale',(_,id)=>{
+            drawerEvents.push(id);
+            return drawer.afterSale(id);
+        });
         const jobs=[];
         ipcMain.handle('printer:print',async(_,html,options)=>{
             jobs.push({options,content:html.includes('Croissant') && html.includes('72.00')});
             await new Promise(resolve=>setTimeout(resolve,180));
-            if(jobs.length===1)return {success:false,error:'Test queue offline'};
+            if(jobs.length===1 && scenario!=='hold-settle-touch')return {success:false,error:'Test queue offline'};
             if(options.outputMethod!=='save-pdf')return {success:true};
             if(jobs.length===3)return {success:false,cancelled:true};
             const view=new BrowserWindow({show:false,webPreferences:{sandbox:true,javascript:false}});
@@ -40,7 +61,7 @@ app.whenReady().then(() => {
         let maximized = false;
         const preferences = new Map();
         ipcMain.handle('preferences:set',(_,key,value) => { preferences.set(key,value); });
-        ipcMain.handle('preferences:get',(_,key) => key==='test-print-jobs'?jobs:preferences.get(key));
+        ipcMain.handle('preferences:get',(_,key) => key==='test-drawer-events'?drawerEvents:key==='test-print-jobs'?jobs:preferences.get(key));
         ipcMain.handle('theme:chrome',(_,theme) => { preferences.set('chrome',theme); });
         ipcMain.handle('window:is-maximized',() => maximized);
         ipcMain.handle('window:maximize',() => {

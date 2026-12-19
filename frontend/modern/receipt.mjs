@@ -20,7 +20,7 @@ async function renderer() {
     return client.receiptDesigner;
 }
 
-export function mountReceipt(root,{on,t,currency,readReceipt}) {
+export function mountReceipt(root,{on,t,currency,readReceipt,onBusy}) {
     const dialog=document.createElement('dialog');
     dialog.id='saved-receipt';
     dialog.setAttribute('aria-labelledby','receipt-heading');
@@ -123,10 +123,61 @@ export function mountReceipt(root,{on,t,currency,readReceipt}) {
     on(retry,'click',load);
     on(get('button'),'click',()=>dialog.close());
     on(dialog,'close',()=>{generation++;clear();selected=null;});
-    return {dialog,offer({_id,sale_number},...targets){
+    // Serialize the configured copies. The shared designer rejects concurrent
+    // batches, and a later checkout may finish while an earlier job is pending.
+    let queue=Promise.resolve(),pending=0;
+    const notice=document.createElement('div');
+    notice.className='receipt-warning';
+    notice.setAttribute('role','alert');
+    notice.hidden=true;
+    root.querySelector('header').append(notice);
+    function warn(number){
+        const row=document.createElement('div');
+        const close=document.createElement('button');
+        close.textContent=t('lang_setup_dismiss','Dismiss');
+        close.onclick=()=>{row.remove();notice.hidden=!notice.childElementCount;};
+        row.append(t('lang_modern_check_printer','Check the printer before retrying.')+' · #'+number,close);
+        notice.append(row);
+        notice.hidden=false;
+    }
+    async function automatic(id,number){
+        const [engine,result]=await Promise.all([renderer(),readReceipt(id)]);
+        if(String(result.data.sales_id)!==String(number))throw Error();
+        const payload={...result.presentation,...result.data};
+        if(!payload.currency_type)payload.currency_type=currency;
+        const api=window.electronAPI;
+        let salesTargets;
+        if(api?.printer){
+            const profile=await api.printer.getDocumentSettings();
+            salesTargets=profile.sales;
+            if(!salesTargets?.length)throw Error();
+            if(salesTargets.some(item=>item.name==='default' && item.printMode!=='save-pdf')){
+                const config=await api.kot.getConfig();
+                window.PosnicPro._kitchenPrinters=[...(config?.printerNames || []),...(config?.printers || [])]
+                    .map(item=>String(item?.name || item).trim().toLowerCase());
+            }
+        }
+        const outcome=await engine.printSale(payload,null,false,{
+            salesTargets,inlineProgress:true,preserveWorkspace:true,propagateFailure:true
+        });
+        if(!outcome?.success)throw Error();
+    }
+    return {dialog,get pending(){return pending>0;},offer({_id,sale_number,print,duplicate},...targets){
+        const auto=print===true || print==='true';
+        let job;
+        if(auto && duplicate)warn(sale_number);
+        if(auto && !duplicate){
+            pending++;
+            onBusy();
+            job=queue=queue.then(()=>automatic(_id,sale_number)).catch(()=>warn(sale_number)).finally(()=>{pending--;onBusy();});
+        }
         for(const target of targets) {
             const button=document.createElement('button');
             button.textContent=title;
+            if(job){
+                button.disabled=true;
+                job.then(()=>{button.disabled=false;});
+            }
             button.setAttribute('aria-haspopup','dialog');
             button.onclick=()=>{
                 selected={_id,sale_number};

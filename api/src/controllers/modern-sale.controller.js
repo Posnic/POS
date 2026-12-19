@@ -115,6 +115,7 @@ async function open(req, res, next) {
       digits: money.currencyDigits,
       canHold: true,
       canPreviewReceipt: canPreviewReceipt(req.user),
+      canOpenDrawer: require('../utils/pos-permission.util').canPos(req.user, 'no_sale_open_drawer'),
       canCollect: sales.checkPermission('sales', 'read', req.user) && money.currencyDigits === 2,
       canResume: sales.checkPermission('sales', 'read', req.user),
       ...(sales.checkPermission('customer', 'write', req.user)

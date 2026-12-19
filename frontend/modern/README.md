@@ -1093,6 +1093,40 @@ has its own left-to-right line. Do not substitute a database ID if it is
 absent. Only an outstanding sale preselects a number in Take payment.
 The confirmation is transient and adds no storage or sync behavior.
 
+## Drawer and automatic receipts
+
+The Sales header drawer control is available on a configured desktop
+with manual opening enabled and permission for no-sale opening. Modern
+rechecks the cashier, branch, register and grant before the manual IPC.
+Classic and its command palette now respect that same POS action grant.
+The existing hardware manager rechecks the device configuration.
+
+After confirmed retail checkout or settlement of a parked sale, pass the
+stable sale ID to the desktop drawer service. Its existing claim file is
+written before the command, independently of printing. This follows the
+existing device option for every completed sale, including noncash tenders.
+Parking, collecting another installment, or reprinting does not trigger it.
+Automatic opening stays off unless explicitly configured. An uncertain
+pulse must be checked at the till. Never repeat a payment for a hardware
+problem.
+
+Only the existing true printall setting requests automatic output. For a
+permitted saved receipt, the shared designer handles the configured copies,
+paper and destinations. An interrupted duplicate response requires checking
+the printer and using the manual copy action if needed. A failed batch
+does not automatically resend earlier copies. The host's drawer claims,
+printer configuration and commands stay device-local. The API returns the
+existing receipt number, print preference and duplicate indicator when
+settling a hold. No additional business fields, sync lanes or replay across
+tills. Roll out matching review API first. Resolve pending sales and check
+the devices before switching back to Classic.
+
+The Electron fixture uses a real preload and the local drawer claim service
+with a fake pulse adapter and test printer targets. Run --electron with
+--compact, --retry, --touch, --hold-settle-touch, --discount-cap,
+--hold-shift-split-card, --wallet-split and --wallet-debt-balance-split-touch-ar.
+Use --touch in Chrome for the browser auto-print dialog simulation.
+
 ## Preview a saved sale
 
 Use Receipt preview on the last confirmation before starting the next cart.

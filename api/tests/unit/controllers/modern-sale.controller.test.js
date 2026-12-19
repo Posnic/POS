@@ -551,3 +551,9 @@ describe('saved receipt preview', () => {
     expect(res.json.mock.calls[0][0].presentation).not.toHaveProperty('license');
   });
 });
+
+test.each([true, false])('report the current no-sale drawer grant (%s)', async allowed => {
+  const res = { set() {}, json: jest.fn() };
+  await open({ user: { access: { pos: { no_sale_open_drawer: allowed } } } }, res, err => { throw err; });
+  expect(res.json.mock.calls[0][0].canOpenDrawer).toBe(allowed);
+});

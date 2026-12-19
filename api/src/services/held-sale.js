@@ -51,13 +51,17 @@ async function reviewOrSettle(db, scope, input, settle, processSale) {
     actor: String(scope.userId), request: key, sale: id, revision: input.revision, total: input.sales_total,
     ...(editing ? { quantities, pricing: input.pricing } : {}),
   });
-  const success = (review = false) => ({ status: 200, body: {
-    type: 'success', data: { _id: id, ...(review ? { register_review_required: true } : {}) },
+  const success = (review = false, duplicate = false) => ({ status: 200, body: {
+    type: 'success', data: {
+      _id: id, sale_number: sale.sales_id, print: scope.branchSettings?.printall || false,
+      ...(duplicate ? { duplicate: true } : {}),
+      ...(review ? { register_review_required: true } : {}),
+    },
     message: 'Sale paid.',
   } });
   const sale = await sales.findOne(where);
   if (!sale) return fail(404, 'Held sale unavailable.');
-  if (settle && sale.hold_settlement_id === receipt) return success();
+  if (settle && sale.hold_settlement_id === receipt) return success(false, true);
   const changed = () => fail(409, 'Hold changed or already settled. Check the sale and any cash received before trying again.', true);
   if (sale.sale_process !== 'Hold' || sale.payment_status !== 'Unpaid' || sale.is_deleted) return changed();
   if (scope.registerUnavailable || input.register_id !== scope.register?.id) {
@@ -128,7 +132,7 @@ async function reviewOrSettle(db, scope, input, settle, processSale) {
   // A competing confirmation can win after the first read. Resolve by the
   // exact actor and request identity, never by the amount alone.
   const after = await sales.findOne(where);
-  if (after?.hold_settlement_id === receipt) return success();
+  if (after?.hold_settlement_id === receipt) return success(false, true);
   if (!after) return fail(409, 'Payment status unknown. Check this sale.');
   if (after.sale_process !== 'Hold' || after.payment_status !== 'Unpaid') return changed();
   if (result.data?.code === 'held_stock_shortage')

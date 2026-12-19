@@ -413,6 +413,11 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
             console.log('Confirm to next scan ms',Math.round(performance.now()-submitted),'sale POSTs',posted.length);
         }
         const result=await state('Cash');
+        if(cardOnly && await page.evaluate(()=>!!window.electronAPI)){
+            const events=await page.evaluate(()=>electronAPI.preferences.get('test-drawer-events'));
+            assert.deepEqual(events,[String(result.docs[0]._id),'pulse']);
+            console.log('PASS opted-in after-sale drawer policy applies once to card-only sale');
+        }
         assert.equal(result.docs.length,1);
         assert.equal(result.stock,change?7:9);
         assert.equal(result.logs,1);
@@ -701,6 +706,15 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
                 await verifyFloat(db,session,145);
             }
             assert.equal(final.ledger,0);
+            if(mode==='--hold-settle-touch' && await page.evaluate(()=>!!window.electronAPI)){
+                const events=await page.evaluate(()=>electronAPI.preferences.get('test-drawer-events'));
+                assert.deepEqual(events,[String(final.docs[0]._id),'pulse']);
+                await page.waitForSelector('#receipt-status button:enabled');
+                const jobs=await page.evaluate(()=>electronAPI.preferences.get('test-print-jobs'));
+                assert.deepEqual(jobs.map(job=>job.options.printerName),['Counter','Office']);
+                assert.deepEqual(jobs.map(job=>job.options.copies),[1,2]);
+                console.log('PASS no pulse while parked, one after settlement and configured copies on both queues');
+            }
             await capture('paid');
         }
     }
