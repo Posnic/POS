@@ -58,6 +58,7 @@ async function withDayparts(shop) {
 const { notifyOrderAttention, notifyOrderResolved } = require('../helpers/order-attention');
 /* The one definition of what a code is worth. The till, the handset and the
    customer's page all price a coupon through this. */
+const { beginCouponCheckout } = require('../services/coupon-checkout');
 const CouponService = require('../services/coupon.service');
 const coupons = new CouponService();
 const orderApproval = require('../utils/order-approval');
@@ -8533,6 +8534,7 @@ class SalesRepository {
       trustedCheckout = false,
     } = {}
   ) {
+    let releaseOffer;
     try {
       const db = await BaseModel.getDb();
 
@@ -9004,6 +9006,7 @@ class SalesRepository {
       let couponUsed = null;
       const wantedCoupon = String(coupon_code || '').trim();
       if (wantedCoupon) {
+        releaseOffer = await beginCouponCheckout(branchDoc.license, wantedCoupon);
         const said = await coupons.validate(wantedCoupon, {
           billTotal: foodTotal,
           branchId: branchObjectId,
@@ -9583,6 +9586,8 @@ class SalesRepository {
     } catch (error) {
       console.error('Error in createOnlineOrder:', error);
       return { status: false, message: error.message, data: null };
+    } finally {
+      releaseOffer?.();
     }
   }
 

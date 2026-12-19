@@ -15,10 +15,10 @@ const lineCase = process.argv.find(flag=>flag.startsWith('--line-'));
 const quantity = process.argv.some(flag=>['--quantity','--quantity-classic','--quantity-touch'].includes(flag));
 const variants = process.argv.some(flag=>['--variant','--variant-classic','--variant-touch'].includes(flag));
 const unitTouch = process.argv.includes('--units-touch');
-const mobileScan = chargeCase==='--charge-touch' || lineCase==='--line-touch' || customerCase==='--customer-touch' || process.argv.includes('--quantity-touch') || process.argv.includes('--variant-touch') || process.argv.includes('--weight-touch') || unitTouch || process.argv.includes('--barcode-touch-classic');
+const mobileScan = couponCase==='--coupon-touch' || chargeCase==='--charge-touch' || lineCase==='--line-touch' || customerCase==='--customer-touch' || process.argv.includes('--quantity-touch') || process.argv.includes('--variant-touch') || process.argv.includes('--weight-touch') || unitTouch || process.argv.includes('--barcode-touch-classic');
 const units = unitTouch || process.argv.includes('--units') || process.argv.includes('--units-classic');
-const classicScan = couponCase || chargeCase==='--charge-classic' || lineCase==='--line-classic' || customerCase==='--customer-classic' || process.argv.includes('--quantity-classic') || process.argv.includes('--variant-classic') || process.argv.includes('--weight-classic') || process.argv.includes('--units-classic') || process.argv.includes('--barcode-touch-classic') || process.argv.includes('--barcode-classic');
-const scan = !!chargeCase || !!lineCase || !!customerCase || quantity || variants || weight || units || classicScan || process.argv.includes('--barcode');
+const classicScan = ['--coupon-classic','--coupon-stale','--coupon-lost'].includes(couponCase) || chargeCase==='--charge-classic' || lineCase==='--line-classic' || customerCase==='--customer-classic' || process.argv.includes('--quantity-classic') || process.argv.includes('--variant-classic') || process.argv.includes('--weight-classic') || process.argv.includes('--units-classic') || process.argv.includes('--barcode-touch-classic') || process.argv.includes('--barcode-classic');
+const scan = !!couponCase || !!chargeCase || !!lineCase || !!customerCase || quantity || variants || weight || units || classicScan || process.argv.includes('--barcode');
 const guard = process.argv.includes('--guard');
 const profile = process.argv.includes('--profile');
 const cardApproval = process.argv.includes('--discount-card');
@@ -28,14 +28,14 @@ const fixed = capped || process.argv.includes('--fixed');
 const noCash = process.argv.includes('--no-cash');
 const repeat = process.argv.includes('--repeat');
 const manageEmail = process.argv.includes('--email-settings');
-const loseReply = couponCase==='--coupon-lost' || chargeCase==='--charge-lost' || unitTouch || recovery || process.argv.includes('--retry');
+const loseReply = couponCase==='--coupon-retry' || couponCase==='--coupon-lost' || chargeCase==='--charge-lost' || unitTouch || recovery || process.argv.includes('--retry');
 const restricted = chargeCase==='--charge-restricted' || process.argv.includes('--restricted');
 const interactive = process.argv.includes('--preview');
 const keyboard = (approval && !cardApproval) || capped || focusOff || process.argv.includes('--keyboard');
 const compact = process.argv.includes('--compact');
 const touch = cardApproval || compact || process.argv.includes('--touch');
 const modes = process.argv.slice(2).filter(arg => arg !== '--electron');
-const allowed = ['--coupon-lost','--coupon-stale','--coupon-classic','--charge-restricted','--charge-foreign','--charge-lost','--charge-classic','--charge-fixed','--charge-touch','--charge-off','--charge-stale','--charge-net','--line-tax','--line-classic','--line-fixed','--line-touch','--line-off','--line-cap','--discount-card','--discount-pin','--discount-cap','--customer-classic','--customer-create','--customer-touch','--customer-denied','--customer-name','--customer-defer','--customer-lost','--quantity','--quantity-classic','--quantity-touch','--variant','--variant-classic','--variant-touch','--weight-retry','--weight','--weight-classic','--weight-touch','--weight-scale','--units-touch','--units','--units-classic','--camera','--focus-off','--barcode-touch-classic','--barcode','--barcode-classic','--email-settings','--repeat','--no-cash','--fixed','--profile','--guard','--recover','--retry','--restricted','--preview','--keyboard','--touch'];
+const allowed = ['--coupon-race','--coupon-modern','--coupon-touch','--coupon-off','--coupon-retry','--coupon-changed','--coupon-disabled','--coupon-lost','--coupon-stale','--coupon-classic','--charge-restricted','--charge-foreign','--charge-lost','--charge-classic','--charge-fixed','--charge-touch','--charge-off','--charge-stale','--charge-net','--line-tax','--line-classic','--line-fixed','--line-touch','--line-off','--line-cap','--discount-card','--discount-pin','--discount-cap','--customer-classic','--customer-create','--customer-touch','--customer-denied','--customer-name','--customer-defer','--customer-lost','--quantity','--quantity-classic','--quantity-touch','--variant','--variant-classic','--variant-touch','--weight-retry','--weight','--weight-classic','--weight-touch','--weight-scale','--units-touch','--units','--units-classic','--camera','--focus-off','--barcode-touch-classic','--barcode','--barcode-classic','--email-settings','--repeat','--no-cash','--fixed','--profile','--guard','--recover','--retry','--restricted','--preview','--keyboard','--touch'];
 assert.ok(modes.every(arg => arg === '--compact' || allowed.includes(arg)), 'Unknown test mode');
 assert.ok(modes.length <= 1 && !(interactive && desktop), 'Choose one test mode. Interactive review uses Chrome.');
 const client = (desktop ? 'electron' : 'chrome') + (modes.length ? modes[0].slice(1) : '');
@@ -55,6 +55,8 @@ async function run() {
         await page.setViewport({width:1024,height:768,hasTouch:(!scan && !focusOff) || mobileScan});
         await page.setRequestInterception(true);
         let decline = approval;
+        let changeCoupon=couponCase==='--coupon-race';
+        let failCoupon=couponCase==='--coupon-modern';
         let failCharge = chargeCase==='--charge-fixed';
         let failPrice = retryPrice;
         let failPage = variants && !classicScan && !mobileScan;
@@ -67,6 +69,15 @@ async function run() {
             if (failPage && url.pathname==='/items/onlineSalesItemsAjaxLists' && url.searchParams.get('offset')==='48') {
                 failPage=false;
                 return request.respond({status:503,contentType:'application/json',body:JSON.stringify({message:'Shelf unavailable.'})});
+            }
+            if (changeCoupon && url.pathname==='/sales' && request.method()==='POST') {
+                changeCoupon=false;
+                return db.collection('coupons').updateOne({code:'BAKE10'},{$set:{value:20}}).then(()=>request.continue());
+            }
+            if (failCoupon && url.pathname==='/sales/modern/total' && request.method()==='POST' &&
+                JSON.parse(request.postData()).coupon_code==='bake10') {
+                failCoupon=false;
+                return request.respond({status:503,contentType:'application/json',body:JSON.stringify({message:'Coupon check unavailable.'})});
             }
             if (failCharge && url.pathname==='/sales/modern/total' && request.method()==='POST' &&
                 JSON.parse(request.postData()).charges?.length===1) {
@@ -115,7 +126,7 @@ async function run() {
             console.log('Checkpoint',name);
             if (process.env.PROOF) await page.screenshot({path:path.join(process.env.PROOF,client+'-app-'+name+'.png')});
         };
-        if (couponCase) await require('./coupon.cjs').seed(db);
+        if (couponCase) await require('./coupon.cjs').seed(db,couponCase);
         else if (chargeCase) await require('./charges.cjs').seed(db,chargeCase);
         else if (lineCase) await require('./line.cjs').seed(db,lineCase);
         else if (customerCase) await require('./customer.cjs').seed(db,customerCase);

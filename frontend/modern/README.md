@@ -494,8 +494,7 @@ one redemption against the sale. The basis is the sum of priced lines
 before bill-level reductions, charges and rounding. Retry identity covers
 the submitted code. The server resolves a committed sale before checking
 the offer again, even when that sale used the last available redemption.
-A disabled offer must return the
-cashier to review without taking payment, spending the code or moving
+A disabled offer must return the cashier to review without taking payment, spending the code or moving
 stock. The cashier can cancel payment, clear the code and review 40.
 
 The issuing API owns offers, usage limits and reversals. Only its
@@ -506,8 +505,37 @@ coupon again when importing a sale. No new Gateway or agent lane is
 required for this decision. Never reconstruct old missing redemptions
 from the difference between a subtotal and the amount paid.
 
-Before broader rollout, verify the issuer under concurrent checkouts,
-post-commit interruptions, sale edits, refunds and disconnected use.
-A separate authenticated reservation is needed to share limited offers
-between independent installations. Keep Modern coupon entry unavailable
-until its quote, stale price and recovery paths have been tested.
+### Modern coupon review
+
+Classic’s coupon field maps to Add coupon beside Add charge in the cart.
+The control uses the existing marketing switch and sales write permission.
+Only an explicit true enables it here. Classic retains its older default.
+The [Square coupon example](https://js.squareup.com/help/us/en/article/5522-apply-rewards-to-purchases)
+illustrates checking an offer in the basket. The register shows both the
+discount and cash due before applying. A new check uses the shop’s own
+pricing after quantity, customer or discount changes. The expected discount
+is a comparison value in the local request journal, never pricing authority.
+
+    node frontend/modern/tests/authenticated.cjs --coupon-modern
+    node frontend/modern/tests/authenticated.cjs --coupon-touch
+    node frontend/modern/tests/authenticated.cjs --coupon-off
+    node frontend/modern/tests/authenticated.cjs --coupon-retry
+    node frontend/modern/tests/authenticated.cjs --coupon-changed
+    node frontend/modern/tests/authenticated.cjs --coupon-disabled
+    node frontend/modern/tests/authenticated.cjs --coupon-race
+    node frontend/modern/tests/run.cjs --coupon
+
+Repeat with --electron. For two browser contexts sharing one API run
+
+    node frontend/modern/tests/coupon-tills.cjs
+
+Checkout serializes the same license and normalized code in one API
+process from final validation through recording a redemption. This also
+covers online ordering in the same process. Quote requests remain read-only.
+Browser contexts submit together in the last test. One pays and one
+must return to review without another stock movement.
+
+This queue cannot coordinate separate workers, or recover a crash after
+saving a sale and before writing the ledger. Keep broad rollout gated on
+durable issuer reservations, cross-worker tests, interrupted writes, sale
+edits, refunds and disconnected use. Zero cash due still requires Classic.

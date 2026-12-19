@@ -31,6 +31,7 @@ async function shopTransportOf(req) {
 const ItemService = require('../services/item.service');
 const LoyaltyService = require('../services/loyalty.service');
 const loyaltyService = new LoyaltyService();
+const { beginCouponCheckout } = require('../services/coupon-checkout');
 const CouponService = require('../services/coupon.service');
 const couponService = new CouponService();
 const CreditService = require('../services/credit.service');
@@ -780,6 +781,7 @@ class SalesController extends BaseController {
     next,
     { processOverride = null, successMessage = SUCCESS_MESSAGES.SALE_ADDED } = {}
   ) {
+    let releaseOffer;
     try {
       let payload = req.createSalePayload || req.body;
       if (typeof payload === 'string') {
@@ -857,9 +859,15 @@ class SalesController extends BaseController {
         decisionOptions = { beforeCommit: await decisions.gate(context, user, payload) };
       }
       if (processValue !== 'Hold' && payload.coupon_code) {
+        releaseOffer = await beginCouponCheckout(context.licenseId, payload.coupon_code);
         decisionOptions = {
           ...decisionOptions,
-          priceCoupon: (sale, basis) => this.prepareCouponRedemption(req, sale, basis),
+          priceCoupon: (sale, basis) => {
+            if (sale.coupon_expected_discount !== undefined &&
+                context.branchSettings?.module_marketing_enable !== true)
+              return 'Coupons are disabled for this branch.';
+            return this.prepareCouponRedemption(req, sale, basis);
+          },
         };
       }
       const result = decisionOptions
@@ -938,6 +946,8 @@ class SalesController extends BaseController {
       if (Number.isInteger(error.status) && typeof error.code === 'string')
         return res.status(error.status).json({ error: { code: error.code } });
       next(error);
+    } finally {
+      releaseOffer?.();
     }
   }
 

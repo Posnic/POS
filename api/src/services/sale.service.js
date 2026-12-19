@@ -1005,7 +1005,10 @@ const processSale = async (
     if (priceCoupon) {
       // Classic applies the offer to the line total before order-level
       // discounts, loyalty, charges and rounding. Use the priced lines.
-      const message = await priceCoupon(data, sale_tot_amount);
+      let message = await priceCoupon(data, sale_tot_amount);
+      if (!message && data.coupon_expected_discount !== undefined &&
+          calculateSaleHeader(data, sale_tot_amount, context).couponDiscountValue !== data.coupon_expected_discount)
+        message = 'Coupon discount changed. Review the total before taking payment.';
       if (message) {
         // The original request has been checked above. No sale, payment
         // or stock write has started, so the till can correct this cart.
@@ -3355,8 +3358,8 @@ const getSalesSummaryReportsData = async ({ match, branchObjectIds }, { SaleMode
 
 module.exports = {
   processSale,
-  previewSale: (data, context, { quoteChargeTax = false, quotedRate } = {}) =>
-    processSale(data, '', 'Add', context, { preview: true, quoteChargeTax, quotedRate }),
+  previewSale: (data, context, { quoteChargeTax = false, quotedRate, priceCoupon } = {}) =>
+    processSale(data, '', 'Add', context, { preview: true, quoteChargeTax, quotedRate, priceCoupon }),
   getTablesWithActiveOrders,
   enrichSaleContext,
   getSaleById,

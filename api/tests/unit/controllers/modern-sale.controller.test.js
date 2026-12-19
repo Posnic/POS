@@ -290,3 +290,42 @@ describe('manual charges on the review register', () => {
     expect(res.json.mock.calls[0][0].charges).toEqual(priced);
   });
 });
+
+describe('coupon quotes', () => {
+  function marketing(enabled) {
+    sales.buildSaleContext.mockResolvedValue({
+      branchId: branch,
+      licenseId: license,
+      branchSettings: { _id: branch, license, cash_register_enable: false, module_marketing_enable: enabled },
+    });
+  }
+
+  test.each([false, 'true', undefined])('requires explicit marketing, got %s', async (flag) => {
+    marketing(flag);
+    const res = await preview([single], { coupon_code: 'SAVE' });
+    expect(res.status).toHaveBeenCalledWith(403);
+    expect(service.previewSale).not.toHaveBeenCalled();
+  });
+
+  test.each([null, '   ', 42, {}])('rejects an invalid code %j', async (code) => {
+    marketing(true);
+    const res = await preview([single], { coupon_code: code });
+    expect(res.status).toHaveBeenCalledWith(422);
+    expect(service.previewSale).not.toHaveBeenCalled();
+  });
+
+  test('only quotes the server discount for the scoped basket', async () => {
+    marketing(true);
+    service.previewSale.mockResolvedValue({
+      status: true,
+      data: { header: { couponCode: 'SAVE', couponDiscountValue: 4 }, items: [{ quantity: 1 }] },
+    });
+    const res = await preview([single], { coupon_code: ' save ', coupon_discount_value: 999 });
+    const [body, scope, options] = service.previewSale.mock.calls[0];
+    expect(scope.branchId).toBe(branch);
+    expect(body.coupon_code).toBe('save');
+    expect(body.coupon_discount_value).toBeUndefined();
+    expect(options.priceCoupon).toEqual(expect.any(Function));
+    expect(res.json.mock.calls[0][0].coupon).toEqual({ code: 'SAVE', discount: 4 });
+  });
+});

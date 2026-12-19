@@ -1,3 +1,4 @@
+import { mountCoupon } from './coupon.mjs';
 import { mountCharges } from './charges.mjs';
 import { lineFields, mountLineDiscount } from './line-discount.mjs';
 import { mountApproval } from './approval.mjs';
@@ -10,7 +11,7 @@ import { mountCamera } from './camera.mjs';
 import { mountBarcode } from './barcode.mjs';
 import { mountShortcuts } from './shortcuts.mjs';
 // The host provides the authorized catalog page, checkout service and configured keys.
-export function mountSale(root, { catalog, firstPage, loadTiles, products, lookup, scale, askQuantity = false, quickEdit = false, chargesEnabled = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, preview, pay, authorizeDiscount, bindings, autoFocus = true, classic }) {
+export function mountSale(root, { catalog, firstPage, loadTiles, products, lookup, scale, askQuantity = false, quickEdit = false, chargesEnabled = false, couponsEnabled = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, preview, pay, authorizeDiscount, bindings, autoFocus = true, classic }) {
     const money = new Intl.NumberFormat(locale, { style: 'currency', currency,
         minimumFractionDigits: digits, maximumFractionDigits: digits }).format;
     const decimal = new Intl.NumberFormat(locale).formatToParts(1.1).find(p => p.type === 'decimal').value;
@@ -100,6 +101,12 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
         on,signal:life.signal,money,locale,currency,digits,
         price:entries=>preview({...saleDraft(),charges:entries}),
         apply:entries=>{charges=entries;update();}
+    }) : undefined;
+    let couponCode='';
+    const renderCoupon = couponsEnabled ? mountCoupon(root,{
+        on,signal:life.signal,money,
+        price:code=>preview({...saleDraft(),coupon_code:code}),
+        apply:code=>{couponCode=code;update();}
     }) : undefined;
     const compact = window.matchMedia('(max-width: 760px)');
     const openCart = get('#open-cart');
@@ -450,6 +457,7 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
         if (raw===null) throw Error('Correct the order discount first.');
         return {
             ...(charges.length ? {charges} : {}),
+            ...(couponCode ? {coupon_code:couponCode} : {}),
             items: Array.from(cart.values(), line => {
                 const {item,count,lineId}=line;
                 return {
@@ -482,7 +490,11 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
         policy.textContent = '';
         discount.removeAttribute('aria-invalid');
         get('#discount-reason').hidden = true;
-        if (!cart.size) charges=[];
+        if (!cart.size) {
+            charges=[];
+            couponCode='';
+        }
+        renderCoupon?.(couponCode,!cart.size);
         renderCharges?.(charges,!cart.size);
         if (!cart.size) {
             note.value = '';
@@ -504,6 +516,12 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
             if (version !== revision || life.signal.aborted) return;
             const total = pricing.header.salesTotalForDoc;
             if (!Number.isFinite(total) || total <= 0) throw Error('Check the amount due');
+            if (draft.coupon_code) {
+                if (pricing.coupon?.code!==draft.coupon_code || !(pricing.coupon.discount>0))
+                    throw Error('Check or remove the coupon.');
+                draft.coupon_expected_discount=pricing.coupon.discount;
+                renderCoupon(couponCode,false,pricing.coupon);
+            }
             if (draft.charges) {
                 if (pricing.charges?.length!==draft.charges.length) throw Error('Review the additional charges.');
                 draft.charges=pricing.charges;
@@ -608,6 +626,7 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
         for (const line of items) row(new Intl.NumberFormat(locale,{maximumFractionDigits:3}).format(line.quantity) + ' × ' + line.name +
             (line.unit ? ' · ' + line.unit : '')+(discountText(line)?' · '+discountText(line):'')+
             (line.taxAmount ? ' · Includes '+money(line.taxAmount)+' tax' : ''), line.total);
+        if (quote.pricing.coupon) row('Coupon '+quote.pricing.coupon.code,-quote.pricing.coupon.discount);
         if (header.salesExtraDiscount) row('Order discount', -header.salesExtraDiscount);
         for (const charge of quote.draft.charges || []) {
             row(charge.name,charge.amount);
@@ -627,18 +646,26 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
             const {draft,total,key} = quote;
             // Reconfirm the displayed rate before a new sale. A lost payment response
             // must always retry the original journal entry without repricing it.
-            if (draft.charges && !uncertain) {
+            if ((draft.charges || draft.coupon_code) && !uncertain) {
                 let fresh;
                 try {
                     fresh=await preview(draft);
                 } catch (cause) {
+                    if (draft.coupon_code && [403,422].includes(cause.status)) {
+                        dialog.close();
+                        await update();
+                        get('#coupon').focus();
+                        return;
+                    }
                     throw Error('No payment submitted. '+cause.message);
                 }
                 if (fresh.header.salesTotalForDoc!==total ||
+                    fresh.coupon?.discount!==draft.coupon_expected_discount ||
+                    fresh.coupon?.code!==draft.coupon_code ||
                     JSON.stringify(fresh.charges)!==JSON.stringify(draft.charges)) {
                     dialog.close();
                     await update();
-                    status.textContent='Charges or prices changed. Review the updated total before taking cash.';
+                    status.textContent='Prices or discounts changed. Review the updated total before taking cash.';
                     review.focus();
                     return;
                 }
@@ -664,6 +691,15 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
             shelf();
             search.focus();
         } catch (error) {
+            if (!error.uncertain && error.response?.data?.submission_outcome==='not_saved' && quote.draft.coupon_code) {
+                uncertain=false;
+                confirm.textContent='Confirm cash';
+                dialog.close();
+                await update();
+                status.textContent=error.message;
+                get('#coupon').focus();
+                return;
+            }
             if (!error.uncertain && error.status === 403 && quote.approval) {
                 quote.approval = undefined;
                 dialog.close();

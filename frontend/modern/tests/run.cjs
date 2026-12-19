@@ -5,7 +5,8 @@ const puppeteer = require('../../../api/node_modules/puppeteer');
 const express = require('../../../api/node_modules/express');
 const desktop = process.argv.includes('--electron');
 const quantity = process.argv.includes('--quantity');
-const charges = process.argv.includes('--charges');
+const coupon = process.argv.includes('--coupon');
+const charges = coupon || process.argv.includes('--charges');
 const line = process.argv.includes('--line');
 const discount = process.argv.includes('--discount');
 const customer = process.argv.includes('--customer');
@@ -31,13 +32,13 @@ async function test(shop, origin) {
         await page.setViewport({ width: 1024, height: 768, hasTouch: true });
         await page.evaluateOnNewDocument(require('./camera.cjs').install);
         await page.goto(origin);
-        await page.evaluate(async (catalog, customers, askQuantity, customer, discount, line, charges) => {
+        await page.evaluate(async (catalog, customers, askQuantity, customer, discount, line, charges, coupon) => {
             const { mountSale } = await import('/modern/new-sale.mjs');
             for (const [index,variant] of ['Blue / Small','Blue / Large','Green / Large'].entries())
                 catalog.push({...catalog[0],id:'shirt'+index,name:'Shirt / '+variant,parent:'Shirt',family:'shirt',
                     variant,axis:'Colour / Size',price:75+index*10,available:index===1 ? 0 : 5});
             window.dispose = mountSale(document.querySelector('main'), {
-                shop: 'Test Bakery', locale: 'en-IN', currency: 'INR', catalog, customers, askQuantity, quickEdit:line, chargesEnabled:charges,
+                shop: 'Test Bakery', locale: 'en-IN', currency: 'INR', catalog, customers, askQuantity, quickEdit:line, chargesEnabled:charges, couponsEnabled:coupon,
                 ...(customer ? {
                     customerFields:['phone','date_of_birth:required','email','address','city'],
                     findCustomers:async()=>customers,
@@ -71,7 +72,7 @@ async function test(shop, origin) {
                 pay, bindings: window.createTillKeys(['F2','Alt+B','Alt+C','F3','Alt+5','Alt+Y','F9'],{get: key=>key}),
                 classic: () => window.dispose()
             });
-        }, shop.catalog, shop.customers, quantity, customer, discount, line, charges);
+        }, shop.catalog, shop.customers, quantity, customer, discount, line, charges, coupon);
         const key = k => page.keyboard.press(k);
         const waitTotal = n => page.waitForFunction(n => document.querySelector('output').textContent.endsWith(n), {}, n);
         await key('F2');
@@ -262,6 +263,24 @@ async function test(shop, origin) {
                         getComputedStyle(el).whiteSpace==='nowrap';
                 })),preset+' header '+width);
                 if ([320,1024].includes(width)) {
+                    if (coupon) {
+                        await page.tap('#coupon');
+                        await page.waitForSelector('#sale-coupon[open]');
+                        assert.equal(await page.evaluate(()=>document.activeElement.id),'coupon-code');
+                        await key('Enter');
+                        await page.waitForSelector('#coupon-code[aria-invalid=true]');
+                        assert.ok(await contrast('#coupon-result')>=4.5,preset+' coupon error contrast');
+                        assert.ok(await page.evaluate(()=>[...document.querySelectorAll('#sale-coupon,#sale-coupon input,#sale-coupon button,.bill-actions button')].filter(el=>el.offsetWidth).every(el=>
+                            el.scrollWidth<=el.clientWidth+1 && el.getBoundingClientRect().right<=innerWidth+1)),preset+' coupon bounds '+width);
+                        await key('F1');
+                        await page.waitForSelector('.sale-keytip');
+                        if (process.env.PROOF && ['github','dark','custom'].includes(preset))
+                            await page.screenshot({path:path.join(process.env.PROOF,client+'-coupon-'+preset+'-'+width+'.png')});
+                        await key('Escape');
+                        await key('Escape');
+                        await page.waitForSelector('#sale-coupon:not([open])');
+                        assert.equal(await page.evaluate(()=>document.activeElement.id),'coupon');
+                    }
                     if (charges) {
                         await page.tap('#charges');
                         await page.waitForSelector('#sale-charges .primary:enabled');

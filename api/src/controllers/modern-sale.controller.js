@@ -94,6 +94,7 @@ async function open(req, res, next) {
       ...(sales.checkPermission('customer', 'write', req.user)
         ? { customerFields: checkoutFields(branch) }
         : {}),
+      couponsEnabled: branch.module_marketing_enable === true,
       chargesEnabled: branch.custom_charges_enable === true,
       quickEdit: branch.sale_quick_edit_enable !== false,
       askQuantity: branch.sales_ask_quantity === true,
@@ -130,6 +131,14 @@ async function total(req, res, next) {
       !['price', 'percent'].includes(extra_discount_type)
     )
       return res.status(422).json({ message: 'Check the items and discount.' });
+    let coupon;
+    if (req.body.coupon_code !== undefined) {
+      if (scope.branchSettings.module_marketing_enable !== true)
+        return res.status(403).json({ message: 'Coupons are disabled for this branch.' });
+      if (typeof req.body.coupon_code !== 'string' || !req.body.coupon_code.trim())
+        return res.status(422).json({ message: 'Enter a coupon code.' });
+      coupon = req.body.coupon_code.trim();
+    }
     let charges;
     if (req.body.charges !== undefined) {
       if (scope.branchSettings.custom_charges_enable !== true)
@@ -254,12 +263,16 @@ async function total(req, res, next) {
       {
         items: linesToPrice,
         ...(charges ? { charges } : {}),
+        ...(coupon ? { coupon_code: coupon } : {}),
         customer_id,
         extra_discount,
         extra_discount_type,
       },
       scope,
-      { quoteChargeTax: !!charges, quotedRate }
+      {
+        quoteChargeTax: !!charges, quotedRate,
+        ...(coupon ? { priceCoupon: (sale, basis) => sales.prepareCouponRedemption(req, sale, basis) } : {}),
+      }
     );
     if (!result.status) return res.status(422).json({ message: result.message });
     const { header, items: lines, subtotal } = result.data;
@@ -278,6 +291,7 @@ async function total(req, res, next) {
     return res.json({
       subtotal,
       ...(charges ? { charges: result.data.charges, chargeOptions: chargeOptions(quotedRate) } : {}),
+      ...(coupon ? { coupon: { code: header.couponCode, discount: header.couponDiscountValue } } : {}),
       discountPolicy,
       header: {
         salesTotalForDoc: header.salesTotalForDoc,
