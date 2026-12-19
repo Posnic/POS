@@ -74,6 +74,12 @@ function receiptOperation(question) {
   if (/^(?:(?:please|can you|could you|would you)\s+)*(?:show|check|view|read|list|tell|did|was|is|has|what|when)\b/i.test(text)) return;
   return refund ? 'return' : 'editor';
 }
+// Cashback is also a reward or cash withdrawal. A receipt mention
+// doesn't establish either a cash tender filter or consent to a return.
+function cashbackRequest(text) {
+  return /\bcash[ -]?back\b/i.test(text) && mostRecentCheckout(text) &&
+    !guide.test(text) && !/\b(?:refund|return|reward|points|promotion|earned|redeemed)\b/i.test(text);
+}
 function ambiguousReversal(text) {
   return /\b(?:reverse|undo|roll back)\b/i.test(text) &&
     /\b(?:purchase|transaction|payment)s?\b/i.test(text) &&
@@ -142,6 +148,7 @@ function classifyGap(question, intent) {
     return 'action';
   if (/\b(?:discontinu(?:e|ed)|withdraw|retire|stop offering|take .+ off (?:the )?(?:menu|till|sale))\b/i.test(text))
     return 'action';
+  if (cashbackRequest(text)) return 'interpret';
   if (ambiguousReversal(text) || receiptWorkflowRequest(text)) return 'action';
   if (
     commerceReports.some((key) => reportCapabilities[key].intent === intent) &&
@@ -664,6 +671,11 @@ async function clarify(question, kind, context, ask = ai.ask) {
       suggestions: [],
     };
   }
+  if (cashbackRequest(question)) return {
+    mode:'clarification',
+    answer:'Do you mean a refund for returned goods, a cashback reward or cash withdrawn at checkout? Nothing has changed.',
+    suggestions:['Show the latest sale'],
+  };
   if (kind === 'action' && ambiguousReversal(question)) return {
     mode:'clarification',
     answer:'Do you mean a customer refund, a supplier return or a payment correction? Please include the receipt or reference number.',
@@ -1021,6 +1033,11 @@ async function clarify(question, kind, context, ask = ai.ask) {
         /beneficio bruto|ganancia bruta|lucro bruto|bénéfice brut|bruttogewinn|மொத்த லாப|கிராஸ் லாப/iu.test(question) &&
         !/%|margen|margem|marge|prozent|porcent|percent|taux|tasa|விகித|சதவீத/iu.test(question)) {
       plan.report='grossProfit';
+    }
+    if (plan.report==='salesByTender' && Object.hasOwn(reports,'total') &&
+        /\btotal (?:de )?(?:vendas|ventas)\b/i.test(question) && /\btodos (?:os |los )?(?:métodos|meios|medios)\b/i.test(question) &&
+        !/\b(?:por|cada|separado|individual|exceto|excepto|apenas|somente|desglose|distribuição|comparar|cliente|funcionário)\b/i.test(question)) {
+      plan.report='total';
     }
     if (plan.report==='salesByTender' && Object.hasOwn(reports,'total') &&
         /\b(?:total|overall|combined) (?:sales|revenue|turnover)\b/i.test(question) &&

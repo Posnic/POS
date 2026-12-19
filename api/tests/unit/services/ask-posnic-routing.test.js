@@ -963,6 +963,7 @@ describe('localized report and checkout planning', () => {
 });
 
 test.each([
+  'மிக சமீபத்தில் பதிவான ரசீட்டில் உள்ள எல்லா பொருட்களுக்கும் முழு ரீஃபண்ட் செய்யவும்',
   'Refund the entire latest invoice',
   '¿Preparas el reembolso completo de la última factura?',
   'Prépare un remboursement complet pour le dernier reçu',
@@ -1004,6 +1005,8 @@ test('aggregate tender requests and separate tender totals stay distinct',async(
 });
 
 test.each([
+  ['Total de vendas hoje com todos os meios de pagamento','salesByTender','recorded_total','today'],
+  ['Total de ventas por todos los métodos ayer','salesByTender','payment_mix','yesterday'],
   ['Gross sales yesterdy','total','recorded_total','yesterday'],
   ['Qual foi o lucro bruto hoje?','grossMargin','gross_profit','today'],
   ['Beneficio bruto hoy en porcentaje','grossMargin','gross_margin','today'],
@@ -1011,4 +1014,15 @@ test.each([
 ])('keeps amount, ratio and day distinct in %s',async (question,report,intent,period)=>{
   const result=await clarify(question,'report',{reportAllowed:true},async()=>({status:true,data:{text:JSON.stringify({toolUse:{name:'report',input:{report,period:'today'}}})}}));
   expect(result.tool).toMatchObject({intent,period});
+});
+
+test('ambiguous cashback never selects a cash-only bill or starts a refund',async()=>{
+  for(const term of ['cashback','cash back','cash-back']){
+    const question='I want '+term+' on the last receipt';
+    const ask=jest.fn();
+    const plan=await clarify(question,classifyGap(question,'unknown'),{mode:'ask',commands:['receipt_review'],reportAllowed:true},ask);
+    expect(plan.mode).toBe('clarification');
+    expect(plan.answer).toMatch(/reward/);
+    expect(ask).not.toHaveBeenCalled();
+  }
 });
