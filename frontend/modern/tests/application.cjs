@@ -8,7 +8,7 @@ const {ObjectId} = api('mongodb');
 const express = api('express');
 
 exports.start = async function ({
-    loseReply = false, restricted = false, pausePayment = false, cash = true, stock = 100, manageEmail = false
+    loseCustomerReply = false, loseReply = false, restricted = false, pausePayment = false, cash = true, stock = 100, manageEmail = false
 } = {}) {
     process.env.NODE_ENV = 'test';
     for (const [key, length] of Object.entries({ JWT_SECRET:32, SESSION_SECRET:32, ENCRYPTION_KEY:16, ENCRYPTION_IV:8 }))
@@ -58,6 +58,20 @@ exports.start = async function ({
                 resolve();
             });
         });
+        if (loseCustomerReply) {
+            host.post('/sales/modern/customer', (_,res,next)=>{
+                const send=res.json.bind(res);
+                res.json=result=>{
+                    if (loseCustomerReply && res.statusCode===201) {
+                        loseCustomerReply=false;
+                        res.status(503);
+                        return send({message:'Customer confirmation unavailable'});
+                    }
+                    return send(result);
+                };
+                next();
+            });
+        }
         if (loseReply) {
             // Simulate a gateway losing only the first successful receipt.
             host.post('/sales', (_, res, next) => {

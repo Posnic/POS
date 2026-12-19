@@ -8,13 +8,14 @@ const recovery = process.argv.includes('--recover');
 const weight = ['--weight-retry','--weight','--weight-classic','--weight-touch','--weight-scale'].some(flag=>process.argv.includes(flag));
 const retryPrice = process.argv.includes('--weight-retry');
 const scale = process.argv.includes('--weight-scale');
+const customerCase = process.argv.find(flag=>flag.startsWith('--customer-'));
 const quantity = process.argv.some(flag=>['--quantity','--quantity-classic','--quantity-touch'].includes(flag));
 const variants = process.argv.some(flag=>['--variant','--variant-classic','--variant-touch'].includes(flag));
 const unitTouch = process.argv.includes('--units-touch');
-const mobileScan = process.argv.includes('--quantity-touch') || process.argv.includes('--variant-touch') || process.argv.includes('--weight-touch') || unitTouch || process.argv.includes('--barcode-touch-classic');
+const mobileScan = customerCase==='--customer-touch' || process.argv.includes('--quantity-touch') || process.argv.includes('--variant-touch') || process.argv.includes('--weight-touch') || unitTouch || process.argv.includes('--barcode-touch-classic');
 const units = unitTouch || process.argv.includes('--units') || process.argv.includes('--units-classic');
-const classicScan = process.argv.includes('--quantity-classic') || process.argv.includes('--variant-classic') || process.argv.includes('--weight-classic') || process.argv.includes('--units-classic') || process.argv.includes('--barcode-touch-classic') || process.argv.includes('--barcode-classic');
-const scan = quantity || variants || weight || units || classicScan || process.argv.includes('--barcode');
+const classicScan = customerCase==='--customer-classic' || process.argv.includes('--quantity-classic') || process.argv.includes('--variant-classic') || process.argv.includes('--weight-classic') || process.argv.includes('--units-classic') || process.argv.includes('--barcode-touch-classic') || process.argv.includes('--barcode-classic');
+const scan = !!customerCase || quantity || variants || weight || units || classicScan || process.argv.includes('--barcode');
 const guard = process.argv.includes('--guard');
 const profile = process.argv.includes('--profile');
 const fixed = process.argv.includes('--fixed');
@@ -28,13 +29,13 @@ const keyboard = focusOff || process.argv.includes('--keyboard');
 const compact = process.argv.includes('--compact');
 const touch = compact || process.argv.includes('--touch');
 const modes = process.argv.slice(2).filter(arg => arg !== '--electron');
-const allowed = ['--quantity','--quantity-classic','--quantity-touch','--variant','--variant-classic','--variant-touch','--weight-retry','--weight','--weight-classic','--weight-touch','--weight-scale','--units-touch','--units','--units-classic','--camera','--focus-off','--barcode-touch-classic','--barcode','--barcode-classic','--email-settings','--repeat','--no-cash','--fixed','--profile','--guard','--recover','--retry','--restricted','--preview','--keyboard','--touch'];
+const allowed = ['--customer-classic','--customer-create','--customer-touch','--customer-denied','--customer-name','--customer-defer','--customer-lost','--quantity','--quantity-classic','--quantity-touch','--variant','--variant-classic','--variant-touch','--weight-retry','--weight','--weight-classic','--weight-touch','--weight-scale','--units-touch','--units','--units-classic','--camera','--focus-off','--barcode-touch-classic','--barcode','--barcode-classic','--email-settings','--repeat','--no-cash','--fixed','--profile','--guard','--recover','--retry','--restricted','--preview','--keyboard','--touch'];
 assert.ok(modes.every(arg => arg === '--compact' || allowed.includes(arg)), 'Unknown test mode');
 assert.ok(modes.length <= 1 && !(interactive && desktop), 'Choose one test mode. Interactive review uses Chrome.');
 const client = (desktop ? 'electron' : 'chrome') + (modes.length ? modes[0].slice(1) : '');
 
 async function run() {
-    const fixture = await require('./application.cjs').start({loseReply, restricted, pausePayment:profile, cash:!noCash, manageEmail});
+    const fixture = await require('./application.cjs').start({loseCustomerReply:customerCase==='--customer-lost',loseReply, restricted, pausePayment:profile, cash:!noCash, manageEmail});
     const { origin, db } = fixture;
     let browser;
     try {
@@ -97,7 +98,8 @@ async function run() {
             console.log('Checkpoint',name);
             if (process.env.PROOF) await page.screenshot({path:path.join(process.env.PROOF,client+'-app-'+name+'.png')});
         };
-        if (quantity) await require('./quantity.cjs').seed(db);
+        if (customerCase) await require('./customer.cjs').seed(db,customerCase);
+        else if (quantity) await require('./quantity.cjs').seed(db);
         else if (variants) await require('./variants.cjs').seed(db);
         else if (weight) await require('./weight.cjs').seed(db,scale);
         else if (units) await require('./units.cjs').seed(db);
@@ -137,7 +139,7 @@ async function run() {
             console.log('PASS no email configuration request without permission');
         }
         await capture('offer');
-        const checkScan = () => require(quantity ? './quantity.cjs' : variants ? './variants.cjs' : weight ? './weight.cjs' : units ? './units.cjs' : './barcode.cjs').exercise({page,db,classicScan,mobileScan,scale,retryPrice,capture,key,errors,writes:()=>writes});
+        const checkScan = () => require(customerCase ? './customer.cjs' : quantity ? './quantity.cjs' : variants ? './variants.cjs' : weight ? './weight.cjs' : units ? './units.cjs' : './barcode.cjs').exercise({page,db,customerCase,classicScan,mobileScan,scale,retryPrice,capture,key,errors,writes:()=>writes});
         if ((scan && !mobileScan) || focusOff) {
             // Use the same device preference as a scanner-equipped register.
             const auto = await page.evaluate(async enabled => {

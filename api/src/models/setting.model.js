@@ -210,7 +210,7 @@ class SettingModel extends BaseModel {
 
       const fieldSettings = this.branchId
         ? await (
-            await this.getCollection('branch')
+            await this.getCollection('branches')
           ).findOne(
             { _id: this.normalizeId(this.branchId), ...licenseFilter },
             { projection: { sales_customer_fields: 1 } }

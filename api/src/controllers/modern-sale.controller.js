@@ -33,6 +33,39 @@ async function context(req) {
   return methods.includes('Cash') ? scope : null;
 }
 
+function checkoutFields(branch) {
+  return require('../helpers/sales-search-fields').validate(
+    'sales_customer_fields',
+    branch.sales_customer_fields ?? null
+  ) ?? ['phone', 'email', 'date_of_birth', 'address', 'city'];
+}
+
+// Apply the active branch policy before using the normal customer validator
+// and controller. Never take branch, account or hidden fields from the form.
+async function prepareCustomer(req, res, next) {
+  try {
+    const scope = await context(req);
+    if (!scope || !sales.checkPermission('customer', 'write', req.user))
+      return res.status(403).json({ message: 'Customer creation unavailable.' });
+    const input = req.body || {};
+    const data = { branch_id: String(scope.branchId), name: input.name };
+    if (typeof data.name !== 'string' || !data.name.trim())
+      return res.status(422).json({ message: 'Enter a customer name.' });
+    for (const field of checkoutFields(scope.branchSettings)) {
+      const [key, required] = field.split(':');
+      const value = input[key];
+      if ((required && !String(value ?? '').trim()) || (value != null && typeof value !== 'string'))
+        return res.status(422).json({ message: 'Check the required customer details.' });
+      if (value?.trim()) data[key] = value.trim();
+    }
+    if (data.phone && input.allow_shared_phone === true) data.allow_shared_phone = true;
+    req.body = data;
+    return next();
+  } catch (error) {
+    return next(error);
+  }
+}
+
 async function open(req, res, next) {
   try {
     res.set('Cache-Control', 'no-store');
@@ -46,6 +79,9 @@ async function open(req, res, next) {
       shop: branch.branch_name,
       currency: money.currencyCode,
       digits: money.currencyDigits,
+      ...(sales.checkPermission('customer', 'write', req.user)
+        ? { customerFields: checkoutFields(branch) }
+        : {}),
       askQuantity: branch.sales_ask_quantity === true,
       scaleEnabled: [true, 'true'].includes(branch.hardware_weight_machine_enable),
     });
@@ -83,6 +119,24 @@ async function total(req, res, next) {
     const db = await BaseModel.getDb();
     const license = new ObjectId(scope.licenseId);
     const branch = new ObjectId(scope.branchId);
+    if (req.body.create_customer_on_save === true) {
+      if (!sales.checkPermission('customer', 'write', req.user))
+        return res.status(403).json({ message: 'Customer creation unavailable.' });
+      const fields = checkoutFields(scope.branchSettings);
+      for (const field of fields) {
+        const [key, required] = field.split(':');
+        if (required && (['city', 'date_of_birth'].includes(key) || !String(req.body['customer_' + key] || '').trim()))
+          return res.status(422).json({ message: 'Complete Add customer before taking payment.' });
+      }
+      let plan;
+      try {
+        plan = await require('../services/sale-customer').plan(db, { branchId: branch, license }, req.body);
+      } catch (error) {
+        return res.status(422).json({ message: error.message });
+      }
+      if (!plan?.pending)
+        return res.status(422).json({ message: 'Choose the saved customer or enter a different name.' });
+    }
     const ids = [...new Set(items.map((line) => line.item_id))].map((id) => new ObjectId(id));
     const products = await db
       .collection('items')
@@ -182,4 +236,4 @@ async function total(req, res, next) {
   }
 }
 
-module.exports = { open, total };
+module.exports = { open, total, prepareCustomer };

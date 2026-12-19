@@ -75,7 +75,7 @@
       },
     },
     {
-      name: 'Add customer to current sale', keywords: 'new customer client birthday',
+      name: 'Add customer to current sale', keywords: 'new customer client birthday date of birth dob checkout shopper',
       visible: function () { return location.hash === '#/sales/new' && aclCan('sales', 'write') && aclCan('customer', 'write'); },
       run: function () { hasher.setHash('sales/customers/new'); },
     },

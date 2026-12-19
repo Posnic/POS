@@ -66,6 +66,18 @@ export function checkout(client, session) {
         loadTiles:offset=>items('', 'tiles', offset),
         products: query => items(query, 'normal'),
         lookup: code => items(code, 'barcode'),
+        ...(Array.isArray(session.customerFields) ? {
+            customerFields:session.customerFields,
+            async createCustomer(data) {
+                const result = await request('post','sales/modern/customer',data);
+                verifyScope();
+                const saved = result.data;
+                const id = saved?.customer_id || saved?.id || saved?._id;
+                if (typeof id !== 'string' || !id || !saved.name)
+                    throw Object.assign(Error('Customer confirmation unavailable.'),{uncertain:true});
+                return {id,name:saved.name};
+            }
+        } : {}),
         async findCustomers(query) {
             const response = await request('get', 'customers/getCustomersAjaxList', {query, limit: 12});
             return response.suggestions.map(({id, name}) => ({id, name}));

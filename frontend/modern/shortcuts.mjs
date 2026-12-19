@@ -12,6 +12,7 @@ export function mountShortcuts(root, bindings, on, showCart, compact) {
     const get = selector => root.querySelector(selector);
     const actions = standardActions.slice();
     if (!get('#scan-camera').hidden) actions.splice(1,0,['Alt+B','Scan with camera','#scan-camera']);
+    if (get('#new-customer')) actions.splice(2,0,['F3','Add customer to current sale','#new-customer']);
     const scope = bindings.profile();
     const guide = document.createElement('dialog');
     guide.id = 'sale-guide';
@@ -57,14 +58,16 @@ export function mountShortcuts(root, bindings, on, showCart, compact) {
     }
     function showTips() {
         clear();
-        const modal = get('dialog[open]');
+        const modal = get('#customer-entry[open]') || get('dialog[open]');
         const map = keys();
-        const targets = modal ? [['Esc',modal.querySelector('#cancel-scan, #cancel-unit, #cancel-weight, #cancel-quantity') || modal.querySelector('#cancel, #cancel-find, button')]] :
+        const targets = modal ? [['Esc',modal.querySelector('#cancel-scan, #cancel-unit, #cancel-weight, #cancel-quantity, #cancel-customer') || modal.querySelector('#cancel, #cancel-find, button')]] :
             actions.map(([id,,selector]) => [map.get(id), get(selector)]);
+        if (modal?.id==='customer-picker' && get('#new-customer'))
+            targets.push([map.get('F3'),get('#new-customer')]);
         for (const [key, target] of targets) {
             if (!key || !target || target.disabled || !target.offsetWidth) continue;
             const box = target.getBoundingClientRect();
-            const clip = target.closest('.lines, aside, section')?.getBoundingClientRect();
+            const clip = (modal || target.closest('.lines, aside, section'))?.getBoundingClientRect();
             if (clip && (box.top < clip.top || box.bottom > clip.bottom)) continue;
             const tip = document.createElement('kbd');
             tip.className = 'sale-keytip';
@@ -150,7 +153,9 @@ export function mountShortcuts(root, bindings, on, showCart, compact) {
             showTips();
             return;
         }
-        if (get('dialog[open]') || root.hasAttribute('data-scanning')) return;
+        const picking = get('#customer-picker[open]') && !get('#customer-entry[open]');
+        if (get('dialog[open]') && !(picking && get('#new-customer') && keys().get('F3')===key)) return;
+        if (root.hasAttribute('data-scanning')) return;
         if (key === 'Alt+/' || (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.code === 'Slash')) {
             e.preventDefault();
             open();
@@ -181,9 +186,9 @@ export function mountShortcuts(root, bindings, on, showCart, compact) {
         if (!target || target.disabled) return;
         if (compact.matches) {
             showCart(id !== 'F2' && id !== 'Alt+B');
-            if (id === 'F9' || id === 'Alt+C') get('#back-products').focus();
+            if (id === 'F9' || id === 'Alt+C' || id === 'F3') get('#back-products').focus();
         }
-        if (id === 'F9' || id === 'Alt+B' || target.matches('.edit-weight,.edit-quantity') || target.id === 'choose-customer') target.click();
+        if (id === 'F9' || id === 'F3' || id === 'Alt+B' || target.matches('.edit-weight,.edit-quantity') || target.id === 'choose-customer') target.click();
         else target.focus();
     });
     refresh();

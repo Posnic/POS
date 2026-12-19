@@ -5,6 +5,7 @@ const puppeteer = require('../../../api/node_modules/puppeteer');
 const express = require('../../../api/node_modules/express');
 const desktop = process.argv.includes('--electron');
 const quantity = process.argv.includes('--quantity');
+const customer = process.argv.includes('--customer');
 const client = desktop ? 'electron' : 'chrome';
 
 async function test(shop, origin) {
@@ -27,13 +28,18 @@ async function test(shop, origin) {
         await page.setViewport({ width: 1024, height: 768, hasTouch: true });
         await page.evaluateOnNewDocument(require('./camera.cjs').install);
         await page.goto(origin);
-        await page.evaluate(async (catalog, customers, askQuantity) => {
+        await page.evaluate(async (catalog, customers, askQuantity, customer) => {
             const { mountSale } = await import('/modern/new-sale.mjs');
             for (const [index,variant] of ['Blue / Small','Blue / Large','Green / Large'].entries())
                 catalog.push({...catalog[0],id:'shirt'+index,name:'Shirt / '+variant,parent:'Shirt',family:'shirt',
                     variant,axis:'Colour / Size',price:75+index*10,available:index===1 ? 0 : 5});
             window.dispose = mountSale(document.querySelector('main'), {
                 shop: 'Test Bakery', locale: 'en-IN', currency: 'INR', catalog, customers, askQuantity,
+                ...(customer ? {
+                    customerFields:['phone','date_of_birth:required','email','address','city'],
+                    findCustomers:async()=>customers,
+                    createCustomer:async()=>{throw Error('Unexpected creation in theme test');}
+                } : {}),
                 lookup:async code=>{
                     if (code==='0000001') {
                         await new Promise(resolve=>{ window.releaseScan = resolve; });
@@ -48,10 +54,10 @@ async function test(shop, origin) {
                         {...catalog[0],id:'long',name:'Long product name for a shared barcode',
                             sku:'ROLL-123',available:6,fields:['sku']}];
                 },
-                preview, pay, bindings: window.createTillKeys(['F2','Alt+B','Alt+C','Alt+5','Alt+Y','F9'],{get: key=>key}),
+                preview, pay, bindings: window.createTillKeys(['F2','Alt+B','Alt+C','F3','Alt+5','Alt+Y','F9'],{get: key=>key}),
                 classic: () => window.dispose()
             });
-        }, shop.catalog, shop.customers, quantity);
+        }, shop.catalog, shop.customers, quantity, customer);
         const key = k => page.keyboard.press(k);
         const waitTotal = n => page.waitForFunction(n => document.querySelector('output').textContent.endsWith(n), {}, n);
         await key('F2');
@@ -86,8 +92,14 @@ async function test(shop, origin) {
         await page.keyboard.down('Alt');
         await key('c');
         await page.keyboard.up('Alt');
-        await key('ArrowDown');
-        await key('Enter');
+        if (customer) {
+            await page.type('#customer-picker input','Test');
+            await page.waitForFunction(()=>document.querySelector('#customer-picker div button')?.textContent==='Test customer');
+            await page.click('#customer-picker div button');
+        } else {
+            await key('ArrowDown');
+            await key('Enter');
+        }
         await page.type('.discount input', '10');
         await waitTotal('70.00');
         await page.keyboard.type('%');
@@ -254,6 +266,40 @@ async function test(shop, origin) {
                         assert.ok(await page.$('#ask-quantity[open]'));
                         await key('Escape');
                         await page.waitForFunction(()=>document.activeElement.matches('.edit-quantity'));
+                        await waitTotal('72.00');
+                    }
+                    if (customer) {
+                        await page.tap('#choose-customer');
+                        await page.waitForSelector('#customer-picker[open]');
+                        await key('F1');
+                        assert.equal(await page.$$eval('#customer-picker .sale-keytip',tips=>tips.length),2);
+                        await key('Escape');
+                        assert.ok(await page.evaluate(()=>document.activeElement.matches('#customer-picker input')));
+                        await key('F3');
+                        await page.waitForSelector('#customer-entry[open]');
+                        await page.keyboard.type('Ana Silva');
+                        await key('Enter');
+                        await page.waitForFunction(()=>document.activeElement.id==='new-date_of_birth');
+                        // Wait for the dialog to paint the focused field. Scroll dismisses KeyTips.
+                        await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+                        assert.ok(await contrast('#customer-error')>=4.5,preset+' required field contrast '+width);
+                        assert.ok(await page.evaluate(()=>[...document.querySelectorAll('#customer-entry,#customer-entry footer,#customer-entry input')].every(e=>
+                            e.scrollWidth<=e.clientWidth+1 && e.getBoundingClientRect().right<=innerWidth+1)),preset+' customer bounds '+width);
+                        assert.ok(await page.evaluate(()=>{
+                            const field=document.activeElement.getBoundingClientRect();
+                            const message=document.querySelector('#customer-error').getBoundingClientRect();
+                            const footer=document.querySelector('#customer-entry footer').getBoundingClientRect();
+                            return field.top>=0 && field.bottom<=message.top && message.height>0 && message.bottom<=footer.top;
+                        }),preset+' focused date '+width);
+                        await key('F1');
+                        assert.equal(await page.$eval('#customer-entry .sale-keytip',e=>e.textContent),'Esc');
+                        if (process.env.PROOF && ['github','dark','custom'].includes(preset))
+                            await page.screenshot({path:path.join(process.env.PROOF,client+'-customer-'+preset+'-'+width+'.png')});
+                        await key('Escape');
+                        await key('Escape');
+                        await page.waitForFunction(()=>document.activeElement.matches('#customer-picker input'));
+                        await key('Escape');
+                        await page.waitForFunction(()=>!document.querySelector('#customer-picker[open]'));
                         await waitTotal('72.00');
                     }
                     await page.tap('#open-guide');

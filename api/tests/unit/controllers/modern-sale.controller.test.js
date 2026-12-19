@@ -12,7 +12,7 @@ jest.mock('../../../src/services/payment-methods', () => ({ read: async () => ['
 jest.mock('../../../src/services/sale.service', () => ({ previewSale: jest.fn() }));
 
 const { ObjectId } = require('mongodb');
-const { open, total } = require('../../../src/controllers/modern-sale.controller');
+const { open, total, prepareCustomer } = require('../../../src/controllers/modern-sale.controller');
 const sales = require('../../../src/controllers/sales.controller');
 const service = require('../../../src/services/sale.service');
 const base = require('../../../src/models/base.model');
@@ -144,4 +144,38 @@ test('the quantity prompt shows the authoritative base unit through payment revi
   });
   const result = await preview([{ item_id: String(product), item_quantity: 2.5 }]);
   expect(result.json.mock.calls[0][0].items[0]).toMatchObject({ unit: 'kg', quantity: 2.5 });
+});
+
+test('customer access is checked both on entry and on immediate save', async () => {
+  const res = { set() {}, status: jest.fn().mockReturnThis(), json: jest.fn() };
+  const next = jest.fn();
+  const denied = (module) => module === 'sales';
+  sales.checkPermission.mockImplementationOnce(denied).mockImplementationOnce(denied);
+  await open({}, res, next);
+  expect(res.json.mock.calls[0][0]).not.toHaveProperty('customerFields');
+  sales.checkPermission.mockImplementationOnce(denied).mockImplementationOnce(denied);
+  await prepareCustomer({ body: { name: 'Shopper' } }, res, next);
+  expect(res.status).toHaveBeenCalledWith(403);
+  expect(next).not.toHaveBeenCalled();
+});
+
+test('customer creation uses current branch, requires chosen fields and excludes hidden fields', async () => {
+  sales.buildSaleContext.mockResolvedValue({
+    branchId: branch,
+    licenseId: license,
+    branchSettings: {
+      _id: branch, license, cash_register_enable: false,
+      sales_customer_fields: ['date_of_birth:required'],
+    },
+  });
+  const res = { status: jest.fn().mockReturnThis(), json: jest.fn() };
+  const next = jest.fn();
+  const req = { body: { name: 'Shopper', email: 'ignore@example.test', branch_id: 'elsewhere' } };
+  await prepareCustomer(req, res, next);
+  expect(res.status).toHaveBeenCalledWith(422);
+  expect(next).not.toHaveBeenCalled();
+  req.body.date_of_birth = '2000-02-29';
+  await prepareCustomer(req, res, next);
+  expect(next).toHaveBeenCalledWith();
+  expect(req.body).toEqual({ name: 'Shopper', date_of_birth: '2000-02-29', branch_id: String(branch) });
 });

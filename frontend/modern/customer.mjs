@@ -1,0 +1,178 @@
+const labels = {
+    name:'Name',phone:'Phone',email:'Email',date_of_birth:'Date of birth',address:'Address',city:'City'
+};
+
+export function fieldsForCheckout(fields) {
+    const result = [{key:'name',required:true}];
+    for (const key of Object.keys(labels).slice(1)) {
+        const required = fields.includes(key+':required');
+        if (required || fields.includes(key)) result.push({key,required});
+    }
+    return result;
+}
+
+export function mountCustomer(root,{fields,create,on,picker,select,search}) {
+    const add=document.createElement('button');
+    add.id='new-customer';
+    add.type='button';
+    add.textContent='Add customer';
+    add.setAttribute('aria-haspopup','dialog');
+    picker.querySelector('#cancel-find').before(add);
+    const dialog=document.createElement('dialog');
+    dialog.id='customer-entry';
+    dialog.setAttribute('aria-labelledby','new-person');
+    dialog.innerHTML=`<form novalidate autocomplete="off">
+        <h2 id="new-person">Add customer</h2>
+        <div class="customer-fields"></div>
+        <label class="customer-option" hidden><input type="checkbox" id="shared-phone">Allow a shared phone number</label>
+        <label class="customer-option" hidden><input type="checkbox" id="defer-customer">Save with this sale</label>
+        <p id="customer-effect"></p>
+        <p role="alert" id="customer-error"></p>
+        <footer><button id="cancel-customer" type="button">Cancel</button>
+            <button id="save-customer" class="primary">Save customer</button></footer>
+    </form>`;
+    root.append(dialog);
+    const get=selector=>dialog.querySelector(selector);
+    const form=get('form'),save=get('#save-customer'),cancel=get('#cancel-customer');
+    const shared=get('#shared-phone'),defer=get('#defer-customer'),effect=get('#customer-effect'),error=get('#customer-error');
+    const config=fieldsForCheckout(fields);
+    const inputs=new Map();
+    const canDefer=!config.some(({key,required})=>required && ['city','date_of_birth'].includes(key));
+    for (const {key,required} of config) {
+        const label=document.createElement('label'),input=document.createElement('input');
+        label.textContent=labels[key]+(required?' (required)':'');
+        input.id='new-'+key;
+        input.name=key;
+        input.type=({phone:'tel',email:'email',date_of_birth:'date'})[key] || 'text';
+        input.required=required;
+        input.maxLength=({name:100,phone:40,email:250,address:500})[key] || 100;
+        input.setAttribute('aria-describedby','customer-error');
+        label.append(input);
+        inputs.set(key,input);
+        get('.customer-fields').append(label);
+    }
+    let pending=false,uncertain=false,fromPicker=false;
+    const value=key=>inputs.get(key)?.value.trim() || '';
+    function refresh() {
+        shared.parentElement.hidden=!value('phone');
+        if (!value('phone')) shared.checked=false;
+        const full=!!(value('city') || value('date_of_birth') || shared.checked);
+        defer.parentElement.hidden=!canDefer;
+        defer.disabled=full && !defer.checked;
+        if (full && defer.checked) {
+            effect.textContent='These details need a saved customer. Clear “Save with this sale” to save now.';
+            save.disabled=true;
+            return;
+        }
+        save.disabled=false;
+        effect.textContent=defer.checked ? 'This customer will be created when the sale is recorded.' :
+            'Saving creates a customer now, even if you cancel the sale.';
+        save.textContent=defer.checked?'Use for this sale':'Save customer';
+    }
+    function invalid(input,message) {
+        input.closest('label').after(error);
+        error.textContent=message;
+        input.setAttribute('aria-invalid','true');
+        input.focus();
+        if (error.getBoundingClientRect().bottom > get('footer').getBoundingClientRect().top ||
+            input.getBoundingClientRect().top < dialog.getBoundingClientRect().top)
+            input.scrollIntoView({block:'center'});
+    }
+    function lock(state) {
+        for (const control of form.elements) control.disabled=state;
+        form.setAttribute('aria-busy',String(state));
+        if (!state) refresh();
+    }
+    function leave() {
+        if (pending) return;
+        dialog.close();
+        if (!fromPicker && !picker.open) root.querySelector('#choose-customer').focus();
+    }
+    function open() {
+        if (dialog.open || pending) return;
+        fromPicker=picker.open;
+        form.reset();
+        uncertain=false;
+        error.textContent='';
+        cancel.textContent='Cancel';
+        for (const input of inputs.values()) input.removeAttribute('aria-invalid');
+        const query=fromPicker ? search.value.trim() : '';
+        if (/^\+?[0-9][0-9 ()-]{5,}$/.test(query)) {
+            if (inputs.has('phone')) inputs.get('phone').value=query;
+        } else inputs.get('name').value=query;
+        lock(false);
+        dialog.showModal();
+        // Match the native calendar indicator to the actual painted custom theme.
+        const date=inputs.get('date_of_birth');
+        if (date) {
+            const rgb=getComputedStyle(date).backgroundColor.match(/^rgb\((\d+), (\d+), (\d+)\)$/);
+            if (rgb) date.style.colorScheme=rgb[1]*.2126+rgb[2]*.7152+rgb[3]*.0722<128?'dark':'light';
+        }
+        inputs.get('name').focus();
+        inputs.get('name').select();
+    }
+    on(add,'click',open);
+    on(cancel,'click',()=>{
+        if (!uncertain) return leave();
+        const query=value('name');
+        dialog.close();
+        if (!picker.open) picker.showModal();
+        search.value=query;
+        search.dispatchEvent(new Event('input',{bubbles:true}));
+        search.focus();
+    });
+    on(dialog,'cancel',event=>{event.preventDefault();cancel.click();});
+    on(form,'input',event=>{
+        error.textContent='';
+        event.target.removeAttribute('aria-invalid');
+        refresh();
+    });
+    on(form,'submit',async event=>{
+        event.preventDefault();
+        if (pending || uncertain || !dialog.open || save.disabled) return;
+        const data={};
+        for (const [key,input] of inputs) {
+            let text=value(key);
+            if (input.required && !text) return invalid(input,labels[key]+' is required.');
+            if (!input.validity.valid) return invalid(input,input.validationMessage);
+            if (!text) continue;
+            if (key==='phone') {
+                text=text.replace(/[ ()-]/g,'');
+                if (!/^\+?[0-9]{10,15}$/.test(text))
+                    return invalid(input,'Enter 10 to 15 digits, including the country code if needed.');
+            }
+            data[key]=text;
+        }
+        if (shared.checked && data.phone) data.allow_shared_phone=true;
+        get('footer').before(error);
+        const deferred=defer.checked;
+        pending=true;
+        error.textContent='';
+        lock(true);
+        save.textContent=deferred?'Adding…':'Saving…';
+        try {
+            const person=deferred ? {id:'',name:data.name,draft:data} : await create(data);
+            dialog.close();
+            select(person);
+            root.querySelector('#choose-customer').focus();
+        } catch (e) {
+            uncertain=!!e.uncertain;
+            if (uncertain) {
+                error.textContent='Save not confirmed. Look up the customer before trying again.';
+                cancel.disabled=false;
+                cancel.textContent='Find customer';
+                save.textContent='Not confirmed';
+                cancel.focus();
+            } else {
+                lock(false);
+                const key=/phone/i.test(e.message)?'phone':/email/i.test(e.message)?'email':'name';
+                invalid(inputs.get(key) || inputs.get('name'),e.message);
+            }
+        } finally {
+            pending=false;
+            form.setAttribute('aria-busy','false');
+        }
+    });
+    on(dialog,'close',()=>{if (!dialog.open) form.reset();});
+    return dialog;
+}

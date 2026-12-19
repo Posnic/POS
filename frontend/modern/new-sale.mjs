@@ -1,3 +1,4 @@
+import { mountCustomer } from './customer.mjs';
 import { mountQuantity } from './quantity.mjs';
 import { families, mountVariants } from './variants.mjs';
 import { mountWeight } from './weight.mjs';
@@ -6,7 +7,7 @@ import { mountCamera } from './camera.mjs';
 import { mountBarcode } from './barcode.mjs';
 import { mountShortcuts } from './shortcuts.mjs';
 // The host provides the authorized catalog page, checkout service and configured keys.
-export function mountSale(root, { catalog, firstPage, loadTiles, products, lookup, scale, askQuantity = false, customers, findCustomers, locale, currency, digits, shop, preview, pay, bindings, autoFocus = true, classic }) {
+export function mountSale(root, { catalog, firstPage, loadTiles, products, lookup, scale, askQuantity = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, preview, pay, bindings, autoFocus = true, classic }) {
     const money = new Intl.NumberFormat(locale, { style: 'currency', currency,
         minimumFractionDigits: digits, maximumFractionDigits: digits }).format;
     const decimal = new Intl.NumberFormat(locale).formatToParts(1.1).find(p => p.type === 'decimal').value;
@@ -84,6 +85,7 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
     const fixed = get('.discount button'), percent = get('.discount button:last-child');
     const review = get('#review'), dialog = get('#cash'), confirm = get('#confirm');
     const status = get('[role=status]'), output = get('output'), lines = get('.lines');
+    let customerEntry, deferred;
     const cart = new Map();
     const compact = window.matchMedia('(max-width: 760px)');
     const openCart = get('#open-cart');
@@ -111,7 +113,7 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
     });
     on(window,'beforeunload',event => {
         // An uncertain submission is already in the journal. Reload opens recovery.
-        if (!uncertain && (scanning || pending || cart.size || customer.value || discount.value)) {
+        if (!uncertain && (deferred || customerEntry?.open || scanning || pending || cart.size || customer.value || discount.value)) {
             event.preventDefault();
             event.returnValue = true;
         }
@@ -132,9 +134,12 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
         customer.after(trigger);
         const input = get('#customer-picker input'), results = get('#customer-picker div');
         let timer, generation = 0;
+        if (createCustomer && Array.isArray(customerFields))
+            customerEntry=mountCustomer(root,{fields:customerFields,create:createCustomer,on,picker,select,search:input});
         function select(person) {
+            deferred=person.draft;
             customer.replaceChildren(new Option(person.name, person.id));
-            trigger.textContent = person.name;
+            trigger.textContent = person.name+(deferred?' · Save with sale':'');
             trigger.setAttribute('aria-label', 'Choose customer, ' + person.name);
             picker.close();
             update();
@@ -383,7 +388,7 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
     }
     function controls() {
         review.disabled = cameraOpen || scanning || !quote;
-        get('#classic').disabled = !!(cameraOpen || scanning || cart.size || discount.value || customer.value);
+        get('#classic').disabled = !!(cameraOpen || deferred || scanning || cart.size || discount.value || customer.value);
     }
     async function update() {
         const version = ++revision;
@@ -408,7 +413,11 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
                 item_id: item.id, item_name: item.name, item_quantity: count
             })),
             customer_id: customer.value,
-            customer_name: customer.value ? customer.selectedOptions[0].text : 'Walk-In-Customer',
+            customer_name: deferred?.name ?? (customer.value ? customer.selectedOptions[0].text : 'Walk-In-Customer'),
+            ...(deferred ? {
+                create_customer_on_save:true,
+                ...Object.fromEntries(['phone','email','address'].filter(key=>deferred[key]).map(key=>['customer_'+key,deferred[key]]))
+            } : {}),
             extra_discount: Number(raw),
             extra_discount_type: percentage ? 'percent' : 'price'
         };
@@ -470,7 +479,7 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
     on(get('#about-design'), 'click', () => get('#design-story').showModal());
     on(review, 'click', () => {
         if (!quote || pending) return;
-        get('#cash p').textContent = customer.selectedOptions[0].text;
+        get('#cash p').textContent = customer.selectedOptions[0].text+(deferred?' · Save with sale':'');
         const details = get('#cash dl');
         details.replaceChildren();
         function row(label, value) {
@@ -501,6 +510,7 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
             confirm.textContent = 'Confirm cash';
             dialog.close();
             cart.clear();
+            deferred=undefined;
             get('#stock-notice').textContent = get('#scan-notice').textContent = '';
             lines.replaceChildren();
             customer.value = discount.value = search.value = '';
@@ -532,7 +542,7 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
     update();
     ready();
     return () => {
-        if (scanning || pending || picker.open || get('#unit-picker').open || get('#weigh').open || get('#ask-quantity')?.open || cart.size || customer.value || discount.value) return false;
+        if (deferred || customerEntry?.open || scanning || pending || picker.open || get('#unit-picker').open || get('#weigh').open || get('#ask-quantity')?.open || cart.size || customer.value || discount.value) return false;
         life.abort();
         clearTimeout(searchTimer);
         root.replaceChildren();

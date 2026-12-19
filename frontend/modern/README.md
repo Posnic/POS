@@ -320,3 +320,47 @@ quantity setting and saved sales remain in place.
     node frontend/modern/tests/run.cjs --quantity
 
 Run each with --electron for the offscreen desktop equivalent.
+
+## Customer creation in retail checkout
+
+Use Alt+C to find a customer. Add customer opens from the picker or the
+configured F3 binding, also listed in the shortcut guide. Both sales and
+customer write permissions are required. The existing Classic command
+“Add customer to current sale” stays on #/sales/customers/new. New Sale
+in the Modern review remains one page. Opening a command never submits
+the form. A cancelled selection leaves the cart and previous customer
+intact. Try the empty search to return to Walk-in.
+
+The [Loyverse customer flow](https://help.loyverse.com/help/sign-loyverses)
+informed the search-to-create path. [W3C form feedback guidance](https://www.w3.org/WAI/tutorials/forms/notifications/)
+informed the focused field, inline error and correction path. The branch
+owns the same checkout field list in both layouts. An empty list means
+name only. Null uses the default fields. The Classic default-customer
+lookup now reads this policy from branches, matching the settings writer.
+
+Immediate creation uses the review-only adapter, which checks branch and
+permissions, filters fields and delegates to the existing customer validator
+and controller. A lost reply offers lookup. Do not automatically resend an
+uncertain customer write. The separate “Save with this sale” choice is
+explicit. The existing sale-customer planner and finalizer own that path.
+Birth date and city require an immediate customer save. Birth date stays
+date-only on the customer record. Never put it into the sales journal.
+Full catalog customer editing, tax identities, groups and referral controls
+remain in Classic during this review.
+
+Existing branches settings and branch-scoped customers and sales use their
+current sync paths. No new collection, stored field or queue. Verify actual
+cross-till delivery and conflict recovery separately. Resolve pending sales
+before turning off review mode. Existing customer records remain saved.
+An immediate customer save persists even when the sale is abandoned.
+
+    node frontend/modern/tests/authenticated.cjs --customer-classic
+    node frontend/modern/tests/authenticated.cjs --customer-create
+    node frontend/modern/tests/authenticated.cjs --customer-touch
+    node frontend/modern/tests/authenticated.cjs --customer-defer
+    node frontend/modern/tests/authenticated.cjs --customer-name
+    node frontend/modern/tests/authenticated.cjs --customer-lost
+    node frontend/modern/tests/authenticated.cjs --customer-denied
+    node frontend/modern/tests/run.cjs --customer
+
+Repeat with --electron for the disposable desktop host.
