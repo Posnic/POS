@@ -86,7 +86,7 @@ function cashbackRequest(text) {
 function purchaseRefundScope(question) {
   const text=question.normalize('NFC').toLowerCase().trim().replace(/\s+/gu,' ').replace(/[.!?]+$/u,'');
   if (/^(?:please )?(?:initiate|start|process|prepare|issue) (?:a )?(?:full|complete) (?:refund|reimbursement) (?:for|of|on) (?:(?:all (?:the )?(?:items|products|goods)|everything) (?:on|from|in) )?(?:the |my |our )?(?:latest|last|previous|most recent) purchase$/u.test(text)) return 'en';
-  if (/^(?:faça|prepare|efetue|processe|realize) (?:a devolução (?:total|integral|completa)|o reembolso (?:total|integral|completo)) (?:de todos os (?:itens|produtos) (?:(?:adquiridos|comprados|presentes|listados) )?(?:na|da) (?:última|mais recente) (?:compra|nota fiscal)|de todos os (?:itens|produtos) (?:(?:presentes|listados) )?(?:no|do) (?:último|mais recente) (?:comprovante|recibo) de compra|da (?:última|mais recente) (?:compra|nota fiscal))$/u.test(text)) return 'pt';
+  if (/^(?:faça|prepare|efetue|processe|realize) (?:a devolução (?:total|integral|completa)|o reembolso (?:total|integral|completo)) (?:(?:de|referente a) todos os (?:itens|produtos) (?:(?:adquiridos|comprados|presentes|listados) )?(?:na|da) (?:última|mais recente) (?:compra|nota fiscal)|(?:de|referente a) todos os (?:itens|produtos) (?:(?:presentes|listados) )?(?:no|do) (?:último|mais recente) (?:comprovante|recibo) de compra|da (?:última|mais recente) (?:compra|nota fiscal))$/u.test(text)) return 'pt';
   if (/^(?:realiza|realice|prepara|prepare|procesa|procese) (?:la devolución (?:total|completa|íntegra)|el reembolso (?:completo|total|íntegro)) (?:de todos los (?:productos|artículos) (?:(?:indicados|incluidos|registrados) )?(?:en el|del)|del) (?:último (?:recibo|comprobante|ticket) de compra|(?:recibo|comprobante|ticket) de compra más reciente)$/u.test(text)) return 'es';
   if (/^(?:prépare|préparez|effectue|effectuez) (?:un |le )?remboursement (?:complet|intégral) (?:(?:pour|de) tous les (?:articles|produits) )?du dernier achat(?: enregistré)?$/u.test(text)) return 'fr';
 }
@@ -936,6 +936,15 @@ async function clarify(question, kind, context, ask = ai.ask) {
     return {...chooseWindow(question,{pending_calendar:'total'}),
       answer:'क्या आप बीते कल की सभी भुगतान विधियों की कुल बिक्री देखना चाहते हैं?',
       suggestions:['yesterday']};
+  }
+  // An unfamiliar leading word may be a date typo, employee or outlet.
+  // Validate the remaining measure before offering explicit, unfiltered totals.
+  const unknownPrefix=/^(?!kal\b|aaj\b)[a-z]+ (?=kitn[ai] (?:total|overall) )/i;
+  if (reportAllowed && Object.hasOwn(reports,'total') && unknownPrefix.test(question.trim()) &&
+      require('./ai-assist-report-language').combinedSales(question.trim().replace(unknownPrefix,'kal '))) {
+    return {mode:'clarification',
+      answer:'Which day and outlet did you mean? For all payment methods at this outlet, choose a total below.',
+      suggestions:['Show total sales yesterday','Show total sales today']};
   }
   // Keep the measure while asking about an open start or a partial day.
   if (reportAllowed && Object.hasOwn(reports,'total') && require('./ai-assist-report-language').openEndedSales(question)) {

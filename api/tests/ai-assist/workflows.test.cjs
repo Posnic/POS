@@ -50527,6 +50527,22 @@ test('ranking discovery tracks grants across all API versions and aggregate sect
   if(process.env.ASSIST_RANK_ACCESS)fs.writeFileSync(path.join(process.env.ASSIST_RANK_ACCESS,'discovery.json'),JSON.stringify(proof,null,2));
 });
 
+test('unclear tender dates and purchase parties require explicit scope',async()=>{
+  for(const day of ['Kalin','Kaal','Aajj']){
+    const result=await ask(day+' kitna total bika tha, sab methods ke saath?');
+    assert.equal(result.intent,'clarification',result.answer);
+    assert.deepEqual(result.suggestions,['Show total sales yesterday','Show total sales today']);
+    const chosen=await post('ask',{question:result.suggestions[0],conversation_id:result.conversation_id});
+    assert.equal(chosen.period,'yesterday',chosen.answer);
+    assert.equal(chosen.intent,'sales');
+  }
+  const known=await ask('Kal kitna total bika tha, sab methods ke saath?');
+  assert.equal(known.period,'yesterday',known.answer);
+  const receipt=await ask('Realize o reembolso total referente a todos os itens presentes no mais recente comprovante de compra.');
+  assert.deepEqual(receipt.suggestions,['Venda ao cliente','Compra do fornecedor']);
+  assert.equal(receipt.refund_request,undefined);
+});
+
 test('counter requests preserve report basis, tender scope and receipt action', async()=>{
   const {intentFrom,activityPeriod}=require('../../src/services/ask-posnic.service');
   const {combinedSales}=require('../../src/services/ai-assist-report-language');
