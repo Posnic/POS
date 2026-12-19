@@ -157,7 +157,20 @@ PosnicPro.branches = {
                     '<option value="' + cv.currency_sign + '">Symbol( ' + cv.currency_sign + ' )</option>');
                 $('#currency_type').val(d.currency_type);
                 $('#number_format').val(d.number_format || 'auto');
-                $('#time_zone').val(d.time_zone).trigger('change.select2');
+                // Older branches may store an alias such as Asia/Calcutta
+                // while the list uses Asia/Kolkata. Preserve the saved value
+                // on unrelated edits and remove it when switching branches.
+                var zones = $('#time_zone');
+                zones.find('option[data-saved-zone]').remove();
+                if (d.time_zone && !Array.from(zones[0].options).some(function (option) {
+                    return option.value === d.time_zone;
+                })) {
+                    var savedZone = new Option(d.time_zone, d.time_zone);
+                    savedZone.dataset.timezoneName = d.time_zone;
+                    savedZone.dataset.savedZone = 'true';
+                    zones.append(savedZone);
+                }
+                zones.val(d.time_zone).trigger('change.select2');
                 $('#storedate').val(d.client_dateformat).trigger('change.select2');
                 $('#serverdate').val(d.server_dateformat);
                 $('#dateText').val(d.dateformat_text);

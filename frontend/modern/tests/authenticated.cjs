@@ -39,7 +39,7 @@ const keyboard = (approval && !cardApproval) || capped || focusOff || process.ar
 const compact = process.argv.includes('--compact');
 const touch = cardApproval || compact || process.argv.includes('--touch');
 const modes = process.argv.slice(2).filter(arg => arg !== '--electron');
-const allowed = ['--wallet-debt-collect','--wallet-debt-collect-unpaid','--wallet-debt-collect-stale','--wallet-debt-collect-disabled','--hold-shift-split-card','--hold-shift-split-race','--hold-shift-split','--hold-shift-split-touch','--hold-shift-split-retry','--hold-shift-split-stale','--hold-shift-split-wide','--hold-register-split-classic','--hold-shift-change','--hold-shift-change-touch','--hold-shift-change-wide','--hold-register-change-classic','--hold-register-disconnect-classic','--hold-register-interrupt-classic','--hold-register-lost-classic','--hold-register-close-classic','--hold-register-zero-classic','--hold-settle-edit-shift-retry','--hold-shift-cash','--hold-shift-transfer','--hold-settle-edit-shift','--hold-settle-edit-shift-resume','--hold-settle-edit-shift-stale','--hold-settle-edit-shift-touch','--hold-register-resume-classic','--hold-register-classic','--hold-delete-guard','--hold-clear-classic','--hold-clear','--hold-clear-touch','--hold-clear-lost','--hold-settle-edit','--hold-settle-edit-touch','--hold-settle-edit-retry','--hold-settle-edit-short','--hold-settle-edit-reload','--hold-settle-edit-down','--hold-short-classic','--hold-increase-classic','--hold-decrease-classic','--hold-change-write','--hold-settle-reload','--hold-settle','--hold-settle-retry','--hold-change','--hold-settle-touch','--hold-modern','--hold-retry','--hold-reload','--hold-touch','--hold-credit-classic','--hold-classic','--wallet-split','--wallet-debt','--wallet-debt-touch','--wallet-debt-unpaid','--wallet-debt-retry','--wallet-debt-limit','--wallet-multi-classic','--wallet-full-multi-classic','--wallet-limit-classic','--wallet-credit-classic','--wallet-race','--wallet-full','--wallet-part','--wallet-touch','--wallet-retry','--wallet-stale','--wallet-full-classic','--wallet-part-classic','--loyalty-modern','--loyalty-retry','--loyalty-changed','--loyalty-touch','--loyalty-off','--loyalty-earn','--loyalty-redeem-classic','--loyalty-earn-classic','--loyalty-off-classic','--tip-offline','--tip-coupon','--tip-record','--tip-collect','--tip-touch','--tip-disabled','--tip-off','--tip-parent-off','--tip-retry','--tip-zero','--tip-tax','--tip-off-classic','--tip-parent-off-classic','--tip-record-classic','--tip-collect-classic','--coupon-zero-charge-classic','--line-zero-submit','--line-zero-reprice','--line-zero','--line-zero-cap','--line-zero-order','--coupon-zero','--coupon-zero-touch','--coupon-zero-retry','--coupon-zero-changed','--coupon-zero-charge','--coupon-zero-classic','--coupon-buyer-classic','--coupon-bound','--coupon-buyer','--coupon-buyer-touch','--coupon-offline','--coupon-race','--coupon-modern','--coupon-touch','--coupon-off','--coupon-retry','--coupon-changed','--coupon-disabled','--coupon-lost','--coupon-stale','--coupon-classic','--charge-restricted','--charge-foreign','--charge-lost','--charge-classic','--charge-fixed','--charge-touch','--charge-off','--charge-stale','--charge-net','--line-tax','--line-classic','--line-fixed','--line-touch','--line-off','--line-cap','--discount-card','--discount-pin','--discount-cap','--customer-classic','--customer-create','--customer-touch','--customer-denied','--customer-name','--customer-defer','--customer-lost','--quantity','--quantity-classic','--quantity-touch','--variant','--variant-classic','--variant-touch','--weight-retry','--weight','--weight-classic','--weight-touch','--weight-scale','--units-touch','--units','--units-classic','--camera','--focus-off','--barcode-touch-classic','--barcode','--barcode-classic','--email-settings','--repeat','--no-cash','--fixed','--profile','--guard','--recover','--retry','--restricted','--preview','--keyboard','--touch'];
+const allowed = ['--branch-reference','--wallet-debt-collect','--wallet-debt-collect-unpaid','--wallet-debt-collect-stale','--wallet-debt-collect-disabled','--hold-shift-split-card','--hold-shift-split-race','--hold-shift-split','--hold-shift-split-touch','--hold-shift-split-retry','--hold-shift-split-stale','--hold-shift-split-wide','--hold-register-split-classic','--hold-shift-change','--hold-shift-change-touch','--hold-shift-change-wide','--hold-register-change-classic','--hold-register-disconnect-classic','--hold-register-interrupt-classic','--hold-register-lost-classic','--hold-register-close-classic','--hold-register-zero-classic','--hold-settle-edit-shift-retry','--hold-shift-cash','--hold-shift-transfer','--hold-settle-edit-shift','--hold-settle-edit-shift-resume','--hold-settle-edit-shift-stale','--hold-settle-edit-shift-touch','--hold-register-resume-classic','--hold-register-classic','--hold-delete-guard','--hold-clear-classic','--hold-clear','--hold-clear-touch','--hold-clear-lost','--hold-settle-edit','--hold-settle-edit-touch','--hold-settle-edit-retry','--hold-settle-edit-short','--hold-settle-edit-reload','--hold-settle-edit-down','--hold-short-classic','--hold-increase-classic','--hold-decrease-classic','--hold-change-write','--hold-settle-reload','--hold-settle','--hold-settle-retry','--hold-change','--hold-settle-touch','--hold-modern','--hold-retry','--hold-reload','--hold-touch','--hold-credit-classic','--hold-classic','--wallet-split','--wallet-debt','--wallet-debt-touch','--wallet-debt-unpaid','--wallet-debt-retry','--wallet-debt-limit','--wallet-multi-classic','--wallet-full-multi-classic','--wallet-limit-classic','--wallet-credit-classic','--wallet-race','--wallet-full','--wallet-part','--wallet-touch','--wallet-retry','--wallet-stale','--wallet-full-classic','--wallet-part-classic','--loyalty-modern','--loyalty-retry','--loyalty-changed','--loyalty-touch','--loyalty-off','--loyalty-earn','--loyalty-redeem-classic','--loyalty-earn-classic','--loyalty-off-classic','--tip-offline','--tip-coupon','--tip-record','--tip-collect','--tip-touch','--tip-disabled','--tip-off','--tip-parent-off','--tip-retry','--tip-zero','--tip-tax','--tip-off-classic','--tip-parent-off-classic','--tip-record-classic','--tip-collect-classic','--coupon-zero-charge-classic','--line-zero-submit','--line-zero-reprice','--line-zero','--line-zero-cap','--line-zero-order','--coupon-zero','--coupon-zero-touch','--coupon-zero-retry','--coupon-zero-changed','--coupon-zero-charge','--coupon-zero-classic','--coupon-buyer-classic','--coupon-bound','--coupon-buyer','--coupon-buyer-touch','--coupon-offline','--coupon-race','--coupon-modern','--coupon-touch','--coupon-off','--coupon-retry','--coupon-changed','--coupon-disabled','--coupon-lost','--coupon-stale','--coupon-classic','--charge-restricted','--charge-foreign','--charge-lost','--charge-classic','--charge-fixed','--charge-touch','--charge-off','--charge-stale','--charge-net','--line-tax','--line-classic','--line-fixed','--line-touch','--line-off','--line-cap','--discount-card','--discount-pin','--discount-cap','--customer-classic','--customer-create','--customer-touch','--customer-denied','--customer-name','--customer-defer','--customer-lost','--quantity','--quantity-classic','--quantity-touch','--variant','--variant-classic','--variant-touch','--weight-retry','--weight','--weight-classic','--weight-touch','--weight-scale','--units-touch','--units','--units-classic','--camera','--focus-off','--barcode-touch-classic','--barcode','--barcode-classic','--email-settings','--repeat','--no-cash','--fixed','--profile','--guard','--recover','--retry','--restricted','--preview','--keyboard','--touch'];
 assert.ok(modes.every(arg => arg === '--compact' || allowed.includes(arg)), 'Unknown test mode');
 assert.ok(modes.length <= 1 && !(interactive && desktop), 'Choose one test mode. Interactive review uses Chrome.');
 const client = (desktop ? 'electron' : 'chrome') + (modes.length ? modes[0].slice(1) : '');
@@ -168,6 +168,19 @@ async function run() {
             console.log('Checkpoint',name);
             if (process.env.PROOF) await page.screenshot({path:path.join(process.env.PROOF,client+'-app-'+name+'.png')});
         };
+        if (modes.includes('--branch-reference')) {
+            // An installed branch has a supplier. With no pointer the settings
+            // API intentionally provisions one on first read.
+            const {_id:branch_id,license}=await db.collection('branches').findOne({});
+            const supplier=await db.collection('suppliers').insertOne({
+                branch_id,license,name:'General Supplier',email:'general@example.test'
+            });
+            await db.collection('branches').updateOne({_id:branch_id},{$set:{
+                default_supplier:supplier.insertedId,
+                country:'India',country_id:'101',state:'Tamil Nadu',currency_text:'India Rupee / INR or ₹',
+                currency_type:'INR',currency_value:[{currency_text:'INR',currency_sign:'Rs'}],time_zone:'Asia/Calcutta'
+            }});
+        }
         if (holdCase) await require('./barcode.cjs').seed(db,10);
         else if (walletCase) await require('./wallet.cjs').seed(db,walletCase);
         else if (loyaltyCase) await require('./loyalty.cjs').seed(db,loyaltyCase);
@@ -254,6 +267,36 @@ async function run() {
         }
         await page.waitForSelector('#modern-checkout',{visible:true});
         await page.waitForFunction(() => window.jQuery.active === 0);
+        if (modes.includes('--branch-reference')) {
+            const branch=await db.collection('branches').findOne({});
+            await page.evaluate(id=>{location.hash='#/branches/'+id+'/edit';},String(branch._id));
+            await page.waitForSelector('#setting_add button[type=submit]:enabled',{visible:true});
+            await page.waitForFunction(()=>!window.jQuery.active && document.querySelector('#store_name').value==='Test Bakery');
+            await capture('shop');
+            for(const id of ['setting_country','currency_setting','time_zone']){
+                const tab=await page.$eval('#'+id,el=>el.closest('[role=tabpanel]').getAttribute('aria-labelledby'));
+                await page.click('#'+tab);
+                const selector='#'+id+' + .select2 .select2-selection';
+                await page.waitForSelector(selector,{visible:true});
+                const state=await page.$eval('#'+id,el=>({count:el.options.length,value:el.value,
+                    label:el.nextElementSibling.querySelector('.select2-selection__rendered').textContent,
+                    width:el.nextElementSibling.getBoundingClientRect().width}));
+                console.log('Reference',id,JSON.stringify(state));
+                assert.equal(state.value, {setting_country:branch.country,currency_setting:branch.currency_text,time_zone:branch.time_zone}[id]);
+                assert.ok(state.count>100 && state.label && state.width>90);
+                await page.focus(selector);
+                await key('Enter');
+                await page.waitForSelector('.select2-dropdown',{visible:true});
+                await capture(id);
+                await key('Escape');
+                await page.waitForSelector('.select2-dropdown',{hidden:true});
+                assert.equal(await page.$eval('#'+id,el=>el.value),state.value);
+            }
+            assert.deepEqual(await db.collection('branches').findOne({_id:branch._id}),branch);
+            assert.equal(writes,0);
+            console.log('PASS branch references');
+            return;
+        }
         if (manageEmail) {
             assert.ok(emailRequests.length > 0);
             for (const request of emailRequests) assert.deepEqual(request,['GET',200]);

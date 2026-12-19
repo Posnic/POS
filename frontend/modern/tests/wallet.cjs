@@ -283,10 +283,12 @@ async function credit({page,db,mode,capture,activate,key,writes}){
     assert.equal((await db.collection('items').findOne({name:'Croissant'})).available_quantity,9);
     assert.equal((await db.collection('customers').findOne({name:'Test customer'})).balance,15-wallet);
     if(mode.startsWith('--wallet-debt-collect')){
+        const profile=process.env.PROFILE_HANDOFF==='1' && await require('./handoff-profile.cjs')(page);
         await page.click('#classic');
         const handoff=Date.now();
         await page.waitForSelector('#sales_new_item_name',{visible:true,timeout:60000});
         console.log('Classic handoff ms',Date.now()-handoff);
+        if(profile) await profile();
         await page.evaluate(id=>{location.hash='#/sales/'+id;},String(sale._id));
         const pay='.p-doc-toolbar button[onclick*="showPayment"]';
         await page.waitForSelector(pay,{visible:true,timeout:10000});
