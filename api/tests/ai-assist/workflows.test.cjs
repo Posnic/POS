@@ -29322,6 +29322,64 @@ test('conversational return replies select only the requested party for review',
   if(process.env.REPLY_PROOF)fs.writeFileSync(process.env.REPLY_PROOF,JSON.stringify(proof,null,2));
 });
 
+if(process.env.RETURN_BUTTONS) test('history disabled buttons open the original return preview across viewports',async t=>{
+  const dir=process.env.RETURN_BUTTONS;
+  const {rows,tea,sales,effects,originalEffects}=await seedReceiptReview();
+  const purchases=db.collection('receivings');
+  const purchase={...scope,date:new Date(),receiving_id:'PUR-021',receiving_status:'Received',balance:10,
+    items:[{item_id:String(tea),item_name:'Tea',item_price:2,item_quantity:5,total_amount:10}]};
+  await purchases.insertOne(purchase);
+  await db.collection('ask_posnic_preferences').updateOne({license:String(license)},
+    {$set:{store_conversations:false,allowed_actions:['sale_refund','purchase_return']}});
+  const history=db.collection('ask_posnic_conversations'),before=await history.countDocuments();
+  const browser=await require('puppeteer').launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN||undefined});
+  t.after(()=>browser.close());
+  const prompt='Process a full refund for the latest purchase';
+  for(const [width,height] of [[320,568],[390,844],[768,1024],[1440,900]])for(const party of ['sale','purchase']){
+    const context=await browser.createBrowserContext();
+    const {page,panel,waitText,approve}=await openReviewWidget(t,width,dir,prompt,false,height,null,context);
+    const command=party==='sale'?'Refund all items from receipt #SHOP-002':'Return all items from purchase #PUR-021';
+    const capture=async stage=>{
+      assert.ok(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+      await panel.screenshot({path:path.join(dir,party+'-'+width+'-'+stage+'.png')});
+    };
+    await waitText('#ai-assist-chat',command);
+    const button=await page.evaluateHandle(text=>[...document.querySelectorAll('#ai-assist-chat button')].find(b=>b.textContent.trim()===text),command);
+    await capture('choice');
+    const nextSale={...rows[1],_id:new ObjectId(),date:new Date(),sales_id:'SHOP-005'};
+    const nextPurchase={...purchase,_id:new ObjectId(),date:new Date(),receiving_id:'PUR-022'};
+    await sales.insertOne(nextSale);
+    await purchases.insertOne(nextPurchase);
+    await button.asElement().click();
+    await page.waitForFunction(q=>window.events.some(e=>e.question===q && e.response),{},command);
+    const result=await page.evaluate(q=>window.events.find(e=>e.question===q).response,command);
+    if(party==='sale'){
+      assert.equal(result.receipt_context,String(rows[1]._id));
+      await waitText('#ai-assist-chat','Preview selected refund');
+      await capture('selection');
+      const preview=await page.evaluateHandle(()=>[...document.querySelectorAll('.assist-record-actions button')].find(b=>b.textContent==='Preview selected refund'));
+      await preview.asElement().click();
+      await waitText(approve,'70');
+      const visible=await page.evaluate(()=>{
+        const status=document.querySelector('.assist-refund-review [role=status]');
+        const box=status.getBoundingClientRect();
+        const center=document.elementFromPoint(box.left+box.width/2,box.top+box.height/2);
+        return status.textContent.includes('70.00') && status.contains(center);
+      });
+      assert.ok(visible,'The refund amount must be visible after a pointer click');
+    }else{
+      assert.equal(result.link,'#/receivings/'+purchase._id+'/return');
+      await waitText('#ai-assist-chat','10.00');
+    }
+    await capture('preview');
+    await context.close();
+    await sales.deleteOne({_id:nextSale._id});
+    await purchases.deleteOne({_id:nextPurchase._id});
+  }
+  assert.equal(await history.countDocuments(),before);
+  assert.deepEqual(await effects(),originalEffects);
+});
+
 test('history off return choices name both receipts and keep the original target after another checkout',async()=>{
   const {rows,tea,sales,effects,originalEffects}=await seedReceiptReview();
   const purchases=db.collection('receivings');

@@ -5877,6 +5877,12 @@ $(function () {
                             offerConfirmation(quote,unlock);
                             compactReview(quote);
                             if(event.originalEvent?.detail===0)focusReview();
+                            else if(details.is(':visible')){
+                                const bounds=feed[0].getBoundingClientRect();
+                                const review=details[0].getBoundingClientRect();
+                                if(review.bottom>bounds.bottom || review.top<bounds.top)
+                                    feed[0].scrollTop+=review.top-bounds.top-6;
+                            }
                         }else if(details.is(':visible')){
                             title.attr('tabindex','-1')[0].focus({preventScroll:true});
                             const bounds=feed[0].getBoundingClientRect();
@@ -10574,12 +10580,15 @@ $(function () {
                             if(queue.length)return;
                             enqueue({text:prompt});renderQueue();drain();return;
                         }
+                        const returnChoice=r.intent==='clarification' && r.return_choice_branch &&
+                            (r.pending_full_return===true || /^(?:Refund all items from receipt|Return all items from purchase) #[A-Za-z0-9_./-]{1,80}$/.test(prompt));
+                        if(returnChoice && r.return_choice_branch!==String(PosnicPro.local.get('branch_id_set')))return;
                         const returnStep=r.intent==='purchase_return_review' && (
                             (r.pending_supplier_receipt && /^Return purchase [\w][\w./-]{0,78}[\w-]$/.test(prompt)) ||
                             (r.supplier_return_source && prompt==='Return all delivered items to supplier'));
                         if(returnStep && (r.pending_supplier_receipt || r.supplier_return_source.branch)!==String(PosnicPro.local.get('branch_id_set')))return;
                         input.val(prompt).trigger('input').trigger('focus');
-                        if(returnStep || cashierChoice || mergeChoice || catalogFilter || contact || inactive || buyerFilter || repeatList || couponReview || ending || r.intent==='invoice_payment_details' || r.purchase_return_choice || r.sales_grouping || r.intent==='earnings_choice'){choices.remove();composer.trigger('submit');}
+                        if(returnChoice || returnStep || cashierChoice || mergeChoice || catalogFilter || contact || inactive || buyerFilter || repeatList || couponReview || ending || r.intent==='invoice_payment_details' || r.purchase_return_choice || r.sales_grouping || r.intent==='earnings_choice'){choices.remove();composer.trigger('submit');}
                     });
                 }
             }

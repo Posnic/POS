@@ -1790,6 +1790,7 @@ class AskPosnicController {
         // "latest" means. The selected workflow rechecks access and quantities.
         let saved = data;
         if (data.pending_full_return && req.assistAccess.cloud) {
+          data.return_choice_branch = String(req.tenantContext.branchId);
           const [sale,supplier] = await Promise.all([
             receipts.latestReturnCandidate(req,preferences), purchaseReturn.latestReturnCandidate(req,preferences),
           ]);
