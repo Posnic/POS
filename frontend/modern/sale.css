@@ -475,10 +475,38 @@
 .modern-sale #change-panel { margin-block-end: 16px; }
 .modern-sale #change-result { font-size: 1.1em; font-weight: 700; text-align: end; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .modern-sale #credit-help { font-size: .9em; }
+.modern-sale #cash[open]:has(#credit-review:not([hidden])) {
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100dvh - 28px);
+}
+.modern-sale #cash:has(#credit-review:not([hidden])) .tender-body {
+    overflow: auto;
+    min-height: 8em;
+    margin-inline: -6px;
+    padding: 6px;
+}
+.modern-sale #cash:has(#credit-review:not([hidden])) dl {
+    margin: 0;
+    max-height: none;
+    overflow: visible;
+}
+@media (max-width: 480px), (max-height: 760px) {
+    .modern-sale #cash:has(#credit-review:not([hidden])) {
+        padding: 12px;
+        & h2 { font-size: 1.125em; overflow-wrap: anywhere; }
+        & > p { margin-bottom: 4px; }
+        & button { padding: 6px 8px; overflow-wrap: anywhere; }
+        & #credit-review { margin-block: 4px 10px; }
+        & dl { row-gap: 6px; }
+        & dl :is(dt, dd):nth-last-child(-n+2) { padding-block: 6px; font-size: 1.125em; }
+        & footer { gap: 8px; }
+    }
+}
 .modern-sale #cash dd { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 
-.modern-sale .checkout-actions { display: flex; gap: 8px; }
-.modern-sale .checkout-actions #review { flex: 1; }
+.modern-sale .checkout-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.modern-sale .checkout-actions #review { flex: 1 1 9em; }
 .modern-sale .cart-heading { flex-wrap: wrap; }
 .modern-sale .cart-heading h1 { margin-inline-end: auto; }
 .modern-sale #parked-list div button { width: 100%; text-align: start; overflow-wrap: anywhere; margin-block-end: 10px; }

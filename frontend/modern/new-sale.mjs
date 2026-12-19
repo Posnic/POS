@@ -17,7 +17,7 @@ import { mountBarcode } from './barcode.mjs';
 import { registerRecovery } from './register.mjs';
 import { mountShortcuts } from './shortcuts.mjs';
 // The host provides the authorized catalog page, checkout service and configured keys.
-export function mountSale(root, { catalog, firstPage, loadTiles, products, lookup, scale, askQuantity = false, quickEdit = false, tipsEnabled = false, chargesEnabled = false, couponsEnabled = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, registerName, resumeRegister, preview, pay, hold, parked, reviewClear, clearParked, reviewHold, settleHold, reviewBalance, settleBalance, authorizeDiscount, bindings, autoFocus = true, classic }) {
+export function mountSale(root, { t = (_, english) => english, catalog, firstPage, loadTiles, products, lookup, scale, askQuantity = false, quickEdit = false, tipsEnabled = false, chargesEnabled = false, couponsEnabled = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, registerName, resumeRegister, preview, pay, hold, parked, reviewClear, clearParked, reviewHold, settleHold, reviewBalance, settleBalance, authorizeDiscount, bindings, autoFocus = true, classic }) {
     const money = new Intl.NumberFormat(locale, { style: 'currency', currency,
         minimumFractionDigits: digits, maximumFractionDigits: digits }).format;
     const decimal = new Intl.NumberFormat(locale).formatToParts(1.1).find(p => p.type === 'decimal').value;
@@ -107,6 +107,28 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
       </dialog>`;
     const get = selector => root.querySelector(selector);
     const search = get('.search input'), customer = get('select'), discount = get('.discount input');
+    get('header span').textContent = t('lang_new_sale', 'New sale');
+    get('#about-design').textContent = t('lang_about', 'About');
+    get('#products').setAttribute('aria-label', t('lang_products', 'Products'));
+    get('label[for="product-query"]').textContent = t('lang_search_products', 'Search products');
+    get('#barcode-mode').textContent = t('lang_barcode_title', 'Barcode');
+    get('#cancel-scan').textContent = get('#cancel-find').textContent = t('lang_cancel', 'Cancel');
+    get('#cancel').textContent = t('lang_back_title', 'Back');
+    customer.parentElement.firstChild.nodeValue = t('lang_newcustomer_title', 'Customer');
+    get('.total').firstChild.nodeValue = t('lang_total_title', 'Total') + ' ';
+    get('#credit-review label').firstChild.nodeValue = t('lang_modern_cash_today', 'Cash received today');
+    get('#change-panel label').firstChild.nodeValue = t('lang_modern_cash_received', 'Cash received');
+    get('#split-due span').textContent = t('lang_modern_cash_due', 'Cash due');
+    const walkIn = t('lang_walk_in_customer', 'Walk-in');
+    customer.options[0].textContent = walkIn;
+    const viewCart = t('lang_modern_view_cart', 'View cart');
+    const cartTitle = t('lang_modern_cart', 'Cart');
+    get('#sale-cart').setAttribute('aria-label', cartTitle);
+    get('.cart-heading h1').textContent = cartTitle;
+    get('#back-products').textContent = t('lang_modern_back_products', 'Back to products');
+    get('.discount label').firstChild.nodeValue = t('lang_modern_order_discount', 'Order discount');
+    get('#open-guide').setAttribute('aria-label', t('lang_shortcut_title', 'Shortcuts'));
+    search.placeholder = t('lang_modern_product_hint', 'Name, SKU or barcode');
     const requestApproval = authorizeDiscount && mountApproval(root,on,authorizeDiscount);
     const editLine = quickEdit && mountLineDiscount(root,{on,money,currency,locale,digits,signal:life.signal});
     const note = get('#discount-note'), policy = get('#discount-policy');
@@ -195,7 +217,7 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
     for (const c of customers) customer.add(new Option(c.name, c.id));
     const picker = get('#customer-picker');
     if (findCustomers) {
-        const trigger = button('Choose customer', 'Walk-in', () => picker.showModal());
+        const trigger = button(t('lang_choose_customer_2', 'Choose customer'), walkIn, () => picker.showModal());
         trigger.id = 'choose-customer';
         customer.hidden = true;
         customer.after(trigger);
@@ -208,7 +230,7 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
             deferred=person.draft;
             customer.replaceChildren(new Option(person.name, person.id));
             trigger.textContent = person.name+(deferred?' · Save with sale':'');
-            trigger.setAttribute('aria-label', 'Choose customer, ' + person.name);
+            trigger.setAttribute('aria-label', t('lang_choose_customer_2', 'Choose customer') + ', ' + person.name);
             picker.close();
             update();
             coupon?.customerChanged();
@@ -216,7 +238,7 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
         function reset() {
             clearTimeout(timer);
             generation++;
-            results.replaceChildren(button('Walk-in', 'Walk-in', () => select({name:'Walk-in', id:''})));
+            results.replaceChildren(button(walkIn, walkIn, () => select({name:walkIn, id:''})));
         }
         reset();
         on(get('#cancel-find'), 'click', () => picker.close());
@@ -443,7 +465,7 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
             const unit = item.selectedUnit || item.baseUnit;
             line.showPrice=price=>{
                 line.price=price;
-                amount.textContent = money(price) + (item.weighed || (promptQuantity && unit) ? ' / '+unit : ' each');
+                amount.textContent = money(price) + (item.weighed || (promptQuantity && unit) ? ' / '+unit : ' ' + t('lang_each', 'each'));
             };
             line.showPrice(item.price);
             if (item.weighed) {
@@ -498,9 +520,9 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
         lines.replaceChildren();
         customer.value = discount.value = search.value = '';
         if (findCustomers) {
-            customer.replaceChildren(new Option('Walk-in', ''));
-            get('#choose-customer').textContent = 'Walk-in';
-            get('#choose-customer').setAttribute('aria-label', 'Choose customer');
+            customer.replaceChildren(new Option(walkIn, ''));
+            get('#choose-customer').textContent = walkIn;
+            get('#choose-customer').setAttribute('aria-label', t('lang_choose_customer_2', 'Choose customer'));
         }
         mode(false);
     }
@@ -529,6 +551,13 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
             ready();
         }
     });
+    if (holdControls) {
+        get('#parked').textContent = t('lang_parked_title', 'Parked');
+        get('#hold-sale').textContent = t('lang_hold_sale', 'Hold');
+    }
+    if (balance) {
+        get('#take-payment').textContent = get('#balance-title').textContent = t('lang_settlement', 'Take payment');
+    }
     function controls() {
         review.disabled = cameraOpen || scanning || !quote;
         get('#classic').disabled = !!(cameraOpen || deferred || scanning || cart.size || discount.value || customer.value);
@@ -544,7 +573,7 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
         if (!line.action) return;
         const value=line.adjustment;
         const label=discountText(priced) || (value ? value.amount ?
-            discountText(value.percent ? {discountPercent:value.amount} : {discountAmount:value.amount}) : 'No discount' : 'Discount');
+            discountText(value.percent ? {discountPercent:value.amount} : {discountAmount:value.amount}) : 'No discount' : t('lang_discount_title', 'Discount'));
         line.action.textContent=label;
         line.action.setAttribute('aria-label',label+' · Edit discount for '+line.item.name+
             (line.item.selectedUnit?' · '+line.item.selectedUnit:''));
@@ -585,11 +614,11 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
     async function update() {
         const version = ++revision;
         quote = null;
-        review.textContent = 'Review cash payment';
+        review.textContent = t('lang_modern_review_cash', 'Review cash payment');
         controls();
         const count = Array.from(cart.values()).reduce((sum,line) => sum + line.count,0);
         openCart.querySelector('span').textContent = [...cart.values()].some(line=>line.item.weighed)
-            ? 'View cart' : count ? 'View cart (' + count + ')' : 'View cart';
+            ? viewCart : count ? viewCart + ' (' + count + ')' : viewCart;
         amountDue(cart.size ? '…' : money(0));
         get('#receipt-status').textContent = '';
         status.textContent = '';
@@ -655,7 +684,7 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
                 if (Number.isFinite(priced?.unitPrice)) line.showPrice(priced.unitPrice);
                 describeDiscount(line,priced);
             });
-            if ((pricing.customerCredit || pricing.manualMethods?.length) && total>0) review.textContent='Review payment options';
+            if ((pricing.customerCredit || pricing.manualMethods?.length) && total>0) review.textContent=t('lang_modern_review_options', 'Review payment options');
             const rule = pricing.discountPolicy;
             if (rule?.cap) policy.textContent = 'Your limit is ' +
                 new Intl.NumberFormat(locale,{style:'percent',maximumFractionDigits:4}).format(rule.cap/100) + '. ';
@@ -690,7 +719,7 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
     });
     on(customer, 'change', ()=>{points=undefined;update();});
     const barcode = lookup && mountBarcode(root, {
-        lookup, search, shelf, ready, add:addProduct, remaining, money, on, signal:life.signal,
+        t, lookup, search, shelf, ready, add:addProduct, remaining, money, on, signal:life.signal,
         busy(value) {
             scanning = value;
             root.toggleAttribute('data-scanning',value);
@@ -748,7 +777,7 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
         const wallet=quote.pricing.wallet;
         walletButton.hidden=!wallet;
         walletButton.setAttribute('aria-pressed',String(selected));
-        walletButton.textContent=wallet ? (selected?'Remove wallet payment':'Use wallet · '+money(wallet.available)+' available') : '';
+        walletButton.textContent=wallet ? (selected?t('lang_modern_remove_wallet', 'Remove wallet payment'):t('lang_modern_wallet', 'Use wallet · {amount} available').replace('{amount}',money(wallet.available))) : '';
         quote.wallet=selected ? wallet : undefined;
         for(const el of get('#cash dl').querySelectorAll('[data-tender]')) el.remove();
         function tender(label,value) {
@@ -772,11 +801,11 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
         quote.cashDue=due;
         changePanel.hidden=partial || due<=0;
         later.setAttribute('aria-expanded',String(partial));
-        later.textContent=partial?'Pay in full':'Pay later';
+        later.textContent=partial?t('lang_modern_pay_full', 'Pay in full'):t('lang_modern_pay_later', 'Pay later');
         quote.credit=undefined;
         confirm.disabled=false;
-        if (selected || partial || manual) tender('Total',quote.total);
-        if (selected) tender('From wallet',wallet.amount);
+        if (selected || partial || manual) tender(t('lang_total_title', 'Total'),quote.total);
+        if (selected) tender(t('lang_modern_from_wallet', 'From wallet'),wallet.amount);
         if (partial) {
             const raw=received.value.trim();
             const minor=amounts.parse(raw);
@@ -784,33 +813,33 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
             const minimum=Math.max(0,cashDue-(quote.creditCap ?? cashDue));
             const below=minor!==null && minor<minimum;
             const valid=minor!==null && !below && minor<cashDue;
-            get('#cash-title').textContent='Customer credit';
+            get('#cash-title').textContent=t('lang_module_credit', 'Customer credit');
             received.setAttribute('aria-invalid',String(!valid && raw.length>0));
             const hint=get('#credit-help');
             const amount=money(minimum/scaleMoney);
             hint.dir='auto';
             hint.textContent=minimum===cashDue
-                ? 'No credit available. Choose Pay in full for '+amount+'.'
+                ? t('lang_modern_no_credit', 'No credit available. Choose Pay in full for {amount}.').replace('{amount}',amount)
                 : !valid && raw.length && !below
-                    ? 'Enter an amount below '+money(due)+' with up to '+precision+' decimal places.'
+                    ? t('lang_modern_below', 'Enter an amount below {amount} with up to {digits} decimal places.').replace('{amount}',money(due)).replace('{digits}',precision)
                     : minimum>0
-                        ? (below?'Credit limit exceeded. ':'')+'Minimum cash today · '+amount
-                        : selected?'Enter 0 to use only the wallet.':'Enter 0 to leave the full amount unpaid.';
+                        ? (below?t('lang_modern_exceeded', 'Credit limit exceeded.')+' ':'')+t('lang_modern_minimum', 'Minimum cash today')+' · '+amount
+                        : selected?t('lang_modern_zero_wallet', 'Enter 0 to use only the wallet.'):t('lang_modern_zero_cash', 'Enter 0 to leave the full amount unpaid.');
             confirm.disabled=!valid;
-            confirm.textContent='Record balance due';
+            confirm.textContent=t('lang_modern_record_due', 'Record balance due');
             if(valid){
                 const paid=minor+(selected?Math.round(wallet.amount*scaleMoney):0);
                 const credit=quote.credit={cash:minor/scaleMoney,paid:paid/scaleMoney,
                     due:(Math.round(due*scaleMoney)-minor)/scaleMoney};
-                tender('Cash received',credit.cash);
-                tender('Balance due',credit.due);
-                confirm.textContent=paid?'Confirm partial payment':'Record unpaid sale';
+                tender(t('lang_modern_cash_received', 'Cash received'),credit.cash);
+                tender(t('lang_balance_due_2', 'Balance due'),credit.due);
+                confirm.textContent=paid?t('lang_modern_partial', 'Confirm partial payment'):t('lang_modern_record_unpaid', 'Record unpaid sale');
             }
             return;
         }
         const zero=quote.total===0;
-        get('#cash-title').textContent=zero?'No payment due':selected?'Wallet payment':'Cash payment';
-        confirm.textContent=zero?'Complete sale':selected ? (due?'Confirm wallet and cash':'Confirm wallet') : 'Confirm cash';
+        get('#cash-title').textContent=zero?'No payment due':selected?'Wallet payment':t('lang_modern_cash_payment', 'Cash payment');
+        confirm.textContent=zero?'Complete sale':selected ? (due?'Confirm wallet and cash':'Confirm wallet') : t('lang_modern_confirm_cash', 'Confirm cash');
         if(manual){
             get('#cash-title').textContent='Record payments';
             confirm.textContent='Confirm payments';
@@ -821,7 +850,7 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
             for(const [method,value] of Object.entries(manual.allocation))
                 if(method!=='Cash') tender(method,value);
         }
-        if(!manual) tender(zero?'Total due':'Cash due',due);
+        if(!manual) tender(zero?'Total due':t('lang_modern_cash_due', 'Cash due'),due);
         if(!changePanel.hidden) {
             if(!cashEdited) given.value=amounts.format(due);
             checkCash();
@@ -854,7 +883,7 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
                 if (!token || current !== quote || life.signal.aborted) return;
                 quote.approval = token;
                 policy.textContent = 'Discount approved';
-                review.textContent = quote.total===0 ? 'Review sale' : (quote.pricing.customerCredit || quote.pricing.manualMethods?.length) ? 'Review payment options' : 'Review cash payment';
+                review.textContent = quote.total===0 ? 'Review sale' : (quote.pricing.customerCredit || quote.pricing.manualMethods?.length) ? t('lang_modern_review_options', 'Review payment options') : t('lang_modern_review_cash', 'Review cash payment');
                 review.focus();
             });
             return;
@@ -978,14 +1007,14 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
             const quoteCustomer=quote.pricing.loyalty;
             const saved=await pay(draft,total,key,quote.pricing.items,quote.approval,quote.pricing.header.salesTotalForDoc,wallet,credit,allocation);
             uncertain = false;
-            confirm.textContent = 'Confirm cash';
+            confirm.textContent = t('lang_modern_confirm_cash', 'Confirm cash');
             dialog.close();
             resetCart();
             status.textContent = total===0 ? 'Sale recorded · No payment due' : 'Cash sale recorded';
             if (wallet) status.textContent='Sale recorded · Wallet '+money(wallet.amount)+' · Cash '+money(wallet.remaining);
             if (allocation) status.textContent='Sale recorded'+(wallet?' · Wallet '+money(wallet.amount):'')+
                 Object.entries(allocation).map(([name,amount])=>' · '+name+' '+money(amount)).join('');
-            if (credit) status.textContent='Sale recorded · Paid '+money(credit.paid)+' · Balance due '+money(credit.due);
+            if (credit) status.textContent=t('lang_modern_recorded', 'Sale recorded')+' · '+t('lang_paid', 'Paid')+' '+money(credit.paid)+' · '+t('lang_balance_due_2', 'Balance due')+' '+money(credit.due);
             if (credit && balance && saved?.sale_number) {
                 balance.remember(saved.sale_number);
                 status.textContent+=' · \u2066#'+saved.sale_number+'\u2069';
@@ -1015,7 +1044,7 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
             }
             if (!error.uncertain && error.response?.data?.submission_outcome==='not_saved' && (quote.allocation || quote.credit || quote.wallet || quote.draft.redeem_points || quote.draft.tip_amount || quote.draft.coupon_code || quote.total===0)) {
                 uncertain=false;
-                confirm.textContent='Confirm cash';
+                confirm.textContent=t('lang_modern_confirm_cash', 'Confirm cash');
                 dialog.close();
                 await update();
                 refreshPrices();

@@ -13523,7 +13523,7 @@ PosnicPro.sales.walletReview = function () {
         $('.balanceDue').text((total-pay).toFixed(2));
     }
     const remainder=(pay-debit).toFixed(2);
-    $('#wallet-review').text(enabled ? PosnicPro.i18n.t('lang_wallet','Wallet')+' '+debit.toFixed(2) : '').prop('hidden',!enabled);
+    $('#wallet-review').text(enabled ? PosnicPro.i18n.t('lang_wallet','Wallet :')+' '+debit.toFixed(2) : '').prop('hidden',!enabled);
     $('#tendered_payment').text(remainder);
     $('#tendered_amount').val(remainder);
     $('#tender_status').text('').hide();

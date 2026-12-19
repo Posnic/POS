@@ -132,7 +132,9 @@ function keysUsed() {
     }
   }
   let calls = 0;
-  for (const file of jsFiles(path.join(ROOT, 'static', 'script'))) {
+  const modern = path.join(ROOT, 'modern');
+  const modules = fs.readdirSync(modern).filter(name => name.endsWith('.mjs')).map(name => path.join(modern, name));
+  for (const file of [...jsFiles(path.join(ROOT, 'static', 'script')), ...modules]) {
     /* Block comments only, and only for the markup patterns below: a doc
        comment that shows what a <lang> tag looks like is documentation, not
        a string the app renders. Line comments are left alone because a

@@ -1,0 +1,67 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { language, direction, checkoutText } from '../language.mjs';
+
+const local = data => ({get:key=>data[key] ?? null});
+const response = data => ({ok:true,json:async()=>data});
+
+test('saved and legacy language beat a stale handoff without changing the device',()=>{
+    assert.equal(language(local({language_code:'zh-cn',language_herf:'ta_dashboard.html'}),'en'),'zh-CN');
+    assert.equal(language(local({language_herf:'ta_dashboard.html'}),'en'),'ta');
+    assert.equal(language(local({language_code:'ar-12'}),'en-IN'),'en-IN');
+    assert.equal(language(local({}),'../settings'),'en');
+    for(const code of ['ar-EG','he','ur','fa','ckb','ps','dv','yi','ug','sd']) assert.equal(direction(code),'rtl');
+    assert.equal(direction('ta-IN'),'ltr');
+});
+
+test('regional numbers can use a base pack, incomplete translations retain English', async()=>{
+    const paths=[];
+    const t=await checkoutText('ta-IN',local({}),'/',async path=>{
+        paths.push(path);
+        return response(paths.length===1?[{code:'ta'}]:{a:'வணக்கம்',b:' ',c:2});
+    });
+    assert.deepEqual(paths,['languages/index.json','languages/ta.json']);
+    assert.equal(t('a','Hello'),'வணக்கம்');
+    for(const key of ['b','c','d'])assert.equal(t(key,'Hello'),'Hello');
+});
+
+test('only matching profile and branch wording takes precedence, including offline English',async()=>{
+    const key='posnic.wording.v1:/|1|cashier|en';
+    const profile={schemaVersion:1,branchId:1,locale:'en',values:{a:'Coffee & <tea>'}};
+    const data={branch_id_set:'1',username:'cashier',[key]:JSON.stringify(profile)};
+    let requests=0;
+    const label=async overrides=>(await checkoutText('en',local({...data,...overrides}),'/',()=>requests++))('a','Hello');
+    assert.equal(await label({}),profile.values.a);
+    for(const overrides of [{username:'owner'},{branch_id_set:'2'},{[key]:'{'},
+        {[key]:JSON.stringify({...profile,branchId:2})},{[key]:JSON.stringify({...profile,locale:'ta'})}])
+        assert.equal(await label(overrides),'Hello');
+    assert.equal(requests,0);
+});
+
+test('missing, offline and stalled local assets leave checkout usable',async()=>{
+    for(const request of [async()=>({ok:false}),async()=>{throw Error('offline');},
+        (_, {signal})=>new Promise((_,reject)=>signal.addEventListener('abort',reject))]){
+        const t=await checkoutText('ar',local({}),'/',request,10);
+        assert.equal(t('a','Hello'),'Hello');
+    }
+});
+
+test('all local pack IDs survive Intl aliases and load their own checkout labels',async()=>{
+    const folder = new URL('../../../languages/',import.meta.url);
+    const choices = readdirSync(folder).filter(name=>/^[a-z]{2}(-[A-Z]{2})?\.json$/.test(name))
+        .map(name=>({code:name.slice(0,-5)}));
+    assert.ok(choices.some(item=>item.code==='tl'));
+    for(const {code} of [...choices,{code:'fil-PH'}]) {
+        const expected=code==='fil-PH'?'tl':code;
+        const locale=language(local({language_code:code}),'en');
+        assert.equal(locale,code);
+        const dict=JSON.parse(readFileSync(new URL(expected+'.json',folder),'utf8'));
+        const t=await checkoutText(locale,local({}),'/',async file=>{
+            if(file==='languages/index.json')return response(choices);
+            assert.equal(file,'languages/'+expected+'.json');
+            return response(dict);
+        });
+        assert.equal(t('lang_new_sale','missing'),dict.lang_new_sale,code);
+    }
+});

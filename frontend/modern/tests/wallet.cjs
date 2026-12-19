@@ -1,5 +1,10 @@
 const assert=require('node:assert/strict');
 
+function languagePack(mode) {
+    const language=/^--wallet-debt-replica-(?:touch-)?(ta|ar)$/.exec(mode)?.[1];
+    return language && require('../../../languages/'+language+'.json');
+}
+
 const opening=mode=>mode.includes('full')?60:15;
 exports.seed=async(db,mode)=>{
     await require('./barcode.cjs').seed(db,10);
@@ -150,7 +155,7 @@ async function modern({page,db,walletCase:mode,capture,key,mobileScan:touch,writ
     await activate(target);
     await page.waitForSelector('#review:enabled');
     if(mode.startsWith('--wallet-debt')){
-        assert.equal(await page.$eval('#review',el=>el.textContent),'Review payment options');
+        assert.equal(await page.$eval('#review',el=>el.textContent),languagePack(mode)?.lang_modern_review_options || 'Review payment options');
         await capture('options');
     }
     await activate('#review');
@@ -252,11 +257,25 @@ async function credit({page,db,mode,capture,activate,key,writes}){
     await key('Backspace');
     await page.keyboard.type(String(limit?19:cash));
     await capture('review');
+    const pack=languagePack(mode);
+    const visibleCredit=async()=>page.$eval('#cash',dialog=>{
+        const body=dialog.querySelector('.tender-body').getBoundingClientRect();
+        const box=dialog.getBoundingClientRect();
+        return ['#cash-title','#credit-cash','#credit-help','#cancel','#confirm'].every(selector=>{
+            const el=dialog.querySelector(selector),rect=el.getBoundingClientRect();
+            const area=el.closest('.tender-body') ? body : box;
+            return rect.top>=Math.max(0,area.top)-1 && rect.bottom<=Math.min(innerHeight,area.bottom)+1 &&
+                rect.left>=box.left && rect.right<=box.right && el.scrollWidth<=el.clientWidth+1;
+        });
+    });
     const checkMinimum=async amount=>{
-        await page.waitForFunction(()=>document.activeElement.id==='credit-cash' &&
-            document.querySelector('#credit-help').textContent.includes('₹'),{timeout:8000});
+        const price=await page.evaluate(value=>new Intl.NumberFormat(document.documentElement.lang,
+            {style:'currency',currency:'INR'}).format(value),amount);
+        await page.waitForFunction(expected=>document.activeElement.id==='credit-cash' &&
+            document.querySelector('#credit-help').textContent.includes(expected),{timeout:8000},price);
         const hint=await page.$eval('#credit-help',el=>el.textContent);
-        assert.ok(hint.includes('₹'+amount+'.00'),hint);
+        assert.ok(hint.includes(price),hint);
+        if(pack) assert.equal(hint,pack.lang_modern_exceeded+' '+pack.lang_modern_minimum+' · '+price);
         assert.ok(await page.$eval('#credit-cash',el=>el.getAttribute('aria-invalid')==='true' &&
             el.selectionStart===0 && el.selectionEnd===el.value.length));
         assert.ok(await page.$eval('#confirm',el=>el.disabled));
@@ -264,7 +283,7 @@ async function credit({page,db,mode,capture,activate,key,writes}){
         console.log('PASS focused refusal',hint);
     };
     if(mode.startsWith('--wallet-debt-replica')){
-        if(mode.endsWith('touch'))await page.setViewport({width:320,height:700,hasTouch:true});
+        if(mode.includes('touch'))await page.setViewport({width:320,height:700,hasTouch:true});
         await activate('#confirm');
         const full=mode.endsWith('full');
         await checkMinimum(full?40:28);
@@ -284,7 +303,7 @@ async function credit({page,db,mode,capture,activate,key,writes}){
             await capture('saved');
             return;
         }
-        if(mode.endsWith('touch')){
+        if(mode.includes('touch')){
             const contrast=require('./contrast.cjs');
             const presets=await page.evaluate(()=>Object.keys(PosnicPro.themeManager.presets));
             for(const preset of [...presets,'custom']){
@@ -304,6 +323,7 @@ async function credit({page,db,mode,capture,activate,key,writes}){
                         input.offsetHeight>=44 && hint.bottom<=el.querySelector('footer').getBoundingClientRect().top &&
                         getComputedStyle(input).outlineStyle!=='none' && el.querySelector('#confirm').disabled;
                 }),preset);
+                assert.ok(await visibleCredit(),preset+' credit actions and guidance visible');
                 if(['dark','custom'].includes(preset))await capture('blocked-'+preset);
             }
             console.log('PASS credit guidance 320px, focus, contrast and disabled confirm',presets.length,'plus RTL custom');
@@ -319,6 +339,7 @@ async function credit({page,db,mode,capture,activate,key,writes}){
         await page.$eval('#credit-cash',el=>el.select());
         await page.keyboard.type('28');
         assert.ok(await page.$eval('#confirm',el=>!el.disabled));
+        assert.ok(await visibleCredit(),'corrected credit actions and guidance visible');
         await capture('corrected');
         const race=mode.endsWith('race');
         if(race){
@@ -331,7 +352,8 @@ async function credit({page,db,mode,capture,activate,key,writes}){
             await page.keyboard.type('30');
         }
         await activate('#confirm');
-        await page.waitForFunction(()=>document.querySelector('[role=status]').textContent.includes('Balance due'));
+        await page.waitForFunction(label=>document.querySelector('[role=status]').textContent.includes(label),{},
+            pack?.lang_balance_due_2 || 'Balance due');
         assert.equal(await db.collection('sales').countDocuments(),2);
         assert.equal(await db.collection('transaction').countDocuments({type:'out'}),1);
         assert.equal((await db.collection('transaction').findOne({type:'out'})).pending,race?10:12);
@@ -339,9 +361,17 @@ async function credit({page,db,mode,capture,activate,key,writes}){
         console.log(race?'PASS limit changed before confirm, revised minimum 30, one sale and 10 due':
             'PASS receipt 28 plus 20 blocked, plus 12 allowed, one new sale, debit and movement');
         await capture('saved');
-        if(race || mode.endsWith('touch'))return;
+        if(race || mode.includes('touch'))return;
         await page.click('#classic');
         await page.waitForSelector('#sales_new_item_name',{visible:true,timeout:60000});
+        if(pack){
+            const code=mode.slice(-2);
+            assert.deepEqual(await page.evaluate(()=>[document.documentElement.lang,document.documentElement.dir,
+                localStorage.getItem('language_code')]),[code,code==='ar'?'rtl':'ltr',code]);
+            console.log('PASS Classic rollback retained language and direction',code);
+            await capture('rollback');
+            return;
+        }
         await page.evaluate(()=>{location.hash='#/settings/credit';});
         await page.waitForSelector('#credit_outstanding_body tr',{visible:true,timeout:30000});
         const body=await page.$eval('#credit_outstanding_body',el=>el.innerText);

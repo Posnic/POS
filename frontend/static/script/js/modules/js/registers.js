@@ -405,14 +405,14 @@ PosnicPro.registers = {
                                 register.countSaving = true;
                                 register.reportReady = false;
                                 $('#register_cloeButton').prop('disabled', true);
-                                countStatus.empty().append($('<bdi></bdi>').text('Saving count…'));
+                                countStatus.empty().append($('<bdi></bdi>').text(PosnicPro.i18n.t('lang_register_saving_count', 'Saving count…')));
                                 function uncertain() {
                                     register.countSaving = false;
                                     register.countUnconfirmed = true;
                                     countStatus.empty().addClass('register-count-error');
-                                    countStatus.append($('<bdi></bdi>').text('Count unconfirmed. Check the saved amount before closing. '));
+                                    countStatus.append($('<bdi></bdi>').text(PosnicPro.i18n.t('lang_count_unconfirmed_check_the_saved_amount_b', 'Count unconfirmed. Check the saved amount before closing.') + ' '));
                                     $('<button type="button"></button>')
-                                        .text('Check saved count').on('click', function () {
+                                        .text(PosnicPro.i18n.t('lang_check_saved_count', 'Check saved count')).on('click', function () {
                                             register.cashReportRegister(id, methodId);
                                         }).appendTo(countStatus);
                                     countField.editable('setValue', countedAmounts[methodLower] === undefined ? null : countedAmounts[methodLower]);
@@ -439,7 +439,7 @@ PosnicPro.registers = {
                                     $('#diffrent_' + methodId + '_amount').text((Number(val) - expected).toFixed(2));
                                     register.countSaving = false;
                                     register.reportReady = true;
-                                    countStatus.empty().append($('<bdi></bdi>').text('Count saved.'));
+                                    countStatus.empty().append($('<bdi></bdi>').text(PosnicPro.i18n.t('lang_count_saved', 'Count saved.')));
                                     $('#register_cloeButton').prop('disabled', false);
                                 }, uncertain);
                             }
@@ -500,7 +500,7 @@ PosnicPro.registers = {
                 $('.register_details_data,.register_details_visibledata').show();
                 $('#register_cloeButton').prop('disabled', false);
                 if (reviewMethod && countStatus) {
-                    countStatus.empty().append($('<bdi></bdi>').text('Register reloaded. Review the count before closing.'));
+                    countStatus.empty().append($('<bdi></bdi>').text(PosnicPro.i18n.t('lang_register_reloaded_review_the_count_before', 'Register reloaded. Review the count before closing.')));
                     var reviewed = document.getElementById('counted_' + reviewMethod + '_amount');
                     if (reviewed) reviewed.focus();
                 }
@@ -651,7 +651,7 @@ PosnicPro.registers = {
         if (PosnicPro.registers.reportReady !== true || PosnicPro.registers.countSaving ||
             PosnicPro.registers.countUnconfirmed) return false;
         if (PosnicPro.registers.reviewedSession !== PosnicPro.local.get('cash_register_id')) {
-            PosnicPro.alert('error', 'The register changed. Reload Cash Register before closing.');
+            PosnicPro.alert('error', PosnicPro.i18n.t('lang_the_register_changed_reload_cash_register', 'The register changed. Reload Cash Register before closing.'));
             return false;
         }
         let registerCloseData = {
@@ -695,7 +695,7 @@ PosnicPro.registers = {
 
     branchChangeCloseRegisterFormSubmit: function () {
         if (PosnicPro.registers.countSaving || PosnicPro.registers.countUnconfirmed) {
-            PosnicPro.alert('error', 'Check the saved register count before changing branches.');
+            PosnicPro.alert('error', PosnicPro.i18n.t('lang_check_the_saved_register_count_before_chan', 'Check the saved register count before changing branches.'));
             return false;
         }
         let registerCloseData = {

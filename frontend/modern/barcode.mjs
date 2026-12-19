@@ -1,7 +1,7 @@
 import { canSell } from './units.mjs';
 // Submit one explicit lookup at a time. A second scan can arrive before
 // the first response. Keep its code and give each shared barcode a decision.
-export function mountBarcode(root, { lookup, search, shelf, add, remaining, money, on, busy, signal, ready }) {
+export function mountBarcode(root, { t = (_, english) => english, lookup, search, shelf, add, remaining, money, on, busy, signal, ready }) {
     const find = selector => root.querySelector(selector);
     const mode = find('#barcode-mode'), notice = find('#scan-notice');
     const dialog = find('#barcode-picker'), list = find('#barcode-options');
@@ -96,7 +96,7 @@ export function mountBarcode(root, { lookup, search, shelf, add, remaining, mone
     on(find('#cancel-scan'),'click',()=>dialog.close());
     on(mode,'click',()=>{
         mode.setAttribute('aria-pressed', String(!exact()));
-        search.placeholder = exact() ? 'Scan or type a barcode' : 'Name, SKU or barcode';
+        search.placeholder = exact() ? t('lang_modern_scan', 'Scan or type a barcode') : t('lang_modern_product_hint', 'Name, SKU or barcode');
         notice.textContent = '';
         shelf();
         search.focus();

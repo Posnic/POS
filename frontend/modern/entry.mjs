@@ -1,3 +1,4 @@
+import { language, direction, checkoutText } from './language.mjs';
 import { mountSale } from './new-sale.mjs';
 import { layoutPreference } from './layout.mjs';
 import { checkout } from './checkout.mjs';
@@ -12,8 +13,16 @@ const client = window.PosnicPro;
 const goClassic = () => location.replace('dashboard.html#/sales/new');
 
 async function start() {
-    const session = await new Promise((resolve,reject) =>
-        client.get({url:'sales/modern/context',data:{register_id:client.local.get('cash_register_id') || ''}},resolve,() => reject(Error('Unable to open this register.'))));
+    const locale = language(client.local, new URL(location.href).searchParams.get('lang'));
+    document.documentElement.lang = locale;
+    document.documentElement.dir = direction(locale);
+    const labels = checkoutText(locale, client.local, API_URL).then(t => {
+        document.title = 'Posnic · ' + t('lang_new_sale', 'New sale');
+        if (root.firstElementChild) root.firstElementChild.textContent = t('lang_loading_3', 'Loading…');
+        return t;
+    });
+    const [t, session] = await Promise.all([labels, new Promise((resolve,reject) =>
+        client.get({url:'sales/modern/context',data:{register_id:client.local.get('cash_register_id') || ''}},resolve,() => reject(Error('Unable to open this register.'))))]);
     const choice = layoutPreference(localStorage, {
         shop:session.branch, user:session.user, device:client.requestDeviceId()
     });
@@ -22,11 +31,6 @@ async function start() {
     if (!Array.isArray(defaults) || !defaults.includes('F2')) return goClassic();
     const bindings = window.createTillKeys(defaults, client.local);
     if (bindings.profile() !== 'posnic.keys.v1.' + scope) return goClassic();
-    const language = new URL(location.href).searchParams.get('lang');
-    if (language && /^[a-z]{2,3}(-[a-z0-9]{2,8})*$/i.test(language)) {
-        document.documentElement.lang = language;
-        document.documentElement.dir = /^(ar|he|fa|ur)\b/i.test(language) ? 'rtl' : 'ltr';
-    }
     const journal = window.PosnicOrderJournal.create(localStorage, () => ({
         server:location.origin + '/', branch:client.local.get('branch_id_set'), user:client.local.get('userid')
     }));
@@ -43,7 +47,7 @@ async function start() {
     const firstPage = await api.loadTiles(0);
     function open() {
         const dispose = mountSale(root, {
-            ...api, shop:session.shop, registerName:session.register?.name, locale:document.documentElement.lang, currency:session.currency, digits:session.digits, catalog:firstPage.products, firstPage, customers:[],
+            ...api, shop:session.shop, registerName:session.register?.name, locale, t, currency:session.currency, digits:session.digits, catalog:firstPage.products, firstPage, customers:[],
             bindings, tipsEnabled:session.tipsEnabled === true, couponsEnabled:session.couponsEnabled === true, chargesEnabled:session.chargesEnabled === true, quickEdit:session.quickEdit === true, askQuantity:session.askQuantity === true, scale:session.scaleEnabled ? window.WeightBridge : null, autoFocus:sessionStorage.getItem('posnic.modern.focus.' + scope) !== 'false',
             classic() {
                 if (choice.choose('classic', () => !root.querySelector('#classic').disabled) && dispose()) goClassic();
