@@ -8559,6 +8559,8 @@ test('localized receipt lookups and editors stay scoped to the selected outlet',
       'Affiche le reçu le plus récent','सबसे हाल की रसीद दिखाओ','Mostre o último recibo de venda',
       'Sabse recent bill dikha do',
       'Open the latest invoice regardless of print status',
+      'கடைசியா பதிவான விற்பனை ரசீட்டை காட்டுங்கள்',
+      'முந்தைய சேல்ஸ் ரசீத்டை காட்டு',
       'Zeige mir die letzte Verkaufsrechnung mit allen Angaben',
       'Mostre o comprovante mais recente da venda incluindo os detalhes',
       'கடைசியா ரெக்கார்ட் ஆன விற்பனை ரசீதை காட்டுங்கள், விவரங்களும் சேர்த்து',
@@ -8569,6 +8571,8 @@ test('localized receipt lookups and editors stay scoped to the selected outlet',
       'Bitte zeige mir den neuesten Verkaufsbeleg inklusive aller Einzelheiten']],
     ['sale_editor',['Mach den letzten Bon zum Ändern auf.',
       'Ouvrez le dernier ticket de caisse pour rectifier une erreur',
+      'Ouvrez le dernier reçu émis afin que je rectifie une erreur',
+      'Ouvre le dernier ticket de caisse pour que je corrige une erreur',
       'Mach den letzten Verkaufsbeleg zum Bearbeiten auf',
       'Abrir el ticket de venta más reciente para rectificar el error', 'Abre o último comprovante pra eu corrigir um erro',
       'गलती सुधारने के लिए हाल के बिक्री रसीद को खोलें',
@@ -8594,6 +8598,11 @@ test('whole basket language binds every item and rejects qualifiers before revie
   const {reference}=require('../../src/services/ai-assist-receipts');
   const {rows,sales,effects,originalEffects}=await seedReceiptReview();
   for (const text of [
+    'முந்தைய ரசீத்தில் உள்ள அனைத்துப் பொருட்களுக்கும் முழுத் தொகையையும் திருப்பித் தரவும்',
+    'Stellen Sie eine volle Rückzahlung für alle Positionen auf dem letzten Kassenbon bereit',
+    'Veranlassen Sie eine vollständige Rückerstattung für sämtliche Waren vom neuesten Verkaufsbeleg',
+    'Efetue a devolução completa de todos os itens listados do último recibo',
+    'Prepare uma devolução integral de todos os produtos constantes da última venda',
     'सबसे नए बिल पर सारे सामान के लिए पूर्ण रिफंड करें',
     'முந்தைய பில்லில் உள்ள அனைத்து ஐட்டங்களுக்கும் முழு ரீஃபண்ட் தயார் செய்யவும்',
     'Pichle bill ke sab saaman ka pura refund kar do',
@@ -8601,7 +8610,7 @@ test('whole basket language binds every item and rejects qualifiers before revie
     'Préparez le remboursement intégral pour tout ce qui est sur le dernier reçu émis',
     'Faça um reembolso integral de todos os produtos da última venda efetuada'
   ]) {
-    for (const qualifier of [' except milk',' sauf thé',' if paid',' de ayer',' sem leite',' नहीं',' தவிர',' 50%'])
+    for (const qualifier of [' außer Milch',' exceto leite',' somente café',' vom Montag',' except milk',' sauf thé',' if paid',' de ayer',' sem leite',' नहीं',' தவிர',' 50%'])
       assert.ok(!reference(text+qualifier)?.selectAll,text+qualifier);
     const result=await ask(text);
     assert.equal(result.intent,'sale_return',text+' '+result.answer);

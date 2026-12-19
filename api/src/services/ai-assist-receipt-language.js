@@ -10,10 +10,16 @@ function hasTarget(text) {
   const normalized = text.normalize('NFC').toLowerCase().replace(/\s+/gu, ' ');
   return targets.some(target => target.test(normalized));
 }
+// Compose only trusted language fragments. Group each substitution so a
+// synonym cannot escape its own slot or the full-request anchors.
+function phrase(parts, ...slots) {
+  return new RegExp(parts.reduce((body, part, i) =>
+    body + (i ? '(?:' + slots[i-1].source + ')' : '') + part, ''), 'u');
+}
 function register(target, operations) {
   targets.push(new RegExp('(?<![\\p{L}\\p{M}])' + target.source + '(?![\\p{L}\\p{M}])', 'u'));
   for (const [operation, phrase] of Object.entries(operations)) {
-    patterns.push([operation, new RegExp('^' + phrase.source.replaceAll('@', target.source) + '$', 'u')]);
+    patterns.push([operation, new RegExp('^' + phrase.source.replaceAll('@', '(?:' + target.source + ')') + '$', 'u')]);
   }
 }
 
@@ -33,14 +39,16 @@ register(/(?:sabse )?(?:latest|last|recent|pichle|naya|nayi|naye) (?:sales? (?:k
   view: /(?:mujhe )?@ (?:dikhao|dikha do),?(?: (?:uske )?(?:(?:saare|sare|sabhi) )?details ke saath)?/,
   refund: /(?:sabhi|saare|sare) (?:items|cheezein|products) @ ki (?:full|puri) wapas karne ke liye (?:taiyaar|tayyar|taiyar) karo/,
 });
-register(/(?:கடைசி|முந்தைய|சமீபத்திய) (?:விற்பனை )?(?:ரசீதில்|ரசீட்டில்|ரசீத்ல|பில்லில்)/, {
-  refund: /@ (?:(?:உள்ள|இருக்குற|இருக்க) )?(?:அனைத்து|எல்லா) (?:பொருட்களுக்கும்|பொருளுக்கும்|ஐட்டங்களுக்கும்|ஐட்டம்களுக்கும்) முழு (?:திரும்ப தொகை தர|திரும்ப செலுத்துதலை|திருப்பிச் செலுத்தலை|ரீஃபண்ட்) தயார் (?:செய்யுங்க|செய்யவும்|பண்ணு|செஞ்சி வை)/,
+const tamilBasket = /(?:(?:உள்ள|இருக்குற|இருக்க) )?(?:அனைத்து(?:ப்)?|எல்லா) (?:பொருட்களுக்கும்|பொருளுக்கும்|ஐட்டங்களுக்கும்|ஐட்டம்களுக்கும்)/;
+const tamilRepayment = /(?:முழு (?:திரும்ப தொகை தர|திரும்ப செலுத்துதலை|திருப்பிச் செலுத்தலை|ரீஃபண்ட்) தயார் (?:செய்யுங்க|செய்யவும்|பண்ணு|செஞ்சி வை)|முழு(?:த்)? (?:தொகையையும்|தொகையும்) திருப்பி(?:த்)? (?:தரவும்|கொடுக்கவும்|தாருங்கள்))/;
+register(/(?:கடைசி|முந்தைய|சமீபத்திய) (?:விற்பனை )?(?:ரசீதில்|ரசீத்தில்|ரசீட்டில்|ரசீத்ல|பில்லில்)/, {
+  refund: phrase`@ ${tamilBasket} ${tamilRepayment}`,
 });
 register(/(?:கடைசி|முந்தைய|கடைசியா பதிவான|சமீபத்திய) பில்/, {
   view: /@லை (?:விவரம்|விவரங்களுடன்) (?:உடனே )?(?:காட்டு|காட்டுங்கள்)/,
   refund: /@லுக்கு முழு (?:தொகையையும்|தொகையும்) ரீஃபண்ட் செய்ய தயார் (?:செய்|செய்யவும்)/,
 });
-register(/(?:கடைசியா (?:பதிவான|பதிவு (?:செஞ்ச|செய்த)|ரெக்கார்ட் ஆன)|கடைசி|முந்தைய|சமீபத்திய) (?:(?:சேல்ஸ்|விற்பனை) )?ரசீதை/, {
+register(/(?:கடைசியா (?:பதிவான|பதிவு (?:செஞ்ச|செய்த)|ரெக்கார்ட் ஆன)|கடைசி|முந்தைய|சமீபத்திய) (?:(?:சேல்ஸ்|விற்பனை) )?(?:ரசீதை|ரசீட்டை|ரசீத்டை)/, {
   view: /@ (?:காட்டு|காட்டுங்கள்)(?:,? (?:அதுல (?:இருக்க )?எல்லா விவரமும் (?:இருக்கணும்|சொல்லு)|(?:அதோட )?விவரங்களும் சேர்த்து))?/,
 });
 register(/(?:el último (?:comprobante(?: de venta)?|recibo|ticket de venta)|el (?:recibo|comprobante|ticket) de venta más reciente)/, {
@@ -51,7 +59,7 @@ register(/(?:último (?:recibo|comprobante|ticket)(?: de venta)?(?: emitido| reg
   refund: /(?:prepara|prepare|procesa|procese) (?:(?:una|la) devolución (?:completa|total|íntegra)|(?:un|el) reembolso (?:completo|total|íntegro)) de todos los (?:artículos|productos) (?:del|en el) @/,
 });
 register(/(?:dernier (?:ticket(?: de caisse)?|reçu)(?: enregistré| émis)?|(?:ticket(?: de caisse)?|reçu) le plus récent)/, {
-  editor: /(?:veuillez ouvrir|ouvre|ouvrez) le @ (?:afin que je puisse|pour) (?:corriger|rectifier) (?:une |l')erreur/,
+  editor: /(?:veuillez ouvrir|ouvre|ouvrez) le @ (?:(?:afin que je puisse|pour|pour que je puisse) (?:corriger|rectifier)|(?:pour|afin) que je (?:corrige|rectifie)) (?:une |l')erreur/,
   view: /(?:affiche|montre|ouvrez|ouvre) le @(?: avec (?:tous )?les détails)?/,
   refund: /(?:prépare|effectue|préparez) (?:un |le )?remboursement (?:complet|intégral) (?:(?:pour tous les articles |de tous les produits )?du|pour tout ce qui (?:est )?sur le) @/,
 });
@@ -62,17 +70,21 @@ for (const [article, noun] of [['den', germanReceipt], ['die', germanInvoice]]) 
     view: /(?:bitte )?(?:zeig|zeige|öffne) (?:mir )?@(?: (?:mit|inklusive) (?:allen |sämtlicher |aller )?(?:details|einzelheiten|angaben))?/,
   });
 }
+const germanRefund = /(?:erstelle|veranlasse|stell|stelle|(?:erstellen|veranlassen|stellen) sie) eine (?:volle|vollständige|komplette) (?:rückbuchung|rückerstattung|rückzahlung)/;
+const germanBasket = /für (?:alle|sämtliche) (?:artikel|waren|produkte|positionen)/;
 register(germanReceipt, {
   editor: /(?:mach(?:e)? den @ zum (?:ändern|bearbeiten) auf(?:,? ich muss (?:einen|den) fehler (?:korrigieren|berichtigen))?|(?:öffne|zeige?|(?:öffnen|zeigen) sie) (?:mir |bitte )?den @,? um (?:einen|den) fehler zu (?:korrigieren|berichtigen))/,
-  refund: /(?:erstelle|veranlasse|stell|stelle) eine (?:volle|vollständige|komplette) (?:rückbuchung|rückerstattung|rückzahlung) für (?:alle|sämtliche) artikel des @s(?: sicher| bereit)?/,
+  refund: phrase`${germanRefund} ${germanBasket} (?:des @s|(?:auf|aus|von) dem @|vom @)(?: sicher| bereit)?`,
 });
+const portugueseRefund = /(?:faz|faça|prepara|prepare|processe|efetue) (?:(?:o |um )?(?:estorno|reembolso) (?:completo|integral|total)|(?:a |uma )?devolução (?:completa|integral|total))/;
+const portugueseBasket = /de todos os (?:itens|produtos)(?: (?:constantes|listados|registrados))?/;
 register(/(?:última venda(?: registrada| efetuada)?|venda mais recente)/, {
-  refund: /(?:faz|faça|prepara|prepare|processe) (?:o |um )?(?:estorno|reembolso) (?:completo|integral) de todos os (?:itens|produtos) da @/,
+  refund: phrase`${portugueseRefund} ${portugueseBasket} da @`,
 });
 register(/(?:último (?:comprovante|recibo|cupom(?: fiscal)?)(?: de venda| registrado| emitido| que saiu)?|(?:recibo|comprovante|cupom(?: fiscal)?) mais recente(?: da venda)?)/, {
   view: /(?:mostra|mostre|exiba|abre|abra) o @,?(?: (?:com|incluindo) (?:todos )?os detalhes)?/,
   editor: /(?:abre|abra) o @ (?:para|pra) (?:eu )?corrigir (?:um|o) erro/,
-  refund: /(?:faz|faça|prepara|prepare|processe) (?:o |um )?(?:estorno|reembolso) (?:completo|integral) (?:de todos os (?:itens|produtos) do|de tudo no) @/,
+  refund: phrase`${portugueseRefund} (?:${portugueseBasket} do|de tudo no) @`,
 });
 
 function operation(question) {

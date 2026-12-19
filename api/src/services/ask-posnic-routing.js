@@ -66,10 +66,10 @@ function receiptOperation(question) {
       /\b(?:not|never|without|no|only show|status|history|rate|percentage|how many|how much)\b/i.test(text)) return;
   const localized = translatedCheckout(text);
   if (localized && unsupportedReceipt.test(text)) return;
-  const refund = (localized && /(?:prepara|prepare|prépare|bereite|mache|gestionar|procesa|processar|effectue|erstatt|organisez).*(?:devolución|devolução|estorno|reembolso|remboursement|rückerstattung|rückzahlung)/iu.test(text)) ||
+  const refund = (localized && /(?:prepara|prepare|prépare|bereite|mache|gestionar|procesa|processar|processe|efetue|effectue|erstatt|organisez|stell|veranlass).*(?:devolución|devolução|estorno|reembolso|remboursement|rückerstattung|rückzahlung)/iu.test(text)) ||
     /\b(?:customer|shopper|client)\s+(?:has\s+)?(?:returned|brought back)\s+(?:all|everything|the goods|the items)\b/i.test(text) ||
     /\b(?:refund|return|reimburse(?:ment)?|take back|money back|give back|pay back|paise? wa+pa+s|paisa wa+pa+s)\b|திருப்பீடு|திரும்பப்?\s+பெற|वापस|रिफंड|रीफंड|प्रतिपूर्ति|திருப்பி|திருப்பிக்|பணத்தைத் திரும்ப/iu.test(text);
-  const edit = (localized && /(?<!\p{L})(?:corregir|corrigir|corriger|rectifier|rectificar|korrigieren|editar|modifier|bearbeiten|ajustar|correção|korrektur)(?!\p{L})/iu.test(text)) ||
+  const edit = (localized && /(?<!\p{L})(?:corregir|corrigir|corriger|corrige|rectifier|rectifie|rectificar|korrigieren|editar|modifier|bearbeiten|ajustar|correção|korrektur)(?!\p{L})/iu.test(text)) ||
     /\b(?:edit(?:or|ing)?|correct(?:ion)?|modify|amend(?:ment)?|revise|adjust|change|fix|update)\b|सुधार|बदलो|बदलें|திருத்த|மாற்ற/iu.test(text);
   if (refund === edit) return;
   if (/^(?:(?:please|can you|could you|would you)\s+)*(?:show|check|view|read|list|tell|did|was|is|has|what|when)\b/i.test(text)) return;
