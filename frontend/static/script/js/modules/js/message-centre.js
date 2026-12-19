@@ -1,7 +1,18 @@
 /* One entry point for existing messaging workflows. No sample state or sends. */
 PosnicPro.messageCentre = {
   mount: function () {
-    if ($("#message_centre").length || !$("#messaging_body").length) return;
+    if (!$("#messaging_body").length) return;
+    // The legacy Connection pane can still be active after enabling Messaging.
+    // Its controls move into the provider pane. Restore that pane on every entry.
+    $("#msg-sub-providers")
+      .addClass("show active")
+      .siblings(".tab-pane")
+      .removeClass("show active");
+    $("#messagingmodule_subnav a").each(function () {
+      var active = this.hash === "#msg-sub-providers";
+      $(this).toggleClass("active", active).attr("aria-selected", String(active));
+    });
+    if ($("#message_centre").length) return;
     $("#messagingmodule_subnav").closest(".core-subnav-col").hide();
     $("#msg-sub-providers")
       .closest(".col-lg-9")
