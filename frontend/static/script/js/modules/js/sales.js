@@ -11433,7 +11433,8 @@ PosnicPro.sales.mountSalesperson = function(sale) {
 };
 PosnicPro.sales.addByBarcode = function (barcode) {
     if (PosnicPro.sales.seller && /^PNSELL1-/i.test(String(barcode).trim())) {
-        PosnicPro.sales.seller.scan(barcode);
+        $('#sales_new_item_name').val('');
+        PosnicPro.sales.seller.scan(String(barcode).trim());
         return;
     }
     var code = String(barcode || '').trim();

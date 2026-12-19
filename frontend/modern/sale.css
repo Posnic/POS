@@ -440,6 +440,4 @@
 .modern-sale #clear-scope { font-weight: 700; overflow-wrap: anywhere; margin-block: 1rem; }
 .modern-sale #clear-parked-confirm footer { justify-content: space-between; }
 .modern-sale #hide-parked { border-color: currentColor; }
-.modern-sale #seller-selection:not([hidden]) { display: flex; flex-wrap: wrap; gap: 6px; }
-.modern-sale #seller-selection :is(select,input) { flex: 1 1 150px; min-width: 0; }
-.modern-sale #seller-selection small:empty { display: none; }
+.modern-sale #seller-selection .seller-trigger { width: 100%; justify-content: flex-start; }

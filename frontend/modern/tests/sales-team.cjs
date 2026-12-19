@@ -72,7 +72,8 @@ async function run() {
     const doc = await db.collection("settings").findOne({ kind: "sales_team" });
     assert.equal(doc.plans[0].rate, 2);
     await page.evaluate(() => (location.hash = "/sales/new"));
-    await wait("#classic-salesperson select");
+    await wait("#classic-salesperson .seller-trigger");
+    await page.click("#classic-salesperson .seller-trigger");
     await page.waitForFunction(
       () =>
         document.querySelector("#classic-salesperson select")?.options
@@ -87,9 +88,18 @@ async function run() {
     await page.evaluate(() => PosnicPro.sales.setDefaults());
     assert.equal(await page.$eval("#classic-salesperson select", el => el.value), "");
     assert.equal(await page.evaluate(() => PosnicPro.sales.seller.value()), "");
+    await page.focus("#sales_new_item_name");
+    await page.keyboard.sendCharacter("PNSELL1-" + doc.people[0].badge);
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() =>
+      document.querySelector("#classic-salesperson .seller-trigger").innerText.includes("Meena")
+    );
+    assert.equal(await page.$eval("#classic-salesperson dialog", el => el.open), false);
+    assert.equal(await page.$eval("#sales_new_item_name", el => el.value), "");
+    await page.evaluate(() => PosnicPro.sales.setDefaults());
     await idle();
     await page.click("#modern-checkout");
-    await wait("#seller-selection select");
+    await wait("#seller-selection .seller-trigger");
     await page.waitForFunction(
       () =>
         document.querySelector("#seller-selection select")?.options.length ===
@@ -101,6 +111,7 @@ async function run() {
     await page.waitForFunction(
       () => document.querySelector("#seller-selection select").value === "S014",
     );
+    assert.match(await page.$eval("#seller-selection .seller-trigger", el => el.innerText), /Meena/);
     await page.click('[aria-label^="Croissant "]');
     await page.waitForFunction(
       () => !document.querySelector("#review").disabled,
@@ -116,7 +127,7 @@ async function run() {
     assert.equal(sale.user_name, "bakery");
     assert.equal(await db.collection("sales").countDocuments(), 1);
     await page.click("#classic");
-    await wait("#classic-salesperson select");
+    await wait("#classic-salesperson .seller-trigger");
     await page.waitForFunction(
       () =>
         document.querySelector("#classic-salesperson select")?.options

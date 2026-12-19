@@ -100,7 +100,7 @@ PosnicPro.salesTeam = (function () {
       .map((a) => option(a.id, a.name, person.user))
       .join("");
     return (
-      '<div class="row"><div class="col-md-5"><h5>' +
+      '<div class="row team-directory"><div class="col-lg-4"><h5>' +
       (person.id ? "Edit salesperson" : "Add salesperson") +
       "</h5>" +
       '<form data-save="person"><input type="hidden" name="id" value="' +
@@ -122,33 +122,28 @@ PosnicPro.salesTeam = (function () {
       '<p class="text-muted"><lang class="lang_linking_keeps_existing_billing_permissions">Linking keeps existing billing permissions.</lang></p>' +
       save(person.id ? "Save changes" : "Add salesperson") +
       "</form></div>" +
-      '<div class="col-md-7"><h5><lang class="lang_salespeople">Salespeople</lang></h5><input class="form-control mb-2" type="search" id="team-filter" aria-label="Find salesperson" data-t-aria-label="lang_find_salesperson" placeholder="Name or code" data-t-placeholder="lang_name_or_code">' +
+      '<div class="col-lg-8"><h5><lang class="lang_salespeople">Salespeople</lang></h5><input class="form-control mb-2" type="search" id="team-filter" aria-label="Find salesperson" data-t-aria-label="lang_find_salesperson" placeholder="Name or code" data-t-placeholder="lang_name_or_code">' +
       (state.people
         .map(
           (p) =>
-            '<div class="border-bottom py-2" data-person="' +
+            '<div class="team-person" data-person="' +
             esc(p.name + " " + p.code) +
-            '"><strong>' +
+            '"><div class="team-identity"><strong>' +
             esc(p.name) +
-            " · " +
-            esc(p.code) +
-            '</strong><p class="mb-1">' +
+            '</strong><small>' + esc(p.code) + ' · ' +
             (p.active ? (p.user ? "Linked account" : "No login") : "Inactive") +
-            "</p>" +
+            '</small></div><div class="team-actions">' +
+            (p.active ? button("print", "Print badge", p.id) : "") +
             button("edit", "Edit", p.id) +
             (p.active
-              ? button("print", "Print badge", p.id) +
-                button("badge", "Replace QR", p.id)
-              : "") +
-            button(
-              "toggle",
-              p.active ? "Deactivate" : "Activate",
-              p.id,
-              "btn-outline-secondary",
-            ) +
-            "</div>",
+              ? '<details><summary class="btn btn-sm btn-outline-secondary">More ▾</summary><div>' +
+                button("badge", "Replace QR", p.id) +
+                button("toggle", "Deactivate", p.id, "btn-outline-danger") +
+                "</div></details>"
+              : button("toggle", "Activate", p.id)) +
+            "</div></div>",
         )
-        .join("") || "No salespeople yet.") +
+        .join("") || '<p class="team-empty">Add a salesperson to issue your first badge.</p>') +
       "</div></div>"
     );
   }
@@ -313,65 +308,28 @@ PosnicPro.salesTeam = (function () {
           esc(data.exceptions.join(", ")) +
           "</div>"
         : "") +
-      '<div class="mb-2"><strong>' +
-      sum("bills") +
-      (sum("bills") === 1 ? " bill · Net " : " bills · Net ") +
-      amount(sum("net")) +
-      '</strong><br>Estimated incentive <strong class="text-primary">' +
-      amount(sum("incentive")) +
-      "</strong></div>" +
-      (rows
-        .map(
-          (r) =>
-            '<details class="border-top py-2"><summary>' +
-            esc(r.name) +
-            " " +
-            esc(r.code) +
-            " · " +
-            amount(r.incentive) +
-            "</summary>" +
-            "<p>" +
-            r.bills +
-            (r.bills === 1 ? " bill · Sales " : " bills · Sales ") +
-            amount(r.sales) +
-            " · Returns " +
-            amount(r.returns) +
-            " · Net " +
-            amount(r.net) +
-            "</p>" +
-            r.groups
-              .map(
-                (g) =>
-                  "<p>" +
-                  g.origin +
-                  " · " +
-                  describe(g) +
-                  "<br>Eligible net " +
-                  amount(g.start.net) +
-                  " → " +
-                  amount(g.end.net) +
-                  " · Incentive " +
-                  amount(g.amount) +
-                  "</p>" +
-                  g.details
-                    .map(
-                      (d) =>
-                        '<div class="border-top py-1">' +
-                        esc(d.bill) +
-                        " " +
-                        esc(d.returnId) +
-                        " · " +
-                        esc(d.cashier) +
-                        " · " +
-                        amount(d.amount) +
-                        "</div>",
-                    )
-                    .join(""),
-              )
-              .join("") +
-            "</details>",
-        )
-        .join("") || "No credited sales in this month.")
+      '<div class="team-totals">' +
+      [["Bills", sum("bills")], ["Sales", amount(sum("sales"))], ["Returns", amount(sum("returns"))],
+       ["Net sales", amount(sum("net"))], ["Estimated incentive", amount(sum("incentive"))]]
+        .map(([label, value]) => '<div><small>' + label + '</small><strong>' + value + '</strong></div>').join("") +
+      '</div>' +
+      (rows.length ? '<div class="team-columns" aria-hidden="true"><span>Salesperson</span><span>Bills</span><span>Net sales</span><span>Incentive</span></div>' : "") +
+      (rows.map((r) =>
+        '<details class="team-row"><summary>' +
+        '<span><strong>' + esc(r.name) + '</strong><small>' + esc(r.code) + '</small></span>' +
+        '<span><small>Bills</small>' + r.bills + '</span>' +
+        '<span><small>Net sales</small>' + amount(r.net) + '</span>' +
+        '<strong><small>Incentive</small>' + amount(r.incentive) + '</strong></summary>' +
+        '<div class="team-breakdown"><p>Sales ' + amount(r.sales) + ' · Returns ' + amount(r.returns) + '</p>' +
+        r.groups.map((g) =>
+          '<section><strong>' + esc(g.origin) + ' · ' + describe(g) + '</strong>' +
+          '<p>Eligible net ' + amount(g.start.net) + ' → ' + amount(g.end.net) + ' · Incentive ' + amount(g.amount) + '</p>' +
+          g.details.map((d) =>
+            '<div class="team-bill"><span>' + esc(d.bill) + ' ' + esc(d.returnId) +
+            '</span><span>' + esc(d.cashier) + '</span><strong>' + amount(d.amount) + '</strong></div>'
+          ).join("") + '</section>'
+        ).join("") + '</div></details>'
+      ).join("") || '<p class="team-empty">No credited sales in this month.</p>')
     );
   }
   function reports() {
@@ -380,7 +338,7 @@ PosnicPro.salesTeam = (function () {
       field("month", "Month", month, "month") +
       '<label>Salesperson<input type="search" class="form-control" name="q" placeholder="Name or code" data-t-placeholder="lang_name_or_code"></label> ' +
       save("Run report") +
-      '</form><div id="team-result"></div>'
+      '<span id="team-export"></span></form><div id="team-result"></div>'
     );
   }
   function csv() {
@@ -455,12 +413,15 @@ PosnicPro.salesTeam = (function () {
     const body = formData(form);
     month = body.month;
     const target = document.getElementById("team-result");
+    const exporter = document.getElementById("team-export");
+    exporter.replaceChildren();
     target.textContent = "Calculating…";
     try {
       const result = await request("report", body);
       if (token !== sequence) return;
       lastReport = result;
-      target.innerHTML = button("csv", "Export CSV") + summary(result);
+      exporter.innerHTML = button("csv", "Export CSV");
+      target.innerHTML = summary(result);
     } catch (e) {
       target.textContent = e.message;
     }
@@ -471,7 +432,10 @@ PosnicPro.salesTeam = (function () {
     el.innerHTML = { people, plans, rules, report: reports }[tab](value);
     document
       .querySelectorAll("#team-nav button")
-      .forEach((b) => b.classList.toggle("active", b.dataset.team === tab));
+      .forEach((b) => {
+        b.classList.toggle("active", b.dataset.team === tab);
+        b.setAttribute("aria-pressed", String(b.dataset.team === tab));
+      });
     if (tab === "report") runReport(el.querySelector("form"));
   }
   async function action(b) {
