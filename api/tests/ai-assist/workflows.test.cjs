@@ -31243,7 +31243,7 @@ test('supplier price comparisons reconcile received costs, ties, historical chan
     source.push({supplier:doc.supplier_name,price:doc.items[0].item_price,date:doc.date,received:doc.items[0].qty_received});
   }
   await items.updateOne({_id:tea},{$set:{company_price:900}});
-  const base={...scope,supplier_id:new ObjectId(),supplier_name:'Excluded',date:new Date(),receiving_status:'Received',
+  const base={...scope,currencyCode:'INR',supplier_id:new ObjectId(),supplier_name:'Excluded',date:new Date(),receiving_status:'Received',
     items:[{item_id:String(tea),item_name:'Tea',item_sku:'LEAF',item_price:1,item_quantity:2,tax_type:'exclusive'}]};
   await receipts.insertMany([{...base,license:new ObjectId()},{...base,branch_id:otherBranch},
     ...['Cancelled','Open','FullReturn','Partial'].map(receiving_status=>({...base,receiving_status})),
@@ -31317,6 +31317,13 @@ test('supplier price comparisons reconcile received costs, ties, historical chan
     assert.equal(hidden.presentation,undefined);
     await post('reports/supplier-prices',body,{bearer:staffToken,status:403});
   }
+  // A historical receipt without a currency must stay separate even for
+  // the same supplier and item. Never infer INR from today's shop setting.
+  const {currencyCode,...legacy}=base;
+  const historical=await receipts.insertOne({...legacy,supplier_id:a,supplier_name:'Atlas'});
+  const separated=(await ask(question)).presentation.rows.filter(r=>r[0].startsWith('Tea') && r[1]==='Atlas');
+  assert.deepEqual(separated.map(r=>r[3]).sort(),['INR','Outlet default']);
+  await receipts.deleteOne({_id:historical.insertedId});
   await receipts.insertOne({...base,supplier_name:'New vendor',_id:new ObjectId()});
   await post('reports/supplier-prices',body,{status:409});
   if(process.env.PRICE_PROOF)fs.writeFileSync(process.env.PRICE_PROOF,JSON.stringify({question,source,report,cheapest,increases,all,exported,monthly,
@@ -31780,7 +31787,7 @@ if (process.env.SUPPLIER_BROWSER_DIR || process.env.SETTLEMENT_PROOF) for(const 
   const refreshed=await panel.$$eval('tbody tr',rows=>rows.at(-1).innerText);
   assert.match(refreshed,/104.50/);
   await capture('saved');
-  await page.type('#ai-assist-chat textarea','We paid Rs. 15 for vendor bill GR-120, ref BANK-13');
+  await page.type('#ai-assist-chat textarea','Vendor bill GR-120: paid Rs. 15, ref BANK-13');
   await page.keyboard.press('Enter');
   await page.waitForFunction(()=>document.querySelector('.assist-supplier-payment input[inputmode]')?.value==='15');
   assert.equal(await page.$eval(form+' input[maxlength="120"]',el=>el.value),'BANK-13');
@@ -35084,7 +35091,8 @@ test('supplier price alerts date delayed deliveries per item and ignore repeat i
   const partial=await receipts.findOne(match);
   const filter={...scope,reference:partial.receiving_id,process:'Receive Purchase'};
   assert.equal((await logs.updateOne({...filter,view_item_id:tea},{$set:{date:day(-1)}})).matchedCount,1);
-  await receipts.insertOne({...scope,date:day(-3),supplier_id,supplier_name:'Metro',receiving_status:'Received',
+  assert.equal(partial.currencyCode,'INR');
+  await receipts.insertOne({...scope,currencyCode:'INR',date:day(-3),supplier_id,supplier_name:'Metro',receiving_status:'Received',
     items:partial.items.map(line=>({...line,qty_received:3,item_price:10}))});
   await receive(tea,2);
   await receive(milk,3);
@@ -47336,4 +47344,127 @@ test('weighed inventory change is reviewed then posted once at '+width,async t=>
   assert.deepEqual(rows,[['damage',10,8.75,'-1.25']]);
   assert.equal(after,8.75);
   fs.writeFileSync(path.join(dir,'Balance-'+width+'.json'),JSON.stringify({width,question,before,after,rows}));
+});
+
+test('supplier settlement wording identifies the paid invoice and preserves grouped amounts and reference',async()=>{
+  const invoices=db.collection('receivings');
+  await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$set:{allowed_actions:['supplier_payment']}},{upsert:true});
+  const {insertedId}=await invoices.insertOne({...scope,receiving_id:'GR-321',supplier_name:'Garden Tea',currencyCode:'INR',
+    receiving_status:'Received',date:new Date(),total_amount:200000,items_total:200000,paid_amount:20,balance:199980,payment_status:'partial'});
+  const before=await invoices.findOne({_id:insertedId});
+  const cases=[
+    'We paid ₹1,23,456.50 against supplier invoice GR-321, ref BANK-12',
+    'Record a vendor payment of INR 123,456.50 on purchase GR-321 reference BANK-12',
+    'Supplier bill GR-321: paid Rs. 123456.50, ref BANK-12',
+    'For vendor invoice #GR-321, we paid ₹123456.50 ref BANK-12',
+    'Purchase GR-321, already paid 123456.50 INR transaction id BANK-12',
+    'Log payment for supplier invoice GR-321: INR 123456.50, reference: BANK-12',
+    'I paid 123456.50 for receiving GR-321 ref BANK-12'
+  ];
+  const records=[];
+  for(const question of cases){
+    const response=await nativeFetch(new URL(assistant+'ask',url),{method:'POST',redirect:'error',
+      headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'},body:JSON.stringify({question})});
+    const json=await response.json();
+    const {answer,presentation:p}=json.data||{};
+    records.push({question,answer:answer||json.message,status:response.status,amount:p?.amount,reference:p?.reference,invoice:p?.orderIds?.[0],opens:p?.openPayment});
+  }
+  if(process.env.ASSIST_PAYMENT_WORDS)fs.writeFileSync(process.env.ASSIST_PAYMENT_WORDS,JSON.stringify(records,null,2));
+  for(const r of records)assert.deepEqual([r.amount,r.reference,r.invoice,r.opens],['123456.50','BANK-12',String(insertedId),true],r.question);
+  for(const question of ['Pay 100 for supplier bill GR-321','Customer invoice GR-321: paid 123','Supplier bill GR-321: not paid 123',
+    'Supplier bill GR-321: paid 12,34','We paid ₹10 USD on purchase GR-321','Purchase GR-321: paid 123 USD','Paid 10 against invoice GR-321']){
+    assert.notEqual((await ask(question)).presentation?.openPayment,true,question);
+  }
+  assert.deepEqual(await invoices.findOne({_id:insertedId}),before);
+});
+if(process.env.ASSIST_INBOUND_TRIAL)test('sealed purchasing trial reconciles partial receipts and payment records',async()=>{
+  const folder=process.env.ASSIST_INBOUND_TRIAL;
+  const source=fs.readFileSync(path.join(folder,'inputs.json'));
+  const seal=crypto.createHash('sha256').update(source).digest('hex');
+  assert.equal(seal,process.env.ASSIST_SEAL);
+  const {build,cases}=JSON.parse(source);
+  assert.equal(build,process.env.ASSIST_BUILD);
+  const file=path.join(folder,'records.jsonl');
+  fs.writeFileSync(file,'',{flag:'wx'});
+  await db.collection('branches').updateOne({_id:branch},{$set:{currencyCode:"INR",currency:"INR",currencyDigits:2,stock_management:true,stock_management_log:true}});
+  const users=db.collection('users');
+  const template=await users.findOne({_id:owner});
+  const items=db.collection('items');
+  await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$set:{allowed_actions:['purchase_order','supplier_payment']}},{upsert:true});
+  for(const c of cases){
+    const actor=new ObjectId(),bearer=jwt.sign({id:String(actor)},secret,{expiresIn:'1h'});
+    await users.insertOne({...template,_id:actor});
+    const supplier=new ObjectId();
+    const source=await item(c.sku,{supplier_id:supplier,supplier_name:c.name,company_price:c.cost,available_quantity:c.stock});
+    const balance=async()=>(await items.findOne({_id:source})).available_quantity;
+    const review=await post('ask',{question:c.question},{bearer});
+    assert.ok(review.purchase_review,review.answer);
+    const confirmOrder=()=>post('actions/confirm',{token:review.purchase_review},{bearer});
+    const orderId=(await confirmOrder()).output.purchase_orders[0].id;
+    const rejection=await post('actions/confirm',{token:review.purchase_review},{bearer,status:400,envelope:true});
+    assert.match(rejection.message,/already used/);
+    assert.equal(await db.collection('purchase_orders').countDocuments({...scope,'items.item_id':{$in:[source,String(source)]}}),1);
+    const order=async()=>{
+      const doc=await db.collection('purchase_orders').findOne({_id:new ObjectId(orderId)});
+      return [doc.status,doc.items[0].qty_ordered,doc.items[0].qty_received,doc.items[0].unit_cost,await balance()];
+    };
+    const draft=await order();
+    await call('/api/purchaseorders/'+orderId+'/transition',{method:'POST',body:{action:'order'},bearer});
+    const ordered=await order();
+    await items.updateOne({_id:source},{$set:{company_price:c.cost+10}});
+    const {receiving_id:id}=await call('/api/receivings',{method:'POST',bearer,body:{
+      supplier_id:String(supplier),supplier_name:c.name,source_po_id:orderId,status:'Open',invoice_total_declared:c.total,
+      paid_amount:0,payment_status:'unpaid',items:[{item_id:String(source),item_name:'Drink '+c.sku,item_quantity:c.qty,item_tax:0}]}});
+    const snapshot=async()=>{
+      const bill=await db.collection('receivings').findOne({_id:new ObjectId(id)});
+      const logs=await db.collection('stocklogs').find({view_item_id:source}).sort({created_date:1}).toArray();
+      return {order:await order(),currency:bill.currencyCode,number:bill.receiving_id,state:bill.receiving_status,price:bill.items[0].item_price,
+        received:bill.items[0].qty_received,total:bill.total_amount,declared:bill.invoice_total_declared,mismatch:bill.invoice_total_mismatch,
+        paid:bill.paid_amount,due:bill.balance,payment:bill.payment_status,refs:(bill.payment_history||[]).map(p=>p.reference),
+        moves:logs.map(l=>[l.opening_balance,l.closing_balance])};
+    };
+    const stages=[await snapshot()];
+    for(const qty of c.arrivals){
+      await call('/api/receivings/'+id+'/receive',{method:'POST',bearer,body:{lines:[{item_id:String(source),qty}]}});
+      stages.push(await snapshot());
+    }
+    const bill=stages.at(-1);
+    const question=c.payment.replace('{invoice}',bill.number);
+    const r=await post('ask',{question},{bearer});
+    assert.equal(r.presentation?.openPayment,true,JSON.stringify({question,bill,answer:r.answer}));
+    const {amount,reference,orderIds}=r.presentation;
+    assert.deepEqual(orderIds,[id]);
+    const proposal=await post('supplier-payments/review',{id,amount,reference,signature:r.scope.signature},{bearer});
+    assert.deepEqual(await snapshot(),bill);
+    const {token:approval,paid,due}=proposal;
+    const confirm=()=>post('supplier-payments/confirm',{token:approval},{bearer});
+    await confirm();
+    const after=await snapshot();
+    await confirm();
+    assert.deepEqual(await snapshot(),after);
+    const status=await post('supplier-payments/status',{token:approval},{bearer});
+    fs.appendFileSync(file,JSON.stringify({id:c.id,actor,build,seal,orderId,source,draft,ordered,stages,after,status,
+      question,answer:r.answer,orderQuestion:c.question,orderAnswer:review.answer,amount,reference,paid,due})+'\n');
+  }
+});
+test('new purchases keep the outlet currency and distinguish unpaid from unknown settlement',async()=>{
+  const branches=db.collection('branches');
+  const supplier=new ObjectId();
+  const source=await item('INVOICE-7',{name:'Garden tea'});
+  const create=async fields=>{
+    const result=await call('/api/receivings',{method:'POST',body:{
+      supplier_id:String(supplier),supplier_name:'Garden Supply',status:'Open',currencyCode:'USD',
+      items:[{item_id:String(source),item_name:'Garden tea',item_quantity:3,item_tax:0}],...fields}});
+    return db.collection('receivings').findOne({_id:new ObjectId(result.receiving_id)});
+  };
+  await branches.updateOne({_id:branch},{$set:{currencyCode:'INR',currencyDigits:2}});
+  const pending=await create({payment_status:'unpaid',paid_amount:0});
+  assert.deepEqual([pending.currencyCode,pending.currencyDigits,pending.paid_amount,pending.payment_status],['INR',2,0,'pending']);
+  await branches.updateOne({_id:branch},{$set:{currencyCode:'KWD',currencyDigits:3}});
+  for(const fields of [{},{payment_status:'paid',paid_amount:75},{paid_amount:0},{payment_status:'pending',paid_amount:0,balance:57}]){
+    const bill=await create(fields);
+    assert.deepEqual([bill.currencyCode,bill.currencyDigits,bill.payment_status,bill.paid_amount],['KWD',3,undefined,undefined]);
+  }
+  const original=await db.collection('receivings').findOne({_id:pending._id});
+  assert.deepEqual(original,pending);
 });

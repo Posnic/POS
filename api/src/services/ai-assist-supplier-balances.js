@@ -57,25 +57,41 @@ function paymentRequest(question) {
     return {};
   // Anchor the target to an explicit purchase. An invoice by itself can
   // equally refer to a customer collection. Never interpret "pay" as "paid".
-  const target =
-    /^(.*?) (?:for|on|against|towards?) (?:purchase(?: invoice| bill)?|receiving|(?:supplier|vendor) (?:invoice|bill)) #?([\w/-]{1,80})(?:,? (?:ref(?:erence)?|transaction id)(?:[:#] ?| )([\w/-]{1,120}))?$/i.exec(
-      text
-    );
+  const reference = /,? (?:ref(?:erence)?|transaction id)(?:[:#] ?| )([\w/-]{1,120})$/i.exec(text);
+  const body = reference ? text.slice(0, reference.index) : text;
+  const invoice = /^(?:purchase(?: invoice| bill)?|receiving|(?:supplier|vendor) (?:invoice|bill)) #?([\w/-]{1,80})$/i;
+  const record = /^(?:please )?(?:record|log|add|enter|save) (?:a )?(?:(?:supplier|vendor|purchase) )?payment(?: (?:of )?(.+))?$/i;
+  const paid = /^(?:(?:i|we) )?(?:already )?paid (.+)$/i;
+  const parts = /^(.*?) (?:for|on|against|towards?) (.+)$/i.exec(body);
+  let bill, input;
+  if (parts && invoice.test(parts[2])) {
+    const command = record.exec(parts[1]) || paid.exec(parts[1]);
+    if (!command) return;
+    bill = parts[2];
+    input = command[1];
+  } else {
+    // A colon or a comma followed by a space separates the invoice
+    // from the payment. Commas within the amount belong to the number.
+    const first = /^(?:for )?([^,:]+)(?:: ?|, )(.+)$/i.exec(body);
+    if (!first) return;
+    const log = /^(?:please )?(?:record|log|add|enter|save) (?:a )?(?:(?:supplier|vendor|purchase) )?payment (?:for|on|against) (.+)$/i.exec(first[1]);
+    bill = log ? log[1] : first[1];
+    input = log ? first[2] : paid.exec(first[2])?.[1];
+    if (!input) return;
+  }
+  const target = invoice.exec(bill);
   if (!target) return;
-  const record =
-    /^(?:please )?(?:record|log|add|enter|save) (?:a )?(?:(?:supplier|vendor|purchase) )?payment(?: (?:of )?(.+))?$/i.exec(
-      target[1]
-    );
-  const paid = /^(?:(?:i|we) )?(?:already )?paid (.+)$/i.exec(target[1]);
-  if (!record && !paid) return;
-  const input = record ? record[1] : paid[1];
-  const result = { invoice: target[2], ...(target[3] ? { reference: target[3] } : {}) };
+  const result = { invoice: target[1], ...(reference ? { reference: reference[1] } : {}) };
   if (!input) return result;
-  const amount = /^(?:(₹|rs\.?|inr|[a-z]{3}) *)?(\d{1,13}(?:\.\d{1,4})?)$/i.exec(input);
-  if (!amount) return;
-  if (amount[1])
-    result.currency = /^(?:₹|rs\.?)$/i.test(amount[1]) ? 'INR' : amount[1].toUpperCase();
-  result.amount = amount[2];
+  const amount = /^(?:(₹|rs\.?|[a-z]{3}) *)?([\d,]{1,19}(?:\.\d{1,4})?)(?: ([a-z]{3}))?$/i.exec(input);
+  if (!amount || (amount[1] && amount[3])) return;
+  const code = amount[1] || amount[3];
+  if (code) result.currency = /^(?:₹|rs\.?)$/i.test(code) ? 'INR' : code.toUpperCase();
+  const whole = amount[2].split('.')[0];
+  if (whole.includes(',') && !/^\d{1,3}(?:,\d{3})+$/.test(whole) &&
+      !(result.currency === 'INR' && /^\d{1,2}(?:,\d{2})+,\d{3}$/.test(whole))) return;
+  result.amount = amount[2].replace(/,/g, '');
+  if (result.amount.split('.')[0].length > 13) return;
   return result;
 }
 

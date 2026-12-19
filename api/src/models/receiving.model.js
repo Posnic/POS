@@ -2410,7 +2410,27 @@ receivingSchema.statics.receivingInsertUpdate = async function (data, id) {
 
     if (!id) {
       // INSERT new receiving
+      // Capture currency on the invoice itself. Later outlet settings must
+      // never change the denomination of a supplier balance.
+      const branchesCollection = await baseModel.getCollection('branches');
+      const branchDoc = await branchesCollection.findOne({
+        _id: insertData.branch_id, license: insertData.license,
+      });
+      const currency = require('../utils/currency').policy(branchDoc || {});
       const receivingData = { ...insertData, ...updateData };
+      if (currency.currencyCode) {
+        receivingData.currencyCode = currency.currencyCode;
+        receivingData.currencyDigits = currency.currencyDigits;
+        receivingData.currencySymbol = currency.currencySymbol;
+      }
+      // Preserve only an explicit zero settlement. Unknown payment state
+      // stays unknown. Positive settlements require the payment endpoint.
+      if (['unpaid', 'pending'].includes(data.payment_status) &&
+          (data.paid_amount === 0 || data.paid_amount === '0') &&
+          data.balance == null && data.due_amount == null && data.payment_history == null) {
+        receivingData.payment_status = 'pending';
+        receivingData.paid_amount = 0;
+      }
       receivingData.wording_snapshot =
         await require('../services/document-wording-snapshot').capture(
           await new BaseModel('settings').getCollection('settings'),
@@ -2449,12 +2469,6 @@ receivingSchema.statics.receivingInsertUpdate = async function (data, id) {
           receivingData.receiving_number = prefixId;
         }
       }
-
-      // Get branch to check stock_management setting (PHP line 411)
-      const branchesCollection = await baseModel.getCollection('branches');
-      const branchDoc = await branchesCollection.findOne({
-        _id: new ObjectId(currentBranch),
-      });
 
       const stockManagement = branchDoc?.stock_management === true;
       const stockLogStatus = branchDoc?.stock_management_log !== false;
