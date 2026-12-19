@@ -48956,3 +48956,26 @@ test('localized receipt averages and calendar follow-ups use the signed-in outle
   assert.deepEqual(before,after);
   if(process.env.AVERAGE_PROOF)fs.writeFileSync(process.env.AVERAGE_PROOF,JSON.stringify({before,events,requests,after},null,2));
 });
+
+test('morning reports explain overnight activity before using the whole outlet day',async t=>{
+  const ai=require('../../src/services/ai.service');
+  let report;
+  const model=t.mock.method(ai,'ask',async()=>({status:true,data:{text:JSON.stringify({
+    toolUse:{name:'report',input:{report,period:'today'}}
+  })}}));
+  for(const [question,key,intent,subject] of [
+    ['Quels articles ont été les plus vendus depuis ce matin ?','items','top_items','ranking by units sold'],
+    ['Quels produits en stock n’ont eu aucune vente depuis ce matin ?','unsold','no_sale_items','in-stock products'],
+  ]){
+    report=key;
+    const first=await ask(question);
+    assert.equal(first.pending_calendar,key,first.answer);
+    assert.ok(first.answer.includes(subject),first.answer);
+    assert.match(first.answer,/midnight.*overnight/);
+    assert.deepEqual(first.suggestions,['today']);
+    const selected=await post('ask',{question:first.suggestions[0],conversation_id:first.conversation_id});
+    assert.equal(selected.intent,intent,selected.answer);
+    assert.equal(selected.period,'today');
+  }
+  assert.equal(model.mock.callCount(),2);
+});

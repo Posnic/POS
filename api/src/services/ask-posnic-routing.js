@@ -577,6 +577,21 @@ function settlementTopic(text) {
 }
 
 function chooseWindow(question, pending) {
+  // Calendar reports cannot infer an opening hour from a till session.
+  // Offer the nearest supported range and keep the original report pending.
+  if (['items','unsold'].includes(pending.pending_calendar) &&
+      /\b(?:depuis ce matin|since this morning)\b/iu.test(question.normalize('NFC')) &&
+      !/\b(?:yesterday|hier|last|previous|tomorrow|demain|week|month|year|semaine|mois|an|avant|before|until|jusqu)\b|\d/iu.test(question)) {
+    const subject = ({
+      items: 'the ranking by units sold',
+      unsold: 'the list of in-stock products with no sales',
+    })[pending.pending_calendar];
+    return {
+      mode:'clarification', period_selection:true, ...pending,
+      answer:'I can run '+subject+' from midnight to now in the outlet’s time zone. This would include any overnight sales. Choose today to use that range.',
+      suggestions:['today'],
+    };
+  }
   const choices=[...new Set(Array.from(question.toLowerCase().matchAll(
     /\b(?:today|yesterday|(?:this|previous|last|current)\s+(?:week|month|year))\b/g
   ),match=>match[0].replace(/\s+/g,' ').replace('previous ','last ').replace('current ','this ')))];
