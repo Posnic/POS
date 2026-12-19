@@ -991,7 +991,7 @@ async function clarify(question, kind, context, ask = ai.ask) {
     // Also accept the tender pair after the calendar window. Keep this
     // anchored so a named cashier, exclusions or another day cannot be dropped.
     const trailing=/^(?:total|overall|combined|sum of) (?:take|takings|sales|payments|revenue|money (?:we(?:['’]ve| have) )?(?:taken in|collected)) (?:for )?(today|yesterday|(?:this|last) (?:week|month|year))( so far)?,? (?:from |for )?(?:both )?(?:cash|cards?|upi) *(?:and|n|&|\+) *(?:cash|cards?|upi)(?: both(?: included)?| combined| together)?$/.exec(request);
-    const spoken=/^how much did we (?:ring up|take in|sell|collect) (today|yesterday|(?:this|last) (?:week|month|year))(?: in)?(?: total)?,? (?:from |by )?(?:cash|cards?|upi) *(?:and|n|&|\+) *(?:cash|cards?|upi)(?: both(?: included)?| combined| together)?$/.exec(request);
+    const spoken=/^how much did we (?:ring up|take in|sell|collect) (today|yesterday|(?:this|last) (?:week|month|year))(?: in)?(?: total)?,? (?:from |by )?(?:cash|cards?|upi) *(?:and|n|&|\+) *(?:cash|cards?|upi)(?: both(?: included)?| included| combined| together)?$/.exec(request);
     // The day precedes the pair in Hindi. Keep the complete request anchored
     // and avoid "kal", which can mean either yesterday or tomorrow.
     const hindi=/^(?:kitn[ai] )?total (?:hua |hui )?(aaj|today|yesterday) (?:ki |ka |ke )?(?:saari |saare |sabhi )?(?:cash|cards?|upi) (?:aur|and) (?:cash|cards?|upi) (?:sales|payments|bikri)(?: ka| ki| ke)?(?: mila ?ke| mila ?kar)?$/.exec(request);

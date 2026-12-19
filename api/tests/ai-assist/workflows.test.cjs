@@ -8085,6 +8085,80 @@ if(process.env.ASSIST_LIVE_PAINT)test('live receipt latency measures visible ans
   fs.writeFileSync(path.join(dir,'paint.json'),JSON.stringify({question,pricing,calls,samples,errors,before,after}));
 });
 
+test('concurrent managed receipt lookups bill only the signed-in outlet and return its own receipt',async t=>{
+  const ai=require('../../src/services/ai.service');
+  const Base=require('../../src/models/base.model');
+  const {model}=require('../../infra/ask-posnic-bedrock-pricing.json');
+  const config={POSNIC_MANAGED_AI_PROVIDER:'bedrock',POSNIC_AI_ASSIST_INCLUDED_BEDROCK:'1',POSNIC_MANAGED_AI_MODEL:model};
+  for(const [key,value] of Object.entries(config)){
+    const prior=process.env[key];
+    t.after(()=>{if(prior===undefined)delete process.env[key];else process.env[key]=prior;});
+    process.env[key]=value;
+  }
+  const staff=db.collection('users'),usage=db.collection('ai_usage');
+  const template=await staff.findOne({_id:owner});
+  const company=new ObjectId(),outlets=[new ObjectId(),new ObjectId(),new ObjectId()];
+  const actors=outlets.map(()=>new ObjectId());
+  const query={branch_id:{$in:outlets.map(String)}};
+  t.after(async()=>{
+    await usage.deleteMany(query);
+    await staff.deleteMany({_id:{$in:actors}});
+    await db.collection('branches').deleteMany({_id:{$in:outlets}});
+  });
+  const shops=outlets.map((outlet,i)=>({
+    outlet,license:i===2?company:license,actor:actors[i],receipt:'LOCAL-'+i,
+    bearer:jwt.sign({id:String(actors[i])},secret,{expiresIn:'1h'}),
+    input:100+i*17,output:12+i,count:i+1,
+  }));
+  for(const shop of shops){
+    await db.collection('branches').insertOne({_id:shop.outlet,license:shop.license,branch_name:shop.receipt,currency:'INR'});
+    await staff.insertOne({...template,_id:shop.actor,username:shop.receipt,license:shop.license,branch_access:[{branch_id:shop.outlet}]});
+    await db.collection('sales').insertOne({license:shop.license,branch_id:shop.outlet,sale_process:'Add',date:new Date(),
+      sales_id:shop.receipt,items_total:14,items:[{item_name:'Tea',item_quantity:2,item_price:7}]});
+  }
+  const before=await db.collection('sales').find().sort({_id:1}).toArray();
+  assert.equal(await usage.countDocuments(query),0);
+  const observed=[];
+  let active=0,peak=0;
+  t.mock.method(ai.PROVIDERS,'bedrock',async input=>{
+    const shop=shops.find(x=>String(x.outlet)===String(Base.currentBranch));
+    assert.ok(shop);
+    assert.equal(String(Base.license),String(shop.license));
+    assert.equal(input.model,model);
+    peak=Math.max(peak,++active);
+    try{
+      await new Promise(resolve=>setTimeout(resolve,100-shop.count*20));
+      assert.equal(String(Base.currentBranch),String(shop.outlet));
+      observed.push(shop.receipt);
+      return {tokensIn:shop.input,tokensOut:shop.output,text:JSON.stringify({toolUse:{name:'report',input:{report:'latest'}}})};
+    }finally{active--;}
+  });
+  const question='Pull up whatever we just rang through';
+  const replies=await Promise.all(shops.flatMap(shop=>Array.from({length:shop.count},async()=>{
+    const response=await post('ask',{question},{bearer:shop.bearer,outlet:shop.outlet});
+    assert.equal(response.interpreted_by,'model',response.answer);
+    assert.deepEqual(response.recent_sales.entries.map(x=>x.receipt),[shop.receipt]);
+    return {operator:String(shop.actor),outlet:String(shop.outlet),receipt:response.recent_sales.entries[0].receipt};
+  })));
+  assert.ok(peak>1);
+  assert.deepEqual(observed.sort(),shops.flatMap(shop=>Array(shop.count).fill(shop.receipt)));
+  let ledger;
+  for(let i=0;i<100;i++){
+    ledger=await usage.find(query,{projection:{_id:0,license:1,branch_id:1,payer:1,feature:1,calls:1,managed_calls:1,tokens_in:1,tokens_out:1}}).toArray();
+    if(ledger.reduce((n,row)=>n+row.calls,0)>=replies.length)break;
+    await new Promise(resolve=>setTimeout(resolve,20));
+  }
+  assert.equal(ledger.length,shops.length);
+  for(const shop of shops){
+    const row=ledger.find(x=>x.branch_id===String(shop.outlet));
+    assert.deepEqual(row,{license:String(shop.license),branch_id:String(shop.outlet),feature:'assist_report_routing',
+      payer:'posnic',calls:shop.count,managed_calls:shop.count,tokens_in:shop.input*shop.count,tokens_out:shop.output*shop.count});
+  }
+  assert.deepEqual(await db.collection('sales').find().sort({_id:1}).toArray(),before);
+  if(process.env.ASSIST_OUTLET_METER_PROOF)fs.writeFileSync(process.env.ASSIST_OUTLET_METER_PROOF,
+    JSON.stringify({question,provider:'simulated',peak,replies,ledger,shops:shops.map(({bearer,...shop})=>shop)},null,2),{flag:'wx'});
+});
+
 if(process.env.ASSIST_LOAD_PROOF)test('concurrent receipt lookups reconcile provider attempts, usage and empty replies',async t=>{
   const ai=require('../../src/services/ai.service');
   const env=['POSNIC_MANAGED_AI_PROVIDER','POSNIC_AI_ASSIST_INCLUDED_BEDROCK','POSNIC_MANAGED_AI_MODEL'];
@@ -8788,6 +8862,9 @@ test('whole basket language previews complete sales slips without committing ret
   for(const question of [
     'अभी के आखिरी बिल का पूरा रिफंड तैयार करो',
     'Abhi ki hui poori sale ka poora refund tayar karo',
+    'Sabse latest receipt ke saare saman ka full refund tayar karo',
+    'கடைசி ரசீத்துல இருக்கிற எல்லா பொருளுக்கும் முழு திரும்ப கொடுக்க தயாராக்குங்க',
+    'Efetue o reembolso total de todos os itens adquiridos na última venda constante do registro.',
     'சமீபத்திய ரசீத்ல உள்ள அனைத்துப் பொருட்களுக்கும் முழுத் தொகையையும் திருப்பிச் செலுத்த ஏற்பாடு செய்யவும்.',
     'Run a full refund for all items on the latest sales slip',
     'Stellen Sie eine komplette Rückerstattung für sämtliche Artikel des jüngsten Verkaufsbelegs bereit.',
@@ -11693,6 +11770,9 @@ test('combined tender subtotal counts split portions once and excludes other pay
   assert.equal(included.intent,'payment_mix');
   assert.equal(included.period,'today');
   assert.match(included.answer,/Cash \+ Card combined · INR 42\.00\. All methods · INR 62\.00/);
+  const pair=await ask('How much did we take in today total, cash and card included?');
+  assert.equal(pair.intent,'payment_mix',pair.answer);
+  assert.match(pair.answer,/Cash [+] Card combined · INR 42[.]00[.] All methods · INR 62[.]00/);
   const spoken=await ask('How much did we take in yesterday total, cash and card both included?');
   assert.equal(spoken.period,'yesterday');
   assert.match(spoken.answer,/Cash \+ Card combined · INR 25\.00\. All methods · INR 50\.00/);
@@ -51667,6 +51747,11 @@ test('quantity rankings preserve product scope before using an outlet leaderboar
   for(const day of ['இன்று','நேற்று']){
     const period=day==='இன்று'?'today':'yesterday';
     assert.equal(intentFrom(day+' எந்த பொருள் அதிக எண்ணிக்கையில் விற்றது?'),'top_items');
+    const ranked=await ask(day+' எந்த பொருள் மிக அதிகமான அளவில் விற்பனையானது?');
+    assert.equal(ranked.intent,'top_items');
+    assert.equal(ranked.ranking_category,undefined);
+    const emphasized=await ask(day+' எந்த புக் மிக அதிக எண்ணிக்கையில் விற்பனையாச்சு?');
+    assert.equal(emphasized.ranking_category,'புக்');
     const result=await ask(day+' எந்த புக் அதிக எண்ணிக்கையில் விற்பனையாச்சு?');
     assert.equal(result.intent,'top_items',result.answer);
     assert.equal(result.ranking_category,'புக்');
@@ -51703,6 +51788,7 @@ test('counter requests preserve report basis, tender scope and receipt action', 
   assert.equal(intentFrom('आज का हर बिल पर औसत खर्च ग्राहक का क्या है'),'receipt_average');
   assert.equal(operation('Bitte zeig mir die aktuellste Verkaufsquittung inklusive aller Details.'),'view');
   assert.equal((await ask('தற்போது ரீஆர்டர் லெவலுக்குக் கீழே இருக்குற பொருட்களை எல்லாம் பட்டியல் போடுங்க')).intent,'low_stock');
+  assert.equal((await ask('தற்போது ரீஆர்டர் லெவலுக்குக் கீழே இருக்கிற பொருட்கள் என்னென்ன?')).intent,'low_stock');
   const restock=await ask('இப்போ ரீஆர்டர் அளவை விட குறைவாக உள்ள தயாரிப்புகளை காட்டுங்கள்');
   assert.equal(restock.intent,'low_stock',JSON.stringify(restock).slice(0,220));
   for(const q of ['Show me the total revenue from all sales yesterday, UPI and cash included.',
@@ -51741,6 +51827,8 @@ test('counter requests preserve report basis, tender scope and receipt action', 
   for(const q of ["Can you pull up yesterday's total sales from all payment methods?",
     'कल कुल बिक्री कितनी हुई थी, सभी तरीकों सहित?',
     'I would like to know, if possible, the overall sales total for yesterday, inclusive of all payment methods used.',
+    'Could you please provide the total sales amount from yesterday, combining all payment methods?',
+    'What was the total take yesterday across all payment methods?',
     'Please fetch the overall revenue for yesterday with every tender']) {
     const result=await ask(q);
     assert.equal(result.intent,'recorded_total',q+' '+result.answer);

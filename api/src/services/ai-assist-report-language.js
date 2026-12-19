@@ -185,14 +185,14 @@ function combinedSales(question) {
   // Reject two periods rather than erasing a comparison.
   const subject=inclusiveText.slice(0,scope.index)
     .replace(/^(?:(?:i|we) (?:would (?:kindly )?like to (?:request|see|know)(?:,? if possible,?)?|want to know)|(?:can|could|would) you (?:please )?(?:show|give|tell) (?:us|me)|please) /,'')
-    .replace(/^(?:(?:can|could|would) you )?(?:please )?(?:pull up|bring up|fetch|display|get|show)(?: for)?(?: me| us)? /,'')
+    .replace(/^(?:(?:can|could|would) you )?(?:please )?(?:pull up|bring up|fetch|display|provide|get|show)(?: for)?(?: me| us)? /,'')
     .replace(/ so far today$/,' today');
   if ((subject.match(/\b(?:today|yesterday|(?:this|last) (?:week|month|year))\b/g)||[]).length>1) return false;
   const measure=subject.replace(/\b(?:today|yesterday|(?:this|last) (?:week|month|year))'s (?=(?:total|combined|overall) )/,'').replace(/(?: for| from)? (?:today|yesterday|(?:this|last) (?:week|month|year))(?: in total| total| overall| altogether| so far)?$/,'')
     .replace(/ recorded$/,'')
     .replace(/\btotal (?:amount|value|sum) of (?:the )?(sales|revenue|turnover)$/,'total $1');
   return /^how much (?:did )?we (?:sell|take in|ring up|make)(?: in total| total| overall| altogether)?$/.test(measure) ||
-    /^(?:(?:what(?: is| was| were|['’]?s)|show(?: me)?|give me) )?(?:the |our )?(?:(?:total|combined|overall) (?:sales(?: amount| figure| value)?|revenue|turnover)|(?:(?:overall|combined) )?(?:sales|revenue|turnover) total)$/.test(measure);
+    /^(?:(?:what(?: is| was| were|['’]?s)|show(?: me)?|give me) )?(?:the |our )?(?:(?:total|combined|overall) (?:sales(?: amount| figure| value)?|revenue|turnover|take|takings)|(?:(?:overall|combined) )?(?:sales|revenue|turnover) total)$/.test(measure);
 }
 
 // Match the complete subject and measure. Stock below reorder and stocked
@@ -221,7 +221,7 @@ function quantityLeaderScope(question) {
     if (named[2] && /\b(?:for|from|except|excluding|at|by|only|today|yesterday|last|this|with|versus|vs)\b/u.test(category)) return;
     if (validRankingCategory(category)) return {category,period:named[3].replace('this ','').replace(' ','_')};
   }
-  const match=/^(இன்று|இன்னைக்கு|நேற்று|நேத்து) எந்த ([\p{L}\p{M}]+(?: [\p{L}\p{M}]+){0,3}) (?:அதிக|அதிகமான) (?:எண்ணிக்கையில்|அளவில்) (?:விற்பனையாச்சு|விற்பனையானது|விற்றது|விற்பனை ஆனது)$/u.exec(text);
+  const match=/^(இன்று|இன்னைக்கு|நேற்று|நேத்து) எந்த ([\p{L}\p{M}]+(?: [\p{L}\p{M}]+){0,3}?) (?:மிக |மிகவும் )?(?:அதிக|அதிகமான) (?:எண்ணிக்கையில்|அளவில்) (?:விற்பனையாச்சு|விற்பனையானது|விற்றது|விற்பனை ஆனது)$/u.exec(text);
   if (!match) return;
   return {period:/^(?:இன்று|இன்னைக்கு)$/u.test(match[1])?'today':'yesterday',
     category:/^(?:பொருள்|தயாரிப்பு|சரக்கு|ஐட்டம்|ப்ராடக்ட்|item|product)$/u.test(match[2]) ? undefined : match[2]};
@@ -247,7 +247,7 @@ function inventoryIntent(question) {
   if (/^(?:இப்போது |இப்போ |தற்போது )?(?:ரீஆர்டர்|ரீ ஆர்டர்|மறு ஆர்டர்) (?:லெவலை|அளவை) விட (?:குறைவா|குறைவாக|குறைவாய்) (?:இருக்கிற|இருக்கும்|உள்ள) (?:பொருட்களை|தயாரிப்புகளை|பொருள்களை) (?:பட்டியல் (?:போடு|போடுங்க|போடுங்கள்)|காட்டுங்க|காட்டுங்கள்|பட்டியலிடுங்கள்)$/u.test(text))return 'low_stock';
   // Zero units sold describes movement. The products are still in stock.
   if (/^(?:आज|बीते कल) (?:अब तक )?(?:जीरो|ज़ीरो|शून्य|0) (?:यूनिट|इकाई) (?:बिके|बिकने) वाले (?:स्टॉक|भंडार) में (?:मौजूद )?(?:प्रोडक्ट्स|उत्पाद|आइटम) (?:कौन से हैं|दिखाओ|बताओ)$/u.test(text)) return 'no_sale_items';
-  if (/^(?:தற்போது |இப்போது |இப்போ )?(?:ரீஆர்டர் லெவலுக்கு|மறுஆர்டர் அளவுக்கு)(?:க்)? (?:கீழ|கீழே) (?:இருக்குற|இருக்கிற|உள்ள) (?:பொருட்கள்|தயாரிப்புகள்|ப்ரொடக்ட்ஸ்|ப்ராடக்ட்ஸ்|பொருட்களை|தயாரிப்புகளை)(?: எல்லாம்)?(?: பட்டியல் (?:போடுங்க|போடவும்)| லிஸ்ட் (?:பண்ணுங்க|செய்யவும்)| பட்டியலிடுங்கள்| எவை)$/u.test(text)) return 'low_stock';
+  if (/^(?:தற்போது |இப்போது |இப்போ )?(?:ரீஆர்டர் லெவலுக்கு|மறுஆர்டர் அளவுக்கு)(?:க்)? (?:கீழ|கீழே) (?:இருக்குற|இருக்கிற|உள்ள) (?:பொருட்கள்|தயாரிப்புகள்|ப்ரொடக்ட்ஸ்|ப்ராடக்ட்ஸ்|பொருட்களை|தயாரிப்புகளை)(?: எல்லாம்)?(?: பட்டியல் (?:போடுங்க|போடவும்)| லிஸ்ட் (?:பண்ணுங்க|செய்யவும்)| பட்டியலிடுங்கள்| எவை| என்னென்ன)$/u.test(text)) return 'low_stock';
   if (/^(?:தற்போது |இப்போது )?(?:(?:ரீ-?ஆர்டர் லெவலை|மறுஆர்டர் அளவை|மறு ஆர்டர் அளவை) விட (?:குறைவா|குறைவாக)|ரீ-?ஆர்டர் லெவலுக்கு (?:கீழ|கீழே)) (?:இருக்கிற|உள்ள) (?:பொருட்கள்|தயாரிப்புகள்|ப்ராடக்ட்ஸ்) (?:எவை|என்ன|எது)$/u.test(text)) return 'low_stock';
   if (/^(?:இன்று|இன்றைக்கு|இன்னைக்கு|நேற்று) (?:ஒண்ணும்|எதுவும்|ஒன்றும்|ஒண்ணு கூட|ஒன்று கூட) (?:விற்காத|விற்பனையாகாத),? (?:ஆனா |ஆனால் )?(?:ஸ்டாக்ல|இருப்பில்|கையிருப்பில்) (?:இருக்கிற|உள்ள) (?:பொருட்கள்|தயாரிப்புகள்|ப்ராடக்ட்ஸ்) (?:எவை|என்ன|எது)$/u.test(text)) return 'no_sale_items';
 }
