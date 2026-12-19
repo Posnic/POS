@@ -51299,6 +51299,47 @@ test('translated sales keep the measure when date boundaries need confirmation',
   }
 });
 
+test('clock ranges stay explicit and receipt detail requests keep their exact scope',async()=>{
+  const {clockFilter,tradingWindow}=require('../../src/services/ai-assist-report-language');
+  for(const q of ['8h e 18h','de 9 a.m.','entre 8 y 10 horas','zwischen 10 und 14 Uhr','from 9:30 to 10:00','after 7pm'])
+    assert.equal(clockFilter(q),true,q);
+  for(const q of ['8 hours','hourly report','top 10 products','8 hats','SKU A12H','2 apples'])
+    assert.equal(clockFilter(q),false,q);
+  for(const q of ['Qual produto mais vendido das 9h às 17h ontem por vendedor','Qual produto mais vendido das 9h às 17h ontem sem café'])
+    assert.equal(tradingWindow(q),undefined,q);
+  const sales=db.collection('sales');
+  const sku=await item('PEN',{name:'Gel pen',selling_price:40,tax_type:'inclusive',available_quantity:25});
+  const sale=(qty,tag)=>call('/api/sales',{method:'POST',body:{sales_total:40*qty,payment_mode:'Cash',multi_payment:{Cash:40*qty},
+    billing_transaction_id:tag,items:[{item_id:String(sku),item_name:'Gel pen',item_quantity:qty,
+    item_price_total:40*qty,sale_inline_item_price:40,tax:0,tax_type:'inclusive'}]}});
+  await sale(1,'earlier');
+  await sale(3,'recent');
+  const bill=await sales.findOne({...scope,billing_transaction_id:'recent'});
+  await sales.insertOne({...bill,_id:new ObjectId(),branch_id:otherBranch,sales_id:'REMOTE',billing_transaction_id:'remote',date:new Date(Date.now()+5000)});
+  const snapshot=async()=>({
+    sales:await sales.find({},{projection:{sales_id:1,sales_total:1,branch_id:1,date:1}}).sort({date:1,_id:1}).toArray(),
+    stock:(await db.collection('items').findOne({_id:sku})).available_quantity,
+    movements:await db.collection('stocklogs').countDocuments({view_item_id:sku})
+  });
+  const before=await snapshot(),proof=[];
+  assert.equal(before.stock,21);
+  assert.equal(before.movements,2);
+  for(const q of ['Can I see the last receipt that came through, with all the bits on it?',
+    'Show the previous invoice with all the details on it','கடைசியாக நடந்த விற்பனையின் ரசீதை விவரங்களுடன் காட்டுங்க',
+    'முந்தைய விற்பனையின் ரசீதை விவரங்களோடு காண்பி']){
+    const result=await ask(q);
+    assert.equal(result.intent,'recent_sales',q+' '+result.answer);
+    assert.equal(result.receipt_context,String(bill._id));
+    assert.ok(result.answer.includes(bill.sales_id));
+    assert.match(result.answer,/120\.00/);
+    assert.doesNotMatch(result.answer,/REMOTE/);
+    proof.push({question:q,intent:result.intent,receipt:result.receipt_context,answer:result.answer});
+  }
+  const after=await snapshot();
+  assert.deepEqual(after,before);
+  if(process.env.ASSIST_CLOCK_PROOF)fs.writeFileSync(process.env.ASSIST_CLOCK_PROOF,JSON.stringify({before,proof,after}));
+});
+
 test('trading hours preserve day and metric until the operator confirms calendar scope',async()=>{
   const {tradingWindow}=require('../../src/services/ai-assist-report-language');
   for(const q of ['Show total revenue yesterday for all tenders except cash from opening to closing',
@@ -51307,6 +51348,8 @@ test('trading hours preserve day and metric until the operator confirms calendar
     assert.equal(tradingWindow(q),undefined,q);
   for(const [question,period,intent,copy] of [
     ['What was the total sales amount yesterday, counting every payment method from start to close?', 'yesterday','recorded_total',/trading hours/],
+    ['Dá uma olhada aí, por favor: qual foi o produto que mais saiu entre 8h e 18h hoje?', 'today','top_items',/dia inteiro/],
+    ['Qual item mais vendido das 9h às 17h ontem?', 'yesterday','top_items',/dia inteiro/],
     ['What was the total sales amount yesterday using all payment methods, from open to close?', 'yesterday','recorded_total',/trading hours/],
     ['Show total revenue yesterday across all tenders from opening to closing','yesterday','recorded_total',/trading hours/],
     ["What's the total sales for today, all payment types included, from when we opened this morning until now?",'today','recorded_total',/trading hours/],

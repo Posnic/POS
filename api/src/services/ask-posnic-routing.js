@@ -612,6 +612,11 @@ function settlementTopic(text) {
 function chooseWindow(question, pending) {
   // Calendar reports cannot infer an opening hour from a till session.
   // Offer the nearest supported range and keep the original report pending.
+  if(require('./ai-assist-report-language').clockFilter(question)){
+    return {mode:'clarification',
+      answer:'This report uses full calendar days. The requested hours would be lost. Which report and full day should I use?',
+      suggestions:[]};
+  }
   if (['items','unsold'].includes(pending.pending_calendar) &&
       /\b(?:depuis ce matin|since this morning)\b/iu.test(question.normalize('NFC')) &&
       !/\b(?:yesterday|hier|last|previous|tomorrow|demain|week|month|year|semaine|mois|an|avant|before|until|jusqu)\b|\d/iu.test(question)) {
@@ -651,6 +656,7 @@ function reportWindow(question, previous, { ledger=false }={}) {
     .replace(/\b(?:the )?(?:prior|preceding) (week|month|year)\b/g,'last $1')
     .replace(/\b(?:week|month|year)[ -]to[ -]date\b/g,word=>'this '+word.split(/[ -]/)[0])
     .replace(/\b([wmy])td\b/g,(_,unit)=>'this '+({w:'week',m:'month',y:'year'})[unit]);
+  if(require('./ai-assist-report-language').clockFilter(text))return;
   if(ledger && unsupportedLedgerWindow(text))return;
   if(!ledger && /\b(?:after|before|through|until|since)\s+(?:today|yesterday|last|this|previous|current)|\b(?:day before yesterday|quarters?|fiscal|q[1-4]|\d{4}|all time|lifetime|tonight|this morning|this afternoon|last night)\b/.test(text))return;
   if(!ledger && namedCalendarDate(text))return;
@@ -785,11 +791,12 @@ async function clarify(question, kind, context, ask = ai.ask) {
     const {key,period,locale}=windowRequest;
     const day=period==='today';
     const answer={
+      pt:'Posso mostrar os produtos mais vendidos por quantidade '+(day?'hoje':'ontem')+', incluindo as vendas fora do horário solicitado. Usar o dia inteiro?',
       en:'I can total all payment methods for '+period+' using the outlet calendar. That may include sales outside trading hours. Use the full day?',
       fr:"Je peux vérifier les articles en stock sans vente "+(day?"aujourd’hui":"hier")+", y compris hors des heures d’ouverture. Utiliser la journée entière ?",
       hi:'मैं सभी भुगतान तरीकों की बिक्री '+(day?'आज':'बीते कल')+' के पूरे दिन के लिए जोड़ सकता हूँ। क्या बताए गए समय के बजाय पूरे दिन का कुल दिखाऊँ?',
     }[locale];
-    return {...chooseWindow(question,{pending_calendar:key}),answer,suggestions:[period]};
+    return {mode:'clarification',period_selection:true,pending_calendar:key,answer,suggestions:[period]};
   }
   if (kind !== 'action' && available.employee && context.seller)
     return namedSeller(question, context, ask);

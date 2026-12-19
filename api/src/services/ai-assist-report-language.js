@@ -103,8 +103,19 @@ function recordedRegisterTotal(question) {
 // entire qualifier so exclusions, splits and named operators stay scoped.
 // Trading hours and calendar dates need not coincide. Bind the requested
 // measure before offering a full-day alternative, never discard other filters.
+// A calendar report cannot represent a partial business day. Distinguish
+// a requested time interval from grouping an entire day by hour.
+function clockFilter(text) {
+  return /(?<![\p{L}\p{N}])(?:[01]?\d|2[0-3])(?::[0-5]\d|h(?:[0-5]\d)?|\s*[ap]\.?m\.?)(?![\p{L}\p{N}])|(?:^|\s)(?:entre|zwischen|between|from|de|das|von)\s+(?:[01]?\d|2[0-3])\s+(?:e|y|und|and|to|at[eé]|às|bis)\s+(?:[01]?\d|2[0-3])\s+(?:horas?|uhr|heures?|[ap]\.?m\.?)(?!\p{L})/iu.test(text);
+}
+
 function tradingWindow(question) {
   const text=question.normalize('NFC').toLowerCase().replace(/[’‘]/g,"'").trim().replace(/\s+/gu,' ').replace(/[.!?।]+$/u,'').trim();
+  if(clockFilter(text)){
+    const subject=text.replace(/^(?:(?:dá uma olhada|olha)(?: aí)?(?:,? por favor)?|por favor)[,: —-]+/u,'');
+    const match=/^(?:qual (?:foi )?o (?:produto|item) que mais (?:saiu|vendeu)|qual (?:produto|item) (?:foi )?mais vendido) (?:entre \d{1,2}h(?:\d\d)? e \d{1,2}h(?:\d\d)?|das \d{1,2}h(?:\d\d)? às \d{1,2}h(?:\d\d)?) (hoje|ontem)$/u.exec(subject);
+    if(match)return {key:'items',period:match[1]==='hoje'?'today':'yesterday',locale:'pt'};
+  }
   const hours=/,? (?:from (?:start|open(?:ing)?|when we opened)(?: this morning)? (?:until|to|till) (?:now|closing|close|when we closed)|since (?:we opened|opening)(?: this morning)?)$/.exec(text);
   if (hours) {
     const subject=text.slice(0,hours.index);
@@ -256,4 +267,4 @@ function inventoryIntent(question) {
   if (/^(?:தற்போது |இப்போது )?(?:(?:ரீ-?ஆர்டர் லெவலை|மறுஆர்டர் அளவை|மறு ஆர்டர் அளவை) விட (?:குறைவா|குறைவாக)|ரீ-?ஆர்டர் லெவலுக்கு (?:கீழ|கீழே)) (?:இருக்கிற|உள்ள) (?:பொருட்கள்|தயாரிப்புகள்|ப்ராடக்ட்ஸ்) (?:எவை|என்ன|எது)$/u.test(text)) return 'low_stock';
   if (/^(?:இன்று|இன்றைக்கு|இன்னைக்கு|நேற்று) (?:ஒண்ணும்|எதுவும்|ஒன்றும்|ஒண்ணு கூட|ஒன்று கூட) (?:விற்காத|விற்பனையாகாத),? (?:ஆனா |ஆனால் )?(?:ஸ்டாக்ல|இருப்பில்|கையிருப்பில்) (?:இருக்கிற|உள்ள) (?:பொருட்கள்|தயாரிப்புகள்|ப்ராடக்ட்ஸ்) (?:எவை|என்ன|எது)$/u.test(text)) return 'no_sale_items';
 }
-module.exports={validRankingCategory,quantityLeaderScope,revenueRanking,tradingWindow,periods,standalone,receiptAverage,averageIntent,unitsLeader,inventoryIntent,openEndedSales,combinedSales,recordedRegisterTotal};
+module.exports={clockFilter,validRankingCategory,quantityLeaderScope,revenueRanking,tradingWindow,periods,standalone,receiptAverage,averageIntent,unitsLeader,inventoryIntent,openEndedSales,combinedSales,recordedRegisterTotal};

@@ -216,6 +216,18 @@ describe('same customer report continuation',()=>{
   });
 });
 
+test.each([
+  ['Hourly sales after 09:30 today','hourly'],
+  ['Sales yesterday until 2pm','total'],
+  ['Vendas hoje das 8h às 18h','hourly'],
+  ['Average transaction value before 10 a.m. yesterday','averageTransactionValue'],
+])('a model cannot replace partial hours with a calendar day for %s',async(question,report)=>{
+  const reply=await routedMetric(question,report,'today');
+  expect(reply.tool).toBeUndefined();
+  expect(reply.mode).toBe('clarification');
+  expect(reply.answer).toMatch(/requested hours/);
+});
+
 async function routedMetric(question,report,period,access=true){
   return clarify(question,'report',{reportAllowed:access,employeeReportAllowed:access,staffActivityAllowed:access},async()=>({
     status:true,data:{text:JSON.stringify({toolUse:{name:'report',input:{report,period}}})}
