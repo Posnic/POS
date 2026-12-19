@@ -523,11 +523,15 @@ function plainCheckoutLookup(question) {
 }
 const checkoutWords = new Set(('please show me us pull up bring find fetch open view read see details items lines contents of what whatever was were went into on in the a our my that we i can could you just rang rung through sold billed recorded charged last latest newest previous most recent sale transaction receipt checkout ticket bill invoice').split(' '));
 
-function providerTools(reports, operation, targets) {
+function providerTools(reports, operation, targets, customerView) {
   const actions = registry.tools(operation, targets);
   const people = new Set(Object.keys(reports).map(key=>reportCapabilities[key]?.person).filter(Boolean));
   return [
-    ...['cashier','customer'].map(subject => toolSpec('continue_' + subject + '_report',
+    ...['cashier','customer'].map(subject => subject==='customer' && customerView
+      ? toolSpec('continue_customer_report',
+        'Repeat the same '+customerView+' report for the same customer with a different period only. Clarify for additional filters or a different person.',
+        {period:{type:'string',enum:periods}},['period'])
+      : toolSpec('continue_' + subject + '_report',
       'Continue the current sales report for the same ' + subject + '. Supply only the changed period or payment method. Unspecified filters stay unchanged. Use all to explicitly remove the payment filter.',
       {period:{type:'string',enum:periods}, tender:{type:'string',enum:['cash','card','upi','all']}}, [])),
     toolSpec('expected_supplier_deliveries',
@@ -879,15 +883,19 @@ async function clarify(question, kind, context, ask = ai.ask) {
   const priorIntent = context.lastReport?.intent;
   // Reuse an available report topic. Named reports need their verified entity.
   const knownTopic = Object.keys(reports).find(key =>
-    !['employee', 'customer'].includes(key) && reportCapabilities[key].intent === priorIntent);
+    !reportCapabilities[key].person && reportCapabilities[key].intent === priorIntent);
   const expiryTopic = priorIntent === 'expiry_report' && context.expiryAllowed;
   const salesTopic = priorIntent === 'sales' && context.reportAllowed === true;
   const cashierTopic = priorIntent === 'employee_sales' && context.currentCashier === true &&
     Object.hasOwn(reports, 'employee');
+  // Statements, product history, suggestions and sales totals share an intent.
+  // Bind the exact registered view locally and pass no customer identity to the provider.
   const customerTopic = priorIntent === 'customer_revenue' && context.currentCustomer === true &&
-    Object.hasOwn(reports,'customer');
+    Object.keys(reports).find(key => reportCapabilities[key].intent === priorIntent &&
+      reportCapabilities[key].profile === context.lastReport.profile);
+  const profile = customerTopic && reportCapabilities[customerTopic].profile;
   const lastReport = cashierTopic || customerTopic
-    ? {intent:priorIntent, tool:cashierTopic ? 'continue_cashier_report' : 'continue_customer_report'}
+    ? {intent:priorIntent, ...(profile ? {report:customerTopic} : {}), tool:cashierTopic ? 'continue_cashier_report' : 'continue_customer_report'}
     : knownTopic || expiryTopic || salesTopic
     ? { intent: priorIntent, tool: expiryTopic ? stockExpiry.name : 'report',
         ...(expiryTopic ? {} : {report: knownTopic || 'total'}),
@@ -1069,7 +1077,7 @@ async function clarify(question, kind, context, ask = ai.ask) {
   const tools = simpleLookup ? [
     toolSpec('report','Read the last completed checkout and its line items.',{report:{type:'string',enum:['latest']}},['report']),
     toolSpec('clarify','Ask for details when the request is ambiguous or needs a filter.',{},[]),
-  ] : providerTools(reports, requestedOperation, receiptTargets).filter((entry) =>
+  ] : providerTools(reports, requestedOperation, receiptTargets, profile && customerTopic).filter((entry) =>
     (!availability || [availability.tool,'clarify'].includes(entry.toolSpec.name)) &&
     (!receiptOnly || ['receipt_review','clarify'].includes(entry.toolSpec.name)) && offered.has(entry.toolSpec.name) && (!valuationTopic || ['report','clarify','outside_scope'].includes(entry.toolSpec.name)));
   try {
@@ -1144,6 +1152,10 @@ async function clarify(question, kind, context, ask = ai.ask) {
           ('tender' in filters && !['cash','card','upi','all'].includes(filters.tender))) return fallback;
       const period=reportWindow(question,context.lastReport);
       if(period===undefined || (!period && !filters.tender))return fallback;
+      if (profile) {
+        if (!period || 'tender' in filters || /\b(?:cash|card|upi|credit|debit|tender)\b/i.test(question)) return fallback;
+        return {tool:{intent:priorIntent,continueCustomer:true,profile,period}};
+      }
       return {tool:{intent:priorIntent, ...(cashierTopic ? {continueCashier:true} : {continueCustomer:true}),
         ...(filters.tender ? {tender:filters.tender}:{}), ...(period ? {period}:{})}};
     }

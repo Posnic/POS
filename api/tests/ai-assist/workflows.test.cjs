@@ -41899,6 +41899,37 @@ const recheckProfile=(r,options,extra)=>post('reports/customer-profile',{
   mode:r.customer_profile,report_branch:r.scope.branch_id,customer_id:r.customer_id,
   period:r.period,from:r.scope.from,to:r.scope.to,check:r.profile_check,...extra
 },options);
+test('model date follow-ups keep customer purchase history and identity on the server',async t=>{
+  const ai=require('../../src/services/ai.service');
+  const requests=[];
+  t.mock.method(ai,'ask',async r=>{
+    requests.push(JSON.parse(r.prompt));
+    return {status:true,data:{text:JSON.stringify({toolUse:{name:'continue_customer_report',input:{period:'last year'}}})}};
+  });
+  const who=new ObjectId(),other=new ObjectId();
+  await db.collection('customers').insertMany([{...scope,_id:who,name:'Rita South'},{...scope,_id:other,name:'Rita East'}]);
+  const id=await item('PAD',{name:'Notepad'});
+  const day=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
+  const bill=(age,qty,extra={})=>({...scope,customer_id:who,date:day.clone().subtract(age,'days').toDate(),
+    items:[{item_id:id,item_name:'Notepad',item_quantity:qty}],sale_process:'Add',payment_status:'Paid',sales_total:qty*10,...extra});
+  await db.collection('sales').insertMany([bill(0,3),bill(1,2),bill(1,11,{customer_id:other}),
+    bill(1,12,{branch_id:otherBranch}),bill(1,13,{license:new ObjectId()})]);
+  const original=await ask('Analyse purchase history for customer Rita South');
+  assert.equal(original.customer_profile,'history');
+  assert.equal(original.presentation.rows[0][2],5);
+  const next=await post('ask',{question:'Can we narrow that down to yesterday please?',conversation_id:original.conversation_id});
+  assert.equal(requests.length,1,JSON.stringify(next).slice(0,450));
+  assert.equal(requests[0].lastReport.report,'customerPurchases');
+  assert.ok(!JSON.stringify(requests).includes(String(who)));
+  assert.doesNotMatch(JSON.stringify(requests),/Rita South/);
+  assert.equal(next.customer_profile,'history',JSON.stringify(next).slice(0,450));
+  assert.equal(next.customer_id,String(who));
+  assert.equal(next.period,'yesterday');
+  assert.deepEqual(next.presentation.rows,[['Notepad',1,2,day.clone().subtract(1,'day').format('YYYY-MM-DD')]]);
+  if(process.env.ASSIST_PROFILE_FOLLOWUP)fs.writeFileSync(process.env.ASSIST_PROFILE_FOLLOWUP,
+    JSON.stringify({question:requests[0].question,context:requests[0].lastReport,original,next}),{flag:'wx'});
+});
+
 test('customer product history and recommendations share scoped receipts and require current stock',async t=>{
   const moment=require('moment-timezone');
   const who=new ObjectId(),other=new ObjectId();
@@ -51871,6 +51902,29 @@ test('unclear tender dates and purchase parties require explicit scope',async()=
   const receipt=await ask('Realize o reembolso total referente a todos os itens presentes no mais recente comprovante de compra.');
   assert.deepEqual(receipt.suggestions,['Venda ao cliente','Compra do fornecedor']);
   assert.equal(receipt.refund_request,undefined);
+});
+
+test('spoken receipt scope preserves exceptions and operating costs across counter requests',async()=>{
+  const {operation}=require('../../src/services/ai-assist-receipt-language');
+  for(const q of ['Give back the entire amount for all the items on the latest bill',
+    'Organisiere eine volle Rückerstattung für sämtliche Produkte auf dem letzten Beleg',
+    'Pouvez-vous préparer le remboursement total de tous les articles sur le dernier ticket',
+    'Realiza la devolución total de todo lo que incluye el último recibo',
+    'पिछली बिक्री रसीद में शामिल सभी वस्तुओं के लिए पूर्ण धनवापसी तैयार करें']){
+    assert.equal(operation(q),'refund',q);
+    for(const suffix of [' except one',' sauf le café',' außer Brot',' sin leche',' को छोड़कर'])
+      assert.equal(operation(q+suffix),undefined);
+  }
+  assert.equal(operation('Muestra el recibo más actual con todos los datos completos'),'view');
+  for(const question of ['Can u show us yesterdays total sales across every payment method?',
+    'Kal poore din ka total kitna becha, sab payment ke tarike mila kar?',
+    'நேற்று எல்லா பண முறைகளிலும் பதிவு செய்யப்பட்ட மொத்த விற்பனை என்ன?']){
+    const r=await ask(question);
+    assert.equal(r.intent,'recorded_total',question+' '+r.answer);
+    assert.equal(r.period,'yesterday',question);
+  }
+  assert.equal((await ask('Show yesterday’s profit before covering our shop bills')).intent,'gross_profit');
+  assert.equal((await ask('Which products are on hand but did not sell any units yesterday?')).intent,'no_sale_items');
 });
 
 test('counter requests preserve report basis, tender scope and receipt action', async()=>{

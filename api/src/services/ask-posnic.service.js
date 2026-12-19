@@ -44,7 +44,7 @@ const explicitYesterday = /(?<![\p{L}\p{M}])बीत[ाे] कल(?![\p{L}\p{
 const pastDay = /(?<![\p{L}\p{M}])(?:बीता कल|बीते कल|कल|kal)(?![\p{L}\p{M}]).{0,110}(?<![\p{L}\p{M}])(?:थी|था|थे|थीं|हुई|हुआ|हुए|tha|thi|thee|hui|hua|hue|bika|biki|bikaa|(?:kitna|kitni|kitne) (?:raha|rahi|rahe)|(?:क्या|कितना|कितनी|कितने) (?:रहा|रही|रहे))(?![\p{L}\p{M}])/u;
 function completedYesterday(text) {
   return explicitYesterday.test(text) || pastDay.test(text) ||
-    (/^(?:kya|kitn[ai]) (?:tha|thi) kal\b/.test(text.trim()) && reportLanguage.combinedSales(text)) || (/^kal\b/i.test(text.trim()) && reportLanguage.recordedRegisterTotal(text));
+    (/^(?:(?:kya|kitn[ai]) (?:tha|thi) kal\b|kal\b.*\b(?:becha|bechi)\b)/.test(text.trim()) && reportLanguage.combinedSales(text)) || (/^kal\b/i.test(text.trim()) && reportLanguage.recordedRegisterTotal(text));
 }
 const translatedDay = /(?<![\p{L}\p{M}\p{N}_-])(?:ayer|gestern|hier|ontem|hoy|heute|aujourd['’]hui|hoje)(?![\p{L}\p{M}\p{N}_-])/gu;
 
@@ -61,6 +61,8 @@ function localPeriod(question, standalone = false, units = new Set()) {
     if (standalone && phrase === day) return period;
     if (!standalone) units.add(period);
   }
+  if (!standalone && /\b(?:today|yesterday)s (?:overall|combined|total) /.test(phrase) &&
+      reportLanguage.combinedSales(phrase)) units.add(/\byesterdays /.test(phrase)?'yesterday':'today');
   if (!standalone && completedYesterday(phrase)) units.add('yesterday');
   if (standalone && /^(?:aaj|indru|indraikku|innaikku|आज|இன்று|இன்றைக்கு|இன்னைக்கு)$/u.test(phrase)) return 'today';
   if (standalone && /^(?:netru|बीत[ाे] कल|நேற்று|நேத்து)$/u.test(phrase)) return 'yesterday';

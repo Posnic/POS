@@ -95,7 +95,7 @@ function recordedRegisterTotal(question) {
   if (/^(?:kal|aaj) (?:(?:pura|poora|pure|poore) din (?:mein |me )?)?kitn[ae] total bech diya (?:sab|sabhi|saare) (?:payment )?(?:methods?|modes?) se$/.test(text)) return true;
   // "gaye" is past tense. Keep the time, till and inclusive tender
   // qualifiers together so a cash balance never becomes a sales total.
-  if (/^(?:kal|aaj) (?:(?:pure|poore) din (?:mein|me) )?kitn[ae] total (?:paise|rupaye) (?:register|till) (?:mein|me) (?:gaye|aaye),? (?:sab|sabhi|saare) (?:tariko|tareekon|tarikon|payment methods) se$/.test(text)) return true;
+  if (/^(?:kal|aaj) (?:(?:pure|poore) din (?:mein|me|ka|ki) )?kitn[ae] total (?:paise|rupaye) (?:register|till) (?:mein|me) (?:gaye|aaye),? (?:sab|sabhi|saare) (?:tariko|tareekon|tarikon|payment methods) se$/.test(text)) return true;
   return /^(?:kal|aaj) (?:(?:pura|poora|pure|poore) din (?:me|mein) )?kitna total (?:register|till) (?:mein|me) (?:gaya|aaya|aya) (?:sab|sabhi|saare) (?:tarah ke )?payments? (?:mein|me|milakar)$/.test(text);
 }
 
@@ -155,10 +155,10 @@ function combinedSales(question) {
     const measure=text.slice(0,tamilScope.index);
     return /^(?:நேத்து|நேற்று|இன்று|இன்னைக்கு|இன்றைக்கு)(?: முழுக்க)? (?:எந்த அளவுக்கு|எவ்வளவு|எவ்வளவு மொத்த) விற்பனை (?:நடந்திருக்கு|ஆச்சு|நடந்தது|ஆகியிருக்கு)$/u.test(measure);
   }
-  if (/^(?:இன்று|இன்றைக்கு|நேற்று) (?:பல்வேறு|அனைத்து|எல்லா) (?:பணம் செலுத்தும்|கட்டண) முறைகளில் (?:பதிவான |பதிவாகிய )?மொத்த விற்பனை(?:த் தொகை| தொகை)?(?:யை)? (?:எவ்வளவு|என்ன|காட்டு|தெரிவிக்கவும்|அறிவிக்கவும்|காண்பிக்கவும்)$/u.test(text)) return true;
+  if (/^(?:இன்று|இன்றைக்கு|நேற்று) (?:பல்வேறு|அனைத்து|எல்லா) (?:பணம் செலுத்தும்|கட்டண|பண) (?:முறைகளி|வழிகளி)(?:ல்|லும்) (?:பதிவான |பதிவாகிய |பதிவு செய்யப்பட்ட )?மொத்த விற்பனை(?:த் தொகை| தொகை)?(?:யை)? (?:எவ்வளவு|என்ன|காட்டு|தெரிவிக்கவும்|அறிவிக்கவும்|காண்பிக்கவும்)$/u.test(text)) return true;
   if (/^(?:आज|कल) की (?:सभी|सारी) (?:भुगतान )?(?:विधियों|तरीकों) को मिलाकर कुल बिक्री(?: राशि)? (?:बताएं|दिखाएं|कितनी हुई|कितनी थी)।?$/u.test(text)) return true;
   // Require a sale verb, a single calendar day and all tenders together.
-  const allMethods=/,? (?:sab|sabhi|saare|sare) (?:payment )?(?:methods|modes)(?: (?:mein|me|ko|se))? (?:mila (?:ke|kar)|include (?:karke|kar ke)|ke saath)$/.exec(text);
+  const allMethods=/,? (?:sab|sabhi|saare|sare) (?:(?:payment )?(?:methods|modes)|payment ke (?:tareeke|tarike))(?: (?:mein|me|ko|se))? (?:mila (?:ke|kar)|include (?:karke|kar ke)|ke saath)$/.exec(text);
   if (allMethods) {
     const measure=text.slice(0,allMethods.index);
     if (/^(?:kitna |kitni )?total (?:record|register) (?:kiya|hua) hai aaj$/.test(measure)) return true;
@@ -166,7 +166,8 @@ function combinedSales(question) {
     if (/^(?:kya|kitn[ai]) (?:tha|thi) (?:kal|aaj) (?:ka|ki) total (?:sales|bikri|bikh?ne (?:ka|ke) (?:paise|rupaye))$/.test(measure)) return true;
     const days=measure.match(/\b(?:aaj|kal)\b/g);
     if (days?.length!==1) return false;
-    const body=measure.replace(/^(?:kal|aaj) (?:(?:pure|poore) din (?:mein|me) )?| (?:kal|aaj)$/,'');
+    const body=measure.replace(/^(?:kal|aaj) (?:(?:pure|poore) din (?:mein|me|ka|ki) )?| (?:kal|aaj)$/,'');
+    if (/^(?:total )?kitn[ai] (?:becha|bechi)(?: humne)?$/.test(body)) return true;
     return /^(?:kitn[ai] )?(?:(?:total|overall) )?(?:bika|biki|bikaa|bikh? gay[ai]|bikri hui|sales hui|sales hua|turnover hua)(?: tha| thi)?$/.test(body);
   }
   const inclusive=/,? (?:(?:encaissée?s? )?(?:par|avec) tous les (?:moyens|modes)(?: de paiement)?|tous (?:moyens|modes) de paiement confondus)$/.exec(text);
@@ -185,6 +186,8 @@ function combinedSales(question) {
   // A possessive date occupies the same slot as a trailing period.
   // Reject two periods rather than erasing a comparison.
   const subject=inclusiveText.slice(0,scope.index)
+    .replace(/^(can|could|would) u /,'$1 you ')
+    .replace(/\b(today|yesterday)s (?=(?:total|overall|combined) )/,"$1's ")
     .replace(/^(?:(?:i|we) (?:would (?:kindly )?like to (?:request|see|know)(?:,? if possible,?)?|want to know)|(?:can|could|would) you (?:please )?(?:show|give|tell) (?:us|me)|please) /,'')
     .replace(/^(?:(?:can|could|would) you )?(?:please )?(?:pull up|bring up|fetch|display|provide|get|show)(?: for)?(?: me| us)? /,'')
     .replace(/ so far today$/,' today');
@@ -237,6 +240,7 @@ function unitsLeader(question) {
 }
 function inventoryIntent(question) {
   const text=question.normalize('NFC').trim().toLowerCase().replace(/\s+/gu,' ').replace(/[?!.]+$/,'').trim();
+  if (/^(?:what(?:['’]s| is)|which (?:items|products) are) (?:on hand|in stock) but (?:didn['’]t|did not) (?:move|sell) (?:a single unit|any units|at all) (?:today|yesterday|(?:this|last) (?:week|month|year))$/.test(text)) return 'no_sale_items';
   if (/^(?:(?:what|which)(?: of our)?|show(?: me)?(?: the)?|list(?: the)?) (?:items|products|skus) (?:(?:do )?we (?:have|got) |we['’]ve got |(?:are )?(?:still )?)in stock(?:,? (?:but |that |and )?)(?:(?:didn['’]?t|did not) (?:sell(?: any(?: units?)?| at all)?|(?:move|shift) (?:at all|any units?|a single unit))|had (?:zero|no) sales|sold (?:none|nothing)) (?:today|yesterday|(?:this|last) (?:week|month|year))$/.test(text)) return 'no_sale_items';
   if (/^(?:quels|liste les|affiche les) (?:articles|produits) (?:en stock|disponibles en (?:magasin|stock)) (?:n'ont (?:eu |enregistré )?aucune vente|ne se sont pas vendus|sans vente) (?:aujourd['’]hui|hier|cette semaine|ce mois|depuis le début de la journée)$/u.test(text)) return 'no_sale_items';
   if (/^(?:quais )?(?:produtos|itens) (?:(?:que )?(?:estão|temos) )?em estoque,? (?:mas |que )?não (?:(?:venderam|saíram) (?:nada|nenhuma unidade|uma única unidade)|tiveram vendas) (?:hoje|ontem)$/u.test(text)) return 'no_sale_items';

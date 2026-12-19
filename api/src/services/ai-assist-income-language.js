@@ -22,7 +22,7 @@ function expenseBasis(question) {
     .replace(/\b(?:not counting|excluding|without deducting|before subtracting) (?=(?:the |our )?(?:expenses|overheads|(?:operating|running|shop|store) (?:costs|expenses))(?=[?!.]*$))/,'before ')
     // Bare plural bills at the end of an expense qualifier refer to
     // overheads. Leave numbered bills and customer bills to receipt lookup.
-    .replace(/\b(?:before|not counting|excluding) (?:our |the )?(?:operating |shop |store )?bills(?=[?!.]*$)/,'before expenses')
+    .replace(/\b(?:before(?: paying| covering)?|not counting|excluding) (?:our |the )?(?:operating |shop |store )?bills(?=[?!.]*$)/,'before expenses')
     // Keep the direction and the cost noun together for spoken clauses.
     .replace(/\b(before|after) (?:(?:we|i|you|they) (?:take|took|deduct|deducted|subtract|subtracted|pay|paid|account for|accounted for)|taking|accounting for|factoring in) (?=(?:(?:any|the|our|all|recorded|operating|business|store|shop|running) )*(?:expenses?|overheads?|costs?)\b)/g,'$1 ')
     .replace(/\b(?:(?:stock|inventory) costs?|cost of goods(?: sold)?|paying for (?:the )?(?:stock|merchandise))\b/g,'cogs');

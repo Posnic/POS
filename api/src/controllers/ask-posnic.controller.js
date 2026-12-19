@@ -1466,7 +1466,7 @@ class AskPosnicController {
             allowed(req.user,'customer','read') && allowed(req.user,'sales','read'),
           currentCashier: last?.intent === 'employee_sales' && /^[a-f0-9]{24}$/i.test(last.employee_id) &&
             last.scope?.branch_id === platform.scope(req).branch_id && Boolean(last.scope.to),
-          lastReport: last ? { intent: last.intent, period: last.period } : null,
+          lastReport: last ? { intent: last.intent, period: last.period, profile: last.customer_profile } : null,
           ...aiContext(req),
           [includedCloudAssist]: true,
         });
@@ -1530,8 +1530,6 @@ class AskPosnicController {
           reportComponents = clarification.tool.components;
           recent = clarification.tool.recent || recent;
           customerName = clarification.tool.customerName;
-          if(clarification.tool.profile)
-            profile={mode:clarification.tool.profile,name:customerName,window:clarification.tool.period};
           if (clarification.tool.continueCashier || clarification.tool.continueCustomer) {
             const tender = clarification.tool.tender ?? previous.scope.tender;
             const filters = tender === 'all' ? '' : tender || '';
@@ -1541,6 +1539,9 @@ class AskPosnicController {
               customerName = {name:previous.customer_name, id:previous.customer_id, filters};
             followup.reuseReportWindow = !clarification.tool.period;
           }
+          if(clarification.tool.profile)
+            profile={mode:clarification.tool.profile,name:customerName,window:clarification.tool.period,
+              ...(clarification.tool.continueCustomer ? {branch:previous.scope.branch_id} : {})};
           if (clarification.tool.employeeName) {
             const name = clarification.tool.employeeName;
             employee = require('../services/ai-assist-report-capabilities').reportIdentity(question,name);

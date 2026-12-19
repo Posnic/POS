@@ -173,6 +173,49 @@ describe('model report windows must come from the operator',()=>{
   });
 });
 
+describe('same customer report continuation',()=>{
+  const run=async(profile,changes={},input={period:'today'},question='And yesterday?')=>{
+    const context={reportAllowed:true,statementAllowed:true,customerProductsAllowed:true,
+      currentCustomer:true,lastReport:{intent:'customer_revenue',profile,period:'month'},...changes};
+    let request;
+    const result=await clarify(question,'interpret',context,async value=>{
+      request=value;
+      return {status:true,data:{text:JSON.stringify({toolUse:{name:'continue_customer_report',input}})}};
+    });
+    const tool=request.tools.find(x=>x.toolSpec.name==='continue_customer_report')?.toolSpec;
+    return {result,tool,prior:JSON.parse(request.prompt).lastReport};
+  };
+  test.each([
+    ['statement','customerStatement','statementAllowed'],
+    ['history','customerPurchases','customerProductsAllowed'],
+    ['recommend','customerSuggestions','customerProductsAllowed'],
+  ])('retains %s only for an available customer and current grant',async(profile,key,grant)=>{
+    const {prior,tool,result}=await run(profile);
+    expect(prior).toEqual({intent:'customer_revenue',tool:'continue_customer_report',report:key});
+    expect(tool.inputSchema.json.required).toEqual(['period']);
+    expect(Object.keys(tool.inputSchema.json.properties)).toEqual(['period']);
+    expect(result.tool).toEqual({intent:'customer_revenue',continueCustomer:true,profile,period:'yesterday'});
+    for(const deny of [{[grant]:false},{currentCustomer:false}]){
+      const absent=await run(profile,deny);
+      expect(absent.tool).toBeUndefined();
+      expect(absent.result.tool).toBeUndefined();
+      expect(absent.prior).toBeNull();
+    }
+    for(const [question,input] of [['And yesterday by card?',{period:'yesterday',tender:'card'}],
+      ['And in July?',{period:'yesterday'}],['And for them?',{period:'yesterday'}]]){
+      expect((await run(profile,{},input,question)).result.tool).toBeUndefined();
+    }
+  });
+  test('unavailable and unknown customer views never default to another profile',async()=>{
+    for(const [profile,extra] of [[undefined,{currentCustomer:false}],['other',{}]]){
+      const {prior,tool,result}=await run(profile,extra);
+      expect(prior).toBeNull();
+      expect(tool).toBeUndefined();
+      expect(result.tool).toBeUndefined();
+    }
+  });
+});
+
 async function routedMetric(question,report,period,access=true){
   return clarify(question,'report',{reportAllowed:access,employeeReportAllowed:access,staffActivityAllowed:access},async()=>({
     status:true,data:{text:JSON.stringify({toolUse:{name:'report',input:{report,period}}})}
