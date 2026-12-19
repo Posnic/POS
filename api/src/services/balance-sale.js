@@ -83,13 +83,13 @@ async function reviewOrSettle(db, scope, input, settle, processSale) {
   if (scope.registerUnavailable || input.register_id !== scope.register?.id ||
       String(sale.cashregister_id || '') !== (scope.register?.id || ''))
     return fail(409, 'Check this bill on the original register.', true);
-  if (settle && (partial ? input.sales_total <= 0 || input.sales_total >= sale.payment_pending ||
-      Math.round(input.sales_total * 100) / 100 !== input.sales_total :
-      input.sales_total !== sale.payment_pending)) return changed();
   if (sale.payment_status === 'Paid' || sale.payment_pending === 0)
     return fail(409, 'This bill is already paid. Do not collect again.', true);
   if (!supported(sale)) return fail(409, 'Review this bill in Classic before taking payment.', true);
-  const due = sale.payment_pending;
+  const due = projection.outstanding(sale.sales_total, sale.partial_balance, sale.payment_pending);
+  if (due === null || (settle && (partial ? input.sales_total <= 0 || input.sales_total >= due ||
+      Math.round(input.sales_total * 100) / 100 !== input.sales_total :
+      input.sales_total !== due))) return changed();
   // Check availability only after recognizing a committed retry. A method
   // disabled since the first attempt must not prevent receipt recovery.
   const methods = scope.manualMethods || [];
@@ -101,11 +101,12 @@ async function reviewOrSettle(db, scope, input, settle, processSale) {
     return fail(409, 'Payment methods changed. Check the payments already received.', true);
   const payload = {
     ...savedSaleInput(sale, scope), sales_total: sale.sales_total, payment_mode: names.join(', '),
-    collect_balance: due, partial_balance: amount, partial_check: 'true', multi_payment: payments,
+    // The ledger compare-and-set must still see the unmodified saved value.
+    collect_balance: sale.payment_pending, partial_balance: amount, partial_check: 'true', multi_payment: payments,
   };
   if (!collection(sale, payload, sale.sales_total)) return changed();
   const rows = await projection.read(db, scope, sale);
-  if (!rows || rows.ledger.pending !== due || (history.length && rows.entry &&
+  if (!rows || rows.ledger.pending !== sale.payment_pending || (history.length && rows.entry &&
       !require('node:util').isDeepStrictEqual(rows.entry.multi_payment, sale.multi_payment)))
     return fail(409, 'Check the customer balance and register before collecting payment.', true);
   const revision = projection.revision(sale, rows, scope);

@@ -163,6 +163,45 @@ test('manual collection requires an eligible reviewed method and the exact balan
   expect(save).toHaveBeenCalledTimes(1);
 });
 
+test.each([
+  [12.01, 27.99], [12.02, 27.98], [39.99, 0.01],
+])('Classic subtraction after %s paid supports exact settlement and interrupted recovery', async (paid, due) => {
+  const pending = 40 - paid;
+  const ledger = { pending };
+  const { review, settle, updateOne, save } = fixture({
+    payment_pending: pending, partial_balance: paid, multi_payment: { Cash: paid },
+  }, [ledger]);
+  const result = await review();
+  expect(result.body.due).toBe(due);
+  const payment = { revision: result.body.revision, sales_total: due };
+  expect((await settle(payment)).status).toBe(200);
+  expect(save.mock.calls[0][0]).toMatchObject({ collect_balance: pending, multi_payment: { Cash: due } });
+  expect((await settle(payment)).body.data.collection_review_required).toBeUndefined();
+  expect(updateOne).toHaveBeenCalledWith(expect.anything(), { $set: { pending: 0, updated_date: expect.any(Date) } });
+  expect(save).toHaveBeenCalledTimes(1);
+});
+
+test('Classic raw due supports an installment but snapshot changes still block recovery', async () => {
+  const ledger = { pending: 40 - 12.01 };
+  const { review, settle, updateOne } = fixture({
+    payment_pending: ledger.pending, partial_balance: 12.01, multi_payment: { Cash: 12.01 },
+  }, [ledger]);
+  const payment = { revision: (await review()).body.partialRevision, sales_total: 10 };
+  expect((await settle(payment)).status).toBe(200);
+  ledger.pending = 27.99;
+  expect((await settle(payment)).body.data.collection_review_required).toBe(true);
+  expect(updateOne).not.toHaveBeenCalled();
+  ledger.pending = 40 - 12.01;
+  expect((await settle(payment)).body.data.collection_review_required).toBeUndefined();
+  expect(updateOne).toHaveBeenCalledWith(expect.anything(), { $set: { pending: 17.99, updated_date: expect.any(Date) } });
+});
+
+test.each([[40, 12, 28.001], [40, 12, 28.000000000000004], [40.001, 12, 28.001], [40, 12.001, 27.999]])(
+  'refuses non-cent or inconsistent amounts %s, %s, %s', async (sales_total, partial_balance, pending) => {
+    const { review } = fixture({ sales_total, partial_balance, payment_pending: pending }, [{ pending }]);
+    expect((await review()).status).toBe(409);
+  });
+
 test('a partial amount requires explicit review and stays within the unpaid cents', async () => {
   const { review, settle, save } = fixture();
   const { revision, partialRevision } = (await review()).body;

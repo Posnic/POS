@@ -6,6 +6,15 @@ const fingerprint = require('../utils/order-request-fingerprint');
 
 const snapshot = row => fingerprint({ snapshot: JSON.stringify(row) });
 
+// Classic stored total - paid directly. Accept that exact result or the
+// equivalent cent value, without rounding arbitrary debts into eligibility.
+function outstanding(total, paid, pending) {
+  const exact = value => Number.isSafeInteger(Math.round(value * 100)) && Math.round(value * 100) / 100 === value;
+  if (!exact(total) || !exact(paid) || paid < 0 || total <= paid) return null;
+  const due = (Math.round(total * 100) - Math.round(paid * 100)) / 100;
+  return pending === due || pending === total - paid ? due : null;
+}
+
 // The cashier's journal carries opaque preconditions, never a copy of the
 // ledger or drawer. The saved sale binds them to this exact confirmation.
 async function read(db, scope, sale) {
@@ -51,7 +60,9 @@ async function recover(db, scope, sale, input, remaining = 0) {
   const before = (Math.round(remaining * 100) + Math.round(input.sales_total * 100)) / 100;
   const drawerDone = !entry || (entry.register_amount === sale.sales_total &&
     entry.register_paymentmode === sale.payment_mode && isDeepStrictEqual(entry.multi_payment, sale.multi_payment));
-  if (!ledgerDone && (ledger.pending !== before || snapshot(ledger) !== parts[1])) return false;
+  const priorPaid = (Math.round(sale.sales_total * 100) - Math.round(before * 100)) / 100;
+  if (!ledgerDone && (snapshot(ledger) !== parts[1] ||
+      outstanding(sale.sales_total, priorPaid, ledger.pending) !== before)) return false;
   if (!drawerDone && snapshot(entry) !== parts[2]) return false;
   if (drawerDone && ledgerDone) return true;
 
@@ -80,4 +91,4 @@ async function recover(db, scope, sale, input, remaining = 0) {
   return true;
 }
 
-module.exports = { read, revision, recover };
+module.exports = { read, revision, recover, outstanding };

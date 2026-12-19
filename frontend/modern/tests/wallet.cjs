@@ -235,7 +235,8 @@ async function modern({page,db,walletCase:mode,capture,key,mobileScan:touch,writ
 async function credit({page,db,mode,capture,activate,key,writes}){
     const unpaid=mode.endsWith('unpaid'), split=mode==='--wallet-debt-touch', retry=mode.startsWith('--wallet-debt-retry');
     const limit=mode.endsWith('limit');
-    const cash=unpaid?0:split?5:mode.startsWith('--wallet-debt-balance')||mode.startsWith('--wallet-debt-collect')?12:20, wallet=split?15:0, due=40-cash-wallet;
+    const legacy=mode==='--wallet-debt-balance-legacy';
+    const cash=legacy?12.01:unpaid?0:split?5:mode.startsWith('--wallet-debt-balance')||mode.startsWith('--wallet-debt-collect')?12:20, wallet=split?15:0, due=legacy?27.99:40-cash-wallet;
     if(mode==='--wallet-debt'){
         await activate('#pay-later');
         await page.keyboard.type('15');
@@ -432,7 +433,7 @@ async function credit({page,db,mode,capture,activate,key,writes}){
         methods:sale.multi_payment,status:sale.payment_status,ledger:entries.map(e=>[e.amount,e.pending])}));
     assert.equal(writes(),retry||limit?2:1);
     assert.equal(sale.payment_status,unpaid?'Unpaid':'Partialy Paid');
-    assert.equal(sale.partial_balance,40-due);
+    assert.equal(sale.partial_balance,cash+wallet);
     assert.equal(sale.payment_pending,due);
     assert.equal(sale.multi_payment?.Cash||0,cash);
     assert.equal(entries.length,1);
@@ -443,6 +444,14 @@ async function credit({page,db,mode,capture,activate,key,writes}){
     assert.equal((await db.collection('items').findOne({name:'Croissant'})).available_quantity,9);
     assert.equal((await db.collection('customers').findOne({name:'Test customer'})).balance,15-wallet);
     if(mode.startsWith('--wallet-debt-balance')){
+        if(legacy){
+            // Recreate Classic's original floating-point subtraction on both snapshots.
+            const pending=sale.sales_total-sale.partial_balance;
+            assert.notEqual(pending,due);
+            await db.collection('sales').updateOne({_id:sale._id},{$set:{payment_pending:pending}});
+            await db.collection('transaction').updateOne({_id:entries[0]._id},{$set:{pending}});
+            console.log('Legacy pending',pending);
+        }
         if(mode.endsWith('touch'))await activate('#open-cart');
         await activate('#take-payment');
         const interruption=mode.endsWith('interrupt') || mode.endsWith('conflict');
@@ -474,7 +483,7 @@ async function credit({page,db,mode,capture,activate,key,writes}){
         assert.equal(await page.$eval(alert,el=>el.textContent),'');
         assert.ok(await page.evaluate(()=>document.activeElement.matches('#balance h3')));
         await key('Enter');
-        assert.equal(await page.$eval('#balance dd:last-child',el=>el.textContent),'₹'+due+'.00');
+        assert.equal(await page.$eval('#balance dd:last-child',el=>el.textContent),'₹'+due.toFixed(2));
         assert.ok(await page.$eval('#balance',el=>el.scrollWidth<=el.clientWidth+1));
         await capture('bill');
         if(mode.includes('-split-part')){
