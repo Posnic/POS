@@ -68,7 +68,12 @@ function explain(previous,current,gross) {
       'No sales were recorded in the '+(!previous.bills?'previous':'current')+' period.');
   const stats=[['Previous '+name.toLowerCase(),fmt(before)],['Current '+name.toLowerCase(),fmt(after)],['Change',fmt(delta)]];
   if(previous.revenue>0 && current.revenue>0){
-    const margin=row=>(100*row[metric]/row.revenue).toFixed(2)+'%';
+    // Round in basis points. Binary floating point can round 1.005% down.
+    const margin=row=>{
+      const revenue=BigInt(minor(row.revenue)),profit=minor(row[metric]);
+      const points=(BigInt(Math.abs(profit))*10000n+revenue/2n)/revenue;
+      return (profit<0 && points?'-':'')+String(points/100n)+'.'+String(points%100n).padStart(2,'0')+'%';
+    };
     stats.push([gross?'Gross margin':'Net margin',margin(previous)+' → '+margin(current)]);
   }
   const views=[{version:1,title:'Impact on '+name.toLowerCase(),stats,chartColumn:1,

@@ -35,3 +35,19 @@ test('unreconciled, incomplete or invalid series cannot offer a waterfall',()=>{
   assert.equal(build(Number.MAX_SAFE_INTEGER,0,[-Number.MAX_SAFE_INTEGER]),null);
   assert.equal(build(1,0,[0]),null);
 });
+
+test('profit margins round exact ties away from zero across currency scales',()=>{
+  const {explain}=require('../../src/services/ai-assist-profit-drivers');
+  for(const currencyDigits of [0,2,3,4]){
+    const unit=10**currencyDigits;
+    const data=(profit,revenue=20000)=>({currency:{currencyDigits},bills:1,revenue:revenue/unit,
+      cogs:(revenue-profit)/unit,gross_profit:profit/unit,net_profit:profit/unit});
+    for(const gross of [false,true]){
+      const stats=(a,b)=>explain(a,b,gross).presentations[0].stats;
+      assert.deepEqual(stats(data(201),data(-201))[3],[gross?'Gross margin':'Net margin','1.01% → -1.01%']);
+      assert.equal(stats(data(0),data(-1,30000))[3][1],'0.00% → 0.00%');
+      assert.equal(stats(data(0,0),data(1)).length,3);
+      assert.equal(stats(data(1),data(-20,-10)).length,3);
+    }
+  }
+});

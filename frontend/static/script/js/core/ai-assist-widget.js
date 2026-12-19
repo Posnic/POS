@@ -3014,10 +3014,10 @@ $(function () {
             const stats=rows.at(-1).slice(1).map((value,n)=>[table.columns[n+1],value.toFixed(digits)]);
             pairs.push({...chart,stats},{...table,rows,layout:'profitReconciliation',groupColumns:[1,2],currencyDigits:digits});
         }
-        return !pairs.length || consistentProfit({presentations:pairs,scope:reply.scope,explain_profit:true});
+        return !pairs.length || consistentProfit({presentations:pairs,scope:reply.scope,explain_profit:true},true);
     }
 
-    function consistentProfit(reply){
+    function consistentProfit(reply,review=false){
         const views=reply.presentations;
         if(['business_review','business_health'].includes(reply.intent) && Array.isArray(views))
             return consistentReview(reply);
@@ -3065,6 +3065,35 @@ $(function () {
             if(total[1]!==bridge.start || total[2]!==bridge.end ||
                 !balances.every((n,k)=>n===BigInt(minor(total[k+1]))) ||
                 !total.slice(1).every((n,k)=>chart.stats[k]?.[1]===n.toFixed(digits)))return false;
+            // Business reviews synthesize a different three-metric summary.
+            if(!review && (reply.explain_profit || chart.stats.length>3 || chart.columns[1].startsWith('Profit impact'))){
+                const basis=total[0]==='Net profit'?'Net':total[0]==='Gross profit'?'Gross':null;
+                if(!basis || (basis==='Gross' && chart.rows.length!==2) ||
+                    chart.columns[0]!=='Component' || chart.columns[1]!=='Profit impact ('+bridge.unit+')' ||
+                    table.columns.join('|')!=='Component|Previous|Current|Impact' ||
+                    chart.stats[0][0]!=='Previous '+total[0].toLowerCase() ||
+                    chart.stats[1][0]!=='Current '+total[0].toLowerCase() || chart.stats[2][0]!=='Change')return false;
+                if(reply.explain_profit){
+                    const labels=['Sales before tax','Cost of goods sold'];
+                    if(table.rows[2][0]==='Damaged returns')labels.push('Damaged returns');
+                    if(reply.includes_cash_book)labels.push('Operating expenses');
+                    if(reply.comparison_metric!==(basis==='Gross'?'gross_profit':'profit') ||
+                        labels.length!==chart.rows.length || labels.some((name,i)=>table.rows[i][0]!==name))return false;
+                }
+                const revenue=table.rows[0];
+                if(revenue[1]<=0 || revenue[2]<=0){
+                    if(chart.stats.length!==3)return false;
+                    continue;
+                }
+                const margin=k=>{
+                    const profit=BigInt(minor(total[k])),sales=BigInt(minor(revenue[k]));
+                    const scaled=(profit<0n?-profit:profit)*10000n;
+                    const rounded=scaled/sales+((scaled%sales)*2n>=sales?1n:0n);
+                    return (profit<0n && rounded?'-':'')+String(rounded/100n)+'.'+String(rounded%100n).padStart(2,'0')+'%';
+                };
+                if(chart.stats.length!==4 || chart.stats[3]?.[0]!==basis+' margin' ||
+                    chart.stats[3][1]!==margin(1)+' → '+margin(2))return false;
+            }
         }
         return true;
     }
