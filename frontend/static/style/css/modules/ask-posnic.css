@@ -3683,3 +3683,19 @@
 #ai-assist-chat .assist-pair-result :is(.assist-pair-name,span:first-of-type) { flex:1 0 100%; overflow-wrap:anywhere; }
 #ai-assist-chat .assist-pair-result strong { font-size:1.35em; }
 #ai-assist-chat .assist-pair-swap { justify-self:end; }
+
+/* The cash decision already names the confirmation. Keep the amount and
+   change visible in a short panel without shrinking the touch targets. */
+@container (max-height: 480px) {
+    #ai-assist-chat .assist-taking-cash:has(.assist-cash-tender input:enabled) + .assist-payment-question {
+        position:absolute;
+        width:1px;
+        height:1px;
+        margin:0;
+        overflow:hidden;
+        clip-path:inset(50%);
+    }
+    #ai-assist-chat .assist-taking-cash .assist-cash-tender { margin-top:4px; row-gap:4px; }
+    #ai-assist-chat .assist-taking-cash { margin-bottom:0; padding-bottom:4px; }
+    #ai-assist-chat .assist-cash-decision { margin-top:4px; }
+}

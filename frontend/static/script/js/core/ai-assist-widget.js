@@ -8390,6 +8390,7 @@ $(function () {
         }
         const dismiss=(keepStatus=false)=>{
             card.children('.assist-draft-badge,.assist-draft-changes').remove();
+            reflow?.disconnect();
             returnNotice?.remove();card.removeClass('assist-taking-cash');if(!keepStatus)paymentStatus.remove();editor?.remove();cashControls.remove();card.children('table,.assist-receipt-totals').prop('hidden',false);tools.remove();prompt.remove();choices.remove();if(pendingCash?.id===key)pendingCash=null;};
         function editCart(add,quantityChange){
             if(editor||busy||revision!==turn)return;
@@ -9122,6 +9123,13 @@ $(function () {
             else if (top < area.top + 8 && end - top <= room)
                 feed[0].scrollTop += Math.floor(Math.max(delta,top - area.top - 8));
         }
+        // Resizing the chat or rotating the till can change the visible feed
+        // without firing another input event. Leave item review scroll alone.
+        const reflow=typeof ResizeObserver==='function'?new ResizeObserver(()=>{
+            if(document.activeElement===received[0] && !selecting && !busy)revealPayment();
+            else reflow.disconnect();
+        }):null;
+        received.on('focus',()=>reflow?.observe(feed[0])).on('blur',()=>reflow?.disconnect());
         received.on('focus input',revealPayment);
         requestAnimationFrame(revealPayment);
         function suspend(){

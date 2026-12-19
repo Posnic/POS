@@ -19063,11 +19063,11 @@ if(process.env.ASSIST_QUEUE_ROOT)for(const width of [320,390,768,1440])test('que
   fs.writeFileSync(prefix+'.json',JSON.stringify({width,waiting,paused:paused.length,complete,errors,scans},null,2));
 });
 
-async function openReviewWidget(t,width,dir,prompt,buttonLabel='Preview full refund',height=920,zoom){
-  const dashboardStyles=process.env.ASSIST_SECTION_PROOF || process.env.ASSIST_BUDGET_EDITOR || process.env.ASSIST_TASK_REVIEW || process.env.ASSIST_ZOOM_REVIEW ||
+async function openReviewWidget(t,width,dir,prompt,buttonLabel='Preview full refund',height=920,zoom,sharedBrowser){
+  const dashboardStyles=sharedBrowser || process.env.ASSIST_SECTION_PROOF || process.env.ASSIST_BUDGET_EDITOR || process.env.ASSIST_TASK_REVIEW || process.env.ASSIST_ZOOM_REVIEW ||
     process.env.ASSIST_CHECKOUT_THEMES || process.env.ASSIST_CHECKOUT_VIDEO || process.env.ASSIST_LIVE_PAINT;
-  const browser=await require('puppeteer').launch({...(zoom?{enableExtensions:[zoom.extension]}:{}),headless:true,executablePath:process.env.ASSIST_BROWSER_BIN||undefined,pipe:true});
-  t.after(()=>browser.close());
+  const browser=sharedBrowser || await require('puppeteer').launch({...(zoom?{enableExtensions:[zoom.extension]}:{}),headless:true,executablePath:process.env.ASSIST_BROWSER_BIN||undefined,pipe:true});
+  if(!sharedBrowser)t.after(()=>browser.close());
   const page=await browser.newPage();
   page.setDefaultTimeout(18000);
   await page.setViewport(zoom?{width:1280,height:960}:{width,height});
@@ -47795,4 +47795,74 @@ test('category revenue with an explicit date range is not a cashier name',async(
   assert.equal(directory.salesRequest('Show sales by employee Rose').name,'Rose');
   const report=await post('ask',{question:'Show sales by category '+range});
   assert.equal(report.intent,'category_performance');
+});
+
+if(process.env.ASSIST_REFLOW)test('cash checkout reflows after resizing without losing the tender',async t=>{
+  const dir=process.env.ASSIST_REFLOW;
+  const source=fs.readFileSync(path.join(dir,'inputs.json'));
+  const {build,cases}=JSON.parse(source);
+  const seal=crypto.createHash('sha256').update(source).digest('hex');
+  assert.equal(seal,process.env.ASSIST_SEAL);
+  assert.equal(build,process.env.ASSIST_BUILD);
+  const log=path.join(dir,'records.jsonl');
+  fs.writeFileSync(log,'',{flag:'wx'});
+  const customer=(await db.collection('customers').insertOne({...scope,name:'Walk-in'})).insertedId;
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,roundOff:false,
+    cash_register_enable:false,register:[],stock_management:true,currency:'INR',currencyDigits:2}});
+  const browser=await require('puppeteer').launch({pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN});
+  t.after(()=>browser.close());
+  const field='.assist-cash-tender input',pay='.assist-cash-choices [data-pending-change]';
+  for(const c of cases){
+    const sku=await item('RF'+c.id,{name:c.name,selling_price:c.price,available_quantity:50,tax_type:'inclusive'});
+    const snapshot=async()=>({
+      stock:(await db.collection('items').findOne({_id:sku})).available_quantity,
+      bills:await db.collection('sales').find({...scope,'items.item_id':{$in:[sku,String(sku)]}},
+        {projection:{sales_id:1,sales_total:1,cash_received:1,change_due:1,payment_status:1}}).toArray(),
+      moves:await db.collection('stocklogs').find({view_item_id:sku},{projection:{opening_balance:1,closing_balance:1}}).toArray()
+    });
+    const before=await snapshot();
+    const context=await browser.createBrowserContext();
+    const {page}=await openReviewWidget(t,c.start,dir,c.question,false,870,null,context);
+    await page.waitForSelector(field,{visible:true});
+    await page.click(field);
+    await page.type(field,String(c.method==='cash'?c.cash:1));
+    await page.setViewport({width:c.width,height:c.height});
+    await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(()=>done())))));
+    const measureState=()=>page.evaluate(({field,pay})=>{
+      const measure=selector=>{
+        const el=document.querySelector(selector),r=el.getBoundingClientRect();
+        const x=r.x+r.width/2;
+        return {x:r.x,y:r.y,w:r.width,h:r.height,visible:[r.top+3,r.bottom-3].every(y=>el.contains(document.elementFromPoint(x,y))),
+          text:el.value||el.textContent,disabled:el.disabled};
+      };
+      const card=document.querySelector('.assist-taking-cash');
+      return {active:document.activeElement===document.querySelector(field),field:measure(field),change:measure('.assist-cash-tender output'),
+        total:measure('.assist-taking-cash .assist-receipt-totals strong:last-child'),exact:measure('[data-exact-cash]'),confirm:measure(pay),overflow:card.scrollWidth-card.clientWidth};
+    },{field,pay});
+    const initial=await measureState();
+    if(c.method==='exact'){
+      const {x,y,w,h}=initial.exact;
+      await page.mouse.click(x+w/2,y+h/2);
+    }else if(c.method==='correct'){
+      await page.keyboard.down('Control');
+      await page.keyboard.press('a');
+      await page.keyboard.up('Control');
+      await page.keyboard.type(String(c.cash));
+    }
+    const state=await measureState();
+    const file='checkout-'+c.id+'.png';
+    await page.screenshot({path:path.join(dir,file)});
+    const pending=await snapshot();
+    if(Number(state.field.text)===c.cash && state.total.visible && state.confirm.visible && !state.confirm.disabled && state.active && state.change.visible && state.field.visible){
+      const {x,y,w,h}=state.confirm;
+      await page.mouse.click(x+w/2,y+h/2);
+      await page.waitForSelector('.assist-sale-saved',{visible:true});
+    }
+    const after=await snapshot();
+    const events=await page.evaluate(()=>window.events.filter(e=>e.question||e.route.endsWith('/confirm')).map(e=>({
+      route:e.route,status:e.status,question:e.question,answer:e.response?.answer,summary:e.response?.receipt_summary,sale:e.response?.sales_id
+    })));
+    fs.appendFileSync(log,JSON.stringify({id:c.id,build,seal,file,initial,state,events,before,pending,after})+'\n');
+    await context.close();
+  }
 });
