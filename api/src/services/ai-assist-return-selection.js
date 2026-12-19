@@ -38,7 +38,7 @@ const entireReceipt=Symbol('entire receipt');
 // may omit any of these or mistake a request to change a sale for a lookup.
 const spanishReceipt = /^(?:(?:la última (?:factura|venta|transacción)|el último (?:recibo(?: emitido)?|comprobante(?: de venta)?))|(?:la (?:factura|venta|transacción)|el recibo) más reciente)$/u;
 const spanishReturn = /^¿?(?:(?:puedes|podrías) )?(?:prepara[rs]?|procesa[rs]?|gestiona[rs]?|realiza[rs]?) (?:un |una |el |la )?(?:devolución (?:completa|íntegra|total)|reembolso (?:completo|íntegro|total)) (?:de|por|para) (?:todos los (?:artículos|productos) de )?(.+)$/u;
-const hinglishReturn = /^(?:(?:arre |are )?(?:bhai|yaar),? )?(?:last|latest|previous|pichle|pichhle) (?:sales? receipt|bill|receipt|sale|invoice) (?:ke (?:saare|sare|sab|sabhi) (?:items?|products?) ka |ka )(?:full|poora|pura) (?:refund|paisa wapas|paise wapas) (?:(?:taiyaar|tayyar|taiyar|tayar|karne ka arrangement) )?(?:karo|kar do)$/u;
+const hinglishReturn = /^(?:(?:arre |are )?(?:bhai|yaar),? )?(?:last|latest|previous|pichle|pichhle) (?:sales? receipt|bill|receipt|sale|invoice) (?:ke (?:saare|sare|sab|sabhi) (?:items?|products?|saaman|saman) ka |ka )(?:full|poora|pura) (?:refund|paisa wapas|paise wapas) (?:(?:taiyaar|tayyar|taiyar|tayar|karne ka arrangement) )?(?:karo|kar do)$/u;
 function localizedWholeReturn(question) {
   const text=question.normalize('NFC').toLowerCase().trim().replace(/\s+/gu,' ')
     .replace(/^"([^"]+)"$|^“([^”]+)”$/u,'$1$2').replace(/[.!?।]+$/u,'');

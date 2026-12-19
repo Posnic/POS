@@ -8559,6 +8559,9 @@ test('localized receipt lookups and editors stay scoped to the selected outlet',
       'Affiche le reçu le plus récent','सबसे हाल की रसीद दिखाओ','Mostre o último recibo de venda',
       'Sabse recent bill dikha do',
       'Open the latest invoice regardless of print status',
+      'Zeige mir die letzte Verkaufsrechnung mit allen Angaben',
+      'Mostre o comprovante mais recente da venda incluindo os detalhes',
+      'கடைசியா ரெக்கார்ட் ஆன விற்பனை ரசீதை காட்டுங்கள், விவரங்களும் சேர்த்து',
       'Show me the last receipt, printed or not, with all details',
       'सबसे नए बिल का विवरण दिखाएँ', 'Mujhe sabse nayi sales ki receipt dikha do',
       'கடைசியா பதிவு செய்த விற்பனை ரசீதை காட்டுங்கள்',
@@ -8585,6 +8588,28 @@ test('localized receipt lookups and editors stay scoped to the selected outlet',
   assert.equal(stock.find(x=>x._id.equals(milk)).available_quantity,9);
   const finalEffects=await effects();
   assert.deepEqual(finalEffects,originalEffects);
+});
+
+test('whole basket language binds every item and rejects qualifiers before review',async()=>{
+  const {reference}=require('../../src/services/ai-assist-receipts');
+  const {rows,sales,effects,originalEffects}=await seedReceiptReview();
+  for (const text of [
+    'सबसे नए बिल पर सारे सामान के लिए पूर्ण रिफंड करें',
+    'முந்தைய பில்லில் உள்ள அனைத்து ஐட்டங்களுக்கும் முழு ரீஃபண்ட் தயார் செய்யவும்',
+    'Pichle bill ke sab saaman ka pura refund kar do',
+    'Prepare el reembolso completo de todos los productos del último comprobante registrado',
+    'Préparez le remboursement intégral pour tout ce qui est sur le dernier reçu émis',
+    'Faça um reembolso integral de todos os produtos da última venda efetuada'
+  ]) {
+    for (const qualifier of [' except milk',' sauf thé',' if paid',' de ayer',' sem leite',' नहीं',' தவிர',' 50%'])
+      assert.ok(!reference(text+qualifier)?.selectAll,text+qualifier);
+    const result=await ask(text);
+    assert.equal(result.intent,'sale_return',text+' '+result.answer);
+    assert.equal(result.receipt_context,String(rows[1]._id));
+    assert.deepEqual(result.refund_request.selection.map(x=>x.quantity),[3,2]);
+  }
+  assert.deepEqual(await sales.find({}).sort({date:1}).toArray(),rows);
+  assert.deepEqual(await effects(),originalEffects);
 });
 
 test('whole merchandise money-back requests preview only eligible units and preserve receipt scope',async()=>{
@@ -49162,6 +49187,8 @@ test('distinct customer spending separates receipt value, guest sales and calend
   assert.deepEqual(await snapshot(),before);
   for (const q of ['How much did we sell yesterday across all payment types?',
     'What was the total turnover yesterday across all payment modes?',
+    'How much did we take in in total yesterday, all tenders included?',
+    'What were total sales yesterday combining all payment types?',
     'Quel était le total des ventes hier avec tous les moyens de paiement ?']) {
     const combined=await ask(q);
     assert.equal(combined.intent,'recorded_total',combined.answer);

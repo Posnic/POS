@@ -27,44 +27,50 @@ register(/(?:the )?(?:last|latest|previous|most recent|newest) (?:sales? receipt
 register(/(?:(?:सबसे )?हाल (?:के|की)|सबसे (?:हालिया|नया|नई|नए|नयी)|सबसे ताज़?ा|पिछली|(?:सबसे )?आखिरी) (?:बिक्री (?:(?:की|के|का) )?)?(?:रसीद|बिल)/, {
   view: /@(?: (?:के|का) (?:पूरा )?(?:विवरण|ब्योरा))? (?:दिखाओ|दिखाएं|दिखाएँ)(?: (?:उसके )?(?:सारे |सभी )?(?:विवरण|ब्योरे) के साथ)?/,
   editor: /(?:@ को (?:गलती )?सुधारने के लिए|(?:गलती )?सुधारने के लिए @ को) (?:खोलो|खोलें)/,
-  refund: /@ (?:पर|के) सभी (?:आइटम(?:्स)?|उत्पादों|सामान) के लिए (?:पूरा|पूर्ण) (?:रिफंड|रीफंड|रिफ़ंड) (?:तैयार )?(?:करो|करें)/,
+  refund: /@ (?:पर|के) (?:सभी|सारे|सब) (?:आइटम(?:्स)?|उत्पादों|सामान) के लिए (?:पूरा|पूर्ण) (?:रिफंड|रीफंड|रिफ़ंड) (?:तैयार )?(?:करो|करें)/,
 });
 register(/(?:sabse )?(?:latest|last|recent|pichle|naya|nayi|naye) (?:sales? (?:ka |ki )?)?(?:receipt|bill|invoice)/, {
   view: /(?:mujhe )?@ (?:dikhao|dikha do),?(?: (?:uske )?(?:(?:saare|sare|sabhi) )?details ke saath)?/,
   refund: /(?:sabhi|saare|sare) (?:items|cheezein|products) @ ki (?:full|puri) wapas karne ke liye (?:taiyaar|tayyar|taiyar) karo/,
 });
 register(/(?:கடைசி|முந்தைய|சமீபத்திய) (?:விற்பனை )?(?:ரசீதில்|ரசீட்டில்|ரசீத்ல|பில்லில்)/, {
-  refund: /@ (?:(?:உள்ள|இருக்குற|இருக்க) )?(?:அனைத்து|எல்லா) (?:பொருட்களுக்கும்|பொருளுக்கும்) முழு (?:திரும்ப தொகை தர|திரும்ப செலுத்துதலை|திருப்பிச் செலுத்தலை|ரீஃபண்ட்) தயார் (?:செய்யுங்க|செய்யவும்|பண்ணு|செஞ்சி வை)/,
+  refund: /@ (?:(?:உள்ள|இருக்குற|இருக்க) )?(?:அனைத்து|எல்லா) (?:பொருட்களுக்கும்|பொருளுக்கும்|ஐட்டங்களுக்கும்|ஐட்டம்களுக்கும்) முழு (?:திரும்ப தொகை தர|திரும்ப செலுத்துதலை|திருப்பிச் செலுத்தலை|ரீஃபண்ட்) தயார் (?:செய்யுங்க|செய்யவும்|பண்ணு|செஞ்சி வை)/,
 });
 register(/(?:கடைசி|முந்தைய|கடைசியா பதிவான|சமீபத்திய) பில்/, {
   view: /@லை (?:விவரம்|விவரங்களுடன்) (?:உடனே )?(?:காட்டு|காட்டுங்கள்)/,
   refund: /@லுக்கு முழு (?:தொகையையும்|தொகையும்) ரீஃபண்ட் செய்ய தயார் (?:செய்|செய்யவும்)/,
 });
-register(/(?:கடைசியா (?:பதிவான|பதிவு (?:செஞ்ச|செய்த))|கடைசி|முந்தைய|சமீபத்திய) (?:(?:சேல்ஸ்|விற்பனை) )?ரசீதை/, {
-  view: /@ (?:காட்டு|காட்டுங்கள்)(?:,? அதுல (?:இருக்க )?எல்லா விவரமும் (?:இருக்கணும்|சொல்லு))?/,
+register(/(?:கடைசியா (?:பதிவான|பதிவு (?:செஞ்ச|செய்த)|ரெக்கார்ட் ஆன)|கடைசி|முந்தைய|சமீபத்திய) (?:(?:சேல்ஸ்|விற்பனை) )?ரசீதை/, {
+  view: /@ (?:காட்டு|காட்டுங்கள்)(?:,? (?:அதுல (?:இருக்க )?எல்லா விவரமும் (?:இருக்கணும்|சொல்லு)|(?:அதோட )?விவரங்களும் சேர்த்து))?/,
 });
 register(/(?:el último (?:comprobante(?: de venta)?|recibo|ticket de venta)|el (?:recibo|comprobante|ticket) de venta más reciente)/, {
   view: /(?:muéstrame|muestra|abre|ver|preséntame) @(?: (?:(?:junto )?con|incluyendo) (?:(?:todos )?(?:sus |los )?detalles|toda la información(?: detallada)?))?/,
   editor: /(?:por favor,? )?(?:abre|abrir) @ para (?:corregir|arreglar|rectificar) (?:un|el) error/,
 });
-register(/(?:último (?:recibo|comprobante|ticket)(?: de venta)?|(?:recibo|comprobante|ticket) de venta más reciente)/, {
+register(/(?:último (?:recibo|comprobante|ticket)(?: de venta)?(?: emitido| registrado)?|(?:recibo|comprobante|ticket) de venta más reciente)/, {
   refund: /(?:prepara|prepare|procesa|procese) (?:(?:una|la) devolución (?:completa|total|íntegra)|(?:un|el) reembolso (?:completo|total|íntegro)) de todos los (?:artículos|productos) (?:del|en el) @/,
 });
-register(/(?:dernier (?:ticket(?: de caisse)?|reçu)|(?:ticket(?: de caisse)?|reçu) le plus récent)/, {
+register(/(?:dernier (?:ticket(?: de caisse)?|reçu)(?: enregistré| émis)?|(?:ticket(?: de caisse)?|reçu) le plus récent)/, {
   editor: /(?:veuillez ouvrir|ouvre|ouvrez) le @ (?:afin que je puisse|pour) (?:corriger|rectifier) (?:une |l')erreur/,
   view: /(?:affiche|montre|ouvrez|ouvre) le @(?: avec (?:tous )?les détails)?/,
-  refund: /(?:prépare|effectue|préparez) (?:un |le )?remboursement (?:complet|intégral) (?:pour tous les articles |de tous les produits )?du @/,
+  refund: /(?:prépare|effectue|préparez) (?:un |le )?remboursement (?:complet|intégral) (?:(?:pour tous les articles |de tous les produits )?du|pour tout ce qui (?:est )?sur le) @/,
 });
-register(/(?:letzten|neuesten|aktuellsten|zuletzt ausgestellten) (?:kassenzettel|kassenbon|verkauf|verkaufsbeleg|bon|zettel)/, {
-  view: /(?:bitte )?(?:zeig|zeige|öffne) (?:mir )?den @(?: (?:mit|inklusive) (?:allen |sämtlicher |aller )?(?:details|einzelheiten|angaben))?/,
+const germanReceipt = /(?:letzten|neuesten|aktuellsten|zuletzt ausgestellten) (?:kassenzettel|kassenbon|verkauf|verkaufsbeleg|bon|zettel)/;
+const germanInvoice = /(?:letzte|neueste|aktuellste|zuletzt ausgestellte) verkaufsrechnung/;
+for (const [article, noun] of [['den', germanReceipt], ['die', germanInvoice]]) {
+  register(new RegExp(article + ' ' + noun.source), {
+    view: /(?:bitte )?(?:zeig|zeige|öffne) (?:mir )?@(?: (?:mit|inklusive) (?:allen |sämtlicher |aller )?(?:details|einzelheiten|angaben))?/,
+  });
+}
+register(germanReceipt, {
   editor: /(?:mach(?:e)? den @ zum (?:ändern|bearbeiten) auf(?:,? ich muss (?:einen|den) fehler (?:korrigieren|berichtigen))?|(?:öffne|zeige?|(?:öffnen|zeigen) sie) (?:mir |bitte )?den @,? um (?:einen|den) fehler zu (?:korrigieren|berichtigen))/,
   refund: /(?:erstelle|veranlasse|stell|stelle) eine (?:volle|vollständige|komplette) (?:rückbuchung|rückerstattung|rückzahlung) für (?:alle|sämtliche) artikel des @s(?: sicher| bereit)?/,
 });
-register(/(?:última venda|venda mais recente)/, {
+register(/(?:última venda(?: registrada| efetuada)?|venda mais recente)/, {
   refund: /(?:faz|faça|prepara|prepare|processe) (?:o |um )?(?:estorno|reembolso) (?:completo|integral) de todos os (?:itens|produtos) da @/,
 });
-register(/(?:último (?:comprovante|recibo|cupom(?: fiscal)?)(?: de venda| registrado| emitido| que saiu)?|cupom(?: fiscal)? mais recente)/, {
-  view: /(?:mostra|mostre|exiba|abre|abra) o @,?(?: com (?:todos )?os detalhes)?/,
+register(/(?:último (?:comprovante|recibo|cupom(?: fiscal)?)(?: de venda| registrado| emitido| que saiu)?|(?:recibo|comprovante|cupom(?: fiscal)?) mais recente(?: da venda)?)/, {
+  view: /(?:mostra|mostre|exiba|abre|abra) o @,?(?: (?:com|incluindo) (?:todos )?os detalhes)?/,
   editor: /(?:abre|abra) o @ (?:para|pra) (?:eu )?corrigir (?:um|o) erro/,
   refund: /(?:faz|faça|prepara|prepare|processe) (?:o |um )?(?:estorno|reembolso) (?:completo|integral) (?:de todos os (?:itens|produtos) do|de tudo no) @/,
 });

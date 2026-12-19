@@ -74,10 +74,10 @@ function combinedSales(question) {
     const subject=text.slice(0,inclusive.index);
     return /^(?:(?:c'était combien|quel (?:est|était)|montre(?:-moi)?) )?(?:le )?(?:total des ventes|chiffre d'affaires|montant total des ventes) (?:hier|aujourd'hui)$/.test(subject);
   }
-  const scope=/,? (?:(?:from|across|including|with) )?(?:all (?:payment (?:methods|types|modes)|tenders)|every (?:payment (?:method|type|mode)|tender))(?: combined)?$/.exec(text);
+  const scope=/,? (?:(?:from|across|including|combining|with) )?(?:all (?:payment (?:methods|types|modes)|tenders)|every (?:payment (?:method|type|mode)|tender))(?: combined| included)?$/.exec(text);
   if (!scope) return false;
   const measure=text.slice(0,scope.index).replace(/(?: for)? (?:today|yesterday|(?:this|last) (?:week|month|year))(?: in total| total)?$/,'');
-  return /^how much (?:did )?we (?:sell|take in|ring up)$/.test(measure) ||
+  return /^how much (?:did )?we (?:sell|take in|ring up)(?: in total)?$/.test(measure) ||
     /^(?:(?:what(?: is| was| were|['’]s)|show(?: me)?|give me) )?(?:the |our )?(?:total|combined|overall) (?:sales(?: amount)?|revenue|turnover)$/.test(measure);
 }
 
