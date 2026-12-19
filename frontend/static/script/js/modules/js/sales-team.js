@@ -182,7 +182,11 @@ PosnicPro.salesTeam = (function () {
     ctx.fillStyle = "#536078";
     ctx.font = "26px sans-serif";
     ctx.fillText("Scan at checkout", 360, 853);
-    download(canvas.toDataURL("image/png"), "sales-badge-" + person.code + ".png");
+    const png = await new Promise(resolve => canvas.toBlob(resolve, "image/png"));
+    if (!png) throw new Error("Could not create the badge. Try again.");
+    const url = URL.createObjectURL(png);
+    download(url, "sales-badge-" + person.code + ".png");
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
   }
   function fields(method, p = {}) {
     const num = (k, t, d = 0, max = 100000000) =>
