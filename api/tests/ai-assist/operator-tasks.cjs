@@ -2,6 +2,30 @@
 'use strict';
 const assert=require('node:assert/strict');
 const path=require('node:path'), fs=require('node:fs');
+const {PNG}=require('pngjs');
+const {contrast}=require('./handset-contrast.cjs');
+
+// Compare identical focused frames with and without the outline. A solid
+// outline can still disappear when a primary action uses white text.
+async function focusPixels(page,frame,geometry){
+  const sheet=await page.addStyleTag({content:'#ai-assist-chat :focus {outline-color:transparent!important}'});
+  try{
+    const on=PNG.sync.read(frame), off=PNG.sync.read(await page.screenshot());
+    const scale=on.width/await page.evaluate(()=>innerWidth);
+    let pixels=0;
+    const {left,start,width,height}=geometry;
+    for(let y=Math.max(0,Math.floor((start-6)*scale));y<Math.min(on.height,(start+height+6)*scale);y++){
+      for(let x=Math.max(0,Math.floor((left-6)*scale));x<Math.min(on.width,(left+width+6)*scale);x++){
+        const i=(y*on.width+x)*4;
+        if(contrast(on.data.subarray(i,i+3),off.data.subarray(i,i+3))>=3)pixels++;
+      }
+    }
+    return {pixels,minimum:Math.ceil(2*(width+height)*scale*scale)};
+  }finally{
+    await sheet.evaluate(node=>node.remove());
+    await sheet.dispose();
+  }
+}
 const tasks={
   quotation:['Create a quotation for 2 x CLOVE','Approve quotation','Quotation saved.'],
   quotationDismiss:['Create a quotation for 2 x CLOVE','Cancel','Review cancelled.'],
@@ -84,7 +108,7 @@ async function run({page,panel,dir,name,width,db,scope,sku,audit}){
       const box=root.getBoundingClientRect();
       const style=getComputedStyle(active);
       const feed=root.querySelector('.assist-feed').getBoundingClientRect();
-      const geometry={start:bounds.top,end:bounds.bottom,feedTop:feed.top,feedBottom:feed.bottom,
+      const geometry={left:bounds.left,start:bounds.top,end:bounds.bottom,feedTop:feed.top,feedBottom:feed.bottom,
         width:bounds.width,height:bounds.height,complete:!active.closest('.assist-feed')||
         (bounds.top>=feed.top-1&&bounds.bottom<=feed.bottom+1)};
       const audit=await axe.run(root,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']},resultTypes:['violations','incomplete']});
@@ -96,7 +120,12 @@ async function run({page,panel,dir,name,width,db,scope,sku,audit}){
         motion:root.getAnimations({subtree:true}).filter(a=>a.playState==='running').length};
     });
     result.scans.push({stage,...data});
-    await page.screenshot({path:path.join(dir,id+'-'+stage+'.png')});
+    const frame=await page.screenshot({path:path.join(dir,id+'-'+stage+'.png')});
+    if(stage==='review'){
+      const ring=await focusPixels(page,frame,data.geometry);
+      result.scans.at(-1).ring=ring;
+      assert.ok(ring.pixels>=ring.minimum,JSON.stringify(ring));
+    }
     await audit(name+'-'+stage);
   }
   try{
