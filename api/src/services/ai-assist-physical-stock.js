@@ -54,8 +54,24 @@ function reportedDamage(text) {
   return match ? {mode:'damage',value:match[1],goods:match[2]} : null;
 }
 
+// A count replaces the balance. Damage and loss remove the stated quantity.
+// Keep the unit with the request until the outlet item has been resolved.
+function labelledStock(q) {
+  const labelled=/^(?:(?:record|set|enter|save|log) )?((?:physical |stock |inventory )?count|stocktake|damage|loss)(?: for)? (sku [^\s:=]+)(?:\s*[:=]\s*|\s+(?:is|to)\s+)(\d+(?:\.\d{1,3})?)(?:\s+([\p{L}\p{M}]+))?$/iu.exec(q);
+  if(labelled){
+    const [,action,goods,value,unit]=labelled;
+    const mode=/^(damage|loss)$/i.test(action)?action.toLowerCase():'count';
+    return {mode,goods,value,unit};
+  }
+  const tail=/^(sku [^\s:=]+)\s*:\s*(\d+(?:\.\d{1,3})?)(?:\s+([\p{L}\p{M}]+))?\s+(lost|damaged|broken)$/iu.exec(q);
+  if(tail)return {mode:/^lost$/i.test(tail[4])?'loss':'damage',goods:tail[1],value:tail[2],unit:tail[3]};
+  return null;
+}
+
 function parse(text){
   const q=text.trim().replace(/^(?:(?:please|can you|could you)\s+)*/i,'').replace(/[.?!]$/,'');
+  const labelled=labelledStock(q);
+  if(labelled)return labelled;
   const reported=reportedDamage(q);
   if(reported)return reported;
   const damage=/^(?:record|adjust|mark|report|remove|write off|log)\s+(?:(damaged?|lost|loss)(?:\s+stock)?(?:\s+of)?\s+)?(\d+(?:\.\d{1,3})?)\s+(.+?)(?:\s+(?:as\s+)?(damaged|lost))?$/i.exec(q);
@@ -162,7 +178,9 @@ async function fromChat(req,text,prefs){
   const quantity=Math.round(Number(value)*1000);
   if(!Number.isSafeInteger(quantity)||quantity>999999999||(mode!=='count'&&!quantity))
     return prompt('Check the quantity. Use up to three decimal places.');
-  const selector=goods.replace(/^(?:units?|items?) of /i,'').trim();
+  const measured=/^([\p{L}\p{M}]+)\s+of\s+((?:sku|barcode|plu)\s+.+)$/iu.exec(goods);
+  const unit=order.unit || (measured && !/^(?:units?|items?)$/i.test(measured[1]) ? measured[1] : null);
+  const selector=measured ? measured[2] : goods.replace(/^(?:units?|items?) of /i,'').trim();
   const code=/^(?:sku|barcode|plu)\s+(.+)$/i.exec(selector);
   const selected=req.body?.stock_selection;
   const changed=()=>prompt('The selected product changed. Search again before reviewing stock.');
@@ -178,6 +196,8 @@ async function fromChat(req,text,prefs){
     selected.unit!==(p.unit||'units')))return changed();
   if(rows.length!==1||!p.name||p.branch_access?.some(b=>String(b.branch_id)!==String(c.branchId)))
     return prompt('Choose a single tracked product at this outlet by exact name or SKU.');
+  if(unit && unit.toLowerCase()!==String(p.unit||'units').trim().toLowerCase())
+    return prompt('This item is stocked in '+(p.unit||'units')+'. Enter the quantity in that unit.');
   const before=Math.round(Number(p.available_quantity)*1000);
   if (p.available_quantity==null||String(p.available_quantity).trim()===''||!Number.isSafeInteger(before))
     return prompt('Check this product’s current balance in Items first.');

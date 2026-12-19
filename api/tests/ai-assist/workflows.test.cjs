@@ -19105,7 +19105,8 @@ async function openReviewWidget(t,width,dir,prompt,buttonLabel='Preview full ref
     window.PosnicPro={i18n:{t:(_,fallback)=>fallback},local:{get:k=>k==='branch_id_set'?outlet:null},
       request:async(o,ok,fail)=>{
         const delivery=o.url.startsWith('ask-posnic/deliveries/');
-        if(!delivery && !(o.method==='GET' && /^ask-posnic\/documents\/[a-f0-9]{24}\?revision=[^&]+&chunk=\d+&source_version=[a-f0-9]{64}$/.test(o.url)) && !/^ask-posnic\/actions\/[a-f0-9]{24}(?:\/resume)?$/.test(o.url) && !(o.method==='POST' && /^ask-posnic\/actions\/[a-f0-9]{24}\/cancel$/.test(o.url)) && !o.url.startsWith('ask-posnic/actions?') && !o.url.startsWith('ask-posnic/cash-sales/') && !o.url.startsWith('ask-posnic/catalog/') && !o.url.startsWith('ask-posnic/history') && !o.url.startsWith('ask-posnic/reviews/') && !o.url.startsWith('ask-posnic/receipts/') && !['ask-posnic/checkout/preview','ask-posnic/purchases/search','ask-posnic/reports/item-options','ask-posnic/reports/product-ranking','ask-posnic/reports/catalog','ask-posnic/expenses/decision','ask-posnic/reports/payment-reminders/verify','ask-posnic/reports/purchase-review','ask-posnic/reports/sales','ask-posnic/reports/supplier-prices','ask-posnic/access','ask-posnic/access?check=revision','ask-posnic/ask','ask-posnic/invoices/payment','ask-posnic/quotes/invoice','ask-posnic/actions/draft','ask-posnic/actions/confirm'].includes(o.url))
+        const stockDecision=o.method==='POST' && /^ask-posnic\/physical-stock\/[a-f0-9]{64}\/(?:confirm|cancel)$/.test(o.url);
+        if(!stockDecision && !delivery && !(o.method==='GET' && /^ask-posnic\/documents\/[a-f0-9]{24}\?revision=[^&]+&chunk=\d+&source_version=[a-f0-9]{64}$/.test(o.url)) && !/^ask-posnic\/actions\/[a-f0-9]{24}(?:\/resume)?$/.test(o.url) && !(o.method==='POST' && /^ask-posnic\/actions\/[a-f0-9]{24}\/cancel$/.test(o.url)) && !o.url.startsWith('ask-posnic/actions?') && !o.url.startsWith('ask-posnic/cash-sales/') && !o.url.startsWith('ask-posnic/catalog/') && !o.url.startsWith('ask-posnic/history') && !o.url.startsWith('ask-posnic/reviews/') && !o.url.startsWith('ask-posnic/receipts/') && !['ask-posnic/checkout/preview','ask-posnic/purchases/search','ask-posnic/reports/item-options','ask-posnic/reports/product-ranking','ask-posnic/reports/catalog','ask-posnic/expenses/decision','ask-posnic/reports/payment-reminders/verify','ask-posnic/reports/purchase-review','ask-posnic/reports/sales','ask-posnic/reports/supplier-prices','ask-posnic/access','ask-posnic/access?check=revision','ask-posnic/ask','ask-posnic/invoices/payment','ask-posnic/quotes/invoice','ask-posnic/actions/draft','ask-posnic/actions/confirm'].includes(o.url))
           return ok({type:'success',data:{}});
         const res=await fetch('/api/'+o.url,{method:o.method,body:o.data,headers:{authorization:'Bearer '+token,'x-branch-id':outlet,'content-type':'application/json'}});
         const json=await res.json();
@@ -47235,4 +47236,104 @@ test('variant options across turns reach a saved family at '+width,async t=>{
   const rows=variants.map(v=>[v.variant_value,v.selling_price,v.available_quantity]);
   assert.deepEqual(rows,['S / Red','S / Blue','M / Red','M / Blue'].map(v=>[v,50,0]));
   fs.writeFileSync(path.join(dir,'Family-'+width+'.json'),JSON.stringify({width,question,rows}));
+});
+
+test('stocktake and write-off quantities bind to the exact SKU and stocking unit',async()=>{
+  const id=await item('RICE-7',{name:'Rice',unit:'kg',item_weight_machine_based:true});
+  await item('BOX-7',{name:'Box',unit:'pcs'});
+  const questions=[
+    ['Stocktake SKU RICE-7: 4.125 kg','count',4125],
+    ['Physical count for SKU RICE-7 is 4.125 kg','count',4125],
+    ['I counted 4.125 kg of SKU RICE-7','count',4125],
+    ['Set stock count for SKU RICE-7 to 0 kg','count',0],
+    ['Record loss of 1.25 kg of SKU RICE-7','loss',1250],
+    ['Write off 1.25 kg of SKU RICE-7 as damaged','damage',1250],
+    ['Record damage for SKU RICE-7: 1.25 kg','damage',1250],
+    ['SKU RICE-7: 1.25 kg lost','loss',1250]
+  ];
+  const evidence=[];
+  for(const [question,mode,quantity] of questions){
+    const r=await ask(question);
+    const snap=r.stock_snapshot;
+    evidence.push({question,mode,quantity,answer:r.answer,snap});
+    if(r.stock_review)await post('physical-stock/'+r.stock_review+'/cancel');
+  }
+  if(process.env.ASSIST_STOCK_WORDS)fs.writeFileSync(process.env.ASSIST_STOCK_WORDS,JSON.stringify(evidence,null,2));
+  for(const {question,mode,quantity,snap} of evidence){
+    assert.ok(snap,question);
+    assert.deepEqual([snap.itemId,snap.mode,snap.quantity,snap.after],[String(id),mode,quantity,mode==='count'?quantity:10000-quantity]);
+  }
+  for(const question of ['Stocktake SKU BOX-7: 2.5 pcs','Stocktake SKU RICE-7: 4 lb','Record loss of 2 g of SKU RICE-7','Stocktake SKU RICE-7: 3.0001 kg',
+    'SKU RICE-7: 2 kg lost tomorrow','Record damage for SKU RICE-7: -1 kg']){
+    assert.equal((await ask(question)).stock_review,undefined,question);
+  }
+  assert.equal((await db.collection('items').findOne({_id:id})).available_quantity,10);
+  assert.equal(await db.collection('stocklogs').countDocuments(scope),0);
+});
+if(process.env.ASSIST_BALANCE_TRIAL)test('sealed inventory trial reconciles measured counts, losses and cancelled reviews',async()=>{
+  const folder=process.env.ASSIST_BALANCE_TRIAL;
+  const source=fs.readFileSync(path.join(folder,'inputs.json'));
+  const seal=crypto.createHash('sha256').update(source).digest('hex');
+  assert.equal(seal,process.env.ASSIST_SEAL);
+  const {build,cases}=JSON.parse(source);
+  assert.equal(build,process.env.ASSIST_BUILD);
+  const file=path.join(folder,'records.jsonl');
+  fs.writeFileSync(file,'',{flag:'wx'});
+  const users=db.collection('users');
+  const template=await users.findOne({_id:owner});
+  const items=db.collection('items');
+  for(const c of cases){
+    const actor=new ObjectId(),bearer=jwt.sign({id:String(actor)},secret,{expiresIn:'1h'});
+    await users.insertOne({...template,_id:actor});
+    const source=await item(c.sku,{name:c.name,unit:c.unit,available_quantity:c.open/1000,item_weight_machine_based:c.weighed});
+    const remote=await item(c.sku,{name:c.name,unit:c.unit,branch_id:otherBranch,available_quantity:73});
+    const original=await items.findOne({_id:remote});
+    const snapshot=async()=>{
+      assert.deepEqual(await items.findOne({_id:remote}),original);
+      const row=await items.findOne({_id:source});
+      const entries=await db.collection('stocklogs').find({view_item_id:{$in:[source,remote]}}).sort({created_date:1}).toArray();
+      return {stock:row.available_quantity,remote:original.available_quantity,
+        journal:entries.map(e=>[e.reference,e.action,e.opening_balance,e.closing_balance,e.count,
+          String(e.branch_id)===String(branch)&&String(e.license)===String(scope.license)])};
+    };
+    const steps=[];
+    for(const {question,cancel} of c.actions){
+      const before=await snapshot();
+      const review=await post('ask',{question},{bearer});
+      assert.ok(review.stock_review,question+' '+review.answer);
+      const pending=await snapshot();
+      assert.deepEqual(pending,before);
+      const route='physical-stock/'+review.stock_review+'/';
+      const approval={stock_snapshot:review.stock_snapshot};
+      const result=await post(route+(cancel?'cancel':'confirm'),cancel?{}:approval,{bearer});
+      const after=await snapshot();
+      const replay=await post(route+'confirm',approval,{bearer});
+      assert.deepEqual(await snapshot(),after);
+      steps.push({question,before,review,pending,route,result,after,replay});
+    }
+    fs.appendFileSync(file,JSON.stringify({id:c.id,actor,build,seal,steps,source})+'\n');
+  }
+});
+if(process.env.ASSIST_BALANCE_UI)for(const width of [320,390,768,1440])
+test('weighed inventory change is reviewed then posted once at '+width,async t=>{
+  const dir=process.env.ASSIST_BALANCE_UI;
+  const id=await item('RICE-7',{name:'Rice',unit:'kg',item_weight_machine_based:true});
+  const question='Write off 1.25 kg of SKU RICE-7 as damaged';
+  const {page,panel,audit}=await openReviewWidget(t,width,dir,question,false);
+  const button='.assist-adjustment .assist-transfer-confirm';
+  await page.waitForSelector(button,{visible:true});
+  const balance=async()=>(await db.collection('items').findOne({_id:id})).available_quantity;
+  const before=await balance();
+  assert.equal(before,10);
+  await audit('stock-review');
+  await panel.screenshot({path:path.join(dir,'Balance-'+width+'-review.png')});
+  await page.click(button);
+  await page.waitForFunction(()=>document.querySelector('.assist-adjustment').innerText.includes('Stock log verified'));
+  await audit('stock-saved');
+  await panel.screenshot({path:path.join(dir,'Balance-'+width+'-saved.png')});
+  const after=await balance();
+  const rows=(await db.collection('stocklogs').find({...scope,view_item_id:id}).toArray()).map(r=>[r.action,r.opening_balance,r.closing_balance,r.count]);
+  assert.deepEqual(rows,[['damage',10,8.75,'-1.25']]);
+  assert.equal(after,8.75);
+  fs.writeFileSync(path.join(dir,'Balance-'+width+'.json'),JSON.stringify({width,question,before,after,rows}));
 });
