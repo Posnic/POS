@@ -2209,7 +2209,7 @@ PosnicPro.sales = {
         $('#tendered_discount').text($('#discount_sale_amount').text());
         $('#tendered_tax').text($('#tax').text());
         $('.tendered_total,#tendered_payment').text(saleNewTot.toFixed(2));
-        $('#tendered_amount').removeAttr('aria-invalid').val(saleNewTot.toFixed(2));
+        $('#tendered_amount').removeData('cash-edited').removeAttr('aria-invalid').val(saleNewTot.toFixed(2));
         PosnicPro.sales.showTenderStatus(0, saleNewTot);
         $('#tendered_balance').text('0.00');
         $('#render_amount').html('');
@@ -2780,7 +2780,7 @@ PosnicPro.sales = {
         }
         
         // Update tender amount
-        $('#tendered_amount').val(total.toFixed(2));
+        $('#tendered_amount').data('cash-edited', true).removeAttr('aria-invalid').val(total.toFixed(2));
         
         // Calculate return balance
         let billAmount = parseFloat($('#tendered_payment').text().replace(/,/g, '')) || 0;
@@ -3035,13 +3035,13 @@ PosnicPro.sales = {
             else icon = '<span class="mr-2" style="font-weight: bold;">' + currencySymbol + '</span>';
 
             return (
-                '<div class="col-lg-6 col-md-6 col-sm-12 mb-3">' +
-                '<div class="payment-method-card ' + (isActive ? 'payment-active' : '') + '" style="border: 2px solid ' + (isActive ? '#5f63f2' : '#e9ecef') + '; border-radius: 8px; padding: 12px; transition: all 0.3s ease;">' +
-                '<button type="button" class="btn btn-payment-method ' + activeClass + '" style="width:100%; min-width:0; white-space:normal; overflow-wrap:anywhere; font-weight: 600; border-radius: 6px; padding: 10px 20px; background: ' + (isActive ? '#5f63f2' : 'transparent') + '; color: ' + (isActive ? '#fff' : '#495057') + '; border: 2px solid ' + (isActive ? '#5f63f2' : '#dee2e6') + ';">' +
+                '<div class="mb-3" style="flex:1 1 9rem;min-width:0;padding-inline:5px">' +
+                '<div class="payment-method-card ' + (isActive ? 'payment-active' : '') + '" style="border: 2px solid ' + (isActive ? '#5f63f2' : '#e9ecef') + '; border-radius: 8px; padding: 8px;">' +
+                '<button type="button" id="' + inputId + '_label" class="btn btn-payment-method ' + activeClass + '" style="width:100%; min-width:0; white-space:normal; overflow-wrap:anywhere; font-weight: 600; border-radius: 6px; min-height:44px; padding: 8px 4px; background: ' + (isActive ? '#5f63f2' : 'transparent') + '; color: ' + (isActive ? '#fff' : '#495057') + '; border: 2px solid ' + (isActive ? '#5f63f2' : '#dee2e6') + ';">' +
                 '<input type="radio" class="payment_mode d-none" name="payment_mode" id="' + id + '" value="' + id + '">' +
                 icon + title +
                 '</button>' +
-                '<input type="number" class="form-control payment-amount-input mt-2" id="' + inputId + '" placeholder="₹ 0.00" value="' + (storedValue || '') + '" ' + disabledAttr + ' style="font-size: 18px; font-weight: 600; text-align: right; border: 1px solid #dee2e6; border-radius: 6px; padding: 12px;">' +
+                '<input type="number" class="form-control payment-amount-input mt-2" id="' + inputId + '" aria-labelledby="' + inputId + '_label" min="0" step="0.01" inputmode="decimal" placeholder="0.00" value="' + (storedValue || '') + '" ' + disabledAttr + ' style="font-size: 18px; font-weight: 600; text-align: right; border: 1px solid #dee2e6; border-radius: 6px; min-height:44px; padding: 6px;">' +
                 '</div>' +
                 '</div>'
             );
@@ -3107,7 +3107,7 @@ PosnicPro.sales = {
             });
             
             // Check if current total equals pay amount AND only one payment has value (full amount scenario)
-            let isFullAmountScenario = (Math.abs(allPaymentsTotal - payAmount) < 0.01) && (nonZeroPaymentCount === 1);
+            let isFullAmountScenario = (Math.round(allPaymentsTotal * 100) === Math.round(payAmount * 100)) && (nonZeroPaymentCount === 1);
             
             // Deactivate all buttons and cards
             $('.btn-payment-method').removeClass('active').css({
@@ -3121,7 +3121,6 @@ PosnicPro.sales = {
             // Only clear all inputs if it's a full amount scenario (switching from one full payment to another)
             if (isFullAmountScenario) {
                 $('.payment-amount-input').each(function() {
-                    $(this).data('programmatic-change', true);
                     $(this).val('0.00');
                 });
             }
@@ -3147,12 +3146,10 @@ PosnicPro.sales = {
             // Fill clicked input based on scenario
             if (isFullAmountScenario) {
                 // Full amount scenario: Fill with pay amount
-                $input.data('programmatic-change', true);
                 $input.val(payAmount.toFixed(2));
             } else {
                 // Partial payment scenario: Fill with remaining balance from pay amount
                 if (remainingBalance > 0) {
-                    $input.data('programmatic-change', true);
                     $input.val(remainingBalance.toFixed(2));
                 }
                 // If no remaining balance, keep current value (don't change)
@@ -3166,13 +3163,7 @@ PosnicPro.sales = {
 
         // --- Input change handler: Trigger validation when multipayment input changes ---
         $(document).off('input', '.payment-amount-input').on('input', '.payment-amount-input', function () {
-            // Skip if this is a programmatic change (from clicking payment button)
-            if ($(this).data('programmatic-change')) {
-                $(this).removeData('programmatic-change');
-                return;
-            }
-            
-            // Trigger validation to check if multipayment total matches Pay amount
+            // jQuery .val() does not emit input. Never skip the next cashier edit.
             PosnicPro.sales.initPaymentValidation();
         });
 
@@ -3461,9 +3452,8 @@ PosnicPro.sales = {
      *
      * Pay amount is zero on a settlement whenever the sale is flagged partial,
      * because the box is then filled from the sale's partial_balance - the
-     * money ALREADY taken, which on an unpaid table is nothing at all. Nothing
-     * here is a rounding or decimal problem: both sides are rounded to two
-     * places and compared with a 0.01 tolerance.
+     * money ALREADY taken, which on an unpaid table is nothing at all.
+     * Compare allocations in cents so even a one-cent mismatch is caught.
      *
      * So the cap is worked out once, here, and both places ask for it. The
      * stored sales_total is the last fallback on purpose: it is the very number
@@ -3480,21 +3470,26 @@ PosnicPro.sales = {
         return 0;
     },
 
-    initPaymentValidation: function () {
+    initPaymentValidation: function (submitting = false) {
         const totalAmount = parseFloat(PosnicPro.sales.extraDiscount.sale_new_tot) || 0;
         const payAmount = PosnicPro.sales.payableCap();
         const isPaid = $('#unpaid_payment_toggle').is(':checked');
         var sum = 0;
 
         if (typeof PosnicPro.sales.walletDebit === 'function') sum = PosnicPro.sales.walletDebit();
-        // Calculate sum from multipayment inputs
-        $('.payment-amount-input').each(function () {
-            let val = parseFloat($(this).val()) || 0;
-            sum += val;
+        const inputs = $('#payment_id .payment-amount-input');
+        const split = inputs.length > 0;
+        let invalid = false;
+        let cents = Math.round(sum * 100);
+        inputs.each(function () {
+            const value = Number(this.value);
+            const bad = this.validity?.badInput || value < 0 || !Number.isFinite(value) ||
+                Math.round(value * 100) / 100 !== value;
+            $(this).attr('aria-invalid', String(bad));
+            if (bad) invalid = true;
+            else cents += Math.round(value * 100);
         });
-
-        // Round to 2 decimal places to avoid floating point issues
-        sum = parseFloat(sum.toFixed(2));
+        sum = cents / 100;
         const payAmountRounded = parseFloat(payAmount.toFixed(2));
 
         /*
@@ -3507,28 +3502,40 @@ PosnicPro.sales = {
             return;
         }
 
-        // Always validate multipayment total against Pay amount
-        // Check if multipayment total exceeds Pay amount (with 0.01 tolerance)
-        if (sum > payAmountRounded + 0.01) {
-            PosnicPro.alert('error', 'Total payment (₹' + sum.toFixed(2) + ') cannot exceed Pay amount (₹' + payAmountRounded.toFixed(2) + ')');
-            $('#save_btn').prop('disabled', true);
-            return;
+        // The bill remains the sum of all tenders. Only the Cash tile
+        // determines physical change, even when a different tile has focus.
+        const field = $('#tendered_amount');
+        if (split && field.length && !submitting && isPaid) {
+            const cash = Number(PosnicPro.sales.getPaymentObject().Cash || 0);
+            const due = cash.toFixed(2);
+            $('#tendered_payment_method').text(PosnicPro.i18n.t('lang_cash_title', 'Cash'));
+            if ($('#tendered_payment').text() !== due) {
+                $('#tendered_payment').text(due);
+                if (!field.data('cash-edited')) field.val(due);
+                const received = cash > 0 ? Number(field.val()) : 0;
+                const amount = Number.isFinite(received) && received > 0 ? received : 0;
+                $('#tendered_balance').text((Math.max(0, Math.round(amount * 100) - Math.round(cash * 100)) / 100).toFixed(2));
+                PosnicPro.sales.showTenderStatus(amount, cash);
+                if (amount >= cash) field.removeAttr('aria-invalid');
+                if (!field.data('cash-edited')) PosnicPro.sales.calculateDenominations(amount);
+            }
         }
 
-        // If multipayment total < Pay amount (with 0.01 tolerance), disable save only if Paid toggle is ON
-        if (isPaid && sum < payAmountRounded - 0.01) {
-            let remaining = (payAmountRounded - sum).toFixed(2);
-            $('#return_balance_amount').text(remaining);
+        const remaining = Math.round(payAmountRounded * 100) - cents;
+        if (invalid || remaining < 0 || (isPaid && remaining > 0)) {
+            $('#return_balance_amount').text(invalid ? '—' : (remaining / 100).toFixed(2));
+            if (!invalid && remaining < 0) {
+                PosnicPro.alert('error', 'Total payment (' + sum.toFixed(2) + ') cannot exceed Pay amount (' + payAmountRounded.toFixed(2) + ')');
+            }
             $('#save_btn').prop('disabled', true);
-            return;
+            return false;
         }
-
-        // If multipayment total matches Pay amount (within 0.01 tolerance)
-        if (Math.abs(sum - payAmountRounded) <= 0.01) {
+        if (submitting) return true;
+        if (remaining === 0) {
             $('#return_balance_amount').text('0.00');
-            
+
             // If Pay amount < Total, auto-set customer to Partial
-            if (payAmountRounded < totalAmount - 0.01) {
+            if (Math.round(payAmountRounded * 100) < Math.round(totalAmount * 100)) {
                 $('#sales_new_customer_partial_balance').val('true');
             } else {
                 // Full payment, set to Paid
@@ -4331,6 +4338,10 @@ PosnicPro.sales.addSale = {
     /*Save Sales Order*/
     cartOrderSubmit: function (payment) {
         if (!PosnicPro.sales.paymentOnlyMode && PosnicPro.sales.saleProcess !== 'KOT' && PosnicPro.saleExtensions?.dispatch('submit')) return false;
+        if (PosnicPro.sales.SaleAction !== 'return' && PosnicPro.sales.saleProcess !== 'KOT' &&
+            $('#infobar-settings-sidebar-tender-details').hasClass('sidebarview') &&
+            $('#payment_id .payment-amount-input').length &&
+            PosnicPro.sales.initPaymentValidation(true) === false) return false;
         if (!PosnicPro.sales.cashTenderReady()) return false;
         // // ✅ Prevent duplicate submissions
         // if (PosnicPro.sales.submissionInProgress || $("#save_btn").prop('disabled') || $("#save_submit").hasClass('disabled')) {
@@ -4370,11 +4381,11 @@ PosnicPro.sales.addSale = {
             multipaymentTotal = parseFloat(multipaymentTotal.toFixed(2));
             var payAmount = PosnicPro.sales.payableCap();
 
-            if (payAmount > 0 && multipaymentTotal > payAmount + 0.01) {
+            if (payAmount > 0 && Math.round(multipaymentTotal * 100) > Math.round(payAmount * 100)) {
                 PosnicPro.sales.submissionInProgress = false;
                 $("#save_btn").prop('disabled', false);
                 $("#save_submit").removeClass('disabled');
-                PosnicPro.alert('error', 'Total payment (₹' + multipaymentTotal.toFixed(2) + ') cannot exceed Pay amount (₹' + payAmount.toFixed(2) + ')');
+                PosnicPro.alert('error', 'Total payment (' + multipaymentTotal.toFixed(2) + ') cannot exceed Pay amount (' + payAmount.toFixed(2) + ')');
                 return false;
             }
         }
@@ -12808,7 +12819,7 @@ $("#sales_new").click(function (e) {
 $(document).on('change', '.payment_mode', function () {
     var value = this.id;
     $('.payment_mode').val(value);
-    $('#tendered_payment_method').html(value);
+    if (!$(this).closest('.payment-method-card').length) $('#tendered_payment_method').text(value);
     // Touching a label with a hidden radio leaves focus on the document.
     if (value !== 'Qrpay' && $(this).closest('#payment_id .payment_detail').length &&
         $('#infobar-settings-sidebar-tender-details').hasClass('sidebarview')) {
@@ -13362,12 +13373,10 @@ $('#Partial_amount').keyup(
 
             if (!isNaN(payAmount)) {
                 if (nonZeroCount === 1 && $lastNonZero) {
-                    $lastNonZero.data('programmatic-change', true);
                     $lastNonZero.val(payAmount.toFixed(2));
                 } else if (nonZeroCount === 0) {
                     let $activeInput = $('.payment-method-card.payment-active').find('.payment-amount-input');
                     if ($activeInput.length) {
-                        $activeInput.data('programmatic-change', true);
                         $activeInput.val(payAmount.toFixed(2));
                     }
                 }
@@ -13519,10 +13528,11 @@ $('#tendered_amount').on('input change keyup', function (event) {
     // Input covers typing and paste. Keep synthetic keyup for callers that
     // set a value programmatically. Releasing Enter must retain the refusal.
     if (event.type === 'keyup' && event.originalEvent) return;
-    $('#tendered_amount').removeAttr('aria-invalid');
+    $('#tendered_amount').data('cash-edited', true).removeAttr('aria-invalid');
     const amount = Number($('#tendered_amount').val());
     const due = Number($('#tendered_payment').text().replace(/,/g, ''));
-    const valid = Number.isFinite(amount) && amount >= 0 && Number.isFinite(due);
+    const noCash = due === 0 && $('#payment_id .payment-amount-input').length > 0;
+    const valid = !noCash && Number.isFinite(amount) && amount >= 0 && Number.isFinite(due);
     const balance = valid ? (Math.round(amount * 100) - Math.round(due * 100)) / 100 : 0;
     // The return balance is text. A correction must clear any earlier change,
     // including when the operator pastes, clears or types a smaller amount.

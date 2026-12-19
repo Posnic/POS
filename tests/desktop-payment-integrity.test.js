@@ -582,3 +582,34 @@ test('short cash blocks only the cash allocation of a visible paid tender', (t) 
   $('#infobar-settings-sidebar-tender-details').removeClass('sidebarview');
   assert.equal(ready(0),true);
 });
+
+test('split cash change follows allocation and every edit revalidates before submission', t => {
+  const {dom,win,$,sales}=setup('Paid',{Cash:262.5});
+  t.after(()=>dom.window.close());
+  win.PosnicPro.i18n={t:(_,fallback)=>fallback};
+  $('body').append('<input id="tendered_amount" value="262.50"><span id="tendered_payment">262.50</span><span id="tendered_balance"></span><div id="tender_status"></div>');
+  sales.calculateDenominations=()=>{};
+  const start=source.indexOf("$('#tendered_amount').on('input");
+  win.eval(source.slice(start,source.indexOf('// Denomination render_mode',start)));
+  sales.showMultiPaymentMode();
+  $('#cash_input').val('50').trigger('input');
+  assert.equal($('#tendered_amount').val(),'50.00');
+  $('#upi_input').closest('.payment-method-card').find('button').trigger('click');
+  assert.equal($('#upi_input').val(),'212.50');
+  $('#tendered_amount').val('100').trigger('input');
+  assert.equal($('#tendered_balance').text(),'50.00');
+  for(const amount of ['2','212.49','212.51','212.499','-1']){
+    $('#upi_input').val(amount).trigger('input');
+    assert.equal($('#save_btn').prop('disabled'),true,amount);
+    assert.equal(sales.initPaymentValidation(true),false);
+  }
+  $('#upi_input').val('212.50').trigger('input');
+  assert.equal($('#save_btn').prop('disabled'),false);
+  assert.equal(sales.initPaymentValidation(true),true);
+  $('#cash_input').val('60').trigger('input');
+  assert.equal($('#tendered_amount').val(),'100');
+  assert.equal($('#tendered_balance').text(),'40.00');
+  $('#cash_input').val('0').trigger('input');
+  assert.equal($('#tendered_balance').text(),'0.00');
+  assert.equal($('#tender_status').text(),'');
+});

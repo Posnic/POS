@@ -28,6 +28,8 @@ exports.exercise=async options=>{
             window.print=()=>window.parent.registerJobs.push(document.body.innerText);
         });
         if(!options.classicScan)return await modern(options,state);
+        const split=options.holdCase==='--hold-register-split-classic';
+        if(split)await page.evaluate(()=>PosnicPro.local.set('enable_multi_payment','enable'));
         if(options.holdCase==='--hold-credit-classic')
             await db.collection('customers').updateOne({name:'Test customer'},{$set:{partial_balance:true}});
         await require('./loyalty.cjs').selectBuyer(options);
@@ -91,6 +93,44 @@ exports.exercise=async options=>{
                 !window.jQuery(':animated').length && !document.body.innerText.includes('Loading print preview'));
             await capture(step);
             assert.equal(await page.$eval('#tendered_amount',el=>Number(el.value)),target*40);
+            if(split){
+                const enter=async(selector,value)=>{
+                    await page.focus(selector);
+                    await page.keyboard.down('Control');
+                    await key('a');
+                    await page.keyboard.up('Control');
+                    await page.keyboard.type(value);
+                };
+                console.log('Configured methods',await page.$$eval('.payment-amount-input',els=>els.map(el=>el.id)));
+                await enter('#cash_input','50');
+                await page.click('#payment_id .payment-method-card:has(#card_input) button');
+                await enter('#tendered_amount','100');
+                const review=()=>page.evaluate(()=>({
+                    allocation:PosnicPro.sales.getPaymentObject(),
+                    due:document.querySelector('#tendered_payment').textContent,
+                    change:document.querySelector('#tendered_balance').textContent,
+                    status:document.querySelector('#tender_status').textContent,
+                    disabled:document.querySelector('#save_btn').disabled
+                }));
+                const firstSplit=await review();
+                console.log('First allocation',firstSplit);
+                await capture('split');
+                await enter('#card_input','7');
+                const edited=await review();
+                console.log('First manual edit',edited);
+                assert.equal(firstSplit.change,'50.00');
+                assert.equal(firstSplit.due,'50.00');
+                assert.equal(edited.disabled,true);
+                assert.ok(await page.$$eval('#payment_id .payment-method-card',cards=>cards.length===2 && cards.every(card=>{
+                    const button=card.querySelector('button'), field=card.querySelector('.payment-amount-input');
+                    return button.offsetHeight>=44 && button.offsetHeight<60 && field.offsetHeight>=44 &&
+                        field.getAttribute('aria-labelledby')===button.id && field.clientWidth>=94;
+                })));
+                await page.keyboard.type('0');
+                assert.deepEqual((await review()).allocation,{Cash:50,Card:70});
+                assert.equal((await review()).disabled,false);
+                await capture('corrected');
+            }
             if(options.holdCase==='--hold-register-change-classic'){
                 for(const [amount,change,status] of [
                     ['200','80.00',/80.00 change/],['100','0.00',/20.00 still to pay/],
@@ -172,7 +212,7 @@ exports.exercise=async options=>{
             assert.equal(second.docs[0].items[0].item_quantity,target);
             const {rows}=require('../../../api/src/helpers/sale-payment-summary');
             assert.deepEqual(rows(sale),[]);
-            assert.deepEqual(rows(second.docs[0]),[{method:'Cash',amount:target*40}]);
+            assert.deepEqual(rows(second.docs[0]),split?[{method:'Cash',amount:50},{method:'Card',amount:70}]:[{method:'Cash',amount:target*40}]);
             const delta=await db.collection('stocklogs').findOne({process:'Edit Sale'});
             assert.equal(delta.item_quantity,Math.abs(initial-target));
             assert.equal(delta.opening_balance,short?1:first.stock);
@@ -193,8 +233,9 @@ exports.exercise=async options=>{
             console.log('Register payment',entry.register_amount,entry.register_paymentmode,entry.multi_payment);
             assert.equal(String(entry.sales_id),String(sale._id));
             assert.equal(entry.register_amount,120);
-            assert.equal(entry.register_paymentmode,'Cash');
-            await verifyFloat(db,register,145);
+            if(split)assert.deepEqual(entry.multi_payment,{Cash:50,Card:70});
+            else assert.equal(entry.register_paymentmode,'Cash');
+            await verifyFloat(db,register,split?75:145);
             if(closeShift)await closeRegister(options);
         }
         assert.deepEqual(errors,[]);
