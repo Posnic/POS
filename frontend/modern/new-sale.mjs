@@ -1,4 +1,5 @@
 import { tenderAmounts, splitEditor } from './tender.mjs';
+import { mountBalance } from './balance.mjs';
 import { mountHolds } from './holds.mjs';
 import { mountTip, quotedDue } from './tips.mjs';
 import { mountLoyalty, outcome } from './loyalty.mjs';
@@ -16,7 +17,7 @@ import { mountBarcode } from './barcode.mjs';
 import { registerRecovery } from './register.mjs';
 import { mountShortcuts } from './shortcuts.mjs';
 // The host provides the authorized catalog page, checkout service and configured keys.
-export function mountSale(root, { catalog, firstPage, loadTiles, products, lookup, scale, askQuantity = false, quickEdit = false, tipsEnabled = false, chargesEnabled = false, couponsEnabled = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, registerName, resumeRegister, preview, pay, hold, parked, reviewClear, clearParked, reviewHold, settleHold, authorizeDiscount, bindings, autoFocus = true, classic }) {
+export function mountSale(root, { catalog, firstPage, loadTiles, products, lookup, scale, askQuantity = false, quickEdit = false, tipsEnabled = false, chargesEnabled = false, couponsEnabled = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, registerName, resumeRegister, preview, pay, hold, parked, reviewClear, clearParked, reviewHold, settleHold, reviewBalance, settleBalance, authorizeDiscount, bindings, autoFocus = true, classic }) {
     const money = new Intl.NumberFormat(locale, { style: 'currency', currency,
         minimumFractionDigits: digits, maximumFractionDigits: digits }).format;
     const decimal = new Intl.NumberFormat(locale).formatToParts(1.1).find(p => p.type === 'decimal').value;
@@ -504,6 +505,15 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
         mode(false);
     }
     const recoverShift=registerRecovery(root,{on,resumeRegister,registerName,signal:life.signal});
+    const balance=reviewBalance && mountBalance(root,{
+        on,reviewBalance,settleBalance,money,locale,
+        busy:(saving,unknown)=>{pending=saving;uncertain=unknown;},
+        saved:message=>{
+            status.textContent=get('#receipt-status').textContent=message;
+            showCart(false);
+            ready();
+        }
+    });
     const holdControls=hold && mountHolds(root,{
         recoverShift,
         on,hold,parked,reviewClear,clearParked,reviewHold,settleHold,money,locale,customerLabel,refreshPrices,
@@ -522,6 +532,7 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
     function controls() {
         review.disabled = cameraOpen || scanning || !quote;
         get('#classic').disabled = !!(cameraOpen || deferred || scanning || cart.size || discount.value || customer.value);
+        if(balance) balance.button.disabled=get('#classic').disabled;
         holdControls?.(review.disabled,get('#classic').disabled);
     }
     function discountText(priced) {
@@ -963,6 +974,10 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
             if (allocation) status.textContent='Sale recorded'+(wallet?' · Wallet '+money(wallet.amount):'')+
                 Object.entries(allocation).map(([name,amount])=>' · '+name+' '+money(amount)).join('');
             if (credit) status.textContent='Sale recorded · Paid '+money(credit.paid)+' · Balance due '+money(credit.due);
+            if (credit && balance && saved?.sale_number) {
+                balance.remember(saved.sale_number);
+                status.textContent+=' · \u2066#'+saved.sale_number+'\u2069';
+            }
             if (change>0) status.textContent+=' · Change to give back '+money(change);
             if (quoteCustomer) status.textContent+=outcome(saved,locale);
             if (saved?.register_review_required) status.textContent+=' · Check the register entry. Do not charge again.';
@@ -1017,7 +1032,7 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
     update();
     ready();
     return () => {
-        if (deferred || customerEntry?.open || scanning || pending || picker.open || get('#unit-picker').open || get('#weigh').open || get('#ask-quantity')?.open || cart.size || customer.value || discount.value) return false;
+        if (balance?.dialog.open || deferred || customerEntry?.open || scanning || pending || picker.open || get('#unit-picker').open || get('#weigh').open || get('#ask-quantity')?.open || cart.size || customer.value || discount.value) return false;
         life.abort();
         clearTimeout(searchTimer);
         root.replaceChildren();

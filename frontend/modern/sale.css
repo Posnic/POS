@@ -519,3 +519,10 @@
 .modern-sale #clear-scope { font-weight: 700; overflow-wrap: anywhere; margin-block: 1rem; }
 .modern-sale #clear-parked-confirm footer { justify-content: space-between; }
 .modern-sale #hide-parked { border-color: currentColor; }
+
+.modern-sale #balance { overflow-wrap: anywhere; max-height: 95dvh; width: min(460px,95vw); }
+.modern-sale #balance form { margin-block-start: 18px; }
+.modern-sale #balance input { display: block; width: 100%; margin-block: 6px; }
+.modern-sale #balance ul { list-style: none; padding: 0; max-height: 25dvh; overflow: auto; }
+.modern-sale #balance li { border-block-end: var(--edge); padding-block: 8px; }
+.modern-sale #balance footer .primary { flex-basis: 12em; }

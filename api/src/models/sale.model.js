@@ -352,6 +352,8 @@ const saleSchema = new mongoose.Schema(
     idempotency_key: { type: String },
     submission_payload_hash: { type: String },
     hold_settlement_id: { type: String },
+    // Opaque confirmation for a retried full cash collection on an issued bill.
+    balance_collection_id: { type: String },
     // Historical evidence of successful pre-insert deductions only. This is
     // neither an instruction to adjust stock on sync nor a current balance.
     hold_initial_reservations: {

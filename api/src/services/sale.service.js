@@ -205,6 +205,7 @@ const processSale = async (
     redemption,
     creditService,
     heldCash,
+    balanceCash,
     quoteChargeTax = false,
     quotedRate,
     beforeCommit,
@@ -2150,6 +2151,12 @@ const processSale = async (
           hold_settlement_id: heldCash.receipt,
         });
       } else if (collecting) {
+        if (balanceCash) {
+          const expected = { ...balanceCash.snapshot, ...finishCaptainEdit?.lease };
+          doc.$where.$expr = { $eq: ['$$ROOT', { $literal: expected }] };
+          doc.$where.balance_collection_id = { $exists: false };
+          doc.set({ balance_collection_id: balanceCash.receipt });
+        }
         // Keep the original cashier, lines, dates, tax and price snapshots.
         for (const field of ['sales_total','customer_id','updated_date','multi_payment','payment_mode'])
           doc.$where[field] = existingSale.$isDefault?.(field) ? { $exists: false } : existingSale[field];
@@ -2512,7 +2519,7 @@ const processSale = async (
       return { status: false, message: error.message, data: { code: 'held_stock_shortage' } };
     }
     // Conditional settlement filters contain the complete reviewed bill.
-    console.error('processSale Error:', heldCash ? error.name : error);
+    console.error('processSale Error:', heldCash || balanceCash ? error.name : error);
     if (error.name === 'DocumentNotFoundError') {
       return {
         status: false,

@@ -16,7 +16,7 @@ exports.seed=async(db,mode)=>{
             license:customer.license,branch_id:customer.branch_id,payment_field:'Card',payment_value:'Card',enabled:true
         });
     }
-    await db.collection('customers').updateOne({_id:customer._id},{$set:{partial_balance:true,balance:amount,creditLimit:mode==='--wallet-debt-unpaid'||mode.startsWith('--wallet-debt-collect')?40:mode==='--wallet-limit-classic'?19:20}});
+    await db.collection('customers').updateOne({_id:customer._id},{$set:{partial_balance:true,balance:amount,creditLimit:mode==='--wallet-debt-unpaid'||mode.startsWith('--wallet-debt-balance')||mode.startsWith('--wallet-debt-collect')?40:mode==='--wallet-limit-classic'?19:20}});
     await db.collection('transaction').insertOne({customer_id:customer._id,customer_name:customer.name,
         license:customer.license,branch_id:customer.branch_id,type:'in',amount,pending:0,updated_date:new Date()});
 };
@@ -111,7 +111,7 @@ exports.exercise=async options=>{
         assert.deepEqual(errors,[]);
         console.log('PASS',walletCase);
     }catch(error){
-        await capture('failure');
+        await capture('failure').catch(()=>{});
         throw error;
     }
 };
@@ -218,9 +218,9 @@ async function modern({page,db,walletCase:mode,capture,key,mobileScan:touch,writ
 }
 
 async function credit({page,db,mode,capture,activate,key,writes}){
-    const unpaid=mode.endsWith('unpaid'), split=mode.endsWith('touch'), retry=mode.endsWith('retry');
+    const unpaid=mode.endsWith('unpaid'), split=mode==='--wallet-debt-touch', retry=mode==='--wallet-debt-retry';
     const limit=mode.endsWith('limit');
-    const cash=unpaid?0:split?5:mode.startsWith('--wallet-debt-collect')?12:20, wallet=split?15:0, due=40-cash-wallet;
+    const cash=unpaid?0:split?5:mode.startsWith('--wallet-debt-balance')||mode.startsWith('--wallet-debt-collect')?12:20, wallet=split?15:0, due=40-cash-wallet;
     if(mode==='--wallet-debt'){
         await activate('#pay-later');
         await page.keyboard.type('15');
@@ -282,6 +282,76 @@ async function credit({page,db,mode,capture,activate,key,writes}){
     assert.equal(await db.collection('stocklogs').countDocuments(),1);
     assert.equal((await db.collection('items').findOne({name:'Croissant'})).available_quantity,9);
     assert.equal((await db.collection('customers').findOne({name:'Test customer'})).balance,15-wallet);
+    if(mode.startsWith('--wallet-debt-balance')){
+        if(mode.endsWith('touch'))await activate('#open-cart');
+        await activate('#take-payment');
+        const receipt=String(sale.sales_id);
+        assert.equal(await page.$eval('#bill-number',el=>el.value),receipt);
+        await page.$eval('#bill-number',el=>el.select());
+        await page.keyboard.type('missing');
+        await key('Enter');
+        const alert='#balance [role=alert]';
+        await page.waitForFunction(s=>document.querySelector(s).textContent,{},alert);
+        await capture('missing');
+        await page.$eval('#bill-number',el=>el.select());
+        await page.keyboard.type('#'+receipt);
+        await key('Enter');
+        await page.waitForFunction(()=>!document.querySelector('#balance div').hidden || document.querySelector('#balance [role=alert]').textContent);
+        assert.equal(await page.$eval(alert,el=>el.textContent),'');
+        assert.ok(await page.evaluate(()=>document.activeElement.matches('#balance h3')));
+        await key('Enter');
+        assert.equal(await page.$eval('#balance dd:last-child',el=>el.textContent),'₹'+due+'.00');
+        assert.ok(await page.$eval('#balance',el=>el.scrollWidth<=el.clientWidth+1));
+        await capture('bill');
+        if(mode.endsWith('touch'))await checkBalanceThemes(page,capture,key);
+        if(mode.endsWith('stale'))await db.collection('sales').updateOne({_id:sale._id},{$set:{remarks:'Edited elsewhere'}});
+        await activate('#balance-action');
+        await page.waitForFunction(()=>!document.querySelector('#balance').open || document.querySelector('#balance [role=alert]').textContent);
+        console.log('Payment',await page.$eval(alert,el=>el.textContent));
+        if(mode.endsWith('stale')){
+            assert.match(await page.$eval(alert,el=>el.textContent),/changed/);
+            assert.equal((await db.collection('sales').findOne()).payment_pending,due);
+            await capture('stale');
+            await key('Escape');
+            return;
+        }
+        if(mode.endsWith('retry') || mode.endsWith('reload')){
+            assert.equal(await page.$eval('#balance-action',el=>el.textContent),'Check same payment');
+            await key('Escape');
+            assert.ok(await page.$eval('#balance',el=>el.open));
+            await capture('check');
+            if(mode.endsWith('reload')){
+                await page.reload();
+                await page.waitForSelector('#desktop-pending-orders',{visible:true,timeout:60000});
+                await page.click('#desktop-pending-orders');
+                await page.waitForSelector('#desktop-order-recovery section button',{visible:true});
+                assert.ok(await page.$eval('#desktop-order-recovery section',el=>el.textContent.includes('Payment #')));
+                await capture('recover');
+                await page.click('#desktop-order-recovery section button');
+                await page.waitForFunction(()=>document.querySelector('#desktop-pending-orders').hidden);
+            }else await activate('#balance-action');
+        }
+        if(!mode.endsWith('reload'))await page.waitForFunction(()=>document.querySelector('[role=status]').textContent.includes('Balance paid'),{timeout:10000});
+        await capture('settled');
+        const after=await db.collection('sales').findOne({_id:sale._id});
+        assert.equal(await db.collection('sales').countDocuments(),1);
+        assert.equal(after.payment_pending,0);
+        assert.equal(after.partial_balance,40);
+        assert.equal(after.payment_status,'Paid');
+        assert.equal(after.multi_payment.Cash,40);
+        assert.ok(after.balance_collection_id);
+        if(mode.endsWith('shift')){
+            const register=await db.collection('cashregister').findOne({});
+            assert.equal(after.cashregister_id,String(register._id));
+            assert.deepEqual(register.register_sales.map(row=>row.register_amount),[40]);
+            console.log('PASS original register has a single 40 entry');
+        }
+        assert.equal((await db.collection('transaction').findOne({_id:entries[0]._id})).pending,0);
+        assert.equal(await db.collection('stocklogs').countDocuments(),1);
+        assert.equal((await db.collection('items').findOne({name:'Croissant'})).available_quantity,9);
+        console.log('PASS original bill, paid 40, due 0, ledger 0, stock 9, one movement');
+        return;
+    }
     if(mode.startsWith('--wallet-debt-collect')){
         const profile=process.env.PROFILE_HANDOFF==='1' && await require('./handoff-profile.cjs')(page);
         await page.click('#classic');
@@ -402,4 +472,34 @@ async function credit({page,db,mode,capture,activate,key,writes}){
         assert.equal(movements,1);
     }
     console.log('PASS',mode);
+}
+
+async function checkBalanceThemes(page,capture,key){
+    const contrast=require('./contrast.cjs');
+    const presets=await page.evaluate(()=>Object.keys(PosnicPro.themeManager.presets));
+    await page.setViewport({width:320,height:768,hasTouch:true});
+    for(const preset of [...presets,'custom']){
+        await page.evaluate(async preset=>{
+            document.documentElement.dir=preset==='custom'?'rtl':'ltr';
+            PosnicPro.themeManager.applyTheme({preset,overrides:preset==='custom'
+                ?{primaryColor:'#006455',bodyBg:'#edf5f1',fontSize:17}:{}});
+            await document.fonts.ready;
+        },preset);
+        for(const selector of ['#balance h3','#balance li','#balance dd:last-child','#balance-action','#balance footer button'])
+            assert.ok(await contrast(page,selector)>=4.5,preset+' '+selector);
+        assert.ok(await page.$eval('#balance',dialog=>dialog.scrollWidth<=dialog.clientWidth+1 &&
+            [...dialog.querySelectorAll('button')].every(el=>el.offsetHeight>=44 && el.scrollWidth<=el.clientWidth+1)),preset);
+        if(preset==='custom')assert.ok(await page.evaluate(()=>{
+            const receipt=document.querySelector('#balance h3 bdi');
+            const quantity=document.querySelector('#balance li bdi');
+            return receipt.textContent.startsWith('#') && getComputedStyle(receipt).direction==='ltr' &&
+                getComputedStyle(quantity).direction==='ltr' && quantity.textContent.startsWith('1 ');
+        }));
+        if(['default','dark','custom'].includes(preset))await capture('bill-'+preset);
+    }
+    await key('F1');
+    await page.waitForSelector('#balance .sale-keytip');
+    await key('Escape');
+    assert.ok(await page.$eval('#balance',el=>el.open));
+    console.log('PASS balance 320px, contrast, touch targets and KeyTips',presets.length,'presets plus custom RTL');
 }

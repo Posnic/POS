@@ -88,3 +88,15 @@ test('settlement recovery never creates a new sale or parks another cart',()=>{
  assert.deepEqual(JSON.parse(a.calls[0][0].data),payment.payload);
  a.dom.window.close();
 });
+
+test('balance recovery preserves the receipt, amount and original request',()=>{
+ const a=app();
+ const payment=a.journal.save({settle_balance:'64f8f2f4c2b9c0a1e4b55555',revision:'review',
+  sale_number:'SALE-008',idempotencyKey:'payment-2',sales_total:28});
+ a.recovery.show();
+ assert.match(a.w.document.querySelector('dialog').textContent,/Payment #SALE-008/);
+ a.recovery.retry(payment);
+ assert.equal(a.calls[0][0].url,'sales/modern/balance-settle');
+ assert.deepEqual(JSON.parse(a.calls[0][0].data),payment.payload);
+ a.dom.window.close();
+});

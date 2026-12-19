@@ -1,7 +1,7 @@
 'use strict';
 
 jest.mock('../../../src/utils/runtime-info', () => ({ modernSaleReview: () => true }));
-jest.mock('../../../src/utils/currency', () => ({ policy: () => ({ currencyCode: 'EUR' }) }));
+jest.mock('../../../src/utils/currency', () => ({ policy: () => ({ currencyCode: 'EUR', currencyDigits: 2 }) }));
 jest.mock('../../../src/controllers/sales.controller', () => ({
   checkPermission: jest.fn(() => true),
   ensureContext: jest.fn(),
@@ -496,4 +496,19 @@ test('resuming a closed or reassigned shift stops before the register command', 
   );
   expect(res.status).toHaveBeenCalledWith(409);
   expect(findOne).toHaveBeenCalledTimes(2);
+});
+
+test.each(['read', 'write'])('balance lookup and collection both require sales %s', async denied => {
+  const { reviewBalance, settleBalance } = require('../../../src/controllers/modern-sale.controller');
+  sales.buildSaleContext.mockResolvedValue({
+    userId: new ObjectId(), branchId: branch, licenseId: license,
+    branchSettings: { _id: branch, license, cash_register_enable: false },
+  });
+  sales.checkPermission.mockImplementation((area, action) => area === 'sales' && action !== denied);
+  for (const handler of [reviewBalance, settleBalance]) {
+    const res = { set() {}, status: jest.fn().mockReturnThis(), json: jest.fn() };
+    await handler({ body: { sale_number: 'S-4' } }, res, err => { throw err; });
+    expect(res.status).toHaveBeenCalledWith(403);
+  }
+  expect(find).not.toHaveBeenCalled();
 });

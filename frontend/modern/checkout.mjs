@@ -73,11 +73,11 @@ export function checkout(client, session) {
         try {
             // Keep manager authorization in memory, outside the persistent journal.
             const body = approval ? {...entry.payload, approval_token:approval} : entry.payload;
-            const route=body.settle_hold?'sales/modern/hold-settle':body.hold_request===true?'sales/hold':'sales';
+            const route=body.settle_balance?'sales/modern/balance-settle':body.settle_hold?'sales/modern/hold-settle':body.hold_request===true?'sales/hold':'sales';
             const result = await request('post', route, body, body.idempotencyKey);
             session.journal.confirm(entry, result);
             // Held quantities were reserved when the cart was parked.
-            if(body.settle_hold)return result.data;
+            if(body.settle_hold || body.settle_balance)return result.data;
             for (const [index,line] of entry.payload.items.entries()) {
                 const stock = balances.get(line.item_id);
                 if (stock) {
@@ -98,6 +98,17 @@ export function checkout(client, session) {
                 const response=await request('post','sales/modern/register-resume',attachShift({}));
                 verifyScope();
                 if(String(response?.data)!==register)throw Error('Check the original shift in Cash Register.');
+            }
+        } : {}),
+        ...(session.canCollect ? {
+            async reviewBalance(number){
+                const review=await request('post','sales/modern/balance-review',attachShift({sale_number:number}));
+                verifyScope();
+                return review;
+            },
+            settleBalance(review,key){
+                return commit({settle_balance:review.id,sale_number:review.number,revision:review.revision,
+                    sales_total:review.due,idempotencyKey:key},[]);
             }
         } : {}),
         ...(session.canResume ? {
