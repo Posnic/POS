@@ -86,6 +86,44 @@ for (const computed of [250, 260, NaN]) {
 }
 
 
+function installCartCalculations(win, $, sales) {
+  $.fn.number = function (value) { return this.text(Number(value).toFixed(2)); };
+  win.db = { customerDisplay: { put: () => {}, get: () => Promise.resolve(null) } };
+  sales.customerBalanceCheck = () => {};
+  sales.taxFeatureOn = () => true;
+  sales.chargesTotal = sales.chargesTax = () => 0;
+  sales.calculation = {};
+  for (const name of ['billLevelDiscount', 'salesTableRowCart', 'extraDiscoundCalculation']) {
+    const start = source.indexOf('    ' + name + ': function');
+    const end = source.indexOf('\n    },', start);
+    win.eval('PosnicPro.sales.calculation.' + name + ' = ' + source.slice(source.indexOf('function', start), end + 6) + ';');
+  }
+}
+
+test('Classic keeps line savings and restores the validated coupon after order edits', () => {
+  const { dom, $, sales, win } = setup();
+  installCartCalculations(win, $, sales);
+  $('body').append('<table id="sales_new_items_table"><tbody><tr>' + '<td></td>'.repeat(8) +
+    '<td>1</td><td>line</td></tr></tbody></table><input id="grand_total"><span id="extraDisc">10</span>' +
+    '<span id="percentIcon" class="d-none"></span><span id="sales_new_grand_total"></span>' +
+    '<span id="discount_sale_amount"></span><span id="sales_coupon_discount"></span>' +
+    '<span id="returnLineTotal_1">40</span><span id="addSalesDiscount_1">5</span><input id="touchsale_item_qty1" value="1">');
+  win.PosnicPro.coupons = { tillState: { code: 'BAKE10', discount: 35 }, fmtMoney: String };
+  win.PosnicPro.loyalty = { tillState: { redeem: { value: 3 } } };
+  sales.calculation.salesTableRowCart();
+  assert.equal($('#sales_coupon_discount').text(), '30');
+  assert.equal($('#discount_sale_amount').text(), '35.00');
+  $('#extraDisc').text('0');
+  sales.calculation.extraDiscoundCalculation();
+  assert.equal($('#sales_coupon_discount').text(), '35');
+  assert.equal($('#discount_sale_amount').text(), '43.00');
+  assert.equal(sales.extraDiscount.sale_new_tot, 2);
+  win.PosnicPro.coupons.tillState = { code: null, discount: 0 };
+  sales.calculation.salesTableRowCart();
+  assert.equal($('#discount_sale_amount').text(), '8.00');
+  dom.window.close();
+});
+
 test('Azure Table 6 payment sums full-precision lines before rounding, matching the API', () => {
   const { dom, $, sales, win } = setup('Unpaid', {});
   const { computeLineTax } = require('../api/src/services/tax-engine');
@@ -100,17 +138,7 @@ test('Azure Table 6 payment sums full-precision lines before rounding, matching 
     $('#sales_new_items_table tbody').append('<tr>' + '<td></td>'.repeat(8) + '<td>' + id + '</td><td>line</td></tr>');
     $('body').append('<span id="addSalesLineTotal_' + id + '">' + total.toFixed(2) + '</span><span id="returnLineTotal_' + id + '">' + total + '</span><input id="touchsale_item_qty' + id + '" value="1"><span id="addSalesGstTax_' + id + '">' + (total - amounts[id]) + '</span>');
   });
-  $.fn.number = function (value) { return this.text(Number(value).toFixed(2)); };
-  win.db = { customerDisplay: { put: () => {}, get: () => Promise.resolve(null) } };
-  sales.customerBalanceCheck = () => {};
-  sales.taxFeatureOn = () => true;
-  sales.chargesTotal = sales.chargesTax = () => 0;
-  sales.calculation = { billLevelDiscount: () => 0 };
-  for (const name of ['salesTableRowCart', 'extraDiscoundCalculation']) {
-    const start = source.indexOf('    ' + name + ': function');
-    const end = source.indexOf('\n    },', start);
-    win.eval('PosnicPro.sales.calculation.' + name + ' = ' + source.slice(source.indexOf('function', start), end + 6) + ';');
-  }
+  installCartCalculations(win, $, sales);
   sales.calculation.salesTableRowCart();
   assert.equal(sales.extraDiscount.sale_new_tot, expected);
   sales.EditRecentSaleParams.sales_total = expected;

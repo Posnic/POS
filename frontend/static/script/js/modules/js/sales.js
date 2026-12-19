@@ -7343,7 +7343,8 @@ PosnicPro.sales.calculation = {
         if (PosnicPro.sales.updateCustomerGst) PosnicPro.sales.updateCustomerGst(addSalesLineGstTaxTotal);
         // Show line-item discounts plus any coupon/loyalty applied to the bill.
         var billDiscForShow = PosnicPro.sales.calculation.billLevelDiscount();
-        $("#discount_sale_amount").number(addReceivingLineDiscountTotal + billDiscForShow, 2);
+        $("#discount_sale_amount").data('lineDiscount', addReceivingLineDiscountTotal)
+            .number(addReceivingLineDiscountTotal + billDiscForShow, 2);
         $('#sales_new_total_amount').val(addSalesSubTotal);
         $('#grand_total').val(addSalesSubTotal);
         var extraDiscInput = parseFloat($('#extraDisc').text()) || 0;
@@ -7386,6 +7387,15 @@ PosnicPro.sales.calculation = {
         // (after the extra discount, before round-off) - the same order the server
         // uses at save, so what the customer sees is what they pay.
         var billDisc = PosnicPro.sales.calculation.billLevelDiscount();
+        // The coupon takes precedence over points. Keep the validated offer
+        // intact so lowering the additional discount restores its value.
+        var coupon = PosnicPro.coupons && PosnicPro.coupons.tillState;
+        if (coupon && coupon.code && Number.isFinite(outputVal)) {
+            var remaining = Math.max(0, outputVal);
+            var summary = $('#discount_sale_amount');
+            $('#sales_coupon_discount').text(PosnicPro.coupons.fmtMoney(Math.min(remaining, coupon.discount)));
+            summary.number((summary.data('lineDiscount') || 0) + Math.min(remaining, billDisc), 2);
+        }
         if (billDisc > 0) {
             outputVal = outputVal - billDisc;
             if (outputVal < 0) outputVal = 0;

@@ -43,6 +43,12 @@ function buildHtml(cb) {
  * has actually finished. The explicit pages copy is gone: static/pages is
  * already inside this glob, and it only ever existed to paper over the race.
  */
+// The bundled editable stylesheet resolves ../img relative to public/style.
+const editableImages = 'static/style/plugins/bootstrap-xeditable/img/{clear.png,loading.gif}';
+function copyEditableImages() {
+    return src(editableImages, { encoding: false }).pipe(dest(publicDir + '/img'));
+}
+
 function copyStatic() {
     // Forward slashes, not path.sep. A glob is not a filesystem path: it uses
     // "/" on every platform. Built with path.sep this pattern became
@@ -141,6 +147,7 @@ exports.default = function() {
     watch(['**/*.html', '!static/**', '!public/**'], series(buildHtml, fingerprintAssets, buildServiceWorker));
     watch(['robots.txt', 'sitemap.xml', 'llms.txt', '_headers'], copyRootPublicFiles);
     watch('static/style/**/*.css', series(buildCss, fingerprintAssets, buildServiceWorker));
+    watch(editableImages, copyEditableImages);
     watch('static/style/**/*.scss', series(buildCss, fingerprintAssets, buildServiceWorker));
     watch('static/script/**/*.js', series(buildJs, fingerprintAssets, buildServiceWorker));
     watch('static/script/vendor/**/*', copyVendorScripts);
@@ -149,7 +156,7 @@ exports.default = function() {
 exports.js = buildJs
 exports.css = buildCss
 exports.html = buildHtml
-exports.static = copyStatic
+exports.static = parallel(copyStatic, copyEditableImages)
 exports.rootPublicFiles = copyRootPublicFiles
 exports.vendorScripts = copyVendorScripts
 /* The service worker hashes the built bundles, so it must run after them. */
@@ -306,4 +313,4 @@ function copyModernPage() {
     return src('modern/modern.html').pipe(dest(publicDir));
 }
 
-exports.build = series(parallel(copyModern, copyModernPage, copyRootPublicFiles, copyStatic, copyVendorScripts, copyLazyScripts, buildLazyReports, buildLangPacks, buildCss, buildJs, buildHtml), fingerprintAssets, buildServiceWorker);
+exports.build = series(parallel(copyModern, copyModernPage, copyRootPublicFiles, copyStatic, copyEditableImages, copyVendorScripts, copyLazyScripts, buildLazyReports, buildLangPacks, buildCss, buildJs, buildHtml), fingerprintAssets, buildServiceWorker);

@@ -64,14 +64,41 @@ exports.exercise = async ({page,db,couponCase,key,capture,errors,writes,classicS
     assert.equal(await db.collection('coupon_redemptions').countDocuments(),limited?1:0);
     await capture('applied');
     if (charged) {
-        await page.click('#sale_add_discount');
-        const field='.editable-input input';
-        await page.waitForFunction(()=>document.activeElement.matches('.editable-input input'));
-        await page.click(field,{clickCount:3});
-        await page.keyboard.type('10');
-        await key('Enter');
-        await page.waitForFunction(()=>parseFloat(document.querySelector('#extraDisc').textContent)===10);
+        const images=new Map();
+        page.on('response',response=>{
+            const path=new URL(response.url()).pathname;
+            if (['/public/img/clear.png','/public/img/loading.gif'].includes(path)) images.set(path,response.status());
+        });
+        const editDiscount=async amount=>{
+            await page.click('#sale_add_discount');
+            await page.waitForFunction(()=>document.activeElement.matches('.editable-input input'));
+            await page.click('.editable-input input',{clickCount:3});
+            await page.keyboard.type(String(amount));
+            await key('Enter');
+            await page.waitForFunction(value=>parseFloat(document.querySelector('#extraDisc').textContent)===value,{},amount);
+        };
+        const expectSavings=async amount=>{
+            await page.waitForFunction(value=>
+                document.querySelector('#sales_coupon_discount')?.innerText===String(value) &&
+                parseFloat(document.querySelector('#discount_sale_amount').innerText)===value,{timeout:4000},amount);
+        };
+        await editDiscount(10);
         if (await page.$eval('#percentIcon',el=>!el.classList.contains('d-none'))) await page.click('#percentIcon');
+        await expectSavings(30);
+        await capture('capped');
+        await page.click('#rupeeIcon');
+        await expectSavings(36);
+        await capture('percent');
+        await page.click('#percentIcon');
+        await editDiscount(0);
+        await expectSavings(40);
+        await capture('restored');
+        await editDiscount(10);
+        await expectSavings(30);
+        console.log('Discount editor images',Object.fromEntries(images));
+        assert.equal(images.size,2);
+        for (const status of images.values()) assert.ok([200,304].includes(status));
+        assert.equal(await db.collection('sales').countDocuments(),0);
         await page.click('#sale_add_charge');
         await page.type('#sale_charge_entry .sc-name','Delivery');
         await page.type('#sale_charge_entry .sc-amt','10');

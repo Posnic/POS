@@ -596,6 +596,13 @@ Posnic continues to use the existing sale header calculation. Order discounts
 precede the coupon, which is capped at the remaining merchandise value.
 Charges and their taxes are then added to the payable total.
 
+In Classic, the coupon label and discount row follow the remaining amount
+when the cashier changes a fixed or percentage order discount. Clearing
+the order discount restores the validated offer. The discount row includes
+line savings and available bill savings, with the order discount shown
+separately. The signed-in Classic delivery test checks both amounts and
+the editor images before opening payment. No new sync fields are needed.
+
 A zero total can hide changed item prices. The API returns a comparison
 value for the server-priced lines, header and charges. The client checks
 again before the first submission and the issuer compares again before

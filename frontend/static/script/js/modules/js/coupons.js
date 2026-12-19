@@ -238,8 +238,8 @@ PosnicPro.coupons = {
         var sign = d.currency || PosnicPro.coupons.currencySign() || '';
         $('#sales_coupon_code').val(d.code);
         PosnicPro.coupons.setApplied(true,
-          '<i class="feather icon-check"></i> &minus;' + sign + PosnicPro.coupons.fmtMoney(d.discount) +
-            ' with ' + PosnicPro.coupons.esc(d.code) + (d.capped ? ' &middot; capped' : ''));
+          '<i class="feather icon-check"></i> &minus;' + PosnicPro.coupons.esc(sign) +
+            '<span id="sales_coupon_discount">' + PosnicPro.coupons.fmtMoney(d.discount) + '</span> with ' + PosnicPro.coupons.esc(d.code) + (d.capped ? ' &middot; capped' : ''));
         $('#sales_coupon_status').empty();
         PosnicPro.coupons.recalc();
       }
