@@ -248,9 +248,11 @@ const planningIntents = Object.values(reportCapabilities)
 
 // Compile discovery rules once. Only the current request can grant them.
 // Execution still goes through the report handler and its own scope checks.
+const ranking = require('./ai-assist-product-ranking');
 const reportGates = Object.freeze(Object.fromEntries(
   Object.entries(reportCapabilities).map(([key, capability]) => {
     const gates = [capability.permission || 'reportAllowed'];
+    gates.push(...ranking.discoveryGates(capability));
     if (capability.additionalPermission) gates.push(capability.additionalPermission);
     if (require('./ai-assist-staff-activity').supports(capability.intent)) gates.push('staffActivityAllowed');
     Object.freeze(capability);

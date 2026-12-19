@@ -1,25 +1,33 @@
 'use strict';
 
 const {createHash} = require('node:crypto');
-const {allowed} = require('./ai-assist-operator');
 const financial = ['product_margin','product_loss','product_revenue','product_profit'];
-const intents = ['top_items','slow_items','no_sale_items',...financial];
+const intents = Object.freeze(['top_items','slow_items','no_sale_items',...financial]);
 
-const breakdowns = ['category_performance','payment_mix'];
+const breakdowns = Object.freeze(['category_performance','payment_mix']);
+
+// Receipt-only totals need sales access. Stock and product finance reports
+// also need the item catalog. Apply the same rule to dashboard sections.
+function requiresItems(intent, components) {
+  const usesCatalog = part => part === 'inventory_health' || (intents.includes(part) && part !== 'top_items');
+  return usesCatalog(intent) || (Array.isArray(components) && components.some(usesCatalog));
+}
+function discoveryGates({intent,sections}) {
+  if (!covers(intent) && !sections?.some(covers)) return [];
+  return requiresItems(intent,sections) ? ['rankingSalesAllowed','catalogReportAllowed'] : ['rankingSalesAllowed'];
+}
 
 // The live report, saved transcript and CSV share one entitlement. Recheck
 // the current operator on every request, including composite dashboards.
 function canRead(user, intent, components) {
-  const { canSeeFinancials } = require('../utils/access-resolver');
+  const { canSeeFinancials, moduleAccessAllowed:allowed } = require('../utils/access-resolver');
   if (!canSeeFinancials(user) || !allowed(user, 'sales', 'read')) return false;
-  const requiresItems = part => intents.includes(part) && part !== 'top_items';
-  return !(requiresItems(intent) || (Array.isArray(components) && components.some(requiresItems))) ||
-    allowed(user, 'item', 'read');
+  return !requiresItems(intent,components) || allowed(user, 'item', 'read');
 }
 
 function covers(intent) {
   return intents.includes(intent) || breakdowns.includes(intent) ||
-    intent === 'business_performance' || intent === 'commerce_review';
+    intent === 'inventory_health' || intent === 'business_performance' || intent === 'commerce_review';
 }
 
 function breakdown(model,range,intent,answer) {
@@ -114,4 +122,4 @@ async function exportRows(req,res) {
   return res.json({type:'success',data:{check,columns,rows}});
 }
 
-module.exports={canRead,covers,read,exportRows,intents,breakdowns,breakdown};
+module.exports={discoveryGates,canRead,covers,read,exportRows,intents,breakdowns,breakdown};

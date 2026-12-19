@@ -906,8 +906,11 @@ async function clarify(question, kind, context, ask = ai.ask) {
             suggestions: [],
             mode: 'clarification',
           };
-  if (kind === 'report' && context.reportAllowed === true)
-    fallback.suggestions = ['Show total sales', 'Show average per sale', 'Show top products'];
+  if (kind === 'report' && context.reportAllowed === true) {
+    fallback.suggestions = ['Show total sales', 'Show average per sale'];
+    if (Object.hasOwn(available,'items')) fallback.suggestions.push('Show top products');
+    else fallback.answer = 'I can check total sales or the average bill for this outlet. Which would help?';
+  }
   if (kind === 'report' && !context.reportAllowed)
     fallback.answer = 'I could not match that request to a report available with your current access. Which report do you need?';
   // Offer only receipt targets that would pass the same checks at dispatch.

@@ -20,6 +20,9 @@ test('the report catalog is immutable, complete and closed by default', () => {
 test.each(keys)('%s requires each current permission even when all other permissions are granted', key => {
   const spec = reportCapabilities[key];
   const expected = [spec.permission || 'reportAllowed'];
+  const catalogRankings=['productRevenue','productMargin','productProfit','productLoss','slow','unsold','stockHealth'];
+  if([...catalogRankings,'performance','items','categories','salesByTender'].includes(key)) expected.push('rankingSalesAllowed');
+  if(catalogRankings.includes(key)) expected.push('catalogReportAllowed');
   if(key === 'tax') expected.push('taxReportAllowed');
   if(key === 'bill' || key === 'latest') expected.push('invoiceReportAllowed');
   if(key === 'employee') expected.push('employeeReportAllowed');
@@ -82,4 +85,21 @@ test('every registered report exposes a closed, independently usable planner sch
     }
   }
   for (const key of ['constructor','__proto__','unknown'])expect(()=>reportParameters(key)).toThrow();
+});
+
+test('ranking suggestions and the planner reflect the current sales and item grants',async()=>{
+  for(const [sales,items] of [[false,true],[true,false],[true,true]]){
+    const context={reportAllowed:true,rankingSalesAllowed:sales,catalogReportAllowed:items};
+    let offered;
+    const result=await clarify('Can I see a sales report please?', 'report',context,async request=>{
+      offered=JSON.parse(request.prompt).reports;
+      return {status:false};
+    });
+    expect(Object.hasOwn(offered,'items')).toBe(sales);
+    expect(result.suggestions.includes('Show top products')).toBe(sales);
+    expect(Object.hasOwn(offered,'productRevenue')).toBe(sales && items);
+    expect(Object.hasOwn(offered,'stockHealth')).toBe(sales && items);
+    expect(Object.hasOwn(offered,'performance')).toBe(sales);
+    expect(Object.hasOwn(offered,'lowStock')).toBe(items);
+  }
 });

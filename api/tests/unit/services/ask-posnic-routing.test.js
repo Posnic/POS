@@ -91,7 +91,7 @@ test('action discovery excludes unreachable reports from both provider formats',
 });
 
 describe('model report windows must come from the operator',()=>{
-  const route=(question,name,input,context={})=>clarify(question,'interpret',{reportAllowed:true,taxReportAllowed:true,...context},async()=>({
+  const route=(question,name,input,context={})=>clarify(question,'interpret',{rankingSalesAllowed:true,catalogReportAllowed:true,reportAllowed:true,taxReportAllowed:true,...context},async()=>({
     status:true,data:{text:JSON.stringify({toolUse:{name,input}})}
   }));
   test.each([
@@ -283,7 +283,7 @@ test.each([
   ['Show first-time versus repeat buyers this month', 'segments', 'customer_segments'],
   ['Plot takings hour by hour this month', 'hourly', 'hourly_sales'],
 ])('a model can discover and select a scoped report for %s', async (question, key, intent) => {
-  const result = await clarify(question, 'interpret', { reportAllowed: true }, async (request) => {
+  const result = await clarify(question, 'interpret', { rankingSalesAllowed:true,catalogReportAllowed:true,reportAllowed: true }, async (request) => {
     const catalog = JSON.parse(request.prompt).reports;
     expect(catalog[key]).toBeTruthy();
     return {
@@ -321,7 +321,7 @@ test.each([true, false])(
 );
 test('the interpreter can suggest only a known report and period', async () => {
   const provider = (plan) => async () => ({ status: true, data: { text: JSON.stringify(plan) } });
-  const ask = (plan) => clarify('What moved the most this week?', 'report', {reportAllowed:true}, provider(plan));
+  const ask = (plan) => clarify('What moved the most this week?', 'report', {rankingSalesAllowed:true,reportAllowed:true}, provider(plan));
   expect((await ask({ report: 'items', period: 'this week' })).tool).toMatchObject({
     intent: 'top_items',
     period: 'this week',
@@ -680,7 +680,7 @@ test.each([
   ['Which merchandise earned the most last month?',true,['productProfit'],'productMargin'],
 ])('financial routing preserves the metric and permissions for %s',async(question,cashFlowAllowed,expected,wrong)=>{
   let offered;
-  const result=await clarify(question,'interpret',{cashFlowAllowed,reportAllowed:true},async request=>{
+  const result=await clarify(question,'interpret',{cashFlowAllowed,rankingSalesAllowed:true,catalogReportAllowed:true,reportAllowed:true},async request=>{
     offered=Object.keys(JSON.parse(request.prompt).reports);
     return {status:true,data:{text:JSON.stringify({toolUse:{name:'report',input:{report:wrong}}})}};
   });
@@ -1003,7 +1003,7 @@ test('printing order cannot be inferred from checkout time',()=>{
   expect(receiptListChoice('View the logo on the last printed receipt')).toBeUndefined();
 });
 test('zero sales and low inventory preserve the requested measure and period',async()=>{
-  const read=text=>clarify(text,'interpret',{catalogReportAllowed:true,reportAllowed:true},jest.fn());
+  const read=text=>clarify(text,'interpret',{catalogReportAllowed:true,rankingSalesAllowed:true,reportAllowed:true},jest.fn());
   expect((await read('Which in-stock items sold zero units yesterday?')).tool).toEqual({intent:'no_sale_items',period:'yesterday'});
   expect((await read('Which in-stock products sold zero units until today?')).period_selection).toBe(true);
   expect((await read('குறைந்த இருப்பு உள்ள பொருட்கள் எவை?')).tool?.intent).toBe('low_stock');
@@ -1013,19 +1013,19 @@ test('standalone tender subtotals preserve the period and skip inference without
   for (const [question,period] of [['Whats the total cash n card sales today up til now?','today'],
     ['Show combined cards + cash revenue for last month','last month'],['Sum of card & cash payments this week so far','this week']]){
     const ask=jest.fn();
-    const result=await clarify(question,'report',{reportAllowed:true},ask);
+    const result=await clarify(question,'report',{rankingSalesAllowed:true,reportAllowed:true},ask);
     expect(result.tool).toEqual({intent:'payment_mix',period});
     expect(ask).not.toHaveBeenCalled();
   }
   for (const question of ['Total cash and card sales today for Joe','Total cash and card sales last month so far',
     'Total cash and card sales today except tea','Total cash and cash sales today']){
-    const result=await clarify(question,'report',{reportAllowed:true},async()=>({status:false}));
+    const result=await clarify(question,'report',{rankingSalesAllowed:true,reportAllowed:true},async()=>({status:false}));
     expect(result.tool).toBeUndefined();
   }
 });
 
 test('aggregate tender requests and separate tender totals stay distinct',async()=>{
-  const read=text=>clarify(text,'report',{reportAllowed:true},async()=>({status:true,data:{text:JSON.stringify({toolUse:{name:'report',input:{report:'salesByTender',period:'today'}}})}}));
+  const read=text=>clarify(text,'report',{rankingSalesAllowed:true,reportAllowed:true},async()=>({status:true,data:{text:JSON.stringify({toolUse:{name:'report',input:{report:'salesByTender',period:'today'}}})}}));
   expect((await read('Overall sales across all tenders today')).tool?.intent).toBe('recorded_total');
   expect((await read('Split total sales across all tenders today')).tool?.intent).toBe('payment_mix');
 });
@@ -1038,7 +1038,7 @@ test.each([
   ['Beneficio bruto hoy en porcentaje','grossMargin','gross_margin','today'],
   ['Beneficio bruto ayer','grossMargin','gross_profit','yesterday'],
 ])('keeps amount, ratio and day distinct in %s',async (question,report,intent,period)=>{
-  const result=await clarify(question,'report',{reportAllowed:true},async()=>({status:true,data:{text:JSON.stringify({toolUse:{name:'report',input:{report,period:'today'}}})}}));
+  const result=await clarify(question,'report',{rankingSalesAllowed:true,reportAllowed:true},async()=>({status:true,data:{text:JSON.stringify({toolUse:{name:'report',input:{report,period:'today'}}})}}));
   expect(result.tool).toMatchObject({intent,period});
 });
 

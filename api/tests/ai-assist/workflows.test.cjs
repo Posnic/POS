@@ -47505,7 +47505,14 @@ for(const kind of ['best','worst','margin','revenue','payments','categories']){
     const body={intent:report.intent,from:report.scope.from,to:report.scope.to,
       report_branch:String(branch),check:report.ranking_export.check};
     const history=async()=> (await call(assistant+'history/'+report.conversation_id,auth)).messages.at(-1).payload;
+    const discover=async expectedAccess=>{
+      const names={best:'items',worst:'slow',revenue:'productRevenue',margin:'productMargin',payments:'salesByTender',categories:'categories'};
+      const name=names[kind];
+      const filtered=await call(assistant+'capabilities?version=3&ids=report.'+name,auth);
+      assert.deepEqual(filtered.reports.map(r=>r.name),expectedAccess?[name]:[],kind);
+    };
     const verify=async()=>{
+      await discover(true);
       assert.equal((await history()).intent,report.intent);
       assert.deepEqual((await post('reports/product-ranking',body,auth)).rows,expected);
     };
@@ -47513,6 +47520,7 @@ for(const kind of ['best','worst','margin','revenue','payments','categories']){
     const evidence={kind,question,intent:report.intent,rowCount:expected.length,checks:[]};
     for(const key of ['dashboard.financials','sales.read',...(['worst','margin','revenue'].includes(kind)?['item.read']:[])]){
       await grant(key,false);
+      await discover(false);
       const restricted=await history();
       assert.equal(restricted.intent,'restricted',key+' history');
       assert.deepEqual(restricted.metrics,[]);
@@ -49901,4 +49909,36 @@ test('product revenue separates units, profit, tax and currency with scoped expo
   for(const q of ['top products by profit','top items by revenue today vs yesterday','revenue by category','products by revenue for Ana','show items by units sold'])
     assert.equal(revenueRanking(q),false,q);
   if(process.env.PRODUCT_REVENUE_PROOF)fs.writeFileSync(process.env.PRODUCT_REVENUE_PROOF,JSON.stringify({question,before,result,data,prior},null,2));
+});
+test('ranking discovery tracks grants across all API versions and aggregate sections',async()=>{
+  const auth={bearer:staffToken};
+  const summaries=['items','categories','salesByTender','performance'];
+  const products=['slow','unsold','productRevenue','productProfit','productMargin','productLoss','stockHealth'];
+  const tracked=[...summaries,...products,'lowStock','total'];
+  const proof=[];
+  for(const [financial,sales,item] of [[true,true,true],[true,true,false],[true,false,true],[false,true,true],[true,true,true]]){
+    await db.collection('users').updateOne({_id:cashier},{$set:{
+      'access.report.read':true,'access.dashboard.financials':financial,
+      'access.sales.read':sales,'access.item.read':item,
+    }});
+    const expected=[
+      ...(financial && sales ? summaries : []),
+      ...(financial && sales && item ? products : []),
+      ...(financial ? ['total'] : []),
+      ...(item ? ['lowStock'] : []),
+    ].sort();
+    for(const version of [1,2,3]){
+      const catalog=await call(assistant+'capabilities?version='+version,auth);
+      const visible=catalog.reports.map(x=>x.name).filter(name=>tracked.includes(name)).sort();
+      assert.deepEqual(visible,expected,JSON.stringify({financial,sales,item,version,visible}));
+      proof.push({financial,sales,item,version,visible});
+      if(version===3){
+        for(const report of catalog.reports.filter(r=>summaries.includes(r.name)||products.includes(r.name))){
+          assert.ok(report.permissions.includes('rankingSalesAllowed'));
+          assert.equal(report.permissions.includes('catalogReportAllowed'),products.includes(report.name));
+        }
+      }
+    }
+  }
+  if(process.env.ASSIST_RANK_ACCESS)fs.writeFileSync(path.join(process.env.ASSIST_RANK_ACCESS,'discovery.json'),JSON.stringify(proof,null,2));
 });

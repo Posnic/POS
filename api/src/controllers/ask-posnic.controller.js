@@ -215,6 +215,7 @@ function plannerReports(req, preferences) {
     opportunitiesAllowed:opportunities.allowed(req.user),
     businessReviewAllowed:businessReview.allowed(req.user),
     reorderReportAllowed: req.assistAccess.cloud && canReadReorderReport(req, preferences),
+    rankingSalesAllowed: req.assistAccess.cloud && allowed(req.user,'sales','read'),
     catalogReportAllowed: req.assistAccess.cloud && allowed(req.user,'item','read') && platform.capabilityAllowed(preferences,'insights',req.user),
     catalogCostReportAllowed: req.assistAccess.cloud && allowed(req.user,'item','read') && dashboardController.canSeeFinancials(req.user) && platform.capabilityAllowed(preferences,'insights',req.user),
     basketAllowed: inventoryChat.canReadExpiry(req,preferences),
