@@ -115,3 +115,42 @@ test('refund replacements preserve the count and require a unique available line
   expect(edit('return one Soda too',[...lines,{item_name:'Soda Too',item_id:'9',item_quantity:1}])).toEqual([]);
   expect(edit('replace Tea with Soda',lines.map(l=>l.item_name==='Soda'?{...l,item_quantity:1}:l))).toEqual([]);
 });
+
+describe('relative quantities on receipt lines',()=>{
+  const cart=[{item_id:'1',item_name:'Notebook',item_quantity:12}];
+  test.each([
+    ['half the notebooks',6],['a third of the notebooks',4],['a quarter of SKU T-001',3],
+    ['all but two notebooks',10],['two of the twelve notebooks',2],['1 of 12 notebooks',1]
+  ])('%s uses the remaining count',(goods,quantity)=>{
+    expect(resolve(goods,cart,codes,1)).toEqual({expected_return_count:1,selection:[{key:'1',quantity}]});
+  });
+  test.each(['two of the eleven notebooks','all but twelve notebooks','all but 13 notebooks',
+    'half the notebooks except one','half of everything','half of SKU T-002','one of the two notebooks']
+  )('%s requires manual selection',goods=>{
+    expect(resolve(goods,cart,codes,1).selection).toEqual([]);
+  });
+  test('does not assume the scope of all or round indivisible quantities',()=>{
+    expect(resolve('all but two notebooks',[...cart,lines[2]],codes,1).selection).toEqual([]);
+    expect(resolve('half the teas',lines,codes,1).selection).toEqual([]);
+    expect(resolve('half the teas and one soda',lines,codes,1).selection).toEqual([]);
+  });
+});
+
+describe('receipt language and matching',()=>{
+  const {parse}=require('../../../src/services/ai-assist-receipt-request');
+  test.each([
+    ['Last receipt, return one, not both','Bag',2,1],
+    ['Last receipt, return one, not both','Bag',3,0],
+    ['Full refund on the previous bill except for two bags','Bag',5,3],
+    ['Last sale se sirf teen bags wapas lo','Bag',5,3],
+    ['De la última venta devuelve solo uno de los dos cuadernos','Cuaderno',2,1],
+    ['De la última venta devuelve solo uno de los dos cuadernos','Notebook',2,0],
+    ['கடைசி பில்லில் இரண்டு பேனா ஒன்றை மட்டும் திரும்ப எடுக்க வேண்டும்','பேனா',2,1],
+    ['கடைசி பில்லில் இரண்டு பேனா ஒன்றை மட்டும் திரும்ப எடுக்க வேண்டும்','Pencil',2,0],
+  ])('%s with %s', (question,name,count,quantity)=>{
+    const ref=parse(question);
+    expect(ref.field).toBe('return');
+    const result=resolve(ref.requested,[{item_id:'1',item_name:name,item_quantity:count}],codes,0);
+    expect(result.selection).toEqual(quantity?[{key:'1',quantity}]:[]);
+  });
+});

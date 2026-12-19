@@ -77,24 +77,32 @@ function literalGoods(question, goods, lines, skus) {
 }
 
 const clean = value => String(value).trim().replace(/\s+/g,' ').toLowerCase();
-function receiptIndex(lines, skus) {
+function receiptIndex(lines, skus, translations) {
   const rows = lines.map(line => {
     const key=orderLine.key(line);
-    return {key,name:clean(line.item_name || ''),sku:clean(skus.get(key) || ''),max:Number(line.item_quantity)};
+    const aliases=(translations?.get(orderLine.product(line))||[]).map(clean);
+    return {key,aliases,name:clean(line.item_name || ''),sku:clean(skus.get(key) || ''),max:Number(line.item_quantity)};
   });
   const match = query => {
     const sku = /^sku\s+(.+)$/i.exec(query);
     if (sku) return rows.filter(r=>r.sku===sku[1]);
+    if (translations) {
+      // Require a unique receipt line across original and translated names.
+      // Include common plural and Tamil locative forms in the same ambiguity check.
+      return rows.filter(r=>r.sku===query || [r.name,...r.aliases].some(name=>name &&
+        (name===query || name+'s'===query || (name.endsWith('க்') && name+'கில்'===query) ||
+          (name.endsWith('்') && name.slice(0,-1)+'ில்'===query))));
+    }
     const exact = rows.filter(r=>r.name===query || r.sku===query);
     return exact.length ? exact : rows.filter(r=>r.name && r.name+'s'===query);
   };
   return {rows,match};
 }
 
-function resolve(requested, lines, skus, count) {
+function resolve(requested, lines, skus, count, translations) {
   const manual = {expected_return_count:count,selection:[]};
   if (!requested) return manual;
-  const {rows,match}=receiptIndex(lines,skus);
+  const {rows,match}=receiptIndex(lines,skus,translations);
   if (!rows.length || rows.some(r=>!r.key) || new Set(rows.map(r=>r.key)).size!==rows.length) return manual;
   if(requested===entireReceipt){
     if(rows.some(r=>!Number.isFinite(r.max)||r.max<=0))return manual;
@@ -126,6 +134,24 @@ function resolve(requested, lines, skus, count) {
   function candidate(part) {
     const literal=match(part);
     if (literal.length) return {matches:literal,quantity:1,implicit:true};
+    // Resolve relative quantities against the remaining receipt line only.
+    // Never round a fraction into a return or silently skip a conflicting count.
+    if (part==='one of two') return {matches:rows.length===1 && rows[0].max===2?rows:[],quantity:1};
+    const share=/^(half|a third|a quarter) (?:of )?(?:the )?(.+)$/.exec(part);
+    if (share) {
+      const matches=match(share[2]);
+      const divisor=share[1]==='half'?2:share[1]==='a third'?3:4;
+      const quantity=matches[0]?.max/divisor;
+      return {matches,quantity:Number.isSafeInteger(quantity)?quantity:null};
+    }
+    if (/^all but /.test(part)) {
+      // With other lines present, "all" could also refer to the basket.
+      const keep=countedItem(part.slice(8));
+      if (rows.length!==1 || !Number.isSafeInteger(keep?.quantity) || keep.quantity<=0) return {matches:[]};
+      const matches=match(keep.name);
+      const quantity=matches[0]?.max-keep.quantity;
+      return {matches,quantity:Number.isSafeInteger(quantity)?quantity:null};
+    }
     const rest=/^(?:all (?:the )?(?:remaining )?|the rest of (?:the )?)(.+)$/.exec(part);
     if (rest) {
       const matches=match(rest[1]);
@@ -135,6 +161,13 @@ function resolve(requested, lines, skus, count) {
     if (!counted) return {matches:[]};
     let matches=match(counted.name);
     if (!matches.length && /^of the /.test(counted.name)) matches=match(counted.name.slice(7));
+    if (!matches.length && /^of (?:the )?/.test(counted.name)) {
+      const total=countedItem(counted.name.replace(/^of (?:the )?/,''));
+      if (total && Number.isSafeInteger(total.quantity) && Number.isSafeInteger(counted.quantity)) {
+        const candidates=match(total.name);
+        if (candidates.length===1 && candidates[0].max===total.quantity) matches=candidates;
+      }
+    }
     return {matches,quantity:counted.quantity};
   }
   const parts = candidate(cleanRequest).matches.length

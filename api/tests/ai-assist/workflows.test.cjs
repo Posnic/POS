@@ -9141,9 +9141,52 @@ test('refund corrections retain the intended bill and retire old approvals',asyn
   if(process.env.CORRECTION_PROOF)fs.writeFileSync(process.env.CORRECTION_PROOF+'.json',JSON.stringify({events,before,declined,after,stale,history},(k,v)=>['review_id','refund_turn'].includes(k)?undefined:v,2));
 });
 
+test('partial refunds reconcile multilingual names and quantities without posting before confirmation',async()=>{
+  const id=await item('ST-95',{name:'Marker',selling_price:45,tax_type:'inclusive',available_quantity:9});
+  const transaction='partial-marker';
+  await call('/api/sales',{method:'POST',body:{sales_total:90,payment_mode:'Cash',multi_payment:{Cash:90},
+    billing_transaction_id:transaction,items:[{item_id:String(id),item_name:'Marker',item_quantity:2,
+      item_price_total:90,sale_inline_item_price:45,tax:0,tax_type:'inclusive'}]}});
+  await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$addToSet:{allowed_actions:'sale_refund'}},{upsert:true});
+  const sales=db.collection('sales');
+  const bill=await sales.findOne({...scope,billing_transaction_id:transaction});
+  const stock=async()=> (await db.collection('items').findOne({...scope,_id:id})).available_quantity;
+  const preview=async(question,qty)=>{
+    const reply=await ask(question);
+    assert.equal(reply.intent,'sale_return',question);
+    assert.equal(reply.receipt_context,String(bill._id));
+    assert.deepEqual(reply.refund_request.selection,qty?[{key:String(id),quantity:qty}]:[],question);
+    if(!qty)return;
+    const review=await post('receipts/'+bill._id+'/refund-preview',{...reply.refund_request,refund_turn:reply.refund_turn});
+    assert.equal(review.return_amount,45*qty);
+    return review;
+  };
+  const spanish='De la última venta devuelve uno de los dos rotuladores';
+  const tamil='முந்தைய பில்லில் இரண்டு மார்க்கரில் ஒன்றை மட்டும் திரும்ப எடுக்கவும்';
+  for(const q of [spanish,tamil])await preview(q,0);
+  await db.collection('items').updateOne({...scope,_id:id},{$set:{translations:[
+    {locale:'es',name:'Rotuladores'},{locale:'ta',name:'மார்க்கர்'}]}});
+  for(const q of [spanish,tamil,'Last bill se ek marker wapas lo','Return half the markers from the last receipt',
+    'Refund all but 1 marker from the previous ticket','Full refund on the last sale except for one marker',
+    'The customer kept one marker from the last purchase and brought the other back for a refund.',
+    'Buyer returned one of the two markers from the previous bill. Start a refund.',
+    'Latest invoice, take back one, not both'])await preview(q,1);
+  const approved=await preview('From the latest bill, return half of SKU ST-95',1);
+  assert.deepEqual(await sales.findOne({_id:bill._id}),bill);
+  assert.equal(await stock(),7);
+  await post('receipts/'+bill._id+'/refund-confirm',{review_id:approved.review_id});
+  const saved=await sales.findOne({_id:bill._id});
+  assert.equal(saved.items_return_total,45);
+  assert.deepEqual(saved.return_refund_transactions.map(p=>p.amount),[45]);
+  assert.equal(await stock(),8);
+  await preview('Return half the markers from the last receipt',0);
+  await preview(spanish,0);
+});
+
 test('return everything except explicitly identified receipt lines after a partial refund',async()=>{
   const names=['Tea','Cola','Cola'],codes=['T','A-1','B-2'],prices=[30,40,50];
   const ids=await Promise.all(codes.map((code,i)=>item(code,{name:names[i],selling_price:prices[i],tax_type:'inclusive'})));
+  await db.collection('items').updateOne({_id:ids[0]},{$set:{translations:[{locale:'es',name:'té'},{locale:'ta',name:'தேநீர்'}]}});
   const transaction='exclude-after-partial';
   await call('/api/sales',{method:'POST',body:{sales_total:180,payment_mode:'Cash',multi_payment:{Cash:180},
     billing_transaction_id:transaction,items:ids.map((id,i)=>({item_id:String(id),item_name:names[i],item_quantity:i?1:3,
@@ -9165,6 +9208,15 @@ test('return everything except explicitly identified receipt lines after a parti
   assert.deepEqual(partial,{...before,returned:30,payments:[30],stock:[8,9,9],audit:[30]});
   const cases=[];
   for(const [question,quantities,expected] of [
+    ['De la última venta devuelve solo uno de los dos té',[1],30],
+    ['கடைசி பில்லில் இரண்டு தேநீரில் ஒன்றை மட்டும் திரும்ப எடுக்க வேண்டும்',[1],30],
+    ['Last bill se sirf ek Tea wapas lo',[1],30],
+    ['De la última venta devuelve solo uno de los dos cuadernos',[],null],
+    ['Return half the teas from the previous receipt',[1],30],
+    ['From the last bill, refund half of SKU T',[1],30],
+    ['Return one of the two teas from the last sale',[1],30],
+    ['Return one of the three teas from the last sale',[],null],
+    ['Return all but one tea from the last receipt',[],null],
     ['Return everything except tea from the last receipt',[1,1],90],
     ['Return all items from the last sale, except tea',[1,1],90],
     ['Refund all items excluding SKU A-1 and SKU B-2 on the latest sale',[2],60],

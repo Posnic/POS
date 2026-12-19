@@ -292,17 +292,21 @@ async function mobileReturnSession(req,db,branch,sale) {
 }
 // Keep selection keys and accounting names unchanged. Reviews need a visible
 // distinction even when variants were sold under the same description.
-async function refundLabels(db, scope, lines, orderLine, skus) {
+async function refundLabels(db, scope, lines, orderLine, skus, translations) {
   const code = value => ['string','number'].includes(typeof value) ? String(value).trim() : '';
   const saved = lines.map(line => code(line.item_sku) || code(line.item_code));
-  const missing = lines.filter((line,i) => !saved[i]).map(orderLine.product).filter(id => ObjectId.isValid(id));
+  const missing = lines.filter((line,i) => translations || !saved[i]).map(orderLine.product).filter(id => ObjectId.isValid(id));
   const catalog = new Map();
   if (missing.length) {
     const rows = await db.collection('items').find({
       license:scope.license, branch_id:scope.branch_id,
       _id:{$in:[...new Set(missing)].map(id => new ObjectId(id))}
-    },{projection:{itemid:1,sku:1}}).toArray();
-    for (const row of rows) catalog.set(String(row._id),code(row.itemid) || code(row.sku));
+    },{projection:{itemid:1,sku:1,...(translations?{'translations.name':1}:{})}}).toArray();
+    for (const row of rows) {
+      catalog.set(String(row._id),code(row.itemid) || code(row.sku));
+      if (translations && Array.isArray(row.translations))
+        translations.set(String(row._id),row.translations.map(t=>code(t?.name)).filter(Boolean));
+    }
   }
   const counts = new Map();
   const labels = lines.map((line,i) => {
@@ -750,11 +754,12 @@ async function propose(req, question, ref, prefs) {
           } else if (ref.requested || ref.fromModel) {
             const skus = new Map();
             const keys = require('../utils/order-line');
-            const labels = await refundLabels(db,filter,remaining,keys,skus);
+            const translations=ref.localized ? new Map() : undefined;
+            const labels = await refundLabels(db,filter,remaining,keys,skus,translations);
             const requested = ref.fromModel ? returnSelection.literalGoods(question,ref.goods,remaining,skus) : ref.requested;
             const draft = ref.change
               ? returnSelection.revise(ref.change,ref.prior,remaining,skus,sale.items_return,refundVersion.version(sale))
-              : returnSelection.resolve(requested,remaining,skus,sale.items_return);
+              : returnSelection.resolve(requested,remaining,skus,sale.items_return,translations);
             result.refund_request = draft;
             if(ref.change?.operation==='quantity' || ref.change?.operation==='replace'){
               const number=String(sale.sales_id || sale._id);
