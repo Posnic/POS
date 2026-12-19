@@ -500,6 +500,10 @@ async function propose(req, question, op) {
     try {
       plan=await batch.review(req,db,op);
     } catch(error) {
+      if(op.kind==='category_prices' && error.code==='PRICE_CATEGORY_REQUIRED'){
+        right(req,'category','read');
+        return categoryPrices.clarify(req,db,op,question,error.matches);
+      }
       if(op.kind!=='variants'||error.code!=='VARIANT_SOURCE_REQUIRED')throw error;
       const conversation_id=await platform.saveMessage(req,req.body.conversation_id,'user',{question});
       const labels=[...(op.sizes||[]),...(op.colours||[])].join(', ');

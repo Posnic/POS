@@ -13,6 +13,41 @@ function parse(text){
   return {kind:'category_prices',name,rate:match[4],increase:/^(increase|raise)$/i.test(match[1])};
 }
 
+async function clarify(req,db,op,question,matches) {
+  const {outlet}=require('./ai-assist-catalog');
+  const platform=require('./ask-posnic-platform.service');
+  const names=matches.length ? matches : (await db.collection('categories').find({
+    ...outlet(req), ...activeCatalog(), ...await require('./demo-data').filter(req.tenantContext)
+  },{projection:{name:1}}).sort({name:1,_id:1}).limit(3).toArray()).map(c=>c.name);
+  const available=names.filter(name=>typeof name==='string' && /^[\p{L}\p{M}\p{N}_&() -]{1,100}$/u.test(name) &&
+    names.filter(n=>String(n).toLowerCase()===name.toLowerCase()).length===1);
+  const conversation_id=await platform.saveMessage(req,req.body.conversation_id,'user',{question});
+  const reason=matches.length ? 'More than one active category matches.' :
+    'I couldn’t find “'+op.name+'” in this outlet.';
+  const data={intent:'price_category_choice',catalog_branch:String(req.tenantContext.branchId),conversation_id,
+    answer:reason+' No prices changed. '+(!names.length ?
+      'There are no active categories here. Create a category and assign products before changing prices.' :
+      matches.length && !available.length ? 'I can’t distinguish those categories. Check their names in Categories first.' :
+      'Which category should I use for the '+op.rate+'% '+(op.increase?'increase':'reduction')+
+      '? '+(available.length?'Choose below or type':'Type')+' “Use category” followed by its exact name to review prices.')};
+  if(names.length && (!matches.length || available.length)){
+    data.pendingPriceCategory={rate:op.rate,increase:op.increase};
+    data.suggestions=available.map(name=>'Use category '+name);
+  }
+  await platform.saveMessage(req,conversation_id,'assistant',data);
+  return data;
+}
+
+async function resume(req,question) {
+  const choice=/^use category ([\p{L}\p{M}\p{N}_&() -]{1,100})$/iu.exec(question);
+  if(!choice || !req.body.conversation_id)return;
+  const previous=await require('./ask-posnic-platform.service').previousAnswer(req,req.body.conversation_id,{requireLastMessage:true});
+  const pending=previous?.pendingPriceCategory;
+  if(previous?.intent==='price_category_choice' && previous.catalog_branch===String(req.tenantContext.branchId) &&
+     typeof pending?.increase==='boolean' && typeof pending.rate==='string' && /^\d{1,3}(?:\.\d{1,2})?$/.test(pending.rate))
+    return {kind:'category_prices',name:choice[1].trim(),exactCategory:true,rate:pending.rate,increase:pending.increase};
+}
+
 async function review(req,db,op,options={}){
   const {outlet,fail}=require('./ai-assist-catalog');
   const scope=outlet(req);
@@ -26,10 +61,16 @@ async function review(req,db,op,options={}){
   const basis=Number(percent)*100+Number(fraction.padEnd(2,'0'));
   if(basis<=0||basis>10000)fail('Choose a percentage above zero and up to 100%.');
   const demo=await require('./demo-data').filter(req.tenantContext);
-  const names=[op.name,/s$/i.test(op.name)?op.name.slice(0,-1):op.name+'s'];
+  const names=op.exactCategory ? [op.name] : [op.name,/s$/i.test(op.name)?op.name.slice(0,-1):op.name+'s'];
   const categories=await db.collection('categories').find({...scope,...demo,...activeCatalog(),name:{$in:names}},options)
     .collation({locale:'en',strength:2}).limit(2).toArray();
-  if(categories.length!==1)fail('Choose one active category by its name in this outlet.');
+  if(categories.length!==1){
+    const error=new Error('Choose one active category by its name in this outlet.');
+    error.statusCode=op.exactCategory ? 409 : 400;
+    error.code='PRICE_CATEGORY_REQUIRED';
+    error.matches=categories.map(c=>c.name);
+    throw error;
+  }
   const category=categories[0];
   const items=await db.collection('items').find({...scope,...demo,...activeCatalog(),category_id:category._id},
     {...options,projection:{itemid:1,name:1,category_id:1,selling_price:1,company_price:1,mrp_price:1,branch_access:1,open_price:1,selling_price_hold_until:1}})
@@ -116,4 +157,4 @@ async function confirm(req,db,filter,row,rebuild=review) {
     return data;
   });
 }
-module.exports={parse,review,preview,confirm};
+module.exports={parse,clarify,resume,review,preview,confirm};

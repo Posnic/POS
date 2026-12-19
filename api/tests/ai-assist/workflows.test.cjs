@@ -152,7 +152,7 @@ beforeEach(async()=>{
   staffToken=jwt.sign({id:String(cashier)},secret,{expiresIn:'1h'});
   // Reset the payment and stock ledgers together with their sales so that
   // checkout invariants hold in the full run as well as filtered reruns.
-  for(const name of ['items','product_bundles','assist_access','sales','transaction','stocklogs','inventory_operations','purchase_orders','shifts','expenses','cashregister','receivings','assist_file_reviews','ask_posnic_preferences','ask_posnic_schedules'])await db.collection(name).deleteMany({});
+  for(const name of ['items','categories','product_bundles','assist_access','sales','transaction','stocklogs','inventory_operations','purchase_orders','shifts','expenses','cashregister','receivings','assist_file_reviews','ask_posnic_preferences','ask_posnic_schedules'])await db.collection(name).deleteMany({});
 });
 async function call(route,{method='GET',body,bearer=token,status=200,outlet=branch,envelope=false}={}){
   const endpoint=new URL(route,url);
@@ -38125,6 +38125,42 @@ if(process.env.PRICE_SCOPE_DIR)for(const width of [320,390,768,1440])test('filte
     fs.writeFileSync(prefix+'.json',JSON.stringify({question,width,review,before,after,approve,outcome,history:auditRows.map(entries=>entries.map(e=>[e.old_value,e.new_value]))},null,2));
     await page.close();
   }
+});
+
+test('category price correction preserves the rate and requires exact scoped selection before approval',async()=>{
+  const categories=db.collection('categories');
+  const category_id=new ObjectId();
+  const question='Increase all beverage prices by 5%.';
+  await categories.insertOne({...scope,branch_id:otherBranch,name:'Beverages'});
+  const empty=await ask(question);
+  assert.match(empty.answer,/no active categories/);
+  assert.ok(!empty.proposal && !empty.pendingPriceCategory);
+  await categories.insertMany([{...scope,_id:category_id,name:'Drinks'},{...scope,name:'Drink'},
+    {...scope,license:new ObjectId(),name:'Another shop'}]);
+  const target=await item('LEMON',{category_id,name:'Lemonade',selling_price:30.10});
+  const read=async()=> (await db.collection('items').findOne({_id:target})).selling_price;
+  const choice=await ask(question);
+  assert.deepEqual(choice.suggestions,['Use category Drink','Use category Drinks']);
+  assert.ok(!choice.proposal);
+  const review=await post('ask',{question:choice.suggestions[1],conversation_id:choice.conversation_id});
+  assert.deepEqual(review.presentation.rows,[['Lemonade','LEMON','30.10','31.61']]);
+  assert.equal(await read(),30.10);
+  const route='reviews/'+review.proposal+'/confirm';
+  await post(route,{});
+  await post(route,{});
+  assert.equal(await read(),31.61);
+  assert.equal((await call('/api/items/priceHistory/'+target)).length,1);
+  const lower=await ask('Reduce Drink prices by 2.5%');
+  assert.equal(lower.intent,'price_category_choice');
+  const second=await post('ask',{question:'Use category Drinks',conversation_id:lower.conversation_id});
+  assert.equal(second.presentation.rows[0][3],'30.82');
+  await categories.updateOne({_id:category_id},{$set:{name:'Cold drinks'}});
+  await post('reviews/'+second.proposal+'/confirm',{},{status:409});
+  const again=await ask(question);
+  const changed=await post('ask',{question:'Use category Drinks',conversation_id:again.conversation_id});
+  assert.equal(changed.intent,'price_category_choice');
+  assert.ok(!changed.proposal);
+  assert.equal(await read(),31.61);
 });
 
 test('category selling prices recheck membership, limits, scope and approval',async()=>{
