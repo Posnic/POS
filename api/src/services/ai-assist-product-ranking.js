@@ -43,12 +43,14 @@ function breakdown(model,range,intent,answer) {
   return snapshot(model,range,intent,answer,columns,ids,rows);
 }
 
-async function read(model, range, intent, period) {
+async function read(model, range, intent, period, category) {
+  if (category!==undefined && (intent!=='top_items' || !require('./ai-assist-report-language').validRankingCategory(category)))
+    throw new TypeError('Invalid ranking category');
   let answer, rows, ids, columns;
   if (intent === 'top_items') {
     const result = await model.getDashboardBestSellingProductsModel({
       starting_date:range.start_date, ending_date:range.end_date,
-    },true);
+    },true,category);
     if (!result.status) throw new Error('Could not load the product ranking.');
     const all = result.data.best_selling_products;
     const names = new Map();
@@ -61,6 +63,16 @@ async function read(model, range, intent, period) {
     ids = products.map(item=>item.item_id || null);
     answer = require('./ask-posnic.service').answerOverview(intent,{topItems:products.slice(0,5).map(
       ({item_name,item_id,total_qty})=>({item_name,item_id,total_qty}))},period);
+    if (category) {
+      answer.ranking_category=category;
+      answer.presentation.title='Best sellers · '+category;
+      answer.source='Sale line category';
+      answer.answer=rows.length ? 'Receipt category “'+category+'”\n'+answer.answer :
+        'No matching sales under receipt category “'+category+'” for '+period+'. Check the category spelling or choose all products.';
+      if (!rows.length) answer.suggestions=['Show top products '+period.replace('_',' ')];
+      columns=['Receipt category',...answer.presentation.columns];
+      rows=rows.map(row=>[category,...row]);
+    }
     if (rows.length>5) answer.presentation.note='Showing 5 of '+rows.length+' products ranked by units sold.';
   } else if (financial.includes(intent)) {
     const groups=[];
@@ -90,7 +102,7 @@ function snapshot(model,range,intent,answer,columns,ids,rows) {
 }
 
 async function exportRows(req,res) {
-  const {intent,from,to,report_branch,check}=req.body || {};
+  const {intent,from,to,report_branch,check,category}=req.body || {};
   const platform=require('./ask-posnic-platform.service');
   const dashboard=require('../controllers/dashboard.controller');
   const denied=()=>res.status(403).json({type:'error',message:'Report access is required at the original outlet.'});
@@ -98,7 +110,8 @@ async function exportRows(req,res) {
      !canRead(req.user,intent) ||
      !platform.capabilityAllowed(await platform.getPreferences(req),'insights',req.user))return denied();
   const valid=s=>typeof s==='string' && Number.isFinite(Date.parse(s)) && new Date(s).toISOString()===s;
-  if((!intents.includes(intent) && !breakdowns.includes(intent)) || !valid(from) || !valid(to) || Date.parse(to)<Date.parse(from) ||
+  if((category!==undefined && (intent!=='top_items' || !require('./ai-assist-report-language').validRankingCategory(category))) ||
+     (!intents.includes(intent) && !breakdowns.includes(intent)) || !valid(from) || !valid(to) || Date.parse(to)<Date.parse(from) ||
      Date.parse(to)-Date.parse(from)>367*86400000 || typeof check!=='string' || !/^[a-f0-9]{64}$/.test(check))
     return res.status(400).json({type:'error',message:'Run the report again.'});
   const range={start_date:new Date(from),end_date:new Date(to)};
@@ -114,7 +127,7 @@ async function exportRows(req,res) {
       ? await require('./ask-posnic-scheduled-financials').paymentReport(req,model,{starting_date:range.start_date,ending_date:range.end_date},'selected period')
       : insights.answer(await insights.read(model,range,intent),intent,'selected period');
     result=breakdown(model,range,intent,report);
-  }else result=await read(model,range,intent,'selected period');
+  }else result=await read(model,range,intent,'selected period',category);
   const {answer,rows,columns}=result;
   if(answer.ranking_export?.check!==check)
     return res.status(409).json({type:'error',message:breakdowns.includes(intent)?'Report figures changed. Run the report again.':'Product ranking changed. Run the report again.'});

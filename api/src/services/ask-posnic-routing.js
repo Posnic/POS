@@ -124,6 +124,7 @@ function classifyGap(question, intent) {
   const text = question.toLowerCase().trim();
   if (require('./ask-posnic-retrieval').privateCredentialQuestion(question)) return null;
   if (require('./ai-assist-report-language').tradingWindow(question)) return 'report';
+  if (intent==='top_items' && require('./ai-assist-report-language').quantityLeaderScope(question)) return null;
   if (availabilityScope(question)) return 'action';
   if (intent!=='business_health' && require('./ai-assist-business-health').composite(text))return 'report';
   if (intent!=='expiry_pricing' && require('./ai-assist-expiry-pricing').discovery(text)) return 'report';
@@ -936,14 +937,6 @@ async function clarify(question, kind, context, ask = ai.ask) {
     return {...chooseWindow(question,{pending_calendar:'total'}),
       answer:'क्या आप बीते कल की सभी भुगतान विधियों की कुल बिक्री देखना चाहते हैं?',
       suggestions:['yesterday']};
-  }
-  if (reportAllowed && Object.hasOwn(reports,'items')) {
-    const scope=require('./ai-assist-report-language').quantityLeaderScope(question);
-    if (scope && !scope.all) return {
-      mode:'clarification',
-      answer:'இந்தப் பட்டியல் எல்லாப் பொருட்களையும் ஒப்பிடுகிறது. குறிப்பிட்ட வகைக்கு மட்டும் வடிகட்ட முடியவில்லை. எல்லாப் பொருட்களிலும் அதிகம் விற்றவற்றைக் காட்டவா?',
-      suggestions:['Show top products '+scope.period],
-    };
   }
   // An unfamiliar leading word may be a date typo, employee or outlet.
   // Validate the remaining measure before offering explicit, unfiltered totals.

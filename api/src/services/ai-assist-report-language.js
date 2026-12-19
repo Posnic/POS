@@ -209,13 +209,22 @@ function revenueRanking(question) {
 // Keep it separate from a generic item noun before selecting a ranking.
 function quantityLeaderScope(question) {
   const text=question.normalize('NFC').trim().toLowerCase().replace(/\s+/gu,' ').replace(/[?!.]+$/u,'');
+  const named=/^(?:(?:please )?show (?:me )?(?:the )?)?(?:best[- ]selling|top) (?:items|products)(?: by (?:units|quantity))? (?:in|for) (?:the )?category (?:["“]([^"“”]{1,80})["”]|([\p{L}\p{N}&+'-]+(?: [\p{L}\p{N}&+'-]+){0,5})) (today|yesterday|(?:this|last) (?:week|month|year))$/u.exec(text);
+  if (named) {
+    const category=named[1] || named[2];
+    if (named[2] && /\b(?:for|from|except|excluding|at|by|only|today|yesterday|last|this|with|versus|vs)\b/u.test(category)) return;
+    if (validRankingCategory(category)) return {category,period:named[3].replace('this ','').replace(' ','_')};
+  }
   const match=/^(இன்று|இன்னைக்கு|நேற்று|நேத்து) எந்த ([\p{L}\p{M}]+(?: [\p{L}\p{M}]+){0,3}) (?:அதிக|அதிகமான) (?:எண்ணிக்கையில்|அளவில்) (?:விற்பனையாச்சு|விற்பனையானது|விற்றது|விற்பனை ஆனது)$/u.exec(text);
   if (!match) return;
   return {period:/^(?:இன்று|இன்னைக்கு)$/u.test(match[1])?'today':'yesterday',
-    all:/^(?:பொருள்|தயாரிப்பு|சரக்கு|ஐட்டம்|ப்ராடக்ட்|item|product)$/u.test(match[2])};
+    category:/^(?:பொருள்|தயாரிப்பு|சரக்கு|ஐட்டம்|ப்ராடக்ட்|item|product)$/u.test(match[2]) ? undefined : match[2]};
+}
+function validRankingCategory(value) {
+  return typeof value==='string' && /^[\p{L}\p{N}][\p{L}\p{M}\p{N} &+'.()-]{0,79}$/u.test(value) && value===value.trim();
 }
 function unitsLeader(question) {
-  if (quantityLeaderScope(question)?.all) return true;
+  if (quantityLeaderScope(question)) return true;
   const text=question.toLowerCase().trim().replace(/\s+/g,' ').replace(/[?!.]+$/,'');
   return /^(?:which|what) (?:item|product|sku) (?:had|has|achieved|recorded) (?:the )?(?:highest|greatest|largest) (?:number of (?:unit sales|units sold)|sales volume in units|unit sales)(?: (?:today|yesterday|(?:this|last) (?:week|month|year)))?$/.test(text);
 }
@@ -236,4 +245,4 @@ function inventoryIntent(question) {
   if (/^(?:தற்போது |இப்போது )?(?:(?:ரீ-?ஆர்டர் லெவலை|மறுஆர்டர் அளவை|மறு ஆர்டர் அளவை) விட (?:குறைவா|குறைவாக)|ரீ-?ஆர்டர் லெவலுக்கு (?:கீழ|கீழே)) (?:இருக்கிற|உள்ள) (?:பொருட்கள்|தயாரிப்புகள்|ப்ராடக்ட்ஸ்) (?:எவை|என்ன|எது)$/u.test(text)) return 'low_stock';
   if (/^(?:இன்று|இன்றைக்கு|இன்னைக்கு|நேற்று) (?:ஒண்ணும்|எதுவும்|ஒன்றும்|ஒண்ணு கூட|ஒன்று கூட) (?:விற்காத|விற்பனையாகாத),? (?:ஆனா |ஆனால் )?(?:ஸ்டாக்ல|இருப்பில்|கையிருப்பில்) (?:இருக்கிற|உள்ள) (?:பொருட்கள்|தயாரிப்புகள்|ப்ராடக்ட்ஸ்) (?:எவை|என்ன|எது)$/u.test(text)) return 'no_sale_items';
 }
-module.exports={quantityLeaderScope,revenueRanking,tradingWindow,periods,standalone,receiptAverage,averageIntent,unitsLeader,inventoryIntent,openEndedSales,combinedSales,recordedRegisterTotal};
+module.exports={validRankingCategory,quantityLeaderScope,revenueRanking,tradingWindow,periods,standalone,receiptAverage,averageIntent,unitsLeader,inventoryIntent,openEndedSales,combinedSales,recordedRegisterTotal};

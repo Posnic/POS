@@ -423,7 +423,7 @@ class DashboardModel extends BaseModel {
     }
   }
 
-  async getDashboardBestSellingProductsModel(data, fullRanking = false) {
+  async getDashboardBestSellingProductsModel(data, fullRanking = false, category) {
     try {
       const salesCollection = await this.getCollection('sales');
       const fromTimestamp = fullRanking ? data.starting_date : BaseModel.startingDate(data.starting_date, this.timeZone);
@@ -439,6 +439,9 @@ class DashboardModel extends BaseModel {
       const pipeline = [
         { $match: match },
         { $unwind: '$items' },
+        // Only the recorded receipt label counts, even after a catalogue move.
+        ...(category ? [{ $match: { 'items.category_name': new RegExp(
+          '^'+category.replace(/[.*+?^$(){}|[\]\\]/g,'\\$&')+'$', 'i') } }] : []),
         { $set: {
           productId: { $convert: { input: { $ifNull: ['$items.item_id', '$items.item'] }, to: 'string', onError: '', onNull: '' } },
           name: { $ifNull: ['$items.item_name', '$items.name'] },

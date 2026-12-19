@@ -4858,7 +4858,7 @@ $(function () {
                 const {branch_id,from,to}=report.scope;
                 let result;
                 try{
-                    result=await request('reports/product-ranking',{intent:report.intent,report_branch:branch_id,from,to,check});
+                    result=await request('reports/product-ranking',{intent:report.intent,report_branch:branch_id,from,to,check,category:report.ranking_category});
                 }catch(error){
                     if(error.status===403 && current()){
                         // Drop the denied report and its alternate export controls.

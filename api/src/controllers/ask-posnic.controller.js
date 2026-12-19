@@ -1388,8 +1388,9 @@ class AskPosnicController {
           : customerName
             ? 'customer_revenue'
             : followup.intent || questionIntent;
+      const rankingScope=intent==='top_items' && require('../services/ai-assist-report-language').quantityLeaderScope(question);
       let period =
-        followup.period ||
+        rankingScope?.period || followup.period ||
         assistant.periodFrom(intent === 'recent_sales' && recent?.period ? recent.period : question, req.body?.period, preferences.default_period);
       let clarification,
         reportComponents = followup.components,
@@ -2339,7 +2340,10 @@ class AskPosnicController {
           data: null,
         });
       if (ranking.intents.includes(intent)) {
-        const {answer}=await ranking.read(model,filtered,intent,period);
+        const category=intent==='top_items' ? rankingScope?.category ||
+          (followup.intent==='top_items' && followup.period && previous?.scope?.branch_id===String(model.branchId)
+            ? previous.ranking_category : undefined) : undefined;
+        const {answer}=await ranking.read(model,filtered,intent,period,category);
         const data={intent,period,...answer,mode:'direct',conversation_id:conversationId,
           ...(modelTool ? { interpreted_by:'model' } : {}),
           ...(sessionWindow ? {answer:'Current session only · '+sessionWindow+'\n\n'+answer.answer} : {}),

@@ -48060,17 +48060,19 @@ async function breakdownFixture(kind){
 
 async function rankedFixture(kind){
   if(kind==='payments' || kind==='categories')return breakdownFixture(kind);
-  const margin=kind==='margin', best=kind==='best', revenue=kind==='revenue';
-  const question=revenue?'Rank products by revenue today':margin?'Which products have the highest profit margins?':
+  const filtered=kind==='categoryUnits';
+  const margin=kind==='margin', best=kind==='best' || filtered, revenue=kind==='revenue';
+  const question=filtered?'Show top products in category Books today':revenue?'Rank products by revenue today':margin?'Which products have the highest profit margins?':
     best?'What are my best-selling products?':'What are my worst-selling products?';
   const products=Array.from({length:margin?503:15},(_,i)=>({...scope,_id:new ObjectId(),name:'Product '+i,
     itemid:'SKU'+i,track_inventory:true,available_quantity:10,unit:'pack'}));
   await db.collection('items').insertMany(products);
   const items=products.slice(0,margin?503:14).map((p,i)=>({item_id:String(p._id),item_name:p.name,item_sku:p.itemid,
-    item_quantity:i+1,total_amount:revenue?1000+i:1000,company_price_total:i+1,tax_amount:0}));
+    ...(filtered?{category_name:i<7?'Books':'Pens'}:{}),item_quantity:i+1,total_amount:revenue?1000+i:1000,company_price_total:i+1,tax_amount:0}));
   const sale={...scope,date:new Date(),sale_process:'Add',payment_status:'Paid',currencyCode:'INR',currencyDigits:2,items};
   const {insertedId}=await db.collection('sales').insertOne(sale);
-  const expected=revenue?products.slice(0,14).map((p,i)=>['INR',p.name,i+1,1000+i]).reverse():
+  const expected=filtered?products.slice(0,7).map((p,i)=>['books',p.name,i+1]).reverse():
+    revenue?products.slice(0,14).map((p,i)=>['INR',p.name,i+1,1000+i]).reverse():
     margin?products.map((p,i)=>['INR',p.name,i+1,1000,i+1,(999-i)/10]):
     best?products.slice(0,14).map((p,i)=>[p.name,i+1]).reverse():
     [['Product 14',0,10,'pack'],...products.slice(0,14).map((p,i)=>[p.name,i+1,10,'pack'])];
@@ -48298,7 +48300,7 @@ test('ranked CSV checks scoped totals before and after changes',async()=>{
   }
 });
 
-if(process.env.ASSIST_HANDSET_ROOT)for(const kind of ['best','worst','margin','revenue','payments','categories'])for(const width of [320,390,667,768])
+if(process.env.ASSIST_HANDSET_ROOT)for(const kind of ['best','worst','margin','revenue','payments','categories','categoryUnits'])for(const width of [320,390,667,768])
 test('ranked CSV '+kind+' on mobile verifies every page at '+width,async t=>{
   const {question,expected,change,verify}=await rankedFixture(kind);
   const shop=require('../../src/utils/mobile-shop-id')(license);
@@ -48344,7 +48346,7 @@ test('ranked CSV '+kind+' on mobile verifies every page at '+width,async t=>{
   }
 });
 
-if(process.env.ASSIST_STOCK_WEB)for(const kind of ['best','worst','margin','revenue','payments','categories'])for(const width of [320,390,768,1440])
+if(process.env.ASSIST_STOCK_WEB)for(const kind of ['best','worst','margin','revenue','payments','categories','categoryUnits'])for(const width of [320,390,768,1440])
 test('ranked CSV '+kind+' on web verifies every page at '+width,async t=>{
   const {question,expected,change,verify}=await rankedFixture(kind);
   const dir=process.env.ASSIST_STOCK_WEB,base=path.join(dir,kind+'Web-'+width);
@@ -50537,13 +50539,58 @@ test('ranking discovery tracks grants across all API versions and aggregate sect
   if(process.env.ASSIST_RANK_ACCESS)fs.writeFileSync(path.join(process.env.ASSIST_RANK_ACCESS,'discovery.json'),JSON.stringify(proof,null,2));
 });
 
+test('category rankings use the receipt label after a product moves',async()=>{
+  const category_id=new ObjectId();
+  await db.collection('categories').insertOne({...scope,_id:category_id,name:'Stationery'});
+  const sku=await item('PAD',{name:'Sketchpad',category_id,category_name:'Stationery',selling_price:42,
+    company_price:18,tax_type:'inclusive',available_quantity:50});
+  await call('/api/sales',{method:'POST',body:{sales_total:126,payment_mode:'Cash',multi_payment:{Cash:126},
+    billing_transaction_id:'category-history',items:[{item_id:String(sku),item_name:'Sketchpad',item_quantity:3,
+    item_price_total:126,sale_inline_item_price:42,tax:0,tax_type:'inclusive'}]}});
+  await db.collection('items').updateOne({...scope,_id:sku},{$set:{category_name:'Office',category_id:new ObjectId()}});
+  const original=await ask('Best selling products in category Stationery today');
+  assert.deepEqual(original.presentation.rows,[['Sketchpad',3]],original.answer);
+  const other=await ask('Top items in category Office today');
+  assert.deepEqual(other.presentation.rows,[]);
+});
+
+test('category rankings filter sale lines before grouping, paging and exporting',async()=>{
+  const sales=db.collection('sales');
+  const line=(name,category_name,item_quantity)=>({item_name:name,category_name,item_quantity,item_id:String(new ObjectId()),total_amount:item_quantity});
+  const books=Array.from({length:7},(_,i)=>line('Book '+i,'Books',i+1));
+  const sale={...scope,date:new Date(),sale_process:'Add',payment_status:'Paid',
+    items:[...books,...Array.from({length:6},(_,i)=>line('Pen '+i,'Other',80+i)),
+      {...books[0],category_name:'Other',item_quantity:200},line('Story','புக்',2)]};
+  await sales.insertMany([sale,{...sale,_id:new ObjectId(),branch_id:otherBranch},
+    {...sale,_id:new ObjectId(),license:new ObjectId()},
+    {...sale,_id:new ObjectId(),date:new Date(Date.now()-86400000),items:[line('Earlier','Books',9),line('Pen','Other',50)]}]);
+  const before=await sales.find({}).toArray();
+  const result=await ask('Show top products in category Books today');
+  assert.equal(result.intent,'top_items',result.answer);
+  assert.equal(result.ranking_category,'books');
+  assert.deepEqual(result.presentation.rows,books.slice().reverse().slice(0,5).map(b=>[b.item_name,b.item_quantity]));
+  const {from,to}=result.scope;
+  const body={intent:result.intent,from,to,report_branch:String(branch),category:result.ranking_category,check:result.ranking_export.check};
+  const csv=await post('reports/product-ranking',body);
+  assert.deepEqual(csv.rows,books.slice().reverse().map(b=>['books',b.item_name,b.item_quantity]));
+  await post('reports/product-ranking',{...body,category:'Other'},{status:409});
+  await post('reports/product-ranking',body,{bearer:staffToken,status:403});
+  const prior=await post('ask',{conversation_id:result.conversation_id,question:'yesterday'});
+  assert.deepEqual(prior.presentation.rows,[['Earlier',9]]);
+  const ta=await ask('இன்று எந்த புக் அதிக எண்ணிக்கையில் விற்பனையாச்சு?');
+  assert.deepEqual(ta.presentation.rows,[['Story',2]]);
+  assert.deepEqual(await sales.find({}).toArray(),before);
+});
+
 test('quantity rankings preserve product scope before using an outlet leaderboard',async()=>{
   const {intentFrom}=require('../../src/services/ask-posnic.service');
   for(const day of ['இன்று','நேற்று']){
     const period=day==='இன்று'?'today':'yesterday';
     assert.equal(intentFrom(day+' எந்த பொருள் அதிக எண்ணிக்கையில் விற்றது?'),'top_items');
     const result=await ask(day+' எந்த புக் அதிக எண்ணிக்கையில் விற்பனையாச்சு?');
-    assert.equal(result.intent,'clarification',result.answer);
+    assert.equal(result.intent,'top_items',result.answer);
+    assert.equal(result.ranking_category,'புக்');
+    assert.equal(result.ranking_export,undefined);
     assert.deepEqual(result.suggestions,['Show top products '+period]);
     const all=await post('ask',{question:result.suggestions[0],conversation_id:result.conversation_id});
     assert.equal(all.intent,'top_items',all.answer);
