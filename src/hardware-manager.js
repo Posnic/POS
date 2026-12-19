@@ -312,6 +312,8 @@ class HardwareManager {
         name: printer.name,
         displayName: printer.displayName || printer.name,
         description: printer.description || '',
+        driver: printer.options?.['printer-make-and-model'] || printer.options?.driverName || '',
+        port: printer.options?.portName || '',
         status: printer.status || 0,
         isDefault: printer.isDefault || false,
         options: {
@@ -347,10 +349,10 @@ class HardwareManager {
 
     const printers = await this.listPrinters();
     const normalized = requested.toLowerCase();
-    const match = printers.find((printer) =>
-      String(printer.name || '').toLowerCase() === normalized ||
-      String(printer.displayName || '').toLowerCase() === normalized
-    );
+    const exact = printers.find(p => String(p.name || '').toLowerCase() === normalized);
+    const aliases = printers.filter(p => String(p.displayName || '').toLowerCase() === normalized);
+    if (!exact && aliases.length > 1) throw new Error('Several printers share that display name. Choose the exact queue.');
+    const match = exact || aliases[0];
 
     if (!match) {
       const available = printers.map(p => p.displayName || p.name).filter(Boolean).join(', ');
@@ -387,12 +389,14 @@ class HardwareManager {
         resolve({ success, error: errorType || '' });
       });
     });
-    if (process.platform !== 'win32') return submit();
+    // A native dialog may redirect the job. Never reconcile it against the
+    // original queue or retry it as a silent receipt.
+    if (process.platform !== 'win32' || printOpts.silent === false) return submit();
     const printerName = printOpts.deviceName || (await this.getDefaultPrinter())?.name;
     printOpts = { ...printOpts, deviceName: printerName };
     const documentName = 'Posnic-' + require('crypto').randomUUID();
     await printWindow.webContents.executeJavaScript(`document.title = ${JSON.stringify(documentName)}`);
-    return spooler.submit({ printerName, documentName, submit });
+    return spooler.submit({ printerName, documentName, submit, observe: true });
   }
 
   async _printViaPdfFallback(printWindow, deviceName, options = {}) {
@@ -479,6 +483,12 @@ class HardwareManager {
     diagnostics?.record('print.request', { trace, format: options.pageSize, printer: options.printerName, copies: options.copies, bytes: Buffer.byteLength(String(htmlContent || '')) });
     try {
       if (options.exactPageSize && !options.printerName && options.outputMethod !== 'save-pdf') throw new Error('Choose a printer in Print settings.');
+      const output = options.receiptOutput === undefined ? null :
+        require('./receipt-media').validateOutput(options.receiptOutput, options.outputMethod);
+      if (output && options.thermalRaster) throw Error('Driver options cannot be applied to direct printing.');
+      const media = options.receiptLayout === undefined ? null :
+        require('./receipt-media').validate(options.receiptLayout, options.outputMethod);
+      if (media && options.thermalRaster) throw new Error('Custom receipt layout requires driver output.');
       // Designed rolls use the same raw queue as Hardware Manager's test.
       // A text-only thermal driver may accept HTML/GDI and still feed blank paper.
       // Render the complete design before submitting; never fall back after RAW acceptance.
@@ -526,6 +536,9 @@ class HardwareManager {
         throw new Error('Invalid custom print dimensions.');
       }
       const sizeKey = customSize ? 'custom' : (options.pageSize || '80mm').toLowerCase();
+      if (!customSize && !paperSizes[sizeKey] && !media && options.salesReceipt) {
+        throw new Error('Choose a supported receipt layout or custom paper.');
+      }
       const pageSize = customSize ? { width: options.pageSize.width, height: options.pageSize.height,
         windowWidth: Math.ceil(options.pageSize.width / 25400 * 96) } : { ...(paperSizes[sizeKey] || paperSizes['80mm']) };
 
@@ -546,7 +559,7 @@ class HardwareManager {
 
       printWindow = new BrowserWindow({
         show: false,
-        width: pageSize.windowWidth,
+        width: media ? Math.ceil((media.landscape ? media.height : media.printable) * 96 / 25.4) : pageSize.windowWidth,
         height: 600,
         webPreferences: {
           nodeIntegration: false,
@@ -589,10 +602,22 @@ class HardwareManager {
           throw loadError;
         }
       }
+      if (output) {
+        const { applyOutput } = require('./receipt-media');
+        await printWindow.webContents.executeJavaScript(
+          `(${applyOutput.toString()})(document, ${JSON.stringify(output)})`
+        );
+      }
       // Designed thermal receipts end at their content instead of feeding a
       // metre of paper (the fallback page size used by older HTML templates).
       const roll = options.fitReceipt === true && ['58mm', '80mm', '112mm'].includes(sizeKey);
-      if (roll) {
+      if (media) {
+        const { fitReceiptMedia } = require('./receipt-media');
+        const fitted = await printWindow.webContents.executeJavaScript(
+          `(${fitReceiptMedia.toString()})(document, ${JSON.stringify(media)})`
+        );
+        Object.assign(pageSize, fitted);
+      } else if (roll) {
         const fitted = await printWindow.webContents.executeJavaScript(
           `(${fitDocument.toString()})(document, { roll: ${JSON.stringify(sizeKey.slice(0, -2))}, rollDots: ${options.rollDots === 512 ? 512 : 'null'} })`
         );
@@ -614,6 +639,16 @@ class HardwareManager {
         copies: Math.max(1, parseInt(options.copies, 10) || 1)
       };
 
+      if (output) {
+        printOpts.printBackground = output.background;
+        if (output.colour !== 'default') printOpts.color = output.colour === 'colour';
+        if (output.ask) printOpts.silent = false;
+      }
+      if (media?.source === 'system') {
+        delete printOpts.pageSize;
+        printOpts.usePrinterDefaultPageSize = true;
+        delete printOpts.margins;
+      }
       if (deviceName) {
         printOpts.deviceName = deviceName;
       }
@@ -628,19 +663,34 @@ class HardwareManager {
       // is still open. Spooler reconciliation then closes this source window
       // before the file is rendered. Save the rendered PDF directly instead.
       const outputPrinter = deviceName || (!options.outputMethod && (await this.getDefaultPrinter())?.name);
-      const outputMethod = options.outputMethod ||
+      let outputMethod = options.outputMethod ||
         (/^Microsoft Print to PDF$/i.test(String(outputPrinter || '')) ? 'save-pdf' : undefined);
+      // The Windows PDF helper uses the queue form at actual size. A
+      // shorter form cuts off the bottom. Route the original HTML with
+      // measured dimensions before any submission, never retry a PDF.
+      if (outputMethod === 'pdf' && roll && process.platform === 'win32' &&
+          (!media || media.source === 'roll') && deviceName) {
+        const form = await spooler.describeQueue(deviceName).catch(() => null);
+        if (require('./receipt-media').shortRollForm(form, pageSize)) {
+          console.info('[Print] PDF form too short. Using the measured Windows receipt page.');
+          diagnostics?.record('print.route', { trace, format: sizeKey, method:'driver', reason:'short-pdf-form' });
+          outputMethod = 'driver';
+        }
+      }
       if (['pdf', 'save-pdf'].includes(outputMethod)) {
         const pdf = await printWindow.webContents.printToPDF({
           // print() uses microns; printToPDF() uses inches.
           pageSize: { width: pageSize.width / 25400, height: pageSize.height / 25400 },
           landscape: options.landscape === true, preferCSSPageSize: false,
-          printBackground: true, margins: { top: 0, bottom: 0, left: 0, right: 0 }
+          printBackground: output?.background !== false, margins: { top: 0, bottom: 0, left: 0, right: 0 }
         });
-        return await require('./print-pdf').printPdfDocument(pdf, {
+        const pdfResult = await require('./print-pdf').printPdfDocument(pdf, {
           printerName: deviceName, copies: printOpts.copies, method: outputMethod,
           paperSize: 'document', landscape: options.landscape === true
         });
+        if (!pdfResult.cancelled) receiptAttempts.push({ name: deviceName, status: pdfResult.success ? 'success' : 'failed', reason: pdfResult.error });
+        else capturedOnly = true;
+        return pdfResult;
       }
       // Shelf sheets retain their physical layout through PDF at actual size.
       // This is the primary A4 path, never a retry after an ambiguous submission.
@@ -654,10 +704,19 @@ class HardwareManager {
         });
       }
       diagnostics?.record('print.submit', { trace, printer: deviceName, format: sizeKey });
+      const submittedAt = Date.now();
+      if (output?.ask) {
+        printWindow.setTitle('Receipt · choose a printer');
+        printWindow.show();
+      }
       let result = await this._sendPrintJob(printWindow, printOpts);
-      diagnostics?.record('print.result', { trace, success: result.success, message: result.error, retryable: result.retryable, submitted: result.submitted });
+      if (output?.ask && !result.success && /cancel/i.test(result.error || '')) {
+        capturedOnly = true;
+        return {success:false, cancelled:true, error:'Printing cancelled.'};
+      }
+      diagnostics?.record('print.result', { trace, durationMs: Date.now() - submittedAt, success: result.success, message: result.error, retryable: result.retryable, submitted: result.submitted });
 
-      if (!result.success && result.retryable !== false && !options.exactPageSize) {
+      if (!result.success && !options.salesReceipt && !media && result.retryable !== false && !options.exactPageSize) {
         console.warn('Print failed with receipt page size, retrying with printer defaults:', result.error || 'unknown');
         const fallbackOpts = {
           silent: printOpts.silent,
@@ -669,7 +728,7 @@ class HardwareManager {
         result = await this._sendPrintJob(printWindow, fallbackOpts);
       }
 
-      if (!result.success && result.retryable !== false && !options.exactPageSize) {
+      if (!result.success && !options.salesReceipt && !media && result.retryable !== false && !options.exactPageSize) {
         console.warn('Electron print failed, retrying through PDF fallback:', result.error || 'unknown');
         result = await this._printViaPdfFallback(printWindow, deviceName, options);
       }
@@ -681,6 +740,9 @@ class HardwareManager {
         return { success: true };
       }
 
+      if (result.state === 'unknown' && result.submitted) {
+        return { ...result, error: 'Receipt sent to Windows. Check the paper before printing another copy.' };
+      }
       console.error('Print failed:', result.error || 'Print job failed');
       return { success: false, error: result.error || 'Print job failed' };
     } catch (error) {

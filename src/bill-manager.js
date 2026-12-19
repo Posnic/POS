@@ -785,20 +785,32 @@ class BillManager {
       if (withPictures) withPictures.items = (withPictures.items || []).map(item => ({ ...item,
         name: require('./item-localization').name(item, itemLanguage.receipt || '', itemLanguage.bilingual) }));
 
-      const bytes = sale.receiptDocument
-        ? await require('./bill-design').renderBill({ ...sale.receiptDocument, receipt_line_rows: sale.receiptDocument.receipt_line_rows?.map(item => ({ ...item, name: require('./item-localization').name(item, itemLanguage.receipt || '', itemLanguage.bilingual) })), items: (sale.receiptDocument.items || []).map(item => ({ ...item, item_name: require('./item-localization').name(item, itemLanguage.receipt || '', itemLanguage.bilingual) })) }, paperWidth, sale._receiptBaseUrl || apiUrl())
-        : await renderReceipt(
-        { ...withPictures, title: gstin ? 'TAX INVOICE' : 'BILL' },
-        {
-          paperWidth,
-          /* The drawer is the cashier business and this is not a payment. */
-          openDrawer: false,
-          cut: true,
-        }
-      );
-
+      const preferences = require('./device-preferences');
+      const stored = preferences.all(true);
+      const profiles = preferences.documentPrintSettings(stored).sales;
+      const target = profiles.find(row => row.name === name) || profiles[0];
+      const media = require('./receipt-media');
+      const route = media.driverOptions(target.name === 'default' || target.name === name ? target : {}, name);
+      const payload = sale.receiptDocument
+        ? { ...sale.receiptDocument, receipt_line_rows: sale.receiptDocument.receipt_line_rows?.map(item => ({ ...item, name: require('./item-localization').name(item, itemLanguage.receipt || '', itemLanguage.bilingual) })), items: (sale.receiptDocument.items || []).map(item => ({ ...item, item_name: require('./item-localization').name(item, itemLanguage.receipt || '', itemLanguage.bilingual) })) }
+        : { ...withPictures, title: gstin ? 'TAX INVOICE' : 'BILL' };
+      const baseUrl = sale.receiptDocument ? (sale._receiptBaseUrl || apiUrl()) : undefined;
       const startedAt = Date.now();
-      const result = await this.hardware.sendRawToPrinter(name, bytes, 'Posnic Bill', { jobId: sale._windowsBillJob ? 'bill:' + sale._windowsBillJob : undefined });
+      let result, bytes;
+      if (route && typeof this.hardware.printHTML === 'function') {
+        if (route.receiptOutput?.ask) throw Error('Queued bills require silent printing. Choose a dedicated receipt queue.');
+        if (route.outputMethod === 'save-pdf') throw new Error('Choose a physical printer for queued bills.');
+        const format = route.pageSize.replace('mm', '');
+        const html = sale.receiptDocument
+          ? await require('./bill-design').documentFor(payload, format, baseUrl)
+          : media.saleDocument(payload, paperWidth);
+        result = await this.hardware.printHTML(html, { ...route, copies: 1 });
+      } else {
+        bytes = sale.receiptDocument
+          ? await require('./bill-design').renderBill(payload, paperWidth, baseUrl)
+          : await renderReceipt(payload, { paperWidth, openDrawer: false, cut: true });
+        result = await this.hardware.sendRawToPrinter(name, bytes, 'Posnic Bill', { jobId: sale._windowsBillJob ? 'bill:' + sale._windowsBillJob : undefined });
+      }
 
       /*
        * Written down whether it printed or not, in the same day log the
@@ -820,7 +832,7 @@ class BillManager {
           total: sale && (sale.total ?? sale.sales_total),
           source: 'Floor bill',
           ms: Date.now() - startedAt,
-          printers: [{ name, jobId: result?.jobId, status: ok ? 'success' : 'failed', reason: ok ? undefined : why, bytes: bytes.length }],
+          printers: [{ name, jobId: result?.jobId, status: ok ? 'success' : 'failed', reason: ok ? undefined : why, bytes: bytes?.length }],
         });
       } catch (e) { /* a log that cannot be written must not lose the bill */ }
 

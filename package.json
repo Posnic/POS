@@ -183,6 +183,7 @@
       "src/bill-manager.js",
       "src/print-window-guard.js",
       "src/receipt-page-layout.js",
+      "src/receipt-media.js",
       "src/print-pdf.js",
       "src/windows-spooler.js",
       "src/print-temp-files.js",

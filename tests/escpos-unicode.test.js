@@ -181,7 +181,7 @@ function desktop(render) {
       return load(name);
     },
   });
-  mod.exports.setupHardwareIPC({ sendRawToPrinter: async (name, bytes) => { jobs.push({ name, bytes }); return { success: true }; } });
+  mod.exports.setupHardwareIPC({ printHTML: async (html, options) => { jobs.push({ html, options }); return { success: true }; }, sendRawToPrinter: async (name, bytes) => { jobs.push({ name, bytes }); return { success: true }; } });
   const event = { senderFrame: { url: 'http://localhost:5555/dashboard.html' } };
   return { call: (key, ...args) => handlers.get(key)(event, ...args), jobs, logs };
 }
@@ -241,5 +241,17 @@ test('80 mm narrow raster uses 64 bytes per line without changing other defaults
     const start = bytes.indexOf(Buffer.from([29,118,48]));
     assert.ok(start >= 0);
     assert.equal(bytes.readUInt16LE(start+4),expected);
+  }
+});
+
+test('legacy international sale uses one driver job for the Star and a named alias', async () => {
+  for (const target of [{ name: 'Star TSP100 Cutter (TSP143)' }, { name: 'printer', printMode:'driver' }]) {
+    const app = desktop(async () => { throw Error('Unexpected raw render'); });
+    const result = await app.call('printer:print-receipt', sale, { printers: [{ ...target, pageSize:'80mm', copies:1 }] });
+    assert.equal(result.success, true, result.error);
+    assert.equal(app.jobs.length, 1);
+    assert.equal(app.jobs[0].options.printerName, target.name);
+    assert.equal(app.jobs[0].options.outputMethod, 'driver');
+    assert.match(app.jobs[0].html, /[\u0600-\u06ff]/);
   }
 });

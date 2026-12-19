@@ -465,11 +465,16 @@
             PosnicPro.alert('error', error.message || label('Print failed'));
         };
         if (printer && printer.print) {
+            var target = options.target;
             return Promise.resolve(PosnicPro.syncPrinterPreferences ? PosnicPro.syncPrinterPreferences() : null)
                 .catch(function () {})
                 .then(function () {
-                    if (options.target && options.target.printMode === 'save-pdf') return '';
-                    var chosen = options.target ? options.target.name : PosnicPro.resolveReceiptPrinter();
+                    if (!target && PosnicPro.printSettings && PosnicPro.printSettings.ready) {
+                        return PosnicPro.printSettings.ready().then(function (settings) { target = settings.sales[0]; });
+                    }
+                }).then(function () {
+                    if (target && target.printMode === 'save-pdf') return '';
+                    var chosen = target ? target.name : PosnicPro.resolveReceiptPrinter();
                     if (chosen === 'default') chosen = '';
                     if (chosen) return chosen;
                     return Promise.resolve(printer.getDefault()).then(function (fallback) {
@@ -479,21 +484,34 @@
                         }
                         return name;
                     });
-                }).then(function (name) { return printer.print(doc, { printerName: name,
-                pageSize: ['58', '80', '112'].indexOf(format) !== -1 ? format + 'mm' : format,
-                copies: options.target ? options.target.copies : 1,
-                receiptLog: options.receiptLog || null,
-                fitReceipt: ['58', '80', '112'].indexOf(format) !== -1,
-                thermalRaster: ['58', '80', '112'].indexOf(format) !== -1 && (!options.target || ['exact','fast'].indexOf(options.target.printMode || 'exact') !== -1),
-                outputMethod: options.target && options.target.printMode,
-                fastReceiptLines: options.target && options.target.printMode === 'fast' ? fastLines(html) : null,
-                silent: true, strictPrinter: true, forceHtml: true, printBackground: true, margins: { marginType: 'none' } }); })
+                }).then(function (name) {
+                    var mode = target && target.printMode;
+                    if (!mode && PosnicPro.printSettings && PosnicPro.printSettings.receiptMode) {
+                        mode = PosnicPro.printSettings.receiptMode(name);
+                    }
+                    var roll = ['58', '80', '112'].indexOf(format) !== -1;
+                    return printer.print(doc, {
+                        printerName: name, pageSize: roll ? format + 'mm' : format,
+                        copies: options.target ? options.target.copies : 1,
+                        receiptLog: options.receiptLog || null, fitReceipt: roll,
+                        thermalRaster: roll && ['exact','fast'].indexOf(mode || 'exact') !== -1,
+                        outputMethod: mode, salesReceipt: true,
+                        receiptLayout: target && target.receiptLayout,
+                        receiptOutput: target && target.receiptOutput,
+                        fastReceiptLines: mode === 'fast' ? fastLines(html) : null,
+                        silent: true, strictPrinter: true, forceHtml: true, printBackground: true, margins: { marginType: 'none' }
+                    });
+                })
                 .then(function (result) {
                     if (result && result.cancelled) return result;
                     if (!result || !result.success) throw new Error(result && result.error || label('Print failed'));
                     if (!options.sample && !options.batch) PosnicPro.afterPrint();
                     return result;
                 }).catch(failure);
+        }
+        var webTarget = options.target || PosnicPro.printSettings?.get?.('sales')?.[0];
+        if (PosnicPro.printSettings?.browserLayout && (webTarget?.receiptLayout || webTarget?.receiptOutput)) {
+            doc = PosnicPro.printSettings.browserLayout(doc, webTarget);
         }
         var frame = $('<iframe title="Receipt print" data-t-title="lang_receipt_print" sandbox="allow-same-origin allow-modals">').css({ position: 'fixed', left: '-10000px', top: 0, width: contract.formats[format].width + 'mm', height: '1000px', border: 0 });
         return new Promise(function (resolve, reject) {
@@ -502,7 +520,7 @@
                 clearTimeout(loadTimeout);
                 var win = frame[0].contentWindow;
                 Promise.resolve().then(function () { return PosnicPro.waitForPrintAssets(win.document); }).then(function () {
-                    window.PosnicReceiptPage.fitDocument(win.document, { usePrinterPaper: true });
+                    if (!webTarget?.receiptLayout) window.PosnicReceiptPage.fitDocument(win.document, { usePrinterPaper: true });
                     win.onafterprint = function () { frame.remove(); resolve({ success: true, dialog: true }); };
                     win.focus(); win.print();
                     if (!options.sample) PosnicPro.afterPrint();
@@ -532,12 +550,26 @@
                     } else throw new Error('Choose a sheet printer in Printers & paper for A4 printing. Use Thermal for the receipt printer.');
                 }
             }
+            // Resolve a dynamic destination once before the first copy. A changed
+            // OS default must not produce a duplicate on a named queue.
+            if (targets.length > 1 && targets.some(function (t) { return t.name === 'default' && t.printMode !== 'save-pdf'; })) {
+                var current = await window.electronAPI.printer.getDefault();
+                var destination = String(current && current.name || current || '').trim();
+                if (!destination || (PosnicPro._kitchenPrinters || []).includes(destination.toLowerCase())) {
+                    throw Error('Choose a receipt printer in Hardware Manager.');
+                }
+                if (targets.some(function (t) { return t.name !== 'default' && t.printMode !== 'save-pdf' && t.name.trim().toLowerCase() === destination.toLowerCase(); })) {
+                    throw Error('System default and a named printer point to the same queue. Choose each sales printer once.');
+                }
+                targets = targets.map(function (t) { return t.name === 'default' ? Object.assign({},t,{name:destination}) : t; });
+            }
             for (var target of targets) {
                 var paper = target ? target.pageSize.replace('mm', '') : null;
                 var chosen = formatFor(data, requested === 'standard' && paper ? paper : requested || paper);
                 diagnostic({ stage: 'sale-document-render', format: chosen });
                 // A format explicitly selected for this print takes precedence.
-                await print(render(data, chosen, kitchenBill), chosen, { target: target, batch: true, sample: true, receiptLog: { saleId: data.sales_id, total: data.items_total, title: kitchenBill ? label('Bill') : label('Receipt'), source: 'Till' } });
+                var result = await print(render(data, chosen, kitchenBill), chosen, { target: target, batch: true, sample: true, receiptLog: { saleId: data.sales_id, total: data.items_total, title: kitchenBill ? label('Bill') : label('Receipt'), source: 'Till' } });
+                if (result && result.cancelled) return result;
             }
             if (!options.preserveWorkspace) PosnicPro.afterPrint();
             return { success: true };

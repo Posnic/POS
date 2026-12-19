@@ -50,6 +50,13 @@ test('header search resolves action wording, settings and role changes through t
     input.dispatchEvent(new w.Event('input'));
     return [...d.querySelectorAll('#cmdk-list [role=option]')];
   }
+  d.body.insertAdjacentHTML('beforeend','<select id="receipt-output-colour"></select>');
+  assert.ok(matches('Receipt colour').some(row=>row.textContent.includes('Receipt colour')));
+  w.PosnicPro.palette.close();
+  w.PosnicPro.userACL.branch.write=false;
+  assert.ok(!matches('Receipt colour').some(row=>row.textContent.includes('Receipt colour')));
+  w.PosnicPro.palette.close();
+  w.PosnicPro.userACL.branch.write=true;
   for (const verb of ['add', 'new', 'create'])
     for (const noun of ['sale', 'sales']) {
       matches(verb + ' ' + noun)[0].click();

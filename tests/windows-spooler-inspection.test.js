@@ -48,3 +48,16 @@ function Get-CimInstance {
   assert.deepEqual(snapshot.jobs.map(j => j.id), [12]);
   assert.equal(snapshot.jobs[0].document, 'sale-123');
 });
+
+
+test('reported printer faults stop a new job before submission while low paper remains usable',async()=>{
+  let sent=0;
+  for (const detectedError of [4,6,7,8,9,10,11,3]) {
+    const queue=createSpooler({platform:'win32',inspect:async()=>({present:true,detectedError,jobs:[]})});
+    const result=await queue.submit({printerName:'Counter',documentName:'sample',submit:async()=>{sent++;return {success:true,jobId:8};}});
+    assert.equal(result.success,detectedError===3);
+    if (detectedError===7) assert.match(result.error,/cover open/);
+    if (detectedError!==3) assert.equal(result.retryable,false);
+  }
+  assert.equal(sent,1);
+});
