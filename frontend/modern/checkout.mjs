@@ -44,6 +44,7 @@ export function checkout(client, session) {
             }
             return {
                 id, name:item.item_name, price:Number(item.selling_price), image:session.image(item.image),
+                baseUnit:item.unit || 'qty', units:item.selling_units || [],
                 sku:String(item.itemid || item.item_code || ''), barcode:item.barcode_id,
                 supplier:item.supplier_name, category:item.category_name, locations:item.stock_locations,
                 fields:item.sales_search_display_fields,
@@ -61,7 +62,7 @@ export function checkout(client, session) {
         async preview(draft) {
             return request('post', session.previewRoute, draft);
         },
-        async pay(draft, total, key) {
+        async pay(draft, total, key, pricedLines = []) {
             verifyScope();
             const entry = session.journal.save({
                 ...draft, sales_total: total, payment_mode: 'Cash', multi_payment: { Cash: total },
@@ -71,11 +72,12 @@ export function checkout(client, session) {
             try {
                 const result = await request('post', 'sales', entry.payload, key);
                 session.journal.confirm(entry, result);
-                for (const line of draft.items) {
+                for (const [index,line] of draft.items.entries()) {
                     const stock = balances.get(line.item_id);
                     if (stock) {
                         stock.version = ++generation;
-                        stock.available -= line.item_quantity;
+                        const sold = pricedLines[index]?.baseQuantity ?? line.item_quantity;
+                        stock.available = Math.round((stock.available - sold) * 1e9) / 1e9;
                     }
                 }
             } catch (error) {

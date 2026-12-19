@@ -248,3 +248,20 @@
 .modern-sale #camera video[hidden] { display: none; }
 .modern-sale #camera p { margin-top: 12px; }
 .modern-sale #products:focus-visible { outline-offset: -4px; }
+.modern-sale #unit-options {
+    display: grid;
+    gap: 10px;
+    max-height: 48dvh;
+    overflow: auto;
+    padding: 6px;
+    margin: -6px -6px 14px;
+}
+.modern-sale #unit-options button {
+    display: grid;
+    grid-template-columns: minmax(0,1fr) auto;
+    text-align: start;
+    gap: 4px 12px;
+    padding: 12px;
+}
+.modern-sale #unit-options button span:nth-child(3) { grid-column: 1 / -1; font-weight: 400; }
+.modern-sale #unit-options button:disabled { opacity: 1; border-style: dashed; background: var(--theme-body-bg); }

@@ -1,3 +1,4 @@
+import { canSell } from './units.mjs';
 // Submit one explicit lookup at a time. A second scan can arrive before
 // the first response. Keep its code and give each shared barcode a decision.
 export function mountBarcode(root, { lookup, search, shelf, add, remaining, money, on, busy, signal, ready }) {
@@ -26,7 +27,7 @@ export function mountBarcode(root, { lookup, search, shelf, add, remaining, mone
                 if (show('category') && item.category) parts.push(item.category);
                 if (show('supplier') && item.supplier) parts.push(item.supplier);
                 if (show('location') && item.locations?.length) parts.push(item.locations.join(' · '));
-                if (available < 1) {
+                if (!canSell(item, available)) {
                     option.disabled = true;
                     parts.push('Unavailable');
                 } else if (show('stock') && Number.isFinite(available)) parts.push(available + ' available');
@@ -66,10 +67,10 @@ export function mountBarcode(root, { lookup, search, shelf, add, remaining, mone
                     const item = matches.length === 1 ? matches[0] : await choose(matches, code);
                     if (!item) {
                         failures.push(code + ' · Cancelled');
-                    } else if (remaining(item) < 1) {
+                    } else if (!canSell(item, remaining(item))) {
                         failures.push(item.name + ' · Not enough stock');
                     } else {
-                        add(item);
+                        if (!await add(item)) failures.push(code + ' · Cancelled');
                     }
                 } catch (error) {
                     failures.push(code + ' · ' + error.message);

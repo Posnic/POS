@@ -59,7 +59,7 @@ export function mountShortcuts(root, bindings, on, showCart, compact) {
         clear();
         const modal = get('dialog[open]');
         const map = keys();
-        const targets = modal ? [['Esc',modal.querySelector('#cancel-scan') || modal.querySelector('#cancel, #cancel-find, button')]] :
+        const targets = modal ? [['Esc',modal.querySelector('#cancel-scan, #cancel-unit') || modal.querySelector('#cancel, #cancel-find, button')]] :
             actions.map(([id,,selector]) => [map.get(id), get(selector)]);
         for (const [key, target] of targets) {
             if (!key || !target || target.disabled || !target.offsetWidth) continue;

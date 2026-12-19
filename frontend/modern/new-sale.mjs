@@ -1,3 +1,4 @@
+import { lineKey, mountUnits, remainingBase } from './units.mjs';
 import { mountCamera } from './camera.mjs';
 import { mountBarcode } from './barcode.mjs';
 import { mountShortcuts } from './shortcuts.mjs';
@@ -83,7 +84,10 @@ export function mountSale(root, { catalog, products, lookup, customers, findCust
     const backProducts = get('#back-products');
     function ready() {
         // Keep F2 available even when the cashier opts out of input focus.
-        (autoFocus || search.value ? search : get('#products')).focus({preventScroll:true});
+        const target = autoFocus || search.value ? search : get('#products');
+        target.focus({preventScroll:true});
+        // Closing nested pickers can restore DOM focus without a text caret.
+        if (target === search && !search.value) search.setSelectionRange(0,0);
     }
     function showCart(active) {
         root.classList.toggle('show-cart',active);
@@ -199,8 +203,8 @@ export function mountSale(root, { catalog, products, lookup, customers, findCust
         const grid = get('.shelf');
         grid.replaceChildren();
         for (const product of matches) {
-            const b = button(product.name + ' ' + money(product.price), product.name, () => {
-                if (!change(product, 1)) return;
+            const b = button(product.name + ' ' + money(product.price), product.name, async () => {
+                if (!await addProduct(product)) return;
                 search.value = '';
                 shelf();
                 ready();
@@ -217,35 +221,45 @@ export function mountSale(root, { catalog, products, lookup, customers, findCust
         if (!matches.length) grid.textContent = 'No matching products';
     }
     function remaining(product) {
-        return (product.available ?? Infinity) - (cart.get(product.id)?.count || 0);
+        return remainingBase(product,cart);
+    }
+    const chooseUnit = mountUnits(root,{money,locale,remaining,on,signal:life.signal});
+    async function addProduct(product) {
+        if (!product.units?.length) return change(product,1);
+        const choice = await chooseUnit(product);
+        return !!choice && change(choice,1);
     }
     function change(product, delta) {
         get('#stock-notice').textContent = '';
         get('#scan-notice').textContent = '';
-        if (delta > 0 && remaining(product) < delta) {
+        if (delta > 0 && remaining(product) < delta * (product.factor ?? 1)) {
             const message = product.name + ' · Not enough stock';
             get(compact.matches && !root.classList.contains('show-cart') ? '#scan-notice' : '#stock-notice').textContent = message;
             return false;
         }
-        const qty = (cart.get(product.id)?.count || 0) + delta;
-        if (qty > 0) cart.set(product.id, {item:product, count:qty});
-        else cart.delete(product.id);
+        const key = lineKey(product);
+        const previous = cart.get(key);
+        const qty = (previous?.count || 0) + delta;
+        if (qty > 0) cart.set(key, {item:product, count:qty,
+            lineId:previous?.lineId ?? (product.selectedUnit ? 'unit_' + crypto.randomUUID() : undefined)});
+        else cart.delete(key);
         lines.replaceChildren();
         for (const {item, count} of cart.values()) {
             const row = document.createElement('div');
             const name = document.createElement('b');
-            name.textContent = item.name;
+            const label = item.selectedUnit ? item.name + ' · ' + item.selectedUnit : item.name;
+            name.textContent = label;
             const amount = document.createElement('span');
             amount.textContent = money(item.price) + ' each';
             const quantity = document.createElement('span');
             quantity.tabIndex = -1;
             quantity.setAttribute('role','spinbutton');
-            quantity.setAttribute('aria-label', 'Quantity for ' + item.name);
+            quantity.setAttribute('aria-label', 'Quantity for ' + label);
             quantity.setAttribute('aria-valuenow', count);
             quantity.setAttribute('aria-valuemin', 0);
             quantity.textContent = count;
-            row.append(name, amount, button('Decrease ' + item.name, '−', () => change(item, -1)),
-                quantity, button('Increase ' + item.name, '+', () => change(item, 1)));
+            row.append(name, amount, button('Decrease ' + label, '−', () => change(item, -1)),
+                quantity, button('Increase ' + label, '+', () => change(item, 1)));
             lines.append(row);
             if (!scanning && product === item) row.querySelectorAll('button')[delta > 0 ? 1 : 0].focus();
         }
@@ -276,7 +290,8 @@ export function mountSale(root, { catalog, products, lookup, customers, findCust
             return;
         }
         const draft = {
-            items: Array.from(cart.values(), ({item, count}) => ({
+            items: Array.from(cart.values(), ({item, count, lineId}) => ({
+                ...(lineId ? {line_id:lineId,item_unit:item.selectedUnit} : {}),
                 item_id: item.id, item_name: item.name, item_quantity: count
             })),
             customer_id: customer.value,
@@ -314,7 +329,7 @@ export function mountSale(root, { catalog, products, lookup, customers, findCust
     });
     on(customer, 'change', update);
     const barcode = lookup && mountBarcode(root, {
-        lookup, search, shelf, ready, add:item=>change(item,1), remaining, money, on, signal:life.signal,
+        lookup, search, shelf, ready, add:addProduct, remaining, money, on, signal:life.signal,
         busy(value) {
             scanning = value;
             root.toggleAttribute('data-scanning',value);
@@ -353,7 +368,8 @@ export function mountSale(root, { catalog, products, lookup, customers, findCust
             details.append(term, amount);
         }
         const {items, header} = quote.pricing;
-        for (const line of items) row(line.quantity + ' × ' + line.name, line.total);
+        for (const line of items) row(line.quantity + ' × ' + line.name +
+            (line.unit ? ' · ' + line.unit : ''), line.total);
         if (header.salesExtraDiscount) row('Order discount', -header.salesExtraDiscount);
         if (header.roundOffForDoc) row('Rounding', header.roundOffForDoc);
         row('Cash due', quote.total);
@@ -367,7 +383,7 @@ export function mountSale(root, { catalog, products, lookup, customers, findCust
         pending = confirm.disabled = get('#cancel').disabled = true;
         try {
             const {draft,total,key} = quote;
-            await pay(draft,total,key);
+            await pay(draft,total,key,quote.pricing.items);
             uncertain = false;
             confirm.textContent = 'Confirm cash';
             dialog.close();
@@ -403,7 +419,7 @@ export function mountSale(root, { catalog, products, lookup, customers, findCust
     update();
     ready();
     return () => {
-        if (scanning || pending || picker.open || cart.size || customer.value || discount.value) return false;
+        if (scanning || pending || picker.open || get('#unit-picker').open || cart.size || customer.value || discount.value) return false;
         life.abort();
         clearTimeout(searchTimer);
         root.replaceChildren();

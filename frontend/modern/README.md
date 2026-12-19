@@ -197,3 +197,32 @@ performance separately. Design references include the
 [Loyverse scanner workflow](https://help.loyverse.com/help/barcodes-scanning-built-device),
 [BarcodeDetector availability](https://developer.mozilla.org/en-US/docs/Web/API/BarcodeDetector)
 and [media track cleanup](https://developer.mozilla.org/en-US/docs/Web/API/MediaStreamTrack/stop).
+
+### Selling units
+
+For configured products the shelf and scan queue open the same chooser.
+Cancel before selecting to leave the basket unchanged. One available unit
+can be chosen at a time. If a barcode matches several products, resolve the
+product first. The chooser shows the conversion and how many whole packs
+fit in the remaining stock. The
+[Lightspeed packaging example](https://x-series-support.lightspeedhq.com/hc/en-us/articles/25534211107611-Dividing-product-quantities-using-product-relationships)
+illustrates the need to distinguish a single, pack and case. Posnic uses
+its own product and base inventory with a stable line ID per chosen unit.
+
+Only the item, quantity, unit name and line identity are passed from each
+draft line into preview pricing. Use the authorized catalog and shared
+selling-units and sale services for conversion and price. The display
+balance is a snapshot. The sale service owns reservations. The Live-Order
+save hook retains existing line identities for later edits. Legacy records
+without IDs stay unchanged. The sales, stocklogs and items collections
+use their existing branch sync lanes. The confirmation journal stays on
+the originating device. Verify actual transport and downstream document
+and return handling before rollout.
+
+    node frontend/modern/tests/authenticated.cjs --units-classic
+    node frontend/modern/tests/authenticated.cjs --units
+    node frontend/modern/tests/authenticated.cjs --units-touch
+
+Use --electron for desktop. The touch fixture intentionally loses one
+successful confirmation and retries the same journal entry. These cases
+cover whole sales counts. Fractional entry and scale input remain separate.

@@ -1003,6 +1003,8 @@ saleSchema.pre('save', async function () {
       const src = item && typeof item.toObject === 'function' ? item.toObject() : item || {};
 
       return {
+        // Separate selling units can share one product. Retain their edit identity.
+        ...require('../utils/order-line').identity(src),
         ...(src.unit_conversion ? { unit_conversion: src.unit_conversion } : {}),
         ...(src.pricing
           ? {

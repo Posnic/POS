@@ -12053,6 +12053,9 @@ PosnicPro.sales.chooseSellingUnit = function (item, done) {
         if (!rowId) rowId = 'unit_' + crypto.randomUUID().replace(/-/g, '');
         var price = choice.price == null ? Number(item.selling_price) * Number(choice.factor) : Number(choice.price);
         done(Object.assign({}, item, { id: rowId, product_id: productId, line_id: rowId, unit: choice.unit, selling_price: Number(price.toFixed(2)), sale_inline_item_price: Number(price.toFixed(2)), discount_amount: Number((Number(item.discount_amount || 0) * Number(choice.factor)).toFixed(2)), available_quantity: Number(item.available_quantity || 0) / Number(choice.factor), unit_conversion: { unit: choice.unit, base_unit: item.unit || 'qty', factor: Number(choice.factor), whole_units: choice.whole_units === true }, _sellingUnitChosen: true, _wholeUnits: choice.whole_units === true }));
+    }, function (reason) {
+        // The bundled SweetAlert rejects its promise on an ordinary dismissal.
+        if (['esc', 'cancel', 'overlay', 'close'].indexOf(reason) === -1) throw reason;
     });
 };
 // The same compact quantity popup serves tile and search selection.

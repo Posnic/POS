@@ -1071,6 +1071,20 @@ describe('item translation snapshots', () => {
       item_base_price: 28.57,
     });
   });
+  test('live orders keep distinct selling-unit line identities for the same item', async () => {
+    const sale = new Sale({
+      sale_method: 'Live-Order',
+      items: [
+        { item_id: 'bread', item_unit: 'piece', line_id: 'unit_piece' },
+        { item_id: 'bread', item_unit: 'pack', line_id: 'unit_pack' },
+        { item_id: 'other' },
+      ],
+    });
+    await getPreSaveFn().call(sale);
+    const stored = sale.toObject().items;
+    expect(stored.map((line) => line.line_id)).toEqual(['unit_piece', 'unit_pack', undefined]);
+    expect(stored[2]).not.toHaveProperty('line_id');
+  });
   test('Mongoose and live-order normalization retain names without menu descriptions', async () => {
     const sale = new Sale({
       sale_method: 'Live-Order',

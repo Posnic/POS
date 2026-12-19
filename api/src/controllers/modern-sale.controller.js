@@ -5,6 +5,8 @@ const BaseModel = require('../models/base.model');
 const sales = require('./sales.controller');
 const service = require('../services/sale.service');
 const paymentMethods = require('../services/payment-methods');
+const orderLine = require('../utils/order-line');
+const sellingUnits = require('../helpers/selling-units');
 const { policy } = require('../utils/currency');
 const { modernSaleReview } = require('../utils/runtime-info');
 
@@ -78,17 +80,23 @@ async function total(req, res, next) {
     const db = await BaseModel.getDb();
     const license = new ObjectId(scope.licenseId);
     const branch = new ObjectId(scope.branchId);
-    const ids = items.map((line) => new ObjectId(line.item_id));
-    const count = await db.collection('items').countDocuments({
-      _id: { $in: ids },
-      license,
-      'branch_access.branch_id': branch,
-      del_status: { $nin: [1, '1', true] },
-      available_for_sale: { $ne: false },
-      item_status: 'active',
-      open_price: { $ne: true },
-    });
-    if (count !== ids.length)
+    const ids = [...new Set(items.map((line) => line.item_id))].map((id) => new ObjectId(id));
+    const products = await db
+      .collection('items')
+      .find(
+        {
+          _id: { $in: ids },
+          license,
+          'branch_access.branch_id': branch,
+          del_status: { $nin: [1, '1', true] },
+          available_for_sale: { $ne: false },
+          item_status: 'active',
+          open_price: { $ne: true },
+        },
+        { projection: { unit: 1, selling_units: 1 } }
+      )
+      .toArray();
+    if (products.length !== ids.length)
       return res.status(422).json({ message: 'An item is unavailable for this sale.' });
     if (
       customer_id &&
@@ -103,9 +111,39 @@ async function total(req, res, next) {
       ))
     )
       return res.status(422).json({ message: 'Choose a customer from this branch.' });
+    const catalog = new Map(products.map((item) => [String(item._id), item]));
+    const choices = new Set();
+    const linesToPrice = [];
+    const quantities = [];
+    try {
+      for (const input of items) {
+        const { item_id, item_quantity, item_unit } = input;
+        const product = catalog.get(item_id);
+        const line = { item_id, item_quantity };
+        if (product.selling_units?.length || item_unit !== undefined) {
+          if (typeof item_unit !== 'string' || !item_unit.trim() || !orderLine.id(input))
+            throw new Error('Choose a selling unit.');
+          line.item_unit = item_unit.trim();
+          line.line_id = input.line_id;
+        }
+        const conversion = sellingUnits.resolve(product, line.item_unit);
+        const choice = JSON.stringify([item_id, conversion.unit]);
+        if (choices.has(choice)) throw new Error('Combine quantities for the same selling unit.');
+        choices.add(choice);
+        quantities.push(sellingUnits.stockQuantity({ unit_conversion: conversion }, item_quantity));
+        linesToPrice.push(line);
+      }
+      orderLine.validate(linesToPrice);
+    } catch {
+      return res
+        .status(422)
+        .json({
+          message: 'Check the selling units and quantities. Refresh the product and try again.',
+        });
+    }
     const result = await service.previewSale(
       {
-        items: items.map(({ item_id, item_quantity }) => ({ item_id, item_quantity })),
+        items: linesToPrice,
         customer_id,
         extra_discount,
         extra_discount_type,
@@ -120,7 +158,14 @@ async function total(req, res, next) {
         salesExtraDiscount: header.salesExtraDiscount,
         roundOffForDoc: header.roundOffForDoc,
       },
-      items: lines.map(({ name, quantity, total }) => ({ name, quantity, total })),
+      items: lines.map(({ name, quantity, total }, index) => ({
+        name,
+        quantity,
+        total,
+        ...(linesToPrice[index].item_unit
+          ? { unit: linesToPrice[index].item_unit, baseQuantity: quantities[index] }
+          : {}),
+      })),
     });
   } catch (error) {
     return next(error);

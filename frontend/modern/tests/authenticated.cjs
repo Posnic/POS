@@ -5,23 +5,25 @@ const desktop = process.argv.includes('--electron');
 const camera = process.argv.includes('--camera');
 const focusOff = process.argv.includes('--focus-off');
 const recovery = process.argv.includes('--recover');
-const mobileScan = process.argv.includes('--barcode-touch-classic');
-const classicScan = mobileScan || process.argv.includes('--barcode-classic');
-const scan = classicScan || process.argv.includes('--barcode');
+const unitTouch = process.argv.includes('--units-touch');
+const mobileScan = unitTouch || process.argv.includes('--barcode-touch-classic');
+const units = unitTouch || process.argv.includes('--units') || process.argv.includes('--units-classic');
+const classicScan = process.argv.includes('--units-classic') || (mobileScan && !unitTouch) || process.argv.includes('--barcode-classic');
+const scan = units || classicScan || process.argv.includes('--barcode');
 const guard = process.argv.includes('--guard');
 const profile = process.argv.includes('--profile');
 const fixed = process.argv.includes('--fixed');
 const noCash = process.argv.includes('--no-cash');
 const repeat = process.argv.includes('--repeat');
 const manageEmail = process.argv.includes('--email-settings');
-const loseReply = recovery || process.argv.includes('--retry');
+const loseReply = unitTouch || recovery || process.argv.includes('--retry');
 const restricted = process.argv.includes('--restricted');
 const interactive = process.argv.includes('--preview');
 const keyboard = focusOff || process.argv.includes('--keyboard');
 const compact = process.argv.includes('--compact');
 const touch = compact || process.argv.includes('--touch');
 const modes = process.argv.slice(2).filter(arg => arg !== '--electron');
-const allowed = ['--camera','--focus-off','--barcode-touch-classic','--barcode','--barcode-classic','--email-settings','--repeat','--no-cash','--fixed','--profile','--guard','--recover','--retry','--restricted','--preview','--keyboard','--touch'];
+const allowed = ['--units-touch','--units','--units-classic','--camera','--focus-off','--barcode-touch-classic','--barcode','--barcode-classic','--email-settings','--repeat','--no-cash','--fixed','--profile','--guard','--recover','--retry','--restricted','--preview','--keyboard','--touch'];
 assert.ok(modes.every(arg => arg === '--compact' || allowed.includes(arg)), 'Unknown test mode');
 assert.ok(modes.length <= 1 && !(interactive && desktop), 'Choose one test mode. Interactive review uses Chrome.');
 const client = (desktop ? 'electron' : 'chrome') + (modes.length ? modes[0].slice(1) : '');
@@ -79,7 +81,8 @@ async function run() {
             console.log('Checkpoint',name);
             if (process.env.PROOF) await page.screenshot({path:path.join(process.env.PROOF,client+'-app-'+name+'.png')});
         };
-        if (scan || camera || focusOff) await require('./barcode.cjs').seed(db,scan ? 2 : 100);
+        if (units) await require('./units.cjs').seed(db);
+        else if (scan || camera || focusOff) await require('./barcode.cjs').seed(db,scan ? 2 : 100);
         if (camera) await page.evaluateOnNewDocument(require('./camera.cjs').install);
         await page.goto(origin+'/public/login.html');
         if (scan) await page.evaluate(() => localStorage.setItem('balance_view','true'));
@@ -115,7 +118,7 @@ async function run() {
             console.log('PASS no email configuration request without permission');
         }
         await capture('offer');
-        const checkScan = () => require('./barcode.cjs').exercise({page,db,classicScan,mobileScan,capture,key,errors,writes:()=>writes});
+        const checkScan = () => require(units ? './units.cjs' : './barcode.cjs').exercise({page,db,classicScan,mobileScan,capture,key,errors,writes:()=>writes});
         if ((scan && !mobileScan) || focusOff) {
             // Use the same device preference as a scanner-equipped register.
             const auto = await page.evaluate(async enabled => {

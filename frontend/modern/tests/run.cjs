@@ -33,6 +33,8 @@ async function test(shop, origin) {
                         await new Promise(resolve=>{ window.releaseScan = resolve; });
                         return [catalog[0]];
                     }
+                    if (code==='0000003') return [{...catalog[0],id:'unit',baseUnit:'piece',available:13,
+                        units:[{unit:'Pack of six',factor:6,price:215},{unit:'Large wholesale case',factor:24}]}];
                     if (code==='0000002') return [catalog[0]];
                     if (code==='0000000') throw Error('Lookup unavailable');
                     return [catalog[0],{...catalog[0],id:'empty',name:'Sold out',available:0},
@@ -126,6 +128,23 @@ async function test(shop, origin) {
                         assert.ok(await page.evaluate(()=>document.querySelector('main').contains(document.activeElement)));
                     }
                     await page.focus('#product-query');
+                    await page.keyboard.type('0000003');
+                    await key('Enter');
+                    await page.waitForSelector('#unit-picker[open]');
+                    assert.ok(await page.evaluate(()=>document.activeElement.matches('#unit-options button:first-child')));
+                    await key('Tab');
+                    assert.ok(await page.evaluate(()=>document.activeElement.matches('#unit-options button:nth-child(2)')));
+                    await key('F1');
+                    assert.equal(await page.$eval('#unit-picker .sale-keytip',e=>e.textContent),'Esc');
+                    await key('Escape');
+                    assert.ok(await page.$('#unit-picker[open]'));
+                    assert.ok(await page.evaluate(()=>[...document.querySelectorAll('#unit-picker, #unit-options, #unit-options button')].every(e=>
+                        e.scrollWidth<=e.clientWidth+1 && e.getBoundingClientRect().bottom<=innerHeight)),preset+' units '+width);
+                    assert.ok(await contrast('#unit-options button:disabled')>=4.5,preset+' pack contrast '+width);
+                    if (process.env.PROOF && ['github','dark','custom'].includes(preset))
+                        await page.screenshot({path:path.join(process.env.PROOF,client+'-units-'+preset+'-'+width+'.png')});
+                    await key('Escape');
+                    await page.waitForFunction(()=>!document.querySelector('[data-scanning]'));
                     await page.keyboard.type('7654321');
                     await key('Enter');
                     await page.waitForSelector('#barcode-picker[open]');
