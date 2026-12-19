@@ -2423,7 +2423,7 @@ class AskPosnicController {
           parts.length === 1
             ? parts[0]
             : {
-                answer: intent === 'business_performance' ? 'Business performance · ' + String(period).replace(/_/g, ' ')
+                answer: performance ? parts[0].highlights
                   : intent === 'inventory_health' ? 'Inventory health · ' + String(period).replace(/_/g, ' ')
                   : parts.map((part) => part.source + ' · ' + part.answer).join('\n\n'),
                 metrics: parts.flatMap((part) =>

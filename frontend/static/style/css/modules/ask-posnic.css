@@ -3598,3 +3598,16 @@
     line-height: 1.45;
     overflow-wrap: anywhere;
 }
+
+#ai-assist-chat .assist-performance-summary {
+    display:grid;
+    gap:8px;
+    padding:14px 16px;
+    border:1px solid color-mix(in srgb,currentColor 16%,transparent);
+    border-inline-start:3px solid var(--bs-primary,#2563eb);
+    border-radius:12px;
+    overflow-wrap:anywhere;
+}
+#ai-assist-chat .assist-performance-summary strong { font-size:1.08em; }
+#ai-assist-chat .assist-performance-summary p { margin:0; line-height:1.5; }
+#ai-assist-chat .assist-performance-summary p:first-of-type { font-weight:600; }

@@ -11347,6 +11347,10 @@ test('dashboard sections select the requested table and restore keyboard focus a
   await page.waitForSelector(links);
   const names=await page.$$eval(links,els=>els.map(b=>b.textContent));
   assert.deepEqual(names,report.presentations.map(v=>v.title));
+  const summary=await page.waitForSelector('#ai-assist-chat .assist-performance-summary');
+  assert.equal(await summary.evaluate(el=>[...el.children].map(e=>e.textContent).join('\n')),report.answer);
+  assert.ok(await summary.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  await summary.screenshot({path:path.join(dir,'Sections-'+width+'-summary.png')});
   await page.$eval(links,b=>b.scrollIntoView({block:'center'}));
   const capture=async stage=>{
     await audit('sections-'+stage);
@@ -47648,5 +47652,74 @@ if(process.env.ASSIST_STAFF_TRIAL)test('sealed staff trial reconciles employees,
     fs.appendFileSync(file,JSON.stringify({id:c.id,actor,build,seal,staff,before,first,detail,all,team,after})+'\n');
     await sales.deleteMany({_id:{$in:bills.map(b=>b._id)}});
     await users.deleteMany({_id:{$in:[actor,...staff.map(u=>u._id)]}});
+  }
+});
+
+test('business highlights separate peak sales from traffic and omit unsupported margins',async()=>{
+  const day=require('moment-timezone').tz('Asia/Kolkata').startOf('week').subtract(1,'week').hour(12);
+  const sales=db.collection('sales');
+  const bill=(i,amount,extra={})=>({...scope,date:day.clone().add(i,'days').toDate(),sale_process:'Add',payment_mode:'Cash',
+    payment_status:'Paid',sales_total:amount,items_total:amount,total_companyprice:30,tax:5,
+    items:[{item_name:'Tea',category_name:'Drinks',item_quantity:1,total_amount:amount}],...extra});
+  const question='How was my business doing last week?';
+  const samples=[];
+  const read=async stage=>{
+    const r=await ask(question);
+    samples.push({stage,question,answer:r.answer,views:r.presentations.filter(v=>v.timeAxis==='day')});
+  };
+  await read('empty');
+  await sales.insertMany([bill(0,45),bill(0,40),bill(1,65),bill(2,90)]);
+  await read('traffic');
+  await sales.insertOne(bill(3,90));
+  await read('tie');
+  await sales.insertOne(bill(4,33.125,{currency_code:'KWD',currency_digits:3}));
+  await read('mixed');
+  await sales.updateMany({...scope},{$unset:{total_companyprice:''}});
+  await read('missing');
+  if(process.env.ASSIST_PEAK_WORDS)fs.writeFileSync(process.env.ASSIST_PEAK_WORDS,JSON.stringify(samples,null,2));
+  const [empty,traffic,tie,mixed,missing]=samples.map(s=>s.answer);
+  assert.match(empty,/No sales/);
+  assert.ok(traffic.includes(day.clone().add(2,'days').format('YYYY-MM-DD')));
+  assert.match(traffic,/90\.00/);
+  assert.match(traffic,/42\.50.*60\.00/);
+  assert.match(traffic,/45\.45%/);
+  assert.match(tie,/2 days tied/);
+  assert.match(mixed,/KWD 33\.125/);
+  assert.doesNotMatch(missing,/gross margin/i);
+});
+if(process.env.ASSIST_PEAK_TRIAL)test('sealed performance trial reconciles sales patterns, margins and trading days',async()=>{
+  const folder=process.env.ASSIST_PEAK_TRIAL;
+  const source=fs.readFileSync(path.join(folder,'inputs.json'));
+  const seal=crypto.createHash('sha256').update(source).digest('hex');
+  assert.equal(seal,process.env.ASSIST_SEAL);
+  const {build,cases}=JSON.parse(source);
+  assert.equal(build,process.env.ASSIST_BUILD);
+  const file=path.join(folder,'records.jsonl');
+  fs.writeFileSync(file,'',{flag:'wx'});
+  const users=db.collection('users');
+  const template=await users.findOne({_id:owner});
+  const sales=db.collection('sales');
+  for(const c of cases){
+    const actor=new ObjectId(),bearer=jwt.sign({id:String(actor)},secret,{expiresIn:'1h'});
+    await users.insertOne({...template,_id:actor,username:'manager'+c.id,access:{...template.access,user:{read:true},report:{read:true}}});
+    const start=require('moment-timezone').tz('Asia/Kolkata').startOf('week').subtract(1,'week').hour(12);
+    const bills=c.sales.map(row=>{
+      const scale=row.code==='KWD'?1000:100,amount=row.amount/scale;
+      return {...scope,date:start.clone().add(row.day,'days').toDate(),sale_process:row.kind,
+        currency_code:row.code,currency_digits:scale===1000?3:2,payment_mode:row.mode,payment_status:'Paid',
+        items_total:amount,sales_total:amount,tax:row.tax/scale,...(row.cost===null?{}:{total_companyprice:row.cost/scale}),
+        items:[{item_name:'Sample',category_name:row.category,item_quantity:1,total_amount:amount}]};
+    });
+    const excluded={...scope,date:start.toDate(),sale_process:'Add',payment_status:'Paid',payment_mode:'Cash',sales_total:9999};
+    bills.push({...excluded,branch_id:otherBranch},{...excluded,payment_status:'Cancelled'},{...excluded,training:true},
+      {...excluded,date:start.clone().subtract(1,'day').toDate()},{...excluded,sale_process:'FullReturn'});
+    await sales.insertMany(bills);
+    const snapshot=()=>sales.find({license}).sort({_id:1}).toArray();
+    const before=await snapshot();
+    const report=await post('ask',{question:c.question},{bearer});
+    const after=await snapshot();
+    fs.appendFileSync(file,JSON.stringify({id:c.id,actor,build,seal,start:start.format('YYYY-MM-DD'),before,report,after})+'\n');
+    await sales.deleteMany({_id:{$in:bills.map(b=>b._id)}});
+    await users.deleteOne({_id:actor});
   }
 });

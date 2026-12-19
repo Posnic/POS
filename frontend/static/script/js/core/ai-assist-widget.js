@@ -3799,6 +3799,12 @@ $(function () {
         });
         const rankingStart=reply.ranking_export ? feed.children().length : null;
         if(reply.intent==='purchase_receive' && Array.isArray(reply.deliveries) && reply.scope?.branch_id)deliveryForm(reply,answer);
+        else if(reply.intent==='business_performance' && answer.includes('\n')){
+            const [title,...facts]=answer.split('\n');
+            const summary=line('').addClass('assist-performance-summary');
+            $('<strong>').text(title).appendTo(summary);
+            for(const fact of facts)$('<p>').text(fact).appendTo(summary);
+        }
         else line(reply.presentation && typeof reply.summary === 'string' ? reply.summary : answer);
         let views = Array.isArray(reply.presentations) ? reply.presentations : [reply.presentation];
         // Employee reports split one ordered directory into transport pages.
