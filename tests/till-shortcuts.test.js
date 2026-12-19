@@ -547,6 +547,11 @@ test('shortcut editing sits beside the profile guide and stays out of settings h
   const doc = dom.window.document;
   const row = doc.querySelector('.userbox button[data-key-guide]').closest('li');
   const edit = row.querySelector('button[data-key-settings]');
+  const guide = row.querySelector('button[data-key-guide]');
+  assert.ok(guide.querySelector('svg[aria-hidden=true]'));
+  assert.equal(guide.title, 'View shortcut keys');
+  assert.equal(edit.title, 'Edit shortcuts');
+  assert.equal(row.querySelectorAll('button[data-toggle=tooltip]').length, 2);
   assert.equal(edit.getAttribute('aria-label'), 'Edit shortcuts');
   assert.equal(doc.querySelectorAll('[data-key-settings]').length, 1);
   assert.doesNotMatch(layout('modules/settings_write.html'), /data-key-settings/);
