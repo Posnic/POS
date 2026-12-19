@@ -146,3 +146,42 @@ test.each(['low', 'medium'])('Nova sends %s effort within the POS output cap', a
   });
   expect(input.inferenceConfig.maxTokens).toBe(4000);
 });
+
+test('native report planning keeps filters and schema choices without repeating the catalog', async () => {
+  const tool = (name, properties, description) => ({
+    toolSpec: { name, description, inputSchema: { json: { type: 'object', properties } } },
+  });
+  const tools = [
+    tool('report', { report: { enum: ['total', 'profit'] }, period: { enum: ['today'] } }),
+    tool('add_customer', {}),
+    tool('stock_expiry', { period: { enum: ['next_days'] } }, 'Use the requested duration'),
+  ];
+  const context = {
+    question: 'And this week?',
+    lastReport: { intent: 'total', employee: 'Rita' },
+    reports: { total: 'Sales' },
+    accessMode: 'ask',
+    expectedDeliveryPeriods: ['next week'],
+  };
+  const body = {
+    ...context,
+    otherReportKeys: ['profit'],
+    periods: ['today'],
+    availableActionTools: ['add_customer'],
+    expiryReport: { description: 'Use the requested duration', periods: ['next_days'], jsonFormat: {} },
+  };
+  async function sent(input, feature = 'assist_report_routing') {
+    const client = { send: jest.fn().mockResolvedValue({ usage: {} }) };
+    await provider.ask({ prompt: JSON.stringify(input), tools, feature }, client);
+    const command = client.send.mock.calls[0][0].input;
+    expect(command.toolConfig.tools).toEqual(tools);
+    return JSON.parse(command.messages[0].content[0].text);
+  }
+  expect(await sent(body)).toEqual({ ...context, expiryReport: { jsonFormat: {} } });
+  expect(await sent(body, 'other')).toEqual(body);
+  const extra = {
+    ...body, otherReportKeys: ['another'], periods: ['tomorrow'],
+    availableActionTools: ['new_tool'], expiryReport: { description: 'Extra guidance' },
+  };
+  expect(await sent(extra)).toEqual(extra);
+});

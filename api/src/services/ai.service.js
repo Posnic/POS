@@ -835,7 +835,7 @@ async function ask(request, context) {
         const response = await run({
           ...settings.shopOptions,
           effort,
-          ...(provider === 'bedrock' ? { maxOutputTokens } : {}),
+          ...(provider === 'bedrock' ? { maxOutputTokens, feature } : {}),
           prompt,
           system: request.system,
           images,
