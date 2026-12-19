@@ -50003,3 +50003,36 @@ test('counter requests preserve report basis, tender scope and receipt action', 
       assert.equal(operation(q.replace(/\.$/,'')+tail),undefined,q+tail);
   }
 });
+
+test('unnamed checkout enquiries bind to an outlet basket or offer catalog selection without posting',async()=>{
+  const family={variant_parent_name:'Juice',negative_stock:false,track_inventory:true,selling_price:30};
+  const apple=await item('APL',{...family,name:'Apple juice',available_quantity:1});
+  await item('GRP',{...family,name:'Grape juice',available_quantity:4});
+  const before=await db.collection('items').find(scope).sort({_id:1}).toArray();
+  const proof=[];
+  for(const [question,enquiry] of [
+    ['Recommend alternative products when stock is unavailable.','alternatives'],
+    ['Identify whether the requested products are available.','availability'],
+    ['Calculate the total including applicable taxes.','price']
+  ]){
+    const pick=await ask(question);
+    assert.equal(pick.basket_picker?.enquiry,enquiry,JSON.stringify(pick).slice(0,320));
+    assert.deepEqual(pick.basket_picker.lines,['']);
+    const result=await post('ask',{conversation_id:pick.conversation_id,question:'Check Apple juice',
+      basket_selection:{enquiry,lines:'1 x @item:'+apple}});
+    assert.equal(result.intent,enquiry==='price'?'price_estimate':'item_availability',result.answer);
+    if(enquiry==='alternatives')assert.equal(result.presentations[1].rows[0][1],'Grape juice');
+    proof.push({question,pick,result});
+  }
+  const start=await ask('Check availability for 2 Apple juice');
+  const next=await post('ask',{conversation_id:start.conversation_id,question:'Are the requested products available?'});
+  assert.deepEqual(next.presentation.rows,[['Apple juice',2,1,'Short by 1']]);
+  const split=await ask('Split payment between cash, card and UPI.');
+  assert.equal(split.intent,'receipt_help');
+  assert.match(split.answer,/open bill/);
+  const again=await post('ask',{conversation_id:split.conversation_id,question:'Split the bill across cash and card'});
+  assert.equal(again.intent,'receipt_help');
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+  assert.deepEqual(await db.collection('items').find(scope).sort({_id:1}).toArray(),before);
+  if(process.env.ASSIST_BASKET_PROOF)fs.writeFileSync(process.env.ASSIST_BASKET_PROOF,JSON.stringify({proof,start,next,split,again},null,2));
+});

@@ -105,7 +105,15 @@ async function replacement(req,match) {
 // Resolve only an explicit reference to the immediately preceding result.
 // Saved references carry product identity and requested quantity, never a
 // reusable quote, available balance, approval or payment instruction.
-async function followUp(req,text) {
+// Resolve an unnamed basket through the last visible enquiry only. Without
+// that context the client can submit a real catalog choice for one unit.
+function basketSubject(text) {
+  const request=text.toLowerCase().replace(/\s+/g,' ').replace(/^(?:please |can you |could you )+/,'');
+  if (/\b(?:items?|products?|stock)\b/.test(request) && /^(?:(?:show|find|recommend|suggest|list)(?: me)? (?:an? |some )?)?(?:in-stock )?(?:alternative|replacement|substitute)(?:s| (?:items?|products?))?(?: (?:for (?:these|those|the requested) (?:items?|products?)|(?:when|if) (?:stock|an item|a product) is (?:unavailable|out of stock)))?$/.test(request)) return 'alternatives';
+  if (/^(?:(?:identify|check|confirm|tell me) (?:whether|if) |are )?(?:the )?(?:requested|these|those|selected) (?:products|items) (?:are )?(?:available|in stock)$/.test(request)) return 'availability';
+  if (/^(?:calculate|estimate|show(?: me)?) (?:the )?(?:total|price)(?: (?:for|of) (?:these|those|the requested) (?:products|items))? (?:including|with) (?:all |the )?(?:applicable )?tax(?:es)?$/.test(request)) return 'price';
+}
+async function followUp(req,text,subject) {
   if (!req.body.conversation_id || req.body.cart_review) return null;
   const input=text.toLowerCase().replace(/^(?:please |can you |could you )/,'').replace(/\s+/g,' ');
   const swap=/^(?:use|take|try|choose|check|pick|go with) (?:the )?(?:(first|second|third|last) )?(?:alternative|substitute|replacement)(?: (?:number |#)?([1-9]\d?))?(?: instead)?$/.exec(input);
@@ -116,7 +124,7 @@ async function followUp(req,text) {
   const unit=/^(?:what(?:'s| is) )?(?:its|the unit) price$/.test(input);
   const available=/^(?:are|is) (.+?) (?:available|in stock)$/.exec(input);
   const revision=/^(?:what|how) about (.+)$/.exec(input);
-  const ref=(sale || price || available || revision)?.[1];
+  const ref=subject ? 'them' : (sale || price || available || revision)?.[1];
   if (!ref && !stock && !unit) return null;
   // Bare numeric price lookups may be barcodes. A revision or a spoken
   // number can change the count without naming the product again.
@@ -129,12 +137,12 @@ async function followUp(req,text) {
   if (!['price_estimate','item_availability'].includes(prior?.intent) ||
       prior.scope?.branch_id!==String(req.tenantContext.branchId)) return null;
   if (revision && !counted && !ordinal) return null;
-  if (prior.presentations?.length>1)
+  if (prior.presentations?.length>1 && !(subject && /\brequested (?:items|products)\b/.test(input)))
     return {clarify:'Do you mean the requested product or an alternative? Give the item name or code.'};
   let selected=prior.basket_context;
   if (!Array.isArray(selected) || !selected.length || selected.length>30 ||
       selected.some(row=>!row || !/^[a-f0-9]{24}$/.test(row.id))) return null;
-  const kind=sale?'sale':stock?'stock':available || (revision && prior.intent==='item_availability') ? 'availability':'price';
+  const kind=subject || (sale?'sale':stock?'stock':available || (revision && prior.intent==='item_availability') ? 'availability':'price');
   if (ordinal) {
     const position=({first:1,second:2,third:3,fourth:4,fifth:5,last:selected.length})[ordinal[1]] ||
       Number.parseInt(ordinal[1],10);
@@ -191,11 +199,22 @@ async function fromChat(req,question,prefs,selected) {
     /^(?:are|is) (.+?) (?:available|in stock)$/i.exec(text);
   const alternatives=/^(?:(?:please )?(?:show|find|recommend|suggest) (?:an? |some )?)?(?:in-stock )?(?:substitutes?|alternatives?) (?:to|for) (.+)$/i.exec(text);
   if (!req.assistAccess.cloud) return null;
-  const follow=selected ? null : await followUp(req,text);
+  const subject=!selected && !req.body.cart_review && basketSubject(text);
+  const follow=selected ? null : await followUp(req,text,subject);
+  if (subject && !follow) {
+    requireItems(req,prefs);
+    if (subject==='price' && !allowed(req.user,'sales','read'))
+      throw Object.assign(new Error('Your role needs sales read access to check checkout prices.'),{statusCode:403});
+    const purpose={alternatives:'find in-stock replacements for',availability:'check availability for',price:'price including tax'}[subject];
+    const response={intent:'price_estimate_help',answer:'Which product should I '+purpose+'? Search by name or SKU to check one unit, or type the quantities and product names.'};
+    const conversation_id=await platform.saveMessage(req,req.body.conversation_id,'user',{question});
+    await platform.saveMessage(req,conversation_id,'assistant',response);
+    return {...response,conversation_id,basket_picker:{enquiry:subject,quantity:1,query:'',line:0,lines:[''],choices:[]}};
+  }
   const onHand=follow ? follow.kind==='stock' : selected ? selected.enquiry==='stock' : onHandItem(text);
   const stockQuery=follow ? follow.kind!=='price' : selected ? selected.enquiry!=='price' :
     Boolean(onHand || availability || alternatives);
-  const wantsAlternatives=selected ? selected.enquiry==='alternatives' : Boolean(alternatives);
+  const wantsAlternatives=selected ? selected.enquiry==='alternatives' : subject==='alternatives' || Boolean(alternatives);
   const query=follow ? follow.lines : selected ? selected.items :
     onHand || (availability || alternatives)?.[1].replace(/\s+in stock$/i,'') || basket(question);
   if (!query && !follow) return null;

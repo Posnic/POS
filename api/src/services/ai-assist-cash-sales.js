@@ -902,7 +902,16 @@ async function planLines(req,bill,plan) {
 }
 
 async function reviseFromChat(req, question) {
-  if (!req.body.conversation_id && !req.body.cart_review) return null;
+  const splitRequest=/^(?:please\s+)?split\s+(?:the\s+)?(?:bill|payment)(?:\s+(?:between|across|among)\s+.+)?[.!?]?$/iu.test(question.trim());
+  // A checkout instruction without a bill must not be reported as historical sales.
+  const missingBill=async()=>{
+    if (!splitRequest) return null;
+    const response={intent:'receipt_help',answer:'Start a sale with the items and quantities first. Then ask to split the payment on that open bill. No payment has been recorded.'};
+    const conversation_id=await platform.saveMessage(req,req.body.conversation_id,'user',{question});
+    await platform.saveMessage(req,conversation_id,'assistant',response);
+    return {...response,conversation_id};
+  };
+  if (!req.body.conversation_id && !req.body.cart_review) return missingBill();
   const plan=cartPlan(question);
   const discount=plan ? plan.discount : billDiscount(question);
   const itemDeal=plan ? null : !discount && !/\boff (?:the |our )?(?:entire |whole )?menu[.!?]?$/i.test(question.trim()) &&
@@ -910,7 +919,7 @@ async function reviseFromChat(req, question) {
   const priced=plan ? null : pricedBasket(question);
   const change=plan ? null : priced?.addToCart ? {adding:true,text:priced.product,quote:priced.quote}
     : !discount && !itemDeal && !priced && cartEdit(question);
-  const split = plan ? null : /^(?:please\s+)?split(?:\s+(?:the\s+)?(?:bill|payment))?(?:\s+(?:between|across))?\s+(.+)$/iu.exec(question)
+  const split = plan ? null : /^(?:please\s+)?split(?:\s+(?:the\s+)?(?:bill|payment))?(?:\s+(?:between|across|among))?\s+(.+)$/iu.exec(question)
     || /^(?:please\s+)?pay(?:ing)?\s+((?=.*\b(?:rest|remainder|balance|remaining)\b).+)$/iu.exec(question);
   const switchMethod=plan ? null : /^(?:(?:please|actually)\s+)*(?:pay(?:ing)?(?:\s+(?:by|via|with))?|(?:switch|change|set)(?:\s+(?:the\s+)?(?:payment|payment method))?\s+to|use)\s+((?:(?:credit|debit)\s+)?card|upi|cash)(?:\s+instead)?[.!?]?$/i.exec(question);
   if (!plan && !discount && !itemDeal && !change && !split && !switchMethod) return null;
@@ -919,7 +928,7 @@ async function reviseFromChat(req, question) {
   const prior = previous?.intent === 'cash_sale_action' && /^assist-cash-([a-f\d]{24})$/.exec(previous.checkoutKey || '');
   if (req.body.cart_review && !displayed)fail('Review the current bill before changing it.',409);
   const id = displayed?.[1] || prior?.[1];
-  if (!id) return null;
+  if (!id) return missingBill();
   await authorize(req);
   const revision = displayed ? Number(displayed[2]) : previous.revision || 0;
   const review = await req.db.collection('assist_cash_reviews').findOne({
