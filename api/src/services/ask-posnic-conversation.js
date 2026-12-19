@@ -83,7 +83,7 @@ function relativeFollowup(question) {
 }
 
 const staffReply = /^(?:(?:only|just|cashier|employee|staff member)\s+)?([\p{L}\p{N}._+’-]+@[\p{L}\p{N}.-]+?)[?!]?$/iu;
-const ambiguousCosts=/^(?:(?:what(?:'s| is| was)|show(?: me)?|how much) )?(?:our |my |the )?(?:profit|earnings)(?: did (?:we|i) (?:make|earn))?(?: (today|yesterday|(?:this|last) (?:week|month|year)))? before (?:any |all )?costs(?: (today|yesterday|(?:this|last) (?:week|month|year)))?[?!.]*$/i;
+const ambiguousCosts=/^(?:(?:what(?:'s| is| was)|show(?: me)?|how much) )?(?:our |my |the )?(?:profit|earnings)(?: did (?:we|i) (?:make|earn))?(?: (today|yesterday|(?:this|last) (?:week|month|year)))?(?: from sales)? before (?:(?:paying|covering|subtracting) )?(?:any |all )?costs(?: (today|yesterday|(?:this|last) (?:week|month|year)))?[?!.]*$/i;
 function needsContext(question) {
   if(ambiguousCosts.test(question.trim()))return true;
   if (staffReply.test(question.trim())) return true;
