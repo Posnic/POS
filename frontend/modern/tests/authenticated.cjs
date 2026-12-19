@@ -136,6 +136,7 @@ async function run() {
         const errors = [];
         const received = [];
         page.on('console', msg => {
+            if (walletCase==='--wallet-debt-collect' && msg.text().startsWith('[receipt preview]')) console.log(msg.text());
             if (msg.text().startsWith('Test host received ')) received.push(msg.text().slice(19));
         });
         page.on('pageerror', e => { console.error(e.message); errors.push(e.message); });

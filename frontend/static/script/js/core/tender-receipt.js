@@ -39,7 +39,10 @@
         var sale = PosnicPro.sales;
         var saved = sale.paymentOnlyMode && sale.EditRecentSaleParams;
         if (saved) {
-            return $.extend({}, branch, saved, { items_return: saved.items_return || [] });
+            var bill = saved.receiptSnapshot || saved;
+            // Receipt formatters can edit line objects. Keep the original
+            // sale intact for subsequent reviews, retries and settlement.
+            return $.extend(true, {}, branch, bill, { items_return: bill.items_return || [] });
         }
         var items = [];
         var interstate = $('#sales_new_customer_state').val() &&

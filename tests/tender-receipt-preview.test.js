@@ -79,6 +79,30 @@ function till() {
 }
 
 for (const layout of ['80', '58', 'a4']) {
+    test(layout + ': Take Payment previews the saved bill without marking a new payment received', () => {
+        const { dom, win, $, branch, data, preview } = till();
+        const receipt = { ...data, sales_id: 'T-42', partial_check: 'true',
+            partial_balance: 500, payment_pending: 1020, payment_status: 'Partialy Paid' };
+        const before = JSON.stringify(receipt);
+        Object.assign(win.PosnicPro.sales, { paymentOnlyMode: true,
+            EditRecentSaleParams: { sales_total: 1520, receiptSnapshot: receipt } });
+        const bill = preview.cartData(branch);
+        const result = $('<div>').html(preview.documentFor(branch, bill, layout));
+        assert.match(result.text(), /Gift Wrap Roll/);
+        assert.match(result.find('.print-total').text(), /1,520[.]00/);
+        assert.equal(bill.payment_pending, 1020);
+        assert.equal(bill.sales_id, 'T-42');
+        for (const row of result.find('.print-payment-status, .print-payment-pending')) {
+            assert.equal($(row).closest(layout === 'a4' ? 'tr' : '.row')[0].style.display, 'none');
+        }
+        bill.items[0].item_quantity = 99;
+        assert.equal(JSON.stringify(receipt), before);
+        win.PosnicPro.sales.EditRecentSaleParams = { receiptSnapshot: { ...receipt, sales_id: 'T-43', items: [] } };
+        assert.equal(preview.cartData(branch).sales_id, 'T-43');
+        assert.equal(preview.cartData(branch).items.length, 0);
+        dom.window.close();
+    });
+
     test(layout + ': collected tips survive preview and reprint exactly once', () => {
         const { dom, $, branch, data, preview } = till();
         $('body').append('<input id="sale_tip_input" value="5"><input type="checkbox" id="sale_tip_in_total" checked>');

@@ -546,6 +546,9 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
         const raw = orderDiscount();
         if (raw===null) throw Error('Correct the order discount first.');
         return {
+            // This entry is retail-only. An omitted service type defaults
+            // to Dine-in on the shared restaurant and retail endpoint.
+            dine_type: '',
             ...(tip ? {tip_amount:tip.amount,tip_in_total:tip.collect} : {}),
             ...(charges.length ? {charges} : {}),
             ...(points ? {redeem_points:points.used} : {}),

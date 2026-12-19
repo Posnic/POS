@@ -5,6 +5,11 @@ exports.seed=async(db,mode)=>{
     await require('./barcode.cjs').seed(db,10);
     const customer=await db.collection('customers').findOne({name:'Test customer'});
     const amount=opening(mode);
+    if(mode==='--wallet-debt-collect'){
+        const template=require('node:fs').readFileSync(require.resolve('../../../api/src/json/print_standard_html.txt'),'utf8');
+        await db.collection('branches').updateOne({_id:customer.branch_id},
+            {$set:{print_width:'80',thermal_body_print:template}});
+    }
     if(mode==='--wallet-split'){
         await db.collection('branches').updateOne({_id:customer.branch_id},{$set:{enable_multi_payment:true}});
         await db.collection('payment_method').insertOne({
@@ -279,7 +284,9 @@ async function credit({page,db,mode,capture,activate,key,writes}){
     assert.equal((await db.collection('customers').findOne({name:'Test customer'})).balance,15-wallet);
     if(mode.startsWith('--wallet-debt-collect')){
         await page.click('#classic');
-        await page.waitForSelector('#sales_new_item_name',{visible:true});
+        const handoff=Date.now();
+        await page.waitForSelector('#sales_new_item_name',{visible:true,timeout:60000});
+        console.log('Classic handoff ms',Date.now()-handoff);
         await page.evaluate(id=>{location.hash='#/sales/'+id;},String(sale._id));
         const pay='.p-doc-toolbar button[onclick*="showPayment"]';
         await page.waitForSelector(pay,{visible:true,timeout:10000});
@@ -288,6 +295,42 @@ async function credit({page,db,mode,capture,activate,key,writes}){
         await page.waitForSelector('#tendered_amount',{visible:true,timeout:10000});
         await page.waitForSelector('#collection-paid:not([hidden])',{visible:true,timeout:30000});
         await page.waitForFunction(()=>!window.jQuery.active && !window.jQuery(':animated').length && document.querySelector('#save_btn:enabled'));
+        if(mode==='--wallet-debt-collect'){
+            await page.waitForFunction(()=>document.querySelector('#tender_receipt_preview iframe')?.contentDocument?.body?.innerText.trim()
+                || document.querySelector('#tender_receipt_preview button'));
+            const receipt=await page.evaluate(()=>{
+                const box=document.querySelector('#tender_receipt_preview');
+                const doc=box.querySelector('iframe')?.contentDocument;
+                return {text:doc?.body.innerText || box.innerText,total:doc?.querySelector('.print-total')?.innerText};
+            });
+            console.log('Receipt preview',JSON.stringify(receipt));
+            await capture('receipt');
+            assert.match(receipt.text,/Croissant/);
+            assert.match(receipt.total,/40[.]00/);
+            assert.equal(sale.dine_type,'');
+            assert.doesNotMatch(receipt.text,/Dine-in/i);
+            // Change only the synthetic branch's paper settings. Refresh the real
+            // preview without submitting, closing or rebuilding the bill.
+            const regular=require('node:fs').readFileSync(require.resolve('../../../api/src/json/print_a4html.txt'),'utf8');
+            for(const [layout,width] of [['58',182],['a4',794],['80',273]]){
+                await db.collection('branches').updateOne({_id:sale.branch_id},{$set:{
+                    regular_body_print:regular,print_width:layout==='58'?'58':'80',print_type:layout==='a4'?'a4':'standard'
+                }});
+                await page.evaluate(()=>window.PosnicPro.tenderReceipt.show());
+                await page.waitForFunction(expected=>{
+                    const frame=document.querySelector('#tender_receipt_preview iframe');
+                    return frame?.offsetWidth===expected && frame.contentDocument?.body?.innerText.includes('Croissant');
+                },{},width);
+                const summary=await page.evaluate(()=>{
+                    const doc=document.querySelector('#tender_receipt_preview iframe').contentDocument;
+                    return {total:doc.querySelector('.print-total')?.innerText,restaurant:/Dine-in/i.test(doc.body.innerText)};
+                });
+                console.log('Paper',layout,JSON.stringify(summary));
+                assert.match(summary.total,/40[.]00/);
+                assert.equal(summary.restaurant,false);
+                await capture('paper-'+layout);
+            }
+        }
         const controls=await page.evaluate(()=>{
             const action=document.querySelector('#save_btn');
             const box=action.getBoundingClientRect();

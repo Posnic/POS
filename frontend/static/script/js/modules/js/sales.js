@@ -9036,6 +9036,9 @@ PosnicPro.sales.recentMenu = {
         });
         if (PosnicPro.sales.renderCharges) PosnicPro.sales.renderCharges();
         PosnicPro.sales.EditRecentSaleParams = {
+            // Keep the authorized receipt with this edit only. The compact
+            // payment form omits the saved lines and print-specific totals.
+            receiptSnapshot: PosnicPro.sales.paymentOnlyMode ? result : null,
             recorded_bill: Object.freeze({ sales_total: result.sales_total, updated_date: result.order_revision }),
             captain_payment_plan: result.captain_payment_plan,
             paid_bill_corrected: !!(result.paid_bill_corrections && result.paid_bill_corrections.length),

@@ -375,7 +375,7 @@ test(
       assert.equal((await a.collection('payment_method').findOne({ _id: card })).enabled, true);
       assert.equal((await b.collection('branches').findOne({ _id: branch })).enable_multi_payment, true);
       await a.collection('sales').insertOne({
-        _id: splitSale, license, branch_id: branch, sales_total: 120, payment_status: 'Paid',
+        _id: splitSale, license, branch_id: branch, sales_total: 120, payment_status: 'Paid', dine_type: '',
         payment_mode: 'Cash, Card', multi_payment: { Cash: 50, Card: 70 }, updated_date: new Date(),
       });
       await pushCollection(a, sa, cfg('a'), 'sales');
@@ -391,6 +391,7 @@ test(
         assert.equal((await database.collection('payment_method').findOne({ _id: card })).enabled, false);
         const sales = await database.collection('sales').find({ _id: splitSale }).toArray();
         assert.equal(sales.length, 1);
+        assert.equal(sales[0].dine_type, '', 'Retail receipts must remain free of restaurant labels');
         assert.deepEqual(require('../src/helpers/sale-payment-summary').rows(sales[0]), [
           { method: 'Cash', amount: 50 }, { method: 'Card', amount: 70 },
         ]);
