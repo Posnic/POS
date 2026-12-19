@@ -2239,6 +2239,28 @@ describe('saveWhatsAppReceipt', () => {
     mockModel.saveWhatsAppReceiptModel.mockResolvedValue(ok({}, 'Saved'));
   });
 
+  test('enabling automatic delivery needs permission to send WhatsApp', async () => {
+    const res = mockRes();
+    const req = mockReq({
+      user: { ...adminUser, role: 'cashier' },
+      body: { whatsapp_auto_receipt: 1 },
+    });
+    await ctrl.saveWhatsAppReceipt(req, res);
+    expect(res.status).toHaveBeenCalledWith(403);
+    expect(mockModel.saveWhatsAppReceiptModel).not.toHaveBeenCalled();
+  });
+
+  test('the owner can enable automatic delivery independently of manual sharing', async () => {
+    const res = mockRes();
+    const req = mockReq({
+      user: { ...adminUser, role: 'super_admin' },
+      body: { whatsapp_auto_receipt: 1 },
+    });
+    await ctrl.saveWhatsAppReceipt(req, res);
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(mockModel.saveWhatsAppReceiptModel).toHaveBeenCalledWith({ whatsapp_auto_receipt: 1 });
+  });
+
   test('200 on success when user is present in request', async () => {
     const res = mockRes();
     await ctrl.saveWhatsAppReceipt(mockReq({ body: { message: 'Your receipt...' } }), res);

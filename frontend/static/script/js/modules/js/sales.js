@@ -12979,6 +12979,7 @@ PosnicPro.sales.ensureCustomer = function () {
     if (PosnicPro.sales.updateCustomerChip) { PosnicPro.sales.updateCustomerChip(); }
 };
 PosnicPro.sales.updateCustomerChip = function () {
+    $('#sale_new_customer').prop('hidden', !(PosnicPro.userACL?.customer?.write && PosnicPro.userACL?.sales?.write && window.location.hash === '#/sales/new'));
     var $btn = $('#sales_customer_btn');
     if (!$btn.length) { return; }
     var id = ($('#sales_new_customer_id').val() || '').trim();
@@ -13115,7 +13116,7 @@ $(document).on('keydown', '#sales_customer_popup', function (e) {
         PosnicPro.sales.setCustomerPopup(false, true);
     }
 });
-$(document).on('click', '#sales_customer_add_new,#sale_full_customer', function () {
+$(document).on('click', '#sales_customer_add_new,#sale_full_customer,#sale_new_customer', function () {
     if (PosnicPro.userACL?.customer?.write && PosnicPro.userACL?.sales?.write && window.location.hash === '#/sales/new') {
         $('#sales_customer_search').prop('hidden', true);
         PosnicPro.sales.setCustomerPopup(false);

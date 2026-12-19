@@ -2,12 +2,19 @@
 
 // Receipt files are generated from the current tenant's sale. Never accept a
 // caller-supplied file URL or filesystem path for a customer document.
-async function prepare(saleId, branchId) {
+async function prepare(saleId, branchId, { publish = true, recipient } = {}) {
   const sales = require('./sale.service');
   const sale = await sales.getSaleForPdf(saleId);
   const saleBranch = sale && (sale.branch_id || sale.branch || sale.branchId);
   if (!sale || String(saleBranch?._id || saleBranch) !== String(branchId)) {
     throw new Error('Receipt not found in this outlet.');
+  }
+  if (
+    recipient &&
+    (sale.payment_status !== 'Paid' ||
+      String(sale.customer_phone || '').replace(/[^0-9]/g, '') !== recipient)
+  ) {
+    throw new Error('The receipt recipient or payment status changed.');
   }
   const branch = await sales.getBranchById(branchId);
   const { PassThrough } = require('stream');
@@ -36,7 +43,7 @@ async function prepare(saleId, branchId) {
   const filename = `invoice-${String(sale.sales_id || 'receipt').replace(/[^\w.-]/g, '_')}.pdf`;
   const { s3Config, getS3Client, publicUrlFor } = require('../utils/s3');
   let url = null;
-  if (s3Config().bucket) {
+  if (publish && s3Config().bucket) {
     // Generate a fresh snapshot: a previous invoice_key can predate a payment
     // correction. Do not overwrite a link already sent to another recipient.
     const key = `${process.env.SHARE_LINK_PREFIX || ''}i/${require('crypto').randomBytes(16).toString('base64url')}`;
