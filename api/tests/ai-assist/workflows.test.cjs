@@ -14922,6 +14922,46 @@ test('daily refunds use return dates, separate partial events and reject inconsi
   assert.equal(mixed.presentation,undefined);
   if(process.env.ASSIST_REFUND_DAILY)fs.writeFileSync(process.env.ASSIST_REFUND_DAILY,JSON.stringify({question,source,result,empty,held,mixed},null,2));
 });
+test('partial receipt breakdown requires exact currency amounts and a reconciled return',async()=>{
+  const sales=db.collection('sales');
+  const bill={...scope,date:new Date(),sales_id:'ADJ-017',sale_process:'PartialReturn',
+    payment_status:'Paid',payment_mode:'Cash',currencyCode:'KWD',currencyDigits:3,
+    items_total:8.225,sales_total:12.750,items_return_total:4.525,
+    items:[{item_name:'Green tea',item_quantity:1,item_price:8.225,total_amount:8.225}]};
+  await sales.insertOne(bill);
+  const latest=async()=> (await ask('Latest sale details')).recent_sales.entries[0];
+  assert.deepEqual((await latest()).returnBreakdown,{original:'KWD 12.750',returned:'KWD 4.525'});
+  for(const value of [null,0,-1,4.524,4.5251,'unverified']){
+    await sales.updateOne({_id:bill._id},{$set:{items_return_total:value}});
+    const row=await latest();
+    assert.equal(row.amount,'KWD 8.225');
+    assert.equal(row.returnBreakdown,undefined);
+  }
+  await sales.updateOne({_id:bill._id},{$set:{items_return_total:'4.525'},$unset:{sales_total:''}});
+  assert.equal((await latest()).returnBreakdown,undefined);
+});
+
+if(process.env.ADJUSTMENT_WEB)test('partial receipt breakdown displays original, returned and net money at four widths',async t=>{
+  const dir=process.env.ADJUSTMENT_WEB;
+  const {sales,rows}=await seedReceiptReview();
+  await sales.updateOne({_id:rows[0]._id},{$set:{date:new Date(),currencyCode:'INR',currencyDigits:2,
+    items_total:50,items_return_total:20,payment_mode:'Cash'}});
+  const browser=await require('puppeteer').launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN||undefined});
+  t.after(()=>browser.close());
+  for(const [width,height] of [[320,568],[390,844],[768,1024],[1440,900]]){
+    const context=await browser.createBrowserContext();
+    const {page,panel}=await openReviewWidget(t,width,dir,'Latest sale details',false,height,null,context);
+    const summary=await page.waitForSelector('.assist-sale-adjustment',{visible:true});
+    assert.deepEqual(await summary.evaluate(el=>Array.from(el.querySelectorAll('dd'),d=>d.textContent)),
+      ['INR 70.00','INR 20.00','INR 50.00']);
+    assert.ok(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    assert.ok(await summary.evaluate(el=>Array.from(el.children).every(d=>d.scrollWidth<=d.clientWidth+1)));
+    await summary.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+    await panel.screenshot({path:path.join(dir,'adjustment-'+width+'.png')});
+    await context.close();
+  }
+});
+
 test('parallel outlet checkouts and partial refunds keep independent ledgers and current cashier permissions',async t=>{
   const company=new ObjectId();
   const device=require('../../src/utils/device-id.util').getRequestDeviceId({ip:'127.0.0.1',headers:{'user-agent':'node'}});
@@ -14955,7 +14995,7 @@ test('parallel outlet checkouts and partial refunds keep independent ledgers and
       records.audit=await db.collection('audit_log').find({entity:'sale',actor_user_id:user}).sort({_id:1}).toArray();
       return records;
     };
-    stores.push({user,sku,till,send,read,permit,price,opening,qty,index});
+    stores.push({auth,outlet,user,sku,till,send,read,permit,price,opening,qty,index});
   }
   const all=fn=>Promise.all(stores.map(fn));
   const capture=()=>all(s=>s.read());
@@ -15004,11 +15044,68 @@ test('parallel outlet checkouts and partial refunds keep independent ledgers and
       assert.ok(answer.answer.includes(amount),answer.answer);
       const latest=await s.send('ask',{question:'Latest sale details'});
       assert.equal(latest.receipt_context,String(s.sale.sales_id));
+      const entry=latest.recent_sales.entries[0];
+      assert.equal(entry.amount,amount);
+      assert.deepEqual(entry.returnBreakdown,returned?{
+        original:'INR '+(s.qty*s.price).toFixed(2),returned:'INR '+(returned*s.price).toFixed(2)
+      }:undefined);
       const row=proof.find(r=>r.stage===stage && r.outlet===s.index);
       row.report=amount;
+      row.returnBreakdown=entry.returnBreakdown;
       row.receiptMatches=true;
     });
   }
+  // Compare the downloaded rows with each till's independently priced sale.
+  // A mirrored SKU exists in all three outlets, so the name alone cannot pass.
+  const runExports=async(stage,returned)=>{
+    await all(async s=>{
+      await s.permit('report.read',true);
+      const report_branch=String(s.outlet);
+      const report=await s.send('ask',{question:'Show sales today'});
+      assert.ok(report.sales_export,report.answer);
+      const {from,to}=report.scope;
+      const body={report_branch,from,to,latest:4};
+      const ranking=await s.send('ask',{question:'Show best selling items today'});
+      assert.equal(ranking.intent,'top_items',ranking.answer);
+      const params={report_branch,intent:ranking.intent,from:ranking.scope.from,to:ranking.scope.to,
+        check:ranking.ranking_export.check};
+      const mix=await s.send('ask',{question:'Show sales by payment method today'});
+      assert.equal(mix.intent,'payment_mix',mix.answer);
+      const payment={report_branch,intent:mix.intent,from:mix.scope.from,to:mix.scope.to,
+        check:mix.ranking_export.check};
+      const expected=((s.qty-returned)*s.price).toFixed(2);
+      const download=async()=>{
+        const list=await s.send('reports/sales',body);
+        const ranked=await s.send('reports/product-ranking',params);
+        assert.equal(list.rows.length,1);
+        assert.equal(list.rows[0].id,String(s.sale.sales_id));
+        assert.deepEqual(ranked.rows,[['Drink JASMINE',s.qty-returned]]);
+        assert.equal(list.rows[0].amount,'INR '+expected);
+        const breakdown=await s.send('reports/product-ranking',payment);
+        assert.deepEqual(breakdown.rows,[['INR','Cash',expected,100]]);
+        return {sale:list.rows[0].amount,ranking:ranked.rows,tender:breakdown.rows};
+      };
+      const original=await download();
+      const evidence=proof.find(row=>row.stage===stage && row.outlet===s.index);
+      evidence.download=original;
+      const history=async()=> (await call(assistant+'history/'+ranking.conversation_id,s.auth)).messages.at(-1).payload;
+      assert.equal((await history()).intent,ranking.intent);
+      await s.permit('sales.read',false);
+      await s.send('reports/sales',body,403);
+      await s.send('reports/product-ranking',params,403);
+      await s.send('reports/product-ranking',payment,403);
+      const hidden=await history();
+      assert.equal(hidden.intent,'restricted');
+      assert.deepEqual(hidden.metrics,[]);
+      assert.deepEqual(Object.keys(hidden).sort(),['answer','intent','metrics','mode']);
+      assert.equal(hidden.ranking_export,undefined);
+      await s.permit('sales.read',true);
+      assert.deepEqual(await download(),original);
+      assert.equal((await history()).intent,ranking.intent);
+      s.lastRanking=params;
+      s.lastPayment=payment;
+    });
+  };
   const before=await verify('opening');
   await all(async s=>{
     const draft=await s.send('ask',{question:'Sell '+s.qty+' JASMINE for cash'});
@@ -15025,6 +15122,7 @@ test('parallel outlet checkouts and partial refunds keep independent ledgers and
   await all(async s=>{ s.sale=await s.send(s.checkout); });
   const paid=await verify('paid');
   await reconcileReports('paid',0);
+  await runExports('paid',0);
   await all(async s=>{
     assert.equal((await s.send(s.checkout)).sales_id,s.sale.sales_id);
     const path='receipts/'+s.sale.sales_id;
@@ -15037,6 +15135,9 @@ test('parallel outlet checkouts and partial refunds keep independent ledgers and
   await all(s=>s.refund());
   const final=await verify('partial refund');
   await reconcileReports('partial refund',1);
+  await all(s=>s.send('reports/product-ranking',s.lastRanking,409));
+  await all(s=>s.send('reports/product-ranking',s.lastPayment,409));
+  await runExports('partial refund',1);
   await all(async s=>assert.equal((await s.refund()).duplicate,true));
   assert.deepEqual(await capture(),final);
   if(process.env.LEDGER_PROOF)fs.writeFileSync(process.env.LEDGER_PROOF,JSON.stringify(proof,null,2));

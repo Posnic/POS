@@ -5301,6 +5301,17 @@ $(function () {
                     for(const value of [item.name,item.qty,price])$('<td>').text(value??'—').appendTo(tr);
                 }
             }
+            if(row.returnBreakdown){
+                const summary=$('<dl class="assist-sale-adjustment">').appendTo(card);
+                for(const [label,amount] of [
+                    [i18n.t('lang_sale_total','Sale total'),row.returnBreakdown.original],
+                    [i18n.t('lang_return_amount','Return Amount'),row.returnBreakdown.returned],
+                    [i18n.t('lang_net_sales','Net Sales'),row.amount],
+                ]){
+                    $('<dt>').text(label).appendTo(summary);
+                    $('<dd>').text(amount).appendTo(summary);
+                }
+            }
             saleActions(row.id,row.receipt,card);
             return;
         }

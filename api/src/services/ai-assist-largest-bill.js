@@ -5,6 +5,28 @@ const { storedPaymentEntries, reportPaymentEntries } = require('../helpers/repor
 const { postedSales } = require('../helpers/reportable-sales');
 const { recordedAmounts, receiptValueStages, invalidReceiptValue, checkedAmount, receiptError } = require('./ai-assist-recorded-sales');
 
+const { toMinor, fromMinor } = require('../utils/currency');
+
+// Older partial returns may have only a remaining balance. Never reconstruct
+// the original charge or label an unverified difference as returned money.
+function returnBreakdown(row, currency, currencyDigits) {
+  if (row.sale_process !== 'PartialReturn') return {};
+  const policy = { currencyDigits };
+  const exact = value => {
+    if (typeof value !== 'number' && typeof value !== 'string') return null;
+    const units = toMinor(value, policy);
+    return units > 0 && fromMinor(units, policy) === Number(value) ? units : null;
+  };
+  try {
+    const original = exact(row.sales_total), returned = exact(row.items_return_total);
+    if (!original || !returned || original - returned !== toMinor(row.amount, policy)) return {};
+    const format = units => [currency, fromMinor(units, policy).toFixed(currencyDigits)].filter(Boolean).join(' ');
+    return { returnBreakdown: { original: format(original), returned: format(returned) } };
+  } catch {
+    return {};
+  }
+}
+
 const { currencyCode, currencySymbol, currencyFractionDigits } = require('../utils/currency-label');
 const { branchTimezone, mongoDateFormat } = require('../utils/date-preference');
 const {
@@ -833,7 +855,7 @@ async function read(
       customer_name: 1,
       payment_mode: 1,
       payment_status: 1,
-      ...(recent?.single ? { lines: receiptLines() } : {}),
+      ...(recent?.single ? { lines: receiptLines(), sale_process: 1, sales_total: 1, items_return_total: 1 } : {}),
       ...(recent?.printed ? { confirmedPrint: 1 } : {}),
     },
   });
@@ -890,6 +912,7 @@ async function read(
         id: String(row._id),
         ...(unpaid ? {balance:[label,row.balance.toFixed(digits)].filter(Boolean).join(' ')} : {}),
         ...(list.single ? { lines: row.lines || [] } : {}),
+        ...(list.single && verifyReceipts ? returnBreakdown(row, label, digits) : {}),
         customer: String(row.customer_name || ''),
         payment: [row.payment_mode, row.payment_status]
           .filter((v) => typeof v === 'string' && v)
@@ -955,7 +978,9 @@ async function read(
       answer: [
         heading,
         ...(printNote ? [printNote] : []),
-        ...entries.map((row) => [row.receipt, row.date, row.amount, ...(unpaid ? ['Balance due ' + row.balance] : [])].join(' | ')),
+        ...entries.map((row) => [row.receipt, row.date, row.amount,
+          ...(row.returnBreakdown ? ['Sale total ' + row.returnBreakdown.original, 'Return amount ' + row.returnBreakdown.returned] : []),
+          ...(unpaid ? ['Balance due ' + row.balance] : [])].join(' | ')),
       ].join('\n'),
     };
   }
