@@ -1230,3 +1230,28 @@ Never replay a payment or replicate a local journal to assign credit.
 Return to Classic after pending confirmations are resolved. Use the isolated
 sales-team.cjs browser test and authenticated.cjs with --hold-settle-edit-seller,
 --wallet-debt-balance-split-seller-touch or --wallet-debt-balance-split-seller-retry.
+
+### Automatic receipt compatibility
+
+Modern reads the branch receipt opt-in at checkout startup. Existing customer
+lookup and immediate creation retain a selected number only for that opt-in.
+Deferred creation still uses the customer fields configured for checkout.
+The sale service remains responsible for first-commit eligibility. Before PDF
+generation the API verifies the paid sale, live branch policy, customer access
+and current number. It also checks for another active customer using the same
+international number in this tenant, including legacy punctuation. That lookup
+runs outside the payment response and may scan tenant records. Measure on a
+large shop before enabling broadly. Manual PDF preview is independent.
+
+Use the paired API first. Existing customers and sales carry the number via
+their existing sync lanes. There is no new replicated command. Never replay
+messages on sync, receipt reprint, layout change or saved-answer recovery.
+An interrupted send has no automatic retry here. Check message history before
+manual follow-up. Reconcile any pending sale before returning to Classic.
+
+For an isolated verification set POSNIC_TEST_RECEIPT to on, off, disabled,
+shared or duplicate when running modern/tests/authenticated.cjs --keyboard.
+Use on with --electron --retry or --customer-touch for recovery and entry.
+The fixture replaces messaging settings and transmission with local test
+functions before enabling the synthetic shop. It captures PDF bytes in memory.
+No live provider, link publication or physical delivery is tested.

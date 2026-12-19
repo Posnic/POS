@@ -121,6 +121,7 @@ async function open(req, res, next) {
       ...(sales.checkPermission('customer', 'write', req.user)
         ? { customerFields: checkoutFields(branch) }
         : {}),
+      automaticReceipt: require('../services/automatic-receipt').enabled(branch),
       salesTeamEnabled: branch.sales_team_enable === true,
       tipsEnabled: branch.staff_shifts_enable !== false && branch.staff_tips_enable === true,
       couponsEnabled: branch.module_marketing_enable === true,

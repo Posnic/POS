@@ -8,7 +8,7 @@ exports.seed = async (db,mode)=>{
     const fields=mode==='--customer-name'?[]:mode.startsWith('--customer-defer')?['phone']:['phone','date_of_birth:required'];
     await db.collection('branches').updateOne({},{$set:{sales_customer_fields:fields}});
 };
-exports.exercise = async ({page,db,customerCase:mode,classicScan:classic,mobileScan:touch,capture,key,errors,writes})=>{
+exports.exercise = async ({page,db,verifyReceipt,customerCase:mode,classicScan:classic,mobileScan:touch,capture,key,errors,writes})=>{
     const name='Ana Silva',birth='2000-02-29';
     const creates=[],draftNames=[];
     page.on('request',r=>{
@@ -95,6 +95,11 @@ exports.exercise = async ({page,db,customerCase:mode,classicScan:classic,mobileS
             for(const type of ['input','change']) el.dispatchEvent(new Event(type,{bubbles:true}));
         },birth);
     }
+    if(verifyReceipt && !classic && !deferred && !nameOnly && mode!=='--customer-create')
+        await page.type('#new-phone','+44 7700 900123');
+    if(classic) assert.ok(await page.$eval(date,el=>el.getAttribute('aria-invalid')!=='true' &&
+        !el.closest('.form-group').querySelector('label.error_customer')?.getClientRects().length),
+        'Correcting the date must clear the error before Save can move under the pointer');
     const duplicate=mode==='--customer-create';
     if (duplicate) {
         await page.type('#new-phone','+44 7700 900123');
@@ -199,6 +204,7 @@ exports.exercise = async ({page,db,customerCase:mode,classicScan:classic,mobileS
     const sales=await db.collection('sales').find().toArray();
     assert.equal(sales.length,1);
     const [sale]=sales;
+    await verifyReceipt?.(sale);
     const savedName=mode.endsWith('name-race')?'Ana Silva Two':name;
     assert.deepEqual(draftNames,race?[name,savedName]:[name]);
     assert.equal(sale.customer_name,savedName);

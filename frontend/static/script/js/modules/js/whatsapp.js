@@ -592,7 +592,7 @@ PosnicPro.whatsapp = {
             }
         }, () => {
             checkbox.prop('checked', !isEnabled).prop('disabled', false);
-            PosnicPro.alert('error', 'Could not save WhatsApp receipt settings.');
+            PosnicPro.alert('error', PosnicPro.i18n.t('lang_could_not_save_whatsapp_receipt_settings', 'Could not save WhatsApp receipt settings.'));
         });
     },
 

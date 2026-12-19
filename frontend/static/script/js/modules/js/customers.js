@@ -873,7 +873,7 @@ PosnicPro.customers = {
     },
     validForm: function () {
 
-        $("#customer_add_form").validate({
+        const validator = $("#customer_add_form").validate({
             errorClass: 'error error_customer',
             highlight: function (element, errorClass) {
                 $(element).css("border-color", "#f9616d");
@@ -940,6 +940,11 @@ PosnicPro.customers = {
                     maxlength: "Gstr should not be more than 15 digits"
                 }
             }
+        });
+        // Waiting for blur to clear a corrected error moves Save between
+        // pointer down and up in the compact checkout dialog.
+        $("#customer_add_form").on('input.customerCorrection change.customerCorrection', ':input', function () {
+            if (this.name && validator.invalid[this.name] && !this.disabled) validator.element(this);
         });
         jQuery.validator.addMethod("customer_phone_number", function (phone_number, element) {
             // If the field is empty, allow it to be valid

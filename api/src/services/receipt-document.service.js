@@ -17,6 +17,22 @@ async function prepare(saleId, branchId, { publish = true, recipient } = {}) {
     throw new Error('The receipt recipient or payment status changed.');
   }
   const branch = await sales.getBranchById(branchId);
+  if (recipient) {
+    // A second customer can opt into sharing an existing number without
+    // changing the original record. Verify both sides before rendering.
+    const CustomerRepository = require('../repositories/customer.repository');
+    const customers = new CustomerRepository();
+    const buyer = sale.customer_id && await customers.findById(sale.customer_id);
+    const current = require('./automatic-receipt').recipient(branch, sale, buyer);
+    if (!buyer || !current || current !== recipient)
+      throw new Error('The receipt recipient is no longer available.');
+    // Only validated international digits reach this pattern. Match legacy
+    // formatting too, without inferring a country code for local numbers.
+    const separator = '[ ()-]*';
+    const shared = new RegExp('^' + separator + '\\+' + separator + current.split('').join(separator) + separator + '$');
+    if (await customers.findByPhone(shared, sale.customer_id))
+      throw new Error('The receipt recipient uses a shared phone.');
+  }
   const { PassThrough } = require('stream');
   const sink = new PassThrough();
   sink.setHeader = () => {};

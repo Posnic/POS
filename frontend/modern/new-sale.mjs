@@ -141,7 +141,7 @@ export function mountSale(root, { authorizeDrawer, readReceipt, sellerClient, t 
     const drawer=mountDrawer(root,{on,t,authorizeDrawer,bridge:window.electronAPI?.cashDrawer});
     const receipt=readReceipt && mountReceipt(root,{on,t,locale,currency,readReceipt,onBusy:controls});
     const status = get('[role=status]'), output = get('output'), lines = get('.lines');
-    let customerEntry, deferred, customerIssue;
+    let customerEntry, deferred, customerIssue, receiptPhone;
     const cart = new Map();
     let charges=[];
     const renderCharges = chargesEnabled ? mountCharges(root,{
@@ -245,6 +245,7 @@ export function mountSale(root, { authorizeDrawer, readReceipt, sellerClient, t 
             if (customer.value!==person.id) points=undefined;
             customerIssue=undefined;
             deferred=person.draft;
+            receiptPhone=person.receiptPhone;
             edit.hidden=!deferred;
             customer.replaceChildren(new Option(person.name, person.id));
             trigger.textContent = person.name+(deferred?' · Save with sale':'');
@@ -536,6 +537,7 @@ export function mountSale(root, { authorizeDrawer, readReceipt, sellerClient, t 
         cart.clear();
         customerIssue=undefined;
         deferred=undefined;
+        receiptPhone=undefined;
         get('#edit-sale-customer').hidden=true;
         get('#stock-notice').textContent = get('#scan-notice').textContent = '';
         lines.replaceChildren();
@@ -628,6 +630,7 @@ export function mountSale(root, { authorizeDrawer, readReceipt, sellerClient, t 
                 };
             }),
             customer_id: customer.value,
+            ...(customer.value && receiptPhone ? {customer_phone:receiptPhone} : {}),
             customer_name: deferred?.name ?? (customer.value ? customer.selectedOptions[0].text : 'Walk-In-Customer'),
             ...(deferred ? {
                 create_customer_on_save:true,customer_new_only:true,

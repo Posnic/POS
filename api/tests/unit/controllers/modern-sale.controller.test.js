@@ -557,3 +557,19 @@ test.each([true, false])('report the current no-sale drawer grant (%s)', async a
   await open({ user: { access: { pos: { no_sale_open_drawer: allowed } } } }, res, err => { throw err; });
   expect(res.json.mock.calls[0][0].canOpenDrawer).toBe(allowed);
 });
+
+test.each([
+  [{}, false],
+  [{ whatsapp_auto_receipt: 'true' }, false],
+  [{ whatsapp_auto_receipt: true, module_messaging_enable: false }, false],
+  [{ whatsapp_auto_receipt: true }, true],
+])('only request a receipt number for opted-in branches %j', async (policy, expected) => {
+  sales.buildSaleContext.mockResolvedValueOnce({
+    branchId: branch,
+    licenseId: license,
+    branchSettings: { _id: branch, license, cash_register_enable: false, ...policy },
+  });
+  const res = { set() {}, json: jest.fn() };
+  await open({ user: {} }, res, err => { throw err; });
+  expect(res.json.mock.calls[0][0].automaticReceipt).toBe(expected);
+});

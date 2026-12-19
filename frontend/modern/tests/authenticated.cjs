@@ -235,6 +235,8 @@ async function run() {
         else if (weight) await require('./weight.cjs').seed(db,scale);
         else if (units) await require('./units.cjs').seed(db);
         else if (scan || camera || focusOff) await require('./barcode.cjs').seed(db,scan ? 2 : 100);
+        const verifyReceipt = process.env.POSNIC_TEST_RECEIPT ?
+            await require('./automatic-receipt.cjs').install(db,process.env.POSNIC_TEST_RECEIPT,customerCase) : null;
         if (camera) await page.evaluateOnNewDocument(require('./camera.cjs').install);
         const resumeShift=holdCase==='--hold-register-resume-classic'||holdCase==='--hold-settle-edit-shift-resume';
         const shiftCase=splitBalance || ['--wallet-debt-balance-save','--wallet-debt-balance-shift','--wallet-debt-balance-interrupt','--wallet-debt-balance-conflict'].includes(walletCase)||holdCase?.startsWith('--hold-shift-')||resumeShift||holdCase?.startsWith('--hold-register-')||holdCase?.startsWith('--hold-settle-edit-shift');
@@ -348,7 +350,7 @@ async function run() {
             console.log('PASS no email configuration request without permission');
         }
         await capture('offer');
-        const checkScan = () => require(holdCase?.startsWith('--hold-clear') ? './clear-parked.cjs' : holdCase ? './hold.cjs' : walletCase ? './wallet.cjs' : loyaltyCase ? './loyalty.cjs' : tipCase ? './tips.cjs' : couponCase ? './coupon.cjs' : chargeCase ? './charges.cjs' : lineCase ? './line.cjs' : customerCase ? './customer.cjs' : quantity ? './quantity.cjs' : variants ? './variants.cjs' : weight ? './weight.cjs' : units ? './units.cjs' : './barcode.cjs').exercise({page,db,holdCase,fixture,walletCase,managerPin:fixture.managerPin,loyaltyCase,tipCase,couponCase,chargeCase,lineCase,customerCase,classicScan,mobileScan,scale,retryPrice,capture,key,errors,writes:()=>writes});
+        const checkScan = () => require(holdCase?.startsWith('--hold-clear') ? './clear-parked.cjs' : holdCase ? './hold.cjs' : walletCase ? './wallet.cjs' : loyaltyCase ? './loyalty.cjs' : tipCase ? './tips.cjs' : couponCase ? './coupon.cjs' : chargeCase ? './charges.cjs' : lineCase ? './line.cjs' : customerCase ? './customer.cjs' : quantity ? './quantity.cjs' : variants ? './variants.cjs' : weight ? './weight.cjs' : units ? './units.cjs' : './barcode.cjs').exercise({page,db,verifyReceipt,holdCase,fixture,walletCase,managerPin:fixture.managerPin,loyaltyCase,tipCase,couponCase,chargeCase,lineCase,customerCase,classicScan,mobileScan,scale,retryPrice,capture,key,errors,writes:()=>writes});
         if ((scan && !mobileScan) || focusOff) {
             // Use the same device preference as a scanner-equipped register.
             const auto = await page.evaluate(async enabled => {
@@ -778,6 +780,7 @@ async function run() {
         if (!recovery) {
             await page.waitForFunction(() => document.querySelector('[role=status]').textContent.includes('recorded'));
             const recorded=await db.collection('sales').findOne({});
+            await verifyReceipt?.(recorded);
             const confirmation=await page.$eval(compact?'#receipt-status':'#sale-cart > [role=status]',el=>{
                 const box=el.getBoundingClientRect();
                 const number=el.querySelector('.receipt-number');

@@ -30,6 +30,12 @@ export function checkout(client, session) {
             });
         });
     }
+    // Snapshot only the selected number. The sale service checks it against
+    // the current customer and branch again before preparing a document.
+    function buyer(id,name,phone) {
+        return session.automaticReceipt===true && typeof phone==='string' && phone.trim()
+            ? {id,name,receiptPhone:phone.trim()} : {id,name};
+    }
     const balances = new Map();
     let generation = 0;
     async function items(query, type, offset) {
@@ -191,12 +197,13 @@ export function checkout(client, session) {
                 const id = saved?.customer_id || saved?.id || saved?._id;
                 if (typeof id !== 'string' || !id || !saved.name)
                     throw Object.assign(Error('Customer confirmation unavailable.'),{uncertain:true});
-                return {id,name:saved.name};
+                return buyer(id,saved.name,data.allow_shared_phone ? undefined : data.phone);
             }
         } : {}),
         async findCustomers(query) {
             const response = await request('get', 'customers/getCustomersAjaxList', {query, limit: 12});
-            return response.suggestions.map(({id, name}) => ({id, name}));
+            verifyScope();
+            return response.suggestions.map(({id,name,phone}) => buyer(id,name,phone));
         },
         async preview(draft) {
             return request('post', session.previewRoute, attachShift(draft));

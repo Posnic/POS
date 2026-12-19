@@ -470,6 +470,7 @@ test(
         assert.equal(people.length, 1);
         assert.equal(bills.length, 1);
         assert.equal(people[0].phone, draft.customer_phone);
+        assert.equal(bills[0].customer_phone, draft.customer_phone);
         assert.equal(String(people[0]._id), String(planned.id));
         assert.equal(String(bills[0].customer_id), String(planned.id));
         assert.equal(bills[0].customer_creation_pending, false);

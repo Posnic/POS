@@ -31,3 +31,19 @@ test('a missing customer ID requires a lookup instead of retrying a possible wri
     },{branch:'one',user:'cashier',customerFields:[]});
     await assert.rejects(api.createCustomer({name:'Shopper'}),{uncertain:true});
 });
+
+test('receipt contact is restricted to the opted-in selection and excludes unrelated details',async()=>{
+    const person={id:'one',name:'Shopper'}, phone='+447700900123';
+    const client={
+        local:{get:key=>key==='userid'?'cashier':'one'},
+        post(params,done){done({data:person});},
+        get(params,done){done({suggestions:[{...person,phone,email:'example@example.invalid'}]});}
+    };
+    for(const automaticReceipt of [undefined,false,'true',true]){
+        const api=checkout(client,{branch:'one',user:'cashier',customerFields:['phone'],automaticReceipt});
+        const expected=automaticReceipt===true?{...person,receiptPhone:phone}:person;
+        assert.deepEqual(await api.findCustomers('Shopper'),[expected]);
+        assert.deepEqual(await api.createCustomer({name:person.name,phone}),expected);
+        assert.deepEqual(await api.createCustomer({name:person.name,phone,allow_shared_phone:true}),person);
+    }
+});
