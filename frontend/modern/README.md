@@ -1106,10 +1106,29 @@ loads the shared Classic receipt designer, payment summary, label and
 barcode helpers from the local build on demand. For branches without
 designer layouts it uses the designer's migration defaults. Legacy custom
 HTML, external images and physical printer output still require separate
-checks. Paper and zoom choices only affect this dialog. A failed read can
-be retried without sending another payment. No document is persisted or
-shared. Existing sales and branch sync rules apply. Closing clears preview
-data. Classic remains available for printing and receipt management.
+checks. A failed read can be retried without sending another payment.
+Closing clears preview data. Classic remains available for printing and
+receipt management.
+
+### Print a copy or save a local PDF
+
+Reopen access and fetch the saved document again before sending. Changes
+to the displayed receipt or selected output stop submission for review.
+The browser uses the shared asset waiter, receipt designer and print dialog.
+Closing the dialog cannot establish paper delivery. Desktop offers matching
+sales targets with configured copies and an explicit single-file PDF route.
+Select one destination per request. Never send a sheet to the roll printer
+by substitution. Check the printer before retrying an interrupted job.
+Zoom only changes the screen. No automatic retry, payment, stock movement,
+drawer pulse, preference write or customer delivery belongs to this action.
+
+The existing desktop printer bridge owns submission and local receipt logs.
+Output, device profiles and PDF files remain local. Do not sync or replay
+them on another till. No new shared collection or sale fields. The fixture
+uses real Electron preload calls to isolated test queues and generates an
+A4 document using Chromium. It does not exercise physical delivery, the OS
+file picker, or a packaged installation. Run the Windows spooler, document
+settings, receipt layout, browser asset and desktop PDF suites as well.
 
 Verify with authenticated.cjs modes --keyboard, --compact, --electron
 --retry, --wallet-debt-balance-split-touch-ar and --discount-cap.

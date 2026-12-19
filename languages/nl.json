@@ -2796,6 +2796,7 @@
   "lang_modern_part_saved": "Deelbetaling opgeslagen",
   "lang_modern_balance_unknown": "Betaalstatus onbekend. Reken niet opnieuw af. Controleer deze betaling of laad de pagina opnieuw om de betaling te herstellen.",
   "lang_modern_check_payment": "Dezelfde betaling controleren",
+  "lang_modern_check_printer": "Controleer de printer voordat u het opnieuw probeert.",
   "lang_modern_balance_paid": "Restbedrag betaald",
   "lang_modern_retry_sale": "Dezelfde verkoop opnieuw proberen",
   "lang_modern_sale_unknown": "Verkoopstatus onbekend. Laat de klant niet opnieuw betalen. Probeer dezelfde verkoop opnieuw.",

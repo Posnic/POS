@@ -1654,6 +1654,7 @@
   "lang_modern_part_saved": "Teilzahlung gespeichert",
   "lang_modern_balance_unknown": "Zahlungsstatus unbekannt. Nicht erneut kassieren. Prüfen Sie diese Zahlung oder laden Sie die Seite zur Wiederherstellung neu.",
   "lang_modern_check_payment": "Dieselbe Zahlung prüfen",
+  "lang_modern_check_printer": "Prüfen Sie den Drucker, bevor Sie es erneut versuchen.",
   "lang_modern_balance_paid": "Restbetrag bezahlt",
   "lang_modern_retry_sale": "Denselben Verkauf erneut versuchen",
   "lang_modern_sale_unknown": "Verkaufsstatus unbekannt. Nicht erneut kassieren. Versuchen Sie denselben Verkauf erneut.",

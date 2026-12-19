@@ -1654,6 +1654,7 @@
   "lang_modern_part_saved": "Pagamento parcial registrado",
   "lang_modern_balance_unknown": "Estado do pagamento desconhecido. Não cobre novamente. Verifique este pagamento ou recarregue a página para recuperá-lo.",
   "lang_modern_check_payment": "Verificar o mesmo pagamento",
+  "lang_modern_check_printer": "Verifique a impressora antes de tentar novamente.",
   "lang_modern_balance_paid": "Saldo pago",
   "lang_modern_retry_sale": "Tentar a mesma venda novamente",
   "lang_modern_sale_unknown": "Estado da venda desconhecido. Não cobre novamente. Tente a mesma venda outra vez.",

@@ -96,6 +96,7 @@
   "lang_modern_part_saved": "已记录部分付款",
   "lang_modern_balance_unknown": "付款状态未知。请勿重复收款。请核对此笔付款，或重新加载页面以恢复。",
   "lang_modern_check_payment": "核对此笔付款",
+  "lang_modern_check_printer": "重试前请检查打印机。",
   "lang_modern_balance_paid": "余款已付清",
   "lang_modern_retry_sale": "重试同一笔销售",
   "lang_modern_sale_unknown": "销售状态未知。请勿重复收款。请重试同一笔销售。",

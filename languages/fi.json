@@ -96,6 +96,7 @@
   "lang_modern_part_saved": "Osamaksu tallennettu",
   "lang_modern_balance_unknown": "Maksun tila on tuntematon. Älä veloita uudelleen. Tarkista tämä maksu tai lataa sivu uudelleen palautusta varten.",
   "lang_modern_check_payment": "Tarkista sama maksu",
+  "lang_modern_check_printer": "Tarkista tulostin ennen kuin yrität uudelleen.",
   "lang_modern_balance_paid": "Loppusumma maksettu",
   "lang_modern_retry_sale": "Yritä samaa myyntiä uudelleen",
   "lang_modern_sale_unknown": "Myynnin tila ei ole tiedossa. Älä veloita uudelleen. Yritä samaa myyntiä uudelleen.",

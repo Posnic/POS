@@ -96,6 +96,7 @@
   "lang_modern_part_saved": "Delno plačilo je shranjeno",
   "lang_modern_balance_unknown": "Stanje plačila ni znano. Ne zaračunajte znova. Preverite to plačilo ali znova naložite stran za obnovitev.",
   "lang_modern_check_payment": "Preveri isto plačilo",
+  "lang_modern_check_printer": "Pred ponovnim poskusom preverite tiskalnik.",
   "lang_modern_balance_paid": "Preostanek je plačan",
   "lang_modern_retry_sale": "Ponovite isto prodajo",
   "lang_modern_sale_unknown": "Stanje prodaje ni znano. Ne zaračunajte znova. Ponovite isto prodajo.",

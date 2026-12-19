@@ -96,6 +96,7 @@
   "lang_modern_part_saved": "Částečná platba uložena",
   "lang_modern_balance_unknown": "Stav platby není znám. Nevybírejte peníze znovu. Zkontrolujte tuto platbu nebo znovu načtěte stránku pro obnovení.",
   "lang_modern_check_payment": "Zkontrolovat stejnou platbu",
+  "lang_modern_check_printer": "Před dalším pokusem zkontrolujte tiskárnu.",
   "lang_modern_balance_paid": "Doplatek uhrazen",
   "lang_modern_retry_sale": "Opakovat stejný prodej",
   "lang_modern_sale_unknown": "Stav prodeje není znám. Nevybírejte platbu znovu. Opakujte stejný prodej.",

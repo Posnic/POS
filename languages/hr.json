@@ -96,6 +96,7 @@
   "lang_modern_part_saved": "Djelomična uplata je spremljena",
   "lang_modern_balance_unknown": "Status plaćanja nije poznat. Ne naplaćujte ponovno. Provjerite ovu uplatu ili ponovno učitajte stranicu za oporavak.",
   "lang_modern_check_payment": "Provjeri istu uplatu",
+  "lang_modern_check_printer": "Provjerite pisač prije ponovnog pokušaja.",
   "lang_modern_balance_paid": "Ostatak je plaćen",
   "lang_modern_retry_sale": "Ponovite istu prodaju",
   "lang_modern_sale_unknown": "Status prodaje nije poznat. Nemojte ponovno naplatiti. Ponovite istu prodaju.",

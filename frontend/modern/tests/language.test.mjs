@@ -63,7 +63,8 @@ test('all local pack IDs survive Intl aliases and load their own checkout labels
             return response(dict);
         });
         assert.equal(t('lang_new_sale','missing'),dict.lang_new_sale,code);
-        for (const key of ['lang_modern_retry_sale','lang_modern_sale_unknown','lang_modern_no_collection',
+        for (const key of ['lang_modern_check_printer','lang_pdf_saved','lang_rd_print_dialog_closed','lang_print_route_pdf_file',
+            'lang_modern_retry_sale','lang_modern_sale_unknown','lang_modern_no_collection',
             'lang_modern_balance_unknown','lang_modern_check_payment','lang_modern_balance_paid',
             'lang_modern_find_receipt','lang_modern_bill_total','lang_modern_confirm_payments','lang_modern_part_saved']) {
             assert.ok(dict[key]?.trim(),code+' '+key);

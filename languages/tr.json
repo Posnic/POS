@@ -96,6 +96,7 @@
   "lang_modern_part_saved": "Kısmi ödeme kaydedildi",
   "lang_modern_balance_unknown": "Ödeme durumu bilinmiyor. Tekrar tahsilat yapmayın. Bu ödemeyi kontrol edin veya kurtarmak için sayfayı yeniden yükleyin.",
   "lang_modern_check_payment": "Aynı ödemeyi kontrol et",
+  "lang_modern_check_printer": "Yeniden denemeden önce yazıcıyı kontrol edin.",
   "lang_modern_balance_paid": "Kalan tutar ödendi",
   "lang_modern_retry_sale": "Aynı satışı tekrar dene",
   "lang_modern_sale_unknown": "Satış durumu bilinmiyor. Tekrar ödeme almayın. Aynı satışı tekrar deneyin.",

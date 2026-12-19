@@ -1,12 +1,17 @@
+import { mountOutput } from './receipt-output.mjs';
+
 // Load the existing saved-sale renderer only when a cashier asks for a receipt.
 async function renderer() {
     await Promise.all([
+        import('./receipt-page-layout.js'),import('../static/script/js/core/print-assets.js'),
+        import('../static/script/js/core/print-settings.js'),
         import('./receipt-design.js'),import('./sale-payment-summary.js'),
         import('../static/script/js/jquery-barcode.min.js'),
         import('../static/script/js/core/receipt-design-labels.js')
     ]);
     await import('../static/script/js/core/receipt-designer.js');
     const client=window.PosnicPro;
+    client.waitForPrintAssets=window.posnicWaitForPrintAssets;
     client.escapeHtml=value=>{
         const span=document.createElement('span');
         span.textContent=value;
@@ -45,8 +50,17 @@ export function mountReceipt(root,{on,t,currency,readReceipt}) {
     }
     const observer=new ResizeObserver(sizePage);
     on(zoom,'change',sizePage);
-    let generation=0,selected,designer,data;
+    let generation=0,selected,designer,data,presentation,designed;
+    const output=mountOutput(dialog,{on,t,readReceipt,revoked:failed,refresh:()=>load(true),documentFor(result,current){
+        if(String(result.data.sales_id)!==String(current.number) ||
+            !!result.data.receipt_designs!==designed || JSON.stringify(result.presentation)!==presentation)return false;
+        const updated={...result.presentation,...result.data};
+        if(!updated.receipt_designs)updated.receipt_designs=data.receipt_designs;
+        if(!updated.currency_type)updated.currency_type=currency;
+        return designer.render(updated,paper.value,false)===current.html;
+    }});
     function clear() {
+        output.clear();
         observer.disconnect();
         preview.replaceChildren();
         zoom.hidden=true;
@@ -63,7 +77,7 @@ export function mountReceipt(root,{on,t,currency,readReceipt}) {
         retry.hidden=false;
         retry.focus();
     }
-    function show() {
+    function show(changed=false) {
         try {
             const html=designer.render(data,paper.value,false);
             const frame=document.createElement('iframe');
@@ -76,11 +90,12 @@ export function mountReceipt(root,{on,t,currency,readReceipt}) {
                 (format.height?'padding:12mm!important;':'')+'}</style>';
             zoom.hidden=false;
             preview.replaceChildren(frame);
+            output.offer({id:selected._id,number:selected.sale_number,html,total:data.items_total},changed===true);
             observer.observe(preview);
             sizePage();
         } catch { failed(); }
     }
-    async function load() {
+    async function load(changed=false) {
         const version=++generation;
         clear();
         message.textContent=t('lang_loading_3','Loading…');
@@ -89,6 +104,8 @@ export function mountReceipt(root,{on,t,currency,readReceipt}) {
             if(version!==generation || !dialog.open)return;
             if(String(result.data.sales_id)!==String(selected.sale_number))return failed();
             designer=engine;
+            designed=!!result.data.receipt_designs;
+            presentation=JSON.stringify(result.presentation);
             data={...result.presentation,...result.data};
             if(!data.receipt_designs)data.receipt_designs=designer.defaults(result.presentation);
             if(!data.currency_type)data.currency_type=currency;
@@ -97,7 +114,7 @@ export function mountReceipt(root,{on,t,currency,readReceipt}) {
             paper.value=data.receipt_designs.defaultFormat;
             paper.disabled=false;
             message.textContent='';
-            show();
+            show(changed===true);
         } catch {
             if(version===generation && dialog.open)failed();
         }

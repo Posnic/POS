@@ -96,6 +96,7 @@
   "lang_modern_part_saved": "Részfizetés mentve",
   "lang_modern_balance_unknown": "A fizetés állapota ismeretlen. Ne kérjen újra pénzt. Ellenőrizze ezt a fizetést, vagy a helyreállításhoz töltse újra az oldalt.",
   "lang_modern_check_payment": "Ugyanazon fizetés ellenőrzése",
+  "lang_modern_check_printer": "Újrapróbálkozás előtt ellenőrizze a nyomtatót.",
   "lang_modern_balance_paid": "Hátralék kifizetve",
   "lang_modern_retry_sale": "Ugyanazon eladás újrapróbálása",
   "lang_modern_sale_unknown": "Az eladás állapota ismeretlen. Ne kérjen újra fizetést. Próbálja újra ugyanazt az eladást.",

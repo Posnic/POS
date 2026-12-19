@@ -19,6 +19,7 @@ function printer() {
     };
     win.currentHash = 'sales/507f1f77bcf86cd799439011';
     win.hasher = { setHash() {} };
+    win.eval(fs.readFileSync(path.join(__dirname, '../frontend/static/script/js/core/print-assets.js'), 'utf8'));
     for (const key of ['waitForPrintAssets', 'printView']) {
         const start = core.indexOf('    ' + key + ': function');
         const end = core.indexOf('\n    },', start);

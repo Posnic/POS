@@ -1670,6 +1670,7 @@
   "lang_modern_balance_review": "تحقق من دفتر الحسابات وسجل صندوق النقد. لا تحصّل المبلغ مرة أخرى.",
   "lang_modern_balance_unknown": "حالة الدفع غير معروفة. لا تحصّل المبلغ مرة أخرى. تحقّق من هذه الدفعة أو أعد تحميل الصفحة لاستعادتها.",
   "lang_modern_check_payment": "التحقق من الدفعة نفسها",
+  "lang_modern_check_printer": "تحقق من الطابعة قبل إعادة المحاولة.",
   "lang_modern_confirm_cash": "تأكيد الدفع النقدي",
   "lang_modern_recorded": "تم تسجيل البيع",
   "lang_modern_cash_due": "النقد المستحق",

@@ -96,6 +96,7 @@
   "lang_modern_part_saved": "Delbetalning sparad",
   "lang_modern_balance_unknown": "Betalningsstatus är okänd. Ta inte betalt igen. Kontrollera betalningen eller ladda om sidan för att återställa den.",
   "lang_modern_check_payment": "Kontrollera samma betalning",
+  "lang_modern_check_printer": "Kontrollera skrivaren innan du försöker igen.",
   "lang_modern_balance_paid": "Restbeloppet är betalt",
   "lang_modern_retry_sale": "Försök med samma försäljning igen",
   "lang_modern_sale_unknown": "Försäljningens status är okänd. Ta inte betalt igen. Försök med samma försäljning igen.",

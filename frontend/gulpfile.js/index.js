@@ -302,15 +302,15 @@ function buildLangPacks(cb) {
 exports.langPacks = buildLangPacks;
 
 function copyReceiptContracts() {
-    return src(['../api/src/helpers/receipt-design.js', '../api/src/helpers/sale-payment-summary.js'],
+    return src(['../src/receipt-page-layout.js', '../api/src/helpers/receipt-design.js', '../api/src/helpers/sale-payment-summary.js'],
         { encoding: false }).pipe(dest(publicDir + '/script/modern'));
 }
 function copyModern() {
     // Explicit manifest keeps fixtures and tests out of the installed client.
     return src([
-        'modern/{receipt,classic-handoff,language,layout,checkout,register,holds,balance,clear-parked,new-sale,tender,entry,desktop,shortcuts,barcode,camera,units,weight,variants,quantity,customer,approval,line-discount,charges,coupon,loyalty,tips}.mjs', 'modern/sale.css',
+        'modern/{receipt,receipt-output,classic-handoff,language,layout,checkout,register,holds,balance,clear-parked,new-sale,tender,entry,desktop,shortcuts,barcode,camera,units,weight,variants,quantity,customer,approval,line-discount,charges,coupon,loyalty,tips}.mjs', 'modern/sale.css',
         'static/script/js/jquery.min.js', 'static/script/js/jquery-barcode.min.js',
-        'static/script/js/core/{receipt-designer,receipt-design-labels,themeManager,ajax,till-keys}.js',
+        'static/script/js/core/{print-assets,print-settings,receipt-designer,receipt-design-labels,themeManager,ajax,till-keys}.js',
         'static/script/js/modules/js/{order-journal,weight-bridge,salesperson}.js', 'static/style/css/theme-variables.css'
     ], { base: '.', encoding: false }).pipe(dest(publicDir + '/script'));
 }

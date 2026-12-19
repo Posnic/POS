@@ -96,6 +96,7 @@
   "lang_modern_part_saved": "一部入金を記録しました",
   "lang_modern_balance_unknown": "支払い状況が不明です。再度代金を受け取らないでください。この支払いを確認するか、ページを再読み込みして復旧してください。",
   "lang_modern_check_payment": "同じ支払いを確認",
+  "lang_modern_check_printer": "再試行する前にプリンターを確認してください。",
   "lang_modern_balance_paid": "残額を支払いました",
   "lang_modern_retry_sale": "同じ販売を再試行",
   "lang_modern_sale_unknown": "販売状況が不明です。代金を再度受け取らず、同じ販売を再試行してください。",

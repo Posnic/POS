@@ -1654,6 +1654,7 @@
   "lang_modern_part_saved": "Paiement partiel enregistré",
   "lang_modern_balance_unknown": "État du paiement inconnu. N’encaissez pas à nouveau. Vérifiez ce paiement ou rechargez la page pour le récupérer.",
   "lang_modern_check_payment": "Vérifier le même paiement",
+  "lang_modern_check_printer": "Vérifiez l’imprimante avant de réessayer.",
   "lang_modern_balance_paid": "Solde réglé",
   "lang_modern_retry_sale": "Réessayer la même vente",
   "lang_modern_sale_unknown": "État de la vente inconnu. N’encaissez pas à nouveau. Réessayez la même vente.",

@@ -427,7 +427,7 @@
         };
     }
     function print(html, format, options) {
-        var finish = printProgress();
+        var finish = options && options.inlineProgress ? function () {} : printProgress();
         try { return Promise.resolve(printDocument(html, format, options)).finally(finish); }
         catch (error) { finish(); throw error; }
     }

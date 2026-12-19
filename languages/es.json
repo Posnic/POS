@@ -1643,6 +1643,7 @@
   "lang_modern_part_saved": "Pago parcial registrado",
   "lang_modern_balance_unknown": "Estado del pago desconocido. No vuelva a cobrar. Compruebe este pago o recargue la página para recuperarlo.",
   "lang_modern_check_payment": "Comprobar el mismo pago",
+  "lang_modern_check_printer": "Compruebe la impresora antes de volver a intentarlo.",
   "lang_modern_balance_paid": "Saldo pagado",
   "lang_modern_retry_sale": "Reintentar la misma venta",
   "lang_modern_sale_unknown": "Se desconoce el estado de la venta. No vuelva a cobrar. Reintente la misma venta.",

@@ -53,7 +53,7 @@ async function run() {
     try {
         browser = await puppeteer.launch(desktop ? {
             executablePath:require('electron'), headless:false, ignoreDefaultArgs:true, protocolTimeout:90000,
-            args:[path.join(__dirname,'window.cjs'),'--remote-debugging-port=0',...(compact || scale ? ['--controls'] : []),...(scale ? ['--scale-fixture'] : [])], waitForInitialPage:false
+            args:[path.join(__dirname,'window.cjs'),'--remote-debugging-port=0',...(compact || scale || modes[0]==='--retry' ? ['--controls'] : []),...(scale ? ['--scale-fixture'] : [])], waitForInitialPage:false
         } : {headless:!interactive});
         const page = await (await browser.waitForTarget(t => t.type() === 'page')).page();
         console.log(client, await browser.version());
@@ -78,6 +78,8 @@ async function run() {
             const url = new URL(request.url());
             if(url.pathname.startsWith('/sales/modern/receipt/')) {
                 previewRequests++;
+                if(modes[0]==='--keyboard' && previewRequests===3)
+                    return request.respond({status:403,contentType:'application/json',body:'{}'});
                 if(rejectPreview) {
                     rejectPreview=false;
                     return request.respond({status:503,contentType:'application/json',body:'{}'});
@@ -803,6 +805,15 @@ async function run() {
                     assert.ok(await page.$eval('#saved-receipt section',el=>el.scrollWidth>el.clientWidth));
                     await capture('receipt-actual');
                     await page.select('#receipt-zoom','fit');
+                }
+                await require('./receipt-output.cjs')({page,desktop,compact,capture,recorded});
+                if(!desktop && modes[0]==='--keyboard'){
+                    await page.click('#saved-receipt .receipt-output button');
+                    await page.waitForSelector('#saved-receipt .retry',{visible:true});
+                    assert.equal(await page.$('#saved-receipt iframe'),null);
+                    assert.equal(await page.evaluate(()=>window.testReceiptDialogs.length),1);
+                    await capture('output-refused');
+                    console.log('PASS simulated permission refusal clears the document and sends no other copy');
                 }
                 await key('Escape');
                 await page.waitForSelector('#saved-receipt:not([open])');

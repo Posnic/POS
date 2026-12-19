@@ -96,6 +96,7 @@
   "lang_modern_part_saved": "Delbetaling gemt",
   "lang_modern_balance_unknown": "Betalingsstatus er ukendt. Opkræv ikke igen. Kontrollér denne betaling, eller genindlæs siden for at gendanne den.",
   "lang_modern_check_payment": "Kontrollér samme betaling",
+  "lang_modern_check_printer": "Kontrollér printeren, før du prøver igen.",
   "lang_modern_balance_paid": "Restbeløbet er betalt",
   "lang_modern_retry_sale": "Prøv samme salg igen",
   "lang_modern_sale_unknown": "Salgets status er ukendt. Modtag ikke betaling igen. Prøv samme salg igen.",

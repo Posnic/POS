@@ -96,6 +96,7 @@
   "lang_modern_part_saved": "Hlutagreiðsla vistuð",
   "lang_modern_balance_unknown": "Staða greiðslu er óþekkt. Ekki innheimta aftur. Athugaðu þessa greiðslu eða endurhladdu síðuna til að endurheimta hana.",
   "lang_modern_check_payment": "Athuga sömu greiðslu",
+  "lang_modern_check_printer": "Athugaðu prentarann áður en þú reynir aftur.",
   "lang_modern_balance_paid": "Eftirstöðvar greiddar",
   "lang_modern_retry_sale": "Reyna sömu sölu aftur",
   "lang_modern_sale_unknown": "Staða sölu er óþekkt. Ekki taka við greiðslu aftur. Reyndu sömu sölu aftur.",
