@@ -48907,6 +48907,30 @@ test('explicit transaction units and tender totals retain their scope across wor
   }
 });
 
+test('register tense, local stock windows and operating expense direction stay distinct',async()=>{
+  const {activityPeriod,expenseBasis}=require('../../src/services/ask-posnic.service');
+  assert.equal(activityPeriod('Kal total register mein kitna jayega?',null),undefined);
+  assert.equal(activityPeriod('Kal register mein kitna?',null),undefined);
+  assert.equal(expenseBasis('How much profit after paying routine expenses?'),'profit');
+  assert.equal(expenseBasis('How much profit before paying our usual product costs?'),undefined);
+  for (const [q,intent,period] of [
+    ['Kal poore din mein kitna total till mein aaya sabhi payments milakar?', 'recorded_total','yesterday'],
+    ['Aaj kitna total register mein gaya sab tarah ke payment mein?', 'recorded_total','today'],
+    ["Quels produits en stock n'ont eu aucune vente hier ?",'no_sale_items','yesterday'],
+    ['How much did we clear in profit today before paying the usual costs?', 'gross_profit','today']
+  ]){
+    const r=await ask(q);
+    assert.equal(r.intent,intent,q+' '+r.answer);
+    assert.equal(r.period,period,q+' '+r.answer);
+  }
+  const choice=await ask("Quels articles en stock n'ont eu aucune vente depuis ce matin ?");
+  assert.equal(choice.intent,'clarification',choice.answer);
+  assert.match(choice.answer,/minuit/);
+  const result=await ask("Quels produits en stock n'ont eu aucune vente aujourd'hui ?");
+  assert.equal(result.intent,'no_sale_items',result.answer);
+  assert.equal(result.period,'today');
+});
+
 test('inclusive sales language preserves the measure and asks for ambiguous scope',async()=>{
   const {averageIntent,combinedSales}=require('../../src/services/ai-assist-report-language');
   assert.notEqual(averageIntent('Average receipt today including all customers except guests'),'receipt_average');

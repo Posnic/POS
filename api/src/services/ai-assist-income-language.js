@@ -14,7 +14,7 @@ function earningsRatio(text) {
 }
 // Keep the modifier bound to its cost type. A request can mention both
 // "after product costs" and "before overheads" in either order.
-const expenseQualifier=/\b(before|after|ahead of)\s+(?:(?:paying|deducting|subtracting|taking out|any|all|the|our|my|other|recorded)\s+)*(?:(?:operating|business|shop|store|running|cash book|cashbook)\s+(?:costs?|expenses?|overheads?)|expenses?|overheads?)\b/gu;
+const expenseQualifier=/\b(before|after|ahead of)\s+(?:(?:paying|deducting|subtracting|taking out|any|all|the|our|my|other|recorded)\s+)*(?:(?:operating|business|shop|store|running|usual|routine|day to day|cash book|cashbook)\s+(?:costs?|expenses?|overheads?)|expenses?|overheads?)\b/gu;
 function expenseBasis(question) {
   const text=question.normalize('NFC').toLowerCase().replace(/[-\s]+/gu,' ')
     // Bare plural bills at the end of an expense qualifier refer to

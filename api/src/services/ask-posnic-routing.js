@@ -874,6 +874,15 @@ async function clarify(question, kind, context, ask = ai.ask) {
   const byOperator = /\b(?:cashiers?|staff|employees?|checkout operators?|salespeople|salespersons?)\b/i.test(question);
   const combinedKeys = offeredCommerce(reports);
   const reportAllowed = kind !== 'action' && !composite && !expiryAdvice && !promotionTopic && context.reportAllowed === true && !reconcile && !shopper && !outlook && !allocation && !advisor && !directoryQuery && !byOperator && !spendingTopic && !earningsTopic && !moneyMovement && !merchandiseEarnings && !surplusTopic;
+  // A morning window may exclude overnight sales. Ask before changing
+  // the boundary to the outlet's full calendar day.
+  if (reportAllowed && Object.hasOwn(reports,'unsold') &&
+      /depuis ce matin\s*[?.!]*$/i.test(question) &&
+      require('./ai-assist-report-language').inventoryIntent(question.replace(/depuis ce matin\s*[?.!]*$/i,"aujourd'hui"))==='no_sale_items') {
+    return {mode:'clarification',
+      answer:"Je peux vérifier les produits en stock sans vente depuis minuit, heure du magasin. Voulez-vous la journée entière ?",
+      suggestions:["Quels produits en stock n'ont eu aucune vente aujourd'hui ?"]};
+  }
   // "Aaj tak" gives an end date only. Zero units sold is not zero inventory.
   if (reportAllowed && Object.hasOwn(reports,'unsold') && /\baaj tak\b/i.test(question) &&
       /\b(?:nahi|nahin|nhi) bik[aei]\b/i.test(question) &&

@@ -41,6 +41,9 @@ function normalizeCalendarPhrases(question) {
 // default. Bare "kal" can refer to either yesterday or tomorrow.
 const ambiguousDay = /(?<![\p{L}\p{M}])(?:kal|कल)(?![\p{L}\p{M}])/u;
 const pastDay = /(?<![\p{L}\p{M}])(?:बीता कल|बीते कल|कल|kal)(?![\p{L}\p{M}]).{0,110}(?<![\p{L}\p{M}])(?:थी|था|थे|थीं|हुई|हुआ|हुए|tha|thi|thee|hui|hua|hue|bika|biki|bikaa|(?:kitna|kitni|kitne) (?:raha|rahi|rahe)|(?:कितना|कितनी|कितने) (?:रहा|रही|रहे))(?![\p{L}\p{M}])/u;
+function completedYesterday(text) {
+  return pastDay.test(text) || (/^kal\b/i.test(text.trim()) && reportLanguage.recordedRegisterTotal(text));
+}
 const translatedDay = /(?<![\p{L}\p{M}\p{N}_-])(?:ayer|gestern|hier|ontem|hoy|heute|aujourd['’]hui|hoje)(?![\p{L}\p{M}\p{N}_-])/gu;
 
 function localPeriod(question, standalone = false, units = new Set()) {
@@ -56,7 +59,7 @@ function localPeriod(question, standalone = false, units = new Set()) {
     if (standalone && phrase === day) return period;
     if (!standalone) units.add(period);
   }
-  if (!standalone && pastDay.test(phrase)) units.add('yesterday');
+  if (!standalone && completedYesterday(phrase)) units.add('yesterday');
   if (standalone && /^(?:aaj|indru|indraikku|innaikku|आज|இன்று|இன்றைக்கு|இன்னைக்கு)$/u.test(phrase)) return 'today';
   if (standalone && /^(?:netru|बीता कल|நேற்று|நேத்து)$/u.test(phrase)) return 'yesterday';
   if (/\b(?:aaj|aajka|indru|indraikku|innaikku)\b|(?<![\p{L}\p{M}])(?:आज|இன்று|இன்றைய|இன்றைக்கு|இன்னைக்கு)(?![\p{L}\p{M}])/u.test(phrase)) units.add('today');
@@ -86,7 +89,7 @@ function activityPeriod(question, proposed) {
     units.add(day || (/last|previous/.test(qualifier)?'last_':'')+unit);
   // "Between cashiers" is a grouping, not a temporal boundary.
   const dates=text.replace(/\bbetween\s+(?:(?:our|the|all|my|different|individual|each)\s+)*(?:employees|operators|cashiers|staff|salespeople|team members)\b/g,'');
-  if (ambiguousDay.test(text) && !pastDay.test(text) && !/बीता कल/u.test(text)) return;
+  if (ambiguousDay.test(text) && !completedYesterday(text) && !/बीता कल/u.test(text)) return;
   if (/\b(?:desde|hasta|depuis|seit|bis|avant-hier|anteayer|vorgestern|anteontem|demain|morgen|kal se|kal tak)\b|mañana|amanhã|कल तक|परसों/u.test(dates)) return;
   if (units.size>1 || /\b(?:between|since|until|tomorrow|next|past|from \d|\d+ (?:days?|weeks?|months?|years?))\b|(?:\d{1,4}[/.-]){2}\d{1,4}|நாளை|कल से|से आज तक/u.test(dates)) return;
   if (!units.size && /\b(?:ippothu|ippo)\b|தற்போது/iu.test(text) &&
