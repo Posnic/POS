@@ -20227,6 +20227,70 @@ if(process.env.ASSIST_REFUND_STEPS)for(const width of [320,390,768,1440])test((p
   fs.writeFileSync(path.join(dir,'RefundSteps-'+width+'.json'),JSON.stringify({width,prompt,before,partial,final,trace,fault,checks,interrupted,history},null,2));
 });
 
+test('rounded receipt reconciles each partial refund with the original tender',async()=>{
+  const customer=await db.collection('customers').insertOne({...scope,name:'Walk-in'});
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer.insertedId,
+    currency:'INR',roundOff:true,register:[],stock_management:true}});
+  await setMode('ask');
+  await db.collection('ask_posnic_preferences').updateOne({license:String(license)},
+    {$addToSet:{allowed_actions:{$each:['sale_draft','sale_checkout','sale_refund']}}},{upsert:true});
+  const sku=await item('ROUND-TEA',{name:'Loose Tea',selling_price:10.45,tax_type:'inclusive',available_quantity:10});
+  const review=await ask('Sell 3 Loose Tea for cash');
+  const paid=await post('cash-sales/'+review.cash_review+'/confirm',{cash_received:'500'});
+  const id=new ObjectId(paid.sales_id);
+  const receipt=()=>db.collection('sales').findOne({_id:id});
+  const bill=await receipt();
+  assert.equal(bill.sales_total,31);
+  const route='receipts/'+id+'/refund-';
+  const results=[];
+  for(let i=0;i<3;i++){
+    const preview=await post(route+'preview',{expected_return_count:i,selection:[{key:String(sku),quantity:1}]});
+    const body={review_id:preview.review_id};
+    const refund=await post(route+'confirm',body);
+    assert.equal((await post(route+'confirm',body)).duplicate,true);
+    const saved=await receipt();
+    results.push([preview.return_amount,refund.return_amount,saved.items_return_total,saved.items_total,
+      (await db.collection('items').findOne({_id:sku})).available_quantity]);
+  }
+  if(process.env.ASSIST_RETURN_PROOF)fs.writeFileSync(process.env.ASSIST_RETURN_PROOF,
+    JSON.stringify({total:bill.sales_total,rounding:bill.sales_round_off,results}));
+  assert.deepEqual(results,[[10.33,10.33,10.33,20.67,8],[10.34,10.34,20.67,10.33,9],[10.33,10.33,31,0,10]]);
+});
+
+test('rounded receipt reconciles weighed lines after catalog and bill discounts',async()=>{
+  const customer=await db.collection('customers').insertOne({...scope,name:'Walk-in'});
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer.insertedId,
+    currency:'INR',roundOff:true,register:[],stock_management:true}});
+  await setMode('ask');
+  await db.collection('ask_posnic_preferences').updateOne({license:String(license)},
+    {$addToSet:{allowed_actions:{$each:['sale_draft','sale_checkout','sale_refund']}}},{upsert:true});
+  const sku=await item('ROUND-TEA',{name:'Loose Tea',selling_price:48.77,tax:12,tax_type:'exclusive',discount_percentage:5,available_quantity:10});
+  const review=await ask('Sell 4.75 Loose Tea with 10% off for cash');
+  const paid=await post('cash-sales/'+review.cash_review+'/confirm',{cash_received:'500'});
+  const id=new ObjectId(paid.sales_id);
+  const receipt=()=>db.collection('sales').findOne({_id:id});
+  const bill=await receipt();
+  assert.equal(bill.sales_total,222);
+  const route='receipts/'+id+'/refund-';
+  const results=[];
+  for(let i=0;i<3;i++){
+    const preview=await post(route+'preview',{expected_return_count:i,selection:[{key:String(sku),quantity:[2.5,1.25,1][i]}]});
+    const body={review_id:preview.review_id};
+    const refund=await post(route+'confirm',body);
+    assert.equal((await post(route+'confirm',body)).duplicate,true);
+    const saved=await receipt();
+    results.push([preview.return_amount,refund.return_amount,saved.items_return_total,saved.items_total,
+      (await db.collection('items').findOne({_id:sku})).available_quantity]);
+  }
+  assert.equal(results[2][2],222);
+  assert.equal(results[2][3],0);
+  assert.equal(results[2][4],10);
+  for(const [quoted,posted,refunded,remaining] of results){
+    assert.equal(quoted,posted);
+    assert.equal(Math.round((refunded+remaining)*100),22200);
+  }
+});
+
 test('chat refunds split a coupon-discounted payment across successive returns to the cent',async () => {
   const sku = await item('COUPON-RETURN',{selling_price:20,tax_type:'inclusive',available_quantity:8});
   await call('/api/coupons',{method:'POST',body:{code:'BACK10',type:'fixed',value:10}});
@@ -21404,6 +21468,67 @@ test('fractional checkout through zero preserves balances for negative stock ite
       process.env.ASSIST_WEIGHT_RETURN + '.negative.json',
       JSON.stringify({ question, bill, stock, moves }, null, 2),
     );
+});
+
+if(process.env.ASSIST_RETURN_TRIAL)test('sealed return trial follows paid stock through repeated partial refunds',async()=>{
+  const folder=process.env.ASSIST_RETURN_TRIAL;
+  const source=fs.readFileSync(path.join(folder,'inputs.json'));
+  const seal=crypto.createHash('sha256').update(source).digest('hex');
+  assert.equal(seal,process.env.ASSIST_SEAL);
+  const {build,cases}=JSON.parse(source);
+  assert.equal(build,process.env.ASSIST_BUILD);
+  const file=path.join(folder,'records.jsonl');
+  fs.writeFileSync(file,'',{flag:'wx'});
+  const customer=await db.collection('customers').insertOne({...scope,name:'Walk-in'});
+  const template=await db.collection('users').findOne({_id:owner});
+  const sales=db.collection('sales');
+  await setMode('ask');
+  await db.collection('ask_posnic_preferences').updateOne({license:String(license)},
+    {$addToSet:{allowed_actions:{$each:['sale_draft','sale_checkout','sale_refund']}}},{upsert:true});
+  for(const c of cases){
+    const actor=new ObjectId(),bearer=jwt.sign({id:String(actor)},secret,{expiresIn:'1h'});
+    await db.collection('users').insertOne({...template,_id:actor});
+    const submit=(route,body)=>post(route,body,{bearer});
+    await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer.insertedId,
+      currency:c.code,roundOff:c.round,register:[],stock_management:true}});
+    const sku=await item(c.sku,{selling_price:c.price,tax:c.rate,tax_type:c.type,
+      discount_percentage:c.percent,negative_stock:false,available_quantity:20});
+    const stock=async()=>(await db.collection('items').findOne({_id:sku})).available_quantity;
+    const preview=await submit('ask',{question:c.question});
+    assert.ok(preview.cash_review);
+    assert.equal(await stock(),20);
+    const checkout='cash-sales/'+preview.cash_review+'/confirm',cash={cash_received:'5000'};
+    const paid=await submit(checkout,cash);
+    const again=await submit(checkout,cash);
+    const id=new ObjectId(paid.sales_id);
+    const receipt=()=>sales.findOne({_id:id});
+    const bill=await receipt();
+    const afterSale=await stock();
+    const route='receipts/'+id+'/refund-';
+    const returns=[];
+    for(const [i,quantity] of c.parts.entries()){
+      const review=await submit(route+'preview',{expected_return_count:i,selection:[{key:String(sku),quantity}]});
+      const before=await stock();
+      const body={review_id:review.review_id};
+      const refund=await submit(route+'confirm',body);
+      const status=await submit(route+'status',body);
+      const retry=await submit(route+'confirm',body);
+      const saved=await receipt();
+      const audits=await db.collection('audit_log').find({entity:'sale',entity_id:String(id),
+        'details.assist_review_id':review.review_id},{projection:{amount:1,'details.return_id':1}}).toArray();
+      returns.push({quantity,before,after:await stock(),preview:review.return_amount,posted:refund.return_amount,
+        returnId:refund.return_id,state:status.state,recovered:status.result.return_amount,
+        recoveredId:status.result.return_id,duplicate:retry.duplicate,retryId:retry.return_id,audits,
+        entries:saved.items_return.length,payments:saved.return_refund_transactions.map(x=>[x.return_id,x.amount]),
+        refunded:saved.items_return_total,balance:saved.items_total,remaining:saved.items[0]?.item_quantity||0,
+        pending:!!saved.refund_reconciliation_pending});
+    }
+    const moves=await db.collection('stocklogs').find({view_item_id:sku},
+      {projection:{opening_balance:1,closing_balance:1,count:1,process:1}}).sort({_id:1}).toArray();
+    fs.appendFileSync(file,JSON.stringify({seal,build,id:c.id,question:c.question,receipt:id,
+      paid:bill.sales_total,received:bill.cash_received,change:bill.change_due,rounding:bill.sales_round_off,gross:bill.items[0].total_amount,
+      replay:again.sales_id,sales:await sales.countDocuments(scope),afterSale,returns,moves})+'\n');
+  }
 });
 
 if(process.env.ASSIST_FINANCIAL_TRIAL)test('sealed financial trial checks posted baskets and replay at the authenticated API',async()=>{

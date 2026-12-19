@@ -5294,7 +5294,7 @@ class SalesRepository {
       const itemsTotMinusExtraDisc = itemsTotalAmount - extraDiscount;
       const promotionValue = toNumberSafe(saleDocument.coupon_discount_value, 0) +
         toNumberSafe(saleDocument.loyalty_redeem_value, 0);
-      let remainingPromotedTotal;
+      let remainingPaidTotal;
       const roundOffCheck = payload.round_off_check === true;
       let returnItemsTotalAmount = roundOffCheck
         ? round(itemsTotMinusExtraDisc) : itemsTotMinusExtraDisc;
@@ -5314,16 +5314,30 @@ class SalesRepository {
         (sum, amount) => sum + toNumberSafe(amount, 0), 0), currencyDigits);
       const hasVerifiedLowerPayment = saleDocument.sales_total != null && hasTender &&
         tenderTotal === recordedTotal && recordedTotal < netMerchandise;
-      if (promotionValue > 0 || hasVerifiedLowerPayment) {
+      // A rounded checkout can be above or below the sum of its lines.
+      // Allocate that difference across returns using the original receipt.
+      // Weighed lines retain fractions of a minor unit. Reconstructing a
+      // percentage discount from rounded return lines can differ by one unit.
+      const cashMatches = Number.isFinite(saleDocument.cash_received) && Number.isFinite(saleDocument.change_due) &&
+        round(saleDocument.cash_received - saleDocument.change_due, currencyDigits) === recordedTotal;
+      const roundingDelta = round(Math.abs(recordedTotal - netMerchandise), currencyDigits);
+      const reconciledCash = cashMatches && roundingDelta <= 1 / (10 ** currencyDigits) &&
+        !saleDocument.delivery_fee && !saleDocument.charges?.length && !promotionValue;
+      const receiptRounding = toNumberSafe(saleDocument.sales_round_off, 0);
+      const roundedReceipt = saleDocument.sales_total != null &&
+        ((receiptRounding !== 0 && recordedTotal === netMerchandise) ||
+          (reconciledCash && (roundingDelta > 0 || receiptRounding !== 0)));
+      if (promotionValue > 0 || hasVerifiedLowerPayment || roundedReceipt) {
         // Split the paid merchandise amount cumulatively so that separate
         // visits cannot create extra cash or lose a cent.
         const priorPaid = history.reduce((sum, entry) => sum + toNumberSafe(entry?.itemsTotalAmount, 0), 0);
-        const paid = Math.max(0, Math.min(netMerchandise, recordedTotal));
+        const paid = Math.max(0, reconciledCash ? recordedTotal : Math.min(netMerchandise, recordedTotal));
         const share = originalGross > 0 ? Math.min(1, (priorGross + itemsTotalAmount) / originalGross) : 0;
         returnItemsTotalAmount = Math.max(0, round(round(paid * share, currencyDigits) - priorPaid, currencyDigits));
-        remainingPromotedTotal = Math.max(0, round(paid - priorPaid - returnItemsTotalAmount, currencyDigits));
+        remainingPaidTotal = Math.max(0, round(paid - priorPaid - returnItemsTotalAmount, currencyDigits));
       }
-      const roundOffValue = remainingPromotedTotal !== undefined ? 0 : returnItemsTotalAmount - itemsTotMinusExtraDisc;
+      const roundOffValue = promotionValue > 0 || hasVerifiedLowerPayment ? 0
+        : round(returnItemsTotalAmount - itemsTotMinusExtraDisc, currencyDigits);
 
       const receiptVersion = preview || expectedVersion
         ? require('../utils/refund-version').version(saleDocument)
@@ -5703,9 +5717,9 @@ class SalesRepository {
           sale_company_amount = 0;
         }
 
-        const updatedRoundOffValue = roundOffCheck
-          ? round(sale_total_amount) - sale_total_amount
-          : 0;
+        const updatedRoundOffValue = roundedReceipt && promotionValue === 0
+          ? receiptRounding - return_round_off
+          : roundOffCheck ? round(sale_total_amount) - sale_total_amount : 0;
         const updatedItemsTotalAmount = roundOffCheck
           ? round(sale_total_amount)
           : sale_total_amount;
@@ -5754,7 +5768,7 @@ class SalesRepository {
           number_of_items: finalNumberOfItems,
           tax: round(sale_tax_amount, currencyDigits),
           discount: round(sale_discount_amount, currencyDigits),
-          items_total: remainingPromotedTotal ?? round(updatedItemsTotalAmount - extraDiscSubReturnExtradisc, currencyDigits),
+          items_total: remainingPaidTotal ?? round(updatedItemsTotalAmount - extraDiscSubReturnExtradisc, currencyDigits),
           items_subtotal: sale_subtotal_amount,
           return_tax: round(return_sale_tax_amount, currencyDigits),
           return_discount: round(return_sale_discount_amount, currencyDigits),

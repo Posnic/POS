@@ -229,9 +229,13 @@ describe('receiving-return.model — exports', () => {
   test('exports only the receiving return operation and its review and allocation helpers', () => {
     const mod = require('../../../src/models/receiving-return.model');
     expect(Object.keys(mod).sort()).toEqual([
-      'allocate', 'lineGross', 'returnReceivingOrder', 'reviewProjection', 'reviewRevision',
+      'allocate', 'currencyProjection', 'dueFields', 'lineGross', 'matchesReview',
+      'returnReceivingOrder', 'reviewProjection', 'reviewRevision',
     ]);
-    const { reviewProjection, ...operations } = mod;
+    const { reviewProjection, currencyProjection, ...operations } = mod;
+    expect(currencyProjection).toMatchObject({ currency: 1, currency_digits: 1, currencyDigits: 1 });
+    expect(reviewProjection).toMatchObject({ ...currencyProjection, balance: 1, due_amount: 1 });
+    expect(mod.dueFields({ due_amount: 0 })).toEqual(['due_amount']);
     expect(reviewProjection).toMatchObject({ items: 1, receiving_status: 1, stock_movement_pending: 1 });
     for (const fn of Object.values(operations)) expect(typeof fn).toBe('function');
   });
