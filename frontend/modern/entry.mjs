@@ -1,8 +1,13 @@
 import { mountSale } from './new-sale.mjs';
 import { layoutPreference } from './layout.mjs';
 import { checkout } from './checkout.mjs';
+import { mountDesktop } from './desktop.mjs';
 
 const root = document.querySelector('main');
+const releaseDesktop = mountDesktop(root);
+window.addEventListener('pagehide', event => {
+    if (!event.persisted) releaseDesktop();
+});
 const client = window.PosnicPro;
 const goClassic = () => location.replace('dashboard.html#/sales/new');
 

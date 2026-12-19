@@ -57,11 +57,22 @@ async function test(shop, origin) {
                 PosnicPro.themeManager.applyTheme({preset, overrides: preset === 'custom'
                     ? {primaryColor:'#006455', bodyBg:'#edf5f1', fontSize:17} : {}});
             }, preset);
-            for (const width of [1024, 1366]) {
+            for (const width of [320, 390, 768, 1024, 1366]) {
                 await page.setViewport({width, height:768, hasTouch:true});
+                if (width <= 760) {
+                    if (await page.$eval('#back-products',el=>!!el.offsetWidth)) await page.tap('#back-products');
+                    await page.waitForSelector('#open-cart',{visible:true});
+                    assert.ok(await page.evaluate(() => {
+                        const cart = document.querySelector('#open-cart');
+                        return cart.innerText.includes('72.00') && cart.getBoundingClientRect().bottom <= innerHeight &&
+                            cart.scrollWidth <= cart.clientWidth && document.documentElement.scrollWidth <= innerWidth;
+                    }),preset+' product view '+width);
+                    await page.tap('#open-cart');
+                }
+                await page.waitForSelector('#review',{visible:true});
                 await page.evaluate(() => document.fonts.ready.then(() => true));
                 assert.ok(await page.evaluate(() => Array.from(document.querySelectorAll('main, aside, #review, output, .discount')).every(el =>
-                    el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().bottom <= innerHeight)), preset);
+                    el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().bottom <= innerHeight)), preset+' cart '+width);
                 const ratio = await page.evaluate(() => {
                     const style = getComputedStyle(document.querySelector('#review'));
                     function luminance(rgb) {
@@ -77,6 +88,7 @@ async function test(shop, origin) {
                     await page.screenshot({ path:path.join(process.env.PROOF, client + '-' + preset + '-' + width + '.png') });
             }
         }
+        await page.focus('.discount input');
         await key('F9');
         await key('Escape');
         await page.waitForSelector('#cash:not([open])');

@@ -37,6 +37,20 @@ With the built login and dashboard in frontend/public, exercise the signed-in fl
     node frontend/modern/tests/authenticated.cjs --no-cash
     node frontend/modern/tests/authenticated.cjs --repeat
     node frontend/modern/tests/authenticated.cjs --email-settings
+    node frontend/modern/tests/authenticated.cjs --compact
+    node frontend/modern/tests/authenticated.cjs --compact --electron
+
+The compact layout keeps product selection and the current total together. View cart opens the
+same quantity, customer and payment controls used on wider tills. Back to products and F2
+restore product search. The compact test changes viewport during checkout and checks the
+cart after a direction change. It exercises a synthetic unload event without closing the till.
+
+The desktop layout uses the existing preload window bridge and the host's macOS control
+selectors. Only the title strip drags, with interactive controls explicitly excluded as in
+[Electron's window interaction guidance](https://www.electronjs.org/docs/latest/tutorial/custom-window-interactions).
+The Electron compact fixture uses the real preload with in-memory preference, theme, shop
+and window handlers. It checks requests and state transitions without moving a real window.
+Native window behavior, traffic lights and OS prompts require separate installed-client tests.
 
 The keyboard and touch modes cover the cart through confirmation after login. Touch uses simulated taps and typed input. Append --electron to each automated mode to repeat in an offscreen Electron window.
 

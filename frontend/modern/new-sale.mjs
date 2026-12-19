@@ -16,12 +16,19 @@ export function mountSale(root, { catalog, products, customers, findCustomers, l
           <button>Close</button>
         </form>
       </dialog>
-      <section aria-label="Products">
+      <section id="products" aria-label="Products">
+        <div id="receipt-status" aria-live="polite"></div>
         <label class="search">Search products<input type="search" autocomplete="off" placeholder="Product name or SKU"></label>
         <div class="shelf"></div>
       </section>
-      <aside aria-label="Cart">
-        <h1>Cart</h1>
+      <button id="open-cart" class="primary" aria-controls="sale-cart">
+        <span>View cart</span><b></b>
+      </button>
+      <aside id="sale-cart" aria-label="Cart">
+        <div class="cart-heading">
+          <h1>Cart</h1>
+          <button id="back-products" aria-controls="products">Back to products</button>
+        </div>
         <label>Customer<select><option value="">Walk-in</option></select></label>
         <dialog id="customer-picker" aria-labelledby="find-title">
           <h2 id="find-title">Find customer</h2>
@@ -47,6 +54,34 @@ export function mountSale(root, { catalog, products, customers, findCustomers, l
     const review = get('#review'), dialog = get('#cash'), confirm = get('#confirm');
     const status = get('[role=status]'), output = get('output'), lines = get('.lines');
     const cart = new Map();
+    const compact = window.matchMedia('(max-width: 760px)');
+    const openCart = get('#open-cart');
+    const backProducts = get('#back-products');
+    function showCart(active) {
+        root.classList.toggle('show-cart',active);
+    }
+    on(openCart,'click',() => {
+        showCart(true);
+        backProducts.focus();
+    });
+    on(backProducts,'click',() => {
+        showCart(false);
+        search.focus();
+    });
+    on(compact,'change',() => {
+        showCart(compact.matches && get('aside').contains(document.activeElement));
+    });
+    on(window,'beforeunload',event => {
+        // An uncertain submission is already in the journal. Reload opens recovery.
+        if (!uncertain && (pending || cart.size || customer.value || discount.value)) {
+            event.preventDefault();
+            event.returnValue = true;
+        }
+    });
+    function amountDue(text) {
+        output.textContent = text;
+        openCart.querySelector('b').textContent = text;
+    }
     let revision = 0, quote, pending = false, uncertain = false, percentage = false;
     get('strong').textContent = shop;
     fixed.textContent = currency;
@@ -164,7 +199,8 @@ export function mountSale(root, { catalog, products, customers, findCustomers, l
             lines.append(row);
             if (product === item) row.querySelectorAll('button')[delta > 0 ? 1 : 0].focus();
         }
-        if (!qty) search.focus();
+        if (!qty && !compact.matches) search.focus();
+        else if (!qty) backProducts.focus();
         update();
     }
     async function update() {
@@ -172,11 +208,15 @@ export function mountSale(root, { catalog, products, customers, findCustomers, l
         quote = null;
         review.disabled = true;
         get('#classic').disabled = !!(cart.size || discount.value || customer.value);
-        output.textContent = cart.size ? '…' : money(0);
+        const count = Array.from(cart.values()).reduce((sum,line) => sum + line.count,0);
+        openCart.querySelector('span').textContent = count ? 'View cart (' + count + ')' : 'View cart';
+        amountDue(cart.size ? '…' : money(0));
+        get('#receipt-status').textContent = '';
         status.textContent = '';
         if (!cart.size) return;
         const raw = discount.value.trim().replace(/%$/, '').replace(decimal, '.');
         if (raw && !/^\d+(?:\.\d{1,2})?$/.test(raw)) {
+            amountDue('—');
             status.textContent = 'Enter a valid discount';
             return;
         }
@@ -195,12 +235,12 @@ export function mountSale(root, { catalog, products, customers, findCustomers, l
             const total = pricing.header.salesTotalForDoc;
             if (!Number.isFinite(total) || total <= 0) throw Error('Check the amount due');
             quote = { draft, pricing, total, key: crypto.randomUUID() };
-            output.textContent = money(total);
+            amountDue(money(total));
             review.disabled = false;
         } catch (error) {
             if (version === revision) {
                 status.textContent = error.message;
-                output.textContent = '—';
+                amountDue('—');
             }
         }
     }
@@ -252,7 +292,8 @@ export function mountSale(root, { catalog, products, customers, findCustomers, l
         if (!quote || pending) return;
         pending = confirm.disabled = get('#cancel').disabled = true;
         try {
-            await pay(quote.draft, quote.total, quote.key);
+            const {draft,total,key} = quote;
+            await pay(draft,total,key);
             uncertain = false;
             confirm.textContent = 'Confirm cash';
             dialog.close();
@@ -266,6 +307,8 @@ export function mountSale(root, { catalog, products, customers, findCustomers, l
             }
             mode(false);
             status.textContent = 'Cash sale recorded';
+            get('#receipt-status').textContent = 'Cash sale recorded · ' + money(total);
+            showCart(false);
             shelf();
             search.focus();
         } catch (error) {
@@ -285,6 +328,11 @@ export function mountSale(root, { catalog, products, customers, findCustomers, l
         const action = shortcuts(e);
         if (!action) return;
         e.preventDefault();
+        if (compact.matches) {
+            if (action === 'payment' && review.disabled) return;
+            showCart(action !== 'search');
+            if (action === 'payment' || action === 'customer') backProducts.focus();
+        }
         if (action === 'search') search.focus();
         if (action === 'discount') discount.focus();
         if (action === 'customer') findCustomers ? picker.showModal() : customer.focus();
@@ -298,7 +346,7 @@ export function mountSale(root, { catalog, products, customers, findCustomers, l
         life.abort();
         clearTimeout(searchTimer);
         root.replaceChildren();
-        root.classList.remove('modern-sale');
+        root.classList.remove('modern-sale','show-cart');
         return true;
     };
 }

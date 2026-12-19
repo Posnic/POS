@@ -13,10 +13,11 @@ const loseReply = recovery || process.argv.includes('--retry');
 const restricted = process.argv.includes('--restricted');
 const interactive = process.argv.includes('--preview');
 const keyboard = process.argv.includes('--keyboard');
-const touch = process.argv.includes('--touch');
+const compact = process.argv.includes('--compact');
+const touch = compact || process.argv.includes('--touch');
 const modes = process.argv.slice(2).filter(arg => arg !== '--electron');
 const allowed = ['--email-settings','--repeat','--no-cash','--fixed','--profile','--guard','--recover','--retry','--restricted','--preview','--keyboard','--touch'];
-assert.ok(modes.every(arg => allowed.includes(arg)), 'Unknown test mode');
+assert.ok(modes.every(arg => arg === '--compact' || allowed.includes(arg)), 'Unknown test mode');
 assert.ok(modes.length <= 1 && !(interactive && desktop), 'Choose one test mode. Interactive review uses Chrome.');
 const client = (desktop ? 'electron' : 'chrome') + (modes.length ? modes[0].slice(1) : '');
 
@@ -27,7 +28,7 @@ async function run() {
     try {
         browser = await puppeteer.launch(desktop ? {
             executablePath:require('electron'), headless:false, ignoreDefaultArgs:true, protocolTimeout:30000,
-            args:[path.join(__dirname,'window.cjs'),'--remote-debugging-port=0'], waitForInitialPage:false
+            args:[path.join(__dirname,'window.cjs'),'--remote-debugging-port=0',...(compact ? ['--controls'] : [])], waitForInitialPage:false
         } : {headless:!interactive});
         const page = await (await browser.waitForTarget(t => t.type() === 'page')).page();
         console.log(client, await browser.version());
@@ -40,6 +41,10 @@ async function run() {
             else request.abort();
         });
         const errors = [];
+        const received = [];
+        page.on('console', msg => {
+            if (msg.text().startsWith('Test host received ')) received.push(msg.text().slice(19));
+        });
         page.on('pageerror', e => { console.error(e.message); errors.push(e.message); });
         let writes = 0;
         const emailRequests = [];
@@ -148,6 +153,21 @@ async function run() {
         await page.waitForSelector('#design-story:not([open])');
         await page.reload();
         await page.waitForSelector('.search input');
+        const resize = (width,height) => page.setViewport({width,height,hasTouch:true});
+        if (compact) {
+            if (desktop) {
+                await page.waitForSelector('.modern-titlebar > button',{visible:true});
+                for (const action of ['Maximise','Restore down','Minimise','Close']) {
+                    const selector = '.modern-titlebar [aria-label="' + action + '"]';
+                    await page.waitForSelector(selector);
+                    await page.click(selector);
+                }
+                await page.click('.modern-titlebar > button');
+                await capture('controls');
+                assert.deepEqual(received,['window:minimize','window:close','shops:manage']);
+            } else assert.equal(await page.$('.modern-titlebar'),null);
+            await resize(390,844);
+        }
         if (repeat) {
             const search = '.search input';
             for (let turn = 1; turn <= 5; turn++) {
@@ -190,6 +210,16 @@ async function run() {
         }
         await add();
         await total('40.00');
+        if (compact) {
+            assert.match(await page.$eval('#open-cart',b=>b.innerText),/40\.00/);
+            assert.equal(await page.$eval('#receipt-status',el=>el.textContent),'');
+            await capture('products');
+            await page.tap('#open-cart');
+            if (desktop) assert.ok(await page.$eval('.modern-titlebar > button',b=>b.disabled));
+            await page.tap('#back-products');
+            await page.waitForFunction(() => document.activeElement.matches('.search input'));
+            await page.tap('#open-cart');
+        }
         if (keyboard) await add();
         else await page.tap('[aria-label="Increase Croissant"]');
         await total('80.00');
@@ -219,6 +249,38 @@ async function run() {
         }
         assert.equal(await page.$eval('#classic', b => b.disabled), true);
         await capture('cart');
+        if (compact) {
+            const canLeave = () => page.evaluate(() => window.dispatchEvent(new Event('beforeunload',{cancelable:true})));
+            assert.equal(await canLeave(),false,'Draft must block accidental window close');
+            for (const [width,height] of [[320,640],[768,1024],[1366,768],[390,844]]) {
+                await resize(width,height);
+                if (width<=760 && await page.$eval('#open-cart',b=>!!b.offsetWidth)) await page.tap('#open-cart');
+                await page.waitForSelector('#review',{visible:true});
+                if (desktop) assert.ok(await page.evaluate(() => {
+                    const shop = document.querySelector('.modern-titlebar > button');
+                    const controls = document.querySelector('.posnic-window-controls');
+                    return shop.scrollWidth <= shop.clientWidth &&
+                        shop.getBoundingClientRect().right <= controls.getBoundingClientRect().left;
+                }),'window controls '+width);
+                assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth &&
+                    ['aside','.discount','.lines','.total','#review'].every(s=>{
+                        const el=document.querySelector(s);
+                        return el.scrollWidth<=el.clientWidth+1;
+                    })),true,'cart width '+width);
+                await capture('cart-'+width);
+            }
+            await page.evaluate(() => { document.documentElement.dir='rtl'; });
+            await capture('rtl');
+            assert.equal(await page.evaluate(() => document.querySelector('.total').scrollWidth <=
+                document.querySelector('aside').clientWidth),true);
+            await page.evaluate(() => { document.documentElement.dir='ltr'; });
+            await key('F2');
+            await page.waitForFunction(() => document.activeElement.matches('.search input'));
+            await key('F9');
+            await page.waitForSelector('#cash[open]');
+            await key('Escape');
+            await page.waitForSelector('#cash:not([open])');
+        }
         if (profile) {
             await key('F9');
             assert.equal(await page.$eval('#cash', dialog => dialog.open),false);
@@ -268,6 +330,13 @@ async function run() {
         if (!recovery) {
             await page.waitForFunction(() => document.querySelector('[role=status]').textContent.includes('recorded'));
             await capture('ready');
+            if (compact) {
+                await page.waitForFunction(() => document.activeElement.matches('.search input'));
+                assert.match(await page.$eval('#receipt-status',el=>el.innerText),/72\.00/);
+                assert.match(await page.$eval('#open-cart b',el=>el.innerText),/0\.00/);
+                assert.equal(await page.evaluate(() => window.dispatchEvent(new Event('beforeunload',{cancelable:true}))),true);
+                await resize(1024,768);
+            }
             await page.click('#classic');
         }
         assert.equal(writes,loseReply ? 2 : 1);

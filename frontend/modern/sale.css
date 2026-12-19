@@ -1,3 +1,37 @@
+.modern-titlebar {
+    display: flex;
+    align-items: center;
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    height: 44px;
+    background: var(--theme-card-bg);
+    color: var(--theme-text-primary);
+    font: 600 14px/1.2 var(--theme-font-family);
+    app-region: drag;
+}
+.modern-titlebar span { padding-inline: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.modern-titlebar .posnic-window-controls { display: flex; flex: none; margin-inline-start: auto; direction: ltr; }
+.modern-titlebar > button { flex: none; padding-inline: 10px; }
+@media (max-width: 380px) {
+    .modern-titlebar span { padding-inline: 8px; }
+}
+.modern-titlebar button {
+    app-region: no-drag;
+    border: 0;
+    color: inherit;
+    background: transparent;
+    font: inherit;
+    min-width: 46px;
+    height: 44px;
+    cursor: pointer;
+    white-space: nowrap;
+}
+.modern-titlebar button:disabled { opacity: .55; cursor: default; }
+.modern-titlebar button:enabled:hover { background: var(--theme-body-bg); }
+.modern-titlebar button:focus-visible { outline: 3px solid currentColor; outline-offset: -4px; }
+.modern-titlebar svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.3; }
+.modern-titlebar + .modern-sale { --bar: 44px; }
 .modern-sale {
     --paper: var(--theme-card-bg);
     --ink: var(--theme-text-primary);
@@ -10,7 +44,8 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr) clamp(370px, 35vw, 480px);
     grid-template-rows: auto minmax(0, 1fr);
-    height: 100dvh;
+    height: calc(100dvh - var(--bar, 0px));
+    overflow-wrap: anywhere;
 }
 .modern-sale * { box-sizing: border-box; }
 .modern-sale :is(button, input, select, dialog) {
@@ -35,12 +70,12 @@
     border-bottom: var(--edge);
 }
 .modern-sale strong { font-size: 1.25em; }
-.modern-sale header strong { padding-inline-end: 22px; border-inline-end: var(--edge); }
+.modern-sale header strong { padding-inline-end: 22px; border-inline-end: var(--edge); min-width: 0; }
 .modern-sale header span { margin-inline-end: auto; margin-inline-start: 12px; }
 .modern-sale :is(section, aside) { padding: 22px; display: flex; flex-direction: column; gap: 16px; overflow: auto; }
 .modern-sale aside { background: var(--paper); border-inline-start: var(--edge); }
 .modern-sale h1 { font-size: 1.45em; margin: 0; }
-.modern-sale label { display: grid; gap: 6px; font-weight: 600; }
+.modern-sale label { display: grid; grid-template-columns: minmax(0,1fr); gap: 6px; font-weight: 600; }
 .modern-sale :is(input, select) { width: 100%; font-weight: 400; }
 .modern-sale .shelf {
     display: grid;
@@ -54,12 +89,14 @@
     text-align: start;
     padding: 0 0 14px;
     overflow: hidden;
-    text-indent: 14px;
+    padding-inline: 12px;
+    grid-template-columns: minmax(0,1fr);
+    flex: none;
     display: grid;
     gap: 8px;
     border-radius: 16px;
 }
-.modern-sale img { display: block; width: 100%; height: 132px; object-fit: cover; }
+.modern-sale img { display: block; width: calc(100% + 24px); margin-inline: -12px; height: 132px; object-fit: cover; }
 .modern-sale .shelf b { font-size: 1.15em; }
 .modern-sale .lines { flex: 1; min-height: 110px; overflow: auto; padding: 5px; }
 .modern-sale .lines > div { padding-block: 12px; flex-wrap: wrap; border-bottom: var(--edge); }
@@ -72,11 +109,42 @@
 .modern-sale .primary { background: var(--accent); color: var(--on-accent, var(--theme-btn-primary-text)); min-height: 54px; }
 .modern-sale dialog { padding: 24px; max-width: 95vw; }
 .modern-sale dialog::backdrop { background: rgb(0 0 0 / 45%); }
+.modern-sale #open-cart, .modern-sale #back-products, .modern-sale #receipt-status { display: none; }
+.modern-sale .cart-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.modern-sale [role=status]:empty { display: none; }
+.modern-sale header strong, .modern-sale #choose-customer {
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.modern-sale aside > *, .modern-sale section > .search { flex-shrink: 0; }
+.modern-sale .total { flex-wrap: wrap; }
 @media (max-width: 760px) {
-    .modern-sale { display: block; height: auto; min-height: 100dvh; }
-    .modern-sale header { flex-wrap: wrap; }
-    .modern-sale .shelf { max-height: 38dvh; grid-template-columns: repeat(2, minmax(0,1fr)); }
+    .modern-sale { grid-template-columns: minmax(0,1fr); grid-template-rows: auto minmax(0,1fr) auto; }
+    .modern-sale header { gap: 6px; padding: 8px 12px; }
+    .modern-sale header button { padding-inline: 10px; }
+    .modern-sale header strong { font-size: 1em; border: none; padding: 0; margin-inline-end: auto; }
+    .modern-sale header span, .modern-sale:not(.show-cart) aside, .modern-sale.show-cart section { display: none; }
+    .modern-sale :is(section,aside) { padding: 14px; gap: 12px; }
+    .modern-sale:not(.show-cart) #open-cart {
+        display: flex;
+        gap: 10px;
+        align-items: center;
+        justify-content: space-between;
+        margin: 0 14px max(12px,env(safe-area-inset-bottom));
+    }
+    .modern-sale #back-products { display: block; }
+    .modern-sale #receipt-status:not(:empty) { display: block; font-weight: 600; }
+    .modern-sale .shelf { grid-template-columns: repeat(auto-fill, minmax(min(136px,100%),1fr)); gap: 10px; align-content: start; }
+    .modern-sale .shelf button { align-content: start; }
     .modern-sale img { height: 80px; }
+    .modern-sale .discount { flex-wrap: wrap; }
+    .modern-sale .discount label { min-width: min(110px, 100%); }
+    .modern-sale .lines { min-height: 124px; }
+    .modern-sale #cash { padding: 16px; }
+    .modern-sale #cash dl { grid-template-columns: minmax(0,1fr) minmax(0,auto); }
+}
+@media (max-height: 480px) and (max-width: 760px) {
+    .modern-sale section { padding-block: 8px; }
+    .modern-sale .shelf { flex-shrink: 0; overflow: visible; margin: 0; }
 }
 .modern-sale input::placeholder { color: var(--ink); opacity: .8; }
 .modern-sale .discount { align-items: flex-end; }
