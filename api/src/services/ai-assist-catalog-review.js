@@ -220,7 +220,7 @@ async function fromChat(req, question, preferences, intent) {
   if (!intent && incompleteInquiry.test(question.trim())) intent = 'incomplete_catalog';
   if (!intent && /^(?:please )?(?:(?:find|identify|list|show(?: me)?|check|merge|combine|consolidate)(?: and merge)? )?(?:all )?duplicate (?:items|products|skus)[?.!]?$/i.test(question.trim())) intent='duplicate_products';
   if (!intent && /^(?:(?:please )?(?:find|identify|review|list|show(?: me)?|check) )?(?:(?:incorrect|inconsistent|duplicate|shared) (?:item|product) names|(?:product|item) nam(?:es|ing)(?: inconsistencies| issues)?)[?.!]?$/i.test(question.trim())) intent = 'catalog_name_review';
-  if (!intent && /^(?:please )?(?:standardise|standardize|clean up|fix (?:the )?spacing (?:of|in)) (?:the |our )?(?:item|product) names[?.!]?$/i.test(question.trim())) intent = 'catalog_name_review';
+  if (!intent && /^(?:(?:please|can you|could you) )*(?:standardise|standardize|normalise|normalize|clean up|fix (?:the )?spacing (?:of|in)) (?:the |our |my )?(?:item|product) (?:names|naming(?: conventions?)?)[?.!]?$/i.test(question.trim())) intent = 'catalog_name_review';
   if (!req.assistAccess.cloud || !reportIntents.includes(intent)) return null;
   const response = await readReport(req, preferences, intent,null,selection?.category,pricing?.bps,selection?.basis || (intent===valuation.intent && valuation.measure(question)==='retail'?'retail':'cost'),locale,gaps);
   response.catalog_branch = String(req.tenantContext.branchId);

@@ -10296,6 +10296,52 @@ $(function () {
                             {basketSelection:{enquiry:'availability',lines}});
                     });
                 }
+            }else if(r.intent==='catalog_setup' && (r.catalog_kind==='bundle' ||
+                (r.catalog_kind==='branch_share' && r.branches?.length))){
+                const share=r.catalog_kind==='branch_share';
+                const host=$('<div class="assist-item-choice assist-catalog-setup">').appendTo(feed);
+                const form=$('<div class="assist-new-price">');
+                const field=(label,control)=>control.appendTo($('<label>').text(label).appendTo(form));
+                const name=field(share?'Product SKU':'Bundle name',$('<input type="text" autocomplete="off">').attr('maxlength',share?64:100));
+                let target,discount;
+                if(share){
+                    if(r.search){
+                        const selected=$('<div role="status">');
+                        const search=searchItems($('<div>').appendTo(host),'',[],revision,item=>{
+                            search.val('').trigger('input');
+                            name.val(item.code).trigger('input');
+                            selected.text(item.name+' · '+item.code);
+                            target.trigger('focus');
+                        },'reports/item-options');
+                        selected.appendTo(host);
+                        search.on('input',()=>name.val('').trigger('input'));
+                        name.on('input',()=>selected.empty());
+                    }
+                    target=field('Destination outlet',$('<select>').append($('<option value="">').text('Choose an outlet')));
+                    for(const branch of r.branches){
+                        const label=branch.name+(branch.code?' · '+branch.code:'');
+                        target.append($('<option>').val(branch.code||branch.name).text(label));
+                    }
+                }else{
+                    discount=field('Discount % (optional)',$('<input type="text" inputmode="decimal" maxlength="5" placeholder="0">'));
+                    target=field('Quantities and products',$('<input type="text" maxlength="350" placeholder="2 iced teas and 1 fruit cake">'));
+                    target.parent().css('flex-basis','100%');
+                }
+                const action=$('<button type="button" class="assist-inline-action">').text(share?'Review copy':'Review bundle').appendTo(form);
+                const valid=()=>!!target.val().trim() && (share?/^[\w-]{1,64}$/.test(name.val().trim()):
+                    !!name.val().trim() && (!discount.val() || /^\d{1,2}(?:\.\d{1,2})?$/.test(discount.val())));
+                const update=()=>action.prop('disabled',!valid());
+                action.on('click',()=>{
+                    if(!valid() || sending || revision!==turn || conversation!==r.conversation_id ||
+                       r.catalog_branch!==String(PosnicPro.local.get('branch_id_set')))return;
+                    const command=share?'Assign SKU '+name.val().trim()+' to branch '+target.val():
+                        'Create bundle named '+name.val().trim()+' with '+target.val().trim()+
+                        (Number(discount.val())?' at '+discount.val()+'% off':'');
+                    input.val(command).trigger('input');
+                    composer.trigger('submit');
+                });
+                form.on('input change',update).appendTo(host);
+                update();
             }else if(r.intent==='invoice_search_input' || r.intent==='order_number_input'){
                 const order=r.intent==='order_number_input';
                 const options={

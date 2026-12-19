@@ -479,7 +479,9 @@ async function answer(req, question, prefs) {
     /\b(?:scanned|scan|photos?|images?|pdfs?)\b/.test(q) &&
     /\b(?:orders?|sales?|purchases?|invoices?|quotations?)\b/.test(q) &&
     !/\b(?:barcodes?|reports?|history)\b/.test(q);
+  const supplierItems = /\b(?:create|add|load|import|bring in)\b.*\b(?:products?|items?|skus?)\b.*\bfrom\b.*\b(?:catalogues?|catalogs?|price lists?|uploaded files?)\b/.test(q);
   const file =
+    supplierItems ||
     chooseFile ||
     scannedOrderHelp ||
     bulkPrices ||
@@ -583,7 +585,7 @@ async function answer(req, question, prefs) {
     !scannedOrderHelp &&
     !/\bpdf\b/.test(q) &&
     /\b(customers?|suppliers?|purchase orders?)\b/.test(q) &&
-    !/\b(items?|catalog)\b/.test(q)
+    !/\b(items?|products?|catalogues?|catalogs?)\b/.test(q)
   ) {
     data.answer =
       'The chat importer supports items and item prices. Which records do you need to import, and which columns does your file contain?';

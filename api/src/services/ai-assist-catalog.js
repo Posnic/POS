@@ -47,6 +47,11 @@ function parse(question) {
   if (availabilityGroup) return {kind:/^(?:restore|unarchive|reactivate|resume selling)$/i.test(availabilityGroup[1])?'restore':'archive',needsTarget:true};
   const archive = /^(?:(?:please|can you|could you)\s+)*(?:archive|discontinue|stop selling|take off sale)\s+(?:the\s+)?(?:(?:discontinued\s+)?(sku|product|item)\s+)?(.+?)\s*[.!?]?$/i.exec(text);
   if (archive) return { kind: 'archive', field: archive[1]?.toLowerCase() === 'sku' ? 'itemid' : 'name', name: archive[2].trim() };
+  const setup=text.replace(/[.!?]+$/,'').replace(/\s+/g,' ');
+  if (/^(?:create|add|define|make|set up) (?:(?:a|new|some) )*(?:(?:item|product) )?(?:bundles?|combos?)(?: offers?)?$/i.test(setup))
+    return {kind:'bundle',setup:true};
+  if (/^(?:(?:please|can you|could you) )*(?:assign|copy|share|apply) (?:(?:a|the|some|my|our) )?(?:skus?|items?|products?)(?: (?:to|with|at|across) (?:(?:a|another|specific|selected|other|different|multiple) )?(?:branches|branch|outlets?))?$/i.test(setup))
+    return {kind:'branch_share',setup:true};
   const bundle = /^(?:create|add|define|make)\s+(?:a\s+)?(?:product\s+)?bundle\s+(?:offer\s+)?(?:named\s+|called\s+)?(.+?)\s+(?:with|containing|made of)\s+(.+)$/i.exec(text);
   if (bundle) {
     const offer = /(?:,\s*|\s+)(?:at |with |for )?(\d+(?:\.\d{1,2})?)\s*(?:%|percent)\s*(?:off|discount)[.!]?$/i.exec(bundle[2]);
@@ -522,6 +527,24 @@ async function priceInput(req,db,question,op) {
 async function propose(req, question, op) {
   await authorize(req, op.kind);
   const db = await Base.getDb();
+  if(op.setup && (op.kind==='bundle' || op.kind==='branch_share')){
+    const sharing=op.kind==='branch_share';
+    const branches=[];
+    if(sharing){
+      const context=await require('./catalogue-sharing').context(req);
+      for(const target of context.branches){
+        if(target.id!==context.branchId)branches.push({name:target.name,code:target.code});
+      }
+    }
+    const conversation_id=await platform.saveMessage(req,req.body.conversation_id,'user',{question});
+    const data={conversation_id,intent:'catalog_setup',catalog_branch:String(req.tenantContext.branchId),catalog_kind:op.kind,
+      answer:!sharing?'Name the bundle and enter at least two products with quantities. Review the components before saving.':
+        branches.length?'Choose one product and destination at a time. Copying product details does not move stock.':
+        'You need access to another outlet before you can copy products. Check branch access in Employees.'};
+    await platform.saveMessage(req,conversation_id,'assistant',data);
+    const prefs=await platform.getPreferences(req);
+    return {...data,branches,search:sharing && platform.capabilityAllowed(prefs,'insights',req.user)};
+  }
   if(op.priceIntake){
     const {prompt,edit}=await priceInput(req,db,question,op);
     if(prompt)return prompt;

@@ -27040,6 +27040,10 @@ test('catalog spacing in imported labels agrees across review, duplicate detecti
 test('standardize names opens an editable review and persists through the native details API',async()=>{
   await setMode('ask');
   const id=await item('SOAP-22',{name:' Existing   soap ',barcode_id:'SOAP-B',available_quantity:17});
+  const imported=await ask('Create multiple products from an uploaded supplier catalogue.');
+  assert.equal(imported.tool,'sheet',JSON.stringify(imported));
+  const naming=await ask('Standardise product naming conventions.');
+  assert.deepEqual(naming.presentation.itemIds,[String(id)]);
   const question='Standardize our product names';
   const review=await ask(question);
   assert.equal(review.presentation.itemEditor,true);
@@ -27255,12 +27259,59 @@ test('catalog history access matrix checks each saved operation independently',a
     JSON.stringify({matrix,results},null,2));
 });
 
-test('branch catalogue assignment reviews one product, preserves stock and rejects stale copies',async()=>{
+async function exerciseCatalogSetup(t,kind,question){
+  const dir=process.env.ASSIST_SETUP_UI;
+  if(!dir)return;
+  for(const width of [390,1280]){
+    const {page,panel}=await openReviewWidget(t,width,dir,question,false);
+    const form='.assist-catalog-setup .assist-new-price';
+    await page.waitForSelector(form,{visible:true});
+    if(kind==='branch_share'){
+      await page.type('.assist-catalog-setup input[type=search]','BR-TEA');
+      const option='.assist-catalog-setup .assist-item-options button';
+      await page.waitForSelector(option,{visible:true});
+      await page.click(option);
+      const target=await page.$eval(form+' select',el=>Array.from(el.options).find(o=>o.text.startsWith('South Market')).value);
+      assert.equal(await page.$eval(form+' input',el=>el.value),'BR-TEA');
+      await page.select(form+' select',target);
+      await page.type('.assist-catalog-setup input[type=search]','BR-TEA');
+      assert.equal(await page.$eval(form+' input',el=>el.value),'');
+      assert.ok(await page.$eval(form+' button',el=>el.disabled));
+      await page.waitForSelector(option,{visible:true});
+      await page.click(option);
+      await page.select(form+' select',target);
+    }else{
+      const inputs=await page.$$(form+' input');
+      await inputs[0].type('Picnic');
+      await inputs[1].type('10');
+      await inputs[2].type('2 Iced Tea and 1 Fruit Cake');
+    }
+    await panel.screenshot({path:dir+'/'+kind+'-'+width+'.png'});
+    await page.click(form+' button');
+    await page.waitForFunction(()=>window.events.filter(e=>e.route==='ask-posnic/ask').length===2);
+    const result=await page.evaluate(()=>window.events.filter(e=>e.route==='ask-posnic/ask').at(-1).response);
+    assert.equal(result?.catalog_kind,kind,result?.answer);
+    assert.ok(result.proposal);
+    if(kind==='bundle')assert.match(JSON.stringify(result.presentation),/10%/);
+    await panel.screenshot({path:dir+'/'+kind+'-review-'+width+'.png'});
+    await page.browser().close();
+  }
+}
+
+test('branch catalogue assignment reviews one product, preserves stock and rejects stale copies',async t=>{
   const destination=new ObjectId();
   await db.collection('branches').insertOne({_id:destination,license,branch_name:'South Market'});
   await db.collection('users').updateOne({_id:owner},{$push:{branch_access:{branch_id:destination}}});
   const source=await item('BR-TEA'),items=db.collection('items');
   const filter={license,branch_id:destination,itemid:'BR-TEA'};
+  await setMode('read');
+  await post('ask',{question:'Assign products to specific branches.'},{status:403});
+  await setMode('ask');
+  const setup=await ask('Assign products to specific branches.');
+  assert.equal(setup.catalog_kind,'branch_share',JSON.stringify(setup));
+  assert.ok(setup.branches.some(b=>b.name==='South Market'));
+  assert.ok(!setup.branches.some(b=>b.name==='Test outlet'));
+  await exerciseCatalogSetup(t,'branch_share','Copy items to another outlet');
   const review=await ask('Assign SKU BR-TEA to branch South Market');
   assert.equal(review.intent,'catalog_review');
   assert.match(review.answer,/South Market/);
@@ -27714,13 +27765,17 @@ test('bundle confirmation recovers a committed definition after interruption wit
     assert.deepEqual([entry.opening_balance,Number(entry.count),entry.closing_balance],[10,-qty,10-qty]);
   }
 });
-test('a reviewed product bundle sells its component quantities at current outlet prices',async()=>{
+test('a reviewed product bundle sells its component quantities at current outlet prices',async t=>{
   const customer=new ObjectId();
   await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
   await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,cash_register_enable:false}});
   const tea=await item('TEA-B',{name:'Iced Tea',selling_price:12,negative_stock:false});
   const cake=await item('CAKE-B',{name:'Fruit Cake',selling_price:30});
   const prompt='Create bundle Picnic with two Iced Tea and one Fruit Cake';
+  const setup=await ask('Create product bundles.');
+  assert.equal(setup.intent,'catalog_setup',JSON.stringify(setup));
+  assert.equal(setup.catalog_kind,'bundle');
+  await exerciseCatalogSetup(t,'bundle','Make a new bundle');
   const catalog=db.collection('product_bundles');
   const review=await ask(prompt);
   assert.equal(review.catalog_kind,'bundle');
