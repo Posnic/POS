@@ -75,7 +75,23 @@
       },
     },
     {
-      name: 'Add customer to current sale', keywords: 'new customer client birthday date of birth dob checkout shopper',
+      name: 'Birthday WhatsApp greetings', keywords: 'birthday date of birth dob automatic greetings messaging',
+      visible: function () { return PosnicPro.messaging && PosnicPro.messaging.can('manage_settings') && PosnicPro.messaging.can('manage_automation') && ![false, 'false'].includes(PosnicPro.local.get('module_messaging_enable')); },
+      run: function () {
+        hasher.setHash('settings/messagingmodule');
+        var tries = 0, timer = setInterval(function () {
+          if (++tries > 35 || location.hash !== '#/settings/messagingmodule') { clearInterval(timer); return; }
+          if (document.getElementById('message_customer_options')) {
+            PosnicPro.messageCentre.show('automatic');
+            var field = document.getElementById('birthday_enabled');
+            if (field) { clearInterval(timer); field.scrollIntoView({block:'center'}); field.focus(); }
+          }
+        }, 100);
+      },
+    },
+
+    {
+      name: 'Add customer to current sale', keywords: 'new customer client birthday date of birth dob checkout shopper F3',
       visible: function () { return location.hash === '#/sales/new' && aclCan('sales', 'write') && aclCan('customer', 'write'); },
       run: function () { hasher.setHash('sales/customers/new'); },
     },
@@ -396,6 +412,15 @@
         list.set(module + '/new', { name, hash: module + '/new', keywords: 'create ' + module, group: 'Sales', create: true });
       }
     }
+    if (list.has('settings/salesteam') && aclCan('user','write') && aclCan('branch','write') &&
+        PosnicPro.shiftWidget?._setting('sales_team_enable',false)) {
+      list.set('settings/salesteamreport',{hash:'settings/salesteamreport',name:'Sales Team monthly report',group:'Reports',keywords:'net sales incentives commissions salesperson CSV'});
+      for (const [control,name,keywords] of [
+        ['team-people','Sales Team · People and badges','add salesperson seller scan QR badge'],
+        ['team-plans','Incentive plans','commission percentage slabs bonus goals'],
+        ['team-rules','Salesperson at checkout','required default cashier'],
+      ]) list.set('settings/salesteam@'+control,{hash:'settings/salesteam',control,name,keywords,group:'Settings'});
+    } else list.delete('settings/salesteam');
     if (PosnicPro.desktopSettings?.canManageMaintenance?.() && aclCan('branch', 'write') && list.has('settings/systemstatus')) {
       list.set('settings/systemstatus@desktop-maintenance-access', {
         hash: 'settings/systemstatus', control: 'desktop-maintenance-access',
@@ -414,11 +439,20 @@
         list.set('branch-number-format', { hash: 'branches/' + activeBranch + '/edit', control: 'number_format',
           name: 'Number format', group: 'Settings', keywords: 'regional branch number grouping thousands separator receipt dashboard' });
       }
-      list.set('settings/print', { hash: 'settings/print', name: 'Printing settings', group: 'Settings', keywords: 'printer paper receipt ESC/POS HTML PDF copies' });
+      list.set('settings/print', { hash: 'settings/printers', name: 'Printing settings', group: 'Settings', keywords: 'printer paper receipt ESC/POS HTML PDF copies orientation landscape portrait custom size calibration default printer margins' });
+      for (const [id,name] of Object.entries({
+        'receipt-detect':'Detect printer paper automatically','receipt-model':'Find paper by printer model',
+        'receipt-paper':'Custom receipt paper size and margins','receipt-orientation':'Receipt orientation portrait landscape',
+        'receipt-driver':'Windows printer driver details','receipt-output-colour':'Receipt colour or black and white',
+        'receipt-output-scale':'Receipt print scale','receipt-output-dialog':'Print dialogue or silent printing',
+        'receipt-output-background':'Print background colours and images'
+      })) {
+        if (document.getElementById(id)) list.set('settings/print@'+id,{hash:'settings/printers',control:id,name,group:'Settings',keywords:'printer receipt color settings'});
+      }
       for (const button of document.querySelectorAll('#document-print-settings [data-print-tab]')) {
         if (button.hidden || !button.id) continue;
-        list.set('settings/print@' + button.id, { hash: 'settings/print', control: button.id,
-          name: button.textContent.trim() + ' print settings', group: 'Settings', keywords: 'printer paper copies PDF HTML ESC/POS narrow 512 dots' });
+        list.set('settings/print@' + button.id, { hash: 'settings/printers', control: button.id,
+          name: button.textContent.trim() + ' print settings', group: 'Settings', keywords: 'printer paper copies PDF HTML ESC/POS orientation custom size roll narrow 512 dots calibration margins' });
       }
     }
     for (const action of ACTIONS)
@@ -639,11 +673,15 @@
         return;
       }
       const field = node(entry.control);
+      if (field?.dataset.team && field.closest('.tab-pane.active')) field.click();
       if (field && field.hasAttribute('data-print-tab')) field.click();
       const printPanel = field && field.closest('[data-print-panel]');
       if (printPanel) {
         const trigger = Array.from(document.querySelectorAll('#document-print-settings [data-print-tab]')).find(button => button.dataset.printTab === printPanel.dataset.printPanel);
         if (trigger) trigger.click();
+      }
+      if (printPanel) {
+        for(let parent=field.closest('details');parent;parent=parent.parentElement.closest('details')) parent.open=true;
       }
       const branchPanel = field && field.closest('#branchedit_new .record-form-panel');
       if (branchPanel && field.closest('#branchedit_new').getClientRects().length) {

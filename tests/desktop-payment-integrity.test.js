@@ -16,6 +16,7 @@ function setup(status = 'Unpaid', payments = { Upi: 250 }) {
   win.PosnicPro = { authority: require('./helpers/ui-authority'), local: { get: () => 'Rs.' }, configPaymentType: [{ payment_value: 'Upi' }], alert: (_type, message) => { win.lastError = message; }, sales: {
     extraDiscount: { sale_new_tot: 262.5 }, EditRecentSaleParams: { sales_total: 262.5, payment_status: status, multi_payment: payments }, paymentOnlyMode: true
   } };
+  win.eval(source.slice(source.indexOf('PosnicPro.sales.updateParcelCharge ='), source.indexOf('PosnicPro.sales.chargesTotal =')));
   const walletStart = source.indexOf('PosnicPro.sales.walletDebit = function');
   const walletEnd = source.indexOf('PosnicPro.sales.walletReview = function', walletStart);
   assert.ok(walletStart >= 0 && walletEnd > walletStart);

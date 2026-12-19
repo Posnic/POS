@@ -609,3 +609,77 @@ test("bulk SMS staff cannot select WhatsApp or read campaign history", () => {
   assert.ok(!requests.some((r) => r.url === "campaigns"));
   dom.window.close();
 });
+
+
+test("birthday settings and quick sale fields save separately without enabling messages on load", () => {
+ const {dom,w,$,requests,writes}=setup();
+ try {
+  w.PosnicPro.messageCentre.mount();w.PosnicPro.messageCentre.show('automatic');
+  const request=requests.find(r=>r.url==='messaging/customer-options');assert.ok(request);
+  request.cb({type:'success',data:{sale_customer_fields:['phone','date_of_birth'],timezone:'Asia/Calcutta',birthday:{enabled:false,time:'09:00',message:'Happy birthday, {name}!'}}});
+  assert.equal($('#birthday_enabled').prop('checked'),false);assert.equal(writes.length,0);
+  assert.equal($('#sale_customer_field_choices').length,0);
+  $('#birthday_enabled').prop('checked',true);w.PosnicPro.messageCentre.saveCustomerOptions();
+  assert.deepEqual(JSON.parse(writes[0].payload.data),{birthday:{enabled:true,time:'09:00',message:'Happy birthday, {name}!'}});
+  writes[0].failure();assert.equal($('#save_birthday_options').prop('disabled'),false);assert.match($('#birthday_save_status').text(),/Could not save/);
+  w.PosnicPro.messageCentre.show('connection');w.PosnicPro.messageCentre.show('automatic');assert.equal($('#birthday_enabled').prop('checked'),true);
+ } finally {dom.window.close();}
+});
+
+test("fresh shop direct link opens Features guidance and never initializes WhatsApp until enabled", () => {
+  const { dom, w, $, requests, writes } = setup();
+  try {
+    let enabled = false;
+    w.PosnicPro.local.get = key => key === "general_settings"
+      ? JSON.stringify({ module_messaging_enable: enabled }) : "super_admin";
+    const source = read("frontend/static/script/js/modules/js/settings.js");
+    w.PosnicPro.settings = { showDataTablePage() {} };
+    w.eval("PosnicPro.settings.openSection = " + source.slice(
+      source.indexOf("openSection: function") + "openSection: ".length,
+      source.indexOf(",\n    /*", source.indexOf("openSection: function"))
+    ));
+    $("#v-pills-messagingmodule-tab").hide().on("click", () => w.PosnicPro.messaging.load());
+    w.PosnicPro.settings.openSection("messagingmodule");
+    assert.equal($("#messaging_feature_off").prop("hidden"), false);
+    assert.equal($("#messaging_feature_off a").attr("href"), "#/settings/modules");
+    assert.equal($("#whatsapp_status_badge").closest("#messaging_content[hidden]").length, 1);
+    assert.equal(requests.length, 0);
+    enabled = true;
+    $("#v-pills-messagingmodule-tab").show();
+    w.PosnicPro.settings.openSection("messagingmodule");
+    assert.equal($("#messaging_feature_off").prop("hidden"), true);
+    assert.equal($("#messaging_content").prop("hidden"), false);
+    assert.equal($("#message_centre").length, 1);
+    assert.equal(requests.filter(r => r.url === "messaging/providers").length, 1);
+    assert.equal(writes.length, 0);
+  } finally { dom.window.close(); }
+});
+
+test("legacy shop can retry provider and settings failures, then show phone status without writes", () => {
+  const { dom, w, $, requests, writes } = setup();
+  try {
+    const load = () => w.PosnicPro.messaging.load();
+    const last = url => requests.filter(r => r.url === url).at(-1);
+    load();
+    const stale = last("messaging/providers");
+    stale.failure();
+    assert.equal($("#messaging_load_error").prop("hidden"), false);
+    load();
+    last("messaging/providers").cb({ type: "success", data: [] });
+    last("messaging/settings").cb({ type: "error" });
+    assert.equal($("#messaging_content").prop("hidden"), true);
+    load();
+    last("messaging/providers").cb({ type: "success", data: [] });
+    w.eval(read("frontend/static/script/js/modules/js/whatsapp.js"));
+    last("messaging/settings").cb({ type: "success", data: {} });
+    requests.find(r => r.url.url === "whatsapp/getStatus").cb({
+      type: "success", data: { status: "not_initialized", connected: false }
+    });
+    stale.failure();
+    assert.equal($("#messaging_load_error").prop("hidden"), true);
+    assert.equal($("#messaging_content").prop("hidden"), false);
+    assert.equal($("#whatsapp_status_badge").text().trim(), "Not linked");
+    assert.notEqual($("#whatsapp_connect_btn").css("display"), "none");
+    assert.equal(writes.length, 0);
+  } finally { dom.window.close(); }
+});

@@ -1,72 +1,49 @@
 <div align="center">
 
-<img src="builds/512-posnic.png" alt="Posnic" width="120">
+<img src="builds/512-posnic.png" alt="Posnic" width="84">
 
 # Posnic
 
-**Free open source POS and billing software with public source, local checkout
-and online/offline workflows.**
+**Open source point of sale for shops and restaurants**
 
-An offline-first POS for retail shops and restaurants. The primary API and
-database run on the shop computer or on a server you control; electronic
-payments, optional cloud services, downloads and integrations can still need a
-network.
+Take payments, track stock and send orders to the kitchen. Keep selling offline
+with the desktop app. Online payments, cloud services and some integrations need internet access.
 
-Posnic's own source is AGPL-3.0-only. Release packages also bundle separately
-licensed components, including MongoDB Community Server under SSPL-1.0. Review
-the [package notices](THIRD-PARTY-NOTICES.md) and
-[reproduced package evidence](https://www.posnic.com/assets/posnic-package-license-evidence.json)
-before making a package-level licence statement.
+**[Download for desktop](#desktop-downloads)** · **[Get the mobile apps](#mobile-apps)** · **[Try the live demo](https://demo.posnic.io)**
 
 [![CI](https://github.com/Posnic/POS/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Posnic/POS/actions/workflows/ci.yml)
-[![Release](https://github.com/Posnic/POS/actions/workflows/release.yml/badge.svg)](https://github.com/Posnic/POS/actions/workflows/release.yml)
-[![Downloads](https://img.shields.io/github/downloads/Posnic/POS/total?label=downloads&color=brightgreen)](https://github.com/Posnic/POS/releases)
 [![Latest release](https://img.shields.io/github/v/release/Posnic/POS?label=stable&color=blue)](https://github.com/Posnic/POS/releases/latest)
-[![Tests](https://img.shields.io/badge/tests-9%2C000%2B%20passing-brightgreen)](docs/DEVELOPMENT.md#running-the-tests)
-[![Coverage](https://img.shields.io/badge/coverage-66%25%20statements-yellow)](docs/DEVELOPMENT.md#running-the-tests)
-[![API](https://img.shields.io/badge/REST%20API-976%20endpoints-blue)](docs/API.md)
+[![Downloads](https://img.shields.io/github/downloads/Posnic/POS/total?label=downloads&color=brightgreen)](https://github.com/Posnic/POS/releases)
 [![Source licence](https://img.shields.io/badge/source%20licence-AGPL--3.0-blue)](LICENSE)
-[![Package notices](https://img.shields.io/badge/package%20notices-component%20licences-informational)](THIRD-PARTY-NOTICES.md)
-[![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)](https://github.com/Posnic/POS/releases/latest)
-
-### [⬇ Download Windows 1.9.2](https://github.com/Posnic/POS/releases/download/v1.9.2/Posnic-1.9.2-windows-x64-installer.exe) · [Linux downloads](#download-posnic-192) · [Release notes](https://github.com/Posnic/POS/releases/tag/v1.9.2)
-
-### [▶ Try the live demo](https://demo.posnic.io) — nothing to install, resets on the hour
-
-Log in as `admin` / `admin`, `manager` / `manager` or `cashier` / `cashier` —
-the login page has one-tap buttons for all three. It is a real supermarket
-shop with a week of sample trading, running the same code as this repository;
-ring up sales, break things freely, and the whole shop is restored on the
-hour. Outbound email, SMS and password changes are switched off there.
-
-[Website](https://www.posnic.com/) · [Product facts](https://www.posnic.com/posnic-facts) · [Package evidence](https://www.posnic.com/assets/posnic-package-license-evidence.json) · [CodeMeta metadata](codemeta.json) · [Citation metadata](CITATION.cff) · [Roadmap](docs/ROADMAP.md) · [Contributor quickstart](docs/CONTRIBUTOR_QUICKSTART.md) · [User guide](docs/USER_GUIDE.md) · [Developer guide](docs/DEVELOPMENT.md) · [Architecture](docs/ARCHITECTURE.md) · [API](docs/API.md) · [Discussions](https://github.com/Posnic/POS/discussions)
 
 </div>
 
----
+## Mobile apps
 
-## Download Posnic 1.9.2
+Choose the app for your role. All three are available on Google Play.
 
-| Platform | Download | Availability |
+| App | What you can do | Android |
 | --- | --- | --- |
-| Windows x64 installer | [Signed EXE](https://github.com/Posnic/POS/releases/download/v1.9.2/Posnic-1.9.2-windows-x64-installer.exe) | Available; publisher BillMax |
-| Windows standalone portable | Pending | Signed portable package is not yet available for 1.9.2 |
-| macOS Intel / Apple Silicon | Pending | Signing and notarization verification are not yet complete for 1.9.2 |
-| Linux x64 AppImage | [AppImage](https://github.com/Posnic/POS/releases/download/v1.9.2/Posnic-1.9.2-linux-x86_64.AppImage) | Available |
-| Debian / Ubuntu amd64 | [DEB](https://github.com/Posnic/POS/releases/download/v1.9.2/posnic_1.9.2_amd64.deb) · [Signed APT repository](https://packages.posnic.com) | Available |
-| Linux Snap | [Snap package](https://github.com/Posnic/POS/releases/download/v1.9.2/posnic_1.9.2_amd64.snap) · [Snap Store](https://snapcraft.io/posnic) | Published to stable |
+| **Posnic POS** | Ring up sales and manage checkout from your phone. | [Get Posnic POS on Google Play](https://play.google.com/store/apps/details?id=com.posnic.mobile) |
+| **Posnic Captain** | Take orders at the table and send them to the kitchen. | [Get Captain on Google Play](https://play.google.com/store/apps/details?id=com.posnic.captain) |
+| **Posnic Business** | Check sales and follow your shop’s performance on the go. | [Get Business on Google Play](https://play.google.com/store/apps/details?id=com.posnic.business) |
 
-Check downloads against [SHA256SUMS.txt](https://github.com/Posnic/POS/releases/download/v1.9.2/SHA256SUMS.txt).
-See the [release page](https://github.com/Posnic/POS/releases/tag/v1.9.2) for current package availability.
+**Using an iPhone?** Join the beta through Apple TestFlight.
+[Request an invitation from info@posnic.com](mailto:info@posnic.com?subject=Posnic%20TestFlight%20invitation).
+Tell us which app you want to try and where to send your invitation.
 
-### What's new in 1.9.2
+## Desktop downloads
 
-- Password recovery accepts email aliases and allows the reset flow without an existing login. Cloud-linked desktops refresh user details before login when connected.
-- Recovery choices appear after **Forgot Password**, with clearer confirmation and email wording.
-- Receipt printing handles sales without a mounted barcode canvas and improves Windows printer detection.
-- Stock updates record change timestamps; outlet sales preserve outlet and room-reference details.
-- Checkout layout and zero-balance visibility are corrected.
-- Manual upgrades preserve the selected shop instead of reopening first-time setup for a configured shop.
+[Latest stable release and installation notes](https://github.com/Posnic/POS/releases/latest) · [Verify your download](docs/VERIFY_RELEASE.md)
+
+| Platform | Download |
+| --- | --- |
+| Windows x64 | [Installer](https://github.com/Posnic/POS/releases/download/v1.9.4/Posnic-1.9.4-windows-x64-installer.exe) · [Portable](https://github.com/Posnic/POS/releases/download/v1.9.4/Posnic-1.9.4-windows-x64-portable.exe) |
+| macOS | [Apple silicon](https://github.com/Posnic/POS/releases/download/v1.9.4/Posnic-1.9.4-macos-arm64.dmg) · [Intel](https://github.com/Posnic/POS/releases/download/v1.9.4/Posnic-1.9.4-macos-x64.dmg) |
+| Linux x64 | [AppImage](https://github.com/Posnic/POS/releases/download/v1.9.4/Posnic-1.9.4-linux-x86_64.AppImage) · [Debian / Ubuntu](https://github.com/Posnic/POS/releases/download/v1.9.4/posnic_1.9.4_amd64.deb) · [APT](https://packages.posnic.com) · [Snap Store](https://snapcraft.io/posnic) |
+
+Direct downloads are for [v1.9.4](https://github.com/Posnic/POS/releases/tag/v1.9.4).
+Check files against [SHA256SUMS.txt](https://github.com/Posnic/POS/releases/download/v1.9.4/SHA256SUMS.txt).
 
 **Updating an existing Windows shop:** back up first, close Posnic completely,
 then run the installer using the same Windows user and installation location.
@@ -75,6 +52,10 @@ contact support before creating another shop. Test your printer after updating;
 a submitted print job alone does not confirm paper output.
 
 ## Posnic in use
+
+[Open the live demo](https://demo.posnic.io) and choose admin, manager or cashier.
+Try a sample sale or explore reports. The demo resets every hour.
+Outbound email, SMS and password changes are disabled.
 
 ![A completed cash sale in Posnic v1.3.0](docs/images/offline-sale-v1-3-0.png)
 
@@ -92,7 +73,7 @@ operating-system-wide outage, complete shift, payment-terminal path, power-loss
 recovery or every workflow. Review the
 [versioned evidence and limitations](https://www.posnic.com/posnic-facts).
 
-- **Free local edition.** The v1.3.0 desktop packages have no trial clock and
+- **Free local edition.** The Community desktop packages have no trial clock and
   have a zero software price. Posnic's own source is AGPL-3.0-only; packaged
   dependencies retain their own licences. Hardware, support, backups, optional
   services and downtime can still create operating costs.
@@ -162,14 +143,14 @@ guide](https://posnic.github.io/offline-vs-online-pos.html).
 
 Download the package for your platform from
 **[the latest release](https://github.com/Posnic/POS/releases/latest)**, run it,
-and follow the wizard. Current v1.6.2 packages include MongoDB Community Server
+and follow the wizard. Desktop packages include MongoDB Community Server
 under its separate SSPL-1.0 licence, so no separate database install is needed
 for the bundled setup. See [third-party notices](THIRD-PARTY-NOTICES.md).
 
 Verify your download against `SHA256SUMS.txt`. For releases that provide an
 artifact-bound SBOM and provenance, follow the [release verification guide](docs/VERIFY_RELEASE.md).
 
-> Current v1.6.2 Windows installers are signed and timestamped, and macOS
+> The v1.9.4 Windows installers are signed and timestamped, and macOS
 > packages are signed and notarized. If the operating system reports an unknown
 > publisher, stop and verify the package against the official release before
 > running it. **Linux**: make the `.AppImage` executable, or install the `.deb`.
@@ -258,13 +239,19 @@ the free edition worse. This is written down in [GOVERNANCE.md](docs/GOVERNANCE.
 
 ## Documentation
 
+[Website](https://www.posnic.com/) · [Product facts](https://www.posnic.com/posnic-facts) · [Roadmap](docs/ROADMAP.md) · [Contributor quickstart](docs/CONTRIBUTOR_QUICKSTART.md) · [Discussions](https://github.com/Posnic/POS/discussions)
+
+[![Tests](https://img.shields.io/badge/tests-9%2C000%2B%20passing-brightgreen)](docs/DEVELOPMENT.md#running-the-tests)
+[![Coverage](https://img.shields.io/badge/coverage-66%25%20statements-yellow)](docs/DEVELOPMENT.md#running-the-tests)
+[![API](https://img.shields.io/badge/REST%20API-985%20endpoints-blue)](docs/API.md)
+
 | | |
 |---|---|
 | [User guide](docs/USER_GUIDE.md) | Running a shop with Posnic, first sale to closing the till |
 | [Contributor quickstart](docs/CONTRIBUTOR_QUICKSTART.md) | Local setup, test commands, issue map, PR flow and safety rules |
 | [Developer guide](docs/DEVELOPMENT.md) | Setup, tests, conventions, good first issues |
 | [Architecture](docs/ARCHITECTURE.md) | How it fits together, and the parts that bite |
-| [REST API](docs/API.md) | 976 endpoints, generated from the routes |
+| [REST API](docs/API.md) | 985 endpoints, generated from the routes |
 | [Hardware](docs/HARDWARE_MATRIX.md) | Printers, scanners, drawers, scales — and how far each claim is checked |
 | [India e-invoicing](docs/INDIA_EINVOICING_DESIGN.md) | Research, readiness inventory and design for GST e-invoicing as an optional feature; no live IRP submission is built |
 | [India GST return gaps](docs/INDIA_GST_RETURNS_GAPS.md) | What the GST reports compute today, measured against GSTR-1, 3B and 9 |
@@ -346,6 +333,10 @@ free either way — see [GOVERNANCE.md](docs/GOVERNANCE.md) for what we have pro
 never to move behind a paywall.
 
 ## Source and package licences
+
+[Package evidence](https://www.posnic.com/assets/posnic-package-license-evidence.json) · [CodeMeta metadata](codemeta.json) · [Citation metadata](CITATION.cff)
+
+Desktop releases bundle MongoDB Community Server under SSPL-1.0.
 
 Posnic's own source is [GNU AGPL-3.0-only](LICENSE). Use, change, self-host and
 redistribute that source under the licence terms. Release packages also include

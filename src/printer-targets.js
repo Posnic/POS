@@ -182,7 +182,9 @@ function normalizeTargets(config = {}, fallbackSize) {
     }
     seen.add(key);
     const printMode = entry && ['fast', 'exact', 'driver', 'pdf', 'save-pdf'].includes(entry.printMode) ? entry.printMode : undefined;
-    targets.push({ name, copies, pageSize, ...(printMode ? { printMode } : {}) });
+    targets.push({ name, copies, pageSize, ...(printMode ? { printMode } : {}),
+      ...(entry?.receiptOutput !== undefined ? { receiptOutput: require('./receipt-media').validateOutput(entry.receiptOutput, printMode) } : {}),
+      ...(entry && entry.receiptLayout ? { receiptLayout: require('./receipt-media').validate(entry.receiptLayout, printMode) } : {}) });
   }
 
   if (!targets.length) targets.push({ name: '', copies: globalCopies, pageSize: globalSize });

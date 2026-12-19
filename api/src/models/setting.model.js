@@ -810,6 +810,8 @@ class SettingModel extends BaseModel {
       // Tips at clock-out: hospitality-only, so OFF unless the shop turns it
       // on. The roster is generally useful, so it follows the shifts pattern:
       // on unless explicitly disabled.
+      const sales_team_enable =
+        data.sales_team_enable === true || data.sales_team_enable === 'true';
       const staff_tips_enable =
         data.staff_tips_enable === 'true' || data.staff_tips_enable === true;
       const staff_roster_enable = !(
@@ -943,6 +945,7 @@ class SettingModel extends BaseModel {
         ...ifSent('till_lock_idle_minutes', till_lock_idle_minutes),
         ...ifSent('table_order_limit', table_order_limit),
         ...ifSent('staff_shifts_enable', staff_shifts_enable),
+        ...ifSent('sales_team_enable', sales_team_enable),
         ...ifSent('staff_tips_enable', staff_tips_enable),
         ...ifSent('staff_roster_enable', staff_roster_enable),
         ...ifSent('cash_register_enable', cash_register_enable),
@@ -1025,6 +1028,7 @@ class SettingModel extends BaseModel {
         till_lock_idle_minutes: till_lock_idle_minutes,
         table_order_limit: table_order_limit,
         staff_shifts_enable: staff_shifts_enable,
+        sales_team_enable: sales_team_enable,
         staff_tips_enable: staff_tips_enable,
         staff_roster_enable: staff_roster_enable,
         cash_register_enable: cash_register_enable,
@@ -1672,6 +1676,7 @@ class SettingModel extends BaseModel {
       const onOnly = (v) => v === 'true' || v === true;
       const TOGGLES = {
         staff_shifts_enable: offOnly,
+        sales_team_enable: onOnly,
         staff_tips_enable: onOnly,
         staff_roster_enable: offOnly,
         cash_register_enable: offOnly,
@@ -1898,6 +1903,7 @@ class SettingModel extends BaseModel {
       hardware_weight_machine_enable: { parse: onOnly, dflt: false },
       ai_enabled: { parse: offOnly, dflt: true },
       ask_posnic_enabled: { parse: onOnly, dflt: false },
+      sales_team_enable: { parse: onOnly, dflt: false },
       staff_tips_enable: { parse: onOnly, dflt: false },
       staff_roster_enable: { parse: offOnly, dflt: true },
       cash_register_enable: { parse: offOnly, dflt: true },

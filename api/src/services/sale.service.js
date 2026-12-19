@@ -940,6 +940,9 @@ const processSale = async (
         // Mongoose Schema Required Fields (Node-native)
         item: new ObjectId(itemId),
         name: document.name,
+        parcel_charge: previousLine
+          ? Number(previousLine.parcel_charge) || 0
+          : Number(document.parcel_charge) || 0,
         quantity: itemQuantity,
         ...require('../utils/kitchen-amount').forSaleItem(document, item, sellingPrice),
         unit_price:
@@ -1075,14 +1078,21 @@ const processSale = async (
     // Stop before numbering, stock, payment or sale writes. This internal
     // preview uses the exact checkout tax and header calculations above/below.
     const manualCharges = await normalizeSaleCharges(
-      Array.isArray(data.charges) && outlet
-        ? data.charges.filter((c) => c?.source !== 'outlet')
+      Array.isArray(data.charges)
+        ? data.charges.filter((c) => c?.source !== 'parcel' && (!outlet || c?.source !== 'outlet'))
         : data.charges,
       (existingSale?.charges || []).filter((c) => c.source !== 'outlet'),
       context,
       { quoteTax: preview && quoteChargeTax, quotedRate }
     );
-    data = { ...data, charges: manualCharges };
+    data = {
+      ...data,
+      charges: require('./parcel-charge').withParcelCharge(
+        manualCharges,
+        data.dine_type ?? existingSale?.dine_type,
+        itemsale
+      ),
+    };
     if (priceCoupon) {
       // Classic applies the offer to the line total before order-level
       // discounts, loyalty, charges and rounding. Use the priced lines.
@@ -1761,6 +1771,21 @@ const processSale = async (
     );
 
     if (preparePaidEdit) return { status: true, data: updateData };
+    // Only the authenticated retail counter owns this attribution. Keep retries,
+    // ordinary bill edits and restaurant orders independent of today's roster.
+    if (context.salesTeamCounter && saleProcess !== 'KOT' &&
+        (!existingSale || existingSale.sale_process === 'Hold')) {
+      if (context.branchSettings?.sales_team_enable === true) {
+        try {
+          updateData.salesperson_credit = await require('./sales-team').credit(
+            await BaseModel.getDb(), context, data.salesperson_code, existingSale, saleProcess === 'Hold'
+          );
+        } catch (error) {
+          return {status:false,message:error.status ? error.message : 'Could not verify the salesperson.',
+            data:{submission_outcome:'not_saved',request_id:data.idempotencyKey}};
+        }
+      } else if (existingSale?.salesperson_credit) updateData.salesperson_credit = null;
+    }
     let finalSaleData = id === '' ? { ...insertData, ...updateData } : updateData;
     if (extensionStock) {
       if (paymentStatus !== 'Paid')

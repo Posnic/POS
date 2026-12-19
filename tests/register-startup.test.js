@@ -64,7 +64,7 @@ function registerScreen({ moduleOn = true, branchHasNoRegisters = 'false' } = {}
   const requests = [];
   const context = {
     PosnicPro: {
-      users: {}, sales: { _loadPriceLists() {} },
+      users: {}, sales: { mountSalesperson() {}, _loadPriceLists() {} },
       local: { get: (key) => state.get(key), set: (key, value) => state.set(key, value) },
       shiftWidget: { enabled: () => false, _setting: (key) => key === 'cash_register_enable' ? moduleOn : false },
       i18n: { t: (_, fallback) => fallback }, alert() {},

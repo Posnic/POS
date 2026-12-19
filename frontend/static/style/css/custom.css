@@ -8289,4 +8289,139 @@ body:has(#infobar-settings-sidebar-tender-details.sidebarview) #sales_new_produc
     #sales_new:has(#sales_new_items_table) #items_view_hide .sale-tile-grid {
         grid-template-columns: repeat(auto-fill, minmax(122px, 1fr));
     }
+/* Sales Team uses the full Manage content width. */
+#v-pills-salesteam .team-header { padding: 0 18px; }
+#team-nav { gap: 4px 18px; }
+#team-nav .nav-link {
+    display: inline-flex; align-items: center; gap: 8px; padding: 15px 6px;
+    border: 0; border-bottom: 3px solid transparent; border-radius: 0;
+    color: var(--theme-text-secondary); background: transparent; font-size: 15px;
+}
+#team-nav .nav-link:is(.active,:hover) { color: var(--theme-primary-color); border-bottom-color: currentColor; }
+#team-nav .active { font-weight: 600; }
+#team-panel { container-type: inline-size; color: var(--theme-text-primary); }
+#team-panel :is(label, p, small, .team-bill) { font-size: 14px; }
+#team-panel :is(p,small) { color: var(--theme-text-muted); }
+#team-panel h5 { font-size: 16px; font-weight: 600; margin-bottom: 16px; }
+#team-panel .form-control { margin-top: 5px; font-size: 14px; min-width: 0; }
+#team-panel .btn { font-size: 14px; }
+#team-panel .btn-sm { padding: 5px 9px; }
+#team-panel [data-save="rules"] { max-width: 510px; }
+#team-panel fieldset { max-height: 220px; overflow: auto; }
+#team-panel fieldset label { padding: 5px 8px; margin: 0; cursor: pointer; border-radius: 5px; }
+#team-panel fieldset input { margin-right: 6px; accent-color: var(--theme-primary-color); }
+#team-panel fieldset label:has(:checked), #team-panel summary:hover, .team-breakdown, .team-columns, #team-preview {
+    background: color-mix(in srgb, var(--theme-primary-color) 5%, var(--theme-card-bg));
+}
+#team-panel #team-preview { font-size: 14px; color: var(--theme-text-secondary); }
+#team-panel [data-person]:not([hidden]) {
+    display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
+    border-bottom: 1px solid var(--theme-border-color); gap: 10px; padding: 16px 0;
+}
+.team-identity { overflow-wrap: anywhere; }
+.team-identity small, .team-totals small, .team-row small { display: block; font-weight: 400; }
+#team-panel .team-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+#team-panel .team-actions .btn { margin: 0 !important; border-color: var(--theme-border-color); }
+#team-panel [data-save="report"] { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
+#team-panel [data-save="report"] :is(label,button) { margin: 0 !important; }
+#team-panel [data-save="report"] button { min-height: 38px; }
+#team-export { margin-inline-start: auto; }
+#team-panel .team-totals {
+    display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); margin: 22px 0;
+    border: 1px solid var(--theme-border-color); border-radius: 8px;
+}
+.team-totals > div { padding: 15px; overflow-wrap: anywhere; }
+.team-totals > div + div { border-inline-start: 1px solid var(--theme-border-color); }
+.team-totals strong { display: block; margin-top: 4px; font-size: 20px; }
+.team-totals > div:last-child strong, .team-row summary > strong { color: var(--theme-primary-color); }
+.team-columns, .team-row summary {
+    display: grid; grid-template-columns: minmax(0, 2fr) 0.65fr 1fr 1fr; align-items: center;
+    gap: 12px; text-align: end; padding: 13px 18px 13px 38px; overflow-wrap: anywhere;
+}
+.team-columns { color: var(--theme-text-muted); font-weight: 600; font-size: 13px; border-radius: 6px; }
+.team-row { border-bottom: 1px solid var(--theme-border-color); }
+.team-row summary { cursor: pointer; list-style: none; position: relative; font-size: 15px; }
+.team-row summary::-webkit-details-marker { display: none; }
+.team-row summary::before {
+    content: ""; width: 7px; height: 7px; border: solid currentColor; border-width: 0 1.5px 1.5px 0;
+    position: absolute; left: 16px; top: calc(50% - 4px); transform: rotate(-45deg);
+}
+.team-row[open] summary::before { transform: rotate(45deg); }
+.team-row summary > :not(:first-child) small { display: none; }
+.team-columns > :first-child, .team-row summary > :first-child { text-align: start; }
+.team-breakdown { padding: 16px 20px; overflow-wrap: anywhere; font-size: 14px; }
+.team-breakdown p { margin: 4px 0 12px; }
+.team-bill { display: flex; flex-wrap: wrap; gap: 8px 16px; padding: 9px 0; border-top: 1px solid var(--theme-border-color); }
+.team-bill strong { margin-inline-start: auto; }
+#team-panel .team-empty { text-align: center; padding: 28px 10px; }
+#team-preview { container-type: inline-size; }
+#team-panel :is(.team-totals,.team-row) { font-variant-numeric: tabular-nums; }
+@container (max-width: 680px) {
+    #team-panel .team-totals { grid-template-columns: repeat(auto-fit,minmax(min(130px,100%),1fr)); }
+    .team-totals > div { padding: 10px; }
+    .team-totals > div + div { border: 0; }
+    .team-totals strong { font-size: 16px; }
+    .team-columns { display: none; }
+    .team-row summary { grid-template-columns: auto 1fr 1fr; gap: 8px; padding: 12px 8px 12px 30px; }
+    .team-row summary > :first-child { grid-column: 1/-1; }
+    .team-row summary > :not(:first-child) small { display: block; font-size: 12px; }
+    .team-row summary::before { top: 19px; left: 9px; }
+    #team-panel .row > [class*="col-"] { flex: 0 0 100%; max-width: 100%; margin-bottom: 18px; }
+    #team-panel [data-save="report"] label { flex: 1 1 155px; min-width: 0; }
+}
+
+#team-panel .team-actions .team-menu {
+    position: fixed; inset: auto; margin: 0; padding: 5px; width: 184px;
+    max-width: calc(100vw - 16px); max-height: calc(100dvh - 16px);
+    border-radius: 8px; border: 1px solid var(--theme-border-color);
+    background: var(--theme-card-bg); box-shadow: 0 6px 22px #17295126;
+}
+#team-panel .team-menu .btn {
+    display: block; text-align: start; width: 100%; padding: 9px 12px; border: 0;
+    color: var(--theme-text-primary); background: transparent;
+}
+#team-panel .team-menu .btn:hover, #team-panel .team-menu .btn:focus-visible {
+    background: color-mix(in srgb, var(--theme-primary-color) 10%, var(--theme-card-bg));
+}
+#team-panel .team-menu .btn-outline-danger { color: var(--danger, #bc3333); }
+#team-export { display: flex; flex-wrap: wrap; gap: 8px; }
+/* Keep the product tabs aligned even when the Manage rail is expanded. */
+#sales_new #items_view_hide:has(#classic-salesperson:not([hidden])) #defaultTabJustified {
+    container: sales-catalog-tabs / inline-size;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+#sales_new #items_view_hide:has(#classic-salesperson:not([hidden])) #defaultTabJustified .nav-link {
+    display: flex; align-items: center; justify-content: center; gap: 5px;
+    padding: 10px 2px; height: 100%; font-size: 14px; line-height: 1.3; overflow-wrap: anywhere;
+}
+@container sales-catalog-tabs (max-width: 480px) {
+    #sales_new #defaultTabJustified .nav-link i { display: none; }
+}
+@container sales-catalog-tabs (max-width: 350px) {
+    #sales_new #defaultTabJustified .nav-item { grid-column: span 2; }
+}
+#team-panel [data-save="report"] input::placeholder,
+#team-panel #team-filter::placeholder,
+.seller-picker input::placeholder { color: var(--theme-text-muted); opacity: 1; }
+#team-panel [data-save="report"] input[type="month"] { color: var(--theme-text-primary); }
+#team-panel .team-row summary:focus-visible, #team-nav .nav-link:focus-visible { outline: 2px solid var(--theme-primary-color); outline-offset: -2px; }
+
+.team-starters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 24px; }
+#team-panel .team-starters button {
+    padding: 12px 14px; border-radius: 6px; border: 1px solid var(--theme-border-color);
+    text-align: start; font-size: 14px; background: var(--theme-card-bg); color: var(--theme-text-primary);
+    cursor: pointer; overflow-wrap: anywhere;
+}
+#team-panel .team-starters button:is(:hover,:focus-visible) {
+    border-color: var(--theme-primary-color); color: var(--theme-primary-color);
+}
+#team-panel .team-starters small { display: block; margin-top: 3px; font-size: 13px; }
+@container (max-width: 620px) { .team-starters { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container (max-width: 350px) { .team-starters { grid-template-columns: 1fr; } }
+
+#team-panel .team-starters button { scroll-margin-top: 90px; }
+#team-panel .team-starters button[aria-pressed="true"] {
+    color: var(--theme-primary-color); border-color: currentColor;
+    background: color-mix(in srgb, var(--theme-primary-color) 6%, var(--theme-card-bg));
 }

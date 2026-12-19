@@ -2591,6 +2591,13 @@ PosnicPro = {
                     if (id && name) { html += '<option value="' + id + '">' + esc(name) + '</option>'; }
                 });
                 $('#roster_user').html(html);
+                if (PosnicPro.shiftWidget._setting('sales_team_enable', false)) {
+                    PosnicPro.get({url:'sales-team/lookup', data:{}},function(r){
+                        for (const person of r.data?.people || []) {
+                            if (!person.linked) $('#roster_user').append(new Option(person.name+' · '+person.code,'person:'+person.id));
+                        }
+                    });
+                }
             }, function () { $('#roster_user').html('<option value="" data-t="lang_could_not_load_staff">Could not load staff</option>'); });
         },
         runRoster: function () {
@@ -2639,7 +2646,8 @@ PosnicPro = {
             PosnicPro.post({
                 url: 'shifts/schedule',
                 data: JSON.stringify({
-                    user_id: userId,
+                    user_id: userId.startsWith('person:') ? undefined : userId,
+                    person_id: userId.startsWith('person:') ? userId.slice(7) : undefined,
                     user_name: userName,
                     date: $('#roster_date').val(),
                     start: $('#roster_start').val(),
@@ -3036,6 +3044,7 @@ PosnicPro = {
         { name: 'People', items: [
             { hash: 'customerreport', label: 'Customer', t: 'lang_newcustomer_title', icon: 'users' },
             { hash: 'userreport', label: 'Employee', t: 'lang_employee_2', icon: 'user-check' },
+            { hash: 'settings/salesteamreport', label: 'Sales Team', t: 'lang_module_salesteam', icon: 'award', module: 'sales_team_enable' },
             { hash: 'labourreport', label: 'Labour / Payout', t: 'lang_labourreport_title', icon: 'clock', module: 'staff_shifts_enable' },
         ] },
         { name: 'Money', items: [
@@ -3059,6 +3068,7 @@ PosnicPro = {
         header.addClass('report-page-header');
         var html = '<nav aria-label="Reports" data-t-aria-label="lang_report_title" class="report-group-tabs"><ul class="nav nav-tabs users-roles-tabs">';
         group.items.forEach(function (i) {
+            if (i.module==='sales_team_enable' && (s.sales_team_enable!==true || !$('#manage_sec_salesteam').length)) return;
             if (i.module && s[i.module] === false) { return; }
             if (i.country === 'IN' && !['india', 'in', 'ind'].includes(String(PosnicPro.local.get('country_setting') || '').trim().toLowerCase())) { return; }
             if (i.kot && PosnicPro.local.get('table_options') !== 'enable') { return; }
@@ -3123,6 +3133,7 @@ PosnicPro = {
         $('#manage_li_taxmodule').toggle(on('module_tax_enable'));
         $('#manage_li_tableorder').toggle(PosnicPro.local.get('table_options') === 'enable');
         $('#manage_li_cashregister').toggle(on('cash_register_enable'));
+        $('#manage_li_salesteam').toggle(s.sales_team_enable === true);
         $('#manage_li_workforce').toggle(on('staff_shifts_enable'));
         $('#manage_li_cashbook').toggle(on('module_cashbook_enable'));
         $('#li_quotes').toggle(on('quotes_enable'));
@@ -3610,6 +3621,8 @@ PosnicPro = {
                     if (saved) {
                         var list = JSON.parse(saved);
                         if (Array.isArray(list) && list.length) opts.printers = list;
+                    } else if (!PosnicPro.local.get('receipt_printer') && !PosnicPro.local.get('print_width')) {
+                        opts.printers = [{ name: printerName, pageSize: String(width).replace(/mm$/, '') + 'mm', copies: 1, printMode: 'driver' }];
                     }
                 } catch (e) {
                     console.warn('[Print] ignoring unreadable printer list:', e.message);
@@ -3745,9 +3758,10 @@ PosnicPro = {
             }).then(function () { finish(); }, finish);
         });
     },
-    printView: function (contents, image, layout) {
+    printView: function (contents, image, layout, purchaseProfile) {
+        var purchaseWidth = purchaseProfile && purchaseProfile.paperSize.replace('mm','');
         var designMatch = String(contents).match(/data-receipt-design="(58|80|112|a4|a5|letter)"/);
-        if (designMatch && PosnicPro.receiptDesigner) return PosnicPro.receiptDesigner.print(contents, designMatch[1]);
+        if (!purchaseProfile && designMatch && PosnicPro.receiptDesigner) return PosnicPro.receiptDesigner.print(contents, designMatch[1]);
         var assetBase = new URL(PosnicPro.baseUrl || '.', document.baseURI).href;
         // Electron: silent print via ipc (window.electronAPI.printer.print)
         if (navigator.userAgent.indexOf('Electron') !== -1 && window.electronAPI && window.electronAPI.printer && window.electronAPI.printer.print) {
@@ -3775,7 +3789,7 @@ PosnicPro = {
              * it is a real page, the layout is a page layout, and it prints
              * correctly today.
              */
-            if (data !== 'a4' && window.electronAPI.printer.printReceipt && PosnicPro.receiptData
+            if (!purchaseProfile && data !== 'a4' && window.electronAPI.printer.printReceipt && PosnicPro.receiptData
                 && PosnicPro.printReceiptRaw(contents)) {
                 return;
             }
@@ -3804,7 +3818,7 @@ PosnicPro = {
              */
             html += '<link href="' + assetBase + 'static/pages/print.css" rel="stylesheet" type="text/css" />';
             }
-            html += '<style type="text/css" media="print">' + PosnicPro.paperCss(layout === 'a4' ? 'a4' : undefined) + '</style>';
+            html += '<style type="text/css" media="print">' + PosnicPro.paperCss(layout === 'a4' ? 'a4' : purchaseWidth) + '</style>';
             html += contents;
             html += '<div class="col-md-12 col-sm-12 col-xs-12"><div class="invoice-policy" style="text-align:center;">';
             if (image) {
@@ -3829,14 +3843,16 @@ PosnicPro = {
                  * shop with a thermal printer beside an A4 one had no way to
                  * say which was which.
                  */
-                Promise.resolve(PosnicPro.resolveReceiptPrinter())
+                Promise.resolve(purchaseProfile ? (purchaseProfile.printerName === 'default' ? undefined : purchaseProfile.printerName) : PosnicPro.resolveReceiptPrinter())
                 .then(function (printerName) {
                     return window.electronAPI.printer.print(html, {
                     // undefined, not null: the main process treats undefined as
                     // "use the system default", where null is a bad argument.
                     printerName: printerName || undefined,
                     // Match the HTML sheet. The desktop fallback is a metre-long roll.
-                    ...(layout ? { pageSize: layout === 'a4' ? 'a4' : PosnicPro.resolvePaperWidth() + 'mm' } : {}),
+                    ...(purchaseProfile ? { pageSize: purchaseProfile.paperSize, copies: purchaseProfile.copies,
+                        outputMethod:'html', strictPrinter:!!printerName, fitReceipt:layout!=='a4', fitLabelWidth:layout!=='a4'
+                    } : layout ? { pageSize: layout === 'a4' ? 'a4' : PosnicPro.resolvePaperWidth() + 'mm' } : {}),
                     forceHtml: true,
                     silent: true,
                     printBackground: true,
@@ -3881,7 +3897,7 @@ PosnicPro = {
         } else {
             frameDoc.document.write('<link href="' + assetBase + 'static/pages/print.css" rel="stylesheet" type="text/css" />');
         }
-        frameDoc.document.write('<style type="text/css" media="print">' + PosnicPro.paperCss(layout === 'a4' ? 'a4' : undefined) + '</style>');
+        frameDoc.document.write('<style type="text/css" media="print">' + PosnicPro.paperCss(layout === 'a4' ? 'a4' : purchaseWidth) + '</style>');
         frameDoc.document.write(contents);
 
         // Center barcode image and, if enabled, the URL in the print footer

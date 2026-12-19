@@ -29,7 +29,8 @@ function escape(value) {
 // The adapter receives the same content as Receipt, before any ASCII conversion.
 // Each cell gets its own bidi context so RTL names cannot reorder amounts.
 class GraphicReceipt {
-  constructor(paper) {
+  constructor(paper, compactItems = false) {
+    this.compactItems = compactItems;
     this.paper = paper;
     this.width = COLUMNS[paper];
     this.parts = [];
@@ -70,10 +71,19 @@ class GraphicReceipt {
   itemTable(rows, header) {
     const rate = rows.some(row => row.rate != null && row.rate !== '');
     const hsn = rows.some(row => row.hsn != null && row.hsn !== '');
-    // Names always have a full row. Rates, units and totals remain aligned on
-    // the row below, even on 58mm paper or with long mixed-language names.
+    // Narrow rolls and extra tax columns need a separate row for names.
     const keys = [...(hsn ? ['hsn'] : []), ...(rate ? ['rate'] : []), 'qty', 'amount'];
     const cells = (row, tag) => keys.map(key => `<${tag} dir="auto">${escape(row[key])}</${tag}>`).join('');
+    if (this.compactItems && this.paper !== '58' && !hsn) {
+      const widths = rate ? [32, 21, 14, 33] : [48, 18, 34];
+      const columns = widths.map(w => `<col style="width:${w}%">`).join('');
+      this.parts.push(`<table><colgroup>${columns}</colgroup><thead><tr><th class="name">${escape(header.name)}</th>${cells(header, 'th')}</tr></thead><tbody>`);
+      for (const row of rows) {
+        this.parts.push(`<tr><td class="name"><div dir="auto">${escape(row.name)}</div></td>${cells(row, 'td')}</tr>`);
+      }
+      this.parts.push('</tbody></table>');
+      return this;
+    }
     this.parts.push(`<table><thead><tr><th colspan="${keys.length}" class="name">${escape(header.name)}</th></tr><tr>${cells(header, 'th')}</tr></thead><tbody>`);
     for (const row of rows) {
       this.parts.push(`<tr><td colspan="${keys.length}" class="name"><div dir="auto">${escape(row.name)}</div></td></tr><tr>${cells(row, 'td')}</tr>`);
@@ -101,7 +111,7 @@ class GraphicReceipt {
 
 function layout(sale, options = {}) {
   const paper = ['58', '80', '112'].includes(options.paperWidth) ? options.paperWidth : '80';
-  const result = renderSale(sale, { ...options, symbolGlyphs: false }, new GraphicReceipt(paper));
+  const result = renderSale(sale, { ...options, symbolGlyphs: false }, new GraphicReceipt(paper, options.compactItems));
   return { ...result, width: DOTS[paper], paper };
 }
 
@@ -231,6 +241,22 @@ async function rasterize(plan) {
             receipt.style.cssText = 'display:flow-root;width:${plan.width === 512 ? 64 : { '58': 48, '80': 72, '112': 104 }[plan.paper]}mm;';
             while (document.body.firstChild) receipt.append(document.body.firstChild);
             document.body.append(receipt);
+          }
+          // Size the roll before measuring. An auto-width article otherwise
+          // inherits the capture window width and shrinks every glyph.
+          if (receipt.hasAttribute('data-receipt-design')) {
+            const mm = ${plan.width} === 512 ? 64 : { '58': 48, '80': 72, '112': 104 }[${JSON.stringify(plan.paper)}];
+            receipt.style.boxSizing = 'border-box';
+            receipt.style.width = mm + 'mm';
+            receipt.style.maxWidth = 'none';
+            // Preserve larger template insets. Keep the amount column away
+            // from the physical head edge even on printers with an offset.
+            if (${JSON.stringify(plan.paper)} === '80') {
+              const css = getComputedStyle(receipt);
+              receipt.style.paddingLeft = 'max(1mm,' + css.paddingLeft + ')';
+              receipt.style.paddingRight = 'max(3mm,' + css.paddingRight + ')';
+              receipt.style.paddingBottom = 'max(6mm,' + css.paddingBottom + ')';
+            }
           }
           let width = receipt.getBoundingClientRect().width;
           // Fixed-width slips can exceed the narrower print head.

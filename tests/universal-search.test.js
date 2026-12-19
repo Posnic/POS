@@ -50,11 +50,31 @@ test('header search resolves action wording, settings and role changes through t
     input.dispatchEvent(new w.Event('input'));
     return [...d.querySelectorAll('#cmdk-list [role=option]')];
   }
+  d.body.insertAdjacentHTML('beforeend','<select id="receipt-output-colour"></select>');
+  assert.ok(matches('Receipt colour').some(row=>row.textContent.includes('Receipt colour')));
+  w.PosnicPro.palette.close();
+  w.PosnicPro.userACL.branch.write=false;
+  assert.ok(!matches('Receipt colour').some(row=>row.textContent.includes('Receipt colour')));
+  w.PosnicPro.palette.close();
+  w.PosnicPro.userACL.branch.write=true;
   for (const verb of ['add', 'new', 'create'])
     for (const noun of ['sale', 'sales']) {
       matches(verb + ' ' + noun)[0].click();
       assert.equal(routes.at(-1), 'sales/new');
     }
+  w.PosnicPro.shiftWidget = { _setting: key => key === 'sales_team_enable' };
+  const incentives = () => matches('incentive plans').find(row=>row.textContent.includes('Incentive plans'));
+  assert.equal(incentives(), undefined);
+  w.PosnicPro.palette.close();
+  w.PosnicPro.userACL.user = {write:true};
+  incentives().click();
+  assert.equal(routes.at(-1), 'settings/salesteam');
+  matches('Sales Team monthly report')[0].click();
+  assert.equal(routes.at(-1), 'settings/salesteamreport');
+  w.PosnicPro.shiftWidget._setting = () => false;
+  assert.equal(incentives(), undefined);
+  w.PosnicPro.palette.close();
+  delete w.PosnicPro.userACL.user;
   w.PosnicPro.desktopSettings = { canManageMaintenance: () => true };
   matches('technician access')[0].click();
   assert.equal(routes.at(-1), 'settings/systemstatus');

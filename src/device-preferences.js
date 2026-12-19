@@ -193,8 +193,10 @@ function documentPrintSettings(prefs = all()) {
       ...(value.method === 'save-pdf' ? { method: 'save-pdf' } : {}),
     };
   };
+  const savedTargets = parse(prefs.receipt_printers, []);
+  const fresh = !prefs.receipt_printer && !prefs.print_width && !savedTargets?.length;
   return {
-    sales: normalizeTargets({ printers: parse(prefs.receipt_printers, []),
+    sales: normalizeTargets({ printers: fresh ? [{ name: 'default', pageSize: '80mm', printMode: 'driver' }] : savedTargets,
       printerName: prefs.receipt_printer || 'default', pageSize: prefs.print_width || '80mm' })
       .map((target) => ({ ...target, name: target.name || 'default' })),
     invoice: sheet(documents.invoice), quotation: sheet(documents.quotation),
@@ -213,6 +215,7 @@ function validateDocumentPrintSettings(value) {
     if (!target || !name(target.name) || !target.name.trim() || !PAPER_SIZES[target.pageSize] || !copies(target.copies)) throw new Error('Invalid sales printer settings.');
     if (target.printMode !== undefined && !['fast', 'exact', 'driver', 'pdf', 'save-pdf'].includes(target.printMode)) throw new Error('Invalid receipt print mode.');
     if (target.printMode === 'fast' && !['58mm', '80mm', '112mm'].includes(target.pageSize)) throw new Error('Fast receipt requires thermal paper.');
+    if (target.receiptLayout !== undefined) require('./receipt-media').validate(target.receiptLayout, target.printMode);
     const key = target.name.trim().toLowerCase();
     if (seen.has(key)) throw new Error('Choose each sales printer once. Use Copies for additional copies.');
     seen.add(key);

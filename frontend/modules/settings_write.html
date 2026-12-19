@@ -6,7 +6,6 @@
         <div class="breadcrumbbar">
             <div class="row align-items-center">
                 <div class="col-12 settings-page-heading">
-                    <button type="button" class="btn btn-sm btn-outline-primary float-right" data-key-settings data-search-aliases="keyboard shortcuts hotkeys keytips F1"><lang class="lang_shortcut_title">Shortcut Keys</lang></button>
                     <h4 class="page-title mb-0" id="settings_page_title"><lang class="lang_generalset">Core Settings</lang></h4>
                     <small class="text-muted settings-core-hint"><lang class="lang_generalset_hint">How this shop works day to day - sale screen, receivings, inventory, receipt printing and payments.</lang></small>
                 </div>
@@ -167,6 +166,13 @@
                                         class="feather icon-users mr-2"></i>
                                     <lang class="lang_module_workforce">Workforce</lang>
                                 </a>
+                                <a class="nav-link mb-2" data-search-aliases="salesperson|incentives|sales commission" data-module="branch" data-access="write" id="v-pills-salesteam-tab"
+                                    data-toggle="pill" href="#v-pills-salesteam" role="tab"
+                                    aria-controls="v-pills-salesteam" aria-selected="false"
+                                    ><i
+                                        class="feather icon-users mr-2"></i>
+                                    <lang class="lang_module_salesteam">Sales Team</lang>
+                                </a>
                                 <a class="nav-link mb-2" data-module="branch" data-access="write" id="v-pills-integrations-tab"
                                     data-toggle="pill" href="#v-pills-integrations" role="tab"
                                     aria-controls="v-pills-integrations" aria-selected="false"
@@ -222,6 +228,19 @@
                         <div class="tab-pane fade" id="v-pills-backups" role="tabpanel" aria-labelledby="v-pills-backups-tab"><div class="card"><div class="card-body" data-desktop-page="backups"></div></div></div>
                         <div class="tab-pane fade" id="v-pills-cloudsync" role="tabpanel" aria-labelledby="v-pills-cloudsync-tab"><div class="card"><div class="card-body" data-desktop-page="cloudsync"></div></div></div>
                         <div class="tab-pane fade" id="v-pills-systemstatus" role="tabpanel" aria-labelledby="v-pills-systemstatus-tab"><div class="card"><div class="card-body" data-desktop-page="systemstatus"></div></div></div>
+                        <div class="tab-pane fade" id="v-pills-salesteam" role="tabpanel" aria-labelledby="v-pills-salesteam-tab">
+                            <div class="card m-b-30">
+                                <div class="card-header team-header">
+                                    <div class="nav" id="team-nav">
+                                        <button type="button" class="nav-link" id="team-people" data-team="people"><i class="feather icon-users" aria-hidden="true"></i><lang class="lang_salesteam_people">People &amp; badges</lang></button>
+                                        <button type="button" class="nav-link" id="team-plans" data-team="plans"><i class="feather icon-percent" aria-hidden="true"></i><lang class="lang_salesteam_plans">Incentive plans</lang></button>
+                                        <button type="button" class="nav-link" id="team-rules" data-team="rules"><i class="feather icon-shopping-cart" aria-hidden="true"></i><lang class="lang_salesteam_rules">Checkout rules</lang></button>
+                                        <button type="button" class="nav-link" id="team-report" data-team="report"><i class="feather icon-bar-chart-2" aria-hidden="true"></i><lang class="lang_salesteam_report">Monthly report</lang></button>
+                                    </div>
+                                </div>
+                                <div class="card-body" id="team-panel" aria-live="polite"></div>
+                            </div>
+                        </div>
                         <div class="tab-pane fade" id="v-pills-workforce" role="tabpanel" aria-labelledby="v-pills-workforce-tab">
                             <div class="card m-b-30">
                                 <div class="card-header">
@@ -1991,7 +2010,15 @@
                                 <div class="card-header">
                                     <h5 class="card-title mb-0"><lang class="lang_module_messaging">Messaging</lang></h5>
                                 </div>
-                                <div class="card-body">
+                                <div id="messaging_feature_off" class="alert alert-info m-3" role="status" hidden>
+                                    <lang class="lang_messaging_feature_off">Messaging is off for this branch. Turn it on in Features and save, then return to Messaging to link your phone.</lang>
+                                    <a href="#/settings/modules" class="alert-link" data-module="branch" data-access="write"><lang class="lang_modules">Features</lang></a>
+                                </div>
+                                <div id="messaging_load_error" class="alert alert-warning m-3" role="alert" hidden>
+                                    <lang class="lang_could_not_load_settings_please_retry">Could not load settings. Please retry.</lang>
+                                    <button type="button" class="btn btn-sm btn-outline-primary" onclick="PosnicPro.messaging.load();"><lang class="lang_retry">Retry</lang></button>
+                                </div>
+                                <div class="card-body" id="messaging_content" hidden>
                                     <div class="row">
                                         <div class="col-lg-3 core-subnav-col">
                                             <div class="nav flex-column nav-pills" id="messagingmodule_subnav" role="tablist">
@@ -2976,6 +3003,18 @@
                                                     </div>
                                                 </div>
                                                 <p class="module-desc"><lang class="lang_staff_clock_in_out_from_the_header_clock_l">Staff clock in/out from the header clock; labour report and payroll exports.</lang></p>
+                                            </div>
+
+                                            <div class="module-card" style="--fg-accent: #0f766e;">
+                                                <div class="module-card-head">
+                                                    <span class="module-ico"><i class="feather icon-users"></i></span>
+                                                    <div class="module-title"><lang class="lang_module_salesteam">Sales Team</lang></div>
+                                                    <div class="custom-control custom-switch module-switch">
+                                                        <input type="checkbox" class="custom-control-input" id="sales_team_enable" name="sales_team_enable">
+                                                        <label class="custom-control-label" for="sales_team_enable"></label>
+                                                    </div>
+                                                </div>
+                                                <p class="module-desc"><lang class="lang_salesteam_description">Assign salespeople and calculate monthly incentives.</lang></p>
                                             </div>
 
                                             <div class="module-card" style="--fg-accent: #334155;">
@@ -5652,12 +5691,7 @@
                                                 <div class="tab-content">
                                                     <div class="tab-pane fade show active" id="print-printers" role="tabpanel" aria-labelledby="print-printers-tab">
                                                         <div id="document-print-settings"></div>
-                                                        <section class="print-settings-panel">
-                                                            <h5><lang class="lang_rd_printing_options">Printing options</lang></h5>
-                                                            <div id="receipt-print-behaviour"></div>
-                                                            <button type="button" class="btn btn-primary btn-sm" id="save-print-behaviour"><lang class="lang_save_title">Save</lang></button>
-                                                            <span class="small ml-2" id="print-behaviour-status" role="status"></span>
-                                                        </section>
+                                                        <section hidden><div id="receipt-print-behaviour"></div></section>
                                                     </div>
                                                     <div class="tab-pane fade" id="print-design" role="tabpanel" aria-labelledby="print-design-tab">
                                                         <div id="receipt-designer"></div>

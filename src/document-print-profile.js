@@ -8,10 +8,10 @@ function normalize(value = {}) {
   return { printerName: '', paperSize: 'a4', copies: 1, method: 'html',
     landscape: false, scaling: 'shrink', ...value };
 }
-function validate(value) {
+function validate(value, {purchase=false}={}) {
   const v = normalize(value);
   if (typeof v.printerName !== 'string' || v.printerName.length > 256 || /[\r\n\0]/.test(v.printerName) ||
-      (!papers[v.paperSize] && v.paperSize !== 'custom') || !Number.isInteger(v.copies) || v.copies < 1 || v.copies > 20 ||
+      (!papers[v.paperSize] && v.paperSize !== 'custom' && !(purchase && v.paperSize==='112mm')) || !Number.isInteger(v.copies) || v.copies < 1 || v.copies > 20 ||
       !['html', 'pdf', 'save-pdf', 'exact'].includes(v.method) || typeof v.landscape !== 'boolean' ||
       !['shrink', 'actual'].includes(v.scaling) ||
       (v.method === 'exact' && !['58mm', '80mm', '80mm-512'].includes(v.paperSize))) {
@@ -24,6 +24,15 @@ function profiles(input = {}) {
   if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).length > 100) throw new Error('Invalid document profiles.');
   const out = {};
   for (const [id, value] of Object.entries(input)) {
+    if (id === 'purchase') {
+      const v = validate(value, {purchase:true});
+      if (!['58mm','80mm','112mm','a4'].includes(v.paperSize) || v.method !== 'html' || !v.printerName ||
+          v.landscape || ['barcode','supplierReference'].some(k => typeof value[k] !== 'boolean')) {
+        throw new Error('Choose a purchase printer, paper and content.');
+      }
+      out.purchase = {...v, barcode:value.barcode, supplierReference:value.supplierReference};
+      continue;
+    }
     if (!/^(report|product-label|[a-z0-9][a-z0-9.-]{1,100}:[a-z0-9][a-z0-9-]{0,60})$/.test(id)) throw new Error('Invalid document profile identifier.');
     if (id === 'report' && (!['a4','a5','letter'].includes(value.paperSize) || !['pdf','save-pdf'].includes(value.method))) throw new Error('Reports use PDF output on sheet paper.');
     if (id === 'product-label' && (!['custom','a4'].includes(value.paperSize) || !['html','pdf','save-pdf'].includes(value.method))) throw new Error('Choose custom label media or an A4 label sheet.');
