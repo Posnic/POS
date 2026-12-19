@@ -1273,8 +1273,18 @@ PosnicPro.users = {
                     PosnicPro.users.fillRegisterSelect(
                         $('#choose_register_model'), response.data.register_data);
                 }
+                if (String(id) !== String(PosnicPro.local.get('branch_id_set'))) return;
                 if (PosnicPro.registers && PosnicPro.registers.renderOverview) {
                     PosnicPro.registers.renderOverview(response && response.data);
+                }
+                // The browser can lose its IndexedDB pointer while this till
+                // still owns the selected session. Reading must never resume it.
+                var open = response.type === 'success' && response.data.open_register;
+                if (open && open.register_id && open.cash_register_id &&
+                    open.cash_register_id === PosnicPro.local.get('cash_register_id') &&
+                    open.register_status === 'Opened' && open.resume_required === false) {
+                    $('#close_register_card').hide();
+                    PosnicPro.registers.cashReportRegister(open.register_id);
                 }
             });
         };

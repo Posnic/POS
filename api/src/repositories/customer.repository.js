@@ -86,6 +86,43 @@ class CustomerRepository extends BaseModel {
     });
   }
 
+  // The original record may not carry the shared flag. Check the whole
+  // license, including customers who are only visible at another outlet.
+  async hasOtherReceiptRecipient(digits, excludeId) {
+    const license = BaseModel.license;
+    if (!license || !excludeId || typeof digits !== 'string' || !/^[1-9]\d{7,14}$/.test(digits))
+      throw new Error('Receipt contact is unavailable.');
+    const collection = await this.getCollection(this.collectionName);
+    await require('../db/ensure-index').ensureIndexOnce(
+      collection, { license: 1, phone: 1 }, { name: 'customer_phone_by_license' }
+    );
+    // Every matching value is either canonical or starts with a canonical
+    // prefix followed by its first separator. Bound those ranges so the
+    // formatting check does not scan all the shop's canonical phone keys.
+    const phone = '+' + digits;
+    const candidates = [{ phone }];
+    for (let i = 0; i <= phone.length; i++) {
+      const prefix = phone.slice(0, i);
+      // Space, parentheses and hyphen sort before digits. Skip the leading
+      // plus itself at position zero or we would scan every E.164 number.
+      if (i === 0) {
+        candidates.push({ phone: { $gte: ' ', $lt: '+' } }, { phone: { $gte: '-', $lt: '.' } });
+      } else {
+        candidates.push({ phone: { $gte: prefix + ' ', $lt: prefix + '.' } });
+      }
+    }
+    const separator = '[ ()-]*';
+    const match = new RegExp('^' + separator + '\\+' + separator + digits.split('').join(separator) + separator + '$');
+    const other = await collection.findOne({
+      license,
+      _id: { $ne: new ObjectId(excludeId) },
+      is_deleted: { $ne: true },
+      $or: candidates,
+      phone: match,
+    }, { projection: { _id: 1 }, collation: { locale: 'simple' } });
+    return !!other;
+  }
+
   /**
    * Find customer by phone
    */
@@ -760,9 +797,6 @@ class CustomerRepository extends BaseModel {
    */
   async getCustomerOutstandingReport(params) {
     try {
-      console.log('[CUSTOMER OUTSTANDING] ========== START ==========');
-      console.log('[CUSTOMER OUTSTANDING] Params:', params);
-
       const { branchIds, customerId, page = 1, limit = 5 } = params;
 
       const transactionCollection = await this.getCollection('transaction');
@@ -777,7 +811,6 @@ class CustomerRepository extends BaseModel {
             branchIdValues.push(new ObjectId(id));
           }
         });
-      console.log('[CUSTOMER OUTSTANDING] Branch IDs:', branchIdValues);
 
       const licenseValues = [];
       if (BaseModel.license) {
@@ -798,122 +831,28 @@ class CustomerRepository extends BaseModel {
         filters.$and.push({ customer_id: new ObjectId(customerId) });
       }
 
-      console.log('[CUSTOMER OUTSTANDING] Filters:', JSON.stringify(filters, null, 2));
-
-      // Check total and matching transactions
-      const totalTransactions = await transactionCollection.countDocuments({});
-      const matchingTransactions = await transactionCollection.countDocuments(filters);
-      console.log('[CUSTOMER OUTSTANDING] Total transactions:', totalTransactions);
-      console.log('[CUSTOMER OUTSTANDING] Matching transactions:', matchingTransactions);
-
-      // Calculate skip for pagination
-      const skip = Math.max(0, (page - 1) * limit);
-
-      // Aggregate transactions to get outstanding amounts
-      const transactionList = await transactionCollection
-        .aggregate([
-          { $match: filters },
-          {
-            $group: {
-              _id: { customer_id: '$customer_id', customer_name: '$customer_name' },
-              totalInAmount: { $sum: { $cond: [{ $eq: ['$type', 'in'] }, '$amount', 0] } },
-              totalOutAmount: { $sum: { $cond: [{ $eq: ['$type', 'out'] }, '$amount', 0] } },
-              totalPendingAmount: { $sum: '$pending' },
-            },
-          },
-          {
-            $addFields: {
-              totalAmountDue: { $subtract: ['$totalInAmount', '$totalOutAmount'] },
-            },
-          },
-          {
-            $addFields: {
-              due: {
-                $cond: [
-                  {
-                    $and: [{ $lt: ['$totalAmountDue', 0] }, { $gte: ['$totalPendingAmount', 0] }],
-                  },
-                  {
-                    $round: [{ $add: ['$totalPendingAmount', { $abs: '$totalAmountDue' }] }, 2],
-                  },
-                  {
-                    $round: ['$totalPendingAmount', 2],
-                  },
-                ],
-              },
-            },
-          },
-          {
-            $match: {
-              $or: [{ due: { $gt: 0 } }],
-            },
-          },
-          { $sort: { updated_date: -1 } },
-          { $skip: skip },
-          { $limit: limit },
-        ])
-        .toArray();
-
-      // Count total documents with same filters
-      const transactionCountList = await transactionCollection
-        .aggregate([
-          { $match: filters },
-          {
-            $group: {
-              _id: { customer_id: '$customer_id', customer_name: '$customer_name' },
-              totalInAmount: { $sum: { $cond: [{ $eq: ['$type', 'in'] }, '$amount', 0] } },
-              totalOutAmount: { $sum: { $cond: [{ $eq: ['$type', 'out'] }, '$amount', 0] } },
-              totalPendingAmount: { $sum: '$pending' },
-            },
-          },
-          {
-            $addFields: {
-              totalAmountDue: { $subtract: ['$totalInAmount', '$totalOutAmount'] },
-            },
-          },
-          {
-            $addFields: {
-              due: {
-                $cond: [
-                  {
-                    $and: [{ $lt: ['$totalAmountDue', 0] }, { $gte: ['$totalPendingAmount', 0] }],
-                  },
-                  {
-                    $round: [{ $add: ['$totalPendingAmount', { $abs: '$totalAmountDue' }] }, 2],
-                  },
-                  {
-                    $round: ['$totalPendingAmount', 2],
-                  },
-                ],
-              },
-            },
-          },
-          {
-            $match: {
-              $or: [{ due: { $gt: 0 } }],
-            },
-          },
-        ])
-        .toArray();
-
-      const total = transactionCountList.length;
-
-      console.log('[CUSTOMER OUTSTANDING] Results after aggregation:', transactionList.length);
-      console.log('[CUSTOMER OUTSTANDING] Total count:', total);
-      console.log(
-        '[CUSTOMER OUTSTANDING] Sample result:',
-        transactionList[0]
-          ? {
-              customer: transactionList[0]._id?.customer_name,
-              totalInAmount: transactionList[0].totalInAmount,
-              totalOutAmount: transactionList[0].totalOutAmount,
-              totalPendingAmount: transactionList[0].totalPendingAmount,
-              totalAmountDue: transactionList[0].totalAmountDue,
-              due: transactionList[0].due,
-            }
-          : 'No results'
-      );
-      console.log('[CUSTOMER OUTSTANDING] ========== END ==========');
+      // Keep customer identity stable across a rename and compute the
+      // complete balance before sorting, counting and taking a page.
+      const balances = [
+        ...require('../services/credit-exposure')(filters),
+        { $project: {
+          _id: { customer_id: '$_id', customer_name: '$name' },
+          totalInAmount: 1, totalOutAmount: 1, totalPendingAmount: '$due', receiptDue: 1,
+          totalAmountDue: { $subtract: ['$totalInAmount', '$totalOutAmount'] },
+        } },
+        { $addFields: { due: { $round: [{ $cond: [
+          { $and: [{ $lt: ['$totalAmountDue', 0] }, { $gte: ['$totalPendingAmount', 0] }] },
+          { $subtract: ['$totalPendingAmount', '$totalAmountDue'] },
+          '$totalPendingAmount',
+        ] }, 2] } } },
+        { $match: { due: { $gt: 0 } } },
+      ];
+      const transactionList = await transactionCollection.aggregate([
+        ...balances, { $sort: { due: -1, '_id.customer_id': 1 } },
+        { $skip: Math.max(0, (page - 1) * limit) }, { $limit: limit },
+      ]).toArray();
+      const [count] = await transactionCollection.aggregate([...balances, { $count: 'total' }]).toArray();
+      const total = count?.total || 0;
 
       // Format transaction data
       const transactionValues = transactionList.map((doc) => ({
@@ -923,6 +862,7 @@ class CustomerRepository extends BaseModel {
         debit: Math.round(doc.totalOutAmount * 100) / 100,
         wallet: Math.round(doc.totalAmountDue * 100) / 100,
         pending: Math.round(doc.totalPendingAmount * 100) / 100,
+        ...(doc.receiptDue > 0 ? { receipt_only_due: Math.round(doc.receiptDue * 100) / 100 } : {}),
         due: Math.round(doc.due * 100) / 100,
       }));
 

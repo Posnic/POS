@@ -1,10 +1,13 @@
 'use strict';
 
+function enabled(branch) {
+  return branch?.whatsapp_auto_receipt === true && branch.module_messaging_enable !== false;
+}
+
 // Called only by the first successful commit, never by saved-answer replay.
 function recipient(branch, sale, customer) {
   if (
-    branch?.whatsapp_auto_receipt !== true ||
-    branch.module_messaging_enable === false ||
+    !enabled(branch) ||
     sale.sale_process !== 'Add' ||
     sale.payment_status !== 'Paid' ||
     !sale.customer_id ||
@@ -27,7 +30,7 @@ async function deliver(branchId, saleId, number, phone) {
   const settings = await service.getSettings(branchId);
   if (!settings.whatsapp_enabled) return;
   const document = await require('./receipt-document.service').prepare(saleId, branchId, {
-    publish: settings.whatsapp_mode === 'cloud' || settings.whatsapp_transport === 'connector',
+    publish: require('./receipt-message').needsLink(settings),
     recipient: phone,
   });
   let text = 'Receipt ' + number;
@@ -39,4 +42,4 @@ async function deliver(branchId, saleId, number, phone) {
   if (!result.ok) console.warn('[sales] Automatic WhatsApp receipt failed. Check Message history.');
 }
 
-module.exports = { recipient, deliver };
+module.exports = { enabled, recipient, deliver };

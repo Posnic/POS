@@ -746,16 +746,14 @@
                                         <ul class="list-group">
                                             <li
                                                 class="list-group-item d-flex justify-content-between align-items-center">
-                                                <div class="input-group col-md-12">
+                                                <div class="w-100">
+                                                    <label for="tendered_amount" class="mb-1">
+                                                        <lang class="lang_tender">Tender</lang>
+                                                    </label>
                                                     <input type="text"
                                                         class="form-control border-control allow_decimal text-right"
-                                                        name="tendered_amount" id="tendered_amount" minlength="1"
+                                                        name="tendered_amount" id="tendered_amount" aria-describedby="tender_status" minlength="1"
                                                         maxlength="100" placeholder="" required>
-                                                    <div class="input-group-append">
-                                                        <span class="input-group-text" style="height:38px;">
-                                                            <lang class="lang_tender">Tender</lang>
-                                                        </span>
-                                                    </div>
                                                 </div>
                                             </li>
 
@@ -774,7 +772,7 @@
                                               must never look the same at a counter.
                                             -->
                                             <li class="list-group-item tender-status-row">
-                                                <div id="tender_status" class="tender-status"></div>
+                                                <div id="tender_status" class="tender-status" role="status" aria-atomic="true"></div>
                                             </li>
                                             <li
                                                 class="list-group-item d-flex justify-content-between align-items-center">
@@ -904,9 +902,10 @@
                                                 </div>
                                             </div>
 
+                                            <div class="text-center" id="collection-paid" hidden><lang class="lang_already_paid">Already paid</lang> · <bdi></bdi></div>
                                             <div class="row mt-3 mb-4 showhidDue">
                                                 <div class="col-lg-8 offset-md-2">
-                                                    <p class="font-weight-bold"><lang class="lang_due_2">Due :</lang> <span
+                                                    <p class="font-weight-bold"><lang class="lang_due_2">Due :</lang><lang class="lang_after_payment" hidden>After payment</lang> <span
                                                             class="display-currency"></span>&nbsp;<span
                                                             class="balanceDue font-18">0.00</span></p>
                                                 </div>
@@ -920,6 +919,7 @@
                                                     <label class="custom-control-label" for="wallet_balance"><lang class="lang_use_wallet">Use wallet
                                                         (</lang> <span class="display-currency"></span>&nbsp;<span
                                                             class="walletbalance"></span> )</label>
+                                                    <div id="wallet-review" role="status" hidden></div>
                                                 </div>
                                             </div>
                                             <div class="row mt-3 mb-4 showhidewalletamount" style="display:none;">
@@ -981,6 +981,7 @@
                                                     </div>
                                                 </div>
                                             </div>
+                                            <div id="sale-loyalty-result" role="status" aria-live="polite" hidden></div>
                                             <div class="row mt-3 mb-5">
                                                 <div class="col-md-12">
                                                     <!-- After a sale the cashier does one of two things: start the

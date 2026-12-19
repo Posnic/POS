@@ -162,6 +162,19 @@ describe('CreditService reminders', () => {
     return { customers, txn, settings, reminders };
   }
 
+  test('receipt-only debt cannot send or log a reminder, even in a mixed account', async () => {
+    const db = reminderDb();
+    const transaction = makeCollection([], [{ _id: new ObjectId(CUST), due: 40, receiptDue: 28 }]);
+    BaseModel.getDb = jest.fn().mockResolvedValue(makeDb({
+      customers: db.customers, transaction, credit_settings: db.settings, reminder_sends: db.reminders,
+    }));
+    const direct = await svc.sendReminder(CUST, { branchId: BRANCH });
+    expect(direct.data.sent).toBe(0);
+    const batch = await svc.runReminders(BRANCH);
+    expect(batch.data).toMatchObject({ total: 1, sent: 0, failed: 0, skipped: 1 });
+    expect(db.reminders._docs).toEqual([]);
+  });
+
   test('sendReminder sends and logs when the customer owes money', async () => {
     const db = reminderDb();
     BaseModel.getDb = jest.fn().mockResolvedValue(

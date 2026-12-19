@@ -3594,6 +3594,37 @@ html:not([data-theme]) .loadingSpinner::after {
 #sales_gst_breakdown { color:var(--theme-text-primary); margin-top:4px; }
 @media(max-width:480px) { .sales-search-toolbar { flex-wrap:wrap; } .sales-search-toolbar #sales_new_item_name { flex-basis:100%; } .sales-search-toolbar .sales-customer-entry { flex-basis:100%; } }
 
+.register_details_data .register-count-status:not(:empty) {
+    color: var(--theme-text-primary);
+    background: var(--theme-card-bg);
+    padding-block: .75rem;
+    overflow-wrap: anywhere;
+}
+.register_details_data .register-count-error {
+    border-inline-start: 4px solid currentColor;
+    padding-inline: .75rem;
+    margin-block-end: .5rem;
+}
+.register_details_data .register-count-error button {
+    display: block;
+    min-height: 44px;
+    max-width: 100%;
+    padding: .5rem .875rem;
+    margin-block-start: .625rem;
+    border: 1px solid currentColor;
+    border-radius: 6px;
+    background: var(--theme-card-bg);
+    color: var(--theme-text-primary);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+.register_details_data .register-count-error button:focus,
+.register_details_data #payment_tally_tbody a:focus-visible {
+    outline: 2px solid currentColor !important;
+    outline-offset: 2px;
+}
+
 /* Shared badge selector in the Classic customer toolbar and Modern cart. */
 :is(#classic-salesperson, #seller-selection) .seller-trigger {
     display: flex; align-items: center; gap: 6px; height: 38px; padding: 0 10px;

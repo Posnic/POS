@@ -10,7 +10,7 @@
   /* name, hash, acl [module, perm], keywords for matching */
   var PAGES = [
     ['New Sale', 'sales/new', ['sales', 'write'], 'bill billing pos sell tender'],
-    ['Sales History', 'sales', ['sales', 'read'], 'invoices orders list my sales sold by cashier payment filter'],
+    ['Sales History', 'sales', ['sales', 'read'], 'invoices orders list my sales sold by cashier payment filter receipt number outstanding balance amount due'],
     ['Sales Report', 'salereport', ['report', 'read'], 'graph analytics'],
     ['Items', 'items', ['item', 'read'], 'products stock inventory import export csv excel'],
     ['Add Item', 'items/new', ['item', 'write'], 'product create'],
@@ -49,6 +49,12 @@
 
   var ACTIONS = [
     {
+      name: 'Modern checkout', nameKey: 'lang_modern_checkout', group: 'Sales',
+      keywords: 'new look layout appearance classic modern sale',
+      visible: () => aclCan('sales', 'write') && !!PosnicPro.modernLayout?.available(),
+      run: () => PosnicPro.modernLayout.focus(),
+    },
+    {
       name: 'Keyboard shortcuts', group: 'Settings', keywords: 'key bindings hotkeys keyboard shortcuts cashier keytips F1 show hints',
       visible: () => typeof PosnicPro.showKeys === 'function',
       run: () => PosnicPro.showKeys(true),
@@ -85,7 +91,7 @@
     },
 
     {
-      name: 'Add customer to current sale', keywords: 'new customer client birthday F3',
+      name: 'Add customer to current sale', keywords: 'new customer client birthday date of birth dob checkout shopper F3',
       visible: function () { return location.hash === '#/sales/new' && aclCan('sales', 'write') && aclCan('customer', 'write'); },
       run: function () { hasher.setHash('sales/customers/new'); },
     },
@@ -400,6 +406,14 @@
       });
     }
     for (const hash of blocked) if (!permitted.has(hash)) list.delete(hash);
+    // Return items starts with choosing the original receipt. Never submit a
+    // return or assume the most recent sale belongs to the person searching.
+    const history = list.get('sales');
+    if (history && aclCan('sales','read') && aclCan('sales','write')) {
+      history.phrases = [...(history.phrases || []),
+        PosnicPro.i18n.t('lang_modern_return_items','Return items'), 'refund sale', 'return sale', 'cash refund',
+        'return by receipt number', 'find receipt for refund'];
+    }
     // A standalone document editor is distinct from saving the current cart.
     for (const [module, name] of [['quotes', 'New quotation'], ['invoices', 'New invoice']]) {
       if (list.has(module) && aclCan('sales', 'write') && !blocked.has(module + '/new')) {

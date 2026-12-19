@@ -2,7 +2,7 @@
 
 // Receipt files are generated from the current tenant's sale. Never accept a
 // caller-supplied file URL or filesystem path for a customer document.
-async function prepare(saleId, branchId, { publish = true, recipient } = {}) {
+async function prepare(saleId, branchId, { publish = true, recipient, revision } = {}) {
   const sales = require('./sale.service');
   const sale = await sales.getSaleForPdf(saleId);
   const saleBranch = sale && (sale.branch_id || sale.branch || sale.branchId);
@@ -16,7 +16,21 @@ async function prepare(saleId, branchId, { publish = true, recipient } = {}) {
   ) {
     throw new Error('The receipt recipient or payment status changed.');
   }
+  if (revision && revision !== require('./receipt-message').revision(sale))
+    throw new Error('Review this receipt again before sharing.');
   const branch = await sales.getBranchById(branchId);
+  if (recipient) {
+    // A second customer can opt into sharing an existing number without
+    // changing the original record. Verify both sides before rendering.
+    const CustomerRepository = require('../repositories/customer.repository');
+    const customers = new CustomerRepository();
+    const buyer = sale.customer_id && await customers.findById(sale.customer_id);
+    const current = require('./automatic-receipt').recipient(branch, sale, buyer);
+    if (!buyer || !current || current !== recipient)
+      throw new Error('The receipt recipient is no longer available.');
+    if (await customers.hasOtherReceiptRecipient(current, sale.customer_id))
+      throw new Error('The receipt recipient uses a shared phone.');
+  }
   const { PassThrough } = require('stream');
   const sink = new PassThrough();
   sink.setHeader = () => {};

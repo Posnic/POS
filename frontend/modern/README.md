@@ -1,0 +1,1330 @@
+# Modern checkout experiment
+
+Classic stays the default. Modern loads as a separate document from a clear New Sale screen.
+The host owns permitted page data, shortcut resolution, pricing preview, commit and safe navigation.
+Use the existing service for authoritative prices. The browser never calculates tax or discounts.
+Keep sale writes behind the application's authenticated controller in any integrated host.
+The component test connects directly to the service with a new disposable database.
+The signed-in test starts the actual application against a separate disposable shop and signs in
+through the built login page. It uses the existing item and customer APIs and POST /sales.
+The frontend asset build copies the review entry and its local dependencies. Only a test or
+development server with a designated POSNIC_MODERN_REVIEW_BRANCH can expose the review routes.
+The fixture sets this to its disposable branch. Production and cloud hosts keep Classic.
+The Sales command in universal search focuses the layout button. Selecting a result cannot
+change the preference. Layout stays local to the user, branch and device. Both layouts use the same local shortcut profile.
+Only the built-in key identifiers travel with the tab. Sale and stock records use the existing write and synchronization paths.
+The preview shares the controller's branch context and the sale service. Fixtures exercise
+eligible retail sales and branch-enabled tenders. No live settings or customer accounts are used.
+
+Run from the repository root after installing the root and API lockfiles, Electron, Chromium and a test MongoDB binary.
+
+    node --test frontend/modern/tests/foundation.test.mjs
+    node frontend/modern/tests/run.cjs
+    node frontend/modern/tests/run.cjs --electron
+
+With the built login and dashboard in frontend/public, exercise the signed-in flow.
+
+    node frontend/modern/tests/authenticated.cjs
+    node frontend/modern/tests/authenticated.cjs --electron
+    node frontend/modern/tests/authenticated.cjs --keyboard
+    node frontend/modern/tests/authenticated.cjs --touch
+    node frontend/modern/tests/authenticated.cjs --restricted
+    node frontend/modern/tests/authenticated.cjs --retry
+    node frontend/modern/tests/authenticated.cjs --recover
+    node frontend/modern/tests/authenticated.cjs --guard
+    node frontend/modern/tests/authenticated.cjs --profile
+    node frontend/modern/tests/authenticated.cjs --fixed
+    node frontend/modern/tests/authenticated.cjs --no-cash
+    node frontend/modern/tests/authenticated.cjs --repeat
+    node frontend/modern/tests/authenticated.cjs --email-settings
+    node frontend/modern/tests/authenticated.cjs --compact
+    node frontend/modern/tests/authenticated.cjs --compact --electron
+
+The compact layout keeps product selection and the current total together. View cart opens the
+same quantity, customer and payment controls used on wider tills. Back to products and F2
+restore product search. The compact test changes viewport during checkout and checks the
+cart after a direction change. It exercises a synthetic unload event without closing the till.
+
+The desktop layout uses the existing preload window bridge and the host's macOS control
+selectors. Only the title strip drags, with interactive controls explicitly excluded as in
+[Electron's window interaction guidance](https://www.electronjs.org/docs/latest/tutorial/custom-window-interactions).
+The Electron compact fixture uses the real preload with in-memory preference, theme, shop
+and window handlers. It checks requests and state transitions without moving a real window.
+Native window behavior, traffic lights and OS prompts require separate installed-client tests.
+
+The keyboard and touch modes cover the cart through confirmation after login. Touch uses simulated taps and typed input. Append --electron to each automated mode to repeat in an offscreen Electron window.
+
+For an interactive Chrome review, run the following and close the test window when finished.
+
+    node frontend/modern/tests/authenticated.cjs --preview
+
+Search for Croissant and press Enter. Increase the quantity to two.
+Use Alt+C to find Test customer, apply 10%, then press F9. Back out once before confirming.
+Classic is available when the draft is clear. The retry test simulates losing a successful
+reply and checks that the same submission identity returns the original sale.
+The fixture uses default shortcut bindings and a test currency. It does not package Electron,
+send receipts, print, exercise peripherals or connect to another till.
+
+Set PROOF to an existing local evidence directory to capture screenshots.
+Use a separate Node process for each run because the test sets the model context.
+
+## Matched walk-in comparison
+
+Set PROOF to a fresh local directory outside the repository. Run the cases sequentially on
+the same machine. Use either width (1024 or 1366) for either client. Append smoke for one
+repetition after warm-up while checking the environment.
+
+    node frontend/modern/tests/throughput.cjs classic chrome 1366
+    node frontend/modern/tests/throughput.cjs modern chrome 1366
+    node frontend/modern/tests/throughput.cjs modern electron 1024
+    node frontend/modern/tests/throughput.cjs classic electron 1024
+
+Each shop starts with 250 units per item and a saved Classic tender preference. Both layouts
+use the same search click, three typed letters at 140 ms per key, Enter, F9 and exact cash.
+Classic additionally requires New Sale after confirmation. The clock stops for each order
+when the cart is empty and focus is back in product search. A final order crossing the
+60-second boundary is reconciled but excluded from the count and latency percentiles.
+The JSON includes all requests made by fetch or XHR, HTTP errors, per-cycle timings and
+nearest-rank median and p95. The timed request log includes the last unfinished-at-cutoff
+cycle. Use the per-cycle request counts for completed orders. Screenshots are taken during
+warm-up only. These runs measure automated throughput in a local shop. They cannot establish
+human preference, scanner performance or installed desktop startup time.
+
+## Data boundaries
+
+Layout stays local to the cashier, shop and device because different tills can use different
+layouts. The existing theme state is independent. The preview writes no business data.
+Only the application sale controller commits on the issuing installation. Sales, items,
+customers and stocklogs already have branch lanes in api/src/sync/collections.json.
+The test introduces no new replicated collection or gateway/agent contract. Reconnection,
+other-till visibility, offline recovery and device-specific print handling remain unverified.
+
+## Design choices
+
+Native modules keep the first experiment independent of the dashboard lifecycle, with no runtime dependency,
+external fonts or additional licensing. Measure packaged startup and older supported engines before rollout.
+The layout uses the theme manager and shared variables. Layout selection has its own scoped local storage.
+The shell must check draft and tender state before changing layout, keep the current view if storage fails,
+and fall back to Classic if a required workflow is unavailable.
+
+The product grid keeps frequent items in reach, following [Square's item grid](https://api.squareup.com/help/gb/en/article/8334-set-up-item-grid).
+Keep the customer and order discount with the cart so their scope is visible during review,
+as in [Shopify POS](https://help.shopify.com/en/manual/sell-in-person/shopify-pos/process-sales-transaction).
+Check focus visibility and target size against [WCAG 2.2](https://www.w3.org/TR/WCAG22/).
+
+## Navigation contract
+
+Keep the original sales/new route and sales write gate. The existing item field maps to product search,
+customer selection moves to the top of the cart, quantity stays with each line, and payment opens a separate review.
+All other commands remain in Classic pending parity. Treat Features as a list of switches,
+Extensions as the installation and update surface, and Settings as the owning configuration routes.
+The registry is a candidate adapter for existing command and extension sources. It stores no settings values.
+Only authorized descriptors may enter menus and search. Re-evaluate eligibility at activation and enforce access on the server.
+Test scope changes, unregistration, alias conflicts, deep links, return focus and translated labels before integration.
+
+
+## New Sale shortcuts
+
+Open Keys or use Alt+/ to view the five actions available on the review till. F1 hints
+follow visible controls. Escape dismisses hints before it closes a dialog. During payment
+only the available Back shortcut is shown. No help or editing gesture submits a sale.
+Alt+Y targets the first quantity. Up and Down use the existing line controls and Enter
+returns to product search. The guide lets a cashier remap or reset a supported shortcut.
+The Classic universal search result Keyboard shortcuts still opens the full editor.
+
+The shared till-keys module reads the existing user and branch profile on this device.
+It checks reserved keys and assignments beyond the current page without showing
+restricted page names. These choices do not create business records or new sync lanes.
+The desktop and web asset build includes the same local scripts. Refresh Classic before
+opening Modern after upgrading an earlier review tab. Roll back by disabling the review
+entry after resolving open payments. The stored key assignments remain usable in Classic.
+
+The guide follows [modal focus guidance](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/)
+and [remappable character keys](https://www.w3.org/WAI/WCAG22/Understanding/character-key-shortcuts.html).
+[Store Commerce](https://learn.microsoft.com/en-us/dynamics365/commerce/get-started/whats-new-commerce-10-0-49)
+also exposes configurable transaction keys. Posnic retains its own shortcut assignments.
+
+## Barcode checkout
+
+On a clear review till, enter at least seven digits and press Enter for an exact barcode.
+Select Barcode for short or alphanumeric codes and submit with Find or Enter. Switch
+Barcode off for normal search. This transient switch does not change the shop's search
+preferences. Scanners that act like keyboards should send Enter. Camera support and
+scanners without a terminator still require their own checks.
+
+Use the existing branch catalog lookup with type barcode. Keep leading zeroes and
+alternate codes. A single match adds one unit. For a shared code the operator chooses
+the actual product or cancels. [Shopify POS also requires a choice for shared codes](https://help.shopify.com/en/manual/sell-in-person/hardware/barcode-printer/retail-barcode-labels).
+Queue subsequent submitted codes while a lookup runs and block payment and layout
+changes until resolution. A lookup only reads the catalog. Inventory hints are snapshots
+for the current standard unit. The sales service still validates and reserves stock when
+the sale is committed. No new replicated records or payment path are introduced.
+
+Run the following against the built assets with a fresh PROOF directory per batch.
+Append --electron for the offscreen desktop client. The desktop comparison enables the
+existing device autofocus option in both disposable shops. Classic mobile safe mode has
+no persistent autofocus. Use F2 there after choosing a product.
+
+    node frontend/modern/tests/authenticated.cjs --barcode
+    node frontend/modern/tests/authenticated.cjs --barcode-classic
+    node frontend/modern/tests/authenticated.cjs --barcode-touch-classic
+
+### Camera and device focus
+
+On supported secure web hosts the existing camera action (default Alt+B)
+opens a single-product scanner. A button press or shortcut is required.
+Video stays on the device. One distinct decoded value follows the same
+exact barcode lookup as manual input. Several codes ask for reframing.
+Cancel, page departure and teardown release the stream. Keyboard entry
+remains available after permission or detection failures. Electron blocks
+camera access by policy and omits this action. No new runtime package,
+route, camera permission, synced field or store is required.
+
+The layout handoff reads the existing device addSale preference. A snapshot
+in this tab for the signed-in user and branch lets Modern restore focus
+without mounting Classic. Explicit false keeps focus in Products on entry
+and after adding items. F2 still focuses search. Missing or unavailable
+preferences retain the original Modern search focus. Switching back leaves
+the device record intact. Device choices and camera frames do not sync.
+The existing keyboard settings destination remains in universal search.
+
+    node frontend/modern/tests/authenticated.cjs --camera
+    node frontend/modern/tests/authenticated.cjs --focus-off
+
+Repeat with --electron. The web fixture uses a canvas stream and stubbed
+detector. Check physical recognition, orientation, permissions and device
+performance separately. Design references include the
+[Loyverse scanner workflow](https://help.loyverse.com/help/barcodes-scanning-built-device),
+[BarcodeDetector availability](https://developer.mozilla.org/en-US/docs/Web/API/BarcodeDetector)
+and [media track cleanup](https://developer.mozilla.org/en-US/docs/Web/API/MediaStreamTrack/stop).
+
+### Selling units
+
+For configured products the shelf and scan queue open the same chooser.
+Cancel before selecting to leave the basket unchanged. One available unit
+can be chosen at a time. If a barcode matches several products, resolve the
+product first. The chooser shows the conversion and how many whole packs
+fit in the remaining stock. The
+[Lightspeed packaging example](https://x-series-support.lightspeedhq.com/hc/en-us/articles/25534211107611-Dividing-product-quantities-using-product-relationships)
+illustrates the need to distinguish a single, pack and case. Posnic uses
+its own product and base inventory with a stable line ID per chosen unit.
+
+Only the item, quantity, unit name and line identity are passed from each
+draft line into preview pricing. Use the authorized catalog and shared
+selling-units and sale services for conversion and price. The display
+balance is a snapshot. The sale service owns reservations. The Live-Order
+save hook retains existing line identities for later edits. Legacy records
+without IDs stay unchanged. The sales, stocklogs and items collections
+use their existing branch sync lanes. The confirmation journal stays on
+the originating device. Verify actual transport and downstream document
+and return handling before rollout.
+
+    node frontend/modern/tests/authenticated.cjs --units-classic
+    node frontend/modern/tests/authenticated.cjs --units
+    node frontend/modern/tests/authenticated.cjs --units-touch
+
+Use --electron for desktop. The touch fixture intentionally loses one
+successful confirmation and retries the same journal entry. These cases
+cover whole sales counts. Fractional entry and scale input remain separate.
+
+### Measured products
+
+Use the catalog's existing item_weight_machine_based flag for both search
+and exact scans. The cashier enters measured kg or explicitly uses the
+enabled desktop scale. A requested amount gives a target estimate. Changing
+the weight or an unstable reading invalidates the quote. A different actual
+amount requires a deliberate acceptance. Edit a cart line via its weight
+button or the configured quantity shortcut. Remove is separate so a small
+portion cannot turn into one whole unit when decreasing the quantity.
+
+The [Square weighed checkout example](https://squareup.com/help/us/en/article/6694-sell-items-by-weight)
+informed the manual and connected options. Posnic keeps its current kg,
+grams and tonnes conversions and three-decimal quantity limit. Only priced
+line previews from the sale service enable acceptance. Inventory is tracked
+in base units. The existing device bridge scopes stable monitoring to the
+open dialog and the branch setting must already be enabled. No configuration
+or automatic scale entry is enabled by this change. No weighing samples
+are stored or replicated. The same branch item, sale and stock log paths
+carry the catalog flag and final decimal quantity. The order journal remains
+device-local. Verify physical scale calibration, actual transport and
+downstream receipts and returns separately.
+
+    node frontend/modern/tests/authenticated.cjs --weight-classic
+    node frontend/modern/tests/authenticated.cjs --weight
+    node frontend/modern/tests/authenticated.cjs --weight-touch
+    node frontend/modern/tests/authenticated.cjs --weight-retry
+    node frontend/modern/tests/authenticated.cjs --electron --weight-scale
+
+The first three also run with --electron. The scale case uses simulated
+events through the production preload in a disposable host. The retry case
+injects a single pricing failure before any cash is taken.
+
+## Product families in New Sale
+
+Browse the same 48 shelf positions per request as Classic. The existing
+branch-filtered shelf response now includes the saved variant axis. No
+extra per-product requests, settings, routes or replicated fields. Search
+and exact barcode matches keep individual SKU identities. Choose a family
+with Enter or tap. Mouse hover previews the options without taking focus
+from search. Escape dismisses the preview. A second axis appears only for
+unambiguous pairs. Other labels stay together in a list. The selected
+child follows the existing unit, weight, stock and cash paths.
+
+[Loyverse variant selection](https://help.loyverse.com/help/how-use-variants-items)
+informed the family-to-option sequence. The
+[W3C guidance on hover content](https://www.w3.org/WAI/WCAG21/Understanding/content-on-hover-or-focus)
+informed dismissal, pointer travel and explicit activation. Classic now
+registers its existing delegated handlers when the first family renders,
+so keyboard access works before a click.
+
+    node frontend/modern/tests/authenticated.cjs --variant-classic
+    node frontend/modern/tests/authenticated.cjs --variant
+    node frontend/modern/tests/authenticated.cjs --variant-touch
+
+Repeat with --electron for the offscreen desktop host. Reconcile the
+selected item and its stock movement independently of its siblings.
+Existing sales, items and stocklogs remain branch scoped. No new sync
+lane or journal behavior. Resolve pending orders before turning off the
+review flag to return to Classic. Revert the Classic listener registration
+and catalog projection separately if necessary.
+
+## Optional quantity entry
+
+New Sale reads the signed-in branch’s existing `sales_ask_quantity` on
+entry. Only boolean true enables it. Keep the control in the sales
+settings page. No new routes, preference storage, feature switch or
+search destinations. Reopen the register after changing branch settings.
+A manual shelf, family or search selection prompts after any unit choice.
+An exact scan adds one and weighed items still require the weight flow.
+
+Type a quantity then use Enter or Classic’s Tab shortcut to add it. Esc
+cancels. The cart keeps the single-step controls beside the editable
+amount, informed by [Loyverse’s ticket controls](https://help.loyverse.com/help/make-sales).
+With the prompt enabled, Alt+Y opens the first line for replacement.
+Tab moves between controls when editing. The
+[W3C dialog pattern](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/)
+informed the initial focus, cancellation and focus restoration.
+
+The review endpoint checks the branch again, limits fractional input to
+three decimal places, and uses the existing unit conversion and sale
+service. All lines share the product’s base stock. Branch settings stay
+in the existing branches collection. Items, sales and stocklogs retain
+branch scope. No new sync transport, stored field or cross-device replay.
+Test actual offline restarts and other tills separately. To roll back,
+settle pending payments then disable the review flag. The original
+quantity setting and saved sales remain in place.
+
+    node frontend/modern/tests/authenticated.cjs --quantity-classic
+    node frontend/modern/tests/authenticated.cjs --quantity
+    node frontend/modern/tests/authenticated.cjs --quantity-touch
+    node frontend/modern/tests/run.cjs --quantity
+
+Run each with --electron for the offscreen desktop equivalent.
+
+## Customer creation in retail checkout
+
+Use Alt+C to find a customer. Add customer opens from the picker or the
+configured F3 binding, also listed in the shortcut guide. Both sales and
+customer write permissions are required. The existing Classic command
+“Add customer to current sale” stays on #/sales/customers/new. New Sale
+in the Modern review remains one page. Opening a command never submits
+the form. A cancelled selection leaves the cart and previous customer
+intact. Try the empty search to return to Walk-in.
+
+The [Loyverse customer flow](https://help.loyverse.com/help/sign-loyverses)
+informed the search-to-create path. [W3C form feedback guidance](https://www.w3.org/WAI/tutorials/forms/notifications/)
+informed the focused field, inline error and correction path. The branch
+owns the same checkout field list in both layouts. An empty list means
+name only. Null uses the default fields. The Classic default-customer
+lookup now reads this policy from branches, matching the settings writer.
+
+Immediate creation uses the review-only adapter, which checks branch and
+permissions, filters fields and delegates to the existing customer validator
+and controller. A lost reply offers lookup. Do not automatically resend an
+uncertain customer write. The separate “Save with this sale” choice is
+explicit. Edit the attached draft from the cart. Preview and submission
+recheck permission, field policy and matching customers. Modern marks a
+new-only request so a matching name found later cannot silently change the
+buyer. Select a saved customer or correct the highlighted field. Intentional
+phone sharing requires the explicit immediate form. A confirmed refusal
+before any sale write permits correction. An uncertain result still requires
+recovery with the original request ID. Keep the matching API until pending
+requests clear. Identity checks see records available locally and cannot
+guarantee uniqueness across simultaneously disconnected tills.
+Birth date and city require an immediate customer save. Birth date stays
+date-only on the customer record. Never put it into the sales journal.
+Full catalog customer editing, tax identities, groups and referral controls
+remain in Classic during this review.
+
+Existing branches settings and branch-scoped customers and sales use their
+current sync paths. No new collection, stored field or queue. Verify actual
+cross-till delivery and conflict recovery separately. Resolve pending sales
+before turning off review mode. Existing customer records remain saved.
+An immediate customer save persists even when the sale is abandoned.
+
+    node frontend/modern/tests/authenticated.cjs --customer-classic
+    node frontend/modern/tests/authenticated.cjs --customer-create
+    node frontend/modern/tests/authenticated.cjs --customer-touch
+    node frontend/modern/tests/authenticated.cjs --customer-defer
+    node frontend/modern/tests/authenticated.cjs --customer-defer-phone-touch
+    node frontend/modern/tests/authenticated.cjs --electron --customer-defer-race
+    node frontend/modern/tests/authenticated.cjs --customer-defer-name-race
+    node frontend/modern/tests/authenticated.cjs --customer-name
+    node frontend/modern/tests/authenticated.cjs --customer-lost
+    node frontend/modern/tests/authenticated.cjs --customer-denied
+    node frontend/modern/tests/run.cjs --customer
+
+Repeat with --electron for the disposable desktop host.
+
+## Order discounts and local manager approval
+
+New Sale keeps the discount with the cart. Enter an amount or use the percent
+button or suffix. The optional discount note uses the same discount_description
+as Classic. Clearing the discount clears the note. The cash review displays it
+separately from the amount due. This follows the existing Classic note behavior.
+There is no new required-reason preference.
+
+The API preview evaluates the cashier's discount_apply permission and
+discount_max_percent against the priced subtotal. The sale controller checks
+the same rule again at submission. The preview cannot grant approval.
+When required, the primary action and F9 open local approval for the displayed
+discount. Managers can use the existing PIN or card verification service.
+Cancel keeps the basket. Approval returns to review without taking payment.
+Repricing the cart discards approval. No PIN, card identifier or approval token
+belongs in a saved draft. Keep authorization in memory for the current quote.
+A failed confirmation still follows the existing order journal and sale key.
+
+The [Square discount guide](https://squareup.com/help/us/en/article/3955-create-and-manage-discounts)
+informed the explicit choice of amount or percentage and the separate
+authorization step. Posnic's server determines policy and amounts.
+
+Existing sales carry the note and amounts at branch scope. Existing user
+permissions and audit events keep their current ownership. No sync configuration
+changes. Cross-register delivery, branch-specific compliance, external business
+decisions, hardware readers and interrupted approval recovery after restart
+need separate verification. Use Classic for remote business approvals.
+
+    node frontend/modern/tests/authenticated.cjs --discount-cap
+    node frontend/modern/tests/authenticated.cjs --discount-pin
+    node frontend/modern/tests/authenticated.cjs --discount-card
+    node frontend/modern/tests/run.cjs --discount
+
+Repeat with --electron. The simulated decline in these tests is a fixture
+response. The subsequent approval goes through the actual service.
+
+## Per-unit discounts
+
+Classic opens the complete line editor from the row or its pencil. Modern
+keeps sale-only discount editing on the cart line when the branch's existing
+Quick Edit setting permits it. No catalog write, price override, tax editing
+or new shortcut is introduced. The [Shopify POS line discount guide](https://help.shopify.com/en/manual/sell-in-person/shopify-pos/discount-management/applying-discounts)
+illustrates why quantity matters. The label says per unit and the preview
+uses Posnic’s own tax and rounding engine.
+
+The service receives both existing inline values for an override. A zero
+pair clears the discount on this sale. Omitting both restores catalog
+rules, including any selling-unit factor. Quantity changes keep an explicit
+choice on that cart line. Existing sales and stock records retain branch
+scope. The branch setting and catalog are read only. No additional sync lanes
+or replicated approval credentials are needed. Cross-till recovery, other
+tax configurations and actual devices still require separate verification.
+
+For manual fixed discounts, the existing cap estimate counted the amount
+once even on a multi-unit line. Both the Classic guard and server now count
+all sold units. The legacy minimum of one for missing and fractional
+quantities is conservative. Percent limits retain the existing maximum
+percentage rule. A capped cashier may therefore see an approval prompt on
+a multi-unit sale that previously went through without one. The final
+controller check remains authoritative. Classic also initializes focus on
+the dialog's shown event to avoid a delayed price selection while typing.
+
+    node frontend/modern/tests/authenticated.cjs --line-classic
+    node frontend/modern/tests/authenticated.cjs --line-fixed
+    node frontend/modern/tests/authenticated.cjs --line-touch
+    node frontend/modern/tests/authenticated.cjs --line-tax
+    node frontend/modern/tests/authenticated.cjs --line-cap
+    node frontend/modern/tests/authenticated.cjs --line-off
+    node frontend/modern/tests/run.cjs --line
+
+Repeat with --electron for the isolated desktop host. The tax case exercises
+catalog restore, a per-unit override, an order percentage and whole currency
+rounding. The cap case cancels before payment.
+
+## Additional charges
+
+Classic’s Add charge entry, tax toggle and remove link live together in the
+Modern cart’s Add charge dialog. The existing custom_charges_enable branch
+preference must be explicitly true. There is no automatic fee. The cashier
+can add, edit or remove named amounts, preview the order total, apply the
+list or cancel it. Enter adds the current charge. Escape cancels the dialog.
+The list is cleared when the cart is emptied. Charge names and taxes are
+itemized at cash review. The [Square service charge guide](https://squareup.com/help/us/en/article/7625-get-started-with-service-charges)
+informed the separation between an optional charge and its tax.
+
+The editor gets the active branch’s current tax label, rate and calculated
+amounts together from the authenticated preview. The normalizer is shared
+with sale submission. Only preview can ask it to derive charge tax without a
+submitted snapshot. A fresh quote before the first charge-bearing payment
+catches changed totals. An uncertain payment retries its existing journal
+entry without repricing. The final sale service still validates the snapshot.
+
+Sales store the existing charges, source and tax snapshot at branch scope.
+No new setting or collection is added. The branches and grouptax collections
+are global in the sync manifest. A default tax still has to match the
+register branch and license. Stock and sales retain their existing branch
+lanes. Physical receipts, offline restart, another till, different national
+tax regimes, outlet rules and historical edits need their own checks.
+
+    node frontend/modern/tests/authenticated.cjs --charge-classic
+    node frontend/modern/tests/authenticated.cjs --charge-fixed
+    node frontend/modern/tests/authenticated.cjs --charge-touch
+    node frontend/modern/tests/authenticated.cjs --charge-net
+    node frontend/modern/tests/authenticated.cjs --charge-off
+    node frontend/modern/tests/authenticated.cjs --charge-foreign
+    node frontend/modern/tests/authenticated.cjs --charge-restricted
+    node frontend/modern/tests/authenticated.cjs --charge-stale
+    node frontend/modern/tests/authenticated.cjs --charge-lost
+    node frontend/modern/tests/run.cjs --charges
+
+Repeat with --electron. The fixed case injects a lost pricing response.
+The stale case changes the test shop’s rate during review. The lost case
+changes it after the test shop saves the sale but drops the response.
+
+### Coupon baseline for New Sale
+
+Run the Classic controls against a disposable shop before comparing a
+Modern coupon entry. Repeat each with --electron.
+
+    node frontend/modern/tests/authenticated.cjs --coupon-classic
+    node frontend/modern/tests/authenticated.cjs --coupon-stale
+    node frontend/modern/tests/authenticated.cjs --coupon-lost
+
+One active branch code reduces 40 to 36. The saved sale carries the
+validated code and discount. Reconciliation reads them back to record
+one redemption against the sale. The basis is the sum of priced lines
+before bill-level reductions, charges and rounding. Retry identity covers
+the submitted code. The server resolves a committed sale before checking
+the offer again, even when that sale used the last available redemption.
+A disabled offer must return the cashier to review without taking payment, spending the code or moving
+stock. The cashier can cancel payment, clear the code and review 40.
+
+The issuing API owns offers, usage limits and reversals. Only its
+connected clients share this ledger. An independent till cannot infer
+availability from a synchronized sale, including after reconnect.
+The existing branch sales lane carries the receipt data. Never spend a
+coupon again when importing a sale. No new Gateway or agent lane is
+required for this decision. Never reconstruct old missing redemptions
+from the difference between a subtotal and the amount paid.
+
+### Modern coupon review
+
+Classic’s coupon field maps to Add coupon beside Add charge in the cart.
+The control uses the existing marketing switch and sales write permission.
+Only an explicit true enables it here. Classic retains its older default.
+The [Square coupon example](https://js.squareup.com/help/us/en/article/5522-apply-rewards-to-purchases)
+illustrates checking an offer in the basket. The register shows both the
+discount and cash due before applying. A new check uses the shop’s own
+pricing after quantity, customer or discount changes. The expected discount
+is a comparison value in the local request journal, never pricing authority.
+
+Alt+7 opens Coupon code, following the shared, editable shortcut profile.
+F1 shows its current binding when the action is available. Personal offers
+can open the existing customer picker without clearing the typed code.
+Changing the customer checks the price again. The cashier still explicitly
+applies the offer and confirms payment. A rejected check on the cart leaves
+payment unavailable until the customer or offer is corrected.
+
+Classic may have a real database ID for its shared Walk-in Customer.
+The issuing API checks customer-bound and per-customer offers against a
+saved, non-deleted customer in the current license and branch. The existing
+walk-in name rule excludes the shared placeholder. A saved customer is
+required before applying a personal offer, including when a new contact
+would otherwise be created at payment. Other coupons still allow walk-ins.
+No new customer settings, records or sync lanes are introduced by validation.
+
+    node frontend/modern/tests/authenticated.cjs --coupon-buyer-classic
+    node frontend/modern/tests/authenticated.cjs --coupon-buyer
+    node frontend/modern/tests/authenticated.cjs --coupon-buyer-touch
+    node frontend/modern/tests/authenticated.cjs --coupon-bound
+    node frontend/modern/tests/run.cjs --coupon --customer
+    node frontend/modern/tests/authenticated.cjs --coupon-modern
+    node frontend/modern/tests/authenticated.cjs --coupon-touch
+    node frontend/modern/tests/authenticated.cjs --coupon-off
+    node frontend/modern/tests/authenticated.cjs --coupon-retry
+    node frontend/modern/tests/authenticated.cjs --coupon-changed
+    node frontend/modern/tests/authenticated.cjs --coupon-disabled
+    node frontend/modern/tests/authenticated.cjs --coupon-offline
+    node frontend/modern/tests/authenticated.cjs --coupon-race
+    node frontend/modern/tests/run.cjs --coupon
+
+Repeat with --electron. For isolated issuer tests run
+
+    node frontend/modern/tests/coupon-tills.cjs
+    node frontend/modern/tests/coupon-tills.cjs --workers
+    node frontend/modern/tests/coupon-tills.cjs --interrupt
+    node frontend/modern/tests/coupon-reservations.cjs
+
+The workers test sends two reviewed payments to separate API processes
+sharing an isolated issuing database. The interruption test stops one
+worker after the sale and before redemption, then retries the same sale
+after restart. The offline test disconnects before the last price check.
+No payment should be submitted until the cashier reconnects and confirms.
+
+Classic, Modern and online checkout queue by license and code locally.
+Across workers the issuing API conditionally reserves the coupon before
+final validation. Quotes stay read-only. An unbound reservation expires
+after two minutes. Binding the sale ID removes the expiry. The next checkout
+can finish a matching sale using its license, branch, ID, code and discount.
+The reservation token identifies one ledger row and guards one counter
+increment. Recovery never resubmits payment, inventory changes or printing.
+A conflicting or uncertain insert without matching proof keeps the code
+blocked for investigation. Check the original sale before retrying.
+
+Reservation state stays on the issuing installation with its local coupon
+ledger. Sales and inventory retain their existing branch sync paths. No
+Gateway or agent changes are needed for this local coordination. It cannot
+enforce a shared limit between independently disconnected issuers.
+
+For rollout or source rollback, drain checkout, reconcile bound reservations
+and update all issuer workers together. Switching to Classic leaves the
+shared API behavior in place. Keep broader rollout gated on mixed online
+and till traffic, sale edits, interrupted reversals, refunds and independent
+offline use.
+
+### Completing a sale with nothing due
+
+A fully discounted sale still needs an explicit checkout. F9 reviews the
+sale. Back keeps the basket. Complete sale confirms that no money is due.
+A charge or a changed offer can restore a positive balance, in which case
+the cashier reviews the revised amount before confirming cash. The cash
+review gate, manager approval and all other existing permissions still
+apply. A sale at zero remains a paid sale with zero collected and pending.
+
+[No-cost checkout](https://docs.stripe.com/payments/checkout/no-cost-orders)
+and [POS discount scopes](https://help.shopify.com/en/manual/sell-in-person/shopify-pos/discount-management/overview)
+informed the distinction between completing an order and collecting cash.
+Posnic continues to use the existing sale header calculation. Order discounts
+precede the coupon, which is capped at the remaining merchandise value.
+Charges and their taxes are then added to the payable total.
+
+In Classic, the coupon label and discount row follow the remaining amount
+when the cashier changes a fixed or percentage order discount. Clearing
+the order discount restores the validated offer. The discount row includes
+line savings and available bill savings, with the order discount shown
+separately. The signed-in Classic delivery test checks both amounts and
+the editor images before opening payment. No new sync fields are needed.
+
+A zero total can hide changed item prices. The API returns a comparison
+value for the server-priced lines, header and charges. The client checks
+again before the first submission and the issuer compares again before
+allocating a bill number. A mismatch returns the cart for review. The
+catalog page refreshes without moving focus. Unit prices in the cart
+come from the scoped quote. An uncertain response retries the same journal
+entry, including its original comparison value. Never take money on a retry.
+
+Deploy compatible API support before using this view. The comparison value
+stays in the local request journal and is excluded from the sale document.
+Existing branch sales, stock and issuer redemption paths stay in place.
+Modern submits the existing cash tender with amount zero for validation.
+Classic may omit the split-payment object. Check physical drawer, register,
+receipt, returns and downstream reporting before broader use.
+
+    node frontend/modern/tests/authenticated.cjs --coupon-zero-classic
+    node frontend/modern/tests/authenticated.cjs --coupon-zero-charge-classic
+    node frontend/modern/tests/authenticated.cjs --coupon-zero
+    node frontend/modern/tests/authenticated.cjs --coupon-zero-touch
+    node frontend/modern/tests/authenticated.cjs --coupon-zero-charge
+    node frontend/modern/tests/authenticated.cjs --coupon-zero-changed
+    node frontend/modern/tests/authenticated.cjs --coupon-zero-retry
+    node frontend/modern/tests/authenticated.cjs --line-zero
+    node frontend/modern/tests/authenticated.cjs --line-zero-order
+    node frontend/modern/tests/authenticated.cjs --line-zero-cap
+    node frontend/modern/tests/authenticated.cjs --line-zero-reprice
+    node frontend/modern/tests/authenticated.cjs --line-zero-submit
+    node frontend/modern/tests/run.cjs --zero-due
+
+Repeat with --electron for the desktop harness.
+
+## Staff tips in Classic
+
+The New Sale tip field sits beside the coupon. Workforce must be enabled
+and the branch must explicitly opt in to tips. Record a staff tip without
+changing the bill, or select Add to bill to collect the tip after tax,
+discounts and rounding. Keep tips separate from billed sales. For an item
+at 40 and a tip of 5, the sale and its merchandise payment remain 40.
+The payment breakdown records 45 cash only when the cashier collects it.
+A new fully paid sale including a tip requires an explicit tender breakdown.
+The seller report supports both current and historical seller ID formats.
+
+Run each case with and without the additional flag `--electron`.
+
+    node frontend/modern/tests/authenticated.cjs --tip-record-classic
+    node frontend/modern/tests/authenticated.cjs --tip-collect-classic
+    node frontend/modern/tests/authenticated.cjs --tip-off-classic
+    node frontend/modern/tests/authenticated.cjs --tip-parent-off-classic
+
+The issuing branch owns the saved sale. Its existing sales sync stream
+carries tip_amount and tip_in_total on that document. Other authorized
+tills should display the same breakdown after reconnect without collecting
+or declaring the tip again. No extra command or collection is needed.
+Previously discarded amounts cannot be inferred from the merchandise total.
+Verify Gateway and agent transport, payroll, register close, refunds and
+printed receipts before rollout. Upgrade the API before the clients.
+Retain the compatible schema and resolve open payments before any fallback.
+Live tender previews include the tip in the payable already. For saved
+sales, the receipt projection adds a collected tip once, keeping taxable
+sales and separate staff tips unchanged. The signed tests reload the
+saved sale and send two sets of 58 mm, 80 mm and A4 documents to an
+isolated test printer. This checks the rendered output and log amount.
+Physical printer output is still unverified.
+
+### Modern cash checkout with staff tips
+
+Classic New Sale's tip field maps to **Add tip** beside the bill actions
+after adding an item. The existing Sales write route and search entry
+stay unchanged. The branch must allow shifts and explicitly enable tips.
+Tab to the button, type a local amount or choose a preset. Escape cancels.
+A direct tip is the default. Only **Add to bill** changes the cash due.
+F9 opens review. A direct tip appears outside the bill arithmetic.
+
+Deploy the matching quote and sale service before enabling this client.
+Both paths use the same calculation after pricing. An incompatible quote
+stops checkout. The existing sale keeps merchandise revenue separate
+from the tip and cash collected. No new sync collection or setting is
+required. The authoritative shop and branch sale carries the tip fields
+through the existing sales lane. Other authorized tills should see the
+same sale without replaying a payment or printing again. Cross-device
+delivery, mixed tenders and payroll remain unverified. Resolve any
+uncertain submission using the same request before switching to Classic.
+For rollback restore the previous frontend bundle with a compatible API.
+
+After building assets, use an isolated test database and run
+`node frontend/modern/tests/authenticated.cjs --tip-collect` or substitute
+`--tip-record`, `--tip-touch`, `--tip-tax`, `--tip-coupon`, `--tip-zero`,
+`--tip-retry`, `--tip-offline`, `--tip-off`, `--tip-parent-off` or
+`--tip-disabled`. Run `node frontend/modern/tests/run.cjs --tips --coupon`
+for themes. Add `--electron` for desktop.
+
+### Classic loyalty baseline for New Sale
+
+Before changing the editor, verify the actual saved sale, customer and
+ledger together. In the isolated checkout fixture, run
+`node frontend/modern/tests/authenticated.cjs --loyalty-redeem-classic`.
+Repeat with `--loyalty-earn-classic` and `--loyalty-off-classic`, then
+with `--electron` for each. Each starts at 20 points. The test shop earns
+one point per 10 paid and redeems one point per currency unit. Spending
+five on a 40 item leaves 35 due and 18 points after earning three.
+Earning alone leaves 24 points. An unset programme leaves 20.
+
+The sale schema must retain both validated redemption fields. The
+existing post-sale hook reloads them to post the debit. Reject a debit
+if the priced bill cannot apply its full value. Historical records
+without these fields cannot establish how many points were requested.
+Do not infer a debit from the difference between subtotal and cash.
+
+This baseline covers one branch on a single API. The existing sales
+and customer collections are branch scoped. The ledger and programme
+configuration remain unresolved for independent installations. Replicating
+a sale must never run its spend or earn hooks again. Concurrent requests,
+interrupted ledger updates, reversals and cross-till authority need separate
+verification before enabling Modern redemption. If rolling back the API,
+stop redemption first and retain both fields and all ledger entries.
+
+### Two checkouts using one points balance
+
+Classic now includes the approved value with the requested points. The API
+recalculates the value from the branch rules, the accessible customer and
+the priced bill after coupon and manual discounts. A changed amount or an
+unavailable balance stops the sale. Cancel payment and clear points to
+refresh the balance before reviewing cash again. Deploy the API and Classic
+assets together. An older client cannot confirm a changed conversion rate.
+
+Run `node frontend/modern/tests/loyalty-tills.cjs --workers` for simultaneous
+Classic checkouts using separate API processes on one isolated database.
+Use `--stale` and `--rate` separately to change the balance or conversion
+rate during review. Both require explicit removal and a new confirmation.
+
+The issuing API owns `loyalty_checkouts`. It serializes redemption by
+customer ID on that database, including a customer shared with another
+authorized branch. An expired, unbound claim can be replaced. After binding
+the exact sale ID, the claim keeps the original award and ledger IDs.
+Retry the **same** saved request on the issuing database. The API verifies
+the stored sale, updates the balance and lifetime counters together, then
+fills missing ledger entries. The last redemption sale ID travels with the
+customer balance on its existing lane. Missing IDs on older customers are
+treated as an initial balance. The local claim never goes to the Gateway
+or agent. Do not replay payment, stock or points on another installation.
+
+Exercise the four interruption points with separate runs of
+`node frontend/modern/tests/loyalty-tills.cjs` using `--after-sale`,
+`--after-wallet`, `--after-debit` and `--after-earn`. The fixture changes
+the earn rate before retrying. Check for one paid sale, one stock movement,
+the original debit and award, and no remaining claim. Classic shows the
+posted amounts on completion and reports a pending adjustment separately.
+
+Do not clear bound claims on a timer. If the insert is uncertain, a legacy
+claim lacks a posting plan, or the wallet or sale no longer matches, reconcile
+before allowing another spend. Disable redemption and reconcile pending
+claims before rolling back the API. Keep older writers offline. Standalone
+earn failures, referrals, reversals, lost retries and conflicting writes
+on independent databases still need verification. Loyalty configuration
+and ledger replication remain unresolved. Keep redemption inside the isolated review until these checks pass.
+
+### Modern cash sale with loyalty
+
+Classic's points panel moves below the selected customer in Modern. Add
+merchandise and select an existing customer. Check the saving, apply points,
+then review the line and cash due. Change customers to clear the offer.
+No new route, preference, package, global shortcut or search destination.
+The Modern session remains isolated by branch, permission and review flag.
+Use Classic for all other workflows. A downgrade must preserve the journal
+and leave no outstanding payment or redemption before switching writers.
+
+The preview returns a balance only for customer readers in the selected
+branch with loyalty enabled. The shared sale service prices the request on
+the remaining merchandise. Preview has no claim or ledger writes. Confirm
+rechecks the selected value. An uncertain response retains the original
+request. If posting already finished, the matching sale, customer marker
+and scoped ledger supply the receipt without rerunning referral or award
+hooks. The balance shown is the balance after that sale.
+
+Run `node frontend/modern/tests/authenticated.cjs --loyalty-modern` and
+repeat with `--loyalty-earn`, `--loyalty-off`, `--loyalty-retry` and
+`--loyalty-changed`. Add `--electron` to each for desktop. Use
+`--loyalty-touch` for the smaller web view. The separate
+`node frontend/modern/tests/run.cjs --points` check uses a synthetic balance
+for visual testing. It exercises each live theme without submitting a sale.
+
+### Wallet payment on a new retail sale
+
+Classic's Use wallet checkbox maps to a payment choice in Modern's cash
+review, after choosing a saved customer. Selecting it allocates up to the
+total. Removing it or returning to the cart restores cash. Nothing is
+selected automatically. A wallet payment is a tender, never an order
+discount, loyalty redemption or customer debt. No new navigation destination
+or shortcut. The existing payment action and journal remain authoritative.
+
+The branch-scoped preview requires sales write and customer read access.
+It offers the cached balance only for accounts with partial payments
+enabled. The issuing API verifies the available amount against incoming
+less outgoing customer transactions, checks the reviewed total and split,
+then reserves funds before stock. The sale includes the Wallet allocation
+in its method breakdown. One linked outgoing entry records the debit and
+any unpaid remainder. The customer balance carries the latest wallet sale
+ID so an interrupted retry can recognize the original debit. Previous
+customers need no initial marker. Retry only the original request.
+
+The issuing installation owns wallet_checkouts. These reservations and
+their tokens must stay local. Unbound reviews can expire, but after binding
+to a sale the reservation must remain until its outcome is known. Customer
+and sale records use existing lanes. The transaction ledger still lacks
+a verified cross-installation authority. Do not enable across independent
+installations. Copying a reservation or replaying the debit on sync could
+spend money twice. No Gateway or agent changes in this review.
+
+Deploy neither side in isolation. An older client without an explicit
+wallet amount cannot authorize a debit. Before rollback stop wallet use,
+reconcile pending sales, wallet claims and transaction rows, then revert
+API and clients together. No release approval is implied. Test concurrent
+manual withdrawals and cancellations, offline reconciliation, registers,
+receipts, tips on the bill and correction flows before rollout.
+
+Use `node frontend/modern/tests/authenticated.cjs` with `--wallet-full`,
+`--wallet-part`, `--wallet-retry`, `--wallet-touch`, `--wallet-stale` or
+`--wallet-race`. Classic cases use `--wallet-full-classic`,
+`--wallet-part-classic`, `--wallet-credit-classic`, `--wallet-multi-classic`
+and `--wallet-full-multi-classic`. Add `--electron` for desktop.
+`node frontend/modern/tests/run.cjs --wallet` checks a synthetic split
+in every live preset and a custom RTL layout.
+
+### Credit checks on new sales
+
+An explicit partial or unpaid request for a saved customer uses the
+server-priced amount pending after duplicate lookup. An unavailable
+credit check stops a new debt before stock reservation. A paid bill
+does not need a ledger read for credit. The local checkout queue covers
+one API worker per license and customer, including shared customers.
+It does not coordinate other processes, offline tills or manual ledger
+changes. There are no new persisted fields or sync lanes. Sales, customers,
+branch credit settings and the transaction ledger retain their existing
+distribution. Cross-installation enforcement remains unverified.
+
+Run the authenticated fixture with `--wallet-limit-classic` to submit
+a stale total on a cash-only partial sale for a wallet customer. Confirm
+that 20 due against a limit of 19 leaves no sale or stock movement.
+`--wallet-credit-classic` checks the inclusive boundary with 15 from the
+wallet, 5 cash and 20 due. Before rolling back the API, stop accepting
+new credit and reconcile outstanding submissions against ledger entries.
+Changing layouts alone does not change the API check.
+
+### Pay later in Modern New Sale
+
+For a saved branch customer who accepts partial payments, a cashier with
+customer read access can choose Review payment options, then Pay later.
+Enter cash taken today, including zero. A selected wallet contributes
+separately. The confirmation shows the remaining debt. Pay in full and
+Back cancel the staged credit amount. Walk-ins, accounts without partial
+payments and tips collected on the bill stay out of this flow. Cash
+availability remains a prerequisite for this review slice.
+
+The existing sale request carries the reviewed balance in `credit_due`.
+The local request journal retains the exact tender for a retry. It must
+never sync as a new payment. The API checks the current customer, payment
+breakdown, credit limit and server price. Only the existing sale, scoped
+transaction ledger, stock and any explicit wallet debit are authoritative.
+A retry with a missing ledger entry stays unresolved for reconciliation.
+Do not recreate debt for a previously settled bill. Keep client and API
+together. Before rollback reconcile pending submissions and stop new credit
+sales. Independent tills, disconnected sales, manual changes, reversals,
+registers and receipts still need reconciliation tests.
+
+Use the authenticated harness with `--wallet-debt`, `--wallet-debt-unpaid`,
+`--wallet-debt-touch`, `--wallet-debt-limit` or `--wallet-debt-retry`.
+Run `node frontend/modern/tests/run.cjs --debt` for synthetic dialog
+theme checks. Add `--electron` to each command for the desktop host.
+
+### Classic hold baseline for the Modern adapter
+
+F4 on New Sale sends a hold to the existing sales service. A held bill
+reserves inventory. It is unpaid, has the full amount still due and has
+collected zero. It does not post a customer debt. Parked opens the
+existing sale by document ID. F2 and F9 use the cashier's configured keys
+only after the matching hold loads. The checkout edits that sale. It
+must not create a second sale or reserve the same quantity twice.
+
+Run the authenticated harness with `--hold-classic` and
+`--hold-credit-classic`, adding `--electron` for the desktop host.
+These cases settle the original quantity. They do not prove changed
+quantity, cleared holds, concurrent resume, cancellation or offline
+recovery. Existing holds are not rewritten. Sales and inventory keep
+their existing scopes and lanes. No new setting or collection. Verify
+the originating till, another authorized till and reconnection before
+rollout. An unresolved hold must never retry through a normal sale POST.
+
+### Modern hold and interrupted response
+
+In the designated review branch, F4 or Hold opens the stock reservation
+review. Back and Escape keep the cart. Confirmation uses a fresh journal
+identity, separate from the sale's cash request. The issuing API checks
+the reviewed amount before reservation. Expired reviews require another
+confirmation. The existing journal and Classic recovery panel resend
+`hold_request: true` to `sales/hold`. The sale endpoint rejects this
+marker. An unknown outcome keeps the original request until confirmed
+or explicitly rejected as not saved. Do not retry an unresolved hold
+through older clients. Reconcile pending holds before API rollback.
+
+Parked uses the existing branch-scoped list of up to 20 recent holds.
+The button is disabled while the cart or customer is active. Users with
+sales read and write access can review the saved lines and collect exact
+cash on eligible unpaid retail holds. Edit in Classic opens the existing
+hold route. The layout preference remains unchanged. Native cancellation,
+re-holding and full list search remain open. Apply coupons, points, staff tips and approval-required discounts
+at settlement. Customers staged for creation must be saved separately
+before holding. The request
+identity stays on the existing sale and pending retries stay device-local.
+
+Test using `--hold-modern`, `--hold-retry`, `--hold-reload` or
+`--hold-touch` with the authenticated harness. The reload case deliberately
+loses a successful reply, reopens the till and retries through Classic.
+Use `node frontend/modern/tests/run.cjs --hold` for theme checks.
+
+### Collect cash on a parked sale
+
+Both preview endpoints enforce the isolated shop and branch context.
+The server reconstructs the edit from the stored sale. The sale service
+checks pricing and rejects unreviewed quantity or total changes. Its conditional save
+requires the entire reviewed sale plus the exact edit lease when acquired.
+The existing sales record gains an optional hold_settlement_id identifying
+the actor, request, reviewed revision, sale and amount. It allows recovery
+without changing the original hold key or deducting stock again. Keep this
+field on the existing sales sync lane. No new collection or replay worker.
+Independent offline tills can still conflict. Delivery and reconciliation
+on those installations need verification before rollout.
+
+Classic recovery posts unresolved settlements to the same preview endpoint.
+Keep it available until pending requests are reconciled. Switching back to
+Classic leaves existing bills and their receipts intact.
+
+Run the authenticated harness with --hold-settle, --hold-change,
+--hold-change-write, --hold-settle-touch, --hold-settle-retry and
+--hold-settle-reload. Use run.cjs --resume for theme checks.
+
+### Quantity changes through Edit in Classic
+
+The existing hold reserves its stock when parked. Editing the on-screen
+quantity leaves that reservation alone until the cashier updates the sale.
+F4 is unavailable on the resumed route. The sale service compares the old
+and new sums in base units per product. For a tracked product without
+negative stock, the existing atomic inventory deduction must accept the
+increase before payment can be recorded. A shortage keeps the original
+sale unpaid. Reduce the quantity and review the new total before paying.
+Reductions return stock after the sale update.
+
+The existing inventory repository and sales outbox keep their sync roles.
+No new fields or collections are required. A lost database acknowledgement
+during save needs reconciliation before releasing stock. Do not assume an
+unknown result means a failed sale. Cross-installation conflicts and crash
+recovery during stock movement remain open.
+
+Run the authenticated harness with --hold-increase-classic,
+--hold-decrease-classic and --hold-short-classic. The last case simulates
+another counter taking stock while the payment dialog is open.
+
+### Change quantities in Modern
+
+Parked → Resume sale → Change quantities opens the saved lines for editing.
+Use the locale's decimal separator. The existing quantity rules allow up
+to three decimal places and require whole numbers for whole units.
+Cancel returns to the previous review. Discard changes restores the original
+hold. Other changes still use Edit in Classic on the original review.
+
+The held review accepts a quantity per existing line and the original
+revision. The trusted sale service prices an Edit without acquiring a lease
+or writing stock. The review checks available stock plus the quantity already
+reserved. Confirmation rechecks the revision, priced lines, header and amount,
+then uses the shared stock guard. If stock runs short, the editor reopens.
+Check any cash already received before confirming a corrected total.
+
+The request journal is device-local and stores reviewed quantities and
+pricing identity alongside the sale revision. The existing receipt field
+binds all of them to the original request. No new sync fields. Keep the
+current review API and recovery routes available until all payments have
+been reconciled. Unchanged settlements remain compatible with earlier
+requests. A Classic rollback requires resolving pending edited bills first.
+
+Authenticated cases include --hold-settle-edit, --hold-settle-edit-down,
+--hold-settle-edit-touch, --hold-settle-edit-short, --hold-settle-edit-retry
+and --hold-settle-edit-reload. Theme and keyboard checks use --resume.
+
+### Clear the parked list
+
+Modern follows Classic's sales write permission. On an empty cart open
+Parked, then Clear list. The list shows the most recent 20 holds. Review
+shows the branch and total number of visible holds, including older rows.
+Keep list has initial focus. Clearing hides holds from Parked and Recent
+sales for the branch. It does not release stock, reverse payments, void
+bills or delete sales. There is no undo in either layout.
+
+The server reviews visible IDs and update timestamps in the signed-in
+branch. Confirmation checks that revision, cashier and tenant before
+writing visibility markers for the matched IDs. A change detected before
+writing requires another review. Arrivals after the check are outside
+the write set. The client refreshes after an uncertain result without
+replaying the command. A partial batch failure can leave some holds hidden.
+Review the remaining count before another confirmation.
+
+Markers retain the existing per-sale ID and branch and tenant metadata in
+the settings sync lane. No additional sync collection or business field.
+Switching layouts leaves these shared markers intact. Deploy the API
+support before enabling the Modern action. Resolve pending requests and
+disable the preview before rolling back the API.
+
+Use --hold-clear-classic, --hold-clear, --hold-clear-touch and
+--hold-clear-lost in the authenticated harness. Run run.cjs --clear-list
+for theme checks and api/tests/bharat-sync.integration.cjs with an
+authorized companion checkout for isolated two-till sync verification.
+
+### Protecting parked stock during deletion
+
+Generic sale cancellation and bulk hard deletion now return a conflict for
+a parked sale. Deselect the hold before deleting unrelated sales. The
+repository checks the selection before taking leases, posting change logs,
+creating backups or changing balances. The separate synthetic clean-start
+protocol is unchanged. Keep the API guard when switching layouts.
+
+For a new hold, the API records hold_initial_reservations on the sale for
+each item successfully reserved before insertion. Quantities are in base
+stock units and combined by item ID. Untracked products, negative-stock
+deductions made after insertion and older sales have no such evidence.
+Editing and settlement preserve the original record. Do not backfill it
+from current product flags or optional stock logs. It cannot establish
+the remaining balance after edits or authorize a stock reversal.
+
+Existing branch-scoped sales sync carries the record to other tills as
+history only. It never instructs a receiver to change inventory. No new
+collection, worker or client setting is required. Roll out server support
+before relying on the record. An older server can omit it and lacks the
+guard. Run --hold-delete-guard with the authenticated harness, then
+--hold-settle-edit to check payment and the retained original reservation.
+Explicit release of reserved stock still needs a separate reconciled flow.
+
+### Verified register sessions in Modern
+
+On an isolated review branch, open or resume the shift explicitly during
+normal login. New Sale can then switch to Modern. The header shows the till
+and shop, and cash review repeats the till name. On compact screens the till
+takes priority. Cash Register setup, close and reporting remain in Classic.
+
+The context endpoint checks the requested shift against the authenticated
+cashier, branch, shop, device and open status. It never claims a device.
+The client binds a sale, hold or settlement to the same session in the
+existing local order journal. Pricing uses read-only register validation.
+The normal sale service checks ownership again before changing stock or
+collecting a payment. A transferred shift refuses a new settlement. Resume shift offers a
+separate confirmation. Back and Escape preserve the other device's lock.
+Resume here uses the existing register open audit and requires the exact
+open shift, branch, cashier and shop. A closed or replaced shift cannot
+create a second opening float. Review and confirm payment separately.
+The register-resume API is internal to this contextual recovery action.
+There is no new navigation destination. A completed payment can return
+its original receipt on a retry.
+Only an explicit refusal for the matching attempt permits a new payment
+identity. Never collect again to repair a missing register entry.
+
+A branch with registers disabled ignores a cached drawer. With registers
+enabled and no verified shift, stay in Classic. No new store, sync lane,
+menu or shortcut is introduced. Both layouts use the same branch-scoped
+sales and cashregister records. Keep the updated API during UI rollback
+until all pending sale and hold confirmations have been reconciled.
+
+Use --hold-shift-cash, --hold-shift-transfer, --hold-settle-edit-shift,
+--hold-settle-edit-shift-touch, --hold-settle-edit-shift-stale,
+--hold-settle-edit-shift-resume and --hold-settle-edit-shift-retry in
+the authenticated harness. Register-enabled Classic cases still open and
+resume through login. Run run.cjs --resume for long labels, focus and themes.
+For a one-minute synthetic shift, set PROOF to a fresh output folder and
+run `node frontend/modern/tests/throughput.cjs classic chrome 1366 register`
+and repeat with modern. Use electron and 1024 for the desktop comparison.
+The audit includes warmup and any sale finishing beyond the minute.
+
+After a confirmed sale, both layouts show the sale total and the receipt
+number returned by the API, including after a successful retry. The number
+has its own left-to-right line. Do not substitute a database ID if it is
+absent. Only an outstanding sale preselects a number in Take payment.
+The confirmation is transient and adds no storage or sync behavior.
+
+## Drawer and automatic receipts
+
+The Sales header drawer control is available on a configured desktop
+with manual opening enabled and permission for no-sale opening. Modern
+rechecks the cashier, branch, register and grant before the manual IPC.
+Classic and its command palette now respect that same POS action grant.
+The existing hardware manager rechecks the device configuration.
+
+After confirmed retail checkout or settlement of a parked sale, pass the
+stable sale ID to the desktop drawer service. Its existing claim file is
+written before the command, independently of printing. This follows the
+existing device option for every completed sale, including noncash tenders.
+Parking, collecting another installment, or reprinting does not trigger it.
+Automatic opening stays off unless explicitly configured. An uncertain
+pulse must be checked at the till. Never repeat a payment for a hardware
+problem.
+
+Only the existing true printall setting requests automatic output. For a
+permitted saved receipt, the shared designer handles the configured copies,
+paper and destinations. An interrupted duplicate response requires checking
+the printer and using the manual copy action if needed. A failed batch
+does not automatically resend earlier copies. The host's drawer claims,
+printer configuration and commands stay device-local. The API returns the
+existing receipt number, print preference and duplicate indicator when
+settling a hold. No additional business fields, sync lanes or replay across
+tills. Roll out matching review API first. Resolve pending sales and check
+the devices before switching back to Classic.
+
+The Electron fixture uses a real preload and the local drawer claim service
+with a fake pulse adapter and test printer targets. Run --electron with
+--compact, --retry, --touch, --hold-settle-touch, --discount-cap,
+--hold-shift-split-card, --wallet-split and --wallet-debt-balance-split-touch-ar.
+Use --touch in Chrome for the browser auto-print dialog simulation.
+
+## Preview a saved sale
+
+Use Receipt preview on the last confirmation before starting the next cart.
+The isolated review API requires the current outlet and register, sales
+read and write access, and the existing POS reprint permission. It reads a
+live Add or Edit snapshot in the current license and branch. It does not
+look up deleted sales. Close with Escape to return to the preview button.
+
+The receipt is the latest projection of the saved record. The preview
+loads the shared Classic receipt designer, payment summary, label and
+barcode helpers from the local build on demand. For branches without
+designer layouts it uses the designer's migration defaults. Legacy custom
+HTML, external images and physical printer output still require separate
+checks. A failed read can be retried without sending another payment.
+Closing clears preview data. Classic remains available for printing and
+receipt management.
+
+### Print a copy or save a local PDF
+
+Reopen access and fetch the saved document again before sending. Changes
+to the displayed receipt or selected output stop submission for review.
+The browser uses the shared asset waiter, receipt designer and print dialog.
+Closing the dialog cannot establish paper delivery. Desktop offers matching
+sales targets with configured copies and an explicit single-file PDF route.
+Select one destination per request. Never send a sheet to the roll printer
+by substitution. Check the printer before retrying an interrupted job.
+Zoom only changes the screen. No automatic retry, payment, stock movement,
+drawer pulse, preference write or customer delivery belongs to this action.
+
+The existing desktop printer bridge owns submission and local receipt logs.
+Output, device profiles and PDF files remain local. Do not sync or replay
+them on another till. No new shared collection or sale fields. The fixture
+uses real Electron preload calls to isolated test queues and generates an
+A4 document using Chromium. It does not exercise physical delivery, the OS
+file picker, or a packaged installation. Run the Windows spooler, document
+settings, receipt layout, browser asset and desktop PDF suites as well.
+
+Verify with authenticated.cjs modes --keyboard, --compact, --electron
+--retry, --wallet-debt-balance-split-touch-ar and --discount-cap.
+Deploy the matching review API first. Older clients ignore its capability.
+Without that capability the optional preview stays hidden.
+
+## Take payment on an issued retail receipt
+
+From a clear New Sale, use Take payment to look up the full receipt number.
+The original till must have the customer debit and, for a register sale, the
+same open drawer. Both sales read and write access are required. The current
+review supports two-decimal branches and eligible retail receipts. The
+amount starts at the unpaid balance. Enter only the amount received now.
+Other payment methods records payments already taken when the branch has
+enabled them. It never starts a terminal transaction. Check the cash portion
+and the remaining balance, then confirm once.
+
+A ₹40 bill with ₹12 paid has ₹28 outstanding. Enter ₹10.10 and allocate
+₹6.25 to Card. This records ₹3.85 more cash and leaves ₹17.90. Another
+₹7.89 cash leaves ₹10.01. Paying that remainder closes the same bill with
+₹33.75 cash and ₹6.25 card. No additional stock movement should appear.
+
+The API must support the partial review before the amount field appears.
+The receipt revision binds the sale, debit, drawer entry and device. A
+partial confirmation uses the amount received as the journal total and a
+distinct revision so an earlier API cannot interpret it as full settlement.
+Keep the updated API through a UI rollback until pending entries have been
+reconciled. For a missing confirmation, check the same payment or reload
+into Classic recovery. Never collect again to repair a ledger or drawer.
+
+Each confirmed intermediate payment appends one balance_installments entry
+to the original sale, with its amount, remaining balance, methods, timestamp
+and opaque request and receipt references. Missing history means no recorded
+installments. Final collection retains balance_collection_id. Retrying an
+older receipt cannot restore an earlier debit. Neither field triggers a
+payment when received through sync. The existing branch sales lane carries
+the receipt and the cashregister lane carries the updated drawer. Keep
+transaction rows and the pending order journal at the issuing installation.
+No new Gateway or agent lane is required.
+
+Use the authenticated harness with --wallet-debt-balance-split-part,
+--wallet-debt-balance-split-part-touch, --wallet-debt-balance-split-part-retry
+and --wallet-debt-balance-split-part-reload. For desktop add --electron.
+The isolated sync integration checks receipt history and outstanding totals
+before and after reconnect, repeated pulls and final settlement.
+
+## Sales Team at checkout
+
+The current branch must explicitly enable Sales Team. Existing Manage → Sales
+Team links and permissions stay in Classic. Modern places Seller below Customer
+in the cart. Type a short code there, select a person or scan a PNSELL1 badge
+in item search. The shared picker queries the authorized branch directory.
+No roster, incentive or access configuration is copied into the cart.
+
+The reviewed seller travels with the sale or hold command and the existing
+order journal. The sale API resolves it again. After success the next cart
+uses the branch default. Held review shows the saved name and verifies that
+the code still belongs to the same active person at settlement. If the rule
+now requires a seller, correct an unassigned hold in Classic. Later balance
+collections preserve the original seller even after deactivation.
+
+Ship the API and the matching web assets together. Sales Team uses the
+existing settings and sales sync lanes documented in docs/SALES_TEAM.md.
+Never replay a payment or replicate a local journal to assign credit.
+Return to Classic after pending confirmations are resolved. Use the isolated
+sales-team.cjs browser test and authenticated.cjs with --hold-settle-edit-seller,
+--wallet-debt-balance-split-seller-touch or --wallet-debt-balance-split-seller-retry.
+
+### Automatic receipt compatibility
+
+Modern reads the branch receipt opt-in at checkout startup. Existing customer
+lookup and immediate creation retain a selected number only for that opt-in.
+Deferred creation still uses the customer fields configured for checkout.
+The sale service remains responsible for first-commit eligibility. Before PDF
+generation the API verifies the paid sale, live branch policy, customer access
+and current number. It also checks for another active customer using the same
+international number in this tenant, including legacy punctuation. This runs
+outside the payment response. A nonunique license and phone index is built
+on first use per database. A failed index build falls back to the same query.
+The query bounds the first possible separator without changing stored phone
+numbers. Shops with many identically formatted legacy prefixes may still
+scan many keys. Manual PDF preview is independent.
+
+Run node --test api/tests/unit/services/receipt-contact.integration.cjs with
+POSNIC_CONTACT_BENCH=1 for a local 100,000-contact comparison of the previous
+query and current implementation. It measures the first call separately,
+then 20 warm reads. The dataset uses 10% spaced international numbers.
+Indexes are local database infrastructure. No sync field, backfill or new
+Gateway or agent lane is required. Existing sync updates and tombstones are
+checked at read time. Never queue contact scans or sends for other tills.
+
+Use the paired API first. Existing customers and sales carry the number via
+their existing sync lanes. There is no new replicated command. Never replay
+messages on sync, receipt reprint, layout change or saved-answer recovery.
+An interrupted send has no automatic retry here. Check message history before
+manual follow-up. Reconcile any pending sale before returning to Classic.
+
+For an isolated verification set POSNIC_TEST_RECEIPT to on, off, disabled,
+shared or duplicate when running modern/tests/authenticated.cjs --keyboard.
+Use on with --electron --retry or --customer-touch for recovery and entry.
+The fixture replaces messaging settings and transmission with local test
+functions before enabling the synthetic shop. It captures PDF bytes in memory.
+No live provider, link publication or physical delivery is tested.
+
+### Manual WhatsApp receipt
+
+Open a saved sale's Receipt preview, then WhatsApp Receipt. Classic keeps its
+receipt action. This is an action within the reviewed sale, with no global
+send command or new setting. The Modern offer requires branch whatsapp_receipt,
+messaging enabled, an enabled sender, sales read/write, receipt reprinting and
+the explicit send_whatsapp grant or existing installation owner authority.
+Automatic receipts remain a separate preference. Enter an international number
+and review the message, including any edits after expanding a template.
+A linked phone uses the invoice PDF attachment. Cloud and connector senders
+require a shareable invoice link. Preview paper size does not change that PDF.
+The server rechecks scope, shift, snapshot and delivery mode before preparation.
+A changed receipt needs a fresh review. A lost reply never triggers a resend.
+Check the dispatching server's message history before any manual follow-up.
+
+Use the paired API before the web assets. Old API responses omit the action.
+Returning to Classic discards the ephemeral draft. No DB migration. Existing
+sales and branch flags keep their sync lanes. Templates are read from the
+connected API. Sender secrets, message history and connector commands stay
+with that authority. No new queued work on a second till or on reconnect.
+Live provider delivery and independent offline template availability remain
+unverified. Run authenticated.cjs with POSNIC_TEST_SHARE set to on, off,
+restricted, changed, queued or lost. These isolated runs use local PDFs and a
+test sender only. Do not combine this mode with POSNIC_TEST_RECEIPT.
+
+### Cash returns from the sale confirmation
+
+After a confirmed cash payment, **Return items** opens the saved receipt in
+the active branch. Choose quantities, review the amount, then record the
+refund. The server checks the receipt again under the existing return lock.
+A cashier without direct refund permission must request manager approval.
+A lost response offers a history check. Checking history never submits
+another refund. Review unresolved inventory or register markers separately.
+
+Classic Sales history retains the existing return route. All search phrases
+“return items”, “return sale” and “cash refund” take permitted users to Sales
+history to choose the original bill. The contextual Modern action has no
+standalone URL. From an empty Modern cart choose **Returns** and enter the
+full receipt number, with or without #. A missing or ambiguous match stays
+in lookup. Only a unique receipt in the active branch can open review.
+Electronic refunds and complex tenders still need further work.
+
+Cash refunds reduce both net sales and cash in the verified open drawer.
+A refund from a different shift adds a negative movement linked to its
+receipt and refund. It leaves the previous session unchanged and does not
+count as a new sale. Deploy compatible register readers everywhere before
+enabling those writes. An older reader may ignore a negative movement.
+Keep compatible readers during rollback. Reconcile any flagged drawer
+against the saved return before closing it.
+
+Use the matched API and assets. The Modern action depends on the review
+capability in the session. Reverting layout keeps the same saved returns.
+No added sync lane. The original installation writes the sale, stock movement
+and register through the shared writer. Other authorized tills receive these
+facts through existing lanes. Never replicate approval credentials or replay
+the refund on reconnect. Simultaneous offline returns remain unverified.
+
+Run authenticated.cjs with POSNIC_TEST_RETURN set to modern, manager, card,
+lost, reload, shift, previous or classic in isolated local fixtures. Use --keyboard for Chrome and
+--electron --compact for the touch viewport. Manager and card scenarios first
+simulate a declined response, then use a local fixture manager.

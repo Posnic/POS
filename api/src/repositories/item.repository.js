@@ -3099,6 +3099,7 @@ class ItemRepository extends BaseModel {
               itemid: 1,
               unit: 1,
               selling_units: 1,
+              item_weight_machine_based: 1,
               stock_locations: 1,
               short_code: 1,
               item_code: 1,
@@ -3140,6 +3141,7 @@ class ItemRepository extends BaseModel {
         itemid: item.itemid || '',
         unit: item.unit || '',
         selling_units: item.selling_units || [],
+        item_weight_machine_based: [true, 'true', 1, '1'].includes(item.item_weight_machine_based),
         stock_locations: require('../helpers/stock-locations').read(item),
         short_code: item.short_code || '',
         item_code: item.item_code || '',
@@ -3337,6 +3339,7 @@ class ItemRepository extends BaseModel {
         item_kind: item.item_kind || 'product',
         unit: item.unit || '',
         selling_units: item.selling_units || [],
+        item_weight_machine_based: [true, 'true', 1, '1'].includes(item.item_weight_machine_based),
         stock_locations: require('../helpers/stock-locations').read(item),
         ...itemText.snapshot(item),
         parcel_charge: Number(item.parcel_charge) || 0,
@@ -3357,6 +3360,7 @@ class ItemRepository extends BaseModel {
         // Variant family link (V1): lets the sale grid collapse a family
         // into one tile with a picker. Empty strings for plain items.
         variant_group_id: item.variant_group_id ? String(item.variant_group_id) : '',
+        variant_axis: item.variant_axis || '',
         variant_value: item.variant_value || '',
         variant_parent_name: item.variant_parent_name || '',
         // Tile colour (Loyverse study L2): the no-image tile's look.

@@ -1,0 +1,55 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { checkout } from '../checkout.mjs';
+
+for (const allocation of [undefined, {Card:28}, {Cash:9.75,Card:18.25}]) {
+    test('balance journal keeps the exact collection '+JSON.stringify(allocation || {Cash:28}),async()=>{
+        const sent=[],saved=[];
+        const session={branch:'shop',user:'cashier',canCollect:true,register:{id:'shift'},journal:{
+            save(payload){saved.push(payload);return {state:'pending',payload};},
+            confirm(){},reject(){return false;}
+        }};
+        const client={
+            local:{get:key=>({branch_id_set:'shop',userid:'cashier',cash_register_id:'shift'})[key]},
+            post(params,ok,fail){
+                sent.push(params);
+                if(sent.length===1)return fail({status:503});
+                ok({type:'success',data:{_id:'sale'}});
+            }
+        };
+        const api=checkout(client,session);
+        const review={id:'sale',number:'B-5',due:28,paid:12,total:40,revision:'snapshot',manualRevision:'manual:snapshot'};
+        await assert.rejects(api.settleBalance(review,'attempt',allocation),{uncertain:true});
+        assert.deepEqual(await api.settleBalance(review,'attempt',allocation),{_id:'sale'});
+        assert.deepEqual(sent[1],sent[0]);
+        assert.equal(sent[0].url,'sales/modern/balance-settle');
+        assert.equal(sent[0].idempotencyKey,'attempt');
+        assert.deepEqual(JSON.parse(sent[0].data),saved[0]);
+        assert.deepEqual(saved[0],{
+            settle_balance:'sale',sale_number:'B-5',sales_total:28,idempotencyKey:'attempt',register_id:'shift',
+            revision:allocation?'manual:snapshot':'snapshot',...(allocation?{multi_payment:allocation}:{})
+        });
+    });
+}
+
+test('a cashier without collection access has no balance commands',()=>{
+    const api=checkout({}, {branch:'shop',user:'cashier',canCollect:false});
+    assert.equal(api.reviewBalance,undefined);
+    assert.equal(api.settleBalance,undefined);
+});
+
+test('a partial collection journals only the received amount and requires an installment review',async()=>{
+    const attempts=[];
+    const api=checkout({local:{get:key=>key==='userid'?'cashier':'shop'},
+        post(params,ok){attempts.push(JSON.parse(params.data));ok({type:'success',data:{_id:'receipt'}});}
+    },{user:'cashier',branch:'shop',canCollect:true,journal:{
+        save(payload){return {state:'pending',payload};},confirm(){}
+    }});
+    const info={id:'receipt',number:'R-4',revision:'snapshot',due:28};
+    assert.throws(()=>api.settleBalance(info,'partial',undefined,10.1),/Review/);
+    assert.equal(attempts.length,0);
+    const multi_payment={Cash:3.85,Card:6.25};
+    await api.settleBalance({...info,partialRevision:'part:snapshot'},'partial',multi_payment,10.1);
+    assert.deepEqual(attempts,[{settle_balance:'receipt',sale_number:'R-4',revision:'part:snapshot',
+        sales_total:10.1,multi_payment,idempotencyKey:'partial'}]);
+});

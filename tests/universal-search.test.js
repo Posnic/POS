@@ -91,7 +91,8 @@ test('header search resolves action wording, settings and role changes through t
     matches(q)[0].click();
     assert.equal(routes.at(-1), route);
   }
-  for (const phrase of ['view sales','show sale','list the sales','sales view','open sales history']) {
+  w.PosnicPro.userACL.sales.read=true;
+  for (const phrase of ['return items','refund sale','cash refund','return by receipt number','find receipt for refund','view sales','show sale','list the sales','sales view','open sales history']) {
     const rows = matches(phrase);
     assert.equal(rows.length,1,phrase);
     assert.match(rows[0].textContent,/Sales History/i);
@@ -112,6 +113,10 @@ test('header search resolves action wording, settings and role changes through t
   w.PosnicPro.palette.close();
   w.PosnicPro.userACL.sales.write = false;
   assert.equal(matches('new sales').length, 0);
+  w.PosnicPro.palette.close();
+  for (const phrase of ['refund sale','return by receipt number','find receipt for refund']) {
+    assert.ok(!matches(phrase).some(row=>row.textContent.includes('Sales History')));
+  }
   w.PosnicPro.userACL.branch.write = false;
   w.PosnicPro.palette.close();
   assert.ok(!matches('number format').some(row => row.textContent.includes('Number format')));

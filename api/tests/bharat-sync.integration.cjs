@@ -9,7 +9,7 @@ const { MongoClient: ApiClient, ObjectId: ApiId } = require('mongodb');
 const express = require('express');
 const gatewayRoot = process.env.POSNIC_GATEWAY_ROOT;
 test(
-  'two tills exchange unit snapshots, quotes and clear markers without replaying stock',
+  'two tills exchange register payments, unit snapshots, quotes and clear markers without replaying stock',
   { skip: !gatewayRoot },
   async () => {
     const { pushCollection, pullCollection } = require(
@@ -68,6 +68,7 @@ test(
           { _id: branch },
           {
             $set: {
+              enable_multi_payment: true,
               receipt_designs: {
                 quoteFooter: {
                   source: 'thirukkural',
@@ -147,6 +148,7 @@ test(
           license,
           branch_id: branch,
           sale_process: 'Hold',
+          hold_initial_reservations: [{ item_id: String(itemId), quantity: 3.048 }],
           sales_total: 320,
           multi_payment: { 'ROOM PENDING': 320 },
           captain_payments: [
@@ -176,6 +178,9 @@ test(
       ]);
       const received = await b.collection('sales').findOne({ _id: saleId });
       assert.deepEqual(received.items[0].unit_conversion, conversion);
+      assert.deepEqual(received.hold_initial_reservations, [
+        { item_id: String(itemId), quantity: 3.048 },
+      ]);
       assert.equal(
         require('../src/helpers/sale-payment-summary').receiptRows(received)[0].method,
         'ROOM PENDING · 234'
@@ -198,11 +203,14 @@ test(
         6.952
       );
       const parked = require('../src/services/parked-sales');
-      await parked.clearAll(apiClient.db('till_b'), {
-        branchId: String(branch),
-        licenseId: license,
-        userId: new ApiId(),
-      });
+      const scope = { branchId: String(branch), licenseId: license, userId: new ApiId() };
+      const till = apiClient.db('till_b');
+      const { count, revision } = await parked.reviewClear(till, scope);
+      assert.equal(count, 1);
+      assert.deepEqual(await parked.clearAll(till, { ...scope, revision }), { cleared: 1 });
+      assert.equal((await parked.reviewClear(till, scope)).count, 0);
+      // Classic re-clearing the same hold must not duplicate the marker.
+      assert.deepEqual(await parked.clearAll(till, scope), { cleared: 0 });
       assert.equal(await pushCollection(b, sb, cfg('b'), 'settings'), 1);
       assert.equal(await pullCollection(a, sa, cfg('a'), 'settings'), 1);
       for (const database of [a, b, cloud]) {
@@ -227,6 +235,106 @@ test(
         await cloud.collection('settings').countDocuments({ kind: 'parked_sale_clearance' }),
         1
       );
+      // Use the actual till writer with the API's driver. A shift row is
+      // replicated as state. Receiving it must not collect payment again.
+      const register = apiClient.db('till_a').collection('cashregister');
+      // The shared base repository starts a connection on import. Bind it
+      // to this isolated fixture before loading the register repository.
+      const BaseModel = require('../src/models/base.model');
+      BaseModel.mongoClient = apiClient;
+      BaseModel.database = apiClient.db('till_a');
+      const RegisterRepository = require('../src/repositories/register.repository');
+      const repository = new RegisterRepository({ getCollection: async () => register });
+      const shift = {
+        registerId: new ApiId(), licenseId: new ApiId(String(license)),
+        branchId: new ApiId(String(branch)), userId: new ApiId(), deviceId: 'A',
+      };
+      const linked = new ApiId(), drawer = new ApiId();
+      await register.insertOne({
+        _id: shift.registerId, register_id: drawer, license: shift.licenseId, branch_id: shift.branchId,
+        register_status: 'Opened', current_user_id: shift.userId, lock_device_id: 'A',
+        opening_float: 25, register_sales: [], date: new Date(),
+      });
+      const row = {
+        sales_id: linked, date: new Date(), register_amount: 0, register_tax: 0,
+        register_discount: 0, register_paymentmode: '', multi_payment: {},
+      };
+      assert.equal((await repository.addSaleRegisterEntry({ ...shift, registerData: row })).status, true);
+      for (const methods of [{}, { Cash: 50, Card: 70 }, { Cash: 120 }]) {
+        const amount = Object.values(methods).reduce((total, value) => total + value, 0);
+        if (amount) {
+          const edit = await repository.updateSaleRegisterEntry({
+            ...shift, saleId: linked,
+            registerData: { ...row, register_amount: amount, register_paymentmode: Object.keys(methods).join(', '), multi_payment: methods },
+          });
+          assert.equal(edit.status, true);
+        }
+        assert.equal(await pushCollection(a, sa, cfg('a'), 'cashregister'), 1);
+        assert.equal(await pullCollection(b, sb, cfg('b'), 'cashregister'), 1);
+        assert.equal(await pullCollection(foreign, sf, cfg('foreign'), 'cashregister'), 0);
+        for (const database of [a, cloud, b]) {
+          const session = await database.collection('cashregister').findOne({});
+          assert.equal(session.register_sales.length, 1);
+          assert.equal(String(session.register_sales[0].sales_id), String(linked));
+          assert.equal(session.register_sales[0].register_amount, amount);
+          assert.deepEqual(session.register_sales[0].multi_payment, methods);
+          assert.equal(repository._expectedCashAtClose(session), 25 + (methods.Cash || 0));
+        }
+      }
+      await sb.setPullSince('cashregister', null);
+      await pullCollection(b, sb, cfg('b'), 'cashregister');
+      assert.equal((await b.collection('cashregister').findOne({})).register_sales.length, 1);
+      // Resume on B, then pull the newer lock back to A. The two tills
+      // must agree on ownership without replaying the opening float or sale.
+      const nextTill = new RegisterRepository({
+        getCollection: async () => till.collection('cashregister'),
+        branchId: shift.branchId, licenseId: shift.licenseId, user: { _id: shift.userId },
+      });
+      const resumed = await nextTill.registeraddInsert({
+        register_Id: String(drawer), expected_session: String(shift.registerId),
+        opening_float: '0', lock_device_id: 'B',
+      });
+      assert.equal(resumed.status, true);
+      assert.equal(await pushCollection(b, sb, cfg('b'), 'cashregister'), 1);
+      await pullCollection(a, sa, cfg('a'), 'cashregister');
+      assert.equal((await repository.validateSessionOwner(shift.registerId, shift.userId, 'A')).status, false);
+      assert.equal((await nextTill.validateSessionOwner(shift.registerId, shift.userId, 'B')).status, true);
+      for (const database of [a, cloud, b]) {
+        const session = await database.collection('cashregister').findOne({});
+        assert.equal(session.lock_device_id, 'B');
+        assert.equal(session.register_sales.length, 1);
+        assert.equal(repository._expectedCashAtClose(session), 145);
+      }
+      assert.equal(await pullCollection(foreign, sf, cfg('foreign'), 'cashregister'), 0);
+      console.log('PASS register moved to B, A refused after sync, expected cash 145 on both');
+      const drawerCount = {
+        register_row_Id: String(shift.registerId), payment_Type: 'cash',
+        countedAmount: 144, lock_device_id: 'B',
+      };
+      assert.equal((await nextTill.registerCountedAmount(drawerCount)).status, true);
+      assert.equal(await pushCollection(b, sb, cfg('b'), 'cashregister'), 1);
+      await pullCollection(a, sa, cfg('a'), 'cashregister');
+      const counted = await a.collection('cashregister').findOne({});
+      assert.deepEqual(counted.countedAmount, [{ paymenttype: 'cash', value: 144 }]);
+      assert.equal(counted.register_status, 'Opened');
+      const closed = await nextTill.registercloseUpdate({
+        cash_register_id: drawerCount.register_row_Id, lock_device_id: 'B', reviewed_counts: { cash: 144 },
+      });
+      assert.equal(closed.status, true);
+      assert.equal(await pushCollection(b, sb, cfg('b'), 'cashregister'), 1);
+      await pullCollection(a, sa, cfg('a'), 'cashregister');
+      await sa.setPullSince('cashregister', null);
+      await pullCollection(a, sa, cfg('a'), 'cashregister');
+      for (const database of [a, cloud, b]) {
+        const session = await database.collection('cashregister').findOne({});
+        assert.equal(session.register_status, 'Closed');
+        assert.equal(session.closing_expected, 145);
+        assert.equal(session.closing_counted, 144);
+        assert.equal(session.over_short, -1);
+        assert.equal(session.register_sales.length, 1);
+      }
+      assert.equal(await pullCollection(foreign, sf, cfg('foreign'), 'cashregister'), 0);
+      console.log('PASS B count then close, A and cloud agree on 145, 144, -1 after replay');
       // A newer cloud item configuration travels back; old sale conversion remains unchanged.
       await cloud
         .collection('items')
@@ -256,6 +364,319 @@ test(
         )[0].method,
         'ROOM PENDING · 234'
       );
+      // A configured tender travels as state. Replaying a sale never
+      // collects again, and a later disable cannot rewrite its receipt.
+      const card = new ObjectId();
+      const splitSale = new ObjectId();
+      await cloud.collection('payment_method').insertOne({
+        _id: card, license, branch_id: branch, payment_field: 'Card', enabled: true, updated_date: new Date(),
+      });
+      await pullCollection(a, sa, cfg('a'), 'payment_method');
+      assert.equal((await a.collection('payment_method').findOne({ _id: card })).enabled, true);
+      assert.equal((await b.collection('branches').findOne({ _id: branch })).enable_multi_payment, true);
+      await a.collection('sales').insertOne({
+        _id: splitSale, balance_collection_id: 'synthetic-collection', license, branch_id: branch, sales_total: 120, payment_status: 'Paid', dine_type: '',
+        payment_mode: 'Cash, Card', multi_payment: { Cash: 50, Card: 70 }, updated_date: new Date(),
+      });
+      await pushCollection(a, sa, cfg('a'), 'sales');
+      await pullCollection(b, sb, cfg('b'), 'sales');
+      await a.collection('payment_method').updateOne({ _id: card }, {
+        $set: { enabled: false, updated_date: new Date(Date.now() + 1000) },
+      });
+      await pushCollection(a, sa, cfg('a'), 'payment_method');
+      await pullCollection(b, sb, cfg('b'), 'payment_method');
+      await sb.setPullSince('sales', null);
+      await pullCollection(b, sb, cfg('b'), 'sales');
+      for (const database of [a, cloud, b]) {
+        assert.equal((await database.collection('payment_method').findOne({ _id: card })).enabled, false);
+        const sales = await database.collection('sales').find({ _id: splitSale }).toArray();
+        assert.equal(sales.length, 1);
+        assert.equal(sales[0].balance_collection_id, 'synthetic-collection');
+        assert.equal(sales[0].dine_type, '', 'Retail receipts must remain free of restaurant labels');
+        assert.deepEqual(require('../src/helpers/sale-payment-summary').rows(sales[0]), [
+          { method: 'Cash', amount: 50 }, { method: 'Card', amount: 70 },
+        ]);
+        assert.equal((await database.collection('items').findOne({ _id: itemId })).available_quantity, 6.952);
+      }
+      for (const name of ['sales', 'payment_method']) {
+        await pullCollection(foreign, sf, cfg('foreign'), name);
+        assert.equal(await foreign.collection(name).countDocuments(), 0);
+      }
+      console.log('PASS split 50 cash, 70 card, drawer 75, disabled method, replay and isolation');
+
+      const credit = new (require('../src/services/credit.service'))();
+      // A corrected deferred draft materializes only after its original sale.
+      const contacts = require('../src/services/sale-customer');
+      const source = apiClient.db('till_a');
+      const contactScope = { branchId: new ApiId(String(branch)), license: new ApiId(String(license)) };
+      const draft = {
+        customer_name: 'Deferred buyer', create_customer_on_save: true, customer_new_only: true,
+        customer_phone: '+447700900124',
+      };
+      const planned = await contacts.plan(source, contactScope, draft, ['phone']);
+      assert.equal(planned.pending, true);
+      const deferredBill = new ApiId();
+      await source.collection('sales').insertOne({
+        _id: deferredBill, branch_id: contactScope.branchId, license: contactScope.license,
+        customer_creation_pending: true, customer_id: planned.id, customer_name: draft.customer_name,
+        customer_phone: draft.customer_phone, sales_id: 'DEFERRED-1', sale_process: 'Add',
+        sales_total: 40, payment_status: 'Paid', payment_pending: 0, updated_date: new Date(),
+      });
+      await contacts.finish(source, contactScope, deferredBill);
+      await contacts.finish(source, contactScope, deferredBill);
+      assert.equal(await b.collection('customers').countDocuments({ name: draft.customer_name }), 0);
+      const buyer = new ObjectId(), creditBill = new ObjectId();
+      const attribution = { id: 'seller-1', name: 'Test seller', code: 'S014', via: 'badge',
+        cashier: 'Test cashier', at: new Date() };
+      // Run before the credit fixture advances the sales checkpoint into the future.
+      // A partially returned bill is shared as a snapshot. A missing original
+      // register entry leaves a review flag, never an instruction to pay again.
+      BaseModel.database = source;
+      BaseModel.currentBranch = shift.branchId;
+      BaseModel.license = shift.licenseId;
+      BaseModel.loggedUser = shift.userId;
+      BaseModel.loggedUserName = 'Return fixture';
+      await source.collection('branches').updateOne({ _id: shift.branchId },
+        { $set: { license: shift.licenseId, time_zone: 'Asia/Kolkata' } });
+      const returnedSale = new ApiId(), product = new ApiId();
+      const scopeFields = { branch_id: shift.branchId, license: shift.licenseId };
+      await source.collection('items').insertOne({
+        ...scopeFields, _id: product, item_name: 'Return fixture', available_quantity: 6,
+        track_inventory: true, company_price: 10, updated_date: new Date(),
+      });
+      const unit = { item_id: String(product), item_name: 'Return fixture', item_quantity: 1,
+        item_price: 20, total_amount: 20, tax: 0, tax_type: 'inclusive' };
+      await source.collection('sales').insertOne({
+        ...scopeFields, _id: returnedSale, sales_id: 'RETURN-TEST', cashregister_id: String(shift.registerId),
+        sale_process: 'Add', payment_status: 'Paid', sales_total: 40, items_return: [],
+        items: [{ ...unit, item_quantity: 2, total_amount: 40 }], date: new Date(), updated_date: new Date(),
+      });
+      const refunds = require('../src/repositories/sale.repository');
+      const command = { sales_id: String(returnedSale), items: [unit], items_return: [unit], print: false };
+      const refund = await refunds.returnSalesOrder(command);
+      assert.equal(refund.status, true, JSON.stringify(refund));
+      assert.deepEqual(refund.data.review_required, ['register']);
+      assert.equal((await refunds.returnSalesOrder(command)).statusCode, 409);
+      for (const lane of ['sales', 'items', 'stocklogs']) {
+        await pushCollection(a, sa, cfg('a'), lane);
+        await pullCollection(b, sb, cfg('b'), lane);
+        await sb.setPullSince(lane, null);
+        await pullCollection(b, sb, cfg('b'), lane);
+        await pullCollection(foreign, sf, cfg('foreign'), lane);
+      }
+      const itemKey = new ObjectId(String(product)), saleKey = new ObjectId(String(returnedSale));
+      for (const database of [a, cloud, b]) {
+        const bill = await database.collection('sales').findOne({ _id: saleKey });
+        assert.ok(bill, 'Missing return on ' + database.databaseName);
+        assert.equal(bill.items_return_total, 20);
+        assert.equal(bill.items[0].item_quantity, 1);
+        assert.equal(bill.return_refund_transactions.length, 1);
+        assert.deepEqual(bill.items_return[0].returnArray.review_required, ['register']);
+        assert.equal(bill.return_refund_lock, undefined);
+        assert.equal((await database.collection('items').findOne({ _id: itemKey })).available_quantity, 7);
+        assert.equal(await database.collection('stocklogs').countDocuments({view_item_id: itemKey}), 1);
+      }
+      assert.equal(await foreign.collection('sales').countDocuments({ _id: saleKey }), 0);
+      assert.equal(await foreign.collection('stocklogs').countDocuments({view_item_id: itemKey}), 0);
+      console.log('PASS partial return, shared review, single stock movement, replay and branch isolation');
+
+      // Refund an older receipt and one of this shift's receipts. Only the
+      // active drawer changes. Replicate the result and re-read it twice.
+      const activeId = new ApiId(), currentSale = new ApiId(), olderSale = new ApiId();
+      const opened = new Date(Date.now() - 60000);
+      const sessions = source.collection('cashregister');
+      await sessions.insertOne({
+        ...scopeFields, _id: activeId, register_id: drawer, register_opendate: opened,
+        register_status: 'Opened', current_user_id: shift.userId, lock_device_id: 'A',
+        register_sales: [{sales_id: currentSale, register_amount:40, register_paymentmode:'Cash',
+          registerItems_return_total:0, multi_payment:{Cash:40}}],
+        opening_float:25, date:opened, updated_date:new Date(),
+      });
+      for (const id of [currentSale, olderSale]) {
+        await source.collection('sales').insertOne({
+          ...scopeFields, _id:id, sales_id:'R-'+String(id), sale_process:'Add', payment_status:'Paid',
+          cashregister_id:String(id === currentSale ? activeId : shift.registerId),
+          sales_total:40, multi_payment:{Cash:40}, items_return:[],
+          items:[{...unit,item_quantity:2,total_amount:40}], date:new Date(), updated_date:new Date(),
+        });
+        const input={...command,sales_id:String(id),return_register_id:String(activeId)};
+        const recorded=await refunds.returnSalesOrder(input,{deviceId:'A'});
+        assert.equal(recorded.status,true,JSON.stringify(recorded));
+        assert.equal(recorded.data.review_required,undefined);
+        assert.equal((await refunds.returnSalesOrder(input,{deviceId:'A'})).statusCode,409);
+      }
+      for (const lane of ['cashregister','sales','items','stocklogs']) {
+        await pushCollection(a,sa,cfg('a'),lane);
+        await pullCollection(b,sb,cfg('b'),lane);
+        await sb.setPullSince(lane,null);
+        await pullCollection(b,sb,cfg('b'),lane);
+        await pullCollection(foreign,sf,cfg('foreign'),lane);
+      }
+      const activeKey=new ObjectId(String(activeId));
+      for (const database of [a,cloud,b]) {
+        const session=await database.collection('cashregister').findOne({_id:activeKey});
+        const closedSession=await database.collection('cashregister').findOne({_id:new ObjectId(String(shift.registerId))});
+        assert.equal(closedSession.closing_expected,145);
+        assert.equal(closedSession.register_sales.length,1);
+        assert.equal(session.register_sales.length,2);
+        assert.equal(session.register_sales[0].multi_payment.Cash,20);
+        const movement=session.register_sales[1];
+        assert.equal(movement.multi_payment.Cash,-20);
+        assert.equal(movement.refund_sale_id,String(olderSale));
+        const old=await database.collection('sales').findOne({_id:new ObjectId(String(olderSale))});
+        assert.equal(movement.refund_id,String(old.items_return[0].returnArray.returnObjId));
+        assert.equal(old.items_return[0].returnArray.cashregister_id,String(activeId));
+        assert.equal(repository._expectedCashAtClose(session),25);
+        assert.equal((await database.collection('items').findOne({_id:itemKey})).available_quantity,9);
+        assert.equal(await database.collection('stocklogs').countDocuments({view_item_id:itemKey}),3);
+      }
+      assert.equal(await foreign.collection('cashregister').countDocuments({_id:activeKey}),0);
+      console.log('PASS cash refund in current and prior shifts, net 25 after replay, closed shift unchanged');
+
+      const creditScope = { branch_id: branch, license, customer_id: buyer, customer_name: 'Credit test' };
+      const balance = async name => {
+        BaseModel.database = apiClient.db(name);
+        BaseModel.license = shift.licenseId;
+        const limit = await credit.checkCreditLimit(String(buyer), 15, shift.branchId);
+        const list = await credit.outstanding(shift.branchId);
+        const row = list.data.find(r => String(r.customer_id) === String(buyer));
+        const report = await new (require('../src/repositories/customer.repository'))()
+          .getCustomerOutstandingReport({ branchIds: [String(branch)], customerId: String(buyer) });
+        assert.ok(report.status);
+        assert.equal(report.data.total, row ? 1 : 0);
+        assert.equal(report.data.list[0]?.due || 0, row?.due || 0);
+        if (row) assert.equal(row.receipt_only_due || 0, name === 'till_a' ? 0 : row.due);
+        console.log('Credit', name, limit.outstanding, limit.allowed, row?.due || 0);
+        return [limit.outstanding, limit.allowed, row?.due || 0];
+      };
+      await a.collection('customers').insertOne({
+        _id: buyer, license, branch_id: branch, name: 'Credit test', creditLimit: 40, updated_date: new Date(),
+      });
+      await a.collection('sales').insertOne({
+        ...creditScope, _id: creditBill, sales_id: 'CREDIT-1', salesperson_credit: attribution, items: [{ item_id: itemId, item_quantity: 1 }],
+        multi_payment: { Cash: 12 }, sale_process: 'Add', sales_total: 40, partial_check: 'true',
+        partial_balance: 12, payment_pending: 28, payment_status: 'Partialy Paid', updated_date: new Date(),
+      });
+      await a.collection('transaction').insertOne({ ...creditScope, sale_id: creditBill, amount: 0, pending: 28, type: 'out' });
+      for (const lane of ['customers','sales']) {
+        await pushCollection(a, sa, cfg('a'), lane);
+        await pullCollection(b, sb, cfg('b'), lane);
+        await pullCollection(foreign, sf, cfg('foreign'), lane);
+      }
+      for (const name of ['till_a','cloud','till_b'])
+        assert.deepEqual(await balance(name), [28, false, 28]);
+      for (const lane of ['customers','sales']) {
+        await sb.setPullSince(lane, null);
+        await pullCollection(b, sb, cfg('b'), lane);
+      }
+      for (const database of [a,cloud,b]) {
+        const people = await database.collection('customers').find({ name: draft.customer_name }).toArray();
+        const bills = await database.collection('sales').find({ sales_id: 'DEFERRED-1' }).toArray();
+        assert.equal(people.length, 1);
+        assert.equal(bills.length, 1);
+        assert.equal(people[0].phone, draft.customer_phone);
+        assert.equal(bills[0].customer_phone, draft.customer_phone);
+        assert.equal(String(people[0]._id), String(planned.id));
+        assert.equal(String(bills[0].customer_id), String(planned.id));
+        assert.equal(bills[0].customer_creation_pending, false);
+      }
+      assert.equal(await foreign.collection('customers').countDocuments({ name: draft.customer_name }), 0);
+      assert.equal(await foreign.collection('sales').countDocuments({ sales_id: 'DEFERRED-1' }), 0);
+      await assert.rejects(contacts.plan(apiClient.db('till_b'), contactScope,
+        { ...draft, customer_name: 'Another buyer' }, ['phone']), { code: 'customer_review', message: /phone/ });
+      console.log('PASS deferred customer and receipt retained after replay, duplicate phone blocked on B, foreign branch excluded');
+      const noReminder = await credit.sendReminder(String(buyer), { branchId: shift.branchId, dryRun: true });
+      assert.equal(noReminder.data.sent, 0);
+      assert.equal(await b.collection('reminder_sends').countDocuments(), 0);
+      const preview = await require('../src/services/balance-sale').reviewOrSettle(
+        apiClient.db('till_b'), shift, { sale_number: 'CREDIT-1' }, false, () => assert.fail('unexpected payment')
+      );
+      assert.equal(preview.status, 409);
+      assert.match(preview.body.message, /customer balance/);
+      console.log('PASS read-only original till requirement, no message job, matching report count and amount');
+      assert.equal(await foreign.collection('sales').countDocuments({ _id: creditBill }), 0);
+      assert.equal(await foreign.collection('customers').countDocuments({ _id: buyer }), 0);
+      assert.equal(await b.collection('transaction').countDocuments(), 0);
+      // Replicate receipt evidence with the sale, never the pending command
+      // or the issuing till's debit. A repeated pull cannot collect money.
+      const part = {
+        receipt: 'fixture-part', request: 'fixture-reference', amount: 10.1,
+        remaining: 17.9, received_at: new Date(), methods: { Cash: 3.85, Card: 6.25 },
+      };
+      const partialMethods = { Cash: 15.85, Card: 6.25 };
+      await a.collection('sales').updateOne({ _id: creditBill }, { $set: {
+        balance_installments: [part], multi_payment: partialMethods, payment_mode: 'Cash, Card',
+        payment_pending: 17.9, partial_balance: 22.1, updated_date: new Date(Date.now()+1000),
+      } });
+      await a.collection('transaction').updateOne({ sale_id: creditBill }, { $set: { pending: 17.9 } });
+      await pushCollection(a, sa, cfg('a'), 'sales');
+      assert.deepEqual(await balance('till_b'), [28, false, 28], 'offline before first installment');
+      await pullCollection(b, sb, cfg('b'), 'sales');
+      await sb.setPullSince('sales', null);
+      await pullCollection(b, sb, cfg('b'), 'sales');
+      for (const name of ['till_a','cloud','till_b'])
+        assert.deepEqual(await balance(name), [17.9, true, 17.9]);
+      assert.equal(await b.collection('transaction').countDocuments(), 0);
+      console.log('PASS partial receipt after reconnect and replay, 17.90 outstanding, no local debit on B');
+      const payments = { Cash: 33.75, Card: 6.25 };
+      await a.collection('sales').updateOne({ _id: creditBill }, { $set: {
+        multi_payment: payments, payment_mode: 'Cash, Card', balance_collection_id: 'fixture-collection',
+        payment_status: 'Paid', payment_pending: 0, partial_balance: 40, updated_date: new Date(Date.now()+2000),
+      } });
+      await a.collection('transaction').updateOne({ sale_id: creditBill }, { $set: { pending: 0 } });
+      await pushCollection(a, sa, cfg('a'), 'sales');
+      assert.deepEqual(await balance('till_b'), [17.9, true, 17.9], 'offline snapshot');
+      const offlineSale = await b.collection('sales').findOne({ _id: creditBill });
+      assert.deepEqual(offlineSale.multi_payment, partialMethods);
+      assert.deepEqual(offlineSale.salesperson_credit, attribution);
+      await pullCollection(b, sb, cfg('b'), 'sales');
+      await sb.setPullSince('sales', null);
+      await pullCollection(b, sb, cfg('b'), 'sales');
+      for (const name of ['till_a','cloud','till_b'])
+        assert.deepEqual(await balance(name), [0, true, 0]);
+      assert.equal(await b.collection('transaction').countDocuments(), 0);
+      for (const db of [a,cloud,b]) {
+        const bills = await db.collection('sales').find({ _id: creditBill }).toArray();
+        assert.equal(bills.length, 1);
+        assert.deepEqual(bills[0].multi_payment, payments);
+        assert.deepEqual(bills[0].salesperson_credit, attribution);
+        assert.deepEqual(JSON.parse(JSON.stringify(bills[0].balance_installments)), JSON.parse(JSON.stringify([part])));
+        assert.equal(bills[0].balance_collection_id, 'fixture-collection');
+      }
+      await pullCollection(foreign, sf, cfg('foreign'), 'sales');
+      assert.equal(await foreign.collection('sales').countDocuments({ _id: creditBill }), 0);
+      console.log('PASS seller and original cashier retained across offline balance collection and replay');
+      console.log('PASS split collection totals and receipt identity, one bill, foreign branch excluded');
+      console.log('PASS credit visibility, limit, offline snapshot, settlement and replay');
+
+      // A cloud-issued credit sale has no local debit on either receiver.
+      const remoteId = new ObjectId();
+      await cloud.collection('sales').insertOne({
+        ...creditScope, _id: remoteId, sales_id: 'CREDIT-2', sale_process: 'Add',
+        sales_total: 17, payment_status: 'Unpaid', payment_pending: 17, partial_balance: 0,
+        partial_check: true, updated_date: new Date(Date.now()+4000),
+      });
+      await cloud.collection('transaction').insertOne({
+        ...creditScope, sale_id: remoteId, amount: 0, pending: 17, type: 'out',
+      });
+      for (const [database, state, device] of [[a, sa, 'a'], [b, sb, 'b']]) {
+        await pullCollection(database, state, cfg(device), 'sales');
+        BaseModel.database = apiClient.db(database.databaseName);
+        const result = await credit.outstanding(shift.branchId);
+        const synced = result.data.find(r => String(r.customer_id) === String(buyer));
+        assert.equal(synced?.receipt_only_due, 17);
+        assert.equal(await database.collection('transaction').countDocuments({ sale_id: remoteId }), 0);
+      }
+      await cloud.collection('sales').updateOne({ _id: remoteId }, { $set: {
+        is_deleted: true, updated_date: new Date(Date.now()+6000),
+      } });
+      await cloud.collection('transaction').deleteOne({ sale_id: remoteId });
+      for (const [database, state, device] of [[a, sa, 'a'], [b, sb, 'b']]) {
+        await pullCollection(database, state, cfg(device), 'sales');
+        assert.deepEqual(await balance(database.databaseName), [0, true, 0]);
+      }
+      console.log('PASS cloud-issued unpaid 17 on both tills, soft deletion clears both, no debit copies');
+
     } finally {
       if (server) await new Promise((resolve) => server.close(resolve));
       await apiClient.close();

@@ -1,0 +1,555 @@
+'use strict';
+
+const { ObjectId } = require('mongodb');
+const BaseModel = require('../models/base.model');
+const sales = require('./sales.controller');
+const LoyaltyService = require('../services/loyalty.service');
+const { walletOffer } = require('../services/wallet-checkout');
+const { quotePoints } = require('../services/loyalty-checkout');
+const service = require('../services/sale.service');
+const { defaultChargeTax } = require('../services/sale-charges');
+const tenders = require('../services/modern-tenders');
+const orderLine = require('../utils/order-line');
+const sellingUnits = require('../helpers/selling-units');
+const { policy } = require('../utils/currency');
+const { modernSaleReview } = require('../utils/runtime-info');
+
+// The first slice is for a designated isolated retail branch. A client setting
+// cannot enable the preview or replace the signed-in branch context.
+async function context(req, allowUnavailableShift = false) {
+  if (!modernSaleReview(process.env) || !sales.checkPermission('sales', 'write', req.user))
+    return null;
+  await sales.ensureContext(req);
+  const scope = await sales.buildSaleContext(req);
+  const branch = scope.branchSettings;
+  if (
+    String(scope.branchId) !== process.env.POSNIC_MODERN_REVIEW_BRANCH ||
+    String(branch?._id) !== String(scope.branchId) ||
+    !scope.licenseId ||
+    String(branch.license) !== String(scope.licenseId) ||
+    branch.table_options ||
+    !policy(branch).currencyCode
+  )
+    return null;
+  // Opening the preview must never acquire or transfer a drawer. Login
+  // explicitly opens/resumes it. An old client cannot opt in by accident.
+  if (branch.cash_register_enable !== false) {
+    const id = req.body?.register_id ?? req.query?.register_id;
+    const valid = typeof id === 'string' && /^[a-f0-9]{24}$/.test(id);
+    if (!valid || !scope.userId || !scope.deviceId) return null;
+    const db = await BaseModel.getDb();
+    const shift = await db.collection('cashregister').findOne({
+      _id: new ObjectId(id),
+      license: new ObjectId(scope.licenseId),
+      branch_id: new ObjectId(scope.branchId),
+      current_user_id: { $in: [new ObjectId(scope.userId), String(scope.userId)] },
+      lock_device_id: scope.deviceId,
+      register_status: 'Opened',
+    }, { projection: { register_name: 1 } });
+    if (!shift && !allowUnavailableShift) return null;
+    scope.register = { id, name: String(shift?.register_name || 'Cash register') };
+    if (!shift) scope.registerUnavailable = true;
+  }
+  const methods = await tenders.available(await BaseModel.getDb(), branch);
+  scope.manualMethods = methods.manual;
+  return methods.cash ? scope : null;
+}
+
+function checkoutFields(branch) {
+  return require('../helpers/sales-search-fields').validate(
+    'sales_customer_fields',
+    branch.sales_customer_fields ?? null
+  ) ?? ['phone', 'email', 'date_of_birth', 'address', 'city'];
+}
+
+// Apply the active branch policy before using the normal customer validator
+// and controller. Never take branch, account or hidden fields from the form.
+async function prepareCustomer(req, res, next) {
+  try {
+    const scope = await context(req);
+    if (!scope || !sales.checkPermission('customer', 'write', req.user))
+      return res.status(403).json({ message: 'Customer creation unavailable.' });
+    const input = req.body || {};
+    const data = { branch_id: String(scope.branchId), name: input.name };
+    if (typeof data.name !== 'string' || !data.name.trim())
+      return res.status(422).json({ message: 'Enter a customer name.' });
+    for (const field of checkoutFields(scope.branchSettings)) {
+      const [key, required] = field.split(':');
+      const value = input[key];
+      if ((required && !String(value ?? '').trim()) || (value != null && typeof value !== 'string'))
+        return res.status(422).json({ message: 'Check the required customer details.' });
+      if (value?.trim()) data[key] = value.trim();
+    }
+    if (data.phone && input.allow_shared_phone === true) data.allow_shared_phone = true;
+    req.body = data;
+    return next();
+  } catch (error) {
+    return next(error);
+  }
+}
+
+function taxEnabled(branch) {
+  if (branch.country === 'India' && branch.indian_gst === 'gst_on') return true;
+  return (branch.module_tax_enable ?? branch.tax_checkbox) === true;
+}
+
+function chargeOptions(tax) {
+  return tax && Number.isFinite(Number(tax.rate)) && Number(tax.rate) > 0
+    ? { taxName: String(tax.name || 'Tax').slice(0, 40), rate: Number(tax.rate) }
+    : {};
+}
+
+async function open(req, res, next) {
+  try {
+    res.set('Cache-Control', 'no-store');
+    const scope = await context(req);
+    if (!scope) return res.status(403).json({ message: 'Checkout preview unavailable.' });
+    const branch = scope.branchSettings;
+    const money = policy(branch);
+    return res.json({
+      user: String(scope.userId),
+      branch: String(scope.branchId),
+      shop: branch.branch_name,
+      ...(scope.register ? { register: scope.register } : {}),
+      currency: money.currencyCode,
+      digits: money.currencyDigits,
+      canHold: true,
+      canPreviewReceipt: canPreviewReceipt(req.user),
+      canReviewReturn: sales.checkPermission('sales', 'read', req.user),
+      canOpenDrawer: require('../utils/pos-permission.util').canPos(req.user, 'no_sale_open_drawer'),
+      canCollect: sales.checkPermission('sales', 'read', req.user) && money.currencyDigits === 2,
+      canResume: sales.checkPermission('sales', 'read', req.user),
+      ...(sales.checkPermission('customer', 'write', req.user)
+        ? { customerFields: checkoutFields(branch) }
+        : {}),
+      automaticReceipt: require('../services/automatic-receipt').enabled(branch),
+      salesTeamEnabled: branch.sales_team_enable === true,
+      tipsEnabled: branch.staff_shifts_enable !== false && branch.staff_tips_enable === true,
+      couponsEnabled: branch.module_marketing_enable === true,
+      chargesEnabled: branch.custom_charges_enable === true,
+      quickEdit: branch.sale_quick_edit_enable !== false,
+      askQuantity: branch.sales_ask_quantity === true,
+      scaleEnabled: [true, 'true'].includes(branch.hardware_weight_machine_enable),
+    });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+// Only accept the fields this retail page owns. Read product names and prices
+// from the authorized catalog and never accept a caller-provided policy.
+async function total(req, res, next) {
+  try {
+    res.set('Cache-Control', 'no-store');
+    const scope = await context(req, true);
+    if (!scope) return res.status(403).json({ message: 'Checkout preview unavailable.' });
+    if (scope.registerUnavailable) return res.status(403).json({
+      data: { code: 'register_unavailable' },
+      message: 'Check your register session. Resume it on this device before continuing.',
+    });
+    const { items, customer_id, extra_discount, extra_discount_type } = req.body || {};
+    const validId = (value) => typeof value === 'string' && /^[a-f0-9]{24}$/.test(value);
+    if (
+      !Array.isArray(items) ||
+      !items.length ||
+      items.length > 100 ||
+      items.some(
+        (item) =>
+          !validId(item?.item_id) ||
+          !Number.isFinite(item.item_quantity) ||
+          item.item_quantity <= 0 ||
+          item.item_quantity > Number.MAX_SAFE_INTEGER
+      ) ||
+      (customer_id !== '' && !validId(customer_id)) ||
+      !Number.isFinite(extra_discount) ||
+      extra_discount < 0 ||
+      !['price', 'percent'].includes(extra_discount_type)
+    )
+      return res.status(422).json({ message: 'Check the items and discount.' });
+    let tip;
+    if (req.body.tip_amount !== undefined || req.body.tip_in_total !== undefined) {
+      const { tip_amount, tip_in_total } = req.body;
+      if (!Number.isFinite(tip_amount) || tip_amount <= 0 || typeof tip_in_total !== 'boolean')
+        return res.status(422).json({ message: 'Check the staff tip amount and collection method.' });
+      tip = { tip_amount, tip_in_total };
+    }
+    let coupon;
+    if (req.body.coupon_code !== undefined) {
+      if (scope.branchSettings.module_marketing_enable !== true)
+        return res.status(403).json({ message: 'Coupons are disabled for this branch.' });
+      if (typeof req.body.coupon_code !== 'string' || !req.body.coupon_code.trim())
+        return res.status(422).json({ message: 'Enter a coupon code.' });
+      coupon = req.body.coupon_code.trim();
+    }
+    let charges;
+    if (req.body.charges !== undefined) {
+      if (scope.branchSettings.custom_charges_enable !== true)
+        return res.status(403).json({ message: 'Additional charges are disabled for this branch.' });
+      if (!Array.isArray(req.body.charges) || req.body.charges.length > 20 ||
+          req.body.charges.some((c) => typeof c?.name !== 'string' ||
+            !Number.isFinite(c.amount) || typeof c.taxed !== 'boolean'))
+        return res.status(422).json({ message: 'Check the charge names and amounts.' });
+      if (!taxEnabled(scope.branchSettings) && req.body.charges.some((c) => c.taxed))
+        return res.status(422).json({ message: 'Remove tax from charges before continuing.' });
+      charges = req.body.charges.map(({ name, amount, taxed }) => ({ name, amount, taxed }));
+    }
+    const db = await BaseModel.getDb();
+    const license = new ObjectId(scope.licenseId);
+    const branch = new ObjectId(scope.branchId);
+    if (req.body.create_customer_on_save === true) {
+      if (!sales.checkPermission('customer', 'write', req.user))
+        return res.status(403).json({ message: 'Customer creation unavailable.' });
+      const fields = checkoutFields(scope.branchSettings);
+      let plan;
+      try {
+        plan = await require('../services/sale-customer').plan(db, { branchId: branch, license }, req.body, fields);
+      } catch (error) {
+        if (error.code !== 'customer_review') throw error;
+        return res.status(422).json({
+          message: error.message, data: { code: error.code, customer_field: error.field },
+        });
+      }
+      if (!plan?.pending)
+        return res.status(422).json({ message: 'Choose the saved customer or enter a different name.' });
+    }
+    const ids = [...new Set(items.map((line) => line.item_id))].map((id) => new ObjectId(id));
+    const products = await db
+      .collection('items')
+      .find(
+        {
+          _id: { $in: ids },
+          license,
+          'branch_access.branch_id': branch,
+          del_status: { $nin: [1, '1', true] },
+          available_for_sale: { $ne: false },
+          item_status: 'active',
+          open_price: { $ne: true },
+        },
+        { projection: { unit: 1, selling_units: 1, item_weight_machine_based: 1 } }
+      )
+      .toArray();
+    if (products.length !== ids.length)
+      return res.status(422).json({ message: 'An item is unavailable for this sale.' });
+    const requested = req.body.redeem_points;
+    const canRead = customer_id && sales.checkPermission('customer', 'read', req.user);
+    const buyer = customer_id && await db.collection('customers').findOne(
+      { _id: new ObjectId(customer_id), license, branch_id: branch, is_deleted: { $ne: true } },
+      { projection: canRead ? { 'loyalty.points': 1, balance: 1, partial_balance: 1 } : { _id: 1 } }
+    );
+    if (customer_id && !buyer)
+      return res.status(422).json({ message: 'Choose a customer from this branch.' });
+    const rules = canRead && await new LoyaltyService().getConfig(branch);
+    const balance = Math.max(0, Math.floor(Number(buyer?.loyalty?.points) || 0));
+    if (requested !== undefined && (!rules?.enabled || !Number.isSafeInteger(requested) || requested < 1))
+      return res.status(422).json({ message: 'Check the customer and points.' });
+    const catalog = new Map(products.map((item) => [String(item._id), item]));
+    const choices = new Set();
+    const linesToPrice = [];
+    const quantities = [];
+    try {
+      for (const input of items) {
+        const { item_id, item_quantity, item_unit } = input;
+        const product = catalog.get(item_id);
+        const weighed = [true, 'true', 1, '1'].includes(product.item_weight_machine_based);
+        if (
+          weighed || scope.branchSettings.sales_ask_quantity === true
+            ? item_quantity > 100000 || Number(item_quantity.toFixed(3)) !== item_quantity
+            : !Number.isSafeInteger(item_quantity)
+        )
+          return res.status(422).json({ message: 'Check the quantity and decimal places.' });
+        const line = { item_id, item_quantity };
+        const fixed = input.sale_inline_discount_value;
+        const percent = input.sale_inline_discount_pervalue;
+        if (fixed !== undefined || percent !== undefined) {
+          if (scope.branchSettings.sale_quick_edit_enable === false)
+            return res.status(403).json({ message: 'Line editing is disabled for this branch.' });
+          if (
+            !Number.isFinite(fixed) ||
+            !Number.isFinite(percent) ||
+            fixed < 0 ||
+            percent < 0 ||
+            percent > 100 ||
+            (fixed > 0 && percent > 0)
+          )
+            return res.status(422).json({ message: 'Choose an amount or a percentage per unit.' });
+          line.sale_inline_discount_value = fixed;
+          line.sale_inline_discount_pervalue = percent;
+        }
+        if (weighed || product.selling_units?.length || item_unit !== undefined) {
+          if (typeof item_unit !== 'string' || !item_unit.trim() || !orderLine.id(input))
+            throw new Error('Choose a selling unit.');
+          line.item_unit = item_unit.trim();
+          line.line_id = input.line_id;
+        }
+        const conversion = sellingUnits.resolve(product, line.item_unit);
+        const choice = JSON.stringify([item_id, conversion.unit]);
+        if (choices.has(choice)) throw new Error('Combine quantities for the same selling unit.');
+        choices.add(choice);
+        quantities.push(sellingUnits.stockQuantity({ unit_conversion: conversion }, item_quantity));
+        linesToPrice.push(line);
+      }
+      orderLine.validate(linesToPrice);
+    } catch {
+      return res.status(422).json({
+        message: 'Check the selling units and quantities. Refresh the product and try again.',
+      });
+    }
+    // Load one current, scoped rate for both the editor label and the preview.
+    const quotedRate = charges && taxEnabled(scope.branchSettings)
+      ? await defaultChargeTax(scope)
+      : null;
+    const result = await service.previewSale(
+      {
+        items: linesToPrice,
+        ...(scope.register ? { register_id: scope.register.id } : {}),
+        ...tip,
+        ...(charges ? { charges } : {}),
+        ...(coupon ? { coupon_code: coupon } : {}),
+        customer_id,
+        extra_discount,
+        extra_discount_type,
+      },
+      scope,
+      {
+        quoteChargeTax: !!charges, quotedRate,
+        ...(requested !== undefined ? {
+          redemption: { price: (sale, basis) => quotePoints(sale, requested, basis, balance, rules) },
+        } : {}),
+        ...(coupon ? { priceCoupon: (sale, basis) => sales.prepareCouponRedemption(req, sale, basis) } : {}),
+      }
+    );
+    if (!result.status)
+      return res.status(422).json({
+        message: result.message,
+        ...(coupon && result.couponIssue === 'customer' ? { couponIssue: 'customer' } : {}),
+      });
+    const { header, items: lines, subtotal } = result.data;
+    const discounted = linesToPrice.some(
+      (line) => line.sale_inline_discount_value > 0 || line.sale_inline_discount_pervalue > 0
+    );
+    const discountPolicy = extra_discount > 0 || discounted
+      ? sales.manualDiscountPolicy(req.user, {
+          items: linesToPrice,
+          extra_discount,
+          extra_discount_type,
+          sales_sub_total: subtotal,
+          sales_total: header.salesTotalForDoc,
+        })
+      : undefined;
+    const wallet = canRead && !result.data.tip?.collect &&
+      walletOffer(buyer, header.salesTotalForDoc, scope.branchSettings);
+    return res.json({
+      ...(scope.manualMethods.length ? { manualMethods: scope.manualMethods } : {}),
+      subtotal,
+      ...(canRead && [true, 'true'].includes(buyer?.partial_balance) && !result.data.tip?.collect &&
+        header.salesTotalForDoc > 0 ? { customerCredit: true } : {}),
+      ...(wallet ? { wallet } : {}),
+      ...(rules?.enabled ? { loyalty: {
+        balance,
+        ...(requested !== undefined ? { used: header.loyaltyRedeemPoints, discount: header.loyaltyRedeemValue } : {}),
+      } } : {}),
+      ...(tip ? { tip: result.data.tip } : {}),
+      ...(result.data.zeroDueReview ? { zeroDueReview: result.data.zeroDueReview } : {}),
+      ...(charges ? { charges: result.data.charges, chargeOptions: chargeOptions(quotedRate) } : {}),
+      ...(coupon ? { coupon: { code: header.couponCode, discount: header.couponDiscountValue } } : {}),
+      discountPolicy,
+      header: {
+        salesTotalForDoc: header.salesTotalForDoc,
+        salesExtraDiscount: header.salesExtraDiscount,
+        roundOffForDoc: header.roundOffForDoc,
+      },
+      items: lines.map(({ name, quantity, total, unitPrice, taxAmount, discountAmount, discountPercent }, index) => ({
+        ...(Number.isFinite(unitPrice) ? { unitPrice } : {}),
+        ...(taxAmount > 0 ? { taxAmount } : {}),
+        ...(discountAmount > 0 ? { discountAmount } : discountPercent > 0 ? { discountPercent } : {}),
+        name,
+        quantity,
+        total,
+        ...(linesToPrice[index].item_unit
+          ? { unit: linesToPrice[index].item_unit, baseQuantity: quantities[index] }
+          : scope.branchSettings.sales_ask_quantity === true
+            ? { unit: catalog.get(linesToPrice[index].item_id).unit }
+            : {}),
+      })),
+    });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+async function reviewClear(req, res, next) {
+  try {
+    res.set('Cache-Control', 'no-store');
+    const scope = await context(req);
+    if (!scope?.userId) return res.status(403).json({ message: 'Sale access required.' });
+    const review = await require('../services/parked-sales').reviewClear(await BaseModel.getDb(), scope);
+    return res.json({ ...review, branch: String(scope.branchId), shop: scope.branchSettings.branch_name });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+// Only an explicit action may move an existing shift. Resolve both IDs
+// on the server, then use the normal audited register command. In particular,
+// do not open a replacement shift if the old one closed during confirmation.
+async function resumeRegister(req, res, next) {
+  try {
+    res.set('Cache-Control', 'no-store');
+    const scope = await context(req, true);
+    if (!scope?.register) return res.status(403).json({ message: 'Register access required.' });
+    const db = await BaseModel.getDb();
+    const session = await db.collection('cashregister').findOne({
+      _id: new ObjectId(scope.register.id),
+      branch_id: new ObjectId(scope.branchId),
+      license: new ObjectId(scope.licenseId),
+      current_user_id: { $in: [new ObjectId(scope.userId), String(scope.userId)] },
+      register_status: 'Opened',
+    }, { projection: { register_id: 1 } });
+    if (!session?.register_id)
+      return res.status(409).json({ message: 'This shift is no longer available. Check Cash Register.' });
+    req.body = {
+      register_Id: String(session.register_id),
+      expected_session: scope.register.id,
+      branch_id: String(scope.branchId),
+      opening_float: '0',
+    };
+    return require('./registers.controller').registerAdd(req, res);
+  } catch (error) {
+    return next(error);
+  }
+}
+
+async function balance(req, res, next, settle) {
+  try {
+    res.set('Cache-Control', 'no-store');
+    const scope = await context(req, settle);
+    if (!scope?.userId || !sales.checkPermission('sales', 'read', req.user) ||
+        policy(scope.branchSettings).currencyDigits !== 2)
+      return res.status(403).json({ message: 'Sale access required.' });
+    const result = await require('../services/balance-sale').reviewOrSettle(
+      await BaseModel.getDb(), scope, req.body, settle, service.processSale
+    );
+    return res.status(result.status).json(result.body);
+  } catch (error) {
+    return next(error);
+  }
+}
+
+async function heldSale(req, res, next, settle) {
+  try {
+    res.set('Cache-Control', 'no-store');
+    const scope = await context(req, settle);
+    if (!scope || !scope.userId || !sales.checkPermission('sales', 'read', req.user))
+      return res.status(403).json({ message: 'Sale access required.' });
+    const result = await require('../services/held-sale').reviewOrSettle(
+      await BaseModel.getDb(), scope, req.body, settle, service.processSale
+    );
+    return res.status(result.status).json(result.body);
+  } catch (error) {
+    return next(error);
+  }
+}
+
+async function refund(req, res, next, record) {
+  try {
+    const scope = await context(req);
+    if (!scope?.userId || !sales.checkPermission('sales', 'read', req.user))
+      return res.status(403).json({ message: 'Return unavailable.' });
+    const result = await require('../services/modern-return').review(
+      await BaseModel.getDb(), scope, req.body, record
+    );
+    if (result.command) {
+      // Keep Classic's write permission, manager approval and refund audit.
+      req.body = result.command;
+      return sales.returnSales(req, res);
+    }
+    if (result.status === 200)
+      result.body.approval = !require('../utils/pos-permission.util').canPos(req.user, 'refund');
+    return res.status(result.status).json(result.body);
+  } catch (error) {
+    if ([403, 409].includes(error.status)) return res.status(error.status).json({ message: error.message });
+    return next(error);
+  }
+}
+
+function canPreviewReceipt(user) {
+  return sales.checkPermission('sales', 'read', user) &&
+    require('../utils/pos-permission.util').canPos(user, 'reprint_receipt');
+}
+
+// Never expose sender configuration or secrets in the receipt response.
+async function shareOption(user, scope, snapshot) {
+  const branch = scope.branchSettings;
+  if (branch.whatsapp_receipt !== true || branch.module_messaging_enable === false ||
+      !require('../utils/messaging-access').allowed(user, 'send_whatsapp')) return null;
+  const MessagingService = require('../services/messaging.service');
+  const settings = await new MessagingService().getSettings(scope.branchId);
+  if (!settings.whatsapp_enabled) return null;
+  const link = require('../services/receipt-message').needsLink(settings);
+  return {
+    link,
+    automatic: branch.whatsapp_auto_receipt === true,
+    revision: require('../services/receipt-message').revision(snapshot),
+  };
+}
+
+async function receipt(req, res, next, sharing = false) {
+  try {
+    const scope = await context(req);
+    if (!scope || !canPreviewReceipt(req.user))
+      return res.status(403).json({ message: 'Receipt printing is not permitted for this user.' });
+    const missing = () => res.status(404).json({ message: 'Receipt not found in this outlet.' });
+    if (!/^[a-f0-9]{24}$/i.test(req.params.id)) return missing();
+    const db = await BaseModel.getDb();
+    const snapshot = await db.collection('sales').findOne({
+      _id: new ObjectId(req.params.id),
+      license: new ObjectId(scope.licenseId),
+      branch_id: new ObjectId(scope.branchId),
+      is_deleted: { $ne: true },
+      sale_process: { $in: ['Add', 'Edit'] },
+    });
+    if (!snapshot) return missing();
+    const offer = await shareOption(req.user, scope, snapshot).catch(() => null);
+    if (sharing) {
+      if (!offer) return res.status(403).json({ message: 'Receipt sharing unavailable.' });
+      const { revision, link, message, phone } = req.body;
+      if (revision !== offer.revision || link !== offer.link)
+        return res.status(409).json({ message: 'Review this receipt again before sharing.' });
+      if (typeof phone !== 'string' || !/^\+[1-9]\d{7,14}$/.test(phone) ||
+          typeof message !== 'string' || !message.trim() || message.length > 1024)
+        return res.status(422).json({ message: 'Check the receipt number and message.' });
+      // Only the reviewed plain text goes to the existing sender. Do not
+      // reapply a template after the cashier has edited or confirmed it.
+      req.body = { sale_id: req.params.id, phone_number: phone.slice(1), message: message.trim() };
+      return require('./whatsapp.controller').sendMessage(req, res, { link, revision });
+    }
+    // Use the same saved receipt projection as Classic, without recycle-bin fallback.
+    const result = await require('../repositories/sale.repository').getLegacyDetails(req.params.id, { snapshot });
+    if (!result.status || !result.data) return missing();
+    const branch = scope.branchSettings;
+    const presentation = {};
+    for (const key of [
+      'branch_name', 'printing_address', 'store_telephone', 'store_email', 'website',
+      'print_type', 'print_width', 'print_logoimg', 'header_print', 'customer_print',
+      'print_sale_notes', 'footer_print', 'footer_qr_url', 'receipt_barcode', 'print_url',
+      'bill_print_table', 'bill_print_dine_type', 'bill_print_covers', 'bill_print_steward',
+      'bill_print_session', 'bill_print_fssai', 'bill_print_source', 'bill_print_hsn', 'bill_print_total_qty',
+    ]) presentation[key] = branch[key];
+    res.set('Cache-Control', 'no-store');
+    return res.json({ data: result.data, presentation, ...(offer ? { share: offer } : {}) });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+module.exports = {
+  reviewReturn: (req, res, next) => refund(req, res, next, false),
+  recordReturn: (req, res, next) => refund(req, res, next, true),
+  receipt,
+  share: (req, res, next) => receipt(req, res, next, true),
+  open, total, prepareCustomer, reviewClear, resumeRegister,
+  reviewBalance: (req, res, next) => balance(req, res, next, false),
+  settleBalance: (req, res, next) => balance(req, res, next, true),
+  reviewHold: (req, res, next) => heldSale(req, res, next, false),
+  settleHold: (req, res, next) => heldSale(req, res, next, true),
+};

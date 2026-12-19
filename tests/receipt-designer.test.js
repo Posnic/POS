@@ -30,6 +30,21 @@ function setup() {
     return { dom, w, $: w.$, branch, design, sale, engine: w.PosnicPro.receiptDesigner };
 }
 
+test('receipt formats show the collected tip once and preserve billed revenue', () => {
+    const { dom, $, sale, engine } = setup();
+    for (const format of ['58','80','a4']) {
+        for (const collect of [true, false, 'false', 'true']) {
+            const saved = Object.freeze({ ...sale, tip_in_total: collect, tip_amount: 5 });
+            const included = String(collect) === 'true';
+            const receipt = $('<div>').html(engine.render(saved, format, false));
+            assert.equal(receipt.find('.rd-total-row').filter((_,el) => $(el).text().includes('Tip')).length, included ? 1 : 0);
+            assert.ok(receipt.find('.rd-grand-total').text().includes(included ? '31.00' : '26.00'));
+            assert.equal(saved.items_total, 26);
+        }
+    }
+    dom.window.close();
+});
+
 test('template defaults inherit wording but explicit custom headings remain literal', () => {
     const { dom, w, engine, sale, $ } = setup();
     w.eval(read('frontend/static/script/js/core/receipt-design-labels.js'));

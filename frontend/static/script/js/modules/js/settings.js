@@ -2983,13 +2983,17 @@ loadSelectSettingCountry: function (force) {
             data: { name: 'countries' }
         };
         PosnicPro.get(params, function (response) {
-            countrySelect.empty();
-            suggestions: $.map(response.data['countries'], function (dataItem) {
-                var option;
-                option += '<option value="' + dataItem.value + '" data-setting-id="' + dataItem.id + '">' + dataItem.value + ' </option>';
-                countrySelect.append(option).select2();
+            countrySelect.empty().append($.map(response.data['countries'], function (row) {
+                var option = new Option(row.value, row.value);
+                option.dataset.settingId = row.id;
+                return option;
+            }));
+            // Select2 resolves widths on initialization. Recreating it for
+            // every country forces layout of the dashboard hundreds of times.
+            countrySelect.each(function () {
+                if (!$(this).data('select2')) $(this).select2();
             });
-            countrySelect.val(PosnicPro.local.get("country_setting")).trigger('change.select2');
+            countrySelect.val(PosnicPro.local.get('country_setting')).trigger('change.select2');
             ready.resolve();
         }, function (xhr) {
             /* a failed fetch must not lock the list out for the session */
@@ -3045,13 +3049,14 @@ loadSelectSettingCurrency: function (force) {
             url: 'setting/getJSONCurrency'
         };
         PosnicPro.get(params, function (response) {
-            currencySelect.empty();
-            suggestions: $.map(response.data['currency'], function (dataItem) {
-                var option;
-                option += '<option value="' + dataItem.value + '" data-currency-id="' + dataItem.id + '" data-currency-text="' + dataItem.text + '" data-currency-symbol="' + dataItem.symbol + '">' + dataItem.value + ' </option>';
-                currencySelect.append(option).trigger('change');
-            });
-            currencySelect.val(PosnicPro.local.get("currency_setting")).trigger('change.select2');
+            currencySelect.empty().append($.map(response.data['currency'], function (row) {
+                var option = new Option(row.value, row.value);
+                option.dataset.currencyId = row.id;
+                option.dataset.currencyText = row.text;
+                option.dataset.currencySymbol = row.symbol;
+                return option;
+            }));
+            currencySelect.val(PosnicPro.local.get('currency_setting')).trigger('change.select2');
             currencySelect.off('select2:select.settingCurrency').on('select2:select.settingCurrency', function (e) {
                 let data = e.params.data;
                 $('#currencyText').val(data.element.attributes['data-currency-symbol'].value);
@@ -3089,14 +3094,12 @@ loadSelectSettingCurrency: function (force) {
             url: 'setting/getJSONTimeZone'
         };
         PosnicPro.get(params, function (response) {
-            timezoneSelect.empty();
-            suggestions: $.map(response.data, function (dataItem) {
-                var options;
-                options += '<option value="' + dataItem.text + '" data-timezone-name="' + dataItem.text + '">' + dataItem.value + ' </option>';
-                timezoneSelect.append(options).trigger('change');
-            });
-            let timezone = PosnicPro.timeZone();
-            timezoneSelect.val(timezone).trigger('change.select2');
+            timezoneSelect.empty().append($.map(response.data, function (row) {
+                var option = new Option(row.value, row.text);
+                option.dataset.timezoneName = row.text;
+                return option;
+            }));
+            timezoneSelect.val(PosnicPro.timeZone()).trigger('change.select2');
             ready.resolve();
         }, function (xhr) {
             PosnicPro.settings._refLoaded.timezone = false;

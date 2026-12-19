@@ -14,7 +14,7 @@ const path = require('path');
  */
 const SOURCE = path.join(__dirname, '..', 'frontend', 'static', 'script', 'js',
   'custom-shortcutkey.js');
-const source = fs.readFileSync(SOURCE, 'utf8');
+const source = fs.readFileSync(path.join(path.dirname(SOURCE), 'core/till-keys.js'), 'utf8') + '\n' + fs.readFileSync(SOURCE, 'utf8');
 
 test('navigation ignores dialogs and focused editors, but works on the page', () => {
   const vm = require('node:vm');
@@ -162,6 +162,39 @@ test('the buttons say which key they are', () => {
   assert.match(source, /labelTillButtons/);
   assert.ok(source.includes("'#holdSaleButton', 'F4'"));
   assert.ok(source.includes("'#sales_new .change-pay-text', 'F9'"));
+});
+
+test('resumed hold uses payment and search only for the loaded sale', async t => {
+  const { JSDOM } = require('jsdom');
+  const id = '64f8f2f4c2b9c0a1e4b55555';
+  const dom = new JSDOM('<div id="sales_new"><input id="sales_new_item_name"><button class="change-pay-text">Pay</button><button id="holdSaleButton">Hold</button></div>', {
+    url: 'https://shop.example/#/sales/' + id + '/hold', runScripts: 'outside-only'
+  });
+  t.after(() => dom.window.close());
+  const w = dom.window;
+  const $ = w.$ = w.jQuery = require('jquery')(w);
+  $.expr.pseudos.visible = el => el.matches('.change-pay-text,#sales_new_item_name,#holdSaleButton');
+  let payments = 0, holds = 0;
+  $('.change-pay-text').on('click', () => payments++);
+  $('#holdSaleButton').on('click', () => holds++);
+  w.PosnicPro = { userACL:{sales:{write:true}}, sales:{editSaleId:'old',EditRecentSaleParams:{sale_process:'Hold'}} };
+  w.Mousetrap = {bind(){},stopCallback(){}};
+  w.eval(source);
+  w.document.dispatchEvent(new w.Event('DOMContentLoaded', {bubbles:true}));
+  await new Promise(resolve => w.setTimeout(resolve,20));
+  const press = key => w.document.dispatchEvent(new w.KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}));
+  press('F9');
+  assert.equal(payments,0);
+  w.PosnicPro.sales.editSaleId = id;
+  press('F4');
+  press('F2');
+  assert.equal(holds,0);
+  assert.equal(w.document.activeElement.id,'sales_new_item_name');
+  press('F9');
+  assert.equal(payments,1);
+  w.PosnicPro.userACL.sales.write = false;
+  press('F9');
+  assert.equal(payments,1);
 });
 
 test('F9 opens payment through the visible Pay control without submitting a sale', () => {

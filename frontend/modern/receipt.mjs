@@ -1,0 +1,194 @@
+import { mountShare } from './receipt-share.mjs';
+import { mountOutput } from './receipt-output.mjs';
+
+// Load the existing saved-sale renderer only when a cashier asks for a receipt.
+async function renderer() {
+    await Promise.all([
+        import('./receipt-page-layout.js'),import('../static/script/js/core/print-assets.js'),
+        import('../static/script/js/core/print-settings.js'),
+        import('./receipt-design.js'),import('./sale-payment-summary.js'),
+        import('../static/script/js/jquery-barcode.min.js'),
+        import('../static/script/js/core/receipt-design-labels.js')
+    ]);
+    await import('../static/script/js/core/receipt-designer.js');
+    const client=window.PosnicPro;
+    client.waitForPrintAssets=window.posnicWaitForPrintAssets;
+    client.escapeHtml=value=>{
+        const span=document.createElement('span');
+        span.textContent=value;
+        return span.innerHTML.replaceAll('"','&quot;').replaceAll("'",'&#39;');
+    };
+    return client.receiptDesigner;
+}
+
+export function mountReceipt(root,{on,t,currency,readReceipt,receiptShare,onBusy}) {
+    const dialog=document.createElement('dialog');
+    dialog.id='saved-receipt';
+    dialog.setAttribute('aria-labelledby','receipt-heading');
+    dialog.innerHTML='<h2 id="receipt-heading"></h2><button autofocus></button><label><span></span><select></select></label>'+
+        '<select id="receipt-zoom"></select><div role="alert"></div><button class="retry" hidden></button><section></section>';
+    root.append(dialog);
+    const get=selector=>dialog.querySelector(selector);
+    const paper=get('select'),message=get('[role=alert]'),retry=get('.retry'),preview=get('section');
+    const title=t('lang_receipt_preview','Receipt preview');
+    get('h2').textContent=title;
+    get('button').textContent=t('lang_close','Close');
+    get('span').textContent=t('lang_print_paper_size','Paper size');
+    retry.textContent=t('lang_retry','Retry');
+    const zoom=get('#receipt-zoom');
+    zoom.setAttribute('aria-label',t('lang_rd_preview_zoom','Preview zoom'));
+    zoom.add(new Option(t('lang_rd_fit_width','Fit width'),'fit'));
+    zoom.add(new Option(t('lang_actual_size_100','Actual size · 100%'),'1'));
+    for(const factor of [1.25,1.5,2]) zoom.add(new Option(factor*100+'%',String(factor)));
+    function sizePage() {
+        const frame=preview.firstElementChild;
+        if (!frame || !preview.clientWidth)return;
+        const width=Math.ceil(designer.contract.formats[paper.value].width*96/25.4);
+        const scale=zoom.value==='fit'?Math.min(1,(preview.clientWidth-2)/width):Number(zoom.value);
+        frame.style.width=width+'px';
+        frame.style.height=Math.floor((preview.clientHeight-2)/scale)+'px';
+        frame.style.zoom=String(scale);
+    }
+    const observer=new ResizeObserver(sizePage);
+    on(zoom,'change',sizePage);
+    let generation=0,selected,designer,data,presentation,designed;
+    const output=mountOutput(dialog,{on,t,readReceipt,revoked:failed,refresh:()=>load(true),documentFor(result,current){
+        if(String(result.data.sales_id)!==String(current.number) ||
+            !!result.data.receipt_designs!==designed || JSON.stringify(result.presentation)!==presentation)return false;
+        const updated={...result.presentation,...result.data};
+        if(!updated.receipt_designs)updated.receipt_designs=data.receipt_designs;
+        if(!updated.currency_type)updated.currency_type=currency;
+        return designer.render(updated,paper.value,false)===current.html;
+    }});
+    const share=receiptShare && mountShare(dialog,{on,t,client:receiptShare});
+    function clear() {
+        share?.clear();
+        output.clear();
+        observer.disconnect();
+        preview.replaceChildren();
+        zoom.hidden=true;
+        zoom.value='fit';
+        paper.disabled=true;
+        paper.replaceChildren();
+        data=null;
+        retry.hidden=true;
+        message.textContent='';
+    }
+    function failed() {
+        clear();
+        message.textContent=t('lang_could_not_load_this_sale_to_print_check_th','Could not load this sale to print. Check that you are still signed in, then try again.');
+        retry.hidden=false;
+        retry.focus();
+    }
+    function show(changed=false) {
+        try {
+            const html=designer.render(data,paper.value,false);
+            const frame=document.createElement('iframe');
+            frame.title=title+' #'+selected.sale_number;
+            frame.setAttribute('sandbox','');
+            // The saved receipt language can differ from the current cashier's UI.
+            const documentHtml=`<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'"><body dir="auto">`+html;
+            const format=designer.contract.formats[paper.value];
+            frame.srcdoc=documentHtml+'<style>body{box-sizing:border-box;width:'+format.width+'mm;'+
+                (format.height?'padding:12mm!important;':'')+'}</style>';
+            zoom.hidden=false;
+            preview.replaceChildren(frame);
+            output.offer({id:selected._id,number:selected.sale_number,html,total:data.items_total},changed===true);
+            observer.observe(preview);
+            sizePage();
+        } catch { failed(); }
+    }
+    async function load(changed=false) {
+        const version=++generation;
+        clear();
+        message.textContent=t('lang_loading_3','Loading…');
+        try {
+            const [engine,result]=await Promise.all([renderer(),readReceipt(selected._id)]);
+            if(version!==generation || !dialog.open)return;
+            if(String(result.data.sales_id)!==String(selected.sale_number))return failed();
+            designer=engine;
+            designed=!!result.data.receipt_designs;
+            presentation=JSON.stringify(result.presentation);
+            data={...result.presentation,...result.data};
+            if(!data.receipt_designs)data.receipt_designs=designer.defaults(result.presentation);
+            if(!data.currency_type)data.currency_type=currency;
+            for(const [value,format] of Object.entries(designer.contract.formats))
+                paper.add(new Option(designer.label(format.name),value));
+            paper.value=data.receipt_designs.defaultFormat;
+            paper.disabled=false;
+            message.textContent='';
+            show(changed===true);
+            if(data && result.share)share?.offer(selected,result.share);
+        } catch {
+            if(version===generation && dialog.open)failed();
+        }
+    }
+    on(paper,'change',show);
+    on(retry,'click',load);
+    on(get('button'),'click',()=>dialog.close());
+    on(dialog,'close',()=>{generation++;clear();selected=null;});
+    // Serialize the configured copies. The shared designer rejects concurrent
+    // batches, and a later checkout may finish while an earlier job is pending.
+    let queue=Promise.resolve(),pending=0;
+    const notice=document.createElement('div');
+    notice.className='receipt-warning';
+    notice.setAttribute('role','alert');
+    notice.hidden=true;
+    root.querySelector('header').append(notice);
+    function warn(number){
+        const row=document.createElement('div');
+        const close=document.createElement('button');
+        close.textContent=t('lang_setup_dismiss','Dismiss');
+        close.onclick=()=>{row.remove();notice.hidden=!notice.childElementCount;};
+        row.append(t('lang_modern_check_printer','Check the printer before retrying.')+' · #'+number,close);
+        notice.append(row);
+        notice.hidden=false;
+    }
+    async function automatic(id,number){
+        const [engine,result]=await Promise.all([renderer(),readReceipt(id)]);
+        if(String(result.data.sales_id)!==String(number))throw Error();
+        const payload={...result.presentation,...result.data};
+        if(!payload.currency_type)payload.currency_type=currency;
+        const api=window.electronAPI;
+        let salesTargets;
+        if(api?.printer){
+            const profile=await api.printer.getDocumentSettings();
+            salesTargets=profile.sales;
+            if(!salesTargets?.length)throw Error();
+            if(salesTargets.some(item=>item.name==='default' && item.printMode!=='save-pdf')){
+                const config=await api.kot.getConfig();
+                window.PosnicPro._kitchenPrinters=[...(config?.printerNames || []),...(config?.printers || [])]
+                    .map(item=>String(item?.name || item).trim().toLowerCase());
+            }
+        }
+        const outcome=await engine.printSale(payload,null,false,{
+            salesTargets,inlineProgress:true,preserveWorkspace:true,propagateFailure:true
+        });
+        if(!outcome?.success)throw Error();
+    }
+    return {dialog,get pending(){return pending>0;},offer({_id,sale_number,print,duplicate},...targets){
+        const auto=print===true || print==='true';
+        let job;
+        if(auto && duplicate)warn(sale_number);
+        if(auto && !duplicate){
+            pending++;
+            onBusy();
+            job=queue=queue.then(()=>automatic(_id,sale_number)).catch(()=>warn(sale_number)).finally(()=>{pending--;onBusy();});
+        }
+        for(const target of targets) {
+            const button=document.createElement('button');
+            button.textContent=title;
+            if(job){
+                button.disabled=true;
+                job.then(()=>{button.disabled=false;});
+            }
+            button.setAttribute('aria-haspopup','dialog');
+            button.onclick=()=>{
+                selected={_id,sale_number};
+                dialog.showModal();
+                load();
+            };
+            target.append(button);
+        }
+    }};
+}

@@ -31,6 +31,8 @@ PosnicPro.emailProviders = {
     this.render();
   },
   fetch: function () {
+    // Shared settings initialization also runs when a cashier opens New Sale.
+    if (!PosnicPro.messaging?.can('manage_settings')) return;
     this.mount();
     $('#message_email_save').prop('disabled',true);
     PosnicPro.get('messaging/email',function(res) {

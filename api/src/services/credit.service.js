@@ -1,6 +1,8 @@
 'use strict';
 
 const { ObjectId } = require('mongodb');
+const exposure = require('./credit-exposure');
+const Money = require('../utils/currency');
 const BaseModel = require('../models/base.model');
 
 const oid = (v) => (v && ObjectId.isValid(String(v)) ? new ObjectId(String(v)) : v);
@@ -20,8 +22,7 @@ const DEFAULTS = {
 /*
  * Customer credit ("khata") + payment reminders.
  *
- * The outstanding a customer owes is the sum of `pending` across their rows in
- * the `transaction` ledger (the same figure the outstanding report uses); this
+ * Outstanding includes saved credit bills missing from the local ledger. This
  * service reads it, enforces an optional credit limit, and sends reminders
  * through the shop's own messaging providers. The message building is a pure
  * function so it is currency-agnostic and unit-tested on its own.
@@ -107,47 +108,50 @@ class CreditService {
 
   // ============================ outstanding ============================
 
-  /** A customer's outstanding = sum of `pending` across their ledger rows. */
-  async dueFor(customerId) {
+  async exposureFor(customerId, branchId) {
     const db = await BaseModel.getDb();
-    const rows = await db
-      .collection('transaction')
-      .aggregate([
-        { $match: { customer_id: oid(customerId), license: BaseModel.license } },
-        { $group: { _id: '$customer_id', due: { $sum: '$pending' } } },
-      ])
-      .toArray();
-    return rows.length ? round2(rows[0].due) : 0;
+    const [row] = await db.collection('transaction').aggregate(exposure({
+      customer_id: oid(customerId), license: BaseModel.license,
+      ...(branchId ? { branch_id: { $in: [oid(branchId), String(branchId)] } } : {}),
+    })).toArray();
+    return row || { due: 0, receiptDue: 0 };
   }
 
-  /** Customers who owe money, most-owed first, with their phone for reminders. */
+  async dueFor(customerId, money, branchId) {
+    const { due } = await this.exposureFor(customerId, branchId);
+    return money ? Money.fromMinor(Money.toMinor(due, money), money) : round2(due);
+  }
+
+  /** List receipt-only balances too. Only the issuing ledger can send reminders. */
   async outstanding(branchId, { minDue = 0 } = {}) {
     const db = await BaseModel.getDb();
     const grouped = await db
       .collection('transaction')
       .aggregate([
-        { $match: { license: BaseModel.license } },
-        {
-          $group: {
-            _id: '$customer_id',
-            name: { $first: '$customer_name' },
-            due: { $sum: '$pending' },
-          },
-        },
+        ...exposure({ license: BaseModel.license,
+          ...(branchId ? { branch_id: { $in: [oid(branchId), String(branchId)] } } : {}),
+        }),
         { $match: { due: { $gt: Math.max(0, Number(minDue) || 0) } } },
-        { $sort: { due: -1 } },
+        { $sort: { due: -1, _id: 1 } },
+        { $lookup: {
+          from: 'customers', localField: '_id', foreignField: '_id', as: 'account',
+          pipeline: [
+            { $match: { license: BaseModel.license, is_deleted: { $ne: true } } },
+            { $project: { name: 1, phone: 1, creditLimit: 1 } },
+          ],
+        } },
       ])
       .toArray();
 
-    const custCol = db.collection('customers');
     const list = [];
     for (const g of grouped) {
-      const cust = await custCol.findOne({ _id: g._id, license: BaseModel.license });
+      const cust = g.account?.[0];
       list.push({
         customer_id: g._id,
         name: g.name || (cust && cust.name) || '',
         phone: (cust && cust.phone) || '',
         due: round2(g.due),
+        ...(g.receiptDue > 0 ? { receipt_only_due: round2(g.receiptDue) } : {}),
         credit_limit: (cust && Number(cust.creditLimit)) || 0,
       });
     }
@@ -158,18 +162,50 @@ class CreditService {
    * Enforce an optional credit limit before a credit sale. The effective limit
    * is the customer's own if set, else the branch default. 0 = unlimited.
    */
-  async checkCreditLimit(customerId, addAmount, branchId) {
+  async checkCreditLimit(customerId, addAmount, branchId, context) {
     if (!customerId) return { allowed: true, limit: 0, outstanding: 0 };
     const db = await BaseModel.getDb();
-    const cust = await db
-      .collection('customers')
-      .findOne({ _id: oid(customerId), license: BaseModel.license });
+    let creditBranch = branchId;
+    let query = { _id: oid(customerId), license: BaseModel.license };
+    if (context) {
+      creditBranch = await require('./data-sharing').scopeBranch('customers', oid(branchId), context);
+      query = require('./branch-scope').withBranchScope({ ...query, is_deleted: { $ne: true } }, creditBranch);
+    }
+    const cust = await db.collection('customers').findOne(query);
+    if (context?.reviewCredit && ![true, 'true'].includes(cust?.partial_balance))
+      throw new Error('Credit unavailable');
+    if (context && !cust) throw new Error('Customer unavailable');
     const settings = await this.getSettings(branchId);
     const custLimit = cust && Number(cust.creditLimit) > 0 ? Number(cust.creditLimit) : 0;
     const limit = custLimit > 0 ? custLimit : Number(settings.default_credit_limit) || 0;
-    const outstanding = await this.dueFor(customerId);
-    const r = CreditService.withinLimit(limit, outstanding, addAmount);
+    const money = context?.branchSettings;
+    // Shared customer accounts retain the existing account-wide limit.
+    const outstanding = await this.dueFor(customerId, money, creditBranch);
+    const minor = amount => Money.toMinor(amount, money);
+    const r = money
+      ? CreditService.withinLimit(minor(limit), minor(outstanding), minor(addAmount))
+      : CreditService.withinLimit(limit, outstanding, addAmount);
+    if (money) {
+      for (const field of ['limit', 'outstanding', 'wouldBe'])
+        r[field] = Money.fromMinor(r[field], money);
+    }
     return { ...r, error: r.allowed ? null : 'Credit limit exceeded' };
+  }
+
+  // Outstanding is customer-wide within the license, even for a shared customer.
+  // This queue covers one worker only. It is never replicated to another till.
+  async beginCheckout(license, customer) {
+    this.checkouts ??= new Map();
+    const key = JSON.stringify([String(license), String(customer).toLowerCase()]);
+    const prior = this.checkouts.get(key);
+    let release;
+    const next = new Promise(resolve => { release = resolve; });
+    this.checkouts.set(key, next);
+    if (prior) await prior;
+    return () => {
+      if (this.checkouts.get(key) === next) this.checkouts.delete(key);
+      release();
+    };
   }
 
   // ============================ reminders ============================
@@ -206,7 +242,10 @@ class CreditService {
       .collection('customers')
       .findOne({ _id: oid(customerId), license: BaseModel.license });
     if (!cust) return { status: false, message: 'Customer not found' };
-    const due = await this.dueFor(customerId);
+    const balance = await this.exposureFor(customerId, branchId);
+    if (balance.receiptDue > 0)
+      return { status: false, data: { sent: 0 }, message: 'Check on the original till' };
+    const due = round2(balance.due);
     if (due <= 0) return { status: true, data: { sent: 0 }, message: 'Nothing outstanding' };
 
     const settings = await this.getSettings(branchId);
@@ -275,6 +314,7 @@ class CreditService {
     let failed = 0;
     let skipped = 0;
     for (const c of customers) {
+      if (c.receipt_only_due > 0) { skipped += 1; continue; }
       // once per customer per day
       const already = await remCol.findOne({
         customer_id: oid(c.customer_id),

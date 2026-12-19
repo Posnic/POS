@@ -111,13 +111,14 @@
          * @param {Function} callback - Called with weight value on each update
          * @returns {Function} Stop function to end monitoring
          */
-        startMonitoring: function(callback) {
+        startMonitoring: function(callback, options) {
             if (!isElectron) {
                 console.warn('[WeightBridge] Not running in Electron - monitoring not available');
                 return function() {}; // Return empty stop function
             }
 
             var stopListening = null;
+            var stopped = false;
             try {
                 // Use electronAPI from preload script
                 if (window.electronAPI && window.electronAPI.hardware) {
@@ -125,6 +126,10 @@
                     
                     // Set up listener FIRST for ongoing weight updates
                     stopListening = window.electronAPI.hardware.onUsbData((data) => {
+                        if (options && options.stableOnly && (!data || data.stable !== true)) {
+                            callback(null);
+                            return;
+                        }
                         if (data && typeof data === 'object' && (data.isValid === false || data.weight === null)) { callback(null); return; }
                         const weight = typeof data === 'object' ? data.weight : parseFloat(data);
                         if (!Number.isFinite(weight) || weight < 0) { callback(null); return; }
@@ -149,6 +154,7 @@
                      */
                     setTimeout(() => {
                         try {
+                            if (stopped) return;
                             window.electronAPI.hardware.broadcastWeight()
                                 .catch((err) => console.warn('[WeightBridge] could not seed weight:', err));
                         } catch (err) {
@@ -161,6 +167,7 @@
                 // the handle from onUsbData, so calling stop left the listener
                 // attached and a second start added another one on top.
                 return function () {
+                    stopped = true;
                     if (typeof stopListening === 'function') stopListening();
                     stopListening = null;
                     console.log('[WeightBridge] Monitoring stopped');

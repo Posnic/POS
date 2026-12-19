@@ -475,6 +475,28 @@ router.post(
 
 router.use(protect);
 
+if (require('../utils/runtime-info').modernSaleReview(process.env)) {
+  const review = require('../controllers/modern-sale.controller');
+  router.get('/modern/context', review.open);
+  router.get('/modern/receipt/:id', review.receipt);
+  router.post('/modern/share/:id', require('../utils/messaging-access').requireActions('send_whatsapp'), review.share);
+  router.post('/modern/register-resume', review.resumeRegister);
+  router.post('/modern/total', review.total);
+  router.get('/modern/parked-review', review.reviewClear);
+  router.post('/modern/return-review', review.reviewReturn);
+  router.post('/modern/return-record', review.recordReturn);
+  router.post('/modern/balance-review', review.reviewBalance);
+  router.post('/modern/balance-settle', review.settleBalance);
+  router.post('/modern/hold-review', review.reviewHold);
+  router.post('/modern/hold-settle', review.settleHold);
+  router.post(
+    '/modern/customer',
+    review.prepareCustomer,
+    require('../middleware/customers.validation').validateCreateCustomer,
+    require('../controllers/customers.controller').createCustomer
+  );
+}
+
 // Payment corrections are a separate workflow: never collect money again.
 const paymentCorrection = require('../services/payment-correction');
 const correctionRoute = (handler) => async (req, res) => {
@@ -947,6 +969,21 @@ router.get(
 // Legacy edit screens request /sales/:id/edit expecting same payload as /sales/:id
 router.get('/:id/edit', ensureValidSaleIdParam, bindController(salesController.getOne));
 router.get('/:id', ensureValidSaleIdParam, bindController(salesController.getOne));
+// Older servers must reject an incremental payment instead of treating
+// the amount collected today as the entire payment for an edited sale.
+router.put(
+  '/:id/collect',
+  ensureValidSaleIdParam,
+  validateUpdateSale,
+  handleValidationErrors,
+  prepareUpdateSalePayload,
+  (req, res, next) => {
+    if (req.body.collect_balance === undefined)
+      return res.status(400).json({ status: false, message: 'Review the balance before collecting payment.' });
+    return next();
+  },
+  bindController(salesController.update)
+);
 router.put(
   '/:id',
   ensureValidSaleIdParam,

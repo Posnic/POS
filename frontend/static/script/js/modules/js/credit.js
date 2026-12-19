@@ -61,6 +61,8 @@ PosnicPro.credit = {
       var rows = (res && res.data) || [];
       var sign = PosnicPro.credit.sign();
       var body = $('#credit_outstanding_body').empty();
+      var hasLocal = rows.some(function (r) { return !(r.receipt_only_due > 0); });
+      $('#credit_remind_all, #credit_remind_test').prop('disabled', !hasLocal);
       if (!rows.length) {
         body.append('<tr><td colspan="4" class="text-center text-muted py-3"><lang class="lang_no_outstanding_customers">No outstanding customers.</lang></td></tr>');
         $('#credit_outstanding_total').text('0');
@@ -74,7 +76,10 @@ PosnicPro.credit = {
             '<td>' + PosnicPro.credit.esc(r.name) + '</td>' +
             '<td>' + PosnicPro.credit.esc(r.phone || '') + '</td>' +
             '<td class="text-right text-danger">' + sign + (Number(r.due) || 0).toFixed(2) + '</td>' +
-            '<td class="text-center"><a href="javascript:void(0)" class="btn btn-sm btn-outline-primary credit-remind-one" data-id="' + r.customer_id + '">Remind</a></td>' +
+            '<td class="text-center">' + (r.receipt_only_due > 0
+              ? '<bdi>' + PosnicPro.credit.esc(sign) + Number(r.receipt_only_due).toFixed(2) + '</bdi> · ' +
+                PosnicPro.credit.esc(PosnicPro.i18n.t('lang_credit_check_original_till', 'Check on the original till'))
+              : '<a href="javascript:void(0)" class="btn btn-sm btn-outline-primary credit-remind-one" data-id="' + PosnicPro.credit.esc(r.customer_id) + '">Remind</a>') + '</td>' +
           '</tr>'
         );
       });

@@ -101,6 +101,12 @@ test('sale drawer icon needs a configured desktop, permission and manual access'
   config = { method: 'serial', port: 'COM4' };
   await sales.refreshDrawer();
   assert.equal(icon.hidden, false);
+  w.PosnicPro.posCan = action => action !== 'no_sale_open_drawer';
+  await sales.refreshDrawer();
+  assert.equal(icon.hidden, true);
+  await sales.openDrawer();
+  assert.equal(calls, 1);
+  w.PosnicPro.posCan = () => true;
   w.PosnicPro.userACL.sales.write = false;
   await sales.refreshDrawer();
   assert.equal(icon.hidden, true);

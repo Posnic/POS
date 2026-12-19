@@ -79,6 +79,62 @@ function till() {
 }
 
 for (const layout of ['80', '58', 'a4']) {
+    test(layout + ': Take Payment previews the saved bill without marking a new payment received', () => {
+        const { dom, win, $, branch, data, preview } = till();
+        const receipt = { ...data, sales_id: 'T-42', partial_check: 'true',
+            partial_balance: 500, payment_pending: 1020, payment_status: 'Partialy Paid' };
+        const before = JSON.stringify(receipt);
+        Object.assign(win.PosnicPro.sales, { paymentOnlyMode: true,
+            EditRecentSaleParams: { sales_total: 1520, receiptSnapshot: receipt } });
+        const bill = preview.cartData(branch);
+        const result = $('<div>').html(preview.documentFor(branch, bill, layout));
+        assert.match(result.text(), /Gift Wrap Roll/);
+        assert.match(result.find('.print-total').text(), /1,520[.]00/);
+        assert.equal(bill.payment_pending, 1020);
+        assert.equal(bill.sales_id, 'T-42');
+        for (const row of result.find('.print-payment-status, .print-payment-pending')) {
+            assert.equal($(row).closest(layout === 'a4' ? 'tr' : '.row')[0].style.display, 'none');
+        }
+        bill.items[0].item_quantity = 99;
+        assert.equal(JSON.stringify(receipt), before);
+        win.PosnicPro.sales.EditRecentSaleParams = { receiptSnapshot: { ...receipt, sales_id: 'T-43', items: [] } };
+        assert.equal(preview.cartData(branch).sales_id, 'T-43');
+        assert.equal(preview.cartData(branch).items.length, 0);
+        dom.window.close();
+    });
+
+    test(layout + ': collected tips survive preview and reprint exactly once', () => {
+        const { dom, $, branch, data, preview } = till();
+        $('body').append('<input id="sale_tip_input" value="5"><input type="checkbox" id="sale_tip_in_total" checked>');
+        const cart = preview.cartData(branch);
+        assert.equal(cart.items_total, 1240);
+        assert.equal(cart.charges.at(-1).name, 'Tip');
+        const sale = Object.freeze({ ...data, tip_in_total: true, tip_amount: 5 });
+        for (const doc of [sale, sale, cart, { ...sale, tip_in_total: false }]) {
+            const html = preview.documentFor(branch, doc, layout);
+            const root = $('<div>').html(html);
+            const tipped = doc.tip_in_total !== false;
+            const tipRows = root.find('.charge-print-row, .charge-print-row-std').filter((_, el) => $(el).text().includes('Tip'));
+            assert.equal(tipRows.length, tipped ? 1 : 0);
+            const due = doc === cart ? 1240 : tipped ? 1525 : 1520;
+            assert.ok(root.text().replace(/,/g, '').includes(due.toFixed(2)));
+            if (layout !== 'a4') {
+                const raw = preview.rawData(html);
+                assert.equal(raw.total, due);
+                assert.equal(raw.charges?.[0].amount, tipped ? 5 : undefined);
+                assert.equal(raw.extras.some(row => row.label === 'Tip'), false);
+            }
+        }
+        const custom = { ...branch, thermal_body_print: thermal.replace('extra_disc_standard_print', 'removed'),
+            regular_body_print: a4.replace('extra_disc_print_view', 'removed') };
+        const withoutDiscountRow = $('<div>').html(preview.documentFor(custom, sale, layout));
+        const fallback = withoutDiscountRow.find('.charge-print-row, .charge-print-row-std')
+            .filter((_, el) => $(el).text().includes('Tip'));
+        assert.equal(fallback.length, 1, withoutDiscountRow.find('.print-total').parent().parent().text());
+        assert.match(fallback.text(), /5\.00/);
+        assert.equal(sale.charges.length, 1);
+        dom.window.close();
+    });
     test(layout + ': legacy receipt retains every recorded tender', () => {
         const { dom, win, $, data } = till();
         const root = $('<div>').html('<div class="print-modal-body print-modal-a4-body">' + (layout === 'a4' ? a4 : thermal) + '</div>');
@@ -468,6 +524,45 @@ test('offscreen payment sidebar ignores pending and subsequent cart changes', as
         await new Promise(resolve => setTimeout(resolve, 200));
         assert.equal(reads, 1);
     } finally { dom.window.close(); }
+});
+
+test('sheet viewer closes on lock, navigation or replacement without starting a print job', async () => {
+    const {dom, win, $, preview} = till();
+    const box = $('#tender_receipt_preview');
+    const pause = () => new Promise(resolve => setTimeout(resolve, 0));
+    win.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+    win.HTMLDialogElement.prototype.close = function () {
+        this.open = false;
+        this.dispatchEvent(new win.Event('close'));
+    };
+    win.ResizeObserver = class { observe() {} disconnect() {} };
+    const sheet = '<section data-receipt-design="a4">Original bill</section>';
+    for (const layout of ['a4','a5','letter']) {
+        preview.mount(box,sheet,'',layout);
+        const trigger = box.find('.tender-expand');
+        trigger.trigger('click').trigger('click');
+        const modal = $('dialog.tender-sheet[open]');
+        assert.equal(modal.length,1);
+        assert.equal(modal.find('iframe').attr('srcdoc'),box.find('iframe').attr('srcdoc'));
+        assert.equal(modal.find('iframe').attr('sandbox'),'allow-same-origin');
+        if (layout === 'a4') {
+            const lock = $('<div id="posnic-lock">').appendTo(win.document.body);
+            await pause();
+            lock.addClass('is-open');
+            await pause();
+            trigger.trigger('click');
+            lock.remove();
+        } else if (layout === 'a5') {
+            win.dispatchEvent(new win.Event('hashchange'));
+        } else {
+            box.empty();
+        }
+        await pause();
+        assert.equal($('dialog.tender-sheet').length,0);
+    }
+    preview.mount(box,'<section data-receipt-design="80">Thermal</section>','','80');
+    assert.equal(box.find('.tender-expand').length,0);
+    dom.window.close();
 });
 
 test('legacy thermal receipt sends one discount and zero rounding to the printer', () => {

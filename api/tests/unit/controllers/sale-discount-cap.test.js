@@ -100,3 +100,31 @@ describe('manual discount percentage estimate', () => {
     expect(pct).toBeCloseTo(5, 1);
   });
 });
+
+describe('cashier guidance and final sale approval', () => {
+  const sales = require('../../../src/controllers/sales.controller');
+  const payload = { extra_discount: 10, extra_discount_type: 'price', sales_sub_total: 80 };
+  test.each([
+    [true, 0, false],
+    [true, 12.5, false],
+    [true, 12, true],
+    [false, 0, true],
+  ])('apply %s with cap %s requires approval %s', (allowed, cap, expected) => {
+    const user = {
+      usertype: 'cashier',
+      access: { pos: { discount_apply: allowed, discount_max_percent: cap } },
+    };
+    expect(sales.manualDiscountPolicy(user, payload).needsApproval).toBe(expected);
+    expect(sales.discountNeedsApproval({ user }, payload, { discounts: [payload] })).toBe(expected);
+    expect(sales.discountNeedsApproval({ user }, payload, { discounts: [] })).toBe(false);
+  });
+});
+
+test('count all fixed selling-unit discounts together with a fixed order discount', () => {
+  expect(estimate({
+    sales_sub_total: 80,
+    items: [{ item_quantity: '2', sale_inline_discount_value: 4 }],
+    extra_discount: 2,
+    extra_discount_type: 'price',
+  })).toBe(12.5);
+});

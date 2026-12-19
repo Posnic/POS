@@ -1,0 +1,142 @@
+'use strict';
+
+const { MongoMemoryServer } = require('mongodb-memory-server');
+const { MongoClient, ObjectId } = require('mongodb');
+const { loyaltyCheckout } = require('../../../src/services/loyalty-checkout');
+
+jest.mock('../../../src/services/data-sharing', () => ({
+  scopeBranch: async (_, branchId) => branchId,
+}));
+
+let mongo, client, db, customer, context, claims;
+const LoyaltyService = require('../../../src/services/loyalty.service');
+const BaseModel = require('../../../src/models/base.model');
+const service = new LoyaltyService();
+service.getConfig = async () => ({
+  enabled: true, redeem_points: 2, redeem_value: 1, max_redeem_percent: 50, earn_points: 1, earn_amount: 5,
+});
+const checkout = (points = 20, ctx = context) => loyaltyCheckout(db, service, ctx, points);
+const draft = (key) => ({ customer_id: customer._id, idempotencyKey: key, loyalty_expected_value: 10 });
+const document = (sale) => ({ sales_total: 10, ...sale, license: customer.license, branch_id: customer.branch_id });
+
+beforeAll(async () => {
+  mongo = await MongoMemoryServer.create({ instance: { launchTimeout: 60000 } });
+  client = await MongoClient.connect(mongo.getUri());
+  db = client.db('loyalty_checkout');
+  claims = db.collection('loyalty_checkouts');
+}, 90000);
+afterAll(async () => {
+  await client?.close();
+  await mongo?.stop();
+});
+beforeEach(async () => {
+  customer = { _id: new ObjectId(), branch_id: new ObjectId(), license: new ObjectId(), loyalty: { points: 20 } };
+  BaseModel.license = customer.license;
+  context = { licenseId: customer.license, branchId: customer.branch_id };
+  await db.collection('customers').insertOne(customer);
+});
+
+test('only one independent checkout can spend the balance and a rejected checkout releases it', async () => {
+  const attempts = Array.from({ length: 8 }, () => checkout());
+  const replies = await Promise.all(attempts.map((entry, i) => entry.price(draft(String(i)), 20)));
+  expect(replies.filter((r) => r === undefined)).toHaveLength(1);
+  expect(replies.filter((r) => /another sale/i.test(r))).toHaveLength(7);
+  await Promise.all(attempts.map((entry) => entry.release()));
+  expect(await claims.findOne({ _id: customer._id })).toBeNull();
+});
+
+test('a stale worker cannot bind or release after expiry and takeover', async () => {
+  const first = checkout();
+  const sale = draft('first');
+  await first.price(sale, 20);
+  await claims.updateOne({ _id: customer._id }, { $set: { expires: new Date(0) } });
+  const second = checkout();
+  await expect(second.price(draft('second'), 20)).resolves.toBeUndefined();
+  await expect(first.bind(document(sale))).rejects.toThrow(/another sale/i);
+  await first.release();
+  expect((await claims.findOne({ _id: customer._id })).request).toBe('second');
+});
+
+test('a bound sale cannot expire or lose its claim on a lost response', async () => {
+  const entry = checkout();
+  const sale = draft('one');
+  await entry.price(sale, 20);
+  const doc = document(sale);
+  await entry.bind(doc);
+  await entry.insertFailed(new Error('lost response'));
+  await entry.release();
+  await claims.updateOne({ _id: customer._id }, { $set: { expires: new Date(0) } });
+  await expect(checkout().price(draft('one'), 20)).rejects.toThrow(/another sale/i);
+  await expect(checkout().price(draft('two'), 20)).resolves.toMatch(/another sale/i);
+  await expect(entry.settle({ ...doc, _id: new ObjectId() })).resolves.toBeNull();
+  await expect(entry.settle({ ...doc, sales_total: 9 })).rejects.toThrow(/unavailable/i);
+  await expect(entry.settle({ ...doc, status: 'refunded' })).rejects.toThrow(/unavailable/i);
+  expect((await claims.findOne({ _id: customer._id })).sale_id).toEqual(doc._id);
+});
+
+test('reject a changed quote, available points, or cap without silently reducing the request', async () => {
+  for (const [basis, value, points] of [[20, 9, 20], [19, 10, 20], [100, 11, 22], [0, 10, 20], [50, 10, 2.5]]) {
+    const entry = checkout(points);
+    await expect(entry.price({ ...draft('one'), loyalty_expected_value: value }, basis))
+      .resolves.toMatch(/unavailable/i);
+    await entry.release();
+  }
+});
+
+test('customer visibility follows the owning branch and explicit access within the license', async () => {
+  const branchId = new ObjectId();
+  const other = { ...context, branchId };
+  await expect(checkout(20, other).price(draft('one'), 20)).resolves.toMatch(/unavailable/i);
+  await expect(checkout(20, { ...context, licenseId: new ObjectId() }).price(draft('one'), 20))
+    .resolves.toMatch(/unavailable/i);
+  expect(await claims.findOne({ _id: customer._id })).toBeNull();
+  await db.collection('customers').updateOne({ _id: customer._id }, { $set: { branch_access: [{ branch_id: branchId }] } });
+  await expect(checkout(20, other).price(draft('one'), 20)).resolves.toBeUndefined();
+  await expect(checkout().price(draft('two'), 20)).resolves.toMatch(/another sale/i);
+});
+
+async function savedSale() {
+  const entry = checkout();
+  const sale = draft('retry');
+  await expect(entry.price(sale, 20)).resolves.toBeUndefined();
+  const doc = document({ ...sale, created_by_id: new ObjectId() });
+  await entry.bind(doc);
+  await db.collection('sales').insertOne(doc);
+  return doc;
+}
+
+test('parallel retries settle one wallet and one pair of entries under the original cashier', async () => {
+  const doc = await savedSale();
+  const replies = await Promise.all(Array.from({ length: 8 }, () => checkout().settle(doc, context)));
+  expect(replies.filter(Boolean)).toHaveLength(1);
+  const wallet = (await db.collection('customers').findOne({ _id: customer._id })).loyalty;
+  expect(wallet).toMatchObject({ points: 2, pointsEarned: 2, pointsRedeemed: 20, lastRedemptionSale: doc._id });
+  const rows = await db.collection('loyalty_ledger').find({ sale_id: doc._id }).sort({ date: 1 }).toArray();
+  expect(rows.map(r => [r.points, r.balance_after])).toEqual([[-20, 0], [2, 2]]);
+  for (const row of rows) {
+    expect(row.changed_by_id).toEqual(doc.created_by_id);
+    expect(row.license).toEqual(customer.license);
+  }
+  await expect(checkout().settle(doc, context)).resolves.toBeNull();
+  await expect(checkout().receipt(doc)).resolves.toEqual({ redeemed: 20, earned: 2, balance: 2 });
+  await expect(checkout().receipt({ ...doc, branch_id: new ObjectId() })).resolves.toBeNull();
+  await expect(checkout().receipt({ ...doc, status: 'refunded' })).resolves.toBeNull();
+});
+
+test('a changed wallet, wrong scope, reversed sale or missing plan leaves the claim for review', async () => {
+  const doc = await savedSale();
+  for (const change of [{ license: new ObjectId() }, { branch_id: new ObjectId() },
+    { status: 'refunded' }, { loyalty_redeem_points: 10 }, { loyalty_redeem_value: 1 }]) {
+    await expect(checkout().settle({ ...doc, ...change }, context)).rejects.toThrow(/unavailable/i);
+  }
+  const customers = db.collection('customers');
+  const key = { _id: customer._id };
+  await customers.updateOne(key, { $inc: { 'loyalty.points': 3 } });
+  await expect(checkout().settle(doc, context)).rejects.toThrow(/unavailable/i);
+  await customers.updateOne(key, { $inc: { 'loyalty.points': -3 } });
+  await claims.updateOne(key, { $unset: { posting: '' } });
+  await expect(checkout().settle(doc, context)).rejects.toThrow(/unavailable/i);
+  expect(await claims.findOne(key)).toBeTruthy();
+  expect((await customers.findOne(key)).loyalty).toEqual({ points: 20 });
+  expect(await db.collection('loyalty_ledger').countDocuments({ sale_id: doc._id })).toBe(0);
+});

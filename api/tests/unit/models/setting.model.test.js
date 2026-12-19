@@ -514,6 +514,20 @@ describe('getDefaultCustomer', () => {
     expect(r.message).toBe('Customer not found');
   });
 
+  test('checkout reads the saved fields from the same branch collection as settings', async () => {
+    const fields = ['phone', 'date_of_birth:required'];
+    col.findOne.mockResolvedValueOnce({ _id: BRANCH_ID, name: 'Walk-in' });
+    const branches = makeMockCollection();
+    branches.findOne.mockResolvedValue({ sales_customer_fields: fields });
+    m.getCollection.mockImplementation(async (name) => name === 'branches' ? branches : col);
+    const result = await m.getDefaultCustomer(BRANCH_ID);
+    expect(result.data.sales_customer_fields).toEqual(fields);
+    expect(branches.findOne).toHaveBeenCalledWith(
+      { _id: m.normalizeId(m.branchId), license: m.normalizeId(m.licenseId) },
+      { projection: { sales_customer_fields: 1 } }
+    );
+  });
+
   test('returns status:true with nested customer data when found', async () => {
     col.findOne.mockResolvedValue({
       _id: { toString: () => 'cid1' },

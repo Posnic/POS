@@ -44,3 +44,22 @@ describe('CreditService.withinLimit', () => {
     expect(CreditService.withinLimit(10000, 6000, 4000).allowed).toBe(true);
   });
 });
+
+test('serializes one customer across branches without blocking other accounts', async () => {
+  const service = new CreditService();
+  const release = await service.beginCheckout('shop', 'ABC');
+  const entered = jest.fn();
+  const waiting = service.beginCheckout('shop', 'abc').then(done => {
+    entered();
+    done();
+  });
+  const another = await service.beginCheckout('shop', 'other');
+  const otherShop = await service.beginCheckout('another', 'abc');
+  another();
+  otherShop();
+  expect(entered).not.toHaveBeenCalled();
+  release();
+  await waiting;
+  expect(entered).toHaveBeenCalledTimes(1);
+  expect(service.checkouts.size).toBe(0);
+});

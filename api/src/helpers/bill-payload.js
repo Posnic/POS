@@ -631,6 +631,12 @@ function buildBillPayload(sale = {}, branch = {}, options = {}) {
     .map((p) => String(p || '').trim())
     .filter(Boolean);
 
+  const billTotal = num(sale.sales_total != null ? sale.sales_total : sale.total);
+  const amounts = require('./sale-payment-summary').receiptAmounts({
+    ...sale,
+    items_total: billTotal,
+    tip_in_total: !allocation && sale.tip_in_total,
+  });
   const payload = {
     storeName: String(branch.branch_name || sale.branch_name || '').trim(),
     storeAddress: String(branch.store_address || '').trim(),
@@ -744,7 +750,7 @@ function buildBillPayload(sale = {}, branch = {}, options = {}) {
             name: key.slice(7),
             amount: Money.fromMinor(minor, Money.policy(branch)),
           }))
-      : (sale.charges || []).map((c) => ({
+      : amounts.charges.map((c) => ({
           name:
             c.name +
             (c.source === 'room' && Number(c.percent) > 0 ? ` (${Number(c.percent)}%)` : ''),
@@ -752,7 +758,7 @@ function buildBillPayload(sale = {}, branch = {}, options = {}) {
         })),
     discount: allocation ? num(sale.discount) : receiptDiscount(sale, branch),
     roundOff: num(sale.round_off || sale.sales_round_off),
-    total: num(sale.sales_total != null ? sale.sales_total : sale.total),
+    total: amounts.items_total,
 
     /* No payments row: the whole point of this document is that it has not
        been paid. The counter prints the settled receipt afterwards. */
@@ -856,17 +862,15 @@ function receiptDocument(sale, branch, bill) {
   doc.discount = bill.discount;
   doc.sale_extra_discount = 0; // Included in the bill discount above.
   doc.round_off = bill.roundOff;
-  doc.charges = Array.isArray(sale.charges)
-    ? sale.charges.map((c) => ({
-        name: c.name,
-        source: c.source,
-        percent: c.percent,
-        amount: c.amount,
-        tax_amount: c.tax_amount,
-        tax_name: c.tax_name,
-        taxed: c.taxed,
-      }))
-    : [];
+  doc.charges = require('./sale-payment-summary').receiptAmounts(sale).charges.map((c) => ({
+    name: c.name,
+    source: c.source,
+    percent: c.percent,
+    amount: c.amount,
+    tax_amount: c.tax_amount,
+    tax_name: c.tax_name,
+    taxed: c.taxed,
+  }));
   doc.items = (sale.items || []).filter(billable).map((item) => ({
     item_name: item.item_name || item.name,
     item_quantity: num(item.item_quantity ?? item.quantity ?? item.qty),

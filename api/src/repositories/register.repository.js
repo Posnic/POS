@@ -10,20 +10,45 @@ const {
   REGISTER_STATUS,
 } = require('../constants/registers.constants');
 
+// Current rows use sales_id. A legacy sale_id may be a string. Only
+// consult the alias when the current field is absent.
+function saleLink(id) {
+  const keys = [new ObjectId(id), String(id)];
+  return {
+    $or: [{ sales_id: { $in: keys } }, { sales_id: null, sale_id: { $in: keys } }],
+  };
+}
+
+function openShift({ registerId, branchId, licenseId, userId, deviceId }) {
+  if (!registerId || !branchId || !licenseId || !userId)
+    throw new Error('A signed-in register session is required.');
+  return {
+    _id: new ObjectId(registerId),
+    branch_id: branchId,
+    license: licenseId,
+    register_status: REGISTER_STATUS.OPENED,
+    current_user_id: { $in: [userId, String(userId)] },
+    lock_device_id: String(deviceId || 'unknown'),
+  };
+}
+
 class RegisterRepository {
   constructor(model) {
     this.model = model || new RegisterModel();
   }
 
-  async validateSessionOwner(registerId, userId, deviceId, { acquire = true } = {}) {
+  async validateSessionOwner(registerId, userId, deviceId, { acquire = true, branchId, licenseId } = {}) {
     if (!registerId || !ObjectId.isValid(registerId)) {
       return { status: false, message: ERROR_MESSAGES.INVALID_REGISTER_ID };
     }
     const collection = await this.model.getCollection('cashregister');
-    const document = await collection.findOne({
+    const scope = {
       _id: new ObjectId(registerId),
       register_status: REGISTER_STATUS.OPENED,
-    });
+      ...(branchId && { branch_id: branchId }),
+      ...(licenseId && { license: licenseId }),
+    };
+    const document = await collection.findOne(scope);
     if (!document) return { status: false, message: ERROR_MESSAGES.REGISTER_NOT_OPENED };
 
     const ownerId = document.current_user_id ? String(document.current_user_id) : '';
@@ -44,11 +69,11 @@ class RegisterRepository {
     }
 
     if (!document.lock_device_id && acquire) {
-      await collection.updateOne(
+      const claim = await collection.updateOne(
         {
-          _id: document._id,
-          register_status: REGISTER_STATUS.OPENED,
-          lock_device_id: { $exists: false },
+          ...scope,
+          current_user_id: document.current_user_id ?? null,
+          lock_device_id: document.lock_device_id ?? null,
         },
         {
           $set: {
@@ -58,6 +83,8 @@ class RegisterRepository {
           },
         }
       );
+      if (claim.matchedCount !== 1)
+        return { status: false, message: ERROR_MESSAGES.REGISTER_SESSION_LOCKED };
     }
     return { status: true, data: document };
   }
@@ -323,7 +350,7 @@ class RegisterRepository {
         registers.forEach((register) => {
           if (register.register_sales && Array.isArray(register.register_sales)) {
             register.register_sales.forEach((sale) => {
-              const paymentMode = sale.payment_mode || 'Cash';
+              const paymentMode = sale.register_paymentmode || sale.payment_mode || 'Cash';
               if (!paymentTotals[paymentMode]) {
                 paymentTotals[paymentMode] = {
                   sale_total: 0,
@@ -331,9 +358,9 @@ class RegisterRepository {
                   count: 0,
                 };
               }
-              paymentTotals[paymentMode].sale_total += sale.grand_total || 0;
-              paymentTotals[paymentMode].return_total += sale.return_total || 0;
-              paymentTotals[paymentMode].count += 1;
+              paymentTotals[paymentMode].sale_total += Number(sale.register_amount ?? sale.grand_total) || 0;
+              paymentTotals[paymentMode].return_total += Number(sale.registerItems_return_total ?? sale.return_total) || 0;
+              if (!sale.refund_id) paymentTotals[paymentMode].count += 1;
             });
           }
         });
@@ -586,6 +613,15 @@ class RegisterRepository {
         register_status: REGISTER_STATUS.OPENED,
       });
 
+      const unavailable = {
+        status: false, statusCode: 409, data: null,
+        message: 'The register session changed. Check Cash Register before continuing.',
+      };
+      if (data.expected_session !== undefined && (
+        !document || String(document._id) !== data.expected_session ||
+        !document.current_user_id || String(document.current_user_id) !== String(currentUserIdToSave)
+      )) return unavailable;
+
       if (document) {
         const ownerId = document.current_user_id ? String(document.current_user_id) : '';
         const requesterId = currentUserIdToSave ? String(currentUserIdToSave) : '';
@@ -606,10 +642,16 @@ class RegisterRepository {
           };
         }
 
-        await collection.updateOne(
-          { _id: document._id, register_status: REGISTER_STATUS.OPENED },
+        const resumed = await collection.updateOne(
+          {
+            _id: document._id, register_status: REGISTER_STATUS.OPENED,
+            branch_id: branchIdToSave, license: licenseToSave, register_id: registerId,
+            current_user_id: document.current_user_id ?? null,
+            lock_device_id: document.lock_device_id ?? null,
+          },
           {
             $set: {
+              updated_date: new Date(),
               current_user_id: currentUserIdToSave,
               lock_device_id: deviceId,
               lock_acquired_at: document.lock_acquired_at || new Date(),
@@ -617,6 +659,7 @@ class RegisterRepository {
           }
         );
 
+        if (resumed.matchedCount !== 1) return unavailable;
         return {
           status: true,
           data: String(document._id),
@@ -920,41 +963,42 @@ class RegisterRepository {
         licenseToMatch = new ObjectId(licenseToMatch);
       }
 
-      let correctionRevision;
       const registerCollectionData = {
         register_status: REGISTER_STATUS.CLOSED,
         register_closedate: mongoDate,
+        updated_date: mongoDate,
       };
+      // Close only the reviewed count. Older clients omit reviewed_counts.
+      const session = await collection.findOne({
+        _id: cashRegisterRowId, branch_id: branchIdToMatch, license: licenseToMatch,
+        register_status: REGISTER_STATUS.OPENED,
+      });
+      if (!session) return { status: false, statusCode: 409, message: ERROR_MESSAGES.REGISTER_SESSION_LOCKED };
+      if (session.payment_correction_locks?.length) return {
+        status: false, message: 'Finish the pending payment correction before closing this register.',
+      };
+      const correctionRevision = session.payment_correction_revision;
+      const countSnapshot = session.countedAmount ?? null;
+      const reviewed = data.reviewed_counts;
+      if (reviewed !== undefined && (!reviewed || typeof reviewed !== 'object' || Array.isArray(reviewed) ||
+        Object.keys(reviewed).length !== (countSnapshot || []).length ||
+        (countSnapshot || []).some((entry) =>
+          reviewed[String(entry.paymenttype).toLowerCase()] !== Number(entry.value)))) {
+        return { status: false, statusCode: 409, message: 'The count changed. Reload Cash Register before closing.' };
+      }
 
-      // Persist the close numbers so they are immutable: expected cash by the
-      // agreed formula, the counted Cash amount (entered on the register
-      // screen before closing), and the over/short. A blind close (nothing
-      // counted) stores the expectation with counted/over_short null. The
-      // close itself must never fail over this computation.
+      // A blind close stores null counted and over_short. Retain the existing
+      // fallback for legacy sessions whose variance cannot be calculated.
       try {
-        const session = await collection.findOne({
-          _id: cashRegisterRowId,
-          branch_id: branchIdToMatch,
-          license: licenseToMatch,
-          register_status: REGISTER_STATUS.OPENED,
-        });
-        if (session) {
-          if (session.payment_correction_locks?.length)
-            return {
-              status: false,
-              message: 'Finish the pending payment correction before closing this register.',
-            };
-          correctionRevision = session.payment_correction_revision;
-          const expected = this._expectedCashAtClose(session);
-          const countedEntry = (session.countedAmount || []).find(
-            (c) => String(c.paymenttype || '').toLowerCase() === 'cash'
-          );
-          const counted = countedEntry ? parseFloat(countedEntry.value) || 0 : null;
-          registerCollectionData.closing_expected = expected;
-          registerCollectionData.closing_counted = counted;
-          registerCollectionData.over_short =
-            counted === null ? null : Math.round((counted - expected) * 100) / 100;
-        }
+        const expected = this._expectedCashAtClose(session);
+        const countedEntry = (session.countedAmount || []).find(
+          (c) => String(c.paymenttype || '').toLowerCase() === 'cash'
+        );
+        const counted = countedEntry ? parseFloat(countedEntry.value) || 0 : null;
+        registerCollectionData.closing_expected = expected;
+        registerCollectionData.closing_counted = counted;
+        registerCollectionData.over_short =
+          counted === null ? null : Math.round((counted - expected) * 100) / 100;
       } catch (varianceErr) {
         console.error('close variance not persisted:', varianceErr.message);
       }
@@ -977,6 +1021,7 @@ class RegisterRepository {
           branch_id: branchIdToMatch,
           license: licenseToMatch,
           register_status: REGISTER_STATUS.OPENED,
+          countedAmount: countSnapshot,
           'payment_correction_locks.0': { $exists: false },
           payment_correction_revision:
             correctionRevision === undefined ? { $exists: false } : correctionRevision,
@@ -1070,7 +1115,7 @@ class RegisterRepository {
               hasMultiPayment = true;
               for (const [method, amount] of Object.entries(multiPayment)) {
                 const amt = parseFloat(amount) || 0;
-                if (amt > 0) {
+                if (amt > 0 || (regSale.refund_id && amt < 0)) {
                   const methodKey = method.charAt(0).toUpperCase() + method.slice(1).toLowerCase();
                   paymentTally[methodKey] = (paymentTally[methodKey] || 0) + amt;
                 }
@@ -1169,35 +1214,37 @@ class RegisterRepository {
       const collection = await this.model.getCollection('cashregister');
       const registerRowId = new ObjectId(data.register_row_Id);
 
-      // Check if payment type already exists in countedAmount array
-      const existingRecord = await collection.findOne({
-        _id: registerRowId,
-        'countedAmount.paymenttype': data.payment_Type,
-      });
-
-      if (existingRecord) {
-        // Update existing payment type
-        await collection.updateOne(
-          {
-            _id: registerRowId,
-            'countedAmount.paymenttype': data.payment_Type,
-          },
-          { $set: { 'countedAmount.$.value': parseFloat(data.countedAmount) } }
-        );
+      const actor = this.model.user?._id || BaseModel.loggedUser;
+      const branch = this.model.branchId || BaseModel.currentBranch;
+      const license = this.model.licenseId || BaseModel.license;
+      const conflict = {
+        status: false, statusCode: 409, data: null,
+        message: 'The register changed. Check the saved count before continuing.',
+      };
+      if (!actor || !branch || !license || !data.lock_device_id) return conflict;
+      const filter = {
+        _id: registerRowId, register_status: REGISTER_STATUS.OPENED,
+        license: new ObjectId(String(license)), branch_id: new ObjectId(String(branch)),
+        current_user_id: new ObjectId(String(actor)), lock_device_id: data.lock_device_id,
+      };
+      const session = await collection.findOne(filter, { projection: { countedAmount: 1 } });
+      if (!session) return conflict;
+      const method = String(data.payment_Type).trim().toLowerCase();
+      const value = Number(data.countedAmount);
+      if (!method || !Number.isFinite(value) || value < 0) return conflict;
+      const entries = session.countedAmount || [];
+      const matching = entries.filter((e) => String(e.paymenttype).toLowerCase() === method);
+      if (matching.length > 1) return conflict;
+      // Compare the snapshot so two first counts cannot append duplicate methods.
+      filter.countedAmount = session.countedAmount ?? null;
+      const update = { $set: { updated_date: new Date() } };
+      if (matching.length) {
+        update.$set['countedAmount.' + entries.indexOf(matching[0]) + '.value'] = value;
       } else {
-        // Add new payment type to countedAmount array
-        await collection.updateOne(
-          { _id: registerRowId },
-          {
-            $push: {
-              countedAmount: {
-                paymenttype: data.payment_Type,
-                value: parseFloat(data.countedAmount),
-              },
-            },
-          }
-        );
+        update.$push = { countedAmount: { paymenttype: method, value } };
       }
+      const saved = await collection.updateOne(filter, update);
+      if (saved.matchedCount !== 1) return conflict;
 
       return {
         status: true,
@@ -1454,7 +1501,7 @@ class RegisterRepository {
               for (const [method, amount] of Object.entries(multiPayment)) {
                 const amt = parseFloat(amount) || 0;
                 const methodNormalized = normalizePaymentMethod(method);
-                if (amt > 0) {
+                if (amt > 0 || (sale.refund_id && amt < 0)) {
                   expectedAmounts[methodNormalized] =
                     (expectedAmounts[methodNormalized] || 0) + amt;
                 }
@@ -1496,7 +1543,7 @@ class RegisterRepository {
         const expected = expectedAmounts[method] || 0;
         const counted = countedAmounts[method] || 0;
 
-        if (expected > 0 || counted > 0) {
+        if (expected !== 0 || counted > 0) {
           paymentTally[`${method}-expected-amount`] = parseFloat(expected.toFixed(2));
           paymentTally[`${method}-counted-amount`] = parseFloat(counted.toFixed(2));
           paymentTally[`${method}-difference-amount`] = parseFloat((expected - counted).toFixed(2));
@@ -1567,7 +1614,7 @@ class RegisterRepository {
               register_return_total: {
                 $sum: '$register_sales.registerItems_return_total',
               },
-              count: { $sum: 1 },
+              count: { $sum: { $cond: ['$register_sales.refund_id', 0, 1] } },
             },
           },
           { $sort: { register_amount: 1 } },
@@ -1856,15 +1903,16 @@ class RegisterRepository {
     }
   }
 
-  async addSaleRegisterEntry({ registerId, licenseId, registerData }) {
+  async addSaleRegisterEntry({ registerData, ...session }) {
     try {
       const collection = await this.model.getCollection('cashregister');
-      const _id = new ObjectId(registerId);
-
-      await collection.updateOne(
-        { _id, license: licenseId },
-        { $push: { register_sales: registerData } }
+      const link = saleLink(registerData.sales_id ?? registerData.sale_id);
+      const result = await collection.updateOne(
+        { ...openShift(session), register_sales: { $not: { $elemMatch: link } } },
+        { $push: { register_sales: registerData }, $set: { updated_date: new Date() } }
       );
+      if (result.matchedCount !== 1)
+        return { status: false, message: 'Check the register session and existing sale entry.' };
 
       return {
         status: true,
@@ -1881,15 +1929,34 @@ class RegisterRepository {
     }
   }
 
-  async updateSaleRegisterEntry({ saleId, licenseId, registerData }) {
+  async updateSaleRegisterEntry({ saleId, registerData, expectedRow, ...session }) {
     try {
       const collection = await this.model.getCollection('cashregister');
       const saleObjectId = new ObjectId(saleId);
 
-      await collection.updateOne(
-        { 'register_sales.sale_id': saleObjectId, license: licenseId },
+      const result = await collection.updateOne(
+        {
+          ...openShift(session),
+          register_sales: { $elemMatch: saleLink(saleId) },
+          ...(expectedRow ? { $and: [{ $expr: { $in: [{ $literal: expectedRow }, '$register_sales'] } }] } : {}),
+          // Never choose an arbitrary row if a legacy register has duplicates.
+          $expr: {
+            $eq: [
+              { $size: { $filter: {
+                input: { $ifNull: ['$register_sales', []] },
+                as: 'row',
+                cond: { $in: [
+                  { $ifNull: ['$$row.sales_id', '$$row.sale_id'] },
+                  [saleObjectId, String(saleId)],
+                ] },
+              } } },
+              1,
+            ],
+          },
+        },
         {
           $set: {
+            updated_date: new Date(),
             'register_sales.$.sales_id': saleObjectId,
             'register_sales.$.date': registerData.date,
             'register_sales.$.register_amount': registerData.register_amount,
@@ -1900,6 +1967,8 @@ class RegisterRepository {
           },
         }
       );
+      if (result.matchedCount !== 1)
+        return { status: false, message: 'Check the register session and sale link.' };
 
       return {
         status: true,

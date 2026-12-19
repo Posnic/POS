@@ -90,7 +90,7 @@ test('a stored total that arrives as a string still counts', () => {
 });
 
 test('both validators ask the same question', () => {
-  const live = SRC.slice(SRC.indexOf('initPaymentValidation: function () {'));
+  const live = SRC.slice(SRC.indexOf('initPaymentValidation: function (submitting = false) {'));
   assert.match(live.slice(0, 400), /const payAmount = PosnicPro\.sales\.payableCap\(\);/,
     'the tender screen works its cap out on its own again');
 
@@ -104,11 +104,11 @@ test('both validators ask the same question', () => {
 test('with no bill in front of it, the validator says nothing at all', () => {
   /* Otherwise the tiles left over from a settled table throw an overpayment
      toast across the KOT screen, which is where the owner first saw it. */
-  const live = SRC.slice(SRC.indexOf('initPaymentValidation: function () {'));
-  const upToCheck = live.slice(0, live.indexOf('if (sum > payAmountRounded + 0.01)'));
+  const live = SRC.slice(SRC.indexOf('initPaymentValidation: function (submitting = false) {'));
+  const upToCheck = live.slice(0, live.indexOf('if (invalid || remaining < 0'));
   assert.match(upToCheck, /if \(payAmountRounded <= 0\) \{\s*\n\s*return;/,
     'a cleared till can still be told it has overpaid');
-  assert.match(SRC, /if \(payAmount > 0 && multipaymentTotal > payAmount \+ 0\.01\) \{/,
+  assert.match(SRC, /if \(payAmount > 0 && Math\.round\(multipaymentTotal \* 100\) > Math\.round\(payAmount \* 100\)\) \{/,
     'the save can still refuse when there is no bill to refuse against');
 });
 

@@ -22,6 +22,11 @@
         x.onload = function () {
             try {
                 var info = JSON.parse(x.responseText || '{}');
+                if (info.features?.modernSaleReview && window.PosnicPro?.sales) {
+                    import(new URL('script/modern/classic-handoff.mjs', document.baseURI).href)
+                        .then(module => module.install(window.PosnicPro))
+                        .catch(() => console.warn('Modern checkout unavailable. Keeping Classic.'));
+                }
                 if (!info.demo) { return; }
 
                 /*

@@ -17,8 +17,8 @@ function matches(doc, query) {
     const qv = query[k];
     const dv = doc[k];
     if (qv && typeof qv === 'object' && !(qv instanceof ObjectId)) {
-      if ('$ne' in qv)
-        return String(dv) !== String(qv.$ne) && !(dv === undefined && qv.$ne === true);
+      // MongoDB also matches an absent field for { $ne: true }.
+      if ('$ne' in qv) return String(dv) !== String(qv.$ne);
       if ('$in' in qv) return qv.$in.map(String).includes(String(dv));
       if ('$gt' in qv) return Number(dv) > Number(qv.$gt);
       if ('$exists' in qv) return (dv !== undefined) === qv.$exists;
@@ -128,6 +128,27 @@ describe('CouponService.validate (DB)', () => {
     expect(r.data.code).toBe('SAVE10');
   });
 
+  test.each([
+    ['Walk-in Customer', {}, false],
+    ['Walk-In-Guest', {}, false],
+    ['Walkinshaw', {}, true],
+    ['Customer', { is_deleted: true }, false],
+    ['Customer', { branch_id: 'other' }, false],
+    ['Customer', { license: 'other' }, false],
+  ])('personal offers require a saved customer in scope (%s, %j)', async (name, fields, valid) => {
+    const customers = makeCollection([
+      { _id: new ObjectId(CUST_ID), name, branch_id: 'shop', license: 'lic-test', ...fields },
+    ]);
+    const options = { billTotal: 500, branchId: 'shop', customerId: CUST_ID };
+    for (const rule of [{ customer_id: CUST_ID }, { per_customer_limit: 1 }]) {
+      const coupons = makeCollection([baseCoupon(rule)]);
+      BaseModel.getDb = jest.fn().mockResolvedValue(makeDb({ coupons, customers }));
+      const result = await svc.validate('SAVE10', options);
+      expect(result.valid).toBe(valid);
+      if (!valid) expect(result.message).toBe(MESSAGES.NO_CUSTOMER);
+    }
+  });
+
   test('rejects an unknown code', async () => {
     const coupons = makeCollection([]);
     BaseModel.getDb = jest
@@ -151,6 +172,31 @@ describe('CouponService.validate (DB)', () => {
     const r = await svc.validate('SAVE10', { billTotal: 500 });
     expect(r.valid).toBe(false);
     expect(r.message).toBe(MESSAGES.USAGE_LIMIT);
+  });
+
+  test('branch offers require that branch for both validation and recording', async () => {
+    const branchId = new ObjectId();
+    const coupons = makeCollection([baseCoupon({ branch_id: branchId })]);
+    const redemptions = makeCollection([]);
+    BaseModel.getDb = jest
+      .fn()
+      .mockResolvedValue(makeDb({ coupons, coupon_redemptions: redemptions }));
+    for (const other of [undefined, new ObjectId()]) {
+      const checked = await svc.validate('SAVE10', { billTotal: 500, branchId: other });
+      expect(checked.valid).toBe(false);
+      const applied = await svc.apply('SAVE10', {
+        saleId: SALE_ID, discount: 50, ctx: { branchId: other },
+      });
+      expect(applied.status).toBe(false);
+    }
+    expect(redemptions._docs).toHaveLength(0);
+    expect(coupons._docs[0].times_used).toBe(0);
+    const local = { branchId: String(branchId) };
+    expect((await svc.validate('SAVE10', { billTotal: 500, ...local })).valid).toBe(true);
+    expect((await svc.apply('SAVE10', {
+      saleId: SALE_ID, discount: 50, ctx: local,
+    })).status).toBe(true);
+    expect(String(redemptions._docs[0].branch_id)).toBe(String(branchId));
   });
 
   test('a voided redemption frees the use back up', async () => {

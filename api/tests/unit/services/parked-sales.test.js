@@ -1,6 +1,6 @@
 const { ObjectId } = require('mongodb');
 const sift = require('sift').default;
-const { clearAll } = require('../../../src/services/parked-sales');
+const { clearAll, reviewClear } = require('../../../src/services/parked-sales');
 const branchId = '64f8f2f4c2b9c0a1e4b12345';
 const scope = { branchId, licenseId: 'tenant-a', userId: 'cashier' };
 
@@ -112,3 +112,62 @@ test.each([{ $ne: null }, ['tenant-a'], 123, ''])(
     expect(db.collection).not.toHaveBeenCalled();
   }
 );
+
+test('review includes older rows and expires on cashier, branch, membership or timestamp changes', async () => {
+  const rows = Array.from({ length: 25 }, () => ({ _id: new ObjectId(), updated_date: new Date(1000) }));
+  const bulkWrite = jest.fn(async ops => ({ upsertedCount: ops.length }));
+  const aggregate = jest.fn(() => ({ toArray: async () => rows }));
+  const db = { collection: name => name === 'sales' ? { aggregate } : { bulkWrite } };
+  const review = await reviewClear(db, scope);
+  expect(review).toEqual({ count: 25, revision: expect.any(String) });
+  const filter = sift(aggregate.mock.calls[0][0][0].$match);
+  const draft = { license: scope.licenseId, branch: new ObjectId(branchId), sale_process: 'Hold' };
+  expect(filter(draft)).toBe(true);
+  expect(filter({ ...draft, branch_id: new ObjectId() })).toBe(false);
+  const confirm = changes => clearAll(db, { ...scope, revision: review.revision, ...changes });
+  for (const changes of [{ userId: 'other' }, { branchId: String(new ObjectId()) }, { licenseId: 'tenant-b' }])
+    expect(await confirm(changes)).toEqual({ changed: true });
+  rows[0].updated_date = new Date(1001);
+  expect(await confirm()).toEqual({ changed: true });
+  rows[0].updated_date = new Date(1000);
+  rows.push({ _id: new ObjectId() });
+  expect(await confirm()).toEqual({ changed: true });
+  expect(bulkWrite).not.toHaveBeenCalled();
+  rows.pop();
+  expect(await confirm()).toEqual({ cleared: 25 });
+  expect(bulkWrite).toHaveBeenCalledTimes(1);
+});
+
+test('an interrupted second batch requires a new review and preserves earlier markers', async () => {
+  const rows = Array.from({ length: 525 }, () => ({ _id: new ObjectId() }));
+  const markers = new Set();
+  const aggregate = () => ({
+    toArray: async () => rows.filter(row => !markers.has(String(row._id))),
+  });
+  let interrupted = false;
+  const bulkWrite = jest.fn(async operations => {
+    if (markers.size === 500 && !interrupted) {
+      interrupted = true;
+      throw new Error('Test interruption');
+    }
+    for (const { updateOne } of operations) {
+      const id = String(updateOne.update.$setOnInsert.parked_sale_id);
+      expect(markers.has(id)).toBe(false);
+      markers.add(id);
+    }
+    return { upsertedCount: operations.length };
+  });
+  const db = { collection: name => name === 'sales' ? { aggregate } : { bulkWrite } };
+  const first = await reviewClear(db, scope);
+  expect(first.count).toBe(525);
+  const original = { ...scope, revision: first.revision };
+  await expect(clearAll(db, original)).rejects.toThrow('Test interruption');
+  expect(markers.size).toBe(500);
+  expect(await clearAll(db, original)).toEqual({ changed: true });
+  expect(bulkWrite).toHaveBeenCalledTimes(2);
+  const remaining = await reviewClear(db, scope);
+  expect(remaining.count).toBe(25);
+  expect(await clearAll(db, { ...scope, revision: remaining.revision })).toEqual({ cleared: 25 });
+  expect(markers.size).toBe(525);
+  expect((await reviewClear(db, scope)).count).toBe(0);
+});

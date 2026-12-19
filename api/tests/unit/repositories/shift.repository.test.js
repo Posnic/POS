@@ -421,6 +421,19 @@ describe('roster / schedules', () => {
     expect(r.statusCode).toBe(404);
   });
 
+  test('seller filter matches current and legacy tip identifiers', async () => {
+    const col = makeCollection();
+    col.find = jest.fn(() => ({
+      sort: jest.fn().mockReturnThis(),
+      limit: jest.fn().mockReturnThis(),
+      toArray: jest.fn().mockResolvedValue([]),
+    }));
+    const user_id = '64f8f2f4c2b9c0a1e4b22222';
+    await makeRepo(col).getShiftReport({ user_id });
+    const [query] = col.find.mock.calls.find(([filter]) => filter.tip_amount);
+    expect(query.user_id.$in).toEqual([new (require('mongodb').ObjectId)(user_id), user_id]);
+  });
+
   test('getShiftReport sums declared + sale tips and overlays scheduled minutes', async () => {
     const col = makeCollection();
     col.find = jest.fn((query) => ({

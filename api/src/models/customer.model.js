@@ -1,7 +1,7 @@
 // src/models/customer.model.js
 const { validCustomerTaxNumber } = require('../constants/customers.constants');
 const BaseModel = require('./base.model');
-require('mongodb');
+const { ObjectId } = require('mongodb');
 
 /**
  * Customer Model
@@ -112,6 +112,8 @@ class CustomerModel extends BaseModel {
         points: { type: Number, default: 0, min: 0 },
         pointsEarned: { type: Number, default: 0 },
         pointsRedeemed: { type: Number, default: 0 },
+        // The latest sale whose redemption and earning moved this balance.
+        lastRedemptionSale: { type: ObjectId },
         tier: {
           type: String,
           enum: ['bronze', 'silver', 'gold', 'platinum'],
@@ -144,6 +146,7 @@ class CustomerModel extends BaseModel {
       // Credit/Payment Information
       creditLimit: { type: Number, default: 0, min: 0 },
       currentBalance: { type: Number, default: 0 },
+      lastWalletSale: { type: ObjectId },
       paymentTerms: {
         type: String,
         enum: ['immediate', 'net15', 'net30', 'net60', 'net90', 'custom'],

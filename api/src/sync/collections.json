@@ -42,6 +42,7 @@
     "modifier_groups": "branch"
   },
   "local_only": {
+    "transaction": "The issuing API owns wallet movements and customer debit rows, including manual adjustments and deletions. Do not replay them on other tills. The branch sales lane supplies a read-only view of pending retail credit for limits and outstanding reports. Only the issuing API with its original debit can collect or remind. Independent wallet ledgers are not reconciled by this view.",
     "supplier_bills": "The cloud records supplier invoices and atomically applies payments. Staff consult the cloud purchase order for the authoritative balance. Payment commands must never replay from a till.",
     "spoilage_commands": "Authoritative approval/rejection and stock execution journal belongs to the originating installation. Read-only spoilage_entries snapshots sync for reports; another till must never execute their commands. Review actions direct users to the originating cloud or till.",
     "app_brand": "White-label branding is provisioned by the tenant/build configuration, not by catalogue replication between installations.",
@@ -143,6 +144,10 @@
     "campaigns": "Campaign drafts, schedules and dispatch status belong to the API executing them. Replicating executable schedules would send duplicates. Clients must manage the campaign on its originating API; independent till drafts are not merged.",
     "campaign_sends": "Recipient execution journal belongs to the campaign sending authority; copying it separately from its owner would undermine duplicate prevention.",
     "credit_settings": "Credit reminder execution settings belong to this API authority. The UI edits that server settings only; independent offline tills do not inherit reminder schedules. Cross-installation credit policy remains pending explicit coordination.",
+    "coupons": "The issuing database owns offers and checkout reservations. API workers share the same conditional claim on the coupon. Independent offline installations must not inherit an in-flight claim, sale binding, eligibility or usage counter.",
+    "wallet_checkouts": "Local issuing database owns pending wallet reservations and sale bindings. Do not replay a debit on another installation.",
+    "loyalty_checkouts": "The issuing API owns each temporary points claim and unresolved sale binding. Never replay a balance debit when synchronizing the completed sale to another till.",
+    "coupon_redemptions": "The issuing API records and reverses uses against its sales. Replicate the sale discount through sales, never replay redemption on receipt. Shared limits across independent APIs require an authenticated reservation at the issuer.",
     "cashback_settings": "Coupon issuance and messaging settings belong to the issuing API. Independent offline tills must not execute cloned issuance rules; the UI shows only the connected authority configuration.",
     "cashback_issues": "Coupon issuance and delivery journal belongs to the issuing API; generic last-writer-wins copying cannot arbitrate issuance or redemption.",
     "reminder_sends": "Reminder duplicate-prevention journal belongs to the API that sent it; independent APIs are not coordinated by copying journal rows.",
@@ -151,14 +156,11 @@
   "undecided": {
     "_note": "Shop data that today stays where it was written. Each needs a decision and, if synced, a check that rows carry branch_id and license and that deletes leave a tombstone. Until decided, a till and the cloud can disagree on these exactly as they did on tables.",
     "quotes": "a quote made on the till does not exist in the cloud, and the reverse",
-    "coupons": "a coupon created in the cloud cannot be redeemed on a till",
-    "coupon_redemptions": "a redemption on the till is never known to the cloud",
     "loyalty_ledger": "points earned on the till are not visible online, and the reverse",
     "loyalty_config": "loyalty rules set in one place do not reach the other",
     "customer_category": "customer groups created in one place do not reach the other",
     "denomination": "cash denominations set in one place do not reach the other",
     "branch_preferences": "per-branch preferences set in one place do not reach the other",
-    "transaction": "customer credit transactions on the till are unknown to the cloud",
     "payment": "payment records on the till are unknown to the cloud",
     "purchase_orders": "a purchase order raised on the till is unknown to the cloud, and the reverse; receivings already sync"
   }

@@ -1,4 +1,5 @@
 const { saleFinancialStages, lineFinancialExpressions } = require('../helpers/report-profit');
+const heldStock = require('./held-stock');
 const pricingAuthority = require('./pricing-authority');
 const mongoose = require('mongoose');
 const { ObjectId } = require('mongodb');
@@ -199,6 +200,14 @@ const processSale = async (
   context = {},
   {
     preview = false,
+    priceCoupon,
+    couponReservation,
+    redemption,
+    creditService,
+    heldCash,
+    balanceCash,
+    quoteChargeTax = false,
+    quotedRate,
     beforeCommit,
     stockGrant,
     beforeStockCommit,
@@ -213,6 +222,7 @@ const processSale = async (
   const decisionContext = context;
   let finishCaptainEdit;
   let finishCapacityEdit;
+  let wallet;
   try {
     let extensionStock = null;
     let extensionSubmission = null;
@@ -249,8 +259,7 @@ const processSale = async (
       return { status: false, message: 'Unsupported decision commit' };
     if (
       preview &&
-      (id !== '' ||
-        process !== 'Add' ||
+      ((heldCash ? !id || process !== 'Edit' : id !== '' || process !== 'Add') ||
         !Array.isArray(data?.items) ||
         data.items.length < 1 ||
         data.items.length > 100)
@@ -283,6 +292,19 @@ const processSale = async (
     }
 
     const savedAnswer = async (saleId, saleNumber, duplicate = false) => {
+      // A lost response may follow a sale insert but precede its ledger
+      // write. Never acknowledge missing credit or recreate a settled debt.
+      if (duplicate && data.credit_due !== undefined && ![true, 'true'].includes(data.wallet_check)) {
+        const db = await BaseModel.getDb();
+        const entry = await db.collection('transaction').findOne({
+          license: licenseId, branch_id: branchId, sale_id: saleId,
+          customer_id: new ObjectId(data.customer_id), type: 'out',
+        }, { projection: { _id: 1 } });
+        if (!entry) throw new Error('Sale recorded. Check the missing credit entry before retrying.');
+      }
+      const walletBalance = id === '' && [true, 'true'].includes(data.wallet_check)
+        ? await require('./wallet-checkout').finishWallet(await BaseModel.getDb(), context, saleId)
+        : undefined;
       if (data.create_customer_on_save === true)
         await require('./sale-customer').finish(
           await BaseModel.getDb(),
@@ -302,7 +324,7 @@ const processSale = async (
           waring: 'success',
           name: (data.customer_name || '').trim(),
           phone: (data.customer_phone || '').trim(),
-          customer_balance: duplicate ? 0 : customer ? customer.balance || 0 : 0,
+          customer_balance: walletBalance ?? (duplicate ? 0 : customer ? customer.balance || 0 : 0),
           country_sort: context.branchSettings?.sortname || 'in',
           ...(duplicate ? { duplicate: true } : {}),
         },
@@ -322,6 +344,17 @@ const processSale = async (
       if (existing) return await savedAnswer(existing._id, existing.sales_id, true);
     }
 
+    // Recover an already committed request above even if a tender was
+    // subsequently disabled. New allocations must still be available.
+    if (!preview && id === '' && data.modern_split === true &&
+        !(await require('./modern-tenders').accepts(await BaseModel.getDb(), context.branchSettings, data))) {
+      return {
+        status: false,
+        message: 'Payment methods changed. Review the sale again.',
+        data: { submission_outcome: 'not_saved', request_id: data.idempotencyKey },
+      };
+    }
+
     // 2. Check Plan / Max Sales (Skipped for now, assuming valid plan)
     // In strict PHP parity, we would check collection count.
 
@@ -330,17 +363,23 @@ const processSale = async (
     const customerRepository = new CustomerRepository();
     const registerRepository = new RegisterRepository();
 
+    const shift = { registerId: data.register_id, branchId, licenseId, userId, deviceId: context.deviceId };
+    let registerSnapshot;
+    let firstRegisterEntry = id === '';
     if (data.register_id) {
       const registerSession = await registerRepository.validateSessionOwner(
         data.register_id,
         context.userId,
         context.deviceId,
-        ...(preview || preparePaidEdit ? [{ acquire: false }] : [])
+        { branchId, licenseId, acquire: !(preview || preparePaidEdit) }
       );
+      registerSnapshot = registerSession.data;
       if (!registerSession.status) {
         return {
           status: false,
-          data: null,
+          data: id === '' && data.idempotencyKey
+            ? { submission_outcome: 'not_saved', request_id: data.idempotencyKey, code: 'register_unavailable' }
+            : null,
           message:
             registerSession.message ||
             'This cash register session is locked by another user or device.',
@@ -382,6 +421,7 @@ const processSale = async (
 
     // Inventory Change Tracking
     const changes_items = [];
+    let heldMovements;
     const existing_changes = [];
     const oldItemsData = {};
 
@@ -389,7 +429,24 @@ const processSale = async (
     let existingSale = null;
     if (id !== '') {
       existingSale = await salesRepository.getById(id);
+      if (heldCash && (!existingSale || existingSale.captain_payment_plan || existingSale.sale_process !== 'Hold' ||
+          existingSale.payment_status !== 'Unpaid' || String(existingSale.branch_id) !== String(branchId) ||
+          String(existingSale.license) !== String(licenseId)))
+        return { status: false, message: 'The held sale changed.' };
       if (existingSale) {
+        if (registerSnapshot) {
+          const links = (registerSnapshot.register_sales || []).filter(
+            row => String(row.sales_id ?? row.sale_id) === String(id)
+          );
+          // An unpaid order started without a drawer may first collect
+          // payment here. Never move an existing link between shifts.
+          firstRegisterEntry = !existingSale.cashregister_id && !links.length &&
+            !existingSale.paid_amount && !existingSale.partial_balance &&
+            ['Hold', 'KOT'].includes(existingSale.sale_process);
+          if ((!firstRegisterEntry && links.length !== 1) || (existingSale.cashregister_id &&
+              String(existingSale.cashregister_id) !== String(data.register_id)))
+            return { status: false, message: 'Check the original register and sale entry before editing.' };
+        }
         if (existingSale.payment_correction_pending)
           return { status: false, message: 'Finish the pending payment correction first.' };
         if (existingSale.extension_stock_operation)
@@ -399,8 +456,17 @@ const processSale = async (
         if (existingSale.captain_payment_plan && !preparePaidEdit)
           await require('./captain-payment-guard').mutable(await BaseModel.getDb(), existingSale);
         const paymentBranch = await getBranchById(existingSale.branch_id || context.branchId);
+        if (data.collect_balance !== undefined) {
+          const methods = paymentBranch && await require('./payment-methods').read(
+            await BaseModel.getDb(), paymentBranch, true
+          );
+          const names = Object.keys(data.multi_payment || {});
+          if (!methods || !names.length || names.some(name => !methods.includes(name)) ||
+              (names.length > 1 && paymentBranch.enable_multi_payment !== true))
+            return { status: false, message: 'Review the available payment methods before collecting.' };
+        }
         if (
-          !preparePaidEdit &&
+          !preview && !preparePaidEdit &&
           (require('../utils/captain-payment-enabled')(paymentBranch) ||
             [true, 'true'].includes(paymentBranch?.allow_payment_correction))
         )
@@ -440,32 +506,44 @@ const processSale = async (
       existingSale,
       data.outlet_revision
     );
-    const customerPlan =
-      data.create_customer_on_save === true
-        ? await require('./sale-customer').plan(
-            await BaseModel.getDb(),
-            { branchId, license: licenseId },
-            data
-          )
-        : null;
-    if (customerPlan?.pending && Array.isArray(context.branchSettings?.sales_customer_fields)) {
-      for (const field of context.branchSettings.sales_customer_fields) {
-        if (!field.endsWith(':required')) continue;
-        const name = field.split(':')[0];
-        // Birth dates and city belong to the customer record only.
-        if (
-          ['date_of_birth', 'city'].includes(name) ||
-          !String(data['customer_' + name] || '').trim()
-        )
-          return {
-            status: false,
-            data: null,
-            message: 'Complete Add customer before taking payment.',
-          };
+    let customerPlan;
+    if (data.create_customer_on_save === true) {
+      try {
+        customerPlan = await require('./sale-customer').plan(
+          await BaseModel.getDb(),
+          { branchId, license: licenseId, canCreateCustomer: context.canCreateCustomer },
+          data,
+          context.branchSettings?.sales_customer_fields
+        );
+      } catch (error) {
+        // Only a known planning refusal after the replay lookup can release
+        // this exact order. A failed database read remains indeterminate.
+        if (error.code !== 'customer_review') throw error;
+        return {
+          status: false, message: error.message,
+          data: !preview && id === '' && typeof data.idempotencyKey === 'string'
+            ? { submission_outcome: 'not_saved', request_id: data.idempotencyKey, code: 'customer_review', customer_field: error.field }
+            : null,
+        };
       }
     }
     if (customerPlan) data.customer_id = String(customerPlan.id);
     const pricingBranch = context.branchSettings || {};
+    const rawTip = data.tip_amount ?? existingSale?.tip_amount ?? 0;
+    const tipAmount = Number(rawTip);
+    const tipInTotal = String(data.tip_in_total ?? existingSale?.tip_in_total) === 'true' && tipAmount > 0;
+    if (!['number', 'string'].includes(typeof rawTip) || !Number.isFinite(tipAmount) ||
+        tipAmount < 0 || !Number.isSafeInteger(Math.round(tipAmount * 100)) || round2(tipAmount, 2) !== tipAmount)
+      return { status: false, message: 'Check the staff tip amount.' };
+    if (tipAmount > 0 && (tipAmount !== existingSale?.tip_amount || tipInTotal !== existingSale?.tip_in_total) &&
+        (pricingBranch.staff_shifts_enable === false || pricingBranch.staff_tips_enable !== true))
+      return {
+        status: false,
+        message: 'Staff tips are disabled for this branch.',
+        data: id === '' && typeof data.idempotencyKey === 'string'
+          ? { submission_outcome: 'not_saved', request_id: data.idempotencyKey }
+          : null,
+      };
     const pricingCustomer = data.customer_id
       ? await customerRepository.findById(data.customer_id)
       : null;
@@ -492,6 +570,7 @@ const processSale = async (
       });
     }
     const itemsale = [];
+    const heldInventory = preview && heldCash ? new Map() : null;
     const total_available_qty_map = {}; // To track simulated deductions within this batch
 
     // Iterate Items (Validation + Calc)
@@ -518,6 +597,8 @@ const processSale = async (
           message: ERROR_MESSAGES.INVALID_ITEM_ID,
         };
       }
+
+      if (heldInventory) heldInventory.set(itemId, document);
 
       // Determine Values (Logic from PHP)
       // Prefer numeric overrides from payload, then per-item discount fields,
@@ -998,7 +1079,8 @@ const processSale = async (
         ? data.charges.filter((c) => c?.source !== 'parcel' && (!outlet || c?.source !== 'outlet'))
         : data.charges,
       (existingSale?.charges || []).filter((c) => c.source !== 'outlet'),
-      context
+      context,
+      { quoteTax: preview && quoteChargeTax, quotedRate }
     );
     data = {
       ...data,
@@ -1008,6 +1090,44 @@ const processSale = async (
         itemsale
       ),
     };
+    if (priceCoupon) {
+      // Classic applies the offer to the line total before order-level
+      // discounts, loyalty, charges and rounding. Use the priced lines.
+      const issue = await priceCoupon(data, sale_tot_amount);
+      let message = issue?.message || issue;
+      if (!message && data.coupon_expected_discount !== undefined &&
+          calculateSaleHeader(data, sale_tot_amount, context).couponDiscountValue !== data.coupon_expected_discount)
+        message = 'Coupon discount changed. Review the total before taking payment.';
+      if (message) {
+        // The original request has been checked above. No sale, payment
+        // or stock write has started, so the till can correct this cart.
+        return {
+          status: false,
+          message,
+          ...(issue?.couponIssue === 'customer' ? { couponIssue: 'customer' } : {}),
+          data: id === '' && typeof data.idempotencyKey === 'string'
+            ? { submission_outcome: 'not_saved', request_id: data.idempotencyKey }
+            : null,
+        };
+      }
+    }
+    if (redemption) {
+      // A repeat submission has already returned above. Price against the
+      // actual merchandise left after coupon and manual discounts.
+      const basis = calculateSaleHeader(data, sale_tot_amount, {
+        ...context, roundOff: false, outletCharge: 0,
+      }).salesTotalForDoc;
+      const message = await redemption.price(data, basis);
+      if (message) {
+        return {
+          status: false,
+          message,
+          data: id === '' && typeof data.idempotencyKey === 'string'
+            ? { submission_outcome: 'not_saved', request_id: data.idempotencyKey }
+            : null,
+        };
+      }
+    }
     if (outlet) {
       const base = calculateSaleHeader(data, sale_tot_amount, {
         ...context,
@@ -1044,8 +1164,23 @@ const processSale = async (
           };
       }
     }
+    // A coupon or order discount can leave less room than the requested
+    // redemption. Never post the full points debit for a partial discount.
+    if (Number(data.loyalty_redeem_points) > 0) {
+      const applied = calculateSaleHeader(data, sale_tot_amount, context).loyaltyRedeemValue;
+      if (applied <= 0 || applied !== Number(data.loyalty_redeem_value)) {
+        return {
+          status: false,
+          message: 'The bill cannot use all these points. Reduce the points and review the total.',
+          data: id === '' && typeof data.idempotencyKey === 'string'
+            ? { submission_outcome: 'not_saved', request_id: data.idempotencyKey }
+            : null,
+        };
+      }
+    }
+    const reviewingZero = !preview && id === '' && data.zero_due_review !== undefined;
     const decisionPricing =
-      preview || beforeCommit || beforeStockCommit || prepareAllocated
+      preview || heldCash?.pricing || reviewingZero || beforeCommit || beforeStockCommit || prepareAllocated
         ? {
             header: calculateSaleHeader(data, sale_tot_amount, context),
             roundOff: context.roundOff === true,
@@ -1066,7 +1201,48 @@ const processSale = async (
             })),
           }
         : null;
-    if (preview) return { status: true, data: decisionPricing };
+    if (heldCash?.pricing &&
+        require('../utils/order-request-fingerprint')(decisionPricing) !== heldCash.pricing)
+      return { status: false, message: 'Held sale pricing changed.' };
+    // A 100% discount can hide a changed item price behind the same zero
+    // tender. Compare the priced lines and adjustments before allocating a
+    // bill number. Saved retries have already returned above.
+    if (reviewingZero || (preview && decisionPricing.header.salesTotalForDoc === 0)) {
+      const { header, items } = decisionPricing;
+      const review = require('../utils/order-request-fingerprint')({ header, items, charges: data.charges });
+      if (reviewingZero && (header.salesTotalForDoc !== 0 || data.zero_due_review !== review)) {
+        return {
+          status: false,
+          message: 'Prices or discounts changed. Review the sale again.',
+          data: typeof data.idempotencyKey === 'string'
+            ? { submission_outcome: 'not_saved', request_id: data.idempotencyKey }
+            : null,
+        };
+      }
+      if (preview) decisionPricing.zeroDueReview = review;
+    }
+    const payableWithTip = (base) => tipInTotal ? round2(base + tipAmount, 2) : base;
+    if (preview) {
+      if (heldInventory) {
+        // Advisory only. The conditional deduction still runs at confirmation.
+        for (const change of heldStock.changes(existingSale.items || [], itemsale)) {
+          if (change.process !== 'add') continue;
+          const item = heldInventory.get(String(change.item_id));
+          if (!item || ([true, 'true'].includes(item.track_inventory) && item.negative_stock !== true &&
+              !(Number(item.available_quantity) >= change.stock_quantity)))
+            throw new heldStock.HeldStockShortage();
+        }
+      }
+      if (tipAmount > 0) {
+        decisionPricing.tip = {
+          amount: tipAmount,
+          collect: tipInTotal,
+          due: payableWithTip(decisionPricing.header.salesTotalForDoc),
+        };
+      }
+      if (quoteChargeTax) decisionPricing.charges = manualCharges;
+      return { status: true, data: decisionPricing };
+    }
 
     // Generate Sales ID if New.
     //
@@ -1125,10 +1301,32 @@ const processSale = async (
      * effectiveDue === finalSaleTotAmount and every comparison below is
      * byte-identical to before.
      */
-    const tipInTotal = String(data.tip_in_total) === 'true' && parseFloat(data.tip_amount || 0) > 0;
-    const effectiveDue =
-      finalSaleTotAmount +
-      (tipInTotal ? Math.max(0, round2(parseFloat(data.tip_amount) || 0, 2)) : 0);
+    const effectiveDue = payableWithTip(finalSaleTotAmount);
+    const collecting = data.collect_balance !== undefined;
+    let debt;
+    let collectionReview = false;
+    if (collecting) {
+      const next = existingSale && process === 'Edit' && changes_items.length === 0 &&
+        !heldCash && !preparePaidEdit && !existingSale.captain_payment_plan &&
+        String(existingSale.branch_id) === String(branchId) && String(existingSale.license) === String(licenseId) &&
+        String(existingSale.cashregister_id || '') === String(data.register_id || '') &&
+        require('./sale-collection').collection(existingSale, data, effectiveDue);
+      if (!next) return { status: false, message: 'The bill or balance changed. Reopen the sale before collecting payment.' };
+      const transactions = (await BaseModel.getDb()).collection('transaction');
+      const filter = {
+        sale_id: new ObjectId(id), customer_id: new ObjectId(data.customer_id),
+        license: licenseId, branch_id: branchId, type: 'out',
+      };
+      const rows = await transactions.find(filter).limit(2).toArray();
+      if (rows.length !== 1 || rows[0].pending !== Number(data.collect_balance))
+        return { status: false, message: 'Check the customer balance before collecting payment.' };
+      if (balanceCash && !require('node:util').isDeepStrictEqual(rows[0], balanceCash.rows.ledger))
+        return { status: false, message: 'Check the customer balance before collecting payment.' };
+      debt = { transactions, filter: { ...filter, _id: rows[0]._id, pending: rows[0].pending,
+        ...(balanceCash ? { $expr: { $eq: ['$$ROOT', { $literal: rows[0] }] } } : {}),
+      } };
+      Object.assign(data, next);
+    }
 
     if (isset(data.partial_check) && String(data.partial_check) === 'true') {
       // PHP line 548: $partialCheck = $data['partial_check']; (stores string 'true', not boolean)
@@ -1152,6 +1350,10 @@ const processSale = async (
             : effectiveDue - parseFloat(data.partial_balance);
     }
 
+    // Collection amounts have already been validated as integer cents.
+    // Subtract in cents too, or the next exact ledger comparison can fail.
+    if (collecting) paymentPending = (Math.round(effectiveDue * 100) - Math.round(partialBalance * 100)) / 100;
+
     // PHP line 571-579: If unpaid toggle is set or payment_mode is empty, force Unpaid status
     if (!empty(data.unpaid) && String(data.unpaid) === 'true') {
       paymentStatus = 'Unpaid';
@@ -1159,6 +1361,16 @@ const processSale = async (
     } else if (empty(data.payment_mode) || String(data.payment_mode).trim() === '') {
       paymentStatus = 'Unpaid';
       paymentPending = effectiveDue;
+    }
+
+    // Parking reserves inventory but collects nothing. Never carry defaults
+    // from a dismissed payment panel into the held bill or customer ledger.
+    if (process === 'Hold') {
+      paymentStatus = 'Unpaid';
+      partialBalance = 0;
+      paymentPending = effectiveDue;
+      data.payment_mode = '';
+      data.multi_payment = {};
     }
 
     // Derive paid_amount and balance so Mongoose pre-save hook preserves PHP semantics
@@ -1243,6 +1455,19 @@ const processSale = async (
     } else if (existingSale && existingSale.sale_process === 'KOT' && !data.sale_process) {
       // Preserve existing KOT status if not explicitly changed
       saleProcess = 'KOT';
+    }
+
+    // Older tills could tick Add to bill without increasing the tender.
+    // Require the actual breakdown before recording a new collected tip.
+    if (id === '' && tipInTotal && paymentStatus === 'Paid' &&
+        (!data.multi_payment || typeof data.multi_payment !== 'object' || !Object.keys(data.multi_payment).length)) {
+      return {
+        status: false,
+        message: 'Review the payment amount including the staff tip before saving.',
+        data: typeof data.idempotencyKey === 'string'
+          ? { submission_outcome: 'not_saved', request_id: data.idempotencyKey }
+          : null,
+      };
     }
 
     // A full payment must cover the server-calculated bill, including tax;
@@ -1461,15 +1686,8 @@ const processSale = async (
       // bill: never part of sales_total, tax or drawer expectations (tip-jar
       // model); reported per employee via the labour report. An Edit that does
       // not send the field preserves the recorded tip.
-      tip_amount:
-        data.tip_amount !== undefined && data.tip_amount !== null
-          ? Math.max(0, round2(parseFloat(data.tip_amount) || 0, 2))
-          : existingSale?.tip_amount || 0,
-      // Presence-gated: only an explicit tick ever sets it; edits keep it.
-      tip_in_total:
-        data.tip_in_total !== undefined
-          ? String(data.tip_in_total) === 'true'
-          : existingSale?.tip_in_total || false,
+      tip_amount: tipAmount,
+      tip_in_total: tipInTotal,
       // A sale born from a quote remembers its origin and whether the
       // quoted prices were honoured (QUOTED_PRICE_ON_CONVERT_DESIGN).
       // Presence-gated on create; an edit that does not resend them keeps
@@ -1651,6 +1869,83 @@ const processSale = async (
       }
     }
 
+    // Use the amount that will be posted, after pricing and duplicate resolution.
+    // The controller supplies this guard only for explicit credit requests.
+    if (creditService && id === '' && process !== 'Hold') {
+      const reject = message => ({
+        status: false, message,
+        data: typeof data.idempotencyKey === 'string'
+          ? { submission_outcome: 'not_saved', request_id: data.idempotencyKey } : null,
+      });
+      if (!Number.isFinite(paymentPending) || (partialCheck &&
+          (!Number.isFinite(partialBalance) || partialBalance < 0 || partialBalance > effectiveDue)))
+        return reject('Review the amount paid before saving.');
+      const reviewCredit = data.credit_due !== undefined;
+      if (reviewCredit) {
+        const money = require('../utils/currency');
+        const settings = context.branchSettings;
+        const minor = value => money.toMinor(value, settings);
+        const paid = money.fromMinor(minor(partialBalance), settings);
+        const due = money.fromMinor(minor(effectiveDue) - minor(paid), settings);
+        if (!partialCheck || !data.idempotencyKey || data.sales_total !== effectiveDue ||
+            paid !== partialBalance || due <= 0 || due !== data.credit_due ||
+            (paymentStatus === 'Unpaid') !== (paid === 0) || saleProcess === 'KOT' || tipInTotal)
+          return reject('Payment or total changed. Review the balance due.');
+        if (![true, 'true'].includes(data.wallet_check)) {
+          const methods = data.multi_payment;
+          if (!methods || Array.isArray(methods) || typeof methods !== 'object' ||
+              (paid === 0 ? Object.keys(methods).length !== 0 :
+                Object.keys(methods).length !== 1 || methods.Cash !== paid || data.payment_mode !== 'Cash'))
+            return reject('Check the cash received and the balance due.');
+        }
+        finalSaleData.payment_pending = paymentPending = due;
+      }
+      if (paymentPending > 0) {
+        try {
+          const result = await creditService.checkCreditLimit(data.customer_id, paymentPending, branchId,
+            { ...context, reviewCredit });
+          if (!result.allowed) {
+            const refusal = reject('Credit limit exceeded. Increase the payment or review the customer account.');
+            // Only disclose how much of this reviewed sale can remain unpaid.
+            // The next submission still checks the current account and price.
+            if (reviewCredit && refusal.data && Number.isFinite(result.limit) && Number.isFinite(result.outstanding)) {
+              const money = require('../utils/currency');
+              const settings = context.branchSettings;
+              const available = Math.max(0, money.toMinor(result.limit, settings) -
+                money.toMinor(result.outstanding, settings));
+              if (available < money.toMinor(paymentPending, settings))
+                refusal.data.maximum_credit_due = money.fromMinor(available, settings);
+            }
+            return refusal;
+          }
+        } catch {
+          return reject('Unable to verify customer credit. Check the account and try again.');
+        }
+      }
+    }
+
+    if (process === 'Hold' && data.hold_request === true &&
+        (saleProcess !== 'Hold' || data.sales_total !== finalSaleData.sales_total ||
+         data.create_customer_on_save || data.redeem_points || data.coupon_code || data.tip_amount ||
+         data.wallet_check || data.credit_due !== undefined)) {
+      return {
+        status: false, message: 'The cart changed. Review it before holding.',
+        data: { submission_outcome: 'not_saved', request_id: data.idempotencyKey },
+      };
+    }
+
+    // Lock the reviewed customer funds before acquiring stock.
+    if (id === '' && [true, 'true'].includes(data.wallet_check)) {
+      if (extensionStock || process !== 'Add')
+        return { status: false, message: 'Review wallet payment on a new sale.' };
+      wallet = require('./wallet-checkout').walletCheckout(await BaseModel.getDb(), context, data);
+      const message = await wallet.reserve(finalSaleData, effectiveDue);
+      if (message) return {
+        status: false, message,
+        data: typeof data.idempotencyKey === 'string'
+          ? { submission_outcome: 'not_saved', request_id: data.idempotencyKey } : null,
+      };
+    }
     // Reserve tracked stock atomically before creating the sale. A normal
     // read-then-update allows two counters to sell the same final quantity.
     const stockReservations = new Map();
@@ -1750,6 +2045,22 @@ const processSale = async (
         }
         // If the unique bill-number index catches a one-in-a-million clash,
         // take the next number and retry rather than fail the sale.
+        await redemption?.bind(finalSaleData);
+        await couponReservation?.bind(finalSaleData, {
+          customerId: data.customer_id,
+          userId,
+          billTotal: finalSaleData.sales_total,
+          discount: finalSaleData.coupon_discount_value,
+        });
+        await wallet?.bind(finalSaleData);
+        // Never infer past deductions from today's tracking flags or a
+        // missing stock log. Negative-stock lines are decremented later and
+        // cannot be attested here. No client-provided evidence is accepted.
+        if (saleProcess === 'Hold' && stockReservations.size) {
+          finalSaleData.hold_initial_reservations = Array.from(
+            stockReservations, ([item_id, { quantity }]) => ({ item_id, quantity })
+          );
+        }
         result = await salesRepository.createSaleUnique(finalSaleData, async () => {
           const pv = context.salesPrefix || 'INV';
           return salesRepository.generateSalesIdForBranch(branchId, { fallbackPrefix: pv });
@@ -1758,6 +2069,9 @@ const processSale = async (
         for (const reservation of stockReservations.values()) {
           await itemRepository.updateStock(reservation.itemId, reservation.quantity);
         }
+        await wallet?.insertFailed(error, finalSaleData._id);
+        await redemption?.insertFailed(error);
+        await couponReservation?.insertFailed(error);
         if (submissionDb && error.code === 11000) {
           const existing = await require('./desktop-submission').lookup(
             submissionDb,
@@ -1853,8 +2167,72 @@ const processSale = async (
           finishCapacityEdit = () => seating.reconcileEditCapacity(db, scope, permit.id);
         }
       }
-      doc.set(updateData);
-      result = await salesRepository.save(doc);
+      // Live-Order storage omits the Node aliases after validation. Restore
+      // them from the original snapshot for validation on this save only.
+      if ((collecting || (heldCash && !heldCash.pricing)) && doc.sale_method === 'Live-Order') {
+        for (const line of doc.items) {
+          line.item = line.item_id;
+          line.quantity = line.item_quantity;
+          line.name = line.item_name;
+        }
+      }
+      if (heldCash) {
+        // Only a separately reviewed quantity edit may change the saved lines.
+        if ((!heldCash.pricing && changes_items.length) || paymentStatus !== 'Paid' || saleProcess !== 'Edit' ||
+            effectiveDue !== heldCash.total || updateData.sales_total !== heldCash.total)
+          return { status: false, message: 'Review the changed price or items in Classic.' };
+        // The edit lease is the only change allowed since review. Include
+        // our exact token and expiry so a replacement lease fails the save.
+        if (doc.captain_payment_plan) return { status: false, message: 'The held sale changed.' };
+        const expected = { ...heldCash.snapshot, ...finishCaptainEdit?.lease };
+        doc.$where.$expr = { $eq: ['$$ROOT', { $literal: expected }] };
+        doc.$where.hold_settlement_id = { $exists: false };
+        if (heldCash.pricing) {
+          heldMovements = heldStock.changes(heldCash.snapshot.items, itemsale);
+          // Keep the original customer, notes, receipt and other bill metadata.
+          const fields = ['items', 'changes', 'total', 'sales_total', 'sales_round_off', 'round_off',
+            'subtotal', 'sales_sub_total', 'items_total', 'items_subtotal', 'total_companyprice',
+            'tax', 'gst', 'discount', 'sale_extra_discount', 'extra_discount', 'number_of_items'];
+          doc.set(Object.fromEntries(fields.map(field => [field, updateData[field]])));
+        }
+        doc.set({
+          ...Object.fromEntries(['date', 'updated_date', 'updated_by', 'updated_by_id', 'user_id',
+            'user_name', 'sale_process', 'payment_status', 'payment_pending', 'partial_balance',
+            'partial_check', 'payment_mode', 'multi_payment'].map(field => [field, updateData[field]])),
+          ...(data.register_id ? { cashregister_id: String(data.register_id) } : {}),
+          hold_settlement_id: heldCash.receipt,
+        });
+      } else if (collecting) {
+        if (balanceCash) {
+          const expected = { ...balanceCash.snapshot, ...finishCaptainEdit?.lease };
+          doc.$where.$expr = { $eq: ['$$ROOT', { $literal: expected }] };
+          doc.$where.balance_collection_id = { $exists: false };
+          if (balanceCash.installment) {
+            if (paymentPending !== balanceCash.installment.remaining || paymentStatus !== 'Partialy Paid')
+              return { status: false, message: 'Review the changed balance.' };
+            doc.set({ balance_installments: [
+              ...(balanceCash.snapshot.balance_installments || []),
+              { ...balanceCash.installment, receipt: balanceCash.receipt, received_at: new Date() },
+            ] });
+          } else {
+            doc.set({ balance_collection_id: balanceCash.receipt });
+          }
+        }
+        // Keep the original cashier, lines, dates, tax and price snapshots.
+        for (const field of ['sales_total','customer_id','updated_date','multi_payment','payment_mode'])
+          doc.$where[field] = existingSale.$isDefault?.(field) ? { $exists: false } : existingSale[field];
+        doc.set(Object.fromEntries(['updated_date','updated_by','updated_by_id','payment_status',
+          'payment_pending','partial_balance','partial_check','payment_mode','multi_payment']
+          .map(field => [field, updateData[field]])));
+      } else {
+        if (existingSale?.sale_process === 'Hold') {
+          heldMovements = heldStock.changes(existingSale.items || [], itemsale);
+        }
+        doc.set(updateData);
+      }
+      result = heldMovements
+        ? await heldStock.saveWithStock(itemRepository, heldMovements, () => salesRepository.save(doc))
+        : await salesRepository.save(doc);
     }
 
     const saleId = id === '' ? result._id : new ObjectId(id);
@@ -1964,13 +2342,13 @@ const processSale = async (
       // If `process` is 'add' (qty increased), we subtract from stock.
       // If `process` is 'cancel' (qty decreased), we add to stock.
 
-      for (const change of changes_items) {
-        const doc = await itemRepository.findItemById(change.item_id);
+      for (const change of heldMovements || changes_items) {
+        const doc = change.reservation?.item || await itemRepository.findItemById(change.item_id);
         const isTracked = doc && (doc.track_inventory === true || doc.track_inventory === 'true');
         if (!isTracked) continue;
 
         const qtyChange = change.stock_quantity ?? change.item_quantity;
-        const opening = doc.available_quantity;
+        const opening = change.reservation?.opening ?? doc.available_quantity;
         let newAvailable = opening;
         let action = '';
         let count = '';
@@ -1980,8 +2358,8 @@ const processSale = async (
           newAvailable = opening - qtyChange;
           action = 'Subtract';
           count = `-${qtyChange}`;
-          // Apply the same numeric delta via repository
-          await itemRepository.updateStock(doc._id, -qtyChange);
+          // A held-sale increase was reserved before the conditional save.
+          if (!change.reservation) await itemRepository.updateStock(doc._id, -qtyChange);
         } else {
           // Cancelled/Reduced items -> Increase Stock
           newAvailable = opening + qtyChange;
@@ -2015,6 +2393,9 @@ const processSale = async (
         }
       }
     }
+    // A concurrent shift close can still win after the bill commits. Never
+    // tell the caller to submit a second sale in that case.
+    let registerReview = false;
     // Update Register (PHP lines 713 (Add), 781 (Edit))
     if (data.register_id) {
       const registerData = {
@@ -2023,34 +2404,38 @@ const processSale = async (
         // Human-readable sale number for UI (e.g. SDS000123)
         sale_no: salePrefixedId,
         date: mongo_date,
-        register_amount: parseFloat(finalSaleTotAmount),
-        register_discount: parseFloat(sale_discount_amount),
-        register_tax: parseFloat(sale_tax_amount),
+        // Preserve the row identity without counting unpaid holds in the
+        // register overview. Settlement updates this same entry.
+        register_amount: process === 'Hold' ? 0 : parseFloat(finalSaleTotAmount),
+        register_discount: process === 'Hold' ? 0 : parseFloat(sale_discount_amount),
+        register_tax: process === 'Hold' ? 0 : parseFloat(sale_tax_amount),
         registerItems_return_total: 0.0,
         register_paymentmode: data.payment_mode,
         multi_payment: data.multi_payment || [],
       };
 
-      if (id === '') {
-        // ADD: push new register_sales entry
-        await registerRepository.addSaleRegisterEntry({
-          registerId: data.register_id,
-          licenseId,
-          registerData,
+      const projection = firstRegisterEntry
+        ? await registerRepository.addSaleRegisterEntry({ ...shift, registerData })
+        : await registerRepository.updateSaleRegisterEntry({ ...shift, saleId: id, registerData,
+          ...(balanceCash ? { expectedRow: balanceCash.rows.entry } : {}),
         });
-      } else {
-        // EDIT: update existing register_sales entry for this sale
-        await registerRepository.updateSaleRegisterEntry({
-          saleId: id,
-          licenseId,
-          registerData,
-        });
-      }
+      registerReview = projection?.status === false;
     }
 
     // Handle Partial Payment Transaction (PHP lines 822-876, 877-934)
     // Create/Update transaction collection record for partial payment customers
-    if (partialCheck && String(partialCheck) === 'true') {
+    if (collecting) {
+      // The sale has committed. A concurrent ledger change needs review,
+      // never another collection or a replacement of an earlier wallet debit.
+      try {
+        const change = await debt.transactions.updateOne(debt.filter, {
+          $set: { pending: paymentPending, updated_date: mongo_date },
+        });
+        collectionReview = change.matchedCount !== 1;
+      } catch {
+        collectionReview = true;
+      }
+    } else if (process !== 'Hold' && !wallet && partialCheck && String(partialCheck) === 'true') {
       const db = await BaseModel.getDb();
       const transactionCollection = db.collection('transaction');
 
@@ -2066,47 +2451,11 @@ const processSale = async (
 
       if (id === '') {
         // ADD: Insert new transaction record (PHP lines 822-876)
-        let transactionInsertData = {};
-        const walletCheck = data.wallet_check === 'true' || data.wallet_check === true;
-        const customerCurrentBalance = parseFloat(data.customer_current_balance || 0);
-
-        if (walletCheck && customerCurrentBalance >= finalSaleTotAmount) {
-          // Customer wallet covers full sale amount
-          transactionInsertData = {
-            sale_id: saleId,
-            amount: finalSaleTotAmount,
-            type: 'out',
-            pending: finalSaleTotAmount - partialBalance,
-            sale_total: finalSaleTotAmount,
-            description: 'Add sale wallet',
-          };
-
-          // Update sale wallet_amount
-          await salesRepository.updateWalletAmount(saleId, finalSaleTotAmount);
-        } else if (walletCheck && customerCurrentBalance < finalSaleTotAmount) {
-          // Customer wallet partially covers sale amount
-          transactionInsertData = {
-            sale_id: saleId,
-            amount: customerCurrentBalance,
-            type: 'out',
-            pending: finalSaleTotAmount - partialBalance,
-            sale_total: finalSaleTotAmount,
-            description: 'Add sale',
-          };
-
-          // Update sale wallet_amount
-          await salesRepository.updateWalletAmount(saleId, customerCurrentBalance);
-        } else {
-          // No wallet usage
-          transactionInsertData = {
-            sale_id: saleId,
-            amount: 0.0,
-            type: 'out',
-            pending: finalSaleTotAmount - partialBalance,
-            sale_total: finalSaleTotAmount,
-            description: 'Add sale',
-          };
-        }
+        const transactionInsertData = {
+          sale_id: saleId, amount: 0.0, type: 'out',
+          pending: data.credit_due !== undefined ? paymentPending : finalSaleTotAmount - partialBalance,
+          sale_total: finalSaleTotAmount, description: 'Add sale',
+        };
 
         const transactionCollectionData = { ...commonTransactionData, ...transactionInsertData };
         await transactionCollection.insertOne(transactionCollectionData);
@@ -2225,6 +2574,8 @@ const processSale = async (
       }
     }
     const answer = await savedAnswer(saleId, salePrefixedId);
+    if (collectionReview && answer.status) answer.data.collection_review_required = true;
+    if (registerReview && answer.status) answer.data.register_review_required = true;
     if (id === '' && pricingBranch.whatsapp_auto_receipt === true) {
       const receipts = require('./automatic-receipt');
       const phone = receipts.recipient(pricingBranch, finalSaleData, customer);
@@ -2237,7 +2588,11 @@ const processSale = async (
     }
     return answer;
   } catch (error) {
-    console.error('processSale Error:', error);
+    if (error instanceof heldStock.HeldStockShortage) {
+      return { status: false, message: error.message, data: { code: 'held_stock_shortage' } };
+    }
+    // Conditional settlement filters contain the complete reviewed bill.
+    console.error('processSale Error:', heldCash || balanceCash ? error.name : error);
     if (error.name === 'DocumentNotFoundError') {
       return {
         status: false,
@@ -2255,6 +2610,7 @@ const processSale = async (
         : {}),
     };
   } finally {
+    await wallet?.release();
     if (finishCapacityEdit) {
       try {
         await finishCapacityEdit();
@@ -2738,20 +3094,9 @@ const getSalesByProduct = async ({ branchId, startDate, endDate }, { SaleModel }
 const getLatestSales = async ({ branchId, licenseId, holdOnly }, { SaleModel } = {}) => {
   const Model = getModel(SaleModel);
 
-  const branchMatch = [];
-  if (branchId) {
-    let normalized = null;
-    if (branchId instanceof mongoose.Types.ObjectId) {
-      normalized = branchId;
-    } else if (mongoose.Types.ObjectId.isValid(String(branchId))) {
-      normalized = new mongoose.Types.ObjectId(String(branchId));
-    }
-
-    if (normalized) {
-      branchMatch.push({ branch_id: normalized });
-      branchMatch.push({ branch: normalized });
-    }
-  }
+  if (!mongoose.Types.ObjectId.isValid(String(branchId || ''))) return [];
+  const branch = new mongoose.Types.ObjectId(String(branchId));
+  const parked = require('./parked-sales');
 
   const baseFilter = {
     // Include 'Hold' so parked sales surface in the New Sale "Recent Sales" tab
@@ -2760,9 +3105,7 @@ const getLatestSales = async ({ branchId, licenseId, holdOnly }, { SaleModel } =
     sale_process: holdOnly ? { $in: ['Hold'] } : { $in: ['Add', 'Edit', 'Hold'] },
   };
 
-  if (branchMatch.length) {
-    baseFilter.$or = branchMatch;
-  }
+  baseFilter.$or = parked.branchMatch(branch);
 
   if (licenseId) {
     baseFilter.license = licenseId;
@@ -2771,7 +3114,7 @@ const getLatestSales = async ({ branchId, licenseId, holdOnly }, { SaleModel } =
   const pipeline = [
     { $match: baseFilter },
     { $sort: { _id: -1 } },
-    ...require('./parked-sales').visibilityStages(),
+    ...parked.visibilityStages(),
     { $limit: holdOnly ? 20 : 6 },
   ];
 
@@ -3378,7 +3721,8 @@ const getSalesSummaryReportsData = async ({ match, branchObjectIds }, { SaleMode
 
 module.exports = {
   processSale,
-  previewSale: (data, context) => processSale(data, '', 'Add', context, { preview: true }),
+  previewSale: (data, context, { quoteChargeTax = false, quotedRate, priceCoupon, redemption } = {}) =>
+    processSale(data, '', 'Add', context, { preview: true, quoteChargeTax, quotedRate, priceCoupon, redemption }),
   getTablesWithActiveOrders,
   enrichSaleContext,
   getSaleById,

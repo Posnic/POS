@@ -352,6 +352,31 @@ const saleSchema = new mongoose.Schema(
     seating_request_id: { type: String },
     idempotency_key: { type: String },
     submission_payload_hash: { type: String },
+    hold_settlement_id: { type: String },
+    // Full settlement and earlier installments must remain recognizable even
+    // when another till receives the updated bill before a retry.
+    balance_collection_id: { type: String },
+    balance_installments: {
+      type: [new mongoose.Schema({
+        receipt: { type: String, required: true },
+        request: { type: String, required: true },
+        amount: { type: Number, required: true },
+        remaining: { type: Number, required: true },
+        received_at: { type: Date, required: true },
+        methods: { type: mongoose.Schema.Types.Mixed, required: true },
+      }, { _id: false })],
+      default: undefined,
+    },
+    // Historical evidence of successful pre-insert deductions only. This is
+    // neither an instruction to adjust stock on sync nor a current balance.
+    hold_initial_reservations: {
+      type: [new mongoose.Schema({
+        item_id: { type: String, required: true },
+        quantity: { type: Number, required: true, min: 0 },
+      }, { _id: false })],
+      default: undefined,
+      immutable: true,
+    },
     extension_stock_operation: { type: String },
     extension_id: { type: String },
     seating_primary_id: { type: String },
@@ -491,6 +516,18 @@ const saleSchema = new mongoose.Schema(
       type: String,
       trim: true,
     },
+
+    // Staff tips are recorded separately from taxable merchandise.
+    tip_amount: { type: Number, min: 0 },
+    tip_in_total: { type: Boolean },
+
+    // The points ledger reads the validated redemption from the saved sale.
+    loyalty_redeem_points: { type: Number, min: 0, validate: Number.isSafeInteger },
+    loyalty_redeem_value: { type: Number, min: 0 },
+
+    // The redemption step reads the validated discount back from the saved sale.
+    coupon_code: { type: String, trim: true },
+    coupon_discount_value: { type: Number, min: 0 },
 
     // Normalized by sale-charges before checkout. Keep the exact breakdown
     // alongside the payable so reopening/printing never loses these amounts.
@@ -1007,6 +1044,8 @@ saleSchema.pre('save', async function () {
       const src = item && typeof item.toObject === 'function' ? item.toObject() : item || {};
 
       return {
+        // Separate selling units can share one product. Retain their edit identity.
+        ...require('../utils/order-line').identity(src),
         ...(src.unit_conversion ? { unit_conversion: src.unit_conversion } : {}),
         ...(src.pricing
           ? {
@@ -1221,6 +1260,10 @@ class LegacySaleModel {
     source_quote_id: { type: 'ObjectId', select: true },
     quote_price_honoured: { type: 'Boolean', select: true },
     source_invoice_id: { type: 'ObjectId', select: true },
+    loyalty_redeem_points: { type: 'Number', select: true },
+    loyalty_redeem_value: { type: 'Number', select: true },
+    coupon_code: { type: 'String', select: true },
+    coupon_discount_value: { type: 'Number', select: true },
     charges: { type: 'Mixed', select: true },
     outlet_id: { type: 'String', select: true },
     outlet_snapshot: { type: 'Mixed', select: true },
