@@ -16,8 +16,8 @@ PosnicPro.messageCentre = {
       '<section id="message_centre"><p class="text-muted"><lang class="lang_receipts_reminders_and_customer_messages">Receipts, reminders and customer messages.</lang></p>' +
         '<div class="message-navigation mb-3" role="tablist" aria-label="Messaging sections" data-t-aria-label="lang_messaging_sections">' +
         [
-          ["connection", "settings", "Settings"],
-          ["campaigns", "send", "Customer messages"],
+          ["connection", "settings", "Connections"],
+          ["campaigns", "send", "Send to customers"],
           ["automatic", "repeat", "Automatic messages"],
           ["reports", "bar-chart-2", "Reports"],
           ["history", "clock", "Message history"],
@@ -111,7 +111,7 @@ PosnicPro.messageCentre = {
       '<div class="card"><div class="card-body"><h5><lang class="lang_messages_after_a_sale">Messages after a sale</lang></h5><div id="message_receipt_option"></div>' +
         '<hr><div class="d-flex flex-wrap align-items-center justify-content-between"><div><h6><lang class="lang_customer_credit_reminders">Customer credit reminders</lang></h6><p class="text-muted"><lang class="lang_manage_balances_reminder_text_and_sending">Manage balances, reminder text and sending.</lang></p></div><button type="button" class="btn btn-outline-primary" data-message-config="credit"><lang class="lang_set_up_reminders">Set up reminders</lang></button></div>' +
         '<hr><div class="d-flex flex-wrap align-items-center justify-content-between"><div><h6><lang class="lang_cashback_and_reward_codes">Cashback and reward codes</lang></h6><p class="text-muted"><lang class="lang_use_your_existing_cashback_rules_and_messa">Use your existing cashback rules and message settings.</lang></p></div><button type="button" class="btn btn-outline-primary" data-message-config="cashback"><lang class="lang_set_up_cashback">Set up cashback</lang></button></div>' +
-        '<hr><p class="text-muted">Send greetings and offers from Customer messages. Automatic birthday and annual greetings are not available yet.</p></div></div>',
+        '<hr><div id="message_customer_options"></div></div></div>',
     );
     $("#whatsapp_receipt")
       .closest(".custom-control")
@@ -153,6 +153,34 @@ PosnicPro.messageCentre = {
       return allowed;
     })[0];
     if (first) PosnicPro.messageCentre.show(first);
+  },
+
+  loadCustomerOptions: function () {
+    if (!PosnicPro.messaging.can("manage_settings")) return;
+    var box = $("#message_customer_options");
+    if (box.children().length) return; // Do not overwrite unsaved edits on tab changes.
+    PosnicPro.get("messaging/customer-options", function (response) {
+      if (!response || response.type !== "success" || !response.data.birthday) return;
+      var data = response.data, birthday = data.birthday || {};
+      box.html('<h6><lang class="lang_birthday_whatsapp_greetings">Birthday WhatsApp greetings</lang></h6><p class="text-muted">Send once on the customer’s birthday, using the branch time zone. Customers who opted out are excluded. This sending server must be running and WhatsApp connected. Enable this on only one sending installation per branch. Review failures in Message history; uncertain attempts are not automatically retried. Missed days are not sent later; 29 February birthdays are sent on 29 February.</p><label for="birthday_enabled"><input type="checkbox" id="birthday_enabled" data-search-aliases="birthday|automatic WhatsApp greetings"> Enable birthday greetings</label><div class="row"><div class="col-md-4"><label for="birthday_time"><lang class="lang_send_after">Send after</lang></label><input type="time" id="birthday_time" class="form-control"><small id="birthday_timezone"></small></div><div class="col-md-8"><label for="birthday_message"><lang class="lang_message">Message</lang></label><textarea id="birthday_message" maxlength="1000" class="form-control" rows="3"></textarea><small>Use {name} for the customer’s name. WhatsApp API requires an approved template for business-initiated greetings.</small></div></div><button type="button" id="save_birthday_options" class="btn btn-primary mt-3" data-search-aliases="birthday|birthday greetings|automatic WhatsApp"><lang class="lang_save_birthday_settings">Save birthday settings</lang></button><p id="birthday_save_status" role="status" class="mt-2"></p>');
+      $('#birthday_enabled').prop('checked', birthday.enabled === true);
+      $('#birthday_time').val(birthday.time || '09:00');
+      $('#birthday_message').val(birthday.message || 'Happy birthday, {name}! Best wishes from our team.');
+      $('#birthday_timezone').text(data.timezone || 'Set the branch time zone first.');
+      var history = $('<div class="mt-3"><h6><lang class="lang_recent_birthday_attempts">Recent birthday attempts</lang></h6><p class="text-muted">Accepted means submitted to WhatsApp, not confirmed delivery. Pending or needs review may have been sent; check WhatsApp before retrying manually.</p><ul></ul></div>');
+      (data.birthday_recent || []).forEach(function (row) { $('<li>').text([row.birthday_day, row.customer_name, row.status].join(' · ')).appendTo(history.find('ul')); });
+      if (!(data.birthday_recent || []).length) history.find('ul').text(PosnicPro.i18n.t('lang_no_birthday_attempts_yet', 'No birthday attempts yet.'));
+      box.append(history);
+    });
+  },
+  saveCustomerOptions: function () {
+    var data = { birthday: { enabled: $('#birthday_enabled').prop('checked'), time: $('#birthday_time').val(), message: $('#birthday_message').val() } };
+    var button = $('#save_birthday_options');
+    button.prop('disabled', true);
+    PosnicPro.put({url: 'messaging/customer-options', data: JSON.stringify(data)}, function (r) {
+      button.prop('disabled', false);
+      $('#birthday_save_status').text(r && r.type === 'success' ? 'Saved.' : (r && r.message) || 'Could not save.');
+    }, function () { button.prop('disabled', false); $('#birthday_save_status').text(PosnicPro.i18n.t('lang_could_not_save_check_your_permissions_and', 'Could not save. Check your permissions and try again.')); });
   },
 
   canOpen: function (tab) {
@@ -199,6 +227,7 @@ PosnicPro.messageCentre = {
   },
 
   loadAutomatic: function () {
+    PosnicPro.messageCentre.loadCustomerOptions();
     ["credit", "cashback"].forEach(function (kind) {
       var button = $('[data-message-config="' + kind + '"]');
       if (!$("#message_toggle_" + kind).length)
@@ -660,3 +689,5 @@ $(document).on("click", "[data-report-test]", function () {
     },
   );
 });
+
+$(document).on('click', '#save_birthday_options', function () { PosnicPro.messageCentre.saveCustomerOptions(); });

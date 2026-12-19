@@ -69,7 +69,23 @@
       },
     },
     {
-      name: 'Add customer to current sale', keywords: 'new customer client birthday',
+      name: 'Birthday WhatsApp greetings', keywords: 'birthday date of birth dob automatic greetings messaging',
+      visible: function () { return PosnicPro.messaging && PosnicPro.messaging.can('manage_settings') && PosnicPro.messaging.can('manage_automation') && ![false, 'false'].includes(PosnicPro.local.get('module_messaging_enable')); },
+      run: function () {
+        hasher.setHash('settings/messagingmodule');
+        var tries = 0, timer = setInterval(function () {
+          if (++tries > 35 || location.hash !== '#/settings/messagingmodule') { clearInterval(timer); return; }
+          if (document.getElementById('message_customer_options')) {
+            PosnicPro.messageCentre.show('automatic');
+            var field = document.getElementById('birthday_enabled');
+            if (field) { clearInterval(timer); field.scrollIntoView({block:'center'}); field.focus(); }
+          }
+        }, 100);
+      },
+    },
+
+    {
+      name: 'Add customer to current sale', keywords: 'new customer client birthday F3',
       visible: function () { return location.hash === '#/sales/new' && aclCan('sales', 'write') && aclCan('customer', 'write'); },
       run: function () { hasher.setHash('sales/customers/new'); },
     },

@@ -173,9 +173,28 @@ PosnicPro.messaging = {
     });
   },
 
+  defaultTestPhonePrefix: function () {
+    var input = $("#messaging_wa_test_phone");
+    if (!input.length || String(input.val() || "").trim()) return;
+    var countries = window.intlTelInputGlobals;
+    if (!countries || !countries.getCountryData) return;
+    var normalize = function (value) {
+      return String(value || "").split(" (")[0].trim().toLowerCase();
+    };
+    var country = normalize(PosnicPro.local.get("country_setting"));
+    if (!country) return;
+    var match = countries.getCountryData().find(function (item) {
+      return item.iso2 === country || normalize(item.name) === country;
+    });
+    if (match && /^\d{1,4}$/.test(match.dialCode)) {
+      input.val("+" + match.dialCode);
+    }
+  },
+
   render: function (s) {
     s = s || {};
     this.settingsLoaded = true;
+    this.defaultTestPhonePrefix();
     $("#messaging_sms_enabled").prop("checked", !!s.sms_enabled);
     $("#messaging_sms_provider").val(s.sms_provider || "");
     $("#messaging_sms_template").val(s.sms_template || "");
@@ -324,6 +343,37 @@ PosnicPro.messaging = {
       );
     });
     PosnicPro.messaging.updateReadiness();
+  },
+
+  // Connecting a phone is explicit opt-in. Save only connection fields, never
+  // unrelated provider drafts, receipts, campaigns or automatic-message rules.
+  enableForPhoneConnection: function (deviceId, ready, failed) {
+    var self = this;
+    var fail = function (message) {
+      PosnicPro.alert("error", message || "Could not enable WhatsApp. Please try again.");
+      failed();
+    };
+    if (!this.settingsLoaded || !this.can("manage_settings")) {
+      fail("WhatsApp settings are not ready or you do not have permission to change them.");
+      return;
+    }
+    PosnicPro.put({
+      url: "messaging/settings",
+      data: JSON.stringify({
+        whatsapp_enabled: true,
+        whatsapp_mode: "web",
+        whatsapp_device_id: deviceId
+      })
+    }, function (res) {
+      if (!res || res.type !== "success") {
+        fail(res && res.message);
+        return;
+      }
+      $("#messaging_wa_enabled").prop("checked", true);
+      $("#messaging_wa_mode").val("web");
+      self.updateReadiness();
+      ready();
+    }, function () { fail(); });
   },
 
   updateReadiness: function () {

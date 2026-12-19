@@ -5249,5 +5249,11 @@
   "lang_use_the_printable_width_shown_by_your_prin": "प्रिन्टर ड्राइभरले देखाएको छाप्न मिल्ने चौडाइ प्रयोग गर्नुहोस्।",
   "lang_use_this_printer_even_if_the_system_defaul": "प्रणालीको पूर्वनिर्धारित प्रिन्टर फेरिए पनि यही प्रिन्टर प्रयोग गर्नुहोस्",
   "lang_what_to_print": "के छाप्ने",
-  "lang_view_shortcut_keys": "किबोर्ड सर्टकटहरू हेर्नुहोस्"
+  "lang_view_shortcut_keys": "किबोर्ड सर्टकटहरू हेर्नुहोस्",
+  "lang_birthday_whatsapp_greetings": "WhatsApp बाट जन्मदिनको शुभकामना",
+  "lang_could_not_save_check_your_permissions_and": "सुरक्षित गर्न सकिएन। आफ्नो अनुमति जाँचेर फेरि प्रयास गर्नुहोस्।",
+  "lang_no_birthday_attempts_yet": "जन्मदिनको सन्देश पठाउने प्रयास अहिलेसम्म भएको छैन।",
+  "lang_recent_birthday_attempts": "जन्मदिनको सन्देश पठाउने हालका प्रयासहरू",
+  "lang_save_birthday_settings": "जन्मदिनका सेटिङहरू सुरक्षित गर्नुहोस्",
+  "lang_send_after": "यस समयपछि पठाउनुहोस्"
 }
