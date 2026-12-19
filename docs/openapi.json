@@ -206,6 +206,10 @@
       "description": "Mounted at /roles"
     },
     {
+      "name": "Sales team",
+      "description": "Mounted at /sales-team"
+    },
+    {
       "name": "Sales",
       "description": "Mounted at /sales"
     },
@@ -18345,6 +18349,168 @@
         }
       }
     },
+    "/sales-team/manage": {
+      "get": {
+        "summary": "readTeam",
+        "operationId": "get_sales_team_manage",
+        "tags": [
+          "Sales team"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        }
+      },
+      "post": {
+        "summary": "changeTeam",
+        "operationId": "post_sales_team_manage",
+        "tags": [
+          "Sales team"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+      }
+    },
+    "/sales-team/badge": {
+      "get": {
+        "summary": "badge",
+        "operationId": "get_sales_team_badge",
+        "tags": [
+          "Sales team"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        }
+      }
+    },
+    "/sales-team/lookup": {
+      "get": {
+        "summary": "lookup",
+        "operationId": "get_sales_team_lookup",
+        "tags": [
+          "Sales team"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        }
+      }
+    },
+    "/sales-team/resolve": {
+      "post": {
+        "summary": "resolveSeller",
+        "operationId": "post_sales_team_resolve",
+        "tags": [
+          "Sales team"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+      }
+    },
+    "/sales-team/report": {
+      "get": {
+        "summary": "monthlyReport",
+        "operationId": "get_sales_team_report",
+        "tags": [
+          "Sales team"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        }
+      }
+    },
+    "/sales-team/preview": {
+      "post": {
+        "summary": "previewPlan",
+        "operationId": "post_sales_team_preview",
+        "tags": [
+          "Sales team"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+      }
+    },
     "/sales/getTablesWithActiveOrders": {
       "get": {
         "summary": "getTablesWithActiveOrders",
@@ -19463,6 +19629,148 @@
       "post": {
         "summary": "voiceIntent",
         "operationId": "post_sales_voiceIntent",
+        "tags": [
+          "Sales"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+      }
+    },
+    "/sales/modern/context": {
+      "get": {
+        "summary": "open",
+        "operationId": "get_sales_modern_context",
+        "tags": [
+          "Sales"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        }
+      }
+    },
+    "/sales/modern/total": {
+      "post": {
+        "summary": "total",
+        "operationId": "post_sales_modern_total",
+        "tags": [
+          "Sales"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+      }
+    },
+    "/sales/modern/parked-review": {
+      "get": {
+        "summary": "reviewClear",
+        "operationId": "get_sales_modern_parked_review",
+        "tags": [
+          "Sales"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        }
+      }
+    },
+    "/sales/modern/hold-review": {
+      "post": {
+        "summary": "reviewHold",
+        "operationId": "post_sales_modern_hold_review",
+        "tags": [
+          "Sales"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+      }
+    },
+    "/sales/modern/hold-settle": {
+      "post": {
+        "summary": "settleHold",
+        "operationId": "post_sales_modern_hold_settle",
+        "tags": [
+          "Sales"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+      }
+    },
+    "/sales/modern/customer": {
+      "post": {
+        "summary": "controller",
+        "operationId": "post_sales_modern_customer",
         "tags": [
           "Sales"
         ],

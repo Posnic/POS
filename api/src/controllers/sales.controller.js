@@ -661,6 +661,7 @@ class SalesController extends BaseController {
       roundOff: true,
       branchSettings: {},
       branchState: '',
+      salesTeamCounter: true,
       seatingProtocol: true,
     });
   }
@@ -1006,6 +1007,7 @@ class SalesController extends BaseController {
       // salesInsertUpdate parity for $process = 'Edit').
       // Enrich the context with branch-specific settings via the service
       context = await salesService.enrichSaleContext(context);
+      context.salesTeamCounter = true;
       context.allowCounterPriceOverride = this.canOverrideCounterPrice(req, payload);
 
       const result = payload.paid_bill_correction

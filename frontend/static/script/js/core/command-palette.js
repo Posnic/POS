@@ -396,6 +396,15 @@
         list.set(module + '/new', { name, hash: module + '/new', keywords: 'create ' + module, group: 'Sales', create: true });
       }
     }
+    if (list.has('settings/salesteam') && aclCan('user','write') && aclCan('branch','write') &&
+        PosnicPro.shiftWidget?._setting('sales_team_enable',false)) {
+      list.set('settings/salesteamreport',{hash:'settings/salesteamreport',name:'Sales Team monthly report',group:'Reports',keywords:'net sales incentives commissions salesperson CSV'});
+      for (const [control,name,keywords] of [
+        ['team-people','Sales Team · People and badges','add salesperson seller scan QR badge'],
+        ['team-plans','Incentive plans','commission percentage slabs bonus goals'],
+        ['team-rules','Salesperson at checkout','required default cashier'],
+      ]) list.set('settings/salesteam@'+control,{hash:'settings/salesteam',control,name,keywords,group:'Settings'});
+    } else list.delete('settings/salesteam');
     if (PosnicPro.desktopSettings?.canManageMaintenance?.() && aclCan('branch', 'write') && list.has('settings/systemstatus')) {
       list.set('settings/systemstatus@desktop-maintenance-access', {
         hash: 'settings/systemstatus', control: 'desktop-maintenance-access',
@@ -639,6 +648,7 @@
         return;
       }
       const field = node(entry.control);
+      if (field?.dataset.team && field.closest('.tab-pane.active')) field.click();
       if (field && field.hasAttribute('data-print-tab')) field.click();
       const printPanel = field && field.closest('[data-print-panel]');
       if (printPanel) {

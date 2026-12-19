@@ -117,7 +117,7 @@ export function mountHolds(root,{on,hold,parked,reviewClear,clearParked,reviewHo
         detail.querySelector('ul').hidden=detail.querySelector('dl').hidden=collect.parentElement.hidden=false;
         get('#resume-title').textContent=info.pricing?'Review changes':'Resume sale';
         chosen={info,key:crypto.randomUUID()};
-        get('#held-customer').textContent=[info.number,info.customer].filter(Boolean).join(' · ');
+        get('#held-customer').textContent=[info.number,info.customer,info.salesperson && 'Salesperson: '+info.salesperson].filter(Boolean).join(' · ');
         detail.querySelector('ul').replaceChildren(...info.items.map(line=>{
             const row=document.createElement('li');
             row.textContent=[new Intl.NumberFormat(locale,{maximumFractionDigits:3}).format(line.item_quantity),

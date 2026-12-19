@@ -711,6 +711,9 @@ const saleSchema = new mongoose.Schema(
       default: null,
     },
 
+    salesperson_credit: { type: mongoose.Schema.Types.Mixed },
+    salesperson_origin: { type: mongoose.Schema.Types.Mixed, select: false },
+
     /* What an aggregator kept, in money, at the rate configured when the sale
        was made. Stored rather than recomputed: a partner's rate changes, and
        last month's report must not change with it. */
@@ -1151,6 +1154,7 @@ saleSchema.pre('save', async function () {
  * Sales History's whitelisted sorts (bill total, item count, business date)
  * each walk one of these; created_date already rides the default listing.
  */
+saleSchema.index({ license: 1, branch_id: 1, 'salesperson_credit.at': 1 }, { partialFilterExpression: { 'salesperson_credit.at': { $exists: true } } });
 saleSchema.index({ license: 1, branch_id: 1, sales_total: -1 });
 saleSchema.index({ license: 1, branch_id: 1, number_of_items: -1 });
 saleSchema.index({ license: 1, branch_id: 1, date: -1 });

@@ -2591,6 +2591,13 @@ PosnicPro = {
                     if (id && name) { html += '<option value="' + id + '">' + esc(name) + '</option>'; }
                 });
                 $('#roster_user').html(html);
+                if (PosnicPro.shiftWidget._setting('sales_team_enable', false)) {
+                    PosnicPro.get({url:'sales-team/lookup', data:{}},function(r){
+                        for (const person of r.data?.people || []) {
+                            if (!person.linked) $('#roster_user').append(new Option(person.name+' · '+person.code,'person:'+person.id));
+                        }
+                    });
+                }
             }, function () { $('#roster_user').html('<option value="" data-t="lang_could_not_load_staff">Could not load staff</option>'); });
         },
         runRoster: function () {
@@ -2639,7 +2646,8 @@ PosnicPro = {
             PosnicPro.post({
                 url: 'shifts/schedule',
                 data: JSON.stringify({
-                    user_id: userId,
+                    user_id: userId.startsWith('person:') ? undefined : userId,
+                    person_id: userId.startsWith('person:') ? userId.slice(7) : undefined,
                     user_name: userName,
                     date: $('#roster_date').val(),
                     start: $('#roster_start').val(),
@@ -3036,6 +3044,7 @@ PosnicPro = {
         { name: 'People', items: [
             { hash: 'customerreport', label: 'Customer', t: 'lang_newcustomer_title', icon: 'users' },
             { hash: 'userreport', label: 'Employee', t: 'lang_employee_2', icon: 'user-check' },
+            { hash: 'settings/salesteamreport', label: 'Sales Team', t: 'lang_module_salesteam', icon: 'award', module: 'sales_team_enable' },
             { hash: 'labourreport', label: 'Labour / Payout', t: 'lang_labourreport_title', icon: 'clock', module: 'staff_shifts_enable' },
         ] },
         { name: 'Money', items: [
@@ -3059,6 +3068,7 @@ PosnicPro = {
         header.addClass('report-page-header');
         var html = '<nav aria-label="Reports" data-t-aria-label="lang_report_title" class="report-group-tabs"><ul class="nav nav-tabs users-roles-tabs">';
         group.items.forEach(function (i) {
+            if (i.module==='sales_team_enable' && (s.sales_team_enable!==true || !$('#manage_sec_salesteam').length)) return;
             if (i.module && s[i.module] === false) { return; }
             if (i.country === 'IN' && !['india', 'in', 'ind'].includes(String(PosnicPro.local.get('country_setting') || '').trim().toLowerCase())) { return; }
             if (i.kot && PosnicPro.local.get('table_options') !== 'enable') { return; }
@@ -3123,6 +3133,7 @@ PosnicPro = {
         $('#manage_li_taxmodule').toggle(on('module_tax_enable'));
         $('#manage_li_tableorder').toggle(PosnicPro.local.get('table_options') === 'enable');
         $('#manage_li_cashregister').toggle(on('cash_register_enable'));
+        $('#manage_li_salesteam').toggle(s.sales_team_enable === true);
         $('#manage_li_workforce').toggle(on('staff_shifts_enable'));
         $('#manage_li_cashbook').toggle(on('module_cashbook_enable'));
         $('#li_quotes').toggle(on('quotes_enable'));

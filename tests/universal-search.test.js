@@ -55,6 +55,19 @@ test('header search resolves action wording, settings and role changes through t
       matches(verb + ' ' + noun)[0].click();
       assert.equal(routes.at(-1), 'sales/new');
     }
+  w.PosnicPro.shiftWidget = { _setting: key => key === 'sales_team_enable' };
+  const incentives = () => matches('incentive plans').find(row=>row.textContent.includes('Incentive plans'));
+  assert.equal(incentives(), undefined);
+  w.PosnicPro.palette.close();
+  w.PosnicPro.userACL.user = {write:true};
+  incentives().click();
+  assert.equal(routes.at(-1), 'settings/salesteam');
+  matches('Sales Team monthly report')[0].click();
+  assert.equal(routes.at(-1), 'settings/salesteamreport');
+  w.PosnicPro.shiftWidget._setting = () => false;
+  assert.equal(incentives(), undefined);
+  w.PosnicPro.palette.close();
+  delete w.PosnicPro.userACL.user;
   w.PosnicPro.desktopSettings = { canManageMaintenance: () => true };
   matches('technician access')[0].click();
   assert.equal(routes.at(-1), 'settings/systemstatus');

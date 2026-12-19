@@ -1,0 +1,163 @@
+// Run after npm run build:assets in frontend. Uses only a disposable local shop.
+const assert = require("node:assert/strict");
+const puppeteer = require("../../../api/node_modules/puppeteer");
+async function run() {
+  const fixture = await require("./application.cjs").start();
+  const { db, origin } = fixture;
+  let browser, page;
+  try {
+    await db
+      .collection("branches")
+      .updateOne(
+        {},
+        { $set: { sales_team_enable: true, time_zone: "Asia/Kolkata" } },
+      );
+    browser = await puppeteer.launch({ headless: true });
+    page = await browser.newPage();
+    page.setDefaultTimeout(18000);
+    const errors = [];
+    page.on("pageerror", (e) => {
+      errors.push(e.message);
+      console.error(e.message);
+    });
+    page.on("response", (r) => {
+      if (r.url().includes("/sales-team/"))
+        console.log(r.status(), new URL(r.url()).pathname);
+    });
+    await page.setViewport({ width: 1366, height: 900 });
+    await page.goto(origin + "/public/login.html");
+    await page.waitForSelector("#username", { visible: true });
+    await page.focus("#username");
+    await page.keyboard.sendCharacter("bakery");
+    await page.focus("#password");
+    await page.keyboard.sendCharacter(fixture.password);
+    await page.click("#login_button");
+    await page.waitForFunction(
+      () =>
+        location.pathname.endsWith("dashboard.html") &&
+        localStorage.getItem("branch_id_set"),
+    );
+    const idle = () =>
+      page.waitForFunction(
+        () =>
+          document.readyState === "complete" &&
+          window.jQuery?.isReady &&
+          window.jQuery.active === 0,
+      );
+    await page.waitForFunction(
+      () => location.hash === "#/dashboard" && window.PosnicPro?.shiftWidget,
+    );
+    await idle();
+    await page.evaluate(() => (location.hash = "/settings/salesteam"));
+    const wait = (selector) =>
+      page.waitForSelector(selector, { visible: true });
+    await wait("#team-panel [name=name]");
+    await page.type("#team-panel [name=name]", "Meena");
+    await page.type("#team-panel [name=code]", "S014");
+    await page.click("#team-panel [type=submit]");
+    await wait("[data-person]");
+    await page.click("#team-plans");
+    await wait("#team-panel [name=ids]");
+    await page.type("#team-panel [name=name]", "Textile");
+    await page.click("#team-panel [name=ids]");
+    page.on("dialog", (d) => d.accept());
+    await page.click("#team-panel [data-do=preview]");
+    await page.waitForFunction(() =>
+      document
+        .querySelector("#team-preview")
+        ?.innerText.includes("Estimated incentive"),
+    );
+    await page.click("#team-panel [type=submit]");
+    await wait("#team-panel [data-do=copy]");
+    const doc = await db.collection("settings").findOne({ kind: "sales_team" });
+    assert.equal(doc.plans[0].rate, 2);
+    await page.evaluate(() => (location.hash = "/sales/new"));
+    await wait("#classic-salesperson select");
+    await page.waitForFunction(
+      () =>
+        document.querySelector("#classic-salesperson select")?.options
+          .length === 2,
+    );
+    await page.select("#classic-salesperson select", "S014");
+    assert.equal(
+      await page.evaluate(() => PosnicPro.sales.seller.value()),
+      "S014",
+    );
+    await idle();
+    await page.click("#modern-checkout");
+    await wait("#seller-selection select");
+    await page.waitForFunction(
+      () =>
+        document.querySelector("#seller-selection select")?.options.length ===
+        2,
+    );
+    await page.focus("#product-query");
+    await page.keyboard.sendCharacter("PNSELL1-" + doc.people[0].badge);
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(
+      () => document.querySelector("#seller-selection select").value === "S014",
+    );
+    await page.click('[aria-label^="Croissant "]');
+    await page.waitForFunction(
+      () => !document.querySelector("#review").disabled,
+    );
+    await page.click("#review");
+    assert.match(await page.$eval("#cash p", (n) => n.innerText), /Meena/);
+    await page.click("#confirm");
+    await page.waitForFunction(
+      () => document.querySelector("#seller-selection select").value === "",
+    );
+    const sale = await db.collection("sales").findOne({});
+    assert.equal(sale.salesperson_credit.name, "Meena");
+    assert.equal(sale.user_name, "bakery");
+    assert.equal(await db.collection("sales").countDocuments(), 1);
+    await page.click("#classic");
+    await wait("#classic-salesperson select");
+    await page.waitForFunction(
+      () =>
+        document.querySelector("#classic-salesperson select")?.options
+          .length === 2,
+    );
+    await page.evaluate(() => (location.hash = "/settings/salesteamreport"));
+    await wait("#team-result details");
+    const statement = await page.$eval("#team-result", (el) => el.innerText);
+    assert.match(statement, /Meena/);
+    assert.match(statement, /0[.,]80/);
+    assert.deepEqual(errors, []);
+    console.log(
+      "PASS Sales Team settings, preview, Classic selection, Modern badge, payment and reset",
+    );
+  } catch (e) {
+    if (page)
+      console.error(
+        "DIAGNOSTIC",
+        await page
+          .evaluate(() =>
+            JSON.stringify([
+              location.hash,
+              window.PosnicPro?.shiftWidget?._setting(
+                "sales_team_enable",
+                null,
+              ),
+              typeof window.PosnicPro?.salesTeam,
+              document.querySelector("#team-panel")?.innerText.slice(0, 160),
+              document.querySelector("#v-pills-salesteam-tab")?.style.display,
+              document.querySelector("#v-pills-salesteam")?.className,
+              document.querySelector("#team-panel")?.offsetWidth,
+            ]),
+          )
+          .catch(() => ""),
+      );
+    throw e;
+  } finally {
+    await browser?.close();
+    await fixture.close();
+  }
+}
+run().then(
+  () => process.exit(0),
+  (e) => {
+    console.error(e);
+    process.exit(1);
+  },
+);

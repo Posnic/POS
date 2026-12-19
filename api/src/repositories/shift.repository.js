@@ -382,10 +382,13 @@ class ShiftRepository {
           user_id,
         });
         for (const sch of schedules.data || []) {
-          const key = String(sch.user_id);
+          const key = sch.user_id
+            ? String(sch.user_id)
+            : 'person:' + String(sch.person_id || sch._id);
           if (!byUser.has(key)) {
             byUser.set(key, {
               user_id: sch.user_id,
+              ...(sch.person_id ? { person_id: sch.person_id } : {}),
               user_name: sch.user_name || null,
               shifts: 0,
               open_shifts: 0,
@@ -477,10 +480,12 @@ class ShiftRepository {
    *   minutes, note }. Split shifts are simply two entries on the same day.
    * The labour report overlays these as scheduled-vs-actual.
    */
-  async addSchedule({ user_id, user_name, date, start, end, note } = {}) {
+  async addSchedule({ user_id, user_name, person_id, date, start, end, note } = {}) {
     try {
       const uid = toId(user_id);
-      if (!uid) return { status: false, statusCode: 400, message: 'A valid user_id is required' };
+      const person = toId(person_id);
+      if (!uid && !person)
+        return { status: false, statusCode: 400, message: 'A valid user_id is required' };
       if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || ''))) {
         return { status: false, statusCode: 400, message: 'date must be YYYY-MM-DD' };
       }
@@ -499,6 +504,7 @@ class ShiftRepository {
         license: this._license(),
         branch_id: this._branch(),
         user_id: uid,
+        ...(person ? { person_id: person } : {}),
         user_name: user_name ? String(user_name).trim() : null,
         date: String(date),
         start: String(start),
