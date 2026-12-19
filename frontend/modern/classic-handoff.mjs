@@ -74,15 +74,25 @@ export async function install(client) {
         refresh();
         modern.focus();
     };
-    modern.onclick = () => {
+    modern.onclick = async () => {
         if (!eligible()) return refresh();
         if (!emptyRegister(client)) {
             client.alert('warning', t('lang_layout_busy','Finish or clear this sale before switching layouts.'));
             return;
         }
+        // Read the device's existing preference without initializing a second
+        // settings store. Safe mode may have no IndexedDB record.
+        let focus;
+        try { focus = await window.db?.saleAutoFocus?.get('1'); }
+        catch { /* Keep the existing fallback if local settings are unavailable. */ }
+        if (!eligible() || !emptyRegister(client)) return refresh();
         const page = new URL('modern.html', location.href);
         const scope = JSON.stringify([session.user, session.branch]);
         try {
+            const key = 'posnic.modern.focus.' + scope;
+            if (typeof focus?.addSale === 'boolean' && (!focus.branch_id || String(focus.branch_id) === session.branch))
+                sessionStorage.setItem(key, String(focus.addSale));
+            else sessionStorage.removeItem(key);
             sessionStorage.setItem('posnic.modern.defaults.' + scope, JSON.stringify(client.tillDefaults()));
         } catch {
             client.alert('warning', t('lang_layout_storage', 'Unable to save the layout on this device.'));

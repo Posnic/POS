@@ -1,6 +1,6 @@
 // Only expose actions implemented by this register. The shared profile also
 // checks conflicts with other pages without disclosing their labels.
-const actions = [
+const standardActions = [
     ['F2', 'Search products', '.search input'],
     ['Alt+C', 'Find customer', '#choose-customer, #sale-cart select:not([hidden])'],
     ['Alt+Y', 'Edit quantity', '.lines [role=spinbutton]'],
@@ -10,6 +10,8 @@ const actions = [
 
 export function mountShortcuts(root, bindings, on, showCart, compact) {
     const get = selector => root.querySelector(selector);
+    const actions = standardActions.slice();
+    if (!get('#scan-camera').hidden) actions.splice(1,0,['Alt+B','Scan with camera','#scan-camera']);
     const scope = bindings.profile();
     const guide = document.createElement('dialog');
     guide.id = 'sale-guide';
@@ -178,10 +180,10 @@ export function mountShortcuts(root, bindings, on, showCart, compact) {
         e.preventDefault();
         if (!target || target.disabled) return;
         if (compact.matches) {
-            showCart(id !== 'F2');
+            showCart(id !== 'F2' && id !== 'Alt+B');
             if (id === 'F9' || id === 'Alt+C') get('#back-products').focus();
         }
-        if (id === 'F9' || target.id === 'choose-customer') target.click();
+        if (id === 'F9' || id === 'Alt+B' || target.id === 'choose-customer') target.click();
         else target.focus();
     });
     refresh();

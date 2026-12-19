@@ -1,8 +1,8 @@
 const assert = require('node:assert/strict');
 const shared = '0000000000042', single = '5011397027414', soldOut = '5011397027415';
-exports.seed = async db => {
+exports.seed = async (db, stock=2) => {
     for (const [name,barcode_id,barcodes,qty] of [
-        ['Croissant',single,[shared,'A&B+1'],2],
+        ['Croissant',single,[shared,'A&B+1'],stock],
         ['Cinnamon Roll',soldOut,[shared],0],
         ['Danish Pastry',shared,[],10],
         ['Sourdough','1'+single,[],20]

@@ -2,6 +2,8 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const puppeteer = require('../../../api/node_modules/puppeteer');
 const desktop = process.argv.includes('--electron');
+const camera = process.argv.includes('--camera');
+const focusOff = process.argv.includes('--focus-off');
 const recovery = process.argv.includes('--recover');
 const mobileScan = process.argv.includes('--barcode-touch-classic');
 const classicScan = mobileScan || process.argv.includes('--barcode-classic');
@@ -15,11 +17,11 @@ const manageEmail = process.argv.includes('--email-settings');
 const loseReply = recovery || process.argv.includes('--retry');
 const restricted = process.argv.includes('--restricted');
 const interactive = process.argv.includes('--preview');
-const keyboard = process.argv.includes('--keyboard');
+const keyboard = focusOff || process.argv.includes('--keyboard');
 const compact = process.argv.includes('--compact');
 const touch = compact || process.argv.includes('--touch');
 const modes = process.argv.slice(2).filter(arg => arg !== '--electron');
-const allowed = ['--barcode-touch-classic','--barcode','--barcode-classic','--email-settings','--repeat','--no-cash','--fixed','--profile','--guard','--recover','--retry','--restricted','--preview','--keyboard','--touch'];
+const allowed = ['--camera','--focus-off','--barcode-touch-classic','--barcode','--barcode-classic','--email-settings','--repeat','--no-cash','--fixed','--profile','--guard','--recover','--retry','--restricted','--preview','--keyboard','--touch'];
 assert.ok(modes.every(arg => arg === '--compact' || allowed.includes(arg)), 'Unknown test mode');
 assert.ok(modes.length <= 1 && !(interactive && desktop), 'Choose one test mode. Interactive review uses Chrome.');
 const client = (desktop ? 'electron' : 'chrome') + (modes.length ? modes[0].slice(1) : '');
@@ -36,7 +38,7 @@ async function run() {
         const page = await (await browser.waitForTarget(t => t.type() === 'page')).page();
         console.log(client, await browser.version());
         page.setDefaultTimeout(20000);
-        await page.setViewport({width:1024,height:768,hasTouch:!scan || mobileScan});
+        await page.setViewport({width:1024,height:768,hasTouch:(!scan && !focusOff) || mobileScan});
         await page.setRequestInterception(true);
         page.on('request', request => {
             const url = new URL(request.url());
@@ -77,7 +79,8 @@ async function run() {
             console.log('Checkpoint',name);
             if (process.env.PROOF) await page.screenshot({path:path.join(process.env.PROOF,client+'-app-'+name+'.png')});
         };
-        if (scan) await require('./barcode.cjs').seed(db);
+        if (scan || camera || focusOff) await require('./barcode.cjs').seed(db,scan ? 2 : 100);
+        if (camera) await page.evaluateOnNewDocument(require('./camera.cjs').install);
         await page.goto(origin+'/public/login.html');
         if (scan) await page.evaluate(() => localStorage.setItem('balance_view','true'));
         await page.waitForSelector('#username',{visible:true});
@@ -113,14 +116,14 @@ async function run() {
         }
         await capture('offer');
         const checkScan = () => require('./barcode.cjs').exercise({page,db,classicScan,mobileScan,capture,key,errors,writes:()=>writes});
-        if (scan && !mobileScan) {
+        if ((scan && !mobileScan) || focusOff) {
             // Use the same device preference as a scanner-equipped register.
-            const auto = await page.evaluate(async () => {
+            const auto = await page.evaluate(async enabled => {
                 const existing = await db.saleAutoFocus.get('1');
-                await db.saleAutoFocus.put({...existing,id:'1',branch_id:localStorage.getItem('branch_id_set'),addSale:true});
+                await db.saleAutoFocus.put({...existing,id:'1',branch_id:localStorage.getItem('branch_id_set'),addSale:enabled});
                 return (await db.saleAutoFocus.get('1'))?.addSale;
-            });
-            assert.equal(auto,true,'Desktop register should persist the scanner focus preference');
+            },!focusOff);
+            assert.equal(auto,!focusOff,'Desktop register should persist the scanner focus preference');
         }
         if (classicScan) return await checkScan();
         if (profile) {
@@ -164,6 +167,7 @@ async function run() {
         await page.click('#modern-checkout');
         await page.waitForSelector('.search input');
         if (scan) return await checkScan();
+        if (focusOff) assert.equal(await page.evaluate(()=>document.activeElement.id),'products');
         if (interactive) {
             console.log('Disposable shop ready. Close the preview window when finished.');
             await new Promise(resolve => page.once('close',resolve));
@@ -262,8 +266,25 @@ async function run() {
             await page.keyboard.type('croiss');
             await key('Enter');
         }
-        await add();
+        if (focusOff) {
+            assert.equal(await page.evaluate(()=>document.activeElement.id),'products');
+            await key('F2');
+            assert.equal(await page.evaluate(()=>document.activeElement.id),'product-query');
+            await page.keyboard.type('5011397027414');
+            await key('Enter');
+        } else if (camera) {
+            await require('./camera.cjs').exercise({page,capture,alt,key,desktop});
+            if (desktop) await add();
+        } else await add();
         await total('40.00');
+        if (focusOff) {
+            assert.equal(await page.evaluate(()=>document.activeElement.id),'products');
+            await capture('focus-off');
+            await page.click('[aria-label="Decrease Croissant"]');
+            await page.click('[aria-label^="Croissant "]');
+            await total('40.00');
+            assert.equal(await page.evaluate(()=>document.activeElement.id),'products');
+        }
         if (compact) {
             assert.match(await page.$eval('#open-cart',b=>b.innerText),/40\.00/);
             assert.equal(await page.$eval('#receipt-status',el=>el.textContent),'');
@@ -422,6 +443,7 @@ async function run() {
             assert.equal(keys.F9,'F10');
             assert.equal(keys['Alt+Y'],'Alt+J');
         }
+        if (focusOff) assert.equal(await page.evaluate(async()=>(await db.saleAutoFocus.get('1')).addSale),false);
         await capture('classic');
         const sales = await db.collection('sales').find().toArray();
         assert.equal(sales.length,1);

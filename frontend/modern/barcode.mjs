@@ -1,6 +1,6 @@
 // Submit one explicit lookup at a time. A second scan can arrive before
 // the first response. Keep its code and give each shared barcode a decision.
-export function mountBarcode(root, { lookup, search, shelf, add, remaining, money, on, busy, signal }) {
+export function mountBarcode(root, { lookup, search, shelf, add, remaining, money, on, busy, signal, ready }) {
     const find = selector => root.querySelector(selector);
     const mode = find('#barcode-mode'), notice = find('#scan-notice');
     const dialog = find('#barcode-picker'), list = find('#barcode-options');
@@ -80,12 +80,12 @@ export function mountBarcode(root, { lookup, search, shelf, add, remaining, mone
             if (!signal.aborted) {
                 notice.textContent = failures.join(' / ');
                 busy(false);
-                search.focus();
+                ready();
             }
         }
     }
-    function submit() {
-        const code = search.value.trim();
+    function submit(value = search.value) {
+        const code = value.trim();
         if (!code) return;
         search.value = '';
         shelf();
@@ -100,9 +100,9 @@ export function mountBarcode(root, { lookup, search, shelf, add, remaining, mone
         shelf();
         search.focus();
     });
-    on(find('#lookup-code'),'click',submit);
+    on(find('#lookup-code'),'click',()=>submit());
     return {
-        exact,
+        exact, submit,
         enter() {
             if (!exact() && !/^\d{7,}$/.test(search.value.trim())) return false;
             submit();

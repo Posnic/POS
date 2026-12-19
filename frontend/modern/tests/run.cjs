@@ -22,6 +22,7 @@ async function test(shop, origin) {
         await page.exposeFunction('preview', shop.preview);
         await page.exposeFunction('pay', shop.pay);
         await page.setViewport({ width: 1024, height: 768, hasTouch: true });
+        await page.evaluateOnNewDocument(require('./camera.cjs').install);
         await page.goto(origin);
         await page.evaluate(async (catalog, customers) => {
             const { mountSale } = await import('/modern/new-sale.mjs');
@@ -38,7 +39,7 @@ async function test(shop, origin) {
                         {...catalog[0],id:'long',name:'Long product name for a shared barcode',
                             sku:'ROLL-123',available:6,fields:['sku']}];
                 },
-                preview, pay, bindings: window.createTillKeys(['F2','Alt+C','Alt+5','Alt+Y','F9'],{get: key=>key}),
+                preview, pay, bindings: window.createTillKeys(['F2','Alt+B','Alt+C','Alt+5','Alt+Y','F9'],{get: key=>key}),
                 classic: () => window.dispose()
             });
         }, shop.catalog, shop.customers);
@@ -107,6 +108,23 @@ async function test(shop, origin) {
                 await page.setViewport({width, height:768, hasTouch:true});
                 if ([320,1024].includes(width)) {
                     await key('F2');
+                    assert.equal(await page.$eval('#scan-camera',e=>e.hidden),desktop);
+                    if (!desktop) {
+                        assert.ok(await page.$eval('#barcode-mode',e=>{
+                            const label=document.createRange();
+                            label.selectNodeContents(e);
+                            return label.getClientRects().length===1;
+                        }),preset+' barcode label '+width);
+                        await page.tap('#scan-camera');
+                        await page.waitForFunction(()=>document.querySelector('#camera p').textContent.includes('denied'));
+                        assert.ok(await page.evaluate(()=>[...document.querySelectorAll('#camera, .search > div, #camera footer')].every(e=>
+                            e.scrollWidth<=e.clientWidth+1 && e.getBoundingClientRect().bottom<=innerHeight)),preset+' camera '+width);
+                        if (process.env.PROOF && ['github','dark','custom'].includes(preset))
+                            await page.screenshot({path:path.join(process.env.PROOF,client+'-camera-'+preset+'-'+width+'.png')});
+                        await key('Escape');
+                        await page.waitForFunction(()=>!document.querySelector('#camera[open]'));
+                        assert.ok(await page.evaluate(()=>document.querySelector('main').contains(document.activeElement)));
+                    }
                     await page.focus('#product-query');
                     await page.keyboard.type('7654321');
                     await key('Enter');

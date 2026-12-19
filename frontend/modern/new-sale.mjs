@@ -1,7 +1,8 @@
+import { mountCamera } from './camera.mjs';
 import { mountBarcode } from './barcode.mjs';
 import { mountShortcuts } from './shortcuts.mjs';
 // The host provides the authorized catalog page, checkout service and configured keys.
-export function mountSale(root, { catalog, products, lookup, customers, findCustomers, locale, currency, digits, shop, preview, pay, bindings, classic }) {
+export function mountSale(root, { catalog, products, lookup, customers, findCustomers, locale, currency, digits, shop, preview, pay, bindings, autoFocus = true, classic }) {
     const money = new Intl.NumberFormat(locale, { style: 'currency', currency,
         minimumFractionDigits: digits, maximumFractionDigits: digits }).format;
     const decimal = new Intl.NumberFormat(locale).formatToParts(1.1).find(p => p.type === 'decimal').value;
@@ -18,10 +19,16 @@ export function mountSale(root, { catalog, products, lookup, customers, findCust
           <button>Close</button>
         </form>
       </dialog>
-      <section id="products" aria-label="Products">
+      <section id="products" aria-label="Products" tabindex="-1">
         <div id="receipt-status" aria-live="polite"></div>
         <div class="search">
           <div><label for="product-query">Search products</label>
+            <button id="scan-camera" hidden aria-label="Scan with camera" title="Scan with camera" aria-haspopup="dialog">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                <path d="M3 6h4l2-3h6l2 3h4a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1Z"/>
+                <circle cx="12" cy="13" r="4"/>
+              </svg>
+            </button>
             <button id="barcode-mode" aria-pressed="false" title="Search only exact barcodes">Barcode</button>
           </div>
           <div><input id="product-query" type="search" autocomplete="off" placeholder="Name, SKU or barcode">
@@ -74,6 +81,10 @@ export function mountSale(root, { catalog, products, lookup, customers, findCust
     const compact = window.matchMedia('(max-width: 760px)');
     const openCart = get('#open-cart');
     const backProducts = get('#back-products');
+    function ready() {
+        // Keep F2 available even when the cashier opts out of input focus.
+        (autoFocus || search.value ? search : get('#products')).focus({preventScroll:true});
+    }
     function showCart(active) {
         root.classList.toggle('show-cart',active);
     }
@@ -99,7 +110,7 @@ export function mountSale(root, { catalog, products, lookup, customers, findCust
         output.textContent = text;
         openCart.querySelector('b').textContent = text;
     }
-    let revision = 0, quote, scanning = false, pending = false, uncertain = false, percentage = false;
+    let revision = 0, quote, scanning = false, cameraOpen = false, pending = false, uncertain = false, percentage = false;
     get('strong').textContent = shop;
     fixed.textContent = currency;
     for (const c of customers) customer.add(new Option(c.name, c.id));
@@ -192,7 +203,7 @@ export function mountSale(root, { catalog, products, lookup, customers, findCust
                 if (!change(product, 1)) return;
                 search.value = '';
                 shelf();
-                search.focus();
+                ready();
             });
             const image = document.createElement('img');
             image.src = product.image;
@@ -239,14 +250,14 @@ export function mountSale(root, { catalog, products, lookup, customers, findCust
             if (!scanning && product === item) row.querySelectorAll('button')[delta > 0 ? 1 : 0].focus();
         }
         refreshQuantityKey();
-        if (!qty && !compact.matches) search.focus();
+        if (!qty && !compact.matches) ready();
         else if (!qty) backProducts.focus();
         update();
         return true;
     }
     function controls() {
-        review.disabled = scanning || !quote;
-        get('#classic').disabled = !!(scanning || cart.size || discount.value || customer.value);
+        review.disabled = cameraOpen || scanning || !quote;
+        get('#classic').disabled = !!(cameraOpen || scanning || cart.size || discount.value || customer.value);
     }
     async function update() {
         const version = ++revision;
@@ -303,15 +314,19 @@ export function mountSale(root, { catalog, products, lookup, customers, findCust
     });
     on(customer, 'change', update);
     const barcode = lookup && mountBarcode(root, {
-        lookup, search, shelf, add:item=>change(item,1), remaining, money, on, signal:life.signal,
+        lookup, search, shelf, ready, add:item=>change(item,1), remaining, money, on, signal:life.signal,
         busy(value) {
             scanning = value;
             root.toggleAttribute('data-scanning',value);
-            for (const el of root.querySelectorAll('header,aside,.shelf,#open-cart,#barcode-mode')) el.inert = value;
+            for (const el of root.querySelectorAll('header,aside,.shelf,#open-cart,#barcode-mode,#scan-camera')) el.inert = value;
             controls();
         }
     });
     get('#barcode-mode').hidden = !barcode;
+    if (barcode) mountCamera(root, {
+        on, signal:life.signal, submit:barcode.submit,
+        setActive(value) { cameraOpen = value; controls(); }
+    });
     on(search, 'input', () => {
         if (!scanning) get('#scan-notice').textContent = '';
         shelf();
@@ -386,7 +401,7 @@ export function mountSale(root, { catalog, products, lookup, customers, findCust
     const refreshQuantityKey = mountShortcuts(root, bindings, on, showCart, compact);
     shelf();
     update();
-    search.focus();
+    ready();
     return () => {
         if (scanning || pending || picker.open || cart.size || customer.value || discount.value) return false;
         life.abort();

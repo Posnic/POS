@@ -168,3 +168,32 @@ no persistent autofocus. Use F2 there after choosing a product.
     node frontend/modern/tests/authenticated.cjs --barcode
     node frontend/modern/tests/authenticated.cjs --barcode-classic
     node frontend/modern/tests/authenticated.cjs --barcode-touch-classic
+
+### Camera and device focus
+
+On supported secure web hosts the existing camera action (default Alt+B)
+opens a single-product scanner. A button press or shortcut is required.
+Video stays on the device. One distinct decoded value follows the same
+exact barcode lookup as manual input. Several codes ask for reframing.
+Cancel, page departure and teardown release the stream. Keyboard entry
+remains available after permission or detection failures. Electron blocks
+camera access by policy and omits this action. No new runtime package,
+route, camera permission, synced field or store is required.
+
+The layout handoff reads the existing device addSale preference. A snapshot
+in this tab for the signed-in user and branch lets Modern restore focus
+without mounting Classic. Explicit false keeps focus in Products on entry
+and after adding items. F2 still focuses search. Missing or unavailable
+preferences retain the original Modern search focus. Switching back leaves
+the device record intact. Device choices and camera frames do not sync.
+The existing keyboard settings destination remains in universal search.
+
+    node frontend/modern/tests/authenticated.cjs --camera
+    node frontend/modern/tests/authenticated.cjs --focus-off
+
+Repeat with --electron. The web fixture uses a canvas stream and stubbed
+detector. Check physical recognition, orientation, permissions and device
+performance separately. Design references include the
+[Loyverse scanner workflow](https://help.loyverse.com/help/barcodes-scanning-built-device),
+[BarcodeDetector availability](https://developer.mozilla.org/en-US/docs/Web/API/BarcodeDetector)
+and [media track cleanup](https://developer.mozilla.org/en-US/docs/Web/API/MediaStreamTrack/stop).
