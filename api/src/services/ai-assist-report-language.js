@@ -65,6 +65,8 @@ function averageIntent(question) {
   return averageMeasure(text);
 }
 function averageMeasure(text) {
+  // The denominator is the bill even when the speaker mentions a buyer.
+  if (/^(?:आज|बीते कल) (?:का |की )?(?:हर|प्रति|प्रत्येक) (?:बिल|रसीद|लेनदेन)(?: पर)? (?:ग्राहक का )?औसत (?:खर्च|भुगतान|मूल्य)(?: ग्राहक का)? (?:क्या|कितना) (?:है|था)।?$/u.test(text)) return 'receipt_average';
   // A frequency word can modify the transaction, not the time window.
   if (/^(?:हर|प्रति|प्रत्येक) (?:लेनदेन|बिल|रसीद)(?: के अनुसार)? (?:आज|बीते कल) (?:का|की) औसत (?:रसीद|बिल|बिक्री) (?:कुल|राशि|मूल्य) (?:क्या|कितना|कितनी) (?:है|था|थी)$/u.test(text)) return 'receipt_average';
   // A trailing measure qualifier can follow the date in spoken requests.
@@ -120,9 +122,13 @@ function tradingWindow(question) {
 function openEndedSales(question) {
   return /\baaj tak\b/i.test(question) && combinedSales(question.replace(/\baaj tak\b/i,'aaj'));
 }
+// Examples following an explicit all-methods scope are not filters.
+// Accept only tender names and an optional open-ended closing phrase.
+// Keep exclusions, comparisons, dates and unsupported terms intact.
+const tenderExamples = /,? (?:including|such as|like) (?:cash|(?:credit |debit )?card|upi)(?:(?:, |,? and )(?:cash|(?:credit |debit )?card|upi))*(?:,? (?:and|or) (?:anything else(?: rung up)?|all other (?:methods|tenders)))?$/;
 function combinedSales(question) {
   const text=question.trim().toLowerCase().replace(/[’‘]/g,"'").replace(/\s+/g,' ').replace(/[.?!]+$/,'').trim();
-  if (/^(?:आज|कल) की कुल बिक्री(?: राशि)? (?:सभी|सारे) (?:(?:भुगतान|पेमेंट) )?(?:तरीकों|विधियों|माध्यमों) (?:से जोड़कर|को जोड़कर|को मिलाकर) (?:बताओ|बताएं|दिखाओ|दिखाएं)।?$/u.test(text)) return true;
+  if (/^(?:आज|कल) (?:का|की) कुल बिक्री(?: राशि)? (?:सभी|सारे) (?:(?:भुगतान|पेमेंट) )?(?:तरीकों|विधियों|माध्यमों) (?:से जोड़कर|को जोड़कर|को मिलाकर) (?:बताओ|बताएं|दिखाओ|दिखाएं)।?$/u.test(text)) return true;
   if (/^(?:आज|कल) की कुल बिक्री(?: राशि)? (?:बताओ|बताएं|दिखाओ|दिखाएं),? (?:सभी|सारे) (?:भुगतान )?(?:तरीकों|विधियों|माध्यमों) (?:को मिलाकर|सहित)।?$/u.test(text)) return true;
   // The universal quantifier scopes the tenders. A breakdown, exclusion,
   // comparison or named subset must not be silently reduced to a scalar.
@@ -145,10 +151,11 @@ function combinedSales(question) {
     const measure=text.slice(0,allMethods.index);
     if (/^(?:kitna |kitni )?total (?:record|register) (?:kiya|hua) hai aaj$/.test(measure)) return true;
     if (/^(?:kitn[ai] )?total (?:becha|bechi|bika|biki|sales hui) hai aaj$/.test(measure)) return true;
+    if (/^(?:kya|kitn[ai]) (?:tha|thi) (?:kal|aaj) (?:ka|ki) total (?:sales|bikri|bikh?ne (?:ka|ke) (?:paise|rupaye))$/.test(measure)) return true;
     const days=measure.match(/\b(?:aaj|kal)\b/g);
     if (days?.length!==1) return false;
     const body=measure.replace(/^(?:kal|aaj) (?:(?:pure|poore) din (?:mein|me) )?| (?:kal|aaj)$/,'');
-    return /^(?:kitn[ai] )?(?:(?:total|overall) )?(?:bika|biki|bikaa|bikri hui|sales hui|sales hua|turnover hua)$/.test(body);
+    return /^(?:kitn[ai] )?(?:(?:total|overall) )?(?:bika|biki|bikaa|bikh? gay[ai]|bikri hui|sales hui|sales hua|turnover hua)$/.test(body);
   }
   const inclusive=/,? (?:(?:encaissée?s? )?(?:par|avec) tous les (?:moyens|modes)(?: de paiement)?|tous (?:moyens|modes) de paiement confondus)$/.exec(text);
   if (inclusive) {
@@ -160,11 +167,12 @@ function combinedSales(question) {
     const subject=text.slice(0,pagamentos.index);
     return /^(?:(?:qual|quanto) (?:foi|é) |mostre )?(?:o )?(?:total (?:de|das) vendas|faturamento total|valor total das vendas) (?:de )?(?:hoje|ontem)$/.test(subject);
   }
-  const scope=/,? (?:(?:from|for|using|across|inclusive of|including|counting|combining|with) )?(?:all (?:payment (?:methods|types|modes)|tenders)|every (?:payment (?:method|type|mode)|tender))(?: combined| included)?$/.exec(text);
+  const inclusiveText=text.replace(tenderExamples,'');
+  const scope=/,? (?:(?:from|for|using|across|inclusive of|including|counting|combining|with) )?(?:all (?:payment (?:methods|types|modes)|tenders)|every (?:payment (?:method|type|mode)|tender))(?: combined| included)?$/.exec(inclusiveText);
   if (!scope) return false;
   // A possessive date occupies the same slot as a trailing period.
   // Reject two periods rather than erasing a comparison.
-  const subject=text.slice(0,scope.index)
+  const subject=inclusiveText.slice(0,scope.index)
     .replace(/^(?:(?:i|we) (?:would (?:kindly )?like to (?:request|see|know)|want to know)|(?:can|could|would) you (?:please )?(?:show|give|tell) (?:us|me)|please) /,'')
     .replace(/^(?:(?:can|could|would) you )?(?:please )?(?:pull up|bring up|fetch|display|get|show)(?: for)?(?: me| us)? /,'')
     .replace(/ so far today$/,' today');
@@ -172,7 +180,7 @@ function combinedSales(question) {
   const measure=subject.replace(/\b(?:today|yesterday|(?:this|last) (?:week|month|year))'s (?=(?:total|combined|overall) )/,'').replace(/(?: for| from)? (?:today|yesterday|(?:this|last) (?:week|month|year))(?: in total| total| so far)?$/,'')
     .replace(/ recorded$/,'')
     .replace(/\btotal (?:amount|value|sum) of (?:the )?(sales|revenue|turnover)$/,'total $1');
-  return /^how much (?:did )?we (?:sell|take in|ring up|make)(?: in total)?$/.test(measure) ||
+  return /^how much (?:did )?we (?:sell|take in|ring up|make)(?: in total| total)?$/.test(measure) ||
     /^(?:(?:what(?: is| was| were|['’]?s)|show(?: me)?|give me) )?(?:the |our )?(?:(?:total|combined|overall) (?:sales(?: amount| figure| value)?|revenue|turnover)|(?:(?:overall|combined) )?(?:sales|revenue|turnover) total)$/.test(measure);
 }
 

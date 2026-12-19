@@ -42,11 +42,14 @@ register(/(?:(?:सबसे )?हाल (?:ही )?(?:के|की)|पिछ
 register(/(?:(?:सबसे )?हाल (?:ही )?(?:के|की)|(?:सबसे )?नवीनतम|सबसे (?:हालिया|नया|नई|नए|नयी)|सबसे ताज़?ा|पिछली|(?:सबसे )?आखिरी) (?:(?:बिक्री|सेल) (?:(?:की|के|का) )?)?(?:रसीद|बिल)/, {
   view: /@(?: (?:के|का) (?:पूरा )?(?:विवरण|ब्योरा))? (?:दिखाओ|दिखाएं|दिखाएँ)(?:,? (?:उसके )?(?:सारे |सभी |सारी )?(?:विवरण|ब्योरे|डिटेल्स) के साथ)?/,
   editor: /(?:@ को (?:गलती )?सुधारने के लिए|(?:गलती )?सुधारने के लिए @ को) (?:खोलो|खोलें)/,
-  refund: /@ (?:पर(?: लगे| मौजूद)?|के) (?:सभी|सारे|सब) (?:आइटम(?:्स)?|उत्पादों|वस्तुओं|सामान) (?:के लिए|का) (?:पूरा|पूर्ण) (?:रिफंड|रीफंड|रिफ़ंड) (?:(?:की व्यवस्था|तैयार) )?(?:करो|करें)(?:,? अभी)?/,
+  refund: /(?:अभी के )?@ (?:पर(?: लगे| मौजूद)?|के) (?:सभी|सारे|सब) (?:आइटम(?:्स)?|उत्पादों|वस्तुओं|सामान) (?:के लिए|का) (?:पूरा|पूर्ण) (?:रिफंड|रीफंड|रिफ़ंड) (?:(?:की व्यवस्था|तैयार) )?(?:करो|करें)(?:,? अभी)?/,
+});
+register(/(?:haal (?:hi )?(?:ke|mein)|abhi) (?:bech diya gaya|becha gaya|bana|banaya gaya) (?:receipt|bill|invoice)/, {
+  view: /(?:mujhe )?@ (?:dikhao|dikha do)(?:,? (?:saare |sabhi )?details ke saath)?/,
 });
 register(/(?:sabse )?(?:latest|last|recent|pichle|naya|nayi|naye) (?:sales? (?:ka |ki )?)?(?:receipt|bill|invoice)/, {
   view: /(?:mujhe )?@ (?:dikhao|dikha do),?(?: (?:uske )?(?:(?:saare|sare|sabhi) )?details ke saath)?/,
-  refund: /(?:@ (?:mein|me|pe|par) (?:diye gaye |likhe hue )?(?:sabhi|saare|sare|sab) (?:items|products|saa?maa?n) (?:ka|ke) (?:poora|pura|full) (?:paise wapas|refund) (?:karne ki (?:taiyari|taiyaari|tayari) karo|karo|kar do)|@ ke (?:sabhi|saare|sare|sab) (?:items|products|saa?maa?n) ka (?:poora|pura|full) (?:refund|paise wapas|paisa wapas) (?:karo|kar do|karne ke liye (?:taiyaar|tayyar|taiyar) karo)|(?:sabhi|saare|sare) (?:items|cheezein|products) @ ki (?:full|puri) wapas karne ke liye (?:taiyaar|tayyar|taiyar) karo)/,
+  refund: /(?:@ (?:mein|me|pe|par) (?:diye gaye |likhe hue )?(?:sabhi|saare|sare|sab) (?:items|products|saa?maa?n) (?:ka|ke) (?:poora|pura|full) (?:paise wapas|refund) (?:karne ki (?:taiyari|taiyaari|tayari) karo|karo|kar do)|@ (?:ke|wale) (?:sabhi|saare|sare|sab) (?:items|products|saa?maa?n) ka (?:poora|pura|full) (?:refund|paise wapas|paisa wapas) (?:karo|kar do|(?:karne ke liye )?(?:taiyaar|tayyar|taiyar) karo)|(?:sabhi|saare|sare) (?:items|cheezein|products) @ ki (?:full|puri) wapas karne ke liye (?:taiyaar|tayyar|taiyar) karo)/,
 });
 register(/(?:கடைசியா (?:பதிவான|பதிவு (?:செஞ்ச|செய்த))|கடைசி|முந்தைய) (?:(?:சேல்ஸ்|விற்பனை) )?(?:ரசீத்ல|ரசீதில்|ரசீத்தில்|பில்லில்)/, {
   view: /@ (?:என்னென்ன |என்ன )?(?:விவரம்|விவரங்கள்) (?:இருக்குன்னு|இருக்கிறது என்று) (?:காட்டு|காட்டுங்க|காண்பி)/,
@@ -54,7 +57,7 @@ register(/(?:கடைசியா (?:பதிவான|பதிவு (?:ச�
 const tamilCorrection = /திறந்து,? (?:தவறை|பிழையை) சரி செய்ய (?:வசதி செய்|வசதி செய்யவும்)|திறந்து,? (?:தவறு|தப்பு|பிழை) (?:இருந்தா|இருந்தால்) சரி (?:பண்ணலாம்|செய்யலாம்|பண்ணு)/;
 const tamilBasket = /(?:(?:உள்ள|இருக்குற|இருக்கிற|இருக்க) )?(?:அனைத்து(?:ப்)?|எல்லா) (?:பொருட்களுக்கும்|பொருளையும்|பொருட்களையும்|பொருளுக்கும்|ஐட்டங்களுக்கும்|ஐட்டம்களுக்கும்)/;
 const tamilRepayment = /(?:(?:முழுசா|முழுமையாக) ரீஃபண்ட் (?:பண்ணதுக்கு|செய்ய) தயார் (?:பண்ணு|பண்ணுங்க|செய்யவும்)|முழு (?:திரும்ப தொகை தர|திரும்ப செலுத்துதலை|திருப்பிச் செலுத்தலை|ரீஃபண்ட்) தயார் (?:செய்யுங்க|செய்யவும்|பண்ணு|பண்ணுங்க|செஞ்சி வை|(?:செஞ்சு|செய்து) (?:வைக்கவும்|வைங்க))|முழு (?:தொகையையும்|தொகையும்) திரும்ப (?:கொடுக்க|தர) தயார் (?:செய்|செய்யவும்)|முழு(?:த்)? (?:தொகையையும்|தொகையும்) திருப்பி(?:த்)? (?:தரவும்|கொடுக்கவும்|தாருங்கள்|(?:தர|கொடுக்க) ஏற்பாடு (?:செய்யவும்|செய்|பண்ணுங்க)))/;
-register(/(?:கடைசி|முந்தைய|சமீபத்திய) (?:(?:விற்பனை|சேல்ஸ்) )?(?:ரசீதில்|ரசீத்தில்|ரசீட்டில்|ரசீத்ல|ரசீத்துல்|ரசீத்துல|பில்லில்)/, {
+register(/(?:கடைசி|முந்தைய|சமீபத்திய) (?:(?:விற்பனை|சேல்ஸ்) )?(?:ரசீதில்|ரசீத்தில்|ரசீட்டில்|ரசீத்ல|ரசீத்துல்|பில்லில்|பில்லுக்கு)/, {
   refund: phrase`@ ${tamilBasket} ${tamilRepayment}`,
 });
 register(/(?:கடைசி|முந்தைய|கடைசியா (?:பதிவான|பதிவு (?:செஞ்ச|செய்த))|சமீபத்திய) பில்/, {
@@ -68,10 +71,10 @@ register(/(?:கடைசில எடுத்த|கடைசியா (?:எ�
 });
 register(/(?:el último (?:comprobante(?: de venta)?|recibo|ticket de venta)|el (?:recibo|comprobante|ticket) de venta más reciente)/, {
   view: /(?:muéstrame|muestra|abre|ver|preséntame) @(?: (?:(?:junto )?con|incluyendo) (?:(?:todos )?(?:sus |los )?detalles|toda la información(?: detallada)?))?/,
-  editor: /(?:(?:por favor|con su (?:amable )?permiso),? )?(?:(?:le )?(?:ruego|pido) que )?(?:¿?(?:podría |puede )?(?:abre|abra|abrir)) @ (?:para|con el fin de) (?:subsanar|corregir|arreglar|rectificar) (?:un|el) error/,
+  editor: /(?:(?:por favor|con su (?:amable )?permiso),? )?(?:(?:le )?(?:ruego|pido) que )?(?:¿?(?:podría |puede )?(?:abre|abra|abrir)) @ (?:para|con el fin de) (?:(?:subsanar|corregir|arreglar|rectificar) (?:un|el) error|(?:hacer|realizar) una corrección)/,
 });
 register(/(?:último (?:recibo|comprobante|ticket)(?: de venta)?(?: emitido| registrado)?|(?:recibo|comprobante|ticket) de venta más reciente)/, {
-  refund: /(?:prepara|prepare|procesa|procese|realiza|realice) (?:(?:una|la) devolución (?:completa|total|íntegra)|(?:un|el) reembolso (?:completo|total|íntegro)) de todos los (?:artículos|productos) (?:(?:indicados|incluidos|registrados) )?(?:del|en el) @/,
+  refund: /(?:prepara|prepare|procesa|procese|realiza|realice|haz|haga) (?:(?:una|la) devolución (?:completa|total|íntegra)|(?:un|el) reembolso (?:completo|total|íntegro)) de todos los (?:artículos|productos) (?:(?:indicados|incluidos|registrados) )?(?:del|en el) @/,
 });
 register(/(?:(?:tout )?dernier (?:ticket(?: de caisse)?|reçu(?: de (?:vente|caisse))?)(?: enregistré| émis)?|(?:ticket(?: de caisse)?|reçu(?: de vente)?) le plus récent)/, {
   editor: /(?:veuillez ouvrir|ouvre|ouvrez) le @ (?:(?:afin que je puisse|pour|pour que je puisse) (?:corriger|rectifier)|(?:pour|afin) que je (?:corrige|rectifie)) (?:une |l')erreur/,

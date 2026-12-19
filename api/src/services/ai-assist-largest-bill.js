@@ -563,6 +563,10 @@ async function read(
     const index = question.toLowerCase().lastIndexOf(customerName.toLowerCase());
     if (index >= 0) tenderQuestion = question.slice(0,index) + question.slice(index + customerName.length);
   }
+  // Reuse the same complete-sentence scope as the intent resolver. A
+  // named example in an all-tender total must not narrow the data or CSV.
+  if (intent === 'recorded_total' && !employee && !customerName && !invoiceSelector &&
+      require('./ai-assist-report-language').combinedSales(question)) tenderQuestion = '';
   const customerProduct = invoiceSelector?.field==='product' && recent?.customerInvoices;
   const tender = customerProduct ? receiptTender(invoiceSelector.tender ?? tenderQuestion) : invoiceSelector ? null : receiptTender(
     collections ? question.replace(/\bincluding split payments?\b/gi, '') : tenderQuestion

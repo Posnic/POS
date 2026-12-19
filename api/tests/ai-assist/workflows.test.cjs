@@ -11495,6 +11495,19 @@ test('combined tender subtotal counts split portions once and excludes other pay
     assert.equal(subtotal.intent,'payment_mix');
     assert.match(subtotal.answer,/Cash \+ Card combined · INR 42\.00\. All methods · INR 62\.00/);
   }
+  const language=require('../../src/services/ai-assist-report-language');
+  for (const suffix of ['including cash, card, and anything else rung up','such as UPI','like debit card and cash']) {
+    const total=await ask("What's the total sales amount today from all payment types, "+suffix+'?');
+    assert.equal(total.intent,'recorded_total',total.answer);
+    assert.equal(total.sales_export.tender,null);
+    assert.equal(total.sales_export.totals[0].amount,'62.00');
+    assert.equal(total.sales_export.totals[0].bills,2);
+  }
+  for(const suffix of ['excluding card','including cash only','including UPI yesterday','including cash or card but not UPI'])
+    assert.equal(language.combinedSales('Total sales today across all payment types, '+suffix),false);
+  const allPrior=await ask('How much did we take in total yesterday, all payment methods included?');
+  assert.equal(allPrior.intent,'recorded_total');
+  assert.equal(allPrior.sales_export.totals[0].amount,'50.00');
   const calls=planner.mock.callCount();
   const prior=await ask('how much did we ring up yesterday total, cash and card together');
   assert.equal(planner.mock.callCount(),calls);
@@ -49951,6 +49964,14 @@ test('counter requests preserve report basis, tender scope and receipt action', 
   const {operation}=require('../../src/services/ai-assist-receipt-language');
   assert.equal(intentFrom("How much did we make in profit from today's sales before paying other costs?"),'gross_profit');
   assert.equal(intentFrom("Show profit after paying other costs today"),'profit');
+  assert.equal(intentFrom('आज का हर बिल पर औसत खर्च ग्राहक का क्या है'),'receipt_average');
+  const total='Kitna tha kal ka total sales, sab methods include karke?';
+  assert.equal(activityPeriod(total,null),'yesterday');
+  assert.equal(intentFrom(total),'recorded_total');
+  assert.equal(activityPeriod('Kya tha kal ka total sales, sab methods include karke except cash?',null),undefined);
+  const scope=await ask('Realize o reembolso completo de todos os itens presentes no mais recente comprovante de compra.');
+  assert.deepEqual(scope.suggestions,['Venda ao cliente','Compra do fornecedor']);
+  assert.equal(scope.refund_request,undefined);
   assert.equal(activityPeriod('बीते कल की बिक्री दिखाओ',null),'yesterday');
   assert.equal(activityPeriod('बीते कल और आज की बिक्री',null),undefined);
   assert.equal(activityPeriod('कल की बिक्री राशि बताओ',null),undefined);
@@ -49966,6 +49987,12 @@ test('counter requests preserve report basis, tender scope and receipt action', 
     'Get total sales yesterday excluding UPI across all payment methods'])
     assert.equal(combinedSales(q),false,q);
   for(const [q,action] of [
+    ['अभी के आखिरी बिल के सभी सामान के लिए पूरा रिफंड तैयार करो','refund'],
+    ['Naye bill wale saare samaan ka full refund taiyar karo','refund'],
+    ['கடைசி பில்லுக்கு உள்ள எல்லா பொருளுக்கும் முழு ரீஃபண்ட் தயார் பண்ணு','refund'],
+    ['Haz una devolución completa de todos los artículos del último ticket','refund'],
+    ['Abra el último recibo para realizar una corrección','editor'],
+    ['Haal hi mein banaya gaya bill dikhao','view'],
     ['Show me the most recent sale that came in','view'],
     ['Let me see the info from the latest bill that just happened','view'],
     ['Zeigen Sie bitte den letzten Kassenbon, um eine Korrektur vorzunehmen.','editor'],
