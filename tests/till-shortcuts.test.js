@@ -484,3 +484,57 @@ test('creation keys focus only, follow the visible page, and keep dialogs isolat
     assert.equal(clicks,0);
   } finally { w.close(); }
 });
+
+test('KeyTips reflect personal keys, stay scoped to tender and dismiss without taking focus', async () => {
+  const { JSDOM } = require('jsdom');
+  const dom = new JSDOM('<div id="sales_new" class="page_loader"><input id="sales_new_item_name"><button id="holdSaleButton">Hold</button><button id="clearSaleButton" disabled>Clear</button></div>' +
+    '<div id="infobar-settings-sidebar-tender-details"><div id="payment_id"><button class="btn-payment-method">Card</button></div></div>' +
+    fs.readFileSync(path.join(__dirname, '../frontend/modals/shortcuts.html'), 'utf8'),
+    { url:'https://shop.example/#/sales/new', runScripts:'outside-only', pretendToBeVisual:true });
+  const w = dom.window, d = w.document;
+  try {
+    const $ = w.$ = w.jQuery = require('jquery')(w);
+    $.expr.pseudos.visible = el => !el.closest('[hidden]');
+    w.HTMLElement.prototype.getBoundingClientRect = function () {
+      const left = this.id === 'holdSaleButton' ? 220 : 50;
+      return {left,right:left+100,width:100,height:40,top:100,bottom:140};
+    };
+    const dialog = d.getElementById('sale_keys');
+    dialog.showModal = () => { dialog.open = true; };
+    dialog.close = () => { dialog.open = false; };
+    w.PosnicPro = {userACL:{sales:{write:true}},local:{get:k=>k==='userid'?'u':'b'}};
+    w.Mousetrap = { bind() {}, stopCallback() {} };
+    const profile = 'posnic.keys.v1.["u","b"]';
+    w.localStorage.setItem(profile, JSON.stringify({F2:'F10'}));
+    w.eval(source);
+    d.dispatchEvent(new w.Event('DOMContentLoaded',{bubbles:true}));
+    await new Promise(resolve => w.setTimeout(resolve,20));
+    const press = key => d.activeElement.dispatchEvent(new w.KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}));
+    const badges = () => [...d.querySelectorAll('#posnic-keytips kbd')].map(el => el.textContent);
+    const input = d.getElementById('sales_new_item_name');
+    input.focus();
+    press('F1');
+    assert.deepEqual(badges(),['F10','F4']);
+    assert.equal(d.activeElement,input);
+    assert.equal(press('Escape'),false);
+    assert.deepEqual(badges(),[]);
+    w.PosnicPro.showKeys(false);
+    d.getElementById('keys_show_tips').click();
+    assert.equal(dialog.open,false);
+    assert.deepEqual(badges(),['F10','F4']);
+    press('F10');
+    assert.deepEqual(badges(),[]);
+    assert.equal(d.activeElement,input);
+    $('#infobar-settings-sidebar-tender-details').addClass('sidebarview');
+    press('F1');
+    assert.deepEqual(badges(),['Alt+1']);
+    press('F1');
+    assert.deepEqual(badges(),[]);
+    $('#infobar-settings-sidebar-tender-details').removeClass('sidebarview');
+    w.localStorage.setItem(profile,JSON.stringify({F2:'F1'}));
+    press('F1');
+    assert.deepEqual(badges(),[]);
+    w.PosnicPro.showKeys(true);
+    assert.equal(d.getElementById('keys_f1_hint').hidden,true);
+  } finally { w.close(); }
+});

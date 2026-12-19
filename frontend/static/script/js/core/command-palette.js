@@ -49,7 +49,7 @@
 
   var ACTIONS = [
     {
-      name: 'Keyboard shortcuts', group: 'Settings', keywords: 'key bindings hotkeys keyboard shortcuts cashier',
+      name: 'Keyboard shortcuts', group: 'Settings', keywords: 'key bindings hotkeys keyboard shortcuts cashier keytips F1 show hints',
       visible: () => typeof PosnicPro.showKeys === 'function',
       run: () => PosnicPro.showKeys(true),
     },

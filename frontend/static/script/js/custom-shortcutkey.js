@@ -559,10 +559,143 @@ $(document).ready(function () {
             });
         return controls;
     }
+    // KeyTips describe live shortcuts. They never click, submit or move focus.
+    let tips, tipFrame, tipObserver;
+    function hideTips() {
+        if (!tips) return;
+        tipObserver.disconnect();
+        cancelAnimationFrame(tipFrame);
+        tipFrame = null;
+        tips.remove();
+        tips = null;
+        window.removeEventListener('scroll', scheduleTips, true);
+        window.removeEventListener('resize', scheduleTips);
+        window.removeEventListener('blur', hideTips);
+        window.removeEventListener('hashchange', hideTips);
+        document.removeEventListener('pointerdown', hideTips, true);
+    }
+    function scheduleTips() {
+        if (!tips || tipFrame) return;
+        tipFrame = requestAnimationFrame(() => { tipFrame = null; drawTips(); });
+    }
+    function panelField(panel, key) {
+        return enabledControl(panel, key === 'F2' ?
+            'form input:not([type=password],[type=checkbox],[type=radio],[type=file],[type=submit]),form textarea' :
+            'form button[type=submit],#customerSubmitForm,#supplierSubmitForm,#expenseSubmitForm,#categorySubmitForm,#clicksubmit');
+    }
+    function tipTargets() {
+        const targets = new Map();
+        function add(el, key) {
+            if (!el || !key || targets.has(el) || el.closest('[hidden],[inert],[aria-hidden=true],.disabled,[aria-disabled=true]') ||
+                el.matches(':disabled,[type=password]') || !$(el).is(':visible')) return;
+            targets.set(el, key);
+        }
+        const byId = id => document.getElementById(id);
+        const tender = document.querySelector('#infobar-settings-sidebar-tender-details.sidebarview');
+        if (tender) {
+            $('#payment_id .btn-payment-method, #payment_id label.btn-payment-mode').filter(':visible').slice(0,9).each(function (i) {
+                if (!this.querySelector('input:disabled')) add(this, 'Alt+' + (i+1));
+            });
+            if (document.activeElement?.id === 'tendered_amount') add(byId('save_btn'), 'Enter');
+            if (document.activeElement?.matches('#newsalespage .sale-done-primary')) add(document.activeElement, 'Enter');
+            return targets;
+        }
+        const panels = $('.infobar-settings-sidebar.sidebarview,.infobar-settings-sidebar.sidebarshow').filter(':visible');
+        if (panels.length) {
+            if (panels.length === 1) for (const key of ['F2','F9']) add(panelField(panels,key),key);
+            return targets;
+        }
+        const keys = mapping();
+        for (const [id, key] of keys) {
+            if (!id.startsWith('focus:')) continue;
+            const [,page,field] = id.split(':');
+            const el = byId(field);
+            if (el?.closest('.page_loader')?.id === page) add(el,key);
+        }
+        if (location.hash === '#/sales/new') {
+            const controls = { F2:'sales_new_item_name', F3:'sales_customer_add_new', F4:'holdSaleButton', F8:'clearSaleButton' };
+            for (const [id,binding] of Object.entries(TILL_KEYS)) {
+                if (!allowed(binding,true)) continue;
+                const el = id === 'F9' ? $('#sales_new .change-pay-text').filter(':visible')[0] :
+                    controls[id] ? byId(controls[id]) : binding.target?.();
+                add(el,keys.get(id));
+            }
+        } else {
+            for (const key of Object.keys(workKeys)) {
+                if (![...keys].some(([id,value]) => value === key && /^(page|focus):/.test(id))) add(workTarget(key),key);
+            }
+            add(byId('kv2-search'),'F2');
+        }
+        add(document.querySelector('.add_dropdown > button'),'Alt+M');
+        return targets;
+    }
+    function drawTips() {
+        if (!tips) return;
+        if (promptOpen() || document.querySelector('#posnic-lock.is-open,.modal.show,dialog[open],.select2-container--open')) return hideTips();
+        tipObserver.disconnect();
+        tips.replaceChildren();
+        const occupied = [], pending = [];
+        for (const [el,key] of tipTargets()) {
+            const r = el.getBoundingClientRect();
+            const x = r.left + r.width/2, y = r.top + r.height/2;
+            if (x < 0 || y < 0 || x > innerWidth || y > innerHeight || getComputedStyle(el).visibility !== 'visible') continue;
+            const hit = document.elementFromPoint?.(x,y);
+            if (hit && !el.contains(hit) && !hit.contains(el)) continue;
+            const badge = document.createElement('kbd');
+            badge.textContent = key;
+            badge.dir = 'ltr';
+            tips.append(badge);
+            pending.push({ badge, r, x, y, el });
+        }
+        // Batch measurement and keep badges away from the text on stacked note buttons.
+        const measured = pending.map(t => ({ ...t, w:t.badge.offsetWidth, h:t.badge.offsetHeight }));
+        for (const { badge, r, x, y, el, w, h } of measured) {
+            const middle = r.width > 135 ? r.right - w/2 - 10 : x;
+            const anchor = Math.max(3,Math.min(innerWidth-w-3,middle-w/2));
+            const slots = [[anchor,r.top-h+4],[anchor,r.bottom-4]];
+            if (el.matches('#click_sales_description,#click_payment_description,#sale_add_discount,#sale_add_charge')) {
+                const next = document.elementFromPoint?.(r.right + w, y);
+                if (!next?.closest('button,a,input,label')) slots.unshift([r.right+5,y-h/2]);
+            }
+            let placed = false;
+            for (const [left,top] of slots) {
+                if (top < 2 || top+h > innerHeight-2 || left+w > innerWidth-2) continue;
+                if (occupied.some(b => left < b.right+2 && left+w+2 > b.left && top < b.bottom+2 && top+h+2 > b.top)) continue;
+                badge.style.left = Math.round(left)+'px';
+                badge.style.top = Math.round(top)+'px';
+                occupied.push({left,top,right:left+w,bottom:top+h});
+                placed = true;
+                break;
+            }
+            if (!placed) badge.remove();
+        }
+        if (!occupied.length) return hideTips();
+        tipObserver.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['disabled','hidden','aria-disabled','open','class']});
+    }
+    function showTips() {
+        if (tips) return hideTips();
+        tips = document.createElement('div');
+        tips.id = 'posnic-keytips';
+        tips.setAttribute('aria-hidden','true');
+        document.body.append(tips);
+        tipObserver = new MutationObserver(scheduleTips);
+        window.addEventListener('scroll', scheduleTips, true);
+        window.addEventListener('resize', scheduleTips);
+        window.addEventListener('blur', hideTips);
+        window.addEventListener('hashchange', hideTips);
+        document.addEventListener('pointerdown', hideTips, true);
+        drawTips();
+    }
+    $(document).on('click','#keys_show_tips',function () {
+        this.closest('dialog').close();
+        showTips();
+    });
+
     function showSaleKeys(manage, initialGroup) {
         const dialog = document.getElementById('sale_keys');
         if (!dialog || saleBlocked()) return;
         const scope = profile(), route = location.hash;
+        $('#keys_f1_hint').prop('hidden', [...mapping().values()].includes('F1'));
         const currentControls = visibleControls();
         const list = $('#sale_keys_list').empty(), search = $(dialog).find('input[type=search]').val('');
         const group = $('#keys_group'), editor = $('#keys_editor'), message = $('#keys_result').text('');
@@ -648,7 +781,7 @@ $(document).ready(function () {
             const conflict = [...mapping()].find(([other, value]) => other !== id && value === key);
             const reserved = defaults.includes(key) && key !== id;
             const owner = reserved ? key : conflict?.[0];
-            const error = !scope ? 'Sign in to save shortcuts.' : !id ? 'Select an action.' : key && !validKey(key) ? 'This key is reserved. Try another combination.' : owner ?
+            const error = !scope ? 'Sign in to save shortcuts.' : !id ? 'Select an action.' : key && (!validKey(key) || key === 'F1') ? 'This key is reserved. Try another combination.' : owner ?
                 key + ' belongs to ' + (TILL_KEYS[owner]?.label || currentControls.find(item => item.id === owner)?.label || pages().find(p => 'page:' + p.hash === owner)?.name || 'another page') + '.' : '';
             message.text(error).toggleClass('text-danger', !!error);
             $('#keys_save').prop('disabled', !!error || !key);
@@ -800,9 +933,7 @@ $(document).ready(function () {
             !document.querySelector('#posnic-lock.is-open,.modal.show,.select2-container--open,dialog[open]')) {
             const panels = $('.infobar-settings-sidebar.sidebarview:visible,.infobar-settings-sidebar.sidebarshow:visible');
             if (panels.length === 1 && e.target?.type !== 'password') {
-                const field = enabledControl(panels, key === 'F2' ?
-                    'form input:not([type=password],[type=checkbox],[type=radio],[type=file],[type=submit]),form textarea' :
-                    'form button[type=submit],#customerSubmitForm,#supplierSubmitForm,#expenseSubmitForm,#categorySubmitForm,#clicksubmit');
+                const field = panelField(panels, key);
                 if (field) { e.preventDefault(); focusField(field); return false; }
             }
         }
@@ -893,6 +1024,23 @@ $(document).ready(function () {
     window.addEventListener('keydown', function (event) {
         if (event.target?.id === 'keys_choice' || event.defaultPrevented || event.isComposing ||
             event.getModifierState?.('AltGraph')) return;
+        if (event.key === 'F1' && !event.altKey && !event.ctrlKey && !event.shiftKey && !event.metaKey &&
+            event.target?.type !== 'password' && ![...mapping().values()].includes('F1')) {
+            const guide = document.querySelector('#sale_keys[open]');
+            if (!guide && (promptOpen() || document.querySelector('#posnic-lock.is-open,.modal.show,dialog[open],.select2-container--open'))) return;
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            if (!event.repeat) { guide?.close(); showTips(); }
+            return;
+        }
+        if (tips && !['Alt','Shift','Control','Meta'].includes(event.key)) {
+            hideTips();
+            if (event.key === 'Escape') {
+                event.preventDefault();
+                event.stopImmediatePropagation();
+                return;
+            }
+        }
         if (routeKey($.Event(event)) === false) {
             event.preventDefault();
             event.stopImmediatePropagation();
