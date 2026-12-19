@@ -45714,6 +45714,40 @@ if(process.env.ASSIST_ANDROID_PROOF)test(process.env.ASSIST_MOBILE_BUDGET==='1'?
     username:'mobileqa',email:'mobileqa@example.test',activate:true,usertype:'owner',
     password:await require('bcryptjs').hash('fixture209',4)
   }});
+  if(process.env.ASSIST_ANDROID_PROFIT==='1'){
+    await db.collection('branches').updateOne({_id:branch},{$set:{pl_include_cashbook:true}});
+    await db.collection('users').updateOne({_id:owner},{$set:{
+      'access.dashboard.financials':true,'access.report.read':true,'access.sales.read':true
+    }});
+    const date=n=>require('moment-timezone').tz('Asia/Kolkata').startOf('month').subtract(n,'months').toDate();
+    // Equal revenue, a return, and opposite half-basis-point ties.
+    const bills=[2,1].map(n=>({...scope,date:date(n),payment_status:'Paid',
+      sale_process:n===2?'Add':'PartialReturn',sales_total:n===2?21000:21210,
+      items_total:21000,items_return_total:n===2?0:210,tax:1000,total_companyprice:n===2?19700:19900}));
+    const costs=[2,1].map(n=>({...scope,date:date(n),type:'debit',amount:n===2?99:301}));
+    const sales=db.collection('sales'),expenses=db.collection('expenses');
+    await sales.insertMany(bills);
+    await expenses.insertMany(costs);
+    const question='Explain why my profit fell last month';
+    fs.writeFileSync(path.join(dir,'ready.json'),JSON.stringify({url,question}));
+    const until=Date.now()+1200000;
+    while(!fs.existsSync(path.join(dir,'finish')) && Date.now()<until)
+      await new Promise(r=>setTimeout(r,250));
+    assert.ok(fs.existsSync(path.join(dir,'finish')));
+    const trace=fs.readFileSync(path.join(dir,'trace.jsonl'),'utf8').trim().split('\n').map(JSON.parse);
+    for(const route of ['/users/kioskMobileLogin','/mobile/v1/bootstrap','/ask-posnic/access'])
+      assert.ok(trace.some(r=>r.route===route && r.status===200),route);
+    const replies=trace.filter(r=>r.route==='/ask-posnic/ask' && r.question===question);
+    assert.equal(replies.length,1);
+    const [chart,table]=replies[0].response.presentations;
+    assert.deepEqual(chart.stats[3],['Net margin','1.01% → -1.01%']);
+    assert.deepEqual(table.rows,[['Sales before tax',20000,20000,0],['Cost of goods sold',19700,19900,-200],
+      ['Operating expenses',99,301,-202],['Net profit',201,-201,-402]]);
+    const after={sales:await sales.find(scope).sort({date:1}).toArray(),expenses:await expenses.find(scope).sort({date:1}).toArray()};
+    assert.deepEqual(after,{sales:bills,expenses:costs});
+    fs.writeFileSync(path.join(dir,'profit.json'),JSON.stringify({question,bills,costs,after,reply:replies[0]},null,2));
+    return;
+  }
   if(process.env.ASSIST_MOBILE_BUDGET==='1'){
     await db.collection('users').updateOne({_id:owner},{$set:{
       'access.dashboard.financials':true,'access.report.read':true,'access.receiving':{read:true,write:true}
