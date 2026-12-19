@@ -94,6 +94,7 @@ async function open(req, res, next) {
       ...(sales.checkPermission('customer', 'write', req.user)
         ? { customerFields: checkoutFields(branch) }
         : {}),
+      tipsEnabled: branch.staff_shifts_enable !== false && branch.staff_tips_enable === true,
       couponsEnabled: branch.module_marketing_enable === true,
       chargesEnabled: branch.custom_charges_enable === true,
       quickEdit: branch.sale_quick_edit_enable !== false,
@@ -131,6 +132,13 @@ async function total(req, res, next) {
       !['price', 'percent'].includes(extra_discount_type)
     )
       return res.status(422).json({ message: 'Check the items and discount.' });
+    let tip;
+    if (req.body.tip_amount !== undefined || req.body.tip_in_total !== undefined) {
+      const { tip_amount, tip_in_total } = req.body;
+      if (!Number.isFinite(tip_amount) || tip_amount <= 0 || typeof tip_in_total !== 'boolean')
+        return res.status(422).json({ message: 'Check the staff tip amount and collection method.' });
+      tip = { tip_amount, tip_in_total };
+    }
     let coupon;
     if (req.body.coupon_code !== undefined) {
       if (scope.branchSettings.module_marketing_enable !== true)
@@ -262,6 +270,7 @@ async function total(req, res, next) {
     const result = await service.previewSale(
       {
         items: linesToPrice,
+        ...tip,
         ...(charges ? { charges } : {}),
         ...(coupon ? { coupon_code: coupon } : {}),
         customer_id,
@@ -294,6 +303,7 @@ async function total(req, res, next) {
       : undefined;
     return res.json({
       subtotal,
+      ...(tip ? { tip: result.data.tip } : {}),
       ...(result.data.zeroDueReview ? { zeroDueReview: result.data.zeroDueReview } : {}),
       ...(charges ? { charges: result.data.charges, chargeOptions: chargeOptions(quotedRate) } : {}),
       ...(coupon ? { coupon: { code: header.couponCode, discount: header.couponDiscountValue } } : {}),

@@ -373,3 +373,13 @@
 .modern-sale .customer-fields #customer-error { margin: 0; }
 .modern-sale #customer-entry input[type=date] { min-inline-size: 0; }
 .modern-sale #customer-entry footer { border-top: var(--edge); }
+
+.modern-sale #sale-tip form { display:grid; gap:14px; grid-template-columns:minmax(0,1fr); }
+.modern-sale .tip-picks { display:grid; gap:6px; grid-template-columns:repeat(4,minmax(0,1fr)); }
+.modern-sale .tip-picks button { padding-inline:2px; overflow-wrap:anywhere; }
+.modern-sale .tip-method { padding:0 12px 12px; border:var(--edge); border-radius:12px; }
+.modern-sale .tip-method label { display:flex; align-items:center; gap:10px; min-height:48px; cursor:pointer; }
+.modern-sale #tip-collect { width:22px; height:22px; min-height:22px; accent-color:var(--accent); }
+.modern-sale #tip-error:empty { display:none; }
+.modern-sale #tip-amount[aria-invalid=true] { border:2px solid currentColor; }
+.modern-sale #sale-tip :is(button,div,span) { overflow-wrap:anywhere; }

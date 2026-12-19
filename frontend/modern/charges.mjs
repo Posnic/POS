@@ -107,7 +107,7 @@ export function mountCharges(root,{on,signal,money,locale,currency,digits,price,
             entries=pricing.charges || [];
             ready=true;
             render();
-            result.textContent='Order total '+money(pricing.header.salesTotalForDoc)+
+            result.textContent='Order total '+money(pricing.tip?.due ?? pricing.header.salesTotalForDoc)+
                 (entries.length===20?' · Limit of 20 charges reached':'');
             controls();
         } catch(error) {

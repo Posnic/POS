@@ -63,10 +63,10 @@ export function mountCoupon(root,{on,signal,money,price,apply,chooseCustomer,cus
         result.textContent='Checking coupon…';
         try {
             if (!code) throw Error('Enter a coupon code.');
-            const {coupon,header}=await price(code);
+            const {coupon,header,tip}=await price(code);
             if (signal.aborted || !dialog.open || id!==request) return;
             if (!coupon?.code || !(coupon.discount>0)) throw Error('Check the coupon and basket.');
-            const due=header.salesTotalForDoc;
+            const due=tip?.due ?? header.salesTotalForDoc;
             if (!Number.isFinite(due) || due<0) throw Error('Check the amount due.');
             checked={input:code,code:coupon.code};
             result.textContent=money(coupon.discount)+' off · '+(due===0?'No payment due':'Cash due '+money(due));

@@ -342,3 +342,27 @@ describe('coupon quotes', () => {
     expect(res.json.mock.calls[0][0].coupon).toEqual({ code: 'SAVE', discount: 4 });
   });
 });
+
+describe('staff tip review', () => {
+  test.each([[-2,true],[0,true],['5',true],[5,'true'],[5,undefined],[undefined,false]])(
+    'rejects invalid tip %j and collection choice %j', async (tip_amount, tip_in_total) => {
+      const res = await preview([single], { tip_amount, tip_in_total });
+      expect(res.status).toHaveBeenCalledWith(422);
+      expect(service.previewSale).not.toHaveBeenCalled();
+    }
+  );
+
+  test('keeps the server quote separate from the client amount and policy', async () => {
+    const tip = { amount: 5, collect: true, due: 45 };
+    service.previewSale.mockResolvedValueOnce({
+      status: true,
+      data: { header: { salesTotalForDoc: 40 }, tip, items: [{ quantity: 1 }] },
+    });
+    const res = await preview([single], { tip_amount: 5, tip_in_total: true, due: 2, staff_tips_enable: true });
+    const [body] = service.previewSale.mock.calls[0];
+    expect(body).toMatchObject({ tip_amount: 5, tip_in_total: true });
+    expect(body.due).toBeUndefined();
+    expect(body.staff_tips_enable).toBeUndefined();
+    expect(res.json.mock.calls[0][0]).toMatchObject({ header: { salesTotalForDoc: 40 }, tip });
+  });
+});

@@ -55,7 +55,7 @@ export function mountLineDiscount(root,{on,money,currency,locale,digits,signal})
             try {
                 const pricing=await current.price(candidate);
                 if (id!==version) return;
-                const due=pricing.header.salesTotalForDoc;
+                const due=pricing.tip?.due ?? pricing.header.salesTotalForDoc;
                 if (!Number.isFinite(due) || due<0) throw Error('Check the discount and amount due.');
                 result.textContent=(catalog?'Catalog pricing · ':'')+'Order total '+money(due)+
                     (pricing.discountPolicy?.needsApproval?' · Manager approval required':'');

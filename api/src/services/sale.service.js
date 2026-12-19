@@ -478,7 +478,13 @@ const processSale = async (
       return { status: false, message: 'Check the staff tip amount.' };
     if (tipAmount > 0 && (tipAmount !== existingSale?.tip_amount || tipInTotal !== existingSale?.tip_in_total) &&
         (pricingBranch.staff_shifts_enable === false || pricingBranch.staff_tips_enable !== true))
-      return { status: false, message: 'Staff tips are disabled for this branch.' };
+      return {
+        status: false,
+        message: 'Staff tips are disabled for this branch.',
+        data: id === '' && typeof data.idempotencyKey === 'string'
+          ? { submission_outcome: 'not_saved', request_id: data.idempotencyKey }
+          : null,
+      };
     const pricingCustomer = data.customer_id
       ? await customerRepository.findById(data.customer_id)
       : null;
@@ -1109,7 +1115,15 @@ const processSale = async (
       }
       if (preview) decisionPricing.zeroDueReview = review;
     }
+    const payableWithTip = (base) => tipInTotal ? round2(base + tipAmount, 2) : base;
     if (preview) {
+      if (tipAmount > 0) {
+        decisionPricing.tip = {
+          amount: tipAmount,
+          collect: tipInTotal,
+          due: payableWithTip(decisionPricing.header.salesTotalForDoc),
+        };
+      }
       if (quoteChargeTax) decisionPricing.charges = manualCharges;
       return { status: true, data: decisionPricing };
     }
@@ -1171,7 +1185,7 @@ const processSale = async (
      * effectiveDue === finalSaleTotAmount and every comparison below is
      * byte-identical to before.
      */
-    const effectiveDue = tipInTotal ? round2(finalSaleTotAmount + tipAmount, 2) : finalSaleTotAmount;
+    const effectiveDue = payableWithTip(finalSaleTotAmount);
 
     if (isset(data.partial_check) && String(data.partial_check) === 'true') {
       // PHP line 548: $partialCheck = $data['partial_check']; (stores string 'true', not boolean)

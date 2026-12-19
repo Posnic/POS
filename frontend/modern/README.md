@@ -665,4 +665,31 @@ sales, the receipt projection adds a collected tip once, keeping taxable
 sales and separate staff tips unchanged. The signed tests reload the
 saved sale and send two sets of 58 mm, 80 mm and A4 documents to an
 isolated test printer. This checks the rendered output and log amount.
-Physical printer output is still unverified. Modern tip entry is pending.
+Physical printer output is still unverified.
+
+### Modern cash checkout with staff tips
+
+Classic New Sale's tip field maps to **Add tip** beside the bill actions
+after adding an item. The existing Sales write route and search entry
+stay unchanged. The branch must allow shifts and explicitly enable tips.
+Tab to the button, type a local amount or choose a preset. Escape cancels.
+A direct tip is the default. Only **Add to bill** changes the cash due.
+F9 opens review. A direct tip appears outside the bill arithmetic.
+
+Deploy the matching quote and sale service before enabling this client.
+Both paths use the same calculation after pricing. An incompatible quote
+stops checkout. The existing sale keeps merchandise revenue separate
+from the tip and cash collected. No new sync collection or setting is
+required. The authoritative shop and branch sale carries the tip fields
+through the existing sales lane. Other authorized tills should see the
+same sale without replaying a payment or printing again. Cross-device
+delivery, mixed tenders and payroll remain unverified. Resolve any
+uncertain submission using the same request before switching to Classic.
+For rollback restore the previous frontend bundle with a compatible API.
+
+After building assets, use an isolated test database and run
+`node frontend/modern/tests/authenticated.cjs --tip-collect` or substitute
+`--tip-record`, `--tip-touch`, `--tip-tax`, `--tip-coupon`, `--tip-zero`,
+`--tip-retry`, `--tip-offline`, `--tip-off`, `--tip-parent-off` or
+`--tip-disabled`. Run `node frontend/modern/tests/run.cjs --tips --coupon`
+for themes. Add `--electron` for desktop.

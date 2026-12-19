@@ -1,3 +1,4 @@
+import { mountTip, quotedDue } from './tips.mjs';
 import { mountCoupon } from './coupon.mjs';
 import { mountCharges } from './charges.mjs';
 import { lineFields, mountLineDiscount } from './line-discount.mjs';
@@ -11,7 +12,7 @@ import { mountCamera } from './camera.mjs';
 import { mountBarcode } from './barcode.mjs';
 import { mountShortcuts } from './shortcuts.mjs';
 // The host provides the authorized catalog page, checkout service and configured keys.
-export function mountSale(root, { catalog, firstPage, loadTiles, products, lookup, scale, askQuantity = false, quickEdit = false, chargesEnabled = false, couponsEnabled = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, preview, pay, authorizeDiscount, bindings, autoFocus = true, classic }) {
+export function mountSale(root, { catalog, firstPage, loadTiles, products, lookup, scale, askQuantity = false, quickEdit = false, tipsEnabled = false, chargesEnabled = false, couponsEnabled = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, preview, pay, authorizeDiscount, bindings, autoFocus = true, classic }) {
     const money = new Intl.NumberFormat(locale, { style: 'currency', currency,
         minimumFractionDigits: digits, maximumFractionDigits: digits }).format;
     const decimal = new Intl.NumberFormat(locale).formatToParts(1.1).find(p => p.type === 'decimal').value;
@@ -83,7 +84,7 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
         <button class="primary" id="review" disabled>Review cash payment</button>
       </aside>
       <dialog id="cash" aria-labelledby="cash-title"><h2 id="cash-title">Cash payment</h2>
-        <p></p><dl></dl><p id="cash-reason" hidden></p><div role="alert"></div>
+        <p></p><dl></dl><p id="separate-tip" hidden></p><p id="cash-reason" hidden></p><div role="alert"></div>
         <footer><button id="cancel">Back</button><button class="primary" id="confirm">Confirm cash</button></footer>
       </dialog>`;
     const get = selector => root.querySelector(selector);
@@ -110,6 +111,11 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
         chooseCustomer:findCustomers ? ()=>picker.showModal() : undefined,
         price:code=>preview({...saleDraft(),coupon_code:code}),
         apply:code=>{couponCode=code;update();}
+    }) : undefined;
+    let tip;
+    const renderTip = tipsEnabled ? mountTip(root, {
+        on, money, currency, digits, locale,
+        apply(value) { tip=value; update(); }
     }) : undefined;
     const compact = window.matchMedia('(max-width: 760px)');
     const openCart = get('#open-cart');
@@ -473,6 +479,7 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
         const raw = orderDiscount();
         if (raw===null) throw Error('Correct the order discount first.');
         return {
+            ...(tip ? {tip_amount:tip.amount,tip_in_total:tip.collect} : {}),
             ...(charges.length ? {charges} : {}),
             ...(couponCode ? {coupon_code:couponCode} : {}),
             items: Array.from(cart.values(), line => {
@@ -509,10 +516,12 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
         get('#discount-reason').hidden = true;
         if (!cart.size) {
             charges=[];
+            tip=undefined;
             couponCode='';
         }
         coupon?.render(couponCode,!cart.size);
         renderCharges?.(charges,!cart.size);
+        renderTip?.(tip,!cart.size);
         if (!cart.size) {
             note.value = '';
             return;
@@ -531,12 +540,12 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
         try {
             const pricing = await preview(draft);
             if (version !== revision || life.signal.aborted) return;
-            const total = pricing.header.salesTotalForDoc;
+            const total = quotedDue(pricing,draft);
             if (!Number.isFinite(total) || total < 0) throw Error('Check the amount due');
-            if (total===0) {
+            if (pricing.header.salesTotalForDoc===0) {
                 if (!pricing.zeroDueReview) throw Error('Reopen the register to check this zero total.');
                 draft.zero_due_review=pricing.zeroDueReview;
-                review.textContent='Review sale';
+                if (total===0) review.textContent='Review sale';
             }
             if (draft.coupon_code) {
                 if (pricing.coupon?.code!==draft.coupon_code || !(pricing.coupon.discount>0))
@@ -624,6 +633,7 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
                 line.name+' × '+line.quantity+' · '+discountText(line));
             if (quote.draft.extra_discount) summary.push('Order discount · '+
                 (percentage ? discount.value.replace(/%$/, '') + '% · ' : '')+money(quote.pricing.header.salesExtraDiscount));
+            if (quote.pricing.tip) summary.push((quote.pricing.tip.collect?'Tip on bill ':'Separate tip ')+money(quote.pricing.tip.amount));
             summary.push('Total '+money(quote.total));
             requestApproval(summary.join(' · '), token=>{
                 if (!token || current !== quote || life.signal.aborted) return;
@@ -659,6 +669,11 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
             if (charge.taxed) row(charge.name+' · '+charge.tax_name,charge.tax_amount);
         }
         if (header.roundOffForDoc) row('Rounding', header.roundOffForDoc);
+        const staffTip=quote.pricing.tip;
+        if (staffTip?.collect) row('Staff tip',staffTip.amount);
+        const separate=get('#separate-tip');
+        separate.hidden=!staffTip || staffTip.collect;
+        separate.textContent=separate.hidden?'':'Staff already received '+money(staffTip.amount)+' separately.';
         const noPayment=quote.total===0;
         get('#cash-title').textContent=noPayment?'No payment due':'Cash payment';
         confirm.textContent=noPayment?'Complete sale':'Confirm cash';
@@ -675,20 +690,21 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
             const {draft,total,key} = quote;
             // Reconfirm the displayed rate before a new sale. A lost payment response
             // must always retry the original journal entry without repricing it.
-            if ((total===0 || draft.charges || draft.coupon_code) && !uncertain) {
+            if ((total===0 || draft.tip_amount || draft.charges || draft.coupon_code) && !uncertain) {
                 let fresh;
                 try {
                     fresh=await preview(draft);
                 } catch (cause) {
-                    if (draft.coupon_code && [403,422].includes(cause.status)) {
+                    if ((draft.tip_amount || draft.coupon_code) && [403,422].includes(cause.status)) {
                         dialog.close();
                         await update();
-                        get('#coupon').focus();
+                        get(draft.tip_amount?'#staff-tip':'#coupon').focus();
                         return;
                     }
                     throw Error((total===0?'Sale not submitted. ':'No payment submitted. ')+cause.message);
                 }
-                if (fresh.header.salesTotalForDoc!==total ||
+                if (quotedDue(fresh,draft)!==total ||
+                    fresh.header.salesTotalForDoc!==quote.pricing.header.salesTotalForDoc ||
                     fresh.zeroDueReview!==draft.zero_due_review ||
                     fresh.coupon?.discount!==draft.coupon_expected_discount ||
                     fresh.coupon?.code!==draft.coupon_code ||
@@ -701,7 +717,7 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
                     return;
                 }
             }
-            await pay(draft,total,key,quote.pricing.items,quote.approval);
+            await pay(draft,total,key,quote.pricing.items,quote.approval,quote.pricing.header.salesTotalForDoc);
             uncertain = false;
             confirm.textContent = 'Confirm cash';
             dialog.close();
@@ -722,14 +738,14 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
             shelf();
             search.focus();
         } catch (error) {
-            if (!error.uncertain && error.response?.data?.submission_outcome==='not_saved' && (quote.draft.coupon_code || quote.total===0)) {
+            if (!error.uncertain && error.response?.data?.submission_outcome==='not_saved' && (quote.draft.tip_amount || quote.draft.coupon_code || quote.total===0)) {
                 uncertain=false;
                 confirm.textContent='Confirm cash';
                 dialog.close();
                 await update();
                 refreshPrices();
                 status.textContent=error.message;
-                (review.disabled ? get('#coupon') || discount : review).focus();
+                (review.disabled ? get(tip?'#staff-tip':'#coupon') || discount : review).focus();
                 return;
             }
             if (!error.uncertain && error.status === 403 && quote.approval) {
