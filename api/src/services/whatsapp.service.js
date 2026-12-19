@@ -128,7 +128,7 @@ class WhatsAppService extends EventEmitter {
       } catch (_) {
         // The connector can still use a system browser if Puppeteer is unavailable here.
       }
-      const executablePath = require('../utils/chrome-executable').chromeExecutable({
+      const executablePath = await require('../utils/chrome-executable').chromeExecutable({
         env: browserEnv,
         puppeteer,
       });

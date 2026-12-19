@@ -265,7 +265,7 @@ describe('WhatsAppService (singleton, extends EventEmitter)', () => {
       fs.existsSync.mockReturnValue(false);
       const result = await service.initializeClient(DEVICE_ID, BRANCH_ID);
       expect(result).toMatchObject({ status: false, connected: false });
-      expect(result.message).toMatch(/Chrome or Microsoft Edge/);
+      expect(result.message).toMatch(/unavailable on the server/);
       expect(Client).not.toHaveBeenCalled();
     });
 
@@ -756,6 +756,7 @@ test('concurrent connection requests share one browser initialization', async ()
   const before = Client.mock.calls.length;
   const one = service.initializeClient('concurrent', 'branch');
   const two = service.initializeClient('concurrent', 'branch');
+  await new Promise((resolve) => setImmediate(resolve));
   expect(Client.mock.calls.length - before).toBe(1);
   finish();
   await Promise.all([one, two]);
