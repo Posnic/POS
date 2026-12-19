@@ -46,6 +46,7 @@ async function open(req, res, next) {
       shop: branch.branch_name,
       currency: money.currencyCode,
       digits: money.currencyDigits,
+      askQuantity: branch.sales_ask_quantity === true,
       scaleEnabled: [true, 'true'].includes(branch.hardware_weight_machine_enable),
     });
   } catch (error) {
@@ -123,7 +124,7 @@ async function total(req, res, next) {
         const product = catalog.get(item_id);
         const weighed = [true, 'true', 1, '1'].includes(product.item_weight_machine_based);
         if (
-          weighed
+          weighed || scope.branchSettings.sales_ask_quantity === true
             ? item_quantity > 100000 || Number(item_quantity.toFixed(3)) !== item_quantity
             : !Number.isSafeInteger(item_quantity)
         )
@@ -171,7 +172,9 @@ async function total(req, res, next) {
         total,
         ...(linesToPrice[index].item_unit
           ? { unit: linesToPrice[index].item_unit, baseQuantity: quantities[index] }
-          : {}),
+          : scope.branchSettings.sales_ask_quantity === true
+            ? { unit: catalog.get(linesToPrice[index].item_id).unit }
+            : {}),
       })),
     });
   } catch (error) {

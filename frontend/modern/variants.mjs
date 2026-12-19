@@ -25,7 +25,7 @@ export function matrix(items) {
     return groups.size>1 ? {axes,groups} : null;
 }
 
-export function mountVariants(root,{money,remaining,on,signal,choose}) {
+export function mountVariants(root,{askQuantity,money,remaining,on,signal,choose}) {
     const panel=document.createElement('dialog');
     panel.id='variants';
     panel.setAttribute('aria-labelledby','family-name');
@@ -88,7 +88,7 @@ export function mountVariants(root,{money,remaining,on,signal,choose}) {
                 value.textContent=label;
                 price.textContent=money(item.price);
                 const stock=remaining(item);
-                b.disabled=!canSell(item,stock);
+                b.disabled=!canSell(item,stock,askQuantity);
                 const fields=[item.sku];
                 if (b.disabled) fields.push('Unavailable');
                 else if (Number.isFinite(stock)) fields.push(stock+' available');

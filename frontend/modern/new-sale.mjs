@@ -1,3 +1,4 @@
+import { mountQuantity } from './quantity.mjs';
 import { families, mountVariants } from './variants.mjs';
 import { mountWeight } from './weight.mjs';
 import { lineKey, mountUnits, remainingBase } from './units.mjs';
@@ -5,7 +6,7 @@ import { mountCamera } from './camera.mjs';
 import { mountBarcode } from './barcode.mjs';
 import { mountShortcuts } from './shortcuts.mjs';
 // The host provides the authorized catalog page, checkout service and configured keys.
-export function mountSale(root, { catalog, firstPage, loadTiles, products, lookup, scale, customers, findCustomers, locale, currency, digits, shop, preview, pay, bindings, autoFocus = true, classic }) {
+export function mountSale(root, { catalog, firstPage, loadTiles, products, lookup, scale, askQuantity = false, customers, findCustomers, locale, currency, digits, shop, preview, pay, bindings, autoFocus = true, classic }) {
     const money = new Intl.NumberFormat(locale, { style: 'currency', currency,
         minimumFractionDigits: digits, maximumFractionDigits: digits }).format;
     const decimal = new Intl.NumberFormat(locale).formatToParts(1.1).find(p => p.type === 'decimal').value;
@@ -172,7 +173,7 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
         return b;
     }
     let searchVersion = 0, searchTimer, waiting = false, acceptUnique = false;
-    const variants=mountVariants(root,{money,remaining,on,signal:life.signal,choose:selectProduct});
+    const variants=mountVariants(root,{askQuantity,money,remaining,on,signal:life.signal,choose:selectProduct});
     const pages=get('#pages'), previous=get('#previous-products'), next=get('#next-products');
     let page=firstPage, paging=false;
     function pager() {
@@ -208,7 +209,7 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
     on(previous,'click',()=>load(Math.max(0,page.offset-48)));
     on(next,'click',()=>load(page.next));
     async function selectProduct(product) {
-        if (!await addProduct(product)) return;
+        if (!await addProduct(product,true)) return;
         search.value='';
         shelf();
         ready();
@@ -292,11 +293,16 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
             return quote.items[0].total;
         }
     });
-    async function addProduct(product) {
+    const promptQuantity = askQuantity && mountQuantity(root,{on,signal:life.signal,locale,money,remaining});
+    async function addProduct(product,manual=false) {
         let item=product;
-        if (product.units?.length) item=await chooseUnit(product);
+        if (product.units?.length) item=await chooseUnit(product,manual && askQuantity);
         if (!item) return false;
-        if (!item.weighed) return change(item,1);
+        if (!item.weighed) {
+            if (!manual || !promptQuantity) return change(item,1);
+            const value = await promptQuantity(item,cart.get(lineKey(item))?.count);
+            return !!value && change(item,value);
+        }
         if (!item.selectedUnit) item={...item,selectedUnit:item.baseUnit,get available(){return product.available;}};
         const quantity=await weigh(item);
         return !!quantity && change(item,quantity);
@@ -312,6 +318,11 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
         const key = lineKey(product);
         const previous = cart.get(key);
         const qty = Number(((previous?.count || 0) + delta).toFixed(3));
+        if (askQuantity && qty > 100000) {
+            get(compact.matches && !root.classList.contains('show-cart') ? '#scan-notice' : '#stock-notice').textContent =
+                product.name + ' · The line limit is 100,000.';
+            return false;
+        }
         if (qty > 0) cart.set(key, {item:product, count:qty,
             lineId:previous?.lineId ?? (product.selectedUnit ? 'unit_' + crypto.randomUUID() : undefined)});
         else cart.delete(key);
@@ -322,7 +333,8 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
             const label = item.selectedUnit && (!item.weighed || item.selectedUnit !== item.baseUnit) ? item.name + ' · ' + item.selectedUnit : item.name;
             name.textContent = label;
             const amount = document.createElement('span');
-            amount.textContent = money(item.price) + ' each';
+            const unit = item.selectedUnit || item.baseUnit;
+            amount.textContent = money(item.price) + (promptQuantity && unit ? ' / '+unit : ' each');
             if (item.weighed) {
                 amount.textContent = money(item.price) + ' / ' + item.selectedUnit;
                 const countText = new Intl.NumberFormat(locale,{maximumFractionDigits:3}).format(count);
@@ -333,6 +345,20 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
                 edit.className = 'edit-weight';
                 edit.setAttribute('aria-haspopup','dialog');
                 row.append(name,amount,edit,button('Remove ' + label,'Remove',()=>change(item,-count)));
+                lines.append(row);
+                if (!scanning && product === item) edit.focus();
+                continue;
+            }
+            if (promptQuantity) {
+                const text = new Intl.NumberFormat(locale,{maximumFractionDigits:3}).format(count);
+                const edit = button('Edit quantity for '+label+', '+text,text,async()=>{
+                    const value = await promptQuantity(item,count,true);
+                    if (value) change(item,value-count);
+                });
+                edit.className = 'edit-quantity';
+                edit.setAttribute('aria-haspopup','dialog');
+                row.append(name,amount,button('Decrease '+label,'−',()=>change(item,-Math.min(1,count))),
+                    edit,button('Increase '+label,'+',()=>change(item,1)));
                 lines.append(row);
                 if (!scanning && product === item) edit.focus();
                 continue;
@@ -506,7 +532,7 @@ export function mountSale(root, { catalog, firstPage, loadTiles, products, looku
     update();
     ready();
     return () => {
-        if (scanning || pending || picker.open || get('#unit-picker').open || get('#weigh').open || cart.size || customer.value || discount.value) return false;
+        if (scanning || pending || picker.open || get('#unit-picker').open || get('#weigh').open || get('#ask-quantity')?.open || cart.size || customer.value || discount.value) return false;
         life.abort();
         clearTimeout(searchTimer);
         root.replaceChildren();

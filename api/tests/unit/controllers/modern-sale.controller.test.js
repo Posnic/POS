@@ -12,7 +12,7 @@ jest.mock('../../../src/services/payment-methods', () => ({ read: async () => ['
 jest.mock('../../../src/services/sale.service', () => ({ previewSale: jest.fn() }));
 
 const { ObjectId } = require('mongodb');
-const { total } = require('../../../src/controllers/modern-sale.controller');
+const { open, total } = require('../../../src/controllers/modern-sale.controller');
 const sales = require('../../../src/controllers/sales.controller');
 const service = require('../../../src/services/sale.service');
 const base = require('../../../src/models/base.model');
@@ -105,4 +105,43 @@ test('only weighed products accept thousandths and still require a valid selling
   );
   expect((await preview([{ ...single, item_quantity: 0.305 }])).status).toHaveBeenCalledWith(422);
   expect(service.previewSale).toHaveBeenCalledTimes(1);
+});
+
+test.each([undefined, false, 'true', true])('quantity prompt requires explicit opt-in (%p)', async (flag) => {
+  sales.buildSaleContext.mockResolvedValue({
+    branchId: branch,
+    licenseId: license,
+    branchSettings: { _id: branch, license, cash_register_enable: false, sales_ask_quantity: flag },
+  });
+  const res = { set() {}, json: jest.fn() };
+  await open({}, res, (err) => { throw err; });
+  expect(res.json.mock.calls[0][0].askQuantity).toBe(flag === true);
+  service.previewSale.mockResolvedValue({
+    status: true,
+    data: { header: {}, items: [{ quantity: 1.5 }] },
+  });
+  const result = await preview([{ ...single, item_quantity: 1.5 }]);
+  if (flag === true) expect(result.json.mock.calls[0][0].items[0].baseQuantity).toBe(1.5);
+  else expect(result.status).toHaveBeenCalledWith(422);
+  for (const item of [
+    { ...box, item_quantity: 1.5 },
+    { ...single, item_quantity: 1.0001 },
+    { ...single, item_quantity: 100000.5 },
+  ]) expect((await preview([item])).status).toHaveBeenCalledWith(422);
+  expect(service.previewSale).toHaveBeenCalledTimes(flag === true ? 1 : 0);
+});
+
+test('the quantity prompt shows the authoritative base unit through payment review', async () => {
+  sales.buildSaleContext.mockResolvedValue({
+    branchId: branch,
+    licenseId: license,
+    branchSettings: { _id: branch, license, cash_register_enable: false, sales_ask_quantity: true },
+  });
+  find.mockReturnValueOnce({ toArray: async () => [{ _id: product, unit: 'kg' }] });
+  service.previewSale.mockResolvedValue({
+    status: true,
+    data: { header: {}, items: [{ quantity: 2.5, total: 200 }] },
+  });
+  const result = await preview([{ item_id: String(product), item_quantity: 2.5 }]);
+  expect(result.json.mock.calls[0][0].items[0]).toMatchObject({ unit: 'kg', quantity: 2.5 });
 });

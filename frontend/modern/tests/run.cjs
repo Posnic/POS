@@ -4,6 +4,7 @@ const path = require('node:path');
 const puppeteer = require('../../../api/node_modules/puppeteer');
 const express = require('../../../api/node_modules/express');
 const desktop = process.argv.includes('--electron');
+const quantity = process.argv.includes('--quantity');
 const client = desktop ? 'electron' : 'chrome';
 
 async function test(shop, origin) {
@@ -26,13 +27,13 @@ async function test(shop, origin) {
         await page.setViewport({ width: 1024, height: 768, hasTouch: true });
         await page.evaluateOnNewDocument(require('./camera.cjs').install);
         await page.goto(origin);
-        await page.evaluate(async (catalog, customers) => {
+        await page.evaluate(async (catalog, customers, askQuantity) => {
             const { mountSale } = await import('/modern/new-sale.mjs');
             for (const [index,variant] of ['Blue / Small','Blue / Large','Green / Large'].entries())
                 catalog.push({...catalog[0],id:'shirt'+index,name:'Shirt / '+variant,parent:'Shirt',family:'shirt',
                     variant,axis:'Colour / Size',price:75+index*10,available:index===1 ? 0 : 5});
             window.dispose = mountSale(document.querySelector('main'), {
-                shop: 'Test Bakery', locale: 'en-IN', currency: 'INR', catalog, customers,
+                shop: 'Test Bakery', locale: 'en-IN', currency: 'INR', catalog, customers, askQuantity,
                 lookup:async code=>{
                     if (code==='0000001') {
                         await new Promise(resolve=>{ window.releaseScan = resolve; });
@@ -50,7 +51,7 @@ async function test(shop, origin) {
                 preview, pay, bindings: window.createTillKeys(['F2','Alt+B','Alt+C','Alt+5','Alt+Y','F9'],{get: key=>key}),
                 classic: () => window.dispose()
             });
-        }, shop.catalog, shop.customers);
+        }, shop.catalog, shop.customers, quantity);
         const key = k => page.keyboard.press(k);
         const waitTotal = n => page.waitForFunction(n => document.querySelector('output').textContent.endsWith(n), {}, n);
         await key('F2');
@@ -67,7 +68,7 @@ async function test(shop, origin) {
         assert.equal(await page.evaluate(()=>window.dispose()), false);
         await page.evaluate(()=>window.releaseScan());
         await waitTotal('80.00');
-        assert.equal(await page.$eval('[role=spinbutton]',q=>q.textContent),'2');
+        assert.equal(await page.$eval(quantity?'.edit-quantity':'[role=spinbutton]',q=>q.textContent),'2');
         await page.click('[aria-label="Decrease Croissant"]');
         await page.click('[aria-label="Decrease Croissant"]');
         await waitTotal('0.00');
@@ -75,6 +76,10 @@ async function test(shop, origin) {
         await key('F2');
         await page.keyboard.type('croiss');
         await key('Enter');
+        if (quantity) {
+            await page.waitForSelector('#ask-quantity[open]');
+            await key('Enter');
+        }
         await waitTotal('40.00');
         await page.tap('[aria-label="Increase Croissant"]');
         await waitTotal('80.00');
@@ -90,13 +95,22 @@ async function test(shop, origin) {
         assert.equal(await page.evaluate(() => window.dispose()), false);
         async function contrast(selector) {
             return page.evaluate(selector => {
-                const style = getComputedStyle(document.querySelector(selector));
+                const element = document.querySelector(selector);
+                const style = getComputedStyle(element);
+                // Text such as inline validation uses the dialog's painted background.
+                let parent = element;
+                let background = style.backgroundColor;
+                while (background === 'rgba(0, 0, 0, 0)' && parent.parentElement) {
+                    parent = parent.parentElement;
+                    background = getComputedStyle(parent).backgroundColor;
+                }
+                if (!background.startsWith('rgb(')) throw Error('Unresolved background for '+selector);
                 function luminance(rgb) {
                     const [r,g,b] = rgb.match(/\d+/g).map(n => n/255)
                         .map(c => c <= .04045 ? c/12.92 : ((c+.055)/1.055)**2.4);
                     return .2126*r + .7152*g + .0722*b;
                 }
-                const values = [style.color, style.backgroundColor].map(luminance);
+                const values = [style.color, background].map(luminance);
                 return (Math.max(...values)+.05)/(Math.min(...values)+.05);
             },selector);
         }
@@ -222,6 +236,26 @@ async function test(shop, origin) {
                         getComputedStyle(el).whiteSpace==='nowrap';
                 })),preset+' header '+width);
                 if ([320,1024].includes(width)) {
+                    if (quantity) {
+                        await page.tap('.edit-quantity');
+                        await page.waitForSelector('#ask-quantity[open]');
+                        assert.equal(await page.evaluate(()=>document.activeElement.id),'quantity-value');
+                        await page.keyboard.type('0');
+                        await key('Enter');
+                        await page.waitForSelector('#quantity-value[aria-invalid=true]');
+                        assert.ok(await page.evaluate(()=>[...document.querySelectorAll('#ask-quantity,#ask-quantity button,#quantity-value')].every(e=>
+                            e.scrollWidth<=e.clientWidth+1 && e.getBoundingClientRect().bottom<=innerHeight)),preset+' quantity '+width);
+                        assert.ok(await contrast('#quantity-error')>=4.5,preset+' quantity error '+width);
+                        await key('F1');
+                        assert.equal(await page.$eval('#ask-quantity .sale-keytip',e=>e.textContent),'Esc');
+                        if (process.env.PROOF && ['github','dark','custom'].includes(preset))
+                            await page.screenshot({path:path.join(process.env.PROOF,client+'-quantity-'+preset+'-'+width+'.png')});
+                        await key('Escape');
+                        assert.ok(await page.$('#ask-quantity[open]'));
+                        await key('Escape');
+                        await page.waitForFunction(()=>document.activeElement.matches('.edit-quantity'));
+                        await waitTotal('72.00');
+                    }
                     await page.tap('#open-guide');
                     await page.waitForSelector('#sale-guide[open]');
                     assert.ok(await page.$eval('#sale-guide', d=>d.scrollWidth<=d.clientWidth+1 && d.getBoundingClientRect().bottom<=innerHeight),preset+' guide '+width);

@@ -287,3 +287,36 @@ Existing sales, items and stocklogs remain branch scoped. No new sync
 lane or journal behavior. Resolve pending orders before turning off the
 review flag to return to Classic. Revert the Classic listener registration
 and catalog projection separately if necessary.
+
+## Optional quantity entry
+
+New Sale reads the signed-in branch’s existing `sales_ask_quantity` on
+entry. Only boolean true enables it. Keep the control in the sales
+settings page. No new routes, preference storage, feature switch or
+search destinations. Reopen the register after changing branch settings.
+A manual shelf, family or search selection prompts after any unit choice.
+An exact scan adds one and weighed items still require the weight flow.
+
+Type a quantity then use Enter or Classic’s Tab shortcut to add it. Esc
+cancels. The cart keeps the single-step controls beside the editable
+amount, informed by [Loyverse’s ticket controls](https://help.loyverse.com/help/make-sales).
+With the prompt enabled, Alt+Y opens the first line for replacement.
+Tab moves between controls when editing. The
+[W3C dialog pattern](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/)
+informed the initial focus, cancellation and focus restoration.
+
+The review endpoint checks the branch again, limits fractional input to
+three decimal places, and uses the existing unit conversion and sale
+service. All lines share the product’s base stock. Branch settings stay
+in the existing branches collection. Items, sales and stocklogs retain
+branch scope. No new sync transport, stored field or cross-device replay.
+Test actual offline restarts and other tills separately. To roll back,
+settle pending payments then disable the review flag. The original
+quantity setting and saved sales remain in place.
+
+    node frontend/modern/tests/authenticated.cjs --quantity-classic
+    node frontend/modern/tests/authenticated.cjs --quantity
+    node frontend/modern/tests/authenticated.cjs --quantity-touch
+    node frontend/modern/tests/run.cjs --quantity
+
+Run each with --electron for the offscreen desktop equivalent.

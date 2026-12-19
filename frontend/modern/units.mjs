@@ -10,8 +10,9 @@ export function remainingBase(item, cart) {
     }
     return Math.round(stock * 1e9) / 1e9;
 }
-export function canSell(item, available) {
+export function canSell(item, available, prompt = false) {
     if (item.weighed) return available > 0;
+    if (prompt && available >= .001) return true;
     return available >= 1 || !!item.units?.some(unit => unit.factor > 0 && unit.factor <= available);
 }
 export function unitChoices(item) {
@@ -36,7 +37,7 @@ export function mountUnits(root, {money, locale, remaining, on, signal}) {
     const cancel = dialog.querySelector('#cancel-unit');
     const number = new Intl.NumberFormat(locale,{maximumFractionDigits:9});
     on(cancel,'click',()=>dialog.close());
-    return item => new Promise(resolve=>{
+    return (item,prompt = false) => new Promise(resolve=>{
         let selected;
         dialog.querySelector('p').textContent = item.name;
         const balance = remaining(item);
@@ -50,10 +51,12 @@ export function mountUnits(root, {money, locale, remaining, on, signal}) {
             const parts = [];
             if (choice.selectedUnit !== item.baseUnit)
                 parts.push(number.format(choice.factor) + ' × ' + item.baseUnit);
-            button.disabled = !(choice.factor > 0 && (item.weighed && !choice.whole ? balance > 0 : choice.factor <= balance));
+            const fractional = (item.weighed || prompt) && !choice.whole;
+            const minimum = fractional ? .001 : 1;
+            button.disabled = !(choice.factor > 0 && (item.weighed && fractional ? balance > 0 : choice.factor * minimum <= balance + 1e-9));
             if (button.disabled) parts.push('Not enough stock');
             else if (Number.isFinite(balance) && (!item.fields || item.fields.includes('stock')))
-                parts.push(number.format(item.weighed && !choice.whole ? balance / choice.factor : Math.floor((balance + 1e-10) / choice.factor)) + ' available');
+                parts.push(number.format(fractional ? balance / choice.factor : Math.floor((balance + 1e-10) / choice.factor)) + ' available');
             button.append(label,price);
             if (parts.length) {
                 detail.textContent = parts.join(' · ');
