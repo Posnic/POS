@@ -11645,6 +11645,14 @@ test('combined tender subtotal counts split portions once and excludes other pay
   const both=await ask('What’s the total money we’ve taken in today, cash and card both?');
   assert.equal(both.intent,'payment_mix',both.answer);
   assert.match(both.answer,/Cash \+ Card combined · INR 42\.00\. All methods · INR 62\.00/);
+  const included=await ask("What's the total takings for today so far, cash and card both included?");
+  assert.equal(included.intent,'payment_mix');
+  assert.equal(included.period,'today');
+  assert.match(included.answer,/Cash \+ Card combined · INR 42\.00\. All methods · INR 62\.00/);
+  const spoken=await ask('How much did we take in yesterday total, cash and card both included?');
+  assert.equal(spoken.period,'yesterday');
+  assert.match(spoken.answer,/Cash \+ Card combined · INR 25\.00\. All methods · INR 50\.00/);
+  assert.equal(planner.mock.callCount(),calls);
   const overall=await ask('What’s the overall cash and card sales so far today?');
   assert.match(overall.answer,/Cash \+ Card combined · INR 42\.00\. All methods · INR 62\.00/);
   assert.deepEqual(await snapshot(),before);
