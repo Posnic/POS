@@ -8539,6 +8539,11 @@ test('whole merchandise money-back requests preview only eligible units and pres
     items_return:[{returnArray:{returnValue:[line(tea,'Tea',10,2)]}}]});
   await sales.insertMany(rows);
   await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$addToSet:{allowed_actions:'sale_refund'}},{upsert:true});
+  const effects=async()=>({
+    payments:await db.collection('transaction').find({}).sort({_id:1}).toArray(),
+    movements:await db.collection('stocklogs').find({}).sort({_id:1}).toArray(),
+  });
+  const originalEffects=await effects();
   const {reference}=require('../../src/services/ai-assist-receipts');
   assert.equal(reference('Issue a complete reimbursement for invoice #RECIEPT-702').number,'RECIEPT-702');
   for(const question of ['Procesa el reembolso completo de la última factura excepto té',
@@ -8560,10 +8565,18 @@ test('whole merchandise money-back requests preview only eligible units and pres
     'Prepare a full return of the last bill from yesterday', 'Prepara la devolución completa del último recibo solo de té'
   ]) assert.ok(!reference(question)?.selectAll,question);
   for (const [intent,questions] of [
-    ['recent_sales',['Pull up the newest bill with all details','Zeige den neuesten Kassenbon mit Details',
+    ['recent_sales',['Display the information from the most recent transaction.',
+      'Show me the last receipt that was rung up, with all the items',
+      'Mostra o último comprovante que saiu, com todos os detalhes',
+      'Preséntame el recibo de venta más reciente junto con toda la información detallada.',
+      'கடைசியா பதிவான சேல்ஸ் ரசீதை காட்டு, அதுல எல்லா விவரமும் இருக்கணும்',
+      'Pull up the newest bill with all details','Zeige den neuesten Kassenbon mit Details',
       'Affiche le reçu le plus récent','सबसे हाल की रसीद दिखाओ','Mostre o último recibo de venda',
       'Sabse recent bill dikha do']],
-    ['sale_editor',['Öffne den letzten Kassenbon um den Fehler zu korrigieren',
+    ['sale_editor',['Mach den letzten Bon zum Ändern auf.', 'Abre o último comprovante pra eu corrigir um erro',
+      'गलती सुधारने के लिए हाल के बिक्री रसीद को खोलें',
+      'Por favor, abre el comprobante de venta más reciente para corregir un error.',
+      'Öffne den letzten Kassenbon um den Fehler zu korrigieren',
       'Abra o último recibo para corrigir o erro','पिछली रसीद को सुधारने के लिए खोलें']]
   ]) for (const question of questions) {
     const result=await ask(question);
@@ -8573,6 +8586,12 @@ test('whole merchandise money-back requests preview only eligible units and pres
   }
   const records=[];
   for(const [question,index] of [
+    ['Process a full refund for the last transaction',1],
+    ['सबसे आखिरी बिक्री के रसीद के सभी आइटम्स के लिए पूरा रिफंड तैयार करो',1],
+    ['கடைசி ரசீத்ல இருக்குற எல்லா பொருளுக்கும் முழு ரீஃபண்ட் தயார் பண்ணு',1],
+    ['Latest receipt ke saare item ka full refund taiyaar karo',1],
+    ['Prepara una devolución completa de todos los artículos del último comprobante',1],
+    ['Erstelle eine volle Rückzahlung für alle Artikel des letzten Bons.',1],
     ['I need to give a complete return for everything on the previous ticket',1],
     ['Stelle eine volle Rückerstattung für sämtliche Artikel des zuletzt ausgestellten Kassenbons sicher',1],
     ['Procesa el reembolso íntegro de todos los productos del último comprobante de venta',1],
@@ -8613,7 +8632,9 @@ test('whole merchandise money-back requests preview only eligible units and pres
   const stock=await db.collection('items').find({_id:{$in:[tea,milk]}},{projection:{available_quantity:1}}).toArray();
   assert.equal(stock.find(x=>x._id.equals(tea)).available_quantity,10);
   assert.equal(stock.find(x=>x._id.equals(milk)).available_quantity,9);
-  if(process.env.BASKET_PROOF)fs.writeFileSync(process.env.BASKET_PROOF,JSON.stringify({records,before:rows,after,stock},null,2));
+  const finalEffects=await effects();
+  assert.deepEqual(finalEffects,originalEffects);
+  if(process.env.BASKET_PROOF)fs.writeFileSync(process.env.BASKET_PROOF,JSON.stringify({records,before:rows,after,stock,originalEffects,finalEffects},null,2));
 });
 
 test('receipt requests keep the operator, return condition and quantity across word orders',async()=>{
@@ -11236,12 +11257,13 @@ test('report dates survive incorrect model proposals from API through scoped per
 
 test('combined tender subtotal counts split portions once and excludes other payment methods',async t=>{
   const ai=require('../../src/services/ai.service');
-  t.mock.method(ai,'ask',async()=>({status:true,data:{text:JSON.stringify({toolUse:{
+  const planner=t.mock.method(ai,'ask',async()=>({status:true,data:{text:JSON.stringify({toolUse:{
     name:'report',input:{report:'salesByTender',period:'today'}}})}}));
   const sales=db.collection('sales');
   const bill=(total,methods,extra={})=>({...scope,sale_process:'Add',payment_status:'Paid',date:new Date(),
     sales_total:total,items_total:total,payment_mode:'Cash',multi_payment:methods,...extra});
   const {insertedIds}=await sales.insertMany([
+    bill(50,{Cash:5,Card:20,UPI:25},{date:require('moment-timezone').tz('Asia/Kolkata').subtract(1,'day').hour(12).toDate()}),
     bill(50,{Cash:10.25,Card:19.75,UPI:20}),bill(12,{Cash:12}),bill(900,{Cash:900},{branch_id:otherBranch}),
   ]);
   const filter={_id:{$in:Object.values(insertedIds)}};
@@ -11258,6 +11280,12 @@ test('combined tender subtotal counts split portions once and excludes other pay
     assert.equal(subtotal.intent,'payment_mix');
     assert.match(subtotal.answer,/Cash \+ Card combined · INR 42\.00\. All methods · INR 62\.00/);
   }
+  const calls=planner.mock.callCount();
+  const prior=await ask('how much did we ring up yesterday total, cash and card together');
+  assert.equal(planner.mock.callCount(),calls);
+  assert.equal(prior.intent,'payment_mix',prior.answer);
+  assert.equal(prior.period,'yesterday');
+  assert.match(prior.answer,/Cash \+ Card combined · INR 25\.00\. All methods · INR 50\.00/);
   const overall=await ask('What’s the overall cash and card sales so far today?');
   assert.match(overall.answer,/Cash \+ Card combined · INR 42\.00\. All methods · INR 62\.00/);
   assert.deepEqual(await snapshot(),before);
@@ -48978,4 +49006,32 @@ test('morning reports explain overnight activity before using the whole outlet d
     assert.equal(selected.period,'today');
   }
   assert.equal(model.mock.callCount(),2);
+});
+
+test('resolve conflicting availability and sales measures before showing stock results',async t=>{
+  const ai=require('../../src/services/ai.service');
+  const planner=t.mock.method(ai,'ask',async()=>({status:true,data:{text:JSON.stringify({
+    toolUse:{name:'report',input:{report:'zeroStock'}}
+  })}}));
+  await item('AVAILABLE',{available_quantity:8});
+  await item('EMPTY',{available_quantity:0});
+  const stock=()=>db.collection('items').find(scope).sort({_id:1}).toArray();
+  const before=await stock();
+  const examples=[];
+  for(const [question,choice,intent,name] of [
+    ['Aaj abhi tak konsi products ki ek bhi unit nahi bachi jo stock mein hai?',0,'no_sale_items','AVAILABLE'],
+    ['Which products in stock today have no units left?',1,'zero_stock','EMPTY'],
+  ]){
+    const first=await ask(question);
+    assert.equal(first.intent,'clarification',first.answer);
+    assert.equal(first.suggestions.length,2);
+    const selected=await post('ask',{question:first.suggestions[choice],conversation_id:first.conversation_id});
+    assert.equal(selected.intent,intent,selected.answer);
+    assert.deepEqual(selected.presentation.rows.map(x=>x[0]),['Drink '+name]);
+    examples.push({question,answer:first.answer,choices:first.suggestions,choice,intent,rows:selected.presentation.rows});
+  }
+  assert.deepEqual(await stock(),before);
+  if(process.env.STOCK_CHOICE_PROOF)fs.writeFileSync(process.env.STOCK_CHOICE_PROOF,JSON.stringify({
+    examples,plannerCalls:planner.mock.callCount(),stock:before.map(x=>[x.name,x.available_quantity])
+  },null,2));
 });

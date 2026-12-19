@@ -869,7 +869,8 @@ async function clarify(question, kind, context, ask = ai.ask) {
     // Also accept the tender pair after the calendar window. Keep this
     // anchored so a named cashier, exclusions or another day cannot be dropped.
     const trailing=/^(?:total|overall|combined|sum of) (?:take|takings|sales|payments|revenue) (?:for )?(today|yesterday|(?:this|last) (?:week|month|year))( so far)?,? (?:from |for )?(?:both )?(?:cash|cards?|upi) *(?:and|n|&|\+) *(?:cash|cards?|upi)(?: both| combined| together)?$/.exec(request);
-    const scoped=trailing || /^(?:total|overall|combined|sum of) (?:cash|cards?|upi) *(?:and|n|&|\+) *(?:cash|cards?|upi) (?:sales|payments|revenue) (?:for )?(today|yesterday|(?:this|last) (?:week|month|year))(?: (so far|up (?:til|till|until|to) now))?$/.exec(request.replace(/ so far today$/,' today so far'));
+    const spoken=/^how much did we (?:ring up|take in|sell|collect) (today|yesterday|(?:this|last) (?:week|month|year))(?: in)?(?: total)?,? (?:from |by )?(?:cash|cards?|upi) *(?:and|n|&|\+) *(?:cash|cards?|upi)(?: both| combined| together)?$/.exec(request);
+    const scoped=trailing || spoken || /^(?:total|overall|combined|sum of) (?:cash|cards?|upi) *(?:and|n|&|\+) *(?:cash|cards?|upi) (?:sales|payments|revenue) (?:for )?(today|yesterday|(?:this|last) (?:week|month|year))(?: (so far|up (?:til|till|until|to) now))?$/.exec(request.replace(/ so far today$/,' today so far'));
     if (scoped && (!scoped[2] || /^(?:today|this )/.test(scoped[1]))) {
       const period=reportWindow(scoped[1],null);
       if(period)return {tool:{intent:reportCapabilities.salesByTender.intent,period}};
@@ -878,6 +879,19 @@ async function clarify(question, kind, context, ask = ai.ask) {
   // Distinguish a sales measure from a stock balance before offering
   // either report. Never override an employee, product or category filter.
   if (kind !== 'action' && !context.lastReport && !/\d|\b(?:only|except|category|for|supplier|branch|employee|sku|named|compare|versus|forecast|order now|create|buy|update|change|send)\b/i.test(question)) {
+    // In-stock plus "nothing left" can mean either no sales or no units.
+    // Resolve the measure before asking a model to select a snapshot report.
+    if (Object.hasOwn(reports,'unsold') && Object.hasOwn(reports,'zeroStock') &&
+        /\b(?:in[ -]stock|stock (?:mein|me|mai) (?:hai|hain))\b/i.test(question) &&
+        /\b(?:no (?:units?|stock) left|zero units? (?:left|remaining)|nothing left|(?:unit|piece|stock)s? (?:nahi|nahin|nhi) (?:bach[aei]|bachey))\b/i.test(question) &&
+        /\b(?:today|aaj)\b/i.test(question) &&
+        !/\b(?:aaj tak|until|since|kal|yesterday|week|month|year|last|before|tomorrow|yday)\b/i.test(question)) {
+      return {
+        mode:'clarification',
+        answer:'Do you mean products still in stock with no sales today, or products with no units left right now?',
+        suggestions:['Show unsold products today','Show products with exactly zero stock'],
+      };
+    }
     if (Object.hasOwn(reports,'unsold') && /\bin[ -]stock\b/i.test(question) &&
         /\b(?:zero units? (?:sold|bech[aei]|bike)|(?:sold|bech[aei]) zero units?)\b/i.test(question)) {
       // "Until today" may span more than today. Don't silently narrow it.

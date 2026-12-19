@@ -33,7 +33,11 @@ function wholeReceipt(question) {
 
 const receiptRequest = require('./ai-assist-receipt-request');
 function reference(question) {
-  if (require('./ai-assist-receipt-language').operation(question) === 'editor') return {field:'editor'};
+  const localized = require('./ai-assist-receipt-language').operation(question);
+  if (localized === 'editor') return {field:'editor'};
+  // An explicitly scoped whole-bill review takes precedence over a generic
+  // return form. The normal receipt permissions and confirmation still apply.
+  if (localized === 'refund') return {field:'return',selectAll:true};
   const operation = receiptRequest.parse(question);
   if (operation) return operation;
   if (returnSelection.localizedWholeReturn(question)) return {field:'return',selectAll:true};

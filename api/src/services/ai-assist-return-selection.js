@@ -36,14 +36,14 @@ function parse(question) {
 const entireReceipt=Symbol('entire receipt');
 // Keep the receipt, merchandise scope and operation bound together. A provider
 // may omit any of these or mistake a request to change a sale for a lookup.
-const spanishReceipt = /^(?:(?:la última (?:factura|venta|transacción)|el último (?:recibo(?: emitido)?|comprobante de venta))|(?:la (?:factura|venta|transacción)|el recibo) más reciente)$/u;
+const spanishReceipt = /^(?:(?:la última (?:factura|venta|transacción)|el último (?:recibo(?: emitido)?|comprobante(?: de venta)?))|(?:la (?:factura|venta|transacción)|el recibo) más reciente)$/u;
 const spanishReturn = /^¿?(?:(?:puedes|podrías) )?(?:prepara[rs]?|procesa[rs]?|gestiona[rs]?|realiza[rs]?) (?:un |una |el |la )?(?:devolución (?:completa|íntegra|total)|reembolso (?:completo|íntegro|total)) (?:de|por|para) (?:todos los (?:artículos|productos) de )?(.+)$/u;
-const hinglishReturn = /^(?:(?:arre |are )?(?:bhai|yaar),? )?(?:last|latest|previous|pichle|pichhle) (?:sales? receipt|bill|receipt|sale|invoice) (?:ke (?:saare|sare|sab|sabhi) (?:items|products) ka |ka )(?:full|poora|pura) (?:refund|paisa wapas|paise wapas) (?:(?:tayyar|taiyar|tayar|karne ka arrangement) )?(?:karo|kar do)$/u;
+const hinglishReturn = /^(?:(?:arre |are )?(?:bhai|yaar),? )?(?:last|latest|previous|pichle|pichhle) (?:sales? receipt|bill|receipt|sale|invoice) (?:ke (?:saare|sare|sab|sabhi) (?:items?|products?) ka |ka )(?:full|poora|pura) (?:refund|paisa wapas|paise wapas) (?:(?:taiyaar|tayyar|taiyar|tayar|karne ka arrangement) )?(?:karo|kar do)$/u;
 function localizedWholeReturn(question) {
   const text=question.normalize('NFC').toLowerCase().trim().replace(/\s+/gu,' ')
     .replace(/^"([^"]+)"$|^“([^”]+)”$/u,'$1$2').replace(/[.!?।]+$/u,'');
   if (require('./ai-assist-receipt-language').operation(text) === 'refund') return true;
-  const spanish=spanishReturn.exec(text.replace(/\bdel último (recibo|comprobante de venta)/u,'de el último $1'));
+  const spanish=spanishReturn.exec(text.replace(/\bdel último (recibo|comprobante(?: de venta)?)/u,'de el último $1'));
   return spanish ? spanishReceipt.test(spanish[1]) : hinglishReturn.test(text);
 }
 // Whole-bill previews must consume the complete request. These grammars
