@@ -16,13 +16,16 @@ function fixture(fields = {}, visible = true, transaction = null) {
       String(where.license) === String(bill.license) && String(where._id) === String(bill._id) ? bill : null),
     aggregate: jest.fn(() => ({ toArray: async () => visible ? [bill] : [] })),
   };
-  const db = { collection: name => name === 'sales' ? sales : { findOne: async () => transaction } };
+  const team = { people: [], mode: 'optional' };
+  const db = { collection: name => name === 'sales' ? sales : {
+    findOne: async () => name === 'settings' ? team : transaction,
+  } };
   const process = jest.fn(async () => ({ status: false }));
   const review = input => reviewOrSettle(db, scope, { settle_hold: String(bill._id), ...input }, false, process);
   const settle = input => reviewOrSettle(db, scope, {
     settle_hold: String(bill._id), idempotencyKey: 'request', sales_total: 40, ...input,
   }, true, process);
-  return { scope, bill, review, settle, process };
+  return { scope, bill, review, settle, process, team };
 }
 
 test.each([
@@ -45,6 +48,34 @@ test('excludes hidden, foreign and ledger-backed sales', async () => {
     f.scope[field] = new ObjectId();
     expect((await f.review()).status).toBe(404);
   }
+});
+
+test('parked attribution remains on the original seller and cannot follow a reused code', async () => {
+  const seller = { id: 'person-7', name: 'Original', code: 'S7' };
+  const f = fixture({ salesperson_credit: seller });
+  expect((await f.review()).body).toMatchObject({ eligible: false });
+  expect((await f.review()).body).not.toHaveProperty('salesperson');
+  f.scope.branchSettings.sales_team_enable = true;
+  f.team.people.push({ ...seller, active: true });
+  const { body } = await f.review();
+  expect(body).toMatchObject({ eligible: true, salesperson: 'Original' });
+  expect(body).not.toHaveProperty('salesperson_credit');
+  f.team.people[0].id = 'replacement';
+  expect((await f.settle({ revision: body.revision })).status).toBe(409);
+  f.team.people[0].id = seller.id;
+  f.team.people[0].active = false;
+  expect((await f.settle({ revision: body.revision })).status).toBe(409);
+  expect(f.process).not.toHaveBeenCalled();
+});
+
+test('a newly required seller prevents unassigned held settlement', async () => {
+  const f = fixture();
+  f.scope.branchSettings.sales_team_enable = true;
+  const { body } = await f.review();
+  expect(body.eligible).toBe(true);
+  f.team.mode = 'required';
+  expect((await f.settle({ revision: body.revision })).status).toBe(409);
+  expect(f.process).not.toHaveBeenCalled();
 });
 
 test('changed price or note invalidates the review', async () => {

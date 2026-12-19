@@ -306,7 +306,7 @@ function copyModern() {
     return src([
         'modern/{classic-handoff,language,layout,checkout,register,holds,balance,clear-parked,new-sale,tender,entry,desktop,shortcuts,barcode,camera,units,weight,variants,quantity,customer,approval,line-discount,charges,coupon,loyalty,tips}.mjs', 'modern/sale.css',
         'static/script/js/jquery.min.js', 'static/script/js/core/{themeManager,ajax,till-keys}.js',
-        'static/script/js/modules/js/{order-journal,weight-bridge}.js', 'static/style/css/theme-variables.css'
+        'static/script/js/modules/js/{order-journal,weight-bridge,salesperson}.js', 'static/style/css/theme-variables.css'
     ], { base: '.', encoding: false }).pipe(dest(publicDir + '/script'));
 }
 function copyModernPage() {

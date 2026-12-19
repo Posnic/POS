@@ -434,6 +434,14 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
         console.log('PASS',mode);
         return;
     }
+    const seller=mode==='--hold-settle-edit-seller';
+    if(seller){
+        const directory=await db.collection('settings').findOne({kind:'sales_team'});
+        await page.focus('#product-query');
+        await page.keyboard.sendCharacter('PNSELL1-'+directory.people[0].badge);
+        await key('Enter');
+        await page.waitForFunction(()=>document.querySelector('#seller-selection select').value==='S014');
+    }
     const park=()=>touch?page.tap('#hold-sale'):key('F4');
     await park();
     await page.waitForSelector('#park-cart[open]');
@@ -441,6 +449,7 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
     assert.equal(requests.length,0);
     await park();
     await page.waitForSelector('#park-confirm:enabled',{visible:true});
+    if(seller)assert.match(await page.$eval('#hold-buyer',el=>el.textContent),/Meena/);
     await capture('hold');
     if(touch)await page.tap('#park-confirm');
     else await key('Enter');
@@ -470,6 +479,11 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
     const first=await state('Held');
     assert.equal(first.docs.length,1);
     const sale=first.docs[0];
+    if(seller){
+        assert.equal(sale.salesperson_credit.name,'Meena');
+        assert.equal(sale.salesperson_credit.via,'badge');
+        assert.equal(await page.$eval('#seller-selection select',el=>el.value),'');
+    }
     assert.equal(sale.sale_process,'Hold');
     assert.deepEqual(sale.hold_initial_reservations,[
         {item_id:String(sale.items[0].item_id),quantity:initial}
@@ -527,6 +541,7 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
             await press('#parked-list div button');
             await page.waitForSelector('#resume-hold[open]');
             console.log('Review',await page.$eval('#resume-hold',el=>el.innerText));
+            if(seller)assert.match(await page.$eval('#held-customer',el=>el.textContent),/Meena/);
             await capture('review');
             assert.equal(await page.$eval('#resume-hold dd',el=>el.textContent),'₹'+initial*40+'.00');
             assert.ok(await page.$eval('#collect-held',el=>!el.hidden));
@@ -657,6 +672,10 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
             }else assert.equal(http,200);
             if(!mode.endsWith('-reload'))await page.waitForFunction(()=>document.querySelector('#receipt-status').textContent.includes('Sale paid'));
             const final=await state('Paid');
+            if(seller){
+                assert.deepEqual(final.docs[0].salesperson_credit,sale.salesperson_credit);
+                console.log('PASS badge seller retained on hold, review, quantity edit and payment');
+            }
             assert.equal(final.docs.length,1);
             assert.equal(String(final.docs[0]._id),String(sale._id));
             assert.equal(final.docs[0].payment_status,'Paid');

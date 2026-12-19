@@ -2,7 +2,7 @@ import { mountClearParked } from './clear-parked.mjs';
 import { readQuantity } from './quantity.mjs';
 
 // Park through the normal sale service. A hold owns its own retry identity.
-export function mountHolds(root,{on,recoverShift,hold,parked,reviewClear,clearParked,reviewHold,settleHold,money,locale,customerLabel,refreshPrices,current,busy,refresh,saved}){
+export function mountHolds(root,{seller,sellerLabel,on,recoverShift,hold,parked,reviewClear,clearParked,reviewHold,settleHold,money,locale,customerLabel,refreshPrices,current,busy,refresh,saved}){
     const get=selector=>root.querySelector(selector);
     get('.cart-heading h1').insertAdjacentHTML('afterend',
         '<button id="parked" aria-haspopup="dialog">Parked</button>');
@@ -35,21 +35,21 @@ export function mountHolds(root,{on,recoverShift,hold,parked,reviewClear,clearPa
     let attempt, saving=false, unknown=false;
     on(park,'click',()=>{
         const quote=current();
-        if(!quote || saving || unknown) return;
+        if(!quote || saving || unknown || (seller && !seller.valid())) return;
         const {draft,total,pricing}=quote;
         const issue=draft.create_customer_on_save?'Save the customer separately before holding this cart.':
             draft.coupon_code || draft.redeem_points?'Remove coupons and points before holding. Apply them at payment.':
             draft.tip_amount?'Remove the staff tip before holding. Add it at payment.':
             pricing.discountPolicy?.needsApproval?'Remove the discount requiring approval before holding.':
             total===0?'Review this zero-total sale before completing it.':'';
-        get('#hold-buyer').textContent=customerLabel();
+        get('#hold-buyer').textContent=[customerLabel(),sellerLabel?.(seller?.label())].filter(Boolean).join(' · ');
         panel.querySelector('dd').textContent=money(total);
         get('#hold-help').textContent=issue || 'Reserve stock now. No payment will be taken. Resume from Parked.';
         confirm.hidden=!!issue;
         confirm.textContent='Hold sale';
         error.textContent='';
         const note=get('#discount-note').value.trim();
-        attempt={quote,key:crypto.randomUUID(),draft:{...draft,...(note?{discount_description:note}:{})}};
+        attempt={quote,key:crypto.randomUUID(),draft:{...draft,...(seller?{salesperson_code:seller.value()}:{}),...(note?{discount_description:note}:{})}};
         panel.showModal();
         if(!issue)confirm.focus();
     });
@@ -117,7 +117,7 @@ export function mountHolds(root,{on,recoverShift,hold,parked,reviewClear,clearPa
         detail.querySelector('ul').hidden=detail.querySelector('dl').hidden=collect.parentElement.hidden=false;
         get('#resume-title').textContent=info.pricing?'Review changes':'Resume sale';
         chosen={info,key:crypto.randomUUID()};
-        get('#held-customer').textContent=[info.number,info.customer].filter(Boolean).join(' · ');
+        get('#held-customer').textContent=[info.number,info.customer,sellerLabel?.(info.salesperson)].filter(Boolean).join(' · ');
         detail.querySelector('ul').replaceChildren(...info.items.map(line=>{
             const row=document.createElement('li');
             row.textContent=[new Intl.NumberFormat(locale,{maximumFractionDigits:3}).format(line.item_quantity),

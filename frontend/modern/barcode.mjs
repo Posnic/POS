@@ -1,7 +1,7 @@
 import { canSell } from './units.mjs';
 // Submit one explicit lookup at a time. A second scan can arrive before
 // the first response. Keep its code and give each shared barcode a decision.
-export function mountBarcode(root, { t = (_, english) => english, lookup, search, shelf, add, remaining, money, on, busy, signal, ready }) {
+export function mountBarcode(root, { seller, t = (_, english) => english, lookup, search, shelf, add, remaining, money, on, busy, signal, ready }) {
     const find = selector => root.querySelector(selector);
     const mode = find('#barcode-mode'), notice = find('#scan-notice');
     const dialog = find('#barcode-picker'), list = find('#barcode-options');
@@ -90,6 +90,10 @@ export function mountBarcode(root, { t = (_, english) => english, lookup, search
         if (!code) return;
         search.value = '';
         shelf();
+        if(seller && /^PNSELL1-/i.test(code)){
+            seller.scan(code);
+            return;
+        }
         queue.push(code);
         if (!running) void drain();
     }
@@ -105,7 +109,7 @@ export function mountBarcode(root, { t = (_, english) => english, lookup, search
     return {
         exact, submit,
         enter() {
-            if (!exact() && !/^\d{7,}$/.test(search.value.trim())) return false;
+            if (!exact() && !(seller && /^PNSELL1-/i.test(search.value.trim())) && !/^\d{7,}$/.test(search.value.trim())) return false;
             submit();
             return true;
         }

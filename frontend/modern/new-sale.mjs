@@ -17,7 +17,7 @@ import { mountBarcode } from './barcode.mjs';
 import { registerRecovery } from './register.mjs';
 import { mountShortcuts } from './shortcuts.mjs';
 // The host provides the authorized catalog page, checkout service and configured keys.
-export function mountSale(root, { t = (_, english) => english, catalog, firstPage, loadTiles, products, lookup, scale, askQuantity = false, quickEdit = false, tipsEnabled = false, chargesEnabled = false, couponsEnabled = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, registerName, resumeRegister, preview, pay, hold, parked, reviewClear, clearParked, reviewHold, settleHold, reviewBalance, settleBalance, authorizeDiscount, bindings, autoFocus = true, classic }) {
+export function mountSale(root, { sellerClient, t = (_, english) => english, catalog, firstPage, loadTiles, products, lookup, scale, askQuantity = false, quickEdit = false, tipsEnabled = false, chargesEnabled = false, couponsEnabled = false, customers, findCustomers, createCustomer, customerFields, locale, currency, digits, shop, registerName, resumeRegister, preview, pay, hold, parked, reviewClear, clearParked, reviewHold, settleHold, reviewBalance, settleBalance, authorizeDiscount, bindings, autoFocus = true, classic }) {
     const money = new Intl.NumberFormat(locale, { style: 'currency', currency,
         minimumFractionDigits: digits, maximumFractionDigits: digits }).format;
     const decimal = new Intl.NumberFormat(locale).formatToParts(1.1).find(p => p.type === 'decimal').value;
@@ -76,6 +76,7 @@ export function mountSale(root, { t = (_, english) => english, catalog, firstPag
           <label>Name or phone<input type="search" autocomplete="off"></label>
           <div aria-live="polite"></div><button type="button" id="cancel-find">Cancel</button>
         </dialog>
+        <div id="seller-selection" hidden></div>
         <div class="lines"></div>
         <div id="stock-notice" aria-live="polite"></div>
         <div role="status"></div>
@@ -144,6 +145,12 @@ export function mountSale(root, { t = (_, english) => english, catalog, firstPag
         apply:entries=>{charges=entries;update();}
     }) : undefined;
     let couponCode='';
+    const sellerMount=get('#seller-selection');
+    const seller=sellerClient && window.salespersonPicker(sellerMount,sellerClient,null,()=>{
+        if(!life.signal.aborted && !root.querySelector('dialog[open]'))search.focus();
+    },t);
+    seller?.applyCode.classList.add('primary');
+    const sellerLabel=name=>name && t('lang_salesperson','Salesperson')+' · '+'\u2068'+name+'\u2069';
     const customerLabel=()=>customer.selectedOptions[0].text+(deferred?' · Save with sale':'');
     let points;
     const renderPoints=mountLoyalty(root,{
@@ -329,7 +336,7 @@ export function mountSale(root, { t = (_, english) => english, catalog, firstPag
         waiting = acceptUnique = false;
         const term = search.value.trim();
         get('#lookup-code').hidden = !barcode?.exact();
-        if (barcode?.exact() && term) {
+        if ((barcode?.exact() || (seller && /^PNSELL1-/i.test(term))) && term) {
             get('.shelf').textContent = 'Press Enter or Find to check this barcode.';
             return;
         }
@@ -514,6 +521,7 @@ export function mountSale(root, { t = (_, english) => english, catalog, firstPag
         return true;
     }
     function resetCart() {
+        seller?.reset();
         cart.clear();
         deferred=undefined;
         get('#stock-notice').textContent = get('#scan-notice').textContent = '';
@@ -541,7 +549,7 @@ export function mountSale(root, { t = (_, english) => english, catalog, firstPag
     });
     const holdControls=hold && mountHolds(root,{
         recoverShift,
-        on,hold,parked,reviewClear,clearParked,reviewHold,settleHold,money,locale,customerLabel,refreshPrices,
+        seller,sellerLabel,on,hold,parked,reviewClear,clearParked,reviewHold,settleHold,money,locale,customerLabel,refreshPrices,
         current:()=>quote,
         busy:(saving,unknown)=>{pending=saving;uncertain=unknown;},
         refresh:update,
@@ -722,7 +730,7 @@ export function mountSale(root, { t = (_, english) => english, catalog, firstPag
     });
     on(customer, 'change', ()=>{points=undefined;update();});
     const barcode = lookup && mountBarcode(root, {
-        t, lookup, search, shelf, ready, add:addProduct, remaining, money, on, signal:life.signal,
+        seller, t, lookup, search, shelf, ready, add:addProduct, remaining, money, on, signal:life.signal,
         busy(value) {
             scanning = value;
             root.toggleAttribute('data-scanning',value);
@@ -870,7 +878,10 @@ export function mountSale(root, { t = (_, english) => english, catalog, firstPag
     });
     on(review, 'click', () => {
         if (!quote || pending) return;
-        get('#cash p').textContent = [customerLabel(),registerName].filter(Boolean).join(' · ');
+        if(seller && !seller.valid())return;
+        // Capture the identity at review, including for a lost-reply retry.
+        if(seller)quote.sellerCode=seller.value();
+        get('#cash p').textContent = [customerLabel(),sellerLabel(seller?.label()),registerName].filter(Boolean).join(' · ');
         if (quote.pricing.discountPolicy?.needsApproval && !quote.approval) {
             const current = quote;
             const summary = quote.pricing.items.filter(line=>discountText(line)).map(line=>
@@ -1005,7 +1016,8 @@ export function mountSale(root, { t = (_, english) => english, catalog, firstPag
                 }
             }
             const quoteCustomer=quote.pricing.loyalty;
-            const saved=await pay(draft,total,key,quote.pricing.items,quote.approval,quote.pricing.header.salesTotalForDoc,wallet,credit,allocation);
+            const attributed=seller ? {...draft,salesperson_code:quote.sellerCode} : draft;
+            const saved=await pay(attributed,total,key,quote.pricing.items,quote.approval,quote.pricing.header.salesTotalForDoc,wallet,credit,allocation);
             uncertain = false;
             confirm.textContent = t('lang_modern_confirm_cash', 'Confirm cash');
             dialog.close();
@@ -1101,6 +1113,7 @@ export function mountSale(root, { t = (_, english) => english, catalog, firstPag
     return () => {
         if (balance?.dialog.open || deferred || customerEntry?.open || scanning || pending || picker.open || get('#unit-picker').open || get('#weigh').open || get('#ask-quantity')?.open || cart.size || customer.value || discount.value) return false;
         life.abort();
+        sellerMount.replaceChildren();
         clearTimeout(searchTimer);
         root.replaceChildren();
         root.classList.remove('modern-sale','show-cart');

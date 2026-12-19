@@ -20,6 +20,13 @@ exports.seed=async(db,mode)=>{
         });
         await db.collection('users').updateOne({username:'bakery'},{$set:{'access.branch':{read:true,write:true}}});
     }
+    if(mode.includes('-seller-')){
+        const team=require('../../../api/src/services/sales-team');
+        const scope=team.scope(customer.license,customer.branch_id);
+        await db.collection('branches').updateOne({_id:customer.branch_id},{$set:{sales_team_enable:true}});
+        await team.change(db,scope,{action:'person',revision:0,name:'Meena',code:'S014'},customer._id);
+        await team.change(db,scope,{action:'rules',revision:1,mode:'required'},customer._id);
+    }
     if(mode==='--wallet-debt-collect'){
         const template=require('node:fs').readFileSync(require.resolve('../../../api/src/json/print_standard_html.txt'),'utf8');
         await db.collection('branches').updateOne({_id:customer.branch_id},
@@ -158,7 +165,44 @@ async function modern({page,db,walletCase:mode,capture,key,mobileScan:touch,writ
         assert.equal(await page.$eval('#review',el=>el.textContent),languagePack(mode)?.lang_modern_review_options || 'Review payment options');
         await capture('options');
     }
+    if(mode.includes('-seller-')){
+        await page.waitForFunction(()=>document.querySelector('#seller-selection select')?.options.length===2);
+        if(mode.endsWith('touch'))await page.setViewport({width:320,height:768,hasTouch:true});
+        await activate('#review');
+        await page.waitForSelector('#seller-selection dialog[open]');
+        if(mode.endsWith('touch')){
+            const contrast=require('./contrast.cjs');
+            const presets=await page.evaluate(()=>Object.keys(PosnicPro.themeManager.presets));
+            for(const preset of [...presets,'custom','default']){
+                await page.evaluate(async preset=>{
+                    document.documentElement.dir=preset==='custom'?'rtl':'ltr';
+                    PosnicPro.themeManager.applyTheme({preset,overrides:preset==='custom'
+                        ?{primaryColor:'#006455',bodyBg:'#edf5f1',fontSize:17}:{}});
+                    await document.fonts.ready;
+                },preset);
+                for(const selector of ['.seller-picker p','.seller-picker small','.seller-picker > div button','.seller-picker select']){
+                    const ratio=await contrast(page,selector);
+                    assert.ok(ratio>=4.5,preset+' '+selector+' contrast '+ratio);
+                }
+                assert.ok(await page.$eval('.seller-picker',el=>{
+                    const box=el.getBoundingClientRect();
+                    return box.left>=0 && box.right<=innerWidth && box.bottom<=innerHeight &&
+                        el.scrollWidth<=el.clientWidth+1 && [...el.querySelectorAll('button:not([hidden]),select,input')]
+                            .every(control=>control.offsetHeight>=44);
+                }),preset+' seller bounds');
+                if(['dark','custom'].includes(preset))await capture('seller-'+preset);
+            }
+            console.log('PASS 320px seller dialog bounds, contrast and targets',presets.length,'presets plus custom RTL');
+        }
+        assert.equal(await db.collection('sales').countDocuments(),0);
+        await capture('required');
+        await page.keyboard.type('S014');
+        await key('Enter');
+        await page.waitForFunction(()=>document.querySelector('#seller-selection select').value==='S014');
+        await capture('seller');
+    }
     await activate('#review');
+    if(mode.includes('-seller-'))assert.match(await page.$eval('#cash p',el=>el.textContent),/Meena/);
     await page.waitForSelector('#use-wallet',{visible:true});
     assert.equal(await page.$eval('#use-wallet',el=>el.getAttribute('aria-pressed')),'false');
     await capture('offer-wallet');
@@ -353,7 +397,7 @@ async function credit({page,db,mode,capture,activate,key,writes}){
             await page.keyboard.type('30');
         }
         await activate('#confirm');
-        await page.waitForFunction(label=>document.querySelector('[role=status]').textContent.includes(label),{},
+        await page.waitForFunction(label=>document.querySelector('#sale-cart > [role=status]').textContent.includes(label),{},
             pack?.lang_balance_due_2 || 'Balance due');
         assert.equal(await db.collection('sales').countDocuments(),2);
         assert.equal(await db.collection('transaction').countDocuments({type:'out'}),1);
@@ -422,7 +466,7 @@ async function credit({page,db,mode,capture,activate,key,writes}){
         await capture('retry');
         await activate('#confirm');
     }
-    await page.waitForFunction(label=>document.querySelector('[role=status]').textContent.includes(label),{},
+    await page.waitForFunction(label=>document.querySelector('#sale-cart > [role=status]').textContent.includes(label),{},
         pack?.lang_balance_due_2 || 'Balance due');
     await capture('result');
     const sales=await db.collection('sales').find().toArray();
@@ -444,6 +488,12 @@ async function credit({page,db,mode,capture,activate,key,writes}){
     assert.equal((await db.collection('items').findOne({name:'Croissant'})).available_quantity,9);
     assert.equal((await db.collection('customers').findOne({name:'Test customer'})).balance,15-wallet);
     if(mode.startsWith('--wallet-debt-balance')){
+        if(mode.includes('-seller-')){
+            assert.equal(sale.salesperson_credit.name,'Meena');
+            assert.equal(sale.user_name,'bakery');
+            assert.equal(await page.$eval('#seller-selection select',el=>el.value),'');
+            await db.collection('settings').updateOne({kind:'sales_team'},{$set:{'people.0.active':false}});
+        }
         if(legacy){
             // Recreate Classic's original floating-point subtraction on both snapshots.
             const pending=sale.sales_total-sale.partial_balance;
@@ -595,12 +645,17 @@ async function credit({page,db,mode,capture,activate,key,writes}){
                 await page.waitForFunction(()=>document.querySelector('#desktop-pending-orders').hidden);
             }else await activate('#balance-action');
         }
-        if(!mode.endsWith('reload'))await page.waitForFunction(label=>document.querySelector('[role=status]').textContent.includes(label),
+        if(!mode.endsWith('reload'))await page.waitForFunction(label=>document.querySelector('#sale-cart > [role=status]').textContent.includes(label),
             {timeout:10000},pack?.lang_modern_balance_paid || 'Balance paid');
         if(pack)assert.ok((await page.$eval('[role=status]',el=>el.textContent)).includes(pack.lang_cash));
         await capture('settled');
         const after=await db.collection('sales').findOne({_id:sale._id});
         assert.equal(await db.collection('sales').countDocuments(),1);
+        if(mode.includes('-seller-')){
+            assert.deepEqual(after.salesperson_credit,sale.salesperson_credit);
+            assert.equal(after.user_name,sale.user_name);
+            console.log('PASS required seller, reset and original credit preserved after deactivation');
+        }
         assert.equal(after.payment_pending,0);
         assert.equal(after.partial_balance,40);
         assert.equal(after.payment_status,'Paid');

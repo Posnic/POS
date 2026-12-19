@@ -406,6 +406,8 @@ test(
 
       const credit = new (require('../src/services/credit.service'))();
       const buyer = new ObjectId(), creditBill = new ObjectId();
+      const attribution = { id: 'seller-1', name: 'Test seller', code: 'S014', via: 'badge',
+        cashier: 'Test cashier', at: new Date() };
       const creditScope = { branch_id: branch, license, customer_id: buyer, customer_name: 'Credit test' };
       const balance = async name => {
         BaseModel.database = apiClient.db(name);
@@ -426,7 +428,7 @@ test(
         _id: buyer, license, branch_id: branch, name: 'Credit test', creditLimit: 40, updated_date: new Date(),
       });
       await a.collection('sales').insertOne({
-        ...creditScope, _id: creditBill, sales_id: 'CREDIT-1', items: [{ item_id: itemId, item_quantity: 1 }],
+        ...creditScope, _id: creditBill, sales_id: 'CREDIT-1', salesperson_credit: attribution, items: [{ item_id: itemId, item_quantity: 1 }],
         multi_payment: { Cash: 12 }, sale_process: 'Add', sales_total: 40, partial_check: 'true',
         partial_balance: 12, payment_pending: 28, payment_status: 'Partialy Paid', updated_date: new Date(),
       });
@@ -479,7 +481,9 @@ test(
       await a.collection('transaction').updateOne({ sale_id: creditBill }, { $set: { pending: 0 } });
       await pushCollection(a, sa, cfg('a'), 'sales');
       assert.deepEqual(await balance('till_b'), [17.9, true, 17.9], 'offline snapshot');
-      assert.deepEqual((await b.collection('sales').findOne({ _id: creditBill })).multi_payment, partialMethods);
+      const offlineSale = await b.collection('sales').findOne({ _id: creditBill });
+      assert.deepEqual(offlineSale.multi_payment, partialMethods);
+      assert.deepEqual(offlineSale.salesperson_credit, attribution);
       await pullCollection(b, sb, cfg('b'), 'sales');
       await sb.setPullSince('sales', null);
       await pullCollection(b, sb, cfg('b'), 'sales');
@@ -490,11 +494,13 @@ test(
         const bills = await db.collection('sales').find({ _id: creditBill }).toArray();
         assert.equal(bills.length, 1);
         assert.deepEqual(bills[0].multi_payment, payments);
+        assert.deepEqual(bills[0].salesperson_credit, attribution);
         assert.deepEqual(JSON.parse(JSON.stringify(bills[0].balance_installments)), JSON.parse(JSON.stringify([part])));
         assert.equal(bills[0].balance_collection_id, 'fixture-collection');
       }
       await pullCollection(foreign, sf, cfg('foreign'), 'sales');
       assert.equal(await foreign.collection('sales').countDocuments({ _id: creditBill }), 0);
+      console.log('PASS seller and original cashier retained across offline balance collection and replay');
       console.log('PASS split collection totals and receipt identity, one bill, foreign branch excluded');
       console.log('PASS credit visibility, limit, offline snapshot, settlement and replay');
 

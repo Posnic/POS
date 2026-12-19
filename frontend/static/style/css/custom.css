@@ -8289,6 +8289,8 @@ body:has(#infobar-settings-sidebar-tender-details.sidebarview) #sales_new_produc
     #sales_new:has(#sales_new_items_table) #items_view_hide .sale-tile-grid {
         grid-template-columns: repeat(auto-fill, minmax(122px, 1fr));
     }
+}
+
 /* Sales Team uses the full Manage content width. */
 #v-pills-salesteam .team-header { padding: 0 18px; }
 #team-nav { gap: 4px 18px; }

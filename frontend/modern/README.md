@@ -1115,3 +1115,25 @@ Use the authenticated harness with --wallet-debt-balance-split-part,
 and --wallet-debt-balance-split-part-reload. For desktop add --electron.
 The isolated sync integration checks receipt history and outstanding totals
 before and after reconnect, repeated pulls and final settlement.
+
+## Sales Team at checkout
+
+The current branch must explicitly enable Sales Team. Existing Manage → Sales
+Team links and permissions stay in Classic. Modern places Seller below Customer
+in the cart. Type a short code there, select a person or scan a PNSELL1 badge
+in item search. The shared picker queries the authorized branch directory.
+No roster, incentive or access configuration is copied into the cart.
+
+The reviewed seller travels with the sale or hold command and the existing
+order journal. The sale API resolves it again. After success the next cart
+uses the branch default. Held review shows the saved name and verifies that
+the code still belongs to the same active person at settlement. If the rule
+now requires a seller, correct an unassigned hold in Classic. Later balance
+collections preserve the original seller even after deactivation.
+
+Ship the API and the matching web assets together. Sales Team uses the
+existing settings and sales sync lanes documented in docs/SALES_TEAM.md.
+Never replay a payment or replicate a local journal to assign credit.
+Return to Classic after pending confirmations are resolved. Use the isolated
+sales-team.cjs browser test and authenticated.cjs with --hold-settle-edit-seller,
+--wallet-debt-balance-split-seller-touch or --wallet-debt-balance-split-seller-retry.

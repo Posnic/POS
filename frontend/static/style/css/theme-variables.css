@@ -3623,6 +3623,8 @@ html:not([data-theme]) .loadingSpinner::after {
 .register_details_data #payment_tally_tbody a:focus-visible {
     outline: 2px solid currentColor !important;
     outline-offset: 2px;
+}
+
 /* Shared badge selector in the Classic customer toolbar and Modern cart. */
 :is(#classic-salesperson, #seller-selection) .seller-trigger {
     display: flex; align-items: center; gap: 6px; height: 38px; padding: 0 10px;

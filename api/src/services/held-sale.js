@@ -71,11 +71,26 @@ async function reviewOrSettle(db, scope, input, settle, processSale) {
   // Snapshot the issuing database document, including nested line IDs and dates.
   // The atomic save below compares the same document that was reviewed.
   const revision = fingerprint({ snapshot: JSON.stringify(sale) });
-  const eligible = transferable(sale, scope.branchSettings, scope.register) &&
+  // Recheck the original assignment on both review and confirmation. Never
+  // transfer credit to the resuming cashier or a reused staff code.
+  const team = scope.branchSettings?.sales_team_enable === true;
+  const seller = sale.salesperson_credit;
+  let validSeller = !seller?.id;
+  if (team) {
+    try {
+      const current = await require('./sales-team').credit(db, scope, seller?.code || '', sale, false);
+      validSeller = current.id === (seller?.id || '');
+    } catch (error) {
+      if (!error.status) throw error;
+      validSeller = false;
+    }
+  }
+  const attribution = team && seller?.id ? { salesperson: seller.name } : {};
+  const eligible = validSeller && transferable(sale, scope.branchSettings, scope.register) &&
     !await db.collection('transaction').findOne({ license: where.license, sale_id: sale._id }, { projection: { _id: 1 } });
   if (!settle && !editing) {
     return { status: 200, body: {
-      id, revision, eligible, number: sale.sales_id, customer: sale.customer_name, total: sale.sales_total,
+      id, revision, eligible, ...attribution, number: sale.sales_id, customer: sale.customer_name, total: sale.sales_total,
       items: (sale.items || []).map(item => ({
         item_name: item.item_name, item_quantity: item.item_quantity, item_unit: item.item_unit,
         total_amount: item.total_amount, whole: item.unit_conversion?.whole_units === true,
@@ -96,7 +111,7 @@ async function reviewOrSettle(db, scope, input, settle, processSale) {
         quote.data.items?.length !== quantities.length)
       return fail(422, 'Unable to price these quantities. Check the sale in Classic.');
     return { status: 200, body: {
-      id, revision, eligible, number: sale.sales_id, customer: sale.customer_name, total: amount,
+      id, revision, eligible, ...attribution, number: sale.sales_id, customer: sale.customer_name, total: amount,
       pricing: fingerprint(quote.data), quantities,
       items: quote.data.items.map((item, i) => ({
         item_name: item.name, item_quantity: item.quantity, item_unit: sale.items[i].item_unit,

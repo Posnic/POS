@@ -1,6 +1,8 @@
 // Shared by Classic and Modern. The sale API validates the selection again.
 (function (host) {
-  host.salespersonPicker = function (mount, client, previous, focusItems) {
+  host.salespersonPicker = function (mount, client, previous, focusItems, translate) {
+    const text = translate || ((key, english) => host.PosnicPro?.i18n?.t?.(key, english) || english);
+    const personLabel = text("lang_salesperson", "Salesperson");
     let generation = 0,
       pending = true,
       queuedBadge,
@@ -10,7 +12,7 @@
       invalid = false;
     const select = document.createElement("select");
     select.className = "form-control";
-    select.setAttribute("aria-label", "Salesperson");
+    select.setAttribute("aria-label", personLabel);
     const input = document.createElement("input");
     input.placeholder = "Scan badge or type code";
     input.setAttribute("aria-label", input.placeholder);
@@ -26,12 +28,19 @@
     const caption = trigger.querySelector("span");
     const picker = document.createElement("dialog");
     picker.className = "seller-picker";
-    picker.setAttribute("aria-label", "Salesperson");
+    picker.setAttribute("aria-label", personLabel);
     picker.innerHTML = '<header><strong><lang class="lang_salesperson">Salesperson</lang></strong><button type="button" aria-label="Close salesperson selector" data-t-aria-label="lang_close_salesperson_selector">×</button></header><p><lang class="lang_scan_a_badge_in_item_search_or_enter_a_cod">Scan a badge in item search or enter a code below.</lang></p>';
+    if (translate) {
+      for (const label of picker.querySelectorAll("lang"))
+        label.textContent = translate(label.className, label.textContent);
+      picker.querySelector("button").setAttribute("aria-label", translate("lang_close_salesperson_selector", "Close salesperson selector"));
+      input.placeholder = translate("lang_code", "Code");
+      input.setAttribute("aria-label", input.placeholder);
+    }
     const entry = document.createElement("div");
     const applyCode = document.createElement("button");
     applyCode.type = "button";
-    applyCode.textContent = "Apply";
+    applyCode.textContent = text("lang_apply", "Apply");
     applyCode.onclick = () => scan(input.value);
     entry.append(input, applyCode);
     const clear = document.createElement("button");
@@ -67,7 +76,7 @@
     select.add(new Option("Loading salespeople…", ""));
     function apply(p) {
       selected = p;
-      const label = host.PosnicPro?.i18n?.t?.("lang_seller", "Seller") || "Seller";
+      const label = text("lang_seller", "Seller");
       caption.textContent = p?.name || label + (mode === "required" ? " *" : "");
       if (p) {
         const badge = document.createElement("small");
@@ -171,7 +180,7 @@
         reject,
       );
     }
-    select.setAttribute("title", "Salesperson");
+    select.setAttribute("title", personLabel);
     select.disabled = true;
     select.onchange = () => {
       input.value = "";
@@ -248,6 +257,7 @@
       },
       scan,
       valid,
+      applyCode,
       value: () =>
         pending || invalid || input.value.trim()
           ? "!invalid"
