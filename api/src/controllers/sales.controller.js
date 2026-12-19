@@ -1345,6 +1345,8 @@ class SalesController extends BaseController {
       const deletedSales = await Promise.all(
         validIds.map((id) => salesService.getSaleById(id, { SaleModel }))
       );
+      const conflict = require('../services/parked-sales').deletionConflict(deletedSales);
+      if (conflict) return this.error(res, conflict.message, conflict.statusCode);
       const result = await salesService.deleteSales(validIds, {
         SaleModel,
         requireRecycleBackup: true,
@@ -8645,6 +8647,9 @@ class SalesController extends BaseController {
         return this.error(res, 'Sale is already cancelled', 400);
       }
 
+      const conflict = require('../services/parked-sales').deletionConflict([sale]);
+      if (conflict) return this.error(res, conflict.message, conflict.statusCode);
+
       // Use the delete service which handles stock reversal and wallet updates
       const result = await salesService.deleteSales([saleId], { SaleModel });
 
@@ -8673,7 +8678,7 @@ class SalesController extends BaseController {
         }
         return this.success(res, result.data, 'Sale cancelled');
       } else {
-        return this.error(res, result?.message || 'Failed to cancel sale', 500);
+        return this.error(res, result?.message || 'Failed to cancel sale', result?.statusCode === 409 ? 409 : 500);
       }
     } catch (error) {
       console.error('Error in cancel:', error);

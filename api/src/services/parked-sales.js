@@ -1,5 +1,17 @@
 const { ObjectId } = require('mongodb');
 
+// Check the original selection as well as the repository snapshot. A
+// cashier reviewing a hold did not authorize deletion of a later payment.
+function deletionConflict(sales) {
+  if (!sales.some(sale => String(sale?.sale_process).toLowerCase() === 'hold')) return null;
+  return {
+    status: false,
+    statusCode: 409,
+    data: null,
+    message: 'Parked sales may have reserved stock. Review them in New Sale and exclude them from deletion.',
+  };
+}
+
 // Legacy rows can lack branch_id. Never let a stale legacy value override it.
 function branchMatch(branch) {
   return [{ branch_id: branch }, { branch_id: null, branch }];
@@ -119,4 +131,4 @@ function visibilityStages() {
   ];
 }
 
-module.exports = { branchMatch, clearAll, reviewClear, visibilityStages };
+module.exports = { deletionConflict, branchMatch, clearAll, reviewClear, visibilityStages };

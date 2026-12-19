@@ -1271,6 +1271,19 @@ describe('SalesService', () => {
       expect(salesRepository.create).not.toHaveBeenCalled();
     });
 
+    test.each([
+      [true, false, [{ item_id: ITEM_ID, quantity: 2 }]],
+      [false, false, undefined],
+      [true, true, undefined],
+    ])('hold records actual pre-insert reservations tracked=%s negative=%s', async (track_inventory, negative_stock, expected) => {
+      mockItemRepositoryInstance.findItemById.mockResolvedValue(makeItemDoc({ track_inventory, negative_stock }));
+      const result = await salesService.processSale(makeSaleData({
+        hold_initial_reservations: [{ item_id: 'forged', quantity: 999 }],
+      }), '', 'Hold', makeContext({ stockManagement: false }));
+      expect(result.status).toBe(true);
+      expect(salesRepository.create.mock.calls[0][0].hold_initial_reservations).toEqual(expected);
+    });
+
     test.each([true, false])('parked sales do not collect tender or post debt, partial flag %s', async partial => {
       const insertOne = jest.fn();
       BaseModel.getDb.mockResolvedValue({ collection: () => ({ insertOne }) });

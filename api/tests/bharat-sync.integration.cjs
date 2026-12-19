@@ -147,6 +147,7 @@ test(
           license,
           branch_id: branch,
           sale_process: 'Hold',
+          hold_initial_reservations: [{ item_id: String(itemId), quantity: 3.048 }],
           sales_total: 320,
           multi_payment: { 'ROOM PENDING': 320 },
           captain_payments: [
@@ -176,6 +177,9 @@ test(
       ]);
       const received = await b.collection('sales').findOne({ _id: saleId });
       assert.deepEqual(received.items[0].unit_conversion, conversion);
+      assert.deepEqual(received.hold_initial_reservations, [
+        { item_id: String(itemId), quantity: 3.048 },
+      ]);
       assert.equal(
         require('../src/helpers/sale-payment-summary').receiptRows(received)[0].method,
         'ROOM PENDING · 234'

@@ -206,6 +206,9 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
     assert.equal(first.docs.length,1);
     const sale=first.docs[0];
     assert.equal(sale.sale_process,'Hold');
+    assert.deepEqual(sale.hold_initial_reservations,[
+        {item_id:String(sale.items[0].item_id),quantity:initial}
+    ]);
     assert.equal(sale.payment_status,'Unpaid');
     assert.equal(sale.partial_balance,0);
     assert.equal(sale.payment_pending,initial*40);
@@ -217,6 +220,23 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
     assert.ok(requests[0].idempotencyKey);
     assert.equal(requests[0].hold_request,true);
     assert.deepEqual(requests[0],requests.at(-1));
+    if(mode==='--hold-delete-guard'){
+        const snapshot=()=>Promise.all(['sales','items','stocklogs','transaction','recycle_bin','data_change_log']
+            .map(name=>db.collection(name).find().sort({_id:1}).toArray()));
+        const before=await snapshot();
+        for(let i=0;i<2;i++){
+            const result=await page.evaluate(id=>new Promise(resolve=>window.PosnicPro.post({
+                url:'sales/cancel/'+id,data:'{}',quietStatuses:[409],timeout:12000
+            },()=>resolve({status:200}),xhr=>resolve({
+                status:xhr.status,message:xhr.responseJSON?.message
+            }))),String(sale._id));
+            assert.equal(result.status,409);
+            assert.match(result.message,/reserved stock/);
+            assert.deepEqual(await snapshot(),before);
+        }
+        console.log('PASS',mode,'two rejected cancellations, original sale and stock reservation preserved');
+        return;
+    }
     if(mode.startsWith('--hold-change')||mode.startsWith('--hold-settle')){
         const posted=[];
         page.on('request',r=>{
@@ -356,6 +376,7 @@ async function modern({page,db,key,holdCase:mode,mobileScan:touch,writes,capture
             assert.equal(final.docs[0].partial_balance,target*40);
             assert.equal(final.docs[0].multi_payment.Cash,target*40);
             assert.ok(final.docs[0].hold_settlement_id);
+            assert.deepEqual(final.docs[0].hold_initial_reservations,sale.hold_initial_reservations);
             assert.equal(final.docs[0].idempotency_key,sale.idempotency_key);
             if(!editing)assert.deepEqual(final.docs[0].items,sale.items);
             assert.equal(final.docs[0].items[0].item_quantity,target);

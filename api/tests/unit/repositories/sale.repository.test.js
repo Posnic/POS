@@ -1209,20 +1209,21 @@ describe('SalesRepository', () => {
       expect(logger.createStockLog).toHaveBeenCalledTimes(logging ? 1 : 0);
     });
 
-    test('held sales never restore stock', async () => {
+    test.each(['Hold', 'hold'])('never delete %s or guess a stock reversal', async sale_process => {
       collections.sales = mkCol();
       collections.sales.find.mockReturnValue({
         toArray: jest.fn().mockResolvedValue([
           {
             _id: FAKE_ID,
-            sale_process: 'Hold',
+            sale_process,
             items: [{ item_id: FAKE_ITEM, item_quantity: 2 }],
           },
         ]),
       });
       collections.items = mkCol();
       const result = await salesRepository.deleteSales([FAKE_ID]);
-      expect(result.status).toBe(true);
+      expect(result).toMatchObject({ status: false, statusCode: 409 });
+      expect(collections.sales.deleteMany).not.toHaveBeenCalled();
       expect(collections.items.updateOne).not.toHaveBeenCalled();
     });
 

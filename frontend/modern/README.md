@@ -1012,3 +1012,27 @@ Use --hold-clear-classic, --hold-clear, --hold-clear-touch and
 --hold-clear-lost in the authenticated harness. Run run.cjs --clear-list
 for theme checks and api/tests/bharat-sync.integration.cjs with an
 authorized companion checkout for isolated two-till sync verification.
+
+### Protecting parked stock during deletion
+
+Generic sale cancellation and bulk hard deletion now return a conflict for
+a parked sale. Deselect the hold before deleting unrelated sales. The
+repository checks the selection before taking leases, posting change logs,
+creating backups or changing balances. The separate synthetic clean-start
+protocol is unchanged. Keep the API guard when switching layouts.
+
+For a new hold, the API records hold_initial_reservations on the sale for
+each item successfully reserved before insertion. Quantities are in base
+stock units and combined by item ID. Untracked products, negative-stock
+deductions made after insertion and older sales have no such evidence.
+Editing and settlement preserve the original record. Do not backfill it
+from current product flags or optional stock logs. It cannot establish
+the remaining balance after edits or authorize a stock reversal.
+
+Existing branch-scoped sales sync carries the record to other tills as
+history only. It never instructs a receiver to change inventory. No new
+collection, worker or client setting is required. Roll out server support
+before relying on the record. An older server can omit it and lacks the
+guard. Run --hold-delete-guard with the authenticated harness, then
+--hold-settle-edit to check payment and the retained original reservation.
+Explicit release of reserved stock still needs a separate reconciled flow.

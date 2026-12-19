@@ -352,6 +352,16 @@ const saleSchema = new mongoose.Schema(
     idempotency_key: { type: String },
     submission_payload_hash: { type: String },
     hold_settlement_id: { type: String },
+    // Historical evidence of successful pre-insert deductions only. This is
+    // neither an instruction to adjust stock on sync nor a current balance.
+    hold_initial_reservations: {
+      type: [new mongoose.Schema({
+        item_id: { type: String, required: true },
+        quantity: { type: Number, required: true, min: 0 },
+      }, { _id: false })],
+      default: undefined,
+      immutable: true,
+    },
     extension_stock_operation: { type: String },
     extension_id: { type: String },
     seating_primary_id: { type: String },

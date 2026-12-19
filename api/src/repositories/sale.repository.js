@@ -1740,6 +1740,11 @@ class SalesRepository {
           ...(BaseModel.currentBranch ? { branch_id: scopedId(BaseModel.currentBranch) } : {}),
         })
         .toArray();
+      // Generic deletion skips Hold stock entirely. Reject the whole selection
+      // before leases, change logs, backups or financial side effects. The
+      // synthetic clean-start path has its own reconciliation protocol.
+      const conflict = !strictCleanup && require('../services/parked-sales').deletionConflict(paymentCandidates);
+      if (conflict) return conflict;
       for (const sale of paymentCandidates) {
         if (sale.captain_payment_plan && sale.payment_status === 'Paid' && objectIds.length !== 1)
           throw Object.assign(
@@ -1770,6 +1775,7 @@ class SalesRepository {
 
       const salesFilter = {
         _id: { $in: objectIds },
+        ...(!strictCleanup ? { sale_process: { $not: /^hold$/i } } : {}),
         ...licenseFilter,
         $or: [
           { captain_payment_plan: { $exists: false } },

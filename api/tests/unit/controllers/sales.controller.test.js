@@ -946,6 +946,15 @@ describe('SalesController', () => {
 
   // ── delete ───────────────────────────────────────────────────────────────────
   describe('delete', () => {
+    test('rejects an entire mixed selection before deleting any sale', async () => {
+      salesService.getSaleById.mockResolvedValueOnce({ sale_process: 'Add' })
+        .mockResolvedValueOnce({ sale_process: 'Hold' });
+      const res = mockRes();
+      await ctrl.delete(mockReq({ body: { data: [VALID_ID, '64f8f2f4c2b9c0a1e4b55555'] } }), res, mockNext());
+      expect(res.status).toHaveBeenCalledWith(409);
+      expect(salesService.deleteSales).not.toHaveBeenCalled();
+    });
+
     test('paid restaurant deletion explains the conflict instead of a generic 404', async () => {
       const message = 'This restaurant bill is already paid. Use Return items to reverse the sale.';
       salesService.deleteSales.mockResolvedValue({
@@ -2010,6 +2019,14 @@ describe('SalesController', () => {
 
   // ── cancel ────────────────────────────────────────────────────────────────────
   describe('cancel', () => {
+    test('legacy holds without reservation evidence retain their original sale', async () => {
+      salesService.getSaleById.mockResolvedValue({ sale_process: 'Hold' });
+      const res = mockRes();
+      await ctrl.cancel(mockReq({ params: { id: VALID_ID } }), res);
+      expect(res.status).toHaveBeenCalledWith(409);
+      expect(salesService.deleteSales).not.toHaveBeenCalled();
+    });
+
     test('200 sale cancelled successfully', async () => {
       const res = mockRes();
       await ctrl.cancel(mockReq({ params: { id: VALID_ID } }), res);

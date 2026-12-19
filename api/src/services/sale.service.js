@@ -1940,6 +1940,14 @@ const processSale = async (
           discount: finalSaleData.coupon_discount_value,
         });
         await wallet?.bind(finalSaleData);
+        // Never infer past deductions from today's tracking flags or a
+        // missing stock log. Negative-stock lines are decremented later and
+        // cannot be attested here. No client-provided evidence is accepted.
+        if (saleProcess === 'Hold' && stockReservations.size) {
+          finalSaleData.hold_initial_reservations = Array.from(
+            stockReservations, ([item_id, { quantity }]) => ({ item_id, quantity })
+          );
+        }
         result = await salesRepository.createSaleUnique(finalSaleData, async () => {
           const pv = context.salesPrefix || 'INV';
           return salesRepository.generateSalesIdForBranch(branchId, { fallbackPrefix: pv });
