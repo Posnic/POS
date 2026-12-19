@@ -48,7 +48,7 @@ exports.open = async function () {
             async preview(draft) {
                 const result = await sales.previewSale(payload(draft), context);
                 if (!result.status) throw Error(result.message);
-                return result.data.header.salesTotalForDoc;
+                return result.data;
             },
             async pay(draft, total, idempotencyKey) {
                 const result = await sales.processSale({ ...payload(draft), sales_total: total, idempotencyKey,

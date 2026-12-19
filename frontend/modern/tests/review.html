@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Posnic · Test checkout</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/review/style/css/theme-variables.css">
+<link rel="stylesheet" href="/review/sale.css">
+<body style="margin:0">
+<main>Opening register…</main>
+<script src="/review/script/js/jquery.min.js"></script>
+<script>
+const API_URL = '/';
+const PosnicPro = window.PosnicPro = {
+    local: {get: key => localStorage.getItem(key)},
+    alert: (_,message) => { document.querySelector('#notice').textContent = message; },
+    users: {createCookie: () => location.replace('/public/login.html') }
+};
+</script>
+<div role="alert" id="notice"></div>
+<script src="/review/script/js/core/ajax.js"></script>
+<script src="/review/script/js/core/themeManager.js"></script>
+<script type="module" src="/review/tests/review.mjs"></script>
+</body></html>

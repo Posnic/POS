@@ -4,8 +4,12 @@ This entry point is isolated from the shipped dashboard. Classic remains the onl
 The host owns permitted page data, shortcut resolution, pricing preview, commit and safe navigation.
 Use the existing service for authoritative prices. The browser never calculates tax or discounts.
 Keep sale writes behind the application's authenticated controller in any integrated host.
-The test adapter connects directly to the service with a new disposable database.
-It cannot demonstrate HTTP authorization, printing, synchronization or installed-app parity.
+The component test connects directly to the service with a new disposable database.
+The signed-in test starts the actual application against a separate disposable shop and signs in
+through the built login page. It uses the existing item and customer APIs and POST /sales.
+Only the test server adds the review assets and protected context and price preview routes.
+The preview shares the controller's branch context and the sale service. It is limited to the
+fixture's standard retail items and exact cash. No live settings or customer accounts are used.
 
 Run from the repository root after installing the root and API lockfiles, Electron, Chromium and a test MongoDB binary.
 
@@ -13,8 +17,39 @@ Run from the repository root after installing the root and API lockfiles, Electr
     node frontend/modern/tests/run.cjs
     node frontend/modern/tests/run.cjs --electron
 
+With the built login and dashboard in frontend/public, exercise the signed-in flow.
+
+    node frontend/modern/tests/authenticated.cjs
+    node frontend/modern/tests/authenticated.cjs --electron
+    node frontend/modern/tests/authenticated.cjs --keyboard
+    node frontend/modern/tests/authenticated.cjs --touch
+    node frontend/modern/tests/authenticated.cjs --restricted
+    node frontend/modern/tests/authenticated.cjs --retry
+
+The keyboard and touch modes cover the cart through confirmation after login. Touch uses simulated taps and typed input. Append --electron to each automated mode to repeat in an offscreen Electron window.
+
+For an interactive Chrome review, run the following and close the test window when finished.
+
+    node frontend/modern/tests/authenticated.cjs --preview
+
+Try the new look, search for Croissant and press Enter. Increase the quantity to two.
+Use Alt+C to find Test customer, apply 10%, then press F9. Back out once before confirming.
+Classic is available when the draft is clear. The retry test simulates losing a successful
+reply and checks that the same submission identity returns the original sale.
+The fixture uses default shortcut bindings and a test currency. It does not package Electron,
+send receipts, print, exercise peripherals or connect to another till.
+
 Set PROOF to an existing local evidence directory to capture screenshots.
 Use a separate Node process for each run because the test sets the model context.
+
+## Data boundaries
+
+Layout stays local to the cashier, shop and device because different tills can use different
+layouts. The existing theme state is independent. The preview writes no business data.
+Only the application sale controller commits on the issuing installation. Sales, items,
+customers and stocklogs already have branch lanes in api/src/sync/collections.json.
+The test introduces no new replicated collection or gateway/agent contract. Reconnection,
+other-till visibility, offline recovery and device-specific print handling remain unverified.
 
 ## Design choices
 

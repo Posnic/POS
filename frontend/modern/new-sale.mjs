@@ -1,5 +1,5 @@
 // The host provides the authorized catalog page, checkout service and configured keys.
-export function mountSale(root, { catalog, customers, locale, currency, shop, preview, pay, shortcuts, classic }) {
+export function mountSale(root, { catalog, products, customers, findCustomers, locale, currency, shop, preview, pay, shortcuts, classic }) {
     const money = new Intl.NumberFormat(locale, { style: 'currency', currency }).format;
     const decimal = new Intl.NumberFormat(locale).formatToParts(1.1).find(p => p.type === 'decimal').value;
     const life = new AbortController();
@@ -14,6 +14,11 @@ export function mountSale(root, { catalog, customers, locale, currency, shop, pr
       <aside aria-label="Cart">
         <h1>Cart</h1>
         <label>Customer<select><option value="">Walk-in</option></select></label>
+        <dialog id="customer-picker" aria-labelledby="find-title">
+          <h2 id="find-title">Find customer</h2>
+          <label>Name or phone<input type="search" autocomplete="off"></label>
+          <div aria-live="polite"></div><button type="button" id="cancel-find">Cancel</button>
+        </dialog>
         <div class="lines"></div>
         <div role="status"></div>
         <div class="discount"><label>Order discount<input inputmode="decimal" placeholder="0"></label>
@@ -23,19 +28,60 @@ export function mountSale(root, { catalog, customers, locale, currency, shop, pr
         <div class="total">Total <output></output></div>
         <button class="primary" id="review" disabled>Review cash payment</button>
       </aside>
-      <dialog aria-labelledby="cash-title"><h2 id="cash-title">Cash payment</h2>
-        <p></p><div role="alert"></div><button id="cancel">Back</button> <button class="primary" id="confirm">Confirm cash</button>
+      <dialog id="cash" aria-labelledby="cash-title"><h2 id="cash-title">Cash payment</h2>
+        <p></p><dl></dl><div role="alert"></div>
+        <footer><button id="cancel">Back</button><button class="primary" id="confirm">Confirm cash</button></footer>
       </dialog>`;
     const get = selector => root.querySelector(selector);
     const search = get('.search input'), customer = get('select'), discount = get('.discount input');
     const fixed = get('.discount button'), percent = get('.discount button:last-child');
-    const review = get('#review'), dialog = get('dialog'), confirm = get('#confirm');
+    const review = get('#review'), dialog = get('#cash'), confirm = get('#confirm');
     const status = get('[role=status]'), output = get('output'), lines = get('.lines');
     const cart = new Map();
-    let revision = 0, quote, pending = false, percentage = false;
+    let revision = 0, quote, pending = false, uncertain = false, percentage = false;
     get('strong').textContent = shop;
     fixed.textContent = currency;
     for (const c of customers) customer.add(new Option(c.name, c.id));
+    const picker = get('#customer-picker');
+    if (findCustomers) {
+        const trigger = button('Choose customer', 'Walk-in', () => picker.showModal());
+        trigger.id = 'choose-customer';
+        customer.hidden = true;
+        customer.after(trigger);
+        const input = get('#customer-picker input'), results = get('#customer-picker div');
+        let timer, generation = 0;
+        function select(person) {
+            customer.replaceChildren(new Option(person.name, person.id));
+            trigger.textContent = person.name;
+            trigger.setAttribute('aria-label', 'Choose customer, ' + person.name);
+            picker.close();
+            update();
+        }
+        function reset() {
+            clearTimeout(timer);
+            generation++;
+            results.replaceChildren(button('Walk-in', 'Walk-in', () => select({name:'Walk-in', id:''})));
+        }
+        reset();
+        on(get('#cancel-find'), 'click', () => picker.close());
+        on(picker, 'close', () => { input.value = ''; reset(); });
+        on(input, 'input', () => {
+            reset();
+            const token = generation, query = input.value.trim();
+            if (!query) return;
+            results.textContent = 'Searching…';
+            timer = setTimeout(async () => {
+                try {
+                    const matches = await findCustomers(query);
+                    if (token !== generation || life.signal.aborted) return;
+                    results.replaceChildren(...matches.map(c => button(c.name, c.name, () => select(c))));
+                    if (!matches.length) results.textContent = 'No matching customers';
+                } catch (error) {
+                    if (token === generation) results.textContent = error.message;
+                }
+            }, 180);
+        });
+    } else picker.remove();
 
     function button(label, text, action) {
         const b = document.createElement('button');
@@ -44,9 +90,35 @@ export function mountSale(root, { catalog, customers, locale, currency, shop, pr
         b.onclick = action;
         return b;
     }
+    let searchVersion = 0, searchTimer, waiting = false, acceptUnique = false;
     function shelf() {
-        const term = search.value.trim().toLocaleLowerCase(locale);
-        const matches = catalog.filter(p => [p.name, p.sku].some(s => s.toLocaleLowerCase(locale).includes(term)));
+        clearTimeout(searchTimer);
+        const version = ++searchVersion;
+        waiting = acceptUnique = false;
+        const term = search.value.trim();
+        if (products && term) {
+            waiting = true;
+            get('.shelf').textContent = 'Searching…';
+            searchTimer = setTimeout(async () => {
+                try {
+                    const matches = await products(term);
+                    if (life.signal.aborted || version !== searchVersion) return;
+                    waiting = false;
+                    renderShelf(matches);
+                    if (acceptUnique && document.activeElement === search && matches.length === 1)
+                        get('.shelf button').click();
+                } catch (error) {
+                    if (version !== searchVersion || life.signal.aborted) return;
+                    waiting = false;
+                    get('.shelf').textContent = error.message;
+                }
+            }, 120);
+            return;
+        }
+        renderShelf(catalog.filter(p => [p.name, p.sku].some(s =>
+            s.toLocaleLowerCase(locale).includes(term.toLocaleLowerCase(locale)))));
+    }
+    function renderShelf(matches) {
         const grid = get('.shelf');
         grid.replaceChildren();
         for (const product of matches) {
@@ -68,11 +140,11 @@ export function mountSale(root, { catalog, customers, locale, currency, shop, pr
         if (!matches.length) grid.textContent = 'No matching products';
     }
     function change(product, delta) {
-        const qty = (cart.get(product) || 0) + delta;
-        if (qty > 0) cart.set(product, qty);
-        else cart.delete(product);
+        const qty = (cart.get(product.id)?.count || 0) + delta;
+        if (qty > 0) cart.set(product.id, {item:product, count:qty});
+        else cart.delete(product.id);
         lines.replaceChildren();
-        for (const [item, count] of cart) {
+        for (const {item, count} of cart.values()) {
             const row = document.createElement('div');
             const name = document.createElement('b');
             name.textContent = item.name;
@@ -100,16 +172,20 @@ export function mountSale(root, { catalog, customers, locale, currency, shop, pr
             return;
         }
         const draft = {
-            items: Array.from(cart, ([p, quantity]) => ({ item_id: p.id, item_name: p.name, item_quantity: quantity })),
+            items: Array.from(cart.values(), ({item, count}) => ({
+                item_id: item.id, item_name: item.name, item_quantity: count
+            })),
             customer_id: customer.value,
+            customer_name: customer.value ? customer.selectedOptions[0].text : 'Walk-In-Customer',
             extra_discount: Number(raw),
             extra_discount_type: percentage ? 'percent' : 'amount'
         };
         try {
-            const total = await preview(draft);
+            const pricing = await preview(draft);
             if (version !== revision || life.signal.aborted) return;
+            const total = pricing.header.salesTotalForDoc;
             if (!Number.isFinite(total) || total <= 0) throw Error('Check the amount due');
-            quote = { draft, total, key: crypto.randomUUID() };
+            quote = { draft, pricing, total, key: crypto.randomUUID() };
             output.textContent = money(total);
             review.disabled = false;
         } catch (error) {
@@ -135,52 +211,81 @@ export function mountSale(root, { catalog, customers, locale, currency, shop, pr
     on(customer, 'change', update);
     on(search, 'input', shelf);
     on(search, 'keydown', e => {
-        if (e.key === 'Enter' && !e.repeat && !e.isComposing && get('.shelf').childElementCount === 1)
-            get('.shelf button').click();
+        if (e.key !== 'Enter' || e.repeat || e.isComposing || !search.value.trim()) return;
+        if (waiting) acceptUnique = true;
+        else if (get('.shelf').childElementCount === 1) get('.shelf button').click();
     });
     on(get('#classic'), 'click', classic);
     on(review, 'click', () => {
         if (!quote || pending) return;
-        get('dialog p').textContent = customer.selectedOptions[0].text + ' · ' + money(quote.total);
+        get('#cash p').textContent = customer.selectedOptions[0].text;
+        const details = get('#cash dl');
+        details.replaceChildren();
+        function row(label, value) {
+            const term = document.createElement('dt');
+            const amount = document.createElement('dd');
+            term.textContent = label;
+            amount.textContent = money(value);
+            details.append(term, amount);
+        }
+        const {items, header} = quote.pricing;
+        for (const line of items) row(line.quantity + ' × ' + line.name, line.total);
+        if (header.salesExtraDiscount) row('Order discount', -header.salesExtraDiscount);
+        if (header.roundOffForDoc) row('Rounding', header.roundOffForDoc);
+        row('Cash due', quote.total);
         get('[role=alert]').textContent = '';
         dialog.showModal();
     });
     on(get('#cancel'), 'click', () => dialog.close());
-    on(dialog, 'cancel', e => { if (pending) e.preventDefault(); });
+    on(dialog, 'cancel', e => { if (pending || uncertain) e.preventDefault(); });
     on(confirm, 'click', async () => {
         if (!quote || pending) return;
         pending = confirm.disabled = get('#cancel').disabled = true;
         try {
             await pay(quote.draft, quote.total, quote.key);
+            uncertain = false;
+            confirm.textContent = 'Confirm cash';
             dialog.close();
             cart.clear();
             lines.replaceChildren();
             customer.value = discount.value = search.value = '';
+            if (findCustomers) {
+                customer.replaceChildren(new Option('Walk-in', ''));
+                get('#choose-customer').textContent = 'Walk-in';
+                get('#choose-customer').setAttribute('aria-label', 'Choose customer');
+            }
             mode(false);
             status.textContent = 'Cash sale recorded';
             shelf();
             search.focus();
         } catch (error) {
-            get('[role=alert]').textContent = error.message;
+            uncertain ||= !!error.uncertain;
+            if (uncertain) confirm.textContent = 'Retry same sale';
+            get('[role=alert]').textContent = uncertain
+                ? 'Payment status unknown. Retry this sale without taking cash again.'
+                : error.message;
         } finally {
-            pending = confirm.disabled = get('#cancel').disabled = false;
+            pending = confirm.disabled = false;
+            get('#cancel').disabled = uncertain;
+            if (dialog.open) confirm.focus();
         }
     });
     on(root, 'keydown', e => {
-        if (dialog.open || e.repeat || e.isComposing) return;
+        if (dialog.open || picker.open || e.repeat || e.isComposing) return;
         const action = shortcuts(e);
         if (!action) return;
         e.preventDefault();
         if (action === 'search') search.focus();
-        if (action === 'customer') customer.focus();
+        if (action === 'customer') findCustomers ? picker.showModal() : customer.focus();
         if (action === 'payment') review.click();
     });
     shelf();
     update();
     search.focus();
     return () => {
-        if (pending || cart.size || customer.value || discount.value) return false;
+        if (pending || picker.open || cart.size || customer.value || discount.value) return false;
         life.abort();
+        clearTimeout(searchTimer);
         root.replaceChildren();
         root.classList.remove('modern-sale');
         return true;

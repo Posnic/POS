@@ -34,7 +34,8 @@
     background: var(--paper);
     border-bottom: var(--edge);
 }
-.modern-sale strong { font-size: 1.25em; padding-inline-end: 22px; border-inline-end: var(--edge); }
+.modern-sale strong { font-size: 1.25em; }
+.modern-sale header strong { padding-inline-end: 22px; border-inline-end: var(--edge); }
 .modern-sale header span { margin-inline-end: auto; margin-inline-start: 12px; }
 .modern-sale :is(section, aside) { padding: 22px; display: flex; flex-direction: column; gap: 16px; overflow: auto; }
 .modern-sale aside { background: var(--paper); border-inline-start: var(--edge); }
@@ -83,3 +84,37 @@
 @supports (color: contrast-color(red)) {
     .modern-sale .primary { color: contrast-color(var(--accent)); }
 }
+.modern-sale dialog { width: min(420px, 95vw); }
+.modern-sale dialog h2 { margin: 0; }
+.modern-sale dialog p { margin: 4px 0 20px; }
+.modern-sale dialog dl {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 12px 0;
+    max-height: 46dvh;
+    overflow: auto;
+}
+.modern-sale dialog dt { overflow-wrap: anywhere; }
+.modern-sale dialog dd { text-align: end; margin: 0; padding-inline-start: 10px; }
+.modern-sale dialog :is(dt, dd):nth-last-child(-n+2) {
+    border-top: var(--edge);
+    padding-block: 12px;
+    font-size: 1.25em;
+    font-weight: 700;
+}
+.modern-sale dialog footer { display: flex; flex-wrap: wrap; gap: 14px; }
+.modern-sale dialog footer .primary { flex: 1; }
+.modern-sale #customer-picker div { display: grid; gap: 8px; max-height: 42dvh; overflow: auto; padding: 6px; }
+.modern-sale #customer-picker label { margin-block: 16px; }
+.modern-sale .invite {
+    grid-area: 1 / 1 / -1 / -1;
+    margin: auto;
+    max-width: 430px;
+    background: var(--paper);
+    border: var(--edge);
+    border-radius: 16px;
+    padding: 32px;
+}
+.modern-sale .invite p { margin: 0; }
+.modern-sale .invite summary { padding-block: 12px; cursor: pointer; }
+.modern-sale #cash [role=alert]:not(:empty) { margin-bottom: 18px; }
