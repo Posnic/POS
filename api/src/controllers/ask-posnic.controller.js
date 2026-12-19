@@ -1142,11 +1142,11 @@ class AskPosnicController {
           return res.status(400).json({type:'error',message:'Review the customer group before setting prices.'});
         op.groupId=req.body.pricing_group_id;
       }
-      if(!op && req.body.conversation_id && /^(?:sku|item|product|sizes?|colou?rs?)\s/i.test(question)){
+      if(!op && req.body.conversation_id && /^(?:(?:sku|item|product)\s|(?:sizes?|colou?rs?)[\s:])/i.test(question)){
         const last=priorAnswer||await platform.previousAnswer(req,req.body.conversation_id);
         const draft=last?.pendingVariants;
         if(draft && last.catalog_branch===String(req.tenantContext.branchId)){
-          const options=/^(?:sizes?|colou?rs?)\s/i.test(question);
+          const options=/^(?:sizes?|colou?rs?)[\s:]/i.test(question);
           const source=draft.target?(draft.sku?'SKU ':'')+draft.target:'this product';
           const next=catalog.parse('Create variants for '+(options?source+'; ':'')+question);
           if(next?.kind==='variants'){

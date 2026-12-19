@@ -47126,3 +47126,113 @@ async function androidCheckout(dir){
   assert.deepEqual([audit.event,String(audit.actor_user_id),audit.entity_id,audit.amount],['assist_checkout',String(owner),String(bill._id),301.5]);
   assert.equal('assist-cash-'+audit.details.checkout_review_id,bill.billing_transaction_id);
 }
+
+test('variant wording retains every requested axis before approval',async()=>{
+  await item('TS01',{name:'Linen Shirt'});
+  const cases=[
+    ['Create variants for SKU TS01 sizes:S,M colors:Red,Blue'],
+    ['Add variants for SKU TS01 in sizes S & M and colours Red & Blue'],
+    ['Make variants for SKU TS01 with sizes S, M, and colours Red, Blue'],
+    ['Create variants for SKU TS01','Sizes: S/M; colours: Red/Blue'],
+    ['Add sizes and colors for SKU TS01','Colors:Red, Blue and sizes:S,M'],
+    ['Create variants for SKU TS01 in sizes S, M & colors Red and Blue'],
+    ['Create variants for SKU TS01; sizes: S, M; colours: Red, Blue']
+  ];
+  const records=[];
+  for(const prompts of cases){
+    let data;
+    const log=[];
+    for(const question of prompts){
+      try{
+        data=await post('ask',{question,conversation_id:data?.conversation_id});
+        log.push({question,answer:data.answer,rows:data.presentation?.rows});
+      }catch(error){log.push({question,error:error.message});}
+    }
+    records.push(log);
+  }
+  assert.equal(await db.collection('items').countDocuments(scope),1);
+  if(process.env.ASSIST_AXIS_PROOF)fs.writeFileSync(process.env.ASSIST_AXIS_PROOF,JSON.stringify(records,null,2));
+  for(const log of records)assert.deepEqual(log.at(-1).rows?.map(row=>row[0]),['S / Red','S / Blue','M / Red','M / Blue']);
+});
+if(process.env.ASSIST_FAMILY_TRIAL)test('sealed product trial follows variant prices, stock and visibility',async()=>{
+  const folder=process.env.ASSIST_FAMILY_TRIAL;
+  const source=fs.readFileSync(path.join(folder,'inputs.json'));
+  const seal=crypto.createHash('sha256').update(source).digest('hex');
+  assert.equal(seal,process.env.ASSIST_SEAL);
+  const {build,cases}=JSON.parse(source);
+  assert.equal(build,process.env.ASSIST_BUILD);
+  const file=path.join(folder,'records.jsonl');
+  fs.writeFileSync(file,'',{flag:'wx'});
+  const users=db.collection('users');
+  const template=await users.findOne({_id:owner});
+  const items=db.collection('items');
+  for(const c of cases){
+    const actor=new ObjectId(),bearer=jwt.sign({id:String(actor)},secret,{expiresIn:'1h'});
+    await users.insertOne({...template,_id:actor});
+    const source=await item(c.sku,{name:c.name,selling_price:c.price,available_quantity:c.stock});
+    const remote=await item(c.sku,{name:c.name,branch_id:otherBranch});
+    const original=await items.find({_id:{$in:[source,remote]}}).sort({_id:1}).toArray();
+    const snapshot=async()=>{
+      assert.deepEqual(await items.find({_id:{$in:[source,remote]}}).sort({_id:1}).toArray(),original);
+      const rows=await items.find({variant_parent_name:c.name}).sort({_id:1}).toArray();
+      return rows.map(r=>({id:r._id,group:r.variant_group_id,sku:r.itemid,value:r.variant_value,price:r.selling_price,
+        active:r.available_for_sale!==false,stock:r.available_quantity,history:(r.availability_history||[]).map(h=>[h.from,h.to]),
+        scoped:String(r.branch_id)===String(branch)&&String(r.license)===String(scope.license)}));
+    };
+    const steps=[];
+    async function perform(prompts){
+      const before=await snapshot();
+      let review;
+      const responses=[];
+      for(const question of prompts){
+        review=await post('ask',{question,conversation_id:review?.conversation_id},{bearer});
+        responses.push({question,answer:review.answer,rows:review.presentation?.rows});
+        assert.deepEqual(await snapshot(),before);
+      }
+      assert.ok(review.proposal,review.answer);
+      const route='reviews/'+review.proposal+'/confirm';
+      const saved=await post(route,{},{bearer});
+      const after=await snapshot();
+      assert.deepEqual(await post(route,{},{bearer}),saved);
+      assert.deepEqual(await snapshot(),after);
+      steps.push({before,responses,route,saved,after});
+      return after;
+    }
+    const variants=await perform(c.prompts);
+    const target=variants[c.index];
+    await perform(['Edit SKU '+target.sku+' to Rs'+c.next]);
+    await perform(['Stop selling SKU '+target.sku]);
+    await perform(['Put SKU '+target.sku+' back on sale']);
+    const history=(await call('/api/items/priceHistory/'+target.id,{bearer})).map(h=>[h.item_id,h.old_value,h.new_value,h.changed_by_id]);
+    fs.appendFileSync(file,JSON.stringify({id:c.id,actor,build,seal,steps,history})+'\n');
+  }
+});
+if(process.env.ASSIST_AXIS_UI)for(const width of [320,390,768,1440])
+test('variant options across turns reach a saved family at '+width,async t=>{
+  const dir=process.env.ASSIST_AXIS_UI;
+  await item('TS01',{name:'Linen Shirt'});
+  const question='Create variants for SKU TS01';
+  const {page,panel,audit}=await openReviewWidget(t,width,dir,question,false);
+  await page.waitForFunction(()=>document.querySelector('#ai-assist-chat').innerText.includes('Which product and options'));
+  await page.type('#ai-assist-chat textarea','Sizes: S/M; colours: Red/Blue');
+  await page.keyboard.press('Enter');
+  const button='button[data-pending-change]';
+  await page.waitForSelector(button,{visible:true});
+  assert.equal(await db.collection('items').countDocuments(scope),1);
+  await audit('family-review');
+  await panel.screenshot({path:path.join(dir,'Family-'+width+'-review.png')});
+  await page.$eval(button,el=>el.scrollIntoView({block:'end',behavior:'instant'}));
+  assert.ok(await page.$eval(button,el=>{
+    const box=el.getBoundingClientRect();
+    return el.contains(document.elementFromPoint(box.x+box.width/2,box.y+box.height/2));
+  }));
+  await panel.screenshot({path:path.join(dir,'Family-'+width+'-approval.png')});
+  await page.click(button);
+  await page.waitForFunction(()=>document.querySelector('#ai-assist-chat').innerText.includes('Created 4 variants'));
+  await audit('family-saved');
+  await panel.screenshot({path:path.join(dir,'Family-'+width+'-saved.png')});
+  const variants=await db.collection('items').find({...scope,variant_parent_name:'Linen Shirt'}).sort({_id:1}).toArray();
+  const rows=variants.map(v=>[v.variant_value,v.selling_price,v.available_quantity]);
+  assert.deepEqual(rows,['S / Red','S / Blue','M / Red','M / Blue'].map(v=>[v,50,0]));
+  fs.writeFileSync(path.join(dir,'Family-'+width+'.json'),JSON.stringify({width,question,rows}));
+});

@@ -9,17 +9,19 @@ const {policy}=require('../utils/currency');
 function parse(text) {
   const command=/^(?:(?:please|can you|could you|would you)\s+)*(?:create|add|make|set up)\s+(?:different\s+)?(?:variants?|variations?|sizes?(?:\s+(?:and|&)\s+colou?rs?)?|colou?rs?(?:\s+(?:and|&)\s+sizes?)?)(?:\s+(?:for|of|to)\s+(.+?))?[.!?]?$/i.exec(text.trim());
   if(!command)return null;
-  const parts=(command[1]||'').split(/\s*(?:;|,|\bin\b|\bwith\b|\band\b|\s)\s*(?=(?:sizes?|colou?rs?)\b\s*:?\s+)/i);
+  // Split before an axis label first so a conjunction between axes
+  // never becomes an option or an empty entry in the previous list.
+  const parts=(command[1]||'').split(/\s*(?:[;,]\s*(?:and\b|&)?|\bin\b|\bwith\b|\band\b|&|\s)\s*(?=(?:sizes?|colou?rs?)\b(?:\s*:|\s+))/i);
   let target=parts.shift().trim();
   const sku=/^sku\s+/i.test(target);
   if(/^(?:this|that|the last) (?:product|item)$/i.test(target))target='';
   const op={kind:'variants',target:target.replace(/^(?:sku|product|item)\s+/i,''),sku};
   for(const part of parts){
-    const m=/^(sizes?|colou?rs?)\s*:?\s+(.+)$/i.exec(part);
+    const m=/^(sizes?|colou?rs?)(?:\s*:\s*|\s+)(.+)$/i.exec(part);
     if(!m)return null;
     const key=/^s/i.test(m[1])?'sizes':'colours';
     if(op[key])return null;
-    op[key]=m[2].replace(/\s+and$/i,'').split(/\s*(?:,|\band\b|\/)\s*/i).map(v=>v.trim());
+    op[key]=m[2].split(/\s*(?:,\s*(?:and\b|&)?|\band\b|&|\/)\s*/i).map(v=>v.trim());
   }
   return op;
 }
