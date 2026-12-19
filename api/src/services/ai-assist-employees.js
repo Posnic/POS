@@ -43,7 +43,7 @@ function salesRequest(question) {
   return name &&
     /^[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N} ._@+'’-]{0,99}$/u.test(name) &&
     !/^(?:we|i|the shop|this outlet|day|hour|week|month|year|outlet|branch|employee|cashier|payment method|item|product|customer|category|staff|date)$/i.test(
-      name
+      name.replace(/\s+(?:(?:from|between|on)\s+)?\d{4}-\d{2}-\d{2}\b.*$/i, '')
     )
     ? { name, filters: text.slice(0, start) + text.slice(end) }
     : null;

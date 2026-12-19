@@ -3279,3 +3279,102 @@ if(process.env.ASSIST_CHART_TRIAL)test('chart geometry from captured API series 
     await page.close();
   }
 });
+
+test('comparison controls follow selected dates and category ranks without losing source rows',async t=>{
+  const browser=await puppeteer.launch({pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN});
+  t.after(()=>browser.close());
+  const trends=require(path.join(root,'api/src/services/ask-posnic-trends.service'));
+  const results=[];
+  for(const [width,axis] of [[320,'day'],[390,'hour'],[768,'day'],[1440,'hour']]){
+    const {page,ask}=await presentationFixture(browser,{width,height:960});
+    const rows=[0,2,5].map((n,i)=>({label:axis==='day'?'2026-04-0'+(n+1):'1'+n+':00',amount:[0,25.25,30.30][i],transactions:i+1,digits:2,currency:'INR'}));
+    const report={intent:axis==='day'?'daily_sales':'hourly_sales',...trends.answer(rows,axis,'week','UTC')};
+    const question='Show sales by '+axis;
+    await ask(question,report);
+    const card=await page.waitForSelector('.assist-business-report');
+    const modes=await card.$$eval('[data-display]',els=>els.map(e=>e.dataset.display));
+    const result={width,question,modes};
+    results.push(result);
+    if(!modes.includes('compare'))continue;
+    const open=async()=>{
+      await card.$eval('[data-display=compare]',b=>b.focus());
+      await page.keyboard.press('Enter');
+    };
+    await open();
+    const answer=()=>card.$eval('.assist-pair-result',el=>el.innerText);
+    result.initial=await answer();
+    assert.match(result.initial,/5\.05/);
+    assert.match(result.initial,/20\.00%/);
+    const selectors=await card.$$('.assist-pair select');
+    await selectors[0].select('0');
+    result.zero=await answer();
+    assert.doesNotMatch(result.zero,/%|NaN|Infinity/);
+    await card.$eval('.assist-pair-swap',b=>b.click());
+    result.swapped=await answer();
+    assert.match(result.swapped,/100\.00%/);
+    await card.$eval('.assist-pair-source',b=>b.click());
+    result.selected=await card.$eval('tr.assist-selected-row',tr=>tr.cells[0].textContent);
+    assert.equal(result.selected,rows[2].label);
+    await open();
+    assert.equal(await answer(),result.swapped);
+    for(const [title,options] of [['Incomplete',{warning:'Partial'}],['Duplicates',{rows:[['Tea',20],['Tea',10]]}],['Invalid',{ranking:{count:2,total:29,start:0}}]]){
+      const view={version:1,title,currency:'INR',currencyDigits:2,currencyColumn:1,chartColumn:1,columns:['Category','Sales (INR)'],
+        rows:[['Tea',20],['Bread',10]],ranking:{count:2,total:30,start:0},...options};
+      await ask(title,{intent:'category_performance',answer:title,presentation:view});
+      assert.equal(await (await page.$$('.assist-business-report')).at(-1).$('[data-display=compare]'),null);
+    }
+    await page.close();
+  }
+  if(process.env.ASSIST_PAIR_CHECK)require('fs').writeFileSync(process.env.ASSIST_PAIR_CHECK,JSON.stringify(results,null,2));
+  assert.ok(results.every(r=>r.modes.includes('compare')));
+});
+
+if(process.env.ASSIST_PAIR_TRIAL)test('pair controls from captured API reports retain row identity',async t=>{
+  const fs=require('fs'),dir=process.env.ASSIST_PAIR_TRIAL;
+  const cases=JSON.parse(fs.readFileSync(path.join(dir,'inputs.json'))).cases;
+  const records=fs.readFileSync(path.join(dir,'records.jsonl'),'utf8').trim().split('\n').map(s=>JSON.parse(s));
+  const browser=await puppeteer.launch({pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN});
+  t.after(()=>browser.close());
+  const log=path.join(dir,'pairs.jsonl');
+  fs.writeFileSync(log,'',{flag:'wx'});
+  for(const c of cases){
+    const {page,ask}=await presentationFixture(browser,{width:c.width,height:980});
+    const {report,seal,id}=records[c.id-1];
+    assert.equal(id,c.id);
+    await ask(c.question,report);
+    const card=await page.waitForSelector('.assist-business-report');
+
+    const indices=c.pair.map(tick=>{
+      const label=c.axis==='category'?c.sales.find(b=>b.tick===tick).name:c.axis==='hour'?String(tick).padStart(2,'0')+':00':new Date(Date.parse(c.start)+tick*86400000).toISOString().slice(0,10);
+      return report.presentation.rows.findIndex(r=>r[0]===label);
+    });
+    assert.ok(indices.every(i=>i>=0));
+    await card.$eval('.assist-open-report',b=>b.click());
+    await page.waitForSelector('dialog.assist-report-workspace[open]',{visible:true});
+    const open=()=>card.$eval('[data-display=compare]',b=>b.click());
+    const swap=()=>card.$eval('.assist-pair-swap',b=>b.click());
+    await open();
+    const selectors=await card.$$('.assist-pair select');
+    if(await selectors[1].evaluate(e=>Number(e.value))===indices[0])await swap();
+    for(const [side,i] of indices.entries())await selectors[side].select(String(i));
+    const read=()=>card.evaluate(el=>({labels:[...el.querySelectorAll('.assist-pair select')].map(s=>s.selectedOptions[0].textContent),
+      amounts:[...el.querySelectorAll('.assist-pair-source')].map(b=>b.textContent),result:[...el.querySelector('.assist-pair-result').children].map(e=>e.textContent),overflow:el.scrollWidth-el.clientWidth}));
+    const selected=await read();
+    await card.$eval('.assist-pair',el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+    const file='pair-'+id+'.png';
+    await page.screenshot({path:path.join(dir,file)});
+    await swap();
+    const swapped=await read();
+    async function row(){
+      await card.$eval('.assist-pair-source',b=>b.click());
+      return card.$eval('tr.assist-selected-row',tr=>[...tr.cells].map(c=>c.textContent));
+    }
+    const tableB=await row();
+    await open();
+    const restored=await read();
+    await swap();
+    const tableA=await row();
+    fs.appendFileSync(log,JSON.stringify({id,seal,file,selected,swapped,restored,tableA,tableB})+'\n');
+    await page.close();
+  }
+});

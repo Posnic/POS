@@ -1347,6 +1347,67 @@ $(function () {
         $('<small>').text('Darker cells mean more checkouts. A dash means no recorded checkouts.'+
             (peak>99?' Select a dot for the exact count above 99.':'')).appendTo(area);
     }
+    // A pair belongs to one verified currency series. Retain source indices
+    // across redraws so ties and paginated tables open the exact observation.
+    function comparisonRows(view,series,ranking) {
+        const {rows,currencyDigits:digits}=view;
+        if(!series && !(ranking && view.ranking.count===rows.length && !view.warning))return;
+        if(view.chartColumn!==1 || view.currencyColumn!==1 || rows.length<2 ||
+           !Number.isInteger(digits) || digits<0 || digits>4 ||
+           new Set(rows.map(r=>r[0])).size!==rows.length)return;
+        const scale=10**digits;
+        const amounts=rows.map(r=>Math.round(r[1]*scale));
+        if(amounts.some((n,i)=>!Number.isSafeInteger(n) || n<0 || n/scale!==rows[i][1]))return;
+        return amounts.map(n=>BigInt(n));
+    }
+    function drawPair(pane,view,amounts,pair,openRow) {
+        const title=view.columns[1],digits=view.currencyDigits;
+        const box=$('<div class="assist-pair">').appendTo(pane);
+        const fmt=new Intl.NumberFormat(reportLocale(),{minimumFractionDigits:digits,maximumFractionDigits:digits});
+        const money=n=>fmt.format(Number(n)/10**digits);
+        const labels=['A','B'];
+        const fields=labels.map((letter,side)=>{
+            const line=$('<div class="assist-pair-line">').appendTo(box);
+            const label=$('<label>').appendTo(line);
+            $('<span>').text(letter).appendTo(label);
+            const picker=$('<select>').attr('aria-label',view.columns[0]+' '+letter).appendTo(label);
+            view.rows.forEach(([name],i)=>$('<option>').val(i).text(name).appendTo(picker));
+            const source=$('<button type="button" class="assist-inline-action assist-pair-source">')
+                .appendTo(line).on('click',()=>openRow(pair[side]));
+            picker.on('change',function(){
+                const i=Number(this.value);
+                if(Number.isInteger(i) && i>=0 && i<amounts.length && i!==pair[1-side])pair[side]=i;
+                refresh();
+            });
+            return {picker,source};
+        });
+        const result=$('<div class="assist-pair-result" role="status" aria-atomic="true">').appendTo(box);
+        $('<button type="button" class="assist-inline-action assist-pair-swap">')
+            .text('A ⇄ B').attr('aria-label','Swap A and B').appendTo(box)
+            .on('click',()=>{pair.reverse();refresh();});
+        function refresh(){
+            fields.forEach(({picker,source},side)=>{
+                const i=pair[side];
+                picker.val(i).children().prop('disabled',false).eq(pair[1-side]).prop('disabled',true);
+                const value=money(amounts[i]);
+                source.text(value+' ›').attr('aria-label',i18n.t('lang_view_in_table','View in table')+' · '+view.rows[i][0]+' · '+value);
+            });
+            const [a,b]=pair.map(i=>amounts[i]);
+            const delta=b-a,sign=delta>0n?'+':delta<0n?'−':'';
+            const absolute=delta<0n?-delta:delta;
+            result.empty();
+            if(view.ranking)pair.forEach((index,side)=>{
+                $('<div class="assist-pair-name">').text(labels[side]+' · '+view.rows[index][0]).appendTo(result);
+            });
+            $('<span>').text(title+' · B − A').appendTo(result);
+            $('<strong>').text(sign+money(absolute)).appendTo(result);
+            if(a){
+                const pct=(absolute*10000n+a/2n)/a;
+                $('<span>').text((pct?sign:'')+String(pct/100n)+'.'+String(pct%100n).padStart(2,'0')+'%').appendTo(result);
+            }
+        }
+        refresh();
+    }
     function rankedShares(view,views,index) {
         const meta=view.ranking, digits=view.currencyDigits;
         if(meta?.start!==0 || !Number.isSafeInteger(meta.count) || meta.count<2 ||
@@ -2258,6 +2319,8 @@ $(function () {
             alternateSeries={...view,columns:[...view.columns,labels.average],
                 rows:view.rows.map((row,i)=>[...row,averages[i]])};
         }
+        const comparable=comparisonRows(view,averages,ranking);
+        let pair;
         const canShade=ticks && !view.projection && view.rows.every(row=>row[index]>=0) &&
             ticks.some((tick,i)=>i>0 && tick===ticks[i-1]+1 && (view.rows[i][index]>0 || view.rows[i-1][index]>0));
         const x=view.scatterColumn;
@@ -2305,6 +2368,13 @@ $(function () {
                 return;
             }
             controls.children().each(function () { $(this).attr('aria-pressed', $(this).data('chart') === chart); });
+            if(chart==='compare' && comparable){
+                if(!pair)pair=ranking ? [0,1] : [view.rows.length-2,view.rows.length-1];
+                return drawPair(pane,view,comparable,pair,i=>{
+                    if(averages)pane.data('trendSelection',i);
+                    inspectReportRow(i);
+                });
+            }
             if(chart==='grouped')return drawGrouped(pane,view);
             if(chart==='calendar')return drawCalendar(pane,view,index,calendar,inspectReportRow);
             if(chart==='pareto')return drawPareto(pane,view,ranking);
@@ -2543,12 +2613,18 @@ $(function () {
             if(bridge) modes.push(['Waterfall','waterfall']);
             if(hourly) modes.push(['Heatmap','hourly'],['Weekdays','weekdays']);
             if(calendar) modes.push(['Calendar','calendar']);
+            if(comparable)modes.push([i18n.t('lang_compare','Compare'),'compare']);
             modes.push([i18n.t('lang_table','Table'),false]);
             for (const [label, chart] of modes) {
                 const display=chart===true?'chart':chart===false?'table':chart;
                 $('<button type="button">').text(label).attr('data-display',display).data('chart',chart)
                     .appendTo(controls).on('click',()=>{
                         const sourceRow=pane.data('sourceRow');
+                        if(chart==='compare' && comparable){
+                            const i=ranking ? sourceRow : pane.data('trendSelection');
+                            if(Number.isInteger(i) && i>=0 && i<view.rows.length && !pair?.includes(i))
+                                pair=ranking ? [i,i===0?1:0] : [i===0?1:i-1,i];
+                        }
                         if(chart===false && Number.isInteger(sourceRow) && matches.includes(sourceRow))
                             return inspectReportRow(sourceRow);
                         if(chart===false && pane.find('.assist-stack-list').length)
