@@ -2031,6 +2031,30 @@ receivingSchema.statics.receivingInsertUpdate = async function (data, id) {
     const itemsCollection = await baseModel.getCollection('items');
     const taxCollection = await baseModel.getCollection('grouptax');
 
+    // Resolve linked costs on the server. Neither a client-supplied price nor
+    // today's catalog cost is evidence of the supplier price on the order.
+    let orderedCosts;
+    const wall = { license: new ObjectId(license), branch_id: new ObjectId(currentBranch) };
+    const prior = id && await collection.findOne({ _id: new ObjectId(id), ...wall },
+      { projection: { source_po_id: 1, supplier_id: 1 } });
+    const source = prior?.source_po_id || data.source_po_id;
+    if (source) {
+      const invalid = { status: false, data: null, message: 'Check the linked purchase order, supplier and items.' };
+      if (!ObjectId.isValid(String(source)) || (data.source_po_id && String(data.source_po_id)!==String(source))) return invalid;
+      const orders = await baseModel.getCollection('purchase_orders');
+      const order = await orders.findOne({ _id: new ObjectId(String(source)), ...wall });
+      const supplier = data.supplier_id==='[object Object]' ? prior?.supplier_id : data.supplier_id?.$oid || data.supplier_id;
+      if (!order || order.status==='cancelled' || !order.supplier_id || String(order.supplier_id)!==String(supplier)) return invalid;
+      orderedCosts = new Map();
+      for (const line of order.items || []) {
+        const key = String(line.item_id);
+        if (!Number.isFinite(line.unit_cost) || line.unit_cost < 0 ||
+            (orderedCosts.has(key) && orderedCosts.get(key)!==line.unit_cost)) return invalid;
+        orderedCosts.set(key, line.unit_cost);
+      }
+      if (items.some(line=>!orderedCosts.has(String(line.item_id)))) return invalid;
+    }
+
     // Process each item
     for (const item of items) {
       let itemId = item.item_id;
@@ -2072,7 +2096,10 @@ receivingSchema.statics.receivingInsertUpdate = async function (data, id) {
 
       const itemQuantity = parseFloat(item.item_quantity) || 0;
 
-      const itemAmount = (itemDoc.company_price || 0) * itemQuantity;
+      const unitCost = orderedCosts ? orderedCosts.get(String(itemId)) : Number(itemDoc.company_price || 0);
+      const itemAmount = orderedCosts
+        ? require('../utils/purchase-order-amount').lineCents(itemQuantity, unitCost) / 100
+        : unitCost * itemQuantity;
 
       // Handle tax
       let itemTax, taxFields, taxName;
@@ -2149,8 +2176,8 @@ receivingSchema.statics.receivingInsertUpdate = async function (data, id) {
         itemDiscountAmountTotalCalculation = itemAmount;
         totalData.push({ total_Amount: itemDiscountAmountTotalCalculation });
 
-        const taxPrice = ((itemDoc.company_price || 0) * itemTax) / (100 + itemTax);
-        const taxItemPrice = (itemDoc.company_price || 0) - taxPrice;
+        const taxPrice = (unitCost * itemTax) / (100 + itemTax);
+        const taxItemPrice = unitCost - taxPrice;
         const taxDiscountMultiple = taxItemPrice * itemQuantity;
         const taxQuantityMultiple = taxDiscountMultiple;
         itemSubTaxTotalCalculation = (taxQuantityMultiple / 100) * itemTax;
@@ -2192,7 +2219,7 @@ receivingSchema.statics.receivingInsertUpdate = async function (data, id) {
       receivingItems.push({
         item_name: itemDoc.name,
         item_sku: itemDoc.itemid,
-        item_price: parseFloat(itemDoc.company_price || 0),
+        item_price: unitCost,
         item_quantity: parseFloat(itemQuantity),
         item_unit: item.item_unit || 'qty',
         item_id: item.item_id,

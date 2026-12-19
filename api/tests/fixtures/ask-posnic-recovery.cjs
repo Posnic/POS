@@ -57,12 +57,18 @@ test('stopped worker recovery cannot certify a purchase with a changed line amou
   const filter={_id:new ObjectId(draft.id)};
   await db.collection('ask_posnic_action_drafts').updateOne(filter,{$set:{status:'executing',execution_owner:stopped}});
   const orders=db.collection('purchase_orders');
-  const record=await identity.insertOnce(orders,{license,branch_id:branch,po_id:'PO-01',
+  const record=await identity.insertOnce(orders,{license,branch_id:branch,po_id:'PO-01',status:'draft',
     supplier_name:'Market',total:12,grand_total:12,additional_total:0,additional_costs:[],
     items:[{item_id:product,qty_ordered:3,unit_cost:4,line_total:11}]},{askPosnicAction:{id:draft.id,step:0}});
   const preview=()=>recovery.recoverAction(db,context,draft.id,{...options,apply:false});
   assert.equal((await preview()).status,'needs_review');
   await orders.updateOne({_id:record.insertedId},{$set:{'items.0.line_total':12}});
+  assert.equal((await preview()).status,'completed');
+  for(const status of ['cancelled','closed']){
+    await orders.updateOne({_id:record.insertedId},{$set:{status,'items.0.qty_received':1}});
+    assert.equal((await preview()).status,'needs_review');
+  }
+  await orders.updateOne({_id:record.insertedId},{$set:{'items.0.qty_received':3}});
   assert.equal((await preview()).status,'completed');
   await orders.updateOne({_id:record.insertedId},{$set:{'items.0.unit_cost':6,'items.0.qty_ordered':2}});
   const result=await recovery.recoverAction(db,context,draft.id,options);

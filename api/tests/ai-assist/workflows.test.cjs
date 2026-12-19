@@ -12588,6 +12588,27 @@ test('spoken purchase baskets preserve numbered catalog items, separate costs an
   assert.match(finished.answer,/2 × 25 g Gum at 2.5 each/);
 });
 
+test('linked receiving follows approved PO costs across catalog changes and quantity edits',async()=>{
+  const supplier=new ObjectId();
+  const id=await item('PO-COST',{supplier_id:supplier,supplier_name:'Tea supplier',company_price:25,tax_type:'exclusive',tax:0});
+  const review=await ask('Buy 5 PO-COST @ 17');
+  const saved=await post('actions/confirm',{token:review.purchase_review});
+  const source=saved.output.purchase_orders[0].id;
+  await call('/api/purchaseorders/'+source+'/transition',{method:'POST',body:{action:'order'}});
+  const line={item_id:String(id),item_quantity:2,item_price:99,item_tax:0};
+  const body={supplier_id:String(supplier),supplier_name:'Tea supplier',status:'Open',items:[line]};
+  const receipt=await call('/api/receivings',{method:'POST',body:{...body,source_po_id:source}});
+  const read=()=>db.collection('receivings').findOne({_id:new ObjectId(receipt.receiving_id)});
+  const original=await read();
+  assert.equal(original.items[0].item_price,17);
+  assert.equal(original.total_amount,34);
+  await db.collection('items').updateOne({_id:id},{$set:{company_price:31}});
+  await call('/api/receivings/'+receipt.receiving_id,{method:'PUT',body:{...body,items:[{...line,item_quantity:3}]}});
+  assert.equal((await read()).total_amount,51);
+  const standalone=await call('/api/receivings',{method:'POST',body});
+  assert.equal((await db.collection('receivings').findOne({_id:new ObjectId(standalone.receiving_id)})).total_amount,62);
+});
+
 test('a purchase order tracks actual partial deliveries against the supplier invoice', async () => {
   const supplier = new ObjectId();
   const sku = await item('TEA-SUPPLY',{supplier_id:supplier,supplier_name:'Town Supply',company_price:12.5});
@@ -15407,6 +15428,142 @@ test('purchase recovery timeline verifies both supplier steps at '+width,async t
   const links=await page.$$eval('.assist-feed a[href^="#/purchaseorders/"]',els=>els.map(e=>e.getAttribute('href')));
   assert.deepEqual(links,(await orders.find(scope).sort({ask_posnic_step:1}).toArray()).map(o=>'#/purchaseorders/'+o._id));
   fs.writeFileSync(path.join(dir,'Recovery-'+width+'.json'),JSON.stringify({width,question,before,stages,remaining,calls,links},null,2));
+});
+
+if(process.env.ASSIST_BATCH_TRIAL)test('sealed batch trial reconciles interrupted supplier orders',async()=>{
+  const folder=process.env.ASSIST_BATCH_TRIAL;
+  const source=fs.readFileSync(path.join(folder,'inputs.json'));
+  const seal=crypto.createHash('sha256').update(source).digest('hex');
+  assert.equal(seal,process.env.ASSIST_SEAL);
+  const {build,cases}=JSON.parse(source);
+  assert.equal(build,process.env.ASSIST_BUILD);
+  const file=path.join(folder,'records.jsonl');
+  fs.writeFileSync(file,'',{flag:'wx'});
+  const users=db.collection('users');
+  const template=await users.findOne({_id:owner});
+  await db.collection('branches').updateOne({_id:branch},{$set:{stock_management:true,stock_management_log:true}});
+  const orders=db.collection('purchase_orders');
+  if(!await db.listCollections({name:'purchase_orders'}).hasNext())await db.createCollection('purchase_orders');
+  await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$addToSet:{allowed_actions:'purchase_order'}},{upsert:true});
+  for(const c of cases){
+    const actor=new ObjectId(),bearer=jwt.sign({id:String(actor)},secret,{expiresIn:'1h'});
+    await users.insertOne({...template,_id:actor});
+    const suppliers=c.lines.map(()=>new ObjectId());
+    const ids=await Promise.all(c.lines.map((line,i)=>item(line.sku,{supplier_id:suppliers[i],supplier_name:line.supplier,
+      name:line.name,available_quantity:line.stock})));
+    const initial=await post('ask',{question:c.question},{bearer});
+    const id=initial.purchase_action_id,route='actions/'+id;
+    assert.ok(id,initial.answer);
+    const status=()=>call(assistant+route,{bearer});
+    const snapshot=async()=>({
+      orders:(await orders.find({...scope,ask_posnic_action_id:id}).sort({ask_posnic_step:1}).toArray()).map(o=>({
+        id:o._id,step:o.ask_posnic_step,supplier:o.supplier_name,po:o.po_id,status:o.status,total:o.grand_total,
+        lines:o.items.map(l=>[l.item_id,l.qty_ordered,l.unit_cost,l.line_total,l.qty_received])})),
+      stock:await Promise.all(ids.map(async _id=>(await db.collection('items').findOne({_id})).available_quantity)),
+      movements:(await db.collection('stocklogs').find({view_item_id:{$in:ids}}).toArray()).map(l=>[
+        l.view_item_id,l.process,l.opening_balance,l.item_quantity,l.closing_balance]),
+      receipts:(await db.collection('receivings').find({...scope,'items.item_id':{$in:[...ids,...ids.map(String)]}}).toArray()).map(d=>[
+        d.source_po_id,d.receiving_status,d.items[0].qty_received,d.total_amount]),
+      payments:await db.collection('transaction').countDocuments(),
+      audit:await db.collection('ask_posnic_audit').countDocuments({event:'action_confirmed','detail.draft_id':id})
+    });
+    const before=await snapshot();
+    const confirm=(token,status=200)=>post('actions/confirm',{token},{bearer,status});
+    async function interrupt(token,step){
+      await db.command({collMod:'purchase_orders',validator:{ask_posnic_step:{$ne:step}}});
+      try{await confirm(token,400);}
+      finally{await db.command({collMod:'purchase_orders',validator:{}});}
+    }
+    await interrupt(initial.purchase_review,c.step);
+    const partial=await status(),interrupted=await snapshot();
+    const first=partial.saved[0]?.id;
+    const resume=(status=201)=>post(route+'/resume',{},{bearer,status});
+    const transition=action=>call('/api/purchaseorders/'+first+'/transition',{method:'POST',body:{action},bearer});
+    const reviews=[];
+    async function review(){
+      const data=await resume();
+      reviews.push(data.payload.orders.map(o=>o.supplier_name));
+      return data.token;
+    }
+    if(c.group==='delete')await call('/api/purchaseorders/'+first,{method:'DELETE',bearer});
+    if(c.group==='cancel')await transition('cancel_remaining');
+    if(['ordered','received','short'].includes(c.group))await transition('order');
+    if(['received','short'].includes(c.group)){
+      const line=c.lines[0];
+      const invoice=await call('/api/receivings',{method:'POST',bearer,body:{supplier_id:String(suppliers[0]),
+        supplier_name:line.supplier,source_po_id:first,status:'Open',items:[{item_id:String(ids[0]),
+          item_quantity:line.qty-(c.group==='short'?1:0),item_tax:0,item_price:line.cost}]}});
+      await call('/api/receivings/'+invoice.receiving_id+'/receive',{method:'POST',body:{all:true},bearer});
+      if(c.group==='short')await transition('cancel_remaining');
+    }
+    let approval;
+    if(c.group==='lateCancel'){
+      approval=await review();
+      await transition('cancel_remaining');
+    }
+    const prior=await snapshot();
+    if(['delete','cancel','short','lateCancel'].includes(c.group)){
+      if(approval)await confirm(approval,400);
+      await resume(400);
+    }else{
+      approval=await review();
+      if(c.group==='rotate'){
+        const old=approval;
+        approval=await review();
+        await confirm(old,400);
+      }
+      if(c.group==='twice'){
+        await interrupt(approval,c.step+1);
+        approval=await review();
+      }
+      await confirm(approval);
+      await confirm(approval,400);
+    }
+    await confirm(initial.purchase_review,400);
+    const final=await status(),after=await snapshot();
+    fs.appendFileSync(file,JSON.stringify({id:c.id,actor,build,seal,question:c.question,ids,answer:initial.answer,
+      action:id,before,partial,interrupted,prior,reviews,final,after})+'\n');
+  }
+});
+
+test('purchase recovery never recreates a saved draft deleted before the first retry',async t=>{
+  const {question,orders}=await twoSupplierOrder(t);
+  const review=await ask(question);
+  const route='actions/'+review.purchase_action_id;
+  await db.command({collMod:'purchase_orders',validator:{ask_posnic_step:{$ne:1}}});
+  try{await post('actions/confirm',{token:review.purchase_review},{status:400});}
+  finally{await db.command({collMod:'purchase_orders',validator:{}});}
+  const original=await orders.findOne(scope);
+  await call('/api/purchaseorders/'+original._id,{method:'DELETE'});
+  const state=await call(assistant+route);
+  assert.equal(state.status,'needs_review');
+  assert.equal(state.resumable,false);
+  await post(route+'/resume',{},{status:400});
+  assert.equal(await orders.countDocuments(scope),0);
+});
+
+test('purchase recovery stops when an approved order is cancelled during review',async t=>{
+  const {question,snapshot}=await twoSupplierOrder(t);
+  const review=await ask(question);
+  const route='actions/'+review.purchase_action_id;
+  await db.command({collMod:'purchase_orders',validator:{ask_posnic_step:{$ne:1}}});
+  try{await post('actions/confirm',{token:review.purchase_review},{status:400});}
+  finally{await db.command({collMod:'purchase_orders',validator:{}});}
+  const partial=await call(assistant+route);
+  const resume=await post(route+'/resume',{},{status:201});
+  const id=partial.saved[0].id;
+  await call('/api/purchaseorders/'+id+'/transition',{method:'POST',body:{action:'cancel_remaining'}});
+  const state=await call(assistant+route);
+  const cancelled=await db.collection('purchase_orders').findOne({_id:new ObjectId(id)});
+  const facts={question,partial,orderStatus:cancelled.status,state,after:await snapshot()};
+  if(process.env.ASSIST_CANCEL_PROOF)fs.writeFileSync(process.env.ASSIST_CANCEL_PROOF,JSON.stringify(facts,null,2));
+  assert.equal(cancelled.status,'cancelled');
+  assert.equal(state.status,'needs_review');
+  assert.equal(state.resumable,false);
+  assert.deepEqual(state.saved,[]);
+  await post('actions/confirm',{token:resume.token},{status:400});
+  await post(route+'/resume',{},{status:400});
+  assert.deepEqual(await snapshot(),facts.after);
 });
 
 test('purchase recovery retains a received supplier order and saves only the missing draft',async t=>{

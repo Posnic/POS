@@ -999,8 +999,17 @@ async function confirmDraft(req, token, execute) {
     }
     if (!require('node:util').isDeepStrictEqual(JSON.parse(JSON.stringify(payload)),decoded.payload))
       throw new Error('The draft changed since approval. Review a new draft before saving.');
-    const output =
-      typeof execute === 'function' ? await execute(result.type, payload, result) : null;
+    // A draft can be deleted in Purchase Orders between attempts. Preserve
+    // successful steps so a missing row cannot become a fresh instruction.
+    async function recordPurchaseStep(step) {
+      const write = await drafts.updateOne(
+        { _id: result._id, ...s, status:'executing', type:'purchase_order' },
+        { $addToSet:{ saved_purchase_steps:step } }
+      );
+      if (!write.matchedCount) throw new Error('Check purchase order progress before continuing.');
+    }
+    const output = typeof execute === 'function'
+      ? await execute(result.type, payload, result, recordPurchaseStep) : null;
     await verifyActionOutput(result, s, payload, output);
     const completed = await drafts.updateOne(
       { _id: result._id, ...s, status: 'executing' },
@@ -1074,7 +1083,10 @@ async function savedActionRecords(draft, s, conflicts=[]) {
       { _id: ref.id, ...wall, ask_posnic_step: ref.step },
       { projection: identity.outputProjection(draft.type) }
     );
-    if (row && !identity.matchesApprovedRows(draft,row)) {
+    const previouslySaved = draft.type==='purchase_order' &&
+      (draft.saved_purchase_steps?.includes(ref.step) ||
+       (draft.resume_steps && !draft.resume_steps.includes(ref.step)));
+    if (row ? !identity.matchesApprovedRows(draft,row) : previouslySaved) {
       conflicts.push(ref.step);
       continue;
     }

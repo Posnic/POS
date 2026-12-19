@@ -84,7 +84,7 @@ const quotationFields = ['kind', 'item_name', 'qty', 'unit_price', 'discount', '
 function outputProjection(type) {
   const projection = { _id:1, po_id:1, quote_id:1, is_deleted:1, ask_posnic_step:1 };
   if (type==='purchase_order') Object.assign(projection, {
-    supplier_id:1, supplier_name:1, total:1, grand_total:1, additional_total:1, additional_costs:1,
+    status:1, 'items.qty_received':1, supplier_id:1, supplier_name:1, total:1, grand_total:1, additional_total:1, additional_costs:1,
     'items.item_id':1, 'items.qty_ordered':1, 'items.unit_cost':1, 'items.line_total':1,
   });
   if (type==='sale_draft') {
@@ -104,6 +104,9 @@ function outputProjection(type) {
 }
 
 function matchesPurchase(order,row) {
+  // A cancellation can preserve every price and quantity on the order.
+  // Closing a short shipment also cancels outstanding units.
+  if (!['draft','ordered','partial','closed'].includes(row.status)) return false;
   if (!row.po_id || !order || !Array.isArray(order.items) || !order.items.length ||
       !Array.isArray(row.items) || row.items.length!==order.items.length ||
       !Array.isArray(order.line_totals_cents) || order.line_totals_cents.length!==order.items.length ||
@@ -113,6 +116,7 @@ function matchesPurchase(order,row) {
   let total=0;
   for (const [i,line] of order.items.entries()) {
     const actual=row.items[i], cents=order.line_totals_cents[i];
+    if (row.status==='closed' && actual?.qty_received!==actual?.qty_ordered) return false;
     if (!actual?.item_id || String(actual.item_id)!==String(line?.item_id) ||
         actual.qty_ordered!==Number(line.qty_ordered) || actual.unit_cost!==Number(line.unit_cost) ||
         !Number.isSafeInteger(cents) || cents<0 || actual.line_total!==cents/100) return false;

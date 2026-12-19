@@ -3261,7 +3261,7 @@ class AskPosnicController {
       const data = await platform.confirmDraft(
         req,
         req.body?.token,
-        async (type, payload, draft) => {
+        async (type, payload, draft, recordPurchaseStep) => {
           const actionContext = { ...context, askPosnicAction: { id: String(draft._id), step: 0 } };
           const preferences = await platform.getPreferences(req);
           if (!platform.capabilityAllowed(preferences, 'actions', req.user))
@@ -3304,6 +3304,7 @@ class AskPosnicController {
               );
               if (!result.status)
                 throw new Error(result.message || 'Could not create purchase order draft');
+              await recordPurchaseStep(step);
               created.push(result.data);
             }
             return {
