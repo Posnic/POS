@@ -1990,7 +1990,15 @@
                                 <div class="card-header">
                                     <h5 class="card-title mb-0"><lang class="lang_module_messaging">Messaging</lang></h5>
                                 </div>
-                                <div class="card-body">
+                                <div id="messaging_feature_off" class="alert alert-info m-3" role="status" hidden>
+                                    <lang class="lang_messaging_feature_off">Messaging is off for this branch. Turn it on in Features and save, then return to Messaging to link your phone.</lang>
+                                    <a href="#/settings/modules" class="alert-link" data-module="branch" data-access="write"><lang class="lang_modules">Features</lang></a>
+                                </div>
+                                <div id="messaging_load_error" class="alert alert-warning m-3" role="alert" hidden>
+                                    <lang class="lang_could_not_load_settings_please_retry">Could not load settings. Please retry.</lang>
+                                    <button type="button" class="btn btn-sm btn-outline-primary" onclick="PosnicPro.messaging.load();"><lang class="lang_retry">Retry</lang></button>
+                                </div>
+                                <div class="card-body" id="messaging_content" hidden>
                                     <div class="row">
                                         <div class="col-lg-3 core-subnav-col">
                                             <div class="nav flex-column nav-pills" id="messagingmodule_subnav" role="tablist">
