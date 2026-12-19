@@ -27,7 +27,7 @@ register(/(?:the )?(?:last|latest|most recent) (?:sales? )?(?:receipt|bill|invoi
   view: /(?:please )?(?:show(?: me)?|display|open|get) @,? (?:whether )?(?:printed or not|regardless of print status)(?:,? with (?:all )?(?:the )?(?:details|items))?/,
 });
 register(/(?:the )?(?:very last|last|latest|previous|most recent|newest) (?:sales? slip|(?:sales? )?(?:receipt|bill|invoice|transaction|checkout|ticket)|sale)(?: (?:that )?(?:we (?:did|made|recorded|rang up|rang through|ran|processed)|(?:just )?(?:came (?:through|in)|went through|happened|was rung (?:up|through))))?/, {
-  view: /(?:please )?(?:(?:show(?: me)?|let me see|present|display|get) (?:the )?(?:info(?:rmation)?|details) (?:from|of|for|on) @|(?:show(?: me)?|let me see|(?:can|could|may) i see|open|(?:(?:can|could|would) you )?(?:pull up|bring up|display|get)|would you mind (?:kindly )?(?:showing me|pulling up|bringing up|displaying)) @(?:,? (?:(?:show|give) me (?:all )?(?:the )?(?:items|details)(?: on it)?|(?:along )?with (?:everything on it|(?:all )?(?:the )?(?:item |sale )?(?:details|items)(?: (?:still )?on screen| shown| listed| displayed| on the (?:receipt|bill))?)|i (?:want|need) to see it))?)(?:,? please)?/,
+  view: /(?:please )?(?:(?:show(?: me)?|let me see|present|display|get) (?:the )?(?:info(?:rmation)?|details) (?:from|of|for|on) @|(?:show(?: me)?|let me see|(?:can|could|may) i (?:see|get a look at|have a look at)|open|(?:(?:can|could|would) you )?(?:pull up|bring up|display|get)|would you mind (?:kindly )?(?:showing me|pulling up|bringing up|displaying)) @(?:,? (?:showing (?:all items|everything) (?:purchased|that was bought)|(?:show|give) me (?:all )?(?:the )?(?:items|details)(?: on it)?|(?:along )?with (?:everything on it|(?:all )?(?:the )?(?:item |sale )?(?:details|items)(?: (?:still )?on screen| shown| listed| displayed| on the (?:receipt|bill))?)|i (?:want|need) to see it))?)(?:,? please)?/,
   refund: /(?:(?:i|we) (?:want|need) to )?(?:please )?(?:refund|return) (?:all (?:the )?(?:items|goods|products)|everything|every (?:item|product)) (?:from|on) @(?: in full)?(?:,? (?:so )?(?:start|prepare) a full (?:return|refund) for (?:that|this) (?:sale|transaction))?|(?:please )?(?:(?:i|we) (?:need|want) to )?(?:give|do|prepare|issue|start|initiate|process|run|arrange) (?:a )?(?:full|complete) (?:refund|return|reimbursement) (?:for|of|on) (?:(?:everything|every (?:item|product)|all (?:the )?(?:items|goods|products)) (?:(?:listed|appearing|included|bought|purchased) )?(?:on|from) )?@(?:,? please|(?: *[—–-] *|, )(?:start|do|prepare) (?:that|it) now)?/,
 });
 register(/(?:सबसे हाल में बने|सबसे हाल में बनाए गए|आखिरी बने) (?:बिल|इनवॉइस)/, {
@@ -40,12 +40,18 @@ register(/(?:(?:सबसे )?हाल (?:ही )?(?:के|की)|पिछ
   view: /@ (?:दिखाओ|दिखाएं|दिखाएँ)/,
 });
 register(/(?:(?:सबसे )?हाल (?:ही )?(?:के|की|का)|(?:सबसे )?नवीनतम|सबसे (?:हालिया|नया|नई|नए|नयी)|सबसे ताज़?ा|पिछली|अंतिम|(?:सबसे )?आखिरी) (?:(?:बिक्री|सेल) (?:(?:की|के|का) )?)?(?:रसीद|बिल)/, {
-  view: /@(?: (?:के|का) (?:पूरा )?(?:विवरण|ब्योरा))? (?:दिखाओ|दिखाएं|दिखाएँ)(?:,? (?:उसके )?(?:सारे |सभी |सारी )?(?:विवरण|ब्योरे|डिटेल्स) के साथ)?/,
+  view: /@(?: (?:के|का) (?:पूरा )?(?:विवरण|ब्योरा))? (?:दिखाओ|दिखाएं|दिखाएँ)(?:,? (?:उसके )?(?:सारे |सभी |सारी )?(?:विवरण|ब्योरे|डिटेल्स|जानकारी) के साथ)?/,
   editor: /(?:@ को (?:गलती )?(?:सुधारने|ठीक करने) के लिए|(?:गलती )?(?:सुधारने|सुधार करने|ठीक करने) (?:के लिए|हेतु) @(?: को)?) (?:खोलो|खोलें)/,
-  refund: /(?:(?:अभी तक के )?@ का (?:पूरा|पूर्ण) (?:रीफंड|रिफंड|रिफ़ंड) तैयार (?:करो|करें)|(?:अभी के )?@ (?:पर(?: लगे| मौजूद)?|के|की) (?:सभी|सारे|सब|सारी) (?:आइटम(?:्स)?|उत्पादों|वस्तुओं|सामान|चीज़?ों) (?:के लिए|का) (?:पूरा|पूर्ण) (?:रिफंड|रीफंड|रिफ़ंड) (?:(?:की व्यवस्था|तैयार) )?(?:करो|करें)(?:,? अभी)?)/,
+  refund: /(?:(?:अभी (?:तक )?के )?@ का (?:पूरा|पूर्ण) (?:रीफंड|रिफंड|रिफ़ंड) तैयार (?:करो|करें)|(?:अभी के )?@ (?:पर(?: लगे| मौजूद)?|के|की) (?:सभी|सारे|सब|सारी) (?:आइटम(?:्स)?|उत्पादों|वस्तुओं|सामान|चीज़?ों) (?:के लिए|का) (?:पूरा|पूर्ण) (?:रिफंड|रीफंड|रिफ़ंड) (?:(?:की व्यवस्था|तैयार) )?(?:करो|करें)(?:,? अभी)?)/,
 });
 register(/(?:haal (?:hi )?(?:ke|mein)|abhi) (?:bech diya gaya|becha gaya|bana|banaya gaya) (?:receipt|bill|invoice)/, {
   view: /(?:mujhe )?@ (?:dikhao|dikha do)(?:,? (?:saare |sabhi )?details ke saath)?/,
+});
+register(/(?:jo )?abhi(?: abhi)? (?:ki hui|hui) sales?(?: hai)? (?:uska|uski|ka|ki) (?:bill|receipt|invoice)/, {
+  editor: /@ (?:ko )?(?:sahi|theek|thik|correct) karne ke liye (?:kholo|khol do)/,
+});
+register(/abhi(?: abhi)? (?:ki hui|hui) (?:poori |puri )?sale/, {
+  refund: /@ ka (?:poora|pura|full) refund (?:tayar|taiyar|taiyaar|tayyar|ready) (?:karo|kar do)/,
 });
 register(/(?:sabse )?(?:latest|last|recent|pichle|pichhle|naya|nayi|naye) (?:sales? (?:ka |ki )?)?(?:receipt|bill|invoice)/, {
   editor: /@ (?:ko )?(?:sahi|theek|thik|correct) karne ke liye (?:kholo|khol do)/,
@@ -64,9 +70,9 @@ register(/(?:latest|last|pichle|pichhle) (?:sales? )?(?:receipt|bill|invoice)/, 
 register(/la (?:última (?:venta|factura|transacción)|(?:venta|factura|transacción) más reciente)/, {
   refund: /(?:prepara|prepare|procesa|procese|realiza|realice|efectúa|efectúe|haz|haga) (?:(?:una|la) devolución (?:completa|total|íntegra)|(?:un|el) reembolso (?:completo|total|íntegro)) de (?:todo lo comprado en|todos los (?:artículos|productos) de) @(?:,? (?:ya|ahora|por favor))?/,
 });
-const tamilCorrection = /திறந்து,? (?:தவறை|பிழையை) சரி செய்ய (?:வசதி செய்|வசதி செய்யவும்)|திறந்து,? (?:தவறு|தப்பு|பிழை) (?:இருந்தா|இருந்தால்) சரி (?:பண்ணலாம்|செய்யலாம்|பண்ணு)/;
+const tamilCorrection = /திறந்து,? (?:தவறை|பிழையை)(?:ச்)? சரி செய்ய (?:வசதி செய்|வசதி செய்யவும்|ஏற்பாடு செய்யவும்)|திறந்து,? (?:தவறு|தப்பு|பிழை) (?:இருந்தா|இருந்தால்) சரி (?:பண்ணலாம்|செய்யலாம்|பண்ணு)/;
 const tamilBasket = /(?:(?:உள்ள|இருக்குற|இருக்கிற|இருக்க|குறிப்பிட்டுள்ள) )?(?:அனைத்து(?:ப்)?|எல்லா(?:ப்)?) (?:பொருட்களுக்கும்|பொருளையும்|பொருட்களையும்|பொருளுக்கும்|ஐட்டங்களுக்கும்|ஐட்டம்களுக்கும்)/;
-const tamilRepayment = /(?:முழுசா|முழுமையா(?:க)?) (?:திரும்பத் தர|திருப்பித் தர|திரும்ப கொடுக்க) தயார் (?:செய்யுங்க|செய்யவும்|பண்ணுங்க|செய்)|(?:(?:முழுசா|முழுமையா(?:க)?) (?:ரீஃபண்ட்|ரிஃபண்ட்) (?:பண்ணதுக்கு|பண்ண|செய்ய) தயார் (?:பண்ணு|பண்ணுங்க|செய்|செய்யவும்)|முழு (?:திரும்ப (?:தொகை|பணம்) (?:தர|கொடுக்க)|திரும்ப (?:கொடுப்பதை|தருவதை)|திரும்ப செலுத்துதலை|திருப்பிச் செலுத்தலை|ரீஃபண்ட்) தயார் (?:செய்|செய்யுங்க|செய்யவும்|பண்ணு|பண்ணுங்க|செஞ்சி வை|(?:செஞ்சு|செய்து) (?:வைக்கவும்|வைங்க))|முழு (?:தொகையையும்|தொகையும்) திரும்ப (?:(?:கொடுக்க|தர) தயார் (?:செய்|செய்யவும்)|வழங்குங்கள்|வழங்கவும்)|முழு(?:த்)? (?:தொகையையும்|தொகையும்) திருப்பி(?:த்)? (?:தரவும்|கொடுக்கவும்|தாருங்கள்|(?:தர|கொடுக்க) ஏற்பாடு (?:செய்யவும்|செய்|பண்ணுங்க)))/;
+const tamilRepayment = /(?:முழுசா|முழுமையா(?:க)?) (?:திரும்பத் தர|திருப்பித் தர|திரும்ப கொடுக்க) தயார் (?:செய்யுங்க|செய்யவும்|பண்ணுங்க|செய்)|(?:(?:முழுசா|முழுமையா(?:க)?) (?:ரீஃபண்ட்|ரிஃபண்ட்) (?:பண்ணதுக்கு|பண்ண|செய்ய) தயார் (?:பண்ணு|பண்ணுங்க|செய்|செய்யவும்)|முழு (?:திரும்ப (?:தொகை|பணம்) (?:தர|கொடுக்க)|திரும்ப (?:கொடுப்பதை|தருவதை)|திரும்ப செலுத்துதலை|திருப்பிச் செலுத்தலை|ரீஃபண்ட்) தயார் (?:செய்|செய்யுங்க|செய்யவும்|பண்ணு|பண்ணுங்க|செஞ்சி வை|(?:செஞ்சு|செய்து) (?:வைக்கவும்|வைங்க))|முழு (?:தொகையையும்|தொகையும்) திரும்ப (?:(?:கொடுக்க|தர) தயார் (?:செய்|செய்யவும்)|வழங்குங்கள்|வழங்கவும்)|முழு(?:த்)? (?:தொகையையும்|தொகையும்) திருப்பி(?:த்|ச்)? (?:தரவும்|கொடுக்கவும்|தாருங்கள்|(?:தர|கொடுக்க|செலுத்த) ஏற்பாடு (?:செய்யவும்|செய்|பண்ணுங்க)))/;
 register(/(?:கடைசி|முந்தைய|சமீபத்திய) (?:(?:விற்பனை|சேல்ஸ்) )?(?:ரசீதில்|ரசீத்தில்|ரசீட்டில்|ரசீத்ல|ரசீத்துல்|ரசீத்துல|பில்லில்|பில்லுக்கு)/, {
   refund: phrase`@ ${tamilBasket} ${tamilRepayment}`,
 });
@@ -75,7 +81,7 @@ register(/(?:கடைசி|முந்தைய|கடைசியா(?:க)?
   view: /@லை (?:(?:விவரம்|விவரங்களுடன்) )?(?:உடனே )?(?:காட்டு|காட்டுங்கள்|காட்டுங்க|காண்பி|காண்பிக்கவும்)/,
   refund: /@லுக்கு (?:முழு (?:தொகையையும்|தொகையும்) ரீஃபண்ட் செய்ய|(?:முழுசா|முழுமையாக) ரீஃபண்ட் (?:கொடுக்க|செய்ய|தர)) தயார் (?:செய்|செய்யவும்|பண்ணு|பண்ணுங்க)/,
 });
-register(/(?:கடைசில (?:எடுத்த|ஆன|நடந்த|பதிவான)|கடைசியா(?:க)? (?:எடுத்த|பதிவான|நடந்த|பதிவு (?:செஞ்ச|செய்த)|ரெக்கார்ட் (?:ஆன|பண்ணின|செய்த))|கடைசி|முந்தைய|சமீபத்திய) (?:(?:சேல்ஸ்|விற்பனை|விற்பனையோட) )?(?:ரசீது|ரசீதை|ரசீட்டை|ரசீத்டை|ரசீத்தை|ரசீத்)/, {
+register(/(?:கடைசில (?:எடுத்த|ஆன|நடந்த|பதிவான)|கடைசியா(?:க)? (?:எடுத்த|பதிவான|நடந்த|பதிவு (?:செஞ்ச|செய்த)|ரெக்கார்ட் (?:ஆன|பண்ணின|செய்த))|கடைசி|முந்தைய|சமீபத்திய) (?:(?:சேல்ஸ்|விற்பனை|விற்பனையோட) )?(?:ரசீது|ரசீதை(?:த்)?|ரசீட்டை|ரசீத்டை|ரசீத்தை|ரசீத்)/, {
   editor: phrase`@ (?:${tamilCorrection}|(?:திருத்த|மாற்ற) (?:முடியும்படி )?திறந்து (?:வைக்கவும்|வைங்க))`,
   view: /@ (?:(?:எப்படி இருக்கு,? )?(?:அதோட )?(?:விவரம்|விவரமா(?:க)?|விவரங்கள்|விவரங்களை) )?(?:காட்டு|காட்டுங்கள்|காட்டுங்க|காண்பி)(?:,? (?:அதுல (?:(?:இருக்க|இருக்கிற|இருக்குற) )?எல்லா விவரமும் (?:இருக்கணும்|சொல்லு|சேர்த்து)|(?:அதோட )?விவரங்களும் சேர்த்து))?/,
 });

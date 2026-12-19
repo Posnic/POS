@@ -8712,6 +8712,8 @@ for (const [intent,questions] of [
       'கடைசியா பதிவான சேல்ஸ் ரசீதை காட்டு, அதுல எல்லா விவரமும் இருக்கணும்',
       "Affiche le reçu de vente le plus récent avec l'ensemble des détails",
       'Zeige den letzten Kassenbeleg inklusive aller Angaben',
+      'Can I get a look at the latest receipt, showing everything that was bought?',
+      'सबसे आखिरी बिक्री का बिल दिखाओ, सारी जानकारी के साथ',
       'Pull up the newest bill with all details','Zeige den neuesten Kassenbon mit Details',
       'Affiche le reçu le plus récent','सबसे हाल की रसीद दिखाओ','Mostre o último recibo de venda',
       'Sabse recent bill dikha do',
@@ -8754,6 +8756,8 @@ for (const [intent,questions] of [
       'Ouvre le dernier ticket de caisse pour que je corrige une erreur',
       'Öffne den neuesten Kassenbeleg, damit ich den Fehler berichtigen kann',
       'கடைசி பில்லை திறந்து, பிழை இருந்தால் சரி செய்யலாம்',
+      'Jo abhi abhi ki hui sale hai uska receipt sahi karne ke liye khol do',
+      'சமீபத்திய விற்பனை ரசீதைத் திறந்து, பிழையைச் சரி செய்ய ஏற்பாடு செய்யவும்',
       'Mach den letzten Verkaufsbeleg zum Bearbeiten auf',
       'गलती ठीक करने के लिए हाल का बिल खोलें','Abre el recibo más reciente para corregir un error',
       'Abrir el ticket de venta más reciente para rectificar el error', 'Abre o último comprovante pra eu corrigir um erro',
@@ -8782,6 +8786,9 @@ test('whole basket language previews complete sales slips without committing ret
   const {rows,sales,effects,originalEffects}=await seedReceiptReview();
   const {reference}=require('../../src/services/ai-assist-receipts');
   for(const question of [
+    'अभी के आखिरी बिल का पूरा रिफंड तैयार करो',
+    'Abhi ki hui poori sale ka poora refund tayar karo',
+    'சமீபத்திய ரசீத்ல உள்ள அனைத்துப் பொருட்களுக்கும் முழுத் தொகையையும் திருப்பிச் செலுத்த ஏற்பாடு செய்யவும்.',
     'Run a full refund for all items on the latest sales slip',
     'Stellen Sie eine komplette Rückerstattung für sämtliche Artikel des jüngsten Verkaufsbelegs bereit.',
     'கடைசி ரசீத்ல இருக்குற எல்லா பொருளையும் முழுமையா திரும்பத் தர தயார் செய்யுங்க',
@@ -11676,6 +11683,9 @@ test('combined tender subtotal counts split portions once and excludes other pay
     assert.equal(result.period,'today');
     assert.ok(result.answer.includes('combined · INR '+amount.toFixed(2)+'.'),result.answer);
   }
+  const inclusive=await ask('How much have we made today altogether, including cash and card?');
+  assert.equal(inclusive.intent,'recorded_total');
+  assert.match(inclusive.answer,/62[.]00/);
   const both=await ask('What’s the total money we’ve taken in today, cash and card both?');
   assert.equal(both.intent,'payment_mix',both.answer);
   assert.match(both.answer,/Cash \+ Card combined · INR 42\.00\. All methods · INR 62\.00/);

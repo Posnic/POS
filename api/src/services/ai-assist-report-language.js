@@ -137,6 +137,8 @@ function combinedSales(question) {
   // comparison or named subset must not be silently reduced to a scalar.
   if (/^(?:आज|कल) (?:पूरे दिन (?:में )?)?(?:सभी|सारे) (?:पेमेंट|भुगतान) (?:तरीकों|माध्यमों|विधियों) से (?:हुई )?कुल बिक्री(?: राशि)? (?:कितनी|क्या) (?:है|रही|थी)।?$/u.test(text)) return true;
   if (recordedRegisterTotal(text)) return true;
+  // Explicitly inclusive totals can list examples after the requested day.
+  if (/^how much (?:have we (?:made|collected|taken in)|did we (?:make|collect|take in)) (?:today|yesterday) (?:altogether|in total|overall),? including (?:cash|card|upi) and (?:cash|card|upi)$/.test(text)) return true;
   // Require an inclusive aggregate and a closed list of tenders. A split,
   // exclusion or payment-only qualifier must keep its own scope.
   if (/^(?:(?:what's|what is|what was|show me) )?(?:the )?total (?:take|takings|revenue|sales|money (?:we've|we have) taken in) (?:for )?(?:today(?: so far)?|yesterday),? (?:cash|card|upi) and (?:cash|card|upi) (?:included|both,? all sales added up)$/.test(text)) return true;
