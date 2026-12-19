@@ -121,6 +121,18 @@ PosnicPro.messaging = {
   },
 
   load: function () {
+    // New shops explicitly start with Messaging off. Older shops may have no flag.
+    var settings = {};
+    try {
+      settings = JSON.parse(PosnicPro.local.get("general_settings") || "{}") || {};
+    } catch (_) { /* legacy cache */ }
+    var enabled = settings.module_messaging_enable !== false;
+    $("#messaging_feature_off").prop("hidden", enabled);
+    $("#messaging_content").prop("hidden", !enabled);
+    $("#messaging_load_error").prop("hidden", true);
+    var attempt = (this.loadAttempt = (this.loadAttempt || 0) + 1);
+    this.settingsLoaded = false;
+    if (!enabled) return;
     // Hard gate in the UI; the server enforces it too.
     if (!PosnicPro.messaging.can("read")) {
       $("#v-pills-messagingmodule-tab").hide();
@@ -132,13 +144,22 @@ PosnicPro.messaging = {
     if (PosnicPro.messageCentre) PosnicPro.messageCentre.mount();
     $("#messaging_body").show();
     if (!PosnicPro.messaging.can("manage_settings")) return;
+    function failed() {
+      if (attempt !== PosnicPro.messaging.loadAttempt) return;
+      $("#messaging_load_error").prop("hidden", false);
+      $("#messaging_content").prop("hidden", true);
+    }
     PosnicPro.get("messaging/providers", function (res) {
-      PosnicPro.messaging.providers = (res && res.data) || [];
+      if (attempt !== PosnicPro.messaging.loadAttempt) return;
+      if (!res || res.type !== "success" || !Array.isArray(res.data)) return failed();
+      PosnicPro.messaging.providers = res.data;
       PosnicPro.messaging.fillProviderDropdown();
       PosnicPro.get("messaging/settings", function (r2) {
-        PosnicPro.messaging.render((r2 && r2.data) || {});
-      });
-    });
+        if (attempt !== PosnicPro.messaging.loadAttempt) return;
+        if (!r2 || r2.type !== "success" || !r2.data) return failed();
+        PosnicPro.messaging.render(r2.data);
+      }, failed);
+    }, failed);
   },
 
   fillProviderDropdown: function () {

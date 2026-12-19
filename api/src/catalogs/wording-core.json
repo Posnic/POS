@@ -2700,6 +2700,7 @@
     "lang_module_kiosk_machine_desc": "A self-service terminal standing in your shop. It shows the same storefront and prints to its own kitchen printer.",
     "lang_module_marketing": "Marketing",
     "lang_module_messaging": "Messaging",
+    "lang_messaging_feature_off": "Messaging is off for this branch. Turn it on in Features and save, then return to Messaging to link your phone.",
     "lang_module_mobile_pos": "Mobile POS",
     "lang_module_online_ordering": "Online Ordering",
     "lang_module_online_ordering_desc": "A QR code on the table or a link customers open on their phone. Your menu, your prices, your kitchen.",

@@ -100,7 +100,8 @@ PosnicPro.settings = {
         // Manage sidebar replaced it), which made every pill "invisible"
         // and silently refused every section switch. Module gating sets
         // INLINE display:none on individual pills; that is the real gate.
-        if ($pill.length && $pill.css('display') !== 'none') { $pill[0].click(); }
+        // Messaging must also render its off state when a bookmark targets a hidden pill.
+        if ($pill.length && ($pill.css('display') !== 'none' || key === 'messagingmodule')) { $pill[0].click(); }
         /*
          * The click ASKS Bootstrap to switch panes; this ENFORCES it.
          *
@@ -2680,6 +2681,12 @@ if ($("#sale_quick_edit").is(":checked")) {
         $('#v-pills-credit-tab').toggle(on('module_credit_enable'));
         $('#v-pills-marketingmodule-tab').toggle(on('module_marketing_enable'));
         $('#v-pills-messagingmodule-tab').toggle(on('module_messaging_enable'));
+        if (PosnicPro.messaging && $('#v-pills-messagingmodule').hasClass('active')) {
+            var enabled = on('module_messaging_enable');
+            if (enabled !== $('#messaging_feature_off').prop('hidden')) {
+                PosnicPro.messaging.load();
+            }
+        }
         // One pill per channel, each on its own feature switch - the same
         // rule the Manage sidebar uses, so the two rails never disagree.
         $('#v-pills-onlineordering-tab').toggle(on('module_online_ordering_enable'));
