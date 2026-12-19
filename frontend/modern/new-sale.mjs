@@ -187,7 +187,7 @@ export function mountSale(root, { catalog, products, customers, findCustomers, l
             customer_id: customer.value,
             customer_name: customer.value ? customer.selectedOptions[0].text : 'Walk-In-Customer',
             extra_discount: Number(raw),
-            extra_discount_type: percentage ? 'percent' : 'amount'
+            extra_discount_type: percentage ? 'percent' : 'price'
         };
         try {
             const pricing = await preview(draft);

@@ -5,20 +5,22 @@ const desktop = process.argv.includes('--electron');
 const recovery = process.argv.includes('--recover');
 const guard = process.argv.includes('--guard');
 const profile = process.argv.includes('--profile');
+const fixed = process.argv.includes('--fixed');
+const noCash = process.argv.includes('--no-cash');
+const repeat = process.argv.includes('--repeat');
 const loseReply = recovery || process.argv.includes('--retry');
 const restricted = process.argv.includes('--restricted');
 const interactive = process.argv.includes('--preview');
 const keyboard = process.argv.includes('--keyboard');
 const touch = process.argv.includes('--touch');
-const mode = [profile,guard,loseReply,restricted,interactive,keyboard,touch].filter(Boolean);
-for (const argument of process.argv.slice(2))
-    assert.ok(['--profile','--guard','--recover','--retry','--restricted','--preview','--keyboard','--touch','--electron'].includes(argument), 'Unknown test mode');
-assert.ok(mode.length <= 1 && !(interactive && desktop), 'Choose one test mode. Interactive review uses Chrome.');
-const client = (desktop ? 'electron' : 'chrome') + (profile ? '-profile' : guard ? '-guard' : recovery ? '-recover' : loseReply ? '-retry' : restricted ? '-restricted' :
-    keyboard ? '-keyboard' : touch ? '-touch' : '');
+const modes = process.argv.slice(2).filter(arg => arg !== '--electron');
+const allowed = ['--repeat','--no-cash','--fixed','--profile','--guard','--recover','--retry','--restricted','--preview','--keyboard','--touch'];
+assert.ok(modes.every(arg => allowed.includes(arg)), 'Unknown test mode');
+assert.ok(modes.length <= 1 && !(interactive && desktop), 'Choose one test mode. Interactive review uses Chrome.');
+const client = (desktop ? 'electron' : 'chrome') + (modes.length ? modes[0].slice(1) : '');
 
 async function run() {
-    const fixture = await require('./application.cjs').start({loseReply, restricted, pausePayment:profile});
+    const fixture = await require('./application.cjs').start({loseReply, restricted, pausePayment:profile, cash:!noCash});
     const { origin, db } = fixture;
     let browser;
     try {
@@ -65,13 +67,18 @@ async function run() {
         await page.click('#login_button');
         await page.waitForFunction(() => location.pathname.endsWith('dashboard.html') && localStorage.getItem('branch_id_set'));
         await page.evaluate(() => { location.hash = '/sales/new'; });
-        if (restricted) {
+        if (restricted || noCash) {
+            if (noCash) {
+                await page.waitForSelector('#sales_new_item_name',{visible:true});
+                await page.waitForFunction(() => window.jQuery.active === 0);
+                assert.equal(await page.$('#modern-checkout'),null);
+            }
             await page.goto(origin+'/public/modern.html');
             await page.waitForFunction(() => document.querySelector('main').textContent === 'Unable to open this register.');
             assert.equal(await page.$('#review'),null);
             assert.equal(await db.collection('sales').countDocuments(),0);
             assert.equal(writes,0);
-            console.log('PASS signed-in read-only cashier denied the review register');
+            console.log(noCash ? 'PASS cash-disabled branch stays in Classic' : 'PASS signed-in read-only cashier denied the review register');
             return;
         }
         await page.waitForSelector('#modern-checkout',{visible:true});
@@ -128,6 +135,40 @@ async function run() {
         await page.waitForSelector('#design-story:not([open])');
         await page.reload();
         await page.waitForSelector('.search input');
+        if (repeat) {
+            const search = '.search input';
+            for (let turn = 1; turn <= 5; turn++) {
+                await page.waitForFunction(s => document.activeElement.matches(s),{},search);
+                await key('F2');
+                await page.keyboard.type('cro',{delay:140});
+                assert.equal(await page.$eval(search,el=>el.value),'cro');
+                await key('Enter');
+                await total('40.00');
+                await key('F9');
+                await tabTo('#confirm');
+                await key('Enter');
+                await page.waitForFunction(() => document.querySelector('[role=status]').textContent.includes('recorded'));
+                assert.equal(writes,turn);
+                assert.equal(await page.$eval(search,el=>el.value),'');
+                assert.equal(await page.$eval('#choose-customer',b=>b.innerText),'Walk-in');
+            }
+            await capture('ready');
+            const posted = await db.collection('sales').find().toArray();
+            assert.equal(posted.length,5);
+            for (const sale of posted) {
+                assert.equal(sale.extra_discount_type,'price');
+                assert.equal(sale.payment_status,'Paid');
+                assert.deepEqual(sale.multi_payment,{Cash:40});
+                assert.equal(Number(sale.sales_total),40);
+                assert.ok(!sale.customer_id);
+                assert.ok(require('../../../api/src/utils/walk-in').isWalkIn(sale.customer_name));
+            }
+            assert.equal(await db.collection('stocklogs').countDocuments(),5);
+            assert.equal((await db.collection('items').findOne({name:'Croissant'})).available_quantity,95);
+            assert.deepEqual(errors,[]);
+            console.log('PASS five consecutive F2 walk-in sales, five cash payments of 40, stock 100 to 95');
+            return;
+        }
         async function add() {
             if (touch) return page.tap('[aria-label^="Croissant "]');
             await key('F2');
@@ -158,9 +199,11 @@ async function run() {
         else await tabTo('.discount input');
         await page.keyboard.type('10');
         await total('70.00');
-        if (touch) await page.tap('[aria-label="Percentage discount"]');
-        else await page.keyboard.type('%');
-        await total('72.00');
+        if (!fixed) {
+            if (touch) await page.tap('[aria-label="Percentage discount"]');
+            else await page.keyboard.type('%');
+            await total('72.00');
+        }
         assert.equal(await page.$eval('#classic', b => b.disabled), true);
         await capture('cart');
         if (profile) {
@@ -176,7 +219,7 @@ async function run() {
         await review();
         await page.waitForSelector('#confirm',{visible:true});
         const breakdown = await page.$$eval('#cash dd', cells => cells.map(cell => cell.textContent));
-        assert.deepEqual(breakdown,['₹80.00','-₹8.00','₹72.00']);
+        assert.deepEqual(breakdown,fixed ? ['₹80.00','-₹10.00','₹70.00'] : ['₹80.00','-₹8.00','₹72.00']);
         await capture('cash');
         if (keyboard) {
             await tabTo('#confirm');
@@ -223,15 +266,17 @@ async function run() {
         assert.equal(String(sale.customer_id),String(fixture.customer));
         assert.equal(String(sale.branch_id),String(fixture.branch));
         assert.equal(sale.payment_status,'Paid');
-        assert.equal(Number(sale.sales_total),72);
-        assert.deepEqual(sale.multi_payment,{Cash:72});
+        const due = fixed ? 70 : 72;
+        assert.equal(sale.extra_discount_type,fixed ? 'price' : 'percent');
+        assert.equal(Number(sale.sales_total),due);
+        assert.deepEqual(sale.multi_payment,{Cash:due});
         const logs = await db.collection('stocklogs').find().toArray();
         assert.equal(logs.length,1);
         assert.equal(logs[0].item_name,'Croissant');
         assert.equal(Number(logs[0].closing_balance),98);
         assert.equal((await db.collection('items').findOne({name:'Croissant'})).available_quantity,98);
         assert.deepEqual(errors,[]);
-        console.log('PASS signed-in cash checkout, POST attempts',writes,'one sale, customer, paid 72, one stock movement to 98 and Classic return');
+        console.log('PASS signed-in cash checkout, POST attempts',writes,'one sale, customer, paid',due,'one stock movement to 98 and Classic return');
     } catch (error) {
         const page = (await browser?.pages())?.at(-1);
         if (page) console.error(await page.evaluate(() => [location.pathname, document.body.innerText.slice(0,250)]).catch(() => 'Page closed'));

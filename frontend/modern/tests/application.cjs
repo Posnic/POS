@@ -7,11 +7,11 @@ const mongoose = api('mongoose');
 const {ObjectId} = api('mongodb');
 const express = api('express');
 
-exports.start = async function ({ loseReply = false, restricted = false, pausePayment = false } = {}) {
+exports.start = async function ({ loseReply = false, restricted = false, pausePayment = false, cash = true, stock = 100 } = {}) {
     process.env.NODE_ENV = 'test';
     for (const [key, length] of Object.entries({ JWT_SECRET:32, SESSION_SECRET:32, ENCRYPTION_KEY:16, ENCRYPTION_IV:8 }))
         process.env[key] = randomBytes(length).toString('hex');
-    const mongo = await MongoMemoryServer.create();
+    const mongo = await MongoMemoryServer.create({instance:{launchTimeout:60000}});
     process.env.MONGODB_URI = mongo.getUri('new_sale_review');
     let server;
     async function close() {
@@ -27,19 +27,20 @@ exports.start = async function ({ loseReply = false, restricted = false, pausePa
         const license = new ObjectId(), branch = new ObjectId(), user = new ObjectId(), category = new ObjectId();
         const password = randomBytes(16).toString('hex');
         await db.collection('branches').insertOne({ _id:branch, license, branch_name:'Test Bakery',
-            sales_prefix:'T', cash_register_enable:false, register:[], first_run_decided:true,
+            sales_prefix:'T', cash_register_enable:false, balance_view:true, register:[], first_run_decided:true,
             theme_settings:{preset:'github'}, currency:'INR', currency_symbol:'₹', stock_management:true });
         await db.collection('users').insertOne({ _id:user, license, branch_id:branch, username:'bakery',
             activate:true, usertype:restricted ? 'cashier' : 'owner', password:await api('bcryptjs').hash(password,10),
             branch_access:[{branch_id:branch, branch_name:'Test Bakery'}],
             access:{sales:{write:!restricted,read:true}, customer:{read:true}, pos:{discount_apply:!restricted}}, authVersion:1 });
+        await db.collection('payment_method').insertOne({license,branch_id:branch,payment_field:'Cash',enabled:cash});
         const customer = new ObjectId();
         await db.collection('customers').insertOne({ _id:customer, license, branch_id:branch, name:'Test customer' });
         await db.collection('categories').insertOne({ _id:category, license, category_name:'Food', name:'Food', status:'active' });
         for (const [name, price] of [['Croissant',40],['Cinnamon Roll',60],['Sourdough',85],['Danish Pastry',70]]) {
             await db.collection('items').insertOne({ license, branch_id:branch, category_id:category,
                 category_name:'Food', branch_access:[{branch_id:branch}], name, item_name:name, selling_price:price,
-                price, unit:'Pc', available_quantity:100, quantity:100, track_inventory:true, tax:0,
+                price, unit:'Pc', available_quantity:stock, quantity:stock, track_inventory:true, tax:0,
                 tax_type:'exclusive', item_status:'active', status:'active',
                 image:'/static/images/demo/bakery-' + name.toLowerCase().replaceAll(' ', '-') + '.webp' });
         }

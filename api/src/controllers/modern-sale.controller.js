@@ -4,6 +4,7 @@ const { ObjectId } = require('mongodb');
 const BaseModel = require('../models/base.model');
 const sales = require('./sales.controller');
 const service = require('../services/sale.service');
+const paymentMethods = require('../services/payment-methods');
 const { policy } = require('../utils/currency');
 const { modernSaleReview } = require('../utils/runtime-info');
 
@@ -25,7 +26,9 @@ async function context(req) {
     !policy(branch).currencyCode
   )
     return null;
-  return scope;
+  // Exact cash is the only tender supported by this review page.
+  const methods = await paymentMethods.read(await BaseModel.getDb(), branch);
+  return methods.includes('Cash') ? scope : null;
 }
 
 async function open(req, res, next) {
@@ -69,7 +72,7 @@ async function total(req, res, next) {
       (customer_id !== '' && !validId(customer_id)) ||
       !Number.isFinite(extra_discount) ||
       extra_discount < 0 ||
-      !['amount', 'percent'].includes(extra_discount_type)
+      !['price', 'percent'].includes(extra_discount_type)
     )
       return res.status(422).json({ message: 'Check the items and discount.' });
     const db = await BaseModel.getDb();

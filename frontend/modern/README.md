@@ -33,6 +33,9 @@ With the built login and dashboard in frontend/public, exercise the signed-in fl
     node frontend/modern/tests/authenticated.cjs --recover
     node frontend/modern/tests/authenticated.cjs --guard
     node frontend/modern/tests/authenticated.cjs --profile
+    node frontend/modern/tests/authenticated.cjs --fixed
+    node frontend/modern/tests/authenticated.cjs --no-cash
+    node frontend/modern/tests/authenticated.cjs --repeat
 
 The keyboard and touch modes cover the cart through confirmation after login. Touch uses simulated taps and typed input. Append --electron to each automated mode to repeat in an offscreen Electron window.
 
@@ -49,6 +52,28 @@ send receipts, print, exercise peripherals or connect to another till.
 
 Set PROOF to an existing local evidence directory to capture screenshots.
 Use a separate Node process for each run because the test sets the model context.
+
+## Matched walk-in comparison
+
+Set PROOF to a fresh local directory outside the repository. Run the cases sequentially on
+the same machine. Use either width (1024 or 1366) for either client. Append smoke for one
+repetition after warm-up while checking the environment.
+
+    node frontend/modern/tests/throughput.cjs classic chrome 1366
+    node frontend/modern/tests/throughput.cjs modern chrome 1366
+    node frontend/modern/tests/throughput.cjs modern electron 1024
+    node frontend/modern/tests/throughput.cjs classic electron 1024
+
+Each shop starts with 250 units per item and a saved Classic tender preference. Both layouts
+use the same search click, three typed letters at 140 ms per key, Enter, F9 and exact cash.
+Classic additionally requires New Sale after confirmation. The clock stops for each order
+when the cart is empty and focus is back in product search. A final order crossing the
+60-second boundary is reconciled but excluded from the count and latency percentiles.
+The JSON includes all requests made by fetch or XHR, HTTP errors, per-cycle timings and
+nearest-rank median and p95. The timed request log includes the last unfinished-at-cutoff
+cycle. Use the per-cycle request counts for completed orders. Screenshots are taken during
+warm-up only. These runs measure automated throughput in a local shop. They cannot establish
+human preference, scanner performance or installed desktop startup time.
 
 ## Data boundaries
 
