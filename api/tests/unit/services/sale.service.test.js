@@ -737,12 +737,36 @@ describe('SalesService', () => {
         expect(salesRepository.create).not.toHaveBeenCalled();
       }
     );
+    test.each([
+      [{}, 5],
+      [{ staff_tips_enable: false }, 5],
+      [{ staff_shifts_enable: false, staff_tips_enable: true }, 5],
+      [{ staff_tips_enable: true }, -1],
+      [{ staff_tips_enable: true }, '5.123'],
+      [{ staff_tips_enable: true }, '5x'],
+    ])('rejects unavailable or invalid tips before writing %j %s', async (branchSettings, tip_amount) => {
+      const result = await salesService.processSale(
+        taxableSale({ Cash: 262.5 }, { tip_amount }), '', 'Add', makeContext({ branchSettings })
+      );
+      expect(result.status).toBe(false);
+      expect(result.message).toMatch(/tip/i);
+      expect(salesRepository.create).not.toHaveBeenCalled();
+    });
+    test('a collected tip requires the actual tender even on a single-method till', async () => {
+      const result = await salesService.processSale(
+        taxableSale({}, { tip_amount: 5, tip_in_total: true }), '', 'Add',
+        makeContext({ branchSettings: { staff_tips_enable: true } })
+      );
+      expect(result.status).toBe(false);
+      expect(result.message).toMatch(/payment amount including the staff tip/);
+      expect(salesRepository.create).not.toHaveBeenCalled();
+    });
     test('includes an add-to-bill tip in the expected tender', async () => {
       const result = await salesService.processSale(
         taxableSale({ Upi: 262.5 }, { tip_amount: 10, tip_in_total: true }),
         '',
         'Add',
-        makeContext()
+        makeContext({ branchSettings: { staff_tips_enable: true } })
       );
       expect(result.status).toBe(false);
       expect(result.message).toMatch(/272.50/);
@@ -1212,7 +1236,8 @@ describe('SalesService', () => {
       },
       {
         name: 'tip stays outside sales',
-        data: { tip_amount: '30', tip_in_total: 'true' },
+        data: { tip_amount: '30', tip_in_total: 'true', multi_payment: { Cash: 230 } },
+        context: { branchSettings: { staff_tips_enable: true } },
         expected: 20000,
       },
       {

@@ -470,6 +470,15 @@ const processSale = async (
     }
     if (customerPlan) data.customer_id = String(customerPlan.id);
     const pricingBranch = context.branchSettings || {};
+    const rawTip = data.tip_amount ?? existingSale?.tip_amount ?? 0;
+    const tipAmount = Number(rawTip);
+    const tipInTotal = String(data.tip_in_total ?? existingSale?.tip_in_total) === 'true' && tipAmount > 0;
+    if (!['number', 'string'].includes(typeof rawTip) || !Number.isFinite(tipAmount) ||
+        tipAmount < 0 || !Number.isSafeInteger(Math.round(tipAmount * 100)) || round2(tipAmount, 2) !== tipAmount)
+      return { status: false, message: 'Check the staff tip amount.' };
+    if (tipAmount > 0 && (tipAmount !== existingSale?.tip_amount || tipInTotal !== existingSale?.tip_in_total) &&
+        (pricingBranch.staff_shifts_enable === false || pricingBranch.staff_tips_enable !== true))
+      return { status: false, message: 'Staff tips are disabled for this branch.' };
     const pricingCustomer = data.customer_id
       ? await customerRepository.findById(data.customer_id)
       : null;
@@ -1162,10 +1171,7 @@ const processSale = async (
      * effectiveDue === finalSaleTotAmount and every comparison below is
      * byte-identical to before.
      */
-    const tipInTotal = String(data.tip_in_total) === 'true' && parseFloat(data.tip_amount || 0) > 0;
-    const effectiveDue =
-      finalSaleTotAmount +
-      (tipInTotal ? Math.max(0, round2(parseFloat(data.tip_amount) || 0, 2)) : 0);
+    const effectiveDue = tipInTotal ? round2(finalSaleTotAmount + tipAmount, 2) : finalSaleTotAmount;
 
     if (isset(data.partial_check) && String(data.partial_check) === 'true') {
       // PHP line 548: $partialCheck = $data['partial_check']; (stores string 'true', not boolean)
@@ -1280,6 +1286,19 @@ const processSale = async (
     } else if (existingSale && existingSale.sale_process === 'KOT' && !data.sale_process) {
       // Preserve existing KOT status if not explicitly changed
       saleProcess = 'KOT';
+    }
+
+    // Older tills could tick Add to bill without increasing the tender.
+    // Require the actual breakdown before recording a new collected tip.
+    if (id === '' && tipInTotal && paymentStatus === 'Paid' &&
+        (!data.multi_payment || typeof data.multi_payment !== 'object' || !Object.keys(data.multi_payment).length)) {
+      return {
+        status: false,
+        message: 'Review the payment amount including the staff tip before saving.',
+        data: typeof data.idempotencyKey === 'string'
+          ? { submission_outcome: 'not_saved', request_id: data.idempotencyKey }
+          : null,
+      };
     }
 
     // A full payment must cover the server-calculated bill, including tax;
@@ -1498,15 +1517,8 @@ const processSale = async (
       // bill: never part of sales_total, tax or drawer expectations (tip-jar
       // model); reported per employee via the labour report. An Edit that does
       // not send the field preserves the recorded tip.
-      tip_amount:
-        data.tip_amount !== undefined && data.tip_amount !== null
-          ? Math.max(0, round2(parseFloat(data.tip_amount) || 0, 2))
-          : existingSale?.tip_amount || 0,
-      // Presence-gated: only an explicit tick ever sets it; edits keep it.
-      tip_in_total:
-        data.tip_in_total !== undefined
-          ? String(data.tip_in_total) === 'true'
-          : existingSale?.tip_in_total || false,
+      tip_amount: tipAmount,
+      tip_in_total: tipInTotal,
       // A sale born from a quote remembers its origin and whether the
       // quoted prices were honoured (QUOTED_PRICE_ON_CONVERT_DESIGN).
       // Presence-gated on create; an edit that does not resend them keeps

@@ -491,6 +491,10 @@ const saleSchema = new mongoose.Schema(
       trim: true,
     },
 
+    // Staff tips are recorded separately from taxable merchandise.
+    tip_amount: { type: Number, min: 0 },
+    tip_in_total: { type: Boolean },
+
     // The redemption step reads the validated discount back from the saved sale.
     coupon_code: { type: String, trim: true },
     coupon_discount_value: { type: Number, min: 0 },

@@ -2345,6 +2345,8 @@ PosnicPro = {
             var on = PosnicPro.shiftWidget.enabled();
             $('#shift_clock_li').toggle(on);
             $('#labour_report_menu').toggle(on);
+            // Branch settings can arrive after New Sale has opened.
+            if (PosnicPro.sales && PosnicPro.sales.refreshTipVisibility) PosnicPro.sales.refreshTipVisibility();
         },
         // Page-load sync for the header's on-shift dot (the modal's refresh
         // keeps it current afterwards). Silent: never disturbs the page.

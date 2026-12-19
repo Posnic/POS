@@ -413,7 +413,12 @@ class ShiftRepository {
         const saleQuery = { license: this._license(), tip_amount: { $gt: 0 } };
         const saleBranch = this._branch();
         if (saleBranch) saleQuery.branch_id = saleBranch;
-        if (user_id) saleQuery.user_id = String(user_id);
+        // The current sale schema casts sellers to ObjectId. Older sales
+        // retain the string form of the same identifier.
+        if (user_id) {
+          const seller = String(user_id);
+          saleQuery.user_id = ObjectId.isValid(seller) ? { $in: [toId(seller), seller] } : seller;
+        }
         const dateRange = {};
         if (from instanceof Date) dateRange.$gte = from;
         if (to instanceof Date) dateRange.$lte = to;

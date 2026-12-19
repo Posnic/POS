@@ -9,6 +9,7 @@ const weight = ['--weight-retry','--weight','--weight-classic','--weight-touch',
 const retryPrice = process.argv.includes('--weight-retry');
 const scale = process.argv.includes('--weight-scale');
 const customerCase = process.argv.find(flag=>flag.startsWith('--customer-'));
+const tipCase = process.argv.find(flag=>flag.startsWith('--tip-'));
 const couponCase = process.argv.find(flag=>flag.startsWith('--coupon-'));
 const chargeCase = process.argv.find(flag=>flag.startsWith('--charge-'));
 const lineCase = process.argv.find(flag=>flag.startsWith('--line-'));
@@ -17,7 +18,7 @@ const variants = process.argv.some(flag=>['--variant','--variant-classic','--var
 const unitTouch = process.argv.includes('--units-touch');
 const mobileScan = ['--coupon-zero-touch','--coupon-touch','--coupon-buyer-touch'].includes(couponCase) || chargeCase==='--charge-touch' || lineCase==='--line-touch' || customerCase==='--customer-touch' || process.argv.includes('--quantity-touch') || process.argv.includes('--variant-touch') || process.argv.includes('--weight-touch') || unitTouch || process.argv.includes('--barcode-touch-classic');
 const units = unitTouch || process.argv.includes('--units') || process.argv.includes('--units-classic');
-const classicScan = ['--coupon-zero-charge-classic','--coupon-zero-classic','--coupon-buyer-classic','--coupon-classic','--coupon-stale','--coupon-lost'].includes(couponCase) || chargeCase==='--charge-classic' || lineCase==='--line-classic' || customerCase==='--customer-classic' || process.argv.includes('--quantity-classic') || process.argv.includes('--variant-classic') || process.argv.includes('--weight-classic') || process.argv.includes('--units-classic') || process.argv.includes('--barcode-touch-classic') || process.argv.includes('--barcode-classic');
+const classicScan = tipCase?.endsWith('-classic') || ['--coupon-zero-charge-classic','--coupon-zero-classic','--coupon-buyer-classic','--coupon-classic','--coupon-stale','--coupon-lost'].includes(couponCase) || chargeCase==='--charge-classic' || lineCase==='--line-classic' || customerCase==='--customer-classic' || process.argv.includes('--quantity-classic') || process.argv.includes('--variant-classic') || process.argv.includes('--weight-classic') || process.argv.includes('--units-classic') || process.argv.includes('--barcode-touch-classic') || process.argv.includes('--barcode-classic');
 const scan = !!couponCase || !!chargeCase || !!lineCase || !!customerCase || quantity || variants || weight || units || classicScan || process.argv.includes('--barcode');
 const guard = process.argv.includes('--guard');
 const profile = process.argv.includes('--profile');
@@ -35,7 +36,7 @@ const keyboard = (approval && !cardApproval) || capped || focusOff || process.ar
 const compact = process.argv.includes('--compact');
 const touch = cardApproval || compact || process.argv.includes('--touch');
 const modes = process.argv.slice(2).filter(arg => arg !== '--electron');
-const allowed = ['--coupon-zero-charge-classic','--line-zero-submit','--line-zero-reprice','--line-zero','--line-zero-cap','--line-zero-order','--coupon-zero','--coupon-zero-touch','--coupon-zero-retry','--coupon-zero-changed','--coupon-zero-charge','--coupon-zero-classic','--coupon-buyer-classic','--coupon-bound','--coupon-buyer','--coupon-buyer-touch','--coupon-offline','--coupon-race','--coupon-modern','--coupon-touch','--coupon-off','--coupon-retry','--coupon-changed','--coupon-disabled','--coupon-lost','--coupon-stale','--coupon-classic','--charge-restricted','--charge-foreign','--charge-lost','--charge-classic','--charge-fixed','--charge-touch','--charge-off','--charge-stale','--charge-net','--line-tax','--line-classic','--line-fixed','--line-touch','--line-off','--line-cap','--discount-card','--discount-pin','--discount-cap','--customer-classic','--customer-create','--customer-touch','--customer-denied','--customer-name','--customer-defer','--customer-lost','--quantity','--quantity-classic','--quantity-touch','--variant','--variant-classic','--variant-touch','--weight-retry','--weight','--weight-classic','--weight-touch','--weight-scale','--units-touch','--units','--units-classic','--camera','--focus-off','--barcode-touch-classic','--barcode','--barcode-classic','--email-settings','--repeat','--no-cash','--fixed','--profile','--guard','--recover','--retry','--restricted','--preview','--keyboard','--touch'];
+const allowed = ['--tip-off-classic','--tip-parent-off-classic','--tip-record-classic','--tip-collect-classic','--coupon-zero-charge-classic','--line-zero-submit','--line-zero-reprice','--line-zero','--line-zero-cap','--line-zero-order','--coupon-zero','--coupon-zero-touch','--coupon-zero-retry','--coupon-zero-changed','--coupon-zero-charge','--coupon-zero-classic','--coupon-buyer-classic','--coupon-bound','--coupon-buyer','--coupon-buyer-touch','--coupon-offline','--coupon-race','--coupon-modern','--coupon-touch','--coupon-off','--coupon-retry','--coupon-changed','--coupon-disabled','--coupon-lost','--coupon-stale','--coupon-classic','--charge-restricted','--charge-foreign','--charge-lost','--charge-classic','--charge-fixed','--charge-touch','--charge-off','--charge-stale','--charge-net','--line-tax','--line-classic','--line-fixed','--line-touch','--line-off','--line-cap','--discount-card','--discount-pin','--discount-cap','--customer-classic','--customer-create','--customer-touch','--customer-denied','--customer-name','--customer-defer','--customer-lost','--quantity','--quantity-classic','--quantity-touch','--variant','--variant-classic','--variant-touch','--weight-retry','--weight','--weight-classic','--weight-touch','--weight-scale','--units-touch','--units','--units-classic','--camera','--focus-off','--barcode-touch-classic','--barcode','--barcode-classic','--email-settings','--repeat','--no-cash','--fixed','--profile','--guard','--recover','--retry','--restricted','--preview','--keyboard','--touch'];
 assert.ok(modes.every(arg => arg === '--compact' || allowed.includes(arg)), 'Unknown test mode');
 assert.ok(modes.length <= 1 && !(interactive && desktop), 'Choose one test mode. Interactive review uses Chrome.');
 const client = (desktop ? 'electron' : 'chrome') + (modes.length ? modes[0].slice(1) : '');
@@ -138,7 +139,8 @@ async function run() {
             console.log('Checkpoint',name);
             if (process.env.PROOF) await page.screenshot({path:path.join(process.env.PROOF,client+'-app-'+name+'.png')});
         };
-        if (couponCase) await require('./coupon.cjs').seed(db,couponCase);
+        if (tipCase) await require('./tips.cjs').seed(db,tipCase);
+        else if (couponCase) await require('./coupon.cjs').seed(db,couponCase);
         else if (chargeCase) await require('./charges.cjs').seed(db,chargeCase);
         else if (lineCase) await require('./line.cjs').seed(db,lineCase);
         else if (customerCase) await require('./customer.cjs').seed(db,customerCase);
@@ -183,7 +185,7 @@ async function run() {
             console.log('PASS no email configuration request without permission');
         }
         await capture('offer');
-        const checkScan = () => require(couponCase ? './coupon.cjs' : chargeCase ? './charges.cjs' : lineCase ? './line.cjs' : customerCase ? './customer.cjs' : quantity ? './quantity.cjs' : variants ? './variants.cjs' : weight ? './weight.cjs' : units ? './units.cjs' : './barcode.cjs').exercise({page,db,managerPin:fixture.managerPin,couponCase,chargeCase,lineCase,customerCase,classicScan,mobileScan,scale,retryPrice,capture,key,errors,writes:()=>writes});
+        const checkScan = () => require(tipCase ? './tips.cjs' : couponCase ? './coupon.cjs' : chargeCase ? './charges.cjs' : lineCase ? './line.cjs' : customerCase ? './customer.cjs' : quantity ? './quantity.cjs' : variants ? './variants.cjs' : weight ? './weight.cjs' : units ? './units.cjs' : './barcode.cjs').exercise({page,db,managerPin:fixture.managerPin,tipCase,couponCase,chargeCase,lineCase,customerCase,classicScan,mobileScan,scale,retryPrice,capture,key,errors,writes:()=>writes});
         if ((scan && !mobileScan) || focusOff) {
             // Use the same device preference as a scanner-equipped register.
             const auto = await page.evaluate(async enabled => {

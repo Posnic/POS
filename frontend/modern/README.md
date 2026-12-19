@@ -633,3 +633,31 @@ receipt, returns and downstream reporting before broader use.
     node frontend/modern/tests/run.cjs --zero-due
 
 Repeat with --electron for the desktop harness.
+
+## Staff tips in Classic
+
+The New Sale tip field sits beside the coupon. Workforce must be enabled
+and the branch must explicitly opt in to tips. Record a staff tip without
+changing the bill, or select Add to bill to collect the tip after tax,
+discounts and rounding. Keep tips separate from billed sales. For an item
+at 40 and a tip of 5, the sale and its merchandise payment remain 40.
+The payment breakdown records 45 cash only when the cashier collects it.
+A new fully paid sale including a tip requires an explicit tender breakdown.
+The seller report supports both current and historical seller ID formats.
+
+Run each case with and without the additional flag `--electron`.
+
+    node frontend/modern/tests/authenticated.cjs --tip-record-classic
+    node frontend/modern/tests/authenticated.cjs --tip-collect-classic
+    node frontend/modern/tests/authenticated.cjs --tip-off-classic
+    node frontend/modern/tests/authenticated.cjs --tip-parent-off-classic
+
+The issuing branch owns the saved sale. Its existing sales sync stream
+carries tip_amount and tip_in_total on that document. Other authorized
+tills should display the same breakdown after reconnect without collecting
+or declaring the tip again. No extra command or collection is needed.
+Previously discarded amounts cannot be inferred from the merchandise total.
+Verify Gateway and agent transport, payroll, register close, refunds and
+printed receipts before rollout. Upgrade the API before the clients.
+Retain the compatible schema and resolve open payments before any fallback.
+Modern tip entry is still pending.

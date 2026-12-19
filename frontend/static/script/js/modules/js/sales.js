@@ -4466,6 +4466,14 @@ PosnicPro.sales.addSale = {
             } else {
                 payment_mode_val = $('.payment_mode').val();
             }
+            // Single-method checkout normally omits a tender breakdown. Keep
+            // the amount reviewed by the cashier when it includes a tip.
+            if ($('#sale_tip_in_total').is(':checked') && Number($('#sale_tip_input').val()) > 0 &&
+                PosnicPro.local.get('enable_multi_payment') !== 'enable' && payment_mode_val &&
+                $('#unpaid_payment_toggle').is(':checked') && !$('#wallet_balance').is(':checked') &&
+                !Object.keys(payments).length) {
+                payments = { [payment_mode_val]: Number(partial) };
+            }
             let register_id = PosnicPro.sales.saleRegisterId();
             var isKotNewSale = (PosnicPro.sales.saleProcess === 'KOT');
             var newSaleTableNumber = '';
@@ -7464,6 +7472,11 @@ PosnicPro.sales.calculation = {
         $('#RoundOff').html(roundOff);
         outputVal = (PosnicPro.roundoff === true) ? Math.round(outputVal) : parseFloat(outputVal);
         outputVal = Math.round(outputVal * 100) / 100;
+        // Collected tips are separate from taxable sales and bill rounding.
+        if (!PosnicPro.sales.paymentOnlyMode && $('#sale_tip_in_total').is(':checked')) {
+            var tip = Number($('#sale_tip_input').val());
+            if (Number.isFinite(tip) && tip > 0) outputVal = (Math.round(outputVal * 100) + Math.round(tip * 100)) / 100;
+        }
         $('#sales_new_grand_total').number(outputVal, 2);
         PosnicPro.sales.extraDiscount.sale_new_tot = outputVal;
         // Update customer display with extra discount
@@ -7514,6 +7527,17 @@ PosnicPro.sales.calculation = {
     }
 };
 
+PosnicPro.sales.refreshTipVisibility = function () {
+    var enabled = !!(PosnicPro.shiftWidget && PosnicPro.shiftWidget.enabled()
+        && PosnicPro.shiftWidget._setting('staff_tips_enable', false));
+    $('.sale-tip-wrap').toggle(enabled);
+    if (!enabled && ($('#sale_tip_input').val() || $('#sale_tip_in_total').is(':checked'))) {
+        $('#sale_tip_input').val('');
+        $('#sale_tip_in_total').prop('checked', false);
+        PosnicPro.sales.calculation.extraDiscoundCalculation();
+    }
+};
+
 // Initialize fields for a brand new sale (/sales/new)
 PosnicPro.sales.setSaleDefaults = function () {
     $('#billing_room_reference').val('');
@@ -7523,17 +7547,7 @@ PosnicPro.sales.setSaleDefaults = function () {
     PosnicPro.sales._customerCategoryId = '';
     PosnicPro.sales._loadPriceLists();
 
-    // Tip at tender (owner feedback: SAME line as the discount - the sale
-    // page must never scroll). When the discount row itself is hidden
-    // Tip sits beside the coupon now; the Workforce switch is the only gate.
-    // Tip sits beside the coupon now; the Workforce tips switch is the
-    // only gate.
-    // Tips are a CHILD of Workforce: parent off means tips off, whatever
-    // the sub-switch remembers (owner report - tip showed with Workforce off).
-    var _tipsOn = !!(PosnicPro.shiftWidget
-        && PosnicPro.shiftWidget._setting('staff_shifts_enable', true)
-        && PosnicPro.shiftWidget._setting('staff_tips_enable', false));
-    $('.sale-tip-wrap').toggle(_tipsOn);
+    PosnicPro.sales.refreshTipVisibility();
     // Coupons belong to Marketing - feature off, box gone (owner report).
     var _marketingOn = !!(PosnicPro.shiftWidget
         && PosnicPro.shiftWidget._setting('module_marketing_enable', true));
@@ -7640,7 +7654,9 @@ PosnicPro.sales.setSaleDefaults = function () {
 PosnicPro.sales.setDefaults = function () {
 
     // Successful checkout calls this directly, without clear.cartItems.
-    // A new customer's bill must not inherit the previous sale's charges.
+    // A fresh cart must not inherit a previous customer's tip or charges.
+    $('#sale_tip_input').val('');
+    $('#sale_tip_in_total').prop('checked', false);
     PosnicPro.sales.charges = [];
     PosnicPro.sales._chargeTaxShown = false;
     $('#sale_charges_list').empty();
@@ -11674,6 +11690,10 @@ $(document).on('click', '.sale-invoice-link', function () {
     PosnicPro.sales.invoiceLink($(this).data('sale-id'));
 });
 
+$(document).on('input change', '#sale_tip_input, #sale_tip_in_total', function () {
+    PosnicPro.sales.calculation.extraDiscoundCalculation();
+});
+
 /* Tip quick-picks (owner feedback): focus the tip box, tap an amount. */
 $(document).on('focus', '#sale_tip_input', function () {
     var $chips = $('.tip-chips');
@@ -11689,7 +11709,7 @@ $(document).on('blur', '#sale_tip_input', function () {
 });
 $(document).on('mousedown', '.tip-chip', function (e) {
     e.preventDefault();
-    $('#sale_tip_input').val($(this).data('v'));
+    $('#sale_tip_input').val($(this).data('v')).trigger('input');
 });
 
 /* Recent items under the sale search: rendered from the same LRU, picked
