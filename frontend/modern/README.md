@@ -36,6 +36,7 @@ With the built login and dashboard in frontend/public, exercise the signed-in fl
     node frontend/modern/tests/authenticated.cjs --fixed
     node frontend/modern/tests/authenticated.cjs --no-cash
     node frontend/modern/tests/authenticated.cjs --repeat
+    node frontend/modern/tests/authenticated.cjs --email-settings
 
 The keyboard and touch modes cover the cart through confirmation after login. Touch uses simulated taps and typed input. Append --electron to each automated mode to repeat in an offscreen Electron window.
 

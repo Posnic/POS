@@ -7,7 +7,9 @@ const mongoose = api('mongoose');
 const {ObjectId} = api('mongodb');
 const express = api('express');
 
-exports.start = async function ({ loseReply = false, restricted = false, pausePayment = false, cash = true, stock = 100 } = {}) {
+exports.start = async function ({
+    loseReply = false, restricted = false, pausePayment = false, cash = true, stock = 100, manageEmail = false
+} = {}) {
     process.env.NODE_ENV = 'test';
     for (const [key, length] of Object.entries({ JWT_SECRET:32, SESSION_SECRET:32, ENCRYPTION_KEY:16, ENCRYPTION_IV:8 }))
         process.env[key] = randomBytes(length).toString('hex');
@@ -32,7 +34,8 @@ exports.start = async function ({ loseReply = false, restricted = false, pausePa
         await db.collection('users').insertOne({ _id:user, license, branch_id:branch, username:'bakery',
             activate:true, usertype:restricted ? 'cashier' : 'owner', password:await api('bcryptjs').hash(password,10),
             branch_access:[{branch_id:branch, branch_name:'Test Bakery'}],
-            access:{sales:{write:!restricted,read:true}, customer:{read:true}, pos:{discount_apply:!restricted}}, authVersion:1 });
+            access:{sales:{write:!restricted,read:true}, customer:{read:true}, pos:{discount_apply:!restricted},
+                ...(manageEmail ? {messaging:{manage_settings:true,read:true}} : {})}, authVersion:1 });
         await db.collection('payment_method').insertOne({license,branch_id:branch,payment_field:'Cash',enabled:cash});
         const customer = new ObjectId();
         await db.collection('customers').insertOne({ _id:customer, license, branch_id:branch, name:'Test customer' });

@@ -8,19 +8,20 @@ const profile = process.argv.includes('--profile');
 const fixed = process.argv.includes('--fixed');
 const noCash = process.argv.includes('--no-cash');
 const repeat = process.argv.includes('--repeat');
+const manageEmail = process.argv.includes('--email-settings');
 const loseReply = recovery || process.argv.includes('--retry');
 const restricted = process.argv.includes('--restricted');
 const interactive = process.argv.includes('--preview');
 const keyboard = process.argv.includes('--keyboard');
 const touch = process.argv.includes('--touch');
 const modes = process.argv.slice(2).filter(arg => arg !== '--electron');
-const allowed = ['--repeat','--no-cash','--fixed','--profile','--guard','--recover','--retry','--restricted','--preview','--keyboard','--touch'];
+const allowed = ['--email-settings','--repeat','--no-cash','--fixed','--profile','--guard','--recover','--retry','--restricted','--preview','--keyboard','--touch'];
 assert.ok(modes.every(arg => allowed.includes(arg)), 'Unknown test mode');
 assert.ok(modes.length <= 1 && !(interactive && desktop), 'Choose one test mode. Interactive review uses Chrome.');
 const client = (desktop ? 'electron' : 'chrome') + (modes.length ? modes[0].slice(1) : '');
 
 async function run() {
-    const fixture = await require('./application.cjs').start({loseReply, restricted, pausePayment:profile, cash:!noCash});
+    const fixture = await require('./application.cjs').start({loseReply, restricted, pausePayment:profile, cash:!noCash, manageEmail});
     const { origin, db } = fixture;
     let browser;
     try {
@@ -41,8 +42,11 @@ async function run() {
         const errors = [];
         page.on('pageerror', e => { console.error(e.message); errors.push(e.message); });
         let writes = 0;
+        const emailRequests = [];
         page.on('response', response => {
             const url = new URL(response.url());
+            if (url.pathname === '/messaging/email')
+                emailRequests.push([response.request().method(),response.status()]);
             if (response.status() >= 400 || /review\/|^\/sales$|AjaxList/.test(url.pathname))
                 console.log(response.status(),url.pathname);
             if (url.pathname === '/sales' && response.request().method() === 'POST') writes++;
@@ -83,6 +87,15 @@ async function run() {
         }
         await page.waitForSelector('#modern-checkout',{visible:true});
         await page.waitForFunction(() => window.jQuery.active === 0);
+        if (manageEmail) {
+            assert.ok(emailRequests.length > 0);
+            for (const request of emailRequests) assert.deepEqual(request,['GET',200]);
+            await page.waitForSelector('#email_provider');
+            console.log('PASS authorized Classic email settings loaded with read-only requests');
+        } else {
+            assert.deepEqual(emailRequests,[]);
+            console.log('PASS no email configuration request without permission');
+        }
         await capture('offer');
         if (profile) {
             await page.click('#layout-choice button:last-child');
