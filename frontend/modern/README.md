@@ -736,10 +736,26 @@ rate during review. Both require explicit removal and a new confirmation.
 The issuing API owns `loyalty_checkouts`. It serializes redemption by
 customer ID on that database, including a customer shared with another
 authorized branch. An expired, unbound claim can be replaced. After binding
-the exact sale ID, the claim survives uncertainty until a confirmed debit
-or a definitive failed insert. Do not clear bound claims on a timer, replay
-a debit on sync or enable older writers alongside this API. If posting
-was interrupted, keep the claim and reconcile the sale, ledger and balance
-before permitting another spend. Recovery across process crashes and
-independent databases still needs verification. No Gateway or sync agent
-lane is required for the local claim.
+the exact sale ID, the claim keeps the original award and ledger IDs.
+Retry the **same** saved request on the issuing database. The API verifies
+the stored sale, updates the balance and lifetime counters together, then
+fills missing ledger entries. The last redemption sale ID travels with the
+customer balance on its existing lane. Missing IDs on older customers are
+treated as an initial balance. The local claim never goes to the Gateway
+or agent. Do not replay payment, stock or points on another installation.
+
+Exercise the four interruption points with separate runs of
+`node frontend/modern/tests/loyalty-tills.cjs` using `--after-sale`,
+`--after-wallet`, `--after-debit` and `--after-earn`. The fixture changes
+the earn rate before retrying. Check for one paid sale, one stock movement,
+the original debit and award, and no remaining claim. Classic shows the
+posted amounts on completion and reports a pending adjustment separately.
+
+Do not clear bound claims on a timer. If the insert is uncertain, a legacy
+claim lacks a posting plan, or the wallet or sale no longer matches, reconcile
+before allowing another spend. Disable redemption and reconcile pending
+claims before rolling back the API. Keep older writers offline. Standalone
+earn failures, referrals, reversals, lost retries and conflicting writes
+on independent databases still need verification. Loyalty configuration
+and ledger replication remain unresolved. Keep Modern redemption unavailable
+until its payment path and recovery are verified.

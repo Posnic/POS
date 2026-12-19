@@ -440,6 +440,27 @@ describe('SalesController', () => {
       expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
     });
 
+    test('billing retry checks the saved redemption only within the original shop and branch', async () => {
+      BaseModel.license = VALID_ID;
+      const ctx = jest.spyOn(ctrl, 'buildLoyaltyCtx').mockReturnValue({ branchId: VALID_ID });
+      const hook = jest.spyOn(ctrl, 'applyLoyaltyEarn').mockResolvedValue(undefined);
+      const db = jest.spyOn(BaseModel, 'getDb').mockResolvedValue({ collection: jest.fn() });
+      try {
+        const sale = { _id: VALID_ID, license: VALID_ID, branch_id: VALID_ID, loyalty_redeem_points: 20 };
+        for (const change of [{ branch_id: 'other' }, { license: 'other' }, { loyalty_redeem_points: 0 }]) {
+          await ctrl.duplicateBillingData({}, { ...sale, ...change });
+        }
+        expect(hook).not.toHaveBeenCalled();
+        expect((await ctrl.duplicateBillingData({}, sale)).duplicate).toBe(true);
+        expect(hook).toHaveBeenCalledWith({}, expect.objectContaining({ _id: VALID_ID }),
+          expect.objectContaining({ settle: expect.any(Function) }));
+      } finally {
+        db.mockRestore();
+        hook.mockRestore();
+        ctx.mockRestore();
+      }
+    });
+
     test('returns the existing sale for a repeated billing transaction', async () => {
       Sale.findOne.mockReturnValue({
         lean: jest.fn().mockResolvedValue({

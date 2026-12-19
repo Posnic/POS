@@ -59,6 +59,11 @@ exports.exercise = async options=>{
     assert.equal(response.status(),200);
     await page.waitForSelector('.sale-done-primary',{visible:true});
     await capture('ready');
+    const outcome=await page.$eval('#sale-loyalty-result',el=>({
+        hidden:el.hidden,
+        counts:Array.from(el.querySelectorAll('dd'),dd=>dd.textContent)
+    }));
+    assert.deepEqual(outcome,{hidden:off,counts:off?[]:redeem?['5','3','18']:['4','24']});
     const sales=await db.collection('sales').find().toArray();
     assert.equal(sales.length,1);
     const [sale]=sales;

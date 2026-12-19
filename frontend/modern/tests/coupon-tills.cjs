@@ -16,6 +16,8 @@ async function worker(){
         // writes, just before its first attempt at recording a redemption.
         api('./src/services/coupon.service').prototype.apply=async ()=>process.exit(79);
     }
+    const failure=process.argv.find(arg=>arg.startsWith('--after-'));
+    if (failure) require('./loyalty-interruption.cjs').interrupt(api,failure);
     const server=app.listen(Number(process.argv[3] || 0),'127.0.0.1');
     await require('node:events').once(server,'listening');
     process.on('disconnect',async ()=>{

@@ -4,7 +4,8 @@ const puppeteer=require('../../../api/node_modules/puppeteer');
 const loyalty=require('./loyalty.cjs');
 const rate=process.argv.includes('--rate');
 const stale=rate || process.argv.includes('--stale');
-const separate=process.argv.includes('--workers');
+const failure=process.argv.find(arg=>arg.startsWith('--after-'));
+const separate=failure || process.argv.includes('--workers');
 
 async function run(){
  const shop=await require('./application.cjs').start();
@@ -12,9 +13,9 @@ async function run(){
  try {
   const {db}=shop;
   let other=shop.origin;
-  if (separate) {
+  async function startWorker(port,stop) {
     // Reuse the standalone test API worker from the two-till coupon fixture.
-    child=require('node:child_process').fork(require.resolve('./coupon-tills.cjs'),['--worker','0'],{windowsHide:true});
+    child=require('node:child_process').fork(require.resolve('./coupon-tills.cjs'),['--worker',String(port),...(stop?[stop]:[])],{windowsHide:true});
     other=await new Promise((resolve,reject)=>{
         child.once('message',resolve);
         child.once('error',reject);
@@ -23,6 +24,7 @@ async function run(){
     assert.notEqual(other,shop.origin);
     console.log('Second API worker ready');
   }
+  if (separate) await startWorker(0,failure);
   await loyalty.seed(db,'--loyalty-redeem-classic');
   browser=await puppeteer.launch({headless:true});
   const waiting=[];
@@ -36,7 +38,7 @@ async function run(){
     page.on('request',r=>{
         const u=new URL(r.url());
         if(u.origin!==origin && !['blob:','data:'].includes(u.protocol))return r.abort();
-        if(!stale && u.pathname==='/sales' && r.method()==='POST'){
+        if(!failure && !stale && u.pathname==='/sales' && r.method()==='POST'){
             // Both reviews must finish before either sale can consume the balance.
             waiting.push(r);
             if(waiting.length===2)for(const post of waiting)post.continue();
@@ -60,6 +62,13 @@ async function run(){
     await loyalty.review({page,db,loyaltyCase:'--loyalty-redeem-classic',key:k=>page.keyboard.press(k),capture,writes:()=>waiting.length,points:20});
     console.log('Till ready',id);
     return {page,capture};
+  }
+  if (failure) {
+    const {page,capture}=await prepare(2);
+    const port=Number(new URL(other).port);
+    return await require('./loyalty-interruption.cjs').exercise({
+      page,capture,child,shop,failure,restart:()=>startWorker(port)
+    });
   }
   const tills=[await prepare(1)];
   if (rate) {

@@ -2201,6 +2201,7 @@ PosnicPro.sales = {
             $('.cancel-save-hide-show').show();
         }
         $('#newsalespage').hide();
+        $('#sale-loyalty-result').empty().prop('hidden', true);
         PosnicPro.sales.saleDoneTimer.stop();
         $('#tendered_subtotal').text($('#sales_new_subtotal').text());
         $('#tendered_discount').text($('#discount_sale_amount').text());
@@ -4664,7 +4665,8 @@ PosnicPro.sales.addSale = {
                     $('#Partial_amount').val('');
                     loader.find(".loadingSpinner:first").remove();
 
-                        PosnicPro.sales.setDefaults();
+                    PosnicPro.sales.setDefaults();
+                    if (PosnicPro.loyalty) PosnicPro.loyalty.showOutcome(response.data);
                     PosnicPro.sales.customerViewDisplay();
                     PosnicPro.stocklogs.viewLowStockDashboard();
                     PosnicPro.sales.recentMenu.recentSalesTabDetails();

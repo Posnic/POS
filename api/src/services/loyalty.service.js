@@ -185,8 +185,8 @@ class LoyaltyService {
   // ==================== earn / redeem / reverse ====================
 
   async _entry(db, e) {
-    const now = new Date();
-    await db.collection('loyalty_ledger').insertOne({
+    const now = e.postedAt || new Date();
+    const row = {
       customer_id: oid(e.customerId),
       customer_name: e.customerName || '',
       branch_id: e.branchId ? oid(e.branchId) : null,
@@ -204,7 +204,17 @@ class LoyaltyService {
       changed_by: (e.ctx && e.ctx.userName) || '',
       changed_by_id: e.ctx && e.ctx.userId ? oid(e.ctx.userId) : null,
       license: BaseModel.license,
-    });
+    };
+    const ledger = db.collection('loyalty_ledger');
+    if (!e.entryId) return ledger.insertOne(row);
+    // Match both the reserved identity and its immutable accounting fields.
+    // An unrelated row with the same ID must fail rather than be overwritten.
+    const { license, branch_id, customer_id, sale_id, type, points, value, balance_after } = row;
+    return ledger.updateOne(
+      { _id: e.entryId, license, branch_id, customer_id, sale_id, type, points, value, balance_after },
+      { $setOnInsert: row },
+      { upsert: true }
+    );
   }
 
   /**

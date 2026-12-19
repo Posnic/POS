@@ -201,6 +201,30 @@ PosnicPro.loyalty = {
   // (when redemption is on) lets the cashier spend points as a discount. The
   // summary is cached so redeem-at-checkout can validate without another call.
 
+  showOutcome: function (sale) {
+    var result = $('#sale-loyalty-result').empty().prop('hidden', true);
+    if (!result.length) return;
+    var t = function (key, fallback) { return PosnicPro.i18n.t(key, fallback); };
+    if (sale.loyalty_pending) {
+      result.text(t('lang_loyalty_posting_pending', 'Sale saved. Check the points balance before another redemption.'))
+        .prop('hidden', false);
+      return;
+    }
+    var posted = sale.loyalty_result;
+    var earned = sale.loyalty_earned;
+    if (!posted && !earned) return;
+    var rows = $('<dl class="mb-0">');
+    function row(label, count) {
+      var line = $('<div class="d-flex justify-content-between align-items-baseline">').appendTo(rows);
+      $('<dt class="font-weight-normal">').text(label).appendTo(line);
+      $('<dd class="mb-0 font-weight-bold mx-1">').text(Number(count).toLocaleString()).appendTo(line);
+    }
+    if (posted) row(t('lang_loyalty_points_used', 'Points used'), posted.redeemed);
+    row(t('lang_points_earned', 'Points earned'), posted ? posted.earned : earned.points);
+    row(t('lang_loyalty_points_balance', 'Points balance'), posted ? posted.balance : earned.balance);
+    result.append(rows).prop('hidden', false);
+  },
+
   tillState: { customerId: null, summary: null, redeem: null },
 
   tillShow: function (customerId) {

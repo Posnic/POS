@@ -524,6 +524,24 @@ class SalesController extends BaseController {
     }
   }
 
+  async duplicateBillingData(req, sale) {
+    const data = duplicateSaleData(sale);
+    if (!(sale.loyalty_redeem_points > 0)) return data;
+    try {
+      const ctx = this.buildLoyaltyCtx(req);
+      if (!BaseModel.license || !ctx.branchId ||
+          String(sale.license) !== String(BaseModel.license) ||
+          String(sale.branch_id) !== String(ctx.branchId)) return data;
+      const redemption = loyaltyCheckout(await BaseModel.getDb(), loyaltyService,
+        { ...ctx, licenseId: BaseModel.license }, sale.loyalty_redeem_points);
+      await this.applyLoyaltyEarn(req, data, redemption);
+    } catch (error) {
+      data.loyalty_pending = true;
+      console.error('[loyalty] billing retry pending:', error.message);
+    }
+    return data;
+  }
+
   /*
    * Loyalty is a side effect of a completed sale, not part of saving one. It
    * runs after the sale is safely committed and is wrapped so that a loyalty
@@ -537,27 +555,31 @@ class SalesController extends BaseController {
       if (!saleId) return;
       const SaleModel = this.model || Sale;
       const sale = await salesService.getSaleById(saleId, { SaleModel });
-      if (!sale || !sale.customer_id) return; // walk-in => no loyalty
+      if (!sale || !sale.customer_id) {
+        if (redemption) saleData.loyalty_pending = true;
+        return;
+      }
+      // A duplicate can omit the original redemption fields. Never route
+      // that sale through standalone earning while its debit is unresolved.
+      if (sale.loyalty_redeem_points > 0 && !redemption) return;
       if (sale.status === SALE_STATUS.CANCELLED) return;
       const ctx = this.buildLoyaltyCtx(req);
 
-      // Spend first: the points the customer chose to redeem on this bill.
-      const redeemPts = Math.max(0, parseInt(sale.loyalty_redeem_points, 10) || 0);
-      if (redeemPts > 0) {
-        const posted = await loyaltyService.applyRedeemPoints(sale.customer_id, {
-          points: redeemPts,
-          value: Number(sale.loyalty_redeem_value) || 0,
-          saleId: sale._id || saleId,
-          reference: sale.sales_id || '',
-          ctx,
-        });
-        await redemption?.posted(sale, posted);
+      let settled;
+      if (redemption) {
+        settled = await redemption.settle(sale, ctx);
+        if (!settled) return;
+        saleData.loyalty_result = {
+          redeemed: sale.loyalty_redeem_points,
+          earned: settled.data.points,
+          balance: settled.data.balance,
+        };
       }
 
       // Then earn on what they actually paid (already net of the redemption).
       const amount = Number(sale.sales_total || sale.total || 0);
       if (amount > 0) {
-        const earned = await loyaltyService.earn(sale.customer_id, {
+        const earned = settled || await loyaltyService.earn(sale.customer_id, {
           amount,
           saleId: sale._id || saleId,
           reference: sale.sales_id || '',
@@ -585,6 +607,7 @@ class SalesController extends BaseController {
         });
       }
     } catch (e) {
+      if (redemption && !saleData.loyalty_result) saleData.loyalty_pending = true;
       console.error('[loyalty] sale hook skipped:', e && e.message);
     }
   }
@@ -735,7 +758,7 @@ class SalesController extends BaseController {
         if (existingSale) {
           return this.success(
             res,
-            duplicateSaleData(existingSale),
+            await this.duplicateBillingData(req, existingSale),
             'Sale already saved. Duplicate billing prevented.',
             200
           );
@@ -834,7 +857,7 @@ class SalesController extends BaseController {
           if (existingSale) {
             return this.success(
               res,
-              duplicateSaleData(existingSale),
+              await this.duplicateBillingData(req, existingSale),
               'Sale already saved. Duplicate billing prevented.',
               200
             );
@@ -878,8 +901,7 @@ class SalesController extends BaseController {
 
       // A held bill is not a completed sale, so it earns/redeems nothing yet.
       if (processValue !== 'Hold') {
-        if (!redemption || !result.data?.duplicate)
-          await this.applyLoyaltyEarn(req, result.data, redemption);
+        await this.applyLoyaltyEarn(req, result.data, redemption);
         try {
           await reservation?.finish();
         } catch (error) {

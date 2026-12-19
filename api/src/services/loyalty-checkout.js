@@ -1,6 +1,7 @@
 'use strict';
 
 const { ObjectId } = require('mongodb');
+const { SALE_STATUS } = require('../constants');
 const LoyaltyService = require('./loyalty.service');
 const { withBranchScope } = require('./branch-scope');
 const { scopeBranch } = require('./data-sharing');
@@ -16,7 +17,7 @@ function loyaltyCheckout(db, service, context, requested) {
   const branch_id = oid(context.branchId);
   const claims = db.collection('loyalty_checkouts');
   const token = new ObjectId();
-  let owner, customer, saleId, points, value;
+  let owner, customer, saleId, points, value, wallet, rules;
 
   return {
     async price(data, basis) {
@@ -56,6 +57,8 @@ function loyaltyCheckout(db, service, context, requested) {
       if (!quote.valid || quote.points !== requested || !(quote.value > 0) || quote.value > basis ||
           (data.loyalty_expected_value !== undefined && data.loyalty_expected_value !== quote.value))
         return unavailable;
+      wallet = buyer.loyalty;
+      rules = cfg;
       points = data.loyalty_redeem_points = quote.points;
       value = data.loyalty_redeem_value = quote.value;
     },
@@ -66,9 +69,27 @@ function loyaltyCheckout(db, service, context, requested) {
           doc.loyalty_redeem_points !== points || doc.loyalty_redeem_value !== value)
         throw new Error(unavailable);
       doc._id ??= new ObjectId();
+      // Freeze the award at checkout. A retry must not use tomorrow's
+      // conversion rate, tier rules or branch currency.
+      const lifetime = Number(wallet.pointsEarned || 0);
+      const amount = Number(doc.sales_total);
+      const earned = LoyaltyService.computeEarn(amount, rules, lifetime).points;
+      if (!Number.isFinite(amount) || amount < 0 || !Number.isSafeInteger(earned))
+        throw new Error(unavailable);
+      const posting = {
+        amount, earned,
+        before: wallet.points,
+        previous: wallet.lastRedemptionSale ?? null,
+        tier: wallet.tier || '',
+        nextTier: LoyaltyService.tierFor(lifetime + earned, rules).name,
+        currency: rules.currency || context.currency || '',
+        debit: new ObjectId(),
+        credit: new ObjectId(),
+        date: new Date(),
+      };
       const bound = await claims.updateOne(
         { ...owner, sale_id: { $exists: false } },
-        { $set: { sale_id: doc._id, points, value }, $unset: { expires: '' } }
+        { $set: { sale_id: doc._id, points, value, posting }, $unset: { expires: '' } }
       );
       if (!bound.matchedCount) throw new Error(busy);
       saleId = doc._id;
@@ -80,10 +101,63 @@ function loyaltyCheckout(db, service, context, requested) {
         await claims.deleteOne({ ...owner, sale_id: saleId });
     },
 
-    async posted(sale, result) {
-      if (saleId && String(sale._id) === String(saleId) && result?.status === true &&
-          result.data?.points === points)
-        await claims.deleteOne({ ...owner, sale_id: saleId });
+    async settle(sale, ctx) {
+      const id = oid(sale.customer_id);
+      const saved = oid(sale._id);
+      if (!id || !saved || !license || !branch_id || String(sale.license) !== String(license) ||
+          String(sale.branch_id) !== String(branch_id)) throw new Error(unavailable);
+      const key = { _id: id, license, branch_id, sale_id: saved };
+      const claim = await claims.findOne(key);
+      if (!claim) return null; // A confirmed retry has no remaining work.
+      const plan = claim.posting;
+      if (!plan || sale.loyalty_redeem_points !== claim.points ||
+          sale.loyalty_redeem_value !== claim.value || sale.sales_total !== plan.amount ||
+          [SALE_STATUS.CANCELLED, SALE_STATUS.REFUNDED, SALE_STATUS.PARTIALLY_REFUNDED].includes(sale.status))
+        throw new Error(unavailable);
+
+      const customers = db.collection('customers');
+      const scope = await scopeBranch('customers', branch_id, context);
+      const match = withBranchScope({ _id: id, license, is_deleted: { $ne: true } }, scope);
+      const afterDebit = plan.before - claim.points;
+      const balance = afterDebit + plan.earned;
+      // MongoDB on an offline register may be standalone. Commit all three
+      // totals and the sale link together, then fill in the two ledger rows.
+      // The previous link fences a delayed retry even if balances repeat.
+      const change = await customers.updateOne(
+        { ...match, 'loyalty.lastRedemptionSale': plan.previous, 'loyalty.points': plan.before },
+        {
+          $inc: {
+            'loyalty.points': plan.earned - claim.points,
+            'loyalty.pointsEarned': plan.earned,
+            'loyalty.pointsRedeemed': claim.points,
+          },
+          $set: {
+            'loyalty.lastRedemptionSale': saved,
+            'loyalty.lastUpdated': plan.date,
+            ...(plan.earned ? { 'loyalty.tier': plan.nextTier } : {}),
+          },
+        }
+      );
+      if (!change.matchedCount && !await customers.findOne(
+        { ...match, 'loyalty.lastRedemptionSale': saved }, { projection: { _id: 1 } }
+      )) throw new Error(unavailable);
+      const common = {
+        customerId: id, customerName: sale.customer_name, branchId: branch_id,
+        currency: plan.currency, saleId: saved, reference: sale.sales_id,
+        ctx: { ...ctx, userId: sale.created_by_id, userName: sale.created_by },
+      };
+      await service._entry(db, {
+        ...common, entryId: plan.debit, postedAt: plan.date, type: 'redeem',
+        points: -claim.points, value: claim.value, balanceAfter: afterDebit,
+        tierAt: plan.tier, reason: 'Redeemed on sale',
+      });
+      if (plan.earned) await service._entry(db, {
+        ...common, entryId: plan.credit, postedAt: new Date(plan.date.getTime() + 1),
+        type: 'earn', points: plan.earned, value: plan.amount, balanceAfter: balance,
+        tierAt: plan.nextTier, reason: 'Sale',
+      });
+      const done = await claims.deleteOne({ ...key, token: claim.token });
+      return done.deletedCount ? { data: { points: plan.earned, balance, tier: plan.nextTier } } : null;
     },
 
     async release() {
