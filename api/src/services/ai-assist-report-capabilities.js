@@ -323,11 +323,15 @@ function reportIdentity(question,value) {
   return first;
 }
 
+function permittedReport(context,key) {
+  return reportGates[key].every(gate => Object.hasOwn(context,gate) && context[gate] === true);
+}
+
 function availableReports(context) {
   if (!context) return {};
   return Object.fromEntries(
     Object.entries(reportCapabilities)
-      .filter(([key]) => reportGates[key].every(gate => Object.hasOwn(context, gate) && context[gate] === true))
+      .filter(([key]) => permittedReport(context,key))
       .map(([key, value]) => [key, value.description])
   );
 }
@@ -336,6 +340,38 @@ function availableReports(context) {
 // records or accepts customer, product or employee identifiers from the model.
 const commerceReports = Object.freeze(Object.keys(reportCapabilities).filter(key=>reportCapabilities[key].combine));
 const offeredCommerce = reports => commerceReports.filter(key=>Object.hasOwn(reports,key));
+
+// Match saved responses to the same registration used for discovery.
+// Several customer reports share an intent but require different grants.
+// The controller still applies outlet, operator, session and record checks.
+const historyReports=new Map();
+for (const [key,entry] of Object.entries(reportCapabilities)) {
+  if (!historyReports.has(entry.intent)) historyReports.set(entry.intent,new Map());
+  const profiles=historyReports.get(entry.intent);
+  const profile=entry.profile ?? null;
+  if (profiles.has(profile)) throw Error('Ambiguous saved report '+key);
+  profiles.set(profile,key);
+}
+function reportHistoryAllowed(context,payload) {
+  if (!context || !payload) return false;
+  if (payload.intent==='commerce_review') {
+    const components=payload.components;
+    return Array.isArray(components) && components.length>=2 && components.length<=3 &&
+      new Set(components).size===components.length && components.every(intent=>{
+        const key=historyReports.get(intent)?.get(null);
+        return commerceReports.includes(key) && permittedReport(context,key);
+      });
+  }
+  const profiles=historyReports.get(payload.intent);
+  // Help and action messages are governed by their own policies.
+  if (!profiles) return true;
+  const key=profiles.get(payload.customer_profile ?? null);
+  if (!key || !permittedReport(context,key)) return false;
+  return (reportCapabilities[key].sections || []).every(intent=>{
+    const child=historyReports.get(intent)?.get(null);
+    return child && permittedReport(context,child);
+  });
+}
 
 // An explicit list can be resolved locally only when every clause is a registered
 // aggregate and all clauses share one period. Preserve qualifiers for the planner.
@@ -420,4 +456,4 @@ function salesGrouping(question) {
   return 'outlet_comparison';
 }
 
-module.exports = { periods, deliveryPeriods, futureDeliveryPeriods, reportParameters, reportIdentity, expiryPricing, salesGrouping, employeeReportIntents, customerReportIntents, receivableIntents, customerTrendIntents, planningIntents, reportCapabilities, reportGates, availableReports, commerceReports, offeredCommerce, explicitCommerce, commercePlan, stockExpiry, expiryQuery };
+module.exports = { reportHistoryAllowed, periods, deliveryPeriods, futureDeliveryPeriods, reportParameters, reportIdentity, expiryPricing, salesGrouping, employeeReportIntents, customerReportIntents, receivableIntents, customerTrendIntents, planningIntents, reportCapabilities, reportGates, availableReports, commerceReports, offeredCommerce, explicitCommerce, commercePlan, stockExpiry, expiryQuery };

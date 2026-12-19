@@ -46,7 +46,7 @@ const businessReview=require('../services/ai-assist-business-review');
 const reorder = require('../services/ask-posnic-reorder.service');
 const { excerptAnswer } = require('../services/ask-posnic-retrieval');
 
-const { planningIntents, explicitCommerce, commerceReports, reportCapabilities } = require('../services/ai-assist-report-capabilities');
+const { reportHistoryAllowed, planningIntents, explicitCommerce, commerceReports, reportCapabilities } = require('../services/ai-assist-report-capabilities');
 // A component opened on its own carries the same outlet and session limits
 // as a report composed from it. New commerce entries inherit these checks.
 const ranking = require('../services/ai-assist-product-ranking');
@@ -2833,6 +2833,7 @@ class AskPosnicController {
         const catalogRead = catalogHistory.canReadHistory(req, message.payload, preferences, destinations);
         const capability = help ? 'help' : action || intent === 'purchase_receive' || intent === 'purchase_line' || catalogRead !== null ? 'actions' : 'insights';
         const allowed =
+          reportHistoryAllowed(historyGrants,message.payload) &&
           (!ranking.covers(intent) || (req.assistAccess.cloud &&
             message.payload.scope?.branch_id === String(req.tenantContext.branchId) &&
             ranking.canRead(req.user, intent, message.payload.components))) &&

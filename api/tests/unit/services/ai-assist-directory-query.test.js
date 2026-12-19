@@ -33,3 +33,32 @@ test('inventory discovery follows outlet report categories and the authorized li
   expect(directory.filter({reports:available,actions:[]},query,reportCapabilities).reports).toEqual(available);
   expect(directory.filter({reports:[],actions:[]},query,reportCapabilities).reports).toEqual([]);
 });
+
+describe('saved reports use current discovery permissions',()=>{
+  const {reportHistoryAllowed,reportGates,availableReports,commerceReports}=require('../../../src/services/ai-assist-report-capabilities');
+  const all=Object.fromEntries(Object.values(reportGates).flat().map(k=>[k,true]));
+  test.each(Object.keys(reportCapabilities))('%s follows each required grant',key=>{
+    const {intent,profile,sections=[]}=reportCapabilities[key];
+    const payload={intent,customer_profile:profile};
+    expect(reportHistoryAllowed(all,payload)).toBe(true);
+    const children=Object.keys(reportCapabilities).filter(k=>sections.includes(reportCapabilities[k].intent));
+    for (const name of [key,...children]) {
+      for (const gate of reportGates[name]) {
+        const current={...all,[gate]:false};
+        expect(availableReports(current)).not.toHaveProperty(name);
+        expect(reportHistoryAllowed(current,payload)).toBe(false);
+        expect(reportHistoryAllowed({...all,[gate]:1},payload)).toBe(false);
+      }
+    }
+  });
+  test('each combined report retains all component grants',()=>{
+    for(const key of commerceReports){
+      const other=commerceReports.find(k=>k!==key);
+      const payload={intent:'commerce_review',components:[key,other].map(k=>reportCapabilities[k].intent)};
+      expect(reportHistoryAllowed(all,payload)).toBe(true);
+      for(const gate of reportGates[key]) expect(reportHistoryAllowed({...all,[gate]:false},payload)).toBe(false);
+    }
+    expect(reportHistoryAllowed(all,{intent:'commerce_review',components:['daily_sales','unknown']})).toBe(false);
+    expect(reportHistoryAllowed(all,{intent:'customer_revenue',customer_profile:'unknown'})).toBe(false);
+  });
+});

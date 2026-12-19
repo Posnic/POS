@@ -4894,6 +4894,31 @@ test('calendar sales summaries retain the exact outlet dates and never drop a qu
     require('node:path').join(process.env.RECEIPT_ACCESS_DIR,'dates.json'),
     JSON.stringify({results,invalid,filters},null,2));
 });
+test('saved inventory reports follow role changes and restore only authorized views',async()=>{
+  const auth={bearer:staffToken};
+  const grant=read=>db.collection('users').updateOne({_id:cashier},{$set:{
+    'access.item.read':read,'access.dashboard.financials':true,'access.sales.read':true,
+    'access.sales.session_filter':false,'access.report.read':true,
+  }});
+  await grant(true);
+  await item('REVIEW-STOCK',{name:'Review sketch pad',available_quantity:2,reorder_point:5});
+  const report=await post('ask',{question:'Show low stock'},auth);
+  assert.equal(report.intent,'low_stock');
+  const fetchView=async()=> (await call(assistant+'history/'+report.conversation_id,auth))
+    .messages.find(m=>m.role==='assistant').payload;
+  const original=await fetchView();
+  assert.equal(original.intent,'low_stock');
+  assert.ok(original.metrics.some(m=>m.label==='Review sketch pad'));
+  await grant(false);
+  const hidden=await fetchView();
+  assert.equal(hidden.intent,'restricted');
+  assert.deepEqual(hidden.metrics,[]);
+  assert.equal(hidden.presentation,undefined);
+  assert.equal(hidden.link,undefined);
+  await grant(true);
+  assert.deepEqual(await fetchView(),original);
+});
+
 test('sales export availability follows report access in chat, history and downloads',async()=>{
   const auth={bearer:staffToken};
   const grant=read=>db.collection('users').updateOne({_id:cashier},{$set:{
@@ -10704,6 +10729,9 @@ test('a composed stock and customer review reads scoped data and preserves both 
   await item('OTHER',{name:'Other outlet sample',branch_id:otherBranch});
   const report=await ask('What just sat on the shelf and how often did buyers come back?');
   assert.equal(report.intent,'commerce_review');
+  const saved=(await call(assistant+'history/'+report.conversation_id)).messages.find(m=>m.role==='assistant').payload;
+  assert.equal(saved.intent,report.intent);
+  assert.deepEqual(saved.components,report.components);
   assert.deepEqual(report.components,['no_sale_items','customer_segments']);
   assert.deepEqual(report.presentations.map(view=>view.version),[1,1]);
   assert.equal(report.presentations[0].rows[0][0],'Shelf sample');
